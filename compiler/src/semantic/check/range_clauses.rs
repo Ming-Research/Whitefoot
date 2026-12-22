@@ -272,6 +272,7 @@ impl Checker<'_, '_> {
                         check_context,
                         function: Some(function),
                         bindings: Some(bindings),
+                        iterations: None,
                         binder: None,
                     },
                     range,

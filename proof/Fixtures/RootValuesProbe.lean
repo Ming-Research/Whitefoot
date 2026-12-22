@@ -1,4 +1,7 @@
+import Whitefoot.Front
 import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.FullArguments
 import Whitefoot.OpTable
 import Fixtures.Chapter6Testing
 
@@ -174,5 +177,232 @@ def valueOperand : Program :=
 #guard !externalResults fixtureParams
   { l3Fixture with opResult := fun op targs tys =>
     if op == "imin" then some folded else l3Fixture.opResult op targs tys } valueOperand
+
+/-! ## Reading a named constant as a whole value
+
+CONST-2 allows the bare read of a copy struct. CONST-1 evaluates the
+closed argument at instantiation. TYPE-5 compares the argument with the
+parameter and takes the type of an unannotated binder from its initializer.
+Check the source spelling separately from the chapter 6 record view. -/
+
+private def markerSource (arg body : String) (generic : Bool := false) : String :=
+  "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n" ++
+  "struct Marker<const n: u64> { size: u8; }\n" ++
+  "const item: Marker<" ++ arg ++ "> = Marker<" ++ arg ++ ">(size: 1_u8);\n" ++
+  (if generic then "fn inspect<const k: u64>(v: Marker<k>)" else "fn inspect(v: Marker<4>)") ++
+  " -> r: unit pure { return unit; }\n" ++
+  "fn main() -> status: ExitStatus pure { " ++ body ++ " return exit_status(code: 0_u8); }\n"
+
+#guard ["2 + 2", "4", "5"].all fun arg =>
+  ["inspect(v: item);", "let x = item;"].all fun body =>
+    match Kernel.judgeRecord .source (Kernel.bytesOf (markerSource arg body)) with
+    | .derived .. => true
+    | _ => false
+
+#guard [("2 + 2", "2 + 2"), ("4", "2 + 2"), ("4", "5")].all fun (arg, k) =>
+  match Kernel.judgeRecord .source (Kernel.bytesOf (markerSource arg ("inspect::<" ++ k ++ ">(v: item);") true)) with
+  | .derived .. => true
+  | _ => false
+
+private def sumArg := cOp (.num 2) "+" (.num 2)
+private def fourArg := cTerm (.num 4)
+private def fiveArg := cTerm (.num 5)
+private def itemSite := cat 811 815
+private def inspectCall (args : List TyW) :=
+  callW (here "inspect") (cat 800 816) [("v", rd "item" itemSite)] args
+
+private def whole (arg : TyW) (bind : Bool := false) (args : List TyW := []) : Program :=
+  let gs : List Generic := if args.isEmpty then [] else [{ name := "k", kind := "const", ty := tyP "u64" }]
+  let formal := if args.isEmpty then fourArg else cTerm (.name "k")
+  constructed
+    [.decl { kind := .struct, name := "Marker", generic := true,
+             header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
+             fields := [{ name := "size", ty := tyP "u8", site := cat 16 20 }], site := cat 10 15 },
+     .decl (constItem "item" (tyN "Marker" [arg])
+       [.construct (here "Marker") [arg] none ["size"], .num 1 "u8"] (cat 30 60)),
+     unitGeneric "inspect" gs 100 [] [{ name := "v", ty := tyN "Marker" [formal] }],
+     mainWith [stmt (if bind then .letE "x" (.atom (rd "item" itemSite)) else .call (inspectCall args))
+       (cat 800 817)]]
+
+private def markerTy (a : Kernel.CArg) : Kernel.Ty := .named (.program bundleModule "Marker") [] [a]
+private def sumTy := markerTy (.op "+" (.lit 2) (.lit 2))
+private def fourTy := markerTy (.lit 4)
+
+-- Check the same comparison at checkArgs and at the program verdict.
+private def mismatch (arg : TyW) (actual : Kernel.Ty) (args : List TyW := [])
+    (expected : Kernel.Ty := fourTy) : Bool :=
+  let p := whole arg false args
+  let c := inspectCall args
+  let matchesFault := fun (r : Rejection) =>
+    r.rule == "TYPE-5" && r.site == itemSite &&
+      r.payload == ["condition 4", expected.text, actual.text]
+  match mainScope l3Fixture p, runProbe p with
+  | some sc, .reject r =>
+    let cx := (Kernel.typeDecl sc (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)).2
+    match (Id.run ((Kernel.resolveCallee cx (some 0) c).run {})).1,
+        Kernel.writtenCallArgs cx (some 0) c.site c.targs with
+    | some (.source m f d), some (ts, cs) =>
+      let sig := Kernel.sourceSig cx m f d ts cs
+      let check := Kernel.checkArgs cx (some 0) sig.params sig.row c.args
+      match (Id.run (check.run {})).2.staged with
+      | [(.semantic, fault)] => matchesFault fault && matchesFault r
+      | _ => false
+    | _, _ => false
+  | _, _ => false
+
+#guard runProbe (whole fourArg) == .accept
+#guard mismatch fiveArg (markerTy (.lit 5))
+#guard runProbe (whole sumArg) == .accept
+
+-- The explicit argument supplies the formal's capacity [FN-2, CONST-1].
+#guard runProbe (whole sumArg false [sumArg]) == .accept
+#guard runProbe (whole fourArg false [sumArg]) == .accept
+#guard mismatch fourArg fourTy [fiveArg] (markerTy (.lit 5))
+
+-- CONST-1 keeps symbolic terms in order. A failed operation never
+-- supplies the type of a successful constant value.
+private def disagrees (x y : Kernel.CArg) : Bool :=
+  match (Id.run ((Kernel.expect itemSite (.owned (markerTy x)) (.owned (markerTy y))).run {})).2.staged with
+  | [(.semantic, r)] => r.rule == "TYPE-5" && r.site == itemSite &&
+      r.payload.head? == some "condition 4"
+  | _ => false
+
+#guard disagrees (.op "*" (.param 0) (.lit 2)) (.op "*" (.lit 2) (.param 0))
+#guard disagrees (.op "+" (.param 0) (.lit 0)) (.param 0)
+#guard disagrees (.op "/" (.lit 4) (.lit 0)) (.lit 4)
+
+-- valueType_iff identifies the values here. TypeRoot takes AtInstance
+-- of each of those types at the definition of main.
+#guard
+  let p := whole sumArg true
+  match mainScope l3Fixture p with
+  | none => false
+  | some sc =>
+    let cx := (Kernel.typeDecl sc (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)).2
+    let vs := Kernel.valueTypes cx
+    let roots := vs.map (AtInstance (root key.fn))
+    runProbe p == .accept && externalResults fixtureParams l3Fixture p &&
+      (Kernel.constantScope sc bundleModule "item").any (fun src =>
+        Kernel.elabTy! src none src.d.constTy == sumTy) &&
+      roots.contains fourTy && !roots.contains sumTy
+
+-- The declaration has no generic parameters. Its value is read at the
+-- empty substitution, including when no formal type constrains the read.
+#guard
+  let p := whole sumArg true
+  boundTo l3Fixture p ("x", some 0, .block []) fourTy && hasValue l3Fixture p fourTy &&
+    !hasValue l3Fixture p sumTy
+
+-- The whole read, like the field read in RootArgumentsProbe, must
+-- request the evaluated instance. Check the read site and the projection
+-- of the full request, including its agreement with the binder.
+#guard
+  let p := whole sumArg true
+  let i := root key.fn
+  let inferred := Discovery.inferred FullArguments.read fixtureParams l3Fixture p i
+  let requests := Discovery.direct FullArguments.read fixtureParams l3Fixture p i
+  (inferred.any fun x => x.1 == itemSite && typePart x.2 == some fourTy) &&
+    (requests.any fun d => d.request == itemSite && typePart d.term == some fourTy &&
+      boundTo l3Fixture p ("x", some 0, .block []) fourTy) &&
+    !(requests.any fun d => typePart d.term == some sumTy)
+
+/-! ## Result of a declared function with a separate definition
+
+The only head in the result of `reserve::<n>()` is the prelude's
+`Slots<u8, n - 1>`. Check the two scopes and the actual call judgment.
+These records exercise the header and call, without checking the body.
+-/
+
+private def reserveSig : Sig :=
+  { generics := [{ name := "n", kind := "const", ty := tyP "u64" }],
+    results := [{ name := "r", ty := tyN "Slots" [tyP "u8", cOp (.name "n") "-" (.num 1)] }],
+    row := [.lit "pure"] }
+
+private def boundaryCase (n : Nat) (capacity : Kernel.CArg) (quiet : Bool) : Bool :=
+  let c := callW (here "reserve") ⟨rootMain, 91, 104⟩ [] [cTerm (.num n)]
+  let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
+    [(rootIface, { items := (rootInterface rootIface).items ++
+       [.decl { kind := .func, name := "reserve", generic := true, header := reserveSig,
+                isPublic := true, doc := true, site := ⟨rootIface, 120, 200⟩ }] }),
+     (rootMain, { items := [.decl { fnDef "reserve" rootMain 1 65 [] reserveSig with generic := true },
+       .decl (mainDef rootMain 70 80 [stmt (.letE "x" (.call c)) ⟨rootMain, 81, 105⟩])] })]
+  let r := DeclRef.decl rootMod "reserve"
+  match boundaryScope fixtureParams l3Fixture p r, instanceScope fixtureParams l3Fixture p r,
+      instanceScope fixtureParams l3Fixture p (.decl rootMod "main") with
+  | some boundary, some body, some caller =>
+    let cx := Kernel.TCtx.of caller (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)
+    match (Id.run ((Kernel.resolveCallee cx (some 0) c).run {})).1,
+        (Id.run ((Kernel.callTy cx (some 0) c).run {})).1.1 with
+    | some (.source _ f _), some [.owned t] =>
+      f == rootIface && boundary.f == f && body.f == rootMain &&
+        t == Kernel.Ty.prelude "Slots" [Kernel.Ty.u8] [capacity] &&
+        (constQuestions boundary [.lit n]).isEmpty == quiet &&
+        (constQuestions body [.lit n]).isEmpty == quiet
+    | _, _ => false
+  | _, _, _ => false
+
+-- CONST-1 refuses the underflow even though typing produces a result.
+#guard boundaryCase 0 (.op "-" (.lit 0) (.lit 1)) false
+#guard boundaryCase 1 (.lit 0) true
+
+/-! ## Const parameter types of a declared function and its definition
+
+`BoundaryConstTypes` asks that under MOD-15 the two headers give the same
+receiver at each position. #1554's witness program, whose introduction
+names a binding, breaks it in the current model, as it breaks
+`BoundaryConstsQuiet`: the definition reads `B<t>` as a const binder and
+the interface declaration `B<T>` as a type binder. #1554's FN-3
+correction refuses that introduction under condition 3, so the program no
+longer passes the modules premise of either statement. -/
+
+namespace BindingGroup
+
+private def iface : DeclView := { ifaceView "I" [] ⟨rootIface, 40, 54⟩ with isPublic := true }
+private def bind : DeclView := { bindingView "B" "I" [] [] ⟨rootIface, 56, 72⟩ with isPublic := true }
+
+private def sigOf (group : String) (binders : List String) : Sig :=
+  { u8Sig with
+    params := [{ name := "x", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)] }],
+    generics := [{ name := group, kind := "interface", group := some (here group), binders },
+                 { name := "n", kind := "const", ty := tyP "u64" }] }
+
+private def program (group : String) (declared defined : List String) : Program :=
+  let declaration : DeclView :=
+    { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+      header := sigOf group declared, site := ⟨rootIface, 0, 30⟩ }
+  let implementation : DeclView :=
+    { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sigOf group defined) with
+      generic := true }
+  { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
+    graphs := [([], { rows := [Kernel.Modules.Fixtures.row [] []] })], main := .graph [],
+    records := [(rootIface, { items := [.decl declaration, .decl iface, .decl bind] }),
+                (rootMain, { items := [.decl implementation] })] }
+
+/-- The introduction `B<T>` of the binding `B`, written `B<t>` at the definition. -/
+private def p : Program := program "B" ["T"] ["t"]
+
+private def refusedByCondition3 (p : Program) : Bool :=
+  (moduleStaged fixtureParams l3Fixture p rootMod).any fun x =>
+    x.2.rule == "FN-3" && x.2.payload.head? == some "condition 3"
+
+#guard mod15 fixtureParams p rootMod == []
+-- FN-3 condition 3 reports the introduction that names a binding, so the
+-- module's staged reports are not empty and the program fails the modules
+-- premise of `BoundaryConstsQuiet` and `BoundaryConstTypes`.
+#guard refusedByCondition3 p
+-- The same program with the introduction naming the interface `I` writes no
+-- such report.
+#guard mod15 fixtureParams (program "I" [] []) rootMod == []
+#guard !refusedByCondition3 (program "I" [] [])
+#guard
+  let r := DeclRef.decl rootMod "f"
+  match instanceScope fixtureParams l3Fixture p r, boundaryScope fixtureParams l3Fixture p r with
+  | some sc, some sb =>
+    sc.f == rootMain && sb.f == rootIface &&
+      (slotReceiver (expandParams sc sc.d.header.generics) 0).isSome &&
+      (slotReceiver (expandParams sb sb.d.header.generics) 0).isNone
+  | _, _ => false
+
+end BindingGroup
 
 end Kernel.Modules.Fixtures.RootValuesProbe

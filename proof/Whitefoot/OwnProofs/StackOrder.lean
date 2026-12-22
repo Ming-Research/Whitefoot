@@ -579,7 +579,7 @@ section
 variable [DecidableEq Ty]
 
 /-- A claim cannot write a reference [SHARE-3]. -/
-theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {val : Valuation} {st : Store}
     {act : ActId} {before : Nat → Option Store} {st0 : AState Ty} {node : Node Ty} {store : Store}
     {evs : List RowEvent} {ctl : Control P}
@@ -755,7 +755,7 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
     simp only [stepActs, Bool.and_eq_true] at acts
     have matched := acts.1.2
     rw [single] at matched
-    have recs := (stepLeaves_parts hl).1
+    have recs := (stepLeaves_parts hl).refBindsMatch
     unfold refBindsMatch at recs
     simp only [Bool.and_eq_true] at recs
     have matchRec := recs.2
@@ -899,7 +899,7 @@ private def Push (a : ActId) : Control P → Prop
 
 /-- An update may write through a reference, so its destination is read in
 the store after the row. -/
-private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {store : Store}
     {act : ActId} {ctl : Control P} (post : Closed act store)
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
@@ -984,6 +984,16 @@ private theorem Frames.order {fs : List (Frame P)} (h : Frames fs) :
   | cons _ _ ih =>
     obtain ⟨_, _, older, rest⟩ := h
     exact List.pairwise_cons.mpr ⟨older, ih rest⟩
+
+private theorem Frames.origins {fs : List (Frame P)} (h : Frames fs) : ∀ g ∈ fs, g.origin = g.act.1 := by
+  induction fs with
+  | nil => intro g hg; cases hg
+  | cons x xs ih =>
+    intro g hg
+    obtain ⟨origin, _, _, rest⟩ := h
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact origin
+    · exact ih rest g hg
 
 private theorem Frames.dests {fs : List (Frame P)} (h : Frames fs) :
     ∀ g ∈ fs, ∀ d ∈ g.dests, Below g.act d.root := by
@@ -1371,6 +1381,11 @@ theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P
       | (cases h; simpa only [Machine.emit_store] using refs)
       | (rename_i hw; cases h; simp only [setStrand_store]; exact Plain.lifecycle refs hw rfl)
       | (cases h; exact refs)
+      | (cases h
+         simp only [setStrand_store, Machine.lastReturn_store]
+         split
+         · exact refs
+         · exact refs.drop _)
   | cons g rest =>
     simp only [applyControl] at h
     repeat' split at h
@@ -1625,7 +1640,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
           obtain ⟨cx, st0, node, _, hacts, hleaves⟩ := stepRealizes_ok hrz
           simp only [stepActs, Bool.and_eq_true] at hacts
           have hcm := hacts.2
-          have pushed := pushOf (post.closed f.act) hcm (stepLeaves_parts hleaves).2.2.1
+          have pushed := pushOf (post.closed f.act) hcm (stepLeaves_parts hleaves).callArgsMatch
           simp only [hfr, res] at hu
           obtain ⟨M1, x, accs, eff, hM1s, hM1c, hM1t, hxf, hxr, hu⟩ : ∃ (M1 : Machine P)
               (x : Strand P) (accs : List Access) (eff : List Effect), M1.strands = m.strands ∧
@@ -1687,6 +1702,18 @@ theorem activationOrder {m : Machine P} {st : Strand P} (h : R.Reached m) (mem :
     st.frames.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) :=
   ((reached h).2 st mem).frames.order
 
+/-- A frame's origin is its activation's. -/
+theorem frameOrigin {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+    ∀ g ∈ st.frames, g.origin = g.act.1 :=
+  ((reached h).2 st mem).frames.origins
+
+/-- The places a frame saves for its return lie strictly below its
+activation: they are reachable from it and no binding of it. -/
+theorem destsBelow {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+    ∀ g ∈ st.frames, ∀ d ∈ g.dests,
+      ExitFacts.accessible g.act d.root ∧ ∀ x, d.root ≠ .binding g.act x :=
+  fun g hg d hd => ((reached h).2 st mem).frames.dests g hg d hd
+
 private theorem Refs.accessible {s : Store} (refs : Refs s) {a : ActId} {x : String}
     {v : Held} {ts : List Place} (hv : s.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) := by
@@ -1699,6 +1726,12 @@ theorem targetsAt {m : Machine P} (h : R.Reached m) {a : ActId} {x : String}
     {v : Held} {ts : List Place} (hv : m.store.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) :=
   (reached h).1.accessible hv ht
+
+/-- Only bindings hold references. -/
+theorem refsAt {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : List Place}
+    (hv : m.store.root? r = some v) (ht : v.targets = some ts) : ∃ b x, r = .binding b x := by
+  obtain ⟨b, x, e, _⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
+  exact ⟨b, x, e⟩
 
 /-- Even a location referring to an entry copy by name, without the
 parameter's position, reads a selection outside this activation. -/
@@ -1742,14 +1775,14 @@ def ArgumentsOutside (a : ActId) (args : List (String × Held)) : Prop :=
 
 def Passed (cnt : StrandId → Counts) (origin : StrandId) : Control P → Prop
   | .call _ args _ _ => ArgumentsOutside (origin, (cnt origin).acts) args
-  | .start _ args _ _ _ => ∀ a, ArgumentsOutside a args
+  | .start _ args _ _ _ => ∀ z ∈ args, z.2.targets = none
   | _ => True
 
 theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
   have refs := rowRefs d.reached d.running (reached d.reached).1 d.result
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
-  have pushed := pushOf (refs.closed d.f.act) acts.2 (stepLeaves_parts d.stepChecks.2).2.2.1
+  have pushed := pushOf (refs.closed d.f.act) acts.2 (stepLeaves_parts d.stepChecks.2).callArgsMatch
   obtain ⟨_, _, found, _, _, callers, frames⟩ := d.running
   have stack := (reached d.reached).2 d.st (List.mem_of_find?_eq_some found)
   have fr := stack.frames
@@ -1762,10 +1795,7 @@ theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
   case call =>
     intro z hz ts ht
     exact ((selected_iff (a := d.f.act) ht).mp (pushed.1 z hz)).outside orig.symm lt
-  case start =>
-    intro a z hz ts ht
-    rw [pushed z hz] at ht
-    cases ht
+  case start => exact fun z hz => pushed z hz
 
 /-- A call allocates the current count of its origin, above all frames
 that already have this origin, including frames on other strands. -/

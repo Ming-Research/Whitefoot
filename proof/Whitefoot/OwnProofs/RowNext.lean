@@ -203,6 +203,7 @@ theorem noRedirect_applyControl {nodeOf : P → Option (Nat × Nat)} {env : Env}
         | (cases h; exact hsame _ (by simp [Machine.emit_strands]))
         | (rename_i hw; have same := lifecycleWrite_strands hw; cases h; exact hset _ _ same hst)
         | (cases h; exact hset _ _ rfl hst)
+        | (cases h; exact hset _ _ (Machine.lastReturn_strands _ _ _) hst)
     | cons g rest =>
       simp only [applyControl] at h
       repeat' split at h
@@ -431,6 +432,11 @@ theorem control {nodeOf : P → Option (Nat × Nat)} {env : Env} {st : Strand P}
       | (cases h; exact hs)
       | (cases h; simp only [Machine.setStrand, Machine.emit_store]; exact hs)
       | (cases h; simp only [Machine.setStrand]; exact hs.drop _)
+      | (cases h
+         simp only [Machine.setStrand, Machine.lastReturn_store]
+         split
+         · exact hs
+         · exact hs.drop _)
       | (rename_i hw; have roots := RootsExist.lifecycle hs hw; cases h
          simpa only [Machine.setStrand] using roots)
       | (rename_i hw; cases h; apply RootsExist.writes _ hw
@@ -472,7 +478,7 @@ The single running strand cannot receive a host production. Host
 termination preserves both the strands and the store, so it also keeps
 the invariant that each populated binding has a live activation. -/
 theorem reached_noRedirect_roots {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Machine P → Frame P → Valuation} (hseq : prog.sequential = true)
     (hreal : RealizesProgram c env tc pr prog nodeOf val)
     {m : Machine P} (hr : Reaches c env (Machine.start c) m) : NoRedirect m ∧ RootsExist m.store := by
@@ -539,7 +545,7 @@ theorem reached_noRedirect_roots {C P : Type} [Code C P] {c : C} {env : Env} {tc
               exact roots.row hex
 
 theorem reached_noRedirect {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Machine P → Frame P → Valuation} (hseq : prog.sequential = true)
     (hreal : RealizesProgram c env tc pr prog nodeOf val)
     {m : Machine P} (hr : Reaches c env (Machine.start c) m) : NoRedirect m :=
@@ -755,7 +761,7 @@ theorem stateAt_running {C P : Type} [Code C P] {R : Realized C P Ty}
 omit [DecidableEq Ty] in
 /-- The declared types of a stack's roots do not change when its running
 frame moves to another node of its function. -/
-theorem stackRootTy_point {P : Type} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)} {f : Frame P}
+theorem stackRootTy_point {P : Type} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {f : Frame P}
     {n : P} {callers : List (Frame P)} {fn j k : Nat} (hj : nodeOf f.point = some (fn, j))
     (hk : nodeOf n = some (fn, k)) :
     stackRootTy prog nodeOf ({ f with point := n } :: callers) = stackRootTy prog nodeOf (f :: callers) := by
@@ -896,7 +902,7 @@ variable {P Ty : Type}
 
 /-- The transfer event is alone in its node. Its callee and arity are
 fixed by the typed call, even when its body has no parameters. -/
-theorem singleton [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty} {fn : Nat} {b : Body Ty}
+theorem singleton [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty}
     {j : Nat} {node : Node Ty} {c : Ctx Ty} {a : AState Ty}
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (hf : nodeFormed c a node.evs = true) (htn : node.transfers = true) :
@@ -917,7 +923,7 @@ theorem singleton [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty} {fn :
 
 /-- An ordinary goto follows a graph edge. A self transfer restarts
 at zero, independently of the node's list of successors. -/
-theorem target [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty} {fn j : Nat} {b : Body Ty}
+theorem target [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {pr : Nat → Query Ty → Bool} {nodeOf : P → Option (Nat × Nat)}
     {val : Valuation} {a : AState Ty} {store : Store} {act : ActId} {next : P}
     (hn : b.nodes[j]? = some node)
@@ -1017,7 +1023,8 @@ theorem entry_holder (b : Body Ty) :
     · rw [List.mem_singleton.mp hm]
       exact ⟨t, hp, rfl⟩
 
-private theorem lookup_param (ps locals : List (String × Ty × BindMode))
+/-- A parameter's name is declared as the parameter. -/
+theorem lookup_param (ps locals : List (String × Ty × BindMode))
     (hd : (ps.map Prod.fst).Nodup) {x : String} {t : Ty} {mode : BindMode}
     (hp : (x, t, mode) ∈ ps) :
     (ps ++ locals).find? (·.1 == x) = some (x, t, mode) ∧
@@ -1056,8 +1063,8 @@ def TransferRow.ofStep {C : Type} [Code C P] [DecidableEq Ty] (R : Realized C P 
   have names : namesFormed R.prog = true := real.2.2.2.2.2.2.2.2.1
   have namesB := List.all_eq_true.mp names b (List.mem_of_getElem? hb)
   simp only [Bool.and_eq_true, decide_eq_true_eq] at namesB
-  have en := (stepLeaves_parts leaves).2.2.2.1
-  have tr := (stepLeaves_parts leaves).2.2.2.2.1
+  have en := (stepLeaves_parts leaves).entryHeld
+  have tr := (stepLeaves_parts leaves).transferLeaves
   simp only [stepActs, Bool.and_eq_true] at acts
   have ac := acts.1.2
   rw [single] at ac en tr
@@ -1156,7 +1163,9 @@ private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st now : Store
   exact ⟨beq_iff_eq.mp h.1.1.1,
     by simpa [bindingLoc, concretizesB, concretize, rootSel, Sel.places] using h.2.1⟩
 
-private theorem shape {u : Access} (hu : u ∈ RowEvent.accesses d.es) :
+/-- Every access of a transfer's row consumes an argument temporary or
+writes a binding of the body's names. -/
+theorem shape {u : Access} (hu : u ∈ RowEvent.accesses d.es) :
     (u.kind = .consume ∧ ∃ j, u.place = Place.binding d.act (tempName "arg" j)) ∨
     (u.kind = .write ∧ ∃ y ∈ d.c.body.boundNames, u.place = Place.binding d.act y) := by
   obtain ⟨v, hv, _, ok⟩ := (matched d.matchesRow).1 u hu
@@ -1404,6 +1413,35 @@ private theorem outside_root {q : Place} (ho : outsideAct d.act q = true) :
   · exact eq
   · simp [outsideAct, eq] at ho
   · simp [outsideAct, eq] at ho
+
+/-- A reference a binding of the activation holds after the row was there
+before it, or the binding is a reference parameter or an entry copy: the row
+passes a value parameter an owned value (`transferLeaves`). -/
+theorem refs {h : Held} (hh : d.store.root? (.binding d.act x) = some h) (ref : h.targets.isSome = true) :
+    d.m.store.root? (.binding d.act x) = some h ∨ (∃ t, d.c.body.decl? x = some (t, .ref)) ∨
+      ∃ y, x = entryName y := by
+  rcases (d.effects (.binding d.act x)).2 with ⟨same, _⟩ | ⟨empty, _⟩ | ⟨y, hy, eq, _⟩
+  · exact .inl (same.symm.trans hh)
+  · rw [hh] at empty
+    cases empty
+  · rw [← (Root.binding.inj eq).2] at hy
+    unfold Body.boundNames at hy
+    rcases List.mem_append.mp hy with param | entry
+    · obtain ⟨⟨y, ty, mode⟩, hp, he⟩ := List.mem_map.mp param
+      change y = x at he
+      subst y
+      obtain ⟨decl, j, _, hj⟩ := d.param hp
+      cases mode with
+      | ref => exact .inr (.inl ⟨ty, decl⟩)
+      | own =>
+        have pass := d.passed
+        unfold transferLeaves at pass
+        have fit := List.all_eq_true.mp pass j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1)
+        cases h with
+        | owned v => simp [Held.targets] at ref
+        | _ => simp [hj, holdsFitExcept, exemptUnder, Place.binding, Store.get?_root, hh] at fit
+    · obtain ⟨p, _, he⟩ := List.mem_map.mp entry
+      exact .inr (.inr ⟨p.1, he.symm⟩)
 
 end TransferRow
 
@@ -2010,7 +2048,7 @@ theorem gotoStepAgrees_of_obligations
           ha ho before (Realized.shares_of_running hfrom.2.2.2.2 run hj hb ha) hres)
     · have he := single transfers
       have live := transfer_live (R := R) real.1 real.2.1 hb hn ha he
-      have fit := (stepLeaves_parts leaves).2.2.2.2.2.1
+      have fit := (stepLeaves_parts leaves).fitsAfter
       rw [he] at fit
       have wf := real.2.1
       simp only [programFormed, Bool.and_eq_true] at wf

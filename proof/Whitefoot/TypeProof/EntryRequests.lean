@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.ArgumentTable
 import Whitefoot.TypeProof.InstanceChecks
 import Whitefoot.TypeProof.EntryChecks
 
@@ -22,26 +23,14 @@ theorem existsPair {P : α × β → Prop} : (∃ x, P x) ↔ ∃ a b, P (a, b) 
   · rintro ⟨a, b, h⟩
     exact ⟨(a, b), h⟩
 
-/-- A failed lookup contributes no witnesses. -/
-def through (x : Option α) (f : α → List β) : List β :=
-  match x with
-  | none => []
-  | some a => f a
-
 theorem mem_through {x : Option α} {f : α → List β} {b : β} :
     b ∈ through x f ↔ ∃ a, x = some a ∧ b ∈ f a := by
   cases x <;> simp [through]
-
-def atSite (s : Site) (xs : List α) := xs.map (s, ·)
 
 theorem mem_atSite {s t : Site} {xs : List α} {a : α} :
     (s, a) ∈ atSite t xs ↔ s = t ∧ a ∈ xs := by
   simp [atSite, eq_comm]
   exact and_comm
-
-/-- Keep all matching indices, including in headers with repeated names. -/
-def positions (xs : List α) (f : Nat → α → List β) : List β :=
-  (List.range xs.length).flatMap fun i => through xs[i]? (f i)
 
 theorem mem_positions {xs : List α} {f : Nat → α → List β} {b : β} :
     b ∈ positions xs f ↔ ∃ i : Nat, ∃ x, xs[i]? = some x ∧ b ∈ f i x := by
@@ -51,9 +40,6 @@ theorem mem_positions {xs : List α} {f : Nat → α → List β} {b : β} :
     exact ⟨i, h⟩
   · rintro ⟨i, x, hx, h⟩
     exact ⟨i, (List.getElem?_eq_some_iff.mp hx).1, x, hx, h⟩
-
-def binders (sc : NameScope) (name : String) : List Argument :=
-  positions (fnBinders sc) fun k n => if n = name then [.fnParam k] else []
 
 theorem mem_binders {sc : NameScope} {name : String} {a : Argument} :
     a ∈ binders sc name ↔ ∃ k : Nat, (fnBinders sc)[k]? = some name ∧ a = .fnParam k := by
@@ -67,60 +53,7 @@ theorem mem_binders {sc : NameScope} {name : String} {a : Argument} :
   · rintro ⟨k, hk, rfl⟩
     exact ⟨k, name, hk, by simp⟩
 
-def callee (sc : NameScope) (pt : Point) (c : CallW) :=
-  let cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)
-  (Id.run ((resolveCallee cx pt c).run {})).1
-
 variable (read : FullReader)
-
-def targets (sc : NameScope) (i : Nat) (c : CallW) : List Argument :=
-  match callee sc (some i) c with
-  | some (.formal g) => binders sc g.name
-  | some (.member r iface name) =>
-    match memberApp sc r c with
-    | .ok (gi, _) =>
-      positions iface.members fun j mem =>
-        if mem.name = name then binders sc s!"#{gi}.{j} {mem.name}" else []
-    | .error _ => []
-  | some (.source m _ d) =>
-    through (read sc (some i) c.site c.targs) fun xs => [.function (.decl m d.name) xs]
-  | some (.prelude n) =>
-    if sc.l3.exchange n = true ∨ sc.l3.opKind n = none then
-      through (read sc (some i) c.site c.targs) fun xs => [.function (.prel n) xs]
-    else []
-  | _ => []
-
-def calls (sc : NameScope) : List (Site × Argument) :=
-  sc.d.writtenCalls.flatMap fun ic => atSite ic.2.site (targets read sc ic.1 ic.2)
-
-def items (sc : NameScope) (pt : Point) (s : Site) (w : TyW) : List Argument :=
-  through (read sc pt s [referentBody sc pt s w]) id
-
-def written (sc : NameScope) : List (Site × Argument) :=
-  let ws := expansionItems sc.d ++ sc.d.entries.map fun e => (none, entryItem e, e.site)
-  ws.flatMap fun x => atSite x.2.2 (items read sc x.1 x.2.2 x.2.1)
-
-def members (sc : NameScope) : List Argument :=
-  positions sc.d.header.generics fun gi g =>
-    through (groupScope sc g) fun pair =>
-      pair.2.d.members.flatMap fun mem =>
-        (signatureTypes mem.sig).flatMap fun w =>
-          (items read pair.2 none mem.site w).filterMap (substitute (forwards sc gi g))
-
-def constructionSites (sc : NameScope) : List (Point × CallW) :=
-  sc.d.writtenCalls.map (fun x => (some x.1, x.2)) ++ sc.d.initializerCalls.map (none, ·)
-
-def constructs (sc : NameScope) (pt : Point) (c : CallW) : List Argument :=
-  match callee sc pt c with
-  | some (.construct d _) => through (read sc pt c.site c.bare) fun xs => [.nominal d xs]
-  | _ => []
-
-def constructions (sc : NameScope) : List (Site × Argument) :=
-  (constructionSites sc).flatMap fun x => atSite x.2.site (constructs read sc x.1 x.2)
-
-def uses (sc : NameScope) : List (Site × Argument) :=
-  calls read sc ++ (atSite sc.d.site (members read sc) ++
-    (written read sc ++ constructions read sc))
 
 section Uses
 variable {read : FullReader} (hr : ReadsArguments read)
@@ -181,13 +114,13 @@ theorem mem_written : (s, a) ∈ written read sc ↔
     · exact .inr ⟨e, he, rfl, rfl, rfl⟩
 
 theorem mem_members : (s, a) ∈ atSite sc.d.site (members read sc) ↔ MemberUse sc s a := by
-  simp only [mem_atSite, members, mem_positions, mem_through, existsPair,
+  simp only [mem_atSite, members, renamed_eq, memberInputs, mem_positions, mem_through, existsPair,
     List.mem_flatMap, List.mem_filterMap, mem_items hr, MemberUse]
   constructor
-  · rintro ⟨hs, gi, g, hg, r, isc, hi, m, hm, w, hw, b, hb, eq⟩
+  · rintro ⟨hs, gi, g, hg, r, isc, hi, b, ⟨m, hm, w, hw, hb⟩, eq⟩
     exact ⟨hs, gi, g, hg, r, isc, hi, m, hm, w, b, hw, hb, eq⟩
   · rintro ⟨hs, gi, g, hg, r, isc, hi, m, hm, w, b, hw, hb, eq⟩
-    exact ⟨hs, gi, g, hg, r, isc, hi, m, hm, w, hw, b, hb, eq⟩
+    exact ⟨hs, gi, g, hg, r, isc, hi, b, ⟨m, hm, w, hw, hb⟩, eq⟩
 
 theorem mem_constructs {pt : Point} {c : CallW} :
     a ∈ constructs read sc pt c ↔ ∃ d xs,

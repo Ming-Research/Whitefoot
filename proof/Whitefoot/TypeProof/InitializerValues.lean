@@ -99,7 +99,8 @@ private theorem item_value {cp : ConstProgram} {c : ConstItem}
     split at accept <;> first | contradiction | assumption
   exact bad (missing_value clean member absent)
 
-private theorem const_accept (checks : ModuleReports pr l3 p m) :
+/-- An accepted module's CONST-2 judgment accepts its const program. -/
+theorem const_accept (checks : ModuleReports pr l3 p m) :
     let inv := Inventory.ofProgram pr l3 p
     ∃ writes, judgeConst2 inv (constProgramOf pr l3 p inv m writes) = .accept := by
   have h := checks.staged
@@ -200,7 +201,7 @@ private theorem evaluated {v : CValue} (checks : ModuleReports pr l3 p m)
   have seed : Missing d.name cp.visible := by
     simp only [cp, constProgramOf, constProgramWith]
     exact foreign_keys (m := m) _ ok _ (interfaceConstEnv pr l3 p
-      (Inventory.ofProgram pr l3 p) (p.records.length + 1))
+      (Inventory.ofProgram pr l3 p) (interfaceDepth p))
   obtain ⟨spell, items⟩ : ∃ spell : ConstItem → String → String,
       cp.items = (((Modules.inventory p m).filter (·.2.kind == .constDecl)).filterMap
         (readItem pr l3 p m)).map fun a => { a with value := a.value.renameIdents (spell a) } := by
@@ -406,6 +407,18 @@ private theorem read_value (sc : NameScope) (inv : Inventory) (c : CallW) (fuel 
               split at shape <;> first | contradiction | exact shape
           · rintro _ _ ⟨fs,mem⟩
             exact .inl ⟨fs,(List.mem_cons.mp mem).resolve_left (by intro e; contradiction)⟩
+
+/-- A stream of one complete `cvalue` reads as one value, with no token
+left after it. -/
+theorem cvalue_read {ts : List CVTok} (vals : values 1 ts = true) :
+    ∃ v, cvalueOf sc ts (ts.length + 1) = some (v, []) := by
+  obtain ⟨v,rest,read,tail,_,_⟩ := read_value sc ⟨[]⟩ default (ts.length + 1) 0 ts vals (Nat.le_succ _)
+  have empty : rest = [] := by
+    first
+      | (simpa [values] using tail)
+      | (rw [values] at tail; exact List.isEmpty_iff.mp tail)
+  subst empty
+  exact ⟨v,read⟩
 
 theorem initializer_value {c : CallW} (checks : ModuleReports pr l3 p m)
     (once : Modules.InventoryOnce p m) (mem : (f,d) ∈ moduleDecls p m)

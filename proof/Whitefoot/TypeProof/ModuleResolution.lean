@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.PartTypes
+import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.Sources
 
 /-! # Name resolution from source module verdicts (L3, piece 11, part 4c)
@@ -16,7 +17,7 @@ variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m n : ModId} {f : 
 
 /-! ## Qualified paths -/
 
-private theorem path_eq {u : Modules.UseKind} {dom : Domain}
+theorem path_eq {u : Modules.UseKind} {dom : Domain}
     (h : (u == .path dom q) = true) : u = .path dom q := by
   cases u with
   | path md a =>
@@ -61,9 +62,11 @@ theorem proper (h : pathShape q = true) : Proper q := by
   intro miss eq
   simp [pathShape, eq, miss] at h
 
-private theorem callable_proper (h : callablePath q = true) : Proper (q.memberQualifier?.getD q) := by
+private theorem callable_proper {n : Nat} (h : callablePath q n = true) : Proper (q.memberQualifier?.getD q) := by
   cases e : q.memberQualifier? with
-  | none => exact proper (by simpa [callablePath, e] using h)
+  | none =>
+    simp only [callablePath, e, Bool.and_eq_true] at h
+    exact proper h.1
   | some group =>
     simp only [callablePath, e, Option.getD_some, Bool.and_eq_true, typePath] at h ⊢
     exact proper h.1.1
@@ -115,41 +118,25 @@ private def SoundToken : WTok → Prop
 
 private def Sound (w : TyW) : Prop := ∀ t ∈ w, SoundToken t
 
-private theorem args_sound {w : TyW} {k : Nat} (h : arguments k w = true) : Sound w := by
-  induction w generalizing k with
-  | nil => simp [Sound]
-  | cons t w ih =>
-    cases k with
-    | zero => simp [arguments] at h
-    | succ n =>
-      rw [Sound, List.forall_mem_cons]
-      cases t <;> simp only [arguments, Bool.and_eq_true, SoundToken] at h ⊢
-      · exact ⟨trivial, ih h.2⟩
-      · exact ⟨proper (Bool.and_eq_true_iff.mp h.1).1, ih h.2⟩
-      · exact ⟨trivial, ih h.2⟩
-      · exact ⟨callable_proper h.1, ih h.2⟩
-      · contradiction
+private theorem source_sound {w : TyW} (h : ∀ t ∈ w, SourceToken t) : Sound w := by
+  intro t mem
+  have ok := h t mem
+  cases t with
+  | name a k =>
+    have path : typePath a = true := ok
+    exact proper (Bool.and_eq_true_iff.mp path).1
+  | fnArg a k n => exact callable_proper ok
+  | prim | const | run => exact True.intro
 
-private theorem type_sound {w : TyW} (h : typeTokens w = true) : Sound w := by
-  cases w with
-  | nil => contradiction
-  | cons t w =>
-    cases t <;> simp only [typeTokens, Bool.and_eq_true, List.isEmpty_iff] at h <;> try contradiction
-    · simp [h.2, Sound, SoundToken]
-    · exact List.forall_mem_cons.mpr ⟨proper (Bool.and_eq_true_iff.mp h.1).1, args_sound h.2⟩
+private theorem args_sound {w : TyW} {k : Nat} (h : arguments k w = true) : Sound w :=
+  source_sound (arguments_tokens h)
+
+private theorem type_sound {w : TyW} (h : typeTokens w = true) : Sound w :=
+  source_sound (typeTokens_tokens h)
 
 private theorem signature_sound {ps rs : List Modules.Param} (h : signature ps rs = true)
-    {a : Modules.Param} (mem : a ∈ ps ++ rs) : Sound a.ty := by
-  obtain ⟨pars, results⟩ := Bool.and_eq_true_iff.mp h
-  rcases List.mem_append.mp mem with hp | hr
-  · have good := List.all_eq_true.mp pars a hp
-    unfold parameter at good
-    split at good
-    · rename_i tail eq
-      rw [eq]
-      exact List.forall_mem_cons.mpr ⟨trivial, type_sound (Bool.and_eq_true_iff.mp good).2⟩
-    · exact type_sound (Bool.and_eq_true_iff.mp good).2
-  · exact type_sound (Bool.and_eq_true_iff.mp (List.all_eq_true.mp results a hr)).2
+    {a : Modules.Param} (mem : a ∈ ps ++ rs) : Sound a.ty :=
+  source_sound (signature_tokens h mem)
 
 theorem formal_ok {g : Modules.Generic} {sig : Modules.FnSigW}
     (h : genericParam g = true) (e : g.fnSig = some sig) :
@@ -302,7 +289,7 @@ private theorem raw_token {x : Point} {y : Site} {k a : Nat} {rest : TyW} {w : T
       exact .inl rfl
     · exact .inr (ih later)
 
-private theorem raw_origin {k a : Nat} {rest : TyW}
+theorem raw_origin {k a : Nat} {rest : TyW}
     (h : (pt,s,q,k,a,rest) ∈ rawTokens d) :
     ∃ pt' w s', (pt',w,s') ∈ rawItems d ∧ WTok.fnArg q k a ∈ w := by
   obtain ⟨⟨_, _, _, _, _, _, _⟩, mem, eq⟩ := List.mem_map.mp h
@@ -458,32 +445,47 @@ private theorem from_root {root j k : Nat} {w : TyW}
       simp only [rawItems, nonInitializerItems, List.mem_append]
       exact .inl (.inl (.inr (List.mem_flatMap.mpr ⟨e,he,List.mem_map.mpr ⟨x,hx,rfl⟩⟩)))
 
+/-- A type name at a root position other than an application's own head
+never misses as an inaccessible qualified path, whatever it names. -/
+theorem root_type_names (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
+    (hd : shape d = true) (hp : paths f (p.view f) d = true)
+    {root j : Nat} {point : Point} {w : TyW} {site : Site} {a : Modules.Path} {k : Nat}
+    (hw : d.constRoots[root]? = some (point, w, site)) (ht : w[j]? = some (WTok.name a k))
+    (pos : j ≠ 0 ∨ d.isTypeRoot root = true) :
+    lookup (NameScope.of pr l3 p m f d) (typeNameUse a point site) ≠ .error .qualified := by
+  simp only [paths, Bool.and_eq_true, and_assoc] at hp
+  obtain ⟨raw, bound, _⟩ := hp
+  have fmt := hd
+  simp only [shape, Bool.and_eq_true, and_assoc] at fmt
+  apply noMiss (dom := .typeName) checks hf _ _ rfl
+  · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
+    · exact raw_sound hd hy _ mem
+    · have ok := fmt.2.2.2.2.2.2.1
+      simp only [hb, Option.all_some, Bool.and_eq_true] at ok
+      exact proper (Bool.and_eq_true_iff.mp ok.1).1
+  · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
+    · have tok := List.all_eq_true.mp raw _ hy
+      have role := List.all_eq_true.mp (show tokensCovered f (p.view f) ys = true from tok) _ mem
+      exact List.all_eq_true.mp (show roleCovered f (p.view f) (typeNameUse a none default) = true
+        from role) .typeName List.mem_cons_self
+    · rw [hb] at bound
+      exact List.all_eq_true.mp (show roleCovered f (p.view f) (groupUse a none default) = true
+        from bound) .typeName List.mem_cons_self
+
 /-- Coverage is independent of the site used in the lookup. -/
 private theorem argument_paths (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
     (hd : shape d = true) (hp : paths f (p.view f) d = true)
     (binding : ∀ a xs, d.bindsTo = some (a,xs) →
       ∃ dst, BindingTarget (NameScope.of pr l3 p m f d) a dst) :
     ArgumentNamesResolved (NameScope.of pr l3 p m f d) := by
+  have covered := hp
   simp only [paths, Bool.and_eq_true, and_assoc] at hp
-  obtain ⟨raw, bound, entries, _⟩ := hp
+  obtain ⟨raw, _, entries, _⟩ := hp
   have fmt := hd
   simp only [shape, Bool.and_eq_true, and_assoc] at fmt
   refine ⟨binding, ?_, ?_, ?_⟩
   · intro i j point w site a k hw ht pos _
-    apply noMiss (dom := .typeName) checks hf _ _ rfl
-    · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
-      · exact raw_sound hd hy _ mem
-      · have ok := fmt.2.2.2.2.2.2.1
-        simp only [hb, Option.all_some, Bool.and_eq_true] at ok
-        exact proper (Bool.and_eq_true_iff.mp ok.1).1
-    · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
-      · have tok := List.all_eq_true.mp raw _ hy
-        have role := List.all_eq_true.mp (show tokensCovered f (p.view f) ys = true from tok) _ mem
-        exact List.all_eq_true.mp (show roleCovered f (p.view f) (typeNameUse a none default) = true
-          from role) .typeName List.mem_cons_self
-      · rw [hb] at bound
-        exact List.all_eq_true.mp (show roleCovered f (p.view f) (groupUse a none default) = true
-          from bound) .typeName List.mem_cons_self
+    exact root_type_names checks hf hd covered hw ht pos
   · intro point site a k qual rest ht
     obtain ⟨x,w,z,hw,mem⟩ := raw_origin (d := d) ht
     have tok := List.all_eq_true.mp raw _ hw
@@ -507,25 +509,39 @@ private theorem binding_clean (h : DeclarationReports sc) : bindingFaults sc sc.
 
 /-! ## Binding targets -/
 
-private def Located (p : Modules.Program) (r : DeclRef) (a : DeclView) : Prop :=
-  ∃ n f, r = .decl n a.name ∧ f ∈ p.recordsOf n ∧ a ∈ (p.view f).decls
+-- Separate what lookup establishes from the reason an imported
+-- interface is present. Expansion has unit formation and each recorded
+-- path, whereas the module verdict also has SourceFormat.interfaces.
+/-- A reference from record `f` of module `m` names a declaration the
+record sees in its own module, or one of the interface record of a
+registered module `m` may name. -/
+def Located (p : Modules.Program) (m : ModId) (f : FileId) (r : DeclRef) (a : DeclView) : Prop :=
+  ∃ n, r = .decl n a.name ∧
+    ((n = m ∧ a ∈ Modules.visibleDecls p m f) ∨
+      (p.isRegistered n = true ∧ p.mayName m n = true ∧ n ≠ m ∧ a ∈ (p.view n.interfaceFile).decls))
 
-private theorem visible_located {name : String} (hf : f ∈ p.recordsOf m)
-    (mem : d ∈ Modules.visibleDecls p m f) (eq : d.name = name) :
-    Located p (.decl m name) d := by
+/-- What a record sees in its own module is declared in one of the
+module's records. -/
+theorem visible_record (hf : f ∈ p.recordsOf m) (mem : d ∈ Modules.visibleDecls p m f) :
+    ∃ g ∈ p.recordsOf m, d ∈ (p.view g).decls := by
   unfold Modules.visibleDecls at mem
   split at mem
-  · exact ⟨m, f, by rw [eq], hf, mem⟩
+  · exact ⟨f, hf, mem⟩
   · obtain ⟨⟨g,a⟩, ha, rfl⟩ := List.mem_map.mp mem
     obtain ⟨k,hk,decl⟩ := List.mem_flatMap.mp (List.mem_filter.mp ha).1
     obtain ⟨b,hb,e⟩ := List.mem_map.mp decl
     cases e
-    exact ⟨m,g,by rw [eq],hk,hb⟩
+    exact ⟨g, hk, hb⟩
+
+private theorem visible_located {name : String}
+    (mem : d ∈ Modules.visibleDecls p m f) (eq : d.name = name) :
+    Located p m f (.decl m name) d :=
+  ⟨m, by rw [eq], .inl ⟨rfl, mem⟩⟩
 
 private theorem lookup_located {name : String} {dom : Domain}
-    (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
-    (reg : p.isRegistered n = true) (h : Modules.lookupIn p m f n name dom = some d) :
-    Located p (.decl n name) d := by
+    (reg : p.isRegistered n = true) (allowed : p.mayName m n = true)
+    (h : Modules.lookupIn p m f n name dom = some d) :
+    Located p m f (.decl n name) d := by
   simp only [Modules.lookupIn] at h
   have test := List.find?_some h
   have eq := eq_of_beq (Bool.and_eq_true_iff.mp test).1
@@ -534,14 +550,9 @@ private theorem lookup_located {name : String} {dom : Domain}
   · rename_i he
     have hn : n = m := eq_of_beq he
     subst n
-    exact visible_located hf mem eq
-  · have file := src.interfaces n
-    have present : (p.view n.interfaceFile).decls.isEmpty = false := by
-      cases e : (p.view n.interfaceFile).decls with
-      | nil => rw [e] at mem; contradiction
-      | cons => rfl
-    simp [interfaceRecorded, reg, present] at file
-    exact ⟨n,n.interfaceFile,by rw [eq],file,mem⟩
+    exact visible_located mem eq
+  · rename_i ne
+    exact ⟨n, by rw [eq], .inr ⟨reg, allowed, fun e => ne (by rw [e]; simp), mem⟩⟩
 
 private theorem item_registered {a : Modules.AliasView}
     (home : Modules.aliasHome p m a = some (n, .item)) : p.isRegistered n = true := by
@@ -559,42 +570,44 @@ private theorem item_registered {a : Modules.AliasView}
   split at variant <;> cases variant
 
 private theorem alias_located {a : Modules.AliasView} {r : DeclRef}
-    (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
-    (h : Modules.aliasTarget p m f a = .target (.decl r d)) : Located p r d := by
-  have found : ∀ n name ds, p.isRegistered n = true →
-      Modules.aliasDecl p m f n name ds = some d → Located p (.decl n name) d := by
-    intro n name ds reg hit
+    (h : Modules.aliasTarget p m f a = .target (.decl r d)) : Located p m f r d := by
+  have found : ∀ n name ds, p.isRegistered n = true → ¬(!p.mayName m n) = true →
+      Modules.aliasDecl p m f n name ds = some d → Located p m f (.decl n name) d := by
+    intro n name ds reg allowed hit
     obtain ⟨dom, _, ok⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some hit)
-    exact lookup_located src hf reg ok
+    exact lookup_located reg (by simpa using allowed) ok
   simp only [Modules.aliasTarget] at h
   repeat' split at h
   all_goals cases h
-  all_goals refine found _ _ _ (item_registered (m := m) (a := a) ?_) (by assumption)
+  all_goals refine found _ _ _ (item_registered (m := m) (a := a) ?_) (by assumption) (by assumption)
   all_goals assumption
 
-private theorem name_located {name : String} {r : DeclRef}
-    (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
-    (h : Modules.resolveName pr p m f .typeName name = some (.decl r d)) : Located p r d := by
+/-- A name alone resolves, in any domain, to a declaration its reference
+names that is `Located`. -/
+theorem name_located {name : String} {r : DeclRef} {dom : Domain}
+    (h : Modules.resolveName pr p m f dom name = some (.decl r d)) : Located p m f r d := by
   unfold Modules.resolveName at h
   split at h
   · split at h
     · rename_i t ht
       split at h <;> cases h
-      exact alias_located src hf ht
+      exact alias_located ht
     · contradiction
   · split at h
     · rename_i a ha
       cases h
       have test := List.find?_some ha
-      exact visible_located hf (List.mem_of_find?_eq_some ha)
+      exact visible_located (List.mem_of_find?_eq_some ha)
         (eq_of_beq (Bool.and_eq_true_iff.mp test).1)
     · split at h <;> cases h
 
-private theorem path_located {r : DeclRef} (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
-    (h : Modules.resolvePath pr p m f .typeName q = some (.decl r d)) : Located p r d := by
+/-- A qualified path resolves, in any domain, to a declaration its
+reference names that is `Located`. -/
+theorem path_located {r : DeclRef} {dom : Domain}
+    (h : Modules.resolvePath pr p m f dom q = some (.decl r d)) : Located p m f r d := by
   unfold Modules.resolvePath at h
   split at h
-  · exact name_located src hf h
+  · exact name_located h
   · split at h <;> try contradiction
     rename_i dest destEq
     split at h <;> try contradiction
@@ -605,22 +618,27 @@ private theorem path_located {r : DeclRef} (src : SourceFormat p) (hf : f ∈ p.
       repeat' split at destEq
       all_goals cases destEq
       all_goals assumption
-    exact lookup_located src hf reg ha
+    exact lookup_located reg (by assumption) ha
 
-private theorem resolved_located {r : DeclRef} {a : DeclView}
-    (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
+theorem resolved_located {r : DeclRef} {a : DeclView}
     (hit : PartTypes.resolved (NameScope.of pr l3 p m f d) q = some (.decl r a)) :
-    Located p r a := by
+    Located p m f r a := by
   simp only [PartTypes.resolved, NameScope.of] at hit
   split at hit
-  · exact name_located src hf hit
-  · exact path_located src hf hit
+  · exact name_located hit
+  · exact path_located hit
 
-private theorem declared_scope {r : DeclRef} {a : DeclView}
-    (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
+theorem resolved_scope {r : DeclRef} {a : DeclView}
+    (present : ∀ n, r = .decl n a.name → p.isRegistered n = true → p.mayName m n = true →
+      n ≠ m → a ∈ (p.view n.interfaceFile).decls → n.interfaceFile ∈ p.recordsOf n)
+    (hf : f ∈ p.recordsOf m)
     (hit : PartTypes.resolved (NameScope.of pr l3 p m f d) q = some (.decl r a)) :
-    ∃ dst, scopeOf (NameScope.of pr l3 p m f d) r a = some dst := by
-  obtain ⟨n, g, rfl, hg, hb⟩ := resolved_located src hf hit
+    ∃ dst, scopeOf (NameScope.of pr l3 p m f d) r a = some dst ∧ r = .decl dst.m a.name := by
+  obtain ⟨n, rfl, loc⟩ := resolved_located hit
+  obtain ⟨g, hg, hb⟩ : ∃ g ∈ p.recordsOf n, a ∈ (p.view g).decls := by
+    rcases loc with ⟨rfl, seen⟩ | ⟨reg, allowed, ne, mem⟩
+    · exact visible_record hf seen
+    · exact ⟨_, present n rfl reg allowed ne mem, mem⟩
   simp only [scopeOf, NameScope.of, declSource]
   cases he : (p.recordsOf n).find? (fun k => (p.view k).decls.any (fun b => b.name == a.name && decide (b = a))) with
   | none =>
@@ -628,7 +646,23 @@ private theorem declared_scope {r : DeclRef} {a : DeclView}
       List.any_eq_true.mpr ⟨a,hb,by simp⟩
     have no := List.find?_eq_none.mp he g hg
     simp [yes] at no
-  | some k => exact ⟨_,rfl⟩
+  | some k => exact ⟨_,rfl,rfl⟩
+
+private theorem declared_scope {r : DeclRef} {a : DeclView}
+    (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
+    (hit : PartTypes.resolved (NameScope.of pr l3 p m f d) q = some (.decl r a)) :
+    ∃ dst, scopeOf (NameScope.of pr l3 p m f d) r a = some dst := by
+  have present (n : ModId) (_ : r = .decl n a.name) (reg : p.isRegistered n = true)
+      (_ : p.mayName m n = true) (_ : n ≠ m) (mem : a ∈ (p.view n.interfaceFile).decls) :
+      n.interfaceFile ∈ p.recordsOf n := by
+    have file := src.interfaces n
+    have nonempty : (p.view n.interfaceFile).decls.isEmpty = false := by
+      cases e : (p.view n.interfaceFile).decls with
+      | nil => rw [e] at mem; contradiction
+      | cons => rfl
+    simpa [interfaceRecorded, reg, nonempty] using file
+  obtain ⟨dst, scope, _⟩ := resolved_scope present hf hit
+  exact ⟨dst, scope⟩
 
 private theorem local_class {u : NameUse} {l : LocalDecl}
     (found : lookup sc u = .ok (.local l)) (dom : u.domain = .nominal) :
@@ -679,10 +713,6 @@ private theorem prelude_classes {name : String} {c : DeclClass}
     subst c
     simp [DeclClass.domain] at dom
 
-private def bindUse (q : Modules.Path) (s : Site) : NameUse :=
-  { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-    rule := "FN-3", cond := 1, point := none, site := s }
-
 private theorem binding_lookup (h : bindingFaults sc sc.d = []) {xs : List TyW}
     (b : sc.d.bindsTo = some (q,xs)) (site : s = (sc.d.sitesAt 0 0 sc.d.site).argument)
     (ok : lookup sc (bindUse q s) ≠ .error .qualified) :
@@ -691,7 +721,6 @@ private theorem binding_lookup (h : bindingFaults sc sc.d = []) {xs : List TyW}
   | ok x => exact ⟨x,rfl⟩
   | error miss =>
     subst s
-    unfold bindUse at e
     simp only [bindingFaults, b, e] at h
     cases miss <;> first | contradiction | exact (ok e).elim
 
@@ -713,39 +742,66 @@ private theorem as_interface {x : Found}
     | prelude => exact (prelude_classes kind rfl).elim
     | _ => simp [targetClasses] at kind
 
-private theorem interface_group {r : DeclRef} {a : DeclView}
+theorem interface_lookups {r : DeclRef} {a : DeclView}
     (resolved : PartTypes.resolved sc q = some (.decl r a)) (kind : a.kind = .interface)
     (locals : sc.locals = localsOf sc.d) :
-    groupTarget sc none s q = some (.iface r a) := by
-  have localFree : ∀ pred : LocalDecl → Bool,
+    groupTarget sc none s q = some (.iface r a) ∧
+    lookup sc (bindUse q s) = .ok (.target (.decl r a) .interface) := by
+  have localFree : ∀ (cs : List DeclClass), (cs = [.interface, .binding] ∨ cs = [.interface]) →
+      ∀ pred : LocalDecl → Bool,
       (((sc.locals.filter pred).map Found.local).filter
-        (fun x => [DeclClass.interface, .binding].contains x.cls)) = [] := by
-    intro pred
+        (fun x => cs.contains x.cls)) = [] := by
+    intro cs allowed pred
     apply List.filter_eq_nil_iff.mpr
     intro x hx
     obtain ⟨l,hl,rfl⟩ := List.mem_map.mp hx
     have h := (List.mem_filter.mp hl).1
     rw [locals] at h
     have hn := local_classes h
-    simp [Found.cls, hn.1, hn.2]
-  have look : lookup sc (groupUse q none s) = .ok (.target (.decl r a) .interface) := by
+    rcases allowed with rfl | rfl <;> simp [Found.cls, hn.1, hn.2]
+  have look : lookup sc (groupUse q none s) = .ok (.target (.decl r a) .interface) ∧
+      lookup sc (bindUse q s) = .ok (.target (.decl r a) .interface) := by
     cases hs : q.single? with
     | none =>
       simp only [PartTypes.resolved, hs] at resolved
-      simp only [lookup, groupUse, hs, NameDomain.moduleDomains, List.filterMap_cons,
+      simp only [lookup, groupUse, bindUse, hs, NameDomain.moduleDomains, List.filterMap_cons,
         List.filterMap_nil, resolved, List.flatMap_cons, List.flatMap_nil, List.append_nil,
         targetClasses, kind, kindClasses]
-      rfl
+      exact ⟨rfl,rfl⟩
     | some name =>
       simp only [PartTypes.resolved, hs] at resolved
-      simp only [lookup, groupUse, hs, show (NameDomain.nominal == .label) = false by rfl,
-        Bool.false_eq_true, ↓reduceIte, NameScope.candidates, List.filter_append, localFree,
+      simp only [lookup, groupUse, bindUse, hs, show (NameDomain.nominal == .label) = false by rfl,
+        Bool.false_eq_true, ↓reduceIte, NameScope.candidates, List.filter_append,
+        localFree _ (.inl rfl), localFree _ (.inr rfl),
         List.nil_append, moduleCandidates, NameDomain.moduleDomains, List.filterMap_cons,
         List.filterMap_nil, resolved, List.flatMap_cons, List.flatMap_nil, List.append_nil,
         targetClasses, kind, kindClasses]
-      rfl
-  simp only [groupTarget, look, kind]
+      exact ⟨rfl,rfl⟩
+  refine ⟨?_, look.2⟩
+  simp only [groupTarget, look.1, kind]
   rfl
+
+/-- Once a group lookup selects an interface, restricting the role to
+interfaces keeps that very declaration. -/
+theorem binding_interface {r : DeclRef} {a : DeclView}
+    (locals : sc.locals = localsOf sc.d)
+    (group : groupTarget sc none s q = some (.iface r a)) :
+    lookup sc (bindUse q s) = .ok (.target (.decl r a) .interface) := by
+  unfold groupTarget at group
+  split at group
+  next ref decl cls found =>
+    split at group
+    · cases group
+    split at group
+    next kind =>
+      have eq : decl.kind = .interface := by
+        cases k : decl.kind <;> first | rfl | (rw [k] at kind; contradiction)
+      have selected := (interface_lookups (s := s) (q := q)
+        (PartTypes.target_source rfl found).1 eq locals).2
+      cases group
+      exact selected
+    · contradiction
+  · contradiction
 
 theorem names (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
     (mem : (f,d) ∈ moduleDecls p m) :
@@ -775,7 +831,7 @@ theorem names (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
     (s := site) rfl (noMiss (u := bindUse path site) checks hg good cov rfl)
   obtain ⟨r,i,res,kind⟩ := as_interface hx
   obtain ⟨dst,scope⟩ := declared_scope src hg res
-  exact ⟨dst,r,i,interface_group res kind rfl,scope⟩
+  exact ⟨dst,r,i,(interface_lookups res kind rfl).1,scope⟩
 
 /-! ## Constructor lookups -/
 

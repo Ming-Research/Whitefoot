@@ -15,7 +15,7 @@ definedness obligation exists. The identifier collisions with the newly
 reserved word are all those the active corpus scan found, not only the one in
 the cancellation program.
 
-The status board, the approval logs (`spec/log.md`, `design/log.md`) and
+The status board, the approval logs (`spec/log.md`, `archive/design-log.md`) and
 `design/skill` are untouched by this work. Specification and design approval
 remain the owner's.
 

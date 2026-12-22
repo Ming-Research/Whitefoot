@@ -435,32 +435,39 @@ theorem ov_get_deep {st : Store} {q : Place} (hq : q.path ≠ []) {h : Held} (hg
           simp [hv] at hg
           exact ⟨w, by subst hg; rfl⟩
 
-theorem ov_get_below {st : Store} {q : Place} {v : Owned} (hg : st.get? q = some (.owned v)) (i : Nat) :
-    st.get? (q.below [i]) = (v.at? [i]).map Held.owned := by
-  obtain ⟨r, path⟩ := q
-  cases path with
+/-- The value below a held place, along a whole path. -/
+theorem ov_get_path {s : Store} {c : Place} {v : Owned} (hg : s.get? c = some (.owned v)) (p : Path) :
+    s.get? (c.below p) = (v.at? p).map Held.owned := by
+  obtain ⟨r, cp⟩ := c
+  cases cp with
   | nil =>
-    have hr : st.root? r = some (.owned v) := hg
-    simp [Place.below, Store.get?, hr]
-  | cons x rest =>
-    cases hr : st.root? r with
+    have hr : s.root? r = some (.owned v) := hg
+    cases p with
+    | nil => simpa [Place.below, Store.get?, Owned.at?] using hr
+    | cons i rest => simp [Place.below, Store.get?, hr]
+  | cons x xs =>
+    cases hr : s.root? r with
     | none => simp [Store.get?, hr] at hg
     | some hd =>
       cases hd with
-      | ref p => simp [Store.get?, hr] at hg
-      | range b es => simp [Store.get?, hr] at hg
-      | owned v₀ =>
-        have h₀ : v₀.at? (x :: rest) = some v := by
+      | ref _ => simp [Store.get?, hr] at hg
+      | range _ _ => simp [Store.get?, hr] at hg
+      | owned v0 =>
+        have h0 : v0.at? (x :: xs) = some v := by
           simp only [Store.get?, hr] at hg
-          cases hv : v₀.at? (x :: rest) with
+          cases hv : v0.at? (x :: xs) with
           | none => simp [hv] at hg
           | some w =>
             simp [hv] at hg
-            rw [hg]
-        have e : Place.below ⟨r, x :: rest⟩ [i] = ⟨r, x :: (rest ++ [i])⟩ := rfl
-        rw [e]
-        simp only [Store.get?, hr]
-        rw [show x :: (rest ++ [i]) = (x :: rest) ++ [i] from rfl, ov_at?_append, h₀] <;> rfl
+            simp [hg]
+        show s.get? ⟨r, (x :: xs) ++ p⟩ = _
+        simp only [List.cons_append, Store.get?, hr]
+        rw [← List.cons_append, ov_at?_append, h0]
+        rfl
+
+theorem ov_get_below {st : Store} {q : Place} {v : Owned} (hg : st.get? q = some (.owned v)) (i : Nat) :
+    st.get? (q.below [i]) = (v.at? [i]).map Held.owned :=
+  ov_get_path hg [i]
 
 theorem ov_desc_words {st : Store} {q : Place} {n hh c : Nat} (hd : descriptor st q = some (n, hh, c)) :
     wordAt st q Layout.len = some n ∧ wordAt st q Layout.cap = some c := by
@@ -856,29 +863,60 @@ theorem resolve_final_step (step : Sel → StepR Ty → Option Sel) (b : Body Ty
       cases x <;> simp [resolvePlaceWith, RPlace.extend, List.foldl_append]
       split <;> rfl
 
+omit [DecidableEq Ty] in
+theorem ovStep_rowStep (o : Option Sel) (s : RowStep) :
+    ovStep tc val st o (RowStep.toStepR s) = rowSel o s := by
+  cases o with
+  | none => rfl
+  | some sel => cases sel <;> cases s <;> rfl
+
+omit [DecidableEq Ty] in
+theorem fold_rowSteps (steps : List RowStep) (o : Option Sel) :
+    (steps.map RowStep.toStepR).foldl (ovStep tc val st) o = rowSels steps o := by
+  induction steps generalizing o with
+  | nil => rfl
+  | cons s ss ih =>
+    simp only [List.map_cons, List.foldl_cons, ovStep_rowStep]
+    exact ih _
+
+/-- A substituted row path selects what its steps select from what the
+argument's place selects. -/
+theorem concretize_subst (path : RowPath) (p : RPlace Ty) :
+    concretize tc val st act (path.subst p) = rowSels path.steps (concretize tc val st act p) :=
+  (ov_conc_append p.root p.steps (path.steps.map RowStep.toStepR)).trans (fold_rowSteps _ _)
+
+/-- A row path selects what its steps select from what its parameter's
+entry binding holds. -/
+theorem concretize_entry (path : RowPath) :
+    concretize tc val st act path.place =
+      rowSels path.steps ((st.root? (.binding act (entryName path.param))).bind Held.sel?) := by
+  rw [ov_conc_fold]
+  show (path.steps.map RowStep.toStepR).foldl (ovStep tc val st) (rootSel st act (.refParam path.param)) = _
+  rw [fold_rowSteps]
+  congr 1
+  simp only [rootSel]
+  cases st.root? (.binding act (entryName path.param)) with
+  | none => rfl
+  | some h => cases h <;> rfl
+
+theorem selPlaces_entry (path : RowPath) :
+    selPlaces tc val st act path.place =
+      heldRowPlaces path (st.root? (.binding act (entryName path.param))) := by
+  rw [selPlaces, concretize_entry]
+  rfl
+
+theorem selPlaces_subst (path : RowPath) (p : RPlace Ty) {v : Held}
+    (h : concretize tc val st act p = v.sel?) :
+    selPlaces tc val st act (path.subst p) = heldRowPlaces path (some v) := by
+  rw [selPlaces, concretize_subst, h]
+  rfl
+
 /-- A row path's selection reads the store only at its parameter's entry
 binding: each of its steps selects a part of one place. -/
 theorem row_path_selection_eq {st' : Store} (path : RowPath)
     (h : st.root? (.binding act (entryName path.param)) = st'.root? (.binding act (entryName path.param))) :
     concretize tc val st act path.place = concretize tc val st' act path.place := by
-  have hs : ∀ (o : Option Sel) (s : RowStep), ovStep tc val st o s.toStepR = ovStep tc val st' o s.toStepR := by
-    intro o s
-    cases o with
-    | none => rfl
-    | some sel => cases sel <;> cases s <;> rfl
-  have hf : ∀ (steps : List RowStep) (o : Option Sel),
-      (steps.map RowStep.toStepR).foldl (ovStep tc val st) o =
-        (steps.map RowStep.toStepR).foldl (ovStep tc val st') o := by
-    intro steps
-    induction steps with
-    | nil => intro o; rfl
-    | cons s ss ih => intro o; simp only [List.map_cons, List.foldl_cons, hs o s, ih]
-  have hr : rootSel st act (.refParam path.param) = rootSel st' act (.refParam path.param) := by
-    simp only [rootSel, h]
-  rw [ov_conc_fold, ov_conc_fold]
-  change (path.steps.map RowStep.toStepR).foldl (ovStep tc val st) (rootSel st act (.refParam path.param)) =
-    (path.steps.map RowStep.toStepR).foldl (ovStep tc val st') (rootSel st' act (.refParam path.param))
-  rw [hr, hf]
+  rw [concretize_entry, concretize_entry, h]
 
 theorem ov_isSlot_of_baseTy {Ty : Type} [DecidableEq Ty]
     {s : StepR Ty} {t : Ty} (h : s.baseTy? = some t) : s.isSlot = true := by

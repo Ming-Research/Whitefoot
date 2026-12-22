@@ -1,5 +1,5 @@
-import Whitefoot.Generics
-import Whitefoot.Judgments
+import Whitefoot.WrittenGraph
+import Whitefoot.LayoutReports
 
 /-!
 # Chapter 6's judgments on a program (part L3)
@@ -109,56 +109,6 @@ def instanceArgs (inv : Inventory) (nt : Nat) (tys : List TyRef) : Option (List 
   ((tys.take nt).mapM fun r => readWhole (Ty.ofTyRef inv 0 (r.length + 1) r)).bind fun σ =>
     ((tys.drop nt).mapM fun r => readWhole (CArg.ofTyRef 0 (r.length + 1) r)).map fun ρ => (σ, ρ)
 
-mutual
-/-- A type and every type argument in it, at any depth. -/
-def Ty.withArgs : Ty → List Ty
-  | .named d ts cs => .named d ts cs :: Ty.withArgsList ts
-  | .run p e => .run p e :: Ty.withArgs e
-  | t => [t]
-
-def Ty.withArgsList : List Ty → List Ty
-  | [] => []
-  | t :: ts => Ty.withArgs t ++ Ty.withArgsList ts
-end
-
-/-! ## TYPE-2's layout cycle at each declaration -/
-
-/-- The generic instance of a declaration, its own parameters as arguments. -/
-def ownInstance (id : DeclId) (decl : Decl) : Ty :=
-  .named id ((List.range decl.tparams.length).map Ty.param) ((List.range decl.cparams).map CArg.param)
-
--- spec TYPE-2 1a29939a3aa59b9c
--- spec TYPE-2 ca1c95463fdad46d
-/-- Condition 4 over a module's structs and enums: for each one on a layout
-cycle, the first field or payload field in source order on that cycle whose
-written type names a nominal type of the cycle, payload the cycle's
-nominal types in order. -/
-def layoutCycleFaults (inv : Inventory) (m : ModId) (decls : List DeclView) : List Rejection :=
-  Modules.dedup <| decls.filterMap fun d =>
-    if d.kind != .struct && d.kind != .enum then none
-    else
-      let id : DeclId := .program m d.name
-      match inv.find? id with
-      | none => none
-      | some decl =>
-        match decideLayoutCycle inv (ownInstance id decl) with
-        | none => none
-        | some cycle =>
-          let owners := (ownInstance id decl) :: cycle.map (·.1)
-          let names := owners.filterMap fun
-            | .named (.program _ n) _ _ => some n
-            | _ => none
-          let fields := (owners.zip (cycle.map (·.2))).filterMap fun (o, fld) =>
-            match o, fld with
-            | .named (.program _ n) _ _, some fname =>
-              (decls.find? (·.name == n)).bind fun od =>
-                (od.fields.find? (·.name == fname)).bind fun fv =>
-                  if fv.ty.any (fun | .name q _ => names.contains ((q.comps.getLast?).getD "") | _ => false) then some fv
-                  else none
-            | _, _ => none
-          let first := (fields.mergeSort fun a b => decide (a.site.start ≤ b.site.start)).head?
-          first.map fun fv => condRej "TYPE-2" 4 fv.site names
-
 /-! ## TYPE-9, MSR-1 and CONST-2 over the view -/
 
 -- spec TYPE-9 21ab60044be41602
@@ -258,7 +208,7 @@ def resultTemplates (cx : TCtx) (callee : Option CalleeIs) : List Ty :=
 /-- Follow a result's formal parameter, including through a nested type.
 The placement summary names each parameter together with its destination.
 A refusal already present in the template has no supplying actual. -/
-private def supplyingArgument (inv : Inventory) (args : List (Ty × Site))
+def supplyingArgument (inv : Inventory) (args : List (Ty × Site))
     (part u : Ty) (s : ValuePlace) : Option Site := do
   if let .param k := part then return (← args[k]?).2
   guard (!part.paramsIn.isEmpty)
@@ -271,7 +221,7 @@ private def supplyingArgument (inv : Inventory) (args : List (Ty × Site))
     guard ((placeSumAt inv actual dest).refused == some fault)
     return atSite
 
-private def resultSite (inv : Inventory) (site : Site) (args : List (Ty × Site))
+def resultSite (inv : Inventory) (site : Site) (args : List (Ty × Site))
     (template : Option Ty) (j : Nat) (u : Ty) (s : ValuePlace) : Type9At × Site :=
   let origin : Option Site := do
     let t ← template
@@ -285,7 +235,7 @@ private def resultSite (inv : Inventory) (site : Site) (args : List (Ty × Site)
 /-- Project the open result in the order in which typing adds locals.
 When one formal supplies the whole enum, all its payloads come from
 that same argument. Otherwise each arm selects its own named fields. -/
-private def bindingTemplates (inv : Inventory) (kind : StmtKind) (results : List Ty)
+def bindingTemplates (inv : Inventory) (kind : StmtKind) (results : List Ty)
     (count : Nat) : List Ty :=
   match kind, results with
   | .matchS .., [.param k] => List.replicate count (.param k)
@@ -332,7 +282,7 @@ def bindingSites (cx : TCtx) (i : Nat) (kind : StmtKind) (sub : Ty → Ty)
 
 /-- An assignment selects the place it stores into. A return supplies a
 result, and the other direct deliveries bind a value. -/
-private def moveDestination : StmtKind → ValuePlace
+def moveDestination : StmtKind → ValuePlace
   | .ret _ => .result
   | .assign p .. =>
     match p.steps.getLast? with
@@ -624,14 +574,22 @@ evaluation of the consts its interface record declares, their IDENTs looked
 up in that record, which sees no implementation record [MOD-3], and the
 consts of the modules it names taken from their interfaces in turn. A lookup
 into another module follows a row of the graph, whose dependencies are
-earlier rows [MOD-1], so the chain is shorter than the program's records,
-`depth`'s bound. -/
+earlier rows [MOD-1], so the chain visits distinct registered modules and
+a bundle's own module: `interfaceDepth` bounds it. -/
 def interfaceConstEnv (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : Inventory) :
     Nat → ModId → ConstEnv
   | 0, _ => []
   | depth + 1, n =>
     let cp := constProgramWith pr l3 p n (interfaceDecls p n) (interfaceConstEnv pr l3 p inv depth)
     evalConsts inv cp.visible cp.items
+
+/-- The depth of `interfaceConstEnv` for CONST-2: the rows of every graph
+and one more. It reads no source record, so a check given only a module's
+own records and the interfaces it may read takes the same depth as the
+whole program. It can be less than the number of records; only a graph
+that MOD-1 rejects can hold a chain it cuts. -/
+def interfaceDepth (p : Program) : Nat :=
+  (p.graphs.map fun g => g.2.rows.length).sum + 1
 
 /-- A module's const program for CONST-2: the consts of its inventory, other
 modules' consts taken from their interfaces alone, and the const items that
@@ -640,7 +598,7 @@ argument at a reference parameter whose row writes it, rooted at a const
 item, each with its site. -/
 def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : Inventory) (m : ModId)
     (written : List (String × Site)) : ConstProgram :=
-  { constProgramWith pr l3 p m (Modules.inventory p m) (interfaceConstEnv pr l3 p inv (p.records.length + 1)) with
+  { constProgramWith pr l3 p m (Modules.inventory p m) (interfaceConstEnv pr l3 p inv (interfaceDepth p)) with
     writes := written.map (·.1) }
 
 /-! ## The judgments of a module -/
@@ -655,7 +613,7 @@ def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
 
 /-- A signature locates each rejected form in the written token
 stream. Raw function arguments have their own pass, so skip their items. -/
-private def signatureType8Faults (sc : NameScope) (inv : Inventory) (root : Nat) (parent : Site)
+def signatureType8Faults (sc : NameScope) (inv : Inventory) (root : Nat) (parent : Site)
     (position : Option String) (w : TyW) : List Rejection :=
   match elabTy sc none parent w with
   | .error _ => []
@@ -685,14 +643,31 @@ where
 
 /-- Each raw function has a list in rawTokens order, even when nested.
 Accumulate each list and the other const type reports in reverse. -/
-private structure ConstType8 where
+structure ConstType8 where
   raw : Array (List Rejection) := #[]
   types : List Rejection := []
+
+/-- A fault belongs to the innermost active raw function, if any. -/
+def ConstType8.record (seen : ConstType8) (active : List (Nat × Nat × Site))
+    (fault : Option Rejection) : ConstType8 :=
+  match fault, active with
+  | none, _ => seen
+  | some r, [] => { seen with types := r :: seen.types }
+  | some r, (_, i, _) :: _ => { seen with raw := seen.raw.modify i (r :: ·) }
+
+/-- Only the outermost type has to consume the entire remaining stream. -/
+def constType8At (sc : NameScope) (inv : Inventory) (tok : Nat) (site : Site)
+    (w : TyW) : Option Rejection :=
+  match elabArgs sc none site false 1 w with
+  | .ok ([.ty t], tail) =>
+    if tok == 0 && !tail.isEmpty then none
+    else type8Fault inv (if tok == 0 then "const parameter" else "type argument") site t
+  | _ => none
 
 /-- A const parameter's children can survive a missing sibling or a
 projection that drops arguments. Read one prefix at each token, with
 the innermost raw function span as the fallback until its list ends. -/
-private def constType8Faults (sc : NameScope) (inv : Inventory) (root rawStart : Nat) (w : TyW)
+def constType8Faults (sc : NameScope) (inv : Inventory) (root rawStart : Nat) (w : TyW)
     (acc : ConstType8) : ConstType8 :=
   visit 0 [] acc w
 where
@@ -710,16 +685,7 @@ where
         visit (tok + 1) ((stop, i, site) :: active) { seen with raw := seen.raw.push [] } rest
       | _ =>
         let site := (sc.d.sitesAt root tok parent).argument
-        let fault := match elabArgs sc none site false 1 (head :: rest) with
-          | .ok ([.ty t], tail) =>
-            if tok == 0 && !tail.isEmpty then none
-            else type8Fault inv (if tok == 0 then "const parameter" else "type argument") site t
-          | _ => none
-        let next := match fault, active with
-          | none, _ => seen
-          | some r, [] => { seen with types := r :: seen.types }
-          | some r, (_, i, _) :: _ => { seen with raw := seen.raw.modify i (r :: ·) }
-        visit (tok + 1) active next rest
+        visit (tok + 1) active (seen.record active (constType8At sc inv tok site (head :: rest))) rest
 
 -- spec TYPE-8 acc21b2701511f6b
 -- spec TYPE-8 7a5b27870c590870
@@ -783,13 +749,18 @@ def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
   | .error miss => (missRejection use miss).map fun r => (Modules.Stage.resolution, r)
   | .ok found => do
     let xs ← (expandArgs sc pt site items).1
-    let (name, ps, runtime) := match namedTy found [] sc with
-      | .named id _ _ => (id.text, nominalParams sc q pt, hasRuntimeCapacity id)
-      | .run .. => (q.text, [XParam.ty "T" .none], false)
+    let (name, ks, runtime) := match namedTy found [] sc with
+      | .named id _ _ =>
+        -- The identity also fixes the header of a host type. An
+        -- incomplete inventory may have only the written declaration.
+        let ks := (L3.nominalHeader sc id).getD ((nominalParams sc q pt).map L3.kindOf)
+        (id.text, ks, hasRuntimeCapacity id)
+      | .run .. => (q.text, [L3.Kind.ty], false)
       | _ => (q.text, [], false)
-    if kindsAgree ps xs ||
-        (runtime && xs.map XArg.kindOf ++ [.const] == ps.map L3.kindOf) then none
-    else some (Modules.Stage.semantic, condRej "FN-2" 1 site [name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
+    let actual := xs.map XArg.kindOf
+    if actual == ks || (actual ++ [.const] == ks && runtime) then none
+    else some (Modules.Stage.semantic, condRej "FN-2" 1 site
+      [name, s!"{ks.map L3.Kind.text}", s!"{actual.map L3.Kind.text}"])
 
 theorem typeApplicationStage (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path)
     (items : List TyW) (x : Staged) (h : typeApplicationFault sc pt site q items = some x) :
@@ -806,6 +777,12 @@ theorem typeApplicationStage (sc : NameScope) (pt : Point) (site : Site) (q : Mo
       | dsimp only at h
       | split at h
 
+def introductionFault (sc : NameScope) (site : Site) (r : DeclRef) (q : Modules.Path)
+    (k : Nat) (rest : TyW) : Option Staged :=
+  match (takeItems (rest.length + 1) k rest).bind fun (its, _) => introductionOf sc r its with
+  | some _ => none
+  | none => some (.semantic, condRej "FN-3" 3 site [q.text, "the application names no introduction in scope"])
+
 -- spec FN-3 df847661210f258a
 /-- Inspect every head in prefix order, including a type with no
 arguments. A binding and a constructor have their own rules at the root.
@@ -821,10 +798,7 @@ def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
         if root == 0 && j == 0 && d.bindsTo.isSome then none else
         match groupTarget sc pt site q with
         | some (.iface r _) =>
-          match (takeItems (rest.length + 1) k rest).bind fun (its, _) => introductionOf sc r its with
-          | some _ => none
-          | none =>
-            some (Modules.Stage.semantic, condRej "FN-3" 3 site [q.text, "the application names no introduction in scope"])
+          introductionFault sc (d.sitesAt root j site).argument r q k rest
         | some (.binding ..) =>
           if k == 0 then none else
             some (Modules.Stage.semantic, condRej "FN-3" 3 (d.sitesAt root j site).argument
@@ -835,17 +809,21 @@ def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
             typeApplicationFault sc pt (d.sitesAt root j site).argument q items
       | _ => none
 
-/-- FN-2 condition 2 at one written nominal whose kinds already agree:
-each type argument admitted by its parameter's bound, judged in the
-writing declaration's bounds by `boundFaults`. -/
+/-- FN-2 condition 2 at one written nominal whose kinds already agree
+with the header condition 1 compares (`typeApplicationFault`): each type
+argument admitted by its parameter's bound, judged in the writing
+declaration's bounds by `boundFaults`. -/
 def typeApplicationBounds (cx : TCtx) (pt : Point) (site : Site)
     (q : Modules.Path) (items : List TyW) : List Rejection :=
   match lookup cx.sc (typeNameUse q pt site), (expandArgs cx.sc pt site items).1 with
   | .ok found, some xs =>
     match namedTy found [] cx.sc with
     | .named id _ _ =>
-      let ps := nominalParams cx.sc q pt
-      if kindsAgree ps xs || (hasRuntimeCapacity id && xs.map XArg.kindOf ++ [.const] == ps.map L3.kindOf) then
+      -- The identity's parameters, whose kinds are `nominalHeader`
+      -- (`L3.nominalHeader_params`), or the written ones without it.
+      let ps := (L3.nominalParamsOf cx.sc id).getD (nominalParams cx.sc q pt)
+      let actual := xs.map XArg.kindOf
+      if actual == ps.map L3.kindOf || (actual ++ [.const] == ps.map L3.kindOf && hasRuntimeCapacity id) then
         boundFaults cx site ps xs
       else []
     | _ => []
@@ -912,8 +890,12 @@ structure ModuleChecks where
 def ModuleChecks.staged (c : ModuleChecks) : List Staged :=
   c.perDecl ++ c.bindings ++ c.layout ++ c.constants ++ c.recursion
 
+/-- `inv` is the inventory of the nominal declarations `nominals`, which
+also supply TYPE-2's starts and source fields; `order` ranks their records
+as the bound unit does. -/
 def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
-    (inv : Inventory) (suppliers : List ModId) : ModuleChecks :=
+    (inv : Inventory) (nominals : List (ModId × FileId × DeclView)) (order : FileId → Nat) :
+    ModuleChecks :=
   let ds := moduleDecls p m
   let scopes := ds.map fun (f, d) => (NameScope.of pr l3 p m f d, d)
   let typedAll := scopes.map fun (sc, d) => (sc, d, typeDeclState sc inv)
@@ -922,7 +904,7 @@ def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
     let t9 := (placementReports inv (type9Questions sc cx)).map
       fun r => (Modules.Stage.semantic, r)
     argumentReports sc inv st.staged ++ consts ++ t9
-  let cycles := (layoutCycleFaults inv m (ds.map (·.2))).map fun r => (Modules.Stage.semantic, r)
+  let cycles := (layoutCycleFaults pr l3 p inv nominals order m).map fun r => (Modules.Stage.semantic, r)
   let written := typedAll.flatMap fun (_, _, st, _) => st.constWrites
   let cp := constProgramOf pr l3 p inv m written
   let constSite (name : String) : Site :=
@@ -942,16 +924,12 @@ def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
         | _ => default
       [(st, { rule, site, payload := [at_, reprStr payload], repair := repair.map reprStr })]
     | _ => []
-  let nodes := suppliers.flatMap fun n => (moduleDecls p n).filterMap fun (f, d) =>
-    if d.kind == .func || d.kind == .struct || d.kind == .enum then
-      some (DeclRef.decl n d.name, edgesOf (NameScope.of pr l3 p n f d) d)
-    else none
-  let fn6 := (fn6Faults nodes).filter fun (_, r) => (p.recordsOf m).contains r.site.file
+  let fn6 := L3.WrittenGraph.faults (L3.WrittenGraph.build pr l3 p [m]) m
   ⟨perDecl, bindingCycles scopes, cycles, const2, fn6⟩
 
-/-- The original program's staged reports, including its unit-wide graph. -/
+/-- The original program's staged reports, with its own inventory. -/
 def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : List Staged :=
-  (moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.unitModules).staged
+  (moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal).staged
 
 /-- A declaration without the view fields typing fills (`typedDecl`). -/
 def Modules.DeclView.untyped (d : DeclView) : DeclView := { d with calls := [], types := [], written := [] }

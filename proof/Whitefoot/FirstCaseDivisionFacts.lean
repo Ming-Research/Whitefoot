@@ -625,8 +625,7 @@ theorem execution_of_stepsAlong {C P : Type} [Code C P] {c : C} {env : Env} :
     | none => simp [stepsAlong, hs] at h
     | some m₁ =>
       have h' : stepsAlong c env ss m₁ = some n := by simpa [stepsAlong, hs] using h
-      exact execution_of_stepsAlong ss m₁ n (m₀ :: ms)
-        (show (∃ s, stepBy c env m₀ s = some m₁) ∧ Execution c env (m₀ :: ms) from ⟨⟨s, hs⟩, hms⟩) h'
+      exact execution_of_stepsAlong ss m₁ n (m₀ :: ms) (Execution.cons_strand hs hms) h'
 
 theorem readyStuck_holds {c : SourceCodeK} {pre : List StrandId} {s : StrandId} {pt : SourcePt}
     (h : readyStuckAt c pre s pt = true) :

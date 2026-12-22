@@ -242,8 +242,37 @@ step on a place's observations, the ordinary and the object inputs of
 each child, the completed prefix of segments, and the ordinary protected
 places. `ConcurrencyProof/JoinStart.lean` proves `MemberJoinStart` (#1159),
 including the initial targets and the counts through readiness, and
-`ConcurrencyProof/JoinPaths.lean` proves `MemberJoinPaths` (#1160). The
-other four statements and `MemberJoinOrder` stay open in the table.
+`ConcurrencyProof/JoinPaths.lean` proves `MemberJoinPaths` (#1160).
+`ConcurrencyProof/JoinSegments.lean` proves `MemberJoinSegments` (#1163):
+each child replays from the cut's target values as its varied copy starts,
+and each target exists at the next cut because the child's first
+activation outlives its return. `ConcurrencyProof/JoinStorage.lean` proves
+`MemberJoinStorage` (#1164), the ordinary protected places and whole
+records after the last child, from `MemberChildSources` (#1595, #1644), and
+the machine now ends an activation a tail transfer began at its strand's
+last return.
+`ConcurrencyProof/JoinObjects.lean` derives the object inputs and the
+objects after the last child, `MemberJoinObjects`, from six statements
+(`memberJoinObjects_of`, #1162): the lifetime facts of objects
+`ObjectRootSteps`, `AbsentRootsEmpty` and `JoinChildrenFresh` (#1599), the
+inputs at a cut `JoinObjectInputsHold` (#1600), the frozen values
+`JoinFrozenAgree` (#1601) and the words after the last child
+`JoinWordsAgree` (#1602 corrects the comparison, #1639 proves it); a word is
+compared by lifetime as a frozen value is. For that comparison
+`JoinReplayed` now hands on the replay's own relation for the frozen values
+and words the replay compares, not only for those the starter selects, and
+the words the child's subtree did not create that the replay has not recorded
+dead as they were at the cut. `ConcurrencyProof/ObjectRoots.lean` proves the
+three lifetime facts (#1599) from the one-step law of `MemberObjectPlaces.lean`
+and the reserved origins of `FrameStep.Inv`, and `ConcurrencyProof/JoinFrozen.lean`
+proves the frozen values after the last child (`joinFrozenAgree`, #1601) from
+them and the event facts of `ObjectEvents.lean` (#1640), and
+`ConcurrencyProof/JoinWords.lean` the words after it (`joinWordsAgree`, #1639),
+from them, the one-step law's new word field and the unbarred members' private
+cells. The other two
+statements of the ordered replay (`MemberJoinInputs`, `MemberJoinObjects`)
+and `MemberJoinOrder` stay open in the table, though the six statements
+`memberJoinObjects_of` reads are proved.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).
@@ -254,9 +283,11 @@ The isolated step supplies the accesses to protect before comparing
 the rows. This covers entries and arguments selected by reads, even
 after earlier writes in the row. Each entry's index identifies both
 its strand and its in-order frame. With no entries the continuation
-is on top immediately. `Fixtures/MemberSteps.lean` uses
-`memberFactsRestrict` and `memberPlacesStable` to derive `MemberJoinLaunch`.
-Its row is open for block Z (#822).
+is on top immediately. `memberJoinLaunch` in `JoinStart.lean` applies it
+to the proved `memberFactsRestrict` and `memberPlacesStable`, so
+`MemberJoinLaunch` is proved without premises and its row is proved.
+`Fixtures/MemberSteps.lean` only passes the implication's result to
+`memberJoinTransfers_of`.
 The solo execution (`Env.solo`) no longer stops at the host's
 termination, whose count includes host effects of absent strands.
 Otherwise a defined isolated host call could be untaken, and
@@ -270,8 +301,11 @@ proves `MemberBirths`, which supplies fresh identities and initial
 comparisons for new taken members. `ConcurrencyProof/MemberOtherSteps.lean`
 proves `MemberOtherSteps`, which preserves existing comparisons across
 every step other than the member's own strand step, including host
-production. The [induction](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof)
-remains open.
+production. `ConcurrencyProof/MemberPrefixInduction.lean` proves the
+[induction](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof);
+`MemberPrefixPositions`, `MemberPrefixesMatch` and `TakenMemberStepsDefined`
+stay open only because they still need the open `MemberStepTransfers` and
+`MemberJoinTransfers`.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that

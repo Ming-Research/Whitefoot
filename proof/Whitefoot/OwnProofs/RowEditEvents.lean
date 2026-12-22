@@ -23,6 +23,8 @@ inductive Steps (c : Ctx Ty) (a : AState Ty) : AState Ty → List (InvEv (Loc Ty
       Steps c a (b.bind x) evs
   | kill {b : AState Ty} {evs : List (InvEv (Loc Ty) String)} (s : Steps c a b evs) (x : String) :
       Steps c a (b.kill x) evs
+  | withBoundWrites {b : AState Ty} {evs : List (InvEv (Loc Ty) String)} (s : Steps c a b evs)
+      (writes : List (BoundWrite Ty)) : Steps c a { b with boundWrites := writes } evs
 
 namespace Steps
 
@@ -34,6 +36,10 @@ theorem trans (s1 : Steps c a b evs) (s2 : Steps c b d es) : Steps c a d (evs ++
   | invalidate s e why ih => simpa [List.append_assoc] using ih.invalidate e why
   | bind s x ih => exact ih.bind x
   | kill s x ih => exact ih.kill x
+  | withBoundWrites s writes ih => exact ih.withBoundWrites writes
+
+theorem recordWrite (s : Steps c a b evs) (ws : List (Loc Ty)) : Steps c a (b.recordWrite ws) evs :=
+  s.withBoundWrites _
 
 /-- A reference valid at the end was one of the start and passed the test of every
 invalidating event on the way. -/
@@ -52,6 +58,7 @@ theorem survive (s : Steps c a b evs) {h : Holder Ty} (valid : h.invalid = none)
       exact tests l hl
   | bind s x ih => exact ih kept
   | kill s x ih => exact ih kept
+  | withBoundWrites s writes ih => exact ih kept
 
 end Steps
 
@@ -105,6 +112,7 @@ theorem Steps.resolve_eq {c : Ctx Ty} {a b : AState Ty} {evs : List (InvEv (Loc 
         (by intro h; split <;> simp) _ r
     | bind s x ih => exact ih
     | kill s x ih => exact ih
+    | withBoundWrites s writes ih => exact ih
   exact resolve_congr same p
 
 /-! ## The effects -/
@@ -126,12 +134,11 @@ def Prim (c : Ctx Ty) (p : RPlace Ty) : Prop :=
 theorem writeEffect_steps (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     ∃ evs, Steps c a (writeEffect c a p) evs ∧
       (¬ Prim c p → ∀ w ∈ resolve a p, InvEv.write w ∈ evs) := by
-  unfold writeEffect
   by_cases hp : ((c.body.placeTy c.tc p).map c.tc.primitive).getD false = true
-  · rw [if_pos hp]
-    exact ⟨[], .refl, fun n => (n hp).elim⟩
-  · rw [if_neg hp]
-    exact ⟨(resolve a p).map InvEv.write, foldl_steps c (resolve a p) InvEv.write _ a,
+  · simp only [writeEffect, ite_eq_left hp]
+    exact ⟨[], (Steps.refl (c := c) (a := a)).recordWrite _, fun n => (n hp).elim⟩
+  · simp only [writeEffect, ite_eq_right hp]
+    exact ⟨(resolve a p).map InvEv.write, (foldl_steps c (resolve a p) InvEv.write _ a).recordWrite _,
       fun _ w hw => List.mem_map.mpr ⟨w, hw, rfl⟩⟩
 
 /-- The events a consumption of `p` made, where the place has an owner or not. -/
@@ -155,12 +162,13 @@ theorem consumeEffect_steps (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
   cases h : ownRoot c p with
   | some x =>
     refine ⟨[] ++ [InvEv.consume (Loc.path (wholeOf x))],
-      ((Steps.refl (c := c) (a := a)).invalidate _ _).kill x, fun y hy => ?_, fun hn => by cases hn⟩
+      (((Steps.refl (c := c) (a := a)).invalidate _ _).kill x).recordWrite _,
+      fun y hy => ?_, fun hn => by cases hn⟩
     have same : x = y := Option.some.inj hy
     subst same
     simp
   | none =>
-    exact ⟨(resolve a p).map InvEv.consume, foldl_steps c (resolve a p) InvEv.consume _ a,
+    exact ⟨(resolve a p).map InvEv.consume, (foldl_steps c (resolve a p) InvEv.consume _ a).recordWrite _,
       (fun y hy => by cases hy), fun _ w hw => List.mem_map.mpr ⟨w, hw, rfl⟩⟩
 
 theorem useLeaf_steps (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) (clean : (useLeaf c a l).2 = []) :
@@ -272,8 +280,8 @@ theorem writeInfo_steps (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
 
 theorem endWindowRefs_steps (c : Ctx Ty) (a : AState Ty) (x : RPlace Ty) (w : Ty)
     (keeps : Loc Ty → Loc Ty → Bool) : ∃ evs, Steps c a (endWindowRefs c a x w keeps) evs :=
-  ⟨_, foldl_steps c (resolve a x)
-    (fun xl => InvEv.other fun t => intoWindow c w xl t && !keeps xl t) _ a⟩
+  ⟨_, (foldl_steps c (resolve a x)
+    (fun xl => InvEv.other fun t => intoWindow c w xl t && !keeps xl t) _ a).recordWrite _⟩
 
 /-- The effect of one window change of a call's row. -/
 def windowStepFn (c : Ctx Ty) : AState Ty → RPlace Ty × Ty × WindowChange → AState Ty :=
@@ -897,34 +905,26 @@ theorem cert_assign (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (s : 
 
 theorem swap_shape (c : Ctx Ty) (a : AState Ty) (p q : RPlace Ty)
     (clean : (evStep c a (.swap p q)).2 = []) :
-    (evStep c a (.swap p q)).1 = writeEffect c (writeEffect c a p) q := by
-  unfold evStep at clean ⊢
-  revert clean
-  cases h1 : accessRejection c a p with
-  | some r =>
-    intro clean
-    simp only [h1] at clean
-    exact absurd clean (by simp)
+    ∃ writes, (evStep c a (.swap p q)).1 = { writeEffect c (writeEffect c a p) q with boundWrites := writes } := by
+  cases h1 : swapOperandRejection c a p with
+  | some r => simp [evStep, h1] at clean
   | none =>
-    cases h2 : accessRejection c a q with
-    | some r =>
-      intro clean
-      simp only [h1, h2] at clean
-      exact absurd clean (by simp)
+    cases h2 : swapOperandRejection c a q with
+    | some r => simp [evStep, h1, h2] at clean
     | none =>
-      intro _
-      simp only [h1, h2]
+      simp only [evStep, h1, h2]
+      exact ⟨_, rfl⟩
 
 theorem cert_swap (c : Ctx Ty) (a : AState Ty) (k : Nat) (p q : RPlace Ty)
     (facts : EvFacts c a (.swap p q)) (clean : (evStep c a (.swap p q)).2 = []) :
     ∃ evs, Survives c a (.swap p q) evs ∧
       ∀ sa ∈ evAccesses c a k (.swap p q), ∀ l' ∈ sa.locs, AnswersIn c (.swap p q) sa l' evs := by
-  have step := swap_shape c a p q clean
+  obtain ⟨writes, step⟩ := swap_shape c a p q clean
   obtain ⟨e1, t1, w1⟩ := writeInfo_steps c a p
   obtain ⟨e2, t2, w2⟩ := writeInfo_steps c (writeEffect c a p) q
   have total : Steps c a (evStep c a (.swap p q)).1 (e1 ++ e2) := by
     rw [step]
-    exact t1.trans t2
+    exact (t1.trans t2).withBoundWrites writes
   refine ⟨e1 ++ e2, total.survives, ?_⟩
   have wp : WriteInfo c a p (e1 ++ e2) := w1.mono fun e he => List.mem_append.mpr (.inl he)
   have wq : WriteInfo c a q (e1 ++ e2) :=
@@ -989,11 +989,11 @@ theorem cert_update (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (f : 
   · exact .of_read (allRead_resolveAccesses c a p sa hs)
   · subst hs
     by_cases ht : targetConsumed c p = true
-    · simp only [ht, if_true, ite_true] at hl' ⊢
+    · simp only [ht, ite_true] at hl' ⊢
       exact place_cert _ rfl (fun l' h => h) (Or.inr ⟨rfl, rfl⟩) wi
         (facts.keptUpdate p f args writes rfl) l' hl'
     · have ht' : targetConsumed c p = false := by simpa using ht
-      simp only [ht', Bool.false_eq_true, if_false, ite_false] at hl' ⊢
+      simp only [ht', Bool.false_eq_true, ite_false] at hl' ⊢
       exact .of_read rfl
   · obtain ⟨arg, harg, hsa⟩ := List.mem_flatMap.mp hs
     cases arg with
@@ -1246,7 +1246,7 @@ theorem cert_pop (c : Ctx Ty) (a : AState Ty) (k : Nat) (b : RPlace Ty) (x : Str
       obtain ⟨evsE, sE⟩ := endWindowRefs_steps c a b w (fun _ _ => false)
       exact ⟨_, evsE, sE, by simp [step, popStep, chk, hp]⟩
     | none =>
-      exact ⟨_, _, (Steps.refl (c := c) (a := a)).invalidate
+      exact ⟨_, _, ((Steps.refl (c := c) (a := a)).recordWrite (resolve a b)).invalidate
         (.other fun t => (resolve a b).any (overlapsLoc c.tc c.proves t))
         "a window operation destroyed its selection", by simp [step, popStep, chk, hp]⟩
   obtain ⟨evsW, sW, wInfo⟩ := writeInfo_steps c st'' (wholeOf x)
@@ -1265,11 +1265,11 @@ theorem cert_pop (c : Ctx Ty) (a : AState Ty) (k : Nat) (b : RPlace Ty) (x : Str
     · simp at hk
     · have hpn : c.body.placeTy c.tc b = none := by simpa using hk
       simp [hpn] at hl'
+  · rcases hkind with hk | hk <;> simp at hk
   · have wi : WriteInfo c a (wholeOf x) (evs0 ++ evsW) :=
       (wInfo.resolve s0).mono fun e he => List.mem_append.mpr (.inr he)
     obtain ⟨t, hd⟩ := isOwn_decl (facts.own x (by simp [Ev.valueWrites]))
     exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) _ rfl l' hl'
-  · rcases hkind with hk | hk <;> simp at hk
 
 
 /-- Every event of an ordinary node: the accesses of an end take that write a place of its window

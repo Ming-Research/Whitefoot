@@ -9,6 +9,7 @@ import Fixtures.Dedup
 import Fixtures.CallPlaces
 import Fixtures.Determinism
 import Fixtures.Concurrency
+import Fixtures.HostSteps
 import Fixtures.BoundContextSchedules
 import Fixtures.Starvation
 import Fixtures.Walk
@@ -69,14 +70,21 @@ import Fixtures.ModuleLocality
 import Fixtures.ClosureCounterexamples
 import Fixtures.Chapter6
 import Fixtures.ConstSources
+import Fixtures.ConstNames
 import Fixtures.Chapter6Testing
+import Fixtures.LayoutCycles
+import Fixtures.RecursionInputs
 import Fixtures.ExtraGenericArguments
 import Fixtures.ExtraGenericArgumentsProbes
 import Fixtures.VerdictInputs
+import Fixtures.BindingMemberCycle
+import Fixtures.WrittenArguments
 import Fixtures.TypeInterface
 import Fixtures.BindingApplicationProbes
+import Fixtures.BindingReports
 import Fixtures.Roots
 import Fixtures.RootArgumentsProbe
+import Fixtures.ConstsTracedProbe
 import Fixtures.RootValuesProbe
 import Fixtures.ValueBinderScope
 import Fixtures.EntryChecks
@@ -86,6 +94,8 @@ import Fixtures.IntVectors
 import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
+import Fixtures.TailSelections
+import Fixtures.OwnershipHeldFit
 import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipTesting
@@ -103,6 +113,10 @@ import Fixtures.OwnershipAtomicRealizesWalk4
 import Fixtures.OwnershipAtomicRealizesWalk5
 import Fixtures.OwnershipAtomicRealizesWalk6
 import Fixtures.OwnershipAtomicRealizes
+import Fixtures.ScopeExitResearch
+import Fixtures.OpenBinderDeadPredecessor
+import Fixtures.OpenBinderWriteThroughParam
+import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
@@ -111,6 +125,7 @@ import Fixtures.ConcurrencyLemmas
 import Fixtures.OverlapCaseTrees
 import Fixtures.PremiseForms
 import Fixtures.MemberSteps
+import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
 import Fixtures.MemberTransfer
 import Fixtures.JoinHandleProof
@@ -123,3 +138,4 @@ import Fixtures.OpCounterexamples
 import Fixtures.SegmentCounterexamples
 import Fixtures.OpFactTesting
 import Fixtures.SuffixCounterexamples
+import Fixtures.ProgramNames

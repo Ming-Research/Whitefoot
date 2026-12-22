@@ -56,25 +56,32 @@ private theorem name_failure {sc : NameScope} {n : String} {pt : Point} {site : 
       · exact (other _ _ _ failed).elim
   | _ => exact ⟨_, rfl⟩
 
-private theorem lookup_reports {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
-    {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
-    ConstLookups (NameScope.of pr l3 p m f d) (moduleStaged pr l3 p m) := by
+theorem const_lookups (sc : NameScope) : ConstLookups sc (constResolution sc) := by
   simp only [ConstLookups]
   intro root tok pt w s c hw hc
   intro n site operand miss failed
   obtain ⟨r, hr⟩ := name_failure failed
-  refine ⟨r, hr, module_report hd (.inl ?_)⟩
+  refine ⟨r, hr, ?_⟩
   refine List.mem_flatMap.mpr ⟨(root, pt, w, s), indexed_iff.mpr hw, ?_⟩
   refine List.mem_flatMap.mpr ⟨(tok, .const c), indexed_iff.mpr hc, ?_⟩
   refine List.mem_flatMap.mpr ⟨constNameUse n pt site, ?_, ?_⟩
-  · change constNameUse n pt site ∈ constUses c pt (d.sitesAt root tok s)
+  · change constNameUse n pt site ∈ constUses c pt (sc.d.sitesAt root tok s)
     unfold constUses
     rcases operand with ⟨left, rfl⟩ | ⟨op, mode, right, rfl⟩
     · apply List.mem_append_left
-      simp [left, NameScope.of]
+      simp [left]
     · apply List.mem_append_right
-      simp [right, NameScope.of]
+      simp [right]
   · simp [lookupFault, failed, hr]
+
+private theorem lookup_reports {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
+    {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
+    ConstLookups (NameScope.of pr l3 p m f d) (moduleStaged pr l3 p m) := by
+  simp only [ConstLookups]
+  intro root tok pt w s c hw hc n site operand miss failed
+  obtain ⟨r, hr, report⟩ := const_lookups (NameScope.of pr l3 p m f d)
+    root tok pt w s c hw hc n site operand miss failed
+  exact ⟨r, hr, module_report hd (.inl report)⟩
 
 private theorem slot_reports {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
     {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
@@ -96,19 +103,85 @@ private def Rooted (d : DeclView) (x : ConstRoot) : Prop :=
 private theorem whole {d : DeclView} {x : ConstRoot} (h : x ∈ d.constRoots) : Rooted d x :=
   fun _ hc => ⟨x.2.1, x.2.2, h, hc⟩
 
-private theorem header_root {d : DeclView} {x : ConstRoot} (h : x ∈ d.constHeader) : Rooted d x :=
-  whole (by simp only [Modules.DeclView.constRoots, List.mem_append, h, true_or])
+/-- The exact slice of an expansion item. A slice beginning at the
+root must be a type, beyond any binding's own interface head. -/
+def ItemSlice (d : DeclView) (x : ConstRoot) : Prop :=
+  ∃ root, ∃ pre tail : TyW,
+    d.constRoots[root]? = some (x.1, pre ++ x.2.1 ++ tail, x.2.2) ∧
+    (pre.length ≠ 0 ∨ (d.isTypeRoot root = true ∧ (root ≠ 0 ∨ d.bindsTo = none)))
+
+private theorem ItemSlice.const {d : DeclView} {x : ConstRoot} (h : ItemSlice d x) : Rooted d x := by
+  obtain ⟨_, pre, tail, get, _⟩ := h
+  intro c hc
+  exact ⟨_, _, List.mem_of_getElem? get, List.mem_append_left _ (List.mem_append_right _ hc)⟩
+
+theorem header_at {d : DeclView} {i : Nat} {x : ConstRoot}
+    (h : d.constHeader[i]? = some x) : d.constRoots[i]? = some x := by
+  have lt := (List.getElem?_eq_some_iff.mp h).1
+  simp only [Modules.DeclView.constRoots, List.append_assoc, List.getElem?_append_left lt, h]
+
+private theorem beyond_binding {d : DeclView} {i : Nat} (h : d.bindsTo.toList.length ≤ i) :
+    i ≠ 0 ∨ d.bindsTo = none := by
+  cases e : d.bindsTo with
+  | none => exact .inr rfl
+  | some => left; simp [e] at h; omega
+
+private theorem header_root {d : DeclView} {x : ConstRoot}
+    (h : x ∈ ({ d with bindsTo := none } : DeclView).constHeader) : ItemSlice d x := by
+  have tail : x ∈ d.constHeader.drop d.bindsTo.toList.length := by
+    simp only [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix, List.append_assoc] at h ⊢
+    cases d.bindsTo <;> exact h
+  obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp tail
+  rw [List.getElem?_drop] at get
+  refine ⟨_, [], [], ?_, .inr ⟨Modules.DeclView.isTypeRoot_of_header
+    (List.getElem?_eq_some_iff.mp get).1, beyond_binding (by omega)⟩⟩
+  simpa using header_at get
+
+private theorem after_root {d : DeclView} {x : ConstRoot}
+    (h : x ∈ d.constRoots.drop (d.constHeader ++ d.applicationRoots).length) : ItemSlice d x := by
+  obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp h
+  rw [List.getElem?_drop] at get
+  have le : d.bindsTo.toList.length ≤ d.constHeader.length := by
+    simp only [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix,
+      List.length_append, List.length_map]
+    omega
+  refine ⟨(d.constHeader ++ d.applicationRoots).length + i, [], [], ?_, .inr ⟨?_, beyond_binding ?_⟩⟩
+  · simpa using get
+  · simp only [Modules.DeclView.isTypeRoot, List.length_append, Bool.or_eq_true, decide_eq_true_eq]
+    right; omega
+  · rw [List.length_append]; omega
 
 private theorem argument_root {d : DeclView} {pt : Point} {s : Site} {xs : List TyW}
     (head : Nat → WTok) {w : TyW} (hw : w ∈ xs) (h : appRoot pt s head xs ∈ d.constRoots) :
-    Rooted d (pt, w, s) := by
-  intro c hc
-  refine ⟨head xs.length :: xs.flatten, s, h, List.mem_cons_of_mem _ ?_⟩
-  exact List.mem_flatten.mpr ⟨w, hw, hc⟩
+    ItemSlice d (pt, w, s) := by
+  obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp h
+  obtain ⟨before, after, eq⟩ := List.append_of_mem hw
+  refine ⟨i, head xs.length :: before.flatten, after.flatten, ?_, .inl (by simp)⟩
+  rw [get]
+  simp [appRoot, eq, List.flatten_append, List.append_assoc]
 
-private theorem application_root {d : DeclView} {x : ConstRoot} (h : x ∈ d.applicationRoots) :
+theorem application_root {d : DeclView} {x : ConstRoot} (h : x ∈ d.applicationRoots) :
     x ∈ d.constRoots := by
   simp only [Modules.DeclView.constRoots, List.mem_append, h, or_true, true_or]
+
+/-- Read the raw stream at the entry's own ordinal, also when another
+entry has exactly the same stream or the conversion fails. -/
+theorem entry_at {d : DeclView} {i : Nat} {e : Modules.BindEntry} (h : d.entries[i]? = some e) :
+    d.constRoots[entryRoot d i]? = some (none, entryStream e, e.site) := by
+  have lt := (List.getElem?_eq_some_iff.mp h).1
+  have le : d.entries.length ≤ d.applicationRoots.length := by
+    unfold Modules.DeclView.applicationRoots
+    rw [List.length_append, List.length_map]
+    omega
+  rw [Modules.DeclView.constRoots, entryRoot, List.getElem?_append_left
+      (by simp only [List.length_append]; omega),
+    List.getElem?_append_left (by rw [List.length_append]; omega),
+    List.getElem?_append_right (by omega), Nat.add_assoc, Nat.add_sub_cancel_left]
+  unfold Modules.DeclView.applicationRoots
+  rw [List.length_append, List.length_map, Nat.add_sub_cancel,
+    List.getElem?_append_right (by omega)]
+  simp only [Nat.add_sub_cancel_left, List.getElem?_map, h, Option.map_some]
+  <;> rfl
 
 private theorem entry_root {d : DeclView} {e : Modules.BindEntry} (he : e ∈ d.entries) :
     appRoot none e.site (fun _ => WTok.fnArg e.fn e.targs.length e.qualifier.length)
@@ -118,7 +191,7 @@ private theorem entry_root {d : DeclView} {e : Modules.BindEntry} (he : e ∈ d.
   exact .inr (List.mem_map.mpr ⟨e, he, rfl⟩)
 
 private theorem call_item {d : DeclView} {i : Nat} {c : Modules.CallW} (h : (i, c) ∈ d.writtenCalls)
-    {w : TyW} (hw : w ∈ c.bare ++ c.targs) : Rooted d (some i, w, c.site) := by
+    {w : TyW} (hw : w ∈ c.bare ++ c.targs) : ItemSlice d (some i, w, c.site) := by
   have nonempty {xs : List TyW} (mem : w ∈ xs) : xs.isEmpty = false := by
     cases xs with
     | nil => contradiction
@@ -137,23 +210,24 @@ private theorem call_item {d : DeclView} {i : Nat} {c : Modules.CallW} (h : (i, 
     apply List.mem_append_left
     simp [nonempty targs]
 
-private theorem written_type {d : DeclView} {x : ConstRoot} (h : x ∈ d.writtenTypes) : Rooted d x := by
+private theorem written_type {d : DeclView} {x : ConstRoot} (h : x ∈ d.writtenTypes) : ItemSlice d x := by
   simp only [Modules.DeclView.writtenTypes, List.mem_append] at h
   rcases h with ((((param | gen) | field) | constTy) | stmt) | call
   · apply header_root
     simp only [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix,
       List.mem_append, param, true_or, or_true]
-  · apply whole
-    simp only [Modules.DeclView.constRoots, List.mem_append, gen, true_or, or_true]
+  · apply after_root
+    rw [Modules.DeclView.constRoots, List.append_assoc (d.constHeader ++ d.applicationRoots), List.drop_left]
+    exact List.mem_append_left _ gen
   · apply header_root
     simp only [Modules.DeclView.constHeader, List.mem_append, field, true_or, or_true]
   · apply header_root
     simp only [Modules.DeclView.constHeader, List.mem_append, constTy, or_true]
   · obtain ⟨⟨i, t⟩, ht, mem⟩ := List.mem_flatMap.mp stmt
     rcases List.mem_append.mp mem with lit | destr
-    · apply whole
-      simp only [Modules.DeclView.constRoots, List.mem_append]
-      exact .inr (List.mem_flatMap.mpr ⟨(i, t), ht, lit⟩)
+    · apply after_root
+      rw [Modules.DeclView.constRoots, List.append_assoc (d.constHeader ++ d.applicationRoots), List.drop_left]
+      exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨(i, t), ht, lit⟩)
     · dsimp only at destr
       split at destr
       · rename_i q args _ _ _ _ kind
@@ -175,18 +249,19 @@ private theorem signature_root {d : DeclView} {s : Site} {sig : Modules.FnSigW} 
     (hw : w ∈ signatureTypes sig)
     (includeSig : ∀ x ∈ (sig.params.map fun p => (s, p, false)) ++
       (sig.results.map fun p => (s, p, true)), x ∈ d.signatureTypeRoots) :
-    Rooted d (none, w, s) := by
+    ItemSlice d (none, w, s) := by
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hw
   apply header_root
   simp only [Modules.DeclView.constHeader, List.mem_append]
   refine .inl (.inl (.inr ?_))
+  change (none, p.ty, s) ∈ d.signatureTypeRoots.map (fun (site, param, _) => ((none : Point), param.ty, site))
   rcases List.mem_append.mp hp with param | result
   · exact List.mem_map.mpr ⟨(s, p, false), includeSig _ (List.mem_append_left _
       (List.mem_map.mpr ⟨p, param, rfl⟩)), rfl⟩
   · exact List.mem_map.mpr ⟨(s, p, true), includeSig _ (List.mem_append_right _
       (List.mem_map.mpr ⟨p, result, rfl⟩)), rfl⟩
 
-private theorem expansion_item {d : DeclView} {x : ConstRoot} (h : x ∈ expansionItems d) : Rooted d x := by
+theorem expansion_item {d : DeclView} {x : ConstRoot} (h : x ∈ expansionItems d) : ItemSlice d x := by
   simp only [expansionItems, nonInitializerItems, List.mem_append] at h
   rcases h with ((((types | formal) | member) | entry) | binding) | init
   · exact written_type types
@@ -227,20 +302,24 @@ covered, even in a stream with no successful expansion. -/
 theorem raw_const_root {d : DeclView} {pt : Point} {w : TyW} {s : Site}
     (h : (pt, w, s) ∈ rawItems d) : Rooted d (pt, w, s) := by
   rcases List.mem_append.mp h with other | init
-  · exact expansion_item (List.mem_append.mpr (.inl other))
+  · exact (expansion_item (List.mem_append.mpr (.inl other))).const
   obtain ⟨c, hc, eq⟩ := List.mem_map.mp init
   cases eq
   intro k hk
   obtain ⟨a, ha, hka⟩ := List.mem_flatten.mp ((List.mem_cons.mp hk).resolve_left (by intro e; cases e))
   have item : (none, a, c.site) ∈ expansionItems d :=
     List.mem_append.mpr (.inr (List.mem_flatMap.mpr ⟨c, hc, List.mem_map.mpr ⟨a, ha, rfl⟩⟩))
-  exact expansion_item item k hka
+  exact (expansion_item item).const k hka
 
-private theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
+theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
     (hw : WrittenItem sc pt s w) : Rooted sc.d (pt, w, s) := by
   rcases hw with raw | ⟨rfl, e, he, rfl, rfl⟩
-  · exact expansion_item raw
-  · exact whole (entry_root he)
+  · exact (expansion_item raw).const
+  · unfold entryItem
+    split
+    · exact whole (entry_root he)
+    · intro c hc
+      exact False.elim (List.not_mem_nil hc)
 
 /-! ## Semantic diagnostics at an existing slot -/
 
@@ -720,6 +799,24 @@ private theorem written_tokens (app : ConstApplication sc root head pt s dom q i
     simp only [constItemSteps, group, take, introOf]
     exact List.mem_append_left _ (List.mem_map.mpr ⟨(j, [.const c]), indexed_iff.mpr arg, rfl⟩)
 
+private theorem placed_writer (app : ConstApplication sc root head pt s dom q items)
+    {tok : Nat} {c : Modules.ConstW}
+    (step : ConstStep.direct tok c ∈ constSteps sc pt (head + 1) items) :
+    ∃ a ∈ sc.d.constSlots sc, a.root = root ∧ a.head = head ∧ a.value = c ∧ a.source = sc ∧
+      a.point = pt := by
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp step
+  let a : ConstSlot := ⟨root, head, j, tok, sc.d.sitesAt root tok s, sc, (root, tok), pt, c,
+    slotReceiver (paramsAt sc pt s dom q) j⟩
+  exact ⟨a, (application_mem app rfl rfl).mpr (app_mem.mpr ⟨_, hj, rfl⟩), rfl, rfl, rfl, rfl, rfl⟩
+
+/-- A direct const item of an application has a slot that the
+application's own scope writes at the application's point (#1553). -/
+theorem ConstApplication.direct_slot (app : ConstApplication sc root head pt s dom q items)
+    {i : Nat} {c : Modules.ConstW} (hi : items[i]? = some [.const c]) :
+    ∃ a ∈ sc.d.constSlots sc, a.root = root ∧ a.head = head ∧ a.value = c ∧ a.source = sc ∧
+      a.point = pt :=
+  placed_writer app (step_of_item hi (head + 1) List.mem_cons_self)
+
 /-! ## Independent checks of the receiving header -/
 
 private theorem receiver_iff (ps : List XParam) (j : Nat) (ty : Ty) :
@@ -802,6 +899,15 @@ private theorem header_receiver (agree : ConstHeadAgrees sc pt s dom q) (j : Nat
       cases sig : sc.l3.prelSig n <;> simp [sig, receiver_iff]
     | module _ | variant _ _ _ => simp [slotReceiver]
 
+/-- Read the collector's actual receiving header, even if the
+independent description of the receiving declaration is not needed. -/
+theorem ConstApplication.callReceiver
+    (app : ConstApplication sc root head pt s .callable q items)
+    {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc) (hr : a.root = root) (hh : a.head = head) :
+    a.receiver = slotReceiver (functionParams sc (fnArgUse q pt s)) a.position := by
+  obtain ⟨_, _, hs⟩ := app_mem.mp ((application_mem app hr hh).mp mem)
+  exact (step_fields hs).2.2.2.2
+
 private theorem slot_receiver (app : ConstApplication sc root head pt s dom q items)
     (agree : ConstHeadAgrees sc pt s dom q) {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc)
     (hr : a.root = root) (hh : a.head = head) (ty : Ty) :
@@ -829,7 +935,7 @@ theorem elabTy_at_site {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
   cases h : elabTy sc pt t it <;> rw [h] at same <;> cases same
   rfl
 
-private theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
+theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
     Expands sc pt t items xs := by
   induction e with
   | nil => exact .nil _ _ _
@@ -945,19 +1051,35 @@ private theorem single_of (e : Expands sc pt s items xs) :
     rw [group_site] at group
     exact .group group take found
 
-private theorem entry_positions {es : List Modules.BindEntry}
+/-- The suffix contributed by a binding is in entry order. Recover the
+selected entry at its own site, even if two entries expand identically. -/
+theorem entryCorrespondence {es : List Modules.BindEntry}
     (e : Expands sc pt s (es.map entryItem) xs) :
-    xs.length = es.length ∧ ∀ c, Argument.constant c ∉ xs := by
+    xs.length = es.length ∧ (∀ c, Argument.constant c ∉ xs) ∧
+    ∀ (i : Nat) a, xs[i]? = some a →
+      ∃ entry, es[i]? = some entry ∧ EntryIntact entry ∧
+        Expands sc pt entry.site [entryItem entry] [a] := by
   induction es generalizing xs with
   | nil => cases e; simp
   | cons entry es ih =>
     obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
-    obtain ⟨width, tail⟩ := ih more
-    unfold entryItem at first
-    cases single_of first _ rfl with
+    obtain ⟨width, tail, indexed⟩ := ih more
+    have ok := first.entryIntact
+    have raw := first
+    rw [entryItem, ite_eq_left ok, entryStream] at raw
+    cases single_of raw _ rfl with
     | other _ _ ne =>
-      refine ⟨congrArg Nat.succ width, fun c h => ?_⟩
-      exact (List.mem_cons.mp h).elim (fun eq => ne c eq.symm) (tail c)
+      refine ⟨congrArg Nat.succ width, fun c h => ?_, ?_⟩
+      · exact (List.mem_cons.mp h).elim (fun eq => ne c eq.symm) (tail c)
+      · rintro (_ | i) a ha
+        · cases ha
+          exact ⟨entry, rfl, ok, expansion_at first entry.site⟩
+        · exact indexed i a ha
+
+private theorem entry_positions {es : List Modules.BindEntry}
+    (e : Expands sc pt s (es.map entryItem) xs) :
+    xs.length = es.length ∧ ∀ c, Argument.constant c ∉ xs :=
+  ⟨(entryCorrespondence e).1, (entryCorrespondence e).2.1⟩
 
 /-! ## Widths of interface applications and binding entries -/
 
@@ -1133,16 +1255,20 @@ private structure Writer where
 
 private def writer (a : ConstSlot) : Writer := ⟨a.source, a.point, a.origin, a.value⟩
 
-private inductive Trace (sc : NameScope) (pt : Point) (root fuel : Nat) (w : Writer) :
+/-- A reading state: the remaining fuel and the keys of the binding
+scopes the chain has already read. -/
+private abbrev Reading := Nat × List FullArguments.Key
+
+private inductive Trace (sc : NameScope) (pt : Point) (root : Nat) (fuel : Reading) (w : Writer) :
     Option ConstStep → Nat → Prop where
   | direct {tok c} : w.source = sc → w.point = pt → w.origin = (root, tok) → w.value = c →
       Trace sc pt root fuel w (some (.direct tok c)) tok
   | binding {tok src k inner} :
-      bindingConst fuel src k = some (w.source, inner, w.value) →
+      bindingConstFrom fuel.1 fuel.2 src k = some (w.source, inner, w.value) →
       w.point = none → w.origin = (0, inner) →
       Trace sc pt root fuel w (some (.binding tok src k)) tok
 
-variable {root tok fuel j useTok : Nat} {steps : List ConstStep} {w : Writer}
+variable {root tok j useTok : Nat} {fuel : Reading} {steps : List ConstStep} {w : Writer}
 
 private theorem trace_bound (h : Trace sc pt root fuel w steps[j]? useTok) : j < steps.length := by
   by_cases bad : j < steps.length
@@ -1150,13 +1276,13 @@ private theorem trace_bound (h : Trace sc pt root fuel w steps[j]? useTok) : j <
   rw [List.getElem?_eq_none (Nat.le_of_not_lt bad)] at h
   cases h
 
-private def Covered (sc : NameScope) (pt : Point) (root fuel : Nat)
+private def Covered (sc : NameScope) (pt : Point) (root : Nat) (fuel : Reading)
     (xs : List Argument) (steps : List ConstStep) : Prop :=
   ∀ (j : Nat) (c : CArg), xs[j]? = some (.constant c) →
     ∃ w useTok, Trace sc pt root fuel w steps[j]? useTok ∧
       ∀ site, elabConst w.source w.point site w.value = .ok c
 
-private structure Positions (sc : NameScope) (pt : Point) (s : Site) (root tok fuel : Nat)
+private structure Positions (sc : NameScope) (pt : Point) (s : Site) (root tok : Nat) (fuel : Reading)
     (items : List TyW) (xs : List Argument) (steps : List ConstStep) : Prop where
   width : steps.length = xs.length
   source : ∀ a j u, SuppliesConst a sc pt s root tok items j u ↔
@@ -1276,7 +1402,7 @@ private theorem forward_at {q : Modules.Path} {r : Modules.DeclRef} {d : DeclVie
 -- Only the binding case of a singleton source can need a recursive
 -- hypothesis. A successful introduction suffices to reconstruct its
 -- argument boundaries, even before checking the kinds of the binders.
-private def FollowBinding (sc : NameScope) (pt : Point) (root tok fuel : Nat) (it : TyW) : Prop :=
+private def FollowBinding (sc : NameScope) (pt : Point) (root tok : Nat) (fuel : Reading) (it : TyW) : Prop :=
   ∀ q r b src target args a j inner, it = [WTok.name q 0] →
     groupTarget sc pt default q = some (.binding r b) →
     scopeOf sc r b = some src → b.bindsTo = some (target, args) →
@@ -1474,15 +1600,17 @@ private theorem forward_positions {q : Modules.Path} {r : Modules.DeclRef} {d : 
 -- The outer use has its own token. The origin and point are those
 -- of the innermost writer, even when that writer forwards a binder.
 private theorem binding_trace {src : NameScope} {target : Modules.Path} {args : List TyW}
+    {n : Nat} {seen : List FullArguments.Key} (fresh : FullArguments.key src ∉ seen)
     (written : src.d.bindsTo = some (target, args)) :
-    Trace sc pt root (fuel + 1) w (some (.binding tok src j)) useTok ↔
-      useTok = tok ∧ ∃ inner, Trace src none 0 fuel w (constSteps src none 1 args)[j]? inner := by
-  have step : bindingConst (fuel + 1) src j =
+    Trace sc pt root (n + 1, seen) w (some (.binding tok src j)) useTok ↔
+      useTok = tok ∧ ∃ inner,
+        Trace src none 0 (n, FullArguments.key src :: seen) w (constSteps src none 1 args)[j]? inner := by
+  have step : bindingConstFrom (n + 1) seen src j =
       match (constSteps src none 1 args)[j]? with
       | some (.direct k c) => some (src, k, c)
-      | some (.binding _ next k) => bindingConst fuel next k
+      | some (.binding _ next k) => bindingConstFrom n (FullArguments.key src :: seen) next k
       | _ => none := by
-    rw [bindingConst, written]
+    rw [bindingConstFrom, if_neg fresh, written]
     rfl
   generalize (constSteps src none 1 args)[j]? = next at step ⊢
   constructor
@@ -1490,6 +1618,7 @@ private theorem binding_trace {src : NameScope} {target : Modules.Path} {args : 
     cases h with
     | binding read point origin =>
       refine ⟨rfl, ?_⟩
+      try dsimp only at read
       rw [step] at read
       cases next with
       | none => cases read
@@ -1507,6 +1636,7 @@ private theorem binding_trace {src : NameScope} {target : Modules.Path} {args : 
     cases h with
     | direct owner point origin value =>
       refine .binding ?_ point origin
+      show bindingConstFrom (n + 1) seen src j = _
       rw [step, owner, value]
     | binding read point origin =>
       exact .binding (step.trans read) point origin
@@ -1550,13 +1680,14 @@ private theorem binding_positions {q target : Modules.Path} {r : Modules.DeclRef
     (group : groupTarget sc pt default q = some (.binding r b))
     (scope : scopeOf sc r b = some src) (written : b.bindsTo = some (target, args))
     (agree : InterfaceAgrees src target) (e : Expands sc pt s [[.name q 0]] xs)
+    {n : Nat} {seen : List FullArguments.Key} (fresh : FullArguments.key src ∉ seen)
     (inside : ∀ ys, Expands src none b.site args ys →
-      Positions src none b.site 0 1 fuel args ys (constSteps src none 1 args)) :
-    Positions sc pt s root tok (fuel + 1) [[.name q 0]] xs (constItemSteps sc pt tok [.name q 0]) := by
+      Positions src none b.site 0 1 (n, FullArguments.key src :: seen) args ys (constSteps src none 1 args)) :
+    Positions sc pt s root tok (n + 1, seen) [[.name q 0]] xs (constItemSteps sc pt tok [.name q 0]) := by
   obtain ⟨ys, zs, rfl, nested, width, len, members⟩ := binding_list group scope written agree e
   have body := inside ys nested
   have written' : src.d.bindsTo = some (target, args) := by rw [scope_decl scope, written]
-  have follow : FollowBinding sc pt root tok (fuel + 1) [.name q 0] := by
+  have follow : FollowBinding sc pt root tok (n + 1, seen) [.name q 0] := by
     intro q' r' b' src' target' args' a j inner eq chosen read supplied supply
     cases eq
     rw [group] at chosen
@@ -1569,7 +1700,7 @@ private theorem binding_positions {q target : Modules.Path} {r : Modules.DeclRef
     have lt := trace_bound h
     rw [body.width, ← width] at lt
     rw [binding_at group scope written lt]
-    exact (binding_trace written').mpr ⟨rfl, inner, h⟩
+    exact (binding_trace fresh written').mpr ⟨rfl, inner, h⟩
   refine ⟨?_, fun a j u => ⟨fun h => trace_single h rfl follow, ?_⟩, ?_, ?_⟩
   · simp only [constItemSteps, group, scope, written, List.length_append, List.length_map,
       List.length_range, List.length_replicate, width, len]
@@ -1578,7 +1709,7 @@ private theorem binding_positions {q target : Modules.Path} {r : Modules.DeclRef
       simp only [constItemSteps, group, scope, written] at h
       simpa using before_members h
     rw [binding_at group scope written lt] at h
-    obtain ⟨eq, inner, trace⟩ := (binding_trace written').mp h
+    obtain ⟨eq, inner, trace⟩ := (binding_trace fresh written').mp h
     rw [eq]
     exact .binding _ _ _ _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans group)
       scope written ((body.source _ _ _).mpr trace)
@@ -1588,7 +1719,7 @@ private theorem binding_positions {q target : Modules.Path} {r : Modules.DeclRef
       obtain ⟨w, u, trace, ok⟩ := body.cover j c got
       rw [← width] at lt
       rw [binding_at group scope written lt]
-      exact ⟨w, tok, (binding_trace written').mpr ⟨rfl, u, trace⟩, ok⟩
+      exact ⟨w, tok, (binding_trace fresh written').mpr ⟨rfl, u, trace⟩, ok⟩
     · rw [List.getElem?_append_right (Nat.le_of_not_lt lt)] at got
       exact (members c (List.mem_iff_getElem?.mpr ⟨_, got⟩)).elim
   · intro w j u trace
@@ -1596,19 +1727,37 @@ private theorem binding_positions {q target : Modules.Path} {r : Modules.DeclRef
       simp only [constItemSteps, group, scope, written] at trace
       simpa using before_members trace
     rw [binding_at group scope written lt] at trace
-    obtain ⟨_, inner, nestedTrace⟩ := (binding_trace written').mp trace
+    obtain ⟨_, inner, nestedTrace⟩ := (binding_trace fresh written').mp trace
     rw [List.getElem?_append_left (by rwa [← width])]
     exact body.inverse w j inner nestedTrace
 
+private theorem filter_shorter {ds : List FullArguments.Key} {k : FullArguments.Key} (mem : k ∈ ds) :
+    (ds.filter (· ≠ k)).length < ds.length := by
+  induction ds with
+  | nil => cases mem
+  | cons x xs ih =>
+    by_cases h : x = k
+    · subst h
+      have drop : (x :: xs).filter (· ≠ x) = xs.filter (· ≠ x) := by simp [List.filter_cons]
+      rw [drop, List.length_cons]
+      exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+    · have keep : (x :: xs).filter (· ≠ k) = x :: xs.filter (· ≠ k) := by simp [List.filter_cons, h]
+      rcases List.mem_cons.mp mem with e | t
+      · exact (h e.symm).elim
+      · rw [keep, List.length_cons, List.length_cons]
+        exact Nat.succ_lt_succ (ih t)
+
 -- Induction on the written paths permits reuse in a sibling list.
 -- Only the path through a binding consumes a declaration and a unit
--- of bindingConst's fuel.
+-- of bindingConst's fuel. The keys the chain has read are no longer
+-- among the declarations, so the chain never meets one again.
 private theorem position_sources {ds : List FullArguments.Key} (inputs : ConstSourceInputs sc pt ds items) :
-    ∀ {s xs root tok fuel}, ds.length ≤ fuel → Expands sc pt s items xs →
-      Positions sc pt s root tok fuel items xs (constSteps sc pt tok items) := by
+    ∀ {s xs root tok n} {seen : List FullArguments.Key}, ds.length ≤ n → (∀ k ∈ seen, k ∉ ds) →
+      Expands sc pt s items xs →
+      Positions sc pt s root tok (n, seen) items xs (constSteps sc pt tok items) := by
   induction inputs with
   | nil =>
-    intro s xs root tok fuel _ e
+    intro s xs root tok n seen _ _ e
     cases e
     refine ⟨rfl, ?_, ?_, ?_⟩
     · intro a j u
@@ -1622,27 +1771,34 @@ private theorem position_sources {ds : List FullArguments.Key} (inputs : ConstSo
       rw [List.getElem?_nil] at trace
       cases trace
   | ordinary plain tail ih =>
-    intro s xs root tok fuel le e
+    intro s xs root tok n seen le apart e
     obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
     exact positions_cons (head_headers (.ordinary plain tail)) first
-      (ordinary_positions plain first) (ih le more)
+      (ordinary_positions plain first) (ih le apart more)
   | forward group found written names tail ih =>
-    intro s xs root tok fuel le e
+    intro s xs root tok n seen le apart e
     obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
     exact positions_cons (head_headers (.forward group found written names tail)) first
-      (forward_positions group found written names first) (ih le more)
-  | binding group scope written agree smaller nested tail deep ih =>
-    intro s xs root tok fuel le e
+      (forward_positions group found written names first) (ih le apart more)
+  | @binding _ _ ds _ _ _ src _ _ _ group scope written agree present nested tail deep ih =>
+    intro s xs root tok n seen le apart e
     obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
-    refine positions_cons (head_headers (.binding group scope written agree smaller nested tail))
-      first ?_ (ih le more)
-    rw [smaller, List.length_append, List.length_cons] at le
-    cases fuel with
+    refine positions_cons (head_headers (.binding group scope written agree present nested tail))
+      first ?_ (ih le apart more)
+    have shorter := filter_shorter present
+    have fresh : FullArguments.key src ∉ seen := fun mem => apart _ mem present
+    cases n with
     | zero => omega
-    | succ fuel =>
-      apply binding_positions group scope written agree first
+    | succ n =>
+      apply binding_positions group scope written agree first fresh
       intro args expansion
-      exact deep (by rw [List.length_append]; omega) expansion
+      refine deep (by omega) ?_ expansion
+      intro k mem inside
+      have kept := List.mem_filter.mp inside
+      rcases List.mem_cons.mp mem with eq | old
+      · subst eq
+        simp at kept
+      · exact apart k old kept.1
 
 /-- The ordinal counts every expanded argument. No receiving type or
 successful evaluation of the supplied expression is needed. -/
@@ -1650,7 +1806,8 @@ theorem SuppliesConst.position {a : ConstSlot} {ds : List FullArguments.Key}
     (h : SuppliesConst a sc pt s root tok items j useTok)
     (inputs : ConstSourceInputs sc pt ds items) (e : Expands sc pt s items xs) :
     ∃ c, xs[j]? = some (.constant c) := by
-  have pos := position_sources inputs (root := root) (tok := tok) (Nat.le_refl ds.length) e
+  have pos := position_sources inputs (root := root) (tok := tok) (seen := [])
+    (Nat.le_refl ds.length) (fun _ mem => by cases mem) e
   exact pos.inverse _ _ _ ((pos.source _ _ _).mp h)
 
 /-! ## From positions to application slots -/
@@ -1658,7 +1815,7 @@ theorem SuppliesConst.position {a : ConstSlot} {ds : List FullArguments.Key}
 variable {head : Nat} {ps : List XParam} {dom : Modules.Domain} {q : Modules.Path}
 
 private theorem step_of_trace {step : Option ConstStep}
-    (h : Trace sc pt root (FullArguments.bound sc.p) w step useTok)
+    (h : Trace sc pt root (FullArguments.bound sc.p, []) w step useTok)
     (s : Site) (head j : Nat) (ps : List XParam) :
     ∃ st, step = some st ∧ stepSlot sc pt s root head ps j st =
       some ⟨root, head, j, useTok, sc.d.sitesAt root useTok s,
@@ -1669,11 +1826,12 @@ private theorem step_of_trace {step : Option ConstStep}
     simp only [stepSlot, src, origin, point, value]
   | binding read point origin =>
     refine ⟨_, rfl, ?_⟩
-    simp only [stepSlot, read, Option.map_some, origin, point]
+    try dsimp only at read
+    simp only [stepSlot, bindingConst, read, Option.map_some, origin, point]
 
 private theorem trace_of_step {step : ConstStep} {a : ConstSlot}
     (h : stepSlot sc pt s root head ps j step = some a) :
-    Trace sc pt root (FullArguments.bound sc.p) (writer a) (some step) a.token := by
+    Trace sc pt root (FullArguments.bound sc.p, []) (writer a) (some step) a.token := by
   cases step with
   | direct => cases h; exact .direct rfl rfl rfl rfl
   | binding =>
@@ -1683,7 +1841,7 @@ private theorem trace_of_step {step : ConstStep} {a : ConstSlot}
   | other => cases h
 
 private theorem sources_at (app : ConstApplication sc root head pt s dom q items)
-    (pos : Positions sc pt s root (head + 1) (FullArguments.bound sc.p) items xs
+    (pos : Positions sc pt s root (head + 1) (FullArguments.bound sc.p, []) items xs
       (constSteps sc pt (head + 1) items))
     (a : ConstSlot) (hr : a.root = root) (hh : a.head = head) :
     (SuppliesConst a sc pt s root (head + 1) items a.position a.token ∧
@@ -1715,8 +1873,8 @@ theorem ConstApplication.position {a : ConstSlot}
     (e : Expands sc pt s items xs) :
     ∃ c, xs[a.position]? = some (.constant c) := by
   rcases origin with mem | ⟨_, _, pt', s', dom', q', items', other, supply, _⟩
-  · have pos := position_sources inputs (root := a.root) (tok := a.head + 1)
-      (Nat.le_of_eq (FullArguments.key_count sc.p)) e
+  · have pos := position_sources inputs (root := a.root) (tok := a.head + 1) (seen := [])
+      (Nat.le_of_eq (FullArguments.key_count sc.p)) (fun _ mem => by cases mem) e
     have supply := ((sources_at app pos a rfl rfl).mpr ⟨a.receiver, mem⟩).1
     exact pos.inverse _ _ _ ((pos.source _ _ _).mp supply)
   · obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := application_unique app other
@@ -1728,8 +1886,8 @@ private theorem complete_application {errors : List Staged}
     (inputs : ConstSourceInputs sc pt (constDeclarations sc.p) items)
     (e : Expands sc pt s items xs) :
     ConstExpansion sc errors root head pt s dom q items xs := by
-  have pos := position_sources inputs (root := root) (tok := head + 1) (fuel := FullArguments.bound sc.p)
-    (Nat.le_of_eq (FullArguments.key_count sc.p)) e
+  have pos := position_sources inputs (root := root) (tok := head + 1) (n := FullArguments.bound sc.p)
+    (seen := []) (Nat.le_of_eq (FullArguments.key_count sc.p)) (fun _ mem => by cases mem) e
   have sources := sources_at app pos
   refine ⟨sources, ?_, ?_⟩
   · intro j c got
