@@ -119,11 +119,15 @@ whatever the judgment says. -/
 def PermittedChoice {Q : Type} (J : Judges Q) (V : Views Q) (env : Env) : Prop :=
   ∀ o n, env.overlap o n = true → (V o n).permits J = true
 
+-- spec PAR-1 22bad289df1a8404
 /-- The one derivation is sound: an obligation it proves holds of the places
 its places stand for, at any two distinct members of a site. Those are the
 places each of the two reaches when run alone from the launch (`Denotes`), so
 the facts a member itself establishes on the way to its access, and the
-conditions of its branches, hold of them [PAR-1]. Proved with the
+conditions of its branches, hold of them [PAR-1]. A site inside a member
+executed overlapped is one of these sites, launched where the members before
+the enclosing one may not have run, so what is proved there rests on no fact
+one of them establishes [PAR-1]. Proved with the
 relations of a certificate's steps, it is taken only at the site of a loop
 that carries the certificate, and only for the relations that loop's own
 step judgment gives its steps [PRF-1]. A filling whose step judgment is part

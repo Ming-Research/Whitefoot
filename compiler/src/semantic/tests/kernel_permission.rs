@@ -1794,7 +1794,7 @@ fn opposite_branches_of_two_iterations_may_reach_one_element() {
 
 /// [PAR-1] an access is judged with the facts up to it: a test that tells the
 /// iterations' elements apart separates writes made under it, and not writes
-/// made before it.
+/// made before it or after its branch.
 #[test]
 fn a_test_separates_the_writes_after_it_and_none_before_it() {
     let source = |body: &str| {
@@ -1806,6 +1806,11 @@ fn a_test_separates_the_writes_after_it_and_none_before_it() {
     );
     assert_overlaps(
         &source("      set out^[e] = k;\n      if e < pos^.len {\n        if pos^[e] == k {\n          set hits = hits +wrap 1_u64;\n        }\n      }\n"),
+        "owned",
+    );
+    // Both writes name one element, and only the first is under the test.
+    assert_overlaps(
+        &source("      if e < pos^.len {\n        if pos^[e] == k {\n          set out^[e] = k;\n          set hits = hits +wrap 1_u64;\n        }\n      }\n      set out^[e] = k;\n"),
         "owned",
     );
 }
