@@ -283,6 +283,11 @@ def ownedAt (s : Store) (p : Place) : Option Owned :=
   | some (.owned w) => some w
   | _ => none
 
+/-- The owned value a content is, where it is one. -/
+def ownedOf : Option Held → Option Owned
+  | some (.owned w) => some w
+  | _ => none
+
 def projectSlots (s : Store) (es : List Place) : Parts :=
   Parts.ofList (es.map (ownedAt s))
 
@@ -407,7 +412,9 @@ def RangeSource.relative (src : RangeSource) (base : Option Place)
     return [i]
 
 /-- Resolve an offset once, before walking the suffix in the requested
-version. The two paths end in the same suffix. -/
+version. The two paths end in the same suffix. As a walked path does
+(`walkPath`), the version's path names a part the version has, which may
+hold no value. -/
 def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
     (base : Option Place) (parent capture : Option Held) (ty : Option σ.Ty)
     (version : Option Owned) (path : SPath) : Option (Place × Path) := do
@@ -419,7 +426,9 @@ def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String �
   let q ← src.relative base parent p
   let el ← (ty.bind σ.referent).bind σ.element
   let w ← version
-  if rest.isEmpty then return (p, q)
+  if rest.isEmpty then
+    guard (w.setAt q none).isSome
+    return (p, q)
   let child ← w.at? q
   let (tail, _) ← walkPath σ idx child el rest
   return (⟨p.root, p.path ++ tail⟩, q ++ tail)
@@ -571,6 +580,38 @@ def SameLayout (σ : StateSetting) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) 
     | .slot z => σ.slot ty a z = σ.slot ty b z
     | .offsets sel => ∀ idx, σ.rowOffsets ty a sel idx = σ.rowOffsets ty b sel idx
     | .measure m => σ.measurePath ty a m = σ.measurePath ty b m ∧ σ.measure ty m a = σ.measure ty m b
+
+/-- The part one step of an observation reaches in a value, and its type: a
+field its declared part, a payload field its part where the value holds the
+variant, an element the part of its slot. -/
+def ObservationStep.part (σ : StateSetting) (a : Owned) (ty : σ.Ty) : ObservationStep → Option (Path × σ.Ty)
+  | .field f => (σ.field ty f).map fun e => ([e.1], e.2)
+  | .payload vn f =>
+    match σ.variants ty, σ.payloadField ty vn f with
+    | some vs, some (i, el) => if a.tag?.isSome && indexIn vn vs == a.tag? then some ([i], el) else none
+    | _, _ => none
+  | .index z =>
+    match σ.element ty, σ.slot ty a z with
+    | some el, some k => some (σ.toRelSetting.slotPath ty k, el)
+    | _, _ => none
+  | _ => none
+
+/-- Whether neither path is the other or below it. -/
+def pathsApart (p q : Path) : Bool := !p.isPrefixOf q && !q.isPrefixOf p
+
+/-- What a layout keeps apart in one value of a type: two steps reach the
+same part, of one type, or parts apart; no step reaches a descriptor of the
+layout, a part of one or a value that holds one; and a type with elements
+has neither fields nor payloads. -/
+def layoutApart (σ : StateSetting) (a : Owned) (ty : σ.Ty) (s t : ObservationStep) (q : LayoutQuery) : Bool :=
+  match s.part σ a ty with
+  | none => true
+  | some (p, el) =>
+    ((t.part σ a ty).all fun e => (p == e.1 && σ.sameTy el e.2) || pathsApart p e.1) &&
+      (layoutPaths σ ty a q).all (pathsApart p) &&
+      ((σ.element ty).isNone || match s with
+        | .index _ => true
+        | _ => false)
 
 def observePath (σ : StateSetting) (idx : String → Option Int) :
     ObservationPath → Path → σ.Ty → Option Owned → Bool → List ObservedPart
@@ -724,7 +765,8 @@ A version's content is the content the root holds: a version with no cases
 the valuation's; a written version, by STATE-3's cases over where a path
 meets the written place, the old content with the written place holding the
 written value, a value of its own for an effect write, or no value for a
-consumption; a conditional version the new or the old by its condition; a
+consumption, and no value too where a range's element is written a content
+that is no owned value, as `projectSlots` holds none for it; a conditional version the new or the old by its condition; a
 joined version the version the input taken passes; a header version the
 entering content with each place the body may write holding the header's
 own content, or that own content itself where either is no owned value, a
@@ -802,13 +844,10 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     let parent := src.projection.bind (contentIn memo)
     let cap := contentIn memo src.ref
     let w ← contentValue memo old
-    let put : Option Owned ← match wk with
-      | .consumed => some none
-      | .value x => (contentValue memo x).map some
-      | .effect => match v.own n.name with
-        | some (.owned y) => some (some y)
-        | none => some none
-        | _ => none
+    let put : Option Owned := match wk with
+      | .consumed => none
+      | .value x => contentValue memo x
+      | .effect => ownedOf (v.own n.name)
     if path.isEmpty then
       (src.replace (v.place src.root) parent cap (some w) put).map Held.owned
     else
@@ -987,11 +1026,19 @@ def captureContents (s : Store) : Held → Option Owned
   | .range _ es => some (projectRange s es)
   | _ => none
 
+/-- Whether no place of a list is another's or lies within another. -/
+def placesApart : List Place → Bool
+  | [] => true
+  | p :: ps => ps.all (fun q => !p.overlaps q) && placesApart ps
+
+/-- Whether a reference's value is one captured at a place, with values of
+the type there. The elements of a range lie apart, as the slots of one run
+do (L4), so a write within one leaves every other as it was. -/
 def captureTyped (σ : StateSetting) (ty : σ.Ty) (mode : Option RangeMode)
     (s : Store) (p : Place) : Held → Bool
   | .ref q => mode.isNone && p == q && (ownedAt s p).any (fun w => typedHeld σ (.owned w) ty)
   | .range b es =>
-    mode.isSome && p == b && decide es.Nodup && (σ.element ty).any fun el =>
+    mode.isSome && p == b && placesApart es && (σ.element ty).any fun el =>
       es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)
   | _ => false
 
