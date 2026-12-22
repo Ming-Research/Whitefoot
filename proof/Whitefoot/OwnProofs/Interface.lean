@@ -2359,9 +2359,8 @@ def RowHeldFit : Prop :=
 outside the activation that is among its storage's filled slots
 (`slotFilled`) in the store the row starts from still is: an access consumes
 such a slot only through a write that would overlap the reached entry target
-[WIN-1, EFF-5]. Item 1636 proves this clause on its own
-(`EntryOccupancyKept`), and `RowOccupied.EntryInnerFilled` from it. Each
-holder the analysis keeps valid has a selection
+[WIN-1, EFF-5]. `entryOccupancyKept` proves this clause on its own
+(`EntryOccupancyKept`). Each holder the analysis keeps valid has a selection
 (`RowSelected`) in the store there. Each place it selects that is a slot of a
 storage in the activation, or lies strictly under a reached entry target or
 the open statement's captured state (`rowEntryTargets`), is among the

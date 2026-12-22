@@ -79,12 +79,14 @@ private def atSecondBegin (L : Lowered) :
 /- In the window of length zero the boundary walk reports `w`, whose slot
 selection lies outside the window, as `finalFit` does, and the parameter's
 entry target, the field at slot zero's offsets of the record at the row's
-start, which the begin's window view of length zero leaves outside its window.
-The realization check excludes this begin, so the step meets no statement's
-premises. -/
+start, which the begin's window view of length zero leaves outside its window:
+`EntryOccupancyKept` and the entry clause of `RowBoundarySelected` both report
+it. The realization check excludes this begin, so the step meets no
+statement's premises. -/
 #eval expectEq "state over field, selection and fit" (casesAtBegin.map atSecondBegin)
   [some (some "Slots<u64>", true, true,
-    [("RowBoundarySelected", "function 1 node 0: entry target { root := Kernel.Root.state ([], 0), path := [3, 0] }"),
+    [("EntryOccupancyKept", "function 1 node 0: boundary 1"),
+      ("RowBoundarySelected", "function 1 node 0: entry target { root := Kernel.Root.state ([], 0), path := [3, 0] }"),
       ("RowBoundarySelected", "function 1 node 0: w")],
     some (false, true, false)),
    some (some "Slots<u64>", true, true, [], some (false, true, true)),
@@ -743,15 +745,16 @@ def popBesideReached (entry : RowEntry) (ws : List (RPlace T) := [B "v"]) : Lowe
 -- Probe (i): the row writes `p` and reads `r`, and `r`'s argument lies under
 -- `p`'s written entry: the two are not kept apart (`refArgsApart`), the one
 -- premise it misses. The take vacates the slot `r`'s target is, strictly
--- under `p`'s, which `EntryInnerFilled` and the reached entry targets' fit
--- report at the boundary after it.
+-- under `p`'s, which `EntryInnerFilled`, `EntryOccupancyKept` and the reached
+-- entry targets' fit report at the boundary after it.
 #eval expectEq "probe (i): writes(p), reads(r): judged premises, premises missed, boundaries"
   (accepted cells (popBesideReached (rowWrites "p")).pr (popBesideReached (rowWrites "p")).prog,
     programFormed cells (popBesideReached (rowWrites "p")).pr (popBesideReached (rowWrites "p")).prog,
     programArgsApart cells (popBesideReached (rowWrites "p")).pr (popBesideReached (rowWrites "p")).prog,
     premisesMissed (popBesideReached (rowWrites "p")), boundaryAt (popBesideReached (rowWrites "p")) (1, 0))
   (true, true, true, ["refArgsApart"],
-    some [("BoundaryShaped", "function 1 node 0: boundary 1"), ("EntryInnerFilled", "function 1 node 0: boundary 1")])
+    some [("BoundaryShaped", "function 1 node 0: boundary 1"), ("EntryInnerFilled", "function 1 node 0: boundary 1"),
+      ("EntryOccupancyKept", "function 1 node 0: boundary 1")])
 
 /-- Probe (ii)'s program: the row writes only `p`'s `len`, which the call
 records, and reads `r`. -/
@@ -765,6 +768,57 @@ def popBesideLen : Lowered :=
 #eval expectEq "probe (ii): writes(p.len), reads(r): premises missed, rejections"
   (missesOnly popBesideLen ["rowsCover"], rejectionsOf popBesideLen)
   (true, ([] : List String))
+
+/-- The row writes `p`'s `len` and, apart from it, `r`, the last element. -/
+def popBesideParts : Lowered :=
+  popBeside [rowWrites "p" [.measure Layout.len], rowWrites "r"]
+    [at_ "v" [.measure Layout.len], at_ "v" [.index "Slots<u64>" 1]]
+
+-- The two entries together name what the take writes, and none of them covers
+-- the element at a position the descriptor gives: the row does not cover the
+-- take (`rowsCover`), the one premise the program misses, and the take
+-- vacates `r`'s target.
+#eval expectEq "writes(p.len), writes(r), a take of p's last element: premises missed, boundaries"
+  (missesOnly popBesideParts ["rowsCover"], boundaryAt popBesideParts (1, 0))
+  (true,
+    some [("BoundaryShaped", "function 1 node 0: boundary 1"), ("EntryInnerFilled", "function 1 node 0: boundary 1"),
+      ("EntryOccupancyKept", "function 1 node 0: boundary 1")])
+
+/-- `g(&v, &v.1[0])`: `g` writes `p.0`, a ring, and takes its last element;
+`r`'s target is a slot of `p.1`, the ring beside it. -/
+def popBesideNested : Lowered :=
+  { prog := [{
+      locals := [("v", "RingPair", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (strct
+          [storage 2 2 0 [some (u 1), some (u 2)], storage 2 2 0 [some (u 3), some (u 4)]])))] [1],
+        nd [.call 1 [.ref (B "v"), .ref (at_ "v" [.field 1, .index "Ring<u64>" 0])]
+          [at_ "v" [.field 0]] none false] [2],
+        nd [.scopeExit [["v"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "RingPair", .ref), ("r", "u64", .ref)], locals := [("y", "u64", .own)],
+      row := [rowWrites "p" [.field 0], rowReads "r"],
+      nodes := [
+        nd [.pop (via "p" [.field 0]) "y"] [1],
+        nd [.scopeExit [["y"]]] [2],
+        nd [retUnit] []] }] }
+
+/-- Whether `r`'s target at `g`'s node lies strictly under `p`'s and is a
+filled slot. -/
+private def nestedTarget : Option Bool := do
+  let (m, f, _) ← stepAt popBesideNested (1, 0)
+  let (st, _) ← rootFrame m
+  let b ← popBesideNested.prog[1]?
+  let rt := stackRootTy popBesideNested.prog (fun p => some p) st.frames m.store
+  let v := Place.binding (st.frames.getLastD f).act "v"
+  let slot := v.below [1, Layout.slots, 0]
+  let entered := rowEntryTargets m.store b f.act 0
+  return entered.contains v && entered.contains slot && slotFilled cells m.store rt slot
+
+#eval expectEq "a take of a ring beside the one that holds r's target: premises, nested target, run, findings"
+  (premisesHold popBesideNested, nestedTarget, realizedThroughout (checkRun popBesideNested),
+    (checkRun popBesideNested).exit, (checkRun popBesideNested).findings, boundaryAt popBesideNested (1, 0))
+  (true, some true, true, some 0, ([] : List Finding), some [])
 
 /-- Within an atomic statement over an `Outer` state, `x = move v^.0`. -/
 def stateFieldMoved : Lowered :=

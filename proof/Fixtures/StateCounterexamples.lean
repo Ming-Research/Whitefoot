@@ -1,6 +1,7 @@
 import Fixtures.States
 import Whitefoot.Interface.Relations
 import Whitefoot.StateProof.Basics
+import Whitefoot.StateAcceptance
 
 /-!
 # Instances that show why part L8's statements read as they do
@@ -37,8 +38,9 @@ each shows a state and a larger one in which a fact means different things.
 The sections from `ConditionalFact` on, together with `UntakenRange`,
 exercise type ranges, guarded facts, and the premises on reads and frames. `UnreadName`, `IllTypedFrame` and `IllTypedReferent`
 are of what the statements ask of the derivation (`DerivesSound`), and
-`IllTypedEntry` and `ExitEntryType` of what the exit's view needs of the
-frame of the return. `ConsumedInvariant`, `ConsumedHeader`,
+`IllTypedEntry`, `ExitEntryType` and `ExitParameterContent` of what the
+exit's view needs of the frame of the return, and `ExitViewRoot` and
+`CallArgumentRoot` of the roots that view and a call's name. `ConsumedInvariant`, `ConsumedHeader`,
 `ConsumedReferent`, `ConsumedBinder` and `ConsumedAtExit` are of the
 premises that what a transfer reads holds a value (`ReadsHeld`, `HeldAt`,
 `CallReturned`, `frameReads`). `OtherStrandWrites` is of what a step of
@@ -1812,6 +1814,387 @@ def a4 : ArrivalAt cx := { arriveCx [("x", o 4)] with entry := a0.entry }
 
 end HeaderType
 
+/-! ## HeaderCoversEveryIteration: a slot vacated and refilled across two iterations
+
+The loop writes only `xs[i].hi`. `UnwrittenKept` compares each next-header
+arrival with the one before by `headerOverlay`, which takes a slot's
+presence from the later content where either side's slot holds no value.
+So the first iteration may leave slot 1 vacant and the second may refill it
+with a pair whose `lo` is 7, where it was 4 on entering the loop: each step
+passes, while the header version reads `xs[1].lo` at its entering value 4
+in every iteration [STATE-5]. At the third arrival the header version,
+`headerOverlay` of the entering content and the header's own value, holds
+the entering slot 1 with only its `hi` from the own value. No own value
+gives `o2`: a vacant own slot 1 leaves it vacant, a full one keeps `lo` 4,
+and an own value with no slot aggregate leaves no slot aggregate. The
+entering version's content is fixed by `KeepsInputs`. -/
+
+namespace VacatedSlot
+
+def pats : List SPath := [[.index "i", .field "hi"]]
+def h : HeaderInfo := { name := "L", writes := [("xs", [.index "i", .field "hi"])] }
+def arr (ps : List (Option Owned)) : Owned := .arrayParts 2 (Parts.ofList ps)
+def o0 : Owned := arr [some (pairV 1 2 3), some (pairV 4 5 6)]
+def o1 : Owned := arr [some (pairV 1 8 3), none]
+def o2 : Owned := arr [some (pairV 1 9 3), some (pairV 7 9 7)]
+def ty : T := T.arr T.pair
+
+#guard [o0, o1, o2].all (cxTyped · ty)
+-- Each step passes `UnwrittenKept`'s comparison of an ordinary root.
+#guard headerOverlay cx false o0 o1 ty pats == o1
+#guard headerOverlay cx false o1 o2 ty pats == o2
+-- The entering content and the third arrival's do not compare so.
+#guard headerOverlay cx false o0 o2 ty pats != o2
+
+def entering : Cx := stateAtEntry cx (sigOf [("xs", ty, false)])
+def hdr : Cx := header cx never entering h
+def a0 : ArrivalAt cx := arriveCx [("xs", .owned o0)]
+def at_ (w : Owned) : ArrivalAt cx := { arriveCx [("xs", .owned w)] with entry := a0.entry }
+def input (w : Owned) : Cx := entering.applyAll [.lit "next" w ty, .write "xs" [] (.value "next") "xs1"]
+def v (w : Owned) : SValuation := val (at_ w) [("entry xs", o0)] [("L xs", .owned w)]
+
+#guard h.formedIn entering [input o1, input o2]
+#guard covers entering a0 (val a0 [("entry xs", o0)])
+#guard covers (input o1) (at_ o1) (val (at_ o1) [("entry xs", o0)])
+#guard covers (input o2) (at_ o2) (val (at_ o2) [("entry xs", o0)])
+-- The header covers the second arrival but not the third.
+#guard covers hdr (at_ o1) (v o1)
+#guard contentBad hdr (at_ o2) (v o2)
+#guard contentBad hdr (at_ o2) (v (arr [some (pairV 1 9 3), none]))
+
+/-! The corrected `UnwrittenKept` also asks every content the earlier
+arrival's agrees with by the overlay to agree so with the later one's. The
+entering content agrees so with the second arrival's and not with the third's,
+so the premise refuses the third arrival. An honest iteration, which keeps
+both slots and writes only their `hi`, passes it for every earlier content. -/
+
+theorem roots_eq : entering.roots = [("xs", entryVerName "xs")] := by decide +kernel
+theorem formal_none : entering.formal? "xs" = none :=
+  Option.isNone_iff_eq_none.mp (by decide +kernel)
+theorem ty_eqT : (entering.tyOf (entryVerName "xs")).map asT = some ty := by decide +kernel
+theorem ty_eq : entering.tyOf (entryVerName "xs") = some ty := by
+  have hb := ty_eqT
+  revert hb
+  cases entering.tyOf (entryVerName "xs") with
+  | none => intro hb; simp at hb
+  | some y =>
+    intro hb
+    have hy : asT y = ty := Option.some.inj hb
+    exact congrArg some hy
+theorem projection_none : (entering.projectionOf "xs").isSome = false := by decide +kernel
+theorem pats_eq : (h.writes.filter (·.1 == "xs")).map (·.2) = pats := by decide +kernel
+
+def p1 : Owned := arr [some (pairV 1 8 3), some (pairV 4 8 6)]
+def p2 : Owned := arr [some (pairV 1 9 3), some (pairV 4 9 6)]
+
+theorem stored_o1 : (at_ o1).store.get? (pl "xs") = some (.owned o1) := by decide +kernel
+theorem stored_o2 : (at_ o2).store.get? (pl "xs") = some (.owned o2) := by decide +kernel
+theorem stored_p1 : (at_ p1).store.get? (pl "xs") = some (.owned p1) := by decide +kernel
+theorem stored_p2 : (at_ p2).store.get? (pl "xs") = some (.owned p2) := by decide +kernel
+
+theorem mem_roots : ("xs", entryVerName "xs") ∈ entering.roots := by
+  rw [roots_eq]
+  exact List.mem_singleton.mpr rfl
+
+example : ¬ UnwrittenKept cx entering h (at_ o1) (at_ o2) := by
+  intro hk
+  unfold UnwrittenKept at hk
+  have hr := hk.2.2.2 ("xs", entryVerName "xs") mem_roots (pl "xs") rfl
+  simp only [formal_none, stored_o1, stored_o2, ty_eq, projection_none, pats_eq] at hr
+  exact (by decide +kernel : headerOverlay cx false o0 o2 ty pats ≠ o2)
+    (hr.2 o0 (by decide +kernel))
+
+/-- Setting a part twice is setting it the second time. -/
+theorem set?_set? : ∀ (ps : Parts) (i : Nat) (x y : Option Owned) (ps1 : Parts),
+    ps.set? i x = some ps1 → ps1.set? i y = ps.set? i y
+  | .nil, _, _, _, _, h => by simp [Parts.set?] at h
+  | .vacant _, 0, x, y, _, h => by
+    cases x <;> cases y <;> (simp only [Parts.set?, Option.some.injEq] at h; subst h; rfl)
+  | .full _ _, 0, x, y, _, h => by
+    cases x <;> cases y <;> (simp only [Parts.set?, Option.some.injEq] at h; subst h; rfl)
+  | .vacant r, i + 1, x, y, ps1, h => by
+    cases hr : r.set? i x with
+    | none =>
+      have h' : (r.set? i x).map Parts.vacant = some ps1 := h
+      rw [hr] at h'
+      cases h'
+    | some r1 =>
+      have h' : (r.set? i x).map Parts.vacant = some ps1 := h
+      rw [hr] at h'
+      have he : Parts.vacant r1 = ps1 := Option.some.inj h'
+      subst he
+      show (r1.set? i y).map Parts.vacant = (r.set? i y).map Parts.vacant
+      rw [set?_set? r i x y r1 hr]
+  | .full v r, i + 1, x, y, ps1, h => by
+    cases hr : r.set? i x with
+    | none =>
+      have h' : (r.set? i x).map (Parts.full v) = some ps1 := h
+      rw [hr] at h'
+      cases h'
+    | some r1 =>
+      have h' : (r.set? i x).map (Parts.full v) = some ps1 := h
+      rw [hr] at h'
+      have he : Parts.full v r1 = ps1 := Option.some.inj h'
+      subst he
+      show (r1.set? i y).map (Parts.full v) = (r.set? i y).map (Parts.full v)
+      rw [set?_set? r i x y r1 hr]
+
+/-- A part that can be read can be set. -/
+theorem set?_isSome : ∀ (ps : Parts) (i : Nat) (c w : Option Owned),
+    ps.get? i = some c → (ps.set? i w).isSome = true
+  | .nil, _, _, _, h => by simp [Parts.get?] at h
+  | .vacant _, 0, _, w, _ => by cases w <;> rfl
+  | .full _ _, 0, _, w, _ => by cases w <;> rfl
+  | .vacant r, i + 1, c, w, h => by
+    have hs := set?_isSome r i c w (by simpa only [Parts.get?] using h)
+    show ((r.set? i w).map Parts.vacant).isSome = true
+    cases hr : r.set? i w with
+    | none => rw [hr] at hs; cases hs
+    | some _ => rfl
+  | .full v r, i + 1, c, w, h => by
+    have hs := set?_isSome r i c w (by simpa only [Parts.get?] using h)
+    show ((r.set? i w).map (Parts.full v)).isSome = true
+    cases hr : r.set? i w with
+    | none => rw [hr] at hs; cases hs
+    | some _ => rfl
+
+/-- A value that writing a part of `o` gives, and that holds that part,
+holds there what was written, and writing that part of `o` anew is writing
+it in that value. -/
+theorem setAt_single (o p : Owned) (i : Nat) (m m' : Owned)
+    (h : (o.setAt [i] (some m)).getD o = p) (hi : (p.at? [i]).isSome = true) :
+    p.at? [i] = some m ∧ o.setAt [i] (some m') = p.setAt [i] (some m') := by
+  cases o
+  case agg hp tg ps =>
+    have h' : ((ps.set? i (some m)).map (Owned.agg hp tg)).getD (.agg hp tg ps) = p := h
+    cases hs : ps.set? i (some m) with
+    | none =>
+      rw [hs] at h'
+      have hp1 : p = .agg hp tg ps := h'.symm
+      subst hp1
+      cases hg : ps.get? i with
+      | none => simp [Owned.at?, hg] at hi
+      | some c =>
+        have hsome := set?_isSome ps i c (some m) hg
+        rw [hs] at hsome
+        cases hsome
+    | some ps1 =>
+      rw [hs] at h'
+      have hp1 : p = .agg hp tg ps1 := h'.symm
+      subst hp1
+      constructor
+      · simp only [Owned.at?, WinFacts.get?_set?_self ps i (some m) ps1 hs]
+      · show (ps.set? i (some m')).map (Owned.agg hp tg) = (ps1.set? i (some m')).map (Owned.agg hp tg)
+        rw [set?_set? ps i (some m) (some m') ps1 hs]
+  all_goals
+    subst h
+    first
+      | exact absurd hi Bool.false_ne_true
+      | simp [Owned.setAt, Owned.at?] at hi
+
+/-- The overlay of `hi`, the written field of a slot. -/
+def hiOver (a b : Owned) : Owned := overlayAt cx false a b T.pair [.field "hi"]
+
+theorem field_hiT : (cx.field T.pair "hi").map (fun p => (p.1, asT p.2)) = some (1, u64) := by
+  decide +kernel
+theorem field_hi : cx.field T.pair "hi" = some (1, u64) := by
+  have hb := field_hiT
+  revert hb
+  cases cx.field T.pair "hi" with
+  | none => intro hb; simp at hb
+  | some p =>
+    intro hb
+    have hy : (p.1, asT p.2) = (1, u64) := Option.some.inj hb
+    exact congrArg some hy
+
+theorem hiOver_eq (a : Owned) (l hv s : Int) :
+    hiOver a (pairV l hv s) = (a.setAt [1] (some (u hv))).getD a := by
+  unfold hiOver
+  simp only [overlayAt, field_hi]
+  unfold overlayPart
+  cases a.at? [1] <;> rfl
+
+/-- A slot content that keeps its `lo` and `secret` and changes its `hi`
+agrees with whatever the earlier one agreed with. -/
+theorem pair_keeps (l s h1 h2 : Int) (a : Owned)
+    (h : hiOver a (pairV l h1 s) = pairV l h1 s) : hiOver a (pairV l h2 s) = pairV l h2 s := by
+  rw [hiOver_eq] at h ⊢
+  obtain ⟨_, hset⟩ := setAt_single a _ 1 _ (u h2) h rfl
+  rw [hset] <;> rfl
+
+/-- Slots that each agree so keep the agreement part by part. -/
+theorem overlayWith_keeps (k : Owned → Owned → Owned) :
+    ∀ (zs : List (Owned × Owned)), (∀ z ∈ zs, ∀ a, k a z.1 = z.1 → k a z.2 = z.2) → ∀ ps : Parts,
+      Parts.overlayWith k ps (Parts.ofList (zs.map fun z => some z.1)) =
+          Parts.ofList (zs.map fun z => some z.1) →
+        Parts.overlayWith k ps (Parts.ofList (zs.map fun z => some z.2)) =
+          Parts.ofList (zs.map fun z => some z.2)
+  | [], _, ps, _ => by cases ps <;> rfl
+  | (x, y) :: zs, hz, ps, h => by
+    have hxy := hz (x, y) (by simp)
+    have hrest : ∀ z ∈ zs, ∀ a, k a z.1 = z.1 → k a z.2 = z.2 := fun z hm => hz z (by simp [hm])
+    cases ps with
+    | nil => rfl
+    | vacant r =>
+      change Parts.full x (Parts.overlayWith k r (Parts.ofList (zs.map fun z => some z.1))) =
+        Parts.full x (Parts.ofList (zs.map fun z => some z.1)) at h
+      injection h with _ h2
+      change Parts.full y (Parts.overlayWith k r (Parts.ofList (zs.map fun z => some z.2))) =
+        Parts.full y (Parts.ofList (zs.map fun z => some z.2))
+      rw [overlayWith_keeps k zs hrest r h2]
+    | full a r =>
+      change Parts.full (k a x) (Parts.overlayWith k r (Parts.ofList (zs.map fun z => some z.1))) =
+        Parts.full x (Parts.ofList (zs.map fun z => some z.1)) at h
+      injection h with h1 h2
+      change Parts.full (k a y) (Parts.overlayWith k r (Parts.ofList (zs.map fun z => some z.2))) =
+        Parts.full y (Parts.ofList (zs.map fun z => some z.2))
+      rw [hxy a h1, overlayWith_keeps k zs hrest r h2]
+
+/-- Array contents whose slots keep the agreement keep it. -/
+theorem slots_keep (o0 : Owned) (qs1 qs2 : Parts)
+    (hk : ∀ ps, Parts.overlayWith hiOver ps qs1 = qs1 → Parts.overlayWith hiOver ps qs2 = qs2)
+    (h0 : headerOverlay cx false o0 (.arrayParts 2 qs1) ty pats = .arrayParts 2 qs1) :
+    headerOverlay cx false o0 (.arrayParts 2 qs2) ty pats = .arrayParts 2 qs2 := by
+  have hsl : cx.slotsPath ty = [Layout.slots] := rfl
+  have hel : cx.element ty = some T.pair := rfl
+  change overlayAt cx false o0 (.arrayParts 2 qs1) ty [.index "i", .field "hi"] = _ at h0
+  change overlayAt cx false o0 (.arrayParts 2 qs2) ty [.index "i", .field "hi"] = _
+  simp only [overlayAt, Bool.false_eq_true, ↓reduceIte, hsl, hel] at h0 ⊢
+  rw [show (Owned.arrayParts 2 qs1).at? [Layout.slots] = some (.agg false 0 qs1) from rfl] at h0
+  rw [show (Owned.arrayParts 2 qs2).at? [Layout.slots] = some (.agg false 0 qs2) from rfl]
+  revert h0
+  cases o0.at? [Layout.slots] with
+  | none => intro _; rfl
+  | some c =>
+    intro h0
+    cases c
+    case agg hp tg ps =>
+      change (o0.setAt [Layout.slots] (some (.agg hp tg (Parts.overlayWith hiOver ps qs1)))).getD o0 =
+        .arrayParts 2 qs1 at h0
+      change (o0.setAt [Layout.slots] (some (.agg hp tg (Parts.overlayWith hiOver ps qs2)))).getD o0 =
+        .arrayParts 2 qs2
+      obtain ⟨hat, hset⟩ := setAt_single o0 _ Layout.slots _
+        (.agg hp tg (Parts.overlayWith hiOver ps qs2)) h0 rfl
+      have hat' : some (Owned.agg false 0 qs1) = some (.agg hp tg (Parts.overlayWith hiOver ps qs1)) := hat
+      injection hat' with hagg
+      injection hagg with hhp htg hps
+      subst hhp
+      subst htg
+      rw [hset, hk ps hps.symm] <;> rfl
+    all_goals rfl
+
+theorem keeps (o0 : Owned) (h0 : headerOverlay cx false o0 p1 ty pats = p1) :
+    headerOverlay cx false o0 p2 ty pats = p2 :=
+  slots_keep o0 _ _
+    (overlayWith_keeps hiOver [(pairV 1 8 3, pairV 1 9 3), (pairV 4 8 6, pairV 4 9 6)] (by
+      intro z hz a
+      simp at hz
+      rcases hz with rfl | rfl
+      · exact pair_keeps 1 3 8 9 a
+      · exact pair_keeps 4 6 8 9 a)) h0
+
+/-- An honest iteration passes the corrected premise. -/
+theorem honestRound : UnwrittenKept cx entering h (at_ p1) (at_ p2) := by
+  unfold UnwrittenKept
+  refine ⟨rfl, rfl, fun x _ _ _ => rfl, ?_⟩
+  intro r hr p hp
+  rw [roots_eq, List.mem_singleton] at hr
+  subst hr
+  obtain rfl : p = pl "xs" := Option.some.inj (hp.symm.trans rfl)
+  simp only [formal_none, stored_p1, stored_p2, ty_eq, projection_none, pats_eq]
+  exact ⟨by decide +kernel, keeps⟩
+
+end VacatedSlot
+
+/-! ## HeaderCoversEveryIteration: a root emptied and refilled across two iterations
+
+The loop writes only `x.hi`. `UnwrittenKept` lets a written root's content
+change from or to no value at all, comparing nothing, wherever the header
+lists the root as written, whatever the place written. So the first
+iteration may consume `x` and the second may give it a pair whose `lo` is 7,
+where it was 1 on entering the loop: each step passes, while the header
+version reads `x.lo` at its entering value in every iteration [STATE-5]. The
+header covers the second arrival, whose own value holds nothing, and not the
+third: an own value that holds nothing leaves the version nothing, and an own
+pair keeps the entering `lo`. A program empties a root only by a write of
+the whole root, which the header does not list. The corrected premise lets a
+root's content change from or to no value only where the loop replaces its
+binding, so it refuses the first step, and a loop that writes the whole root
+passes it (`wholeStep`). -/
+
+namespace VacatedRoot
+
+def h : HeaderInfo := { name := "L", writes := [("x", [.field "hi"])] }
+def ty : T := T.pair
+def o0 : Owned := pairV 1 2 3
+def o2 : Owned := pairV 7 9 7
+def entering : Cx := stateAtEntry cx (sigOf [("x", ty, false)])
+def hdr : Cx := header cx never entering h
+def a0 : ArrivalAt cx := arriveCx [("x", .owned o0)]
+def a1 : ArrivalAt cx := { arriveCx [] with entry := a0.entry }
+def a2 : ArrivalAt cx := { arriveCx [("x", .owned o2)] with entry := a0.entry }
+def gone : Cx := entering.applyAll [.write "x" [] .consumed "x1"]
+def back : Cx := entering.applyAll [.lit "next" o2 ty, .write "x" [] (.value "next") "x1"]
+
+#guard h.formedIn entering [gone, back]
+#guard covers entering a0 (val a0 [("entry x", o0)])
+#guard covers gone a1 (val a1 [("entry x", o0)])
+#guard covers back a2 (val a2 [("entry x", o0)])
+-- The header covers the second arrival and not the third.
+#guard covers hdr a1 (val a1 [("entry x", o0)])
+#guard contentBad hdr a2 (val a2 [("entry x", o0)] [("L x", .owned o2)])
+#guard contentBad hdr a2 (val a2 [("entry x", o0)])
+#guard headerOverlay cx false o0 o2 ty [[.field "hi"]] != o2
+
+theorem roots_eq : entering.roots = [("x", entryVerName "x")] := by decide +kernel
+theorem formal_none : entering.formal? "x" = none :=
+  Option.isNone_iff_eq_none.mp (by decide +kernel)
+theorem ty_eqT : (entering.tyOf (entryVerName "x")).map asT = some ty := by decide +kernel
+theorem ty_eq : entering.tyOf (entryVerName "x") = some ty := by
+  have hb := ty_eqT
+  revert hb
+  cases entering.tyOf (entryVerName "x") with
+  | none => intro hb; simp at hb
+  | some y =>
+    intro hb
+    have hy : asT y = ty := Option.some.inj hb
+    exact congrArg some hy
+theorem stored0 : a0.store.get? (pl "x") = some (.owned o0) := by decide +kernel
+theorem stored1 : a1.store.get? (pl "x") = none := by decide +kernel
+theorem stored2 : a2.store.get? (pl "x") = some (.owned o2) := by decide +kernel
+theorem kept_not : h.replacesBinding "x" = false := by decide +kernel
+
+theorem mem_roots : ("x", entryVerName "x") ∈ entering.roots := by
+  rw [roots_eq]
+  exact List.mem_singleton.mpr rfl
+
+/-- The corrected premise refuses the first step: a write of `x.hi` does not
+empty `x`. -/
+example : ¬ UnwrittenKept cx entering h a0 a1 := by
+  intro hk
+  unfold UnwrittenKept at hk
+  have hr := hk.2.2.2 ("x", entryVerName "x") mem_roots (pl "x") rfl
+  simp only [formal_none, stored0, stored1, ty_eq, kept_not] at hr
+  revert hr
+  decide +kernel
+
+/-- A loop that writes the whole root may empty it. -/
+def hWhole : HeaderInfo := { name := "L", writes := [("x", [])] }
+
+theorem wholeStep : UnwrittenKept cx entering hWhole a0 a1 := by
+  unfold UnwrittenKept
+  refine ⟨rfl, rfl, fun x _ _ _ => rfl, ?_⟩
+  intro r hr p hp
+  rw [roots_eq, List.mem_singleton] at hr
+  subst hr
+  obtain rfl : p = pl "x" := Option.some.inj (hp.symm.trans rfl)
+  simp only [formal_none, stored0, stored1, ty_eq]
+  first
+    | exact Or.inr (by decide +kernel)
+    | decide +kernel
+
+end VacatedRoot
+
 /-! ## JoinKeepsCovered under the revised STATE-4: a type range of a value of a branch not taken
 
 The revised STATE-4 computes an input's supremum with the ranges of the
@@ -2547,16 +2930,186 @@ def owed : List Obligation := owedAtExit fSig.contract { mayHold := none } false
 #guard (modelsProblems (exitView fSig atExit "ret") (retFrame (T.arr u64) (T.arr u64)) (viewValuation atExit (exitView fSig atExit "ret") v)).isEmpty
 
 /-- What `ExitReturnFrame` says of the entries' types, decided: each
-parameter's entry has the parameter's type, and the result's the type the
-returned value has in the state and a content of it. -/
+parameter's entry has the parameter's type and a content of it, and the
+result's the type the returned value has in the state and a content of it. -/
 def entriesTyped (sTy rTy : T) : Bool :=
-  fSig.params.all (fun p => stSetting.sameTy p.2.1 sTy) &&
+  fSig.params.all (fun p => stSetting.sameTy p.2.1 sTy) && typedHeld stSetting held sTy &&
     (atExit.tyOf (atExit.canon "ret")).any (stSetting.sameTy rTy) && typedHeld stSetting held rTy
 
 #guard !entriesTyped T.pair (T.arr u64) && !entriesTyped (T.arr u64) T.pair
 #guard entriesTyped (T.arr u64) (T.arr u64)
 
 end ExitEntryType
+
+/-! ## ExitDerivedGivesReturn: a parameter's entry whose content is no value of its type
+
+`ExitReturnFrame` then asked of a parameter's entry only the parameter's
+type, and of its content that the entry store holds it. The coverage of a
+root types the entry store at an ordinary root, but of the referent of a
+range parameter only the selected elements. Here the parameter `s` of type
+`[u64]` is a root the state knows as such a referent: the range selects no
+element, the entry store holds an aggregate with no part at `s`, and the
+state covers the arrival. The frame of the return then holds that aggregate
+at `s` as a `[u64]`, which it is not. `ModelsUnder` types a frame's roots
+whatever the valuation, so the exit's view describes no such frame. A
+derivation that derives every relation in a state is sound where the state
+describes no frame, and `result <= 4` is false of the returned 5.
+`ExitReturnFrame` now says that each parameter's content is a value of the
+parameter's type, as it says of the result's. -/
+
+namespace ExitParameterContent
+
+def post : Stated := .rel (.cmp .le (n "result") (lit 4))
+
+def fSig : EntrySig stSetting :=
+  { fn := "f", params := ([("s", T.arr u64, false)] : List (String × T × Bool)),
+    contract := { params := ["s"], result := "result", requires := [], ensures := [{ route := none, body := post }] },
+    ctx := {} }
+
+def range : FormalReads :=
+  { parameter := "p", capture := "cap", mode := some .contiguous, params := [], byValue := [], result := "result",
+    reads := [], writes := [], requirements := [], postconditions := [] }
+
+def entered : St :=
+  { nodes := [{ name := "entry p", kind := .ver (.value "cap"), ty := T.ref (T.arr u64) },
+              { name := "cap", kind := .val .own, ty := T.ref (T.arr u64) },
+              { name := "entry s", kind := .ver .base, ty := T.arr u64 }],
+    roots := [("s", "entry s")], known := [("s", range)] }
+
+def exitActs : List (Act stSetting) := [.lit "ret" (u 5) u64]
+def atExit : St := entered.applyAll exitActs
+
+/-- What the entry store holds at `s`: an aggregate with no part. -/
+def empty : Owned := .agg false 0 .nil
+def a : ArrivalAt stSetting := arrive [("s", .owned empty)]
+def v : SValuation := witness a [("entry s", empty)] [("cap", .range (pl "s") [])]
+
+def retFrame : RelFrame stSetting.toRelSetting :=
+  returnFrame stSetting [entryOf "s" (T.arr u64) (.owned empty)] (entryOf "result" u64 (o 5)) a.entry a.store a.history
+
+#guard entered.WellFormed && entered.actsFormed exitActs && atExit.WellFormed
+#guard (atExit.formal? "s").isSome
+#guard covered atExit a v
+-- `EntryKept` holds: the version of `s` at entry has the entry store's content.
+#guard sameHeld (a.entry.get? (pl "s")) (contentIn (evalAll stSetting v atExit) "entry s") &&
+  (atExit.tyOf "entry s").any (stSetting.sameTy (T.arr u64))
+#guard !decideStated stSetting.toRelSetting retFrame post
+#guard modelsProblems (exitView fSig atExit "ret") retFrame (viewValuation atExit (exitView fSig atExit "ret") v) ==
+  ["the root s holds no value of its type"]
+-- What `ExitReturnFrame` now asks of the entry of `s` is false of it.
+#guard !typedHeld stSetting (.owned empty) (T.arr u64)
+
+end ExitParameterContent
+
+/-! ## ExitDerivedGivesReturn: a root of the exit's view that a reference still selects
+
+`State.unused` chose the roots of the exit's view apart from the roots the
+state holds, and not from a root that left scope and that a value of the
+state still selects. The root `exit result` holds 1, `k` holds a reference
+to it, and it leaves scope. The state at the exit covers the arrival: `k`
+holds that reference, whose place the arrival gives. The old view named its
+result's root `exit result` again (`oldView`). With no place there, the
+reference has no content and `k` disagrees with the store. With the place
+the reference needs, the store has to hold the result there and holds
+nothing. So the old view described no frame, and a sound derivation could
+derive in it `result <= 4`, false of the returned 5. `exitView` and
+`State.onRoute` now name each root apart from `State.nodeRoots` too. -/
+
+namespace ExitViewRoot
+
+open ExitParameterContent (post)
+
+def fSig : EntrySig stSetting :=
+  { fn := "f", params := ([] : List (String × T × Bool)),
+    contract := { params := [], result := "result", requires := [], ensures := [{ route := none, body := post }] },
+    ctx := {} }
+
+def exitActs : List (Act stSetting) :=
+  [.lit "one" (u 1) u64, .declare "t" "exit result" "one" "t0", .form "r" "exit result" [] (T.ref u64) none,
+   .declare "k" "k" "r" "k0", .leave "exit result", .lit "ret" (u 5) u64]
+
+def atExit : St := (stateAtEntry stSetting fSig).applyAll exitActs
+
+def a : ArrivalAt stSetting := arrive [("k", .ref (pl "exit result"))]
+def v : SValuation := witness a [] []
+
+def retFrame : RelFrame stSetting.toRelSetting :=
+  returnFrame stSetting [] (entryOf "result" u64 (o 5)) a.entry a.store a.history
+
+/-- The exit's view as it was: its result's root apart from the state's roots alone. -/
+def oldView : St :=
+  let st := { atExit with names := [] }
+  let root := st.unused "exit result"
+  st.declare "result" root "ret" (st.unused "exit result version" [root])
+
+#guard (stateAtEntry stSetting fSig).actsFormed exitActs && atExit.WellFormed
+#guard covered atExit a v
+#guard atExit.nodeRoots == ["exit result"] && (atExit.rootVer "exit result").isNone
+#guard !decideStated stSetting.toRelSetting retFrame post
+#guard oldView.names.lookup "result" == some "exit result"
+#guard modelsProblems oldView retFrame (viewValuation atExit oldView v) == ["the store at the root k"]
+#guard modelsProblems oldView retFrame v == ["the store at the root exit result"]
+#guard (exitView fSig atExit "ret").names.lookup "result" == some "exit result'"
+#guard (modelsProblems (exitView fSig atExit "ret") retFrame (viewValuation atExit (exitView fSig atExit "ret") v)).isEmpty
+
+end ExitViewRoot
+
+/-! ## REL-6 at a call: a root of the caller's view that a reference still selects
+
+`callArgView` gives each nonliteral argument a binding with a root of its
+own, and named that root apart from the roots the state holds alone, as the
+exit's view did (`ExitViewRoot`). The root `call argument p` leaves scope
+while `k` holds a reference to it, and the call passes 5 to `p`. The state at
+the call covers the arrival, but the old view (`oldView`) gave the argument
+that root again and described no frame in which `k` and the argument hold
+what they hold. A sound derivation could derive in it the requirement
+`p <= 4`, false of the argument. `callArgView` now names each root apart from
+`State.nodeRoots` too. -/
+
+namespace CallArgumentRoot
+
+def info : CallInfo stSetting :=
+  { callee := "g",
+    contract := { params := ["p"], result := "result", requires := [.rel (.cmp .le (n "p") (lit 4))], ensures := [] },
+    values := [("p", "arg")], result := "gr", resultTy := u64, site := "call g" }
+
+def beforeActs : List (Act stSetting) :=
+  [.lit "one" (u 1) u64, .declare "t" "call argument p" "one" "t0",
+   .form "r" "call argument p" [] (T.ref u64) none, .declare "k" "k" "r" "k0", .leave "call argument p",
+   .own "arg" u64]
+
+def atCall : St := (stateAtEntry stSetting (sig [])).applyAll beforeActs
+
+def a : ArrivalAt stSetting := arrive [("k", .ref (pl "call argument p"))]
+def v : SValuation := witness a [] [("arg", o 5)]
+
+/-- The frame a view of the call describes, its argument's binding named `x`. -/
+def callFrame (x : String) : RelFrame stSetting.toRelSetting :=
+  { entry := a.entry, now := a.store, history := a.history,
+    roots := [entryOf x u64 (o 5), entryOf "k" (T.ref u64) (.ref (pl "call argument p"))] }
+
+/-- The caller's view as it was: the argument's root apart from the state's names and roots alone. -/
+def oldView : St :=
+  let root := atCall.unused "call argument p" (atCall.names.map (·.1))
+  atCall.declare root root "arg" (atCall.unused "call version p" [root])
+
+def view : St := (callArgView atCall info).1
+
+#guard (stateAtEntry stSetting (sig [])).actsFormed beforeActs && atCall.WellFormed
+#guard covered atCall a v
+#guard atCall.nodeRoots == ["call argument p"] && (atCall.rootVer "call argument p").isNone
+#guard oldView.names.lookup "call argument p" == some "call argument p"
+#guard modelsProblems oldView (callFrame "call argument p") (viewValuation atCall oldView v) ==
+  ["the root k", "the store at the root k"]
+#guard modelsProblems oldView (callFrame "call argument p") v == ["the store at the root call argument p"]
+#guard view.names.lookup "call argument p'" == some "call argument p'"
+#guard (modelsProblems view (callFrame "call argument p'") (viewValuation atCall view v)).isEmpty
+-- The requirement the call owes in the view is false of the argument.
+#guard (owedAtCall info.contract (callArgView atCall info).2).all fun
+  | .holds _ _ s _ => !decideStated stSetting.toRelSetting (callFrame "call argument p'") s
+  | _ => false
+
+end CallArgumentRoot
 
 /-! ## LocalInvariantHolds: an invariant over a name whose root holds no value
 

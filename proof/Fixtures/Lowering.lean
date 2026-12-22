@@ -989,10 +989,12 @@ def rowFormedJudged (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : S
 block D's part 4c: `BoundaryShaped` where a live own-mode binding of the
 analysis's state there, an entry target the row reaches or the state of the
 statement open on entry does not have its declared shape but at the row's
-pending destination (`BoundaryShaped`), and `EntryInnerFilled` where a place
+pending destination (`BoundaryShaped`), `EntryInnerFilled` where a place
 of the entry target of a parameter the row reaches, strictly under a reached
 entry target or in the activation, is not a filled slot
-(`RowOccupied.EntryInnerFilled`). The store at the boundary after `n` events
+(`RowOccupied.EntryInnerFilled`), and `EntryOccupancyKept` where a reached
+entry target outside the activation is a filled slot in the row's entry store
+and is not one there. The store at the boundary after `n` events
 is the one before the access those events end at (`rowAccesses`), or the
 row's last store after its last access. -/
 def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
@@ -1034,8 +1036,13 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
               x.places.all fun q =>
                 !(!outsideAct f.act q || entered.any fun t => t.covers q && t != q) || slotFilled cells s rt q
             | none => true
+          let kept := entered.all fun t =>
+            !(outsideAct f.act t &&
+              slotFilled cells m.store (stackRootTy L.prog (fun p => some p) st.frames m.store) t) ||
+              slotFilled cells s rt t
           (if shaped then [] else [("BoundaryShaped", s!"{here}: boundary {n}")]) ++
-            (if inner then [] else [("EntryInnerFilled", s!"{here}: boundary {n}")])
+            (if inner then [] else [("EntryInnerFilled", s!"{here}: boundary {n}")]) ++
+            (if kept then [] else [("EntryOccupancyKept", s!"{here}: boundary {n}")])
     | _, _ => []
 
 /-- The findings of the statements of block D's parts 4 to 6 on the row a
@@ -1679,8 +1686,8 @@ boundaries, those of `rowFindings` but part 4's on what the row leaves
 (`rowEstablishedFindings`). -/
 def Report.rowStatements (r : Report) : List Finding :=
   r.findings.filter fun (k, _) =>
-    ["BoundaryShaped", "EntryInnerFilled", "RowLastBinding", "RowBindingOccupied", "RowFormedPlacesPresent",
-      "RowInvalidationSound", "RowSelectionKept", "RowBoundarySelected"].contains k
+    ["BoundaryShaped", "EntryInnerFilled", "EntryOccupancyKept", "RowLastBinding", "RowBindingOccupied",
+      "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept", "RowBoundarySelected"].contains k
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status

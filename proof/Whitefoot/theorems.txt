@@ -112,8 +112,11 @@ Call6RejectsContradictoryRoute L8 proved call6RejectsContradictoryRoute
 # #896 StateProof/Extend.lean
 TransfersExtend L8 open
 
-# #893 StateProof/Compose.lean: each statement the pieces #894, #895 and #897
-# to #904 prove under another piece's statement, proved once the
+# #903 StateProof/Exit.lean
+ExitDerivedGivesReturn L8 proved exitDerivedGivesReturn
+
+# #893 StateProof/Compose.lean: each statement the pieces #894, #895, #897 to
+# #902 and #904 prove under another piece's statement, proved once the
 # implications compose (research/investigations/spec-redesign/LEAN-L8.md)
 UninhabitedBodyDerivesAll L8 open
 WriteKeepsCovered L8 open
@@ -124,7 +127,6 @@ JoinKeepsCovered L8 open
 JoinBoundsHold L8 open
 HeaderCoversEveryIteration L8 open
 CallContinuationCovered L8 open
-ExitDerivedGivesReturn L8 open
 StepStaysCovered L8 open
 ReadMapMeans L8 open
 ValuesForCovered L8 open
@@ -409,9 +411,15 @@ BoundaryConstsQuiet L3 open
 # proved the decoding of equal normal forms (TypeProof/BoundaryDecode.lean)
 # and added the name classes to the source format; #1670 proved the
 # correspondence of the roots and of the items taken from them
-# (TypeProof/BoundaryRoots.lean). The agreement of the two scopes (#1671)
-# and the walk over the slots (#1672) remain.
+# (TypeProof/BoundaryRoots.lean). #1671 proved that the two scopes read
+# related tokens alike (TypeProof/BoundaryScopes.lean): a type name and a
+# const term never have one normal form, related heads have one group, one
+# parameter list and one introduction, and related const arguments ask one
+# question. The walk over the slots (#1672) remains.
 L3.InterfaceSlotsCovered L3 open
+L3.InterfaceTermsApart L3 proved L3.interfaceTermsApart
+L3.InterfaceHeadsAgree L3 proved L3.interfaceHeadsAgree
+L3.InterfaceConstsAgree L3 proved L3.interfaceConstsAgree
 L3.InterfaceGroupsQuiet L3 proved L3.interfaceGroupsQuiet
 # The const parameter types of that interface declaration and of the
 # definition, position by position, under MOD-15 (#1552). Like
@@ -550,17 +558,18 @@ RowShapeStep L4 open
 # #1638 proves the formed places' conclusion at each access of an event whose
 # boundary is shaped and whose valid references are selected.
 RowFormedStep L4 open
-# #1636 proves that a reached entry target that is a filled slot on entry stays
-# one at each boundary, and from it the narrowed RowOccupied.EntryInnerFilled.
-EntryOccupancyKept L4 open
+# #1636 OwnProofs/EntryOccupancy.lean: a reached entry target that is a filled
+# slot on entry stays one at each boundary, and from it entryInnerFilled, the
+# narrowed RowOccupied.EntryInnerFilled at each boundary.
+EntryOccupancyKept L4 proved entryOccupancyKept
 # #1580 shows occupancy for every qualifying target of any such selection
 # from the occupancy of each event boundary: RowOccupied.occupied_of_boundary,
 # and RowOccupied.rowBindingOccupied_of_boundaries as the hookup. Its premise is
 # RowOccupied.BoundaryOccupied (each valid holder's qualifying slots are filled
 # at the boundary, which #930's RowBoundarySelected states and #1575 proves) and
-# RowOccupied.EntryInnerFilled over the parameters the row reaches, which #1636
-# derives from EntryOccupancyKept. The statement stays open until both are
-# proved and composed (#1577).
+# RowOccupied.EntryInnerFilled over the parameters the row reaches, which
+# entryInnerFilled proves (#1636). The statement stays open until the first is
+# proved and the two are composed (#1577).
 RowBindingOccupied L4 open
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b
@@ -644,20 +653,12 @@ RowHeldFit L4 open
 # with each reached entry target strictly inside an outside selected place
 # filled, and each reached entry target outside the activation that is a filled
 # slot where the row starts still one at every boundary (the entry-window
-# clause, which #1636 proves alone as EntryOccupancyKept). Inferred route for
-# the entry-window clause: slotFilled of a target
-# reads only the descriptor of its immediate storage; a length word changes only
-# by an end take after it consumed the last filled slot (RowRun.endTake), so the
-# target leaves its window only after an access consumes it; that write lies
-# under a writes entry's selection at the row's start (WritesUnderRow), another
-# parameter's such entry overlaps the target, which rowsApartHeld excludes, and
-# the target's own parameter selects at or below it and reaches no descriptor
-# word of its storage; route-preserving writes inside the storage's ancestors
-# keep that descriptor (RowEdit.storageAt_put). Inferred route for the inner
-# clause: a holder kept from the row's start fits with no hole in the agreement
-# on entry; a holder bound in the row takes it from its formation source at the
-# boundary before the binding event, by induction over boundaries; and the
-# entry-window clause carries the inner target's membership over each access.
+# clause, which entryOccupancyKept proves, #1636). Inferred route for the
+# clause on targets strictly inside a selected place: a holder kept from the
+# row's start fits with no hole in the agreement on entry; a holder bound in the
+# row takes it from its formation source at the boundary before the binding
+# event, by induction over boundaries; and the entry-window clause carries the
+# inner target's membership over each access.
 RowBoundarySelected L4 open
 # The declared type of the open statement's state at a row's end, from the run
 # invariant StatementBindings.bindersTyped_reached (#1620,
@@ -1037,10 +1038,10 @@ FrozenNeverChanges L12 proved frozenNeverChanges
 MemberReplayEntry L12 proved memberReplayEntry
 MemberReplayAccess L12 open
 MemberReplayControl L12 proved memberReplayControl
-# #1614 ConcurrencyProof/ReplayCleanup.lean proves memberReplayCleanup_of from
-# the open MemberReplayRelease.
-MemberReplayCleanup L12 open
-MemberReplayRelease L12 open
+# #1614 ConcurrencyProof/ReplayCleanup.lean proves the cleanup from the paired
+# release, which #1679 proves in ConcurrencyProof/ReplayRelease.lean.
+MemberReplayCleanup L12 proved memberReplayCleanup
+MemberReplayRelease L12 proved memberReplayRelease
 MemberReplayStorage L12 proved memberReplayStorage
 MemberJoinReplay L12 open
 # #1131 ConcurrencyProof/JoinOrder.lean composes it from the six statements

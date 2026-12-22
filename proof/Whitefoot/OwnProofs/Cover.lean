@@ -146,6 +146,21 @@ private theorem knownCovers {l : Loc Ty} {p : Place} (h : concretizesB tc val st
   | path path => exact ⟨p, List.contains_iff_mem.mp h, ov_covers_refl p⟩
   | cover anchor _ _ => exact List.any_eq_true.mp h
 
+/-- What a location with no referent step in its known path selects lies
+under a place its root selects. -/
+theorem rootCovers {l : Loc Ty} {a : Place} (nd : l.known.hasDeref = false)
+    (hc : concretizesB tc val st act l a = true) :
+    ∃ r ∈ ovPlaces (rootSel st act l.known.root), r.covers a = true := by
+  obtain ⟨q, hq, hqa⟩ := knownCovers hc
+  rw [ov_selPlaces, ov_conc_fold] at hq
+  have hnd : ∀ s ∈ l.known.steps, s ≠ .deref := by
+    intro s hs he
+    subst s
+    simp [RPlace.hasDeref] at nd
+    exact nd hs
+  obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd l.known.steps hnd _ q hq
+  exact ⟨r, hr, ov_covers_trans hrq hqa⟩
+
 private theorem outsideRoot {r : SRoot} {q : Place} (hq : q ∈ ovPlaces (rootSel st act r))
     (ho : OutsideActivation act q) : ∃ x, r = .refParam x := by
   obtain ⟨a, name, he, hne⟩ := ho
@@ -258,6 +273,80 @@ theorem constantSelected {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc
   · have hroot : l.root = .constant c := by cases l <;> exact hx
     rw [hroot] at hrow
     simp at hrow
+
+omit [DecidableEq Ty] in
+/-- A row entry's path names no window part (`RowStep`), so an entry over the
+part `w` of a window is an entry over the window. -/
+theorem rowPath_part {path : RowPath} {p : RPlace Ty} {t : Ty} {w : WinPart} {n : Nat}
+    (h : path.place = (p.extend [.part t w]).take n) (len : n ≤ (p.extend [.part t w]).steps.length) :
+    n ≤ p.steps.length ∧ path.place = p.take n := by
+  have steps : (path.place (Ty := Ty)).steps = (p.steps ++ [StepR.part t w]).take n := by
+    have eq := congrArg RPlace.steps h
+    exact eq
+  have root : (path.place (Ty := Ty)).root = p.root := by
+    have eq := congrArg RPlace.root h
+    exact eq
+  have short : n ≤ p.steps.length := by
+    by_cases short : n ≤ p.steps.length
+    · exact short
+    exfalso
+    change n ≤ (p.steps ++ [StepR.part t w]).length at len
+    have all : (p.steps ++ [StepR.part t w]).length ≤ n := by
+      simp only [List.length_append, List.length_singleton] at len ⊢
+      omega
+    have part : StepR.part t w ∈ (path.place (Ty := Ty)).steps := by
+      rw [steps, List.take_of_length_le all]
+      simp
+    simp only [RowPath.place, List.mem_map] at part
+    obtain ⟨step, _, eq⟩ := part
+    cases step <;> cases eq
+  refine ⟨short, ?_⟩
+  rw [List.take_append_of_le_length short] at steps
+  change (⟨(path.place (Ty := Ty)).root, (path.place (Ty := Ty)).steps⟩ : RPlace Ty) = ⟨p.root, p.steps.take n⟩
+  rw [steps, root]
+
+/-- An entry that covers a part of a window for a write covers the window. -/
+theorem entryCovers_part {pr : Query Ty → Bool} {x : String} {w : Bool} {p : RPlace Ty} {t : Ty}
+    {part : WinPart} {e : RowEntry} (h : entryCovers tc pr x w (p.extend [.part t part]) e = true) :
+    entryCovers tc pr x w p e = true := by
+  simp only [entryCovers, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h ⊢
+  obtain ⟨⟨named, len⟩, same⟩ := h
+  obtain ⟨short, eq⟩ := rowPath_part (ov_judge_same same) len
+  refine ⟨⟨named, short⟩, ?_⟩
+  have cut : (p.extend [.part t part]).take (e.path.place (Ty := Ty)).steps.length =
+      p.take (e.path.place (Ty := Ty)).steps.length := (ov_judge_same same).symm.trans eq
+  rw [← cut]
+  exact same
+
+/-- A location whose window part the row covers for a write has its window
+covered. -/
+theorem underRow_part {pr : Query Ty → Bool} {row : List RowEntry} {w : Bool} {l : Loc Ty} {t : Ty}
+    {part : WinPart} (h : underRow tc pr row w (l.extend [.part t part]) = true) :
+    underRow tc pr row w l = true := by
+  cases l with
+  | cover a id ss => exact h
+  | path p =>
+    unfold underRow at h ⊢
+    obtain ⟨nd, entry⟩ := Bool.and_eq_true_iff.mp h
+    refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
+    · simpa [Loc.extend, Loc.known, RPlace.extend, RPlace.hasDeref] using nd
+    · change (match p.root with
+        | .refParam x => row.any (entryCovers tc pr x w (p.extend [.part t part]))
+        | .constant _ => !w
+        | _ => true) = true at entry
+      change (match p.root with
+        | .refParam x => row.any (entryCovers tc pr x w p)
+        | .constant _ => !w
+        | _ => true) = true
+      cases root : p.root with
+      | refParam x =>
+        simp only [root] at entry ⊢
+        obtain ⟨e, mem, cover⟩ := List.any_eq_true.mp entry
+        exact List.any_eq_true.mpr ⟨e, mem, entryCovers_part cover⟩
+      | constant c =>
+        simp only [root] at entry ⊢
+        exact entry
+      | _ => rfl
 
 /-- A place of a state's storage is selected from a reference parameter's
 entry or from an atomic statement's binding. -/
