@@ -5146,11 +5146,11 @@ A read of a whole version that holds a written value gives that value a
 second name, an alias, so the reference a call passes may be one. Here
 `other` is an alias of `chosen`, a range reference whose one target is
 guarded by an input of the join `J`, and the postcondition reads only the
-range's length. `callReadMap` gives `mapSelections` the name the call
-passes: with the alias that name is no node, the guard of the selection
-finds no type for it, and the postcondition is lost. The same call with
-`chosen` keeps it. Without the guard the map gives `arg^` the alias itself,
-which names no value of the state. -/
+range's length. `callReadMap` reads through the value the passed name stands
+for (`State.canon`), so each of the two calls keeps the postcondition and
+maps `arg^` to a value of the state. Given the alias itself, which is no
+node, the guard of the selection found no type and the postcondition was
+lost, and without the guard the map gave `arg^` the alias. -/
 
 namespace AliasedCallRange
 
