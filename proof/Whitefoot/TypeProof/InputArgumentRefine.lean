@@ -170,8 +170,8 @@ theorem formalSlots_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
   rw [onto_d, List.map_flatMap]
   refine flatMap_congr' fun g hg => ?_
   by_cases hk : (g.kind == "fn") = true
-  · simp only [if_pos hk, List.map_cons, List.map_nil]
-  · simp only [if_neg hk]
+  · simp only [ite_eq_left hk, List.map_cons, List.map_nil]
+  · simp only [ite_eq_right hk]
     rw [groupScope_onto P.L h hg]
     cases groupScope sc g with
     | none => rfl
@@ -179,8 +179,8 @@ theorem formalSlots_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
       obtain ⟨r, isc⟩ := a
       simp only [Option.map_some]
       by_cases hi : (g.kind != "interface") = true
-      · simp only [if_pos hi, List.map_nil]
-      · simp only [if_neg hi, onto_d, List.map_map, Function.comp_def]
+      · simp only [ite_eq_left hi, List.map_nil]
+      · simp only [ite_eq_right hi, onto_d, List.map_map, Function.comp_def]
 
 /-- Each slot's scope is kept, and the parameters of its signature are raw
 items of that scope's declaration. -/
@@ -191,10 +191,10 @@ theorem formalSlots_kept (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
   intro x hx
   obtain ⟨g, hg, hx'⟩ := List.mem_flatMap.mp hx
   by_cases hk : (g.kind == "fn") = true
-  · rw [if_pos hk] at hx'
+  · rw [ite_eq_left hk] at hx'
     obtain rfl := List.mem_singleton.mp hx'
     exact ⟨h, fun sig hs y hy => ⟨_, InputTyping.formalMem hg hs hy⟩⟩
-  · rw [if_neg hk] at hx'
+  · rw [ite_eq_right hk] at hx'
     cases hgs : groupScope sc g with
     | none =>
       rw [hgs] at hx'

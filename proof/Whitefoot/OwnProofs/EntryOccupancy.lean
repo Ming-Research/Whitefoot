@@ -443,6 +443,7 @@ theorem typed_walk {s : Store} {rt : Root → Option Ty} {ty : Ty} {q : Place}
 
 /-- A descriptor word of a storage holding a value is no part a walk from its
 root types (`lean-model-leaves-references-to-descriptor-words-out`). -/
+omit [DecidableEq Ty] in
 theorem word_untyped {s : Store} {rt : Root → Option Ty} {p : Place} {T : Ty} {i : Nat} {u ty : Ty}
     (base : RowEdit.storageAt tc s rt p = some T) (occ : ∃ v, s.get? p = some (.owned v))
     (root : rt p.root = some u) (walk : RowKept.walk tc s ⟨p.root, []⟩ u (p.path ++ [i]) = some ty) : False := by
