@@ -633,8 +633,8 @@ fn a_joined_values_payload_keeps_its_types_invariant() {
     let flat = "    let leaf = Leaf(v: b);\n    give Pick::Just(leaf: leaf);\n";
     let used = |arm: &str, limit: u64| {
         format!(
-            "  let r = if flag {{\n    give pick(n: a);\n  }} else {{\n{called}  }}\n  match r {{\n    {arm} => {{\n      at_most(value: held, limit: {limit}_u64);\n    }}\n    Nothing() => {{\n    }}\n  }}\n  return Pick::Nothing();\n"
-        ).replace("held,", if arm.starts_with("Just(outer") { "held.leaf.v," } else { "held.v," })
+            "  let r = if flag {{\n    give pick(n: a);\n  }} else {{\n{called}  }}\n  match r {{\n    {arm} => {{\n      at_most(value: got, limit: {limit}_u64);\n    }}\n    Nothing() => {{\n    }}\n  }}\n  return Pick::Nothing();\n"
+        ).replace("got,", if arm.starts_with("Just(outer") { "got.leaf.v," } else { "got.v," })
     };
     let mut wrong = Vec::new();
     for (name, items, proved) in [
@@ -642,12 +642,12 @@ fn a_joined_values_payload_keeps_its_types_invariant() {
         ("two calls", format!("{}{}", carriers(false), inner(both, &joined(called))), true),
         ("a call and a construction", format!("{}{}", carriers(false), inner(both, &joined(flat))), true),
         ("no bound of the construction", format!("{}{}", carriers(false), inner("", &joined(flat))), false),
-        ("a match of the join", format!("{}{}", carriers(false), inner(both, &used("Just(leaf: held)", 9))), true),
-        ("a match past the bound", format!("{}{}", carriers(false), inner(both, &used("Just(leaf: held)", 8))), false),
+        ("a match of the join", format!("{}{}", carriers(false), inner(both, &used("Just(leaf: got)", 9))), true),
+        ("a match past the bound", format!("{}{}", carriers(false), inner(both, &used("Just(leaf: got)", 8))), false),
         ("one call, in a field", format!("{}{}", carriers(true), inner(both, "  return pick(n: a);\n")), true),
         ("two calls, in a field", format!("{}{}", carriers(true), inner(both, &joined(called))), true),
         ("no bound of the construction, in a field", format!("{}{}", carriers(true), inner("", &joined(deep))), false),
-        ("a match of the join, in a field", format!("{}{}", carriers(true), inner(both, &used("Just(outer: held)", 9))), true),
+        ("a match of the join, in a field", format!("{}{}", carriers(true), inner(both, &used("Just(outer: got)", 9))), true),
     ] {
         with_sources_of(&items, "inner", &mut one(), |_, _, sources| {
             let outcomes = outcomes(sources);
