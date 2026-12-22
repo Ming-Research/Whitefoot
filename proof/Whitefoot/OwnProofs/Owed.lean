@@ -4,6 +4,7 @@ import Whitefoot.OwnProofs.OwedNoStore
 import Whitefoot.OwnProofs.OwedObject
 import Whitefoot.OwnProofs.OwedRetire
 import Whitefoot.OwnProofs.ReferenceNames
+import Whitefoot.OwnProofs.StateHeld
 
 /-!
 # Part L4, block E (#1072, #1630): the steps a strand owes keep the frame invariant
@@ -18,8 +19,9 @@ has its own statement:
 * the release of a result no binding receives, and the retirement of the
   strand's last activation, both with no frame left (`OwedRetire.lean`).
 
-`owedStepAgrees_of_stateRootsHeld` puts them together. Its one premise that no
-theorem gives is `StateRootsHeld`: `ExitFacts.accessible` lets a reference be
+`owedStepAgrees_of_stateRootsHeld` puts them together, and `owedStepAgrees`
+gives it the premise `StateRootsHeld`, which `StateHeld.lean` proves. The
+premise is needed because `ExitFacts.accessible` lets a reference be
 formed through a statement's binding to an object's state, so a frame may
 select a state a release then consumes, unless a frame selects only states its
 strand holds.
@@ -50,5 +52,10 @@ theorem owedStepAgrees_of_stateRootsHeld : StateRootsHeld → OwedStepAgrees := 
     | drop a =>
       obtain ⟨hnil, ha, _⟩ := origin
       exact owedDropAgrees hS C P Ty R m m' s st a tail hfrom hp hnil ha
+
+/-- Block E (#1072, #1630): every step a strand owes keeps the frame
+invariant. -/
+theorem owedStepAgrees : OwedStepAgrees :=
+  owedStepAgrees_of_stateRootsHeld stateRootsHeld
 
 end Kernel
