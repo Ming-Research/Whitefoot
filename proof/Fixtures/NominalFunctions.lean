@@ -1,0 +1,119 @@
+import Fixtures.Chapter6Testing
+
+/-!
+# Function arguments in a nominal type's identity
+
+FN-2 and FN-3 of `spec/next/kernel-spec.md` make two applications of one
+nominal the same instance only at one expanded type, const and function
+list. A value of one application is therefore no argument for a parameter
+of the other, which TYPE-5 condition 4 refuses. Each program is accepted
+when both applications select one function, so its other parts are valid.
+-/
+
+namespace Kernel.Modules.Fixtures.NominalFunctions
+
+open Kernel.Modules
+open Kernel.Modules.Fixtures
+open Kernel.Modules.Fixtures.Chapter6Testing
+
+private def code (name v : String) (a : Nat) : ItemView :=
+  .decl (fnView name u8Sig [retAtom (lit v "u8" (cat (a + 3) (a + 6))) (cat (a + 2) (a + 7))] (cat a (a + 1)))
+
+/-- `fn via<fn work>() -> result: u8 pure { return work(); }`. -/
+private def via : ItemView :=
+  .decl (fnView "via" { u8Sig with generics := [u8Formal "work"] }
+    [stmt (.ret [.call (callW (here "work") (cat 43 48))]) (cat 42 49)] (cat 40 41))
+
+private def fnW (name : String) (args : List TyW := []) : TyW := .fnArg (here name) args.length :: args.flatten
+
+/-- `struct Tag<fn work> { value: u8; }`. -/
+private def tag : ItemView :=
+  .decl { kind := .struct, name := "Tag", site := cat 60 61, header := { generics := [u8Formal "work"] },
+          fields := [{ name := "value", ty := tyP "u8", site := cat 62 66 }] }
+
+/-- `fn name<gs>(t: &ty) -> result: u8 pure { return 0_u8; }`. -/
+private def takes (name : String) (gs : List Generic) (ty : TyW) : ItemView :=
+  .decl (fnView name { u8Sig with generics := gs, params := [{ name := "t", kind := "&", ty }] }
+    [retAtom (lit "0" "u8" (cat 73 76)) (cat 72 77)] (cat 70 71))
+
+/-- `let t = head<bare>(field: value);`. -/
+private def build (name head field : String) (bare : List TyW) (value : AtomW) (a : Nat) : StmtW :=
+  letCall name { callW (here head) (cat (a + 1) (a + 8)) [(field, value)] with bare } (cat a (a + 9))
+
+/-- `main` runs `make`, then `let code = take::<targs>(t: &t.steps);` and
+returns that status. -/
+private def program (decls : List ItemView) (make : List StmtW) (targs : List TyW := []) (steps : List PStep := []) :
+    Program :=
+  constructed ([code "one" "1" 10, code "two" "2" 20, via, tag] ++ decls ++
+    [.decl (mainView (make ++
+      [letCall "code" (callW (here "take") (cat 831 848) [("t", .borrow (place "t" (cat 840 846) steps))] targs)
+         (cat 830 849),
+       exitWithBinder "code" (cat 850 870) (cat 860 864)]) (cat 780 790))])
+
+private def one_u8 : AtomW := lit "1" "u8" (cat 803 806)
+
+/-- `take(t: &Tag<want>)` receives a `Tag<got>`. -/
+private def raw (want got : TyW) : Program :=
+  program [takes "take" [] (tyN "Tag" [want])] [build "t" "Tag" "value" [got] one_u8 800]
+
+private def refused (p : Program) : Bool :=
+  match runProbe p with
+  | .reject r => r.rule == "TYPE-5" && r.payload.head? == some "condition 4"
+  | _ => false
+
+#guard accepted (raw (fnW "one") (fnW "one"))
+#guard refused (raw (fnW "one") (fnW "two"))
+
+-- A function argument's own arguments are part of the application.
+#guard accepted (raw (fnW "via" [fnW "one"]) (fnW "via" [fnW "one"]))
+#guard refused (raw (fnW "via" [fnW "one"]) (fnW "via" [fnW "two"]))
+
+/-- `interface I { fn run() -> result: u8 pure; }`, `Keyed<interface I>`,
+and the bindings `A` and `B`, whose entries are `one` and `entry`;
+`take(t: &Keyed<A>)` receives a `Keyed<B>`. A group's name is no part of
+the type [FN-3], so the two agree when the entries do. -/
+private def bound (entry : String) : Program :=
+  let row (n f : String) (a : Nat) : ItemView :=
+    .decl (bindingView n "I" [] [{ member := "run", fn := here f, site := cat (a + 2) (a + 8) }] (cat a (a + 1)))
+  program
+    [.decl (ifaceView "I" [{ name := "run", sig := u8FnSig, site := cat 92 98 }] (cat 90 91)),
+     row "A" "one" 100, row "B" entry 110,
+     .decl { kind := .struct, name := "Keyed", site := cat 120 121, header := { generics := [iGroup] },
+             fields := [{ name := "value", ty := tyP "u8", site := cat 122 126 }] },
+     takes "take" [] (tyN "Keyed" [tyN "A"])]
+    [build "t" "Keyed" "value" [tyN "B"] one_u8 800]
+
+#guard accepted (bound "one")
+#guard refused (bound "two")
+
+/-- `take<fn w>(t: &Tag<fn w>)`, called as `take::<fn want>`. The
+parameter's type takes the call's function argument. -/
+private def generic (want got : String) : Program :=
+  program [takes "take" [u8Formal "w"] (tyN "Tag" [fnW "w"])]
+    [build "t" "Tag" "value" [fnW got] one_u8 800] [fnW want]
+
+#guard accepted (generic "one" "one")
+#guard refused (generic "one" "two")
+
+/-- `struct Outer<fn w> { tag: Tag<fn w>; }`. A field's type takes the
+function argument of the value that holds it. -/
+private def field (want got : String) : Program :=
+  program
+    [.decl { kind := .struct, name := "Outer", site := cat 130 131, header := { generics := [u8Formal "w"] },
+             fields := [{ name := "tag", ty := tyN "Tag" [fnW "w"], site := cat 132 138 }] },
+     takes "take" [] (tyN "Tag" [fnW want])]
+    [build "inner" "Tag" "value" [fnW got] one_u8 800,
+     build "t" "Outer" "tag" [fnW got] (rd "inner" (cat 813 818)) 810] (steps := [.field "tag"])
+
+#guard accepted (field "one" "one")
+#guard refused (field "one" "two")
+
+private def tagged (f : String) : Kernel.L3.Argument :=
+  .nominal (.program rootMod "Tag") [.function (.decl rootMod f) []]
+
+-- Two instances of a function that differ in a function argument of a
+-- nominal argument are two [FN-2], so they have two keys.
+#guard Kernel.L3.encoding.pack ⟨.decl rootMod "f", [tagged "one"]⟩ !=
+  Kernel.L3.encoding.pack ⟨.decl rootMod "f", [tagged "two"]⟩
+
+end Kernel.Modules.Fixtures.NominalFunctions
