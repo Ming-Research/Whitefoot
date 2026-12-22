@@ -244,6 +244,7 @@ import Whitefoot.ConcurrencyProof.ReplayControl
 import Whitefoot.ConcurrencyProof.ReplayPlaces
 import Whitefoot.ConcurrencyProof.ReplayRows
 import Whitefoot.ConcurrencyProof.ReplayKeep
+import Whitefoot.ConcurrencyProof.ReplayTurn
 import Whitefoot.ConcurrencyProof.ReplayEdits
 import Whitefoot.ConcurrencyProof.ReplayOwed
 import Whitefoot.ConcurrencyProof.ReplayAdvance
