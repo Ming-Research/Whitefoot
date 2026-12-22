@@ -2365,6 +2365,61 @@ def hj : HeaderInfo :=
 
 end ReusedBinderRoot
 
+/-! ## HeaderCoversEveryIteration: a summary of a formal's referent
+
+A header summarizes a root that holds a reference, and gives its version
+that reference. A range formal's referent is compared with its version as
+the sequence the capture selects, which a reference is not. The setting's
+sequences are types with a referent, as `StateLaws` allows, the range passed
+is empty, and the place it starts at holds a reference that is no longer
+valid: the entering state covers the arrival and `SummaryHolds` holds of it,
+while the header's version of the referent has no parts to compare.
+`HeaderInfo.formedIn` now asks that a summarized root is no formal's
+referent. -/
+
+namespace FormalSummary
+
+def fReferent : T → Option T
+  | .arr t => some t
+  | t => tReferent t
+
+def cxF : StateSetting := { cx with referent := fReferent }
+
+def sigF : EntrySig cxF :=
+  { fn := "f", params := [("p", T.ref (T.arr u64), true)], ranges := [("p", .contiguous)], ctx := {},
+    contract := { params := ["p"], result := "out", requires := [], ensures := [] } }
+def neverF : State cxF → Obligation → Bool := fun _ _ => false
+def pointers : State cxF :=
+  (stateAtEntry cxF sigF).applyAll
+    [.lit "T" (u 1) u64, .declare "t" "t" "T" "t0", .own "Q" (T.arr u64), .declare "q" "q" "Q" "q0"]
+def summary (r : String) : HeaderInfo :=
+  { name := "L", writes := [], summaries := [(r, [{ cond := [], root := "t", ver := "t0", path := [] }])] }
+def h : HeaderInfo := summary (referentName "p")
+
+def store : Store :=
+  storeOf [("s", .ref (pl "t")), ("p", .range (pl "s") []), ("t", o 1), ("q", .ref (pl "t"))]
+def a : ArrivalAt cxF :=
+  { store, entry := store, history := ([] : List Root),
+    place := fun r => some (pl (if r == referentName "p" then "s" else r)), took := fun _ => none }
+def v : SValuation :=
+  { base := fun x => if x == entryVerName (referentName "p") then some (projectRange store []) else none,
+    own := fun x => if x == "&p" then some (.range (pl "s") []) else if x == "Q" then some (.ref (pl "t")) else none,
+    took := a.took, place := a.place }
+def problems (st : State cxF) (w : SValuation) : List String :=
+  (checkCovers cxF st a w (fun _ => "")).problems
+def supplied (h : HeaderInfo) : SValuation := h.withSummaries pointers pointers a v
+
+#guard sigF.formed && pointers.WellFormed && (pointers.formal? (referentName "p")).isSome
+#guard (problems pointers v).isEmpty && summaryAgreement cxF pointers h (supplied h) a
+#guard (problems (header cxF neverF pointers h) (supplied h)).any (·.startsWith "the root p^")
+#guard !h.formedIn pointers []
+
+-- An ordinary root that holds the same reference is summarized.
+#guard (summary "q").formedIn pointers [pointers] && summaryAgreement cxF pointers (summary "q") (supplied (summary "q")) a
+#guard (problems (header cxF neverF pointers (summary "q")) (supplied (summary "q"))).isEmpty
+
+end FormalSummary
+
 /-! ## The overlay's agreement of observations: the tag of an overlaid element sequence
 
 At a type whose slots are its own parts, the overlay by an index took the

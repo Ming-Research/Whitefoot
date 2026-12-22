@@ -964,7 +964,7 @@ def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (ent
 /-- Whether a loop's header is formed for the state on entering the loop and
 its next-header inputs: the roots it writes are roots of the entering state
 or its counted binder's, the roots it summarizes are roots of the entering
-state, each summary's targets read its roots, versions and values,
+state and no formal's referent, each summary's targets read its roots, versions and values,
 and its counted binder's endpoints are names in scope there whose roots have
 one integer type, which the root of the binder's next value, no formal's
 referent, has in each next-header input; a binder whose root the entering
@@ -994,7 +994,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
     h.writes.all (fun w => (entering.versionType w.1 w.2).isSome ||
       ((entering.rootVer w.1).isNone && h.counted.any (·.root == w.1))) &&
     h.summaries.all (fun (r, ts) => ((entering.versionType r []).bind σ.referent).isSome &&
-      !ts.isEmpty && (entering.summaryGroups ts).all fun resolved =>
+      (entering.formal? r).isNone && !ts.isEmpty && (entering.summaryGroups ts).all fun resolved =>
         !resolved.isEmpty && resolved.all fun t =>
           (!t.coversSlices || t.capture.mode?.isSome) &&
           (entering.versionType t.root t.path).isSome && entering.isVer t.ver &&
