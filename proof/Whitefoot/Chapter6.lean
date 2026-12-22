@@ -282,7 +282,7 @@ def bindingSites (cx : TCtx) (i : Nat) (kind : StmtKind) (sub : Ty → Ty)
 
 /-- An assignment selects the place it stores into. A return supplies a
 result, and the other direct deliveries bind a value. -/
-private def moveDestination : StmtKind → ValuePlace
+def moveDestination : StmtKind → ValuePlace
   | .ret _ => .result
   | .assign p .. =>
     match p.steps.getLast? with
