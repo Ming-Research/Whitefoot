@@ -8,6 +8,7 @@ use std::ops::Range;
 mod carried_limit;
 mod joined_references;
 mod refusals;
+mod requirement_subscripts;
 mod sources;
 mod variants;
 
@@ -25,16 +26,22 @@ fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {
     )
 }
 
-/// The rejection `source` meets under `rule_set`, with the bytes it cites.
-fn rejected(source: &str, rule_set: RuleSet) -> (CompilationFailure, &str) {
-    let failure = judge(source, rule_set)
-        .expect_err("the source is rejected under the rule set the test names");
+/// The bytes `failure` cites of the one source it was checked from.
+fn span(failure: &CompilationFailure) -> Range<usize> {
     let coordinate = failure
         .source_coordinate()
         .expect("a source rejection cites the source");
     let start = usize::try_from(coordinate.start().value()).expect("offset fits");
     let end = usize::try_from(coordinate.end().value()).expect("offset fits");
-    (failure, &source[start..end])
+    start..end
+}
+
+/// The rejection `source` meets under `rule_set`, with the bytes it cites.
+fn rejected(source: &str, rule_set: RuleSet) -> (CompilationFailure, &str) {
+    let failure = judge(source, rule_set)
+        .expect_err("the source is rejected under the rule set the test names");
+    let cited = &source[span(&failure)];
+    (failure, cited)
 }
 
 fn assert_accepted(source: &str, rule_set: RuleSet) {
@@ -997,12 +1004,7 @@ macro_rules! case {
 fn cited_span(source: &str, rule_set: RuleSet) -> (Option<&'static str>, Range<usize>) {
     let failure = judge(source, rule_set)
         .expect_err("the source is rejected under the rule set the test names");
-    let coordinate = failure
-        .source_coordinate()
-        .expect("a source rejection cites the source");
-    let start = usize::try_from(coordinate.start().value()).expect("offset fits");
-    let end = usize::try_from(coordinate.end().value()).expect("offset fits");
-    (failure.rule_id(), start..end)
+    (failure.rule_id(), span(&failure))
 }
 
 /// [DIAG-4] where the active checker rejects a relation at the node the

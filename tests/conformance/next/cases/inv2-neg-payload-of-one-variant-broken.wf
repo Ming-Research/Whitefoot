@@ -4,8 +4,8 @@ struct Index {
 }
 
 enum Side {
-  Left(at: Index);
-  Right(at: Index);
+  Left(place: Index);
+  Right(place: Index);
 }
 
 fn take(side: Side) -> result: unit pure {
@@ -14,10 +14,10 @@ fn take(side: Side) -> result: unit pure {
 
 fn spoil(side: Side) -> result: unit pure {
   match &side {
-    Left(at: held) => {
+    Left(place: held) => {
       set held^.value = 3_u64;
     }
-    Right(at: held) => {
+    Right(place: held) => {
       set held^.value = 31_u64;
     }
   }

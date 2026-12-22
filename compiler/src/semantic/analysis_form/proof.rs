@@ -3,20 +3,24 @@
 //! A record becomes one [`IrProof::Obligation`] placed where the build first
 //! reaches the record's site: before the instruction whose node is that site,
 //! after the operands it is judged over. A postcondition record is owed at
-//! every return instead, as [`IrProof::Postcondition`]. A record whose site
-//! the body never reaches, such as a subscript a requirement forms at body
-//! entry, is placed at the entry, after the requirements.
+//! every return instead, as [`IrProof::Postcondition`]. A record of a
+//! requirement's read is owed at the entry before that requirement, in the
+//! state its earlier ones give [REL-3]. Any other record whose site the body
+//! never reaches is placed at the entry, after the requirements.
 
 use std::collections::HashMap;
 
 use super::super::SemanticCompilerFailure;
 use super::super::model::CheckedFunction;
-use super::super::obligations::ObligationSubject;
+use super::super::RelationPlace;
+use super::super::obligations::{ObligationSubject, OwedIn};
 use super::Builder;
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrOrigin, IrProof, IrRegionId};
 
-/// The records by site, and the postcondition records apart.
+/// The records by site, and the postcondition records apart; a
+/// requirement's own, which [`Builder::requirement_records`] places, in
+/// neither.
 pub(super) fn record_sites(function: &CheckedFunction) -> (HashMap<&NodePath, Vec<u32>>, Vec<u32>) {
     let mut sites: HashMap<&NodePath, Vec<u32>> = HashMap::new();
     let mut postconditions = Vec::new();
@@ -24,6 +28,9 @@ pub(super) fn record_sites(function: &CheckedFunction) -> (HashMap<&NodePath, Ve
         let Ok(index) = u32::try_from(index) else {
             break;
         };
+        if matches!(record.owed_in, OwedIn::Relation { place: RelationPlace::Requirement, .. }) {
+            continue;
+        }
         match record.subject {
             ObligationSubject::Postcondition { .. } => postconditions.push(index),
             ObligationSubject::Condition
@@ -38,6 +45,22 @@ pub(super) fn record_sites(function: &CheckedFunction) -> (HashMap<&NodePath, Ve
 }
 
 impl Builder<'_> {
+    /// Owes here every record of a read of the requirement `clause` writes.
+    pub(super) fn requirement_records(&mut self, clause: &NodePath) -> Result<(), SemanticCompilerFailure> {
+        let function = self.function;
+        for (index, record) in function.obligations.iter().enumerate() {
+            if matches!(
+                &record.owed_in,
+                OwedIn::Relation { place: RelationPlace::Requirement, clause: owner } if owner == clause
+            ) {
+                let node = self.node(&record.site)?;
+                let record = u32::try_from(index).map_err(|_| self.failure)?;
+                self.emit(node, IrAnalysisInstruction::Proof(IrProof::Obligation { record }));
+            }
+        }
+        Ok(())
+    }
+
     /// Owes here every record whose site is `site` and is not yet placed.
     pub(super) fn offer(&mut self, site: &NodePath) -> Result<(), SemanticCompilerFailure> {
         if self.current.is_none() {

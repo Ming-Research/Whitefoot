@@ -16,7 +16,7 @@ while the frames and the coverage are as before.
 
 namespace CarriedOwedProbe
 
-open Kernel RelProbe StateProbe StateCounter
+open Kernel RelProbe StateProbe StateCounter StateCounter.ReturnReads
 
 def σ : StateSetting := RangeInvariantAtReturn.settingOf RangeInvariantAtReturn.extent
 

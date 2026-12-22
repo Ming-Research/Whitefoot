@@ -15,9 +15,10 @@ use super::super::model::{
     CheckedPlaceStep, CheckedProofUseSource, CheckedRangeElementPlace, CheckedRangeSource,
     CheckedSeparationOccasion, CheckedSetTarget, CheckedStatement, FunctionId,
 };
-use super::super::obligations::{ObligationRecord, ObligationSubject};
+use super::super::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use super::{CheckStop, CheckedFunctionInventory};
 use crate::semantic::check::TypeContext;
+use crate::semantic::RelationPlace;
 use crate::{NodePath, SemanticCompilerFailure, SemanticRule};
 
 /// Forms the record of every mandatory obligation `function` carries, in the
@@ -39,13 +40,16 @@ fn obligation_records(
         atomic: None,
         branches: Vec::new(),
         exit: None,
+        owed_in: OwedIn::Body,
     };
     // [ENT-2, FN-8] the places a requirement forms owe their subscripts'
     // obligations at body entry.
-    for places in &function.requirement_places {
-        for place in places {
-            records.expression(place);
-        }
+    for (requirement, places) in function.requirements.iter().zip(&function.requirement_places) {
+        records.relation(RelationPlace::Requirement, &requirement.clause, |records| {
+            for place in places {
+                records.expression(place);
+            }
+        });
     }
     if let Some(body) = &function.body {
         records.statements(body);
@@ -102,9 +106,11 @@ fn obligation_records(
         for postcondition in &function.postconditions {
             for selected in &postcondition.selected_returns {
                 records.exit = Some(selected.statement.clone());
-                for place in &postcondition.places {
-                    records.expression(&place.expression);
-                }
+                records.relation(RelationPlace::Postcondition, &postcondition.selector.block, |records| {
+                    for place in &postcondition.places {
+                        records.expression(&place.expression);
+                    }
+                });
             }
         }
         records.exit = None;
@@ -125,20 +131,16 @@ fn obligation_records(
 /// [ENT-2, FN-8] whether some place a requirement of `function` forms at
 /// body entry owes an obligation at `site`.
 pub(super) fn requirement_forms_site(function: &CheckedFunction, site: &NodePath) -> bool {
-    let mut records = Records {
-        list: Vec::new(),
-        empties_run: &|_| false,
-        function: function.id,
-        loops: Vec::new(),
-        gives: 0,
-        atomic: None,
-        branches: Vec::new(),
-        exit: None,
-    };
-    for place in function.requirement_places.iter().flatten() {
-        records.expression(place);
-    }
-    records.list.iter().any(|record| record.site == *site)
+    function.obligations.iter().any(|record| {
+        record.site == *site
+            && matches!(
+                record.owed_in,
+                OwedIn::Relation {
+                    place: RelationPlace::Requirement,
+                    ..
+                }
+            )
+    })
 }
 
 struct Records<'rows> {
@@ -156,6 +158,8 @@ struct Records<'rows> {
     branches: Vec<String>,
     /// The selected return a postcondition's reads are being walked for.
     exit: Option<NodePath>,
+    /// What the places being walked belong to.
+    owed_in: OwedIn,
 }
 
 /// [TYPE-11] an atomic block being walked: its statement, its state's
@@ -169,12 +173,20 @@ struct AtomicBlock {
 }
 
 impl Records<'_> {
+    /// Walks the places of one relation, written in `place` by `clause`.
+    fn relation(&mut self, place: RelationPlace, clause: &NodePath, walk: impl FnOnce(&mut Self)) {
+        self.owed_in = OwedIn::Relation { place, clause: clause.clone() };
+        walk(self);
+        self.owed_in = OwedIn::Body;
+    }
+
     fn push(&mut self, rule: SemanticRule, site: NodePath, subject: ObligationSubject) {
         self.list.push(ObligationRecord {
             rule,
             site,
             subject,
             exit: self.exit.clone(),
+            owed_in: self.owed_in.clone(),
         });
     }
 
@@ -223,6 +235,7 @@ impl Records<'_> {
                     type_invariant: type_invariant.clone(),
                 },
                 exit: None,
+                owed_in: OwedIn::Body,
             })
             .collect::<Vec<_>>();
         self.list.extend(records);
@@ -277,13 +290,17 @@ impl Records<'_> {
             // [INV-1, PRF-1] a local invariant with a written `use` block is
             // a certificate; without one, AUTO proves its target.
             CheckedStatement::Proof(proof) => {
-                self.affine_relation(&proof.target);
+                self.relation(RelationPlace::LocalInvariant, &proof.node_path, |records| {
+                    records.affine_relation(&proof.target);
+                });
+                self.owed_in = OwedIn::CertificateStep;
                 for written_use in &proof.uses {
                     match &written_use.source {
                         CheckedProofUseSource::Relation(relation) => self.affine_relation(relation),
                         CheckedProofUseSource::Named(_) | CheckedProofUseSource::Range(_) => {}
                     }
                 }
+                self.owed_in = OwedIn::Body;
                 let rule = if proof.uses.is_empty() {
                     SemanticRule::Inv1
                 } else {
@@ -419,7 +436,11 @@ impl Records<'_> {
     ) {
         let inputs = induction_inputs(loop_id, site, body, &self.branches);
         for invariant in invariants {
-            self.affine_relation(&invariant.relation);
+            self.relation(
+                RelationPlace::LoopHeaderInvariant,
+                &invariant.relation.node_path,
+                |records| records.affine_relation(&invariant.relation),
+            );
             self.push(
                 SemanticRule::Inv1,
                 invariant.relation.node_path.clone(),

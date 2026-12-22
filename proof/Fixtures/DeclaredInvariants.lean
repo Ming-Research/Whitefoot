@@ -47,7 +47,10 @@ def program : Modules.Program := constructed [.decl gaugeView]
 
 def table? (s : String) : Option InvariantTable :=
   InvariantTable.ofProgram fixtureParams l3Fixture program fun f =>
-    if f == constructedFile then treeOf s else none
+    if f == constructedFile then treeOf s
+    -- The program's other struct, of the module its `main` names.
+    else if f == processFile then treeOf "public struct ExitStatus {\n}\n"
+    else none
 
 def table : InvariantTable := (table? src).getD []
 
@@ -64,8 +67,8 @@ def expected (t : String) (k : Int) : List TypeInvariant :=
        concl := [.cmp .le (n "k") level] }]
 
 #guard (treeOf src).isSome
-#guard table.map (fun e => (e.2.typeParams, e.2.constParams, e.2.invariants.length)) ==
-  [(["T"], [("n", 64, false)], 3)]
+#guard (table.lookup (.program Kernel.bundleModule "Gauge")).map
+    (fun e => (e.typeParams, e.constParams, e.invariants.length)) == some (["T"], [("n", 64, false)], 3)
 #guard table.at (gauge Ty.u8 4) == expected "u8" 4
 #guard table.at (gauge (.int 32 true) 9) == expected "i32" 9
 -- A type that is no declared struct declares none.

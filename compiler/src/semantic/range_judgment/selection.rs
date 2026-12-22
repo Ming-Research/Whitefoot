@@ -598,6 +598,7 @@ fn range_path(path: &[CheckedPlaceStep], mut below_element: bool, aliases: &Alia
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::obligations::OwedIn;
     use super::*;
 
     fn empty_selection() -> Selection<'static> {
@@ -621,6 +622,7 @@ mod tests {
         let mut record = ObligationRecord {
             rule: crate::SemanticRule::Op4,
             site: site.clone(),
+            owed_in: OwedIn::Body,
             subject: ObligationSubject::Source {
                 family: ObligationFamily::Bounds,
                 conjunct: 0,
@@ -669,6 +671,7 @@ mod tests {
         let record = ObligationRecord {
             rule: crate::SemanticRule::Op4,
             site: site.clone(),
+            owed_in: OwedIn::Body,
             subject: ObligationSubject::Source {
                 family: ObligationFamily::Bounds,
                 conjunct: 0,

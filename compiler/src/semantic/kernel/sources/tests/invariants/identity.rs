@@ -5,8 +5,9 @@
 use super::super::{Scripted, forms_of, kept, with_sources_of};
 use super::{LEAVES, NEED, at_most_claim, call_of, records_of};
 use crate::NodePath;
-use crate::semantic::kernel::derive::Outcome;
+use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::sources::audit::audit;
+use crate::semantic::kernel::sources::derivation::One;
 use crate::semantic::kernel::sources::obligations::{ObligationKey, RecordKind, path_text};
 use crate::semantic::kernel::sources::{CarriedAt, Goal, Sources};
 use crate::semantic::kernel::state::values::Step;
@@ -86,6 +87,26 @@ fn an_open_carried_obligation_names_the_part_that_breaks_it() {
     let open = open(&sources);
     assert_eq!(open.len(), 1, "{open:?}");
     assert_eq!(open[0].key.role, "carried-requires:need:0:f1");
+}
+
+/// [INV-2, REL-3] a `Segments` handed on whole owes its element's invariant
+/// at every segment and offset: the derivation proves it of the parameter as
+/// it was received and not once one element breaks it, and the open
+/// obligation names the element's path.
+#[test]
+fn a_segments_handed_on_whole_owes_its_elements_invariant() {
+    let write = "  if 1_u64 < parts.inner.len {\n    if 1_u64 < parts.inner[1_u64].len {\n      set parts.inner[1_u64][1_u64].v = 31_u64;\n    }\n  }\n";
+    for (body, broken) in [("", false), (write, true)] {
+        let items = format!(
+            "{LEAVES}fn take(parts: &Box<Segments<Leaf>>) -> r: unit pure {{\n  return unit;\n}}\n\nfn hand_on(parts: Box<Segments<Leaf>>) -> r: unit pure {{\n{body}  take(parts: &parts);\n  return unit;\n}}\n"
+        );
+        with_sources_of(&items, "hand_on", &mut One::new(Shortcuts::On), |_, _, sources| {
+            let role = "carried-requires:take:0:f0/i/i";
+            assert_eq!(drafts(sources).iter().map(|carried| carried.key.role.as_str()).collect::<Vec<_>>(), [role]);
+            let open = open(sources).iter().map(|carried| carried.key.role.as_str()).collect::<Vec<_>>();
+            assert_eq!(open, if broken { vec![role] } else { Vec::new() });
+        });
+    }
 }
 
 /// [DIAG-2, REL-3] what a function owes at its exits is owed for its result

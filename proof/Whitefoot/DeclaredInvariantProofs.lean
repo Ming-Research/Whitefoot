@@ -112,7 +112,7 @@ open CarriedEntry
 theorem carryLimitRejectionDecides : CarryLimitRejectionDecides := by
   intro base inp at_ hs hcl hin
   induction at_ with
-  | nil => exact ⟨⟨fun _ q hq => by cases hq, fun _ => rfl⟩, fun r hr => by simp [carryLimitRejection] at hr⟩
+  | nil => exact ⟨⟨fun _ q hq => (by cases hq), fun _ => rfl⟩, fun r hr => by simp [carryLimitRejection] at hr⟩
   | cons p rest ih =>
     obtain ⟨x, T⟩ := p
     have H := carryLimitDecides base inp T hs hcl (hin (x, T) List.mem_cons_self)
@@ -139,7 +139,7 @@ theorem carryLimitRejectionDecides : CarryLimitRejectionDecides := by
           some { position := x, carrying := T, refusal := r } := by
         simp only [carryLimitRejection, h]
       rw [heq]
-      refine ⟨⟨fun hn => by cases hn, fun hw => ?_⟩, fun r' hr' => ?_⟩
+      refine ⟨⟨fun hn => (by cases hn), fun hw => ?_⟩, fun r' hr' => ?_⟩
       · have hn := H.1.2 (hw (x, T) List.mem_cons_self)
         rw [h] at hn
         cases hn
