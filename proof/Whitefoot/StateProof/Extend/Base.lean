@@ -1,4 +1,4 @@
-import Whitefoot.StateProof.Basics
+import Whitefoot.StateProof.Values
 
 /-!
 # What the proofs of `TransfersExtend` share: well-formed states, and what adding to one keeps
@@ -79,18 +79,6 @@ theorem foldl_inv {α β : Type} (P : β → Prop) {g : β → α → β} :
     exact foldl_inv P l (fun b' a' ha' => hg b' a' (List.mem_cons_of_mem _ ha')) _
       (hg b a List.mem_cons_self h)
 
-theorem fst_mem_zipIdx {α : Type} {p : α × Nat} {n : Nat} : ∀ {l : List α}, p ∈ l.zipIdx n → p.1 ∈ l := by
-  intro l
-  induction l generalizing n with
-  | nil => intro h; simp at h
-  | cons a l ih =>
-    intro h
-    rw [List.zipIdx_cons, List.mem_cons] at h
-    rcases h with h | h
-    · subst h
-      exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ih h)
-
 theorem any_mono {α : Type} {o o' : Option α} {p : α → Bool} (h : ∀ a, o = some a → o' = some a)
     (hp : o.any p = true) : o'.any p = true := by
   cases ho : o with
@@ -122,8 +110,7 @@ theorem has_iff {st : State σ} {x : String} : st.has x = true ↔ ∃ n ∈ st.
   · intro h
     obtain ⟨n, hn, hx⟩ := h
     subst hx
-    unfold State.has State.node?
-    exact List.find?_isSome.2 ⟨n, hn, by simp⟩
+    exact has_of_mem hn
 
 theorem has_false_iff {st : State σ} {x : String} : st.has x = false ↔ ∀ n ∈ st.nodes, n.name ≠ x := by
   constructor
@@ -139,8 +126,7 @@ theorem has_false_iff {st : State σ} {x : String} : st.has x = false ↔ ∀ n 
 
 theorem node?_mem {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) :
     n ∈ st.nodes ∧ n.name = x := by
-  unfold State.node? at h
-  exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
+  exact ⟨List.mem_of_find?_eq_some h, name_of_node? h⟩
 
 theorem isVal_iff {st : State σ} {x : String} :
     st.isVal x = true ↔ ∃ n sv, st.node? x = some n ∧ n.kind = .val sv := by
@@ -184,9 +170,6 @@ theorem isVer_iff {st : State σ} {x : String} :
     cases hk
     simp [State.isVer, hn]
 
-theorem has_of_node? {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) : st.has x = true := by
-  simp [State.has, h]
-
 theorem has_of_isVer {st : State σ} {x : String} (h : st.isVer x = true) : st.has x = true := by
   obtain ⟨n, _, hn, _⟩ := isVer_iff.1 h
   exact has_of_node? hn
@@ -211,32 +194,32 @@ theorem has_of_tyOf {st : State σ} {x : String} {ty : σ.Ty} (h : st.tyOf x = s
   exact has_of_node? hn
 
 /-- Each name that is a node of `st` is the same node in `T`. -/
-def Kept (st T : State σ) : Prop :=
+def NodesKept (st T : State σ) : Prop :=
   ∀ x n, st.node? x = some n → T.node? x = some n
 
 /-- No node has the name of a named constant. -/
 def NoConst (st : State σ) : Prop :=
   ∀ n ∈ st.nodes, (σ.constant n.name).isNone = true
 
-theorem Kept.isVal {st T : State σ} (hn : Kept st T) {x : String} (h : st.isVal x = true) : T.isVal x = true := by
+theorem NodesKept.isVal {st T : State σ} (hn : NodesKept st T) {x : String} (h : st.isVal x = true) : T.isVal x = true := by
   obtain ⟨n, sv, h1, h2⟩ := isVal_iff.1 h
   exact isVal_iff.2 ⟨n, sv, hn x n h1, h2⟩
 
-theorem Kept.isVer {st T : State σ} (hn : Kept st T) {x : String} (h : st.isVer x = true) : T.isVer x = true := by
+theorem NodesKept.isVer {st T : State σ} (hn : NodesKept st T) {x : String} (h : st.isVer x = true) : T.isVer x = true := by
   obtain ⟨n, v, h1, h2⟩ := isVer_iff.1 h
   exact isVer_iff.2 ⟨n, v, hn x n h1, h2⟩
 
-theorem Kept.tyOf {st T : State σ} (hn : Kept st T) {x : String} : ∀ ty, st.tyOf x = some ty → T.tyOf x = some ty := by
+theorem NodesKept.tyOf {st T : State σ} (hn : NodesKept st T) {x : String} : ∀ ty, st.tyOf x = some ty → T.tyOf x = some ty := by
   intro ty h
   obtain ⟨n, h1, h2⟩ := node?_of_tyOf h
   rw [tyOf_of_node? (hn x n h1), h2]
 
-theorem Kept.has {st T : State σ} (hn : Kept st T) {x : String} (h : st.has x = true) : T.has x = true := by
+theorem NodesKept.has {st T : State σ} (hn : NodesKept st T) {x : String} (h : st.has x = true) : T.has x = true := by
   unfold State.has at h
   obtain ⟨n, h1⟩ := Option.isSome_iff_exists.1 h
   exact has_of_node? (hn x n h1)
 
-theorem kept_of_nodes {st T : State σ} (h : T.nodes = st.nodes) : Kept st T := by
+theorem kept_of_nodes {st T : State σ} (h : T.nodes = st.nodes) : NodesKept st T := by
   intro x n hn
   unfold State.node? at hn ⊢
   rw [h]
@@ -258,7 +241,7 @@ def kindOk (st : State σ) (n : SNode σ) : Bool :=
 theorem nodeKinds_eq (st : State σ) :
     st.nodeKinds = (st.roots.all (fun rv => st.isVer rv.2) && st.nodes.all (kindOk st)) := rfl
 
-theorem kindOk_mono {st T : State σ} (hn : Kept st T) {n : SNode σ} (h : kindOk st n = true) :
+theorem kindOk_mono {st T : State σ} (hn : NodesKept st T) {n : SNode σ} (h : kindOk st n = true) :
     kindOk T n = true := by
   obtain ⟨name, kind, ty⟩ := n
   cases kind with
@@ -296,7 +279,7 @@ theorem kindOk_mono {st T : State σ} (hn : Kept st T) {n : SNode σ} (h : kindO
       exact ⟨hn.isVer h1.1, any_mono (bind_mono hn.tyOf) h1.2⟩
     | _ => rfl
 
-theorem readsValues_mono {st T : State σ} (hn : Kept st T) (hc : NoConst T) {s : Stated}
+theorem readsValues_mono {st T : State σ} (hn : NodesKept st T) (hc : NoConst T) {s : Stated}
     (h : st.readsValues s = true) : T.readsValues s = true := by
   unfold State.readsValues at h ⊢
   rw [List.all_eq_true] at h ⊢
@@ -316,7 +299,7 @@ theorem readsValues_mono {st T : State σ} (hn : Kept st T) (hc : NoConst T) {s 
       rw [h2] at h3
       simp at h3
 
-theorem routeReads_mono {st T : State σ} (hn : Kept st T) (hc : NoConst T) {r : Option (String × String)}
+theorem routeReads_mono {st T : State σ} (hn : NodesKept st T) (hc : NoConst T) {r : Option (String × String)}
     (h : st.routeReads r = true) : T.routeReads r = true := by
   cases r with
   | none => rfl
@@ -330,14 +313,14 @@ theorem routeReads_mono {st T : State σ} (hn : Kept st T) (hc : NoConst T) {r :
 /-- What a well-formed state asks of a fact. -/
 structure FactOk (st : State σ) (f : Fact) : Prop where
   reads : st.readsValues f.stated = true
-  scoped : f.stated.scoped = true
+  inScope : f.stated.scoped = true
   route : st.routeReads f.route = true
   stable : f.stated.stable = true
   source : (f.route.isNone || f.source == .call) = true
 
-theorem FactOk.mono {st T : State σ} (hn : Kept st T) (hc : NoConst T) {f : Fact} (h : FactOk st f) :
+theorem FactOk.mono {st T : State σ} (hn : NodesKept st T) (hc : NoConst T) {f : Fact} (h : FactOk st f) :
     FactOk T f :=
-  ⟨readsValues_mono hn hc h.reads, h.scoped, routeReads_mono hn hc h.route, h.stable, h.source⟩
+  ⟨readsValues_mono hn hc h.reads, h.inScope, routeReads_mono hn hc h.route, h.stable, h.source⟩
 
 /-- What a well-formed state asks of a carried form. -/
 def CarriedOk (st : State σ) (c : CarriedForm) : Prop :=
@@ -377,13 +360,12 @@ theorem wellFormed_iff {st : State σ} : st.WellFormed = true ↔ WF st := by
       exact this
     · obtain ⟨r, d⟩ := e
       have := h11 (r, d) he
-      simp only [Bool.and_eq_true] at this
       obtain ⟨⟨k1, k2⟩, k3⟩ := this
       rw [Bool.not_eq_true'] at k1
       exact ⟨k1, k2, k3⟩
   · intro w
     simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true]
-    refine ⟨⟨⟨⟨w.nodup, w.older⟩, w.noConst⟩, fun f hf => ⟨(w.facts f hf).reads, (w.facts f hf).scoped⟩⟩,
+    refine ⟨⟨⟨⟨w.nodup, w.older⟩, w.noConst⟩, fun f hf => ⟨(w.facts f hf).reads, (w.facts f hf).inScope⟩⟩,
       ⟨⟨?_, w.named⟩, fun f hf => ⟨(w.facts f hf).route, (w.facts f hf).stable, (w.facts f hf).source⟩⟩,
       ⟨w.carried, w.knownNodup⟩, fun a ha => ?_, fun e he => ?_⟩
     · rw [nodeKinds_eq, Bool.and_eq_true, List.all_eq_true, List.all_eq_true]
@@ -392,7 +374,6 @@ theorem wellFormed_iff {st : State σ} : st.WellFormed = true ↔ WF st := by
       exact w.aliases a ha
     · obtain ⟨r, d⟩ := e
       have k := w.known (r, d) he
-      simp only [Bool.and_eq_true]
       refine ⟨⟨?_, k.entry⟩, k.capture⟩
       rw [Bool.not_eq_true']
       exact k.unnamed
@@ -409,12 +390,9 @@ theorem WF.isVal_of_kind {st : State σ} (w : WF st) {n : SNode σ} (hn : n ∈ 
 
 /-- A name that is a node stands for itself. -/
 theorem WF.canon {st : State σ} (w : WF st) {x : String} (h : st.has x = true) : st.canon x = x := by
-  unfold State.canon
-  cases hl : st.aliases.lookup x with
-  | none => rfl
-  | some b =>
-    rw [w.aliases (x, b) (mem_of_lookup _ hl)] at h
-    cases h
+  obtain ⟨n, hn, he⟩ := has_iff.1 h
+  rw [← he]
+  exact wf_canon w.wellFormed n hn
 
 /-- A state that differs from a well-formed one in no node is well formed
 where the parts that differ meet their conditions there. -/
@@ -422,8 +400,8 @@ theorem WF.sameNodes {st T : State σ} (w : WF st) (hn : T.nodes = st.nodes) (hf
     (hr : ∀ rv ∈ T.roots, st.isVer rv.2 = true) (hc : ∀ c ∈ T.carried, CarriedOk st c)
     (hk : noRepeat (T.known.map (·.1)) = true) (ha : ∀ a ∈ T.aliases, st.has a.1 = false)
     (hkn : ∀ e ∈ T.known, KnownOk st T.names e) : WF T := by
-  have kept : Kept st T := kept_of_nodes hn
-  have back : Kept T st := kept_of_nodes hn.symm
+  have kept : NodesKept st T := kept_of_nodes hn
+  have back : NodesKept T st := kept_of_nodes hn.symm
   have hnc : NoConst T := by
     intro n hm
     rw [hn] at hm
@@ -448,7 +426,7 @@ theorem WF.sameNodes {st T : State σ} (w : WF st) (hn : T.nodes = st.nodes) (hf
 /-- `T` has what `st` has, each node of `st` under its own name. -/
 structure Adds (st T : State σ) : Prop where
   nodes : ∀ n ∈ st.nodes, n ∈ T.nodes
-  kept : Kept st T
+  kept : NodesKept st T
   facts : ∀ f ∈ st.facts, f ∈ T.facts
   joins : T.joins = st.joins
   carried : ∀ c ∈ st.carried, c ∈ T.carried
@@ -509,15 +487,14 @@ theorem Facts.trans {a b c : State σ} (h1 : Facts a b) (h2 : Facts b c) : Facts
     h2.joins.trans h1.joins, h2.known.trans h1.known, h2.carried.trans h1.carried,
     fun f h => h2.facts f (h1.facts f h)⟩
 
-theorem Facts.kept {st T : State σ} (h : Facts st T) : Kept st T := kept_of_nodes h.nodes
+theorem Facts.kept {st T : State σ} (h : Facts st T) : NodesKept st T := kept_of_nodes h.nodes
 
 theorem Facts.quiet {st T : State σ} (h : Facts st T) : Quiet st T :=
   ⟨⟨fun n hn => by rw [h.nodes]; exact hn, h.kept, h.facts, h.joins, fun c hc => by rw [h.carried]; exact hc⟩,
     h.roots, h.names, h.known⟩
 
-theorem Facts.canon {st T : State σ} (h : Facts st T) (x : String) : T.canon x = st.canon x := by
-  unfold State.canon
-  rw [h.aliases]
+theorem Facts.canon {st T : State σ} (h : Facts st T) (x : String) : T.canon x = st.canon x :=
+  canon_of_aliases h.aliases x
 
 theorem Facts.wf {st T : State σ} (h : Facts st T) (w : WF st) (hf : ∀ f ∈ T.facts, FactOk st f) : WF T := by
   refine w.sameNodes h.nodes hf ?_ ?_ ?_ ?_ ?_
@@ -622,72 +599,45 @@ theorem addMapped_wf {st : State σ} (w : WF st) (id : String) (s : Stated) (m :
   · exact addRead_wf w id [] _ src route hs
   · exact ⟨Facts.refl st, w⟩
 
-theorem foldl_isV_form (x : String) : ∀ (vs : List String) (r : Rel), r.stable = true →
-    (∀ t ∈ r.reads, t = .name x) →
-    (vs.foldl (fun r w => .truth2 .bor r (.isV (.name x) false w)) r).stable = true ∧
-      ∀ t ∈ (vs.foldl (fun r w => .truth2 .bor r (.isV (.name x) false w)) r).reads, t = .name x
-  | [], _, h1, h2 => ⟨h1, h2⟩
-  | w :: vs, r, h1, h2 => by
+theorem foldl_isV_stable (x : String) : ∀ (vs : List String) (r : Rel), r.stable = true →
+    (vs.foldl (fun r w => .truth2 .bor r (.isV (.name x) false w)) r).stable = true
+  | [], _, h => h
+  | w :: vs, r, h => by
     rw [List.foldl_cons]
-    refine foldl_isV_form x vs _ (by simp [Rel.stable, Term.stable, h1]) ?_
-    intro t ht
-    simp only [Rel.reads, List.mem_append] at ht
-    rcases ht with ht | ht
-    · exact h2 t ht
-    · have hr : (Term.name x).reads = [.name x] := rfl
-      rw [hr] at ht
-      exact List.mem_singleton.1 ht
+    exact foldl_isV_stable x vs _ (by simp [Rel.stable, Term.stable, h])
 
-/-- A type fact of a value is a relation over that value alone. -/
-theorem typeFacts_form {x : String} {ty : σ.Ty} {s : Stated} (hs : s ∈ typeFacts σ x ty) :
-    s.scoped = true ∧ s.stable = true ∧ ∀ y ∈ s.names, y = x := by
-  have key : ∃ r : Rel, s = .rel r ∧ r.stable = true ∧ ∀ t ∈ r.reads, t = .name x := by
-    unfold typeFacts at hs
-    cases hr : σ.range ty with
-    | some p =>
-      obtain ⟨lo, hi⟩ := p
-      simp only [hr, List.mem_cons, List.not_mem_nil, or_false] at hs
-      rcases hs with rfl | rfl
-      · refine ⟨_, rfl, rfl, fun t ht => ?_⟩
-        have h' : (Rel.cmp .le (.lit 128 true lo) (.name x)).reads = [.name x] := rfl
-        rw [h'] at ht
-        exact List.mem_singleton.1 ht
-      · refine ⟨_, rfl, rfl, fun t ht => ?_⟩
-        have h' : (Rel.cmp .le (.name x) (.lit 128 true hi)).reads = [.name x] := rfl
-        rw [h'] at ht
-        exact List.mem_singleton.1 ht
-    | none =>
-      cases hv : σ.variants ty with
-      | none => simp [hr, hv] at hs
-      | some vs =>
-        cases vs with
-        | nil => simp [hr, hv] at hs
-        | cons v vs =>
-          simp only [hr, hv, List.mem_singleton] at hs
-          subst hs
-          obtain ⟨h1, h2⟩ := foldl_isV_form x vs (.isV (.name x) false v) rfl (fun t ht => by
-            have h' : (Rel.isV (.name x) false v).reads = [.name x] := rfl
-            rw [h'] at ht
-            exact List.mem_singleton.1 ht)
-          exact ⟨_, rfl, h1, h2⟩
-  obtain ⟨r, rfl, h1, h2⟩ := key
-  refine ⟨rfl, h1, fun y hy => ?_⟩
-  simp only [Stated.names, Rel.names, List.mem_eraseDups, List.mem_filterMap] at hy
-  obtain ⟨t, ht, hty⟩ := hy
-  rw [h2 t ht] at hty
-  exact (Option.some.inj hty).symm
+/-- A type fact of a value is a relation that no write changes. -/
+theorem typeFacts_stable {x : String} {ty : σ.Ty} {s : Stated} (hs : s ∈ typeFacts σ x ty) :
+    s.scoped = true ∧ s.stable = true := by
+  unfold typeFacts at hs
+  cases hr : σ.range ty with
+  | some p =>
+    obtain ⟨lo, hi⟩ := p
+    simp only [hr, List.mem_cons, List.not_mem_nil, or_false] at hs
+    rcases hs with rfl | rfl <;> exact ⟨rfl, rfl⟩
+  | none =>
+    cases hv : σ.variants ty with
+    | none => simp [hr, hv] at hs
+    | some vs =>
+      cases vs with
+      | nil => simp [hr, hv] at hs
+      | cons v vs =>
+        simp only [hr, hv, List.mem_singleton] at hs
+        subst hs
+        exact ⟨rfl, foldl_isV_stable x vs (.isV (.name x) false v) rfl⟩
 
 theorem addTypeFacts_wf {st : State σ} (w : WF st) (site : String) {value : String} (ty : σ.Ty)
     (hv : st.isVal value = true) : FactsWF st (st.addTypeFacts site value ty) := by
   unfold State.addTypeFacts
   refine factsWF_foldl w _ fun s hs ws a ha => ?_
   obtain ⟨t, i⟩ := a
-  obtain ⟨h1, h2, h3⟩ := typeFacts_form (fst_mem_zipIdx ha)
+  have hm := mem_of_mem_zipIdx ha
+  obtain ⟨h1, h2⟩ := typeFacts_stable hm
   refine addFact_wf ws _ _ _ _ _ ⟨?_, h1, rfl, h2, rfl⟩
   unfold State.readsValues
   rw [List.all_eq_true]
   intro y hy
-  rw [h3 y hy, hs.kept.isVal hv]
+  rw [typeFacts_names value ty t hm y hy, hs.kept.isVal hv]
   rfl
 
 /-! ## Adding a node -/
@@ -708,7 +658,7 @@ theorem addNode_carried (st : State σ) (name : String) (k : NodeKind) (ty : σ.
   split <;> rfl
 
 theorem addNode_kept (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) :
-    Kept st (st.addNode name k ty) := by
+    NodesKept st (st.addNode name k ty) := by
   intro x n hn
   cases hh : st.has name with
   | true =>
@@ -833,7 +783,7 @@ theorem addValue_wf {st : State σ} (w : WF st) {name : String} {sv : SVal} {ty 
     rw [hh'] at h2
     cases h2
 
-theorem addValue_has (st : State σ) (name : String) (sv : SVal) (ty : σ.Ty) :
+theorem addValue_has_name (st : State σ) (name : String) (sv : SVal) (ty : σ.Ty) :
     (st.addValue name sv ty).has name = true := by
   have h := addNode_has st name (.val sv) ty
   rw [has_iff] at h ⊢
@@ -897,7 +847,7 @@ theorem alias_wf {st : State σ} (w : WF st) (name x : String) : QuietWF st (st.
   · rw [alias_known, alias_names]; exact w.known
 
 /-- The name an alias gives stands for the value. -/
-theorem alias_canon_self {st : State σ} (w : WF st) {name x : String} (hx : st.has x = true)
+theorem alias_canon {st : State σ} (w : WF st) {name x : String} (hx : st.has x = true)
     (hn : st.aliases.lookup name = none) :
     (st.alias name x).canon name = if st.has name then name else x := by
   unfold State.alias
@@ -945,7 +895,7 @@ theorem leave_wf {st : State σ} (w : WF st) (root : String) : Adds st (st.leave
   · intro rv h
     exact w.rootsVer rv (List.mem_filter.1 h).1
   · rw [noRepeat_iff]
-    exact (noRepeat_iff.1 w.knownNodup).sublist ((List.filter_sublist (p := fun e => e.1 != root)).map _)
+    exact (noRepeat_iff.1 w.knownNodup).sublist ((List.filter_sublist (p := fun (e : String × FormalReads) => e.1 != root)).map _)
   · intro e he
     have k := w.known e (List.mem_filter.1 he).1
     refine ⟨?_, k.entry, k.capture⟩
@@ -978,16 +928,6 @@ theorem plain_pre {pre : String} (h : Plain pre.toList) (name : String) : Plain 
   rw [String.toList_append]
   exact h.append _
 
-theorem go_prefix (U : List String) : ∀ (n : Nat) (x : String),
-    ∃ s, (freshName.go U n x).toList = x.toList ++ s
-  | 0, x => ⟨[], by rw [List.append_nil]; first | rfl | simp [freshName.go]⟩
-  | n + 1, x => by
-    rw [RelSubst.go_succ]
-    split
-    · obtain ⟨s, hs⟩ := go_prefix U n (x ++ "'")
-      exact ⟨"'".toList ++ s, by rw [hs, String.toList_append, List.append_assoc]⟩
-    · exact ⟨[], (List.append_nil _).symm⟩
-
 theorem plain_unused (st : State σ) {base : String} (extra : List String) (h : Plain base.toList) :
     Plain (st.unused base extra).toList := by
   obtain ⟨s, hs⟩ := go_prefix (extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
@@ -996,26 +936,6 @@ theorem plain_unused (st : State σ) {base : String} (extra : List String) (h : 
   have h1 : (st.unused base extra).toList = base.toList ++ s := hs
   rw [h1]
   exact h.append s
-
-theorem unused_apart (st : State σ) (base : String) (extra : List String) :
-    st.unused base extra ∉ extra ∧ st.has (st.unused base extra) = false ∧
-      st.aliases.lookup (st.unused base extra) = none := by
-  have h := RelSubst.freshName_not_mem (extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
-    st.roots.map (·.1) ++ st.facts.map (·.id)) base
-  have hu : freshName (extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
-    st.roots.map (·.1) ++ st.facts.map (·.id)) base = st.unused base extra := rfl
-  rw [hu] at h
-  simp only [List.mem_append, not_or] at h
-  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩ := h
-  refine ⟨h1, ?_, ?_⟩
-  · cases hh : st.has (st.unused base extra) with
-    | false => rfl
-    | true =>
-      obtain ⟨n, hn, he⟩ := node_of_has hh
-      exact absurd (List.mem_map.2 ⟨n, hn, he⟩) h2
-  · cases hh : st.aliases.lookup (st.unused base extra) with
-    | none => rfl
-    | some b => exact absurd (List.mem_map.2 ⟨_, mem_of_lookup _ hh, rfl⟩) h3
 
 theorem noConst_of_space (hl : StateLaws σ) {x : String} (h : ' ' ∈ x.toList) : (σ.constant x).isNone = true := by
   cases hc : σ.constant x with

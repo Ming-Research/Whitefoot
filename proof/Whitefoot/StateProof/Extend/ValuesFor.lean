@@ -151,7 +151,7 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
   split
   · have hs := addNode_wf w (name := st.unused ("projection " ++ name))
       (k := .val (.projection ver (st.rangeSource t.root ref)))
-      (ty := if (t.capture != .plain) = true then σ.projectionTy target else target)
+      (ty := σ.projectionTy target)
       fun _ => nodeOk_unused hl st [] (plain_pre (pre := "projection ") ⟨by decide, by decide⟩ name)
         (fun y hy => by
           have hy' : y ∈ ver :: (st.rangeSource t.root ref).ref :: (st.rangeSource t.root ref).projection.toList := hy
@@ -186,7 +186,7 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
     have hb := has_of_isVal (projectionOf_isVal w hbase)
     have hs := addNode_wf w (name := st.unused ("slot " ++ name))
       (k := .val (.slot ver (st.rangeSource t.root base) t.path))
-      (ty := if (t.capture != .plain) = true then σ.projectionTy target else target)
+      (ty := target)
       fun _ => nodeOk_unused hl st [] (plain_pre (pre := "slot ") ⟨by decide, by decide⟩ name)
         (fun y hy => by
           have hy' : y ∈ ver :: (st.rangeSource t.root base).ref ::
@@ -203,7 +203,7 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
     exact ⟨h.step hs rfl, hs.1, some_has (addNode_has st _ _ _)⟩
   split
   · have hs := addNode_wf w (name := st.unused ("selection " ++ name)) (k := .val (.read ver t.path))
-      (ty := if (t.capture != .plain) = true then σ.projectionTy target else target)
+      (ty := target)
       fun _ => nodeOk_unused hl st [] (plain_pre (pre := "selection ") ⟨by decide, by decide⟩ name)
         (fun y hy => by
           have hy' : y ∈ ver :: t.path.subscripts := hy
@@ -212,8 +212,8 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
             exact has_of_isVer hver
           · exact ht.path y hy') (by
           show (st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty t.path).any fun ty =>
-            σ.sameTy ty (if (t.capture != .plain) = true then σ.projectionTy target else target)) = true
-          rw [hver, hsel, hplain, Bool.true_and]
+            σ.sameTy ty target) = true
+          rw [hver, hsel, Bool.true_and]
           show σ.sameTy sel target = true
           rw [hl.same_ty _ _ hsame]
           exact hl.same_ty_refl sel)
@@ -235,23 +235,21 @@ theorem guardRead_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h :
     (hsrc : ∀ y, src = some y → st.has y = true) : GuardInv st0 st m (st.guardRead ts src) := by
   have w : WF st := h.wf
   unfold State.guardRead
-  split
-  · exact ⟨h, Quiet.refl st, hsrc⟩
-  · exact ⟨h, Quiet.refl st, none_has⟩
-  · next ty _ =>
-    have hs := addNode_wf w (name := st.unused ("guarded " ++ src.getD "")) (k := .val (.guarded ts src)) (ty := ty)
-      fun _ => nodeOk_unused hl st [] (plain_pre (pre := "guarded ") ⟨by decide, by decide⟩ _)
-        (fun y hy => by
-          have hy' : y ∈ (ts.flatMap fun t => choiceReads t.choice) ++ src.toList := hy
-          rcases List.mem_append.1 hy' with hy' | hy'
-          · obtain ⟨t, hm, hc⟩ := List.mem_flatMap.1 hy'
-            exact choice_has (hts t hm) y hc
-          · cases src with
-            | none => simp at hy'
-            | some z =>
-              simp at hy'
-              exact hsrc y (by rw [hy'])) rfl
-    exact ⟨h.step hs rfl, hs.1, some_has (addNode_has st _ _ _)⟩
+  cases ts with
+  | nil => exact ⟨h, Quiet.refl st, hsrc⟩
+  | cons u us =>
+    cases hb : src.bind st.tyOf with
+    | none => exact ⟨h, Quiet.refl st, none_has⟩
+    | some ty =>
+      have hs := addNode_wf w (name := st.unused ("guarded " ++ src.getD "")) (k := .val (.guarded (u :: us) src))
+        (ty := ty) fun _ => nodeOk_unused hl st [] (plain_pre (pre := "guarded ") ⟨by decide, by decide⟩ _)
+          (fun y hy => by
+            have hy' : y ∈ ((u :: us).flatMap fun t => choiceReads t.choice) ++ src.toList := hy
+            rcases List.mem_append.1 hy' with hy' | hy'
+            · obtain ⟨t, hm, hc⟩ := List.mem_flatMap.1 hy'
+              exact choice_has (hts t hm) y hc
+            · exact hsrc y (Option.mem_toList.1 hy')) rfl
+      exact ⟨h.step hs rfl, hs.1, some_has (addNode_has st _ _ _)⟩
 
 /-! ## The two legs of one target -/
 
@@ -336,7 +334,7 @@ theorem mapSelections_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} 
                 have hy' : y ∈ [r2.1.canon ref] := hy
                 rw [List.mem_singleton.1 hy', w2.canon ref2]
                 exact ref2) rfl
-          exact ⟨L2.inv.step hs rfl, hs.1, some_has (addValue_has _ _ _ _)⟩
+          exact ⟨L2.inv.step hs rfl, hs.1, some_has (addValue_has_name _ _ _ _)⟩
       generalize e3 : capturedLength r2.1 ref t r1.2.2 r2.2.2 = r3 at L3
       have hg : ∀ {T : State σ}, TargetOk T t → ∀ u ∈ guardsOf t, TargetOk T u := by
         intro T hT u hu

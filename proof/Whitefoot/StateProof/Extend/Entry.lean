@@ -112,7 +112,7 @@ theorem params_of_formed {sig : EntrySig σ} (hf : sig.formed = true) : Params s
   · exact h3 _ (List.mem_map_of_mem hp) _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hq, hr⟩))
   · have h := hF p hp
     obtain ⟨x, ty, r⟩ := p
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    simp only [beq_iff_eq] at h
     exact h.2
 
 /-- The names of the nodes a parameter makes. -/
@@ -134,10 +134,6 @@ theorem addNode_has_cases {st : State σ} {name : String} {k : NodeKind} {ty : �
   · unfold State.has at h ⊢
     rw [addNode_node?_ne st name k ty hy] at h
     exact Or.inr h
-
-theorem addValue_has_cases {st : State σ} {name : String} {sv : SVal} {ty : σ.Ty} {y : String}
-    (h : (st.addValue name sv ty).has y = true) : y = name ∨ st.has y = true :=
-  addNode_has_cases ((kept_of_nodes (addValue_nodes st name sv ty).symm).has h)
 
 theorem entryStep_inv (hl : StateLaws σ) (sig : EntrySig σ) {qs : List (String × σ.Ty × Bool)}
     {p : String × σ.Ty × Bool} {st : State σ} (hp : Params (qs ++ [p])) (h : EntryInv qs st) :
@@ -272,7 +268,7 @@ theorem entryStep_inv (hl : StateLaws σ) (sig : EntrySig σ) {qs : List (String
         cond := [], root := referentName x, ver := entryVerName (referentName x), path := [], capture := c }]) ty
     have hhas2 : ∀ y, (s1.addValue ("&" ++ x) (.ref [{
         cond := [], root := referentName x, ver := entryVerName (referentName x), path := [], capture := c }])
-        ty).has y = true → y = "&" ++ x ∨ s1.has y = true := fun y hy => addValue_has_cases hy
+        ty).has y = true → y = "&" ++ x ∨ s1.has y = true := fun y hy => addValue_has hy
     generalize s1.addValue ("&" ++ x) (.ref [{
         cond := [], root := referentName x, ver := entryVerName (referentName x), path := [], capture := c }]) ty =
       s2 at hv hval hty hal2 hhas2 ⊢
@@ -303,7 +299,7 @@ theorem entryStep_inv (hl : StateLaws σ) (sig : EntrySig σ) {qs : List (String
       at r3 w3 hhas3 ⊢
     have hnames : s3.names = st.names := by rw [r3.names, r2.names, r1.names]
     have hknown : s3.known = st.known := by rw [r3.known, r2.known, r1.known]
-    have hkept : Kept s1 s3 := fun y n hy => r3.adds.kept y n (r2.adds.kept y n hy)
+    have hkept : NodesKept s1 s3 := fun y n hy => r3.adds.kept y n (r2.adds.kept y n hy)
     refine ⟨?_, fun y hy => ?_, fun e he => ?_, fun e he => ?_, ?_⟩
     · refine w3.sameNodes rfl w3.facts w3.rootsVer w3.carried ?_ w3.aliases fun e he => ?_
       · show noRepeat (((referentName x, formalReads σ sig x) :: s3.known).map (·.1)) = true
@@ -376,7 +372,7 @@ theorem empty_wf : WF ({} : State σ) := by
 theorem entryRoots_wf (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true) : WF (entryRoots σ sig) := by
   rw [entryRoots_eq]
   have h := entryFold_inv hl sig sig.params [] {} (params_of_formed hf)
-    ⟨empty_wf, fun y hy => by cases hy, fun e he => by cases he, fun e he => by cases he, rfl⟩
+    ⟨empty_wf, (fun y hy => by cases hy), (fun e he => by cases he), (fun e he => by cases he), rfl⟩
   exact h.wf
 
 /-! ## The entry state -/
@@ -392,21 +388,16 @@ theorem entryWellFormed : EntryWellFormed := by
   apply WF.wellFormed
   unfold stateAtEntry
   dsimp only
-  split
-  next st m heq =>
-    have h : MapInv (entryRoots σ sig) (st, m) := by
-      rw [← heq]
-      exact valuesFor_inv hl w0 _ _ _
-    refine wf_foldl (wf_foldl h.wf ?_) ?_
-    · intro s ws a _
-      obtain ⟨c, i⟩ := a
-      exact (addMapped_wf ws _ _ _ _ none (Or.inl rfl)).2
-    · intro s ws a _
-      obtain ⟨⟨x, isRef, binder, c⟩, i⟩ := a
-      dsimp only
-      split
-      · exact (addMapped_wf ws _ _ _ _ none (Or.inl rfl)).2
-      · exact ws
+  refine wf_foldl (wf_foldl (valuesFor_inv hl w0 _ _ _).wf ?_) ?_
+  · intro s ws a _
+    obtain ⟨c, i⟩ := a
+    exact (addMapped_wf ws _ _ _ _ none (Or.inl rfl)).2
+  · intro s ws a _
+    obtain ⟨⟨x, isRef, binder, c⟩, i⟩ := a
+    dsimp only
+    split
+    · exact (addMapped_wf ws _ _ _ _ none (Or.inl rfl)).2
+    · exact ws
 
 end Extend
 end StateProof

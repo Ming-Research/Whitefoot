@@ -27,37 +27,6 @@ variable {σ : StateSetting}
 
 /-! ## Paths -/
 
-theorem subscripts_canonical (f : String → String) : ∀ p : SPath,
-    SPath.subscripts (p.canonical f) = p.subscripts.map f
-  | [] => rfl
-  | .field _ :: rest => subscripts_canonical f rest
-  | .payload _ _ :: rest => subscripts_canonical f rest
-  | .index i :: rest => by
-    show f i :: SPath.subscripts (SPath.canonical rest f) = f i :: (SPath.subscripts rest).map f
-    rw [subscripts_canonical f rest]
-
-theorem pathTy_canonical (f : String → String) : ∀ (p : SPath) (ty : σ.Ty),
-    pathTy σ ty (p.canonical f) = pathTy σ ty p
-  | [], _ => rfl
-  | .field x :: rest, ty => by
-    show ((σ.field ty x).bind fun (_, t) => pathTy σ t (SPath.canonical rest f)) =
-      (σ.field ty x).bind fun (_, t) => pathTy σ t rest
-    cases σ.field ty x with
-    | none => rfl
-    | some q => exact pathTy_canonical f rest q.2
-  | .payload u x :: rest, ty => by
-    show ((σ.payloadField ty u x).bind fun (_, t) => pathTy σ t (SPath.canonical rest f)) =
-      (σ.payloadField ty u x).bind fun (_, t) => pathTy σ t rest
-    cases σ.payloadField ty u x with
-    | none => rfl
-    | some q => exact pathTy_canonical f rest q.2
-  | .index x :: rest, ty => by
-    show ((σ.element ty).bind fun t => pathTy σ t (SPath.canonical rest f)) =
-      (σ.element ty).bind fun t => pathTy σ t rest
-    cases σ.element ty with
-    | none => rfl
-    | some t => exact pathTy_canonical f rest t
-
 /-- The subscripts of a path whose names are nodes are nodes once resolved. -/
 theorem canonical_has {st : State σ} {path : SPath} (h : ∀ i ∈ path.subscripts, st.has (st.canon i) = true) :
     ∀ i ∈ (path.canonical st.canon).subscripts, st.has i = true := by
@@ -126,69 +95,18 @@ theorem readKey_name (hl : StateLaws σ) {st : State σ} (w : WF st) (ver : Stri
   · exact readName_unused hl st [] ver path
       (plain_pre (pre := "read ") ⟨by decide, by decide⟩ _)
   · next h =>
-    refine ⟨by simpa using h, noConst_of_space hl ?_, fun _ => rfl, w.isVal_of_v (versionReadName_v _ _)⟩
+    refine ⟨?_, noConst_of_space hl ?_, fun _ => rfl, w.isVal_of_v (versionReadName_v _ _)⟩
+    · exact lookup_none_of_isNone (by simpa using h)
     rw [versionReadName_toList]
     exact List.mem_cons_of_mem _ List.mem_cons_self
 
 /-! ## The read of a version -/
 
-/-- The older value a read of a version names again, where one has the
-type the read selects: the whole version's written value, or a read of the
-same version along the same path. -/
-def olderRead (st : State σ) (ver : String) (path : SPath) (ty : σ.Ty) : Option String :=
-  (match path, st.node? ver with
-    | [], some ⟨_, .ver (.value x), _⟩ => if (st.tyOf x).any (σ.sameTy ty) then some x else none
-    | _, _ => none) <|> (st.nodes.find? fun m =>
-      match m.kind with
-      | .val (.read u q) => u == ver && q == path && σ.sameTy ty m.ty
-      | _ => false).map (·.name)
-
-theorem readVer_eq (st : State σ) (name ver : String) (path : SPath) :
-    st.readVer name ver path =
-      match (st.tyOf ver).bind (fun t => pathTy σ t (path.canonical st.canon)) with
-      | none => st
-      | some ty =>
-        match olderRead st ver (path.canonical st.canon) ty with
-        | some x => (st.alias name x).addTypeFacts name x ty
-        | none => st.addValue name (.read ver (path.canonical st.canon)) ty := rfl
-
-theorem orElse_cases {α : Type} {o p : Option α} {x : α} (h : (o <|> p) = some x) : o = some x ∨ p = some x := by
-  cases o with
-  | none => exact Or.inr (by simpa using h)
-  | some y => exact Or.inl (by simpa using h)
-
-theorem olderRead_isVal {st : State σ} (w : WF st) {ver : String} {p : SPath} {ty : σ.Ty} {x : String}
-    (h : olderRead st ver p ty = some x) : st.isVal x = true := by
-  unfold olderRead at h
-  replace h := orElse_cases h
-  rcases h with h | h
-  · split at h
-    · next nm y t hnode =>
-      split at h
-      · have hyx : y = x := Option.some.inj h
-        have hk := w.kinds _ (node?_mem hnode).1
-        have hk' : (st.isVal y && (st.tyOf y).any (σ.sameTy t)) = true := hk
-        rw [Bool.and_eq_true] at hk'
-        rw [← hyx]
-        exact hk'.1
-      · cases h
-    · cases h
-  · cases hfind : st.nodes.find? (fun m =>
-      match m.kind with
-      | .val (.read u q) => u == ver && q == p && σ.sameTy ty m.ty
-      | _ => false) with
-    | none =>
-      rw [hfind] at h
-      cases h
-    | some n =>
-      rw [hfind] at h
-      have hname : n.name = x := Option.some.inj h
-      have hprop := List.find?_some hfind
-      split at hprop
-      · next u q hk =>
-        rw [← hname]
-        exact w.isVal_of_kind (List.mem_of_find?_eq_some hfind) hk
-      · cases hprop
+theorem olderRead_isVal (hl : StateLaws σ) {st : State σ} (w : WF st) {ver : String} {p : SPath} {ty : σ.Ty}
+    {x : String} (h : olderRead st ver p ty = some x) : st.isVal x = true := by
+  obtain ⟨n, hn, he, _, ⟨sv, hk⟩, _⟩ := olderRead_spec hl (readable_of_wf w.wellFormed) h
+  rw [← he]
+  exact w.isVal_of_kind hn hk
 
 /-- What a read gives: a quiet step that keeps the state well formed, after
 which its name stands for a value where the version has the path. -/
@@ -202,7 +120,7 @@ theorem addValue_reads {st : State σ} (w : WF st) {name : String} {sv : SVal} {
     (h : st.has name = false → NodeOk st ⟨name, .val sv, ty⟩) : Reads st (st.addValue name sv ty) name P := by
   have h1 := addValue_wf w h
   refine ⟨h1.1, h1.2, fun _ => ?_⟩
-  rw [h1.2.canon (addValue_has st name sv ty)]
+  rw [h1.2.canon (addValue_has_name st name sv ty)]
   exact addValue_isVal hv
 
 theorem readVer_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name ver : String} {path : SPath}
@@ -237,12 +155,12 @@ theorem readVer_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name ver : S
           exact beq_iff_eq.2 (hn.named hs)
     | some x =>
       dsimp only
-      have hx := olderRead_isVal w h2
+      have hx := olderRead_isVal hl w h2
       have ha := alias_wf w name x
       have hx' := ha.1.adds.kept.isVal hx
       have hf := addTypeFacts_wf ha.2 name ty hx'
       refine ⟨ha.1.trans hf.1.quiet, hf.2, fun _ => ?_⟩
-      rw [hf.1.canon, alias_canon_self w (has_of_isVal hx) hn.free]
+      rw [hf.1.canon, alias_canon w (has_of_isVal hx) hn.free]
       cases hh : st.has name with
       | true => exact hf.1.kept.isVal (ha.1.adds.kept.isVal (hn.value hh))
       | false => exact hf.1.kept.isVal hx'
@@ -257,11 +175,7 @@ theorem projectionOf_isVal {st : State σ} (w : WF st) {root c : String} (h : st
     cases h
   | some d =>
     rw [hf] at h
-    have hm : (root, d) ∈ st.known := by
-      unfold State.formal? at hf
-      split at hf
-      · cases hf
-      · exact mem_of_lookup _ hf
+    have hm := known_of_formal hf
     have hd : d.capture = c := by
       cases hs : d.mode.isSome with
       | false => simp [hs, guard, failure] at h
@@ -402,7 +316,7 @@ theorem measureRead_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name x :
     (g := fun (st : State σ) ((f, i) : Rel × Nat) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure)
     fun s hs ws a ha => by
       obtain ⟨f, i⟩ := a
-      have hmem := fst_mem_zipIdx ha
+      have hmem := mem_of_mem_zipIdx ha
       refine addFact_wf ws _ _ _ _ _ (rel_factOk _ _ ?_ fun y hy => ?_)
       · exact hl.measure_facts_stable _ _ _ _ hform.1 rfl f hmem
       · rcases hl.measure_facts_names _ _ _ _ f hmem y hy with h | h
@@ -423,7 +337,7 @@ structure TargetOk (st : State σ) (t : RefTarget) : Prop where
   path : ∀ i ∈ t.path.subscripts, st.has i = true
   operands : ∀ y ∈ t.operands, st.has y = true
 
-theorem TargetOk.mono {st T : State σ} (h : Kept st T) {t : RefTarget} (ht : TargetOk st t) : TargetOk T t :=
+theorem TargetOk.mono {st T : State σ} (h : NodesKept st T) {t : RefTarget} (ht : TargetOk st t) : TargetOk T t :=
   ⟨h.has ht.ver, fun i hi => h.has (ht.path i hi), fun y hy => h.has (ht.operands y hy)⟩
 
 theorem stored_ok {st : State σ} (w : WF st) {n : SNode σ} (hn : n ∈ st.nodes) {ts : List RefTarget}

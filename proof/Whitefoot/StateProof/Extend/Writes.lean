@@ -32,8 +32,7 @@ theorem Rooted.trans {a b c : State σ} (h1 : Rooted a b) (h2 : Rooted b c) : Ro
 
 theorem Rooted.canon {st T : State σ} (h : Rooted st T) : T.canon = st.canon := by
   funext x
-  unfold State.canon
-  rw [h.aliases]
+  exact canon_of_aliases h.aliases x
 
 theorem Rooted.projectionOf {st T : State σ} (h : Rooted st T) (r : String) :
     T.projectionOf r = st.projectionOf r := by
@@ -72,12 +71,17 @@ theorem addNode_isVer {st : State σ} {name : String} {v : Ver} {ty : σ.Ty}
 def WriteReads (st : State σ) (place : SPath) (wk : WriteKind) : Prop :=
   (∀ i ∈ place.subscripts, st.has i = true) ∧ ∀ x, wk = .value x → st.has x = true
 
-theorem WriteReads.mono {st T : State σ} (h : Kept st T) {place : SPath} {wk : WriteKind}
+theorem WriteReads.mono {st T : State σ} (h : NodesKept st T) {place : SPath} {wk : WriteKind}
     (hw : WriteReads st place wk) : WriteReads T place wk :=
   ⟨fun i hi => h.has (hw.1 i hi), fun x hx => h.has (hw.2 x hx)⟩
 
+/-- The value a write reads. -/
+def writtenValue : WriteKind → List String
+  | .value x => [x]
+  | _ => []
+
 theorem writeKind_mem {st : State σ} {place : SPath} {wk : WriteKind} (hw : WriteReads st place wk) {y : String}
-    (hy : y ∈ (match wk with | .value x => [x] | _ => [])) : st.has y = true := by
+    (hy : y ∈ writtenValue wk) : st.has y = true := by
   cases wk with
   | value x =>
     have : y ∈ [x] := hy
@@ -92,7 +96,7 @@ theorem slots_reads {st : State σ} (w : WF st) {name old root ref : String} {pl
   intro y hy
   have hs := rangeSource_has w root href
   have hy' : y ∈ old :: (st.rangeSource root ref).ref :: (((st.rangeSource root ref).projection.toList ++
-      place.subscripts) ++ (match wk with | .value x => [x] | _ => [])) := hy
+      place.subscripts) ++ writtenValue wk) := hy
   rcases List.mem_cons.1 hy' with hy' | hy'
   · rw [hy']
     exact hold
@@ -112,7 +116,7 @@ theorem writeVersion_ok {st : State σ} (w : WF st) {name old root : String} {pl
   cases hp : st.projectionOf root with
   | none =>
     refine ⟨fun y hy => ?_, rfl⟩
-    have hy' : y ∈ old :: (place.subscripts ++ (match wk with | .value x => [x] | _ => [])) := hy
+    have hy' : y ∈ old :: (place.subscripts ++ writtenValue wk) := hy
     rcases List.mem_cons.1 hy' with hy' | hy'
     · rw [hy']
       exact hold
@@ -165,6 +169,14 @@ theorem write_wf {st : State σ} (w : WF st) {root ver : String} {place : SPath}
       · obtain ⟨h1, h2⟩ := writeVersion_ok w (name := ver) (root := root) (ty := ty) hold hw
         exact newVersion_wf w hn h1 h2
 
+/-- The version that holds a target's new content. -/
+def throughVersion (ref : String) (place : SPath) (wk : WriteKind) (region : Option RowRegion) (st : State σ)
+    (t : RefTarget) (old : String) : Ver :=
+  match region with
+  | some row => Ver.region old (st.rangeSource t.root ref) row
+  | none => if t.capture == .plain then st.writeVersion t.root old (t.path ++ place) wk
+    else Ver.slots old (st.rangeSource t.root ref) place wk
+
 /-- One target's part of a write through a reference: the version that holds
 its new content, and the version that chooses between it and the old one. -/
 def throughStep (ref : String) (place : SPath) (wk : WriteKind) (ver : String) (region : Option RowRegion)
@@ -176,11 +188,7 @@ def throughStep (ref : String) (place : SPath) (wk : WriteKind) (ver : String) (
       | some ty =>
         let fresh := State.writtenVersion ver i
         let chosen := ver ++ "?" ++ toString i
-        let update := match region with
-          | some row => Ver.region old (st.rangeSource t.root ref) row
-          | none => if t.capture == .plain then st.writeVersion t.root old (t.path ++ place) wk
-            else Ver.slots old (st.rangeSource t.root ref) place wk
-        let st := st.addNode fresh (.ver update) ty
+        let st := st.addNode fresh (.ver (throughVersion ref place wk region st t old)) ty
         (st.addNode chosen (.ver (.cond t.cond t.choice fresh old)) ty).setRoot t.root chosen
       | none => st
     | none => st
@@ -252,18 +260,12 @@ theorem throughStep_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {
         rcases List.mem_append.1 hx with hx | hx
         · exact kept.has (ht.path x hx)
         · exact hw'.1 x hx
-      have hupd : ∀ v, v = (match region with
-          | some row => Ver.region old (s.rangeSource t.root ref) row
-          | none => if t.capture == .plain then s.writeVersion t.root old (t.path ++ place) wk
-            else Ver.slots old (s.rangeSource t.root ref) place wk) →
-          (∀ y ∈ (⟨State.writtenVersion ver i, .ver v, ty⟩ : SNode σ).reads, s.has y = true) ∧
-            kindOk s ⟨State.writtenVersion ver i, .ver v, ty⟩ = true := by
-        intro v hv
-        cases hreg : region with
+      obtain ⟨u1, u2⟩ : (∀ y ∈ (⟨State.writtenVersion ver i, .ver (throughVersion ref place wk region s t old),
+            ty⟩ : SNode σ).reads, s.has y = true) ∧
+          kindOk s ⟨State.writtenVersion ver i, .ver (throughVersion ref place wk region s t old), ty⟩ = true := by
+        unfold throughVersion
+        cases region with
         | some row =>
-          rw [hreg] at hv
-          dsimp only at hv
-          subst hv
           refine ⟨fun y hy => ?_, rfl⟩
           have hs := rangeSource_has h.wf t.root href'
           have hy' : y ∈ old :: (s.rangeSource t.root ref).ref :: ((s.rangeSource t.root ref).projection.toList ++
@@ -275,16 +277,12 @@ theorem throughStep_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {
           · exact hs y (by rw [hy']; exact List.mem_cons_self)
           rcases List.mem_append.1 hy' with hy' | hy'
           · exact hs y (List.mem_cons_of_mem _ hy')
-          · exact kept.has (hrow row hreg y hy')
+          · exact kept.has (hrow row rfl y hy')
         | none =>
-          rw [hreg] at hv
-          dsimp only at hv
-          split at hv
-          · subst hv
-            exact writeVersion_ok h.wf hold hw2
-          · subst hv
-            exact ⟨slots_reads h.wf hold href' hw', rfl⟩
-      obtain ⟨u1, u2⟩ := hupd _ rfl
+          dsimp only
+          split
+          · exact writeVersion_ok h.wf hold hw2
+          · exact ⟨slots_reads h.wf hold href' hw', rfl⟩
       obtain ⟨h1, v1⟩ := addNode_version_inv h hf u1 u2
       obtain ⟨h2, v2⟩ := addNode_version_inv h1 (name := ver ++ "?" ++ toString i)
         (v := .cond t.cond t.choice (State.writtenVersion ver i) old) (ty := ty) hc (fun y hy => by
@@ -313,7 +311,7 @@ theorem writeThrough_wf {st : State σ} (w : WF st) {ref : String} {targets : Li
   have h := foldl_inv (ThroughInv st) targets.zipIdx (g := throughStep ref place wk ver region)
     (fun s a ha h => by
       obtain ⟨t, i⟩ := a
-      have hm := fst_mem_zipIdx ha
+      have hm := mem_of_mem_zipIdx ha
       have hi : i < targets.length := by
         have := (List.mem_zipIdx ha).2.1
         omega
