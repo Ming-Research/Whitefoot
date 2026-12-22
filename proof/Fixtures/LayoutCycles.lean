@@ -131,7 +131,7 @@ private def growTy (a : Ty) := Ty.named growId [a] [] []
 private def growRow : Decl :=
   { tparams := [.none],
     fields := [{ name := "more", ty := growTy (growTy (.param 0)) },
-               { name := "value", ty := .param 0 }, { name := "other", ty := .unit }] }
+               { name := "value", ty := .param 0 }, { name := "other", ty := .unit, reads := false }] }
 
 -- The failed elaboration contributes unit. The projected declarations
 -- satisfy the inventory premise even though source formation failed.

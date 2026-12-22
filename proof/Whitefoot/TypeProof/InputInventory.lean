@@ -90,7 +90,9 @@ theorem fieldOf_eq {t : Ty} (h : Known key t) (name : String) (v : Option String
 theorem fieldMode_eq {t : Ty} (h : Known key t) (name : String) (v : Option String) (ft : Ty) :
     fieldMode ia t name v ft = fieldMode ib t name v ft := by
   cases t with
-  | named d ts cs fs => simp only [fieldMode, fieldReads, A.find d (known_named.mp h).1]
+  | named d ts cs fs =>
+    simp only [fieldMode, fieldReads, A.find d (known_named.mp h).1]
+    all_goals rfl
   | _ => rfl
 
 theorem fieldOf_known {t : Ty} (h : Known key t) {name : String} {v : Option String}

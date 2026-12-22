@@ -670,16 +670,20 @@ def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : In
 /-! ## The judgments of a module -/
 
 /-- Whether a const item has no value to judge: its declared type does not
-read, or a construction it writes names a type or a list that does not read,
-or a nominal type with a field whose declared type does not. Each has its own
-report where it is written. -/
+read, or a construction it writes has a list that does not read or a nominal
+type with a field whose declared type does not. Each has its own report where
+it is written, at CONST-2's stage. A name that finds no constructor is reported
+at an earlier stage, and its item stays. -/
 def constUnjudged (sc : NameScope) (inv : Inventory) : Bool :=
   (declaredTy sc sc.d.constTy).isNone ||
     sc.d.cvalue.any fun
       | .construct q args member _ =>
         match initializerHead sc q args member with
         | some (.named id _ _ _, _) => (inv.find? id).any fun decl => decl.allFields.any (!·.reads)
-        | _ => true
+        | _ =>
+          match typeCallee sc none q member sc.d.site with
+          | .ok (some (.construct _ _)) => true
+          | _ => false
       | _ => false
 
 /-- A const program without the items that have no value to judge, nor those
