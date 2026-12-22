@@ -207,7 +207,12 @@ corrected statements take it in that form.
 
 **Accesses judged where both are made (#1753).** PAR-1 judges two accesses
 with the facts each member itself establishes up to its access, the
-conditions of its branches included, and none of a member before it. The
+conditions of its branches included, and none of a member before it. An
+invariant of a loop inside the member, or what a call in it ensures, is such a
+fact only where the obligations it rests on are derived so too: an inner
+invariant that only the judged loop's header invariant preserves is false of
+the iteration run alone, and with it as a fact the derivation would call two
+writes of one element disjoint, which `SeparationSound` excludes. The
 places `SeparationSound` speaks of are then those each member reaches when
 run alone from the launch, which `Denotes` states; its statement and those
 that take it are as they were. `SoloAccessesApart.lean` proves what this

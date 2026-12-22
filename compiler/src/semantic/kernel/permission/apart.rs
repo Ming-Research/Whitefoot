@@ -11,7 +11,9 @@
 //! [PAR-1], and a step names a range requirement or a loop's range
 //! invariant, which are facts of that state [PRF-1]. The certified loop's own
 //! header invariants are no facts of it, since they hold at an iteration
-//! because the iterations before it completed [PAR-2]. The steps are formed
+//! because the iterations before it completed [PAR-2], and an invariant of a
+//! loop inside it or what a call in it ensures is a fact only where the
+//! iteration derives what that rests on itself [PAR-1]. The steps are formed
 //! with the certificate's two iteration names, each derived in the problem
 //! of the two iterations, and then added to the problem of each pair of
 //! accesses. A certificate that does not hold rejects, at the certificate,
@@ -28,7 +30,7 @@ use super::super::certificate::rejection::{Condition, Rejection as Prf};
 use super::super::certificate::{self, Owed};
 use super::super::derive::{self, Shortcuts};
 use super::super::sources::derivation::{Derivation as Deriving, Judged, One};
-use super::super::sources::{self, Context, Vacuity};
+use super::super::sources::{self, Alone, Context, Vacuity};
 use super::super::state::facts::Fact;
 use super::super::state::loops::{CountedLoop, Iterations};
 use super::super::state::{Point, State, StateFailure};
@@ -103,19 +105,33 @@ fn attempt(
             )));
         }
     };
-    let mut state = State::new(&body.form, function.id, program.callees, program.types)?;
-    if freed {
-        state.free_binder(region)?;
-    }
-    let context = Context {
-        function,
-        contracts: &read.contracts,
-        constants: program.constants,
-        names: &read.names,
-        vacuity: Vacuity::Unasked,
-        alone: state.counted_header(region)?,
+    // An invariant of a loop inside the iteration that the iteration does not
+    // derive itself is no fact, and what was derived with it is judged again,
+    // until each one kept is derived with those kept: at most one more walk
+    // for each such invariant.
+    let mut withheld = Vec::new();
+    let (mut state, judged) = loop {
+        let mut state = State::new(&body.form, function.id, program.callees, program.types)?;
+        if freed {
+            state.free_binder(region)?;
+        }
+        let context = Context {
+            function,
+            contracts: &read.contracts,
+            constants: program.constants,
+            names: &read.names,
+            vacuity: Vacuity::Unasked,
+            alone: state.counted_header(region)?.map(|header| Alone {
+                header,
+                withheld: withheld.clone(),
+            }),
+        };
+        let (judged, _) = sources::judge_state(&mut state, &context, Shortcuts::On)?;
+        if judged.underived.is_empty() {
+            break (state, judged);
+        }
+        withheld.extend(judged.underived);
     };
-    let (judged, _) = sources::judge_state(&mut state, &context, Shortcuts::On)?;
     let Iterations::Counted(counted) = state.counted_loop(region)? else {
         return Ok(Apart::Gap(
             "the loop has no two iterations in the state of the fact sources".to_owned(),

@@ -524,6 +524,7 @@ fn meeting_former<'s, 'f>(
     // Each access's own iteration's facts, named in that iteration.
     for (copy, at) in reached {
         former.set_copy(*copy);
+        former.reach(at.block);
         for fact in former.state.facts(*at)? {
             if !facts.contains(&fact) {
                 former.fact(&fact)?;

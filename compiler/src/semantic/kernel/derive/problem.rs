@@ -196,6 +196,9 @@ pub(crate) struct Former<'s, 'f> {
     opened: usize,
     /// The counted loop two of whose iterations the problem judges.
     iterations: Option<CountedLoop>,
+    /// The block of each iteration's own access, whose facts the problem
+    /// holds [PAR-1].
+    accesses: [Option<IrBlockId>; 2],
     /// The iteration the values a caller names belong to.
     copy: u8,
     /// Whether each value differs between two iterations.
@@ -228,6 +231,7 @@ impl<'s, 'f> Former<'s, 'f> {
             instances: Vec::new(),
             opened: 0,
             iterations: None,
+            accesses: [None; 2],
             copy: 0,
             varies: HashMap::new(),
         }
@@ -257,6 +261,13 @@ impl<'s, 'f> Former<'s, 'f> {
     /// outside a problem over two iterations.
     pub(crate) fn set_copy(&mut self, copy: u8) {
         self.copy = if self.iterations.is_some() { copy } else { 0 };
+    }
+
+    /// The access of the iteration values are named in lies in `block`.
+    pub(crate) fn reach(&mut self, block: IrBlockId) {
+        if let Some(access) = usize::from(self.copy).checked_sub(1).and_then(|iteration| self.accesses.get_mut(iteration)) {
+            *access = Some(block);
+        }
     }
 
     /// Whether `block` lies in the judged loop.
@@ -874,7 +885,7 @@ impl<'s, 'f> Former<'s, 'f> {
         self.problem.given.push(Given { literal, reaches });
     }
 
-    fn range(&mut self, atom: AtomId, (_, key): Key) -> Result<(), StateFailure> {
+    fn range(&mut self, atom: AtomId, (copy, key): Key) -> Result<(), StateFailure> {
         let (low, high) = match key {
             // An index a storage row's cell moves is a sum, not a value of
             // the program: the one before index 0 lies below its type.
@@ -885,8 +896,15 @@ impl<'s, 'f> Former<'s, 'f> {
             },
             AtomKey::Selector(join) => {
                 let arms = self.state.arm_sources(join).len() as i128;
-                // A join that dominates the point was reached on the way.
-                let bypassed = !self.state.dominates(join, self.point.block);
+                // A join that dominates the point, or its own iteration's
+                // access, was reached on the way.
+                let access = usize::from(copy)
+                    .checked_sub(1)
+                    .and_then(|iteration| self.accesses.get(iteration).copied().flatten());
+                let bypassed = ![Some(self.point.block), access]
+                    .into_iter()
+                    .flatten()
+                    .any(|block| self.state.dominates(join, block));
                 (Num::ZERO, Num::from(if bypassed { arms } else { arms - 1 }))
             }
         };

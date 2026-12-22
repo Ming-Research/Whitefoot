@@ -152,7 +152,7 @@ structure CertifiedLoop (Q : Type) where
   steps : List ProofUse
   location : String
 
--- spec PAR-1 51be1a5da6432851
+-- spec PAR-1 afc6dc3b0911514e
 -- spec PAR-1 7c89a09ef20c9fc2
 -- spec PAR-2 002efe7ba637d7e3
 -- spec PAR-3 9df25e941281aaa8
@@ -165,7 +165,10 @@ built yet.
   facts of the state before the first member and, for each of the two
   members, those that member itself establishes up to its access, under the
   conditions of the branches it takes to reach it, and no fact a member
-  before it establishes [PAR-1]. For a loop, the members are two distinct
+  before it establishes [PAR-1]. What a call in a member ensures, and an
+  invariant of a loop inside it, are such facts only where the obligations
+  they rest on are derived with no fact of a member before it, so they hold
+  of the member run alone. For a loop, the members are two distinct
   values of its binder, and the state is the loop's after its endpoints are
   evaluated, with no fact another iteration establishes [PAR-2] (parts L9
   and L4).
@@ -315,7 +318,7 @@ def accumulatingPair (acc : Nat → Option AccBy) (a b : Use) : Bool :=
   | _, _ => false
 
 -- spec PAR-1 2c5f21deeda384ab
--- spec PAR-1 51be1a5da6432851
+-- spec PAR-1 afc6dc3b0911514e
 -- spec PAR-1 a47a8870fe0cc33b
 /-- Whether a pair of accesses of two members leaves them free to overlap:
 read and read never conflict; a pair of which one writes is a pair of

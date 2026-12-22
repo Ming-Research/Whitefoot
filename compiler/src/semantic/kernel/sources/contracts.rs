@@ -30,6 +30,7 @@ use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 use crate::semantic::postcondition::PayloadRoute;
 
 use super::derivation::Derivation;
+use crate::semantic::kernel::derive::Outcome;
 
 /// One relation of a function's contract, as its formation formed it.
 #[derive(Clone, Debug)]
@@ -738,6 +739,45 @@ pub(crate) fn launch(
     crate::semantic::kernel::invariant::boundary::launch(walk, state, derivation, point, call)
 }
 
+/// Whether every requirement of `call`, launched at `before`, is derived
+/// there: each written one with the domains of its reads, and each its
+/// arguments' types carry.
+fn requirements_derived(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    before: Point,
+    call: &IrAnalysisCall,
+) -> Result<bool, StateFailure> {
+    let binder = Binder::Call {
+        call,
+        before,
+        after: Point {
+            index: before.index + 1,
+            ..before
+        },
+        results: None,
+    };
+    let mut goals = Vec::new();
+    for contract in walk.context.contracts.requirements(call.callee) {
+        let Ok(formed) = call_requirement(state, &binder, contract, None)? else {
+            return Ok(false);
+        };
+        goals.push(formed.goal);
+        goals.extend(formed.drafts.into_iter().map(|(_, read)| read.goal));
+    }
+    let Ok(carried) = crate::semantic::kernel::invariant::boundary::requirement_goals(walk, state, call, &binder)? else {
+        return Ok(false);
+    };
+    goals.extend(carried);
+    for goal in goals {
+        if derivation.judge(state, before, &goal)?.is_none_or(|judged| judged.outcome != Outcome::Proved) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Follow the SSA use to the particular start that the await delivers.
 pub(super) fn started<'f>(state: &State<'f>, start: IrValueId) -> Option<(Point, &'f IrAnalysisCall)> {
     let (block, Some(index)) = state.definition(start)? else { return None };
@@ -747,16 +787,21 @@ pub(super) fn started<'f>(state: &State<'f>, start: IrValueId) -> Option<(Point,
 }
 
 /// [CALL-6] The ordinary return or the normal await makes the guarantees
-/// available. Entry reads still name the values supplied at launch.
+/// available. Entry reads still name the values supplied at launch. In an
+/// iteration judged alone they are facts only where each requirement of the
+/// call is derived there [PAR-1].
 pub(crate) fn deliver(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
-    before: Point,
-    point: Point,
+    derivation: &mut dyn Derivation,
+    (before, point): (Point, Point),
     result: IrValueId,
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
     if call.formal_effects.is_some() {
+        return Ok(());
+    }
+    if walk.context.judged_alone(state, point.block) && !requirements_derived(walk, state, derivation, before, call)? {
         return Ok(());
     }
     let after = Point { index: point.index + 1, ..point };

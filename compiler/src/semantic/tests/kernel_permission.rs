@@ -1718,17 +1718,55 @@ const TRAILING_GUARDED: &str = "fn trail(count: u64, order: &[u64], out: &[u64])
 /// has `done` at its entered value 0, where `y <= done` would give `y == 0`
 /// and with it two distinct elements. In the guarded form `order` may be
 /// `[0, 7, 7]`, and the iterations at 1 and 2 both write `out[7]` in their
-/// second round, where `y == 0` would contradict the branch they are in. Each
-/// loop without its certificate is accepted, so its invariants hold in order.
+/// second round, where `y == 0` would contradict the branch they are in; the
+/// nested form does the same one loop further in. Each loop without its certificate is accepted, so its invariants hold in order.
 #[test]
 fn an_inner_invariant_resting_on_the_loops_header_separates_no_iterations() {
-    for source in [TRAILING, TRAILING_GUARDED] {
+    for source in [TRAILING, TRAILING_GUARDED, TRAILING_NESTED] {
         let plain = source.replace("    invariant counted: done == k,\n    apart(i, j) {\n    }\n", "    invariant counted: done == k\n");
         assert_ne!(plain, source);
         let (outcome, _) = judged(&format!("{plain}{MAIN}"));
         assert_eq!(outcome, "accepted", "the invariants hold in order");
         assert_overlaps(source, "trail");
     }
+}
+
+/// `TRAILING_GUARDED` with a loop inside the inner one that copies `y` to `w`
+/// and writes once `w` is above 0: `under` is preserved by `behind` alone, so
+/// it is no fact of an iteration either once `behind` is none.
+const TRAILING_NESTED: &str = "fn trail(count: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {\n  requires count <= order^.len;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: y <= done\n    ) {\n      let w = 0_u64;\n      for (\n        s in 0_u64..2_u64,\n        invariant under: w <= done\n      ) {\n        if 0_u64 < w {\n          let at = order^[k];\n          if at < out^.len {\n            set out^[at] = k;\n          }\n        }\n        set w = y;\n      }\n      set y = k;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
+
+/// An iteration that reads `limit` from a call which requires `k` at or below
+/// it, and writes at `order[k]` once the call's result is above 0.
+const LEVELLED: &str = "fn level(value: u64, limit: u64) -> slot: u64 pure contract {\n  requires value <= limit;\n  ensures slot <= limit;\n  ensures slot == value;\n} {\n  return value;\n}\n\nfn trail(count: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {\n  requires count <= order^.len;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = level(value: k, limit: done);\n    if 0_u64 < y {\n      let at = order^[k];\n      if at < out^.len {\n        set out^[at] = k;\n      }\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
+
+/// [PAR-1, CALL-6] what a call ensures is an iteration's own fact only where
+/// the iteration derives the call's requirements itself. `k <= done` holds in
+/// order by the header's invariant alone, and `slot <= done` with `done` at 0
+/// would contradict the branch `0 < y`, where two iterations write one
+/// element of `out` when `order` names it twice. A call whose requirement the
+/// iteration derives gives its fact.
+#[test]
+fn what_a_call_ensures_rests_on_its_requirements() {
+    let plain = LEVELLED.replace("    invariant counted: done == k,\n    apart(i, j) {\n    }\n", "    invariant counted: done == k\n");
+    assert_ne!(plain, LEVELLED);
+    let (outcome, _) = judged(&format!("{plain}{MAIN}"));
+    assert_eq!(outcome, "accepted", "the requirement holds in order");
+    assert_overlaps(LEVELLED, "trail");
+    let own = LEVELLED.replace("limit: done);", "limit: k);").replace("let at = order^[k];", "let at = y;").replace("reads(order), ", "");
+    assert_ne!(own, LEVELLED);
+    assert_holds(&own, "trail");
+}
+
+/// [PAR-1, STATE-5] an inner loop's invariant that the iteration derives
+/// itself at every input stays a fact beside one it does not.
+#[test]
+fn an_inner_invariant_an_iteration_derives_itself_separates_beside_one_it_does_not() {
+    let source = |placed: &str| {
+        format!("fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {{\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {{\n    }}\n  ) {{\n    let y = 0_u64;\n    let z = k;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: y <= done{placed}\n    ) {{\n      if z < out^.len {{\n        set out^[z] = k;\n      }}\n      set y = k;\n      set z = k;\n    }}\n    set done = done +wrap 1_u64;\n  }}\n  return done;\n}}\n")
+    };
+    assert_holds(&source(",\n      invariant placed: z == k"), "trail");
+    assert_overlaps(&source(""), "trail");
 }
 
 /// [PAR-1] each access is judged with its own iteration's branch: the

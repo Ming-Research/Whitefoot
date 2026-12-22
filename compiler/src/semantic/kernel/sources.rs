@@ -226,6 +226,10 @@ pub(crate) struct Sources {
     /// judged them: a record answered as not proved whose certificate is
     /// rejected has its rejection here.
     pub(crate) certificates: Vec<Certified>,
+    /// Each invariant of a loop inside an iteration judged alone that the
+    /// walk added as a fact and did not derive at a next-header input
+    /// [`Alone`].
+    pub(crate) underived: Vec<NodePath>,
 }
 
 /// The source text keys and payloads name things by, and what the walk
@@ -298,10 +302,28 @@ pub(crate) struct Context<'c> {
     pub(crate) constants: &'c [CheckedConstant],
     pub(crate) names: &'c Names,
     pub(crate) vacuity: Vacuity,
-    /// The header of a loop two of whose iterations are judged alone
-    /// [PAR-3]: its header invariants rest on the iterations before, so
-    /// they are no facts of an iteration.
-    pub(crate) alone: Option<IrBlockId>,
+    /// The loop two of whose iterations are judged alone [PAR-3].
+    pub(crate) alone: Option<Alone>,
+}
+
+/// A counted loop whose iteration the walk judges by what it establishes
+/// itself [PAR-1]. A fact that rests on an obligation of the iteration holds
+/// only where the walk derives that obligation too, since one it does not
+/// derive may rest on the iterations before.
+pub(crate) struct Alone {
+    /// The loop's header, whose own invariants rest on the iterations before
+    /// [PAR-2] and are no facts.
+    pub(crate) header: IrBlockId,
+    /// The invariants of loops inside it that an earlier walk did not derive
+    /// at a next-header input, by the node each is written at: no facts.
+    pub(crate) withheld: Vec<NodePath>,
+}
+
+impl Context<'_> {
+    /// Whether `block` belongs to an iteration judged alone.
+    pub(crate) fn judged_alone(&self, state: &State<'_>, block: IrBlockId) -> bool {
+        self.alone.as_ref().is_some_and(|alone| state.dominates(alone.header, block))
+    }
 }
 
 /// Whether the walk asks the one derivation, of each goal it proves,
@@ -536,9 +558,7 @@ impl<'c> Walk<'c> {
         let entry = (state.order().first() == Some(&block)).then(|| invariant::boundary::entry_index(ir));
         if let Some(inputs) = form.analysis.loops.get(&id.0) {
             loops::header(state, derivation, block)?;
-            if self.context.alone != Some(id) {
-                invariant::header::base(self, state, derivation, id, inputs)?;
-            }
+            invariant::header::base(self, state, derivation, id, inputs)?;
         }
         for (index, instruction) in ir.instructions.iter().enumerate() {
             let point = Point::at(block, index)?;
@@ -606,13 +626,13 @@ impl<'c> Walk<'c> {
             IrAnalysisInstruction::Borrow { result, place, .. } => measures::borrow(self, state, point, *result, *place),
             IrAnalysisInstruction::Call { result, call } => {
                 contracts::launch(self, state, derivation, point, call)?;
-                contracts::deliver(self, state, point, point, *result, call)
+                contracts::deliver(self, state, derivation, (point, point), *result, call)
             }
             IrAnalysisInstruction::ContextStart { call, .. } => contracts::launch(self, state, derivation, point, call),
             IrAnalysisInstruction::ContextAwait { start, result, .. } => {
                 let (before, call) = contracts::started(state, *start)
                     .ok_or_else(|| StateFailure("an await has no bound start".to_owned()))?;
-                contracts::deliver(self, state, before, point, *result, call)
+                contracts::deliver(self, state, derivation, (before, point), *result, call)
             }
             IrAnalysisInstruction::Construct { result, nominal, .. } => {
                 invariant::boundary::construction(self, state, derivation, point, *result, *nominal)

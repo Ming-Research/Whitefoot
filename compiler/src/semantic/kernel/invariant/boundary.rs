@@ -354,6 +354,27 @@ pub(crate) fn requirement_goal(
     )
 }
 
+/// The goal of each invariant `call` owes as a requirement under `binder`,
+/// or why one is not formed.
+pub(crate) fn requirement_goals(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    call: &IrAnalysisCall,
+    binder: &Binder<'_>,
+) -> Result<Result<Vec<Goal>, Unsupported>, StateFailure> {
+    let mut goals = Vec::new();
+    for owed in call_requirements(walk, state, call)? {
+        match claim(state, &owed, binder)? {
+            Ok(claim) => goals.push(Goal {
+                claim,
+                assuming: Vec::new(),
+            }),
+            Err(unsupported) => return Ok(Err(unsupported)),
+        }
+    }
+    Ok(Ok(goals))
+}
+
 /// [REL-3, CALL-6] at a call, each carried requirement no record answered
 /// is a draft-only goal before the call; after it, unless the build
 /// supplies the callee's definition, each carried postcondition holds of
