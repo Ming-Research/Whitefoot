@@ -4,27 +4,30 @@
 //! certificate [PAR-3].
 //!
 //! Each pair of accesses of the two members of which one writes takes one
-//! disposition. Two places of different roots, or of a root one iteration
-//! creates, are disjoint. The one comparison of paths separates two places,
-//! leaves them possibly overlapping, or meets them under conditions on their
-//! values; where it meets them with no condition they are refuted, and
-//! otherwise the one derivation decides the conditions [DER-1]: contradictory
-//! with the facts, the places are disjoint; derived, they meet, which refutes
-//! the pair where the comparison's meeting shares storage; neither, or over
-//! a ceiling, the pair is open. Two iterations' values are named once per
-//! iteration, so a value of the loop is never the same in both. Nor is a
-//! value of a loop inside one of two adjacent statements that both name: that
-//! statement's accesses are every iteration's, and the other statement reads
-//! the last one's.
+//! disposition. An access names one place or one of several, a node of the
+//! state's graph of places, and two accesses are compared by the one walk of
+//! that graph (`place_graph`): over every pair of their paths, position by
+//! position [OWN-7]. Two places of different roots, or of a root one
+//! iteration creates, are disjoint. At each position the one table of steps
+//! separates the two steps, leaves them possibly overlapping, or gives the
+//! condition under which they meet, which the one derivation decides on its
+//! own [DER-1]: contradictory with the facts, the steps are apart; derived,
+//! they surely meet; neither, or over a ceiling, they may meet. The accesses
+//! are disjoint where some position separates every pair of paths, refuted
+//! where some pair surely meets at every position, and open otherwise. Two
+//! iterations' values are named once per iteration, so a value of the loop
+//! is never the same in both. Nor is a value of a loop inside one of two
+//! adjacent statements that both name: that statement's accesses are every
+//! iteration's, and the other statement reads the last one's.
 
 use std::collections::{HashMap, HashSet};
 
 use super::super::derive::{self, Outcome};
-use super::super::state::compare::{SidedOverlap, compare_sides};
+use super::super::state::compare::{Answer, position, stored};
 use super::super::state::loops::{CountedLoop, Iterations};
-use super::super::state::values::{Step, ValueId};
+use super::super::state::values::{Condition, Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
-use super::super::state::accesses::{Access, Accessed};
+use super::super::state::accesses::Accessed;
 use super::super::state::facts::Fact;
 use super::accumulate::{Met, Summaries, Tags, accumulating};
 use super::apart::Loop;
@@ -33,6 +36,7 @@ use super::{
     AccessSite, Body, Cell, Disposition, LoopPermission, Overlapping, PairPermission, Permissions, Program, Verdict,
 };
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrRootId};
+use crate::semantic::place_graph::{self, Judge, PlaceGraph, Position};
 
 /// The permissions of one function of `program`.
 pub(crate) fn permissions(
@@ -204,8 +208,20 @@ pub(super) enum Members<'a> {
 /// inside a statement.
 type Seen = HashMap<Option<IrBlockId>, HashMap<ValueId, bool>>;
 
-/// How a pair's conditions are decided where the comparison of paths leaves
-/// them to the derivation.
+/// What the pairs of two members read, and what they have found.
+struct Pairing<'s, 'f, 'a> {
+    state: &'s mut State<'f>,
+    at: Point,
+    members: Members<'a>,
+    own: &'a HashSet<IrRootId>,
+    decide: Decide<'a>,
+    seen: Seen,
+    /// What each condition posed so far comes to, over the iterations its
+    /// two operand groups are of.
+    answers: HashMap<(Condition, (u8, u8)), Answer>,
+}
+
+/// How the conditions under which two steps meet are decided.
 #[derive(Clone, Copy)]
 pub(super) enum Decide<'a> {
     /// By the one derivation over the facts of the state [DER-1].
@@ -243,7 +259,15 @@ pub(super) fn pairs(
     (tags, decide): (&Tags, Decide<'_>),
 ) -> Result<Judged, StateFailure> {
     let (mut first_found, mut refuted): (Option<Overlapping>, Option<Overlapping>) = (None, None);
-    let mut seen = Seen::new();
+    let mut pairing = Pairing {
+        state,
+        at,
+        members,
+        own,
+        decide,
+        seen: Seen::new(),
+        answers: HashMap::new(),
+    };
     for (position, one) in first.iter().enumerate() {
         let others = if matches!(members, Members::Iterations(_)) { &second[position..] } else { second };
         for other in others {
@@ -257,8 +281,7 @@ pub(super) fn pairs(
             if accumulating {
                 continue;
             }
-            let Some(disposition) = disposition(state, at, members, own, (&one.access, &other.access), &mut seen, decide)?
-            else {
+            let Some(disposition) = pairing.disposition(one, other)? else {
                 continue;
             };
             let overlapping = Overlapping {
@@ -289,114 +312,164 @@ fn site(tree: &Tree<'_>, met: &Met) -> AccessSite {
     }
 }
 
-/// How two accesses stand: `None` where they are disjoint.
-fn disposition(
-    state: &mut State<'_>,
-    at: Point,
-    members: Members<'_>,
-    own: &HashSet<IrRootId>,
-    (one, other): (&Access, &Access),
-    seen: &mut Seen,
-    decide: Decide<'_>,
-) -> Result<Option<Disposition>, StateFailure> {
-    let (left, right) = match (&one.place, &other.place) {
-        (Accessed::Path { root, path }, Accessed::Path { root: other_root, path: other_path }) => {
-            if root != other_root || own.contains(root) {
-                return Ok(None);
-            }
-            (path, other_path)
-        }
-        (left, right) => {
-            let within = |place: &Accessed| match place {
-                Accessed::Path { root, .. } => Some(vec![*root]),
-                Accessed::Unresolved { within } => within.clone(),
-            };
-            let shared = match (within(left), within(right)) {
-                (Some(left), Some(right)) => Some(left.into_iter().filter(|root| right.contains(root)).collect::<Vec<_>>()),
-                (Some(roots), None) | (None, Some(roots)) => Some(roots),
-                (None, None) => None,
-            };
-            let apart = shared.is_some_and(|roots| roots.iter().all(|root| own.contains(root)));
-            return Ok((!apart).then_some(Disposition::Open));
-        }
-    };
-    let named = |path: &[Step]| path.iter().flat_map(|step| step.values()).collect::<Vec<_>>();
-    let (left_values, right_values) = (named(left), named(right));
-    let mut varying = HashSet::new();
-    let counted = match members {
-        Members::Iterations(counted) => {
-            let seen = seen.entry(None).or_default();
-            varying.extend(
-                left_values
-                    .into_iter()
-                    .chain(right_values)
-                    .filter(|value| state.varies(counted, *value, seen)),
-            );
-            Some(counted)
-        }
-        Members::Statements(loops) => {
-            for header in loops {
-                let seen = seen.entry(Some(*header)).or_default();
-                let mut of_loop = |values: &[ValueId]| {
-                    values
-                        .iter()
-                        .copied()
-                        .filter(|value| state.varies_in_loop(*header, *value, seen))
-                        .collect::<Vec<_>>()
+impl Pairing<'_, '_, '_> {
+    /// How two accesses stand: `None` where they are disjoint.
+    fn disposition(&mut self, one: &Met, other: &Met) -> Result<Option<Disposition>, StateFailure> {
+        let (left, right) = match (&one.access.place, &other.access.place) {
+            (Accessed::Places { node: left, .. }, Accessed::Places { node: right, .. }) => (*left, *right),
+            (left, right) => {
+                let within = |place: &Accessed| match place {
+                    Accessed::Places { roots, .. } => Some(roots.clone()),
+                    Accessed::Unresolved { within } => within.clone(),
                 };
-                let (one, other) = (of_loop(&left_values), of_loop(&right_values));
-                if !one.is_empty() && !other.is_empty() {
-                    varying.extend(one.into_iter().chain(other));
+                let shared = match (within(left), within(right)) {
+                    (Some(left), Some(right)) => Some(left.into_iter().filter(|root| right.contains(root)).collect::<Vec<_>>()),
+                    (Some(roots), None) | (None, Some(roots)) => Some(roots),
+                    (None, None) => None,
+                };
+                let apart = shared.is_some_and(|roots| roots.iter().all(|root| self.own.contains(root)));
+                return Ok((!apart).then_some(Disposition::Open));
+            }
+        };
+        let places = self.state.places_mut();
+        let (Some(left), Some(right)) = (stored(places, left), stored(places, right)) else {
+            return Ok(None);
+        };
+        let one_argument = one.point == other.point
+            && one.access.argument == other.access.argument
+            && one.access.kind == other.access.kind;
+        let either_order = one_argument && matches!(self.members, Members::Iterations(_));
+        let stands = place_graph::stands(&mut Walked { pairing: self, either_order }, left, right)?;
+        Ok(if !stands.overlap {
+            None
+        } else if stands.surely {
+            Some(Disposition::Refuted)
+        } else if stands.over {
+            Some(Disposition::OverCeiling)
+        } else {
+            Some(Disposition::Open)
+        })
+    }
+
+    /// The values two steps at one position name that may be another in each
+    /// member.
+    fn varying(&mut self, left: Step, right: Step) -> HashSet<ValueId> {
+        let (left, right) = (left.values(), right.values());
+        let state = &*self.state;
+        let mut varying = HashSet::new();
+        match self.members {
+            Members::Iterations(counted) => {
+                let seen = self.seen.entry(None).or_default();
+                varying.extend(left.into_iter().chain(right).filter(|value| state.varies(counted, *value, seen)));
+            }
+            Members::Statements(loops) => {
+                for header in loops {
+                    let seen = self.seen.entry(Some(*header)).or_default();
+                    let mut of_loop = |values: &[ValueId]| {
+                        values
+                            .iter()
+                            .copied()
+                            .filter(|value| state.varies_in_loop(*header, *value, seen))
+                            .collect::<Vec<_>>()
+                    };
+                    let (one, other) = (of_loop(&left), of_loop(&right));
+                    if !one.is_empty() && !other.is_empty() {
+                        varying.extend(one.into_iter().chain(other));
+                    }
                 }
             }
-            None
         }
-    };
-    let overlap = compare_sides(left, right, &|value| !varying.contains(&value));
-    let (mut conditions, mut certain) = match overlap {
-        SidedOverlap::Disjoint => return Ok(None),
-        SidedOverlap::Possible => return Ok(Some(Disposition::Open)),
-        SidedOverlap::Meet { conditions, certain } => (conditions, certain),
-    };
-    if counted.is_none() {
-        // A problem at one point names a value once, so it does not decide a
-        // condition on a value that is another in each statement.
-        let posed = conditions.len();
-        conditions.retain(|sided| !sided.condition.operands().iter().any(|value| varying.contains(value)));
-        certain &= conditions.len() == posed;
+        varying
     }
-    let met = if certain { Disposition::Refuted } else { Disposition::Open };
-    if conditions.is_empty() {
-        return Ok(Some(met));
+
+    /// What `condition` comes to where its first operand group is of the
+    /// left step if `left_first`, the left places being the first member's;
+    /// `either_order` where the left places may as well be the second's.
+    fn answer(&mut self, condition: Condition, left_first: bool, either_order: bool) -> Result<Answer, StateFailure> {
+        if matches!(self.members, Members::Statements(_)) {
+            return self.decided(condition, (0, 0));
+        }
+        let (first, second) = if left_first { ((1, 2), (2, 1)) } else { ((2, 1), (1, 2)) };
+        let answer = self.decided(condition.clone(), first)?;
+        if either_order && answer != Answer::Fails && self.decided(condition, second)? == Answer::Fails {
+            return Ok(Answer::Fails);
+        }
+        Ok(answer)
     }
-    let sided = conditions
-        .into_iter()
-        .map(|sided| {
-            let copies = match (counted, sided.read_first) {
-                (None, _) => (0, 0),
-                (Some(_), true) => (1, 2),
-                (Some(_), false) => (2, 1),
-            };
-            (sided.condition, copies)
+
+    /// What the derivation finds of `condition` with its operand groups of
+    /// the iterations `copies`, posed once.
+    fn decided(&mut self, condition: Condition, copies: (u8, u8)) -> Result<Answer, StateFailure> {
+        // The groups of these two relations trade places, so each is one
+        // problem in both orders.
+        let posed = match (condition, copies) {
+            (Condition::Equal(left, right), (2, 1)) => (Condition::Equal(right, left), (1, 2)),
+            (Condition::RangesMeet { left, right }, (2, 1)) => (Condition::RangesMeet { left: right, right: left }, (1, 2)),
+            posed => posed,
+        };
+        if let Some(answer) = self.answers.get(&posed) {
+            return Ok(*answer);
+        }
+        #[cfg(test)]
+        place_graph::counted::add(0, 1);
+        let counted = match self.members {
+            Members::Iterations(counted) => Some(counted),
+            Members::Statements(_) => None,
+        };
+        let outcome = match self.decide {
+            Decide::Standard => Some(derive::meeting(self.state, self.at, counted, &posed)?.0),
+            Decide::WithSteps(steps) => Some(derive::meeting_with(self.state, self.at, counted, steps, &posed)?.0),
+            Decide::Basis => derive::meeting_basis(self.state, self.at, counted, &posed)?.then_some(Outcome::Proved),
+        };
+        let answer = match outcome {
+            Some(Outcome::Proved) => Answer::Fails,
+            Some(Outcome::Refuted) => Answer::Holds,
+            Some(Outcome::OverCeiling(_)) => Answer::OverCeiling,
+            Some(Outcome::Open { .. }) | None => Answer::Open,
+        };
+        self.answers.insert(posed, answer);
+        Ok(answer)
+    }
+}
+
+/// One comparison of two accesses.
+struct Walked<'p, 's, 'f, 'a> {
+    pairing: &'p mut Pairing<'s, 'f, 'a>,
+    /// Whether the two are accesses of one kind that one instruction makes in
+    /// two iterations through one argument, or both through none: an access
+    /// with itself, or two entries of the argument's row. Which iteration
+    /// takes which place is then no matter: a certificate whose steps name
+    /// the two in one order separates them in either.
+    either_order: bool,
+}
+
+impl Judge for Walked<'_, '_, '_, '_> {
+    type Root = IrRootId;
+    type Step = Step;
+    type Failure = StateFailure;
+
+    fn graph(&self) -> &PlaceGraph<IrRootId, Step> {
+        self.pairing.state.places()
+    }
+
+    fn shares(&self, root: IrRootId) -> bool {
+        !self.pairing.own.contains(&root)
+    }
+
+    fn position(&mut self, left: Step, right: Step) -> Result<Position, StateFailure> {
+        let varying = self.pairing.varying(left, right);
+        position(left, right, &|value| !varying.contains(&value), |condition, left_first| {
+            // A problem at one point names a value once, so it does not
+            // decide a condition on a value that is another in each
+            // statement.
+            if matches!(self.pairing.members, Members::Statements(_))
+                && condition.operands().iter().any(|value| varying.contains(value))
+            {
+                return Ok(Answer::Open);
+            }
+            self.pairing.answer(condition, left_first, self.either_order)
         })
-        .collect::<Vec<_>>();
-    let (outcome, _) = match decide {
-        Decide::Standard => derive::meeting(state, at, counted, &sided)?,
-        Decide::WithSteps(steps) => derive::meeting_with(state, at, counted, steps, &sided)?,
-        Decide::Basis => {
-            return Ok(if derive::meeting_basis(state, at, counted, &sided)? {
-                None
-            } else {
-                Some(Disposition::Open)
-            });
-        }
-    };
-    Ok(match outcome {
-        Outcome::Proved => None,
-        Outcome::Refuted => Some(met),
-        Outcome::Open { .. } => Some(Disposition::Open),
-        Outcome::OverCeiling(_) => Some(Disposition::OverCeiling),
-    })
+    }
 }
 
 /// The cells `member` accumulates, by the first write of each [PAR-4]; a
@@ -404,7 +477,7 @@ fn disposition(
 fn cells(tree: &Tree<'_>, member: &[Met], own: &HashSet<IrRootId>, tags: &Tags) -> Vec<Cell> {
     let mut cells: Vec<Cell> = Vec::new();
     for met in member {
-        if !met.access.kind.writes() || matches!(&met.access.place, Accessed::Path { root, .. } if own.contains(root)) {
+        if !met.access.kind.writes() || matches!(&met.access.place, Accessed::Places { roots, .. } if roots.iter().all(|root| own.contains(root))) {
             continue;
         }
         let Some(accumulation) = tags.get(&(met.point, met.index)) else {

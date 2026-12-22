@@ -167,8 +167,8 @@ The closure gap also crosses the module boundary. In `Chapter6.lean`,
 including names and operations. `instanceArgs` now rejects a type or
 const argument with tokens left over. `chapter6InstanceCheck` still
 performs no instance checks on a failed decode.
-`Declarations.lean` (354–417) skips function arguments while elaborating
-a nominal. FN-3 identifies an instance by its expanded arguments, including
+Before #1284 `Declarations.lean` skipped function arguments while elaborating
+a nominal (section "Function arguments in types (#1284)"). FN-3 identifies an instance by its expanded arguments, including
 the functions. In `Modules/Composition.lean` (198–261) a function reference
 holds type tokens and no further function actuals. A call through a formal
 constructs an instance with an empty function list. Recording nested
@@ -320,7 +320,7 @@ supply, so its row names piece 11 as a whole.
 | Piece and item | File | Statement or interface supplied | Premises from other pieces |
 | --- | --- | --- | --- |
 | 1 #505 | `Interface.lean` | Domains, operations and all shared statement types, including their sources and the checked segment extent computation | None |
-| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, identity up to the erasure of function arguments nested in nominal arguments, arity and substitution including nested function bindings. See the split under #1050, nested actuals under #1281 and the laws under #1282. The checks and composition belong to #1283. | None |
+| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, identity by the complete argument lists (#1284), arity and substitution including nested function bindings. See the split under #1050, nested actuals under #1281 and the laws under #1282. The checks and composition belong to #1283. | None |
 | 3 #1051 | `Rows.lean` | `TableNamesDistinct`, `EveryTypeOneRow`, `CellsCommuteWithSubstitution`, `CopyImpliesDrop`, `EqualityTypeIsCopy`, `ModifierRemovesCapability`, `HeapProjection` for Storage and Parts | None |
 | 4 #1052 | `FixedPoint.lean` | `SummaryFixedPoint` gives monotonicity, exhaustion and stability for the finite fact domains | None |
 | 5 #1053 | `Capabilities.lean` | `CopyDecides`, `DropDecides`, `EqTypeDecides`, `ConstAdmittedDecides`, `BoundGrantsCapability`, `InstantiationPreservesWellFormed` | The first five take `SummaryFixedPoint` from 4. The last is closed. Uses the merged substitution lemmas and 13e's `find_mem`. |
@@ -396,10 +396,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
   and checks indices in the writer's scope. A property query uses the
   type projection and its own `Applied` and `Scoped` evidence. It needs
   the children of a function argument even when its function header
-  is unavailable. The key keeps the instance's own
-  function arguments and is taken up to `Argument.erase`, which drops those
-  a nominal argument writes (section "What the argument statements need
-  (#1050)"). Only `fullCall` omits the type of a direct exchange (OP-10). A raw
+  is unavailable. The key keeps every function argument, those a
+  nominal argument writes included (section "Function arguments in types
+  (#1284)"). Only `fullCall` omits the type of a direct exchange (OP-10). A raw
   `fn swap::<T>` and a binding selecting `swap::<T>` use PRE-1's type
   parameter. A partial `fn helper` inside `take::<fn helper>` fails FN-3
   condition 6 at the argument. The record view carries individual
@@ -412,14 +411,14 @@ The shared files imported by `Interface.lean` divide the remaining work.
   dependencies including entry arguments. A cycle such as an empty
   binding `B : I<B>` must have an FN-3 condition 7 report with a cycle
   witness even though no finite expansion exists.
-  For an acyclic path, `bindingItems` counts the declarations entered
-  and `elabItems` reads each declaration's own token list. A use of
+  For an acyclic path, `bindingShapes` (`TypeShapes.lean`) counts the
+  declarations entered and `shapeItems` reads each declaration's own token list. A use of
   `B` can therefore read `A : I<Option<u8>>` through `B : I<A>`.
   Siblings share the result by declaration identity within that
   elaboration. `Expands.binding` requires the binding's arguments to
   fill its interface's written header, one type or const position per
   parameter (`interfacePositions`), and its entries to name the members
-  in order. `bindingItems` checks those conditions before caching the type
+  in order. `bindingShapes` checks those conditions before caching the type
   and const positions. A binding with two arguments for one parameter
   keeps its own FN-3 diagnostic. Later references cannot duplicate
   that invalid list. The separate cycle traversal records each reached
@@ -568,8 +567,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   the function and field checks to `Modules.runEntry`. The latter pairs
   each inspected request with its result, including an empty result.
   `Modules.entryConditions` consumes the reports of this run.
-  `CheckedNominals` requires exactly one visit per key in `Needed` after
-  applying `Argument.erase` to both sets of keys (#1050).
+  `CheckedNominals` requires exactly one visit per key in `Needed`,
+  comparing complete keys (#1284).
   `CheckedReports` relates each row to the template faults and
   requesting call. Once the walks end, increasing fuel must preserve the
   functions, keys, sites and individual results. An empty list of instance reports must
@@ -1069,7 +1068,7 @@ Two open statements read this change, one in each direction.
     `bindingFaults` (conditions 3 to 5) on its declaration;
   - a binding entry whose function or arguments fail:
     `entryArgumentFaults` and `entryFaults`;
-  - a cycle, where `bindingItems` runs out of declarations:
+  - a cycle, where `bindingShapes` runs out of declarations:
     `bindingCycleFaults`;
   - an unqualified lookup that fails: its resolution report;
   - a qualified one, which has no chapter 6 report:
@@ -1079,18 +1078,18 @@ Two open statements read this change, one in each direction.
   The quantifier over record views still includes such lists.
 - A derivation implies a complete list. The fifth conjunct of
   `EncodingFaithful` needs each condition `expandItem` and
-  `bindingItems` check to follow from a premise of `Expands`. Four
+  `bindingShapes` check to follow from a premise of `Expands`. Four
   conditions were written differently:
-  - The site: `bindingItems` reads at the binding's site and
+  - The site: `bindingShapes` reads at the binding's site and
     `Expands.binding` at its first argument's. `lookup` reads no site
     (`Names.lean`), so a lookup, and every elaboration built on
     lookups, succeeds at both or at neither.
   - The header: `Expands.binding` compared with the expanded header
-    (`header dst`), `bindingItems` with the written one. An interface
+    (`header dst`), `bindingShapes` with the written one. An interface
     header holding a group or a function parameter told them apart,
     so both now read `interfacePositions` (`1396fe047`).
   - The interface's scope: `BindingTarget` requires it, and
-    `bindingItems` now does too.
+    `bindingShapes` now does too.
   - `suppliesFunction` and the fuel: an item that supplies a function
     position gives an argument of kind `fn`, which no position of
     `interfacePositions` takes. A path needs a bound on distinct binding
@@ -1348,10 +1347,10 @@ model gives; all held
 | P7 | `binding B : I<Tag<u8, u8>>` for a one-parameter `Tag`, `f::<B>()` | FN-2 at `B`, nothing at the use, whose expansion holds the misapplied `Tag` | the report at `B` (DIAG-4) | `ApplicationChecks`'s last conjunct, which wants a report in the using declaration |
 | P8 | `binding B : I<u8> { run = pick::<B>; }`, `pick<T, fn g>` | accepted; `bindingDeps` reads the application only | FN-3 condition 7 | `BindingChecks`'s first conjunct; no finite `Expands` for a use of `B` |
 
-Two facts need no probe. A global inverse of the key the typed view writes
-cannot exist: `u8` as a type argument and a const argument named `u8` that
-CONST-2 gives no value both write `[.head "u8" 0]` (`Ty.toTyRef`,
-`CArg.toTyRef`). No statement reads `Encoding.unpack`, `write` or `read`;
+Two facts needed no probe. A global inverse of the key the typed view wrote
+could not exist: `u8` as a type argument and a const argument named `u8` that
+CONST-2 gives no value both wrote `[.head "u8" 0]`. Since #1284 the const
+writes `.constTerm "u8" 0` (`CArg.toTyRef`), so the two tokens differ. No statement reads `Encoding.unpack`, `write` or `read`;
 consumers read `pack` alone and recover types and consts through
 `instanceArgs`.
 
@@ -1366,6 +1365,9 @@ faithful, and touches the 177 lines that write `.named` in 45 files under
 which substitutes the same actuals into types read from `Ty`.
 
 The owner split #1050 into four parts and took the first direction for P2.
+#1284 later took the second (section "Function arguments in types (#1284)"),
+so the model has no `Argument.erase` now and the statements below that
+mention it describe the model before that.
 Part 1, #1050 itself, corrected the model and the statements:
 
 - P6: the draft's FN-3 gained condition 8, an interface header parameter
@@ -1404,10 +1406,11 @@ Part 1, #1050 itself, corrected the model and the statements:
   function whose lists take one kind at each position at every depth the
   erasure keeps (`sameKinds`) and whose kept type parts are applied, up to
   `Argument.erase`, which drops the function arguments a nominal argument
-  writes. Kinds must agree inside function actuals because a type `u8`
-  and an unvalued const `u8` write one token. A nominal still needs the
-  order of its retained kinds (section “Instance and substitution laws
-  (#1282)”). `CheckedNominals` compares its keys up to the same erasure.
+  writes. Kinds had to agree inside function actuals because a type `u8`
+  and an unvalued const `u8` wrote one token. Since #1284 the tokens differ
+  and nothing is erased, and `sameKinds` remains because a type holds its
+  types, consts and functions in three lists without the order between them
+  (section “Instance and substitution laws (#1282)”). `CheckedNominals` compares its keys up to the same erasure.
 - In place of `expand ↔ Expands`, `EncodingFaithful` states that `Expands` is
   functional, which is all a consumer reads of an executable expansion, so the
   model keeps one, `expandArgs`. With P3 and P4 corrected the rules' premises
@@ -1492,7 +1495,7 @@ What changed:
   `bindingArgsAt`, `expandItemAt`, `expandArgsAt` and `resolveFnsAt` are one
   mutual block: a binding's entries can name a binding again.
   - Its measure is the bindings followed, with the scope bound shared
-    with `bindingItems` (section “Instance and substitution laws (#1282)”).
+    with `bindingShapes` (section “Instance and substitution laws (#1282)”).
     FN-3 condition 7 refuses a cycle. Within one written list the measure
     is the list's tokens, which no nesting exceeds.
   - `expandArgs` is `expandArgsAt` at that bound. The shared `expanded_type`
@@ -1514,7 +1517,7 @@ What changed:
   in the writer's scope. A group with header parameters writes the forwarded
   binders as leaves. A group without them is itself a leaf and can still
   forward function parameters. Reading the leaves at every depth also
-  covers function arguments that the nominal type projection erases.
+  covers function arguments inside nominal arguments.
 - `L3.encoding` is the concrete key, made of `keyTys` (types in prefix order,
   then consts) and `encodeFns` (each function argument's key, at every
   depth). `EncodingFaithful` has a further conjunct: a closed instance's key's
@@ -1808,9 +1811,9 @@ construct `Declarations`. The shared scope bound and declaration keys
 keep the implication from `Expands` independent of those premises.
 
 **Application cache.** In
-[`Declarations.lean`](../../../proof/Whitefoot/Declarations.lean),
-`elabItems` and `bindingStep` take the child reader as an argument.
-`bindingItems` checks depth, looks in the cache, calls `bindingStep` on
+[`TypeShapes.lean`](../../../proof/Whitefoot/TypeShapes.lean),
+`shapeItems` and `bindingShapeStep` take the child reader as an argument.
+`bindingShapes` checks depth, looks in the cache, calls `bindingShapeStep` on
 a miss and publishes a success. The simulation in
 [`BindingTable.lean`](../../../proof/Whitefoot/TypeProof/BindingTable.lean)
 lifts preservation of successful child results through both operations,
@@ -2382,7 +2385,7 @@ of `ModulesPass`.
 
 The isolated check also verified that the qualifier resolves to a
 binding, its interface table is unavailable, selecting the function
-fails and reading `[C]` fails. In `Declarations.lean`, `bindingItems`
+fails and reading `[C]` fails. In `TypeShapes.lean`, `bindingShapes`
 withholds B's table because C supplies a function. Consequently
 `fnArgTarget` cannot select B's member. Both `bindingDeps` in
 `Generics.lean` and `BindingStep` in `TypeProof/NominalOrigins.lean`
@@ -4026,7 +4029,7 @@ the result template too [TYPE-9, DIAG-1]. In `Pair<T>`, a field of type
 the scheduled visit both missed the exchange operand after substituting
 `Array<u8>`. Read the written exchange in the declaring scope and apply
 the same type and const substitution as for fields [FN-2, TYPE-9].
-The visit key can still erase function arguments. The two boxed controls
+The visit key could still erase function arguments. The two boxed controls
 passed in the original run.
 
 The [payload and interface probes at `d264465c7`](https://github.com/Ming-Research/Whitefoot/actions/runs/49744025845/job/153239242344)
@@ -4143,7 +4146,7 @@ statements open for their respective proofs and the eventual L3 join.
   `Needed` for a nominal's open instance. Its formal vector is a seed.
   `GeneratedFinite` (13c) gives finitely many such terms without a
   call-target premise. Use the full vector to follow written uses and
-  project only for the type. Do not invert the erased instance key.
+  project only for the type. Do not invert the instance key.
   `PartTypesFromFields` (13e) is stated for every `Applied` type, so it
   also gives the finitely many owned parts of an open instance.
 
@@ -4421,7 +4424,7 @@ now infers the term `substitute []` gives from the constant's written
 item, and `Discovery.constantsRead` in `TypeProof/EntryRequests.lean`
 enumerates the same terms. The merged proofs that take `Inferred` apart
 carry the substitution: `mem_inferred`, `inferredUse` in
-`TypeProof/ErasedRequests.lean`, and `good_inferred` in
+`TypeProof/RequestCoverage.lean`, and `good_inferred` in
 `TypeProof/Generated.lean` through `good_root_nil`, which bounds a root
 substituted at the empty vector by `layer_subst`. The guards of
 `proof/Fixtures/RootArgumentsProbe.lean` now expect the request for
@@ -5703,7 +5706,7 @@ and its revert passed
 `stdRoot_read`, `view_read`, `type6Clean`):
 
 * **One induction over item elaboration.** `TypeProof/ElabProducts.lean`
-  proves once, by induction on `elabItems` fuel and `bindingItems`
+  proves once, by induction on `shapeItems` fuel and `bindingShapes`
   depth, that every type elaboration produces satisfies a predicate
   whose leaves (`Leaves`: named, primitive, `run` and interface
   introduction) hold. `items_known`, `step_known` and `binding_known`
@@ -6517,7 +6520,7 @@ over programs, entries and fuel, as `EntryChecksExact` requires.
 | 4. Expansion (#1344) | `FullArguments.lean` proves `fullArgumentsRead`. The returned list agrees in both directions with `Expands`. |
 | 5. Request sources | `entryRequestOps` enumerates call edges, direct requests and one field step. `ReadsArguments.exactly` and transport of expansion between scopes equal after clearing entries give equal reader results, including failed reads. The mapped demand lists retain the full arguments and the original request site. |
 | 6. Closure rows | Recover reachable full instances along the recorded parent edges. One faithful view must relate the whole list to its keys. |
-| 7. Erased keys | Given genuine requests, direct keys from the recovered rows and field closure from retained representatives cover all erased `Needed` keys. Requests with equal erased keys give equal template faults. |
+| 7. Request coverage | Given genuine requests, direct keys from the recovered rows and field closure from retained representatives cover all `Needed` keys. Requests with equal keys give equal template faults. |
 | 8. Schedule | Prove the fuel bound, stability, uniqueness and closure for `inspectedNominals`. For each actual visit, prove `RequestAt` at its recorded index in every faithful view. |
 | 9. Reports and success | Given function and nominal coverage and fault equality, prove `CheckedReports` and both directions of the `EntrySuccess` equivalence for that run. |
 
@@ -6652,16 +6655,16 @@ with `entryRequestOps`, including on graphs with entries cleared.
    all nominal subterms of the input arguments. In
    `TypeProof/Generated.lean`, `GeneratedProof.origin` splits off
    subterms copied from those arguments. For a written head, repeat the
-   substitution at the representative and prove agreement after erasure
-   using the type and const projections. Apply this argument along calls
+   substitution at the representative and prove that the complete terms
+   agree. Apply this argument along calls
    and again along fields. A nested request inherits the outer site.
    For faults, prove uniqueness of the declaring record by TYPE-6,
    then use the two projections in `nominalFaults`. The request site
    is attached afterwards.
-3. Mark an erased key on insertion into the queue, across all rows of
+3. Mark a key on insertion into the queue, across all rows of
    this entry. Charge a step to processing a fresh key.
-   `FiniteSet (Needed …)` bounds **full** terms. Its image under erasure bounds
-   the number of inspections, including ones that produce no report.
+   `FiniteSet (Needed …)` bounds the terms, and since the keys are complete
+   terms (#1284) also the number of inspections, including ones that produce no report.
    Prove stability of the complete array from queue exhaustion. No
    finite-set premise enters the proof for a run that has ended.
 4. Read the rows actually produced by `Modules.inspectVisits`. For a
@@ -6759,7 +6762,7 @@ that the typed view emits the second spelling.
 `i`. The producer of `ViewSources` (#1271) can discharge this clause by
 reflexivity for the concrete encoder and still has to establish the rest
 of the view. `ViewOf.agree` transports the requesting instance across
-views. The laws for arbitrary inputs in `EncodingFaithful`, the erased
+views. The laws for arbitrary inputs in `EncodingFaithful`, the
 identity of nominals, the call and type equivalences, and the schedule
 and report statements stay intact.
 
@@ -6770,7 +6773,7 @@ prefix. Looking up a key in that stream selects the same full request
 as looking it up in the queue. `EntryVisits.first_at` carries this
 fact through grouping by row and restoration of the program to the
 actual inspections. Grouping can change the order between rows.
-The erased image of `Needed` bounds the number of steps. Only the
+`Needed` bounds the number of steps. Only the
 eventual completion argument uses its finiteness.
 
 ### Symbolic const arguments after module checking (#1379)
@@ -7855,6 +7858,95 @@ CONST-2's evaluation of the const's own module gives that const.
   `ConstNameValues` itself leaves no chapter premise.
 - Size: `ConstNames.lean` has 1,374 lines and the fixture 167, against
   the estimate of 600 to 1,100 for the proof.
+
+### Function arguments in types (#1284)
+
+FN-2 and FN-3 make two applications of one nominal one instance only at
+equal types, consts and functions. Until #1284 the model's `Ty` had no
+place for the functions, and the type reader skipped them. The model then
+accepted a `Tag<fn two>` for a parameter of type `Tag<fn one>`, which TYPE-5
+condition 4 refuses, and gave the two instances one key. The six guards of
+`Fixtures/NominalFunctions.lean` for these cases failed on `663345a94`
+([run 51035501239](https://github.com/Ming-Research/Whitefoot/actions/runs/51035501239)),
+and the same programs with equal functions passed.
+
+**Representation.** `Ty.named` holds three lists: types, consts and
+functions. A function argument `FnTy` is a function parameter of the
+enclosing declaration or a function with its own three lists. Substitution
+takes a third list, and neither it nor the constructor has a default.
+A `Decl` counts its function parameters. `Applied` and FN-2 condition 1 at an
+elaborated type (`instantiationFaults`) compare the count.
+The kinds' interleaving is still not in the type, so key identity keeps
+its premise `sameKinds`, now at every depth.
+
+**Reading.** `paramHeads` expands a generic list once, before any type is
+read. `shapeTy` reads a type's head, types and consts and leaves its
+function list empty. `FullArguments.read` starts from that shape, and
+`elabTy` takes the type from the full reader's argument, so a function
+argument is resolved in one place. Resolving functions inside the shape
+reader instead would take one pass over a type, but it would rewrite the
+binding recursion and its proofs and leave two resolutions to prove equal.
+A type whose shape reads and whose
+argument list does not is unreadable without a report of its own, because
+FN-3 and FN-2 report at the argument.
+Four judgments read the shape where the full type does not read. TYPE-8
+judges the written form of a type (`formTy`), and `itemKinds` gives the kinds
+of the positions an item fills. FN-2's bounds and PROG-5 are described below.
+None of them depends on what an unresolved function argument names. `argumentKinds` collects those kinds for a written list, and every
+comparison of a list with a header reads it: FN-2 condition 1 at a type, a
+call and a binding entry, FN-3 condition 3 at a binding and condition 6 at a
+function argument, TYPE-5 condition 6 at a construction, in a body or in a
+const item, and OP-7's written arity. A binding's entries are then compared
+with its interface (conditions 4 and 5) also where its application does not
+read in full. FN-2 condition 2 judges each argument at its
+position (`judgedArgs`), a type that does not read in full by its shape, since no capability depends on a function argument. PROG-5 reads
+every type a written item writes, those inside a function argument
+included, and takes the same shape (`writtenParts`). FN-4 needs the
+arguments themselves: it resolves each function of the list before it fills
+the formal's signature (`formalAt`), because a signature can name an
+earlier function parameter.
+Without the shape a field `Run<Tag<fn missing>>` would lose its TYPE-8 report
+and `Cover<Tag<fn missing>, u8>` its FN-2 report, and a call, a construction
+or a binding with the same list its own. Guards of
+`Fixtures/NominalFunctions.lean` hold each of them. No value's type,
+substitution, key, layout or instance check takes a type from a shape. The
+view's list of written types does, and only PROG-5 reads it.
+
+**Uses of a declared type that does not read.** The fault is reported where
+the type is written, and what the parameter, result, field or const holds is
+then not known. `declaredTy` says so, `MT.unread` is the mode and type of such
+a place, and it agrees with every other, so a call, a field read, a `match`, a
+construction and an assignment form no report from it. Giving these places the
+type `unit` instead made each use a second report at the same stage, which
+could be selected in place of the fault. Two judgments still use a const of
+such a type. CONST-1 refuses it as a const argument, which has an integer
+type. CONST-2 leaves out the items that have no value for this reason
+(`ConstProgram.withoutUnjudged`), in a module that reports a declaration or a
+cycle of its bindings, whose members give no function to a type. It
+does not leave out a const whose value needs a type or a const that does not
+read in another module: that const is refused for having no value, beside the
+other module's own report. To leave it out, a passing module's CONST-2 would
+rest on the reports of every module it reaches, and `const_accept` reads one
+module's.
+
+The sections above that report a run or a commit from before #1284 use the
+names of that time: `elabItems`, `bindingItems` and `bindingStep` in
+`Declarations.lean` are now `shapeItems`, `bindingShapes` and
+`bindingShapeStep` in `TypeShapes.lean`.
+
+**Keys.** `Argument.erase` and what was defined through it are gone.
+`EncodingFaithful` states `enc.pack i = enc.pack j ↔ i = j` for closed
+instances of one function with equal kinds, and readback also gives the
+instance's functions (`instanceFns`). `CheckedNominals` compares complete
+keys, so `Holder<fn act::<Left>, 0>` and `Holder<fn act::<Right>, 0>` are
+two visits, each with its own report. A `TyTok` for a function carries the
+declaration's identity, so no type name can equal it.
+
+**Layout search.** A closed function argument is a value of the finite cover
+like a closed type, a bare parameter is copied, and an open argument that
+is neither blocks a returning arc. In `struct S<fn w>` a field `S<fn w>`
+returns to the start, a field `S<fn one>` closes a cycle below it, and a
+field `S<fn via::<fn w>>` is blocked and refused by FN-6.
 
 ## Cost of visiting instances
 

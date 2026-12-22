@@ -26,3 +26,9 @@ The new checker computes by the draft's own rule which places a reference may na
 ### decision reference-places-have-no-ceiling
 The new checker puts no limit of its own on how many places a reference may name.
 - rejected: an agent proposed a ceiling past which a reference's places count as unknown; the architect rejected it for the owner, because it would refuse programs the draft accepts, and growth belongs to a language rule, not the checker.
+
+### decision references-are-compared-on-one-graph-of-places
+The new checker's overlap permission and its loop writes compare the places references may name on one shared graph, one position at a time, and list no path.
+- replaced: listing every path a reference may name and comparing each pair was on main; the overseer changed it for the owner, because the paths double at each two-way choice (data: `research/investigations/shared-reference-targets/README.md`).
+- rejected: an agent proposed one ceiling at every join, past which the places become a common prefix with unknown steps below; the overseer rejected it for the owner, because one more branch could then reject a program without a loop, and the draft's join rule and its proofs would change.
+- replaced: posing the conditions of all positions of two paths as one problem was on main; the architect changed it for the owner, because it separates more than the draft's OWN-7 does and needs whole paths, which the graph does not list.

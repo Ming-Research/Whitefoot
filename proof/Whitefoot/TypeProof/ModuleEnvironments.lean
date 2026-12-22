@@ -97,12 +97,12 @@ theorem evalCV_agree (h : InventoryAgreement pr l3 p m) (env : ConstEnv) :
       · intro kt
         rw [evalFields_agree h env values _ _ fun x hx => ?_]
         obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hx
-        exact h.fields _ _ _ kt _ (by assumption) f (List.mem_append_left _ hf)
+        exact h.fields _ _ _ _ kt _ (by assumption) f (List.mem_append_left _ hf)
       · intro kt
         split
         · rw [evalFields_agree h env values _ _ fun x hx => ?_]
           obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hx
-          exact h.fields _ _ _ kt _ (by assumption) f
+          exact h.fields _ _ _ _ kt _ (by assumption) f
             (List.mem_append_right _ (List.mem_flatMap.mpr
               ⟨_, List.mem_of_find?_eq_some (by assumption), hf⟩))
         · rfl
@@ -334,8 +334,11 @@ theorem head_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path} {a
         fun w hw t ht => flatCov t (sub t (fnArgument_sub hf w hw t ht))
       simp only [Option.bind_some]
       rw [(args_agree look fmt sp h pt s icov).1]
+  have rd : writtenFns (onto (read p m).program sc) none sc.d.site args = writtenFns sc none sc.d.site args := by
+    simp only [writtenFns, read_onto look fmt sp h argCov]
   unfold initializerHead
   rw [onto_d, tc, fr, ex]
+  simp only [rd]
 
 /-- A kept const's written value reads alike. -/
 theorem cvalue_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
@@ -521,7 +524,7 @@ theorem program_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Su
     dsimp only
     rw [scope_onto (p := p) (read p m).program n f d,
       cvalue_onto look fmt sp kb (d.cvalue.length + 1) d.cvalue (fun t ht => ht),
-      tyOr_onto look fmt kb none (t := d.constTy) (const_cov fmt kb)]
+      tyOr_onto look fmt sp kb none (t := d.constTy) (const_cov fmt kb)]
   have hF := found_agree look ret
   refine ⟨?_, ?_⟩
   · rw [program_items, program_items, hI, hF]

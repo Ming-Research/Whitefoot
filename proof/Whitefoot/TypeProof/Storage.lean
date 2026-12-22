@@ -58,22 +58,22 @@ def pageFor (inv : Inventory) (t : Ty) : Nat :=
 
 def fieldTypes (inv : Inventory) (t : Ty) : List Ty :=
   match (rowOf inv t).parts, inv.declOf t, t with
-  | .contentOwned, _, .named _ ts _ => ts.take 1
-  | .fieldsOwned, some d, .named _ ts cs
-  | .payloadFieldsOwned, some d, .named _ ts cs => d.fields.map fun f => f.ty.subst ts cs
+  | .contentOwned, _, .named _ ts _ _ => ts.take 1
+  | .fieldsOwned, some d, .named _ ts cs fs
+  | .payloadFieldsOwned, some d, .named _ ts cs fs => d.fields.map fun f => f.ty.subst ts cs fs
   | _, _, _ => []
 
 def payloadTypes (inv : Inventory) (t : Ty) : List (List Ty) :=
   match (rowOf inv t).parts, inv.declOf t, t with
-  | .fieldsOwned, some d, .named _ ts cs
-  | .payloadFieldsOwned, some d, .named _ ts cs =>
-    d.variants.map fun v => v.fields.map fun f => f.ty.subst ts cs
+  | .fieldsOwned, some d, .named _ ts cs fs
+  | .payloadFieldsOwned, some d, .named _ ts cs fs =>
+    d.variants.map fun v => v.fields.map fun f => f.ty.subst ts cs fs
   | _, _, _ => []
 
 /-- A map owns its entries. The Entries view only reaches them. -/
 def slotType (inv : Inventory) (t : Ty) : Option Ty :=
   match (rowOf inv t).parts, t with
-  | .entriesOwned, .named _ (v :: _) _ => some (Ty.option v)
+  | .entriesOwned, .named _ (v :: _) _ _ => some (Ty.option v)
   | _, _ => elementType inv t
 
 /-- A shared handle's state type: the type argument of a row whose release
@@ -82,7 +82,7 @@ ends a handle and whose parts reach a shared state, `Shared<T>` and
 statement reaches, so `Frozen<T>` has none. -/
 def stateType (inv : Inventory) (t : Ty) : Option Ty :=
   match (rowOf inv t).release, (rowOf inv t).parts, t with
-  | .handle, .stateReached, .named _ (s :: _) _ => some s
+  | .handle, .stateReached, .named _ (s :: _) _ _ => some s
   | _, _, _ => none
 
 /-- A type's Drop cell with its declaration test: drop as TYPE-12 decides it,

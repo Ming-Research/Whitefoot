@@ -262,15 +262,7 @@ theorem constants_transport (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E 
   have hr : (moduleChecks pr l3 (read p m).program m ((read p m).inventory pr l3) (read p m).nominals
       (read p m).order).constants = [] := h
   simp only [moduleChecks] at hr
-  split at hr <;> try contradiction
-  rename_i no
-  have accepted {inv : Inventory} {cp : ConstProgram}
-      (h : ∀ r st s pl repair, judgeConst2 inv cp ≠ .reject r st s pl repair) :
-      judgeConst2 inv cp = .accept := by
-    cases eq : judgeConst2 inv cp with
-    | accept => rfl
-    | reject => exact (h _ _ _ _ _ eq).elim
-  have acc := accepted no
+  have acc := constReports_nil.mp hr
   have acc' := const2_transport C L E T hm _ acc
   have hw := writtenIn_eq C L E T O hm
   have acc'' : judgeConst2 (Inventory.ofProgram pr l3 p)
@@ -279,9 +271,6 @@ theorem constants_transport (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E 
     rw [← hw]
     exact acc'
   simp only [original, moduleChecks]
-  split
-  · rename_i r st s pl repair hrej
-    exact absurd (hrej.symm.trans acc'') (by intro e; cases e)
-  · rfl
+  exact constReports_nil.mpr acc''
 
 end Kernel.L3.ModuleInput

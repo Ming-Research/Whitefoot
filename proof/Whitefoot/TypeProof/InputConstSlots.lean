@@ -758,7 +758,7 @@ theorem ctermTy_onto (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
         | decl r dv =>
           cases r with
           | decl mm nn =>
-            cases cls <;> first | exact (named_const C L E hm ret cov hl).1 | rfl
+            cases cls <;> first | exact named_const_type C L E hm ret cov hl | rfl
           | prel _ => rfl
         | _ => rfl
 

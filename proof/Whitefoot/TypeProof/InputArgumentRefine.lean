@@ -109,12 +109,12 @@ theorem found_fn_retained {k : ModId} {n : String} (h : RetainedFn p m k n) {x :
 /-! ## Signatures read in a kept scope -/
 
 theorem sigMTs_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
-    (ps rs : List Modules.Param) (σ : List Ty) (ρ : List CArg)
+    (ps rs : List Modules.Param) (σ : List Ty) (ρ : List CArg) (φ : List FnTy)
     (mem : ∀ x ∈ ps ++ rs, ∃ s, ((none : Point), x.ty, s) ∈ rawItems sc.d) :
-    sigMTs (onto (read p m).program sc) ps rs σ ρ = sigMTs sc ps rs σ ρ := by
+    sigMTs (onto (read p m).program sc) ps rs σ ρ φ = sigMTs sc ps rs σ ρ φ := by
   obtain ⟨n, f, d, ret, rfl⟩ := h
-  show sigMTs (NameScope.of pr l3 (read p m).program n f d) ps rs σ ρ =
-    sigMTs (NameScope.of pr l3 p n f d) ps rs σ ρ
+  show sigMTs (NameScope.of pr l3 (read p m).program n f d) ps rs σ ρ φ =
+    sigMTs (NameScope.of pr l3 p n f d) ps rs σ ρ φ
   have each : ∀ x ∈ ps ++ rs, paramMT (NameScope.of pr l3 (read p m).program n f d) x =
       paramMT (NameScope.of pr l3 p n f d) x := fun x hx => by
     obtain ⟨s, h⟩ := mem x hx
@@ -126,46 +126,48 @@ theorem sigMTs_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
 
 theorem instantiate_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (ps rs : List Modules.Param) (row : List Modules.STok) (waits : Bool) (ts : List Ty)
-    (cs : List CArg) (mem : ∀ x ∈ ps ++ rs, ∃ s, ((none : Point), x.ty, s) ∈ rawItems sc.d) :
-    instantiateSignature (onto (read p m).program sc) ps rs row waits ts cs =
-      instantiateSignature sc ps rs row waits ts cs := by
+    (cs : List CArg) (fs : List FnTy) (mem : ∀ x ∈ ps ++ rs, ∃ s, ((none : Point), x.ty, s) ∈ rawItems sc.d) :
+    instantiateSignature (onto (read p m).program sc) ps rs row waits ts cs fs =
+      instantiateSignature sc ps rs row waits ts cs fs := by
   unfold instantiateSignature
-  rw [sigMTs_onto P h ps rs ts cs mem]
+  rw [sigMTs_onto P h ps rs ts cs fs mem]
 
 /-! ## A forwarded function parameter's signature -/
 
 /-- The signatures `fnFormalSignature` picks from, with the scope each is
 read in. -/
-def formalSlots (sc : NameScope) (ts : List Ty) (cs : List CArg) :
-    List (NameScope × Option Modules.FnSigW × List Ty × List CArg) :=
+def formalSlots (sc : NameScope) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
+    List (NameScope × Option Modules.FnSigW × List Ty × List CArg × List FnTy) :=
   sc.d.header.generics.flatMap fun g =>
-    if g.kind == "fn" then [(sc, g.fnSig, ts, cs)]
+    if g.kind == "fn" then [(sc, g.fnSig, ts, cs, fs)]
     else match groupScope sc g with
     | some (_, isc) =>
       if g.kind != "interface" then [] else
-      let σ := (g.binders.filter Modules.isTypeId).map fun b => (Ty.param (typeParamIndex sc.d b)).subst ts cs
+      let σ := (g.binders.filter Modules.isTypeId).map fun b => (Ty.param (typeParamIndex sc.d b)).subst ts cs fs
       let ρ := (g.binders.filter (!Modules.isTypeId ·)).map fun b => (CArg.param (constParamIndex sc.d b)).subst cs
-      isc.d.members.map fun mm => (isc, some mm.sig, σ, ρ)
+      isc.d.members.map fun mm => (isc, some mm.sig, σ, ρ, [])
     | none => []
 
-def formalSlot : NameScope × Option Modules.FnSigW × List Ty × List CArg → Option InstantiatedSignature
-  | (src, some sig, σ, ρ) => some (instantiateSignature src sig.params sig.results sig.row sig.waits σ ρ)
-  | (_, none, _, _) => none
+def formalSlot :
+    NameScope × Option Modules.FnSigW × List Ty × List CArg × List FnTy → Option InstantiatedSignature
+  | (src, some sig, σ, ρ, φ) => some (instantiateSignature src sig.params sig.results sig.row sig.waits σ ρ φ)
+  | (_, none, _, _, _) => none
 
 theorem fnFormalSignature_shape (sc : NameScope) (k : Nat) (args : List XArg) :
-    fnFormalSignature sc k args = (formalSlots sc (XArg.types args) (XArg.consts args))[k]?.bind formalSlot := by
+    fnFormalSignature sc k args =
+      (formalSlots sc (XArg.types args) (XArg.consts args) (XArg.fns args))[k]?.bind formalSlot := by
   unfold fnFormalSignature
-  change (formalSlots sc (XArg.types args) (XArg.consts args))[k]? >>= _ = _
-  cases (formalSlots sc (XArg.types args) (XArg.consts args))[k]? with
+  change (formalSlots sc (XArg.types args) (XArg.consts args) (XArg.fns args))[k]? >>= _ = _
+  cases (formalSlots sc (XArg.types args) (XArg.consts args) (XArg.fns args))[k]? with
   | none => rfl
   | some x =>
-    obtain ⟨src, sig, σ, ρ⟩ := x
+    obtain ⟨src, sig, σ, ρ, φ⟩ := x
     cases sig <;> rfl
 
 theorem formalSlots_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
-    (ts : List Ty) (cs : List CArg) :
-    formalSlots (onto (read p m).program sc) ts cs =
-      (formalSlots sc ts cs).map fun x => (onto (read p m).program x.1, x.2) := by
+    (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
+    formalSlots (onto (read p m).program sc) ts cs fs =
+      (formalSlots sc ts cs fs).map fun x => (onto (read p m).program x.1, x.2) := by
   unfold formalSlots
   rw [onto_d, List.map_flatMap]
   refine flatMap_congr' fun g hg => ?_
@@ -185,8 +187,8 @@ theorem formalSlots_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
 /-- Each slot's scope is kept, and the parameters of its signature are raw
 items of that scope's declaration. -/
 theorem formalSlots_kept (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
-    (ts : List Ty) (cs : List CArg) :
-    ∀ x ∈ formalSlots sc ts cs, Kept pr l3 p m x.1 ∧ ∀ sig, x.2.1 = some sig →
+    (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
+    ∀ x ∈ formalSlots sc ts cs fs, Kept pr l3 p m x.1 ∧ ∀ sig, x.2.1 = some sig →
       ∀ y ∈ sig.params ++ sig.results, ∃ s, ((none : Point), y.ty, s) ∈ rawItems x.1.d := by
   intro x hx
   obtain ⟨g, hg, hx'⟩ := List.mem_flatMap.mp hx
@@ -214,16 +216,21 @@ theorem fnFormalSignature_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kep
     (k : Nat) (args : List XArg) :
     fnFormalSignature (onto (read p m).program sc) k args = fnFormalSignature sc k args := by
   rw [fnFormalSignature_shape, fnFormalSignature_shape, formalSlots_onto P h, List.getElem?_map]
-  cases hx : (formalSlots sc (XArg.types args) (XArg.consts args))[k]? with
+  cases hx : (formalSlots sc (XArg.types args) (XArg.consts args) (XArg.fns args))[k]? with
   | none => rfl
   | some x =>
-    have facts := formalSlots_kept P h _ _ x (List.mem_of_getElem? hx)
-    obtain ⟨src, osig, σ, ρ⟩ := x
+    have facts := formalSlots_kept P h _ _ _ x (List.mem_of_getElem? hx)
+    obtain ⟨src, osig, σ, ρ, φ⟩ := x
     cases osig with
     | none => rfl
     | some sig =>
       simp only [Option.map_some, Option.bind_some, formalSlot]
-      rw [instantiate_onto P facts.1 sig.params sig.results sig.row sig.waits σ ρ (facts.2 sig rfl)]
+      rw [instantiate_onto P facts.1 sig.params sig.results sig.row sig.waits σ ρ φ (facts.2 sig rfl)]
+
+theorem formalAt_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
+    (k : Nat) (args : List XArg) :
+    formalAt (onto (read p m).program sc) k args = formalAt sc k args := by
+  simp only [formalAt, fnFormalSignature_onto P h]
 
 /-! ## A supplied function's signature -/
 
@@ -232,33 +239,34 @@ theorem actualSignature_decl (sc : NameScope) (k : ModId) (n : String) (args : L
     actualSignature sc (.entry (.decl k n) args o) =
       ((Modules.inventory sc.p k).find? fun x => x.2.name == n && x.2.kind == .func).bind fun x =>
         some (instantiateSignature (NameScope.of sc.pr sc.l3 sc.p k x.1 x.2) x.2.header.params
-          x.2.header.results x.2.header.row x.2.header.waits (XArg.types args) (XArg.consts args)) :=
+          x.2.header.results x.2.header.row x.2.header.waits (XArg.types args) (XArg.consts args)
+          (XArg.fns args)) :=
   rfl
 
 theorem actualSignature_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (a : XArg) (good : ∀ k n args o, a = .entry (.decl k n) args o → RetainedFn p m k n) :
     actualSignature (onto (read p m).program sc) a = actualSignature sc a := by
   cases a with
-  | ty t => rfl
-  | c a => rfl
-  | raw q items => rfl
+  | ty t => simp only [actualSignature]
+  | c a => simp only [actualSignature]
+  | raw q items => simp only [actualSignature]
   | formal k => exact fnFormalSignature_onto P h k []
   | entry r args o =>
     cases r with
-    | prel n => rfl
+    | prel n => simp only [actualSignature, onto_pr, onto_l3]
     | decl k n =>
       have ref := good k n args o rfl
       rw [actualSignature_decl, actualSignature_decl, onto_pr, onto_l3, onto_p, h.p_eq,
         find_fn_eq P.L ref]
       cases hf : (Modules.inventory p k).find? (fun x => x.2.name == n && x.2.kind == .func) with
-      | none => rfl
+      | none => simp only [Option.bind_none]
       | some x =>
         have ret := found_fn_retained ref hf
         simp only [Option.bind_some]
         refine congrArg some ?_
         rw [h.pr_eq, h.l3_eq]
         exact instantiate_onto P (sc := NameScope.of pr l3 p k x.1 x.2) ⟨k, x.1, x.2, ret, rfl⟩
-          x.2.header.params x.2.header.results x.2.header.row x.2.header.waits _ _
+          x.2.header.params x.2.header.results x.2.header.row x.2.header.waits _ _ _
           (fun y hy => ⟨_, InputTyping.paramMem hy⟩)
 
 theorem refineActual_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
@@ -267,8 +275,7 @@ theorem refineActual_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
     refineActual (onto (read p m).program sc) site name formal a =
       refineActual sc site name formal a := by
   unfold refineActual
-  rw [actualSignature_onto P h a good]
-  rfl
+  simp only [actualSignature_onto P h a good, onto_l3]
 
 /-! ## The function a function argument selects -/
 
@@ -317,10 +324,15 @@ def Fns (p : Modules.Program) (m : ModId) (xs : List XArg) : Prop :=
 theorem fns_none {xs : List XArg} (h : ∀ r args o, XArg.entry r args o ∉ xs) : Fns p m xs :=
   fun _ _ _ _ mem => absurd mem (h _ _ _)
 
-theorem fns_app (app : List TArg) : Fns p m (app.map TArg.toXArg) := by
+theorem fns_app {bsc : NameScope} {b : DeclView} {app : List XArg}
+    (h : bindingApplication bsc b = some app) : Fns p m app := by
   refine fns_none fun r args o mem => ?_
-  obtain ⟨t, _, e⟩ := List.mem_map.mp mem
-  cases t <;> cases e
+  unfold bindingApplication at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨xs, _, h⟩ := Option.bind_eq_some_iff.mp h
+  cases h
+  obtain ⟨a, _, e⟩ := List.mem_filterMap.mp mem
+  cases a <;> simp [Argument.toXArg, typePart] at e
 
 theorem fns_forwarded {sc : NameScope} {gi : Nat} {g : Modules.Generic} :
     Fns p m (forwardedArgs sc gi g) := by
@@ -360,7 +372,7 @@ theorem fns_carried (P : Prem pr l3 p m u0) : Carried pr l3 p m (Fns p m) where
   raw _ _ := fns_none fun _ _ _ h => by simp at h
   forwarded _ _ _ := fns_forwarded
   marked r _ h := fns_mark r h
-  applied _ _ _ _ _ app _ _ := fns_app app
+  applied _ _ _ h := fns_app h
   source sc q pt site target r G cov ht hr args := by
     intro k n args' o mem
     have e := List.mem_singleton.mp mem
@@ -464,7 +476,7 @@ def refineOne (depth : Nat) (sc csc : NameScope) (pt : Point) (xs : List XArg) (
   | (k, t, site, w) => do
     let .fnArg q n a :: rest := w | none
     let (qualifier, _, _) ← fnArgumentItems n a rest
-    let formal ← fnFormalSignature csc k xs
+    let formal ← formalAt csc k xs
     let read := resolveFnsAt depth sc pt site (w.length + 1) [t]
     let some [actual] := read.run' memo | none
     let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)
@@ -481,7 +493,8 @@ theorem refineArguments_shape (sc csc : NameScope) (pt : Point) (written : List 
         else (Modules.indexed ((ps.zip expanded).filterMap fun
             | (.fn .., actual) => some actual
             | _ => none)).filterMap
-          (refineOne (L3.FullArguments.bound sc.p + 1) sc csc pt xs memo)
+          (refineOne (L3.FullArguments.bound sc.p + 1) sc csc pt
+            (expanded.map (resolvedArgument (L3.FullArguments.bound sc.p + 1) sc pt memo)) memo)
       | none => [] := by
   rfl
 
@@ -601,8 +614,8 @@ theorem refineOne_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : Kept pr
       | some y =>
         obtain ⟨qualifier, items, tail⟩ := y
         simp only [Option.bind_eq_bind, Option.bind_some]
-        rw [fnFormalSignature_onto P hc]
-        cases hfs : fnFormalSignature csc k xs with
+        rw [formalAt_onto P hc]
+        cases hfs : formalAt csc k xs with
         | none => rfl
         | some formal =>
           simp only [Option.bind_some]
@@ -661,6 +674,18 @@ theorem refineArguments_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : K
     have fns := (safe [] (fun _ _ _ h => nomatch h)).2 expanded memo hr
     dsimp only
     refine ite_congr rfl (fun _ => rfl) (fun _ => ?_)
+    have full : expanded.map (resolvedArgument (L3.FullArguments.bound (onto (read p m).program sc).p + 1)
+          (onto (read p m).program sc) pt memo) =
+        expanded.map (resolvedArgument (L3.FullArguments.bound sc.p + 1) sc pt memo) := by
+      refine List.map_congr_left fun y hy => ?_
+      have raws := facts.2 y hy
+      obtain ⟨t, site, w⟩ := y
+      have same : (resolveFnsAt (L3.FullArguments.bound (onto (read p m).program sc).p + 1)
+            (onto (read p m).program sc) pt site (w.length + 1) [t]).run' memo =
+          (resolveFnsAt (L3.FullArguments.bound sc.p + 1) sc pt site (w.length + 1) [t]).run' memo :=
+        run'_congr (F [] sc h hQ hP pt site (w.length + 1) [t] raws memo facts.1).1
+      simp only [resolvedArgument, same]
+    rw [full]
     refine InputTyping.filterMap_congr_mem fun x hx => ?_
     obtain ⟨⟨ps1, actual⟩, hz, hf⟩ := List.mem_filterMap.mp (List.of_mem_zip hx).2
     have hm : actual ∈ expanded := (List.of_mem_zip hz).2
@@ -803,7 +828,7 @@ def entryOne (sc isc : NameScope) (i : DeclView) (app : List XArg) (e : Modules.
   let [actual] ← (resolveFns sc none e.site [entryItem e]).run' [] | none
   let sig := mem.sig
   let formal := instantiateSignature isc sig.params sig.results sig.row sig.waits (XArg.types app)
-    (XArg.consts app)
+    (XArg.consts app) (XArg.fns app)
   (refineActual sc e.site e.member formal actual).map fun r => (Modules.Stage.semantic, r)
 
 theorem resolved_fns (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
@@ -841,7 +866,7 @@ theorem entryOne_onto (P : Prem pr l3 p m u0) {sc isc : NameScope} (h : Kept pr 
     exact entry_cov fmt h _ (List.mem_map.mpr ⟨e, he, rfl⟩)
   have res : (resolveFns (onto (read p m).program sc) none e.site [entryItem e]).run' [] =
       (resolveFns sc none e.site [entryItem e]).run' [] :=
-    run'_congr (args_agree P.L fmt sp h none e.site ecov).2
+    run'_congr (args_agree P.L fmt sp h none e.site ecov).2.1
   unfold entryOne
   cases hfind : i.members.find? (·.name == e.member) with
   | none => simp only [Option.bind_eq_bind, Option.bind_none]
@@ -861,7 +886,7 @@ theorem entryOne_onto (P : Prem pr l3 p m u0) {sc isc : NameScope} (h : Kept pr 
           have fa := resolved_fns P h he [actual] hr
           simp only [Option.bind_some]
           rw [instantiate_onto P kb mm.sig.params mm.sig.results mm.sig.row mm.sig.waits
-              (XArg.types app) (XArg.consts app) (fun x hx => ⟨_, InputTyping.memberMem hmm hx⟩),
+              (XArg.types app) (XArg.consts app) (XArg.fns app) (fun x hx => ⟨_, InputTyping.memberMem hmm hx⟩),
             refineActual_onto P h e.site e.member _ actual
               (fun k n args o e' => fa k n args o (e' ▸ List.mem_cons_self))]
 

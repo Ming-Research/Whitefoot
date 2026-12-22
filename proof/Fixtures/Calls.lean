@@ -256,8 +256,8 @@ def l3Param (n : String) (t : Kernel.Ty) (mode : PassMode := .ref) : BoundaryPar
   { name := n, mode, type := t }
 
 /-- `Array<u8, 4>` and `Slots<u8, 4>`. -/
-def arrayU8x4 : Kernel.Ty := .named (.prelude "Array") [Ty.u8] [.lit 4]
-def slotsU8x4 : Kernel.Ty := .named (.prelude "Slots") [Ty.u8] [.lit 4]
+def arrayU8x4 : Kernel.Ty := .named (.prelude "Array") [Ty.u8] [.lit 4] []
+def slotsU8x4 : Kernel.Ty := .named (.prelude "Slots") [Ty.u8] [.lit 4] []
 
 -- EFF-1: eff1-neg-absent-array-capacity, `reads(values.cap)` over
 -- `Array<u8, 4>`, whose Measures cell names `len` and no capacity [MSR-1];

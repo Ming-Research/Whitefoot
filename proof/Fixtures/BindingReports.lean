@@ -69,7 +69,7 @@ private def context (advertised : Bool) : NameScope :=
     (moduleDecls sc.p sc.m).contains (sc.f, sc.d) &&
     (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
     sc.d.constRoots[0]? == some (none, w, sc.d.site) &&
-    (elabTy sc none (cat 29 38) w).toOption == some (.named clockId [.int 8 false] []) &&
+    (elabTy sc none (cat 29 38) w).toOption == some (.named clockId [.int 8 false] [] []) &&
     nominalHeader sc clockId == some [] && !fitsNominal sc clockId [.int 8 false]
 
 private def reported (advertised : Bool) : Bool :=

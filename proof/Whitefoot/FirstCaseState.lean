@@ -44,7 +44,7 @@ def mtRange : MT → Option (Int × Int)
   | _ => none
 
 /-- The type of `std::process::ExitStatus`. -/
-def exitStatusTy : Ty := .named (.host "std::process::ExitStatus") [] []
+def exitStatusTy : Ty := .named (.host "std::process::ExitStatus") [] [] []
 
 /-- Whether a value is a value of a type of the first case: an integer of
 its type's width, signedness and range, a `Bool`, `unit`, a handle of a
@@ -57,7 +57,7 @@ def mtTyped : Owned → MT → Bool
       | none => false
   | .agg false k .nil, .owned t => t == Ty.bool && decide (k ≤ 1)
   | .unit, .owned .unit => true
-  | .handle _, .owned (.named (.prelude "Shared") _ _) => true
+  | .handle _, .owned (.named (.prelude "Shared") _ _ _) => true
   | .agg false 0 (.full (.int 8 false _) .nil), .owned t => t == exitStatusTy
   | _, _ => false
 
@@ -79,11 +79,11 @@ def firstCaseRelSetting : RelSetting where
     match t with
     | .owned (.int ..) => true
     | .owned t => t == Ty.bool
-    | .ref _ => false
+    | .ref _ | .unread _ => false
   variants t :=
     match t with
     | .owned t => if t == Ty.bool then some ["False", "True"] else none
-    | .ref _ => none
+    | .ref _ | .unread _ => none
   field _ _ := none
   payloadField _ _ _ := none
   accessible _ _ := true
@@ -181,7 +181,7 @@ def firstCaseTyOf : List String → Option Ty
     match intSuffixes.find? (·.1 == a) with
     | some (_, bits, signed) => some (Ty.prelude n [.int bits signed])
     | none => none
-  | ts => if ts.contains "::" then some (.named (.host (String.join ts)) [] []) else none
+  | ts => if ts.contains "::" then some (.named (.host (String.join ts)) [] [] []) else none
 
 /-- The type the first `type` node among a node's children names. -/
 def firstCaseTypeAmong (kids : List Tree) : Option Ty :=
@@ -262,7 +262,7 @@ def firstCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
     (firstCasePlaceTy env p).bind fun t =>
       match t with
       | .owned t => some (MT.ref (.one t))
-      | .ref _ => none
+      | .ref _ | .unread _ => none
   | [.leaf _, p] => firstCasePlaceTy env p
   | [p] => firstCasePlaceTy env p
   | _ => none
@@ -296,13 +296,13 @@ def firstCaseExprTyIn (prm : RowParams) (src : Source) (env : List (String × MT
 /-- The type of a handle's object's state: a `Shared` handle's type argument
 [SHARE-1]. -/
 def firstCaseStateOf : MT → Option MT
-  | .owned (.named (.prelude "Shared") [t] _) => some (MT.owned t)
+  | .owned (.named (.prelude "Shared") [t] _ _) => some (MT.owned t)
   | _ => none
 
 /-- The type of a reference to a value of a type. -/
 def firstCaseRefOf : MT → Option MT
   | .owned t => some (MT.ref (.one t))
-  | .ref _ => none
+  | .ref _ | .unread _ => none
 
 /-- The type of each binding of a function, by its root: its parameters,
 then, statement by statement, each `let`'s initializer's type, a counted
