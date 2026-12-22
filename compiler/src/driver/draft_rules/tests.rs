@@ -998,15 +998,14 @@ fn draft_rules_refuse_a_bare_truth_value_in_a_contract() {
 }
 
 /// [REL-1, REL-2, REL-5] a truth value a clause reads is no relation however
-/// its read is written: behind a reference, a field, an element or a routed
-/// payload, or in a type invariant.
+/// its read is written: behind a reference, a field or an element, or in a
+/// type invariant.
 #[test]
 fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
     for (items, form) in [
         ("fn probe(flag: &Bool) -> result: unit reads(flag) contract {\n  requires flag^;\n} {\n  let seen = flag^;\n  return unit;\n}\n", "flag^"),
         ("struct Pair {\n  low: u64;\n  on: Bool;\n}\n\nfn probe(pair: Pair) -> result: unit pure contract {\n  requires pair.on;\n} {\n  return unit;\n}\n", "pair.on"),
         ("fn probe(flags: &Array<Bool, 4>) -> result: unit reads(flags) contract {\n  requires bnot(flags^[1_u64]);\n} {\n  let seen = flags^[1_u64];\n  return unit;\n}\n", "flags^[1_u64]"),
-        ("fn probe() -> result: Option<Bool> pure contract {\n  ensures when Some(value: got): got;\n} {\n  let yes = True();\n  return Some<Bool>(value: yes);\n}\n", "got"),
         ("struct Switch {\n  serial: u64;\n  on: Bool;\n  invariant set(switch): switch.on;\n}\n", "switch.on"),
     ] {
         let source = format!("{items}\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n");

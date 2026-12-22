@@ -791,7 +791,9 @@ fn the_share2_cases_need_their_multiplied_step() {
 /// [PRF-2, REL-3] the lexical lookup also finds a range invariant of a loop
 /// header that encloses the step. At `Bool` that invariant orders no integer
 /// and is inactive as a requirement is: its step states nothing, a target
-/// that holds without it is derived, and one that needs it is not derived.
+/// that holds without it is derived, and one that needs it is not derived. The
+/// comparison step keeps the certificate at `Bool`, where the active checker
+/// drops a step on an inactive fact.
 #[test]
 fn a_step_naming_an_inactive_loop_invariant_states_nothing() {
     let items = |calls: &str| {
@@ -803,6 +805,7 @@ fn a_step_naming_an_inactive_loop_invariant_states_nothing() {
     invariant forall kept(q in 0_u64..1_u64): n <= values^[q], values^[q] <= count
   ) {{
     invariant enough: n <= count {{
+      use (count <= count);
       use kept(0_u64);
     }}
     return unit;
@@ -867,22 +870,4 @@ fn caller(values: &Array<u64, 9>, count: u64) -> result: unit pure contract {
         .replace("n <= ", "0_u64 <= ")
         .replace("between(n)", "between(0_u64)");
     assert_eq!(prf1(&verdict(&written)).condition, Condition::Redundant);
-}
-
-#[test]
-fn tmp_diagnose_counted_loop() {
-    let mut said = Vec::new();
-    for (open, tail) in [
-        ("for (\n    k in 0_u64..2_u64,\n    invariant forall kept(q in 0_u64..1_u64): 5_u64 <= values^[q], values^[q] <= count\n  )", ""),
-        ("for (\n    k in 0_u64..2_u64,\n    invariant forall kept(q in 0_u64..1_u64): 5_u64 <= values^[q], values^[q] <= count\n  )", "    let z = count;\n"),
-        ("loop (\n    invariant forall kept(q in 0_u64..1_u64): 5_u64 <= values^[q], values^[q] <= count\n  )", "    break;\n"),
-        ("if 0_u64 < count", ""),
-    ] {
-        let name = if open.starts_with("if") { "between" } else { "kept" };
-        let items = format!("fn inner(values: &Array<u64, 1>, count: u64) -> result: unit pure contract {{\n  requires forall between(q in 0_u64..1_u64): 5_u64 <= values^[q], values^[q] <= count;\n}} {{\n  {open} {{\n    invariant enough: 5_u64 <= count {{\n      use {name}(0_u64);\n    }}\n{tail}  }}\n  return unit;\n}}\n");
-        let fixture = fixture(&items, "inner");
-        let (_, sources) = fixture.sources();
-        said.push(format!("{open} / {tail}: {:?} unanswered {:?} records {:?}", sources.certificates.iter().map(|c| &c.verdict).collect::<Vec<_>>(), sources.unanswered, fixture.kept.function.obligations));
-    }
-    panic!("{}", said.join("\n"));
 }
