@@ -1,0 +1,61 @@
+import Whitefoot.Realizes
+import Whitefoot.Rows
+
+/-!
+# What this part gives the construct table (part L2)
+
+The construct table's rows take as parameters the
+releases on each edge that leaves scopes, which a row's control carries
+(`Control.scopeExit`), the release of a whole-statement start's result
+(`Control.start`), and the resolution of a written place to the machine's
+places at run time (`resolvePlace`, which `Realizes.lean` defines, since a
+realized formation binds what it selects). Whichever of the two parts merges
+second fits them here and only here.
+
+Part L2's rows (`Rows.lean`) take the releases as `Params.release`, whose
+type is the releases `edgeReleasesFor` gives, and `releaseParam` builds that
+parameter from this part's analysis. The roots that leave scope, the first
+of what `edgeReleasesFor` gives, are every binding of the scopes, which the
+rows name themselves from the source. The rows read through a reference
+variable by `derefStep`, a plain reference's one place or a range
+reference's element at a subscript's offset, as `resolvePlace` does, and a
+field step by `Params.step`. What reads a body and its analysis points off
+L2's derivation tree, naming each binding as the rows name its root, neither
+part has written: until it is, the rows run under the provisional
+parameters of `Fixtures/Provisional.lean`, which release nothing.
+-/
+
+namespace Kernel
+
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- The control parameters of an edge that leaves `scopes`, for activation
+`act`: the roots that leave scope, every binding of the scopes in their
+order, and the releases `edgeReleases` derives, each the place of a binding
+live on the edge with the walk of its declared type [STOR-3]. -/
+def edgeReleasesFor (tc : TypeCells Ty) (b : Body Ty) (st : AState Ty) (scopes : List (List String))
+    (act : ActId) : List Root × List (Place × (Owned → List ObjId)) :=
+  (scopes.flatten.map (Root.binding act),
+    (edgeReleases b st scopes).map fun (x, t) => (Place.binding act x, releaseWalk tc t))
+
+/-- Part L2's release parameter from this part's analysis: on an edge from
+point `pt` that leaves the bindings `gone`, the releases `edgeReleasesFor`
+derives [STOR-3]. `edge` gives, for the point and those bindings, the body of
+the point's function, the analysis state at the point and the scopes the
+edge leaves, innermost first, each in declaration order, which is what
+reading a body off the derivation tree gives. -/
+def releaseParam (tc : TypeCells Ty)
+    (edge : SourcePt → List String → Body Ty × AState Ty × List (List String)) :
+    SourcePt → ActId → List String → List (Place × (Owned → List ObjId)) :=
+  fun pt act gone =>
+    let (b, st, scopes) := edge pt gone
+    (edgeReleasesFor tc b st scopes act).2
+
+/-- Install the derived result release at each typed call site [WAIT-3].
+`typesAt` gives the resolved callee's instantiated result types in ordinal
+order. -/
+def Params.withResultTypes (prm : Params) (tc : TypeCells Ty)
+    (typesAt : SourcePt → SourceFn → Option (List Ty)) : Params :=
+  { prm with resultRelease := fun pt callee => (typesAt pt callee).map (resultListWalk tc) }
+
+end Kernel

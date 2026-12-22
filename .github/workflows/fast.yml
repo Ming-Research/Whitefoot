@@ -1,0 +1,872 @@
+# The fast workflow of the wf-agents engine (`ci.fast` of wf-agents.toml):
+# what an agent waits for when it asks the engine to run tests while it
+# writes, and what the engine's check before a merge runs again of the tests
+# the full workflows failed. That check also runs here, beside the full
+# workflows, the checks `[ci.full]` lists in `first_checks` (`static`). This
+# workflow runs only when the engine asks, by hand, and
+# runs only what it is asked for: the Rust tests it is given by name, the
+# gate's correctness groups `static` and `runtime` when it is given them as
+# checks, and the Lean models' check `proof`, the stages proof.yml runs
+# (.github/proof-check.sh). Every other check is the full workflows' (gate.yml,
+# io-hosts.yml, sanitizers.yml, proof.yml, map-sanitizers.yml and
+# design-readiness.yml), which the check before a merge runs once on the commit
+# to merge.
+#
+# A test is named by the name libtest gives it in `cargo test`'s output, the
+# name its JUnit result gives it: its module path and function joined by
+# `::`, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`.
+# One conformance case is named `conformance/<id>`, its id in
+# tests/conformance/manifest.jsonl: the corpus test then walks only the cases
+# named (WHITEFOOT_CONFORMANCE_CASES), after the other tests named, and each
+# is one test of the results. One entry of the verdict ledger is named
+# `ledger/<id>`, its id in tests/conformance/next/ledger/: the ledger test then
+# judges only the entries named (WHITEFOOT_LEDGER_ENTRIES), and each is one
+# test of the results. A test that walks the whole corpus or the whole ledger
+# is not run by this workflow: `fast-state.sh names` refuses it before
+# anything is built, from the list `.github/fast-whole-walks.txt` of main's
+# commit (decision fast-checks-never-run-a-whole-walk), and the results say of
+# the name that it failed, with the part to name instead; the full check runs
+# the whole walk. A `ledger/<id>` is refused for a commit whose ledger test
+# does not read the entries named.
+#
+# The tests run asking libtest for each test's seconds (`-Z unstable-options
+# --report-time`), which .github/junit.py writes as the testcase's time, so
+# that the engine judges a test by its time as it does for every other
+# project. libtest allows the option where RUSTC_BOOTSTRAP is set, which
+# cargo's target runner sets for the process that runs a test binary alone and
+# never for rustc, so older revisions keep their own compiler's settings.
+#
+# The job `tests` builds only the compiler's test programs that hold a named
+# test: the library's tests, the CLI's or the corpus harness, each chosen by
+# the module its tests' names begin with, and the corpus harness for named
+# cases (`fast-state.sh select`). It builds them with the `gate` profile's
+# optimisation and checks and the settings of .github/fast-cargo.toml, which
+# `fast-state.sh cargo-args` gives to every cargo command of the job, and runs
+# in each exactly the tests that have one of
+# the names (`--exact`), ignored ones too, since a test named is a test asked
+# for.
+# Every binary runs to its end (`--no-fail-fast`). A name that no test has
+# runs nothing, and the engine says so, as it reads the results. The tests run
+# under libtest, as the gate runs them, not under a runner of one process per
+# test: the tests share process state as libtest runs them.
+#
+# Each job writes its results as JUnit XML with .github/junit.py, and the last
+# job puts them together, each job's latest made since the job's start in the
+# run's latest attempt, in the artifact `test-results`, which the engine reads: each test with its name,
+# its outcome and what a failed one printed; a test binary that was built and
+# did not run to its result as a testsuite with no testcase and an error; and
+# a step of a job's own that failed beside its tests as a testsuite of the
+# job's name with an error naming the step.
+# The static, runtime and proof jobs put their stage seconds, budgets and runner
+# report beside their JUnit XML, and the job `tests` does so for its build alone:
+# what listing and running the tests take follows the names a request gives, which
+# the engine judges test by test.
+# libtest times each test but cannot stop just one test.
+#
+# The engine gives the run a time for all the tests it names
+# (`budget_seconds`). The tests run in order, the named Rust tests first and
+# the named cases after, until that time is used up; then the test binary
+# running is stopped (TERM to its process group, KILL 10 seconds later) and
+# each named test it had not finished is said as stopped for time, and each
+# not yet started as not run for time (.github/junit.py). libtest cannot stop
+# one test of a binary, so every unfinished test of the binary running then
+# is said as stopped. The building of the tests is not in that time. The time
+# limits of the step that runs them and of the job are the inputs
+# `tests_step_minutes` and `tests_job_minutes`, whose defaults below are the
+# values a run of the engine takes.
+#
+# Each job gets a fresh GitHub machine. Tests and static checks can restore
+# separate builds saved by fast-state.yml on main. The gate builds afresh.
+#
+# GitHub runs a workflow asked for by hand by the file of it on the branch it
+# is asked on. The engine always asks on main and gives the commit to test, so
+# this file as main holds it is what runs. The run's name holds the value only
+# that one request knows (`call`), by which the engine finds the run it asked
+# for.
+name: fast
+
+run-name: fast ${{ inputs.call }} on ${{ inputs.runner }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      batch_manifest:
+        description: Ordered batch and SHA-256 from the engine, with the full tail commit SHA and call
+        type: string
+        required: false
+        default: ''
+      commit:
+        description: The commit to check out and test, pushed to a branch of the repository already
+        required: true
+      call:
+        description: A value only the request that asks for this run knows, which the run's name holds
+        required: true
+      runner:
+        description: The machine name the engine uses to find its run
+        required: false
+        default: 'github'
+      tests:
+        description: >-
+          The tests to run, each name followed by a line break. Empty for none
+        required: false
+        default: ''
+      checks:
+        description: >-
+          The checks to run beside the tests, as a JSON array of the names of their jobs: any of "static",
+          "runtime" and "proof". Empty or [] for none
+        required: false
+        default: '[]'
+      budget_seconds:
+        description: >-
+          The seconds all the named tests may take together, a whole number; empty for no such limit
+        required: false
+        default: ''
+      work:
+        description: Work number for reusing a broad Lean build across fast checks
+        required: false
+        default: ''
+      # The time limits, here and nowhere else. The engine does not send them,
+      # so a run of the engine takes these defaults.
+      tests_step_minutes:
+        description: The minutes the step that runs the named tests may take
+        required: false
+        default: '15'
+      tests_job_minutes:
+        description: The minutes the job `tests` may take, its build included
+        required: false
+        default: '20'
+
+permissions:
+  contents: read
+
+# No concurrency group: every run is asked for on main, and each is a request
+# an agent waits for, which another request must not cancel.
+
+env:
+  WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
+  CARGO_TERM_COLOR: never
+
+jobs:
+  # The tests named, in one job, so that the test binaries are built once.
+  tests:
+    if: ${{ inputs.tests != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ fromJSON(inputs.tests_job_minutes) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+          fetch-depth: ${{ inputs.batch_manifest != '' && '0' || '1' }}
+
+      - name: Verify the batch manifest
+        if: ${{ inputs.batch_manifest != '' }}
+        run: python3 -B .github/lot_manifest.py dispatch-base
+
+      # This workflow's own commit, alone, for the next step: a fetch with no
+      # depth into the commit's checkout would bring all of its history. Then
+      # the LLVM install, in the background while the tests build, and the
+      # Rust toolchain, as the gate sets them up.
+      - name: Set up GitHub's machine
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          rustup component add clippy rustfmt
+          (cd compiler && rustc --version && cargo --version)
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "CARGO_INCREMENTAL=1" >> "$GITHUB_ENV"
+          sudo sysctl -w kernel.core_pattern=core
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+
+      # This workflow's own copy of .github/fast-state.sh, main's (FAST_SCRIPT),
+      # with the cargo settings file it reads beside it, of .github/junit.py
+      # (FAST_JUNIT), which reads the results, and of the list of whole walks
+      # the names are held to (FAST_WHOLE_WALKS): a commit older than a change
+      # to any of them is run, read and held as main has them.
+      - name: Take the workflow's own script
+        run: |
+          git show "$GITHUB_SHA:.github/fast-state.sh" > "$RUNNER_TEMP/fast-state.sh"
+          git show "$GITHUB_SHA:.github/fast-cargo.toml" > "$RUNNER_TEMP/fast-cargo.toml"
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/junit.py"
+          git show "$GITHUB_SHA:.github/fast-whole-walks.txt" > "$RUNNER_TEMP/fast-whole-walks.txt"
+          echo "FAST_SCRIPT=$RUNNER_TEMP/fast-state.sh" >> "$GITHUB_ENV"
+          echo "FAST_JUNIT=$RUNNER_TEMP/junit.py" >> "$GITHUB_ENV"
+          echo "FAST_WHOLE_WALKS=$RUNNER_TEMP/fast-whole-walks.txt" >> "$GITHUB_ENV"
+      # One name a line, or names apart by white space where the input holds no
+      # line break; each trimmed and listed in the log, and sorted by
+      # `fast-state.sh names` from the commit's sources (the files `names`,
+      # `cases`, `ledger`, `named` and `refused` in $RUNNER_TEMP): a name that
+      # is the form of a libtest name, words of letters, digits and `_` joined
+      # by `::`, is given to cargo; `conformance/` and a case's id, of
+      # lowercase letters, digits and `-`, to the corpus test; `ledger/` and an
+      # entry's id to the ledger test; a name on the list of whole walks is
+      # refused with the part to name instead. Any other is no test's name: it
+      # is said, and given to none.
+      - name: Read the names
+        id: names
+        env:
+          TESTS: ${{ inputs.tests }}
+          BUDGET: ${{ inputs.budget_seconds }}
+        run: |
+          set -f
+          if [[ $TESTS == *$'\n'* ]]; then mapfile -t given <<< "$TESTS"; else read -ra given <<< "$TESTS"; fi
+          printf '%s\n' "${given[@]}" > "$RUNNER_TEMP/given"
+          bash "$FAST_SCRIPT" names "$RUNNER_TEMP/given" "$FAST_WHOLE_WALKS" "$RUNNER_TEMP"
+          if [ -s "$RUNNER_TEMP/named" ]; then echo "any=true" >> "$GITHUB_OUTPUT"; else echo "any=false" >> "$GITHUB_OUTPUT"; fi
+          if [ -n "$BUDGET" ] && ! [[ $BUDGET =~ ^[0-9]+$ ]]; then
+            echo "::error::budget_seconds is a whole number of seconds, not $BUDGET"
+            exit 1
+          fi
+          echo "The tests' time: ${BUDGET:-no limit}${BUDGET:+ s}"
+
+      - name: Restore main's test build
+        if: steps.names.outputs.any == 'true' && hashFiles('.github/actions/fast-cache/action.yml') != ''
+        uses: ./.github/actions/fast-cache
+        with:
+          role: tests
+
+      - name: Fetch locked compiler dependencies
+        if: ${{ steps.names.outputs.any == 'true' }}
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+
+      # The build alone is held to a budget: the step below gives run-check.pl the
+      # record, and no other does. A commit whose table has no row for it, older
+      # than the row, names none, and nothing is recorded or judged.
+      - name: Name the time-budget record
+        run: |
+          if grep -q '^fast/test-build[[:space:]]' .github/time-budgets.txt; then
+            echo "BUILD_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+          fi
+
+      # Only the test programs that hold a named test, read from the commit's
+      # sources, one cargo argument a line in `selection`. Built apart from the
+      # run, so that a test binary that does not compile is told from a test
+      # that fails; cargo lists each binary it built (`Executable`), which
+      # .github/junit.py holds the run to.
+      - name: Build the tests
+        id: build
+        if: ${{ steps.names.outputs.any == 'true' }}
+        env:
+          WHITEFOOT_TIME_BUDGET_RECORD: ${{ env.BUILD_BUDGET_RECORD }}
+        run: |
+          set -o pipefail
+          bash "$FAST_SCRIPT" select "$RUNNER_TEMP/names" "$RUNNER_TEMP/cases" "$RUNNER_TEMP/ledger" > "$RUNNER_TEMP/selection"
+          echo "Built for the names: $(tr '\n' ' ' < "$RUNNER_TEMP/selection")"
+          mapfile -t selection < "$RUNNER_TEMP/selection"
+          if [ ${#selection[@]} -eq 0 ]; then
+            echo "No test program holds a named test: nothing is built" | tee "$RUNNER_TEMP/tests.log"
+            exit 0
+          fi
+          mapfile -t cargo_args < <(bash "$FAST_SCRIPT" cargo-args)
+          [ ${#cargo_args[@]} -gt 0 ] || exit 1
+          build=(cargo test --manifest-path compiler/Cargo.toml "${cargo_args[@]}" "${selection[@]}" --no-run --locked --offline)
+          # The unit of the stage's seconds is the programs built, so that the
+          # engine compares a build only with builds of the same programs.
+          echo "unit=$(paste -sd' ' "$RUNNER_TEMP/selection")" >> "$GITHUB_OUTPUT"
+          echo "timed=true" >> "$GITHUB_OUTPUT"
+          perl .github/run-check.pl fast/test-build "${build[@]}" \
+            2>&1 | tee "$RUNNER_TEMP/tests.log"
+
+      # The LLVM install begun in the setup, which the tests' programs need and
+      # their build does not; the job stops here if it failed, and the results
+      # then say that the tests did not run.
+      - name: Wait for the host toolchain
+        if: ${{ steps.names.outputs.any == 'true' }}
+        run: |
+          sh .github/host-toolchain.sh wait
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
+            echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
+            exit 1
+          fi
+
+      # libtest lists the binary that holds each name first, out of the tests'
+      # time, so that a stop for time can say which named tests it stopped. Then
+      # each run has what is left of the time (WHITEFOOT_CHECK_TIMEOUT), and a
+      # run stopped for it ends 124 and leaves its seconds in `budget-out`.
+      - name: Run the named tests
+        id: run
+        if: ${{ steps.names.outputs.any == 'true' }}
+        timeout-minutes: ${{ fromJSON(inputs.tests_step_minutes) }}
+        env:
+          BUDGET: ${{ inputs.budget_seconds }}
+          WHITEFOOT_CHECK_KILL_AFTER: 10
+        run: |
+          set -o pipefail
+          mapfile -t names < "$RUNNER_TEMP/names"
+          mapfile -t cases < "$RUNNER_TEMP/cases"
+          mapfile -t ledger < "$RUNNER_TEMP/ledger"
+          mapfile -t selection < "$RUNNER_TEMP/selection"
+          # A name in no program built runs nothing; the engine says so.
+          if [ ${#selection[@]} -eq 0 ]; then names=(); fi
+          ulimit -c 0
+          # Each test's seconds, with RUSTC_BOOTSTRAP for the test binary alone.
+          runner=(--config "target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']")
+          times=(-Z unstable-options --report-time)
+          mapfile -t cargo_args < <(bash "$FAST_SCRIPT" cargo-args)
+          [ ${#cargo_args[@]} -gt 0 ] || exit 1
+          tests=(cargo test --manifest-path compiler/Cargo.toml "${cargo_args[@]}" --locked --offline "${runner[@]}")
+          : > "$RUNNER_TEMP/list.log"
+          if [ ${#names[@]} -gt 0 ]; then
+            perl .github/run-check.pl fast/list "${tests[@]}" "${selection[@]}" \
+              -- --list --exact --include-ignored "${names[@]}" > "$RUNNER_TEMP/list.log" 2>&1 \
+              || echo "::warning::The tests could not be listed, so a stop for time cannot say which it stopped"
+          fi
+          deadline=
+          if [ -n "$BUDGET" ]; then deadline=$(( $(date +%s) + BUDGET )); fi
+          failed=0
+          # Runs one command in what is left of the time, if any is.
+          timed() {
+            local log=$1; shift
+            if [ -n "$deadline" ]; then
+              local left=$(( deadline - $(date +%s) ))
+              if [ "$left" -le 0 ]; then
+                echo "The tests' $BUDGET s are used up: $*"
+                echo "$BUDGET" > "$RUNNER_TEMP/budget-out"
+                failed=1
+                return
+              fi
+              export WHITEFOOT_CHECK_TIMEOUT=$left
+            fi
+            local status=0
+            perl .github/run-check.pl "$@" 2>&1 | tee -a "$log" || status=$?
+            if [ "$status" -eq 124 ] && [ -n "$deadline" ]; then
+              echo "The tests' $BUDGET s ran out"
+              echo "$BUDGET" > "$RUNNER_TEMP/budget-out"
+            fi
+            [ "$status" -eq 0 ] || failed=1
+          }
+          if [ ${#names[@]} -gt 0 ]; then
+            timed "$RUNNER_TEMP/tests.log" fast/tests "${tests[@]}" "${selection[@]}" \
+              --no-fail-fast -- "${times[@]}" --exact --include-ignored "${names[@]}"
+          fi
+          # The corpus test walks only the cases named and the ledger test judges
+          # only the entries named, in one run of the corpus program.
+          walks=()
+          if [ ${#cases[@]} -gt 0 ]; then
+            export WHITEFOOT_CONFORMANCE_CASES="${cases[*]}"
+            walks+=(conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path)
+          fi
+          if [ ${#ledger[@]} -gt 0 ]; then
+            export WHITEFOOT_LEDGER_ENTRIES="${ledger[*]}"
+            walks+=(conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules)
+          fi
+          if [ ${#walks[@]} -gt 0 ]; then
+            timed "$RUNNER_TEMP/cases.log" fast/cases \
+              "${tests[@]}" --test corpus -- "${times[@]}" --exact --nocapture "${walks[@]}"
+          fi
+          exit "$failed"
+
+      # `timed` says the build stage was started: an empty selection, or a step
+      # that failed before it, left no record to read.
+      - name: Write the stage seconds
+        id: timing
+        if: >-
+          ${{ !cancelled() && env.BUILD_BUDGET_RECORD != '' && steps.build.outputs.timed == 'true' &&
+          (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.build.outcome }}
+          UNIT: ${{ steps.build.outputs.unit }}
+        run: |
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$FAST_JUNIT" stages --when-supported --command tests --job tests --unit="$UNIT" \
+            --out-dir "$RUNNER_TEMP/junit" --record "$BUILD_BUDGET_RECORD" ${required[@]+"${required[@]}"}
+
+      - name: Hold the tests stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$BUILD_BUDGET_RECORD"
+
+      # Where no name was the form of a test's, nothing ran and the file holds
+      # an empty suite: the engine says of each name that no test has it. A name
+      # refused is a failed test of its name that says the part to name instead
+      # (`--refused`); the results are read by main's .github/junit.py.
+      - name: Name the results
+        if: ${{ !cancelled() }}
+        env:
+          ANY: ${{ steps.names.outputs.any }}
+          BUILD: ${{ steps.build.outcome }}
+          RUN: ${{ steps.run.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
+        run: |
+          if [ "$ANY" != true ]; then
+            python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
+              --refused "$RUNNER_TEMP/refused"
+            exit 0
+          fi
+          more=(--named "$RUNNER_TEMP/named" --refused "$RUNNER_TEMP/refused" --listed "$RUNNER_TEMP/list.log")
+          if [ -s "$RUNNER_TEMP/cases" ] || [ -s "$RUNNER_TEMP/ledger" ]; then more+=(--cases-log "$RUNNER_TEMP/cases.log"); fi
+          if [ -s "$RUNNER_TEMP/budget-out" ]; then more+=(--budget-out "$(cat "$RUNNER_TEMP/budget-out")"); fi
+          python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
+            --log "$RUNNER_TEMP/tests.log" --tests-step "Run the named tests" \
+            --step "$BUILD" "Build the tests" --step "$RUN" "Run the named tests" \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the tests stages to their budgets' \
+            "${more[@]}"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-tests
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+
+  # The gate's static group, by name: the repository's checks, the
+  # conformance structure, the performance instrument and the compiler's lint,
+  # as `make check-group GROUP=static` runs them. The job restores main's
+  # incremental build for Clippy. The gate still checks from a clean build.
+  static:
+    if: ${{ contains(fromJSON(inputs.checks || '[]'), 'static') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+          # The design-tree skill's lint, design/skill.
+          submodules: true
+      - name: Set up GitHub's machine
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          rustup show active-toolchain
+          rustup component add clippy rustfmt
+          python3 --version
+          (cd compiler && rustc --version && cargo --version && cargo clippy --version)
+
+      - name: Select the design review base
+        run: |
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            design_review_base=$(python3 -B .github/lot_manifest.py dispatch-base)
+            echo "REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
+          else
+            design_review_base=$(sh .github/merge-base.sh)
+          fi
+          echo "DESIGN_REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
+          git log --oneline -1 "$design_review_base"
+
+      - name: Restore main's lint build
+        if: hashFiles('.github/actions/fast-cache/action.yml') != ''
+        uses: ./.github/actions/fast-cache
+        with:
+          role: static
+
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: static
+        id: stage
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: make check-group GROUP=static
+
+      - name: Write the stage seconds
+        id: timing
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          # Read the result format from the workflow revision; a commit older
+          # than it, whose run-check.pl records no stages, is skipped.
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/workflow-junit.py"
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command static --job static --unit static \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
+
+      - name: Hold the static stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      - name: Name the results
+        if: ${{ !cancelled() }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
+        run: |
+          python3 -B .github/junit.py job --job static --out "$RUNNER_TEMP/junit/static.xml" \
+            --tests-step static --step "$STAGE" static \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the static stages to their budgets'
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-static
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+
+  # The C runtime tests run on a fresh checkout.
+  runtime:
+    if: ${{ contains(fromJSON(inputs.checks || '[]'), 'runtime') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+          fetch-depth: ${{ inputs.batch_manifest != '' && '0' || '1' }}
+
+      - name: Verify the batch manifest
+        if: ${{ inputs.batch_manifest != '' }}
+        run: python3 -B .github/lot_manifest.py dispatch-base
+      - name: Set up GitHub's machine
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
+            echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
+            exit 1
+          fi
+          cc --version
+          sudo sysctl -w kernel.core_pattern=core
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: runtime
+        id: stage
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: make check-group GROUP=runtime
+
+      - name: Write the stage seconds
+        id: timing
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          # Read the result format from the workflow revision; a commit older
+          # than it, whose run-check.pl records no stages, is skipped.
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/workflow-junit.py"
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command runtime --job runtime --unit runtime \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
+
+      - name: Hold the runtime stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      - name: Name the results
+        if: ${{ !cancelled() }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
+        run: |
+          python3 -B .github/junit.py job --job runtime --out "$RUNNER_TEMP/junit/runtime.xml" \
+            --tests-step runtime --step "$STAGE" runtime \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the runtime stages to their budgets'
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-runtime
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+
+  # The Lean models of the specification and their proofs, by name: the six
+  # stages of proof.yml, from .github/proof-check.sh, on the commit named, as
+  # its `proof/` holds them (an earlier commit of a branch may be named to see
+  # what its `proof/` does). The job runs the check's script, as proof.yml
+  # does, as the checked commit holds it, so that a stage a commit adds to the
+  # check is run on that commit; only a commit that holds none, older than the
+  # script, runs main's. When a stage fails, the step ends with a line naming
+  # the failed stages, and the engine keeps the step's whole output, every Lean
+  # error uncut, in its result.
+  proof:
+    if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+          fetch-depth: ${{ inputs.batch_manifest != '' && '0' || '1' }}
+
+      - name: Verify the batch manifest
+        if: ${{ inputs.batch_manifest != '' }}
+        run: python3 -B .github/lot_manifest.py dispatch-base
+
+      - name: Name the Lake cache keys
+        id: lake-keys
+        env:
+          WORK: ${{ inputs.work }}
+          CONFIG: ${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+          SOURCE: ${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+        run: |
+          main_prefix="proof-lake-$RUNNER_OS-${CONFIG:?}-"
+          echo "main_prefix=$main_prefix" >> "$GITHUB_OUTPUT"
+          echo "main_key=$main_prefix${SOURCE:?}" >> "$GITHUB_OUTPUT"
+          if [[ -n $WORK ]]; then
+            [[ $WORK =~ ^[0-9]+$ ]] || { echo 'Expected a numeric work number' >&2; exit 1; }
+            work_prefix="fast-proof-v2-$RUNNER_OS-$CONFIG-w$WORK-"
+            echo "work_prefix=$work_prefix" >> "$GITHUB_OUTPUT"
+            echo "work_key=$work_prefix$SOURCE" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Scripts come from the checked commit when available. The fallback
+      # driver and its cache helpers come from this workflow's commit.
+      - name: Take the check's scripts
+        run: |
+          mkdir "$RUNNER_TEMP/proof-check"
+          for script in proof-check.sh; do
+            if git cat-file -e "HEAD:.github/$script" 2>/dev/null; then
+              git show "HEAD:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
+            else
+              git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+              git show "$GITHUB_SHA:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
+              if [ "$script" = proof-check.sh ]; then
+                for helper in proof-cache.pl proof-cache-modules.lean; do
+                  git show "$GITHUB_SHA:.github/$helper" > "$RUNNER_TEMP/proof-check/$helper"
+                done
+              fi
+            fi
+          done
+          echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"
+
+      # elan installs the release `proof/lean-toolchain` pins, as in proof.yml.
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      # The engine dispatches on main, where both sets of keys are visible.
+      # Try exact main, exact work, newest compatible work, then compatible main.
+      - name: Restore the kept Lake build directory
+        id: lake-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.lake-keys.outputs.main_key }}
+          restore-keys: |
+            ${{ steps.lake-keys.outputs.work_key }}
+            ${{ steps.lake-keys.outputs.work_prefix }}
+            ${{ steps.lake-keys.outputs.main_prefix }}
+
+      - name: Name the kept build directory
+        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+
+      # With no Lake directory to restore, the module timings main's last
+      # passing build kept give the build from nothing its estimate
+      # (.github/proof-check.sh). Only proof.yml on main saves them.
+      - name: Restore the kept module timings
+        if: ${{ steps.lake-cache.outputs.cache-matched-key == '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      # Every stage may take 15 minutes and the build 21, in a job of 24
+      # (research/investigations/test-economy/proof-build-cache.md, "The
+      # build's time limit in the fast check").
+      - name: proof
+        id: stage
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 900
+          WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
+        run: |
+          bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
+          # The driver says in build-class whether the build was cold, wide or
+          # narrow. A commit with an older driver has no such file and is told
+          # by its build stage's label.
+          logs=$RUNNER_TEMP/proof-logs
+          if [ -f "$logs/build-class" ]; then
+            if [ "$(cat "$logs/build-class")" != narrow ] && grep -Eq '^proof-build(-cached|-unestimated)? 0$' "$logs/stages"; then
+              echo 'wide=true' >> "$GITHUB_OUTPUT"
+            fi
+          elif grep -Eq '^proof-build(-cached-wide|-unestimated)? 0$' "$logs/stages"; then
+            echo 'wide=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      # Keep successful cold or broad builds by source, one per exact key.
+      - name: Save this work's Lake build
+        if: >-
+          steps.stage.outcome == 'success' &&
+          steps.stage.outputs.wide == 'true' &&
+          steps.lake-keys.outputs.work_key != '' &&
+          steps.lake-cache.outputs.cache-hit != 'true' &&
+          steps.lake-cache.outputs.cache-matched-key != steps.lake-keys.outputs.work_key
+        uses: actions/cache/save@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.lake-keys.outputs.work_key }}
+
+      # The commit may be older than this workflow: `--when-supported` writes
+      # nothing for one whose run-check.pl records no stages.
+      - name: Write the stage seconds
+        id: timing
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          # Read the result format from the workflow revision.
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/junit.py" > "$PROOF_CHECK/junit.py"
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$PROOF_CHECK/junit.py" stages --when-supported --command proof --job proof --unit proof \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
+
+      - name: Hold the proof stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      - name: Name the results
+        if: ${{ !cancelled() }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
+        run: |
+          python3 -B .github/junit.py job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
+            --tests-step proof --step "$STAGE" proof \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the proof stages to their budgets'
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-proof
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+
+  # The results of every job that ran, in the one artifact the engine reads.
+  # Where no job kept results there is nothing to put together, and the
+  # engine says the run uploaded none.
+  results:
+    needs: [tests, static, runtime, proof]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Listing the run's artifacts needs the read scope.
+    permissions:
+      actions: read
+    steps:
+      # The collection takes a job's artifact only if it was made since the
+      # job's start in the run's latest attempt, and waits for it when the job
+      # succeeded: its report and its upload ran, so its `junit-<job>` is
+      # there. The report of a failed job may not have run (setup failed, or
+      # the job was stopped for time), and its upload ignores an empty
+      # directory, so a failed job's results are taken if they are there and
+      # not waited for.
+      - name: Name the jobs whose results are required
+        if: ${{ !cancelled() }}
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "REQUIRED_JOBS=$(printf '%s' "$NEEDS" | jq -c '[to_entries[] | select(.value.result == "success") | .key]')" >> "$GITHUB_ENV"
+      - name: Collect the latest results of each job
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_SUFFIX: ""
+        run: |
+          # An artifact is its job's result of the run's latest attempt when it
+          # was made at or after that job's start: a job kept from an earlier
+          # attempt keeps its start, and a job run again starts after the
+          # artifact it replaces. The run's list orders artifacts by ID, not by
+          # creation, so of the artifacts that qualify the latest of each name
+          # wins. A job's result that is required and not yet there, or an
+          # artifact that matches no job (the job list can lag), is waited for.
+          # The listings are kept apart from jq, so that a failed listing is
+          # not read as an empty one.
+          missing=$(jq -rn --argjson required "$REQUIRED_JOBS" '$required[]')
+          unmatched=
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            rm -rf "$RUNNER_TEMP/collected"
+            mkdir -p "$RUNNER_TEMP/collected"
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json" ||
+              { echo "The run's artifacts could not be listed after a wait of $delay s."; continue; }
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" > "$RUNNER_TEMP/jobs.json" ||
+              { echo "The run's jobs could not be listed after a wait of $delay s."; continue; }
+            plan=$(jq -rn --slurpfile listing "$RUNNER_TEMP/artifacts.json" --slurpfile jobs "$RUNNER_TEMP/jobs.json" \
+              --argjson required "$REQUIRED_JOBS" --arg suffix "$JOB_SUFFIX" '
+              def artifact:
+                (if ($suffix != "") and endswith($suffix) then .[:-($suffix | length)] else . end)
+                | sub(" \\((?<os>[^()]*)\\)$"; "-" + .os)
+                | "junit-" + .;
+              ($jobs[0] | [.[].jobs[] | {key: (.name | artifact), value: (.started_at // "9999")}] | from_entries) as $started
+              | [$listing[0][].artifacts[] | select(.expired | not) | select(.name | startswith("junit-"))] as $all
+              | ([$all[] | select($started[.name] != null) | select(.created_at >= $started[.name])]
+                 | group_by(.name) | map(max_by(.created_at))) as $latest
+              | ($latest | map(.name)) as $have
+              | ($latest[] | "fresh \(.id)"),
+                ($required[] | select(artifact as $name | $have | any(. == $name) | not) | "missing \(.)"),
+                ($all | map(.name) | unique[] | select($started[.] == null) | "unmatched \(.)")') || continue
+            ids=$(printf '%s\n' "$plan" | sed -n 's/^fresh //p')
+            missing=$(printf '%s\n' "$plan" | sed -n 's/^missing //p')
+            unmatched=$(printf '%s\n' "$plan" | sed -n 's/^unmatched //p')
+            failed=
+            for id in $ids; do
+              { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/junit-$id.zip" &&
+                unzip -q -o "$RUNNER_TEMP/junit-$id.zip" -d "$RUNNER_TEMP/collected"; } ||
+                { echo "Artifact $id could not be fetched yet."; failed=1; }
+            done
+            [ -z "$failed$missing$unmatched" ] && exit 0
+            [ -z "$missing" ] || printf 'Not made since the start of its job after a wait of %s s:\n%s\n' "$delay" "$missing"
+            [ -z "$unmatched" ] || printf 'Matches no job after a wait of %s s:\n%s\n' "$delay" "$unmatched"
+          done
+          printf '%s\n' "$missing" | sed '/^$/d' > "$RUNNER_TEMP/results-missing"
+          [ -z "$missing" ] || echo "::error::No result made since the start of its job for: $(printf '%s\n' "$missing" | paste -sd, -)"
+          [ -z "$unmatched" ] || echo "::error::These artifacts match no job of the run: $(printf '%s\n' "$unmatched" | paste -sd, -)"
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/collected
+          if-no-files-found: ignore
+      # The collection and the upload publish what there is. A successful job
+      # whose results are not in it fails the run here.
+      - name: Fail when the results of a successful job are missing
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -s "$RUNNER_TEMP/results-missing" ]; then
+            echo "::error::The results of these successful jobs are not in test-results: $(paste -sd, "$RUNNER_TEMP/results-missing")"
+            exit 1
+          fi

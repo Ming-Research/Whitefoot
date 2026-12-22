@@ -4,7 +4,9 @@ mod cleanup;
 mod contract_reads;
 mod control;
 mod decision_cell;
+mod draft_acceptance;
 mod effect_repairs;
+mod effect_set;
 mod ensures;
 pub(in crate::semantic::check) mod expressions;
 pub(in crate::semantic) mod floats;
@@ -20,9 +22,13 @@ mod match_diagnostics;
 mod nominal_instances;
 mod nominals;
 mod obligations;
+#[cfg(test)]
+mod permission_shadow;
+mod property_shadow;
 pub(crate) mod publication;
 mod range_clauses;
 mod range_type_invariants;
+mod relation_shadow;
 mod receipts;
 mod references;
 pub(in crate::semantic) mod repairs;
@@ -37,9 +43,16 @@ mod type_invariants;
 mod type_regions;
 mod types;
 mod wait_report_sources;
+mod write_admission;
+
+/// What the draft's acceptance did with each function, for a test.
+#[cfg(test)]
+pub(crate) use draft_acceptance::{Kept as DraftKept, log as draft_decisions};
 
 #[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
+#[cfg(test)]
+pub(super) use nominal_instances::judged as object_judgments;
 pub(crate) use receipts::ProofReceipts;
 pub(crate) use repairs::{
     executable_caller_repair, executable_runner_repair, header_invariant_scope_repair,
@@ -74,6 +87,7 @@ use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
 use super::{CheckStop, CheckedProgram};
 use control::{ControlCounters, ControlScope};
+use effect_set::{EffectPath, EffectSet};
 use generics::{GenericParameter, GenericSubstitution};
 use inventory::InventoryView;
 use references::{ReferenceInfo, ReferenceSelection};
@@ -121,6 +135,7 @@ struct CheckContext<'scope> {
     template_spelling_authority: bool,
     active_postcondition: Option<PostconditionCheckContext>,
     active_result_datums: &'scope [(String, u32, CheckedType)],
+    pending_reads: Option<&'scope spawn::PendingReads>,
 }
 
 /// A lexical checking context paired with the callable being judged.
@@ -467,89 +482,6 @@ impl TypedExpression {
     }
 }
 
-/// One ordinary resolved-place contribution to the enclosing effect row.
-#[derive(Clone, Debug)]
-struct EffectPath {
-    path: super::model::CheckedStatePath,
-    inside_payload: bool,
-}
-
-impl From<super::model::CheckedStatePath> for EffectPath {
-    fn from(path: super::model::CheckedStatePath) -> Self {
-        Self {
-            path,
-            inside_payload: false,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct EffectSet {
-    reads: Vec<super::model::CheckedStatePath>,
-    writes: Vec<super::model::CheckedStatePath>,
-    /// Roots written without a resolved enum payload step (before row truncation).
-    variant_writes: Vec<DeclarationId>,
-    /// [EFF-3] whether the boundary this set describes allocates. It is not
-    /// a row category [EFF-1, STOR-8]; it is the checked-program metadata
-    /// [EFF-3]'s deduplication and reordering licence reads.
-    allocates: bool,
-}
-
-impl EffectSet {
-    const NONE: Self = Self {
-        reads: Vec::new(),
-        writes: Vec::new(),
-        variant_writes: Vec::new(),
-        allocates: false,
-    };
-    fn union(mut self, other: Self) -> Self {
-        for path in other.reads {
-            Self::add_path(&mut self.reads, path.into());
-        }
-        for path in other.writes {
-            Self::add_path(&mut self.writes, path.into());
-        }
-        for root in other.variant_writes {
-            if !self.variant_writes.contains(&root) {
-                self.variant_writes.push(root);
-            }
-        }
-        self.variant_writes.sort_unstable();
-        self.allocates |= other.allocates;
-        self
-    }
-
-    fn add_read(&mut self, path: impl Into<EffectPath>) {
-        let path = path.into();
-        Self::add_path(&mut self.reads, path);
-    }
-
-    fn add_write(&mut self, path: impl Into<EffectPath>) {
-        let path = path.into();
-        self.add_projected_write(path);
-    }
-
-    fn add_projected_write(&mut self, path: EffectPath) {
-        if !path.inside_payload && !self.variant_writes.contains(&path.path.root) {
-            self.variant_writes.push(path.path.root);
-            self.variant_writes.sort_unstable();
-        }
-        Self::add_path(&mut self.writes, path);
-    }
-
-    fn add_path(paths: &mut Vec<super::model::CheckedStatePath>, contribution: EffectPath) {
-        if !paths.contains(&contribution.path) {
-            paths.push(contribution.path);
-            paths.sort_unstable();
-        }
-    }
-
-    /// [EFF-3] records that this boundary allocates.
-    fn add_allocation(&mut self) {
-        self.allocates = true;
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum PreludeType {
     Option(CheckedType),
@@ -603,6 +535,14 @@ struct TypeContext<'unit> {
     element_ids: HashMap<CheckedType, CheckedElement>,
     nominal_nodes: Vec<Option<NodeId>>,
     nominal_states: Vec<u8>,
+    /// The object instances whose [SHARE-1] judgment accepted them once
+    /// nothing it reads of them could change, so it is not made again: a
+    /// shared object's, judged while every nominal its state reaches was
+    /// complete and no postcondition context was active, since the judgment
+    /// reads a type parameter's bound through the context; and a frozen
+    /// object's, judged while every nominal its content reaches was complete,
+    /// since that judgment reads no context.
+    accepted_object_instances: HashSet<NominalId>,
     source_nominal_instances: Vec<Option<(usize, GenericSubstitution)>>,
     box_nominals: HashMap<CheckedType, NominalId>,
     /// The compiler-owned result-list nominal of a `fn_decl` that declares an
@@ -648,6 +588,18 @@ struct TypeContext<'unit> {
     exhibited_rows: HashMap<FunctionId, String>,
     /// Diagnostic replay is entered only after an ordinary EFF-2 rejection.
     effect_repairs: effect_repairs::RepairMode,
+    /// The relations the new formation formed for each function's contract,
+    /// where it forms them: under the draft's rules, or while a test records
+    /// (`relation_shadow`). The new checker's sources read them.
+    contracts: std::sync::Mutex<super::kernel::sources::contracts::ContractTable>,
+    /// Under the draft's rules, what the new checker gave of each function
+    /// its analysis ran for, a copy's its representative's [`crate::RuleSet::Draft`].
+    draft_runs: HashMap<FunctionId, std::sync::Arc<super::analysis_form::DraftRun>>,
+    /// Under the draft's rules, each goal the new checker proved only because
+    /// the state at its point is contradictory [STATE-1], described, in the
+    /// functions it decided, for a test that shows a repair is not dead code.
+    #[cfg(test)]
+    draft_contradictions: std::sync::Mutex<Vec<(FunctionId, String)>>,
 }
 
 /// Scratch of one structural body attempt. Only finite loop summaries survive
@@ -675,7 +627,10 @@ struct BodyChecker {
     /// the function driver clears this scratch state on every retry.
     deferred_loop_reference_uses: Vec<references::DeferredLoopReferenceUse>,
     loop_reference_summaries:
-        HashMap<references::LoopReferenceToken, references::LoopReferenceSummary>,
+        HashMap<references::LoopReferenceToken, references::LoopHolderSummary>,
+    /// [REF-1] the positions the captured values of `loop_reference_summaries`
+    /// are identified by, kept with them across the function's retries.
+    loop_header_positions: super::places::HeaderPositions,
     /// [REF-1, EFF-1] for each loop, the bindings a write reaches its
     /// backedge with where its header depends on them: a reference live at
     /// the header captured an index from the binding, or the binding is a
@@ -796,10 +751,11 @@ pub fn check_semantics(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
 /// analysis would read exactly what a recorded accepted analysis read takes
 /// that analysis's conclusions instead of running it again, and every
 /// function analyzed afresh and accepted is recorded. The judgments are the
-/// same; only the work differs. The checked program keeps no entailment
-/// detail for a reused function, so a caller that reads more than acceptance,
-/// publication, body dispositions and allocation ceilings, such as the
-/// permission table, checks without receipts.
+/// same; only the work differs. A reused function keeps what later stages
+/// read of its analysis: acceptance, publication, body dispositions,
+/// allocation ceilings, the operand intervals the range judgment reads and
+/// the permission evidence the permission table is judged from. So a check
+/// takes receipts whether the overlap lowering is on or off.
 #[must_use]
 pub(crate) fn check_semantics_with_receipts(
     resolved: &ResolvedSyntaxUnit,
@@ -948,7 +904,11 @@ fn check_semantics_attempt(
         );
         let result = checker.check_program(&CheckContext::default());
         let result = checker.analysis.match_diagnostics.finish(result);
-        checker.analysis.finish_musttail_checks(result)
+        let result = checker.analysis.finish_musttail_checks(result);
+        // A test's recording of type properties reads what this attempt
+        // formed, on a stop as on success.
+        types.record_property_types();
+        result
     })
 }
 
@@ -1008,6 +968,16 @@ impl<'unit> DeclarationInventory<'unit> {
             .source_bundle()
             .file(record.origin().coordinate().source())
             .is_some_and(|file| file.prelude().is_some()))
+    }
+    /// The rules the unit is judged under: the active specification's, or
+    /// the draft's shared-state and relation-formation rules beside them
+    /// [`crate::RuleSet`].
+    pub(in crate::semantic::check) fn rule_set(&self) -> crate::RuleSet {
+        self.resolved
+            .syntax()
+            .classified_bundle()
+            .source_bundle()
+            .rule_set()
     }
     /// The symbol base of one source function [MOD-3]: its plain name in the
     /// root module, its module path joined by `.` before the name in every
@@ -1430,6 +1400,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             super::range_judgment::JudgmentScope::Concrete,
             self.types.declarations.resolved,
         );
+        #[cfg(test)]
+        self.record_apart_verdicts(&functions, &ranges);
         if self.reject_entailment {
             let mut rejections = Vec::new();
             let mut rejected = vec![false; baseline_functions.len()];
@@ -1544,20 +1516,14 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             function.range_facts.certified = judged.certified;
         }
         let mut permission = analyze_permission(&functions, &permission_signatures, &ordinary);
+        #[cfg(test)]
+        self.record_permission_verdicts(&functions, &permission);
         prepare_storage_ledger(
             &mut permission,
             &PermissionLedgerSource {
                 tree: &self.types.declarations.tree,
             },
         )?;
-        // [WAIT-2] each started waiting `let` is joined where the table found
-        // its binding's first use; lowering reads the plan from the function.
-        for (function, permissions) in functions.iter_mut().zip(&permission.functions) {
-            function
-                .waiting
-                .context_awaits
-                .clone_from(&permissions.context_awaits);
-        }
         // The ledger is rendered here because only the checker still holds the
         // syntax tree the citations name. It is pure presentation over the
         // table above and reaches no decision.
@@ -1636,6 +1602,13 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             lock_ledger_sources,
             target_ledger_sources: self.types.declarations.target_ledger_sources.borrow().clone(),
             wait_report_sources,
+            #[cfg(test)]
+            draft_contradictions: self
+                .types
+                .draft_contradictions
+                .lock()
+                .map(|mut found| std::mem::take(&mut *found))
+                .unwrap_or_default(),
         })
     }
 
@@ -1888,6 +1861,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                         loop_reference_summaries: std::mem::take(
                             &mut body.loop_reference_summaries,
                         ),
+                        loop_header_positions: std::mem::take(&mut body.loop_header_positions),
                         loop_superseded_bindings: std::mem::take(
                             &mut body.loop_superseded_bindings,
                         ),
@@ -2083,6 +2057,16 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .declarations
                 .tree
                 .children_with(signature.node, Production::Stmt)?
+        };
+        // Resolve WAIT-3 before a proof can fail formation. The statement
+        // that joins a result can be later in the same source block.
+        let pending_reads = self
+            .types
+            .declarations
+            .plan_joins(&statements, &mut self.body.waiting.context_awaits)?;
+        let check_context = &CheckContext {
+            pending_reads: (!pending_reads.is_empty()).then_some(&pending_reads),
+            ..*check_context
         };
         let mut checked = self.check_block(
             FunctionContext {
@@ -2982,20 +2966,21 @@ impl<'unit> TypeContext<'unit> {
             if signature.id.0 as usize != index {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             }
-            let mut callee = EntailmentCallee::from_signature(
+            callees.push(EntailmentCallee::of_signature(
                 signature
                     .parameters
                     .iter()
                     .map(|parameter| (parameter.declaration, parameter.mode, parameter.ty)),
                 &signature.declared_effects.writes,
                 self.exhibited_writes.get(&signature.id).map(Vec::as_slice),
-            );
-            callee.relocation = matches!(signature.name.as_str(), "grow" | "grow_paged")
-                && self.declarations.tree.is_prelude_node(signature.node)?;
-            callees.push(callee);
+                &signature.name,
+                || self.declarations.tree.is_prelude_node(signature.node),
+            )?
+            .with_reads(&signature.declared_effects.reads));
         }
         for (callee, checked) in callees.iter_mut().zip(functions) {
             callee.range_boundary = checked.function.range_facts.has_boundary();
+            callee.range_requirements = !checked.function.range_facts.requirements.is_empty();
         }
         Ok(callees)
     }
@@ -3513,21 +3498,19 @@ impl<'unit> TypeContext<'unit> {
             .tree
             .first_child_with(node, Production::Cvalue)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        if self.declarations.tree.direct_token_indices(value)?.len() == 1
-            && self
-                .declarations
-                .tree
-                .direct_token_with(value, crate::TerminalPredicate::Identifier)?
-                .is_some()
-            && !self
-                .declarations
-                .resolved
-                .lexical_uses_at(value)
-                .any(|usage| usage.role() == crate::LexicalUseRole::ConstValue)
-        {
-            return Ok(false);
-        }
-        Ok(true)
+        Ok(
+            !(self.declarations.tree.direct_token_indices(value)?.len() == 1
+                && self
+                    .declarations
+                    .tree
+                    .direct_token_with(value, crate::TerminalPredicate::Identifier)?
+                    .is_some()
+                && !self
+                    .declarations
+                    .resolved
+                    .lexical_uses_at(value)
+                    .any(|usage| usage.role() == crate::LexicalUseRole::ConstValue)),
+        )
     }
     /// [FN-2, MOD-8] names the call that requested `function` on a rejection
     /// raised while checking it, when `function` is a requested concrete
@@ -3584,6 +3567,32 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(false)
     }
+    /// Keeps what the new checker gave of `function`, or that it gave
+    /// nothing, as for a function settled from a receipt.
+    fn keep_draft_run(&mut self, function: FunctionId, run: Option<super::analysis_form::DraftRun>) {
+        match run {
+            Some(run) => {
+                self.draft_runs.insert(function, std::sync::Arc::new(run));
+            }
+            None => {
+                self.draft_runs.remove(&function);
+            }
+        }
+    }
+
+    /// Gives `copy`, whose analysis is `source`'s, what the new checker gave
+    /// of `source`.
+    fn copy_draft_run(&mut self, copy: FunctionId, source: FunctionId) {
+        match self.draft_runs.get(&source).cloned() {
+            Some(run) => {
+                self.draft_runs.insert(copy, run);
+            }
+            None => {
+                self.draft_runs.remove(&copy);
+            }
+        }
+    }
+
     fn new(declarations: &'unit DeclarationInventory<'unit>) -> Self {
         Self {
             declarations,
@@ -3604,6 +3613,7 @@ impl<'unit> TypeContext<'unit> {
             nominal_templates_by_declaration: Default::default(),
             instance_requests: Default::default(),
             nominal_states: Default::default(),
+            accepted_object_instances: Default::default(),
             prelude_types: Default::default(),
             result_list_nominals: Default::default(),
             nominal_generation: Default::default(),
@@ -3619,6 +3629,10 @@ impl<'unit> TypeContext<'unit> {
             exhibited_writes: Default::default(),
             exhibited_rows: Default::default(),
             effect_repairs: effect_repairs::RepairMode::Ordinary,
+            contracts: Default::default(),
+            draft_runs: Default::default(),
+            #[cfg(test)]
+            draft_contradictions: Default::default(),
             functions_by_declaration: Default::default(),
             nominals_by_declaration: Default::default(),
             signatures: Default::default(),

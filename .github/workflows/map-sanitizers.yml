@@ -6,7 +6,18 @@
 # only. The owner chose to run both on every such change and to merge none
 # that fails them (status board, 2026-10-09). The ordinary builds of the same
 # test run in the gate's runtime group.
+#
+# The wf-agents engine runs this workflow as one of its full workflows
+# (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
+# merge (`commit`) and a value only its request knows (`call`), which the
+# run's name holds. The scope job uses the verified manifest base for a batch
+# dispatch and the merge base with origin/main for an engine dispatch without
+# a manifest. The sanitizers run only when the change touches the paths listed
+# below. The engine run has its own concurrency group and reports each job as
+# JUnit XML in the `test-results` artifact.
 name: map-sanitizers
+
+run-name: ${{ inputs.call && format('map-sanitizers {0} on {1}', inputs.call, inputs.runner) || '' }}
 
 on:
   pull_request:
@@ -20,16 +31,92 @@ on:
       - compiler/Makefile
       - .github/workflows/map-sanitizers.yml
   workflow_dispatch:
+    inputs:
+      batch_manifest:
+        description: Ordered batch and SHA-256 from the engine, with the full tail commit SHA and call
+        type: string
+        required: false
+        default: ''
+      commit:
+        description: The commit to check, for the wf-agents engine; empty for the branch the run is asked on
+        required: false
+        default: ''
+      call:
+        description: A value only the engine's request knows, which the run's name holds; empty otherwise
+        required: false
+        default: ''
+      runner:
+        description: The machine the engine picked for the run, which the run's name holds; this workflow's jobs run on GitHub's machines
+        # An optional input: the engine sends it with `call` and the run's name holds it; a manual dispatch may omit it and gets `github`. The jobs' `runs-on` still names the machine.
+        required: false
+        default: 'github'
 
+permissions:
+  actions: read
+  contents: read
+
+# A run the engine asked for has a group of its own, named by its `call`, and
+# is never cancelled: the engine waits for it.
 concurrency:
-  group: map-sanitizers-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: map-sanitizers-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ !inputs.call }}
+
+env:
+  WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
 
 jobs:
+  # Validate any batch manifest and decide whether the dispatch needs checks.
+  scope:
+    name: Choose whether to check
+    if: ${{ inputs.call || inputs.batch_manifest != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+      lot: ${{ steps.scope.outputs.lot }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose whether to check
+        id: scope
+        run: |
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            lot=$(python3 -B .github/lot_manifest.py receipt map-sanitizers.yml)
+            echo "lot=$lot" >> "$GITHUB_OUTPUT"
+            base=$(python3 -B .github/lot_manifest.py base)
+          else
+            base=$(git merge-base refs/remotes/origin/main HEAD)
+          fi
+          if git diff --quiet "$base" HEAD -- \
+            compiler/src/backend/concurrent_map.c \
+            compiler/src/backend/concurrent_map.h \
+            compiler/src/backend/concurrent_map_layout.h \
+            compiler/src/backend/concurrent_map_test.c \
+            compiler/src/backend/keyed_table.c \
+            compiler/src/backend/completion/bridge.h \
+            compiler/Makefile \
+            .github/workflows/map-sanitizers.yml; then
+            echo "The change from $base touches none of the map's paths."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "The change from $base touches the map's paths."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   sanitizers:
     name: map sanitizers (${{ matrix.os }})
+    needs: scope
+    # Not for a pull request from a branch of a work of the wf-agents engine
+    # (`work-<n>-<tag>`): the engine runs this workflow by hand on the commit
+    # it is about to merge.
+    if: ${{ !cancelled() && (needs.scope.result == 'skipped' || needs.scope.outputs.run == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    outputs:
+      stage-jobs: ${{ strategy.job-total }}
     strategy:
       fail-fast: false
       matrix:
@@ -43,7 +130,7 @@ jobs:
       # than the merge commit a pull request run checks out by default.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
       - name: Set the scratch root
         run: |
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
@@ -58,3 +145,170 @@ jobs:
       - name: Hold every stage to its time budget
         if: always()
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      # Only in a run the engine asked for: the seconds and the budget of each
+      # stage of this job, as the two files of CSV the engine reads beside the
+      # results (.github/junit.py stages), with this runner's machine.csv.
+      # Their unit distinguishes this job's stages. The job `Test results`
+      # puts them in the artifact `test-results`.
+      - name: Write the stage seconds
+        id: stages
+        if: ${{ !cancelled() && inputs.call }}
+        env:
+          UNIT: map sanitizers (${{ matrix.os }})
+        run: |
+          python3 -B .github/junit.py stages --command map-sanitizers --job "$UNIT" --unit "$UNIT" \
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+          echo "artifact=stages-map-sanitizers-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
+        with:
+          name: ${{ steps.stages.outputs.artifact }}
+          path: ${{ runner.temp }}/stages
+          if-no-files-found: error
+
+  # Only in a run the engine asked for: how each other job ended, as JUnit XML
+  # in the artifact `test-results`, which the engine reads.
+  # The job writes the XML itself from the `needs` JSON and fetches nothing
+  # from the repository: a checkout needs github.com, and a runner that cannot
+  # reach it stalls the job to its time limit with no other job failed.
+  results:
+    name: Test results
+    needs: [scope, sanitizers]
+    if: ${{ !cancelled() && inputs.call }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Name the results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          LOT_CHECK: ${{ needs.scope.outputs.lot }}
+        run: |
+          python3 -B - <<'PY'
+          import json, os
+          from xml.sax.saxutils import escape, quoteattr
+          out = ['<?xml version="1.0" encoding="UTF-8"?>', '<testsuites>']
+          for key, value in json.loads(os.environ.get("NEEDS") or "{}").items():
+              result = (value or {}).get("result") or "unknown"
+              failed = result not in ("success", "skipped")
+              out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
+              if failed:
+                  text = f"the job {key} ended in {result}; the run's list of jobs says which step"
+                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+              out.append("  </testsuite>")
+          out.append("</testsuites>")
+          path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
+          os.makedirs(os.path.dirname(path), exist_ok=True)
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.write("\n".join(out) + "\n")
+          batch = os.environ.get("LOT_CHECK")
+          if batch:
+              receipt = json.loads(batch)
+              receipt["attempt"] = int(os.environ["GITHUB_RUN_ATTEMPT"])
+              with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
+                  json.dump(receipt, handle)
+          PY
+      # Check the pairs for successful jobs, even when another job failed.
+      - name: Check the stage files
+        env:
+          STAGE_COMMAND: map-sanitizers
+          MATRIX_RESULT: ${{ needs.sanitizers.result }}
+          MATRIX_SIZE: ${{ needs.sanitizers.outputs.stage-jobs }}
+          MATRIX_JOB_PREFIXES: "map sanitizers ("
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/check-stages.py" <<'PY_CHECK_STAGES'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          command = os.environ["STAGE_COMMAND"]
+          suffix = os.environ.get("STAGE_JOB_SUFFIX", "")
+          expected = {name + suffix for name in json.loads(os.environ.get("GATE_JOBS") or "[]")}
+          matrix = os.environ.get("MATRIX_RESULT")
+          if matrix == "skipped":
+              expected = set()
+          elif matrix:
+              prefixes = tuple(os.environ.get("MATRIX_JOB_PREFIXES", "").split("|"))
+              size = len(expected) or int(os.environ.get("MATRIX_SIZE") or "0")
+              if not size:
+                  raise SystemExit("stage timing collection failed: missing matrix size")
+              if matrix == "success" and not expected:
+                  expected = {path.name for path in directory.glob("*")
+                              if path.is_dir() and path.name.startswith(prefixes)}
+                  if len(expected) != size:
+                      raise SystemExit(f"stage timing collection failed: expected {size} job directories, found {len(expected)}")
+              elif matrix != "success":
+                  # A matrix's needs result cannot identify its successful jobs.
+                  endpoint = f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}/jobs'
+                  try:
+                      pages = json.loads(subprocess.check_output(
+                          ["gh", "api", "--paginate", "--slurp", endpoint + "?filter=latest&per_page=100"],
+                          text=True, timeout=45))
+                  except (subprocess.SubprocessError, ValueError) as error:
+                      raise SystemExit(f"stage timing collection failed: could not list job conclusions: {error}")
+                  jobs = {job["name"]: job["conclusion"] for page in pages for job in page["jobs"]
+                          if (job["name"] in expected if expected else job["name"].startswith(prefixes))}
+                  if len(jobs) != size or any(not result for result in jobs.values()):
+                      raise SystemExit("stage timing collection failed: matrix job conclusions are incomplete")
+                  expected = {name for name, result in jobs.items() if result == "success"}
+          missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
+                     if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          if missing:
+              raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
+          PY_CHECK_STAGES
+          # A stage file is its job's result of the run's latest attempt when
+          # its artifact was made at or after that job's start: a job kept from
+          # an earlier attempt keeps its start, and a job run again starts after
+          # the artifact it replaces. An artifact holds a directory named by its
+          # job, and the run's list of jobs gives the start of the job of that
+          # name. The run's list of artifacts orders them by ID, not by creation,
+          # so they are read by creation time and a later directory replaces an
+          # earlier one. The listings are kept apart from jq, so that a failed
+          # listing is not read as an empty one.
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            mkdir -p "$RUNNER_TEMP/junit"
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/stage-artifacts.json" ||
+              { echo "The run's artifacts could not be listed after a wait of $delay s."; continue; }
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" > "$RUNNER_TEMP/stage-jobs.json" ||
+              { echo "The run's jobs could not be listed after a wait of $delay s."; continue; }
+            jq '[.[].jobs[] | {key: .name, value: (.started_at // "9999")}] | from_entries' "$RUNNER_TEMP/stage-jobs.json" > "$RUNNER_TEMP/stage-starts.json" || continue
+            jq -r '[.[].artifacts[] | select(.expired | not) | select(.name | startswith("stages-"))] | sort_by(.created_at)[] | "\(.id) \(.created_at)"' \
+              "$RUNNER_TEMP/stage-artifacts.json" > "$RUNNER_TEMP/stage-ids.txt" || continue
+            while read -r id created; do
+              rm -rf "$RUNNER_TEMP/stages-$id"
+              mkdir -p "$RUNNER_TEMP/stages-$id"
+              { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/stages-$id.zip" &&
+                unzip -q -o "$RUNNER_TEMP/stages-$id.zip" -d "$RUNNER_TEMP/stages-$id"; } ||
+                { echo "Artifact $id could not be fetched yet."; continue; }
+              for source in "$RUNNER_TEMP/stages-$id"/*/; do
+                [ -d "$source" ] || continue
+                job=$(basename "$source")
+                if jq -e --arg job "$job" --arg created "$created" '.[$job] != null and $created >= .[$job]' "$RUNNER_TEMP/stage-starts.json" > /dev/null; then
+                  mkdir -p "$RUNNER_TEMP/junit/$job"
+                  cp -R "$source." "$RUNNER_TEMP/junit/$job/"
+                else
+                  echo "Artifact $id holds $job, which was not made since the start of that job."
+                fi
+              done
+            done < "$RUNNER_TEMP/stage-ids.txt"
+            python3 -B "$RUNNER_TEMP/check-stages.py" && exit 0
+            echo "The stage files are incomplete after a wait of $delay s."
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.batch_manifest != '' }}
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json
+          if-no-files-found: error

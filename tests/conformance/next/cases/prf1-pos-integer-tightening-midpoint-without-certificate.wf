@@ -1,0 +1,24 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn probe(table: &Slots<u8, 4>, lo: u64, hi: u64) -> found: u8 reads(table) contract {
+  define spare = table^.len;
+  requires lo < hi;
+  requires hi <= spare;
+} {
+  doc "The program of prf1-pos-integer-tightening-midpoint with its redundant certificate deleted: the division row for the constant divisor 2 states 2 * half <= span [OP-17], so with lo < hi and mid = lo + half the basis derives mid < hi [DER-3], which with hi <= spare discharges the subscript below [OP-4].";
+  let span = hi - lo;
+  let half = span / 2_u64;
+  let mid = lo + half;
+  invariant inside: mid < hi;
+  let byte = table^[mid];
+  return byte;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "A four-slot window is filled from a full array, so its length is exactly four at the call.";
+  let values = array_filled::<u8, 4>(value: 0_u8);
+  let table = slots_from_array::<u8, 4>(values: values);
+  let found = probe(table: &table, lo: 0_u64, hi: 4_u64);
+  return exit_status(code: found);
+}

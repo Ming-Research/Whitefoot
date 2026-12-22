@@ -8,9 +8,8 @@
 
 use crate::ir::*;
 use crate::semantic::{
-    CheckedBooleanOperation, CheckedConversionMode, CheckedElement, CheckedEnumType,
-    CheckedFloatOperation, CheckedIntegerOperation, CheckedNumericType,
-    CheckedTargetDomainObligation, CheckedType,
+    CheckedBooleanOperation, CheckedConversionMode, CheckedElement, CheckedFloatOperation,
+    CheckedIntegerOperation, CheckedTargetDomainObligation, CheckedType,
 };
 
 mod operands;
@@ -121,31 +120,6 @@ fn lower_type(erasure: TypeLowering<'_>, value: CheckedType) -> Result<IrType, L
                 })
                 .transpose()?,
         },
-    })
-}
-
-const fn lower_numeric_type(value: CheckedNumericType) -> Result<IrType, LoweringFailure> {
-    Ok(match value {
-        CheckedNumericType::Integer(integer) => IrType::Integer {
-            width: integer.width(),
-            signed: integer.signed(),
-        },
-        CheckedNumericType::Float(float) => IrType::Float {
-            width: float.width(),
-        },
-        CheckedNumericType::GenericInteger(_) | CheckedNumericType::GenericFloat(_) => {
-            return Err(LoweringFailure::InvalidCheckedProgram);
-        }
-    })
-}
-
-fn lower_enum_type(
-    erasure: TypeLowering<'_>,
-    value: CheckedEnumType,
-) -> Result<IrEnumType, LoweringFailure> {
-    Ok(match value {
-        CheckedEnumType::Bool => IrEnumType::Bool,
-        CheckedEnumType::Nominal(id) => IrEnumType::Nominal(erased_nominal(erasure, id)?),
     })
 }
 
@@ -343,6 +317,20 @@ pub enum LoweringFailure {
     /// module that names a symbol nothing defines. It is never a source
     /// verdict, so the driver reports it as the unsupported capability it is.
     UnimplementedPreludeRow(&'static str),
+    /// Capability stop: a map placed where the draft's rules form it as an
+    /// ordinary value ([`crate::RuleSet::Draft`]), named by its shape. This
+    /// lowering builds a map only as a shared object's whole state and a
+    /// reference's referent, the places the active rules admit [TYPE-9].
+    MapValue(&'static str),
+    /// A rewrite step stopped on a physical function for a reason of its
+    /// own: a construct the rewrites do not handle, which is a capability
+    /// stop, or a defect of the compiler. Never a source verdict.
+    Rewrite {
+        /// The physical function's position in the program.
+        function: u32,
+        /// Why the step stopped.
+        stop: RewriteStop,
+    },
 }
 
 impl From<crate::target::TargetLayoutFailure> for LoweringFailure {
@@ -423,13 +411,20 @@ pub(crate) const COMPILER_OWNED_PRELUDE_ROWS: [&str; 46] = [
 ];
 
 mod builder;
+mod rewrite;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use builder::layout_ceiling;
 #[cfg(test)]
 pub(crate) use builder::lower_checked;
+pub(crate) use builder::lower_source_argument;
 pub(crate) use builder::lower_checked_from;
+pub(crate) use rewrite::RewriteStop;
+#[cfg(test)]
+pub(crate) use rewrite::RewriteFailure;
+#[cfg(test)]
+pub(crate) use rewrite::{WaitSite, WaitSiteKind, wait_sites};
 #[cfg(test)]
 pub(crate) use builder::lower_checked_with_layout;

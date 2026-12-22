@@ -1,0 +1,367 @@
+import Whitefoot.ReadyArrivals
+import Whitefoot.Realizes
+import Whitefoot.StateProof.Basics
+
+/-!
+# Chapter 7's questions answered by the state (OWN-7, OP-4, part L8)
+
+Chapter 7's judgments ask, at a node of a function, the questions of OWN-7
+(`Query`): that two captured values are distinct, that one is below or at
+most another, and that a captured value is below or at most a base's `len`.
+Part L4 takes the answers as a parameter, `pr`. This file gives them from
+part L8's states: a question at a node becomes an obligation over the names
+the node's state reads (`Query.toObligation`), and the one derivation
+answers it in that state (`prOfStates`), as it answers every other
+obligation at the point [OWN-7, OP-4, DER-1].
+
+`ProvesHoldsOfCover` says that these answers are true where part L4 needs
+them (`ProvesHolds`): where the derivation is sound, and each running frame
+is an arrival the state at its node covers, in whose frame each question's
+obligation holds only where the question does (`QueryAgrees`). A state that
+covers an arrival describes the arrival's frame (`ArrivalAt.models_of_covers`),
+so a sound derivation's yes holds there.
+
+The translation reads a captured symbol through its binding only at
+the occurrence forming it in the node's first event. Earlier captures
+need their formation values, which `Body.syms` alone cannot recover.
+Later events need the intervening acts. These cases, header identities,
+symbols without a binding, variants and field steps have no translation.
+Part L6 answers `apart` through `rowApart`.
+-/
+
+namespace Kernel
+
+namespace State
+
+variable {σ : StateSetting}
+
+/-- The source name a state binds to a root: a name `names` gives that root
+which no later name of the same spelling rebinds. -/
+def sourceNameOf (st : State σ) (r : String) : Option String :=
+  (st.names.find? fun e => e.2 == r && st.names.lookup e.1 == some r).map (·.1)
+
+/-- The type of a root at a state: its current version's. -/
+def rootTyOf (st : State σ) (r : String) : Option σ.Ty :=
+  (st.rootVer r).bind st.tyOf
+
+end State
+
+namespace ArrivalAt
+
+variable {σ : StateSetting}
+
+/-- What a source name reads at an arrival, as a relation's root: the place
+the arrival gives the name's root, what the arrival's store holds there, and
+the type of the root's version in the state. -/
+def rootEntry (a : ArrivalAt σ) (st : State σ) (n : String) : Option (RootEntry σ.toRelSetting) :=
+  match st.names.lookup n with
+  | none => none
+  | some r =>
+    match st.rootVer r, a.place r with
+    | some ver, some p =>
+      match a.store.get? p, st.tyOf ver with
+      | some h, some ty => some { name := n, root := p.root, held := h, ty }
+      | _, _ => none
+    | _, _ => none
+
+/-- The frame an obligation at an arrival is read in, over the state's
+source names [REL-3]: the arrival's stores and history, and each name the
+state binds with what its root holds at the arrival. -/
+def frameOf (a : ArrivalAt σ) (st : State σ) : RelFrame σ.toRelSetting :=
+  { entry := a.entry, now := a.store, history := a.history,
+    roots := st.names.filterMap fun x => a.rootEntry st x.1 }
+
+/-- For every source name, the actual store agrees with the corresponding
+point-frame entry. STATE-6's private roots are never source names. -/
+theorem rootEntry_eq_pointEntry {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    (h : CoversUnder σ st a v) (x : String) :
+    a.rootEntry st x = pointEntry σ st v x := by
+  cases hn : st.names.lookup x with
+  | none => simp [rootEntry, pointEntry, hn]
+  | some r =>
+    cases hr : st.roots.lookup r with
+    | none => simp [rootEntry, pointEntry, State.rootVer, hn, hr]
+    | some ver =>
+      obtain ⟨p, hp, ha⟩ := h.2.2.2.1 (r, ver) (StateProof.mem_of_lookup _ hr)
+      change a.place r = some p at hp
+      change RootAgreement st (evalAll σ v st) a.entry a.store r ver p at ha
+      simp only [RootAgreement, StateProof.formal?_of_name hn] at ha
+      simp [rootEntry, pointEntry, State.rootVer, hn, hr, h.2.1, hp, ha.1]
+      cases contentIn (evalAll σ v st) ver <;> cases st.tyOf ver <;> rfl
+
+/-- A state that covers an arrival describes its actual named frame by
+L8's point-frame theorem [STATE-1]. -/
+theorem models_of_covers {st : State σ} {a : ArrivalAt σ} (h : Covers σ st a) :
+    Models σ st (a.frameOf st) := by
+  obtain ⟨v, hv⟩ := h
+  have eq : a.frameOf st = pointFrame σ st v a := by
+    simp only [frameOf, pointFrame, rootEntry_eq_pointEntry hv]
+  rw [eq]
+  exact ⟨v, StateProof.coversUnder_models hv⟩
+
+end ArrivalAt
+
+variable {σ : StateSetting} {T : Type}
+
+/-- The offsets and endpoints evaluated by the written operands [REF-1].
+The substituted writes of a call are effects, so only its arguments and
+an update's target can form fresh captures. A range formation carries
+its two endpoints separately from its base. -/
+def Ev.capturesSymbol (e : Ev T) (i : Sym) : Bool :=
+  let written := match e with
+    | .call f args _ dst tail => Ev.call f args [] dst tail
+    | .update p f args _ => Ev.update p f args []
+    | _ => e
+  (written.places.any fun p => p.steps.any fun s => s.syms.contains i) ||
+    match e with
+    | .formRange _ _ lo hi => i == lo || i == hi
+    | _ => false
+
+/-- A node's entering state can name the binding read by a formation at
+its first event. A retained reference keeps its old symbol even after
+that binding is written [REF-1, OWN-7]. -/
+def symTerm (b : Body T) (j : Nat) (st : State σ) (i : Sym) : Option Term := do
+  let .at _ := i | none
+  let node ← b.nodes[j]?
+  let e ← node.evs.head?
+  guard (e.capturesSymbol i)
+  let x ← b.syms.lookup i
+  return .name (← st.sourceNameOf x)
+
+/-- The term of a resolved place's root at a state, with its type: a
+binding's source name, and a reference parameter's referent, read through
+the parameter while the parameter's root is at its entry version, so that
+it holds the reference it was passed [OWN-7, REF-1]. -/
+def rootTerm (st : State σ) : SRoot → Option (Term × σ.Ty)
+  | .binding x =>
+    match st.sourceNameOf x, st.rootTyOf x with
+    | some n, some ty => some (Term.name n, ty)
+    | _, _ => none
+  | .refParam x =>
+    match st.sourceNameOf x, st.rootTyOf x with
+    | some n, some ty =>
+      if st.rootVer x == some (entryVerName x) then (σ.referent ty).map fun rty => (Term.deref (Term.name n), rty)
+      else none
+    | _, _ => none
+  | _ => none
+
+/-- Each subscript below a base selects its element at the captured offset
+[OP-4]. A descriptor step names the type's measure [WIN-1, TYPE-12]. -/
+def stepsTerm (b : Body T) (j : Nat) (st : State σ) : Term × σ.Ty → List (StepR T) → Option (Term × σ.Ty)
+  | acc, [] => some acc
+  | (t, ty), .index _ i :: rest =>
+    match symTerm b j st i, σ.element ty with
+    | some it, some ety => stepsTerm b j st (Term.index t it, ety) rest
+    | _, _ => none
+  | (t, ty), .measure k :: rest =>
+    let m := if k == Layout.len then "len" else if k == Layout.cap then "cap" else "head"
+    if k ≤ Layout.head && σ.hasMeasure ty m then stepsTerm b j st (.measure t m, σ.int 64 false) rest
+    else none
+  | _, _ :: _ => none
+
+/-- The term of a place at a state, with its type. In addition to resolved
+paths, `boundedIn` asks about the written place including its initial
+referent step [REF-1, OP-4]. -/
+def placeTerm (b : Body T) (j : Nat) (st : State σ) (p : RPlace T) : Option (Term × σ.Ty) :=
+  (rootTerm st p.root).bind fun (t, ty) =>
+    match p.root, p.steps with
+    | .binding x, .deref :: rest =>
+      if b.isRef x then (σ.referent ty).bind fun rt => stepsTerm b j st (.deref t, rt) rest
+      else none
+    | _, _ => stepsTerm b j st (t, ty) p.steps
+
+/-- The name `fixedLen` reads a type's `len` under, which no source name
+spells. -/
+def lenProbe : String := "%len"
+
+/-- The `len` every value of a type has, where the type's Measures cell
+states that `len` equals one literal [TYPE-12]. The cell's facts hold of
+every value of the type (`StateLaws.measures`), and this one names no value,
+so the length it fixes does not depend on the value; no value is passed to
+read it. -/
+def fixedLen (σ : StateSetting) (ty : σ.Ty) (base : Term) : Option Term :=
+  (σ.measureFacts ty "len" base (.name lenProbe)).findSome? fun
+    | .cmp .eq (.name y) (.lit bits signed z) => if y == lenProbe then some (.lit bits signed z) else none
+    | _ => none
+
+/-- The `len` of a base of a type [WIN-1]: the literal its type fixes
+(`fixedLen`), and otherwise the base's measure. -/
+def lenTerm (σ : StateSetting) (ty : σ.Ty) (base : Term) : Term :=
+  (fixedLen σ ty base).getD (.measure base "len")
+
+/-- The obligation that two terms compare. -/
+def cmpObligation (op : Cmp) : Option Term → Option Term → Option Obligation
+  | some a, some c => some (.entails [] (.rel (.cmp op a c)))
+  | _, _ => none
+
+/-- The obligation that a term compares with a base's `len`. -/
+def lenObligation (σ : StateSetting) (op : Cmp) : Option Term → Option (Term × σ.Ty) → Option Obligation
+  | some a, some (t, ty) => some (.entails [] (.rel (.cmp op a (lenTerm σ ty t))))
+  | _, _ => none
+
+/-- The obligation that a page index is below a window's initialized page
+count: the measure of the type's Measures cell that `Kernel.pageCount` gives
+[OP-4, TYPE-12]. A type without that measure owes nothing here. -/
+def pageCountObligation (σ : StateSetting) : Option Term → Option (Term × σ.Ty) → Option Obligation
+  | some a, some (t, ty) =>
+    if σ.hasMeasure ty MeasureCell.pageCount.name then
+      some (.entails [] (.rel (.cmp .lt a (.measure t MeasureCell.pageCount.name))))
+    else none
+  | _, _ => none
+
+-- spec OWN-7 18ea38e63dd9d22d
+-- spec OP-4 1c0cac0e07344a56
+/-- The obligation a question of chapter 7's judgments is at a node, over
+the names its state reads: two captured values distinct [OWN-7], one below
+or at most another, and a subscript's offset below its base's `len`, or a
+range's end at most it, or a page's index below the base's initialized page
+count [OP-4, REF-4]. Only a value-independent equality in
+the type's Measures cell makes `len` a literal. `fixedLen` passes a fresh term
+for the result, with no sample `Owned` value. Otherwise the comparison reads
+the measure of the actual base. A variant question and `apart` have no
+obligation here. Part L6's `rowApart` answers the latter. -/
+def Query.toObligation (b : Body T) (j : Nat) (st : State σ) : Query T → Option Obligation
+  | .ne x y => cmpObligation .ne (symTerm b j st x) (symTerm b j st y)
+  | .lt x y => cmpObligation .lt (symTerm b j st x) (symTerm b j st y)
+  | .le x y => cmpObligation .le (symTerm b j st x) (symTerm b j st y)
+  | .ltLen i p => lenObligation σ .lt (symTerm b j st i) (placeTerm b j st p)
+  | .leLen i p => lenObligation σ .le (symTerm b j st i) (placeTerm b j st p)
+  | .ltPageCount _ i p => pageCountObligation σ (symTerm b j st i) (placeTerm b j st p)
+  | .variant .. => none
+  | .apart .. => none
+
+-- spec OWN-7 18ea38e63dd9d22d
+-- spec OP-4 072ad8df9353bf66
+/-- The answers part L8 gives chapter 7's questions: at node `j` of function
+`fn`, whose state `stAt` gives, a question is answered yes exactly where its
+obligation is derived there by the one derivation [DER-1]; a question with
+no obligation, at a node with no state or of no function, is answered no. -/
+def prOfStates (derives : State σ → Obligation → Bool) (prog : OwnProgram T)
+    (stAt : Nat → Nat → Option (State σ)) (fn j : Nat) (q : Query T) : Bool :=
+  match stAt fn j, prog[fn]? with
+  | some st, some b =>
+    match q.toObligation b j st with
+    | some o => derives st o
+    | none => false
+  | _, _ => false
+
+/-- How to read STATE-1 arrivals for a code. Hidden source bindings can
+have different machine names. The history and join inputs belong to the
+execution, and a referent root is at the place its reference names. -/
+structure ArrivalReading (σ : StateSetting) (P : Type) where
+  history : Array Event → σ.History
+  joinOf : P → Option String
+  preds : P → List P
+  referent : String → Option String
+  binding : String → String
+
+/-- Read the current activation from the records made on reaching this
+machine [STATE-1]. Require the record before using `arrivalRead`, whose
+default for an absent activation would otherwise use the current store. -/
+def ArrivalReading.readAt {P : Type} [BEq P] (r : ArrivalReading σ P)
+    (w : ArrivalState P) (s : StrandId) (f : Frame P) (m : Machine P) : Option (ArrivalAt σ) := do
+  let record ← w.get s f.act
+  guard (record.last == f.point)
+  let a := arrivalRead σ r.history r.referent (some w) s f m
+  return { a with place := fun x => a.place (r.binding x) }
+
+/-- The state and arrival at the end of this particular execution prefix
+[STATE-1]. Its last index in start order equals the number of preceding
+machines. -/
+def ArrivalReading.aligned {P : Type} [BEq P] (r : ArrivalReading σ P)
+    (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
+    (m : Machine P) (s : StrandId) (f : Frame P) (prior : List (Machine P)) :
+    Option (Nat × Nat × State σ × ArrivalAt σ) := do
+  let (fn, j) ← nodeOf f.point
+  let st ← stAt fn j
+  let records := arrivalRecords r.joinOf r.preds (fromStart (m :: prior))
+  let w ← records[prior.length]?
+  let a ← r.readAt w s f m
+  return (fn, j, st, a)
+
+/-- Every running frame must have a recorded prefix. This connects
+`RunningFrame` (whose `Reaches` takes every source's steps) to `Execution`
+(the same steps, listed), which `execution_of_reaches` gives. Every such
+prefix must have a state and a record for the current activation, covered
+even at nodes with no questions [STATE-1]. -/
+def RunningCovered {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
+    (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ)) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (strand : Strand P) (f : Frame P),
+    RunningFrame c env m s strand f →
+    (∃ prior, Execution c env (m :: prior)) ∧
+    ∀ prior, Execution c env (m :: prior) →
+      match r.aligned nodeOf stAt m s f prior with
+      | some (_, _, st, a) => Covers σ st a
+      | none => False
+
+/-- Check the claim on each aligned occurrence. `RunningCovered` supplies
+the prefix and successful lookup required to apply it [STATE-1]. -/
+def AtRunningArrivals {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
+    (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
+    (claim : Machine P → Frame P → Nat → Nat → State σ → ArrivalAt σ → Prop) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (strand : Strand P) (f : Frame P),
+    RunningFrame c env m s strand f →
+    ∀ prior, Execution c env (m :: prior) →
+    ∀ fn j st a, r.aligned nodeOf stAt m s f prior = some (fn, j, st, a) → claim m f fn j st a
+
+/-- Soundness for the obligations supporting affirmative answers in the
+named frames of the run [DER-1]. Specializing
+`DerivationSound σ.toRelSetting (stateDerivation σ derives)` to each such
+state, obligation and frame implies this premise. A particular walk can
+instead establish the obligation there directly. -/
+def LocalDerivationSound {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
+    (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
+    (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool) (derives : State σ → Obligation → Bool) : Prop :=
+  AtRunningArrivals r c env nodeOf stAt fun _ _ fn j st a =>
+    ∀ (b : Body T) (q : Query T) (o : Obligation),
+      prog[fn]? = some b → pr fn j q = true → q.toObligation b j st = some o →
+      derives st o = true → Models σ st (a.frameOf st) →
+        ObligationHolds σ.toRelSetting (a.frameOf st) o
+
+/-- Translation preserves truth from this very arrival's named frame to
+the ownership question in its machine store [OWN-7, OP-4]. -/
+def QueryAgrees {C P : Type} [Code C P] [BEq P] [DecidableEq T] (r : ArrivalReading σ P)
+    (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
+    (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool) (tc : TypeCells T)
+    (val : Machine P → Frame P → Valuation) : Prop :=
+  AtRunningArrivals r c env nodeOf stAt fun m f fn j st a =>
+    ∀ (b : Body T) (q : Query T) (o : Obligation),
+      prog[fn]? = some b → pr fn j q = true → q.toObligation b j st = some o →
+      ObligationHolds σ.toRelSetting (a.frameOf st) o → q.holds tc (val m f) m.store f.act = true
+
+/-- Every affirmative answer of `pr` must come from the translated state
+derivation. Coverage gives the named model by `ArrivalAt.models_of_covers`,
+local soundness gives the obligation and agreement gives the machine
+answer [STATE-1, OWN-7]. This also applies to `prOfStates` itself. -/
+def ProvesHoldsOfCover : Prop :=
+  ∀ (C P T : Type) [Code C P] [BEq P] [DecidableEq T] (σ : StateSetting) (r : ArrivalReading σ P)
+    (c : C) (env : Env) (tc : TypeCells T) (prog : OwnProgram T) (derives : State σ → Obligation → Bool)
+    (stAt : Nat → Nat → Option (State σ)) (nodeOf : P → Option (Nat × Nat))
+    (val : Machine P → Frame P → Valuation) (pr : Nat → Nat → Query T → Bool),
+    (∀ fn j q, pr fn j q = true → prOfStates derives prog stAt fn j q = true) →
+    RunningCovered r c env nodeOf stAt →
+    LocalDerivationSound r c env nodeOf stAt prog pr derives →
+    QueryAgrees r c env nodeOf stAt prog pr tc val →
+    ProvesHolds c env tc pr nodeOf val
+
+/-- Whether an obligation holds in a frame, decided as `decideStated` decides
+what it states. -/
+def Obligation.decideIn (σ : RelSetting) (f : RelFrame σ) : Obligation → Bool
+  | .defined _ _ t => t.definedIn σ f
+  | .scopedDefined _ _ bs t => decideDefinedFrom σ t f bs
+  | .holds _ _ s _ => decideStated σ f s
+  | .routed _ _ s => decideStated σ f s
+  | .entails ps g => !(ps.all (decideStated σ f)) || decideStated σ f g
+
+/-- Whether, at an arrival with a machine's store, the obligation of each
+listed question exists and holds in the arrival's frame exactly where the
+question holds in the store: both directions of `QueryAgrees`'s
+implication, for one frame, decided. -/
+def queryAgreesAt [DecidableEq T] (tc : TypeCells T) (b : Body T) (j : Nat) (st : State σ) (a : ArrivalAt σ)
+    (val : Valuation) (store : Store) (act : ActId) (qs : List (Query T)) : Bool :=
+  qs.all fun q =>
+    match q.toObligation b j st with
+    | some o => o.decideIn σ.toRelSetting (a.frameOf st) == q.holds tc val store act
+    | none => false
+
+end Kernel

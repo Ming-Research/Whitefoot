@@ -1,0 +1,411 @@
+import Whitefoot.Contract
+import Whitefoot.TypeCells
+
+/-!
+# What the state is made of, and what it reads from other chapters (part L8)
+
+Chapter 11's state maps each root to a version and holds facts about values,
+each value and version a node the state names. This file gives the nodes'
+forms, which no other chapter reads, and `StateSetting`: what the state reads
+from other chapters beyond what the relation language reads (`RelSetting`,
+part L7). Each field names the rule that states it and the part of the model
+that defines it. Until a setting is built from those parts' definitions,
+every statement of part L8 quantifies over all settings, and a fixture gives
+a setting of its own; `research/investigations/spec-redesign/LEAN-L8.md`
+names the part that fills each field.
+-/
+
+namespace Kernel
+
+/-- A literal of a condition over the branches taken: the join `join` took
+its input `input` [STATE-4]. -/
+structure Took where
+  join : String
+  input : Nat
+  deriving DecidableEq, Repr
+
+/-- A condition over the branches taken: every literal holds. The empty
+condition always holds. -/
+abbrev Cond := List Took
+
+/-- A step of a symbolic path: a field, a payload field of a variant, or a
+subscript by a value the state names. In a place a step may write
+[STATE-5], a subscript stands for any of its values. -/
+inductive SStep where
+  | field (f : String)
+  | payload (v f : String)
+  | index (i : String)
+  deriving DecidableEq, Repr
+
+/-- A symbolic path: the steps from a root. -/
+abbrev SPath := List SStep
+
+/-- Delimiters in a version or operand belong to that component. A
+payload step also has to be distinct from two successive field steps. -/
+def readComponent (x : String) : String :=
+  String.ofList (x.toList.flatMap fun
+    | '~' => ['~', '0']
+    | '.' => ['~', '1']
+    | '@' => ['~', '2']
+    | '[' => ['~', '3']
+    | ']' => ['~', '4']
+    | c => [c])
+
+def SStep.key : SStep → String
+  | .field f => "." ++ readComponent f
+  | .payload v f => "@" ++ readComponent v ++ "." ++ readComponent f
+  | .index i => "[" ++ readComponent i ++ "]"
+
+/-- The text of a path. -/
+def SPath.key (p : SPath) : String := String.join (p.map SStep.key)
+
+def versionReadName (ver : String) (p : SPath) : String :=
+  "v " ++ readComponent ver ++ SPath.key p
+
+/-- Resolve subscript aliases when the step takes its operands.
+The stored path then refers directly to the older value nodes. -/
+def SPath.canonical (p : SPath) (f : String → String) : SPath :=
+  p.map fun s => match s with
+    | .index i => .index (f i)
+    | other => other
+
+/-- The values a path's subscripts read, in order. -/
+def SPath.subscripts (p : SPath) : List String :=
+  p.filterMap fun s =>
+    match s with
+    | .index i => some i
+    | _ => none
+
+/-- The read at a particular occurrence. The term includes the whole suffix
+and each subscript. A selection consumes its own base, so a second use of
+the name contributes a separate read. -/
+structure ReadUse where
+  scope : List Binder
+  root : String
+  term : Term
+  selection : Option Bool -- none for a name, some atEntry for a referent
+
+/-- The two REF-4 kinds have the same ordered selection semantics. -/
+abbrev RangeMode := RangeKind
+
+/-- An interval uses the values of its two endpoints at formation. A
+subrange also records the earlier selection it slices. -/
+inductive Capture where
+  | plain
+  | formal (mode : RangeMode)
+  | interval (mode : RangeMode) (lo hi : String) (parent : Option String)
+  | page (index : String)
+  | segment (index : String)
+  | all
+  deriving DecidableEq, Repr
+
+def Capture.positions : Capture → List String
+  | .interval _ l h _ => [l, h]
+  | .page i | .segment i => [i]
+  | _ => []
+
+def Capture.parent? : Capture → Option String
+  | .interval _ _ _ parent => parent
+  | _ => none
+
+def Capture.operands (c : Capture) : List String := c.positions ++ c.parent?.toList
+
+def Capture.mode? : Capture → Option RangeMode
+  | .plain => none
+  | .interval mode .. | .formal mode => some mode
+  | .page _ | .segment _ | .all => some .contiguous
+
+def Capture.canonical (f : String → String) : Capture → Capture
+  | .interval mode lo hi parent => .interval mode (f lo) (f hi) (parent.map f)
+  | .page i => .page (f i)
+  | .segment i => .segment (f i)
+  | c => c
+
+/-- A row projection retains the terminal operation as well as the
+ordinary steps that lead to it. The arguments of a selector name
+already evaluated positions in the entry frame. -/
+inductive SRowSelection where
+  | whole
+  | measure (name : String)
+  | interval (lo hi : String)
+  | page (index : String)
+  | segment (index : String)
+  | window (part : String)
+  | all
+  deriving DecidableEq, Repr
+
+structure RowRegion where
+  path : SPath
+  selection : SRowSelection := .whole
+  suffix : SPath := []
+  deriving DecidableEq, Repr
+
+def RowRegion.positions (r : RowRegion) : List String :=
+  r.path.subscripts ++ (match r.selection with
+    | .interval lo hi => [lo, hi]
+    | .page i | .segment i => [i]
+    | _ => []) ++ r.suffix.subscripts
+
+/-- The activation retains the original reads, including their scopes.
+Only the comparison of footprints widens a variable position. -/
+structure FormalReads where
+  parameter : String
+  capture : String
+  mode : Option RangeMode
+  params : List String
+  byValue : List String
+  result : String
+  reads : List RowRegion
+  writes : List RowRegion
+  requirements : List ReadUse
+  postconditions : List ReadUse
+
+def FormalReads.rows (d : FormalReads) := d.reads ++ d.writes
+
+/-- The name of the input for this particular header target. Only
+the target delivered by a live binding has a capture at this name. -/
+abbrev TargetChoice := String
+
+/-- Range selectors after the ordinary storage path. A cover retains
+its anchor and any finite suffix used to reach a further selection. -/
+inductive RangeStep where
+  | range | page | segment | segAll | cover
+  deriving DecidableEq, Repr
+
+def choiceReads (choice : Option TargetChoice) := choice.toList
+
+/-- One path of a reference's symbolic value [REF-1]: under its condition, a
+root of the state, the version that root had where the reference was formed,
+whose content the path's steps select their parts in, and the path. -/
+structure RefTarget where
+  cond : Cond
+  root : String
+  ver : String
+  path : SPath
+  capture : Capture := .plain
+  /-- For a plain reference below a projected formal, the capture
+  mapping the logical first step to a physical place. -/
+  projection : Option String := none
+  choice : Option TargetChoice := none
+  /-- A header replaces a subrange's parent with an opaque capture.
+  Keep the resolved selector steps leading to it for later headers. -/
+  parentSteps : Option (List RangeStep) := none
+  /-- On a header's source description, L4's cover at this range
+  also admits further slices below it [REF-1]. -/
+  coversSlices : Bool := false
+  deriving DecidableEq, Repr
+
+def RefTarget.operands (t : RefTarget) : List String :=
+  t.capture.operands ++ t.projection.toList ++ choiceReads t.choice
+
+/-- The inputs of a reference join, indexed as in its version. An input
+names the next join or the node where the reference's targets were stored. -/
+structure RefJoin where
+  choice : String
+  inputs : List (Nat × String)
+  deriving DecidableEq
+
+/-- The reachable reference joins of a read, in newest-first order. An
+arrival follows only one route through the shared joins to its origin. -/
+structure RefSelection where
+  root : String
+  joins : List (String × RefJoin) := []
+  deriving DecidableEq
+
+def RefJoin.follow (took : String → Option Nat) (origin : Option String)
+    (entry : String × RefJoin) : Option String := do
+  let node ← origin
+  if node == entry.1 then
+    let i ← took entry.2.choice
+    entry.2.inputs.lookup i
+  else some node
+
+def RefSelection.origin (s : RefSelection) (took : String → Option Nat) : Option String :=
+  s.joins.foldl (RefJoin.follow took) (some s.root)
+
+def RefSelection.namesJoin (s : RefSelection) (j : String) : Bool :=
+  s.joins.any (·.2.choice == j)
+
+/-- A read of the current version at one possible target of a reference.
+`target.ver` is the version its path captured when it was formed. -/
+structure RefRead where
+  target : RefTarget
+  version : String
+  path : SPath
+  origin : String := ""
+  deriving DecidableEq
+
+def RefRead.operands (r : RefRead) : List String :=
+  r.version :: (r.path.subscripts ++ choiceReads r.target.choice)
+
+/-- A selected element is stored either under the ordinary backing
+root or at an offset of a formal's private projection. For a subrange
+the projection can name a larger capture than the reference itself. -/
+structure RangeSource where
+  root : String
+  ref : String
+  projection : Option String
+  deriving DecidableEq, Repr
+
+/-- A symbolic value. Its operands and the versions it reads are named: each
+is a node of the state. -/
+inductive SVal where
+  /-- A value of its own, which only the facts of its source bound: a call's
+  result [CALL-6], a counted loop's binder at its header [STATE-5]. -/
+  | own
+  /-- A literal value. -/
+  | lit (v : Owned)
+  /-- The result of one row of the operation table at its operands [OP-17],
+  the row named with its selected type arguments. -/
+  | row (r : String) (args : List String)
+  /-- The read of a version along a path [STATE-3]. -/
+  | read (ver : String) (path : SPath)
+  /-- The current read of the one target selected at this arrival. -/
+  | refRead (alternatives : List RefRead) (selection : RefSelection)
+  /-- A read at an offset of an ordered capture, with its suffix. -/
+  | slot (ver : String) (src : RangeSource) (path : SPath)
+  /-- An immutable projection for subscripts in a relation. -/
+  | projection (ver : String) (src : RangeSource)
+  /-- Length is a property of the capture alone. -/
+  | extent (ref : String)
+  /-- A measure of a value [MSR-1]. -/
+  | measure (of : String) (m : String)
+  /-- A reference's value: a finite set of paths, each with its condition
+  [REF-1]. -/
+  | ref (targets : List RefTarget)
+  /-- The binding survives invalidation, independently of its usable paths. -/
+  | summary (targets : List RefTarget)
+  /-- A mapped read requires the same active target as a write. The
+  conditions include every join between the header and the read. -/
+  | guarded (targets : List RefTarget) (source : Option String)
+  deriving DecidableEq
+
+/-- What a write leaves at and below the place it writes [STATE-3]: a written
+value, read along the rest of each path; a value of its own, which a write of
+a call's substituted effect row leaves [EFF-5]; or no value, which a
+consumption leaves [OWN-17]. -/
+inductive WriteKind where
+  | value (v : String)
+  | effect
+  | consumed
+  deriving DecidableEq
+
+/-- A version: the content a root holds at a point [STATE-3]. -/
+inductive Ver where
+  /-- A version with no cases, whose content is the valuation's: a
+  parameter's value at its function's entry, a reference parameter's
+  referent there [STATE-6], a constant's one version, an atomic statement's
+  state at each arrival at the statement [STATE-3]. -/
+  | base
+  /-- A version whose content is a value, which a step that writes the whole
+  root gives. -/
+  | value (v : String)
+  /-- The new version a step that writes a place of an old version gives. -/
+  | write (old : String) (place : SPath) (w : WriteKind)
+  /-- Through a captured selection. An empty path is an effect
+  covering the element storage of the entire selection. -/
+  | slots (old : String) (src : RangeSource) (place : SPath) (w : WriteKind)
+  /-- A row selector can write several disjoint parts of one version.
+  The version has one input for all those parts. -/
+  | region (old : String) (src : RangeSource) (row : RowRegion)
+  /-- The new version under a condition, and the old one under the others
+  [STATE-3]. -/
+  | cond (c : Cond) (choice : Option TargetChoice) (chosen other : String)
+  /-- A joined version: the version the input taken passes, under that
+  input's conditions [STATE-4]. -/
+  | joined (join : String) (inputs : List String)
+  /-- A loop's header version, one for every iteration: a value of its own
+  along each path at or below a place the body may write, and the entering
+  version's read along every other path [STATE-5]. A projected version
+  holds the elements of a range formal in capture order. -/
+  | header (entering : String) (writes : List SPath) (projected : Bool)
+  deriving DecidableEq
+
+/-- One lookup in a storage layout. Range capture offsets use their
+own ordered list and do not query the layout of the backing object. -/
+inductive LayoutQuery where
+  | slot (index : Int)
+  | offsets (sel : SRowSelection)
+  | measure (name : String)
+
+/-- What chapter 11's state reads from other chapters beyond what the
+relation language reads. -/
+structure StateSetting extends RelSetting where
+  /-- The base and ordered elements of the last range binding. A setting
+  without binding history cannot witness a capture absent from the store. -/
+  rangeBinding : History → Root → Option (Place × List Place) := fun _ _ => none
+  /-- The prelude's `Bool`, the type of a truth value (appendix A, L13). -/
+  truth : Ty
+  /-- The cells used by L4 to resolve REF-4 selectors, when this
+  fragment admits range formation. -/
+  rangeCells : Option (TypeCells Ty) := none
+  /-- The internal type for logical indexing of an immutable projection.
+  The model may already represent arrays in this order. -/
+  projectionTy : Ty → Ty := id
+  /-- Whether a value is a value of a type [TYPE-12] (L3). -/
+  typed : Owned → Ty → Bool
+  /-- An integer type's range: its least and its greatest value [TYPE-12]
+  (L3). -/
+  range : Ty → Option (Int × Int)
+  /-- The comparison a comparison row states of its two operands [OP-17]
+  (L5). -/
+  rowCmp : String → Option Cmp
+  /-- The truth row a row is, which combines the relations its operands
+  state [OP-17] (L5). -/
+  rowTruth : String → Option TruthRow
+  /-- A row's result facts at its operands, relations over the operands and
+  the result [OP-17] (L5). -/
+  rowFacts : String → List Term → Term → List Rel
+  /-- A row's Result value at machine operand values, where its Domain
+  admits them [OP-17] (L5). -/
+  apply : String → List Owned → Option Owned
+  /-- What a measure's Measures cell states of it in every state, over the
+  value and the measure's value [TYPE-12] (L3). -/
+  measureFacts : Ty → String → Term → Term → List Rel
+  /-- The least and the greatest integer a constant's declaration gives at
+  the positions a read of it may select [CONST-2] (L3). -/
+  constBounds : String → Option (Int × Int)
+  /-- The paths at or below a reference parameter's referent that its
+  function's effect row names, by function and parameter [EFF-1] (L6). -/
+  rowPaths : String → String → List RowRegion
+  /-- Logical offsets of layout-specific selectors (L3, L6). The inputs
+  are the positions frozen at the call. -/
+  rowOffsets : Ty → Owned → SRowSelection → (String → Option Int) → Option (List Nat) :=
+    fun _ _ _ _ => none
+  /-- Physical support of a storage measure, relative to its base (L3).
+  The length of a range capture has no such place. -/
+  measurePath : Ty → Owned → String → Option Path := fun _ _ _ => none
+  /-- Further descriptors determining a lookup, such as the start
+  of a circular buffer. The measured word itself is included by
+  layoutPaths, including the length word for an ordinary index. -/
+  layoutSupport : Ty → Owned → LayoutQuery → List Path := fun _ _ _ => []
+  /-- The entries a function's effect row writes, including their
+  selectors and terminal operations [EFF-1] (L6). -/
+  rowWrites : String → List (String × RowRegion)
+  /-- The functions of a function's component of the call graph [CALL-6]
+  (L6). -/
+  component : String → List String
+  /-- An invariant a type carries, as a clause over its binder [INV-2]
+  (L11). -/
+  carriedClause : Carried → String × Stated
+  /-- The theory step of the one derivation: whether a set of relations is
+  contradictory, with no instance formed, no definition opened and no case
+  split [DER-1] (L9). -/
+  theoryContra : List Rel → Bool
+  /-- The least integer `c` for which the theory step finds `F >= c + 1`
+  contradictory with a set of relations, where one exists [DER-1] (L9).
+  `TheorySup` states that it is that least integer. -/
+  theorySup : List Rel → Term → Option Int
+
+/-- The relation `F >= c + 1`. -/
+def atLeastNext (F : Term) (c : Int) : Rel :=
+  .cmp .ge F (.lit 128 true (c + 1))
+
+/-- `theorySup` gives the least integer for which the theory step finds the
+form above it contradictory. -/
+def TheorySup (σ : StateSetting) : Prop :=
+  ∀ fs F c, σ.theorySup fs F = some c →
+    σ.theoryContra (atLeastNext F c :: fs) = true ∧
+      ∀ d, d < c → σ.theoryContra (atLeastNext F d :: fs) = false
+
+end Kernel

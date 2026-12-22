@@ -5,9 +5,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    IrArrayRoot, IrElement, IrFunction, IrInstruction, IrLayoutCeiling, IrNominal, IrNominalId,
-    IrNominalKind, IrOperation, IrProgram, IrShared, IrTargetDomainObligation, IrType,
-    IrWindowShape,
+    IrElement, IrFunction, IrInstruction, IrLayoutCeiling, IrNominal, IrNominalId, IrNominalKind,
+    IrOperation, IrProgram, IrShared, IrTargetDomainObligation, IrType, IrWindowShape,
 };
 
 /// How large a lane frame a handed-out call is granted, in bytes.
@@ -211,6 +210,30 @@ impl TargetLayout {
             }
             "___chkstk_ms" => "\"probe-stack\"=\"___chkstk_ms\"",
             "inline-asm" => "\"probe-stack\"=\"inline-asm\"",
+            _ => unreachable!("the closed target records select a known stack probe"),
+        }
+    }
+
+    /// The clang arguments that give the runtime's own C definitions the
+    /// probing method [`Self::stack_probe_attributes`] gives generated ones,
+    /// because clang adds none by default for upstream targets.
+    ///
+    /// Linux names the driver option. Where the Darwin helper is available
+    /// Apple's own `-fstack-check` is named rather than left to Apple's
+    /// default, so a changed default cannot silently remove the probes.
+    /// Upstream clang's driver forwards `-fstack-clash-protection` only for
+    /// Linux, FreeBSD and Fuchsia targets, so the Darwin inline method asks
+    /// the front end for it with `-Xclang`. The MinGW target probes a large
+    /// frame through `___chkstk_ms` by its ABI and needs no argument.
+    pub(crate) fn runtime_stack_probe_arguments(
+        self,
+        darwin_helper: bool,
+    ) -> &'static [&'static str] {
+        match self.stack_probe() {
+            "inline-asm" => &["-fstack-clash-protection"],
+            "__chkstk_darwin" if darwin_helper => &["-fstack-check"],
+            "__chkstk_darwin" => &["-Xclang", "-fstack-clash-protection"],
+            "___chkstk_ms" => &[],
             _ => unreachable!("the closed target records select a known stack probe"),
         }
     }
@@ -841,7 +864,9 @@ fn holds_union_enum(
         | IrType::RuntimeBoxPayload { .. }
         | IrType::KeySet
         | IrType::Entries { .. }
+        | IrType::EntriesReference { .. }
         | IrType::Address(_) => Ok(false),
+        IrType::Checked(_) => Err(TargetLayoutFailure::InvalidIr),
     }
 }
 
@@ -919,7 +944,9 @@ impl<'types> ReturnLeaves<'types> {
             }
             | IrType::Address(_)
             | IrType::RuntimeBoxPayload { .. } => self.integer(copies, 1),
-            IrType::Integer { .. } => return Err(TargetLayoutFailure::InvalidIr),
+            IrType::Integer { .. } | IrType::Checked(_) => {
+                return Err(TargetLayoutFailure::InvalidIr);
+            }
             IrType::Float { width: 32 | 64 } => {
                 self.floating = self.floating.saturating_add(copies);
             }
@@ -934,10 +961,11 @@ impl<'types> ReturnLeaves<'types> {
             IrType::Range { .. } => self.integer(copies, 2),
             IrType::Run { .. } => self.integer(copies, 3),
             IrType::Buffer { .. } | IrType::Segments { .. } => self.integer(copies, 1),
-            // `{ i64, ptr }`, and the `{ ptr, i64, i64 }` record an entry
-            // binding names, which is only ever reached by its address.
+            // `{ i64, ptr }`, and the four words of an entries reference; the
+            // entries themselves are no value.
             IrType::KeySet => self.integer(copies, 2),
-            IrType::Entries { .. } => self.integer(copies, 3),
+            IrType::EntriesReference { .. } => self.integer(copies, 4),
+            IrType::Entries { .. } => return Err(TargetLayoutFailure::InvalidIr),
             IrType::Window {
                 shape,
                 element,
@@ -1737,26 +1765,18 @@ fn validate_target_obligation(
             target_domain,
             ..
         } if *target_domain == IrTargetDomainObligation::ElementAddress => {
-            let root_type = match root {
-                IrArrayRoot::Value(value) => function
-                    .value_type(*value)
-                    .ok_or(TargetLayoutFailure::InvalidIr)?,
-                IrArrayRoot::Constant(id) => program
-                    .constant(*id)
-                    .ok_or(TargetLayoutFailure::InvalidIr)?
-                    .ty(),
-            };
+            let root_type = function
+                .value_type(*root)
+                .ok_or(TargetLayoutFailure::InvalidIr)?;
             layouts.layout(root_type)?;
         }
-        IrOperation::BufferIndex { target_domain, .. }
-        | IrOperation::SliceIndex { target_domain, .. }
+        IrOperation::SliceIndex { target_domain, .. }
         | IrOperation::SliceAddress { target_domain, .. }
         | IrOperation::IndexedAddress { target_domain, .. }
             if *target_domain == IrTargetDomainObligation::ElementAddress => {}
         IrOperation::ArrayFill { .. }
         | IrOperation::BufferFill { .. }
         | IrOperation::ArrayIndex { .. }
-        | IrOperation::BufferIndex { .. }
         | IrOperation::SliceIndex { .. }
         | IrOperation::SliceAddress { .. }
         | IrOperation::IndexedAddress { .. } => {
@@ -1843,6 +1863,7 @@ impl<'types> LayoutComputer<'types> {
             IrType::Float { .. } => Err(TargetLayoutFailure::InvalidIr),
             IrType::Nominal(id) => self.nominal_layout(id),
             IrType::Address(_) | IrType::RuntimeBoxPayload { .. } => Ok(POINTER_LAYOUT),
+            IrType::Checked(_) => Err(TargetLayoutFailure::InvalidIr),
             IrType::Array { length: 0, .. } => Ok(Layout { size: 0, align: 1 }),
             IrType::Array { element, length } => {
                 let element = self.element(element)?;
@@ -1904,9 +1925,14 @@ impl<'types> LayoutComputer<'types> {
             }
             // [SHARE-1] a key set is its count and its store's pointer.
             IrType::KeySet => Ok(Layout { size: 16, align: 8 }),
-            // [SHARE-2] the statement's record of the entries an entry binding
-            // over a key set names: its hold, the set's first position and
-            // its count.
+            // [SHARE-2] where the entries are held, the set's first position
+            // there, its count and its address.
+            IrType::EntriesReference { element } => {
+                self.element(element)?;
+                Ok(Layout { size: 32, align: 8 })
+            }
+            // The entries themselves lie in their map; this is OP-9's cell
+            // for the type, which no storage has.
             IrType::Entries { element } => {
                 self.element(element)?;
                 Ok(Layout { size: 24, align: 8 })
@@ -2157,6 +2183,7 @@ impl<'types> LayoutComputer<'types> {
                 Some(TransferAccess::Scalar(ty))
             }
             IrType::Address(_) | IrType::RuntimeBoxPayload { .. } => Some(TransferAccess::Pointer),
+            IrType::Checked(_) => return Err(TargetLayoutFailure::InvalidIr),
             IrType::Nominal(id) => {
                 let nominal = self
                     .nominals
@@ -2501,6 +2528,26 @@ mod stack_probe_tests {
                 target.stack_probe_attributes(false),
                 "\"probe-stack\"=\"inline-asm\" \"stack-probe-size\"=\"4096\"",
                 "{triple} must retain 4 KiB page probing without the helper"
+            );
+        }
+    }
+
+    #[test]
+    fn the_runtime_c_probe_arguments_follow_the_method_generated_code_uses() {
+        for (triple, helper, arguments) in [
+            ("x86_64-unknown-linux-gnu", false, &["-fstack-clash-protection"][..]),
+            ("aarch64-unknown-linux-gnu", true, &["-fstack-clash-protection"][..]),
+            ("aarch64-apple-darwin", true, &["-fstack-check"][..]),
+            ("x86_64-apple-darwin", true, &["-fstack-check"][..]),
+            ("aarch64-apple-darwin", false, &["-Xclang", "-fstack-clash-protection"][..]),
+            ("x86_64-apple-darwin", false, &["-Xclang", "-fstack-clash-protection"][..]),
+            ("x86_64-w64-windows-gnu", false, &[][..]),
+        ] {
+            let target = TargetLayout::for_triple(triple).expect("supported target");
+            assert_eq!(
+                target.runtime_stack_probe_arguments(helper),
+                arguments,
+                "{triple} with helper {helper}"
             );
         }
     }

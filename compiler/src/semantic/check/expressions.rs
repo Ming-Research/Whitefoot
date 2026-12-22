@@ -23,6 +23,7 @@ use super::super::model::{
     FloatType, IntegerType,
 };
 use super::super::places::ResolvedPlace;
+use super::write_admission::WriteAdmission;
 use super::{
     CheckStop, Checker, Constructor, EffectSet, FunctionSignature, LocalBinding, TypedExpression,
 };
@@ -65,19 +66,6 @@ fn declaration_class_phrase(class: DeclarationClass) -> &'static str {
         DeclarationClass::Invariant => "an invariant fact",
         DeclarationClass::OperationFamily => "an operation",
         DeclarationClass::Module => "a module alias",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_function_class_has_a_source_phrase() {
-        // A function is outside `pbase`'s lookup domain, so SET-1 refuses
-        // this bare set target first; pin its class rendering directly.
-        assert_eq!(
-            super::declaration_class_phrase(crate::DeclarationClass::Function),
-            "a function"
-        );
     }
 }
 
@@ -138,6 +126,9 @@ pub(in crate::semantic::check) struct MutationTarget {
     /// The exact-target identity and complete resolved path set this target writes
     /// [REF-1, OWN-7].
     pub(in crate::semantic::check) place: ResolvedPlaceSet,
+    /// The writability judgment's admission of each member of `place`, which
+    /// the commit asks for.
+    pub(in crate::semantic::check) admissions: Vec<WriteAdmission>,
     /// The reference binding the target is reached through, when it is
     /// `p^` or a path below one [SET-1]. Its [REF-2] validity is judged
     /// at target evaluation, after the right-hand side.
@@ -389,14 +380,18 @@ impl<'unit> Checker<'_, 'unit> {
             self.types
                 .check_mutation_target_class(check_context, node, ty)?;
         }
+        let admission = self
+            .types
+            .admit_write(check_context, node, &resolved, bindings)?;
         let mut effects = EffectSet::NONE;
         for path in self.effect_paths_for_place(node, &resolved, bindings)? {
-            effects.add_write(path);
+            effects.add_write(path, &admission);
         }
 
         Ok(MutationTarget {
             declaration,
             place: ResolvedPlaceSet::one(resolved),
+            admissions: vec![admission],
             through_reference: None,
             element: false,
             target: CheckedSetTarget::Place(CheckedWritablePlace {
@@ -1091,15 +1086,13 @@ impl<'unit> Checker<'_, 'unit> {
                 } else {
                     AccessKind::Move
                 };
-                // [PROV-6] a whole-owner consume may leave only droppable
-                // residual parts; the selected field is moved, not released.
+                // [PROV-6] Check the enclosing declarations separately
+                // from the parts left behind by the move.
                 if !copy && !read_out && !fields.is_empty() {
-                    self.types.reject_partial_consume(
-                        check_context,
-                        local.ty,
-                        &fields,
-                        use_node,
-                    )?;
+                    self.types
+                        .reject_nodrop_projection(check_context, place.nodrop_owner, node)?;
+                    self.types
+                        .reject_partial_consume(check_context, local.ty, &fields, node)?;
                 }
                 let residual_drops = if copy || read_out || fields.is_empty() {
                     Vec::new()
@@ -1130,7 +1123,10 @@ impl<'unit> Checker<'_, 'unit> {
                 // prefix names storage the move has carried away, and
                 // [REF-2] says a move never re-roots an existing reference.
                 if !copy && !read_out {
-                    self.record_held_write(use_node, &ResolvedPlace::fields(local.binding, fields.clone()));
+                    self.record_held_write(
+                        use_node,
+                        &ResolvedPlace::fields(local.binding, fields.clone()),
+                    );
                     self.types.invalidate_references(
                         bindings,
                         &ResolvedPlace::fields(local.binding, fields.clone()),
@@ -1278,14 +1274,7 @@ impl<'unit> Checker<'_, 'unit> {
                     return self.types.declarations.issue_node(
                         SemanticRule::Own1,
                         use_node,
-                        self.ownership_issue(
-                            check_context,
-                            node,
-                            constant_type,
-                            true,
-                            None,
-                            None,
-                        )?,
+                        self.ownership_issue(check_context, node, constant_type, true, None, None)?,
                     );
                 }
                 let constant = self
@@ -1365,9 +1354,12 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticIssueKind::ImmutableSetTarget,
             );
         }
+        let mut admissions = Vec::with_capacity(place.resolved.members.len());
         for member in &place.resolved.members {
-            self.types
-                .reject_readonly_resolved_write(check_context, node, member, bindings)?;
+            admissions.push(
+                self.types
+                    .admit_write(check_context, node, member, bindings)?,
+            );
         }
         let local = bindings
             .get(&place.declaration)
@@ -1397,9 +1389,9 @@ impl<'unit> Checker<'_, 'unit> {
         self.types
             .check_mutation_target_class(check_context, node, place.ty)?;
         let mut effects = EffectSet::NONE;
-        for member in &place.resolved.members {
+        for (member, admission) in place.resolved.members.iter().zip(&admissions) {
             for path in self.effect_paths_for_place(node, member, bindings)? {
-                effects.add_write(path);
+                effects.add_write(path, admission);
             }
         }
         let (binding, path, proof_base) = self
@@ -1409,6 +1401,7 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(MutationTarget {
             declaration: place.declaration,
             place: place.resolved,
+            admissions,
             through_reference: Some(place.declaration),
             element: false,
             target: CheckedSetTarget::Storage(super::super::model::CheckedContainerRoot {
@@ -1775,6 +1768,7 @@ impl<'unit> Checker<'_, 'unit> {
                             nominal: constructor_name,
                             mechanical_fix: super::repairs::opaque_struct_constructed(
                                 self.types.opaque_struct_kind(declaration)?,
+                                self.types.declarations.rule_set(),
                             )
                             .to_owned(),
                         },
@@ -1843,17 +1837,21 @@ impl<'unit> Checker<'_, 'unit> {
                 crate::BuiltinPreludeId::OPEN
                 | crate::BuiltinPreludeId::WRITTEN
                 | crate::BuiltinPreludeId::KILLED => Constructor::Enum {
-                    nominal: self.types.prelude_nominal(super::PreludeType::DecisionState)?,
+                    nominal: self
+                        .types
+                        .prelude_nominal(super::PreludeType::DecisionState)?,
                     variant: match id {
                         crate::BuiltinPreludeId::OPEN => 0,
                         crate::BuiltinPreludeId::WRITTEN => 1,
                         _ => 2,
                     },
                 },
-                crate::BuiltinPreludeId::NEXT | crate::BuiltinPreludeId::NEEDS => Constructor::Enum {
-                    nominal: self.types.prelude_nominal(super::PreludeType::ScanStep)?,
-                    variant: u32::from(id == crate::BuiltinPreludeId::NEEDS),
-                },
+                crate::BuiltinPreludeId::NEXT | crate::BuiltinPreludeId::NEEDS => {
+                    Constructor::Enum {
+                        nominal: self.types.prelude_nominal(super::PreludeType::ScanStep)?,
+                        variant: u32::from(id == crate::BuiltinPreludeId::NEEDS),
+                    }
+                }
                 crate::BuiltinPreludeId::NARROW_ERROR => Constructor::Enum {
                     nominal: self
                         .types
@@ -2277,16 +2275,12 @@ impl<'unit> TypeContext<'unit> {
             // that list, so the two sides of a [TYPE-5] mismatch between
             // `BlockPool<'a>` and `BlockPool<'b>` are not the same word twice.
             CheckedType::Nominal(id) => {
-                if let CheckedNominalKind::Box {
-                    referent, release, ..
-                } = self.nominal(id)?.kind
-                {
-                    let name = if release == super::super::model::CheckedReleaseClass::Frozen {
-                        "Frozen"
-                    } else {
-                        "Box"
-                    };
-                    return Ok(format!("{name}<{}>", self.checked_type_name(referent)?));
+                if let CheckedNominalKind::Box { content, .. } = self.nominal(id)?.kind {
+                    let name = if content.is_frozen() { "Frozen" } else { "Box" };
+                    return Ok(format!(
+                        "{name}<{}>",
+                        self.checked_type_name(content.read())?
+                    ));
                 }
                 let written = match self.source_nominal_instance_entry(id)? {
                     Some((template, substitution)) if substitution.len() > 0 => {
@@ -2594,5 +2588,18 @@ impl<'unit> TypeContext<'unit> {
             CheckedExpression::Constant(value),
             EffectSet::NONE,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_function_class_has_a_source_phrase() {
+        // A function is outside `pbase`'s lookup domain, so SET-1 refuses
+        // this bare set target first; pin its class rendering directly.
+        assert_eq!(
+            super::declaration_class_phrase(crate::DeclarationClass::Function),
+            "a function"
+        );
     }
 }

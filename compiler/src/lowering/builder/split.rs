@@ -64,24 +64,22 @@
 //! here, at compile time, and a loop that does not fit declines with a line
 //! naming the width. Every decline in [`Decline`] is reported the same way.
 
-use std::{
-    cell::RefCell,
-    collections::{HashMap, HashSet},
-};
+use std::{cell::RefCell, collections::HashMap};
 
-use crate::semantic::{
-    BindingId, CheckedDrop, CheckedLoopId, CheckedStatement, LoopActualization, LoopCombine,
-    LoopPermission,
-};
-use crate::target::{LANE_FRAME_BYTES, parallel_lane_frame_layout};
+use crate::semantic::{LoopActualization, LoopCombine};
+use crate::target::LANE_FRAME_BYTES;
 use crate::{
     IrAddressed, IrBlock, IrBlockId, IrBooleanOperation, IrConstant, IrEnumType, IrFunction,
-    IrInstruction, IrIntegerOperation, IrMatchTarget, IrNominalKind, IrOperation, IrOverlap,
-    IrSynthesis, IrTerminator, IrType, IrValueId, LoweringFailure, NodePath,
+    IrInstruction, IrIntegerOperation, IrMatchTarget, IrOperation, IrOverlap, IrSynthesis,
+    IrTerminator, IrType, IrValueId, LoweringFailure, NodePath,
 };
 
-use super::loops::U64;
-use super::{BuildingBlock, IrBuilder};
+use super::{IrBuilder, LoweringContext};
+
+const U64: IrType = IrType::Integer {
+    width: 64,
+    signed: false,
+};
 
 /// The widest scalar the backend puts in a frame, and so the alignment every
 /// frame field is conservatively charged.
@@ -106,55 +104,6 @@ enum Decline {
     /// The accumulator carries stable storage, so its value at the site is an
     /// address into this activation's frame rather than the value to fold.
     AccumulatorAddressed,
-    /// The accumulator's type has no identity element under the combine, so
-    /// there is nothing for an empty subrange to fold to. The admitted set has
-    /// one for every integer width and for `Bool`; this closes the arm rather
-    /// than assuming it is unreachable.
-    NoIdentity,
-}
-
-/// How a synthesized chunk restores the binding representation used by the
-/// ordinary statement lowering from the value carried in its task frame.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum CaptureReconstruction {
-    IndexedBlock {
-        index: usize,
-    },
-    IndexedRoot {
-        index: usize,
-    },
-    IndexedPrivate {
-        index: usize,
-    },
-    IndexedCount {
-        index: usize,
-    },
-    Direct {
-        readonly_reference: bool,
-    },
-    BoxSlot {
-        referent: IrAddressed,
-    },
-    RuntimeBoxPayload {
-        nominal: crate::IrNominalId,
-        referent: IrAddressed,
-    },
-}
-
-/// One binding's task ABI and the inverse used by the ordinary loop lowering.
-/// Planning a capture does not load or project its source value.
-struct Capture {
-    binding: BindingId,
-    ty: IrType,
-    reconstruction: CaptureReconstruction,
-}
-
-/// A split's capture boundary and its already-judged body write footprint.
-/// Paths stay intact so a mapped field does not authorize sibling tables.
-#[derive(Clone)]
-pub(super) struct CaptureWriteContext<'program> {
-    pub(super) captured: HashSet<BindingId>,
-    pub(super) permission: &'program LoopPermission,
 }
 
 impl Decline {
@@ -166,9 +115,6 @@ impl Decline {
             Self::AccumulatorAddressed => {
                 "the accumulator is borrowed, so its site value is an address rather than the value to fold".to_owned()
             }
-            Self::NoIdentity => {
-                "the accumulator's type has no identity element under its combine".to_owned()
-            }
         }
     }
 }
@@ -179,8 +125,9 @@ impl Decline {
 /// Ordinals are handed out before a function is built, because the splitter
 /// calls itself: a reservation returns the ordinal and the finished body is
 /// filed under it afterwards. The cell is shared rather than threaded through
-/// every builder method because a permitted loop can contain another one, and a
-/// chunk is built by an inner builder while its outer builder is still live.
+/// every rewrite because a permitted loop can contain another one, and an
+/// inner chunk's helpers are filed while its outer function is still being
+/// completed.
 #[derive(Debug, Default)]
 pub(crate) struct Synthesis {
     /// Where the synthesized functions start: the source function count, since
@@ -193,16 +140,31 @@ pub(crate) struct Synthesis {
     ledger: Vec<String>,
     /// Observe construction, including work a later refusal used to discard.
     #[cfg(test)]
-    pub(super) candidate_constructions: usize,
+    pub(in crate::lowering) candidate_constructions: usize,
 }
 
 impl Synthesis {
     /// Report a placement or storage boundary once, including when adjacent
     /// pair recovery or another physical instance reaches the same boundary.
-    pub(super) fn note_narrowing(&mut self, line: String) {
+    pub(in crate::lowering) fn note_narrowing(&mut self, line: String) {
         if !self.ledger.contains(&line) {
             self.ledger.push(line);
         }
+    }
+
+    /// Notes one actualization ledger line.
+    pub(in crate::lowering) fn note(&mut self, line: String) {
+        self.ledger.push(line);
+    }
+
+    /// How many actualization ledger lines are noted.
+    pub(in crate::lowering) const fn noted(&self) -> usize {
+        self.ledger.len()
+    }
+
+    /// Notes one actualization ledger line before the lines from `at` on.
+    pub(in crate::lowering) fn note_at(&mut self, at: usize, line: String) {
+        self.ledger.insert(at.min(self.ledger.len()), line);
     }
 
     pub(crate) fn new(base: u32) -> Self {
@@ -220,7 +182,7 @@ impl Synthesis {
     /// and the stable part of its symbol, which numbers it among `parent`'s
     /// own, so that an unchanged function's helpers keep their symbols when
     /// another function gains or loses a split [MOD-8].
-    pub(super) fn reserve(&mut self, parent: &str) -> Result<(u32, String), LoweringFailure> {
+    pub(in crate::lowering) fn reserve(&mut self, parent: &str) -> Result<(u32, String), LoweringFailure> {
         let ordinal = u32::try_from(self.functions.len())
             .ok()
             .and_then(|offset| self.base.checked_add(offset))
@@ -234,7 +196,7 @@ impl Synthesis {
         Ok((ordinal, name))
     }
 
-    pub(super) fn file(
+    pub(in crate::lowering) fn file(
         &mut self,
         ordinal: u32,
         function: IrFunction,
@@ -260,982 +222,7 @@ impl Synthesis {
     }
 }
 
-/// A completed candidate can become either an outlined chunk or the ordinary
-/// CFG at its source site. The extra identities are construction metadata;
-/// they are consumed here and never become a second executable IR.
-struct BuiltChunk {
-    function: IrFunction,
-    needed: Vec<bool>,
-    binding_roots: HashMap<BindingId, IrValueId>,
-    reconstructions: Vec<IrValueId>,
-    call_results: HashMap<NodePath, (IrBlockId, IrValueId)>,
-}
-
 impl<'program> IrBuilder<'program> {
-    /// Lowers one split candidate, or leaves the ordinary path to its caller.
-    ///
-    /// A candidate whose reduced frame is too wide reuses its completed CFG
-    /// at the source site. Only a refusal before body construction returns
-    /// `false`, leaving the caller to build the ordinary graph once.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn split_counted_range(
-        &mut self,
-        id: CheckedLoopId,
-        node_path: &NodePath,
-        binder: BindingId,
-        body: &[CheckedStatement],
-        backedge_drops: &[CheckedDrop],
-        lower: IrValueId,
-        upper: IrValueId,
-    ) -> Result<bool, LoweringFailure> {
-        let Some(permission) = self.permitted_loop(node_path) else {
-            return Ok(false);
-        };
-        let Some(actualization) = permission.actualization else {
-            return Ok(false);
-        };
-        // IrIndexedRoot retains only struct-field projections. A payload
-        // root uses the complete ordinary CFG until indexed blocks carry
-        // enum projections as well; no source acceptance depends on a split.
-        if permission
-            .indexed
-            .iter()
-            .chain(self.indexed_roots.iter().map(|(family, _, _)| family))
-            .chain(&self.indexed_block_families)
-            .any(|family| {
-                family
-                    .root
-                    .path
-                    .iter()
-                    .any(|step| matches!(step, crate::semantic::CheckedPlaceStep::Payload { .. }))
-            })
-        {
-            self.note(
-                node_path,
-                "declined: indexed private blocks require a struct-field root path",
-            );
-            return Ok(false);
-        }
-        let accumulator = match actualization {
-            LoopActualization::IndependentMap => None,
-            LoopActualization::Reduction { accumulator, .. } => Some(accumulator),
-        };
-        if accumulator.is_some_and(|binding| self.addressed_bindings.contains(&binding)) {
-            self.note(
-                node_path,
-                &format!("declined: {}", Decline::AccumulatorAddressed.reason()),
-            );
-            return Ok(false);
-        }
-        let reduction_seed = accumulator
-            .map(|binding| self.binding_value(binding))
-            .transpose()?;
-        let result_type = reduction_seed
-            .map(|seed| self.value_type(seed))
-            .transpose()?
-            .unwrap_or(IrType::Unit);
-        if let LoopActualization::Reduction { combine, .. } = actualization
-            && identity(combine, result_type).is_none()
-        {
-            self.note(
-                node_path,
-                &format!("declined: {}", Decline::NoIdentity.reason()),
-            );
-            return Ok(false);
-        }
-
-        // Preserve the original capture interface when it already fits. A
-        // wider scope gets one completed candidate whose runtime uses can
-        // rescue its frame, including generated cleanup and nested splits.
-        let mut bindings: Vec<BindingId> = self
-            .bindings
-            .keys()
-            .copied()
-            .filter(|binding| Some(*binding) != accumulator)
-            .collect();
-        bindings.sort_by_key(|binding| binding.0);
-        let mut captures = Vec::with_capacity(bindings.len());
-        for binding in bindings {
-            let stored = self
-                .bindings
-                .get(&binding)
-                .copied()
-                .ok_or(LoweringFailure::InvalidCheckedProgram)?;
-            let stored_type = self.value_type(stored)?;
-            // A promoted Box is one pointer in a stable local slot. Snapshot
-            // that pointer, encoding a runtime Array by its element base.
-            // PAR-2 excludes whole-owner replacement or consumption by the
-            // iterations, and the structured join preserves the owners they
-            // use. The chunk reverses the Array projection before rebuilding
-            // borrowed local owner storage; it acquires no cleanup authority.
-            // Other Box kinds retain the block pointer, and inline affine
-            // aggregates retain their address form. The rescue path removes
-            // unused bindings before any parent load or projection is emitted.
-            let local_slot = if self.addressed_bindings.contains(&binding)
-                && let IrType::Address(referent @ IrAddressed::Nominal(nominal)) = stored_type
-                && matches!(
-                    &self.nominals[nominal.index()].kind,
-                    IrNominalKind::Box { .. }
-                ) {
-                Some(referent)
-            } else {
-                None
-            };
-            let (ty, reconstruction) = match local_slot {
-                Some(referent @ IrAddressed::Nominal(nominal)) => {
-                    if matches!(
-                        &self.nominals[nominal.index()].kind,
-                        IrNominalKind::Box {
-                            referent: IrType::Buffer { .. },
-                            ..
-                        }
-                    ) {
-                        (
-                            IrType::RuntimeBoxPayload { nominal },
-                            CaptureReconstruction::RuntimeBoxPayload { nominal, referent },
-                        )
-                    } else {
-                        (referent.ty(), CaptureReconstruction::BoxSlot { referent })
-                    }
-                }
-                Some(_) => return Err(LoweringFailure::InvalidCheckedProgram),
-                None => (
-                    stored_type,
-                    CaptureReconstruction::Direct {
-                        readonly_reference: self.readonly_reference_parameters.contains(&stored),
-                    },
-                ),
-            };
-            captures.push(Capture {
-                binding,
-                ty,
-                reconstruction,
-            });
-        }
-
-        // Range captures borrow the source roots through the structured join.
-        // In an enclosing leaf they inherit its private range, never the shared
-        // source address. Own reductions replace those ranges at this split.
-        let mut indexed_roots = permission.indexed.to_vec();
-        for root in self
-            .indexed_roots
-            .iter()
-            .map(|(family, _, _)| family)
-            .chain(&self.indexed_block_families)
-        {
-            if let Some(family) = indexed_roots.iter_mut().find(|family| {
-                self.same_indexed_root(&family.root, &root.root) && family.fields == root.fields
-            }) {
-                // Aliases can start below the enclosing leaf's block. Keep
-                // its owner represented when merging both block and dense
-                // families, so nested captures can still select that storage.
-                let current = self.indexed_owner(family)?;
-                let inherited = self.indexed_owner(root)?;
-                if inherited.place.path.len() < current.place.path.len()
-                    && inherited.place.contains(&current.place)
-                {
-                    family.root.clone_from(&root.root);
-                }
-                for call in &root.calls {
-                    if !family.calls.contains(call) {
-                        family.calls.push(call.clone());
-                    }
-                }
-            } else {
-                indexed_roots.push(root.clone());
-            }
-        }
-        let mut block_owners = self
-            .indexed_blocks
-            .iter()
-            .map(|block| block.owner.clone())
-            .collect::<Vec<_>>();
-        for family in indexed_roots
-            .iter()
-            .filter(|family| !family.calls.is_empty())
-        {
-            let owner = self.indexed_owner(family)?;
-            if !block_owners.contains(&owner) {
-                block_owners.push(owner);
-            }
-        }
-        let mut block_captures = Vec::new();
-        let mut indexed = Vec::new();
-        let mut counts: Vec<(crate::semantic::CheckedContainerRoot, usize)> = Vec::new();
-        for (index, family) in indexed_roots.iter().enumerate() {
-            let root = &family.root;
-            let root_type = super::lower_type(self.erasure, root.ty)?;
-            let element = match root_type {
-                IrType::Array { element, .. }
-                | IrType::Buffer { element }
-                | IrType::Window { element, .. } => element,
-                _ => return Err(LoweringFailure::InvalidCheckedProgram),
-            };
-            let binding = root
-                .binding()
-                .ok_or(LoweringFailure::InvalidCheckedProgram)?;
-            let owner = block_owners
-                .iter()
-                .filter(|owner| self.indexed_block_contains(owner, &family.root))
-                .min_by_key(|owner| owner.place.path.len());
-            let block = owner.is_some();
-            let (capture, private) = if let Some((_, capture, private)) = block_captures
-                .iter()
-                .find(|(candidate, _, _)| Some(candidate) == owner)
-            {
-                (*capture, *private)
-            } else {
-                let storage_index = if block {
-                    indexed_roots
-                        .iter()
-                        .position(|candidate| self.indexed_owner(candidate).ok().as_ref() == owner)
-                        .ok_or(LoweringFailure::InvalidCheckedProgram)?
-                } else {
-                    index
-                };
-                let capture = captures.len();
-                captures.push(Capture {
-                    binding,
-                    ty: IrType::Range { element },
-                    reconstruction: if block {
-                        CaptureReconstruction::IndexedBlock {
-                            index: storage_index,
-                        }
-                    } else {
-                        CaptureReconstruction::IndexedRoot {
-                            index: storage_index,
-                        }
-                    },
-                });
-                let private = captures.len();
-                captures.push(Capture {
-                    binding,
-                    ty: IrType::Bool,
-                    reconstruction: CaptureReconstruction::IndexedPrivate {
-                        index: storage_index,
-                    },
-                });
-                if let Some(owner) = owner {
-                    block_captures.push((owner.clone(), capture, private));
-                }
-                (capture, private)
-            };
-            if let Some(reduction) = permission.indexed.get(index) {
-                let count = if let Some((_, count)) = counts
-                    .iter()
-                    .find(|(source, _)| self.same_indexed_root(source, root))
-                {
-                    *count
-                } else {
-                    let count = captures.len();
-                    captures.push(Capture {
-                        binding,
-                        ty: U64,
-                        reconstruction: CaptureReconstruction::IndexedCount { index },
-                    });
-                    counts.push((root.clone(), count));
-                    count
-                };
-                let value_type = super::lower_type(self.erasure, reduction.value_type)?;
-                let kind = match &reduction.kind {
-                    crate::semantic::IndexedFamilyKind::Reduce { op } => {
-                        crate::ir::IrIndexedFamilyKind::Reduce {
-                            op: operation(*op),
-                            identity: identity(*op, value_type)
-                                .ok_or(LoweringFailure::InvalidCheckedProgram)?,
-                        }
-                    }
-                    crate::semantic::IndexedFamilyKind::Mark { constant } => {
-                        crate::ir::IrIndexedFamilyKind::Mark {
-                            constant: super::lower_scalar_constant(constant)?,
-                        }
-                    }
-                };
-                indexed.push(crate::ir::IrIndexedReduction {
-                    capture,
-                    private,
-                    count,
-                    projection: crate::ir::IrIndexedProjection {
-                        root_element: self.element_type(element)?,
-                        fields: reduction.fields.clone(),
-                        value_type,
-                    },
-                    kind,
-                    root: if let Some(owner) = owner {
-                        Some(crate::ir::IrIndexedRoot {
-                            block_type: owner.ty,
-                            fields: self
-                                .indexed_block_fields(
-                                    owner,
-                                    &self
-                                        .indexed_place(family.root.root, &family.root.path)
-                                        .ok_or(LoweringFailure::InvalidCheckedProgram)?,
-                                )?
-                                .iter()
-                                .map(|step| match step {
-                                    crate::semantic::CheckedPlaceStep::Field(field) => Ok(*field),
-                                    _ => Err(LoweringFailure::InvalidCheckedProgram),
-                                })
-                                .collect::<Result<Vec<_>, _>>()?,
-                        })
-                    } else {
-                        None
-                    },
-                });
-            }
-        }
-        let prune_captures = self.frame_decline(result_type, &captures)?.is_some();
-        // Preserve the established preorder names and complete fitting ABI.
-        // Only a still-undecided wide frame delays its helper reservation.
-        let reserved = if prune_captures {
-            None
-        } else {
-            let mut synthesis = self.synthesis.borrow_mut();
-            Some((
-                synthesis.reserve(self.function_name)?,
-                synthesis.reserve(self.function_name)?,
-            ))
-        };
-        let ledger_start = self.synthesis.borrow().ledger.len();
-        let mut candidate = self.build_chunk(
-            id,
-            binder,
-            body,
-            backedge_drops,
-            actualization,
-            result_type,
-            &captures,
-            permission,
-            prune_captures,
-            &indexed_roots,
-        )?;
-        for root in &mut indexed {
-            root.capture = candidate.needed[..root.capture]
-                .iter()
-                .filter(|needed| **needed)
-                .count();
-            root.private = candidate.needed[..root.private]
-                .iter()
-                .filter(|needed| **needed)
-                .count();
-            root.count = candidate.needed[..root.count]
-                .iter()
-                .filter(|needed| **needed)
-                .count();
-        }
-        captures = captures
-            .into_iter()
-            .zip(candidate.needed.iter().copied())
-            .filter_map(|(capture, needed)| needed.then_some(capture))
-            .collect();
-        if let Some(decline) = self.frame_decline(result_type, &captures)?
-            && parallel_lane_frame_layout(
-                self.target,
-                self.nominals,
-                self.elements,
-                [result_type, U64, U64]
-                    .into_iter()
-                    .chain(captures.iter().map(|capture| capture.ty))
-                    .chain([U64]),
-                result_type,
-                // The splitter's allowance is already its final parameter.
-                false,
-            )?
-            .is_none()
-        {
-            self.note(node_path, &format!("declined: {}", decline.reason()));
-            // Keep the ordinary ledger order: this refusal precedes the
-            // nested decisions that remain in its reused body.
-            self.synthesis.borrow_mut().ledger[ledger_start..].rotate_right(1);
-            self.splice_chunk(
-                candidate,
-                reduction_seed,
-                lower,
-                upper,
-                accumulator,
-                &captures,
-                &indexed_roots,
-            )?;
-            return Ok(true);
-        }
-
-        // A chunk does not call itself. Delay the enclosing pair's ordinals
-        // until it fits, retaining every nested helper without reservation
-        // holes or a function-ordinal relocation pass on refusal.
-        let ((splitter, splitter_name), (chunk, chunk_name)) = match reserved {
-            Some(pair) => pair,
-            None => {
-                let mut synthesis = self.synthesis.borrow_mut();
-                (
-                    synthesis.reserve(self.function_name)?,
-                    synthesis.reserve(self.function_name)?,
-                )
-            }
-        };
-        candidate.function.name = chunk_symbol(&chunk_name);
-        let capture_types = captures
-            .iter()
-            .map(|capture| capture.ty)
-            .collect::<Vec<_>>();
-        let mut capture_values = Vec::with_capacity(captures.len());
-        for capture in &captures {
-            let stored = self.bindings[&capture.binding];
-            let value = match capture.reconstruction {
-                CaptureReconstruction::IndexedBlock { index } => {
-                    self.indexed_block_capture(&indexed_roots[index], capture.ty)?
-                }
-                CaptureReconstruction::IndexedRoot { index } => {
-                    self.indexed_capture(&indexed_roots[index], Some(capture.ty))?
-                }
-                CaptureReconstruction::IndexedPrivate { index } => {
-                    self.indexed_private(&indexed_roots[index])?
-                }
-                CaptureReconstruction::IndexedCount { index } => {
-                    let slice = self.indexed_capture(&indexed_roots[index], None)?;
-                    self.define(U64, IrOperation::SliceMeasure { slice })?
-                }
-                CaptureReconstruction::Direct { .. } => stored,
-                CaptureReconstruction::BoxSlot { .. } => self.load_storage_value(stored)?,
-                CaptureReconstruction::RuntimeBoxPayload { nominal, .. } => {
-                    let owner = self.load_storage_value(stored)?;
-                    self.define(
-                        capture.ty,
-                        IrOperation::RuntimeBoxPayload { nominal, owner },
-                    )?
-                }
-            };
-            capture_values.push(value);
-        }
-        // The fitting path creates its map token here; reductions reuse seed.
-        let seed = match reduction_seed {
-            Some(seed) => seed,
-            None => self.define(IrType::Unit, IrOperation::Constant(IrConstant::Unit))?,
-        };
-        let splitter_function = self.build_splitter(
-            (splitter, &splitter_name),
-            chunk,
-            actualization,
-            result_type,
-            &capture_types,
-            &indexed,
-        )?;
-        {
-            let mut synthesis = self.synthesis.borrow_mut();
-            synthesis.file(chunk, candidate.function)?;
-            synthesis.file(splitter, splitter_function)?;
-        }
-
-        let result = self.define(
-            result_type,
-            IrOperation::LoopSplit {
-                splitter,
-                chunk,
-                seed,
-                lower,
-                upper,
-                captures: capture_values,
-                // Filled in once every function exists: the estimate reads the
-                // chunk's own emitted IR and the IR of what it calls.
-                weight: 0,
-                work: None,
-                indexed,
-            },
-        )?;
-        if let LoopActualization::Reduction { accumulator, .. } = actualization {
-            self.bindings.insert(accumulator, result);
-        }
-        let captured = if captures.len() == 1 {
-            "binding"
-        } else {
-            "bindings"
-        };
-        let detail = match actualization {
-            LoopActualization::IndependentMap => format!(
-                "split independent map over {} captured {captured}",
-                captures.len()
-            ),
-            LoopActualization::Reduction { combine, .. } => format!(
-                "split under {} over {} captured {captured}",
-                combine.spelling(),
-                captures.len()
-            ),
-        };
-        self.note(node_path, &detail);
-        Ok(true)
-    }
-
-    /// Borrow the current root, including an enclosing split's private range.
-    /// Both a split capture and a spliced refusal use this same projection.
-    fn indexed_capture(
-        &mut self,
-        family: &crate::semantic::IndexedReduction,
-        ty: Option<IrType>,
-    ) -> Result<IrValueId, LoweringFailure> {
-        if let Some((_, slice, _)) = self.indexed_roots.iter().rev().find(|(candidate, _, _)| {
-            self.same_indexed_root(&candidate.root, &family.root)
-                && candidate.fields == family.fields
-        }) {
-            return Ok(*slice);
-        }
-        let root = &family.root;
-        let root_type = super::lower_type(self.erasure, root.ty)?;
-        let element = match root_type {
-            IrType::Array { element, .. }
-            | IrType::Buffer { element }
-            | IrType::Window { element, .. } => element,
-            _ => return Err(LoweringFailure::InvalidCheckedProgram),
-        };
-        let address = self.lower_write_place_address(root)?;
-        let operation = if matches!(root_type, IrType::Buffer { .. }) {
-            IrOperation::SliceFromBuffer { buffer: address }
-        } else {
-            IrOperation::SliceFromRun { run: address }
-        };
-        self.define(ty.unwrap_or(IrType::Range { element }), operation)
-    }
-
-    fn indexed_private(
-        &mut self,
-        family: &crate::semantic::IndexedReduction,
-    ) -> Result<IrValueId, LoweringFailure> {
-        if let Some((_, _, private)) = self.indexed_roots.iter().rev().find(|(candidate, _, _)| {
-            self.same_indexed_root(&candidate.root, &family.root)
-                && candidate.fields == family.fields
-        }) {
-            return Ok(*private);
-        }
-        self.define(IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))
-    }
-
-    /// The actualization payload of the permitted loop at this statement, when
-    /// this compilation asked for overlap lowering at all.
-    fn permitted_loop(&self, node_path: &NodePath) -> Option<&'program LoopPermission> {
-        if self.overlap != crate::OverlapLowering::On {
-            return None;
-        }
-        self.permissions?
-            .loops
-            .iter()
-            .find(|judged: &&LoopPermission| judged.statement == *node_path)
-    }
-
-    /// The emission conditions, all of them properties of the shape rather than
-    /// of the permission.
-    fn frame_decline(
-        &self,
-        result_type: IrType,
-        captures: &[Capture],
-    ) -> Result<Option<Decline>, LoweringFailure> {
-        // `{ seed, lo, hi, captures…, budget, result }`, each field charged its
-        // own size rounded up to the widest scalar the backend puts in a frame.
-        // Keep this estimate as the established capture-pruning and helper-
-        // reservation boundary. A final estimated refusal consults the shared
-        // selected-target layout before declining the completed candidate.
-        let mut bytes = 3 * FRAME_FIELD_ALIGN + 2 * frame_bytes(result_type);
-        for capture in captures {
-            let ty = capture.ty;
-            bytes = bytes.saturating_add(frame_bytes(ty));
-        }
-        Ok((bytes > LANE_FRAME_BYTES).then_some(Decline::FrameTooWide {
-            bytes,
-            captures: captures.len(),
-        }))
-    }
-
-    /// One actualization ledger line.
-    fn note(&self, node_path: &NodePath, detail: &str) {
-        let path = node_path
-            .components()
-            .iter()
-            .map(u32::to_string)
-            .collect::<Vec<_>>()
-            .join(".");
-        self.synthesis.borrow_mut().ledger.push(format!(
-            "PAR split       {}  loop at {path}  {detail}",
-            self.function_name
-        ));
-    }
-
-    /// The loop itself, outlined. A reduction chunk folds the half-open
-    /// subrange starting from `seed`; an independent-map chunk performs its
-    /// disjoint stores and returns the `Unit` seed as a synchronization token.
-    ///
-    /// This starts with the block graph [`IrBuilder::counted_range_graph`]
-    /// builds at an unsplit site, using the same code and statements. Endpoints
-    /// and the accumulator come from parameters. An originally wide frame
-    /// removes unused capture forwarding without changing any body operation;
-    /// a fitting frame retains its existing interface and graph.
-    #[allow(clippy::too_many_arguments)]
-    fn build_chunk(
-        &self,
-        id: CheckedLoopId,
-        binder: BindingId,
-        body: &[CheckedStatement],
-        backedge_drops: &[CheckedDrop],
-        actualization: LoopActualization,
-        result_type: IrType,
-        captures: &[Capture],
-        permission: &'program LoopPermission,
-        prune_captures: bool,
-        indexed_roots: &[crate::semantic::IndexedReduction],
-    ) -> Result<BuiltChunk, LoweringFailure> {
-        #[cfg(test)]
-        {
-            self.synthesis.borrow_mut().candidate_constructions += 1;
-        }
-        let mut builder = IrBuilder::new(
-            self.context(),
-            result_type,
-            self.addressed_bindings.clone(),
-            self.permissions,
-            self.overlap,
-            self.function_name,
-        )?;
-        builder.places.clone_from(&self.places);
-        builder
-            .readonly_atomic_roots
-            .clone_from(&self.readonly_atomic_roots);
-        builder
-            .capture_write_contexts
-            .clone_from(&self.capture_write_contexts);
-        // The parent owns these roots, but chunks only read captured places
-        // outside the body's resolved writes. Refine formation's judgment in
-        // borrow_may_write, preserving paths and enclosing chunk contexts.
-        builder.capture_write_contexts.push(CaptureWriteContext {
-            captured: captures.iter().map(|capture| capture.binding).collect(),
-            permission,
-        });
-        let seed = builder.new_parameter(result_type)?;
-        let lower = builder.new_parameter(U64)?;
-        let upper = builder.new_parameter(U64)?;
-        if let LoopActualization::Reduction { accumulator, .. } = actualization
-            && builder.bindings.insert(accumulator, seed).is_some()
-        {
-            return Err(LoweringFailure::InvalidCheckedProgram);
-        }
-        let mut blocks = Vec::new();
-        for capture in captures {
-            let value = builder.new_parameter(capture.ty)?;
-            let value = match &capture.reconstruction {
-                CaptureReconstruction::IndexedBlock { index } => {
-                    blocks.push((*index, value));
-                    continue;
-                }
-                CaptureReconstruction::IndexedRoot { .. } => continue,
-                CaptureReconstruction::IndexedPrivate { index } => {
-                    if blocks.iter().any(|(block, _)| block == index) {
-                        continue;
-                    }
-                    let slice = builder.parameters[builder.parameters.len() - 2].0;
-                    builder
-                        .indexed_roots
-                        .push((indexed_roots[*index].clone(), slice, value));
-                    continue;
-                }
-                CaptureReconstruction::IndexedCount { .. } => continue,
-                CaptureReconstruction::Direct { readonly_reference } => {
-                    if *readonly_reference {
-                        builder.readonly_reference_parameters.push(value);
-                    }
-                    value
-                }
-                CaptureReconstruction::BoxSlot { referent } => {
-                    if referent.ty() != capture.ty {
-                        return Err(LoweringFailure::InvalidCheckedProgram);
-                    }
-                    builder.define(
-                        IrType::Address(*referent),
-                        IrOperation::AddressOf {
-                            value,
-                            referent: *referent,
-                        },
-                    )?
-                }
-                CaptureReconstruction::RuntimeBoxPayload { nominal, referent } => {
-                    if capture.ty != (IrType::RuntimeBoxPayload { nominal: *nominal })
-                        || referent.ty() != IrType::Nominal(*nominal)
-                    {
-                        return Err(LoweringFailure::InvalidCheckedProgram);
-                    }
-                    let owner = builder.define(
-                        IrType::Nominal(*nominal),
-                        IrOperation::RuntimeBoxOwner {
-                            nominal: *nominal,
-                            payload: value,
-                        },
-                    )?;
-                    builder.define(
-                        IrType::Address(*referent),
-                        IrOperation::AddressOf {
-                            value: owner,
-                            referent: *referent,
-                        },
-                    )?
-                }
-            };
-            if builder.bindings.insert(capture.binding, value).is_some() {
-                return Err(LoweringFailure::InvalidCheckedProgram);
-            }
-        }
-        let binding_roots = builder.bindings.clone();
-        let reconstructions = builder.blocks[0]
-            .instructions
-            .iter()
-            .map(|instruction| match instruction {
-                IrInstruction::Define { result, .. } => Ok(*result),
-                _ => Err(LoweringFailure::InvalidCheckedProgram),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let reconstruction_count = reconstructions.len();
-        for (index, value) in blocks {
-            let owner = builder.indexed_owner(&indexed_roots[index])?;
-            let referent =
-                IrAddressed::of(owner.ty).ok_or(LoweringFailure::InvalidCheckedProgram)?;
-            let address = builder.define(
-                IrType::Address(referent),
-                IrOperation::IndexedBlock { blocks: value },
-            )?;
-            builder.indexed_blocks.push(super::indexed::BlockBinding {
-                owner,
-                blocks: value,
-                address,
-            });
-        }
-        for family in indexed_roots {
-            if builder
-                .indexed_blocks
-                .iter()
-                .any(|block| builder.indexed_block_contains(&block.owner, &family.root))
-            {
-                builder.indexed_block_families.push(family.clone());
-                let slice = builder.indexed_capture(family, None)?;
-                let private =
-                    builder.define(IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
-                builder.indexed_roots.push((family.clone(), slice, private));
-            }
-        }
-        // No give target and no enclosing loop: condition 4 refused every edge
-        // that could leave this loop, so a body reaching for one is a
-        // malformed checked program rather than a shape this declines on.
-        builder.counted_range_graph(id, binder, body, backedge_drops, None, lower, upper)?;
-        let result = match actualization {
-            LoopActualization::IndependentMap => seed,
-            LoopActualization::Reduction { accumulator, .. } => {
-                builder.binding_value(accumulator)?
-            }
-        };
-        builder.terminate(IrTerminator::Return {
-            value: result,
-            drops: Vec::new(),
-        })?;
-        // A [PAR-1] pair inside the loop body is permitted exactly as it was
-        // before the loop was split, and its sites are in this body. Reading
-        // the same table here is what keeps splitting a loop from silently
-        // costing the parallelism the window judgment already granted inside
-        // it; a group whose members do not all land in this body resolves to
-        // nothing, which is the narrowing `overlaps` already performs.
-        let overlaps = builder.overlaps();
-        let call_results = std::mem::take(&mut builder.call_results);
-        let mut function = builder.finish(String::new(), overlaps, Some(IrSynthesis::Chunk))?;
-        let needed = if prune_captures {
-            // The splitter and allocation site also consume these captures.
-            // In particular, the initialized count need not occur in the chunk.
-            let retained = function.parameters[3..]
-                .iter()
-                .zip(captures)
-                .filter_map(|((value, _), capture)| {
-                    matches!(
-                        capture.reconstruction,
-                        CaptureReconstruction::IndexedBlock { .. }
-                            | CaptureReconstruction::IndexedRoot { .. }
-                            | CaptureReconstruction::IndexedPrivate { .. }
-                            | CaptureReconstruction::IndexedCount { .. }
-                    )
-                    .then_some(*value)
-                })
-                .collect::<Vec<_>>();
-            prune_capture_parameters(&mut function, reconstruction_count, &retained)?
-        } else {
-            vec![true; captures.len()]
-        };
-        Ok(BuiltChunk {
-            function,
-            needed,
-            binding_roots,
-            reconstructions,
-            call_results,
-        })
-    }
-
-    /// Reuse a refused candidate in the current activation. Its source body
-    /// has already been lowered, including nested candidates. PAR-2 excludes
-    /// exits to the enclosing source context, so the chunk's return is the
-    /// only interface that needs reconnecting to the parent continuation.
-    #[allow(clippy::too_many_arguments)]
-    fn splice_chunk(
-        &mut self,
-        candidate: BuiltChunk,
-        seed: Option<IrValueId>,
-        lower: IrValueId,
-        upper: IrValueId,
-        accumulator: Option<BindingId>,
-        captures: &[Capture],
-        indexed_roots: &[crate::semantic::IndexedReduction],
-    ) -> Result<(), LoweringFailure> {
-        let BuiltChunk {
-            function,
-            binding_roots,
-            reconstructions,
-            call_results,
-            ..
-        } = candidate;
-        let seed = match seed {
-            Some(seed) => seed,
-            None => self.define(IrType::Unit, IrOperation::Constant(IrConstant::Unit))?,
-        };
-        let mut values = function
-            .values
-            .iter()
-            .map(|ty| self.new_value(*ty))
-            .collect::<Result<Vec<_>, _>>()?;
-        for ((parameter, _), actual) in function.parameters[..3].iter().zip([seed, lower, upper]) {
-            values[parameter.index()] = actual;
-        }
-        for (binding, root) in binding_roots {
-            values[root.index()] = self.bindings[&binding];
-        }
-        for ((parameter, _), capture) in function.parameters[3..].iter().zip(captures) {
-            let actual = match capture.reconstruction {
-                CaptureReconstruction::IndexedBlock { index } => {
-                    self.indexed_block_capture(&indexed_roots[index], capture.ty)?
-                }
-                CaptureReconstruction::IndexedRoot { index } => {
-                    self.indexed_capture(&indexed_roots[index], Some(capture.ty))?
-                }
-                CaptureReconstruction::IndexedPrivate { index } => {
-                    self.indexed_private(&indexed_roots[index])?
-                }
-                CaptureReconstruction::IndexedCount { index } => {
-                    let slice = self.indexed_capture(&indexed_roots[index], None)?;
-                    self.define(U64, IrOperation::SliceMeasure { slice })?
-                }
-                _ => continue,
-            };
-            values[parameter.index()] = actual;
-        }
-        let value = |original: IrValueId| values[original.index()];
-        let mut reconstruction = vec![false; values.len()];
-        for original in reconstructions {
-            reconstruction[original.index()] = true;
-        }
-        let (continuation, results) = self.new_block(&[function.result])?;
-        let block_offset = self.blocks.len();
-        let blocks = (0..function.blocks.len())
-            .map(|index| {
-                IrBlockId::from_index(block_offset + index).ok_or(LoweringFailure::CounterOverflow)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let block = |original: IrBlockId| blocks[original.index()];
-        for mut original in function.blocks {
-            // Bind a reconstructed capture's root directly to the original
-            // parent slot. No Box snapshot, inverse projection or duplicate
-            // local owner slot is needed by the ordinary fallback.
-            original.instructions.retain(|instruction| {
-                !matches!(instruction, IrInstruction::Define { result, .. }
-                    if reconstruction[result.index()])
-            });
-            for (parameter, _) in &mut original.parameters {
-                *parameter = value(*parameter);
-            }
-            for instruction in &mut original.instructions {
-                if let IrInstruction::Define { result, .. } = instruction {
-                    *result = value(*result);
-                }
-                instruction.remap_operands(value);
-            }
-            original.terminator.remap_operands(value);
-            let terminator = match original.terminator {
-                IrTerminator::Jump {
-                    target,
-                    arguments,
-                    drops,
-                } => IrTerminator::Jump {
-                    target: block(target),
-                    arguments,
-                    drops,
-                },
-                IrTerminator::Match {
-                    scrutinee,
-                    enum_type,
-                    mut targets,
-                } => {
-                    for target in &mut targets {
-                        target.block = block(target.block);
-                    }
-                    IrTerminator::Match {
-                        scrutinee,
-                        enum_type,
-                        targets,
-                    }
-                }
-                IrTerminator::IntegerMatch {
-                    scrutinee,
-                    mut targets,
-                    default,
-                } => {
-                    for target in &mut targets {
-                        target.block = block(target.block);
-                    }
-                    IrTerminator::IntegerMatch {
-                        scrutinee,
-                        targets,
-                        default: default.map(block),
-                    }
-                }
-                IrTerminator::Return { value, drops } => IrTerminator::Jump {
-                    target: continuation,
-                    arguments: vec![value],
-                    drops,
-                },
-                IrTerminator::Unreachable => IrTerminator::Unreachable,
-            };
-            self.blocks.push(BuildingBlock {
-                parameters: original.parameters,
-                instructions: original.instructions,
-                terminator: Some(terminator),
-            });
-        }
-        for mut source_call in function.source_calls {
-            source_call.result = value(source_call.result);
-            self.source_calls.push(source_call);
-        }
-        for (path, (original_block, result)) in call_results {
-            self.call_results
-                .insert(path, (block(original_block), value(result)));
-        }
-        for mut range in function.counted_ranges {
-            range.blocks = (range.blocks.start + block_offset)..(range.blocks.end + block_offset);
-            range.continuation = block(range.continuation);
-            range.lower = value(range.lower);
-            range.upper = value(range.upper);
-            self.counted_ranges.push(range);
-        }
-        // The parent computes overlaps from the imported call sites. It also
-        // retains only its own original readonly-reference formals; candidate
-        // formals and new block parameters confer no additional marker.
-        // Nested LoopSplit work is still unset: assign_weights runs only once
-        // all functions and their counted-range metadata have been completed.
-        self.terminate(IrTerminator::Jump {
-            target: blocks[0],
-            arguments: Vec::new(),
-            drops: Vec::new(),
-        })?;
-        self.current = Some(continuation);
-        if let Some(accumulator) = accumulator {
-            self.bindings.insert(accumulator, results[0]);
-        }
-        Ok(())
-    }
 
     /// The recursive range splitter, whose two halves are one ordinary overlap
     /// group.
@@ -1245,8 +232,9 @@ impl<'program> IrBuilder<'program> {
     /// the window judgment to have looked at. Everything downstream — the
     /// lane acquisition, the frame, the thunk, the deque, and the join — is
     /// the machinery a permitted pair already uses, unchanged.
+    #[allow(clippy::too_many_arguments)]
     fn build_splitter(
-        &self,
+        context: LoweringContext<'program>,
         (ordinal, name): (u32, &str),
         chunk: u32,
         actualization: LoopActualization,
@@ -1254,14 +242,7 @@ impl<'program> IrBuilder<'program> {
         capture_types: &[IrType],
         indexed: &[crate::ir::IrIndexedReduction],
     ) -> Result<IrFunction, LoweringFailure> {
-        let mut builder = IrBuilder::new(
-            self.context(),
-            result_type,
-            std::collections::HashSet::new(),
-            None,
-            self.overlap,
-            self.function_name,
-        )?;
+        let mut builder = IrBuilder::new(context, result_type)?;
         let seed = builder.new_parameter(result_type)?;
         let lower = builder.new_parameter(U64)?;
         let upper = builder.new_parameter(U64)?;
@@ -1554,7 +535,31 @@ impl<'program> IrBuilder<'program> {
 /// The worklist visits each needed value once. Cyclic loop-carried forwarding
 /// therefore terminates without mistaking an unobserved phi cycle for a read.
 /// Value IDs stay stable for source-call, overlap and counted-range metadata.
-fn prune_capture_parameters(
+/// Today's splitter of a split whose chunk is physical function `chunk`,
+/// as [`IrBuilder::build_splitter`] builds it for a function named
+/// `function_name`.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::lowering) fn splitter<'program>(
+    context: LoweringContext<'program>,
+    ordinal_name: (u32, &str),
+    chunk: u32,
+    actualization: LoopActualization,
+    result_type: IrType,
+    capture_types: &[IrType],
+    indexed: &[crate::ir::IrIndexedReduction],
+) -> Result<IrFunction, LoweringFailure> {
+    IrBuilder::build_splitter(
+        context,
+        ordinal_name,
+        chunk,
+        actualization,
+        result_type,
+        capture_types,
+        indexed,
+    )
+}
+
+pub(in crate::lowering) fn prune_capture_parameters(
     function: &mut IrFunction,
     reconstruction_count: usize,
     retained: &[IrValueId],
@@ -1580,7 +585,7 @@ fn prune_capture_parameters(
 
 /// The emitted operation of one admitted combine, as either half of the IR's
 /// operation space.
-const fn operation(combine: LoopCombine) -> Result<IrIntegerOperation, IrBooleanOperation> {
+pub(in crate::lowering) const fn operation(combine: LoopCombine) -> Result<IrIntegerOperation, IrBooleanOperation> {
     match combine {
         LoopCombine::AddWrap => Ok(IrIntegerOperation::AddWrap),
         LoopCombine::AddSaturating => Ok(IrIntegerOperation::AddSaturating),
@@ -1603,7 +608,7 @@ const fn operation(combine: LoopCombine) -> Result<IrIntegerOperation, IrBoolean
 /// what makes seeding a chunk legal at all. The table is total over the
 /// admitted set, and every integer entry is that type's own extreme rather than
 /// a width-independent constant, so widening the set has to extend it here.
-const fn identity(combine: LoopCombine, ty: IrType) -> Option<IrConstant> {
+pub(in crate::lowering) const fn identity(combine: LoopCombine, ty: IrType) -> Option<IrConstant> {
     let (width, signed) = match ty {
         IrType::Integer { width, signed } => (width, signed),
         IrType::Bool => {
@@ -1641,17 +646,61 @@ const fn identity(combine: LoopCombine, ty: IrType) -> Option<IrConstant> {
     })
 }
 
+/// One actualization ledger line about the loop at `node_path` in the
+/// function named `function_name`.
+pub(in crate::lowering) fn split_line(function_name: &str, node_path: &NodePath, detail: &str) -> String {
+    let path = node_path
+        .components()
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(".");
+    format!("PAR split       {function_name}  loop at {path}  {detail}")
+}
+
+/// What the ledger says of a loop not split because its frame, estimated at
+/// `bytes` over `captures` captured bindings, does not fit the lane.
+pub(in crate::lowering) fn frame_decline_detail(bytes: u64, captures: usize) -> String {
+    format!("declined: {}", Decline::FrameTooWide { bytes, captures }.reason())
+}
+
+/// What the ledger says of a loop not split because an indexed family's
+/// root path steps below an enum payload.
+pub(in crate::lowering) fn payload_family_decline_detail() -> String {
+    "declined: indexed private blocks require a struct-field root path".to_owned()
+}
+
+/// What the ledger says of a reduction not split because its accumulator is
+/// kept in a slot of the frame.
+pub(in crate::lowering) fn accumulator_decline_detail() -> String {
+    format!("declined: {}", Decline::AccumulatorAddressed.reason())
+}
+
+/// What the ledger says of a loop split over `captures` captured bindings.
+pub(in crate::lowering) fn split_detail(actualization: LoopActualization, captures: usize) -> String {
+    let captured = if captures == 1 { "binding" } else { "bindings" };
+    match actualization {
+        LoopActualization::IndependentMap => {
+            format!("split independent map over {captures} captured {captured}")
+        }
+        LoopActualization::Reduction { combine, .. } => format!(
+            "split under {} over {captures} captured {captured}",
+            combine.spelling()
+        ),
+    }
+}
+
 /// The symbols the two synthesized halves are emitted under, by the source
 /// function they came from and their number among its helpers.
 ///
 /// Both live in the `wf__par_` namespace [FORM-3] puts out of reach of every
 /// source IDENT, so a synthesized function can never collide with a declared
 /// one.
-fn splitter_symbol(name: &str) -> String {
+pub(in crate::lowering) fn splitter_symbol(name: &str) -> String {
     format!("_par_split_{name}")
 }
 
-fn chunk_symbol(name: &str) -> String {
+pub(in crate::lowering) fn chunk_symbol(name: &str) -> String {
     format!("_par_chunk_{name}")
 }
 
@@ -1660,8 +709,24 @@ fn chunk_symbol(name: &str) -> String {
 ///
 /// Every field is charged its own size rounded up to the widest scalar a frame
 /// holds, which is what the emitted struct's own layout does for the scalar and
-/// pointer types a call passes. Aggregates are charged field by field.
-fn frame_bytes(ty: IrType) -> u64 {
+/// pointer types a call passes. Aggregates are charged field by field. An
+/// analysis-phase type has no frame representation and is an invalid program.
+/// The conservative frame estimate of a split whose seed and result are of
+/// `result_type`, over captures of `captures`' types:
+/// `{ seed, lo, hi, captures…, budget, result }`, each field charged its own
+/// size rounded up to the widest scalar the backend puts in a frame.
+pub(in crate::lowering) fn frame_estimate(
+    result_type: IrType,
+    captures: impl Iterator<Item = IrType>,
+) -> Result<u64, LoweringFailure> {
+    let mut bytes = 3 * FRAME_FIELD_ALIGN + 2 * frame_bytes(result_type)?;
+    for ty in captures {
+        bytes = bytes.saturating_add(frame_bytes(ty)?);
+    }
+    Ok(bytes)
+}
+
+fn frame_bytes(ty: IrType) -> Result<u64, LoweringFailure> {
     let raw = match ty {
         IrType::Unit | IrType::Bool => 1,
         IrType::Integer { width, .. } | IrType::Float { width } => u64::from(width).div_ceil(8),
@@ -1671,12 +736,14 @@ fn frame_bytes(ty: IrType) -> u64 {
             2 * FRAME_FIELD_ALIGN
         }
         IrType::Entries { .. } | IrType::Run { .. } => 3 * FRAME_FIELD_ALIGN,
+        IrType::EntriesReference { .. } => 4 * FRAME_FIELD_ALIGN,
         IrType::Address(_) | IrType::RuntimeBoxPayload { .. } => FRAME_FIELD_ALIGN,
         // Aggregates trigger capture selection and the final exact-layout
         // query; a conservative fit retains its established capture interface.
         IrType::Nominal(_) | IrType::Array { .. } | IrType::Window { .. } => LANE_FRAME_BYTES,
+        IrType::Checked(_) => return Err(LoweringFailure::InvalidCheckedProgram),
     };
-    raw.div_ceil(FRAME_FIELD_ALIGN) * FRAME_FIELD_ALIGN
+    Ok(raw.div_ceil(FRAME_FIELD_ALIGN) * FRAME_FIELD_ALIGN)
 }
 
 /// Fills in every [`IrOperation::LoopSplit`]'s static fallback and available
@@ -1853,8 +920,8 @@ fn reachable_without(blocks: &[IrBlock], removed: usize, goal: usize) -> bool {
     false
 }
 
-/// The shared synthesis cell one lowering threads through every builder it
-/// creates.
+/// The shared synthesis cell one lowering threads through every rewrite and
+/// helper builder.
 pub(crate) type SynthesisCell = RefCell<Synthesis>;
 
 #[cfg(test)]
@@ -1886,6 +953,8 @@ mod tests {
                 .collect()
         };
         let mut function = IrFunction {
+            phase: crate::IrPhase::Run,
+            analysis: crate::IrAnalysisTables::default(),
             name: "capture_need".into(),
             parameters: parameters(0..9),
             readonly_reference_parameters: vec![value(3), value(6)],
@@ -1903,6 +972,9 @@ mod tests {
             waits: false,
             blocks: vec![
                 IrBlock {
+                    sources: Vec::new(),
+                    origins: Vec::new(),
+                    parameter_roles: Vec::new(),
                     parameters: Vec::new(),
                     instructions: vec![
                         IrInstruction::Define {
@@ -1929,6 +1001,9 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
+                    origins: Vec::new(),
+                    parameter_roles: Vec::new(),
                     parameters: parameters(11..17),
                     instructions: vec![
                         IrInstruction::Define {
@@ -1969,6 +1044,9 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
+                    origins: Vec::new(),
+                    parameter_roles: Vec::new(),
                     parameters: Vec::new(),
                     instructions: Vec::new(),
                     terminator: IrTerminator::Jump {
@@ -1981,6 +1059,9 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
+                    origins: Vec::new(),
+                    parameter_roles: Vec::new(),
                     parameters: Vec::new(),
                     instructions: Vec::new(),
                     terminator: IrTerminator::Return {

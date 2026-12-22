@@ -1,0 +1,11 @@
+fn bump(x: i64) -> result: i64 pure contract {
+  requires x <= -9223372036854775808_i64 * -9223372036854775808_i64 + -9223372036854775808_i64 * -9223372036854775808_i64 - -9223372036854775808_i64 * -9223372036854775808_i64 - -9223372036854775808_i64 * -9223372036854775808_i64 + 5_i64;
+} {
+  doc "The control of the cancelling-products case: the side folds to 5, and x + 9223372036854775803 can leave i64 for x = 5.";
+  let y = x + 9223372036854775803_i64;
+  return y;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

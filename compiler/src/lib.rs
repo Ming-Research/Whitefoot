@@ -34,9 +34,12 @@ mod syntax;
 mod target;
 mod toolchain;
 
-pub use toolchain::clang_executable;
 #[doc(hidden)]
-pub use toolchain::{Toolchain, prepare_toolchain, resolved_toolchain};
+pub use toolchain::{
+    Toolchain, ToolchainFactsReport, prepare_toolchain, resolved_toolchain,
+    runtime_stack_probe_arguments, toolchain_facts_report, toolchain_probe_note,
+    verify_llvm,
+};
 
 /// The stack each worker of [`in_parallel`] runs on, as large as the
 /// compiler driver's own: a worker runs the same recursive checks.
@@ -99,13 +102,21 @@ pub(crate) fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R 
             done.push((index, work(item)));
         }
     };
+    // A test's recordings of relation formations, states and type properties
+    // follow the work onto the workers.
+    #[cfg(test)]
+    let recording = semantic::kernel::recordings();
     let finished = std::thread::scope(|scope| {
         let workers = reservations
             .into_iter()
             .map(|reservation| {
+                #[cfg(test)]
+                let recording = recording.clone();
                 std::thread::Builder::new()
                     .stack_size(WORKER_STACK_BYTES)
                     .spawn_scoped(scope, move || {
+                        #[cfg(test)]
+                        semantic::kernel::join(recording);
                         let done = take_items();
                         drop(reservation);
                         done
@@ -159,7 +170,9 @@ pub use backend::{
     SNAPSHOT_EXPORT_HEADER, SNAPSHOT_EXPORT_SOURCE, WINDOWS_RUNTIME_HEADER, WINDOWS_RUNTIME_SOURCE,
     module_requires_heap_runtime, module_requires_parallel_runtime, stack_ledger,
 };
-pub use backend::{FragmentGranularity, LlvmModule, Sanitizer, SplitFailure, split_module};
+pub use backend::{
+    FragmentGranularity, LlvmModule, Sanitizer, SplitFailure, split_module, split_module_named,
+};
 pub use driver::*;
 pub use graph::*;
 /// Where one call into an actualized recursive component starts counting the

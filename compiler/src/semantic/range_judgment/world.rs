@@ -672,7 +672,37 @@ pub(super) enum View {
     },
     /// A whole place.
     Place(Location),
+    /// [REF-1] Any one of these, as a join of arms that delivered different
+    /// references names: a read through it is unknown, and a write or a call
+    /// through it forgets what it overlaps at each member [RANGE-2].
+    Either(Vec<View>),
     Unknown,
+}
+
+impl View {
+    /// The view naming any one of `views`: nested alternatives flatten,
+    /// repeated members count once, and one unknown member leaves nothing
+    /// known about where the reference points.
+    pub(super) fn either(views: impl IntoIterator<Item = View>) -> View {
+        let mut members: Vec<View> = Vec::new();
+        for view in views {
+            let nested = match view {
+                View::Either(nested) => nested,
+                View::Unknown => return View::Unknown,
+                other => vec![other],
+            };
+            for member in nested {
+                if !members.contains(&member) {
+                    members.push(member);
+                }
+            }
+        }
+        match members.len() {
+            0 => View::Unknown,
+            1 => members.pop().unwrap_or(View::Unknown),
+            _ => View::Either(members),
+        }
+    }
 }
 
 /// One value a binding holds.
@@ -851,9 +881,9 @@ impl State {
     /// Follows aliases from the longest aliased prefix down.
     pub(super) fn resolve(&self, location: &Location) -> Location {
         let mut current = location.clone();
-        // Aliases point at storage that existed first, so this terminates;
-        // the bound only guards against a malformed alias table.
-        for _ in 0..64 {
+        // Every step names the same storage by another path, and one storage
+        // has one path below an alias, so no alias is followed twice.
+        for _ in 0..=self.slots.len() {
             let mut rewritten = None;
             for length in (0..=current.steps.len()).rev() {
                 let prefix = Location {
@@ -875,7 +905,7 @@ impl State {
                 None => return current,
             }
         }
-        current
+        unreachable!("the aliases of {location:?} lead back to it")
     }
 
     /// Records one written element.
@@ -1379,6 +1409,21 @@ pub(super) fn join_values(
             _ => Cond::Unknown,
         };
         return Value::Bool(condition, world.joined(join, tags, Some(IntegerType::U8)));
+    }
+    // [REF-1] A reference the arms rebound names every place an incoming
+    // edge delivered; it is never storage of its own.
+    if let Some(views) = all
+        .iter()
+        .map(|value| match value {
+            Value::Ref(view) => Some(view.clone()),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()
+    {
+        return Value::Ref(View::either(views));
+    }
+    if all.iter().any(|value| matches!(value, Value::Ref(_))) {
+        return Value::Ref(View::Unknown);
     }
     if all.iter().all(|value| {
         matches!(

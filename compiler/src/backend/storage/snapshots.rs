@@ -429,6 +429,8 @@ impl<'a> SnapshotFacts<'a> {
             IrOperation::ProjectAddress { address, .. } | IrOperation::Load { address, .. } => {
                 self.root(index(*address), visiting)
             }
+            // Entries are the referent of the parameter that names them.
+            IrOperation::EntriesSlot { entries, .. } => self.root(index(*entries), visiting),
             IrOperation::SliceFromRun { run } => self.root(index(*run), visiting),
             IrOperation::SliceFromBuffer { buffer } => self.root(index(*buffer), visiting),
             IrOperation::SliceRange { slice, .. } | IrOperation::SliceAddress { slice, .. } => {
@@ -794,6 +796,7 @@ impl<'a> SnapshotFacts<'a> {
                 .iter()
                 .any(|drop| self.may_alias(drop.operand(), root)),
             IrInstruction::IndexedMark { .. } => true,
+            IrInstruction::Analysis(_) => return Err(BackendFailure::InvalidIr),
             IrInstruction::Define {
                 result, operation, ..
             } => match operation {
@@ -840,9 +843,7 @@ impl<'a> SnapshotFacts<'a> {
                     ..
                 } => self.may_alias(*destination, root) || self.may_alias(*source, root),
                 IrOperation::WindowGrow { cell, .. } => self.may_alias(*cell, root),
-                IrOperation::CellFree { value, .. } | IrOperation::BoxTake { value, .. } => {
-                    self.may_alias(*value, root)
-                }
+                IrOperation::CellFree { value, .. } => self.may_alias(*value, root),
                 // Reinitializing the containing allocation in a loop is a
                 // write even though these operations produce a fresh value.
                 IrOperation::AddressOf { .. }
@@ -870,7 +871,10 @@ impl<'a> SnapshotFacts<'a> {
                 | IrOperation::ConstructStruct { .. }
                 | IrOperation::ConstructEnum { .. }
                 | IrOperation::ContainerMeasure { .. }
-                | IrOperation::BufferMeasure { .. }
+                | IrOperation::EntriesOfHold { .. }
+                | IrOperation::EntriesSlot { .. }
+                | IrOperation::EntriesCount { .. }
+                | IrOperation::EntriesSet { .. }
                 | IrOperation::SliceMeasure { .. }
                 | IrOperation::SliceFromRun { .. }
                 | IrOperation::SliceFromBuffer { .. }

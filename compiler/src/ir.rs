@@ -7,11 +7,33 @@
 //!
 //! Lowering, in its own module, builds and rewrites these records, so the
 //! fields it writes are crate-visible; readers use the accessors.
+//!
+//! One definition holds two phases [`IrPhase`]. The analysis phase
+//! ([`analysis`]) is built from a checked function and proved; the run phase
+//! is what lowering rewrites it into and the backend reads. [`validate`]
+//! checks a function against its phase marker, and [`number`] numbers a
+//! lowered function's values in definition order.
+
+pub(crate) mod analysis;
+pub(crate) mod number;
+pub(crate) mod validate;
+
+pub(crate) use analysis::{
+    IrAnalysisArgument, IrAnalysisCall, IrAtomicGroup, IrAtomicStep, IrAnalysisInstruction, IrAnalysisTables, IrCheckedType,
+    IrIndexedRun, IrNewContent, IrNodeId, IrOrigin, IrParameterOf, IrParameterRole, IrPhase, IrPhases, IrPlace,
+    IrPlaceId, IrProbeNeedle, IrProof, IrReference, IrRegion, IrRegionId, IrRegionKind, IrRoot, IrRootId,
+    IrRootKey, IrStep, IrTableTake,
+};
+pub(crate) use validate::IrViolation;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct IrValueId(pub(crate) u32);
 
 impl IrValueId {
+    pub(crate) fn from_index(index: usize) -> Option<Self> {
+        u32::try_from(index).ok().map(Self)
+    }
+
     #[must_use]
     pub const fn ordinal(self) -> u32 {
         self.0
@@ -107,7 +129,9 @@ pub enum IrAddressed {
     },
     /// One `KeySet` place [SHARE-1].
     KeySet,
-    /// The entries an entry binding over a key set names [SHARE-2].
+    /// The entries a key set names in a map [SHARE-2], as a place below an
+    /// [`IrType::EntriesReference`] starts from them. They are scattered over
+    /// the map, so no storage holds them and no value is their address.
     Entries {
         element: IrElement,
     },
@@ -149,9 +173,10 @@ impl IrAddressed {
             IrType::Segments { element } => Self::Segments { element },
             IrType::KeySet => Self::KeySet,
             IrType::Entries { element } => Self::Entries { element },
-            IrType::Range { .. } | IrType::Run { .. } | IrType::RuntimeBoxPayload { .. } => {
-                return None;
-            }
+            IrType::Range { .. }
+            | IrType::Run { .. }
+            | IrType::EntriesReference { .. }
+            | IrType::RuntimeBoxPayload { .. } => return None,
             IrType::Array { element, length } => Self::Array { element, length },
             IrType::Window {
                 shape,
@@ -162,7 +187,7 @@ impl IrAddressed {
                 element,
                 capacity,
             },
-            IrType::Address(_) => return None,
+            IrType::Address(_) | IrType::Checked(_) => return None,
         })
     }
 }
@@ -242,11 +267,24 @@ pub enum IrType {
     /// One `KeySet` [SHARE-1]: its key count, the type's one measure, then a
     /// pointer to the runtime's store of its keys and payloads, `{ i64, ptr }`.
     KeySet,
-    /// The entries an entry binding over a key set names [SHARE-2]: the
-    /// statement's record of its hold, the position of the set's first key in
-    /// that hold and the set's count, `{ ptr, i64, i64 }`. It is only ever
-    /// reached through its address, which the binding names.
+    /// `Entries<V>`, the entries a key set names in a map [SHARE-2]: the
+    /// referent of an [`Self::EntriesReference`]. No value or storage has
+    /// this type.
     Entries {
+        element: IrElement,
+    },
+    /// One `&Entries<V>` reference: where the entries are held, the position
+    /// of the set's first key there, the set's count when the reference was
+    /// formed and the set's address, `{ ptr, i64, i64, ptr }`. Entries
+    /// selected for a write, or taken by a statement's header, are at their
+    /// positions in the hold the first word names. Entries selected to be
+    /// read were not materialized: the first word is then the table, the
+    /// position [`crate::backend::TABLE_READ_FIRST`], and each access looks
+    /// its key up. The count is carried, not read from the set: a call that
+    /// takes the reference and also writes the set is accepted, and would
+    /// otherwise index past the entries selected.
+    /// Like a range it is a reference kind, so no storage ever holds one.
+    EntriesReference {
         element: IrElement,
     },
     /// One `Slots<T, N>`, `Slots<T>`, `Ring<T, N>` or `Ring<T>` [TYPE-9].
@@ -267,6 +305,10 @@ pub enum IrType {
         /// content and which is therefore only ever reached by pointer.
         capacity: Option<u64>,
     },
+    /// An analysis-phase type: one checked type in the function's own table
+    /// [`IrAnalysisTables::types`], which a symbolic type or const can stand
+    /// in. No run-phase function holds one.
+    Checked(IrCheckedType),
 }
 
 /// Which of [TYPE-9]'s two window shapes an [`IrType::Window`] is.
@@ -332,7 +374,10 @@ pub(crate) fn type_derives_release(
                 statically_empty: false,
                 runtime_backing: true,
             },
-            IrType::Entries { element } | IrType::Run { element } | IrType::Range { element } => {
+            IrType::Entries { element }
+            | IrType::EntriesReference { element }
+            | IrType::Run { element }
+            | IrType::Range { element } => {
                 ReleaseShape::Borrowed(*elements.get(element.index()).ok_or(())?)
             }
             IrType::Address(_)
@@ -341,6 +386,7 @@ pub(crate) fn type_derives_release(
             | IrType::Bool
             | IrType::Integer { .. }
             | IrType::Float { .. } => ReleaseShape::Empty,
+            IrType::Checked(_) => return Err(()),
         })
     })
     .ok()
@@ -411,9 +457,9 @@ pub enum IrShared {
 
 /// A record a statement keeps in its frame for the runtime
 /// (compiler/waiting-contexts/state-locks): the lock of one entry, a hold of
-/// a table's entries, the entries an entry binding over a key set names, or
-/// a guard's watch. A function numbers its records; the backend reserves
-/// each once in the frame, so a statement inside a loop reuses its own.
+/// a table's entries, or a guard's watch. A function numbers its records; the
+/// backend reserves each once in the frame, so a statement inside a loop
+/// reuses its own.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct IrRecord {
     pub(crate) index: u32,
@@ -438,7 +484,6 @@ pub enum IrRecordKind {
     AtomicGroup { count: u32 },
     TableEntry,
     TableHold,
-    Entries,
     Watch,
 }
 
@@ -498,6 +543,9 @@ impl IrNominal {
 pub enum IrEnumType {
     Bool,
     Nominal(IrNominalId),
+    /// An analysis-phase enum, by its checked nominal; no run-phase function
+    /// holds one.
+    Source(crate::semantic::model::NominalId),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -659,12 +707,6 @@ impl IrGlobalConstant {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum IrArrayRoot {
-    Value(IrValueId),
-    Constant(IrConstantId),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IrTargetDomainObligation {
     RuntimeSizedAllocation,
     ElementAddress,
@@ -764,7 +806,6 @@ impl IrMeasure {
         match (self, ty) {
             (Self::Length, IrType::Buffer { .. } | IrType::Segments { .. } | IrType::KeySet)
             | (Self::Length, IrType::Window { .. }) => Some(0),
-            (Self::Length, IrType::Entries { .. }) => Some(2),
             (Self::Capacity, IrType::Window { capacity: None, .. }) => Some(1),
             (
                 Self::Head,
@@ -841,10 +882,6 @@ pub enum IrPlaceStep {
         offset: IrValueId,
         target_domain: IrTargetDomainObligation,
     },
-    /// [OP-4] entry `offset`, below their `len`, of the entries an entry
-    /// binding over a key set names: the slot its hold keeps for the set's
-    /// key `offset` [SHARE-2].
-    EntriesElement { offset: IrValueId },
 }
 
 /// A total, nonnegative estimate evaluated only for a parallel split budget.
@@ -958,10 +995,9 @@ pub enum IrOperation {
         function: u32,
         arguments: Vec<IrValueId>,
     },
-    /// [WAIT-3] waits until the context `start` started has finished and
-    /// defines its result. It stands at the beginning of the first later
-    /// statement of the binding's block that names the binding or may leave
-    /// the block, and otherwise at the block's end.
+    /// Waits for the context identified by `start` to finish and defines
+    /// its result. The source join plan [WAIT-3] places this operation at
+    /// the entry to an executable statement or at block end.
     ContextAwait {
         start: IrValueId,
         /// Static presentation only; never a scheduling input.
@@ -1006,11 +1042,12 @@ pub enum IrOperation {
     FullArrayConversion {
         value: IrValueId,
     },
-    /// One discharged source subscript read [OP-4]: the checker has already
-    /// derived the bounds obligation, so no runtime branch is emitted in any
-    /// build mode; the offset is consumed directly.
+    /// One discharged source subscript read [OP-4] of the inline array
+    /// `root`: the checker has already derived the bounds obligation, so no
+    /// runtime branch is emitted in any build mode; the offset is consumed
+    /// directly.
     ArrayIndex {
-        root: IrArrayRoot,
+        root: IrValueId,
         offset: IrValueId,
         target_domain: IrTargetDomainObligation,
     },
@@ -1062,12 +1099,6 @@ pub enum IrOperation {
     /// [REF-4] the range reference over every element in segment order.
     SegmentsAll {
         segments: IrValueId,
-    },
-    /// [MSR-1] the one measure a runtime-capacity `Array<T>` has, read from
-    /// the `len` word at the head of its block. `buffer` is the block's
-    /// address.
-    BufferMeasure {
-        buffer: IrValueId,
     },
     /// [BLK-2] `fixed_vector`: one frame-resident run of the defined type's own
     /// capacity, whose window is empty. Every slot is raw and the two
@@ -1173,14 +1204,6 @@ pub enum IrOperation {
         nominal: IrNominalId,
         value: IrValueId,
     },
-    /// One discharged source subscript read [OP-4]; see [`Self::ArrayIndex`].
-    /// `buffer` is the block's address, and the element address is one
-    /// `inbounds` step into it.
-    BufferIndex {
-        buffer: IrValueId,
-        offset: IrValueId,
-        target_domain: IrTargetDomainObligation,
-    },
     /// One semantics-preserving wide-probe step over a `u8` buffer.
     ///
     /// Computes how many upcoming iterations of a recognized byte-walk loop
@@ -1269,13 +1292,6 @@ pub enum IrOperation {
         target_domain: IrTargetDomainObligation,
     },
     BoxNew {
-        nominal: IrNominalId,
-        value: IrValueId,
-    },
-    /// S39 the destructuring consume of a cell: its referent is loaded out
-    /// and its own storage is released, which is a free on a general store
-    /// and nothing on a bump extent.
-    BoxTake {
         nominal: IrNominalId,
         value: IrValueId,
     },
@@ -1465,14 +1481,38 @@ pub enum IrOperation {
         key: IrValueId,
         write: bool,
     },
-    /// Build the entries reference for a set computed under a whole hold.
+    /// The entries the key set `set` addresses names in a map its statement
+    /// holds whole [SHARE-2]: to write, which materializes each of them at a
+    /// position of the map's hold, or only to read. Defines an
+    /// [`IrType::EntriesReference`].
     TableHeldEntries {
         table: IrValueId,
         set: IrValueId,
-        record: IrRecord,
-        /// A private frame descriptor for a read selection; None materializes.
-        read_record: Option<IrRecord>,
+        write: bool,
         element: IrElement,
+    },
+    /// The entries a statement's header takes under the key set `set`
+    /// addresses, whose keys are the only ones its hold `hold` is given: its
+    /// first key is at position 0. Defines an [`IrType::EntriesReference`].
+    EntriesOfHold {
+        hold: IrRecord,
+        set: IrValueId,
+        element: IrElement,
+    },
+    /// [OP-4] the address of entry `offset`, below their count, of
+    /// `entries`.
+    EntriesSlot {
+        entries: IrValueId,
+        offset: IrValueId,
+    },
+    /// [MSR-1] the count of `entries`, a `u64`.
+    EntriesCount {
+        entries: IrValueId,
+    },
+    /// The address of the key set that names `entries`, whose length a
+    /// borrow of theirs names [SHARE-2].
+    EntriesSet {
+        entries: IrValueId,
     },
     /// Begins the hold `record` of entries of the table `table`. Defines `Unit`.
     TableHoldBegin {
@@ -1513,22 +1553,6 @@ pub enum IrOperation {
     TableHoldRelease {
         nominal: IrNominalId,
         record: IrRecord,
-    },
-    /// The entries an entry binding over a key set names [SHARE-2], kept in
-    /// `record`, which [`Self::EntriesFill`] fills when the hold is
-    /// taken. Defines their address, an [`IrAddressed::Entries`].
-    EntriesRecord {
-        record: IrRecord,
-        element: IrElement,
-    },
-    /// Records in the entries `entries` addresses the hold `hold`, the
-    /// position `position` of the first key of the set `set` addresses in
-    /// it, and the set's count. Defines `Unit`.
-    EntriesFill {
-        entries: IrValueId,
-        hold: IrRecord,
-        position: IrValueId,
-        set: IrValueId,
     },
     /// [SHARE-1] an empty key set with room for `capacity` keys. Defines the
     /// set.
@@ -1683,6 +1707,174 @@ pub enum IrOperation {
     },
 }
 
+impl IrOperation {
+    /// The phases this operation may appear in. A scalar operation over values
+    /// is shared; one naming a run-phase identity (a function index, nominal,
+    /// element or addressed type), an address or a runtime object belongs to
+    /// the run phase alone. The analysis phase writes a shared operation's
+    /// types as [`IrType::Checked`].
+    pub(crate) const fn phases(&self) -> IrPhases {
+        match self {
+            Self::Constant(_)
+            | Self::Integer { .. }
+            | Self::Float { .. }
+            | Self::NumericConversion { .. }
+            | Self::Reinterpret { .. }
+            | Self::Boolean { .. }
+            | Self::ValueEquality { .. } => IrPhases::Shared,
+            Self::Call { .. }
+            | Self::ContextStart { .. }
+            | Self::ContextJoin { .. }
+            | Self::ContextStartBound { .. }
+            | Self::ContextAwait { .. }
+            | Self::ArrayFill { .. }
+            | Self::FullArrayConversion { .. }
+            | Self::ArrayIndex { .. }
+            | Self::BufferFill { .. }
+            | Self::SegmentsFill { .. }
+            | Self::PagedPageLen { .. }
+            | Self::PagedPage { .. }
+            | Self::SegmentsMeasure { .. }
+            | Self::SegmentSlice { .. }
+            | Self::SegmentsAll { .. }
+            | Self::Window
+            | Self::ContainerMeasure { .. }
+            | Self::RunIndex { .. }
+            | Self::RunBoundary { .. }
+            | Self::RunTaken { .. }
+            | Self::RunShift { .. }
+            | Self::RunInsert { .. }
+            | Self::RunTransfer { .. }
+            | Self::RunClear { .. }
+            | Self::WindowBlockNew { .. }
+            | Self::WindowGrow { .. }
+            | Self::CellFree { .. }
+            | Self::BufferProbeSkip { .. }
+            | Self::SliceFromBuffer { .. }
+            | Self::SliceFromRun { .. }
+            | Self::SliceRange { .. }
+            | Self::IndexedAddress { .. }
+            | Self::IndexedRange { .. }
+            | Self::IndexedBlocks { .. }
+            | Self::IndexedBlock { .. }
+            | Self::IndexedReference { .. }
+            | Self::SliceMeasure { .. }
+            | Self::SliceIndex { .. }
+            | Self::SliceAddress { .. }
+            | Self::BoxNew { .. }
+            | Self::BoxDeref { .. }
+            | Self::SharedNew { .. }
+            | Self::DecisionCellNew { .. }
+            | Self::DecisionCell { .. }
+            | Self::SharedState { .. }
+            | Self::SharedRetain { .. }
+            | Self::SharedCountOut { .. }
+            | Self::SharedFree { .. }
+            | Self::SnapshotAtomicBegin
+            | Self::SnapshotAtomicEnd
+            | Self::SharedAcquire { .. }
+            | Self::SharedTake { .. }
+            | Self::SharedWatch { .. }
+            | Self::SharedUnlock { .. }
+            | Self::ConcurrentHashMapNew { .. }
+            | Self::AtomicGroupTarget { .. }
+            | Self::AtomicGroupTake { .. }
+            | Self::AtomicGroupAcquire { .. }
+            | Self::AtomicGroupRelease { .. }
+            | Self::TableHoldRead { .. }
+            | Self::ConcurrentHashMapCount { .. }
+            | Self::ConcurrentHashMapSwap { .. }
+            | Self::ConcurrentHashMapScan { .. }
+            | Self::ConcurrentHashMapScanWithin { .. }
+            | Self::ConcurrentHashMapClear { .. }
+            | Self::TableLockEntry { .. }
+            | Self::TableEntrySlot { .. }
+            | Self::TableUnlockEntry { .. }
+            | Self::TableHeldEntry { .. }
+            | Self::TableHeldEntries { .. }
+            | Self::EntriesOfHold { .. }
+            | Self::EntriesSlot { .. }
+            | Self::EntriesCount { .. }
+            | Self::EntriesSet { .. }
+            | Self::TableHoldBegin { .. }
+            | Self::TableHoldKey { .. }
+            | Self::TableHoldKeys { .. }
+            | Self::TableHoldWhole { .. }
+            | Self::TableHoldTake { .. }
+            | Self::TableHoldSlot { .. }
+            | Self::TableHoldRelease { .. }
+            | Self::KeySetNew { .. }
+            | Self::KeySetInsert { .. }
+            | Self::KeySetBytes { .. }
+            | Self::KeySetReadKey { .. }
+            | Self::WatchBegin { .. }
+            | Self::WatchObject { .. }
+            | Self::WatchTable { .. }
+            | Self::WatchPark { .. }
+            | Self::RuntimeBoxPayload { .. }
+            | Self::RuntimeBoxOwner { .. }
+            | Self::ConstructStruct { .. }
+            | Self::ConstructEnum { .. }
+            | Self::ProjectStruct { .. }
+            | Self::InsertStruct { .. }
+            | Self::ProjectVariant { .. }
+            | Self::AddressOf { .. }
+            | Self::ConstantAddress { .. }
+            | Self::ProjectAddress { .. }
+            | Self::Load { .. }
+            | Self::LoopSplit { .. } => IrPhases::RunOnly,
+        }
+    }
+
+    /// The types a shared operation names, which the analysis phase writes
+    /// as checked types.
+    pub(crate) fn shared_types(&self) -> Vec<IrType> {
+        match self {
+            Self::Constant(IrConstant::Integer { ty, .. } | IrConstant::Float { ty, .. }) => {
+                vec![*ty]
+            }
+            Self::Integer { operand_type, .. }
+            | Self::Float { operand_type, .. }
+            | Self::ValueEquality { operand_type, .. } => vec![*operand_type],
+            Self::NumericConversion {
+                source_type,
+                destination_type,
+                ..
+            }
+            | Self::Reinterpret {
+                source_type,
+                destination_type,
+                ..
+            } => vec![*source_type, *destination_type],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The types [`Self::shared_types`] names, to be given their run-phase
+    /// form.
+    pub(crate) fn shared_types_mut(&mut self) -> Vec<&mut IrType> {
+        match self {
+            Self::Constant(IrConstant::Integer { ty, .. } | IrConstant::Float { ty, .. }) => {
+                vec![ty]
+            }
+            Self::Integer { operand_type, .. }
+            | Self::Float { operand_type, .. }
+            | Self::ValueEquality { operand_type, .. } => vec![operand_type],
+            Self::NumericConversion {
+                source_type,
+                destination_type,
+                ..
+            }
+            | Self::Reinterpret {
+                source_type,
+                destination_type,
+                ..
+            } => vec![source_type, destination_type],
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// One family in a LoopSplit. Its range descriptor carries a pointer and
 /// count; `private` distinguishes dense slab storage from projected source
 /// elements. Only indexed operations may address this descriptor. The root
@@ -1786,6 +1978,8 @@ pub enum IrInstruction {
     /// Capture every cleanup subject before running this checked release
     /// sequence. A release must not change a later subject's saved value.
     Drops(Vec<IrDrop>),
+    /// One analysis-phase instruction; no run-phase function holds one.
+    Analysis(IrAnalysisInstruction),
 }
 
 /// A release consumes either an already captured value or the initialized
@@ -1892,6 +2086,18 @@ pub struct IrBlock {
     pub(crate) parameters: Vec<(IrValueId, IrType)>,
     pub(crate) instructions: Vec<IrInstruction>,
     pub(crate) terminator: IrTerminator,
+    /// In the analysis phase, each instruction's origin, index-aligned with
+    /// `instructions`; empty in the run phase.
+    pub(crate) origins: Vec<IrOrigin>,
+    /// In the run phase, the source node of each instruction, index-aligned
+    /// with `instructions` in the function's node table. Each instruction
+    /// inherits the node of the instruction it rewrites, with a call's own
+    /// site for a call. Synthesized code without a source has `None`.
+    /// Empty in the earlier phases and in wholly synthetic blocks.
+    pub(crate) sources: Vec<Option<IrNodeId>>,
+    /// In the analysis phase, what each parameter stands for, index-aligned
+    /// with `parameters`; empty in the run phase.
+    pub(crate) parameter_roles: Vec<IrParameterRole>,
 }
 
 impl IrBlock {
@@ -2061,8 +2267,6 @@ pub enum IrSourceArgument {
 /// reevaluated to produce this metadata, and it adds no executable read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IrSourceCall {
-    /// Exact checked source occurrence, retained only for diagnostic location.
-    pub(crate) origin: crate::NodePath,
     pub(crate) result: IrValueId,
     pub(crate) arguments: Vec<IrSourceArgument>,
     /// A direct borrow result's checked candidate. Absence says nothing about
@@ -2094,6 +2298,12 @@ pub(crate) struct IrCountedRange {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IrFunction {
     pub(crate) name: String,
+    /// Which phase of the one IR this function is in.
+    pub(crate) phase: IrPhase,
+    /// The analysis phase's roots, places, regions, checked types and source
+    /// nodes; in the run phase only the source nodes its blocks' sources
+    /// name.
+    pub(crate) analysis: IrAnalysisTables,
     pub(crate) parameters: Vec<(IrValueId, IrType)>,
     /// Original reference formals whose roots have no declared write, copied
     /// from checked effects. Only their exact direct chunk captures inherit
@@ -2145,6 +2355,11 @@ impl IrFunction {
         &self.name
     }
 
+    /// Which phase of the one IR this function is in.
+    pub const fn phase(&self) -> IrPhase {
+        self.phase
+    }
+
     /// Whether the function waits [WAIT-1].
     pub const fn waits(&self) -> bool {
         self.waits
@@ -2173,6 +2388,38 @@ impl IrFunction {
 
     pub(crate) fn source_calls(&self) -> &[IrSourceCall] {
         &self.source_calls
+    }
+
+    /// Each call instruction of the run phase with a source: its block, its
+    /// result and the path of its source node, which is the call's.
+    pub(crate) fn sourced_calls(&self) -> Vec<(IrBlockId, IrValueId, &crate::NodePath)> {
+        let mut calls = Vec::new();
+        for (index, block) in self.blocks.iter().enumerate() {
+            for (instruction, source) in block.instructions.iter().zip(&block.sources) {
+                if let (
+                    IrInstruction::Define {
+                        result,
+                        operation: IrOperation::Call { .. },
+                        ..
+                    },
+                    Some(node),
+                ) = (instruction, source)
+                    && let (Some(block), Some(path)) =
+                        (IrBlockId::from_index(index), self.analysis.nodes.get(node.index()))
+                {
+                    calls.push((block, *result, path));
+                }
+            }
+        }
+        calls
+    }
+
+    /// The path of the source node of the call instruction that defines
+    /// `result`, if it has one.
+    pub(crate) fn call_source(&self, result: IrValueId) -> Option<&crate::NodePath> {
+        self.sourced_calls()
+            .into_iter()
+            .find_map(|(_, call, path)| (call == result).then_some(path))
     }
 
     /// The permission-derived overlap groups of this function's body, in

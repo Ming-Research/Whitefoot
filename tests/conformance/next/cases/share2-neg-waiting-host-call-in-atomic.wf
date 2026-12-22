@@ -1,0 +1,6 @@
+fn wait_in_atomic(sequence: &Shared<u64>, deadline: std::time::Instant, cancel: &std::time::CancelWatch) -> result: Result<unit, unit> reads(sequence), reads(cancel) waits {
+  doc "A host call that waits cannot run inside an atomic statement, whose block takes effect at one point.";
+  atomic current = &sequence^ {
+    return std::time::sleep_until(deadline: deadline, cancel: cancel);
+  }
+}

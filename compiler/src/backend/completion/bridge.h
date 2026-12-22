@@ -239,10 +239,11 @@ void wf__completion_socket_shutdown_submit(
     void *record
 );
 
-/* The local endpoint of one connected socket (`local_address` [PRE-2]), as
- * the three scalars an emitted `SocketAddress` value is.  It is a query the
- * host answers at once, so it takes no record and makes its one host call on
- * the calling thread, whichever route the connection's transfers use.
+/* The local endpoint of one connected or listening socket (`local_address`
+ * and `listener_address` [PRE-2]), as the three scalars an emitted
+ * `SocketAddress` value is.  It is a query the host answers at once, so it
+ * takes no record and makes its one host call on the calling thread,
+ * whichever route the socket's transfers use.
  * Returns 0 with the three scalars written, or the host's own nonzero
  * refusal code with all three zero. */
 int wf__completion_socket_local_address(
@@ -455,6 +456,8 @@ void wf__shared_seen(unsigned moment);
 #define WF_TABLE_ENTRY_ALIGN 8u
 #define WF_TABLE_HOLD_SIZE 304u
 #define WF_TABLE_HOLD_ALIGN 8u
+/* The first position of entries selected to be read, which no hold reaches. */
+#define WF_TABLE_READ_FIRST 18446744073709551615u
 struct wf_key_set;
 struct wf_table_entry;
 void wf__key_set_new(struct wf_key_set *out, uint64_t capacity);
@@ -547,7 +550,19 @@ void wf__atomic_group_release(void *record, uint64_t count, uint64_t tag_offset,
                               uint32_t tag_width, uint64_t none_tag);
 void wf__table_hold_read(void *hold);
 void *wf__table_held_entry(void *table, const unsigned char *key, uint64_t length, uint32_t write);
-void wf__table_held_entries(void *table, const struct wf_key_set *set, uint64_t *entries, void *read_record);
+/* The entries a set's keys name in a map the caller's statement holds whole,
+ * selected to be written: puts each at a position of the map's hold, and
+ * writes the hold and the position of the set's first key to `out`. A
+ * selection to read calls nothing: it is the table and WF_TABLE_READ_FIRST. */
+struct wf_table_selection {
+    void *base;
+    uint64_t first;
+};
+void wf__table_held_entries(void *table, const struct wf_key_set *set, struct wf_table_selection *out);
+/* The entry of the key at `index`, below the set's count, of the entries
+ * selected at `first` of `base`: a hold's slot, or, for a selection to read,
+ * the table's, the shared `None` when it has no such key. */
+void *wf__table_entries_slot(void *base, uint64_t first, const struct wf_key_set *set, uint64_t index);
 void wf__table_hold_begin(void *hold, void *table);
 void wf__table_hold_whole(void *hold);
 uint64_t wf__table_hold_key(void *hold, const unsigned char *key, uint64_t length);

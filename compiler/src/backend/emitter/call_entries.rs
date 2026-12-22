@@ -19,9 +19,9 @@
 //! the registers its tail calls carry, so none of them takes part.
 //!
 //! A slot of the environment is one read-only borrowed parameter (a `&T`
-//! reference or a `&[T]` range whose declared effects never write through
-//! it) that every member has and that every call inside the group passes on
-//! unchanged: at each such call the argument is the caller's own parameter
+//! reference, an entries reference or a `&[T]` range whose declared effects
+//! never write through it) that every member has and that every call inside
+//! the group passes on unchanged: at each such call the argument is the caller's own parameter
 //! of the same slot, directly or through block parameters that only ever
 //! receive it. A recursive edge that passes a different borrow, such as a
 //! narrowed range, keeps that parameter out of the record, and so does a
@@ -93,6 +93,7 @@ enum SlotKind {
     Reference,
     Range,
     Run,
+    Entries,
 }
 
 /// A candidate slot: its first member parameter, its kind, and every
@@ -108,23 +109,33 @@ impl SlotKind {
             IrType::Address(_) => Some(Self::Reference),
             IrType::Range { .. } => Some(Self::Range),
             IrType::Run { .. } => Some(Self::Run),
+            IrType::EntriesReference { .. } => Some(Self::Entries),
             _ => None,
         }
     }
 
-    /// The record's fields for one slot: exactly the words the parameter
+    /// The record's fields for one slot: exactly the operands the parameter
     /// crosses an ordinary call as (see [`super::super::abi`]).
     const fn fields(self) -> &'static [&'static str] {
         match self {
             Self::Reference => &["ptr"],
             Self::Range => &["ptr", "i64"],
             Self::Run => &["ptr", "i64", "i64"],
+            Self::Entries => &["{ ptr, i64, i64, ptr }"],
+        }
+    }
+
+    /// The words those fields take.
+    const fn words(self) -> usize {
+        match self {
+            Self::Entries => 4,
+            Self::Reference | Self::Range | Self::Run => self.fields().len(),
         }
     }
 
     const fn mode(self) -> crate::IrSourceMode {
         match self {
-            Self::Reference => crate::IrSourceMode::Reference,
+            Self::Reference | Self::Entries => crate::IrSourceMode::Reference,
             Self::Range | Self::Run => crate::IrSourceMode::Range,
         }
     }
@@ -134,7 +145,7 @@ impl SlotKind {
     fn operands(self, value: IrValueId) -> Vec<String> {
         let (pointer, count) = incoming_range_parts(value);
         match self {
-            Self::Reference => vec![value_name(value)],
+            Self::Reference | Self::Entries => vec![value_name(value)],
             Self::Range => vec![pointer, count],
             Self::Run => vec![pointer, format!("%wf.arg.v{}.lo", value.ordinal()), count],
         }
@@ -214,15 +225,18 @@ impl EnvironmentPlan {
             .ok_or(BackendFailure::InvalidIr)
     }
 
-    /// The record's LLVM type and the first field of each slot.
+    /// The record's LLVM type, the first field of each slot and the words
+    /// the record takes.
     fn record(&self, group: usize) -> Result<(String, Vec<usize>, usize), BackendFailure> {
         let mut fields = Vec::new();
         let mut starts = Vec::new();
+        let mut words = 0;
         for kind in self.slots(group)? {
             starts.push(fields.len());
             fields.extend_from_slice(kind.fields());
+            words += kind.words();
         }
-        Ok((format!("{{ {} }}", fields.join(", ")), starts, fields.len()))
+        Ok((format!("{{ {} }}", fields.join(", ")), starts, words))
     }
 
     fn plan_group(
@@ -318,7 +332,7 @@ impl EnvironmentPlan {
         slots.sort_by_key(|(first, ..)| *first);
         // Profitability: the record replaces at least two words with one
         // pointer, and some member passes more words than the registers hold.
-        let packed: usize = slots.iter().map(|(_, kind, _)| kind.fields().len()).sum();
+        let packed: usize = slots.iter().map(|(_, kind, _)| kind.words()).sum();
         if packed < 2 {
             return Ok(());
         }
@@ -689,9 +703,9 @@ fn formal_origins(
 
 /// The integer-class words an ordinary call to the function passes: the
 /// destination pointer, one pointer per indirect parameter, a range's two
-/// words and a run's three, nothing for a floating or unit value, which
-/// travel elsewhere or not at all, and the eight-byte words of any other
-/// value's storage.
+/// words, a run's three and an entries reference's four, nothing for a
+/// floating or unit value, which travel elsewhere or not at all, and the
+/// eight-byte words of any other value's storage.
 fn argument_words(
     program: &IrProgram,
     target: TargetLayout,
@@ -708,6 +722,7 @@ fn argument_words(
                 IrType::Address(_) => 1,
                 IrType::Range { .. } => 2,
                 IrType::Run { .. } => 3,
+                IrType::EntriesReference { .. } => 4,
                 ty => crate::target::validate_static_storage(
                     target,
                     program,
@@ -781,12 +796,12 @@ impl FunctionEmitter<'_, '_> {
     /// caller's frame for the whole call, nothing writes it after the entry
     /// filled it, and no member keeps the pointer past its return.
     fn environment_parameter(&self) -> Result<Parameter, BackendFailure> {
-        let (_, _, fields) = self.environments.record(self.own_environment()?.group)?;
+        let (_, _, words) = self.environments.record(self.own_environment()?.group)?;
         Ok(Parameter::named(
             format!(
                 "ptr noalias readonly nonnull {} align 8 dereferenceable({})",
                 crate::toolchain::facts().no_capture_attribute,
-                fields * 8
+                words * 8
             ),
             ENVIRONMENT,
         ))
@@ -927,7 +942,7 @@ impl FunctionEmitter<'_, '_> {
                     )),
                 ]);
                 let mut facts = String::new();
-                if field == 0 {
+                if field == 0 && kind != SlotKind::Entries {
                     facts.push_str(", !nonnull !{}");
                     if let Some(IrType::Address(referent)) = self.value_type(value)
                         && let Ok(layout) = crate::target::validate_static_storage(
@@ -950,7 +965,7 @@ impl FunctionEmitter<'_, '_> {
             }
             // A packed range/run's ordinary aggregate value is reassembled
             // beside its loads, rather than eagerly in the function entry.
-            if !matches!(kind, SlotKind::Reference) {
+            if !matches!(kind, SlotKind::Reference | SlotKind::Entries) {
                 let ty = self.value_type(value).ok_or(BackendFailure::InvalidIr)?;
                 let pair = self.output.type_name(self.program, ty)?;
                 let name = value_name(value);
@@ -1053,6 +1068,9 @@ mod tests {
 
     fn jump(parameters: &[u32], target: u32, arguments: &[u32]) -> IrBlock {
         IrBlock {
+            sources: Vec::new(),
+            origins: Vec::new(),
+            parameter_roles: Vec::new(),
             parameters: parameters
                 .iter()
                 .map(|value| (IrValueId(*value), U64))
@@ -1068,6 +1086,8 @@ mod tests {
 
     fn function(blocks: Vec<IrBlock>) -> IrFunction {
         IrFunction {
+            phase: crate::IrPhase::Run,
+            analysis: crate::IrAnalysisTables::default(),
             name: "origins".to_owned(),
             parameters: vec![(IrValueId(0), U64), (IrValueId(1), U64)],
             readonly_reference_parameters: Vec::new(),
@@ -1172,6 +1192,9 @@ mod tests {
         let address = IrType::Address(referent);
         let mut function = function(vec![
             IrBlock {
+                sources: Vec::new(),
+                origins: Vec::new(),
+                parameter_roles: Vec::new(),
                 parameters: Vec::new(),
                 instructions: Vec::new(),
                 terminator: IrTerminator::Match {
@@ -1192,6 +1215,9 @@ mod tests {
             jump(&[], 4, &[0]),
             jump(&[], 3, &[0, 1]),
             IrBlock {
+                sources: Vec::new(),
+                origins: Vec::new(),
+                parameter_roles: Vec::new(),
                 parameters: vec![(IrValueId(9), address), (IrValueId(10), address)],
                 instructions: [9, 10, 0]
                     .into_iter()

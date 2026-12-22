@@ -1,0 +1,113 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn peek(map: &ConcurrentHashMap<Box<u64>>, key: &[u8]) -> value: u64 reads(map), reads(key) {
+  doc "Matches an entry through a reference: the entry stays in the map and the payload binder names the stored box in place.";
+  match map^[key] {
+    Some(value: kept) => {
+      return kept^.inner;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn bump(store: &Shared<ConcurrentHashMap<Box<u64>>>, key: &[u8]) -> result: u64 reads(store), reads(key) waits {
+  doc "Matches an entry through the whole target's reference, writes the stored box through the payload binder, then reads the entry again through a callee in the same statement.";
+  let seen = 0_u64;
+  atomic t = &store^ {
+    match t^[key] {
+      Some(value: kept) => {
+        set kept^.inner = kept^.inner +wrap 5_u64;
+      }
+      None() => {
+        set seen = 100_u64;
+      }
+    }
+    let now = peek(map: t, key: key);
+    set seen = seen +wrap now;
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  doc "One present key is bumped twice and read after; an absent key is matched and stays absent. A key-set target then matches the present entry through its reference, writes the stored box through the payload binder and reads it back in a second statement that only reads, beside the absent entry, which stays None. Each value is checked, and the stored box is released once with the map.";
+  let store = shared_map_new::<Box<u64>>(capacity: 2_u64);
+  let present = &names[0_u64..1_u64];
+  let absent = &names[1_u64..2_u64];
+  let first = box_new::<u64>(value: 7_u64);
+  atomic t = &store {
+    set t^[present] = Some<Box<u64>>(value: move first);
+  }
+  let once = bump(store: &store, key: present);
+  if once != 12_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let twice = bump(store: &store, key: present);
+  if twice != 17_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let missing = bump(store: &store, key: absent);
+  if missing != 100_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  let last = 0_u64;
+  atomic t = &store {
+    set last = peek(map: t, key: present);
+  }
+  if last != 17_u64 {
+    return std::process::exit_status(code: 4_u8);
+  }
+  let keys = key_set_new(capacity: 2_u64);
+  let absent_index = key_set_insert(keys: &keys, key: absent);
+  let present_index = key_set_insert(keys: &keys, key: present);
+  let through_set = 0_u64;
+  atomic entries = &store[keys] {
+    match entries^[present_index] {
+      Some(value: kept) => {
+        set kept^.inner = kept^.inner +wrap 20_u64;
+        set through_set = kept^.inner;
+      }
+      None() => {
+        set through_set = 1000_u64;
+      }
+    }
+  }
+  if through_set != 37_u64 {
+    return std::process::exit_status(code: 5_u8);
+  }
+  let read_back = 0_u64;
+  let absent_seen = 0_u64;
+  atomic entries = &store[keys] {
+    match entries^[present_index] {
+      Some(value: kept) => {
+        set read_back = kept^.inner;
+      }
+      None() => {
+        set read_back = 1000_u64;
+      }
+    }
+    match entries^[absent_index] {
+      Some(value: kept) => {
+        set absent_seen = kept^.inner;
+      }
+      None() => {
+        set absent_seen = 1_u64;
+      }
+    }
+  }
+  if read_back != 37_u64 {
+    return std::process::exit_status(code: 6_u8);
+  }
+  if absent_seen != 1_u64 {
+    return std::process::exit_status(code: 7_u8);
+  }
+  let whole = 0_u64;
+  atomic t = &store {
+    set whole = peek(map: t, key: present);
+  }
+  if whole != 37_u64 {
+    return std::process::exit_status(code: 8_u8);
+  }
+  return std::process::exit_status(code: 42_u8);
+}

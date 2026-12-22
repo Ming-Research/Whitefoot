@@ -763,7 +763,7 @@ fn install_empty(target: &Envelope, value: Array<u64, 0>) -> result: unit writes
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &entry_factory, directory: move unused_cwd_write);
   std::fs::close_directory(factory: &entry_factory, directory: move unused_cwd);
@@ -886,6 +886,112 @@ fn main() -> status: std::process::ExitStatus pure {
         let output = compile_link_and_run(&observed, Some(&host), &[]);
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         assert_eq!(output.stdout, b"A1;A2;F1;F2;");
+        assert!(output.stderr.is_empty(), "{output:?}");
+    }
+}
+
+/// [WIN-3] a payload move ends the enum once: the other affine payload of the
+/// active variant is released first, then the `Box` the path passes through,
+/// and the moved content by its new owner. `Slot` is laid out as a union of
+/// its variants' views, so a release that read another variant's payload would
+/// free a wrong address. The arm that moves nothing releases the whole value.
+#[test]
+fn a_payload_move_releases_the_rest_of_its_enum_once() {
+    let source = br#"enum Slot {
+  Empty();
+  Held(first: Box<u64>, count: u64, second: Box<Box<u64>>);
+  Other(size: u64, wide: u64, spare: Box<u64>);
+}
+
+struct Outer {
+  slot: Slot;
+  tail: Box<u64>;
+}
+
+fn content(slot: Slot) -> result: u64 pure {
+  match &slot {
+    Held(..) => {
+      let taken = move slot.Held.second.inner;
+      return taken.inner;
+    }
+    Other(..) => {
+      return slot.Other.spare.inner;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn whole(outer: Outer) -> result: u64 pure {
+  match &outer.slot {
+    Held(..) => {
+      let taken = move outer.slot.Held.first;
+      return taken.inner;
+    }
+    Other(..) => {
+      return 0_u64;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn filled() -> result: Slot pure {
+  let first = box_new::<u64>(value: 11_u64);
+  let inner = box_new::<u64>(value: 12_u64);
+  let second = box_new::<Box<u64>>(value: move inner);
+  return Slot::Held(first: move first, count: 5_u64, second: move second);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = filled();
+  let got_one = content(slot: move one);
+  if got_one != 12_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let spare = box_new::<u64>(value: 13_u64);
+  let two = Slot::Other(size: 6_u64, wide: 7_u64, spare: move spare);
+  let got_two = content(slot: move two);
+  if got_two != 13_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let slot = filled();
+  let tail = box_new::<u64>(value: 14_u64);
+  let outer = Outer(slot: move slot, tail: move tail);
+  let got_three = whole(outer: move outer);
+  if got_three != 11_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    for overlap in [super::OverlapLowering::Off, super::OverlapLowering::On] {
+        let module = super::emit_lowered(source, overlap);
+        let observed = retain_calls(&module)
+            .replace("@wf__heap_take(", "@wf_test_allocate(")
+            .replace("@wf__heap_give(", "@wf_test_release(");
+        let host = allocation_observer(8, 0);
+        let output = compile_link_and_run(&observed, Some(&host), &[]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let events = String::from_utf8_lossy(&output.stdout);
+        // `second` is released through its content first, then its cell, and
+        // `tail` after the enum it follows; the moved `first` goes last.
+        let in_order = "A1;A2;A3;F1;F3;F2;A4;F4;A5;A6;A7;A8;F6;F7;F8;F5;";
+        if overlap == super::OverlapLowering::Off {
+            assert_eq!(events, in_order);
+        } else {
+            // Workers may allocate the boxes in any order, and the observer
+            // numbers them as they arrive, so the numbers say only that each
+            // was released once; the observer stops at any other release.
+            let sorted = |events: &str| {
+                let mut events: Vec<_> = events.split(';').map(str::to_owned).collect();
+                events.sort();
+                events
+            };
+            assert_eq!(sorted(&events), sorted(in_order));
+        }
         assert!(output.stderr.is_empty(), "{output:?}");
     }
 }
@@ -2314,22 +2420,29 @@ fn main() -> status: std::process::ExitStatus pure {
             .iter()
             .find(|function| function.name() == "release_after_match")
             .expect("cleanup function");
-        let cleanup_carries = function
+        // Every arm of the match hands the join the same owner, so the join
+        // keeps no parameter for it: the one return cleanup releases the owner
+        // value itself, and an edge transfer carries nothing to release.
+        assert!(
+            function
+                .blocks()
+                .iter()
+                .all(|block| block.parameters().is_empty()),
+            "no block carries the owner as a parameter"
+        );
+        let return_cleanups = function
             .blocks()
             .iter()
-            .flat_map(|block| {
-                let drops = match block.terminator() {
-                    crate::IrTerminator::Return { drops, .. } => drops.as_slice(),
-                    _ => &[],
-                };
-                block.parameters().iter().filter(move |(parameter, _)| {
-                    drops.iter().any(|drop| drop.operand() == *parameter)
-                })
+            .filter(|block| {
+                matches!(
+                    block.terminator(),
+                    crate::IrTerminator::Return { drops, .. } if !drops.is_empty()
+                )
             })
             .count();
         assert_eq!(
-            cleanup_carries, 1,
-            "the owner reaches its return cleanup through the join"
+            return_cleanups, 1,
+            "the owner reaches its one return cleanup through the join"
         );
     });
     for overlap in [super::OverlapLowering::Off, super::OverlapLowering::On] {

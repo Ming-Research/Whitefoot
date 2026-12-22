@@ -1,0 +1,10 @@
+# Compiler releases the weekly cleanup never removes by age while a downstream
+# still pins them (compiler-release-retention.sh): one release tag per line.
+# Delete a line once its downstream's whitefoot.pin names a newer release.
+#
+# Firn-wf
+wf-63b7cbb03820
+# Halo-wf
+wf-af7665be672d
+# Snowghost-wf
+wf-d837678c6905

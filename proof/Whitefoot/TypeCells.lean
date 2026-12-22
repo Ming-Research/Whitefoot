@@ -1,0 +1,156 @@
+import Whitefoot.Statements
+
+/-!
+# The cells of the type property table that chapter 7 reads (TYPE-12)
+
+Chapter 7 reads a type only through its row of the type property table: its
+two capabilities, the types of its owned parts, whether it is a window, its
+subscript cell, its reference-origin column and its release cell. Part L3
+models the table; this part takes the cells it reads as a parameter,
+`TypeCells`, over any description of types, so that every judgment here holds
+for every table L3 gives.
+
+The model lays out a storage value in one way, `Layout`: the descriptor words
+`len`, `cap` and `head` as parts 0, 1 and 2, and the slots as part 3, a node of
+`cap` parts. A storage type with no window stores `cap = len` and `head = 0`,
+except a run of segments: its `len` counts its segments, its `cap` is its
+element total, every slot holds an element, and its boundaries follow the
+slots as part 4, an aggregate of words [OP-13].
+The operation table (part L5) states how its operations change these words,
+reading a window content through this layout (`WindowLayout.machine`).
+-/
+
+namespace Kernel
+
+/-- What the reference-origin column of a type's row gives a range step over
+it [REF-4]: a contiguous range, or the run kind of paged storage. -/
+inductive RangeKind where
+  | contiguous
+  | run
+  deriving DecidableEq, Repr
+
+/-- The subscript cell of a type's row [TYPE-12]: whether distinct logical
+offsets select distinct slots (`injective`), whether the slot an offset selects
+depends on the stored `head` and `cap` (`reads`), and the slot itself, from
+`head`, `cap` and the logical offset. -/
+structure Subscript where
+  injective : Bool
+  reads : Bool
+  slot : Nat → Nat → Nat → Nat
+
+/-- The Drop cell [TYPE-12] with the declaration test retained. A declaration
+that removes drop takes precedence even if an owned part also lacks drop. -/
+inductive DropStatus where
+  | allowed
+  | declaredNodrop
+  | unavailable
+  deriving DecidableEq, Repr
+
+/-- The cells of a type's row that chapter 7 reads, over a description of
+types `Ty`. `fields` are a struct's field types in declaration order and
+`variants` an enum's payload field types for each variant; `elem` is a
+storage shape's element type or a map's owned entry type. `canHoldElements`
+says whether a value can hold a part of the type given by `elem`. `window`
+says whether the row gives both `len` and `cap` [WIN-1]; `handle` says whether
+a value of the type names an object whose state is a root of its own [OWN-15];
+`primitive` says whether a place of the type has no place under it [TYPE-1];
+`releaseAction` says whether the
+type's own release action does work, apart from its owned parts: ending a
+handle or freeing an allocation [STOR-3]. `word` is the type of a descriptor
+word. `segmentExtent` gives, from a run of segments' value, the logical offsets
+from boundary `i` to boundary `i + 1` [OP-4], and `segmented` says whether the
+type is such a run, whose Subscript value is `segment offset`, so that a segment
+index and the selector `all` go over it [REF-4]; a type is paged, so that a page
+selection goes over it, where its `pageSize` is positive. `state` is the
+state type of a shared object a handle of the type names, and `none` for a
+type that names no shared object [SHARE-1]: the type of the place an atomic
+statement's binding names [SHARE-2]. -/
+structure TypeCells (Ty : Type) where
+  copy : Ty → Bool
+  dropStatus : Ty → DropStatus
+  fields : Ty → List Ty
+  variants : Ty → List (List Ty)
+  elem : Ty → Option Ty
+  window : Ty → Bool
+  subscript : Ty → Subscript
+  rangeKind : Ty → Option RangeKind
+  pageSize : Ty → Nat
+  segmentExtent : Ty → Owned → Nat → Option (Nat × Nat)
+  segmented : Ty → Bool
+  handle : Ty → Bool
+  primitive : Ty → Bool
+  releaseAction : Ty → Bool
+  word : Ty
+  state : Ty → Option Ty := fun _ => none
+  canHoldElements : Ty → Bool := fun _ => true
+
+def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
+  tc.dropStatus t == .allowed
+
+def TypeCells.declaredNodrop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
+  tc.dropStatus t == .declaredNodrop
+
+theorem TypeCells.declaredNodrop_excludes_drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) :
+    tc.declaredNodrop t = true → tc.drop t = false := by
+  unfold TypeCells.declaredNodrop TypeCells.drop
+  cases tc.dropStatus t <;> decide
+
+/-- The element total of a run of segments: its `cap` word, part 1, which
+counts the elements of its run apart from the segment count its `len` holds
+[OP-13]. -/
+def storedTotal : Owned → Option Nat
+  | .agg _ _ (.full _ (.full (.int _ _ n) _)) => some n.toNat
+  | _ => none
+
+/-- The end of the logical offsets whose slots hold a storage's elements: its
+`len`, or the element total `cap` of a run of segments, whose `len` counts
+segments and whose every slot holds an element [WIN-1, OP-13]. -/
+def filledEnd {Ty : Type} (tc : TypeCells Ty) (t : Ty) (len cap : Nat) : Nat :=
+  if tc.segmented t then cap else len
+
+namespace L3
+
+/-- Logical element offsets of segment i [OP-13]. A zero length still
+occupies one position in the list. -/
+def extent : List Nat → Nat → Option (Nat × Nat)
+  | [], _ => none
+  | n :: _, 0 => some (0, n)
+  | n :: ns, i + 1 => (extent ns i).map fun (a, b) => (n + a, n + b)
+
+/-- OP-13 fixes boundaries independently of the elements. Hide the slot
+part before reading lengths, so an edit below it cannot change the
+reader's input. A value without that part already exposes no slots. -/
+def segmentMetadata (v : Owned) : Owned :=
+  (v.setAt [Layout.slots] none).getD v
+
+/-- Read the boundaries only when they account for the whole element run. -/
+def checkedExtent (lengths : Owned → Option (List Nat)) (v : Owned) (i : Nat) :
+    Option (Nat × Nat) := do
+  let ns ← lengths (segmentMetadata v)
+  let total ← storedTotal v
+  if ns.sum == total then extent ns i else none
+
+end L3
+
+variable {Ty : Type}
+
+-- spec OWN-15 658d358f0d396390
+-- spec OWN-15 30bfaafc3b80d927
+/-- The types the steps below a place of type `t` select, one step down: a
+struct's fields, every variant's payload fields, a storage shape's element
+type or a map's entry type. A handle's type selects none: the step to the object's state reaches a
+root of its own [EXEC-2], so no handle owns the value its object holds. A
+reference variable holds no storage, so no type here is a reference's. The
+owned parts of a type are it and, at any depth, these. -/
+def ownedPartTypes (tc : TypeCells Ty) (t : Ty) : List Ty :=
+  if tc.handle t then []
+  else tc.fields t ++ (tc.variants t).flatten ++ (tc.elem t).toList
+
+-- spec OWN-15 f4e549bd2ffe55c5
+/-- Whether `u` is a proper owned part type of `t`, reached within `n` steps
+down: an owned part other than `t` itself. -/
+def properPartWithin (tc : TypeCells Ty) [DecidableEq Ty] : Nat → Ty → Ty → Bool
+  | 0, _, _ => false
+  | n + 1, t, u => (ownedPartTypes tc t).any fun v => v == u || properPartWithin tc n v u
+
+end Kernel

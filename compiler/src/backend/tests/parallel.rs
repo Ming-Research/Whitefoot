@@ -493,7 +493,7 @@ fn the_c_runtime_compiles_with_64_byte_function_alignment() {
         "runtime.mk must compile the runtime with the driver's host arguments"
     );
     #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
-    let mut child = Command::new(crate::clang_executable())
+    let mut child = super::clang()
         .args(["-x", "c", "-", "-S", "-o", "-"])
         .args(crate::HOST_OPTIMIZATION_ARGUMENTS)
         .stdin(std::process::Stdio::piped())
@@ -583,7 +583,7 @@ fn last_byte(v: u64) -> result: u8 pure {
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
   doc "A pure call handed out while a pure call written as an if condition runs.";
-  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &entry_factory, directory: move unused_cwd_write);
   std::fs::close_directory(factory: &entry_factory, directory: move unused_cwd);
@@ -1760,6 +1760,76 @@ fn pair_trailing(n: u64, x: u64, y: u64, m: u64) -> result: u64 pure {
     assert!(first < addition && addition < second, "{dependent}");
 }
 
+/// [SHARE-2, PAR-1] two calls that each read through their own entries
+/// reference overlap, and the one handed out reads the entries its argument
+/// names, whichever thread runs it.
+#[test]
+fn overlapped_calls_read_through_their_own_entries_references() {
+    let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn weigh(entries: &Entries<u8>, rounds: u64) -> result: u64 reads(entries) {
+  let left = rounds;
+  let sum = 0_u64;
+  loop {
+    if left == 0_u64 {
+      break;
+    }
+    set left = left - 1_u64;
+    if 0_u64 < entries^.len {
+      match entries^[0_u64] {
+        Some(value: byte) => {
+          let wide = cvt::<u8, u64>(byte^);
+          set sum = sum +wrap wide;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return sum;
+}
+
+fn both(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: u64 reads(m), reads(first), reads(second) {
+  let one = &m^[first^];
+  let two = &m^[second^];
+  let a = weigh(entries: one, rounds: 1000000_u64);
+  let b = weigh(entries: two, rounds: 1000000_u64);
+  let twice = b +wrap b;
+  return a +wrap twice;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
+  let other = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &other, key: &names[1_u64..2_u64]);
+  let sum = 0_u64;
+  atomic t = &store {
+    set t^[&names[0_u64..1_u64]] = Some<u8>(value: 3_u8);
+    set t^[&names[1_u64..2_u64]] = Some<u8>(value: 5_u8);
+    set sum = both(m: t, first: &keys, second: &other);
+  }
+  if sum == 13000000_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
+"#;
+    let module = emit_with_overlap(source);
+    let both = function_body(&module, "@wf_both");
+    assert_eq!(
+        both.matches("call void @wf__par_publish(").count(),
+        1,
+        "{both}"
+    );
+    let directory = test_directory();
+    let (grants, output) = CountedProgram::link(&module, &directory).run(Some("4"));
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(grants > 0, "a worker must run a call: {output:?}");
+    std::fs::remove_dir_all(&directory).expect("remove the test directory");
+}
+
 /// A permitted pair whose first member is a borrowed binding is not handed
 /// out, because promoting that binding reads the call's value at its
 /// definition site — between the offer and the join, where the value does not
@@ -1813,6 +1883,146 @@ fn main() -> status: std::process::ExitStatus pure {
         emit_with_overlap(trailing).contains("call void @wf__par_publish(ptr "),
         "a borrowed last member does not stop the group"
     );
+}
+
+/// A call whose result a later range borrow reads through its Box finishes,
+/// and its result is stored, before anything after it runs. The two `make`
+/// calls are permitted to overlap, and handing the first out would store its
+/// result at its definition, before the join that produces it.
+///
+/// The case above passes also without the rule that ends a group at a member
+/// bound to storage (`Groups::select`), so this one holds that rule. The two
+/// readers are themselves handed out, so the program still has a group.
+#[test]
+fn a_call_borrowed_through_its_box_finishes_before_the_next_call_starts() {
+    const SOURCE: &str = r#"fn make(count: u64) -> result: Box<Array<u64>> pure contract {
+  requires count <= 1000_u64;
+  ensures result.inner.len == count;
+} {
+  let made = box_array_filled::<u64>(count: count, value: 0_u64);
+  return move made;
+}
+
+fn first(part: &[u64]) -> result: u64 reads(part) contract {
+  requires part^.len > 0_u64;
+} {
+  return part^[0_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let data = make(count: 1000_u64);
+  let other = make(count: 16_u64);
+  let seen = first(part: &data.inner[0_u64..1000_u64]);
+  let more = first(part: &other.inner[0_u64..16_u64]);
+  let sum = seen +wrap more;
+  if sum == 0_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
+"#;
+    // The borrow after both calls, and the borrow between them.
+    let between = SOURCE
+        .replace(
+            "  let other = make(",
+            "  let all = &data.inner[0_u64..1000_u64];\n  let other = make(",
+        )
+        .replace("&data.inner[0_u64..1000_u64])", "all)");
+    for source in [SOURCE, &between] {
+        let module = emit_with_overlap(source.as_bytes());
+        let main = function_body(&module, "@wf_main");
+        // Each `make` is one ordinary call, and the next instruction stores
+        // the Box it gives.
+        let calls: Vec<_> = main
+            .lines()
+            .skip_while(|line| !line.contains(" = call ptr @wf_make("))
+            .collect();
+        assert_eq!(main.matches("call ptr @wf_make(").count(), 2, "{main}");
+        for (index, line) in calls.iter().enumerate() {
+            let Some((value, _)) = line.split_once(" = call ptr @wf_make(") else {
+                continue;
+            };
+            let store = format!("store ptr {}, ptr ", value.trim());
+            assert!(calls[index + 1].trim_start().starts_with(&store), "{main}");
+        }
+        assert_eq!(
+            main.matches("call void @wf__par_publish(ptr ").count(),
+            1,
+            "the pair of readers is still handed out:\n{main}"
+        );
+        let publish = main.find("@wf__par_publish(").expect("counted above");
+        let made = main.rfind("@wf_make(").expect("counted above");
+        assert!(made < publish, "{main}");
+    }
+}
+
+/// [PAR-1, WIN-3, EFF-1] a payload move writes its whole root: the call it
+/// feeds releases the payload, and the move releases the enum's others. A call
+/// that reads any payload of the same enum therefore finishes first, also when
+/// the moved payload has nothing beside it and the move leaves no release of
+/// its own. The same reader over another value is handed out.
+#[test]
+fn a_reader_of_an_enum_finishes_before_a_payload_is_moved_out_of_it() {
+    const SOURCE: &str = r#"enum Slot {
+  Held(first: Box<u64>, second: Box<u64>);
+  Alone(only: Box<u64>);
+}
+
+fn look(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn eat(value: Box<u64>) -> result: u64 pure {
+  return value.inner;
+}
+
+fn sibling(slot: Slot, other: Box<u64>) -> result: u64 pure {
+  match &slot {
+    Held(..) => {
+      let seen = look(value: &READ_SIBLING);
+      let eaten = eat(value: move slot.Held.first);
+      return seen +wrap eaten;
+    }
+    Alone(..) => {
+      return 0_u64;
+    }
+  }
+}
+
+fn alone(slot: Slot, other: Box<u64>) -> result: u64 pure {
+  match &slot {
+    Alone(..) => {
+      let seen = look(value: &READ_ALONE);
+      let eaten = eat(value: move slot.Alone.only);
+      return seen +wrap eaten;
+    }
+    Held(..) => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    for (sibling, alone, handed_out) in [
+        ("slot.Held.second.inner", "slot.Alone.only.inner", 0),
+        ("other.inner", "other.inner", 1),
+    ] {
+        let source = SOURCE
+            .replace("READ_SIBLING", sibling)
+            .replace("READ_ALONE", alone);
+        let module = emit_with_overlap(source.as_bytes());
+        for symbol in ["@wf_sibling", "@wf_alone"] {
+            let body = function_body(&module, symbol);
+            assert_eq!(
+                body.matches("call void @wf__par_publish(ptr ").count(),
+                handed_out,
+                "{symbol} reading {sibling}, {alone}:\n{body}"
+            );
+        }
+    }
 }
 
 /// The shipped default is a pool: a `--par` binary run with `WF_WORKERS`
@@ -2614,7 +2824,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn a_waiting_helper_is_never_handed_out() {
     let source = br#"fn write_byte(inputs: std::process::Inputs) -> result: u64 pure waits {
-  let std::process::Inputs(args: args, drivers: unused_driver_count, cwd: cwd_directory, stdout: out, stderr: err, handles: factory, stdin: input, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let std::process::Inputs(args: args, drivers: unused_driver_count, cwd: cwd_directory, stdout: out, stderr: err, handles: factory, stdin: input, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
   std::fs::close_directory_write(factory: &factory, directory: move cwd_write);
   std::fs::close_directory(factory: &factory, directory: move cwd);

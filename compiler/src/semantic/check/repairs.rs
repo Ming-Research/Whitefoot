@@ -55,6 +55,52 @@ pub(super) const fn entry_outside_postcondition_repair() -> &'static str {
     "if this expression should read the current value, replace this `entry(...)` former with the place inside its parentheses; entry-state reads belong only in an ensures clause on a reference parameter whose declared row writes it"
 }
 
+/// [REL-5] a written form the draft's rules do not form, by how it fails
+/// the rule's condition: each sentence names the source change at the
+/// refused form that lets the relation form.
+pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> &'static str {
+    use super::super::RelationRefusal;
+    match reason {
+        RelationRefusal::Product => {
+            "multiply only by a constant expression: write one factor as an integer literal, a named integer const or an integer const generic"
+        }
+        RelationRefusal::NotAValue => {
+            "replace it with a value a relation reads: a parameter, a binding or a constant, a field, element or measure of one, or a total operation over such values; a relation calls no function and moves or borrows nothing"
+        }
+        RelationRefusal::NotAnInteger => {
+            "compare and add integers only: read an integer field, element or measure of the value, or compare two values of one equality type with `==` or `!=`"
+        }
+        RelationRefusal::NotARelation => {
+            "state a comparison of the value in its place, such as with `<=` against a bound or with `!=` against zero"
+        }
+        RelationRefusal::NoSuchStep => {
+            "write only the steps the value's type has: a field it declares, a payload field of one of its variants, a subscript of a value with elements, and a measure its type has as the last step"
+        }
+        RelationRefusal::PendingSpawnResult => PENDING_SPAWN,
+        RelationRefusal::UnboundRoot => {
+            "read only the roots this place binds: a requirement reads the parameters, named consts, const generics and its block's definitions, a postcondition also the results or its route's field binders, and an invariant the bindings live where it is written"
+        }
+        RelationRefusal::NoTwoVersions => {
+            "write `entry` and `unchanged` only in an `ensures`, over a place below a reference parameter whose effect row writes it"
+        }
+        RelationRefusal::NotAVariant => {
+            "test with `is` a value whose type has variants, naming a variant its type declares"
+        }
+        RelationRefusal::NotAnEqualityType => {
+            "compare with `==` or `!=` only two values of one equality type, whose parts are integers and variant tags, and compare an integer field of other values on its own"
+        }
+        RelationRefusal::BinderUnread => {
+            "read the invariant's binder in its relation, such as a field of it, or delete an invariant that states nothing about the type's values"
+        }
+        RelationRefusal::ManyBinders => {
+            "state the fact over at most two bound variables, or split it into facts over fewer"
+        }
+        RelationRefusal::ConflictingVariants => {
+            "read one variant of an element in a conclusion with its guards, and state each other variant in a conclusion of its own"
+        }
+    }
+}
+
 pub(super) mod writer_operations;
 pub(super) mod writer_ownership;
 pub(super) mod writer_references;
@@ -74,6 +120,22 @@ pub(crate) const fn executable_runner_repair() -> &'static str {
 
 pub(crate) const fn executable_caller_repair() -> &'static str {
     "satisfy the generated caller refusal reported above"
+}
+
+/// [PAR-3] a separation certificate whose two iterations are derived to
+/// reach one place at the two accesses named: that is false wherever the
+/// loop stands, so the repair changes what reaches it, one of the accesses.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the new checker's permission, which words this repair, has no consumer outside the compiler's tests until the checker that reads it is built"
+    )
+)]
+pub(crate) fn apart_overlap_repair(first: &str, second: &str) -> String {
+    format!(
+        "two iterations reach the same place at {first} and {second}: change one of the two accesses so that each iteration reaches places no other iteration reaches, such as an element at the loop's own index"
+    )
 }
 
 /// [OP-16] name the first excluded part, without suggesting that copy alone
@@ -1031,6 +1093,21 @@ pub(super) fn atomic_exit_invariant(case: &GoalCase<'_>) -> String {
     }
 }
 
+/// [TYPE-11] under the draft's rules, a type invariant of an object's state
+/// at an edge that leaves an atomic block whose `set` on `line` rebinds the
+/// binding: after it no place names the state [ENT-2], so no write and no
+/// `invariant` proves it there.
+pub(super) fn atomic_exit_rebound_invariant(
+    case: &GoalCase<'_>,
+    binding: &str,
+    line: u64,
+) -> String {
+    format!(
+        "`{}` is not proved where the block leaves the object's state, because the `set` on line {line} rebinds `{binding}` and no place names the state after it: keep `{binding}` bound to the state, and name the other value through a reference variable of its own",
+        case.text
+    )
+}
+
 /// [FN-9] a normal-result relation at one selected return; `called` says
 /// whether the returned value reads a value a user call returned.
 pub(super) fn postcondition(disposition: Disposition, called: bool) -> &'static str {
@@ -1645,7 +1722,13 @@ const PROGRAM_OPAQUE_STRUCT: &str = "no value of an opaque struct the program de
 /// Every host handle comes from a host function of its module, or from the
 /// program's entry in `std::process::Inputs` [PRE-2], so the one alternative
 /// names both sources.
-pub(super) fn opaque_struct_constructed(opaque: OpaqueStruct) -> &'static str {
+///
+/// Under the draft's rules a map is an ordinary value `map_new` makes, so its
+/// repair names that function [`crate::RuleSet::Draft`].
+pub(super) fn opaque_struct_constructed(
+    opaque: OpaqueStruct,
+    rule_set: crate::RuleSet,
+) -> &'static str {
     match opaque {
         OpaqueStruct::DecisionCell => "replace this construction with `decision_cell_new()` [PRE-1]",
         OpaqueStruct::Frozen => {
@@ -1656,6 +1739,9 @@ pub(super) fn opaque_struct_constructed(opaque: OpaqueStruct) -> &'static str {
         }
         OpaqueStruct::SharedRead => {
             "replace this construction with `shared_read::<T>(shared: &h)` for an existing Shared<T> handle [SHARE-1]"
+        }
+        OpaqueStruct::ConcurrentHashMap if rule_set == crate::RuleSet::Draft => {
+            "replace this construction with `map_new::<V>(capacity: n)` [SHARE-1]"
         }
         OpaqueStruct::ConcurrentHashMap => {
             "replace this construction with `shared_map_new::<V>(capacity: n)` and reach the map through an atomic target in a function marked `waits` [SHARE-1, SHARE-2]"
@@ -1675,7 +1761,14 @@ pub(super) fn opaque_struct_constructed(opaque: OpaqueStruct) -> &'static str {
 /// handle has nothing to take apart, so the statement goes; a `nodrop` one
 /// this function owns is then still owed its closing call [PROV-6], which
 /// nothing makes through a reference or an element [OWN-1, WIN-3].
-pub(super) fn opaque_struct_taken_apart(opaque: OpaqueStruct, owned: bool) -> &'static str {
+///
+/// Under the draft's rules a map's entries are reached through its subscripts
+/// wherever the map is [`crate::RuleSet::Draft`].
+pub(super) fn opaque_struct_taken_apart(
+    opaque: OpaqueStruct,
+    owned: bool,
+    rule_set: crate::RuleSet,
+) -> &'static str {
     match opaque {
         OpaqueStruct::DecisionCell => "keep the decision cell handle intact and read its verdict with `decision_cell_read(cell: &h)` [PRE-1]",
         OpaqueStruct::Frozen => {
@@ -1686,6 +1779,9 @@ pub(super) fn opaque_struct_taken_apart(opaque: OpaqueStruct, owned: bool) -> &'
         }
         OpaqueStruct::SharedRead => {
             "keep the readonly handle formed by `shared_read` intact; replace this destructuring with a readonly atomic target to read the state, adapting uses of the destructured bindings to those reads and marking the enclosing function `waits` [SHARE-1, SHARE-2]"
+        }
+        OpaqueStruct::ConcurrentHashMap if rule_set == crate::RuleSet::Draft => {
+            "a map has no fields to take apart: remove this destructuring statement and reach the map's entries through its subscripts `t[k]` [SHARE-1, OP-4]"
         }
         OpaqueStruct::ConcurrentHashMap => {
             "remove this destructuring statement and reach the map through an atomic target over a handle formed by `shared_map_new` [SHARE-1, SHARE-2]"
@@ -1783,6 +1879,15 @@ pub(super) enum LinearValueKind {
     Window,
 }
 
+/// [PROV-6] A projected move would end an enclosing nodrop value.
+pub(super) fn nodrop_projection_repair(kind: LinearValueKind) -> &'static str {
+    match kind {
+        LinearValueKind::Struct => "destructure the nodrop struct whole with let N(f: a, ...) = move v; bind the wanted field and consume every linear field",
+        LinearValueKind::Enum => "match the nodrop enum whole with match move v and bind the wanted field in its arm, consuming every linear payload in each arm",
+        _ => "when its module provides a consuming function, move the nodrop value whole into it",
+    }
+}
+
 /// [PROV-6] a scope exit names the binding that must leave by consumption.
 pub(super) fn linear_scope_exit_repair(kind: LinearValueKind, name: &str) -> String {
     let whole = format!("move `{name}` whole into a function that consumes it, or return it");
@@ -1855,3 +1960,56 @@ pub(super) fn storage_taken_apart(storage: &str, fields: Option<&[(String, Strin
         "{FIELDS}: when `{storage}` is a valid readable place, replace this statement with `{reads}` and extend the enclosing effect row to cover any reads through reference parameters [EFF-2]; otherwise remove this statement and replace uses of its bindings with the values the program needs"
     )
 }
+
+/// The words of one alternative of a certificate's repair [PRF-1, PRF-2,
+/// REL-6]. A refuted step is replaced or deleted, never established; an
+/// unproved one is established before the invariant [DIAG-1].
+pub(in crate::semantic) fn certificate_repair(
+    alternative: &super::super::kernel::certificate::rejection::Alternative,
+) -> String {
+    use super::super::kernel::certificate::rejection::Alternative;
+    match alternative {
+        Alternative::MoveToJoin => PENDING_SPAWN.to_owned(),
+        Alternative::FormStep { step, reason } => format!("in the step `{step}`, {}", relation_not_formed(*reason)),
+        Alternative::DeleteStep { step } => format!("delete the step `{step}`"),
+        Alternative::BindUnsigned { multiplicity } => format!(
+            "in place of `{multiplicity}`, name a live binding or a named const of an unsigned integer type, binding the value with a `let` of that type before the invariant where it is proved nonnegative"
+        ),
+        Alternative::NameFound { name } => format!(
+            "in place of `{name}`, name a range requirement of the function, a range invariant of a loop whose header encloses the step, or an invariant the first value's type declares"
+        ),
+        Alternative::NameOneFact { name } => format!(
+            "rename the range fact or the type invariant named `{name}`, so that one lookup finds the name"
+        ),
+        Alternative::WriteValues { name, takes } => format!(
+            "write {takes} values after `{name}`, the value whose type declares the invariant first where it is a type's, then one for each bound variable"
+        ),
+        Alternative::DeleteSteps => {
+            "delete the certificate's steps, and a local invariant's braces with them, ending the invariant with `;`: the entering state decides the target without them".to_owned()
+        }
+        Alternative::SplitTarget => {
+            "split the target into several local invariants, each with a certificate of at most 4096 steps".to_owned()
+        }
+        Alternative::ProveStepFirst { step } => format!(
+            "establish `{step}` before the invariant, by an earlier local invariant or a `requires` clause, so that the entering state derives it"
+        ),
+        Alternative::ReplaceOrDeleteStep { step } => format!(
+            "the step `{step}` is false where the invariant stands: replace it with a comparison that holds there, or delete it"
+        ),
+        Alternative::SplitStepProblem { step } => format!(
+            "split `{step}` into smaller steps or earlier local invariants, each over fewer values"
+        ),
+        Alternative::BindProduct {
+            multiplicity,
+            term,
+            step,
+        } => format!(
+            "compute the product of `{multiplicity}` with the value of term {term} of `{step}` in a `let` before the invariant, on every path to it, where both operands are bounded so that the product is proved within its type"
+        ),
+        Alternative::AddStep { clause } => format!(
+            "add a step that, with the entering state, derives `{clause}`, or establish what it reads by an earlier invariant or a `requires` clause"
+        ),
+    }
+}
+
+pub(super) const PENDING_SPAWN: &str = "a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there";

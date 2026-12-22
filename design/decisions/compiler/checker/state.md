@@ -1,0 +1,28 @@
+# State
+
+The new checker's state: places to values over the IR's analysis phase.
+
+### decision new-checker-facts-are-about-values
+The new checker's state maps places to values over the IR's analysis phase and keeps facts on values, beside the active checker.
+- rejected: the owner proposed keeping facts on place names and carrying them at each transfer of a value; the owner rejected it, because 7 of 27 fixed soundness defects were missed invalidations and 4 conflated two things (data: `research/investigations/specification-studies/checker-soundness.md`).
+
+### decision subscript-only-overlap-reads
+A read differing from a written path only in integer element subscripts holds the written value where a condition on them holds, else its old value; a key or page subscript renews it.
+- rejected: the owner proposed renewing every path a write may overlap, a read at another subscript included; the owner rejected it, because one element write would lose every other element's facts, and the new checker would refuse programs the active one accepts.
+- rejected: an agent proposed asking the derivation at the write whether the subscripts differ, keeping the old value only where it proves so; the owner rejected it, because the table would wait on the derivation, and every subscripted write would need a proof even when no read uses the element.
+
+### decision run-reference-length-is-a-reference-value
+A run reference's length is a value of the reference, by its type, which no write of storage renews; a window's and a direct page read's lengths stay storage paths.
+- replaced: reading a run reference's length at the storage path it names, kept across writes only where the path ended in a range step, was on main; the architect changed it for the owner, because REF-4 and MSR-1 make the length the reference's own, no place a write changes.
+
+### decision joined-reference-access-is-decided-by-arm
+In the new checker, a write or read through a reference that may name several places is decided by the arm that chose the place, so each place is written or kept whole.
+- replaced: renewing every place such a reference may name, and giving a read through it no value, was on main; the architect changed it for the owner, because the draft makes such a write conditional on each place, and a program it accepts was refused.
+
+### decision loop-reference-places-computed-in-the-state
+The new checker computes by the draft's own rule which places a reference may name at a loop's header; whether a reference is valid is still the active checker's judgment.
+- rejected: an agent proposed converting the summaries the active checker computes for its loops; the architect rejected it for the owner, because the new checker would rest on the active one's internal result, and each unknown position would need a conversion to a value.
+
+### decision reference-places-have-no-ceiling
+The new checker puts no limit of its own on how many places a reference may name.
+- rejected: an agent proposed a ceiling past which a reference's places count as unknown; the architect rejected it for the owner, because it would refuse programs the draft accepts, and growth belongs to a language rule, not the checker.

@@ -47,6 +47,11 @@
  * `void *` place only the calling thread uses, where the memory of the last
  * key set it freed is kept for its next one, its release and its reuse
  * recorded through WF_CMAP_HEAP_CHANGE as a give and a take would be.
+ * WF_CMAP_REFUSED(reason) is the runtime's internal error for a request no
+ * accepted program makes; it does not return. Without the includer's, it
+ * writes the reason to the standard error stream and aborts: a bare abort
+ * leaves nothing to tell it from the others, and on Windows ends the
+ * process through the fast-fail path with no message at all.
  */
 #if !defined(WF_CMAP_TAKE) || !defined(WF_CMAP_GIVE) || !defined(WF_CMAP_YIELD) || !defined(WF_CMAP_EXHAUSTED)
 #error "the includer supplies WF_CMAP_TAKE, WF_CMAP_GIVE, WF_CMAP_YIELD and WF_CMAP_EXHAUSTED"
@@ -65,6 +70,7 @@
 
 #include <stdatomic.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #if defined(_WIN32)
@@ -75,6 +81,16 @@
 
 #include "concurrent_map.h"
 #include <assert.h>
+/* The reason of the refusal of a write selection under a read-only hold. */
+#define WF_CMAP_WRITE_UNDER_READ "write selection under a read-only whole hold"
+#ifndef WF_CMAP_REFUSED
+#define WF_CMAP_REFUSED(reason) wf_cmap_refuse(reason)
+static _Noreturn void wf_cmap_refuse(const char *reason) {
+    (void)fprintf(stderr, "whitefoot runtime: %s\n", reason);
+    (void)fflush(stderr);
+    abort();
+}
+#endif
 
 /* The map's test drives interleavings through these points: a writer that
  * is about to claim an empty or removed cell for an entry's key, and one
@@ -100,6 +116,11 @@
 /* And a writer about to help a move out of one of map's tables to its end. */
 #ifndef WF_CMAP_FINISHING
 #define WF_CMAP_FINISHING(map) ((void)0)
+#endif
+/* And a swap of two maps' entries that holds both maps' locks, before it
+ * exchanges anything. */
+#ifndef WF_CMAP_SWAPPING
+#define WF_CMAP_SWAPPING(a, b) ((void)0)
 #endif
 
 /* The pauses a keyed statement waits for cells, with each retry it makes
@@ -167,6 +188,31 @@ static inline void check_key(uint64_t key) {
         bad_key();
 }
 
+/* A cell array the map keeps as its spare is owned by the map yet used by no
+ * table, so AddressSanitizer sees a live allocation and reports a stale
+ * reader of it never. Under AddressSanitizer the spare is poisoned while it
+ * is kept and unpoisoned when a table takes it or it is freed. Retired
+ * tables a user may still read are not poisoned, and the pool's returned
+ * blocks are the pool's to poison: its free list writes them, and another
+ * allocation may take one. The two prototypes are the sanitizer header's,
+ * which a packaged toolchain need not carry. */
+#if defined(__SANITIZE_ADDRESS__)
+#define CMAP_ADDRESS_CHECKS 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define CMAP_ADDRESS_CHECKS 1
+#endif
+#endif
+#ifdef CMAP_ADDRESS_CHECKS
+void __asan_poison_memory_region(void const volatile *addr, size_t size);
+void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
+#define CMAP_POISON(p, bytes) __asan_poison_memory_region((p), (bytes))
+#define CMAP_UNPOISON(p, bytes) __asan_unpoison_memory_region((p), (bytes))
+#else
+#define CMAP_POISON(p, bytes) ((void)(p), (void)(bytes))
+#define CMAP_UNPOISON(p, bytes) ((void)(p), (void)(bytes))
+#endif
+
 /* Host memory, zeroed, in a run of whole pages: aligned to and advised into
  * huge pages when it is 2 MiB or more, since a random probe in a large table
  * otherwise pays a page walk on most accesses. */
@@ -227,6 +273,9 @@ static cell *new_cells(uint64_t count) {
 
 static void free_cells(cell *c, uint64_t count) {
     size_t bytes = count * sizeof(cell);
+    /* A kept spare is poisoned; the pool writes a returned block, and an
+     * unmapped range must not keep its shadow for the next mapping there. */
+    CMAP_UNPOISON(c, bytes);
     if (bytes < HUGE_BYTES)
         WF_CMAP_GIVE(c, bytes);
     else {
@@ -264,6 +313,7 @@ static table *new_table(wf_cmap *map, uint64_t capacity) {
         unlock_map(map);
     }
     if (spare != NULL) {
+        CMAP_UNPOISON(spare, t->capacity * sizeof(cell));
         memset(spare, 0, t->capacity * sizeof(cell));
         t->cells = spare;
     } else {
@@ -390,6 +440,7 @@ static void reclaim(wf_cmap *map) {
              * Reusing it neither allocates nor releases storage [PRE-2]. */
             map->spare = r->cells;
             map->spare_capacity = r->capacity;
+            CMAP_POISON(r->cells, r->capacity * sizeof(cell));
             WF_CMAP_GIVE(r, sizeof *r);
             spared = 1;
         }
@@ -1763,6 +1814,9 @@ void *wf_cmap_held_entry(wf_cmap *map, const unsigned char *key, uint64_t length
 uint64_t wf_cmap_hold_keys(wf_cmap_holding *hold, const wf_key_set *set) {
     uint64_t first = hold->count;
     if (hold->whole && hold->user != NULL) {
+        /* Also for a set with no key, which selects no cell to lock. */
+        if (hold->read)
+            WF_CMAP_REFUSED(WF_CMAP_WRITE_UNDER_READ);
         const key_store *s = set->store;
         /* Reserve all positions before selecting slots: repeated keys still
          * occupy the set's own index order in the entries reference. */
@@ -2277,6 +2331,9 @@ void *wf_cmap_held_entry(wf_cmap *map, const unsigned char *key, uint64_t length
     wf_cmap_holding *hold = map->whole_hold;
     if (hold == NULL)
         abort(); /* Accepted writes always run under a whole atomic hold. */
+    /* A read-only hold's release never unlocks a cell this would lock. */
+    if (hold->read)
+        WF_CMAP_REFUSED(WF_CMAP_WRITE_UNDER_READ);
     wf_cmap_user *u = hold->user;
     uint64_t tag = tag_of(key, length);
     table *t = use_current(u);
@@ -2469,6 +2526,7 @@ void wf_cmap_swap(wf_cmap *a, wf_cmap *b, uint64_t tag_offset, uint32_t tag_widt
     lock_map(first);
     if (b != a)
         lock_map(first == a ? b : a);
+    WF_CMAP_SWAPPING(a, b);
     table *current = atomic_load_explicit(&a->current, memory_order_relaxed);
     atomic_store_explicit(&a->current, atomic_load_explicit(&b->current, memory_order_relaxed),
                           memory_order_relaxed);

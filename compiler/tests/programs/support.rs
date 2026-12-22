@@ -17,12 +17,10 @@ use whitefoot::{
 };
 
 use crate::support::{
-    CLANG, COMPILE_ARGUMENTS, LINK_LIBRARIES, append_runtime_objects,
-    append_runtime_objects_with_guard_counters, require_sanitized, sanitized,
+    COMPILE_ARGUMENTS, LINK_LIBRARIES, LoadFailure, append_runtime_objects,
+    append_runtime_objects_with_guard_counters, clang_link, load_module_program, require_sanitized,
+    sanitized,
 };
-// Only `build_app`, which exists on Linux alone, selects a sanitizer.
-#[cfg(target_os = "linux")]
-use crate::support::sanitizer;
 pub(super) use crate::support::{ProgramChild, output_within, run_command};
 
 static NEXT_EXECUTION: AtomicU64 = AtomicU64::new(0);
@@ -51,7 +49,7 @@ pub(super) fn build_cli_program(name: &str, parallel: bool) -> CompiledProgram {
         directory,
         executable,
     };
-    let mut command = Command::new(env!("CARGO_BIN_EXE_whitefootc"));
+    let mut command = Command::new(crate::compiler_under_test());
     command
         .arg(corpus_directory().join(name))
         .arg("-o")
@@ -147,7 +145,7 @@ fn link_module_with_driver_and_counters(
     if !driver.exists() {
         whitefoot::require_executable_runner(llvm)?;
     }
-    let mut command = Command::new(CLANG);
+    let mut command = clang_link();
     for unit in units {
         require_sanitized(&std::fs::read_to_string(unit).expect("read an emitted unit"));
         command.arg("-x").arg("ir").arg(unit);
@@ -251,7 +249,7 @@ fn unit_and_exit_status_repairs_keep_running_in_the_program_harness() {
 #[test]
 fn a_host_driver_can_call_a_checked_library_without_the_bundled_runner() {
     let source = b"fn main() -> result: u8 pure {\n  return 7_u8;\n}\n";
-    let mut llvm = sanitized(
+    let llvm = sanitized(
         compile(
             &[SourceInput::new("entry.wf", source)],
             CompilerLimits::default(),
@@ -259,11 +257,9 @@ fn a_host_driver_can_call_a_checked_library_without_the_bundled_runner() {
         .expect("a u8 entry is valid library source"),
     )
     .into_string();
-    // The C host supplies the floor ABI's callback. Declaring it makes the
-    // fallback's call valid LLVM without generating a bundled entry runner.
-    llvm.push_str("\ndeclare i32 @wf__main_body(i32, ptr)\n");
+    // The C host supplies the program body the linked floor runtime calls.
     whitefoot::require_executable_runner(&llvm)
-        .expect_err("a host callback declaration is not a generated runner");
+        .expect_err("a library module has no generated runner");
     let driver = r#"#include <stdint.h>
 extern uint8_t wf_main(void);
 extern int wf__floor_run(int, char **);
@@ -292,95 +288,26 @@ pub fn compile_program(name: &str) -> whitefoot::LlvmModule {
     compile_programs(&[name])
 }
 
-/// Builds the named entry of a module program the repository keeps under
-/// `apps/` [MOD-1, MOD-2, MOD-9], by one of two routes so that both stay
-/// tested. Under CI (the `CI` variable hosted runners set) it compiles the
-/// program in-process and links it as every other program case is linked.
-/// Elsewhere it builds it the way its developers do, with the compiler
-/// executable and an incremental build cache that persists across test
-/// runs, so a rerun that changed neither the program nor the compiler
-/// reuses the checked module and every native object. The cache lies under
-/// `WHITEFOOT_SCRATCH_ROOT`, or the host's temporary directory, and its
-/// records are keyed by the compiler's identity and their exact inputs, so
-/// a stale record is recomputed rather than reused. Only the Linux-hosted
-/// network tests serve one today.
-#[cfg(target_os = "linux")]
-pub fn build_app(name: &str, entry: &str) -> CompiledProgram {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("the compiler package lives directly under the repository root")
-        .join("apps")
-        .join(name);
-    if std::env::var_os("CI").is_some() {
-        return build_program(&compile_app(&root, name, entry));
-    }
-    let cache = std::env::var_os("WHITEFOOT_SCRATCH_ROOT")
-        .map_or_else(std::env::temp_dir, PathBuf::from)
-        .join("whitefoot-app-cache")
-        .join(name);
-    let sequence = NEXT_EXECUTION.fetch_add(1, Ordering::Relaxed);
-    let directory =
-        std::env::temp_dir().join(format!("whitefoot-app-{}-{sequence}", std::process::id()));
-    std::fs::create_dir(&directory).expect("create unique program directory");
-    let executable = directory.join(format!("{entry}{}", std::env::consts::EXE_SUFFIX));
-    let mut command = Command::new(env!("CARGO_BIN_EXE_whitefootc"));
-    // `--par --par-call-grain off` selects the overlap lowering the program
-    // cases build with (`OverlapLowering::On`), which the plain command line
-    // leaves off.
-    command
-        .arg("--par")
-        .arg("--par-call-grain")
-        .arg("off")
-        .arg("--graph")
-        .arg(root.join("modules.wfg"))
-        .arg("--entry")
-        .arg(entry)
-        .arg("--cache")
-        .arg(&cache)
-        .arg("-o")
-        .arg(&executable);
-    if let Some(selected) = sanitizer() {
-        command.arg("--sanitize").arg(selected.name());
-    }
-    // A cold build compiles the whole program; the ordinary child deadline
-    // is sized for running programs, not for building one.
-    let output = crate::support::timed("whitefoot-and-native-app-build", || {
-        output_within(&mut command, Duration::from_secs(600))
-            .unwrap_or_else(|error| panic!("run the compiler for {name}: {error}"))
-    });
-    assert!(output.status.success(), "{name} must build: {output:?}");
-    CompiledProgram {
-        directory,
-        executable,
-    }
+/// Compiles the named entry of the module program whose graph lies in the
+/// program corpus directory `name` [MOD-1, MOD-2, MOD-9], on every host.
+pub fn compile_corpus_module_program(name: &str, entry: &str) -> whitefoot::LlvmModule {
+    compile_module_program_at(&corpus_directory().join(name), name, entry)
 }
 
-/// Compiles a module program under `apps/` in-process, reading its graph and
-/// every record the graph registers, with the overlap lowering the program
-/// cases use.
-#[cfg(target_os = "linux")]
-fn compile_app(root: &Path, name: &str, entry: &str) -> whitefoot::LlvmModule {
-    let graph =
-        whitefoot::form_module_program_graph(&root.join("modules.wfg"), CompilerLimits::default())
-            .unwrap_or_else(|failure| panic!("{name}'s graph must form: {failure:?}"));
-    let sources = whitefoot::discover_module_sources(root, &graph)
-        .unwrap_or_else(|failure| panic!("{name}'s records must read: {failure}"));
-    let inputs = sources
-        .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
-        .collect::<Vec<_>>();
+/// Compiles the named entry of the module program rooted at `root`
+/// in-process, reading its graph and every record the graph registers, with
+/// the overlap lowering the program cases use.
+fn compile_module_program_at(root: &Path, name: &str, entry: &str) -> whitefoot::LlvmModule {
+    let limits = CompilerLimits::default();
+    let program = match load_module_program(root, limits) {
+        Ok(program) => program,
+        Err(LoadFailure::Source(failure)) => panic!("{name}'s graph must form: {failure:?}"),
+        Err(LoadFailure::Input(failure)) => panic!("{name}'s records must read: {failure}"),
+    };
     sanitized(crate::support::timed("whitefoot-compile", || {
-        whitefoot::compile_module_program(
-            &graph,
-            &inputs,
-            whitefoot::ModuleEntry::Named(entry),
-            CompilerLimits::default(),
-            OverlapLowering::On,
-        )
-        .unwrap_or_else(|failure| panic!("{name} must compile: {failure}"))
+        program
+            .compile(entry, limits, OverlapLowering::On)
+            .unwrap_or_else(|failure| panic!("{name} must compile: {failure}"))
     }))
 }
 
@@ -651,13 +578,6 @@ impl CompiledProgram {
         &self.executable
     }
 
-    /// The directory the program runs in, where a file it names relative to
-    /// its working directory lies, so that a case can read what it wrote.
-    #[cfg(target_os = "linux")]
-    pub(super) fn working_directory(&self) -> &Path {
-        &self.directory
-    }
-
     /// Runs the program in `working_directory` with `arguments` as argv[1..].
     ///
     /// Arguments are raw bytes, because the program reads them through the
@@ -770,9 +690,21 @@ impl CompiledProgram {
         settings: &[(&str, &str)],
         arguments: &[&[u8]],
     ) -> ProgramChild {
+        self.spawn_in(&self.directory, native_ring, settings, arguments)
+    }
+
+    /// Starts the program as [`Self::spawn_on_route_with`] does, in the working
+    /// directory named, for a case whose program reads or writes files there.
+    pub fn spawn_in(
+        &self,
+        working_directory: &Path,
+        native_ring: bool,
+        settings: &[(&str, &str)],
+        arguments: &[&[u8]],
+    ) -> ProgramChild {
         let mut command = Command::new(&self.executable);
         command
-            .current_dir(&self.directory)
+            .current_dir(working_directory)
             .args(arguments.iter().map(|bytes| invocation_argument(bytes)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

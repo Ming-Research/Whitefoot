@@ -321,7 +321,7 @@ impl Input<'_, '_> {
                 Some(CheckedNominalKind::Struct { fields }) => {
                     fields.iter().map(|field| field.ty).collect::<Vec<_>>()
                 }
-                Some(CheckedNominalKind::Box { referent, .. }) => vec![*referent],
+                Some(CheckedNominalKind::Box { content, .. }) => vec![content.read()],
                 _ => Vec::new(),
             };
             for child in children {
@@ -350,7 +350,7 @@ impl Input<'_, '_> {
                 (CheckedNominalKind::Struct { fields }, PlaceStep::Field(field)) => {
                     fields.get(*field as usize)?.ty
                 }
-                (CheckedNominalKind::Box { referent, .. }, PlaceStep::Deref) => *referent,
+                (CheckedNominalKind::Box { content, .. }, PlaceStep::Deref) => content.read(),
                 _ => return None,
             };
         }
@@ -1136,7 +1136,7 @@ impl Reasoning<'_, '_, '_> {
         let mut held = std::mem::take(&mut state.results);
         held.retain(|binding, _| {
             let place = bound_place(*binding);
-            if events.iter().any(|event| match event {
+            !events.iter().any(|event| match event {
                 KillEvent::Rebind {
                     binding: source, ..
                 }
@@ -1158,10 +1158,7 @@ impl Reasoning<'_, '_, '_> {
                 } => self
                     .input
                     .write_kills_support(separations, &place, written, *relocation),
-            }) {
-                return false;
-            }
-            true
+            })
         });
         if held
             .values()

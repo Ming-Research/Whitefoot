@@ -43,11 +43,14 @@
  */
 #define _GNU_SOURCE
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -82,6 +85,13 @@ static void test_heap_change(int64_t delta) {
 struct wf_cmap;
 static void finishing(struct wf_cmap *map);
 #define WF_CMAP_FINISHING(map) finishing(map)
+/* Run by a swap that holds both maps' locks, before it exchanges anything. */
+static void (*at_swap)(struct wf_cmap *a, struct wf_cmap *b);
+#define WF_CMAP_SWAPPING(a, b) \
+    do { \
+        if (at_swap != NULL) \
+            at_swap((a), (b)); \
+    } while (0)
 struct table;
 struct cell;
 static void before_claim(struct table *t, unsigned long long index);
@@ -97,6 +107,12 @@ static void hold_seen(struct wf_cmap_user *u, int closed);
 #define WF_CMAP_PATIENCE(u) patience_of(u)
 #define WF_CMAP_HOLD_QUEUED(u) hold_seen((u), 0)
 #define WF_CMAP_HOLD_CLOSED(u) hold_seen((u), 1)
+/* The control build lets the runtime's refusals go by: a request that the
+ * ordinary build stops then goes on, which shows each refusal is what stops
+ * it. */
+#ifdef WF_CMAP_REFUSAL_CONTINUES
+#define WF_CMAP_REFUSED(reason) ((void)(reason))
+#endif
 
 /* The tests a build runs: locked reads change only wf_cmap_get, which only
  * the tests of word keys call, and narrowed hashes change only entries'
@@ -122,6 +138,18 @@ static void hold_seen(struct wf_cmap_user *u, int closed);
 #ifndef TIMED_RATIOS
 #define TIMED_RATIOS 1
 #endif
+
+#if defined(__SANITIZE_ADDRESS__)
+#define CHECK_CELL_ADDRESSES 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define CHECK_CELL_ADDRESSES 1
+#endif
+#endif
+#ifdef CHECK_CELL_ADDRESSES
+#include <sanitizer/asan_interface.h>
+#endif
+
 /* Whether this build narrows entries' hashes, so that most keys share one;
  * the map's source defines the mask itself when the build does not. */
 #define SHARED_HASHES (!WORD_TESTS)
@@ -192,14 +220,8 @@ void wf__watch_unit(void *watch, wf_watch_list *list) {
  * there until it is let go. */
 static wf_cmap *pause_map;
 static _Atomic int pause_armed, pause_reached, pause_released;
-
-static void finishing(struct wf_cmap *map) {
-    if (map != pause_map || test_driver != 1 || !atomic_exchange(&pause_armed, 0))
-        return;
-    atomic_store(&pause_reached, 1);
-    while (!atomic_load(&pause_released))
-        sched_yield();
-}
+static cell *old_update_cell;
+static uint64_t old_update_key;
 
 #define THREADS 4
 
@@ -238,6 +260,51 @@ static uint64_t mix64(uint64_t z) {
 static void fail(const char *what, unsigned long long a, unsigned long long b) {
     printf("concurrent-map-test: %s (%llu, %llu)\n", what, a, b);
     exit(1);
+}
+
+static void finishing(struct wf_cmap *map) {
+    if (old_update_cell != NULL) {
+        /* The updater still publishes the old table here. Check before
+         * helping the move, which can wait for this very cell. */
+        uint64_t key = atomic_load(&old_update_cell->key);
+        if (key != old_update_key)
+            fail("a non-inserting update did not restore the old cell before helping the move", key, old_update_key);
+        old_update_cell = NULL;
+    }
+    if (map != pause_map || test_driver != 1 || !atomic_exchange(&pause_armed, 0))
+        return;
+    atomic_store(&pause_reached, 1);
+    while (!atomic_load(&pause_released))
+        sched_yield();
+}
+
+/* What a thread that has run its quota owes another thread's first act:
+ * `seen` counts the acts the other thread has made, and the thread goes on
+ * with its own statements, which are what the act is to meet, until `seen`
+ * reaches `want`. That the act comes at all is not left to the scheduler, as
+ * a host with fewer processors than threads may run the other thread only
+ * after this one has finished; but a thread that never acts must fail the
+ * test with its message, not leave it to the alarm, so the wait ends in 10 s
+ * (a scheduler's delay is milliseconds), read from the clock every 1024th
+ * call. `since` is the caller's own, zeroed. */
+typedef struct {
+    uint64_t calls;
+    struct timespec start;
+} owed_since;
+
+static int owed(_Atomic uint64_t *seen, uint64_t want, owed_since *since, const char *what) {
+    uint64_t now = atomic_load(seen);
+    if (now >= want)
+        return 0;
+    if (since->calls++ == 0)
+        clock_gettime(CLOCK_MONOTONIC, &since->start);
+    if (since->calls % 1024 == 0) {
+        struct timespec at;
+        clock_gettime(CLOCK_MONOTONIC, &at);
+        if (at.tv_sec - since->start.tv_sec >= 10)
+            fail(what, now, want);
+    }
+    return 1;
 }
 
 static uint64_t next(uint64_t *state) {
@@ -1254,7 +1321,6 @@ typedef struct {
     unsigned index;
     _Atomic uint64_t *total;
     _Atomic int *stop;
-    uint64_t holds;
 } counter_t;
 
 static uint64_t counted_key(uint64_t k, unsigned char *bytes) {
@@ -1264,12 +1330,17 @@ static uint64_t counted_key(uint64_t k, unsigned char *bytes) {
     return 12;
 }
 
+/* The holds the holder has made, which the counting threads go on until at
+ * least one has been made, so that a hold meets running statements. */
+static _Atomic uint64_t held_holds;
+
 static void *count_entries(void *arg) {
     counter_t *c = arg;
     wf_cmap_user *user = wf_cmap_user_at(c->map, c->index);
     unsigned char bytes[16];
     uint64_t state = mix64(c->index + 99);
-    for (uint64_t i = 0; i < statements; i++) {
+    owed_since since = {0};
+    for (uint64_t i = 0; i < statements || owed(&held_holds, 1, &since, "the holder never held the map"); i++) {
         uint64_t k = next(&state) % COUNTED_KEYS;
         uint64_t length = counted_key(k, bytes);
         wf_cmap_entry entry;
@@ -1305,7 +1376,7 @@ static void *hold_entries(void *arg) {
         if (sum != total || wf_cmap_count(c->map) > COUNTED_KEYS)
             fail("a hold saw a keyed statement half done (sum, total)", sum, total);
         wf_cmap_unhold(user);
-        c->holds++;
+        atomic_fetch_add(&held_holds, 1);
     }
     return NULL;
 }
@@ -1316,24 +1387,23 @@ static void entries_held(uint64_t capacity, uint64_t patient) {
     wf_cmap *map = wf_cmap_create_entries(8, 8, capacity);
     set_patience(patient, patient);
     statements = patient == 0 ? COUNTING / 4 : COUNTING;
+    atomic_store(&held_holds, 0);
     _Atomic uint64_t total = 0;
     _Atomic int stop = 0;
     pthread_t t[THREADS + 1];
     counter_t c[THREADS + 1];
     for (unsigned i = 0; i <= THREADS; i++) {
-        c[i] = (counter_t){map, i, &total, &stop, 0};
+        c[i] = (counter_t){map, i, &total, &stop};
         pthread_create(&t[i], NULL, i == THREADS ? hold_entries : count_entries, &c[i]);
     }
     for (unsigned i = 0; i < THREADS; i++)
         pthread_join(t[i], NULL);
     atomic_store(&stop, 1);
     pthread_join(t[THREADS], NULL);
-    if (c[THREADS].holds == 0)
-        fail("the holder never held the map", 0, 0);
     uint64_t sum = 0;
     for (uint64_t *slot; (slot = wf_cmap_drain(map)) != NULL;)
         sum += slot[0];
-    if (sum != THREADS * statements)
+    if (sum != atomic_load(&total))
         fail("a keyed statement's count was lost (sum, patience)", sum, patient);
     set_patience(PATIENCE, PATIENCE);
     wf_cmap_destroy(map);
@@ -1411,7 +1481,7 @@ static void entries_churn(int crowded, uint64_t patient) {
     pthread_t threads[THREADS];
     counter_t c[THREADS];
     for (unsigned i = 0; i < THREADS; i++) {
-        c[i] = (counter_t){map, i, NULL, NULL, 0};
+        c[i] = (counter_t){map, i, NULL, NULL};
         pthread_create(&threads[i], NULL, churn_entries, &c[i]);
     }
     for (unsigned i = 0; i < THREADS; i++)
@@ -1442,12 +1512,20 @@ static unsigned char read_key[16];
 static uint64_t read_length;
 static _Atomic int read_writing, read_readers, read_most, read_done;
 static _Atomic uint64_t read_writes;
+/* The reads each reader has completed, which the writers go on until each
+ * reader has made one, so that a read meets running writers. */
+static _Atomic uint64_t read_by[2];
 
 static void *write_shared(void *arg) {
     counter_t *c = arg;
     wf_cmap_user *user = wf_cmap_user_at(c->map, c->index);
     unsigned char bytes[16];
-    for (uint64_t i = 0; i < statements; i++) {
+    owed_since first = {0}, second = {0};
+    /* Both are asked, so that each is bounded. */
+    for (uint64_t i = 0; i < statements ||
+                        (owed(&read_by[0], 1, &first, "no reader read the key (reader 0)") |
+                         owed(&read_by[1], 1, &second, "no reader read the key (reader 1)"));
+         i++) {
         wf_cmap_entry entry;
         uint64_t *slot = wf_cmap_lock_entry(user, read_key, read_length, 0, &entry);
         if (atomic_exchange(&read_writing, 1) || atomic_load(&read_readers) != 0)
@@ -1458,7 +1536,9 @@ static void *write_shared(void *arg) {
         atomic_store(&read_writing, 0);
         atomic_fetch_add(&read_writes, 1);
         wf_cmap_unlock_entry(user, &entry, 0, 1);
-        if (c->total != NULL && i % 8 == 0) {
+        /* The moves come within the quota; the statements past it write the
+         * read key alone. */
+        if (c->total != NULL && i < statements && i % 8 == 0) {
             uint64_t length = counted_key(1000 + c->index * statements + i, bytes);
             uint64_t *other = wf_cmap_lock_entry(user, bytes, length, 0, &entry);
             other[0] = i;
@@ -1500,7 +1580,7 @@ static void *read_shared(void *arg) {
             if (none[w] != 0)
                 fail("an absent key's slot did not read None (word, value)", (uint64_t)w, none[w]);
         wf_cmap_unread_entry(user, &entry, 0);
-        c->holds++;
+        atomic_fetch_add(&read_by[c->index - 2], 1);
     }
     return NULL;
 }
@@ -1512,6 +1592,8 @@ static void entries_shared_reads(int moves) {
     atomic_store(&read_writes, 0);
     atomic_store(&read_most, 0);
     atomic_store(&read_done, 0);
+    atomic_store(&read_by[0], 0);
+    atomic_store(&read_by[1], 0);
     wf_cmap_entry entry;
     uint64_t *slot = wf_cmap_lock_entry(wf_cmap_user_at(map, 0), read_key, read_length, 0, &entry);
     for (int w = 0; w < READ_WORDS; w++)
@@ -1521,7 +1603,7 @@ static void entries_shared_reads(int moves) {
     pthread_t t[THREADS];
     counter_t c[THREADS];
     for (unsigned i = 0; i < THREADS; i++) {
-        c[i] = (counter_t){map, i, moves ? &marker : NULL, NULL, 0};
+        c[i] = (counter_t){map, i, moves ? &marker : NULL, NULL};
         pthread_create(&t[i], NULL, i < 2 ? write_shared : read_shared, &c[i]);
     }
     for (unsigned i = 0; i < 2; i++)
@@ -1533,11 +1615,9 @@ static void entries_shared_reads(int moves) {
     if (slot[0] != atomic_load(&read_writes))
         fail("a write to a read key was lost (value, writes)", slot[0], atomic_load(&read_writes));
     wf_cmap_unlock_entry(wf_cmap_user_at(map, 0), &entry, 0, 1);
-    if (c[2].holds + c[3].holds == 0)
-        fail("no reader read the key", moves, 0);
     if (getenv("CMAP_SHARED_VERBOSE"))
         printf("shared reads (moves %d): %llu reads, at most %d readers at once\n", moves,
-               (unsigned long long)(c[2].holds + c[3].holds), atomic_load(&read_most));
+               (unsigned long long)(atomic_load(&read_by[0]) + atomic_load(&read_by[1])), atomic_load(&read_most));
     wf_cmap_destroy(map);
 }
 
@@ -1593,7 +1673,7 @@ static void entries_bounded(void) {
     pthread_t threads[THREADS];
     counter_t c[THREADS];
     for (unsigned i = 0; i < THREADS; i++) {
-        c[i] = (counter_t){map, i, NULL, NULL, 0};
+        c[i] = (counter_t){map, i, NULL, NULL};
         pthread_create(&threads[i], NULL, hot_statements, &c[i]);
     }
     struct timespec pause = {0, 1000000};
@@ -1685,7 +1765,7 @@ static void holds_in_turn(void) {
     pthread_t threads[2];
     counter_t c[2];
     for (unsigned i = 0; i < 2; i++) {
-        c[i] = (counter_t){map, i, NULL, NULL, 0};
+        c[i] = (counter_t){map, i, NULL, NULL};
         pthread_create(&threads[i], NULL, hold_again, &c[i]);
     }
     for (unsigned i = 0; i < 2; i++)
@@ -1855,6 +1935,56 @@ static void move_at_lock(struct cell *c) {
     table *t = atomic_load(&map->current);
     start_move(map, t);
     help(map, t);
+}
+
+/* An existing-entry writer can meet a move at its cell lock or after
+ * finding the entry. Both paths must give back the old cell. */
+static void present_update_follows_move(int after_found) {
+    test_driver = 0;
+    wf_cmap *map = wf_cmap_create_entries(16, 8, 0);
+    other_user = wf_cmap_user_at(map, 1);
+    uint64_t capacity = atomic_load(&map->current)->capacity;
+    wf_table_entry entry;
+    cell *first_cell = NULL;
+    /* Insert the target first, so even with narrowed hashes its cell is
+     * the first match. Fill to half so the forced move grows the table. */
+    for (uint64_t key = 0; key < capacity / 2; key++) {
+        uint64_t *slot = wf__table_lock_entry(map, (const unsigned char *)&key, sizeof key, 0, &entry);
+        slot[0] = 1;
+        slot[1] = 11 + key;
+        if (key == 0)
+            first_cell = entry.inner.cell;
+        wf__table_unlock_entry(&entry, 1);
+    }
+    if (first_cell == NULL)
+        fail("the growth test did not seed its existing entry", 0, 1);
+
+    const uint64_t zero = 0;
+    const unsigned char *key = (const unsigned char *)&zero;
+    old_update_key = tag_of(key, sizeof zero);
+    old_update_cell = first_cell;
+    if (after_found)
+        read_found_map = map;
+    else
+        at_lock = move_at_lock;
+    uint64_t *slot = wf__table_lock_entry(map, key, sizeof zero, 4, &entry);
+    table *current = atomic_load(&map->current);
+    if (at_lock != NULL || read_found_map != NULL || old_update_cell != NULL || current->capacity <= capacity)
+        fail("a non-inserting update did not follow the forced growth", current->capacity, capacity);
+    cell *updated = entry.inner.cell;
+    if (updated == NULL || entry.inner.table != current || entry.inner.fresh || entry.inner.upgraded ||
+        !(atomic_load(&updated->key) & LOCKED) || slot[0] != 1 || slot[1] != 11)
+        fail("a non-inserting update did not lock its existing entry in the new table", slot[0], slot[1]);
+    slot[1] = 77;
+    wf__table_unlock_entry(&entry, 1);
+
+    test_driver = 1;
+    const uint64_t *read = wf__table_lock_entry(map, key, sizeof zero, 1, &entry);
+    if (read[0] != 1 || read[1] != 77 || wf_cmap_count(map) != capacity / 2)
+        fail("a non-inserting update was not retained after growth", read[1], wf_cmap_count(map));
+    wf__table_unlock_entry(&entry, 1);
+    test_driver = 0;
+    wf_cmap_destroy(map);
 }
 
 /* A statement that locks its key's cell in a table a move has left reads
@@ -3258,13 +3388,15 @@ static void tables_held_selection(void) {
     wf__key_set_new(&set, 2);
     wf__key_set_insert(&set, key, counted_key(300, key));
     wf__key_set_insert(&set, key, counted_key(301, key));
-    uint64_t entries[3];
-    wf__table_held_entries(map, &set, entries, NULL);
-    wf_cmap_holding *selected = (wf_cmap_holding *)(uintptr_t)entries[0];
-    uint64_t *first = wf_cmap_hold_slot(selected, entries[1]);
-    uint64_t *second = wf_cmap_hold_slot(selected, entries[1] + 1);
-    if (entries[2] != 2 || first == second || first[0] != 0 || second[0] != 0)
-        fail("in-block set selection had wrong positions or initial values", entries[2], first == second);
+    struct wf_table_selection entries;
+    wf__table_held_entries(map, &set, &entries);
+    uint64_t *first = wf_cmap_hold_slot(entries.base, entries.first);
+    uint64_t *second = wf_cmap_hold_slot(entries.base, entries.first + 1);
+    if (first == second || first[0] != 0 || second[0] != 0)
+        fail("in-block set selection had wrong positions or initial values", entries.first, first == second);
+    if (wf__table_entries_slot(entries.base, entries.first, &set, 0) != first ||
+        wf__table_entries_slot(entries.base, entries.first, &set, 1) != second)
+        fail("a write selection's entry is not its position's slot", 0, 0);
     first[0] = 1;
     first[1] = 99;
     second[0] = 0;
@@ -3338,15 +3470,10 @@ static void tables_read_selection(void) {
                 fail("a read selection lost a present value", slot == NULL, i);
             if (wf__table_held_entry(map, absent, 6, 0) != NULL)
                 fail("an absent read selection returned a cell", 1, i);
-            wf_cmap_holding selection;
-            uint64_t entries[3];
-            wf__table_held_entries(map, &set, entries, &selection);
-            if (entries[1] != 0 || entries[2] != 2)
-                fail("read-only entries have the wrong extent", entries[1], entries[2]);
             for (uint64_t k = 0; k < set.len; k++) {
                 uint64_t length;
                 const unsigned char *key = wf_cmap_key_set_key(&set, k, &length);
-                slot = wf__table_hold_slot((void *)(uintptr_t)entries[0], k);
+                slot = wf__table_entries_slot(map, WF_TABLE_READ_FIRST, &set, k);
                 int found = length == 7 && memcmp(key, present, 7) == 0;
                 if (slot[0] != (uint64_t)found || (found && slot[1] != 7))
                     fail("read-only entries select the wrong slot", slot[0], found);
@@ -3366,6 +3493,200 @@ static void tables_read_selection(void) {
     wf_cmap_key_set_drop_spare();
     if (atomic_load(&blocks_out) != before)
         fail("read selections leaked blocks", atomic_load(&blocks_out), before);
+}
+
+/* Runs body(arg) in a child with its standard error in a pipe, an alarm and
+ * no core, and returns the child's wait status; what it wrote is in report. */
+static int child_status(int (*body)(unsigned), unsigned arg, char *report, size_t room) {
+    int fds[2];
+    if (pipe(fds) != 0) fail("a pipe for the child's report was not made", 0, 0);
+    fflush(stdout);
+    pid_t pid = fork();
+    if (pid < 0) fail("a child was not made", 0, 0);
+    if (pid == 0) {
+        struct rlimit no_core = {0, 0};
+        setrlimit(RLIMIT_CORE, &no_core);
+        alarm(2);
+        close(fds[0]);
+        dup2(fds[1], 2);
+        close(fds[1]);
+        _exit(body(arg));
+    }
+    close(fds[1]);
+    size_t length = 0;
+    for (ssize_t n; length < room - 1 && (n = read(fds[0], report + length, room - 1 - length)) > 0;)
+        length += (size_t)n;
+    report[length] = 0;
+    close(fds[0]);
+    int status = 0;
+    if (waitpid(pid, &status, 0) != pid) fail("a child was not waited for", 0, 0);
+    return status;
+}
+
+/* The child of read_hold_write_selection: a statement that only reads holds
+ * the map whole, and something asks the runtime to select an entry for
+ * write. Reaching the end of the selection means the runtime did it; the
+ * statement then ends and the next statement takes the key "a", which
+ * waits for ever on the cell the selection left locked, until the alarm.
+ * A selection of no key locks none, so that statement then goes through. */
+static int read_hold_child(unsigned kind) {
+    wf_cmap *map = wf_cmap_create_entries(16, 8, 1);
+    wf_cmap_holding hold;
+    wf__table_hold_begin(&hold, map);
+    wf__table_hold_read(&hold);
+    wf__table_hold_whole(&hold);
+    wf__table_hold_take(&hold);
+    if (kind == 0) {
+        wf__table_held_entry(map, (const unsigned char *)"a", 1, 1);
+    } else {
+        wf_key_set set;
+        wf__key_set_new(&set, 2);
+        if (kind == 1) {
+            wf__key_set_insert(&set, (const unsigned char *)"a", 1);
+            wf__key_set_insert(&set, (const unsigned char *)"b", 1);
+        }
+        struct wf_table_selection entries;
+        wf__table_held_entries(map, &set, &entries);
+    }
+    wf__table_hold_release(&hold, 0, 4, 0);
+    wf_table_entry entry;
+    wf__table_lock_entry(map, (const unsigned char *)"a", 1, 0, &entry);
+    wf__table_unlock_entry(&entry, 1);
+    return 0;
+}
+
+/* A request to select an entry for write, by one key (kind 0), by a set of
+ * keys (kind 1) or by a set of none (kind 2), while the statement holds the
+ * map whole and only reads, stops the program at once with the runtime's
+ * internal error, whose reason the runtime writes. It must not lock the
+ * entry's cell, which the read-only release never unlocks: a cell left locked
+ * stops the next statement on that key far from the fault. The request runs
+ * in a child process, whose end the parent reads. */
+static void read_hold_write_selection(unsigned kind) {
+    char report[512];
+    int status = child_status(read_hold_child, kind, report, sizeof report);
+    if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGABRT)
+        fail("a write selection under a read-only whole hold did not stop the program (kind, signal or exit status + 1000)",
+             kind, WIFSIGNALED(status) ? (unsigned)WTERMSIG(status) : 1000u + (unsigned)WEXITSTATUS(status));
+    if (strstr(report, "whitefoot runtime: write selection under a read-only whole hold") == NULL)
+        fail("the program stopped for another reason than a write selection under a read-only whole hold", kind, strlen(report));
+}
+
+/* A statement that holds the map whole and only reads: its reads of present
+ * and absent keys and its read selection go on as they did, its release
+ * leaves its key free for the next statement, and the same record, begun
+ * again as a write hold of the whole map, selects for write one key and a set
+ * of none without stopping the program. */
+static int read_then_write_child(unsigned unused) {
+    (void)unused;
+    wf_cmap *map = wf_cmap_create_entries(16, 8, 1);
+    wf_table_entry entry;
+    uint64_t *seed = wf__table_lock_entry(map, (const unsigned char *)"a", 1, 0, &entry);
+    seed[0] = 1; seed[1] = 41;
+    wf__table_unlock_entry(&entry, 1);
+    wf_cmap_holding hold;
+    wf__table_hold_begin(&hold, map);
+    wf__table_hold_read(&hold);
+    wf__table_hold_whole(&hold);
+    wf__table_hold_take(&hold);
+    uint64_t *slot = wf__table_held_entry(map, (const unsigned char *)"a", 1, 0);
+    if (slot == NULL || slot[0] != 1 || slot[1] != 41) return 10;
+    if (wf__table_held_entry(map, (const unsigned char *)"z", 1, 0) != NULL) return 11;
+    wf_key_set set;
+    wf__key_set_new(&set, 2);
+    wf__key_set_insert(&set, (const unsigned char *)"a", 1);
+    slot = wf__table_entries_slot(map, WF_TABLE_READ_FIRST, &set, 0);
+    if (slot[0] != 1 || slot[1] != 41) return 12;
+    wf__key_set_free(set.store);
+    wf__table_hold_release(&hold, 0, 8, 0);
+    /* The next statement on the key waits for ever if the read left it locked. */
+    uint64_t *again = wf__table_lock_entry(map, (const unsigned char *)"a", 1, 0, &entry);
+    if (again[1] != 41) return 13;
+    wf__table_unlock_entry(&entry, 1);
+    wf__table_hold_begin(&hold, map);
+    wf__table_hold_whole(&hold);
+    wf__table_hold_take(&hold);
+    slot = wf__table_held_entry(map, (const unsigned char *)"a", 1, 1);
+    if (slot[0] != 1 || slot[1] != 41) return 14;
+    wf_key_set none;
+    wf__key_set_new(&none, 1);
+    struct wf_table_selection entries;
+    wf__table_held_entries(map, &none, &entries);
+    if (entries.base != &hold) return 15;
+    wf__key_set_free(none.store);
+    slot = wf__table_held_entry(map, (const unsigned char *)"b", 1, 1);
+    slot[0] = 1; slot[1] = 7;
+    wf__table_hold_release(&hold, 0, 8, 0);
+    if (wf__keyed_table_count(map, 0, 8, 0) != 2) return 16;
+    return 0;
+}
+
+/* A group on one map that merges a target that reads the whole map with one
+ * that writes a key is a write hold: the merge keeps the mark only when every
+ * target is read-only (`primary->read &= secondary->read`). */
+static int merged_read_write_child(unsigned unused) {
+    (void)unused;
+    void *object = wf__shared_map_new(16, 8, 2);
+    wf_cmap *map = *(wf_cmap **)((char *)object + WF_SHARED_STATE_OFFSET);
+    wf_cmap_holding first, second;
+    wf_atomic_target group[2] = {{object, &first, 0}, {object, &second, 1}};
+    wf__table_hold_begin(&first, map);
+    wf__table_hold_read(&first);
+    wf__table_hold_whole(&first);
+    wf__table_hold_begin(&second, map);
+    wf__table_hold_key(&second, (const unsigned char *)"k", 1);
+    wf__atomic_group_take(group, 2);
+    uint64_t *slot = wf__table_held_entry(map, (const unsigned char *)"k", 1, 1);
+    slot[0] = 1; slot[1] = 5;
+    wf__atomic_group_release(group, 2, 0, sizeof *slot, 0);
+    if (wf_cmap_count_held(map, 0, sizeof *slot, 0) != 1) return 10;
+    return 0;
+}
+
+/* The same group of two targets that only read the map: its record is a
+ * read-only whole hold, and a write selection under it stops the program. */
+static int merged_read_read_child(unsigned unused) {
+    (void)unused;
+    void *object = wf__shared_map_new(16, 8, 2);
+    wf_cmap *map = *(wf_cmap **)((char *)object + WF_SHARED_STATE_OFFSET);
+    wf_cmap_holding first, second;
+    wf_atomic_target group[2] = {{object, &first, 0}, {object, &second, 0}};
+    wf__table_hold_begin(&first, map);
+    wf__table_hold_read(&first);
+    wf__table_hold_whole(&first);
+    wf__table_hold_begin(&second, map);
+    wf__table_hold_read(&second);
+    wf__table_hold_key(&second, (const unsigned char *)"k", 1);
+    wf__atomic_group_take(group, 2);
+    wf__table_held_entry(map, (const unsigned char *)"k", 1, 1);
+    return 0;
+}
+
+/* Refusing a write selection under a read-only whole hold must refuse
+ * nothing else: a read-only statement's own reads, its release, a later write
+ * hold in the same record, and a merged group that holds a writer all go on
+ * and end the child with status 0 [old behaviour, kept]. */
+static void read_hold_writes_still_allowed(void) {
+    int (*bodies[])(unsigned) = {read_then_write_child, merged_read_write_child};
+    for (unsigned i = 0; i < 2; i++) {
+        char report[512];
+        int status = child_status(bodies[i], i, report, sizeof report);
+        if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+            fail("a read-only hold's neighbours were stopped or did not end (case, exit status or signal + 1000)", i,
+                 WIFEXITED(status) ? (unsigned)WEXITSTATUS(status) : 1000u + (unsigned)WTERMSIG(status));
+    }
+}
+
+/* Two merged read-only targets are one read-only whole hold [merge rule]: the
+ * write selection under it stops the program with the runtime's reason. */
+static void read_hold_merged_write_selection(void) {
+    char report[512];
+    int status = child_status(merged_read_read_child, 0, report, sizeof report);
+    if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGABRT)
+        fail("a write selection under a merged read-only whole hold did not stop the program (signal or exit status + 1000)",
+             WIFSIGNALED(status) ? (unsigned)WTERMSIG(status) : 1000u + (unsigned)WEXITSTATUS(status), 0);
+    if (strstr(report, "whitefoot runtime: write selection under a read-only whole hold") == NULL)
+        fail("the merged read-only group stopped for another reason than the write selection", 0, 0);
 }
 
 /* Independent observations of merge, read mode, and stable missing keys. */
@@ -4068,6 +4389,77 @@ static void reserves_keep_active_tables(void) {
     wf_cmap_destroy(map);
 }
 
+/* A miss leaves a publication without a counted cell reader, so a move
+ * can finish while the statement can still use the old array. Check the
+ * array through retirement, the end of each statement and a same-size
+ * move that uses the spare. */
+static void reserve_cell_addresses(int mapped, int read_spare) {
+    uint64_t hint = mapped ? HUGE_BYTES / (2 * sizeof(cell)) : 1;
+    wf_cmap *map = wf_cmap_create_entries(8, 8, hint);
+    table *old = atomic_load(&map->current);
+    uint64_t capacity = old->capacity;
+    cell *cells = old->cells;
+    size_t bytes = capacity * sizeof(*cells);
+    if ((bytes >= HUGE_BYTES) != mapped)
+        fail("reserve address test used the wrong allocator", bytes, mapped);
+
+    wf_cmap_entry reads[2];
+    for (unsigned i = 0; i < 2; i++) {
+        wf_cmap_read_entry(wf_cmap_user_at(map, i), (const unsigned char *)"missing", 7, 0, &reads[i]);
+        if (reads[i].table != old || reads[i].cell != NULL)
+            fail("reserve address test did not publish the old table on a miss", i, 0);
+    }
+    start_move_for(map, old, capacity / 4);
+    finish_move(map, old);
+    table *current = atomic_load(&map->current);
+    if (current == old || current->capacity != capacity)
+        fail("reserve address test did not move to the same size", current->capacity, capacity);
+
+    for (unsigned i = 0; i < 2; i++) {
+        reclaim(map);
+        if (atomic_load(&map->retired) != old || map->spare != NULL)
+            fail("reclaim did not protect the remaining old reader", i, mapped);
+#ifdef CHECK_CELL_ADDRESSES
+        if (__asan_region_is_poisoned(cells, bytes) != NULL)
+            fail("an old reader's cells are poisoned", i, mapped);
+#endif
+        if (atomic_load(&cells[0].key) != EMPTY)
+            fail("an old reader did not see the empty cell", i, mapped);
+        wf_cmap_unread_entry(wf_cmap_user_at(map, i), &reads[i], 0);
+    }
+    reclaim(map);
+    if (atomic_load(&map->retired) != NULL || map->spare != cells || map->spare_capacity != capacity)
+        fail("reclaim did not keep the last reader's cells as the spare", capacity, mapped);
+    if (read_spare) {
+        /* The allocation is still owned by the map. Run this access in
+         * its own test process so an ASan report can be checked by name. */
+        printf("concurrent-map-test: spare cell read returned %llu\n",
+               (unsigned long long)atomic_load(&cells[0].key));
+        wf_cmap_destroy(map);
+        return;
+    }
+#ifdef CHECK_CELL_ADDRESSES
+    if (!__asan_address_is_poisoned(cells) || !__asan_address_is_poisoned((unsigned char *)cells + bytes - 1))
+        fail("reclaimed spare cells are still addressable", bytes, mapped);
+#endif
+
+    start_move_for(map, current, capacity / 4);
+    finish_move(map, current);
+    table *reused = atomic_load(&map->current);
+    if (reused == current || reused->cells != cells || map->spare != NULL)
+        fail("the second move did not reuse the spare cells", capacity, mapped);
+#ifdef CHECK_CELL_ADDRESSES
+    if (__asan_region_is_poisoned(cells, bytes) != NULL)
+        fail("reused spare cells are still poisoned", bytes, mapped);
+#endif
+    wf_cmap_user *user = wf_cmap_user_at(map, 0);
+    if (wf_cmap_read_entry(user, (const unsigned char *)"missing", 7, 0, &reads[0]) != map->none ||
+        reads[0].table != reused)
+        fail("a read after reuse did not use the new current table", capacity, mapped);
+    wf_cmap_unread_entry(user, &reads[0], 0);
+    wf_cmap_destroy(map);
+}
+
 /* A whole hold protects all retired tables even without a matching user
  * publication. Inject a second nonzero gate value as well: checking only
  * gate == 1 would not implement the gate's closed/nonzero contract. */
@@ -4188,10 +4580,13 @@ static void *release_reserves(void *arg) {
 /* A release needs no statement, so it can meet a swap, which only needs no
  * statement inside either map: each reserve moves with its map or is
  * released, never both, so destroying both maps frees each array once.
- * Without the swap's locks, 2,000 rounds fail 5 of 5 runs under ASan and
- * under TSan (map-sanitizers.yml) but about 1 in 5 in a plain build, which
- * takes 20,000 rounds to fail reliably; the sanitizer builds are the ones
- * this race is left to, and the plain builds keep the shorter run. */
+ * The releasing thread is not left to meet a swap by luck of the scheduler:
+ * the swaps go on past their 2,000 rounds until a release has freed bytes.
+ * Whether a release falls inside a swap is still the scheduler's, which is
+ * why reserves_refused_inside_a_swap puts one there; this run is the race
+ * itself under ASan and under TSan (map-sanitizers.yml), where a swap without
+ * its locks failed it in 5 of 5 runs under each, on both hosted platforms
+ * (research/experiments/map-test-overlap). */
 static void reserves_release_beside_swaps(void) {
     wf_cmap *maps[2] = {wf_cmap_create(1), wf_cmap_create(1)};
     wf_cmap_user *users[2] = {wf_cmap_enter(maps[0]), wf_cmap_enter(maps[1])};
@@ -4203,7 +4598,10 @@ static void reserves_release_beside_swaps(void) {
     atomic_store(&released_bytes, 0);
     pthread_t releaser;
     pthread_create(&releaser, NULL, release_reserves, maps);
-    for (unsigned round = 0; round < 2000; round++) {
+    owed_since since = {0};
+    for (unsigned round = 0;
+         round < 2000 || owed(&released_bytes, 1, &since, "no release met a reserve beside the swaps (rounds)");
+         round++) {
         for (int m = 0; m < 2; m++)
             for (unsigned step = 0; step < 16; step++, next[m]++) {
                 wf_cmap_remove(users[m], key_of(next[m] - 64));
@@ -4214,8 +4612,6 @@ static void reserves_release_beside_swaps(void) {
     }
     atomic_store(&releasing_stop, 1);
     pthread_join(releaser, NULL);
-    if (atomic_load(&released_bytes) == 0)
-        fail("no release met a reserve beside the swaps (rounds)", 2000, 0);
     for (int m = 0; m < 2; m++)
         if (wf_cmap_count(maps[m]) != 64)
             fail("a map lost or gained keys beside releases and swaps (count, expected)", wf_cmap_count(maps[m]), 64);
@@ -4223,6 +4619,167 @@ static void reserves_release_beside_swaps(void) {
         wf_cmap_leave(users[m]);
         wf_cmap_destroy(maps[m]);
     }
+}
+
+/* What the release inside the swap freed. */
+static uint64_t freed_inside_swap;
+
+static void release_inside_swap(struct wf_cmap *a, struct wf_cmap *b) {
+    freed_inside_swap = wf_cmap_release_reserve(a) + wf_cmap_release_reserve(b);
+}
+
+/* A release that meets a swap, which holds both maps' locks from before it
+ * exchanges anything, is refused, and each reserve is still there after the
+ * swap, in the map it moved to. The release is made from inside the swap,
+ * on its thread, so the two overlap on every run. Each map is given a spare
+ * of its table's size to release; a zero inside the swap then means the
+ * release was refused, and a release after it frees what the swap left. */
+static void reserves_refused_inside_a_swap(void) {
+    wf_cmap *maps[2] = {wf_cmap_create(1), wf_cmap_create(1)};
+    for (int m = 0; m < 2; m++) {
+        uint64_t capacity = atomic_load(&maps[m]->current)->capacity;
+        maps[m]->spare = new_cells(capacity);
+        maps[m]->spare_capacity = capacity;
+    }
+    freed_inside_swap = 0;
+    at_swap = release_inside_swap;
+    wf_cmap_swap(maps[0], maps[1], VALUE_TAG);
+    at_swap = NULL;
+    if (freed_inside_swap != 0)
+        fail("a release inside a swap freed a reserve (bytes)", freed_inside_swap, 0);
+    for (int m = 0; m < 2; m++)
+        if (wf_cmap_release_reserve(maps[m]) == 0)
+            fail("a swap did not leave a map its reserve (map)", (uint64_t)m, 0);
+    for (int m = 0; m < 2; m++)
+        wf_cmap_destroy(maps[m]);
+}
+
+/* What a swap's hook saw of the two maps it was given: how often it ran,
+ * which maps, whether each map's lock was taken, and whether each still had
+ * the table it had before the swap. */
+static struct {
+    unsigned calls;
+    struct wf_cmap *a, *b;
+    int locked_a, locked_b, whole_a, whole_b;
+} swap_seen;
+static table *tables_before[2];
+
+static void note_swap(struct wf_cmap *a, struct wf_cmap *b) {
+    swap_seen.calls++;
+    swap_seen.a = a;
+    swap_seen.b = b;
+    swap_seen.locked_a = atomic_load(&a->lock) != 0;
+    swap_seen.locked_b = atomic_load(&b->lock) != 0;
+    swap_seen.whole_a = atomic_load(&a->current) == tables_before[0];
+    swap_seen.whole_b = atomic_load(&b->current) == tables_before[1];
+}
+
+/* The swap's hook is where the swap's own text puts it: once per swap, with
+ * the maps the swap was given, after the swap holds both maps' locks (the
+ * one lock of a map swapped with itself) and before it exchanges anything,
+ * and the locks are let go again at the end. The text is the comment above
+ * wf_cmap_swap and the hook's own comment. */
+static void swap_hook_runs_once_under_the_locks(void) {
+    wf_cmap *maps[2] = {wf_cmap_create(1), wf_cmap_create(1)};
+    wf_cmap_user *user = wf_cmap_enter(maps[0]);
+    wf_cmap_insert(user, key_of(1), 1);
+    wf_cmap_leave(user);
+    for (int pair = 0; pair < 2; pair++) {
+        wf_cmap *a = maps[0], *b = pair == 0 ? maps[1] : maps[0];
+        memset(&swap_seen, 0, sizeof swap_seen);
+        tables_before[0] = atomic_load(&a->current);
+        tables_before[1] = atomic_load(&b->current);
+        at_swap = note_swap;
+        wf_cmap_swap(a, b, VALUE_TAG);
+        at_swap = NULL;
+        if (swap_seen.calls != 1)
+            fail("a swap did not run its hook once (pair, calls)", (uint64_t)pair, swap_seen.calls);
+        if (swap_seen.a != a || swap_seen.b != b)
+            fail("a swap's hook was not given the swap's maps (pair, calls)", (uint64_t)pair, swap_seen.calls);
+        if (!swap_seen.locked_a || !swap_seen.locked_b)
+            fail("a swap's hook ran without a map's lock (pair, first map locked)", (uint64_t)pair, (uint64_t)swap_seen.locked_a);
+        if (!swap_seen.whole_a || !swap_seen.whole_b)
+            fail("a swap's hook ran after the exchange began (pair, first map unchanged)", (uint64_t)pair, (uint64_t)swap_seen.whole_a);
+        if (atomic_load(&a->lock) != 0 || atomic_load(&b->lock) != 0)
+            fail("a swap did not let its locks go (pair, lock)", (uint64_t)pair, atomic_load(&a->lock));
+        if (pair == 0 && (atomic_load(&maps[0]->current) != tables_before[1] || atomic_load(&maps[1]->current) != tables_before[0]))
+            fail("a swap with a hook did not exchange the tables (pair, 0)", (uint64_t)pair, 0);
+    }
+    for (int m = 0; m < 2; m++)
+        wf_cmap_destroy(maps[m]);
+}
+
+/* A map swapped with itself is locked once, so a release inside that swap
+ * is refused too, and the reserve is still there after it. */
+static void reserves_refused_inside_a_self_swap(void) {
+    wf_cmap *map = wf_cmap_create(1);
+    uint64_t capacity = atomic_load(&map->current)->capacity;
+    map->spare = new_cells(capacity);
+    map->spare_capacity = capacity;
+    freed_inside_swap = 0;
+    at_swap = release_inside_swap;
+    wf_cmap_swap(map, map, VALUE_TAG);
+    at_swap = NULL;
+    if (freed_inside_swap != 0)
+        fail("a release inside a swap of a map with itself freed a reserve (bytes)", freed_inside_swap, 0);
+    if (wf_cmap_release_reserve(map) == 0)
+        fail("a swap of a map with itself did not leave its reserve (bytes)", 0, 0);
+    wf_cmap_destroy(map);
+}
+
+/* What the child of owed_is_bounded does: its first wait began `ago` seconds
+ * before, on the monotonic clock, and the other thread never acts. It
+ * returns 7 if every one of 4096 calls answered that it still owes. */
+static int owed_child(unsigned ago) {
+    dup2(2, 1);
+    _Atomic uint64_t seen = 0;
+    owed_since since = {1, {0, 0}};
+    clock_gettime(CLOCK_MONOTONIC, &since.start);
+    since.start.tv_sec -= (time_t)ago;
+    for (unsigned i = 0; i < 4096; i++)
+        if (!owed(&seen, 1, &since, "owed test: the other thread never acted"))
+            return 3;
+    return 7;
+}
+
+/* The wait that a thread owes another thread's act (owed): it is over the
+ * moment the act is counted, whatever the clock says; it asks again while the
+ * act is missing and the wait is younger than 10 s; and once the wait is 10 s
+ * old it ends the test with the thread's own message, which a test of the
+ * loops cannot show without waiting 10 s. The wait's start is set back in the
+ * child instead; the bound is the one the comment above owed gives. */
+static void owed_is_bounded(void) {
+    _Atomic uint64_t seen = 1;
+    owed_since fresh = {0};
+    if (owed(&seen, 1, &fresh, "unused") != 0 || fresh.calls != 0)
+        fail("a wait for an act already made asked again or started its clock (answer, calls)", fresh.calls, 0);
+    seen = 0;
+    owed_since waiting = {0};
+    for (unsigned i = 0; i < 3000; i++)
+        if (owed(&seen, 1, &waiting, "unused") != 1)
+            fail("a wait for an act not yet made ended (call)", i, 0);
+    if (waiting.start.tv_sec == 0 && waiting.start.tv_nsec == 0)
+        fail("a wait for an act did not start its clock (calls)", waiting.calls, 0);
+    waiting.start.tv_sec -= 3600;
+    waiting.calls = 1023;
+    seen = 1;
+    if (owed(&seen, 1, &waiting, "unused") != 0)
+        fail("a wait for an act made late asked again (answer)", 1, 0);
+    char report[512];
+    int status = child_status(owed_child, 11, report, sizeof report);
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 1)
+        fail("a wait 11 s old for an act did not end the test with exit status 1 (signal or status + 1000)",
+             WIFSIGNALED(status) ? (unsigned)WTERMSIG(status) : 1000u + (unsigned)WEXITSTATUS(status), 0);
+    if (strstr(report, "owed test: the other thread never acted (0, 1)") == NULL)
+        fail("a wait that ended did not give its message with the counts (report length)", strlen(report), 0);
+    status = child_status(owed_child, 10, report, sizeof report);
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 1)
+        fail("a wait 10 s old for an act did not end the test with exit status 1 (signal or status + 1000)",
+             WIFSIGNALED(status) ? (unsigned)WTERMSIG(status) : 1000u + (unsigned)WEXITSTATUS(status), 0);
+    status = child_status(owed_child, 5, report, sizeof report);
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 7)
+        fail("a wait 5 s old for an act ended or was killed (signal or status + 1000)",
+             WIFSIGNALED(status) ? (unsigned)WTERMSIG(status) : 1000u + (unsigned)WEXITSTATUS(status), 0);
 }
 
 /* A clear under a whole hold empties the map at once, its own entries
@@ -4557,6 +5114,12 @@ int main(int argc, char **argv) {
      * than at the gate's limit. */
     alarm(120);
     set_patience(PATIENCE, PATIENCE);
+    if (argc == 3 && strcmp(argv[1], "present-update-move") == 0 &&
+        (strcmp(argv[2], "before-lock") == 0 || strcmp(argv[2], "after-found") == 0)) {
+        present_update_follows_move(strcmp(argv[2], "after-found") == 0);
+        printf("concurrent-map-test: present update move %s passed\n", argv[2]);
+        return 0;
+    }
     if (argc == 2 && strcmp(argv[1], "key-set-bytes") == 0) {
         key_set_retained_bytes(wf__key_set_bytes);
         puts("concurrent-map-test: retained-byte checks passed");
@@ -4571,9 +5134,51 @@ int main(int argc, char **argv) {
         puts("concurrent-map-test: retired reserve checks passed");
         return 0;
     }
+    if (argc == 3 && (strcmp(argv[1], "reserve-cell-addresses") == 0 ||
+                      strcmp(argv[1], "read-spare-cell") == 0) &&
+        (strcmp(argv[2], "pool") == 0 || strcmp(argv[2], "mapped") == 0)) {
+        reserve_cell_addresses(strcmp(argv[2], "mapped") == 0, strcmp(argv[1], "read-spare-cell") == 0);
+        puts("concurrent-map-test: reserve address checks passed");
+        return 0;
+    }
+    if (argc == 2 && strcmp(argv[1], "release-beside-swaps") == 0) {
+        reserves_release_beside_swaps();
+        puts("concurrent-map-test: release beside swaps checks passed");
+        return 0;
+    }
+    if (argc == 2 && strcmp(argv[1], "release-inside-swap") == 0) {
+        reserves_refused_inside_a_swap();
+        puts("concurrent-map-test: release inside swap checks passed");
+        return 0;
+    }
+    if (argc == 2 && strcmp(argv[1], "release-inside-self-swap") == 0) {
+        reserves_refused_inside_a_self_swap();
+        puts("concurrent-map-test: release inside self swap checks passed");
+        return 0;
+    }
+    if (argc == 2 && strcmp(argv[1], "swap-hook") == 0) {
+        swap_hook_runs_once_under_the_locks();
+        puts("concurrent-map-test: swap hook checks passed");
+        return 0;
+    }
+    if (argc == 2 && strcmp(argv[1], "owed-bound") == 0) {
+        owed_is_bounded();
+        puts("concurrent-map-test: owed bound checks passed");
+        return 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "read-hold-write") == 0) {
+        read_hold_write_selection((unsigned)atoi(argv[2]));
+        printf("concurrent-map-test: read-hold write selection %s passed\n", argv[2]);
+        return 0;
+    }
     if (argc == 2 && strcmp(argv[1], "selection") == 0) {
         tables_held_selection();
         tables_read_selection();
+        read_hold_writes_still_allowed();
+        read_hold_merged_write_selection();
+        read_hold_write_selection(0);
+        read_hold_write_selection(1);
+        read_hold_write_selection(2);
         shared_map_groups();
         if (atomic_load(&mapped_bytes_out) != 0)
             fail("selection checks leaked counted map storage", atomic_load(&mapped_bytes_out), 0);
@@ -4583,6 +5188,8 @@ int main(int argc, char **argv) {
     if (argc != 1) return 2;
     entries_noninserting();
     if (ENTRY_TESTS) {
+        present_update_follows_move(0);
+        present_update_follows_move(1);
         heap_accounting();
         entries_huge_capacity();
         entries_sequential();
@@ -4632,6 +5239,11 @@ int main(int argc, char **argv) {
         tables_wake_writers();
         tables_held_selection();
         tables_read_selection();
+        read_hold_writes_still_allowed();
+        read_hold_merged_write_selection();
+        read_hold_write_selection(0);
+        read_hold_write_selection(1);
+        read_hold_write_selection(2);
         shared_map_groups();
         holds_move_amounts(0, PATIENCE);
         holds_move_amounts(1, PATIENCE);
@@ -4652,11 +5264,19 @@ int main(int argc, char **argv) {
         histories(20);
     }
     reserves_keep_active_tables();
+    if (ENTRY_TESTS && WORD_TESTS) {
+        reserve_cell_addresses(0, 0);
+        reserve_cell_addresses(1, 0);
+    }
     reserves_keep_whole_tables();
     reserves_keep_word_tables();
     reserves_collect_retired();
     reserves_release_on_request();
     reserves_release_beside_swaps();
+    reserves_refused_inside_a_swap();
+    reserves_refused_inside_a_self_swap();
+    swap_hook_runs_once_under_the_locks();
+    owed_is_bounded();
     spares_match_the_current_size();
     if (atomic_load(&mapped_bytes_out) != 0)
         fail("map checks leaked counted map storage", atomic_load(&mapped_bytes_out), 0);

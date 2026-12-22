@@ -14,23 +14,33 @@
 # Only host setup and job scheduling belong here; adding a correctness group
 # or changing its commands requires no second workflow inventory update.
 #
-# A run checks a revision that is about to merge: a push to main, a push to a
-# branch with an open ready pull request, the opening or reopening of a ready
-# pull request, the event of marking one ready, and a manual run. A draft pull
-# request is still being written, so a push to its branch, like a push to a
-# branch with no open pull request or to a tag, ends after the first job with
-# every check skipped; while writing, a temporary workflow (`tmp-` file, see
-# AGENTS.md, "Checks") gives the author the result for what the change
-# touches, and the author starts this workflow by hand once, after the review
-# has passed. Marking the pull request ready then skips this workflow when
-# its head already has that successful manual run, and runs it when nobody
-# has. The first job decides with .github/gate-scope.sh, which io-hosts.yml
-# shares. Branch names decide nothing: research and code work share `claude/`
-# names, and a research branch with a pull request needs its gate to merge.
+# .github/gate-scope.sh defines which pushes, pull request events and
+# dispatches run the gate. While writing, a temporary workflow (`tmp-` file,
+# see AGENTS.md, "Checks") gives the author the result for what the change
+# touches. The author starts this workflow by hand after review passes.
 #
-# A checked revision runs every group on Linux only. macOS is off for now
-# (wf-gate-no-macos, compiler/verification): the hosted macOS runners take
-# five jobs at a time, and ready pull requests waited most of an hour for
+# An engine candidate or an automatic pull request check selects its groups
+# from the paths the revision changes against one review base, chosen once by
+# the first job and used by the static group and the verdict too: the verified
+# manifest base of a batch, and otherwise the merge base with main
+# (decision `branch-checks-share-one-merge-base`). The static group always
+# runs. .github/gate-matrix.sh filters the Makefile's inventory by the rows of
+# .github/change-scope.sh, and any shared input, path no row names or group the
+# table does not map selects every group. An author's manual run, a checked
+# push to main, the weekly run of weekly.yml (which calls this workflow on
+# main's head and so covers what the selection left out of an engine merge) and
+# a release's run with `macos` select every group (decision
+# `a-green-hosted-gate-is-make-check`). The summary of the first job names the
+# checked revision, the base, the selected and the skipped groups, and why.
+#
+# A selected group runs on Linux, the slowest two in parts
+# that each compile for themselves and run a share of the group's tests, so
+# that the slowest part and not the slowest group sets the time; the parts and
+# the groups come from the Makefile, and .github/gate-matrix.sh decides which
+# host runs parts (decision `slowest-gate-groups-run-in-parts-on-linux`). The
+# proof-receipt test runs whole, in one job of its own. macOS is off for now
+# (decision `macos-joins-only-hand-started-gates`): the hosted macOS runners
+# take five jobs at a time, and ready pull requests waited most of an hour for
 # them. A manual run started with the `macos` input runs every group on macOS
 # as well, which a compiler release asks of its commit (compiler-release.yml
 # requires a successful gate run with macOS jobs), so the macOS queue is
@@ -38,26 +48,83 @@
 #
 #   gh workflow run gate.yml --ref <branch whose tip is the commit> -f macos=true
 #
-# The last job requires every group green on the platforms the run was asked
-# for, for the revision. A job fails
-# the run while a `tmp-` workflow file exists in the checked head: a temporary
-# workflow never merges, and the last run before a merge, started by hand, is
-# the one that stops a forgotten one; main's own run stops one that got in.
+# For an ordinary run, `Gate on both platforms` requires the selected jobs: it
+# accepts its own green matrix, and if a group did not succeed, it consults the
+# revision's run and job listings (.github/gate-both-platforms.sh), which count
+# a static job of another run only when it reviewed the same head against the
+# same base. The temporary-workflow check fails when the checked head contains
+# a `tmp-` workflow file.
+#
+# The wf-agents engine runs this workflow as one of its full workflows
+# (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
+# merge (`commit`) and a value only its request knows (`call`), which the
+# run's name holds so that the engine finds the run it asked for. The run
+# checks out the requested commit and has a concurrency group of its own.
+# Its group jobs are named `<group> (<os>) of <commit>` so an ordinary run
+# can distinguish them from its own. Each group job writes JUnit XML for its
+# tests and steps, plus timing and budget CSVs and each job's runner report (.github/junit.py).
+# `Gate on both platforms` puts those files, each job's latest made since the
+# job's start in the run's latest attempt, into `test-results` for the engine. Its verdict requires this
+# run's matrix to be green and that artifact to contain both timing CSVs for
+# every group job.
 name: gate
+
+run-name: ${{ inputs.call && format('gate {0} on {1}', inputs.call, inputs.runner) || '' }}
 
 on:
   push:
   pull_request:
     types: [opened, reopened, ready_for_review]
+  # weekly.yml calls this workflow on main's head, once a week.
+  workflow_call:
+    inputs:
+      batch_manifest:
+        type: string
+        required: false
+        default: ''
+      macos:
+        type: boolean
+        default: false
+      commit:
+        type: string
+        required: false
+        default: ''
+      call:
+        type: string
+        required: false
+        default: ''
+      runner:
+        type: string
+        required: false
+        default: 'github'
   workflow_dispatch:
     inputs:
+      batch_manifest:
+        description: Ordered batch and SHA-256 from the engine, with the full tail commit SHA and call
+        type: string
+        required: false
+        default: ''
       macos:
         description: Also run every group on macOS (a release needs such a run of its commit)
         type: boolean
         default: false
+      commit:
+        description: The commit to check, for the wf-agents engine; empty for the branch the run is asked on
+        required: false
+        default: ''
+      call:
+        description: A value only the engine's request knows, which the run's name holds; empty otherwise
+        required: false
+        default: ''
+      runner:
+        description: The machine the engine picked for the run, which the run's name holds; this workflow's jobs run on GitHub's machines
+        # An optional input: the engine sends it with `call` and the run's name holds it; a manual dispatch may omit it and gets `github`. The jobs' `runs-on` still names the machine.
+        required: false
+        default: 'github'
 
 permissions:
   actions: read
+  checks: read
   contents: read
   pull-requests: read
 
@@ -80,11 +147,17 @@ permissions:
 # Each main commit gets its own group: a release needs the gate of that exact
 # commit, and a group keeps only one pending run, so a shared main group would
 # cancel the run of every merge but the last of a quick succession.
+# A run the engine asked for has a group of its own, named by its `call`, and
+# is never cancelled: the engine waits for it. A run called by weekly.yml has a
+# group of its own too, marked by that workflow's name (`github.workflow` is
+# the caller's in a called workflow), so it neither cancels a manual run of the
+# same commit nor is cancelled by one.
 concurrency:
-  group: gate-${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && (inputs.macos && 'manual-macos-' || 'manual-') || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
-  cancel-in-progress: true
+  group: gate-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.workflow == 'weekly' && 'weekly-' || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && (inputs.macos && 'manual-macos-' || 'manual-') || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ !inputs.call }}
 
 env:
+  WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
   CARGO_TERM_COLOR: never
   # A fresh checkout gains nothing from incremental state (compiler/Cargo.toml).
   CARGO_INCREMENTAL: 0
@@ -95,19 +168,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
-      groups: ${{ steps.select.outputs.groups }}
+      matrix: ${{ steps.select.outputs.matrix }}
+      jobs: ${{ steps.select.outputs.jobs }}
       platforms: ${{ steps.platforms.outputs.platforms }}
       run: ${{ steps.scope.outputs.run }}
+      lot: ${{ steps.scope.outputs.lot }}
+      head: ${{ steps.scope.outputs.head }}
+      base: ${{ steps.scope.outputs.base }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Read the canonical group inventory
-        id: select
-        run: |
-          groups=$(make --no-print-directory --silent check-groups)
-          echo "groups=$groups" >> "$GITHUB_OUTPUT"
-          echo "Correctness groups: $groups" >> "$GITHUB_STEP_SUMMARY"
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       # Linux always; macOS too only in a manual run that asks for it, so a
       # push, an opening and the event of marking ready stay on Linux.
       - name: Choose the platforms
@@ -122,27 +194,76 @@ jobs:
           fi
           echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
           echo "Platforms: $platforms" >> "$GITHUB_STEP_SUMMARY"
-      # Whether this revision is checked. A failed query fails the run rather
-      # than quietly skipping the gate.
+      # .github/gate-scope.sh defines when to check and how to handle GitHub
+      # query results.
       - name: Choose whether to check
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
+          WHITEFOOT_AGENTS_APP_ID: ${{ vars.WF_AGENTS_APP_ID }}
+          READY: ${{ github.event.action == 'ready_for_review' }}
         run: |
           if [ ! -f .github/gate-scope.sh ]; then
             echo "::error::.github/gate-scope.sh is missing from the checked-out head: the branch was cut from main before main gained it. Merge main into the branch and push again."
             exit 1
           fi
-          scope=$(sh .github/gate-scope.sh)
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            lot=$(python3 -B .github/lot_manifest.py receipt gate.yml)
+            echo "lot=$lot" >> "$GITHUB_OUTPUT"
+          fi
+          # Marking ready reuses a manual run only when its static job
+          # reviewed this head against the same base, so the decision needs it.
+          base=
+          if [ "$READY" = true ]; then
+            base=$(sh .github/merge-base.sh)
+          fi
+          scope=$(GATE_REVIEW_BASE="$base" sh .github/gate-scope.sh)
           echo "$scope"
           echo "$scope" >> "$GITHUB_OUTPUT"
           run=$(echo "$scope" | sed -n 's/^run=//p')
           reason=$(echo "$scope" | sed -n 's/^reason=//p')
           if [ "$run" = true ]; then
-            echo "Gate runs: $reason" >> "$GITHUB_STEP_SUMMARY"
+            head=$(git rev-parse HEAD)
+            if [ -z "$base" ]; then
+              if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+                base=$(python3 -B .github/lot_manifest.py base)
+              else
+                base=$(sh .github/merge-base.sh)
+              fi
+            fi
+            printf 'head=%s\nbase=%s\n' "$head" "$base" >> "$GITHUB_OUTPUT"
+            printf 'Gate runs: %s\nChecked revision: %s\nReview base: %s\n' \
+              "$reason" "$head" "$base" | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "Gate skipped: $reason" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # The jobs of the run: the Makefile's inventory of the groups and their
+      # parts (`make check-parts`) on the chosen platforms, filtered by the
+      # paths the revision changes for an engine candidate or an automatic
+      # pull request check. .github/gate-matrix.sh is the one place that
+      # decides which host runs a group in parts and which runs it whole; the
+      # final job requires the jobs it names.
+      # A run that checks nothing has no head and no base, so its head equals
+      # its base and it takes the full inventory, whose matrix no job reads;
+      # that keeps the output well formed for the jobs that are skipped.
+      - name: Select the jobs
+        id: select
+        env:
+          PLATFORMS: ${{ steps.platforms.outputs.platforms }}
+          CHECKED_HEAD: ${{ steps.scope.outputs.head }}
+          REVIEW_BASE: ${{ steps.scope.outputs.base }}
+          GATE_CALL: ${{ inputs.call }}
+        run: |
+          selected=$(sh .github/gate-matrix.sh "$PLATFORMS" --run "$CHECKED_HEAD" "$REVIEW_BASE")
+          echo "$selected" >> "$GITHUB_OUTPUT"
+          {
+            echo "$selected" | sed -n 's/^reason=//p'
+            echo "Selected groups: $(echo "$selected" | sed -n 's/^selected=//p')"
+            echo "Skipped groups: $(echo "$selected" | sed -n 's/^skipped=//p')"
+            echo "Jobs: $(echo "$selected" | sed -n 's/^jobs=//p')"
+            echo "The weekly run checks every group on main."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
   # A temporary workflow (`tmp-` file) is the author's quick check while
   # writing; it never merges, so the run that decides a merge fails while one
@@ -158,7 +279,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           sparse-checkout: .github/workflows
       - name: Fail while a temporary workflow exists
         run: |
@@ -172,7 +293,11 @@ jobs:
   gate:
     needs: [groups, no-tmp-workflow]
     if: needs.groups.outputs.run == 'true'
-    name: ${{ matrix.stage }} (${{ matrix.os }})
+    # A run the engine asked for belongs to main's head but checks another
+    # commit, so its jobs name that commit: `Gate on both platforms` of a run
+    # on main's head reads the jobs `<group> (<os>)` of every run of that
+    # head, and must not read these.
+    name: ${{ matrix.name }} (${{ matrix.os }})${{ inputs.call && format(' of {0}', inputs.commit) || '' }}
     runs-on: ${{ matrix.os }}
     # This bounds a job, never a language verdict. Corpus assertions now share
     # one executable and job; phase logs distinguish construction from runs.
@@ -182,15 +307,22 @@ jobs:
       matrix:
         # Linux, and macOS in a manual run that asks for it
         # (wf-gate-no-macos, compiler/verification).
-        os: ${{ fromJSON(needs.groups.outputs.platforms) }}
-        stage: ${{ fromJSON(needs.groups.outputs.groups) }}
+        include: ${{ fromJSON(needs.groups.outputs.matrix) }}
     steps:
+      # Only the static group reads history (the review base, the released
+      # archives against main) and the design-tree skill's lint and CI base
+      # script, design/skill, a submodule; no other group's recipe or test
+      # runs git, so each of them takes the one commit.
       - uses: actions/checkout@v4
+        if: matrix.group == 'static'
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
-          # The design-tree skill's lint and CI base script, design/skill.
           submodules: true
+      - uses: actions/checkout@v4
+        if: matrix.group != 'static'
+        with:
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
 
       # Everything the gate writes outside the checkout goes under one scratch
       # root. Naming it here keeps generated experiment files in runner-owned
@@ -201,57 +333,47 @@ jobs:
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
-      # `spec-archives` and `readme-translation` read `main` as a local ref:
-      # they compare released specification archives, and the README with its
-      # translation, with the merge base. A CI checkout
-      # has the remote-tracking ref only, so name it locally here. On a push to
-      # main the checkout already sits on that branch, and git refuses to force
-      # a branch the worktree has checked out, so the ref is only created when
-      # it is missing.
-      - name: Name main as a local ref
+      # The first job chose the head and the base once, for the matrix, and
+      # the static group reviews that pair, even if main has moved since. The
+      # name of this step carries the pair, which the jobs API shows to a
+      # later run of the same candidate (.github/gate-scope.sh,
+      # .github/gate-both-platforms.sh). The checks that compare a branch with
+      # main read the remote-tracking ref origin/main, which the checkout made.
+      - name: Review ${{ needs.groups.outputs.head }} against ${{ needs.groups.outputs.base }}
+        if: matrix.group == 'static'
+        env:
+          CHECKED_HEAD: ${{ needs.groups.outputs.head }}
+          REVIEW_BASE: ${{ needs.groups.outputs.base }}
         run: |
-          git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
-          if git symbolic-ref -q HEAD | grep -qx refs/heads/main; then
-            echo "checkout is on main"
-          else
-            git branch -f main origin/main
-          fi
-          git log --oneline -1 main
+          sh .github/merge-base.sh --verify "$CHECKED_HEAD" "$REVIEW_BASE"
+          echo "REVIEW_BASE=$REVIEW_BASE" >> "$GITHUB_ENV"
 
-      # A main push must compare with its previous tip, not origin/main after
-      # checkout. Work branches use their fork point; manual main runs use
-      # the first parent. Missing bases fail instead of skipping the check.
+      # Batch and engine dispatches review the pinned base. For other events
+      # design/skill/review-base.sh selects the design review base.
       - name: Select the design review base
-        if: matrix.stage == 'static'
+        if: matrix.group == 'static'
         env:
           PUSH_BEFORE: ${{ github.event.before }}
+          ENGINE_COMMIT: ${{ inputs.commit }}
         run: |
-          design_review_base=$(sh design/skill/review-base.sh "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$PUSH_BEFORE")
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ] || [ -n "$ENGINE_COMMIT" ]; then
+            design_review_base=$REVIEW_BASE
+          else
+            design_review_base=$(sh design/skill/review-base.sh "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$PUSH_BEFORE")
+          fi
           echo "DESIGN_REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
           git log --oneline -1 "$design_review_base"
 
-      # A cached build links its ThinLTO fragments with LLD on Linux; the
-      # macOS toolchain's own linker does ThinLTO itself. Linux takes the
-      # LLVM major .github/llvm-major pins, from apt.llvm.org rather than
-      # Ubuntu's older clang, and makes it the /usr/bin/clang and ld.lld the
-      # compiler runs, so the gate builds with the toolchain releases are
-      # built with, including the dispatch parts' preserve_none convention,
-      # which LLVM 19 added. Raising the pin is its own change
+      # The LLVM toolchain is installed in the background while the stage
+      # compiles, and the stage waits for it where its tests begin (the
+      # Makefile's TOOLCHAIN_READY); .github/host-toolchain.sh holds both
+      # halves and says which LLVM and why. Raising the pin is its own change
       # (compiler/verification).
       - name: Install the host toolchain
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
-            version=$(tr -d '[:space:]' < .github/llvm-major)
-            sudo bash "$RUNNER_TEMP/llvm.sh" "$version"
-            sudo ln -sf "/usr/bin/clang-$version" /usr/bin/clang
-            sudo ln -sf "/usr/bin/ld.lld-$version" /usr/bin/ld.lld
-            ld.lld --version
-          fi
-          test -x /usr/bin/clang
-          /usr/bin/clang --version
+          sh .github/host-toolchain.sh start
           python3 --version
-          rustup default stable
+          rustup show active-toolchain
           rustup component add clippy rustfmt
           cargo --version
 
@@ -309,14 +431,17 @@ jobs:
       # its output is not a terminal, which arrives at the runner as the whole
       # stage completing in one instant and destroys the timestamps the raw log
       # is read for.
-      - name: ${{ matrix.stage }}
+      - name: ${{ matrix.name }}
+        id: stage
         env:
           STAGE_LOG: ${{ runner.temp }}/stage.log
-          CHECK_GROUP: ${{ matrix.stage }}
+          CHECK_GROUP: ${{ matrix.group }}
+          CHECK_SHARD: ${{ matrix.shard }}
+          TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
           WHITEFOOT_CHECK_TIMEOUT: 900
         run: |
           set -o pipefail
-          make check-group GROUP="$CHECK_GROUP" 2>&1 | perl -MTime::HiRes=time -e '
+          make check-group GROUP="$CHECK_GROUP" SHARD="$CHECK_SHARD" 2>&1 | perl -MTime::HiRes=time -e '
             open(my $stamped, ">", $ENV{STAGE_LOG}) or die "$ENV{STAGE_LOG}: $!";
             $| = 1;
             while (my $line = <STDIN>) {
@@ -325,44 +450,38 @@ jobs:
             }'
 
       # A budget holds only while somebody can see it slipping. This prints the
-      # ten largest gaps between one case reporting and the next, so the case
-      # that grew is named in the run that grew it.
-      #
-      # It is a ranking of gaps, not a table of durations: cargo runs the cases
-      # of one target on as many threads as the host has cores, so a gap is a
-      # lower bound on the wall of the case that closed it, and a case that ran
-      # entirely beside a slower one can be invisible. That is enough for the
-      # job it has — a case that goes from milliseconds to minutes closes a
-      # minutes-long gap on any host — and it costs no test time, which a real
-      # per-case measurement on stable Rust would.
-      - name: Ten largest gaps in ${{ matrix.stage }}
+      # ten slowest tests of the job by the seconds libtest reported for each
+      # (`--report-time`, asked for in compiler/Makefile and
+      # .github/shard-tests.pl), so the test that grew is named in the run that
+      # grew it. A test's seconds are those of the thread that ran it, on a host
+      # that runs the tests of one target on as many threads as it has cores.
+      - name: Ten slowest tests in ${{ matrix.name }}
         if: always()
         run: |
           test -s "$RUNNER_TEMP/stage.log" || exit 0
           {
-            echo "### ${{ matrix.stage }} (${{ matrix.os }}) — ten largest completion gaps"
+            echo "### ${{ matrix.name }} (${{ matrix.os }}) — ten slowest tests"
             echo
-            echo 'Seconds between one case reporting and the previous one, so a lower'
-            echo 'bound on the wall of the case that closed the gap.'
+            echo 'Seconds libtest reported for each test.'
             echo
             echo '```text'
-            awk '{ moment = $1; $1 = ""; if (previous != "") printf "%8.1f%s\n", moment - previous, $0; previous = moment }' \
+            sed -nE 's/^[0-9.]+ +(test .* \.\.\. .*) <([0-9.]+)s>$/\2 \1/p' \
               "$RUNNER_TEMP/stage.log" \
-              | grep -E '\.\.\. (ok|FAILED|ignored)$' \
               | sort -rn | head -10
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
 
-      # Include report-only macOS overruns and unknown Linux CPU notes in the
-      # summary; the verdict fails only on enforcing entries. The stages
-      # themselves kept their own statuses.
+      # Include the overruns and unknown Linux CPU notes in the summary; the
+      # verdict fails on table and timing collection faults, and the engine
+      # judges the overruns before a merge. The stages kept their statuses.
       - name: Hold every stage to its time budget
+        id: budget
         if: always()
         run: |
           if [ -s "$WHITEFOOT_TIME_BUDGET_RECORD" ]; then
             {
-              echo "### ${{ matrix.stage }} (${{ matrix.os }}) — time budget reports"
+              echo "### ${{ matrix.name }} (${{ matrix.os }}) — time budget reports"
               echo
               echo '```text'
               cat "$WHITEFOOT_TIME_BUDGET_RECORD"
@@ -371,18 +490,52 @@ jobs:
           fi
           perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
 
-  # The merge precondition, read from the revision's own check runs rather
-  # than from this run's matrix: every group green on the checked platforms.
-  # Unchecked revisions skip it, so its success marks a revision that may be
-  # merged. A cancelled run skips it too: a later push in its concurrency
-  # group supersedes it, and a verdict read from cancelled jobs would only
-  # stand red beside that run's answer.
+      # Only in a run the engine asked for: what became of each Rust test the
+      # group ran, read from the stage's log, and of the job's own steps, as
+      # JUnit XML in a file named by the job (.github/junit.py). A failed
+      # stage that its failed tests explain is said by those tests alone, so
+      # that the engine may run them again by name; any other failure, a time
+      # budget's included, is said as an error of the job.
+      - name: Name the results
+        if: ${{ !cancelled() && inputs.call }}
+        env:
+          JOB: ${{ matrix.name }} (${{ matrix.os }}) of ${{ inputs.commit }}
+          STAGE: ${{ matrix.name }}
+          STAGE_OS: ${{ matrix.os }}
+          STAGE_OUTCOME: ${{ steps.stage.outcome }}
+          BUDGET_OUTCOME: ${{ steps.budget.outcome }}
+        run: |
+          python3 -B .github/junit.py job --job "$JOB" --out "$RUNNER_TEMP/junit/$JOB.xml" \
+            --log "$RUNNER_TEMP/stage.log" --stamped --tests-step "$STAGE" \
+            --step "$STAGE_OUTCOME" "$STAGE" --step "$BUDGET_OUTCOME" "Hold every stage to its time budget"
+          # The seconds and the budget of each stage of this job, as the two
+          # files the engine reads beside the results. Their unit is the
+          # job's name, which tells apart the machines whose budgets differ.
+          python3 -B .github/junit.py stages --command gate --job "$JOB" --unit "$STAGE ($STAGE_OS)" \
+            --out-dir "$RUNNER_TEMP/junit" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.call }}
+        with:
+          name: junit-${{ matrix.name }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: error
+
+  # An ordinary Gate accepts its own green matrix and consults the revision's
+  # other runs if its matrix did not succeed. An engine-requested Gate
+  # requires its own green matrix. It checks the merged `test-results`
+  # artifact for both timing CSVs from every successful job. The job skips
+  # unchecked revisions and cancelled runs. A later push in the same
+  # concurrency group supplies the verdict for a run it supersedes.
   platforms:
     name: Gate on both platforms
     needs: [groups, no-tmp-workflow, gate]
     if: ${{ !cancelled() && needs.groups.outputs.run == 'true' && needs.no-tmp-workflow.result == 'success' }}
     runs-on: ubuntu-24.04
-    # A listing makes one call for the runs and one per run of the revision
+    # The ordinary Gate skips GitHub run queries when its own matrix succeeds.
+    # Otherwise the timeout bounds the listing of the revision's runs. A listing
+    # makes one call for the runs and one per run of the revision
     # (usually one or two). With three calls, each failing four times before
     # it answers (5+10+20+40 = 75 s of waits), and 3 waits of 30 s between 4
     # listings, the step takes 4*3*75 + 90 = 990 s, under 20 minutes; more runs
@@ -391,7 +544,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
       # A branch cut before main gained the script judges with main's copy.
       - uses: actions/checkout@v4
         with:
@@ -399,14 +552,221 @@ jobs:
           path: default-branch
           sparse-checkout: .github
       - name: Require every group green on the checked platforms
+        if: ${{ !inputs.call }}
         env:
-          # The platforms the run was asked for: Linux, and macOS if its
-          # manual run asked for it (wf-gate-no-macos).
-          GATE_PLATFORMS: ${{ join(fromJSON(needs.groups.outputs.platforms), ' ') }}
+          # The jobs the run selected: every part of each selected group on
+          # Linux, and on macOS, if its manual run asked for it, every group
+          # whole (.github/gate-matrix.sh, wf-gate-no-macos).
+          GATE_JOBS: ${{ needs.groups.outputs.jobs }}
+          # The result of this run's own job matrix (every job asked for, on
+          # every platform asked for): GitHub can list a finished job as not
+          # complete for minutes, so a run whose jobs all succeeded is not
+          # judged from the listing.
+          GATE_RUN_RESULT: ${{ needs.gate.result }}
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          GATE_GROUPS: ${{ needs.groups.outputs.groups }}
+          HEAD_SHA: ${{ needs.groups.outputs.head }}
+          GATE_REVIEW_BASE: ${{ needs.groups.outputs.base }}
         run: |
           script=.github/gate-both-platforms.sh
           [ -f "$script" ] || script=default-branch/.github/gate-both-platforms.sh
           sh "$script"
+      # The results of every group job, in the one artifact the engine reads.
+      # A failed group may have left partial results. A failure to collect on
+      # a successful matrix is a collection fault.
+      - name: Collect the latest results of each job
+        if: ${{ inputs.call }}
+        continue-on-error: ${{ needs.gate.result != 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The job names carry the commit, as the stage check below reads them.
+          JOB_SUFFIX: " of ${{ inputs.commit }}"
+          # With a green matrix every group job's result is required.
+          REQUIRED_JOBS: ${{ needs.gate.result == 'success' && needs.groups.outputs.jobs || '[]' }}
+        run: |
+          # An artifact is its job's result of the run's latest attempt when it
+          # was made at or after that job's start: a job kept from an earlier
+          # attempt keeps its start, and a job run again starts after the
+          # artifact it replaces. The run's list orders artifacts by ID, not by
+          # creation, so of the artifacts that qualify the latest of each name
+          # wins. A job's result that is required and not yet there, or an
+          # artifact that matches no job (the job list can lag), is waited for.
+          # The listings are kept apart from jq, so that a failed listing is
+          # not read as an empty one.
+          missing=$(jq -rn --argjson required "$REQUIRED_JOBS" '$required[]')
+          unmatched=
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            rm -rf "$RUNNER_TEMP/collected"
+            mkdir -p "$RUNNER_TEMP/collected"
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json" ||
+              { echo "The run's artifacts could not be listed after a wait of $delay s."; continue; }
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" > "$RUNNER_TEMP/jobs.json" ||
+              { echo "The run's jobs could not be listed after a wait of $delay s."; continue; }
+            plan=$(jq -rn --slurpfile listing "$RUNNER_TEMP/artifacts.json" --slurpfile jobs "$RUNNER_TEMP/jobs.json" \
+              --argjson required "$REQUIRED_JOBS" --arg suffix "$JOB_SUFFIX" '
+              def artifact:
+                (if ($suffix != "") and endswith($suffix) then .[:-($suffix | length)] else . end)
+                | sub(" \\((?<os>[^()]*)\\)$"; "-" + .os)
+                | "junit-" + .;
+              ($jobs[0] | [.[].jobs[] | {key: (.name | artifact), value: (.started_at // "9999")}] | from_entries) as $started
+              | [$listing[0][].artifacts[] | select(.expired | not) | select(.name | startswith("junit-"))] as $all
+              | ([$all[] | select($started[.name] != null) | select(.created_at >= $started[.name])]
+                 | group_by(.name) | map(max_by(.created_at))) as $latest
+              | ($latest | map(.name)) as $have
+              | ($latest[] | "fresh \(.id)"),
+                ($required[] | select(artifact as $name | $have | any(. == $name) | not) | "missing \(.)"),
+                ($all | map(.name) | unique[] | select($started[.] == null) | "unmatched \(.)")') || continue
+            ids=$(printf '%s\n' "$plan" | sed -n 's/^fresh //p')
+            missing=$(printf '%s\n' "$plan" | sed -n 's/^missing //p')
+            unmatched=$(printf '%s\n' "$plan" | sed -n 's/^unmatched //p')
+            failed=
+            for id in $ids; do
+              { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/junit-$id.zip" &&
+                unzip -q -o "$RUNNER_TEMP/junit-$id.zip" -d "$RUNNER_TEMP/collected"; } ||
+                { echo "Artifact $id could not be fetched yet."; failed=1; }
+            done
+            [ -z "$failed$missing$unmatched" ] && exit 0
+            [ -z "$missing" ] || printf 'Not made since the start of its job after a wait of %s s:\n%s\n' "$delay" "$missing"
+            [ -z "$unmatched" ] || printf 'Matches no job after a wait of %s s:\n%s\n' "$delay" "$unmatched"
+          done
+          printf '%s\n' "$missing" | sed '/^$/d' > "$RUNNER_TEMP/results-missing"
+          [ -z "$missing" ] || echo "::error::No result made since the start of its job for: $(printf '%s\n' "$missing" | paste -sd, -)"
+          [ -z "$unmatched" ] || echo "::error::These artifacts match no job of the run: $(printf '%s\n' "$unmatched" | paste -sd, -)"
+          exit 1
+      - uses: actions/upload-artifact@v4
+        id: merge-results
+        if: ${{ !cancelled() && inputs.call }}
+        continue-on-error: ${{ needs.gate.result != 'success' }}
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/collected
+          if-no-files-found: error
+      # A rerun can see a previous attempt's artifact under the same name.
+      - name: Download merged test results
+        if: ${{ !cancelled() && inputs.call && steps.merge-results.outcome == 'success' }}
+        env:
+          ARTIFACT_ID: ${{ steps.merge-results.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.merge-results.outputs.artifact-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B - <<'PY_DOWNLOAD_RESULTS'
+          import hashlib
+          import io
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          import time
+          import zipfile
+          import zlib
+
+          artifact_id = os.environ["ARTIFACT_ID"]
+          digest = os.environ["ARTIFACT_DIGEST"].lower()
+          description = f"test-results artifact {artifact_id or '(missing ID)'}"
+          if not re.fullmatch(r"[1-9][0-9]*", artifact_id) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+              raise SystemExit(f"{description}: merge did not provide an artifact ID and SHA-256 digest")
+
+          endpoint = f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts/{artifact_id}/zip'
+          # Finalization can succeed before the artifact is readable.
+          for attempt, delay in enumerate((1, 2, 4, 0), start=1):
+              try:
+                  response = subprocess.run(["gh", "api", endpoint], capture_output=True, check=True, timeout=20)
+                  if hashlib.sha256(response.stdout).hexdigest() == digest:
+                      break
+                  error = "downloaded bytes did not match the upload digest"
+              except subprocess.CalledProcessError as failure:
+                  error = failure.stderr.decode(errors="replace").strip() or f"gh exited with status {failure.returncode}"
+              except subprocess.TimeoutExpired:
+                  error = "download timed out"
+              if not delay:
+                  raise SystemExit(f"{description}: download failed after {attempt} attempts: {error}")
+              print(f"{description}: download attempt {attempt} failed: {error}", file=sys.stderr)
+              time.sleep(delay)
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          try:
+              with tempfile.TemporaryDirectory(dir=root) as temporary:
+                  extracted = Path(temporary) / "junit"
+                  extracted.mkdir()
+                  with zipfile.ZipFile(io.BytesIO(response.stdout)) as archive:
+                      archive.extractall(extracted)
+                  extracted.rename(root / "junit")
+          except (OSError, RuntimeError, UnicodeDecodeError, zipfile.BadZipFile, zlib.error) as failure:
+              raise SystemExit(f"{description}: could not unpack verified ZIP: {failure}")
+          print(f"Downloaded and verified {description} (SHA-256 {digest}) on download attempt {attempt}")
+          PY_DOWNLOAD_RESULTS
+      # Check the pairs for successful jobs, even when another job failed.
+      - name: Check the stage files
+        if: ${{ !cancelled() && inputs.call }}
+        env:
+          STAGE_COMMAND: gate
+          GATE_JOBS: ${{ needs.groups.outputs.jobs }}
+          STAGE_JOB_SUFFIX: " of ${{ inputs.commit }}"
+          MATRIX_RESULT: ${{ needs.gate.result }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B - <<'PY_CHECK_STAGES'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          command = os.environ["STAGE_COMMAND"]
+          suffix = os.environ.get("STAGE_JOB_SUFFIX", "")
+          expected = {name + suffix for name in json.loads(os.environ.get("GATE_JOBS") or "[]")}
+          matrix = os.environ.get("MATRIX_RESULT")
+          if matrix == "skipped":
+              expected = set()
+          elif matrix:
+              prefixes = tuple(os.environ.get("MATRIX_JOB_PREFIXES", "").split("|"))
+              size = len(expected) or int(os.environ.get("MATRIX_SIZE") or "0")
+              if not size:
+                  raise SystemExit("stage timing collection failed: missing matrix size")
+              if matrix == "success" and not expected:
+                  expected = {path.name for path in directory.glob("*")
+                              if path.is_dir() and path.name.startswith(prefixes)}
+                  if len(expected) != size:
+                      raise SystemExit(f"stage timing collection failed: expected {size} job directories, found {len(expected)}")
+              elif matrix != "success":
+                  # A matrix's needs result cannot identify its successful jobs.
+                  endpoint = f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}/jobs'
+                  try:
+                      pages = json.loads(subprocess.check_output(
+                          ["gh", "api", "--paginate", "--slurp", endpoint + "?filter=latest&per_page=100"],
+                          text=True, timeout=45))
+                  except (subprocess.SubprocessError, ValueError) as error:
+                      raise SystemExit(f"stage timing collection failed: could not list job conclusions: {error}")
+                  jobs = {job["name"]: job["conclusion"] for page in pages for job in page["jobs"]
+                          if (job["name"] in expected if expected else job["name"].startswith(prefixes))}
+                  if len(jobs) != size or any(not result for result in jobs.values()):
+                      raise SystemExit("stage timing collection failed: matrix job conclusions are incomplete")
+                  expected = {name for name, result in jobs.items() if result == "success"}
+          missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
+                     if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          if missing:
+              raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
+          PY_CHECK_STAGES
+      - name: Require every group job of this run green
+        if: ${{ inputs.call }}
+        env:
+          GATE: ${{ needs.gate.result }}
+        run: |
+          echo "The group jobs of this run: $GATE"
+          [ "$GATE" = success ]
+
+      - name: Save the checked batch
+        if: ${{ inputs.batch_manifest != '' }}
+        env:
+          LOT_CHECK: ${{ needs.groups.outputs.lot }}
+        run: |
+          printf '%s\n' "$LOT_CHECK" |
+            jq -ce --argjson attempt "${GITHUB_RUN_ATTEMPT}" '. + {attempt: $attempt}' > "$RUNNER_TEMP/lot-check.json"
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.batch_manifest != '' }}
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json
+          if-no-files-found: error

@@ -354,7 +354,7 @@ fn the_compiler_owned_c_units_compile_in_the_default_dialect() {
             continue;
         }
         #[allow(clippy::disallowed_methods, reason = "host tool, not a test program")]
-        let checked = Command::new(crate::clang_executable())
+        let checked = super::clang()
             .arg("-fsyntax-only")
             .arg("-pthread")
             .arg("-I")
@@ -877,7 +877,8 @@ fn linked_c_units_avoid_identifiers_the_host_compiler_predefines() {
 
 /// The frame records a statement keeps for the runtime are reserved at the
 /// sizes the runtime defines and asserts (compiler/waiting-contexts/state-locks),
-/// and a shared object's state begins where the runtime puts it.
+/// a shared object's state begins where the runtime puts it, and the runtime
+/// knows an entries selection to read by the position the emitter gives it.
 #[test]
 fn frame_record_sizes_are_the_runtime_s_own() {
     let defined = |name: &str| -> u64 {
@@ -897,6 +898,10 @@ fn frame_record_sizes_are_the_runtime_s_own() {
     assert_eq!(
         defined("WF_TABLE_HOLD_SIZE"),
         crate::backend::TABLE_HOLD_SIZE
+    );
+    assert_eq!(
+        defined("WF_TABLE_READ_FIRST"),
+        crate::backend::TABLE_READ_FIRST
     );
     assert_eq!(defined("WF_WATCH_SIZE"), crate::backend::WATCH_SIZE);
     assert_eq!(

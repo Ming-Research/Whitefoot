@@ -1,0 +1,285 @@
+//! The literals of a problem [DER-1]: each comparison written over the
+//! integers as a bound `e <= 0`, an equality `e == 0` or a disequality
+//! `e != 0`, an exclusion of an expression from a finite set, its opposite,
+//! and a domain atom with its polarity.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use super::number::Num;
+
+/// One atom of a problem: a value, a join's selector, or a name the
+/// equality solving introduces.
+pub(crate) type AtomId = u32;
+
+/// An affine integer expression over atoms: terms sorted by atom, none with
+/// a zero coefficient.
+#[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Lin {
+    pub(crate) terms: Vec<(AtomId, Num)>,
+    pub(crate) constant: Num,
+}
+
+impl Lin {
+    pub(crate) fn constant(value: Num) -> Self {
+        Self {
+            terms: Vec::new(),
+            constant: value,
+        }
+    }
+
+    pub(crate) fn atom(atom: AtomId) -> Self {
+        Self {
+            terms: vec![(atom, Num::ONE)],
+            constant: Num::ZERO,
+        }
+    }
+
+    /// `sum coefficient * atom + constant`, merged and sorted.
+    pub(crate) fn of(terms: impl IntoIterator<Item = (AtomId, Num)>, constant: Num) -> Self {
+        let mut merged: BTreeMap<AtomId, Num> = BTreeMap::new();
+        for (atom, coefficient) in terms {
+            let entry = merged.entry(atom).or_default();
+            *entry = entry.plus(&coefficient);
+        }
+        Self {
+            terms: merged.into_iter().filter(|(_, value)| !value.is_zero()).collect(),
+            constant,
+        }
+    }
+
+    pub(crate) fn is_constant(&self) -> bool {
+        self.terms.is_empty()
+    }
+
+    pub(crate) fn coefficient(&self, atom: AtomId) -> Num {
+        self.terms
+            .binary_search_by_key(&atom, |(candidate, _)| *candidate)
+            .map_or(Num::ZERO, |position| self.terms[position].1.clone())
+    }
+
+    pub(crate) fn scaled(&self, factor: &Num) -> Self {
+        if factor.is_zero() {
+            return Self::default();
+        }
+        Self {
+            terms: self
+                .terms
+                .iter()
+                .map(|(atom, coefficient)| (*atom, coefficient.times(factor)))
+                .collect(),
+            constant: self.constant.times(factor),
+        }
+    }
+
+    pub(crate) fn plus(&self, other: &Self) -> Self {
+        let mut terms = Vec::with_capacity(self.terms.len() + other.terms.len());
+        let (mut left, mut right) = (0, 0);
+        while left < self.terms.len() || right < other.terms.len() {
+            let take_left = right == other.terms.len()
+                || (left < self.terms.len() && self.terms[left].0 < other.terms[right].0);
+            let take_right = left == self.terms.len()
+                || (right < other.terms.len() && other.terms[right].0 < self.terms[left].0);
+            if take_left {
+                terms.push(self.terms[left].clone());
+                left += 1;
+            } else if take_right {
+                terms.push(other.terms[right].clone());
+                right += 1;
+            } else {
+                let sum = self.terms[left].1.plus(&other.terms[right].1);
+                if !sum.is_zero() {
+                    terms.push((self.terms[left].0, sum));
+                }
+                left += 1;
+                right += 1;
+            }
+        }
+        Self {
+            terms,
+            constant: self.constant.plus(&other.constant),
+        }
+    }
+
+    pub(crate) fn minus(&self, other: &Self) -> Self {
+        self.plus(&other.scaled(&Num::from(-1_i128)))
+    }
+
+    pub(crate) fn plus_constant(&self, value: &Num) -> Self {
+        let mut out = self.clone();
+        out.constant = out.constant.plus(value);
+        out
+    }
+
+    pub(crate) fn atoms(&self) -> impl Iterator<Item = AtomId> + '_ {
+        self.terms.iter().map(|(atom, _)| *atom)
+    }
+
+    /// The greatest common divisor of the coefficients; zero for a constant.
+    pub(crate) fn divisor(&self) -> Num {
+        self.terms
+            .iter()
+            .fold(Num::ZERO, |divisor, (_, coefficient)| divisor.gcd(coefficient))
+    }
+
+    /// The expression or its negation, whichever has a positive first
+    /// coefficient.
+    pub(crate) fn up_to_sign(&self) -> Self {
+        match self.terms.first() {
+            Some((_, coefficient)) if coefficient.is_negative() => self.scaled(&Num::from(-1_i128)),
+            _ => self.clone(),
+        }
+    }
+}
+
+/// What a literal states of its expression.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Rel {
+    /// `e <= 0`.
+    Le,
+    /// `e == 0`.
+    Eq,
+    /// `e != 0`.
+    Ne,
+    /// `e` is none of the members, sorted and distinct.
+    Excluded(Arc<[Num]>),
+    /// `e` is one of the members, sorted and distinct.
+    Included(Arc<[Num]>),
+    /// A domain atom [REL-1] by its identity in the problem, with its
+    /// polarity; its expression is zero.
+    Domain { key: u32, positive: bool },
+}
+
+/// One literal of a problem.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Literal {
+    pub(crate) lin: Lin,
+    pub(crate) rel: Rel,
+}
+
+fn members(values: impl IntoIterator<Item = Num>) -> Arc<[Num]> {
+    let mut values = values.into_iter().collect::<Vec<_>>();
+    values.sort_unstable();
+    values.dedup();
+    values.into()
+}
+
+impl Literal {
+    /// `left <= right`.
+    pub(crate) fn at_most(left: &Lin, right: &Lin) -> Self {
+        Self {
+            lin: left.minus(right),
+            rel: Rel::Le,
+        }
+    }
+
+    /// `left < right`, which over the integers is `left - right + 1 <= 0`.
+    pub(crate) fn below(left: &Lin, right: &Lin) -> Self {
+        Self {
+            lin: left.minus(right).plus_constant(&Num::ONE),
+            rel: Rel::Le,
+        }
+    }
+
+    pub(crate) fn equal(left: &Lin, right: &Lin) -> Self {
+        Self {
+            lin: left.minus(right),
+            rel: Rel::Eq,
+        }
+    }
+
+    pub(crate) fn unequal(left: &Lin, right: &Lin) -> Self {
+        Self {
+            lin: left.minus(right),
+            rel: Rel::Ne,
+        }
+    }
+
+    pub(crate) fn excluded(value: Lin, set: impl IntoIterator<Item = Num>) -> Self {
+        Self {
+            lin: value,
+            rel: Rel::Excluded(members(set)),
+        }
+    }
+
+    pub(crate) fn included(value: Lin, set: impl IntoIterator<Item = Num>) -> Self {
+        Self {
+            lin: value,
+            rel: Rel::Included(members(set)),
+        }
+    }
+
+    pub(crate) fn domain(key: u32, positive: bool) -> Self {
+        Self {
+            lin: Lin::default(),
+            rel: Rel::Domain { key, positive },
+        }
+    }
+
+    pub(crate) fn atoms(&self) -> impl Iterator<Item = AtomId> + '_ {
+        self.lin.atoms()
+    }
+
+    /// The negation, as alternatives one of which holds wherever this does
+    /// not: `e <= 0` as `-e + 1 <= 0`, an equality as either strict side, a
+    /// disequality as the equality, an exclusion as its members, an
+    /// inclusion as the exclusion, a domain atom as the other polarity.
+    pub(crate) fn negation(&self) -> Vec<Self> {
+        let lin = &self.lin;
+        match &self.rel {
+            Rel::Le => vec![Self {
+                lin: lin.scaled(&Num::from(-1_i128)).plus_constant(&Num::ONE),
+                rel: Rel::Le,
+            }],
+            Rel::Eq => vec![
+                Self {
+                    lin: lin.plus_constant(&Num::ONE),
+                    rel: Rel::Le,
+                },
+                Self {
+                    lin: lin.scaled(&Num::from(-1_i128)).plus_constant(&Num::ONE),
+                    rel: Rel::Le,
+                },
+            ],
+            Rel::Ne => vec![Self {
+                lin: lin.clone(),
+                rel: Rel::Eq,
+            }],
+            Rel::Excluded(set) => set
+                .iter()
+                .map(|member| Self {
+                    lin: lin.plus_constant(&member.neg()),
+                    rel: Rel::Eq,
+                })
+                .collect(),
+            Rel::Included(set) => vec![Self {
+                lin: lin.clone(),
+                rel: Rel::Excluded(set.clone()),
+            }],
+            Rel::Domain { key, positive } => vec![Self::domain(*key, !positive)],
+        }
+    }
+}
+
+/// An exclusion's gaps [DER-1]: for the sorted set `s0 < ... < sn`, `e < s0`,
+/// `si < e < s(i+1)` for each adjacent pair with an integer between, and
+/// `sn < e`; the empty set has the one unrestricted gap.
+pub(crate) fn gaps(value: &Lin, set: &[Num]) -> Vec<Vec<Literal>> {
+    let Some(first) = set.first() else {
+        return vec![Vec::new()];
+    };
+    let constant = |member: &Num| Lin::constant(member.clone());
+    let mut cases = vec![vec![Literal::below(value, &constant(first))]];
+    for pair in set.windows(2) {
+        if pair[0].plus(&Num::ONE) < pair[1] {
+            cases.push(vec![
+                Literal::below(&constant(&pair[0]), value),
+                Literal::below(value, &constant(&pair[1])),
+            ]);
+        }
+    }
+    if let Some(last) = set.last() {
+        cases.push(vec![Literal::below(&constant(last), value)]);
+    }
+    cases
+}

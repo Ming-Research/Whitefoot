@@ -1,0 +1,327 @@
+# 5. 所有权
+
+每个值只有一个所有者。类型按能不能复制、能不能丢分三种：
+
+- 能复制：整数、浮点、`Bool`，以及所有字段都能复制且没声明 `nocopy` 或 `nodrop` 的 struct 和 enum。直接用，用多少次都行。
+- 不能复制、能丢：例如 `Box<u64>`，或所有字段都能丢的 `nocopy` struct。只能交出去一次，没交出去的，离开作用域时编译器替你释放。
+- 不能复制、也不能丢：声明了 `nodrop` 的类型，以及直接或间接拥有这种值的类型。标准库的文件、目录、连接都属于这一类。每条路上都要亲手消耗。
+
+## 不能复制的值，写 `move` 才交得出去
+
+传给按值收的参数、`return`、放进构造里，凡是所有权换手的地方都写 `move`。
+
+能过：
+
+```whitefoot
+nocopy struct Parcel {
+  value: u8;
+}
+
+fn pass(p: Parcel) -> result: Parcel pure {
+  return move p;
+}
+```
+
+被拒：少了 `move`。
+
+```whitefoot reject OWN-1
+nocopy struct Parcel {
+  value: u8;
+}
+
+fn pass(p: Parcel) -> result: Parcel pure {
+  return p;
+}
+```
+
+被拒：反过来，给能复制的值写 `move`。一种意思只有一种写法。
+
+```whitefoot reject OWN-1
+fn main() -> status: std::process::ExitStatus pure {
+  let flag = 1_u64 == 1_u64;
+  let dup = move flag;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 移走以后，这个名字不能再用
+
+值一交出去，原来的名字就死了，读它、再交一次都不行。要接着用这个名字，先用 `set` 给它整个换上新值。
+
+能过：
+
+```whitefoot
+nocopy struct Ticket {
+  number: u32;
+}
+
+fn redeem(ticket: Ticket) -> result: u32 pure {
+  return ticket.number;
+}
+
+fn spend() -> result: u32 pure {
+  let ticket = Ticket(number: 7_u32);
+  let number = redeem(ticket: move ticket);
+  return number;
+}
+```
+
+被拒：同一张票交了两次。
+
+```whitefoot reject OWN-1
+nocopy struct Ticket {
+  number: u32;
+}
+
+fn redeem(ticket: Ticket) -> result: u32 pure {
+  return ticket.number;
+}
+
+fn twice(ticket: Ticket) -> result: u32 pure {
+  let first = redeem(ticket: move ticket);
+  let second = redeem(ticket: move ticket);
+  return second;
+}
+```
+
+## 分支汇合处，两边对一个名字的死活要一致
+
+一个名字在某一点上是死是活，不能看走的是哪条路。一边移走了，另一边也要移走（或者两边都不动，汇合以后再移）。
+
+能过：另一边用 `release` 把它交掉。
+
+```whitefoot
+fn measure(cell: Slots<u8, 4>) -> size: u64 pure {
+  let n = cell.len;
+  return n;
+}
+
+fn either(cell: Slots<u8, 4>, flag: u64) -> result: u64 pure {
+  let taken = 7_u64;
+  if flag == 1_u64 {
+    set taken = measure(cell: move cell);
+  } else {
+    release::<Slots<u8, 4>>(value: move cell);
+  }
+  return taken;
+}
+```
+
+被拒：只有一边移走。
+
+```whitefoot reject LIV-1
+fn measure(cell: Slots<u8, 4>) -> size: u64 pure {
+  let n = cell.len;
+  return n;
+}
+
+fn either(cell: Slots<u8, 4>, flag: u64) -> result: u64 pure {
+  let taken = 7_u64;
+  if flag == 1_u64 {
+    set taken = measure(cell: move cell);
+  }
+  return taken;
+}
+```
+
+## 循环里移走外面的值，回到循环头以前要放回去
+
+循环体是普通的块，下一轮开始时外面的名字得和这一轮开始时一样活着。循环体里就算紧跟着 `break`，也照这条判。
+
+能过：移走以后用 `set` 放回新值。
+
+```whitefoot
+fn measure(cell: Slots<u8, 4>) -> size: u64 pure {
+  let n = cell.len;
+  return n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let start = array_filled::<u8, 4>(value: 0_u8);
+  let c = slots_from_array::<u8, 4>(values: start);
+  for (i in 0_u64..2_u64) {
+    let taken = measure(cell: move c);
+    let values = array_filled::<u8, 4>(value: 0_u8);
+    set c = slots_from_array::<u8, 4>(values: values);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：移走了没放回，第二轮开始时 `c` 是死的。
+
+```whitefoot reject OWN-11
+fn measure(cell: Slots<u8, 4>) -> size: u64 pure {
+  let n = cell.len;
+  return n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let start = array_filled::<u8, 4>(value: 0_u8);
+  let c = slots_from_array::<u8, 4>(values: start);
+  for (i in 0_u64..2_u64) {
+    let taken = measure(cell: move c);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 不能丢的值，每条路上都要交出去
+
+声明了 `nodrop` 的值只有两条出路：整个 `move` 给别人，或者整个拆开。用 `let` 拆开 struct，用 `match move` 拆开 enum。拆的时候 `..` 盖不住不能丢的字段。
+
+能过：
+
+```whitefoot
+nodrop struct Lease {
+  slot: u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let lease = Lease(slot: 3_u8);
+  let Lease(slot: slot) = move lease;
+  return std::process::exit_status(code: slot);
+}
+```
+
+被拒：到 `return` 时 `lease` 还活着。
+
+```whitefoot reject PROV-6
+nodrop struct Lease {
+  slot: u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let lease = Lease(slot: 3_u8);
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 不能从声明了 `nodrop` 的值里单独移出字段
+
+单独移出字段会结束整个所有者，如果包住它的任何一层声明了 `nodrop`，就要先整体拆开那一层，已知分支的 enum 也一样。仍可直接读可复制的字段，也可从普通包装里移出唯一不能丢的字段。
+
+能过：整体拆开 `guard`，取出 `value`。
+
+```whitefoot
+nodrop struct Guard {
+  value: Box<u64>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let page = box_new::<u64>(value: 1_u64);
+  let guard = Guard(value: move page);
+  let Guard(value: taken) = move guard;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：`move guard.value` 越过了 `Guard` 自己的 `nodrop` 声明。
+
+```whitefoot reject PROV-6
+nodrop struct Guard {
+  value: Box<u64>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let page = box_new::<u64>(value: 1_u64);
+  let guard = Guard(value: move page);
+  let taken = move guard.value;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+没有哪一层声明 `nodrop` 时，已知分支的 enum 可以直接移出一个载荷。整个变量随之失效，同一分支里其他能丢的载荷和空出来的 Box 外壳自动释放；剩下的载荷不能丢时，要用 `match move` 整体拆开。
+
+能过：移出 `cell` 的载荷，`cell` 从此失效。
+
+```whitefoot
+fn take(cell: Option<Box<u64>>) -> result: u64 pure {
+  match &cell {
+    Some(..) => {
+      let taken = move cell.Some.value;
+      return taken.inner;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 盖掉旧值：能丢的自动释放，不能丢的不许盖
+
+`set` 盖掉一个还活着的值时，旧值能丢就由编译器释放；旧值不能丢就被拒，先把旧值交出去再 `set`。
+
+能过：
+
+```whitefoot
+nocopy struct Cell {
+  value: i32;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let left = Cell(value: 1_i32);
+  let right = Cell(value: 2_i32);
+  set left = move right;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：`first` 里的旧 `Token` 不能丢。
+
+```whitefoot reject WIN-3
+nodrop struct Token {
+  value: u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let first = Token(value: 1_u64);
+  let second = Token(value: 2_u64);
+  set first = move second;
+  let Token(value: v) = move first;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 不能从槽里把元素移走
+
+数组和窗口的槽不留洞。要拿走元素，用移动边界的窗口操作（`take_back`、`remove_at`），或者用 `swap` 和另一个位置互换。
+
+能过：`swap` 换出来，两个名字都还活着。
+
+```whitefoot
+fn main() -> status: std::process::ExitStatus pure {
+  let a = box_new::<u64>(value: 1_u64);
+  let b = box_new::<u64>(value: 2_u64);
+  swap(first: &a, second: &b);
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：`move r[0_u64]`。
+
+```whitefoot reject WIN-3
+fn main() -> status: std::process::ExitStatus pure {
+  let r = slots_new::<Box<u64>, 2>();
+  let cell = box_new::<u64>(value: 4_u64);
+  place_back(window: &r, value: move cell);
+  let taken = move r[0_u64];
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 接受了也要看
+
+- 静默（慢、占栈）：释放要走遍整个值。链表、树这样自己套自己的类型，释放的深度跟着值走，把遍历改成循环也不会让释放变浅。用 `whitefootc --stack-ledger` 看释放链。
+- 静默（读数偏大）：`return` 的表达式先算，函数里的值后释放。在返回表达式里读堆用量，读到的是释放以前的数。
+
+## 怎样选
+
+- 要改一个不能复制的值里的一部分：能就地 `set` 字段就 `set`；要整个换掉用 `swap`；只有确实要换所有者时才 `move` 出去再拆。
+- 一个值要活得比一次借用长、又不想搬来搬去：把它放进窗口，传下标，不传值（见第 6 章）。
+- 资源要保证关掉：把类型声明成 `nodrop`，忘了关的程序过不了编译；不要靠约定。

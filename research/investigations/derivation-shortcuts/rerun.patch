@@ -1,0 +1,108 @@
+--- a/compiler/src/semantic/kernel/derive/profile.rs
++++ b/compiler/src/semantic/kernel/derive/profile.rs
+@@ -144,6 +144,17 @@
+     /// closure, the intervals and the slice's theory step add, and what the
+     /// decision on the connected literals adds.
+     pub(crate) unproved: [u128; 3],
++    /// The implementation of W761, over the proved obligations: the second
++    /// run of the search alone (the shortcut off), and the second run of the
++    /// shortcut followed by the search where it does not prove (on).
++    pub(crate) implemented: [u128; 2],
++    pub(crate) implemented_by_size: [[u128; 2]; 6],
++    /// Of the proved: proved by the shortcut, with no part (the part is the
++    /// whole problem), with a part not refuted. Of every obligation, those
++    /// the shortcut proves and the search does not.
++    pub(crate) implemented_counts: [usize; 4],
++    /// Over the obligations not proved, the time the shortcut adds.
++    pub(crate) implemented_unproved: u128,
+ }
+ 
+ fn tally(pair: &mut (usize, usize), value: usize) {
+@@ -223,6 +234,18 @@
+         for (total, more) in self.unproved.iter_mut().zip(other.unproved) {
+             *total += more;
+         }
++        for (total, more) in self.implemented.iter_mut().zip(other.implemented) {
++            *total += more;
++        }
++        for (total, more) in self.implemented_by_size.iter_mut().zip(other.implemented_by_size) {
++            for (total, more) in total.iter_mut().zip(more) {
++                *total += more;
++            }
++        }
++        for (total, more) in self.implemented_counts.iter_mut().zip(other.implemented_counts) {
++            *total += more;
++        }
++        self.implemented_unproved += other.implemented_unproved;
+         self.slowest.extend(other.slowest);
+         self.slowest.sort_by(|left, right| right.cmp(left));
+         self.slowest.truncate(12);
+@@ -339,6 +362,26 @@
+             ms(self.unproved[0]),
+             ms(self.unproved[1]),
+             ms(self.unproved[2])
++        ));
++        out.push_str(&format!(
++            "W761 implementation, of the proved: by the shortcut {}, with no part {}, part not refuted {}; proved by the shortcut and not by the search: {}\n",
++            self.implemented_counts[0], self.implemented_counts[1], self.implemented_counts[2], self.implemented_counts[3]
++        ));
++        out.push_str(&format!(
++            "W761 implementation, proved, ms of the second run: off {}, on {}, on/off {:.3}\n",
++            ms(self.implemented[0]),
++            ms(self.implemented[1]),
++            self.implemented[1] as f64 / (self.implemented[0] as f64).max(1.0)
++        ));
++        for (label, row) in ["given <= 8", "<= 16", "<= 32", "<= 64", "<= 128", "more"]
++            .iter()
++            .zip(self.implemented_by_size)
++        {
++            out.push_str(&format!("  W761 proved, {label}: off {} on {}\n", ms(row[0]), ms(row[1])));
++        }
++        out.push_str(&format!(
++            "W761 implementation, not proved: the shortcut adds {} ms\n",
++            ms(self.implemented_unproved)
+         ));
+         out.push_str("slowest functions, ms:");
+         for (nanos, name) in &self.slowest {
+@@ -608,6 +651,41 @@
+         }
+         rest_nanos = started.elapsed().as_nanos();
+         profile.nanos[REST] += rest_nanos;
++    }
++    // W761's implementation: the shortcut, then the search where it does
++    // not prove, run twice; the second run is compared with the search's.
++    let on_once = || {
++        let started = Instant::now();
++        let answer = super::shortcut::decide(&negation, &negated);
++        let by_shortcut = matches!(answer, Some((true, _)));
++        if !by_shortcut {
++            let _ = negation.contradictory();
++        }
++        (answer.map(|(refuted, _)| refuted), started.elapsed().as_nanos())
++    };
++    let _ = on_once();
++    let (answer, on_nanos) = on_once();
++    let size = [8_usize, 16, 32, 64, 128]
++        .iter()
++        .position(|limit| base.given.len() <= *limit)
++        .unwrap_or(5);
++    if proved {
++        profile.implemented[0] += again_nanos;
++        profile.implemented[1] += on_nanos;
++        profile.implemented_by_size[size][0] += again_nanos;
++        profile.implemented_by_size[size][1] += on_nanos;
++        match answer {
++            Some(true) => profile.implemented_counts[0] += 1,
++            None => profile.implemented_counts[1] += 1,
++            Some(false) => profile.implemented_counts[2] += 1,
++        }
++    } else {
++        let started = Instant::now();
++        let _ = super::shortcut::decide(&negation, &negated);
++        profile.implemented_unproved += started.elapsed().as_nanos();
++        if answer == Some(true) {
++            profile.implemented_counts[3] += 1;
++        }
+     }
+     let whole = facts_nanos + form_nanos + ceiling_nanos + search_nanos + rest_nanos;
+     let class = [10_000_u128, 100_000, 1_000_000, 10_000_000, 100_000_000, 1_000_000_000]

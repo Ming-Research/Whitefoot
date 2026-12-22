@@ -6,6 +6,7 @@
 //! record and the judgment that answered it. [DIAG-1] admits one rule and one
 //! location, selected by the order in which obligations are decided.
 
+use crate::diagnostic_repairs::described;
 use crate::semantic::check::DeclarationInventory;
 use crate::semantic::check::TypeContext;
 use crate::syntax::NodeId;
@@ -461,11 +462,32 @@ impl<'unit> TypeContext<'unit> {
     /// what a failed obligation guards. Unanswered records alone, or a
     /// judgment answering none, are the checker and the engine disagreeing,
     /// and the function is not accepted.
+    ///
+    /// This is the active checker's verdict under either rule set: a bodyless
+    /// [FN-4] query and the replay of a callee's rejection read it.
     pub(super) fn entailment_rejection(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
-        self.entailment_rejection_after_range(function, &[], &[])
+        self.active_rejection(function, &[], &[])
     }
 
+    /// The verdict of a function the analysis judged, after the range walk
+    /// judged `discharged` and `inconclusive`: under the draft's rules the
+    /// new checker's where it decides the function, and otherwise the
+    /// active checker's [`Self::entailment_rejection`].
     pub(super) fn entailment_rejection_after_range(
+        &self,
+        function: &CheckedFunction,
+        discharged: &[usize],
+        inconclusive: &[usize],
+    ) -> Result<(), CheckStop> {
+        if let Some(verdict) = self.draft_verdict(function, discharged, inconclusive) {
+            return verdict;
+        }
+        self.active_rejection(function, discharged, inconclusive)
+    }
+
+    /// [`Self::entailment_rejection`], with the records the range walk judged
+    /// left out.
+    fn active_rejection(
         &self,
         function: &CheckedFunction,
         discharged: &[usize],
@@ -522,10 +544,20 @@ impl<'unit> TypeContext<'unit> {
             .map(|(_, record, answer)| (record, answer))
             .or_else(|| relations.into_iter().next());
         if let Some((record, answer)) = selected {
-            return Err(CheckStop::source_issue(
-                self.undischarged_issue(function, record, answer)?,
-            ));
+            let issue = self.undischarged_issue(function, record, answer)?;
+            #[cfg(test)]
+            super::super::kernel::state::recording::answered(
+                function,
+                function
+                    .obligations
+                    .iter()
+                    .position(|listed| std::ptr::eq(listed, record))
+                    .map(|index| (index, format!("{:?}", issue.kind))),
+            );
+            return Err(CheckStop::source_issue(issue));
         }
+        #[cfg(test)]
+        super::super::kernel::state::recording::answered(function, None);
         if inconclusive.is_empty() && entailment.answers.iter().any(Option::is_none) {
             return Err(SemanticCompilerFailure::ObligationContract.into());
         }
@@ -968,6 +1000,50 @@ impl<'unit> TypeContext<'unit> {
         // requirement the constructing body owes itself, and reported as
         // that invariant.
         if rule == SemanticRule::Type11 {
+            // A construction is a `call`; every other site is an edge
+            // leaving an atomic block.
+            let construction = self
+                .declarations
+                .tree
+                .node_with_path(&outcome.node_path)
+                .map(|node| self.declarations.tree.production(node))
+                .transpose()?
+                == Some(Production::Call);
+            let rebound = match &outcome.rebound_binding {
+                Some(rebound) if !construction => Some(rebound),
+                _ => None,
+            };
+            let mechanical_fix = if construction {
+                repairs::construction_invariant(&case)
+            } else if let Some(rebound) = rebound {
+                let (_, line) = self.declarations.tree.source_line(&rebound.rebinding)?;
+                repairs::atomic_exit_rebound_invariant(&case, &rebound.name, line)
+            } else {
+                repairs::atomic_exit_invariant(&case)
+            };
+            // [REL-6] under the draft's rules, the state's invariant a block
+            // that rebinds its binding leaves unproved is an instance of the
+            // type invariant's relation owed at the edge leaving the block
+            // and not derived; the relation is one comparison, so its first
+            // atom not derived is the instance.
+            if rebound.is_some() && self.declarations.rule_set() == crate::RuleSet::Draft {
+                return Ok(SemanticIssue {
+                    rule: SemanticRule::Rel6,
+                    location,
+                    kind: SemanticIssueKind::UndischargedRelation {
+                        place: crate::RelationPlace::TypeInvariant,
+                        clause: requires_clause,
+                        instance: outcome.rendered_goal.clone(),
+                        atom: outcome.rendered_goal.clone(),
+                        disposition: match disposition {
+                            crate::CallRequirementDisposition::Refuted => crate::DerivedDisposition::Refuted,
+                            crate::CallRequirementDisposition::Unproved => crate::DerivedDisposition::Unproved,
+                        },
+                        mechanical_fix,
+                    },
+                    request: None,
+                });
+            }
             return Ok(SemanticIssue {
                 rule,
                 location,
@@ -975,20 +1051,7 @@ impl<'unit> TypeContext<'unit> {
                     type_invariant: requires_clause,
                     instantiated_goal: outcome.rendered_goal.clone(),
                     disposition,
-                    // A construction is a `call`; every other site is an
-                    // edge leaving an atomic block.
-                    mechanical_fix: if self
-                        .declarations
-                        .tree
-                        .node_with_path(&outcome.node_path)
-                        .map(|node| self.declarations.tree.production(node))
-                        .transpose()?
-                        == Some(Production::Call)
-                    {
-                        repairs::construction_invariant(&case)
-                    } else {
-                        repairs::atomic_exit_invariant(&case)
-                    },
+                    mechanical_fix,
                 },
                 request: None,
             });
@@ -1092,7 +1155,9 @@ impl<'unit> TypeContext<'unit> {
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                 Ok((self.declarations.tree.source_spelling(node)?, false))
             }
-            RangeEndpointReading::Unspelled(None) => Ok(("?".to_owned(), false)),
+            RangeEndpointReading::Unspelled(None) => {
+                Ok((described("a range endpoint with no source spelling"), false))
+            }
         }
     }
     /// [FN-9] the first failed exit of one relation, or its missing exit.

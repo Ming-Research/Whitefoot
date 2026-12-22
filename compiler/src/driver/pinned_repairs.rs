@@ -6,8 +6,16 @@
 //! and the repair it carries, one program for each alternative the pair
 //! carries out, which must be accepted with the repaired construct live.
 //! Adding or rewording a repair means adding or updating a pair here or in
-//! its family module. Constructor, ownership, placement and linear-exit
-//! repairs are pinned in `remaining_repairs`, including multi-module fields.
+//! its family module. Every rejection kind the compiler lists has at least
+//! one pair, and a kind added without one fails
+//! `every_rejection_kind_has_a_repair_pair`; `kind_coverage` holds the pairs
+//! of kinds that no repair family above reaches. Constructor, ownership,
+//! placement and linear-exit repairs are pinned in `remaining_repairs`, and
+//! the rejections of a module program in `module_pairs` and
+//! `module_kind_pairs`. The repairs the draft's shared-state rules print are
+//! pinned in `draft_shared_state`, and those of its relation formation in
+//! `draft_relations`; both are judged under the draft's rules by a run of
+//! their own, which covers only the kinds the draft's rules alone print.
 
 use super::{CompilationFailureKind, CompilerLimits, compile};
 use crate::SourceInput;
@@ -20,14 +28,20 @@ mod collisions_and_killed_facts;
 mod common_syntax;
 mod content_moves;
 mod derived_measures;
+mod draft_relations;
+mod draft_shared_state;
+mod draft_sources;
 mod effect_row_categories;
 mod enum_routed_ensures;
 mod entry_formers;
 mod floats;
 mod harness;
 mod interface_applications;
+mod kind_coverage;
 mod lexical_syntax;
 mod lost_header_relations;
+mod module_kind_pairs;
+mod module_pairs;
 mod postcondition_places;
 mod prelude_opaque;
 mod proof_place_spellings;
@@ -194,7 +208,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "FORM-7",
         sentences: &[
             "]: InvalidTextItem\n",
-            "\n  reason: each character has exactly one spelling: the printable ASCII byte itself, `\\\\`, `\\n`, `\\t`, `\\r` or the escaped quote, and `\\u{H}` in lowercase hexadecimal without leading zeros for every other value\n",
+            "\n  reason: each character has exactly one spelling: the printable ASCII byte itself, `\\\\`, `\\n`, `\\t`, `\\r` or the escaped quote, and a `\\u{e9}`-style escape, in lowercase hexadecimal without leading zeros, for every other value\n",
             "\n  mechanical_fix: write `A` in place of `\\u{41}`\n",
         ],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
@@ -1814,7 +1828,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "REF-4",
         sentences: &[
             "\n  disposition: Refuted\n",
-            "` is false where this range is formed: choose endpoints that satisfy it\n",
+            "\n  mechanical_fix: `5_u64 <= values.len` is false where this range is formed: choose endpoints that satisfy it\n",
         ],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
   let values = array_filled::<u64, 4>(value: 0_u64);
@@ -2540,7 +2554,7 @@ alias close_directory = std::fs::close_directory;
 alias exit_status = std::process::exit_status;
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
-  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &factory, directory: move unused_cwd_write);
   close_directory(factory: &factory, directory: move unused_cwd);
@@ -2583,7 +2597,7 @@ alias close_directory = std::fs::close_directory;
 alias exit_status = std::process::exit_status;
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
-  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &factory, directory: move unused_cwd_write);
   close_directory(factory: &factory, directory: move unused_cwd);
@@ -2602,7 +2616,7 @@ alias close_directory = std::fs::close_directory;
 alias exit_status = std::process::exit_status;
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
-  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &factory, directory: move unused_cwd_write);
   close_directory(factory: &factory, directory: move unused_cwd);
@@ -2620,7 +2634,7 @@ alias Inputs = std::process::Inputs;
 alias exit_status = std::process::exit_status;
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
-  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: directory_directory, stdout: unused_stdout, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: directory_directory, stdout: unused_stdout, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: directory, write: directory_write) = move directory_directory;
   std::fs::close_directory_write(factory: &factory, directory: move directory_write);
   let DirectoryRead() = move directory;
@@ -2638,7 +2652,7 @@ alias close_directory = std::fs::close_directory;
 alias exit_status = std::process::exit_status;
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
-  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: directory_directory, stdout: unused_stdout, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: directory_directory, stdout: unused_stdout, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: directory, write: directory_write) = move directory_directory;
   std::fs::close_directory_write(factory: &factory, directory: move directory_write);
   close_directory(factory: &factory, directory: move directory);
@@ -3241,7 +3255,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
         rule: "SHARE-2",
         sentences: &[
             "]: WaitInsideAtomic\n",
-            "\n  mechanical_fix: name both handles as targets of one statement, `atomic outer = &first, inner = &second { … }`, or end the outer statement before starting the inner one\n",
+            "\n  mechanical_fix: name both handles as targets of one statement, `atomic outer = &first, inner = &second`, followed by the block, or end the outer statement before starting the inner one\n",
         ],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure waits {
   let first = shared_new::<u8>(value: 0_u8);
@@ -3786,5 +3800,24 @@ fn main() -> status: ExitStatus pure {
 
 #[test]
 fn each_pinned_repair_is_carried_out_by_its_programs() {
-    harness::run_pairs();
+    harness::assert_pairs_carry_out_their_repairs();
+}
+
+#[test]
+fn every_rejection_kind_has_a_repair_pair() {
+    harness::assert_every_kind_has_a_pair();
+}
+
+/// Each draft pair is carried out by its programs under the draft's rules
+/// [DIAG-1].
+#[test]
+fn each_draft_repair_is_carried_out_by_its_programs() {
+    harness::assert_draft_pairs_carry_out_their_repairs();
+}
+
+/// Every reason a relation is not formed [REL-5] has a draft pair that
+/// prints it and carries out its repair.
+#[test]
+fn every_relation_reason_has_a_repair_pair() {
+    harness::assert_every_relation_reason_has_a_pair();
 }

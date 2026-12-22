@@ -35,7 +35,13 @@ all = "deny"
 # four cores), where measured edits take 10 to 25 s with it. CI builds from a
 # fresh checkout and sets CARGO_INCREMENTAL=0, since there incremental state
 # only slows the build and the tests; the measurements are F9 in
-# research/investigations/compiler-architecture/DESIGN.md.
+# research/investigations/compiler-architecture/DESIGN.md. The fast workflow,
+# which restores main's test build on GitHub, is the exception. It builds the
+# tests with CARGO_INCREMENTAL=1 (.github/workflows/fast.yml) and with the settings
+# of .github/fast-cargo.toml, which turn off the crate's own ThinLTO, and its
+# job `static` runs clippy with
+# CARGO_INCREMENTAL=1 (.github/workflows/fast.yml;
+# research/investigations/test-economy/fast-check.md).
 [profile.gate]
 inherits = "release"
 debug-assertions = true

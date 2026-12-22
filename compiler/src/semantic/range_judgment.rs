@@ -15,7 +15,7 @@ mod constants;
 mod facts;
 pub(crate) use constants::judge as judge_constant_invariant;
 mod selection;
-mod solver;
+pub(super) mod solver;
 mod walk;
 mod world;
 

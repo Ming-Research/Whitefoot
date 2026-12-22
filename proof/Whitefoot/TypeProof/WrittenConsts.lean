@@ -1,0 +1,476 @@
+import Whitefoot.TypeProof.EntryConsts
+import Whitefoot.TypeProof.ScopeTypes
+import Whitefoot.TypeProof.ConstApplications
+import Whitefoot.TypeProof.ModuleInputCompose
+import Whitefoot.TypeProof.Constants
+
+/-! # Written const arguments at literal instances (L3, part 7, item 3)
+
+A const argument written for a const parameter elaborates in its own
+source, and at literal values of the enclosing parameters its
+substitution is the literal its evaluation gives, in the receiver's range
+[CONST-1]. A symbolic argument reaches this through the instance's empty
+const questions, a closed one through the module's empty reports. Both
+read the names' values through `ConstNameValues`.
+
+Substitution folds an operation over two literals only where both operands
+and the value lie in `u64` (`CArg.foldOp`), as evaluation does, so a
+written operand of any size keeps the two in agreement (`foldOp_iff`).
+-/
+
+namespace Kernel
+namespace L3
+open Modules (Generic Site ConstW CTerm)
+
+/-! ## Values over literals -/
+
+private theorem inU64_ok {x : Nat} (h : x < 2 ^ 64) : inU64 (x : Int) = .ok x := by
+  have small : x < 18446744073709551616 := by simpa using h
+  simp [inU64, Int.natCast_nonneg x]
+  omega
+
+private theorem inU64_nat (v : Nat) :
+    (v < 2 ^ 64 ∧ inU64 (v : Int) = .ok v) ∨
+      (¬ v < 2 ^ 64 ∧ ∃ e, inU64 (v : Int) = .error e) := by
+  by_cases h : v < 2 ^ 64
+  · exact .inl ⟨h, inU64_ok h⟩
+  · refine .inr ⟨h, .outside (v : Int) Ty.u64, ?_⟩
+    have big : 18446744073709551616 ≤ v := by simpa using h
+    simp [inU64]
+    omega
+
+private theorem foldOp_lt {o : String} {x y v : Nat} (h : CArg.foldOp o x y = some v) :
+    v < 2 ^ 64 := by
+  unfold CArg.foldOp at h
+  split at h
+  · cases e : CArg.evalOp o x y with
+    | none => rw [e] at h; cases h
+    | some w =>
+      rw [e] at h
+      simp only [Option.bind_some] at h
+      split at h
+      · rename_i range
+        cases h
+        have eq : (w.toNat : Int) = w := Int.toNat_of_nonneg range.1
+        have bound : ((w.toNat : Nat) : Int) < 2 ^ 64 := by
+          rw [eq]
+          exact range.2
+        exact_mod_cast bound
+      · cases h
+  · cases h
+
+/-- Substitution folds an operation over two literals exactly where its
+value is one: both operands and the result lie in `u64` and a divisor is
+not zero, the same conditions under which `CArg.value` succeeds. -/
+theorem foldOp_iff (named : String → Option Int) (o : String) (x y v : Nat) :
+    CArg.foldOp o x y = some v ↔ CArg.value named (.op o (.lit x) (.lit y)) = some (.ok v) := by
+  have value : CArg.value named (.op o (.lit x) (.lit y)) =
+      some ((inU64 x).bind fun a => (inU64 y).bind fun b =>
+        match CArg.evalOp o a b with
+        | some w => inU64 w
+        | none => .error .zeroDivisor) := rfl
+  rw [value, Option.some.injEq]
+  unfold CArg.foldOp
+  rcases inU64_nat x with ⟨hx, ox⟩ | ⟨hx, ex, ox⟩
+  · rcases inU64_nat y with ⟨hy, oy⟩ | ⟨hy, ey, oy⟩
+    · rw [ox, oy, ite_eq_left ⟨hx, hy⟩]
+      simp only [Except.bind]
+      cases e : CArg.evalOp o x y with
+      | none => simp
+      | some w =>
+        simp only [Option.bind_some]
+        by_cases range : 0 ≤ w ∧ w < 2 ^ 64
+        · have small : w < 18446744073709551616 := by simpa using range.2
+          have ok : inU64 w = .ok w.toNat := by simp [inU64, range.1, small]
+          rw [ite_eq_left range, ok]
+          simp
+        · obtain ⟨e', bad⟩ : ∃ e, inU64 w = .error e := by
+            unfold inU64
+            split
+            · rename_i c
+              simp only [Bool.and_eq_true, decide_eq_true_eq] at c
+              exact absurd c range
+            · exact ⟨_, rfl⟩
+          rw [ite_eq_right range, bad]
+          simp
+    · rw [ox, oy, ite_eq_right (fun h => hy h.2)]
+      simp [Except.bind]
+  · rw [ox, ite_eq_right (fun h => hx h.1)]
+    simp [Except.bind]
+
+/-- An operation's value reads only its operands' values. -/
+private theorem value_op_congr {nm : String → Option Int} {o : String} {x x' y y' : CArg}
+    (hx : CArg.value nm x' = CArg.value nm x) (hy : CArg.value nm y' = CArg.value nm y) :
+    CArg.value nm (.op o x' y') = CArg.value nm (.op o x y) := by
+  simp only [CArg.value, hx, hy]
+
+/-- Substitution changes no value of an expression with no parameter. -/
+private theorem value_subst_closed (nm : String → Option Int) (σ : List CArg) (a : CArg)
+    (h : a.closed = true) : CArg.value nm (a.subst σ) = CArg.value nm a := by
+  induction a with
+  | lit | named => rfl
+  | param => simp [CArg.closed] at h
+  | op o x y ihx ihy =>
+    simp only [CArg.closed, Bool.and_eq_true] at h
+    have hx := ihx h.1
+    have hy := ihy h.2
+    rw [CArg.subst]
+    generalize CArg.subst σ x = x' at hx ⊢
+    generalize CArg.subst σ y = y' at hy ⊢
+    cases x' <;> cases y' <;> try exact value_op_congr hx hy
+    rename_i lx ly
+    show CArg.value nm (match CArg.foldOp o lx ly with
+      | some v => CArg.lit v
+      | none => CArg.op o (.lit lx) (.lit ly)) = _
+    cases hf : CArg.foldOp o lx ly with
+    | none => exact value_op_congr hx hy
+    | some v =>
+      have folded := (foldOp_iff nm o lx ly v).mp hf
+      rw [← value_op_congr (o := o) hx hy, folded]
+      simp [CArg.value, inU64_ok (foldOp_lt hf)]
+
+/-- A substituted term: a literal, or a name whose value is a fault. -/
+private def TermShape (nm : String → Option Int) (σ : List CArg) (x : CArg) : Prop :=
+  (∃ v, x.subst σ = .lit v) ∨ ∃ s e, x.subst σ = .named s ∧ CArg.value nm (.named s) = some (.error e)
+
+/-- A substituted argument: a literal that is its own value, or a fault. -/
+private def Shape (nm : String → Option Int) (b : CArg) : Prop :=
+  (∃ v, b = .lit v ∧ CArg.value nm b = some (.ok v)) ∨ ∃ e, CArg.value nm b = some (.error e)
+
+private theorem single_shape {nm : String → Option Int} {σ : List CArg} {x : CArg}
+    (h : TermShape nm σ x) : Shape nm (x.subst σ) := by
+  rcases h with ⟨v, hv⟩ | ⟨s, e, hs, value⟩
+  · rw [hv]
+    rcases inU64_nat v with ⟨_, ok⟩ | ⟨_, e, bad⟩
+    · exact Or.inl ⟨v, rfl, by simp [CArg.value, ok]⟩
+    · exact Or.inr ⟨e, by simp [CArg.value, bad]⟩
+  · rw [hs]
+    exact Or.inr ⟨e, value⟩
+
+private theorem op_error {nm : String → Option Int} {o : String} {x y : CArg}
+    {r1 r2 : Except ConstFault Nat}
+    (hx : CArg.value nm x = some r1) (hy : CArg.value nm y = some r2)
+    (bad : (∃ e, r1 = .error e) ∨ ∃ e, r2 = .error e) :
+    ∃ e, CArg.value nm (.op o x y) = some (.error e) := by
+  rcases bad with ⟨e, rfl⟩ | ⟨e, rfl⟩
+  · exact ⟨e, by simp [CArg.value, hx, hy, Except.bind]⟩
+  · cases r1 with
+    | error e1 => exact ⟨e1, by simp [CArg.value, hx, hy, Except.bind]⟩
+    | ok v => exact ⟨e, by simp [CArg.value, hx, hy, Except.bind]⟩
+
+private theorem op_shape {nm : String → Option Int} {σ : List CArg} {o : String} {x y : CArg}
+    (hx : TermShape nm σ x) (hy : TermShape nm σ y) : Shape nm (CArg.subst σ (.op o x y)) := by
+  rcases hx with ⟨lx, ex⟩ | ⟨s, e, ex, vx⟩ <;> rcases hy with ⟨ly, ey⟩ | ⟨t, e', ey, vy⟩
+  · cases hf : CArg.foldOp o lx ly with
+    | some v =>
+      have eq : CArg.subst σ (.op o x y) = .lit v := by
+        rw [CArg.subst, ex, ey]
+        simp [hf]
+      rw [eq]
+      exact Or.inl ⟨v, rfl, by simp [CArg.value, inU64_ok (foldOp_lt hf)]⟩
+    | none =>
+      have eq : CArg.subst σ (.op o x y) = .op o (.lit lx) (.lit ly) := by
+        rw [CArg.subst, ex, ey]
+        simp [hf]
+      rw [eq]
+      refine Or.inr ?_
+      cases r : CArg.value nm (.op o (.lit lx) (.lit ly)) with
+      | none => simp [CArg.value] at r
+      | some res =>
+        cases res with
+        | error e => exact ⟨e, rfl⟩
+        | ok v =>
+          have folded := (foldOp_iff nm o lx ly v).mpr r
+          rw [hf] at folded
+          cases folded
+  · have eq : CArg.subst σ (.op o x y) = .op o (.lit lx) (.named t) := by
+      rw [CArg.subst, ex, ey] <;> rfl
+    rw [eq]
+    exact Or.inr (op_error (show CArg.value nm (.lit lx) = some (inU64 lx) from rfl) vy
+      (.inr ⟨e', rfl⟩))
+  · have eq : CArg.subst σ (.op o x y) = .op o (.named s) (.lit ly) := by
+      rw [CArg.subst, ex, ey] <;> rfl
+    rw [eq]
+    exact Or.inr (op_error vx (show CArg.value nm (.lit ly) = some (inU64 ly) from rfl)
+      (.inl ⟨e, rfl⟩))
+  · have eq : CArg.subst σ (.op o x y) = .op o (.named s) (.named t) := by
+      rw [CArg.subst, ex, ey] <;> rfl
+    rw [eq]
+    exact Or.inr (op_error vx vy (.inl ⟨e, rfl⟩))
+
+/-- With no fault a shape is a literal in the receiver's range. -/
+private theorem evaluates {nm : String → Option Int} {ty : Ty} {b : CArg} {bits : Nat}
+    {signed : Bool} (range : ty.intRange? = some (bits, signed)) (shape : Shape nm b)
+    (clean : ∀ e, evalConstArg (some ty) nm b ≠ some (.error e)) :
+    ∃ n, b = .lit n ∧ evalConstArg (some ty) nm b = some (.ok n) ∧ inRange bits signed n = true := by
+  rcases shape with ⟨v, rfl, value⟩ | ⟨e, value⟩
+  · cases fits : inRange bits signed v with
+    | true =>
+      exact ⟨v, rfl, by simp [evalConstArg, value, range, fits, Except.bind], fits⟩
+    | false =>
+      exact (clean (.outside v ty) (by simp [evalConstArg, value, range, fits, Except.bind])).elim
+  · exact (clean e (by simp [evalConstArg, value, Except.bind])).elim
+
+/-! ## Elaborated terms -/
+
+/-- A term elaborates to a literal, a parameter, or a name it keeps when
+CONST-2 gives the name no value or a negative one. -/
+theorem elabCTerm_cases {sc : NameScope} {pt : Point} {site : Site} {t : CTerm} {x : CArg}
+    (h : elabCTerm sc pt site t = .ok x) :
+    (∃ v, x = .lit v) ∨ (∃ k, x = .param k) ∨
+      ∃ s, x = .named s ∧ t = .name s ∧
+        (∃ tg cls, lookup sc (constNameUse s pt site) = .ok (.target tg cls)) ∧
+        ∀ v, constNameInt sc pt site s = some v → v < 0 := by
+  cases t with
+  | num n =>
+    simp only [elabCTerm, Except.ok.injEq] at h
+    exact .inl ⟨n, h.symm⟩
+  | name n =>
+    rw [elabCTerm] at h
+    cases e : lookup sc (constNameUse n pt site) with
+    | error miss => rw [e] at h; cases h
+    | ok y =>
+      rw [e] at h
+      cases y with
+      | «local» l => cases h; exact .inr (.inl ⟨_, rfl⟩)
+      | target dst cls =>
+        cases dst with
+        | decl r d =>
+          cases h
+          cases hv : namedConstInt sc r d with
+          | none =>
+            exact .inr (.inr ⟨n, rfl, rfl, ⟨_, _, e⟩, fun v get => by
+              simp [constNameInt, e, hv] at get⟩)
+          | some w =>
+            by_cases neg : 0 ≤ w
+            · exact .inl ⟨w.toNat, by simp [neg]⟩
+            · refine .inr (.inr ⟨n, by simp [neg], rfl, ⟨_, _, e⟩, fun v get => ?_⟩)
+              simp only [constNameInt, e, hv, Option.some.injEq] at get
+              omega
+        | _ =>
+          cases h
+          exact .inr (.inr ⟨n, rfl, rfl, ⟨_, _, e⟩, fun v get => by simp [constNameInt, e] at get⟩)
+
+/-- A const argument as written: one term, or an operation over two. -/
+theorem elabConst_shape {sc : NameScope} {pt : Point} {site : Site} {c : ConstW} {a : CArg}
+    (h : elabConst sc pt site c = .ok a) :
+    (elabCTerm sc pt site c.left = .ok a ∧ c.op = none) ∨
+      ∃ o mode r x y, c.op = some (o, mode, r) ∧ elabCTerm sc pt site c.left = .ok x ∧
+        elabCTerm sc pt site r = .ok y ∧ a = .op (o ++ mode) x y := by
+  unfold elabConst at h
+  cases left : elabCTerm sc pt site c.left with
+  | error => rw [left] at h; cases h
+  | ok x =>
+    cases op : c.op with
+    | none =>
+      rw [left, op] at h
+      cases h
+      exact .inl ⟨rfl, rfl⟩
+    | some pair =>
+      obtain ⟨o, mode, r⟩ := pair
+      cases right : elabCTerm sc pt site r with
+      | error => simp only [left, op, right] at h; cases h
+      | ok y =>
+        simp only [left, op, right] at h
+        cases h
+        exact .inr ⟨o, mode, r, x, y, rfl, rfl, right, rfl⟩
+
+private theorem term_shape {sc : NameScope} {pt : Point} {site : Site} {t : CTerm} {x : CArg}
+    {σ : List CArg} {n : Nat} (h : elabCTerm sc pt site t = .ok x) (bounded : ConstScoped n x)
+    (lits : ∀ k, k < n → ∃ v, σ[k]? = some (.lit v))
+    (names : ∀ s, t = .name s → (∃ tg cls, lookup sc (constNameUse s pt site) = .ok (.target tg cls)) →
+      ∃ v, constNameInt sc pt site s = some v) :
+    TermShape (constNameInt sc pt site) σ x := by
+  rcases elabCTerm_cases h with ⟨v, rfl⟩ | ⟨k, rfl⟩ | ⟨s, rfl, rfl, found, neg⟩
+  · exact Or.inl ⟨v, rfl⟩
+  · obtain ⟨v, get⟩ := lits k bounded
+    exact Or.inl ⟨v, by simp [CArg.subst, List.getD_eq_getElem?_getD, get]⟩
+  · obtain ⟨v, get⟩ := names s rfl found
+    refine Or.inr ⟨s, .outside v Ty.u64, rfl, ?_⟩
+    have lt := neg v get
+    have : ¬ (0 ≤ v) := by omega
+    simp [CArg.value, get, inU64, this]
+
+private theorem ready_of_scoped {n : Nat} {σ : List CArg}
+    (lits : ∀ k, k < n → ∃ v, σ[k]? = some (.lit v)) {a : CArg} (h : ConstScoped n a) :
+    a.inputsReady σ = true := by
+  induction a with
+  | lit | named => rfl
+  | param k =>
+    obtain ⟨v, get⟩ := lits k h
+    simp [CArg.inputsReady, get, CArg.isValue]
+  | op o x y ihx ihy =>
+    have parts : ConstScoped n x ∧ ConstScoped n y := h
+    simp only [CArg.inputsReady, ihx parts.1, ihy parts.2, Bool.and_self]
+
+/-! ## The module's reports at a written argument -/
+
+private theorem written_reports {src : NameScope} {errors : List Staged}
+    (coverage : ConstCoverage src errors) (facts : ConstApplicationFacts src)
+    {slot : ConstSlot} {a : CArg} {ty : Ty} (written : WrittenConst src slot ty)
+    (elaborated : elabConst slot.source slot.point slot.sites.argument slot.value = .ok a) :
+    slot ∈ src.d.constSlots src ∧ WrittenReports slot ty errors := by
+  obtain ⟨pt, s, dom, q, items, app, _⟩ := written.2
+  obtain ⟨agree, inputs, ⟨xs, expanded⟩, _⟩ :=
+    facts slot a elaborated (.inr ⟨ty, written⟩) pt s dom q items app
+  have trace := (coverage.2.2 _ _ _ _ _ _ _ app).2.2 inputs xs expanded
+  have typed := trace.2.2 agree slot ty rfl rfl
+  exact ⟨(typed.1.mpr written).1, typed.2 written⟩
+
+/-- No report: each name has the receiver's type, and a closed argument
+has no fault. -/
+private theorem reports_clean {slot : ConstSlot} {ty : Ty} (h : WrittenReports slot ty []) :
+    (∀ s, CTerm.name s ∈ slot.value.left :: (slot.value.op.map (·.2.2)).toList →
+      ∀ tt, ctermTy slot.source slot.point slot.sites.argument (.name s) = some tt → tt = ty) ∧
+    ∀ arg fault, elabConst slot.source slot.point slot.sites.argument slot.value = .ok arg →
+      arg.closed = true →
+      evalConstArg (some ty) (constNameInt slot.source slot.point slot.sites.argument) arg ≠
+        some (.error fault) := by
+  dsimp only [WrittenReports] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  rename_i hm
+  refine ⟨fun s mem tt typed => ?_, fun arg fault elaborated closed failed => ?_⟩
+  · have quiet := List.findSome?_eq_none_iff.mp hm _ mem
+    by_cases ht : (tt == ty) = true
+    · exact ConstTyping.sameType tt ty ht
+    · simp [typed, ht] at quiet
+  · cases h arg fault elaborated closed failed
+
+/-! ## Written evaluation -/
+
+theorem writtenEvaluation_of (sources : ConstApplicationSources) (names : ConstNameValues)
+    {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u) (inputs : ExternalResults pr l3 p) :
+    WrittenEvaluation pr l3 p := by
+  intro m hm f d hd
+  dsimp only
+  intro ρ hlen lits quiet src σ ctx slot ty use
+  have applications := sources pr l3 sel p u passed
+  have original := moduleReportSources pr l3 sel p u passed
+  obtain ⟨srcHome, srcListed, srcEq⟩ := context_record hm hd ctx
+  obtain ⟨facts, cover⟩ := context_coverage applications hm hd ctx
+  rw [(original src.m srcHome).2.staged] at cover
+  -- The argument elaborates in its own source, a declaration of the unit.
+  have use' : WrittenConst (NameScope.of pr l3 p src.m src.f src.d) slot ty := by
+    rw [← srcEq]
+    exact use
+  obtain ⟨⟨a, elaborated, bounded⟩, home, homeUnit, file, decl, homeDecl, sourceEq⟩ :=
+    Scope.writtenConst_of lookupByRoleOnly lookupUnique constArgumentSources inventorySources
+      moduleReportSources passed srcHome srcListed slot ty use'
+  have bounded' : ConstScoped (Scope.ncOf src) a := by
+    rw [srcEq]
+    exact bounded
+  -- The module checked the argument with its receiver.
+  obtain ⟨member, reports⟩ := written_reports cover facts use elaborated
+  obtain ⟨typedNames, closedClean⟩ := reports_clean reports
+  -- The receiver is an integer type.
+  have intRecv : integerReceivers src = true := by
+    obtain ⟨own, groups⟩ := inputs.receivers hm hd
+    rcases ctx with ⟨srcIs, _⟩ | ⟨gi, g, r, index, kind, group, _⟩
+    · rw [srcIs]
+      exact own
+    · exact groups g (List.mem_of_getElem? index) kind r src group
+  have hint : ty.intRange?.isSome = true := by
+    unfold integerReceivers at intRecv
+    have recv := List.all_eq_true.mp intRecv slot member
+    simpa [use.1] using recv
+  obtain ⟨⟨bits, signed⟩, range⟩ := Option.isSome_iff_exists.mp hint
+  -- Each name of the argument has a value.
+  have valued : ∀ s, CTerm.name s ∈ slot.value.left :: (slot.value.op.map (·.2.2)).toList →
+      (∃ tg cls, lookup slot.source (constNameUse s slot.point slot.sites.argument) =
+        .ok (.target tg cls)) →
+      ∃ v, constNameInt slot.source slot.point slot.sites.argument s = some v := by
+    rintro s mem ⟨tg, cls, found⟩
+    have typed := typedNames s mem
+    rw [sourceEq] at found typed ⊢
+    exact names pr l3 sel p u passed home homeUnit file decl homeDecl s slot.point
+      slot.sites.argument tg cls ty found hint typed
+  -- Every parameter of the source has a literal value.
+  have sigma : ∀ k, k < Scope.ncOf src → ∃ v, σ[k]? = some (.lit v) := by
+    rcases ctx with ⟨srcIs, sigmaIs⟩ | ⟨gi, g, r, index, kind, group, sigmaIs⟩
+    · intro k hk
+      rw [srcIs] at hk
+      have bound : k < ρ.length := by
+        rw [hlen]
+        exact hk
+      obtain ⟨v, eq⟩ := lits _ (List.getElem_mem bound)
+      refine ⟨v, ?_⟩
+      rw [sigmaIs, List.getElem?_eq_getElem bound, eq]
+    · intro k hk
+      have hg := List.mem_of_getElem? index
+      have count := Scope.introducedConstCount moduleReportSources passed hm hd hg group
+      have binders : constBinders [g] = g.binders.filter (!Modules.isTypeId ·) := by
+        simp [constBinders, kind]
+      rw [count, ← binders] at hk
+      obtain ⟨b, hb⟩ : ∃ b, (constBinders [g])[k]? = some b :=
+        ⟨_, List.getElem?_eq_getElem hk⟩
+      have inG : b ∈ constBinders (NameScope.of pr l3 p m f d).d.header.generics := by
+        have mem := List.mem_of_getElem? hb
+        unfold constBinders at mem ⊢
+        obtain ⟨g', hg', inner⟩ := List.mem_flatMap.mp mem
+        rw [List.mem_singleton.mp hg'] at inner
+        exact List.mem_flatMap.mpr ⟨g, hg, inner⟩
+      have idx : constParamIndex (NameScope.of pr l3 p m f d).d b < ρ.length := by
+        rw [hlen]
+        exact Scope.indexBound inG
+      obtain ⟨v, eq⟩ := lits _ (List.getElem_mem idx)
+      refine ⟨v, ?_⟩
+      rw [sigmaIs, constants_forwards _ gi g kind, List.map_map, List.getElem?_map, hb]
+      show some (CArg.subst ρ (CArg.param (constParamIndex (NameScope.of pr l3 p m f d).d b))) =
+        some (CArg.lit v)
+      rw [CArg.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem idx, eq]
+      try rfl
+  -- The substituted argument is a literal or a fault.
+  have shape : Shape (constNameInt slot.source slot.point slot.sites.argument) (a.subst σ) := by
+    rcases elabConst_shape elaborated with ⟨left, _⟩ | ⟨o, mode, r, x, y, op, left, right, rfl⟩
+    · refine single_shape (term_shape left bounded' sigma fun s eq found => ?_)
+      exact valued s (by rw [← eq]; exact List.mem_cons.mpr (.inl rfl)) found
+    · have parts : ConstScoped (Scope.ncOf src) x ∧ ConstScoped (Scope.ncOf src) y := bounded'
+      refine op_shape (term_shape left parts.1 sigma fun s eq found => ?_)
+        (term_shape right parts.2 sigma fun s eq found => ?_)
+      · exact valued s (by rw [← eq]; exact List.mem_cons.mpr (.inl rfl)) found
+      · exact valued s (by rw [op, ← eq]; simp) found
+  -- No check reports a fault.
+  have clean : ∀ e, evalConstArg (some ty) (constNameInt slot.source slot.point slot.sites.argument)
+      (a.subst σ) ≠ some (.error e) := by
+    intro e failed
+    cases closed : a.closed
+    · have ready : ConstInputs σ a := (inputsReady_iff σ a).mp (ready_of_scoped sigma bounded')
+      have fails : Fails σ slot ty (condRej "CONST-1" 4
+          (slot.sites.instanceSite.getD slot.sites.argument) (slot.value.spelling :: e.payload)) :=
+        ⟨a, e, elaborated, closed, ready, failed, rfl⟩
+      have question := (local_failure cover facts σ _).mpr ⟨slot, ty, use, fails⟩
+      have bad := (constQuestions_mem (NameScope.of pr l3 p m f d) ρ _).mpr ⟨src, σ, ctx, question⟩
+      rw [quiet] at bad
+      cases bad
+    · have same : evalConstArg (some ty) (constNameInt slot.source slot.point slot.sites.argument)
+          (a.subst σ) =
+          evalConstArg (some ty) (constNameInt slot.source slot.point slot.sites.argument) a := by
+        simp only [evalConstArg, value_subst_closed _ σ a closed]
+      exact closedClean a e elaborated closed (by rw [← same]; exact failed)
+  obtain ⟨n, lit, eval, fits⟩ := evaluates range shape clean
+  exact ⟨a, n, bits, signed, elaborated, lit, eval, range, fits⟩
+
+end L3
+open L3
+
+/-- #1318. Written const arguments evaluate at literal instances, given the
+application facts of #1379 and the values of named consts (#1551). -/
+theorem writtenConstsEvaluate_of (sources : ConstApplicationSources) (names : ConstNameValues) :
+    WrittenConstsEvaluate := by
+  intro pr l3 sel p u passed inputs
+  exact writtenEvaluation_of sources names passed inputs
+
+example (instances : RootInstanceChecks) (sources : ConstApplicationSources)
+    (names : ConstNameValues) (arguments : RootArgumentsLiteral) (values : RootValuesConcrete)
+    (fields : RootFieldsConcrete) (cycles : RootCycleTransfer) : SuccessfulRootsHold :=
+  successfulRootsHold_of_parts instances (writtenConstsEvaluate_of sources names) arguments values
+    fields cycles
+
+example (sources : ConstApplicationSources) (names : ConstNameValues)
+    (verdicts : ModuleVerdictSources) (once : InventoryConditionsGiveOnce) : EntryConstChecks :=
+  entryConstChecks_of sources verdicts once (writtenConstsEvaluate_of sources names)
+
+end Kernel

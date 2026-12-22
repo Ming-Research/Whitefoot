@@ -1,0 +1,51 @@
+fn i8_least() -> x: i8 pure {
+  return -128_i8;
+}
+
+fn i8_greatest() -> x: i8 pure {
+  return 127_i8;
+}
+
+fn u8_greatest() -> x: u8 pure {
+  return 255_u8;
+}
+
+fn i16_least() -> x: i16 pure {
+  return -32768_i16;
+}
+
+fn i16_greatest() -> x: i16 pure {
+  return 32767_i16;
+}
+
+fn u16_greatest() -> x: u16 pure {
+  return 65535_u16;
+}
+
+fn i32_least() -> x: i32 pure {
+  return -2147483648_i32;
+}
+
+fn u32_greatest() -> x: u32 pure {
+  return 4294967295_u32;
+}
+
+fn i64_least() -> x: i64 pure {
+  return -9223372036854775808_i64;
+}
+
+fn i64_greatest() -> x: i64 pure {
+  return 9223372036854775807_i64;
+}
+
+fn u64_greatest() -> x: u64 pure {
+  return 18446744073709551615_u64;
+}
+
+fn u64_zero() -> x: u64 pure {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

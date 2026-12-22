@@ -1,0 +1,19 @@
+fn bounded(n: u64) -> r: u64 pure contract {
+  ensures r <= 5_u64;
+} {
+  if n <= 5_u64 {
+    return n;
+  }
+  return 5_u64;
+}
+
+fn forward(n: u64) -> r: u64 pure contract {
+  ensures r <= 5_u64;
+} {
+  doc "The value returned is the call's result, which carries the callee's postcondition.";
+  return bounded(n: n);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

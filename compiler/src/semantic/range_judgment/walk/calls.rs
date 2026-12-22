@@ -1,6 +1,28 @@
 //! Call effects, entry-version frames and selected exit obligations [RANGE-2, RANGE-3].
 use super::*;
 
+/// A framed clause has already captured its arguments' values, read
+/// provenance and storage versions. Only publication awaits delivery.
+pub(super) struct Clause {
+    id: FactId,
+    route: Option<(Location, u32)>,
+}
+
+impl Clause {
+    pub(super) fn publish(self, state: &mut State) {
+        match self.route {
+            None => state.facts.push(self.id),
+            Some((at, tag)) => state.routed.push((at, tag, self.id, Vec::new())),
+        }
+    }
+}
+
+pub(super) enum Publication<'a> {
+    Continuation,
+    Join(&'a mut Vec<Clause>),
+    Discard,
+}
+
 impl Walker<'_> {
     /// [RANGE-2] Snapshot only entry-rooted places, before any effect. The
     /// stored views include descriptor generations and resolved alias paths.
@@ -30,20 +52,30 @@ impl Walker<'_> {
             .collect()
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn call(
         &mut self,
         state: &mut State,
-        function: crate::semantic::model::FunctionId,
-        call: &NodePath,
-        arguments: &[CheckedExpression],
-        result: CheckedType,
-        formal: Option<&crate::semantic::model::CheckedEffects>,
-        contract: Option<&crate::semantic::model::CheckedCallContract>,
+        expression: &CheckedExpression,
+        publication: Publication<'_>,
     ) -> Value {
+        let CheckedExpression::UserCall {
+            function,
+            call,
+            arguments,
+            result,
+            formal_effects,
+            formal_contract,
+            ..
+        } = expression
+        else {
+            unreachable!("only user calls have a call boundary");
+        };
+        let (function, result) = (*function, *result);
+        let formal = formal_effects.as_deref();
+        let contract = formal_contract.as_deref();
         let mut values = Vec::with_capacity(arguments.len());
         let mut argument_reads = Vec::with_capacity(arguments.len());
-        for argument in arguments {
+        for argument in arguments.iter() {
             values.push(self.stored_value(state, argument));
             argument_reads.push(self.last_reads.clone());
         }
@@ -162,11 +194,30 @@ impl Walker<'_> {
             if written || reads.iter().any(|path| path.root == parameter.declaration) {
                 self.unplaced_view(&view, written, call, state);
             }
-            for path in writes
+            let rows = writes
                 .iter()
-                .filter(|path| path.root == parameter.declaration)
-            {
-                targets.push(self.call_write(state, callee, &values, position, &path.steps));
+                .filter(|path| path.root == parameter.declaration);
+            let View::Either(members) = view else {
+                for path in rows {
+                    targets.push(self.call_write(state, callee, &values, position, &path.steps));
+                }
+                continue;
+            };
+            // [EFF-5, REF-1] An argument that names several places has the
+            // row's writes substituted at each of them.
+            let rows: Vec<_> = rows.collect();
+            for member in members {
+                let mut member_values = values.clone();
+                member_values[position] = Value::Ref(member);
+                for path in &rows {
+                    targets.push(self.call_write(
+                        state,
+                        callee,
+                        &member_values,
+                        position,
+                        &path.steps,
+                    ));
+                }
             }
         }
         for target in targets {
@@ -178,22 +229,24 @@ impl Walker<'_> {
             CheckedType::Unit | CheckedType::Float(_) => Value::Unknown,
             _ => Value::Owned(Location::root(Origin::CallResult(self.world.new_origin()))),
         });
-        self.assume_postconditions(
-            state,
-            callee,
-            &values,
-            &argument_reads,
-            &value,
-            &entry_frames,
-        );
+        if !matches!(publication, Publication::Discard) {
+            self.frame_postconditions(
+                state,
+                callee,
+                &values,
+                &argument_reads,
+                &value,
+                &entry_frames,
+                publication,
+            );
+        }
         value
     }
 
-    /// [RANGE-2] a callee's postconditions after a call: each parameter
-    /// denotes its argument, a reference's storage as the call left it, and
-    /// the result the call's result; a routed one holds in the arm of a
-    /// `match` on the result that takes its variant.
-    pub(super) fn assume_postconditions(
+    /// [RANGE-2, CALL-6] Resolve places once, before the caller can rebind
+    /// an actual. A routed clause still needs its variant after delivery.
+    #[allow(clippy::too_many_arguments)]
+    fn frame_postconditions(
         &mut self,
         state: &mut State,
         callee: &CheckedFunction,
@@ -201,6 +254,7 @@ impl Walker<'_> {
         argument_reads: &[Vec<facts::ReadProvenance>],
         result: &Value,
         entry_frames: &[BTreeMap<CheckedRangePlace, PlaceView>],
+        mut publication: Publication<'_>,
     ) {
         let parameters: Vec<BindingId> = callee
             .parameters
@@ -245,9 +299,11 @@ impl Walker<'_> {
             });
             frame.places.extend(entry_frame.clone());
             let id = self.add_fact(post.clause.clone(), frame);
-            match routed {
-                None => state.facts.push(id),
-                Some((at, tag)) => state.routed.push((at, tag, id, Vec::new())),
+            let clause = Clause { id, route: routed };
+            match &mut publication {
+                Publication::Continuation => clause.publish(state),
+                Publication::Join(clauses) => clauses.push(clause),
+                Publication::Discard => unreachable!("discarded spawns frame no clauses"),
             }
         }
     }

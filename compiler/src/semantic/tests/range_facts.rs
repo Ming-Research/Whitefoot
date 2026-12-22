@@ -2423,10 +2423,8 @@ fn variant_relations_reach_their_verdicts() {
             None,
         ),
         (
-            include_bytes!(
-                "../../../../tests/conformance/cases/range1-pos-variant-own-binding.wf"
-            )
-            .as_slice(),
+            include_bytes!("../../../../tests/conformance/cases/range1-pos-variant-own-binding.wf")
+                .as_slice(),
             None,
         ),
         (
@@ -3362,4 +3360,163 @@ fn unchanged_refusals_name_the_written_relation() {
         ));
         super::assert_rule_at(&source, SemanticRule::Range1, offending);
     }
+}
+
+/// The rule that rejects a function which runs `setup`, reads the count at
+/// `read`, runs `written`, and reads the count again before
+/// `251_u8 + last`; `None` where the program is accepted. The first read is
+/// at most 4 where the sum is made, and the last one is only where `written`
+/// leaves the count alone [RANGE-2, OP-2].
+fn reread_count_verdict(setup: &str, read: &str, written: &str) -> Option<SemanticRule> {
+    let source = format!(
+        "struct Inner {{
+  count: u8;
+}}
+
+struct Outer {{
+  inner: Inner;
+}}
+
+struct Top {{
+  outer: Outer;
+}}
+
+enum Held {{
+  Full(inner: Inner);
+  Empty();
+}}
+
+struct Shelf {{
+  kept: Held;
+}}
+
+fn bump(marks: &[u64], n: u8, x: u8) -> result: u8 pure contract {{
+  requires forall small(k in 0_u64..marks^.len): marks^[k] < 8_u64;
+}} {{
+  let first = Inner(count: n);
+{setup}  let seen = {read};
+  if seen <= 4_u8 {{
+{written}    let last = {read};
+    let sum = 251_u8 + last;
+    return sum;
+  }}
+  return 0_u8;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+    );
+    with_semantics(source.as_bytes(), |outcome| match outcome {
+        SemanticOutcome::Complete(_) => None,
+        SemanticOutcome::SourceIssue { issue, .. } => Some(issue.rule()),
+        other => panic!("neither accepted nor rejected: {other:?}"),
+    })
+}
+
+/// [`reread_count_verdict`] of `s.inner` replaced `by_name` times and then
+/// `by_reference` times through a reference `r` to it.
+fn replaced_field_verdict(
+    (by_name, by_reference): (usize, usize),
+    read: &str,
+    written: &str,
+) -> Option<SemanticRule> {
+    let named = "  set s.inner = Inner(count: n);\n".repeat(by_name);
+    let referenced = "  set r^ = Inner(count: n);\n".repeat(by_reference);
+    let setup = format!("  let s = Outer(inner: first);\n{named}  let r = &s.inner;\n{referenced}");
+    reread_count_verdict(&setup, read, written)
+}
+
+/// How often the field is replaced by name and then through the reference.
+const REPLACED: [(usize, usize); 3] = [(1, 1), (64, 0), (70, 80)];
+
+/// [RANGE-2, REF-2] A field is one storage however often its value was
+/// replaced: a write of it, by name or through a reference, is seen by the
+/// next read of it by either.
+#[test]
+fn a_field_replaced_many_times_forgets_its_written_value() {
+    let (name, reference) = ("s.inner.count", "r^.count");
+    let verdicts = [(name, name), (name, reference), (reference, name)].map(|(read, written)| {
+        let write = format!("    set {written} = x;\n");
+        REPLACED.map(|times| replaced_field_verdict(times, read, &write))
+    });
+    assert_eq!(verdicts, [[Some(SemanticRule::Op2); 3]; 3]);
+}
+
+#[test]
+fn a_field_replaced_many_times_keeps_its_unwritten_value() {
+    for read in ["s.inner.count", "r^.count"] {
+        let verdicts = REPLACED.map(|times| replaced_field_verdict(times, read, ""));
+        assert_eq!(verdicts, [None; 3], "read as {read}");
+    }
+}
+
+/// [RANGE-2, REF-1] The walk also names replaced storage from a copy of the
+/// value around it, from a match binder's payload, and from a reference to
+/// one of two storages; each still reaches the storage the read names.
+/// The payload is matched anew every three replacements: replaced through one
+/// binder alone, it did not show the fault of a bounded resolution.
+#[test]
+fn storage_replaced_many_times_is_reached_by_copy_match_and_joined_reference() {
+    let copied = format!(
+        "  let middle = Outer(inner: first);\n  let t = Top(outer: middle);\n{}",
+        "  set t.outer = t.outer;\n  set t.outer.inner = t.outer.inner;\n".repeat(70)
+    );
+    let find = "  match s.kept {
+    Full(inner: found) => {
+      set q = found;
+    }
+    Empty() => {
+    }
+  }
+";
+    let through_binder = |statements: &str| {
+        format!(
+            "  match r^ {{
+    Full(inner: p) => {{
+{statements}    }}
+    Empty() => {{
+    }}
+  }}
+"
+        )
+    };
+    let matched = format!(
+        "  let full = Held::Full(inner: first);\n  let s = Shelf(kept: full);\n  let r = &s.kept;\n{}  let q = Inner(count: n);\n{find}",
+        through_binder(&"      set p^ = Inner(count: n);\n".repeat(3)).repeat(70)
+    );
+    let matched_write = through_binder("      set p^.count = x;\n") + find;
+    let joined = format!(
+        "  let s = Outer(inner: first);
+  let z = Outer(inner: first);
+  let r = if n < 10_u8 {{
+    give &s.inner;
+  }} else {{
+    give &z.inner;
+  }}
+{}",
+        "  set s.inner = Inner(count: n);\n".repeat(70)
+    );
+    let verdicts = [
+        (
+            &copied,
+            "t.outer.inner.count",
+            "    set t.outer.inner.count = x;\n",
+        ),
+        (&matched, "q.count", &nested(&matched_write)),
+        (&joined, "s.inner.count", "    set r^.count = x;\n"),
+    ]
+    .map(|(setup, read, written)| {
+        [written, ""].map(|written| reread_count_verdict(setup, read, written))
+    });
+    assert_eq!(verdicts, [[Some(SemanticRule::Op2), None]; 3]);
+}
+
+/// `statements` one block deeper.
+fn nested(statements: &str) -> String {
+    statements
+        .lines()
+        .map(|line| format!("  {line}\n"))
+        .collect()
 }

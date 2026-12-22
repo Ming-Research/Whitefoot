@@ -1,0 +1,268 @@
+/-!
+# Values (EXEC-1)
+
+The machine holds concrete values only, and no fact or proof. A value is a
+tree: a scalar, a handle naming an object, or an aggregate node whose parts
+it owns, each part holding a value or no value. No constructor holds a
+reference or an address, so no aggregate holds a reference, a value moves by
+copying its tree, and nothing a step computes can depend on where a value is
+stored.
+
+The library's declarations live in the namespace `Kernel`, apart from the
+older model's `Whitefoot`, so that one module may import both.
+-/
+
+namespace Kernel
+
+/-- A strand's identity: the root context is `[]`, and the `k`-th strand a
+strand `s` starts is `s ++ [k]`. The identity names where a strand comes from,
+not when it started, so two interleavings of one program name its strands
+alike [WAIT-2]. -/
+abbrev StrandId := List Nat
+
+/-- An object's identity: the strand whose step created it and how many
+objects that strand created before it, so each creation gives an identity no
+other object has, whatever the interleaving [EXEC-2]. -/
+abbrev ObjId := StrandId × Nat
+
+/-- An activation's identity: the strand it executes in and how many
+activations that strand began before it, so each activation of a function has
+new storage for its bindings [EXEC-2]. -/
+abbrev ActId := StrandId × Nat
+
+/-- A path from a root: the index of the part taken at each level. -/
+abbrev Path := List Nat
+
+mutual
+-- spec EXEC-1 8839b646d2b318e4
+-- spec EXEC-1 095cbe38de2d13e3
+-- spec EXEC-1 91f0720c26467680
+-- spec STOR-8 bd2ff8b943a038a2
+-- spec STOR-8 67373b1a5b52bb89
+/-- A value: the result of one evaluation, which never changes; a step that
+changes a place puts a new value there. An integer carries its width and
+signedness (the types are chapter 6's); `agg` is an aggregate node with its
+tag, a struct's 0 or an enum's variant, and `heap` when it is an allocation
+of the one heap, which the trusted base provides: no value names a store, an
+allocator or an address, so where an allocation lies is not observable. There
+is no reference constructor, so an aggregate holds no reference [TYPE-8].
+Two values are equal exactly when their trees are, Lean's equality of
+`Owned`: no constructor holds a storage identity, so equality compares
+contents only. A row is a function of the values its accesses give (`Row` in
+`Step.lean`), so equal operands give equal results. -/
+inductive Owned where
+  | int (bits : Nat) (signed : Bool) (value : Int)
+  /-- A float of the format of `width` bits, 32 or 64, holding its IEEE 754
+  encoding: every NaN payload and both zeros are distinct values. -/
+  | float (width : Nat) (bits : Nat)
+  | unit
+  | handle (o : ObjId)
+  | agg (heap : Bool) (tag : Nat) (parts : Parts)
+
+/-- The parts of an aggregate in order, each holding a value (`full`) or no
+value (`vacant`). -/
+inductive Parts where
+  | nil
+  | vacant (rest : Parts)
+  | full (v : Owned) (rest : Parts)
+end
+
+mutual
+/-- Whether two values are the same tree, decided part by part. The deriving
+handler gives no `DecidableEq` for a mutual pair, so the decision is written
+out. The operation table uses `eqValue` on operands of an equality type. -/
+def Owned.decEq : (a b : Owned) → Decidable (a = b)
+  | .int k s v, .int k' s' v' =>
+    if h : k = k' ∧ s = s' ∧ v = v' then
+      isTrue (by obtain ⟨rfl, rfl, rfl⟩ := h; rfl)
+    else isFalse (by intro e; cases e; exact h ⟨rfl, rfl, rfl⟩)
+  | .float w x, .float w' x' =>
+    if h : w = w' ∧ x = x' then
+      isTrue (by obtain ⟨rfl, rfl⟩ := h; rfl)
+    else isFalse (by intro e; cases e; exact h ⟨rfl, rfl⟩)
+  | .unit, .unit => isTrue rfl
+  | .handle o, .handle o' =>
+    if h : o = o' then isTrue (by rw [h]) else isFalse (by intro e; cases e; exact h rfl)
+  | .agg x t ps, .agg x' t' ps' =>
+    match Parts.decEq ps ps' with
+    | isTrue hp =>
+      if h : x = x' ∧ t = t' then
+        isTrue (by obtain ⟨rfl, rfl⟩ := h; rw [hp])
+      else isFalse (by intro e; cases e; exact h ⟨rfl, rfl⟩)
+    | isFalse hp => isFalse (by intro e; cases e; exact hp rfl)
+  | .int .., .float .. | .int .., .unit | .int .., .handle _ | .int .., .agg ..
+  | .float .., .int .. | .float .., .unit | .float .., .handle _ | .float .., .agg ..
+  | .unit, .int .. | .unit, .float .. | .unit, .handle _ | .unit, .agg ..
+  | .handle _, .int .. | .handle _, .float .. | .handle _, .unit | .handle _, .agg ..
+  | .agg .., .int .. | .agg .., .float .. | .agg .., .unit | .agg .., .handle _ =>
+    isFalse (by intro e; cases e)
+
+/-- Whether two sequences of parts are the same, part by part. -/
+def Parts.decEq : (a b : Parts) → Decidable (a = b)
+  | .nil, .nil => isTrue rfl
+  | .vacant r, .vacant r' =>
+    match Parts.decEq r r' with
+    | isTrue h => isTrue (by rw [h])
+    | isFalse h => isFalse (by intro e; cases e; exact h rfl)
+  | .full v r, .full v' r' =>
+    match Owned.decEq v v', Parts.decEq r r' with
+    | isTrue h₁, isTrue h₂ => isTrue (by rw [h₁, h₂])
+    | isFalse h₁, _ => isFalse (by intro e; cases e; exact h₁ rfl)
+    | _, isFalse h₂ => isFalse (by intro e; cases e; exact h₂ rfl)
+  | .nil, .vacant _ | .nil, .full .. | .vacant _, .nil | .vacant _, .full ..
+  | .full .., .nil | .full .., .vacant _ =>
+    isFalse (by intro e; cases e)
+end
+
+instance : DecidableEq Owned := Owned.decEq
+instance : DecidableEq Parts := Parts.decEq
+
+namespace Parts
+
+/-- Part `i`: `none` when there is no such part, `some none` when it holds
+no value. -/
+def get? : Parts → Nat → Option (Option Owned)
+  | .nil, _ => none
+  | .vacant _, 0 => some none
+  | .full v _, 0 => some (some v)
+  | .vacant r, n + 1 => get? r n
+  | .full _ r, n + 1 => get? r n
+
+/-- The parts with part `i` holding `w`, or `none` when there is no part `i`. -/
+def set? : Parts → Nat → Option Owned → Option Parts
+  | .nil, _, _ => none
+  | .vacant r, 0, none => some (.vacant r)
+  | .vacant r, 0, some v => some (.full v r)
+  | .full _ r, 0, none => some (.vacant r)
+  | .full _ r, 0, some v => some (.full v r)
+  | .vacant r, n + 1, w => (set? r n w).map Parts.vacant
+  | .full v r, n + 1, w => (set? r n w).map (Parts.full v)
+
+/-- The number of parts. -/
+def length : Parts → Nat
+  | .nil => 0
+  | .vacant r => length r + 1
+  | .full _ r => length r + 1
+
+/-- Parts from a list. -/
+def ofList : List (Option Owned) → Parts
+  | [] => .nil
+  | none :: r => .vacant (ofList r)
+  | some v :: r => .full v (ofList r)
+
+/-- The parts as a list, the inverse of `ofList`. -/
+def toList : Parts → List (Option Owned)
+  | .nil => []
+  | .vacant r => none :: toList r
+  | .full v r => some v :: toList r
+
+end Parts
+
+-- spec WIN-1 a625e3ddc04d3723
+/-- The model's layout of a storage value: `len` is a runtime number stored
+as the value's part 0, beside `cap` and `head`, and the slots are its part 3
+[WIN-1]. Only the operations of the operation table change these words
+[OP-10, OP-13], which part L5 models. -/
+def Layout.len : Nat := 0
+
+/-- The stored capacity: a window's `cap`, or `len` for a type with no window. -/
+def Layout.cap : Nat := 1
+
+/-- The stored `head`, zero for a type whose row gives no `head` [WIN-1]. -/
+def Layout.head : Nat := 2
+
+/-- The part that holds the slots, one part per slot. -/
+def Layout.slots : Nat := 3
+
+/-- Path of a physical slot in machine storage. -/
+def Layout.slotPath (i : Nat) : Path := [Layout.slots, i]
+
+/-- A `u64` holding n. -/
+def u64V (n : Nat) : Owned := .int 64 false n
+
+/-- A full array stores all its elements in order, starting at slot zero. -/
+def Owned.arrayParts (n : Nat) (ps : Parts) : Owned :=
+  .agg false 0 (.full (u64V n) (.full (u64V n) (.full (u64V 0) (.full (.agg false 0 ps) .nil))))
+
+def Owned.fullArray (vs : List Owned) : Owned :=
+  .arrayParts vs.length (Parts.ofList (vs.map some))
+
+/-- The slot aggregate of a machine array, including the empty array. -/
+def Owned.arraySlots : Owned → Option Parts
+  | .agg false 0 (.full len (.full cap (.full head (.full (.agg false 0 ps) .nil)))) =>
+    let n := u64V ps.length
+    if len == n && cap == n && head == u64V 0 then some ps else none
+  | _ => none
+
+namespace Owned
+
+/-- The value `false` or `true` of the prelude's `Bool`, a variant with no
+part. -/
+def bool (b : Bool) : Owned := Owned.agg false (if b then 1 else 0) .nil
+
+/-- Whether the value is `true` of the prelude's `Bool`. -/
+def isTrue : Owned → Bool
+  | .agg false 1 .nil => true
+  | _ => false
+
+/-- The value at a path under this value. -/
+def at? : Owned → Path → Option Owned
+  | v, [] => some v
+  | .agg _ _ ps, i :: rest =>
+    match ps.get? i with
+    | some (some w) => at? w rest
+    | _ => none
+  | _, _ :: _ => none
+
+/-- The value with the place at a nonempty path holding `w`, or `none` when
+the path names no part. It recurses structurally on the path, so the kernel
+reduces it, as a proof about a run that writes a part of a value needs. -/
+def setAt : Owned → Path → Option Owned → Option Owned
+  | .agg h t ps, i :: rest, w =>
+    if rest.isEmpty then (ps.set? i w).map (Owned.agg h t)
+    else
+      match ps.get? i with
+      | some (some c) =>
+        match setAt c rest w with
+        | some c' => (ps.set? i (some c')).map (Owned.agg h t)
+        | none => none
+      | _ => none
+  | _, _, _ => none
+termination_by structural _ path _ => path
+
+end Owned
+
+mutual
+/-- The objects whose handles a value is or holds, in the order of a walk
+that visits a node before its parts and parts in order. -/
+def Owned.handles : Owned → List ObjId
+  | .handle o => [o]
+  | .agg _ _ ps => Parts.handles ps
+  | _ => []
+
+/-- The handles held by parts, in order. -/
+def Parts.handles : Parts → List ObjId
+  | .nil => []
+  | .vacant r => Parts.handles r
+  | .full v r => Owned.handles v ++ Parts.handles r
+end
+
+mutual
+/-- The number of allocations of the heap a value owns. -/
+def Owned.allocations : Owned → Nat
+  | .agg heap _ ps => (if heap then 1 else 0) + Parts.allocations ps
+  | _ => 0
+
+/-- The allocations parts own. -/
+def Parts.allocations : Parts → Nat
+  | .nil => 0
+  | .vacant r => Parts.allocations r
+  | .full v r => Owned.allocations v + Parts.allocations r
+end
+
+/-- Whether releasing a value does work beyond consuming its place: it owns
+an allocation or is or holds a handle. -/
+def Owned.releaseWork (v : Owned) : Bool :=
+  !v.handles.isEmpty || v.allocations != 0
+
+end Kernel

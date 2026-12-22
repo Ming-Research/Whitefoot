@@ -143,6 +143,52 @@ fn split_table_read_fold_runs_repeatedly() {
     std::fs::remove_dir_all(&directory).expect("remove the test directory");
 }
 
+/// [SHARE-2] a split loop's chunks take the entries reference the loop reads
+/// through as one captured value, and each reads the entry its iteration
+/// names, whether the entries were selected to be read or taken by a header.
+#[test]
+fn split_loop_chunks_read_through_a_captured_entries_reference() {
+    let source = super::shared_maps::two_entries_program(
+        r#"fn weigh(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  let sum = 0_u64;
+  if 1_u64 < entries^.len {
+    for (i in 0_u64..2000000_u64) {
+      let at = i % 2_u64;
+      let scale = at + 1_u64;
+      let v = 0_u64;
+      match entries^[at] {
+        Some(value: byte) => {
+          let wide = cvt::<u8, u64>(byte^);
+          set v = wide *wrap scale;
+        }
+        None() => {
+        }
+      }
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+"#,
+        "weigh(entries: ENTRIES)",
+        13_000_000,
+    );
+    let module = emit_with_overlap(source.as_bytes());
+    let chunk = function_body(&module, &synthesized(&module, "@wf__par_chunk_"));
+    let (signature, body) = chunk.split_once('\n').expect("a definition has a body");
+    assert!(
+        signature.contains("@wf__par_chunk_weigh.")
+            && signature.contains("{ ptr, i64, i64, ptr }"),
+        "the chunk captures the reference: {signature}"
+    );
+    assert!(body.contains("@wf__table_entries_slot("), "{chunk}");
+    let directory = test_directory();
+    let (grants, output) = CountedProgram::link(&module, &directory).run(Some("4"));
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(grants > 0, "a worker must run a chunk: {output:?}");
+    std::fs::remove_dir_all(&directory).expect("remove the test directory");
+}
+
 #[test]
 fn split_table_read_fold_with_overlapping_writes_stays_sequential() {
     let source = std::str::from_utf8(TABLE_READ_FOLD)
@@ -470,7 +516,7 @@ fn folded(salt: u64, rounds: u64, stride: u64) -> result: u64 pure {
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &entry_factory, directory: move unused_cwd_write);
   std::fs::close_directory(factory: &entry_factory, directory: move unused_cwd);
@@ -539,7 +585,7 @@ fn mapped() -> result: Box<Array<u8>> pure {
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &entry_factory, directory: move unused_cwd_write);
   std::fs::close_directory(factory: &entry_factory, directory: move unused_cwd);
@@ -670,7 +716,7 @@ fn mapped(count: u64) -> result: Box<Array<Aligned>> pure contract {
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &entry_factory, directory: move unused_cwd_write);
   std::fs::close_directory(factory: &entry_factory, directory: move unused_cwd);
@@ -832,6 +878,16 @@ fn a_permitted_loop_is_outlined_split_and_joined() {
     assert!(
         chunk.contains("icmp ult i64") && chunk.matches("phi ").count() > 0,
         "the chunk must be the counted loop itself:\n{chunk}"
+    );
+    assert_eq!(
+        chunk.matches("= add nuw i64").count(),
+        1,
+        "the chunk's hidden counted update is exact:\n{chunk}"
+    );
+    assert_eq!(
+        chunk.matches("= add i64").count(),
+        1,
+        "the source +wrap accumulation stays wrapping in the chunk:\n{chunk}"
     );
     let (_, chunk_body) = chunk.split_once('\n').expect("a definition has a body");
     assert!(
@@ -1145,11 +1201,11 @@ fn a_split_loop_carries_its_captures_and_a_second_combine() {
             .find(|function| function.synthesis() == Some(crate::IrSynthesis::Chunk))
             .expect("the fold has one chunk");
         assert!(
-            chunk
+            !chunk
                 .value_types()
                 .iter()
                 .any(|ty| matches!(ty, crate::IrType::Array { length: 512, .. })),
-            "the removed capture must leave aggregate type metadata for this regression"
+            "the removed capture leaves no value: numbering drops a value nothing defines"
         );
         let storage = crate::backend::storage::FunctionStoragePlan::build(program, chunk)
             .expect("the pruned chunk has valid storage");
@@ -2197,7 +2253,7 @@ fn admitted_combine_source() -> Vec<u8> {
     let width = 8 * ADMITTED_COMBINES.len();
     source.push_str(&format!(
         "\nfn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {{\n  \
-         let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: cwd_directory, stdout: out, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;\n  \
+         let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: cwd_directory, stdout: out, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;\n  \
          let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;\n  \
          std::fs::close_directory_write(factory: &factory, directory: move cwd_write);\n  \
          std::fs::close_directory(factory: &factory, directory: move cwd);\n  \

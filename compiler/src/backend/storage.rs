@@ -50,11 +50,14 @@ pub(super) fn is_stored_aggregate(program: &IrProgram, ty: IrType) -> Result<boo
         | IrType::Segments { .. }
         | IrType::KeySet
         | IrType::Entries { .. }
+        | IrType::EntriesReference { .. }
         | IrType::Window { capacity: None, .. }
         | IrType::Range { .. }
         | IrType::Run { .. }
         | IrType::RuntimeBoxPayload { .. }
         | IrType::Address(_) => false,
+        // An analysis-phase type has no storage representation.
+        IrType::Checked(_) => return Err(BackendFailure::InvalidIr),
     })
 }
 
@@ -1132,7 +1135,8 @@ impl FlowInstruction {
             IrInstruction::StoreSlice { .. }
             | IrInstruction::IndexedMark { .. }
             | IrInstruction::Store { .. }
-            | IrInstruction::Drops(_) => (None, None, None),
+            | IrInstruction::Drops(_)
+            | IrInstruction::Analysis(_) => (None, None, None),
         };
         Self {
             result,

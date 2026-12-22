@@ -8,6 +8,44 @@ use crate::{IrReleaseClass, IrShared, IrVariant, IrWindowShape};
 use super::union_enums::{is_memory_only, variant_field_gep};
 use super::{BackendFailure, IrNominalId, IrNominalKind, IrProgram, IrType};
 
+/// The types of one program and the run types among them whose release walk
+/// is emitted as a helper, collected once for the program an emitter emits.
+/// Both lists are in discovery order, which fixes the helpers' emission order.
+///
+/// The run types are every full array or run whose live elements derive
+/// release work. The complete type graph includes arbitrary nested arrays,
+/// runs and cycles; its deterministic inventory fixes helper identities
+/// without a depth cap.
+pub(super) struct CleanupPlan {
+    types: Vec<IrType>,
+    run_types: Vec<IrType>,
+}
+
+impl CleanupPlan {
+    /// Collects the inventory of `program`. A plan describes only the program
+    /// it was built from: an emission of another program, such as the same IR
+    /// after its nominals' storage changed, builds its own.
+    pub(super) fn new(program: &IrProgram) -> Result<Self, BackendFailure> {
+        let types = program_types(program)?;
+        let mut run_types = Vec::new();
+        for ty in types.iter().copied() {
+            if matches!(
+                ty,
+                IrType::Array { .. } | IrType::Window { .. } | IrType::Buffer { .. }
+            ) && type_requires_cleanup(program, ty)?
+            {
+                run_types.push(ty);
+            }
+        }
+        Ok(Self { types, run_types })
+    }
+
+    /// Every type reachable from the program, in [`program_types`] order.
+    pub(super) fn types(&self) -> &[IrType] {
+        &self.types
+    }
+}
+
 /// One release action per node type of the release graph [PROV-6].
 ///
 /// A type whose release graph has a cycle enters its own release action where
@@ -21,10 +59,11 @@ use super::{BackendFailure, IrNominalId, IrNominalKind, IrProgram, IrType};
 /// release path is a runtime trap the writer never wrote.
 pub(super) fn emit_resource_drop_helpers(
     program: &IrProgram,
+    cleanup: &CleanupPlan,
     target: TargetLayout,
 ) -> Result<Module, BackendFailure> {
     let mut module = Module::default();
-    for ty in program_types(program)? {
+    for ty in cleanup.types.iter().copied() {
         let IrType::Nominal(id) = ty else {
             continue;
         };
@@ -53,11 +92,19 @@ pub(super) fn emit_resource_drop_helpers(
         );
         signature.linkage = Linkage::Private;
         signature.references = output.references.clone();
-        emit_enum_cleanup_body(program, &mut output, id, variants, by_address, &parameter)?;
+        emit_enum_cleanup_body(
+            program,
+            cleanup,
+            &mut output,
+            id,
+            variants,
+            by_address,
+            &parameter,
+        )?;
         module.define(signature.define(output, "")?);
         module.text("\n");
     }
-    for ty in program_types(program)? {
+    for ty in cleanup.types.iter().copied() {
         let IrType::Nominal(id) = ty else {
             continue;
         };
@@ -66,20 +113,20 @@ pub(super) fn emit_resource_drop_helpers(
             IrNominalKind::Shared {
                 state,
                 shape: IrShared::Object,
-            } => emit_shared_drop_helper(program, &mut module, nominal, *state, false)?,
+            } => emit_shared_drop_helper(program, cleanup, &mut module, nominal, *state, false)?,
             IrNominalKind::Box {
                 referent,
                 release: IrReleaseClass::Frozen,
-            } => emit_shared_drop_helper(program, &mut module, nominal, *referent, true)?,
+            } => emit_shared_drop_helper(program, cleanup, &mut module, nominal, *referent, true)?,
             IrNominalKind::Shared {
                 shape: IrShared::Map { entry },
                 ..
-            } => emit_keyed_table_drop_helper(program, &mut module, nominal, *entry)?,
+            } => emit_keyed_table_drop_helper(program, cleanup, &mut module, nominal, *entry)?,
             _ => {}
         }
     }
-    for ty in cleanup_run_types(program)? {
-        emit_run_drop_helper(program, target, &mut module, ty)?;
+    for ty in cleanup.run_types.iter().copied() {
+        emit_run_drop_helper(program, cleanup, target, &mut module, ty)?;
     }
     Ok(module)
 }
@@ -89,6 +136,7 @@ pub(super) fn emit_resource_drop_helpers(
 /// and then frees the table.
 fn emit_keyed_table_drop_helper(
     program: &IrProgram,
+    cleanup: &CleanupPlan,
     module: &mut Module,
     nominal: &crate::IrNominal,
     entry: IrType,
@@ -109,6 +157,7 @@ fn emit_keyed_table_drop_helper(
         let mut temporary = 0_u32;
         emit_cleanup_jobs(
             program,
+            cleanup,
             &mut output,
             &mut temporary,
             vec![CleanupJob::Place {
@@ -134,6 +183,7 @@ fn emit_keyed_table_drop_helper(
 /// returns the object to the runtime.
 fn emit_shared_drop_helper(
     program: &IrProgram,
+    cleanup: &CleanupPlan,
     module: &mut Module,
     nominal: &crate::IrNominal,
     state: IrType,
@@ -175,6 +225,7 @@ fn emit_shared_drop_helper(
         let mut temporary = 0_u32;
         emit_cleanup_jobs(
             program,
+            cleanup,
             &mut output,
             &mut temporary,
             vec![CleanupJob::Place {
@@ -196,9 +247,9 @@ fn emit_shared_drop_helper(
 
 /// Whether any type of this program is a shared or frozen handle, a keyed
 /// table or a key set [SHARE-1], and so names the runtime's entries for them.
-pub(super) fn program_uses_shared(program: &IrProgram) -> Result<bool, BackendFailure> {
-    Ok(program_types(program)?.into_iter().any(|ty| match ty {
-        IrType::KeySet | IrType::Entries { .. } => true,
+pub(super) fn program_uses_shared(program: &IrProgram, cleanup: &CleanupPlan) -> bool {
+    cleanup.types.iter().any(|ty| match *ty {
+        IrType::KeySet | IrType::EntriesReference { .. } => true,
         IrType::Nominal(id) => program.nominal(id).is_some_and(|nominal| {
             matches!(
                 nominal.kind(),
@@ -210,13 +261,13 @@ pub(super) fn program_uses_shared(program: &IrProgram) -> Result<bool, BackendFa
             )
         }),
         _ => false,
-    }))
+    })
 }
 
 /// The runtime's shared-object entries (`completion/bridge.h`).
 pub(super) fn shared_runtime_declarations() -> Module {
     let mut module = Module::default();
-    let declarations: [(&str, &str, &[&str]); 51] = [
+    let declarations: [(&str, &str, &[&str]); 52] = [
         ("wf__frozen_new", "ptr", &["i64"]),
         ("wf__frozen_share", "void", &["ptr"]),
         ("wf__frozen_release", "i32", &["ptr"]),
@@ -282,7 +333,12 @@ pub(super) fn shared_runtime_declarations() -> Module {
         (
             "wf__table_held_entries",
             "void",
-            &["ptr", "ptr", "ptr", "ptr"],
+            &["ptr", "ptr", "ptr"],
+        ),
+        (
+            "wf__table_entries_slot",
+            "ptr",
+            &["ptr", "i64", "ptr", "i64"],
         ),
         ("wf__table_hold_begin", "void", &["ptr", "ptr"]),
         ("wf__table_hold_key", "i64", &["ptr", "ptr", "i64"]),
@@ -331,6 +387,7 @@ pub(super) fn shared_runtime_declarations() -> Module {
 /// separate backing action.
 fn emit_run_drop_helper(
     program: &IrProgram,
+    cleanup: &CleanupPlan,
     target: TargetLayout,
     module: &mut Module,
     ty: IrType,
@@ -341,7 +398,7 @@ fn emit_run_drop_helper(
         capacity: None,
     } = ty
     {
-        return emit_paged_drop_helper(program, target, module, ty, element);
+        return emit_paged_drop_helper(program, cleanup, target, module, ty, element);
     }
     let mut output = FunctionBody::default();
     let run_llvm = output.type_name(program, ty)?;
@@ -494,30 +551,20 @@ fn emit_run_drop_helper(
         .map_err(|_| BackendFailure::TextEmission)?;
         CleanupOperand::Value("%element".to_owned())
     };
-    emit_cleanup(program, &mut output, &mut temporary, element_ty, element)?;
+    emit_cleanup(
+        program,
+        cleanup,
+        &mut output,
+        &mut temporary,
+        element_ty,
+        element,
+    )?;
     output.push_str("  %next = add i64 %index, 1\n  br label %walk\n");
     output.open_block("done".to_owned());
     output.push_str("  ret void\n");
     module.define(signature.define(output, "")?);
     module.text("\n");
     Ok(())
-}
-
-/// Every full array or run whose live elements derive release work.
-/// The complete type graph includes arbitrary nested arrays, runs, and cycles;
-/// its deterministic inventory fixes helper identities without a depth cap.
-fn cleanup_run_types(program: &IrProgram) -> Result<Vec<IrType>, BackendFailure> {
-    let mut needed = Vec::new();
-    for ty in program_types(program)? {
-        if matches!(
-            ty,
-            IrType::Array { .. } | IrType::Window { .. } | IrType::Buffer { .. }
-        ) && type_requires_cleanup(program, ty)?
-        {
-            needed.push(ty);
-        }
-    }
-    Ok(needed)
 }
 
 /// One run type's release helper, named by the digest of the type's stable
@@ -567,6 +614,10 @@ fn stable_type_spelling(program: &IrProgram, ty: IrType) -> Result<String, Backe
         IrType::Range { element: held } => format!("range<{}>", element(held)?),
         IrType::KeySet => "keyset".to_owned(),
         IrType::Entries { element: held } => format!("entries<{}>", element(held)?),
+        IrType::EntriesReference { element: held } => {
+            format!("entries-reference<{}>", element(held)?)
+        }
+        IrType::Checked(_) => return Err(BackendFailure::InvalidIr),
         IrType::RuntimeBoxPayload { nominal } => format!(
             "payload<{}>",
             program
@@ -586,13 +637,26 @@ fn stable_type_spelling(program: &IrProgram, ty: IrType) -> Result<String, Backe
 /// values that derive a release action.
 pub(super) fn run_drop_helper(
     program: &IrProgram,
+    cleanup: &CleanupPlan,
     ty: IrType,
 ) -> Result<Option<String>, BackendFailure> {
-    if cleanup_run_types(program)?.contains(&ty) {
+    if cleanup.run_types.contains(&ty) {
         run_drop_helper_symbol(program, ty).map(Some)
     } else {
         Ok(None)
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TYPE_COLLECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread has collected a program's types; a test reads
+/// the difference across one emission.
+#[cfg(test)]
+pub(in crate::backend) fn type_collections() -> usize {
+    TYPE_COLLECTIONS.with(std::cell::Cell::get)
 }
 
 /// Every type reachable from the program's functions and constants,
@@ -601,7 +665,9 @@ pub(super) fn run_drop_helper(
 /// descriptors or nominal references visit each exact type once. A nominal no
 /// emitted function or constant reaches gets no helper, so a module program
 /// entry's build names nothing its execution closure does not use [MOD-9].
-pub(super) fn program_types(program: &IrProgram) -> Result<Vec<IrType>, BackendFailure> {
+fn program_types(program: &IrProgram) -> Result<Vec<IrType>, BackendFailure> {
+    #[cfg(test)]
+    TYPE_COLLECTIONS.with(|count| count.set(count.get() + 1));
     let reached = reachable_types(program, Vec::new())?
         .into_iter()
         .collect::<HashSet<_>>();
@@ -642,10 +708,14 @@ fn reachable_types(program: &IrProgram, seeds: Vec<IrType>) -> Result<Vec<IrType
             IrType::Buffer { element } | IrType::Segments { element } => {
                 pending.push(program.element(element).ok_or(BackendFailure::InvalidIr)?)
             }
-            IrType::Range { element } | IrType::Run { element } | IrType::Entries { element } => {
+            IrType::Range { element }
+            | IrType::Run { element }
+            | IrType::Entries { element }
+            | IrType::EntriesReference { element } => {
                 pending.push(program.element(element).ok_or(BackendFailure::InvalidIr)?);
             }
             IrType::RuntimeBoxPayload { .. } | IrType::KeySet => {}
+            IrType::Checked(_) => return Err(BackendFailure::InvalidIr),
             IrType::Address(referent) => pending.push(referent.ty()),
             IrType::Nominal(id) => {
                 let nominal = program.nominal(id).ok_or(BackendFailure::InvalidIr)?;
@@ -738,6 +808,7 @@ enum CleanupJob {
 
 pub(super) fn emit_cleanup(
     program: &IrProgram,
+    cleanup: &CleanupPlan,
     output: &mut FunctionBody,
     temporary: &mut u32,
     ty: IrType,
@@ -747,11 +818,12 @@ pub(super) fn emit_cleanup(
         CleanupOperand::Value(operand) => CleanupJob::Value { ty, operand },
         CleanupOperand::Address(address) => CleanupJob::Place { ty, address },
     };
-    emit_cleanup_jobs(program, output, temporary, vec![job])
+    emit_cleanup_jobs(program, cleanup, output, temporary, vec![job])
 }
 
 fn emit_cleanup_jobs(
     program: &IrProgram,
+    cleanup: &CleanupPlan,
     output: &mut FunctionBody,
     temporary: &mut u32,
     mut jobs: Vec<CleanupJob>,
@@ -894,7 +966,7 @@ fn emit_cleanup_jobs(
                         capacity: Some(_), ..
                     } => {
                         let symbol =
-                            run_drop_helper(program, ty)?.ok_or(BackendFailure::InvalidIr)?;
+                            run_drop_helper(program, cleanup, ty)?.ok_or(BackendFailure::InvalidIr)?;
                         output.symbol(symbol.clone());
                         writeln!(output, "  call void @{symbol}(ptr {address})")
                             .map_err(|_| BackendFailure::TextEmission)?;
@@ -924,8 +996,7 @@ fn emit_cleanup_jobs(
                 // cell arm below is the one route to its release, exactly as
                 // it is for a runtime-capacity window. Reaching here would
                 // mean a value of a type no storage can hold.
-                // The entries an entry binding names are its statement's
-                // record and own nothing [SHARE-2].
+                // `Entries<V>` is a referent alone [SHARE-2].
                 IrType::Buffer { .. } | IrType::Segments { .. } | IrType::Entries { .. } => {
                     return Err(BackendFailure::InvalidIr);
                 }
@@ -1019,7 +1090,7 @@ fn emit_cleanup_jobs(
                                 match referent {
                                     IrType::Window { .. } | IrType::Buffer { .. } => {
                                         if type_requires_cleanup(program, *referent)? {
-                                            let symbol = run_drop_helper(program, *referent)?
+                                            let symbol = run_drop_helper(program, cleanup, *referent)?
                                                 .ok_or(BackendFailure::InvalidIr)?;
                                             output.symbol(&symbol);
                                             {
@@ -1088,7 +1159,7 @@ fn emit_cleanup_jobs(
                     let element = program.element(element).ok_or(BackendFailure::InvalidIr)?;
                     if type_requires_cleanup(program, element)? {
                         let symbol =
-                            run_drop_helper(program, ty)?.ok_or(BackendFailure::InvalidIr)?;
+                            run_drop_helper(program, cleanup, ty)?.ok_or(BackendFailure::InvalidIr)?;
                         let run_llvm = output.type_name(program, ty)?;
                         output.symbol(&symbol);
                         {
@@ -1104,8 +1175,10 @@ fn emit_cleanup_jobs(
                 | IrType::Float { .. }
                 | IrType::Run { .. }
                 | IrType::Range { .. }
+                | IrType::EntriesReference { .. }
                 | IrType::RuntimeBoxPayload { .. }
                 | IrType::Address(_) => {}
+                IrType::Checked(_) => return Err(BackendFailure::InvalidIr),
             },
         }
     }
@@ -1124,6 +1197,7 @@ fn next_temporary(counter: &mut u32) -> Result<String, BackendFailure> {
 /// cleanup, from the entry label through the closing `ret`.
 fn emit_enum_cleanup_body(
     program: &IrProgram,
+    cleanup: &CleanupPlan,
     output: &mut FunctionBody,
     nominal: IrNominalId,
     variants: &[IrVariant],
@@ -1183,7 +1257,7 @@ fn emit_enum_cleanup_body(
                 }
             });
         }
-        emit_cleanup_jobs(program, output, &mut temporary, jobs)?;
+        emit_cleanup_jobs(program, cleanup, output, &mut temporary, jobs)?;
         output.push_str("  br label %done\n");
     }
 
@@ -1199,6 +1273,7 @@ fn emit_enum_cleanup_body(
 /// pages. The Box caller subsequently frees the cell, including its directory.
 fn emit_paged_drop_helper(
     program: &IrProgram,
+    cleanup: &CleanupPlan,
     target: TargetLayout,
     module: &mut Module,
     ty: IrType,
@@ -1229,6 +1304,7 @@ fn emit_paged_drop_helper(
         let mut temporary = 0;
         emit_cleanup_jobs(
             program,
+            cleanup,
             &mut output,
             &mut temporary,
             vec![CleanupJob::Place {

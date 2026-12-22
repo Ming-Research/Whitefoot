@@ -1,0 +1,330 @@
+import Whitefoot.CertProofs
+import Fixtures.Certificates
+
+/-!
+# Further probes of part L10's certificates
+
+`#guard`s, beside `Fixtures/Certificates.lean`, for what its probes leave
+open: the order of rejections of different stages [DIAG-4], the payload of a
+separation certificate's PRF rejection, where a type relation's instance
+asserts its conclusion, and some of PRF-1's and PRF-2's sentences that no
+other probe reaches. Each names the sentence it rests on.
+-/
+
+namespace CertTesting
+
+open Kernel CertProbe
+open RelProbe (T u64 pairV)
+
+/-! ## A rejection of an earlier stage comes first [DIAG-4]
+
+DIAG-4: "a rejection of an earlier stage outranks every rejection of a later
+one, whatever their source positions". PRF-1: "The lookup of a
+multiplicity's name is judged in the resolution stage"; REL-5 judges the
+lookup of a read's root name at an invariant in the resolution stage. -/
+
+/-- A step that fails formation in the semantic stage: a product with no
+constant factor. -/
+def semanticStep : ProofUse := .cmp .lt (.mul (v "x") (v "y")) (v "k")
+
+def runSteps (steps : List ProofUse) : Except PrfRejection (List Stated) :=
+  run { state := termState, target := fitsTarget, steps }
+
+-- Alone, it fails formation in the semantic stage.
+#guard failsAt (runSteps [semanticStep]) "PRF-1" (.step 0) "formation"
+-- A later step's multiplicity that names nothing, in the resolution stage,
+-- comes first.
+#guard failsAt (runSteps [semanticStep, .scaled "zz" .lt (v "p") (v "k")])
+  "PRF-1" (.step 1) "multiplicity unknown" .resolution
+-- Within one step, the same over its own comparison.
+#guard failsAt (runSteps [.scaled "zz" .lt (.mul (v "x") (v "y")) (v "k")])
+  "PRF-1" (.step 0) "multiplicity unknown" .resolution
+-- Within one step and one stage, the failure written first comes first: the
+-- multiplicity, before its comparison. In the resolution stage a
+-- multiplicity that names nothing comes before a root of the comparison the
+-- place does not admit, and in the semantic stage a multiplicity of a signed
+-- type before a product with no constant factor.
+#guard failsAt (runSteps [.scaled "zz" .lt (v "zz2") (v "k")])
+  "PRF-1" (.step 0) "multiplicity unknown" .resolution
+#guard failsAt (runSteps [.scaled "NEG" .lt (.mul (v "x") (v "y")) (v "k")])
+  "PRF-1" (.step 0) "multiplicity not unsigned"
+-- A later step's read of a root the place does not admit, in the
+-- resolution stage, comes first.
+#guard failsAt (runSteps [semanticStep, .cmp .lt (v "zz") (v "k")])
+  "PRF-1" (.step 1) "formation" .resolution
+-- An earlier named step that neither lookup finds fails in the semantic
+-- stage [PRF-2], after a later multiplicity that names nothing.
+#guard failsAt (runSteps [.named "nothing" [v "i"], .scaled "zz" .lt (v "p") (v "k")])
+  "PRF-1" (.step 1) "multiplicity unknown" .resolution
+-- At a local invariant, a read whose definedness is not derived [REL-6] is
+-- judged in the semantic stage, after its certificate's multiplicity that
+-- names nothing.
+def unknownAtRead : LocalInvariant :=
+  { name := "read", rel := .cmp .lt (.index (v "values") (v "j")) (l64 100),
+    certificate := some [.scaled "zz" .lt (v "p") (v "k")] }
+#guard match invariantRejection toyC sc { termState with definedReads := false } "read" unknownAtRead with
+  | some (.inl r) => r.rule == "PRF-1" && r.stage == .resolution && r.condition.tag == "multiplicity unknown"
+  | _ => false
+-- Within the semantic stage the invariant's own read still comes first.
+#guard ruleOf (invariantRejection toyC sc { termState with definedReads := false } "read"
+  { unknownAtRead with certificate := some [semanticStep] }) == "REL-6 defined"
+
+/-! ## A separation certificate's PRF payload
+
+PRF-1's rejection: "payload the step, the condition it fails and, for a
+derivation, its goal, disposition and residual"; PRF-2's: "payload the
+name, the lookups that found it and the number of values its instance
+takes". Two rejections whose payloads must differ are compared, so the
+probes read no wording. -/
+
+/-- The toy's setting with a derivation that refutes what it does not
+derive. -/
+def refutedC : CertSetting cs toyD := { toyC with outcome := fun _ _ => (.refuted, "1 <= 0") }
+
+/-- The toy's judges with the steps judged under a setting. -/
+def judgesUnder (C : CertSetting cs toyD) (st : Toy) : Judges String :=
+  { sepJudges st [("out[k]", "out[k]")] with steps := fun _ => StepJudge.at C sc st }
+
+def sepPayload (J : Judges String) (steps : List ProofUse) : Option (String × String) :=
+  (J.certificate (loopWith steps)).map fun r => (r.rule, r.payload)
+
+def jn : ProofUse := .cmp .lt (v "j") (v "n")
+
+-- One step not derived, unproved under one setting and refuted under the
+-- other: both PRF-1, with different payloads.
+#guard (sepPayload (judgesUnder toyC {}) [jn]).map (·.1) == some "PRF-1"
+#guard (sepPayload (judgesUnder refutedC {}) [jn]).map (·.1) == some "PRF-1"
+#guard sepPayload (judgesUnder toyC {}) [jn] != sepPayload (judgesUnder refutedC {}) [jn]
+-- Two names neither lookup finds: both PRF-2, with different payloads.
+#guard (sepPayload (sepJudges termState []) [.named "nothing" [v "i"]]).map (·.1) == some "PRF-2"
+#guard (sepPayload (sepJudges termState []) [.named "missing" [v "i"]]).map (·.1) == some "PRF-2"
+#guard sepPayload (sepJudges termState []) [.named "nothing" [v "i"]] !=
+  sepPayload (sepJudges termState []) [.named "missing" [v "i"]]
+
+/-! ## A type relation's instance asserts its conclusion where its reads are defined
+
+PRF-2: "The instance asserts each conclusion where its ranges and its
+guards hold at the written values and every read the conclusion depends on
+is defined [REL-1, REL-4]". An invariant a type carries to a part is named
+with that part as the first value [PRF-2, INV-2], such as an element. -/
+
+/-- The toy's point with an array of pairs `prs`. -/
+def scPrs : Scope cs :=
+  { sc with ctx := { ctx with params := ctx.params ++ ([("prs", T.arr T.pair)] : List (String × cs.Ty)) } }
+
+def prsFrame (prs : List Owned) : RelFrame cs :=
+  { entry := { roots := [] }, now := { roots := [] }, history := ([] : List Root),
+    roots := [entryOf "i" u64 (.owned (.int 64 false 0)),
+              entryOf "prs" (T.arr T.pair) (.owned (.fullArray prs))] }
+
+/-- Whether `ordered(prs[i])`, found by the type lookup, holds at `i = 0`. -/
+def orderedAt (prs : List Owned) : Bool :=
+  match lookupNamed toyC scPrs "ordered" [.index (v "prs") (v "i")] with
+  | .ok s => decideStated cs (prsFrame prs) s
+  | .error _ => false
+
+#guard orderedAt [pairV 1 2 3]
+#guard !orderedAt [pairV 5 2 3]
+-- `prs[0]` is not defined: the instance asserts nothing there.
+#guard orderedAt []
+
+/-! ## Sentences no other probe reaches -/
+
+-- PRF-1: "its count of steps and a repeated step": over the count, the
+-- count is reported before a repeated step.
+#guard failsAt (run { capacity with steps := capacitySteps ++ [.cmp .lt (v "j") (.add (v "n") (l64 1))] })
+  "PRF-1" (.step 4096) "count"
+-- PRF-1: a repeated step is reported before each step's derivation.
+#guard failsAt (run { state := {}, target := fitsTarget, steps := [jn, jn] }) "PRF-1" (.step 1) "repeated"
+
+-- PRF-1: "each step's relation is then added to the problem of the
+-- certificate's target", which PAR-3's obligation is proved with. The
+-- judges prove the obligation only with a relation among the steps'.
+def needing (need : Stated) : Judges String :=
+  { sepJudges termState [] with
+    separateWith := fun rels p q =>
+      if p == "out[k]" && q == "out[k]" && rels.any (·.sameWritten need) then .proved else .notProved }
+
+def sepRuleOf (J : Judges String) (steps : List ProofUse) : Option String :=
+  (J.certificate (loopWith steps)).map (·.rule)
+
+#guard sepRuleOf (needing (rel .lt (v "j") (v "n"))) [jn] == none
+#guard sepRuleOf (needing (rel .lt (v "j") (v "n"))) [.cmp .lt (v "p") (v "k")] == some "PAR-3"
+-- A scaled step's relation is `n * e` with its products folded: the
+-- obligation is proved with that relation and not with the comparison.
+#guard sepRuleOf (needing (scaledLe (.add (.sub (v "base") (v "span")) (one "n"))))
+  [.scaled "n" .lt (v "p") (v "k")] == none
+#guard sepRuleOf (needing (rel .lt (v "p") (v "k"))) [.scaled "n" .lt (v "p") (v "k")] == some "PAR-3"
+
+-- `certified` judges an obligation with a certificate itself: a derivation
+-- that derives every such obligation changes none of its verdicts.
+@[reducible] def lenientD : Derivation cs where
+  State := Toy
+  derives st o :=
+    match o with
+    | .holds _ _ _ (some _) => true
+    | .holds _ _ s none => st.derives s
+    | .entails _ t => st.entails t
+    | .defined .. => st.definedReads
+    | _ => false
+  models _ _ := True
+
+def lenientC : CertSetting cs lenientD where
+  basis (st : Toy) s := st.basis s
+  outcome _ _ := (.unproved, "")
+  products (st : Toy) := st.products
+  same _ a b := a.norm.beq b.norm
+  declared := declaredOf
+
+#guard !(certified lenientC (fun _ => sc)).derives termState
+  (.holds .localInvariant 0 fitsTarget (some dupComparison.steps))
+#guard !(certified lenientC (fun _ => sc)).derives { termState with entails := fun _ => false }
+  (.holds .localInvariant 0 fitsTarget (some termSteps))
+#guard (certified lenientC (fun _ => sc)).derives termState
+  (.holds .localInvariant 0 fitsTarget (some termSteps))
+
+-- PRF-2: "the instance takes the written values in order, one for each
+-- bound variable", substituted at once.
+def le2Fact : RangeClause :=
+  { name := "le2", binders := [{ var := "x", lo := l64 0, hi := l64 10 }, { var := "y", lo := l64 0, hi := l64 10 }],
+    guards := [], concl := [.cmp .le (v "x") (v "y")] }
+
+def scLe2 : Scope cs := { ctx, requires := [.range le2Fact] }
+
+def le2At (vals : List Term) : Bool :=
+  match lookupNamed toyC scLe2 "le2" vals with
+  | .ok s => decideStated cs (frameOf [("x", 1), ("y", 2)]) s
+  | .error _ => false
+
+#guard le2At [v "x", v "y"]
+#guard !le2At [v "y", v "x"]
+
+-- PRF-2: the lexical lookup reads "the range invariants of each loop whose
+-- header encloses the step": a header's relation invariant is none.
+def scHeaderRel : Scope cs := { ctx, headers := [.rel "hrel" (.cmp .lt (v "i") (v "n"))] }
+#guard namedFails (lookupNamed toyC scHeaderRel "hrel" [v "i"]) [] none
+
+/-! ## What `NamedInstanceSound` needs of a range fact
+
+Four clauses whose instance at written values could fail where the clause
+holds (`research/investigations/spec-redesign/LEAN-L10.md`,
+"NamedInstanceSound"). Each is either rejected by formation at the places
+PRF-2's lexical lookup reads, a range requirement or a loop header's range
+invariant [REL-5], or is no longer a counterexample once each range's ends
+substitute only the bound variables before it [REL-3]. -/
+
+/-- Whether a range clause forms at a place of the toy's point. -/
+def formedAt (k : PlaceKind) (c : RangeClause) : Bool := (rangeFailure cs ctx k [] c).isNone
+
+/-- An instance of a lexical range fact at written values, decided. -/
+def instanceHolds (f : RelFrame cs) (c : RangeClause) (vals : List Term) : Bool :=
+  decideStated cs f (rangeInstance c [] vals)
+
+-- A range end reads a root that its own bound variable's name hides in the
+-- clause [REL-3]: `x in x..10` ranges from the root `x`, 5. At the written
+-- value 0, outside that range, the instance asserts nothing: the end is not
+-- the written value. TYPE-6 rejects the program, whose bound variable
+-- shadows a parameter; the model forms the clause.
+def ownNameFact : RangeClause :=
+  { name := "own", binders := [{ var := "x", lo := v "x", hi := l64 10 }], guards := [],
+    concl := [.cmp .lt (.index (v "values") (v "x")) (l64 20)] }
+
+def ownFrame : RelFrame cs :=
+  { entry := { roots := [] }, now := { roots := [] }, history := ([] : List Root),
+    roots := [entryOf "x" u64 (.owned (.int 64 false 5)),
+              entryOf "values" (T.arr u64) (.owned (RelProbe.arrV [50, 50, 50, 50, 50, 3, 3, 3, 3, 3]))] }
+
+#guard formedAt .requirement ownNameFact
+#guard decideRange cs ownFrame ownNameFact
+#guard instanceHolds ownFrame ownNameFact [l64 0]
+
+-- The same through a later bound variable's name: `x in 0..y, y in 0..10`,
+-- where `y` in the first range is the root `y`, 2. At `x = 2, y = 5` the
+-- first range is `0..2`, which 2 is outside.
+def laterNameFact : RangeClause :=
+  { name := "later", binders := [{ var := "x", lo := l64 0, hi := v "y" }, { var := "y", lo := l64 0, hi := l64 10 }],
+    guards := [], concl := [.cmp .lt (.index (v "values") (v "x")) (l64 20)] }
+
+def laterFrame : RelFrame cs :=
+  { entry := { roots := [] }, now := { roots := [] }, history := ([] : List Root),
+    roots := [entryOf "y" u64 (.owned (.int 64 false 2)),
+              entryOf "values" (T.arr u64) (.owned (RelProbe.arrV [3, 10, 30]))] }
+
+#guard formedAt .requirement laterNameFact
+#guard decideRange cs laterFrame laterNameFact
+#guard instanceHolds laterFrame laterNameFact [l64 2, l64 5]
+
+-- A read with a step from a bound variable, and a variant atom of one: the
+-- clause has no value there, while a written value may. The toy's integer
+-- types have no parts [TYPE-12], so formation rejects both at a lexical place.
+def stepFact (concl : Rel) : RangeClause :=
+  { name := "step", binders := [{ var := "x", lo := l64 0, hi := l64 3 }], guards := [], concl := [concl] }
+
+#guard !formedAt .requirement (stepFact (.cmp .le (.field (v "x") "lo") (l64 1)))
+#guard !formedAt .headerInvariant (stepFact (.cmp .le (len (v "x")) (l64 1)))
+#guard !formedAt .requirement (stepFact (.cmp .le (.index (v "x") (l64 0)) (l64 1)))
+#guard !formedAt .requirement (stepFact (.isV (v "x") false "Jump"))
+
+-- The entry former of a bound variable, which shadows a written reference
+-- parameter: no read in the clause. A postcondition forms it; the places the
+-- lexical lookup reads do not [REL-5 condition 2].
+def ctxWritten : PlaceCtx cs := { params := [("x", T.ref (T.arr u64))], written := ["x"] }
+
+def entryFact : RangeClause := stepFact (.cmp .le (.entry (v "x")) (l64 5))
+
+#guard (rangeFailure cs ctxWritten .postcondition [] entryFact).isNone
+#guard (rangeFailure cs ctxWritten .requirement [] entryFact).isSome
+#guard (rangeFailure cs ctxWritten .headerInvariant [] entryFact).isSome
+
+-- A row over a bound variable: `x +defined 1` takes the bound variable's type
+-- in the clause and the written value's in the instance, so the clause holds
+-- over `0..256` while its instance at a `u8` of 255 does not. A bound variable
+-- is no operand of a row, nor is an affine expression over one [REL-3], so
+-- REL-5's condition 1 rejects the domain atom and a conversion.
+def wrapFact : RangeClause := stepFact (.defined "+defined" (v "x") (.lit 64 true 1))
+
+def wrapFrame : RelFrame cs :=
+  { entry := { roots := [] }, now := { roots := [] }, history := ([] : List Root),
+    roots := [entryOf "b" u8T (.owned (.int 8 false 255))] }
+
+#guard decideRange cs wrapFrame { wrapFact with binders := [{ var := "x", lo := l64 0, hi := l64 256 }] }
+#guard !instanceHolds wrapFrame { wrapFact with binders := [{ var := "x", lo := l64 0, hi := l64 256 }] } [v "b"]
+#guard !formedAt .requirement wrapFact
+#guard (rangeFailure cs ctx .requirement [] wrapFact).any (·.condition == 1)
+#guard !formedAt .requirement (stepFact (.cmp .le (.row "widen" ["u64"] (.cons (v "x") .nil)) (l64 100)))
+#guard !formedAt .headerInvariant
+  (stepFact (.cmp .le (.row "widen" ["u64"] (.cons (.add (v "x") (l64 1)) .nil)) (l64 100)))
+-- A bound variable stays a value where REL-2 reads its mathematical value:
+-- an end of a later range, a side of a comparison, a term of an affine
+-- expression, a subscript.
+#guard formedAt .requirement
+  { name := "tri", binders := [{ var := "r", lo := l64 0, hi := v "n" }, { var := "c", lo := .add (v "r") (l64 1), hi := v "n" }],
+    guards := [], concl := [.cmp .lt (v "r") (v "c")] }
+#guard formedAt .requirement boundedFact
+#guard formedAt .requirement (stepFact (.cmp .le (.index (v "values") (.add (v "x") (l64 1))) (l64 10)))
+#guard formedAt .headerInvariant (stepFact (.cmp .lt (.add (.mul (l64 2) (v "x")) (l64 1)) (v "n")))
+#guard formedAt .requirement (stepFact (.defined "+defined" (.index (v "values") (v "x")) (l64 1)))
+
+/-! ## `NamedInstanceSound` applied
+
+The proved statement at a range requirement of the toy's point, `bounded`,
+and the live binding `i` as its written value. Every premise the rules give
+is discharged here, so none of them excludes every clause: the place is a
+requirement, the clause forms there, the toy's integer types have no parts
+and the bound variables' names are distinct. What is left to the frame is
+what the statement asks of any frame: the clause holds and `i` has an
+integer value. -/
+
+/-- The toy gives no integer type a field, a payload field, variants, a
+referent, an element or a measure [TYPE-12]. -/
+theorem csIntsHaveNoParts : cs.IntsHaveNoParts := by
+  intro _ _
+  exact ⟨fun _ => rfl, fun _ _ => rfl, rfl, rfl, rfl, fun _ => rfl⟩
+
+example (f : RelFrame cs) (z : Int) (hi : evalInt cs f (v "i") = some z)
+    (h : holdsRange cs f boundedFact) : Holds cs f (rangeInstance boundedFact [] [v "i"]) :=
+  namedInstanceSound cs f ctx .requirement boundedFact [v "i"] (Or.inl rfl)
+    (Option.isNone_iff_eq_none.1 (by decide +kernel)) csIntsHaveNoParts (by decide +kernel) rfl
+    (fun w hw => ⟨z, by rw [List.mem_singleton.1 hw]; exact hi⟩) h
+
+end CertTesting

@@ -1,48 +1,168 @@
-# The Lean model of the specification and its proofs, `proof/`
-# (design/language/soundness-proof.md). The sentence coverage check fails
-# when a covered rule's text and the model's coverage list disagree, the
-# build fails when a proof does not check or any declaration of the model
-# depends on an axiom beyond Lean's standard three, and the conformance
-# comparison fails when the model disagrees with a conformance case written in
-# its fragment. A pull request that changes the specification, the model, the
-# conformance cases or this workflow runs it on every push, drafts included,
-# so a covered rule or a compared case cannot change without the model
-# changing in the same work; a push to main with such a change runs it again.
+# The Lean models of the specification and their proofs, `proof/`
+# (design/decisions/language/soundness-proof.md): `WhitefootProof` models
+# the active specification and `Whitefoot` models the draft in spec/next/. The sentence coverage check fails when a covered
+# rule's text and a model's coverage list disagree, or when a block of the
+# draft has no entry in its list; the build fails when a proof does not check,
+# when any declaration of either model depends on an axiom beyond Lean's
+# standard three, or when a `#guard` of the scripts that drive the draft's
+# machine fails; the theorem table check fails when the draft model's
+# statements and `proof/Whitefoot/theorems.txt` disagree; the conformance
+# comparison fails when the active model disagrees with a conformance case
+# written in its fragment; the run of the draft's machine fails when it does
+# not take a case of that fragment to its expected exit or takes an accepted
+# one to a stuck stop; and the draft's syntax check fails when the draft
+# model's grammar data differs from the draft's fences or is not strong
+# LL(2), or when its judgment of a conformance case by the lexical and
+# grammar rules and GIVE-1 disagrees with the case's verdict in the overlay
+# that .github/check-spec-next.py writes. The stages are in
+# .github/proof-check.sh, which the fast workflow's check `proof` runs too (an
+# agent names it to `run_tests` while it writes). A pull request that changes
+# the specification, its draft, the models, the conformance cases, the script
+# that writes the overlay, this workflow or its scripts runs it on every
+# push, drafts included, so a covered rule or a compared case cannot change
+# without the model changing in the same work; a push to main with such a
+# change runs it again.
+#
+# The Lake build directory, `proof/.lake`, is kept between runs: a run restores
+# the newest one that a run of this workflow on main saved for the same Lean
+# toolchain and lakefile, and the build then compiles only the modules whose
+# source or imports changed, and the whole model when none is restored. Only a
+# run on main that no engine request started saves one, and the build stage of a
+# run that restored one runs as `proof-build-cached`, whose budget follows the
+# estimated time of the modules it rebuilds, or as `proof-build-unestimated`
+# when the cache has no source record or there is no estimate
+# (.github/proof-check.sh). The time each module took is kept in an entry of its
+# own, `proof-times-`, saved on main the same way and restored only when no
+# Lake directory is, so that a build from nothing runs as `proof-build`, held to
+# a budget that follows the estimated time of the whole model.
+# The log names the CPU model.
+#
+# The wf-agents engine runs this workflow as one of its full workflows
+# (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
+# merge (`commit`) and a value only its request knows (`call`), which the
+# run's name holds. The scope job uses the verified manifest base for a batch
+# dispatch and the merge base with origin/main for an engine dispatch without
+# a manifest. It checks whether the change touches the paths listed below.
+# The engine run has its own concurrency group and ends with `Test results`,
+# which reports each job as JUnit XML in the `test-results` artifact.
 name: proof
+
+run-name: ${{ inputs.call && format('proof {0} on {1}', inputs.call, inputs.runner) || '' }}
 
 on:
   push:
     branches: [main]
     paths:
       - spec/kernel-spec.md
+      - spec/kernel-appendix.md
+      - spec/next/**
       - proof/**
       - tests/conformance/**
+      - tests/programs/bound_context_block_end.wf
+      - .github/check-spec-next.py
       - .github/workflows/proof.yml
+      - .github/proof-check.sh
+      - .github/proof-cache.pl
+      - .github/proof-cache-modules.lean
+      - .github/test-proof-cache.sh
   pull_request:
     paths:
       - spec/kernel-spec.md
+      - spec/kernel-appendix.md
+      - spec/next/**
       - proof/**
       - tests/conformance/**
+      - tests/programs/bound_context_block_end.wf
+      - .github/check-spec-next.py
       - .github/workflows/proof.yml
+      - .github/proof-check.sh
+      - .github/proof-cache.pl
+      - .github/proof-cache-modules.lean
+      - .github/test-proof-cache.sh
   workflow_dispatch:
+    inputs:
+      batch_manifest:
+        description: Ordered batch and SHA-256 from the engine, with the full tail commit SHA and call
+        type: string
+        required: false
+        default: ''
+      commit:
+        description: The commit to check, for the wf-agents engine; empty for the branch the run is asked on
+        required: false
+        default: ''
+      call:
+        description: A value only the engine's request knows, which the run's name holds; empty otherwise
+        required: false
+        default: ''
+      runner:
+        description: The machine the engine picked for the run, which the run's name holds; this workflow's jobs run on GitHub's machines
+        # An optional input: the engine sends it with `call` and the run's name holds it; a manual dispatch may omit it and gets `github`. The jobs' `runs-on` still names the machine.
+        required: false
+        default: 'github'
 
 # Each main commit gets its own group, as in gate.yml: a shared main group
 # would cancel the run of every merge but the last of a quick succession, and
-# the cancelled commit would show red on the main line.
+# the cancelled commit would show red on the main line. A run the engine asked
+# for has a group of its own, named by its `call`, and is never cancelled: the
+# engine waits for it.
 concurrency:
-  group: proof-${{ github.event.pull_request.number || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
-  cancel-in-progress: true
+  group: proof-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.event.pull_request.number || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ !inputs.call }}
+
+env:
+  WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
 
 jobs:
+  # Validate any batch manifest and decide whether the dispatch needs checks.
+  scope:
+    name: Choose whether to check
+    if: ${{ inputs.call || inputs.batch_manifest != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+      lot: ${{ steps.scope.outputs.lot }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose whether to check
+        id: scope
+        run: |
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            lot=$(python3 -B .github/lot_manifest.py receipt proof.yml)
+            echo "lot=$lot" >> "$GITHUB_OUTPUT"
+            base=$(python3 -B .github/lot_manifest.py base)
+          else
+            base=$(git merge-base refs/remotes/origin/main HEAD)
+          fi
+          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
+              tests/programs/bound_context_block_end.wf \
+              .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh \
+              .github/proof-cache.pl .github/proof-cache-modules.lean .github/test-proof-cache.sh; then
+            echo "The change from $base touches none of the model's paths."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "The change from $base touches the model's paths."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   proof:
     name: Lean model and proofs
+    needs: scope
+    # Not for a pull request from a branch of a work of the wf-agents engine
+    # (`work-<n>-<tag>`): the engine runs this workflow by hand on the commit
+    # it is about to merge.
+    if: ${{ !cancelled() && (needs.scope.result == 'skipped' || needs.scope.outputs.run == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       # The pull request's head, the revision a merge would take.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
 
       - name: Name the time-budget record
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
@@ -56,20 +176,223 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      - name: Sentence coverage
-        working-directory: proof
-        run: perl ../.github/run-check.pl proof-coverage lake exe coverage
+      - name: Check cache cleanup with Lake artifacts
+        run: |
+          if [ -f .github/test-proof-cache.sh ]; then
+            bash .github/test-proof-cache.sh
+          fi
 
-      - name: Proofs
-        working-directory: proof
-        run: perl ../.github/run-check.pl proof-build lake build
+      # The Lake build directory that the runs of proof.yml on main kept: the
+      # newest one of this toolchain and lakefile restores by the prefix of
+      # the key, and the build then compiles only the modules whose source,
+      # or whose imports, changed since (Lake compares content hashes). With
+      # none restored the build starts from nothing, as it did before, and
+      # its stage keeps the row `proof-build`; with one it runs as
+      # `proof-build-cached`, held to a budget that follows the estimated time of
+      # what it rebuilds, or as `proof-build-unestimated` when the cache has no
+      # source record or there is no estimate (.github/proof-check.sh).
+      - name: Restore the kept Lake build directory
+        id: lake-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
 
-      - name: Conformance cases in the fragment
-        working-directory: proof
-        run: perl ../.github/run-check.pl proof-conformance lake exe conformance
+      - name: Name the kept build directory
+        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+
+      # How long each module took in the last passing build of main, a few
+      # tens of kilobytes. A build from nothing estimates the whole model from
+      # it (.github/proof-check.sh); a build with a directory restored reads
+      # the stamps in the directory and needs no such entry.
+      - name: Restore the kept module timings
+        id: times-cache
+        if: ${{ steps.lake-cache.outputs.cache-matched-key == '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+
+      # The six stages, in .github/proof-check.sh: the sentence coverage check,
+      # the proofs, the draft model's theorem table, the conformance comparison,
+      # the run of the draft's machine and the draft's syntax check. Each runs
+      # under run-check.pl with its own label, a failed one does not stop the
+      # others, and the step ends with a summary of the failures. The fast
+      # workflow's check `proof` runs the same script.
+      - name: Lean models and proofs
+        run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+
+      # Only a run on main that no engine request started keeps the build
+      # directory (a push to main, or a run started by hand on main), so that
+      # the runs of works and pull requests, which differ from main in their
+      # own files only, restore main's and never fill the repository's cache
+      # with an entry of their own each. An exact hit has nothing new to keep.
+      - name: Keep the Lake build directory
+        if: ${{ !cancelled() && steps.lake-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && !inputs.call }}
+        uses: actions/cache/save@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.lake-cache.outputs.cache-primary-key }}
+
+      # The module timings a passing build left, kept under the same rule as the
+      # directory: only a run on main that no engine request started saves them,
+      # and not when the entry for these sources exists.
+      - name: Keep the module timings
+        if: ${{ !cancelled() && steps.times-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && !inputs.call && hashFiles('proof/whitefoot-times') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
 
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record.
       - name: Hold every stage to its time budget
         if: always()
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      # Only in a run the engine asked for: the seconds and the budget of each
+      # stage of this job, as the two files of CSV the engine reads beside the
+      # results (.github/junit.py stages), with this runner's machine.csv.
+      # Their unit distinguishes this job's stages. The job `Test results`
+      # puts them in the artifact `test-results`.
+      - name: Write the stage seconds
+        id: stages
+        if: ${{ !cancelled() && inputs.call }}
+        env:
+          UNIT: proof
+        run: |
+          python3 -B .github/junit.py stages --command proof --job "Lean model and proofs" --unit "$UNIT" \
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+          echo "artifact=stages-proof-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
+        with:
+          name: ${{ steps.stages.outputs.artifact }}
+          path: ${{ runner.temp }}/stages
+          if-no-files-found: error
+
+  # Only in a run the engine asked for: how each other job ended, as JUnit XML
+  # in the artifact `test-results`, which the engine reads.
+  # The job writes the XML itself from the `needs` JSON and fetches nothing
+  # from the repository: a checkout needs github.com, and a runner that cannot
+  # reach it stalls the job to its time limit with no other job failed.
+  results:
+    name: Test results
+    needs: [scope, proof]
+    if: ${{ !cancelled() && inputs.call }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Listing the run's artifacts needs the read scope; the workflow's other
+    # jobs keep the permissions they have.
+    permissions:
+      actions: read
+    steps:
+      - name: Name the results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          LOT_CHECK: ${{ needs.scope.outputs.lot }}
+        run: |
+          python3 -B - <<'PY'
+          import json, os
+          from xml.sax.saxutils import escape, quoteattr
+          out = ['<?xml version="1.0" encoding="UTF-8"?>', '<testsuites>']
+          for key, value in json.loads(os.environ.get("NEEDS") or "{}").items():
+              result = (value or {}).get("result") or "unknown"
+              failed = result not in ("success", "skipped")
+              out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
+              if failed:
+                  text = f"the job {key} ended in {result}; the run's list of jobs says which step"
+                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+              out.append("  </testsuite>")
+          out.append("</testsuites>")
+          path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
+          os.makedirs(os.path.dirname(path), exist_ok=True)
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.write("\n".join(out) + "\n")
+          batch = os.environ.get("LOT_CHECK")
+          if batch:
+              receipt = json.loads(batch)
+              receipt["attempt"] = int(os.environ["GITHUB_RUN_ATTEMPT"])
+              with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
+                  json.dump(receipt, handle)
+          PY
+      # Check the pairs for successful jobs, even when another job failed.
+      - name: Check the stage files
+        env:
+          STAGE_COMMAND: proof
+          STAGE_JOBS: >-
+            {"Lean model and proofs": "${{ needs.proof.result }}"}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/check-stages.py" <<'PY_CHECK_STAGES'
+          import json
+          import os
+          from pathlib import Path
+
+          directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          command = os.environ["STAGE_COMMAND"]
+          jobs = json.loads(os.environ["STAGE_JOBS"])
+          expected = [name for name, result in jobs.items() if result == "success"]
+          missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
+                     if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          if missing:
+              raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
+          PY_CHECK_STAGES
+          # A stage file is its job's result of the run's latest attempt when
+          # its artifact was made at or after that job's start: a job kept from
+          # an earlier attempt keeps its start, and a job run again starts after
+          # the artifact it replaces. An artifact holds a directory named by its
+          # job, and the run's list of jobs gives the start of the job of that
+          # name. The run's list of artifacts orders them by ID, not by creation,
+          # so they are read by creation time and a later directory replaces an
+          # earlier one. The listings are kept apart from jq, so that a failed
+          # listing is not read as an empty one.
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            mkdir -p "$RUNNER_TEMP/junit"
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/stage-artifacts.json" ||
+              { echo "The run's artifacts could not be listed after a wait of $delay s."; continue; }
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" > "$RUNNER_TEMP/stage-jobs.json" ||
+              { echo "The run's jobs could not be listed after a wait of $delay s."; continue; }
+            jq '[.[].jobs[] | {key: .name, value: (.started_at // "9999")}] | from_entries' "$RUNNER_TEMP/stage-jobs.json" > "$RUNNER_TEMP/stage-starts.json" || continue
+            jq -r '[.[].artifacts[] | select(.expired | not) | select(.name | startswith("stages-"))] | sort_by(.created_at)[] | "\(.id) \(.created_at)"' \
+              "$RUNNER_TEMP/stage-artifacts.json" > "$RUNNER_TEMP/stage-ids.txt" || continue
+            while read -r id created; do
+              rm -rf "$RUNNER_TEMP/stages-$id"
+              mkdir -p "$RUNNER_TEMP/stages-$id"
+              { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/stages-$id.zip" &&
+                unzip -q -o "$RUNNER_TEMP/stages-$id.zip" -d "$RUNNER_TEMP/stages-$id"; } ||
+                { echo "Artifact $id could not be fetched yet."; continue; }
+              for source in "$RUNNER_TEMP/stages-$id"/*/; do
+                [ -d "$source" ] || continue
+                job=$(basename "$source")
+                if jq -e --arg job "$job" --arg created "$created" '.[$job] != null and $created >= .[$job]' "$RUNNER_TEMP/stage-starts.json" > /dev/null; then
+                  mkdir -p "$RUNNER_TEMP/junit/$job"
+                  cp -R "$source." "$RUNNER_TEMP/junit/$job/"
+                else
+                  echo "Artifact $id holds $job, which was not made since the start of that job."
+                fi
+              done
+            done < "$RUNNER_TEMP/stage-ids.txt"
+            python3 -B "$RUNNER_TEMP/check-stages.py" && exit 0
+            echo "The stage files are incomplete after a wait of $delay s."
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.batch_manifest != '' }}
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json
+          if-no-files-found: error

@@ -24,8 +24,9 @@ use super::super::references::RequiredReferent;
 /// [WIN-3] the restructuring a move out of a window slot or an array element
 /// names.
 const WIN3_NO_SLOT_MOVE: &str = "use take_back, remove_at, or swap [OP-10, OP-11]";
+use super::super::write_admission::WriteAdmission;
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
-use super::{MutationTarget, PlaceUseOptions, ResolvedPlaceSet};
+use super::{MutationTarget, PlaceUseContext, PlaceUseOptions, ResolvedPlaceSet};
 
 /// The declared type of a written place and whether the place is a run of
 /// elements of that type, as `Checker::selected_place_shape` reads it.
@@ -1000,7 +1001,11 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         liveness?;
-        if !copy && !read_out {
+        // [OWN-13] a referent inspected through `^` is read in place and
+        // takes no owner: a match binds its payloads as references, and the
+        // other inspecting positions judge its type by their own rules.
+        let inspected = self.inspects_referent(source_place, options)?;
+        if !copy && !read_out && !inspected {
             return self.types.declarations.issue_node(
                 SemanticRule::Own1,
                 node,
@@ -1099,6 +1104,23 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(self.body.take_commit_element_read_out(&place))
     }
 
+    /// Whether a place use reads its referent through a reference without
+    /// taking it: a place spelled through `^` in a position that inspects the
+    /// referent. Three positions do: a match scrutinee, which [OWN-13] leaves
+    /// live while each payload binds as a reference; an `if` condition or an
+    /// atomic statement's guard [GRAM-6, SHARE-2]; and a counted loop's
+    /// endpoint [TYPE-5]. Each of the last two goes on to its own judgment of
+    /// the value's type, as a place through `^` with no subscript does.
+    fn inspects_referent(
+        &self,
+        place: NodeId,
+        options: PlaceUseOptions,
+    ) -> Result<bool, CheckStop> {
+        Ok(!options.explicit_move
+            && options.context == PlaceUseContext::InspectReferent
+            && self.types.declarations.tree.place_has_dereference(place)?)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn check_index_use(
         &mut self,
@@ -1186,7 +1208,10 @@ impl<'unit> Checker<'_, 'unit> {
         // [SET-2] replacement and are read in place through borrowed match:
         // a subscript read would mint a second owner of the stored value, so
         // both the bare and the `move` spelling reject here.
-        if !element_read_out && !self.types.is_copy_type(check_context, selected_type)? {
+        if !element_read_out
+            && !self.types.is_copy_type(check_context, selected_type)?
+            && !self.inspects_referent(place, options)?
+        {
             if options.explicit_move {
                 // [WIN-3] there is no take operation and no hole: the move
                 // out of the slot is refused at the place, and the three
@@ -1425,15 +1450,16 @@ impl<'unit> Checker<'_, 'unit> {
                 bindings,
                 loop_depth,
             )?;
+            let mut admissions = Vec::with_capacity(container.resolved.members.len());
             for member in &container.resolved.members {
-                self.reject_unwritable_reference_target(context, node, member, bindings)?;
+                admissions.push(self.admit_element_write(context, node, member, bindings)?);
             }
             self.types
                 .check_mutation_target_class(check_context, node, container.root.ty)?;
             let mut effects = container.offsets.effects;
-            for member in &container.resolved.members {
+            for (member, admission) in container.resolved.members.iter().zip(&admissions) {
                 for path in self.effect_paths_for_place(node, member, bindings)? {
-                    effects.add_write(path);
+                    effects.add_write(path, admission);
                 }
             }
             let Some(declaration) = container.declaration else {
@@ -1446,6 +1472,7 @@ impl<'unit> Checker<'_, 'unit> {
             return Ok(MutationTarget {
                 declaration,
                 place: container.resolved,
+                admissions,
                 through_reference: None,
                 element: true,
                 target: CheckedSetTarget::Storage(container.root),
@@ -1519,16 +1546,6 @@ impl<'unit> Checker<'_, 'unit> {
             }
             CheckedIndexedPlace::Range(range) => {
                 effects = effects.union(range.offsets.effects);
-                for member in &range.resolved.members {
-                    let mut member = member.clone();
-                    member.path.push(PlaceStep::Index(offset_place));
-                    member
-                        .path
-                        .extend(range_path.iter().map(CheckedPlaceStep::place_step));
-                    for path in self.effect_paths_for_place(node, &member, bindings)? {
-                        effects.add_write(path);
-                    }
-                }
                 (
                     range.declaration,
                     range.resolved.clone(),
@@ -1555,12 +1572,18 @@ impl<'unit> Checker<'_, 'unit> {
         for step in range_path.iter().map(CheckedPlaceStep::place_step) {
             place.append_step(step);
         }
+        let mut admissions = Vec::with_capacity(place.members.len());
         for member in &place.members {
-            self.reject_unwritable_reference_target(context, node, member, bindings)?;
+            let admission = self.admit_element_write(context, node, member, bindings)?;
+            for path in self.effect_paths_for_place(node, member, bindings)? {
+                effects.add_write(path, &admission);
+            }
+            admissions.push(admission);
         }
         Ok(MutationTarget {
             declaration,
             place,
+            admissions,
             through_reference: None,
             element: true,
             target,
@@ -1581,30 +1604,31 @@ impl<'unit> Checker<'_, 'unit> {
     /// "a write is admitted only where ordinary ownership already admits it
     /// [SET-1]" -- so this refusal precedes the row comparison rather than
     /// following it.
-    fn reject_unwritable_reference_target(
+    fn admit_element_write(
         &self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
         place: &ResolvedPlace,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<(), CheckStop> {
+    ) -> Result<WriteAdmission, CheckStop> {
         let FunctionContext {
             check_context,
             function,
         } = context;
-        self.types
-            .reject_readonly_resolved_write(check_context, node, place, bindings)?;
+        let admission = self
+            .types
+            .admit_write(check_context, node, place, bindings)?;
         let PlaceRoot::Binding(binding) = place.root else {
-            return Ok(());
+            return Ok(admission);
         };
         if !bindings
             .values()
             .any(|local| local.binding == binding && local.mode.is_reference())
         {
-            return Ok(());
+            return Ok(admission);
         }
         if self.reference_row_writes(function, place, bindings)? {
-            return Ok(());
+            return Ok(admission);
         }
         self.types.declarations.issue_node(
             SemanticRule::Set1,
@@ -2620,7 +2644,13 @@ impl<'unit> Checker<'_, 'unit> {
             // [MSR-1] includes measured values with no [OP-4] element
             // access, notably KeySet and Segments. Resolve their measure
             // places through the contract path's type-to-row mapping too.
-            _ if self.types.satisfies_referent_requirement(ty, required)? => {
+            // [OP-4] any place of map type reaches its entries, a local
+            // binding's as a referent's; only the draft's rules form a map in
+            // a local binding [TYPE-9].
+            _ if self.types.satisfies_referent_requirement(ty, required)?
+                || (required == RequiredReferent::IndexableStorage
+                    && self.table_entry_type(ty).is_some()) =>
+            {
                 let (Some(binding), Some(declaration)) = (binding, declaration) else {
                     return Err(SemanticCompilerFailure::InvalidResolution.into());
                 };

@@ -116,8 +116,43 @@ completion criterion were refused.
   `lib/std/collections/hash_map/`, paired base/candidate/twin rounds over
   seven operations at three sizes, judged from distribution-free 95% intervals
   once the twin resolves each cell, plus deterministic memory cells and the
-  candidate's scan hold times. Run on request by `hash-map-bench.yml`, on a
-  hosted runner or the i9-14900K; never a gate. No result is recorded yet.
+  candidate's scan hold times, and a removal tail that drains a map timing
+  each removal. Its seconds per operation and the removal tail's 99th
+  percentile and longest removal are the measurement `hash-map-bench` of
+  `wf-agents.toml` (`measure/hash-map-bench`), run by the engine on the NUC;
+  the memory and hold cells and the time of each shrinking removal run from a
+  temporary workflow. Never a gate. Its results are recorded by the
+  investigations that ran it, such as
+  [hash-shrink](../investigations/hash-shrink/DESIGN.md#measurement).
+- `par-default/` — the stage-3 acceptance tools for demand splitting in default
+  `--par`: `accept.py` (the arm matrix, the oracles, the reducers and the
+  registered rules, over a prototype runner it extracts) and `identity.py`
+  (the machine-code identity check) with their unit tests. The prototype
+  runner is the one frozen at the commit `accept.py` names, reached through
+  the retention tag `par-demand-prototype`; it is extracted at run time and
+  never committed. Run on request by `par-default-accept.yml`, whose smoke
+  mode runs on a hosted runner and whose pilot and main modes run only on the
+  i9-14900K; never a gate, and no gate group runs the tools' self-tests. Until
+  the compiler of Whitefoot#468 is on main, a smoke dispatched from main stops
+  at the identity step, which reports the sequential and demand images
+  differing. No result is recorded yet.
+- [`measure-declaration/`](measure-declaration/README.md) — the seven
+  measurements declared in `wf-agents.toml`: their provisional resolution and
+  time limit, and what the functional run on the 14900K checked before the
+  engine could run them on the NUC.
+- [`compiler-compare/`](compiler-compare/README.md) — two whole compilers on
+  the same programs (the `HashMap` cells, Halo's fib and the wasm interpreter's
+  CoreMark), timed in interleaved rounds against a twin of the base, with the
+  wall time checked against the CPU time of the same runs. The wall times of
+  the programs are the measurement `compiler-compare` of `wf-agents.toml`
+  (`measure/compiler-compare`), run by the engine on the NUC; the stages of
+  `run.sh` run from a temporary workflow. Never a gate.
+- [`interpreter-compare/`](interpreter-compare/README.md) — two sources of the
+  wasm interpreter v2h built by one compiler: CoreMark timed against a twin of
+  the base (the measurement `interpreter-compare` of `wf-agents.toml`,
+  `measure/interpreter-compare`, run by the engine on the NUC), or the share of
+  CPU samples in each instruction's handler (run on request by
+  `interpreter-compare.yml`). Never a gate.
 
 ## Completed current-compiler bounded research
 
@@ -205,6 +240,13 @@ completion criterion were refused.
   `make -C research/experiments/concurrent-map-bench deps build verify duel`;
   never part of `make check`. It goes when the index it measures is settled
   and a maintained successor keeps its comparisons.
+- [map-test-overlap/](map-test-overlap/RESULTS.md) — the registration and
+  results of the evidence that the concurrent map's C test no longer depends
+  on the scheduler for its "a second thread acted at least once" assertions:
+  the unchanged test under load, the changed test repeated on hosted Linux and
+  macOS runners, and the controls that remove the swap's locks, make a thread
+  inert or start it late. Runs once, from a temporary workflow; it goes when the temporary
+  workflow's results are read and the finding is kept in the test's comments.
 - `io-completion-bench/` — program-level measurement of ordinary linked I/O
   calls against native C controls (a direct loop, a thread pool and, on Linux,
   a raw io_uring pipeline) and the same Whitefoot source built with and without

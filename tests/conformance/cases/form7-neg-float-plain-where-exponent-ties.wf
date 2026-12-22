@@ -1,0 +1,7 @@
+fn value() -> x: f64 pure {
+  return 120.0_f64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

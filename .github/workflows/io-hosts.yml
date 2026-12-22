@@ -9,45 +9,99 @@
 # exact backend failures instead of marking them expected-to-fail. The Windows
 # job builds with the pinned llvm-mingw release for x86_64-w64-windows-gnu, the
 # one Windows target the compiler emits and the Windows package ships
-# (design/compiler/toolchain-resolution). The bench
+# (design/decisions/compiler/command-line/toolchain-resolution.md). Every run
+# step of the Windows job runs under .github/run-check.pl and is held to the
+# budget row that its id names in .github/time-budgets.txt, as the Linux job's
+# stages are. The bench
 # jobs that record performance live in `io-bench.yml` and run on demand.
 #
-# These checks run on the revisions gate.yml checks, decided the same way by
-# .github/gate-scope.sh: a push to main, a push to a branch with an open ready
-# pull request, the opening or reopening of a ready pull request, the event of
-# marking one ready, which skips when its head already has a successful manual
-# run of this workflow, and a manual run. Any other push, a draft pull
-# request's included, ends after the first job with both checks skipped; the
-# author starts this workflow by hand once, after the review has passed
-# (AGENTS.md, "Checks").
+# .github/gate-scope.sh defines which revisions this workflow checks.
+# The weekly call checks main's head in full. .github/change-scope.sh defines
+# the base and path scope for ordinary runs and batch dispatches (AGENTS.md,
+# "Branch and main boundary", item 4). The first job reads both deciding
+# scripts from this workflow's own revision. The scope decision is reported
+# even when it calls for no checks.
+#
+# The wf-agents engine runs this workflow as one of its full workflows
+# (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
+# merge (`commit`) and a value only its request knows (`call`), which the
+# run's name holds. Such a run checks out that commit, has a concurrency group
+# of its own that no other run cancels, and ends with the job `Test results`,
+# which says how each other job ended as JUnit XML in the
+# artifact `test-results`, which the engine reads. These jobs report no test
+# of their own: a failure on Windows or under a sanitizer is not one a run of
+# the named test on Linux would show again. Every other run skips that job.
 name: io-hosts
+
+run-name: ${{ inputs.call && format('io-hosts {0} on {1}', inputs.call, inputs.runner) || '' }}
 
 on:
   push:
   pull_request:
     types: [opened, reopened, ready_for_review]
+  # weekly.yml calls this workflow on main's head, once a week.
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        required: false
+        default: ''
+      call:
+        type: string
+        required: false
+        default: ''
+      runner:
+        type: string
+        required: false
+        default: 'github'
   workflow_dispatch:
+    inputs:
+      batch_manifest:
+        description: Ordered batch and SHA-256 from the engine, with the full tail commit SHA and call
+        type: string
+        required: false
+        default: ''
+      commit:
+        description: The commit to check, for the wf-agents engine; empty for the branch the run is asked on
+        required: false
+        default: ''
+      call:
+        description: A value only the engine's request knows, which the run's name holds; empty otherwise
+        required: false
+        default: ''
+      runner:
+        description: The machine the engine picked for the run, which the run's name holds; this workflow's jobs run on GitHub's machines
+        # An optional input: the engine sends it with `call` and the run's name holds it; a manual dispatch may omit it and gets `github`. The jobs' `runs-on` still names the machine.
+        required: false
+        default: 'github'
 
 permissions:
   actions: read
+  checks: read
   contents: read
   pull-requests: read
 
 # Pushes to one branch share a group, so a later push cancels the run of an
 # earlier head. The opening or reopening of a pull request, the event of
-# marking one ready and a manual run each have a group of their own, marked
-# before the ref so that no branch name can reach it: an opening in the push
+# marking one ready, and a manual run each have a group of their
+# own, marked before the ref so that no branch name can reach it: an opening in the push
 # group, created a few seconds after the pull request, could cancel the push
 # run of a newer head and leave it unchecked, and a push that skips must not
 # cancel a manual run.
 # Each main commit gets its own group, as in gate.yml: a shared main group
 # would cancel the run of every merge but the last of a quick succession, and
 # the cancelled commit would show red on the main line.
+# A run the engine asked for has a group of its own, named by its `call`, and
+# is never cancelled: the engine waits for it. A run called by weekly.yml has
+# a group of its own too, marked by that workflow's name (`github.workflow` is
+# the caller's in a called workflow), so it neither cancels a push run of the
+# same commit nor is cancelled by one or by a person's manual run.
 concurrency:
-  group: io-hosts-${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
-  cancel-in-progress: true
+  group: io-hosts-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.workflow == 'weekly' && 'weekly-' || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ !inputs.call }}
 
 env:
+  WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
   CARGO_TERM_COLOR: never
   # A fresh checkout gains nothing from incremental state (compiler/Cargo.toml).
   CARGO_INCREMENTAL: 0
@@ -56,39 +110,74 @@ jobs:
   scope:
     name: Choose whether to check
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 5
     outputs:
       run: ${{ steps.scope.outputs.run }}
+      lot: ${{ steps.scope.outputs.lot }}
+      needed: ${{ steps.scope.outputs.needed }}
+      why: ${{ steps.scope.outputs.why }}
     steps:
+      # The deciding scripts, from this workflow's own revision.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           sparse-checkout: .github
-      # A failed query fails the run rather than quietly skipping the checks.
+          persist-credentials: false
+      # The revision checked, with the history of every branch, for its change
+      # from main.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+          path: checked
+          fetch-depth: 0
+          sparse-checkout: .github
+          persist-credentials: false
+      # .github/gate-scope.sh defines when to check and how to handle GitHub
+      # query results.
       - name: Choose whether to check
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
+          WHITEFOOT_AGENTS_APP_ID: ${{ vars.WF_AGENTS_APP_ID }}
         run: |
-          if [ ! -f .github/gate-scope.sh ]; then
-            echo "::error::.github/gate-scope.sh is missing from the checked-out head: the branch was cut from main before main gained it. Merge main into the branch and push again."
-            exit 1
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            lot=$(cd checked && python3 -B ../.github/lot_manifest.py receipt io-hosts.yml)
+            echo "lot=$lot" >> "$GITHUB_OUTPUT"
           fi
           scope=$(sh .github/gate-scope.sh)
           echo "$scope"
           echo "$scope" >> "$GITHUB_OUTPUT"
           echo "$scope" | sed -n 's/^reason=/io-hosts: /p' >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(echo "$scope" | sed -n 's/^run=//p')" = true ]; then
+            needed=$(cd checked && sh ../.github/change-scope.sh io-hosts)
+            echo "$needed"
+            echo "$needed" >> "$GITHUB_OUTPUT"
+            echo "$needed" | sed -n 's/^why=/io-hosts: /p' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # The decision of .github/change-scope.sh as this job's name, which the
+  # engine reads beside each job's result.
+  reason:
+    name: ${{ needs.scope.outputs.why }}
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Say what the change asks of this workflow
+        env:
+          WHY: ${{ needs.scope.outputs.why }}
+        run: echo "$WHY"
 
   completion-linux:
     name: completion-linux (ubuntu-24.04)
     needs: scope
-    if: needs.scope.outputs.run == 'true'
+    if: needs.scope.outputs.run == 'true' && needs.scope.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
 
       # `completion-test` writes its harness under this root, and the step below
       # runs that harness by path. Naming the root here keeps the two agreed; it
@@ -101,8 +190,12 @@ jobs:
 
       - name: Install the host toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang libclang-rt-18-dev
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- \
+                       -o APT::Update::Error-Mode=any --no-list-cleanup update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang libclang-rt-18-dev
           test -x /usr/bin/clang
           /usr/bin/clang --version
 
@@ -146,12 +239,9 @@ jobs:
       # below needs the gate's LLVM version for its emitted waiting entry.
       - name: Install the production compiler's LLVM toolchain
         run: |
-          curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
-          version=$(tr -d '[:space:]' < .github/llvm-major)
-          sudo bash "$RUNNER_TEMP/llvm.sh" "$version"
-          sudo ln -sf "/usr/bin/clang-$version" /usr/bin/clang
-          sudo ln -sf "/usr/bin/ld.lld-$version" /usr/bin/ld.lld
-          rustup default stable
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          rustup show active-toolchain
           cargo fetch --locked --manifest-path compiler/Cargo.toml
 
       # This host already requires io_uring. The case uses taskset with
@@ -173,10 +263,29 @@ jobs:
         if: always()
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
 
+      # Only in a run the engine asked for: the seconds and the budget of each
+      # stage of this job, as the two files of CSV the engine reads beside the
+      # results (.github/junit.py stages), with this runner's machine.csv.
+      # Their unit distinguishes this job's stages. The job `Test results`
+      # puts them in the artifact `test-results`.
+      - name: Write the stage seconds
+        id: stages
+        if: ${{ !cancelled() && inputs.call }}
+        run: |
+          python3 -B .github/junit.py stages --command io-hosts --job 'completion-linux (ubuntu-24.04)' --unit 'completion-linux (ubuntu-24.04)' \
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
+        with:
+          name: stages-io-hosts-completion-linux
+          path: ${{ runner.temp }}/stages
+          if-no-files-found: error
+
   completion-windows:
     name: completion-windows (windows-latest)
     needs: scope
-    if: needs.scope.outputs.run == 'true'
+    if: needs.scope.outputs.run == 'true' && needs.scope.outputs.needed == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -184,15 +293,42 @@ jobs:
       # llvm-mingw, naming the target explicitly as every whitefootc clang
       # command does.
       WINDOWS_CLANG: clang --target=x86_64-w64-windows-gnu
+      # This changes the Rust compiler build, independently of the Whitefoot
+      # driver's own plain, ThinLTO and full-LTO links checked below.
+      CARGO_PROFILE_GATE_LTO: 'off'
     defaults:
       run:
-        shell: bash
+        # Every run step of the job runs under run-check.pl, held to the budget
+        # of the label that its own `id` names: GitHub writes the step's script
+        # to {0} and sets GITHUB_ACTION to the step's id, or to __run,
+        # __run_2, ... for a step without one, so a step added without an id
+        # or without a row in the table fails the final verdict for want of a
+        # budget. The three steps that say `shell: bash` below are not timed.
+        shell: bash -c 'exec perl .github/run-check.pl "$GITHUB_ACTION" bash --noprofile --norc -eo pipefail "$0"' {0}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+
+      # run-check.pl appends every stage over its budget in
+      # .github/time-budgets.txt, or without one, to this record, an absolute
+      # path in the form the msys perl that runs it reads; the stages
+      # themselves keep their own statuses. The step is not timed: it names
+      # the record the timed steps write.
+      - name: Name the time budget record
+        shell: bash
+        run: |
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$(cygpath -u "$RUNNER_TEMP")/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      # The first rustc call would otherwise install the pinned nightly while
+      # the job times its host inventory. Keep the download in setup.
+      - name: Install the pinned Rust toolchain
+        id: windows-rust
+        timeout-minutes: 5
+        run: rustup show active-toolchain
 
       - name: Install the pinned llvm-mingw
+        id: windows-llvm-mingw
         timeout-minutes: 8
         run: |
           set -euo pipefail
@@ -205,6 +341,7 @@ jobs:
       # Every later step that says `clang` must reach llvm-mingw's, not the
       # image's own LLVM.
       - name: Require llvm-mingw's clang to be the job's clang
+        id: windows-clang-identity
         run: |
           set -euo pipefail
           ours="$(cygpath -u "$LLVM_MINGW_ROOT")/bin/clang"
@@ -221,30 +358,51 @@ jobs:
             exit 1
           fi
 
+      # The processor's name says whether a stage that ran over its budget ran
+      # on a slow machine.
       - name: Record the host
+        id: windows-host
         run: |
-          clang --version
           rustc -vV
-          systeminfo | grep -E '^(OS Name|OS Version|System Type|Total Physical Memory)' || true
+          MSYS2_ARG_CONV_EXCL='*' reg.exe query \
+            'HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0' /v ProcessorNameString || true
 
-      # The Windows steps run without run-check.pl, so no time budget holds
-      # them; their timeouts only stop a stuck run.
+      # The step timeouts only stop a stuck run; the budgets in
+      # .github/time-budgets.txt are what notice a stage growing.
       - name: Construct Windows native test images once
+        id: windows-test-images
         timeout-minutes: 5
         run: |
           if ! command -v make > /dev/null; then
             choco install make --yes --no-progress
           fi
           make --version
-          make -C compiler -j2 completion-windows-cross WINDOWS_CC="$WINDOWS_CLANG" \
+          echo "Make workers: $NUMBER_OF_PROCESSORS"
+          make -C compiler -j"${NUMBER_OF_PROCESSORS:?}" completion-windows-cross WINDOWS_CC="$WINDOWS_CLANG" \
             WINDOWS_LLVM_CC="$WINDOWS_CLANG" SHELL=bash \
             COMPLETION_TMP="$(cygpath -u "$RUNNER_TEMP")/completion"
 
-      # A MinGW UCRT image imports the C runtime through api-ms-win-crt-* or
-      # ucrtbase and never Visual C++'s runtime; an image the Visual Studio
-      # toolchain linked imports VCRUNTIME140.
-      - name: Require the test images to be MinGW UCRT images
+      # Both chains start after image construction and share this step's lock.
+      # Each stage owns its command group and keeps its own status and timing.
+      - name: Run native and program checks together
+        id: windows-checks
         run: |
+          set -euo pipefail
+          record=$WHITEFOOT_TIME_BUDGET_RECORD
+          scratch=$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/windows-checks.XXXXXX")
+          stage_script() {
+            cat > "$scratch/$1.sh"
+          }
+          stage() {
+            WHITEFOOT_CHECK_STAGE_GROUP=1 \
+              perl .github/run-check.pl "$1" bash --noprofile --norc -eo pipefail "$scratch/$1.sh"
+          }
+
+          # A MinGW UCRT image imports the C runtime through api-ms-win-crt-* or
+          # ucrtbase and never Visual C++'s runtime; an image the Visual Studio
+          # toolchain linked imports VCRUNTIME140.
+
+          stage_script windows-image-imports <<'STAGE'
           set -euo pipefail
           for image in "$(cygpath -u "$RUNNER_TEMP")"/completion/*.exe; do
             llvm-readobj --coff-imports "$image" | sed -n 's/^ *Name: //p' | tr -d '\r' | sort -u > "$image.imports"
@@ -254,14 +412,14 @@ jobs:
             fi
             grep -i -E '^(api-ms-win-crt-|ucrtbase)' "$image.imports" > /dev/null
           done
+          STAGE
 
-      - name: Exercise native deque reuse and live counters
-        run: |
+          stage_script windows-sched-deque <<'STAGE'
           "$RUNNER_TEMP/completion/windows-sched-deque.exe"
           "$RUNNER_TEMP/completion/windows-sched-deque-no-stats.exe"
+          STAGE
 
-      - name: Native Windows CPU policy and wait integration
-        run: |
+          stage_script windows-sched-cpu-policy <<'STAGE'
           WF_WORKERS=2 "$RUNNER_TEMP/completion/windows-sched-cpu-levels.exe" host
           "$RUNNER_TEMP/completion/windows-sched-cpu-levels.exe" wake
           make -C compiler sched-split-policy-cases WINDOWS_CC="$WINDOWS_CLANG" \
@@ -271,9 +429,9 @@ jobs:
           for mode in fit oversubscribed unknown-count mixed; do
             WF_WORKERS=4 "$RUNNER_TEMP/completion/windows-sched-cpu-levels.exe" "$mode"
           done
+          STAGE
 
-      - name: Exercise compute startup failures and frame lifetime
-        run: |
+          stage_script windows-sched-startup <<'STAGE'
           for mode in normal owner-fail worker-fail partial partial-three startup-delayed startup-partial; do
             WF_WORKERS=4 "$RUNNER_TEMP/completion/windows-sched-smoke.exe" "$mode"
           done
@@ -288,9 +446,9 @@ jobs:
           tr -d '\r' < "$RUNNER_TEMP/completion/startup.err" > "$RUNNER_TEMP/completion/startup.normalized"
           printf '%s\n' 'whitefoot scheduler: WF_WORKERS must be an integer from 0 through 64' | \
             cmp - "$RUNNER_TEMP/completion/startup.normalized"
+          STAGE
 
-      - name: Run the Windows default-route probe on both routes
-        run: |
+          stage_script windows-default-route <<'STAGE'
           # Show every run before judging it.  A process that ends through
           # `abort()` under the release UCRT takes the fast-fail path, which
           # Git bash reports as exit 127, and the only thing that says which
@@ -326,11 +484,12 @@ jobs:
             "$adapter_status"
           test "$adapter_status" -eq 0 || exit "$adapter_status"
           tr -d $'\r' < "$record-adapter.txt" | grep -F 'route=posix-adapter' > /dev/null
+          STAGE
 
-      # This image owns direct engine publication and shares compatible native
-      # objects with the bridge images. The ring's real operations are evidence.
-      - name: Run the Windows native adapter probe
-        run: |
+          # This image owns direct engine publication and shares compatible native
+          # objects with the bridge images. The ring's real operations are evidence.
+
+          stage_script windows-adapter-probe <<'STAGE'
           probe_dir="$RUNNER_TEMP/completion"
           set +e
           "$probe_dir/windows-adapter-probe.exe" \
@@ -344,14 +503,50 @@ jobs:
           tr -d $'\r' < "$probe_dir/adapter-probe.err" || true
           echo "--- native adapter probe: exit status: ${status} ---"
           exit "$status"
+          STAGE
 
-      - name: Bound Windows helper sends to a silent peer
-        run: |
+          stage_script windows-bounded-send <<'STAGE'
           WF_IO_NO_NATIVE_RING=1 WF_IO_HELPERS=2 \
             "$RUNNER_TEMP/completion/windows-bounded-send-test.exe"
+          STAGE
 
-      - name: Run ordinary values through the production native bodies
-        run: |
+          # A connect that carries a deadline or a watch ends at its bound on the
+          # helper route (`windows_bounded_connect_test.c`), where `connect` runs
+          # on a helper thread, and on the default route as the control. The three
+          # controls make the one-second bound, the handle comparison and the
+          # blocking-mode probe fail on purpose, so a pass is known to be able to
+          # fail.
+
+          stage_script windows-bounded-connect <<'STAGE'
+          set -u
+          test_exe="$RUNNER_TEMP/completion/windows-bounded-connect-test.exe"
+          WF_IO_NO_NATIVE_RING=1 WF_IO_HELPERS=2 "$test_exe"
+          "$test_exe"
+          for control in control-bound control-leak control-blocking; do
+            case "$control" in
+              control-bound) expected='over the 0 ms bound' ;;
+              control-leak) expected='handle count' ;;
+              control-blocking) expected='WSAETIMEDOUT' ;;
+            esac
+            set +e
+            WF_IO_NO_NATIVE_RING=1 WF_IO_HELPERS=2 "$test_exe" "$control" \
+              > "$RUNNER_TEMP/completion/$control.out" 2> "$RUNNER_TEMP/completion/$control.err"
+            status=$?
+            set -e
+            echo "--- $control: exit status $status ---"
+            tr -d $'\r' < "$RUNNER_TEMP/completion/$control.err"
+            if [ "$status" -eq 0 ]; then
+              echo "$control passed, so the check it breaks cannot fail" >&2
+              exit 1
+            fi
+            if ! tr -d $'\r' < "$RUNNER_TEMP/completion/$control.err" | grep -F "$expected" > /dev/null; then
+              echo "$control failed, but not through the check it breaks ($expected)" >&2
+              exit 1
+            fi
+          done
+          STAGE
+
+          stage_script windows-ordinary-values <<'STAGE'
           probe_dir="$RUNNER_TEMP/completion/ordinary-values"
           mkdir -p "$probe_dir"
           "$RUNNER_TEMP/completion/windows-ordinary-values-probe.exe" "$probe_dir" text
@@ -361,11 +556,12 @@ jobs:
                 "$RUNNER_TEMP/completion/windows-ordinary-values-probe.exe" "$probe_dir" "$group"
             done
           done
+          STAGE
 
-      # Only the bridge object replaces initialization and the terminal abort.
-      # Other objects retain their production definitions and are reused.
-      - name: Require Windows bridge initialization to fail stop
-        run: |
+          # Only the bridge object replaces initialization and the terminal abort.
+          # Other objects retain their production definitions and are reused.
+
+          stage_script windows-bridge-init <<'STAGE'
           fault_dir="$RUNNER_TEMP/completion/windows-bridge-init-fault"
           mkdir -p "$fault_dir"
           set +e
@@ -395,45 +591,50 @@ jobs:
           printf '%s\n' 'whitefoot completion: the completion bridge could not initialize' \
             > "$fault_dir/expected.txt"
           cmp "$fault_dir/expected.txt" "$fault_dir/stderr.normalized"
+          STAGE
 
-      # A native adapter probe can pass while the compiler still emits a Unix
-      # bootstrap or the shipped driver forgets one Windows runtime unit. This
-      # is the production boundary: native whitefootc emits and links a real
-      # .wf program, whose two argument paths are UTF-16, whose files are
-      # opened relative to Inputs.cwd, whose first independent read_at must
-      # submit to IOCP, and whose bytes leave through OutputStream.write_once. The
-      # opt-in runtime assertion aborts at process exit unless at least one
-      # IOCP submission was also reaped, so a silent direct fallback cannot
-      # satisfy this step.
-      # conformance::file_replacement includes writable-subdirectory cases
-      # on default and native-disabled routes through the shared file adapter.
-      # programs::stop_signals also runs its PRE-2 lifecycle manifest case in
-      # an isolated console, plus real control events on both host routes.
-      # programs::host_paths opens host paths in the Win32 dialect and from
-      # UTF-8 and UTF-16 byte windows; the conformance adapter is POSIX-only,
-      # so this is the Windows evidence for the host-path opens.
-      # programs::wfgrep_hosts searches a two-level tree and must publish the
-      # lines it publishes on Linux, and conformance::file_replacement also
-      # runs the listing case, whose names are the same bytes as on POSIX.
-      - name: Construct and run shared Windows program cases
-        timeout-minutes: 8
-        env:
-          CARGO_BUILD_JOBS: 2
-          RUST_TEST_THREADS: 2
-          RUST_MIN_STACK: 8388608
-        run: |
+          # A native adapter probe can pass while the compiler still emits a Unix
+          # bootstrap or the shipped driver forgets one Windows runtime unit. This
+          # is the production boundary: native whitefootc emits and links a real
+          # .wf program, whose two argument paths are UTF-16, whose files are
+          # opened relative to Inputs.cwd, whose first independent read_at must
+          # submit to IOCP, and whose bytes leave through OutputStream.write_once. The
+          # opt-in runtime assertion aborts at process exit unless at least one
+          # IOCP submission was also reaped, so a silent direct fallback cannot
+          # satisfy this step.
+          # conformance::file_replacement includes writable-subdirectory cases
+          # on default and native-disabled routes through the shared file adapter.
+          # programs::stop_signals also runs its PRE-2 lifecycle manifest case in
+          # an isolated console, plus real control events on both host routes.
+          # programs::host_paths opens host paths in the Win32 dialect and from
+          # UTF-8 and UTF-16 byte windows; the conformance adapter is POSIX-only,
+          # so this is the Windows evidence for the host-path opens.
+          # programs::open_read_paths looks a relative path up component by
+          # component on the Win32 host, refusing a parent component and a link or
+          # junction at any component; the conformance adapter is POSIX-only.
+          # programs::wfgrep_hosts searches a two-level tree and must publish the
+          # lines it publishes on Linux, and conformance::file_replacement also
+          # runs the listing case, whose names are the same bytes as on POSIX.
+          # The build and the cases are two steps, and so two budgets: the build
+          # is most of the time and varies by minutes, so one budget for both
+          # would not notice the cases taking twice as long.
+
+          stage_script windows-corpus-build <<'STAGE'
           cargo test --manifest-path compiler/Cargo.toml --profile gate --locked \
-            --test corpus -- programs::windows:: programs::network:: programs::file_replacement:: programs::stop_signals:: programs::driver_count:: programs::host_paths:: programs::wfgrep_hosts:: conformance::file_replacement:: native_windows::
+            --test corpus --no-run
+          STAGE
 
-      # The driver itself on this target: the module names the MinGW triple,
-      # and an ordinary link, a cached ThinLTO link of function fragments (the
-      # MinGW driver's --thinlto-cache-dir) and a full-LTO link each produce a
-      # UCRT image that runs.
-      - name: Drive whitefootc's own links for the MinGW target
-        timeout-minutes: 8
-        env:
-          CARGO_BUILD_JOBS: 2
-        run: |
+          stage_script windows-corpus <<'STAGE'
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked \
+            --test corpus -- programs::windows:: programs::network:: programs::file_replacement:: programs::stop_signals:: programs::process_exit:: programs::driver_count:: programs::host_paths:: programs::open_read_paths:: programs::wfgrep_hosts:: conformance::file_replacement:: native_windows::
+          STAGE
+
+          # The driver itself on this target: the module names the MinGW triple,
+          # and an ordinary link, a cached ThinLTO link of function fragments (the
+          # MinGW driver's --thinlto-cache-dir) and a full-LTO link each produce a
+          # UCRT image that runs.
+
+          stage_script windows-driver-links <<'STAGE'
           set -euo pipefail
           cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
           wfc=compiler/target/gate/whitefootc.exe
@@ -456,3 +657,194 @@ jobs:
           test -n "$(ls -A "$out/cache")"
           "$wfc" --full-lto -o "$out/full.exe" tests/programs/geometry_vectors.wf
           "$out/full.exe"; check_imports "$out/full.exe"
+          STAGE
+
+
+          native() {
+            export WHITEFOOT_TIME_BUDGET_RECORD="$record.native"
+            stage windows-image-imports
+            stage windows-sched-deque
+            stage windows-sched-cpu-policy
+            stage windows-sched-startup
+            stage windows-default-route
+            stage windows-adapter-probe
+            stage windows-bounded-send
+            stage windows-bounded-connect
+            stage windows-ordinary-values
+            stage windows-bridge-init
+          }
+          programs() {
+            export WHITEFOOT_TIME_BUDGET_RECORD="$record.programs"
+            WHITEFOOT_CHECK_TIMEOUT=480 stage windows-corpus-build
+            RUST_TEST_THREADS=2 RUST_MIN_STACK=8388608 WHITEFOOT_CHECK_TIMEOUT=480 stage windows-corpus
+            WHITEFOOT_CHECK_TIMEOUT=480 stage windows-driver-links
+          }
+
+          native &
+          native_pid=$!
+          programs &
+          programs_pid=$!
+          native_status=0
+          programs_status=0
+          wait "$native_pid" || native_status=$?
+          wait "$programs_pid" || programs_status=$?
+          echo "native exit $native_status, programs exit $programs_status"
+          if [ "$native_status" -ne 0 ]; then exit "$native_status"; fi
+          exit "$programs_status"
+
+      # Collect records outside the owned group, which a deadline may stop
+      # before the launcher can finish waiting. Judge each record with its own
+      # pending markers, and require both chain records once the launcher ran.
+      - name: Hold every stage to its time budget
+        if: always()
+        shell: bash
+        env:
+          WINDOWS_CHECKS_OUTCOME: ${{ steps.windows-checks.outcome }}
+        run: |
+          if [ -z "${WHITEFOOT_TIME_BUDGET_RECORD:-}" ]; then
+            echo "no stage ran under run-check.pl" >&2
+            exit 1
+          fi
+          record=$WHITEFOOT_TIME_BUDGET_RECORD
+          set -- "$record"
+          if [ "${WINDOWS_CHECKS_OUTCOME:-skipped}" != skipped ]; then
+            set -- "$@" "$record.native" "$record.programs"
+          fi
+          perl .github/run-check.pl --budget-verdict "$@"
+
+      # Only in a run the engine asked for: the seconds and the budget of each
+      # stage of this job and its runner report, as on the Linux job. The runner's
+      # Python reads the Windows paths of the three records used in the verdict.
+      # Both chain records are required when the job succeeded.
+      - name: Write the stage seconds
+        id: stages
+        if: ${{ !cancelled() && inputs.call }}
+        shell: bash
+        run: |
+          record=$(cygpath -w "$WHITEFOOT_TIME_BUDGET_RECORD")
+          python -B .github/junit.py stages --command io-hosts --job 'completion-windows (windows-latest)' --unit 'completion-windows (windows-latest)' \
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$record" --record "$record.native" --record "$record.programs"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
+        with:
+          name: stages-io-hosts-completion-windows
+          path: ${{ runner.temp }}/stages
+          if-no-files-found: error
+
+  # Only in a run the engine asked for: how each other job ended, as JUnit XML
+  # in the artifact `test-results`, which the engine reads.
+  # The job writes the XML itself from the `needs` JSON and fetches nothing
+  # from the repository: a checkout needs github.com, and a runner that cannot
+  # reach it stalls the job to its time limit with no other job failed.
+  results:
+    name: Test results
+    needs: [scope, reason, completion-linux, completion-windows]
+    if: ${{ !cancelled() && inputs.call }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Name the results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          LOT_CHECK: ${{ needs.scope.outputs.lot }}
+        run: |
+          python3 -B - <<'PY'
+          import json, os
+          from xml.sax.saxutils import escape, quoteattr
+          out = ['<?xml version="1.0" encoding="UTF-8"?>', '<testsuites>']
+          for key, value in json.loads(os.environ.get("NEEDS") or "{}").items():
+              result = (value or {}).get("result") or "unknown"
+              failed = result not in ("success", "skipped")
+              out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
+              if failed:
+                  text = f"the job {key} ended in {result}; the run's list of jobs says which step"
+                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+              out.append("  </testsuite>")
+          out.append("</testsuites>")
+          path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
+          os.makedirs(os.path.dirname(path), exist_ok=True)
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.write("\n".join(out) + "\n")
+          batch = os.environ.get("LOT_CHECK")
+          if batch:
+              receipt = json.loads(batch)
+              receipt["attempt"] = int(os.environ["GITHUB_RUN_ATTEMPT"])
+              with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
+                  json.dump(receipt, handle)
+          PY
+      # Check the pairs for successful jobs, even when another job failed.
+      - name: Check the stage files
+        env:
+          STAGE_COMMAND: io-hosts
+          STAGE_JOBS: >-
+            {"completion-linux (ubuntu-24.04)": "${{ needs.completion-linux.result }}",
+             "completion-windows (windows-latest)": "${{ needs.completion-windows.result }}"}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/check-stages.py" <<'PY_CHECK_STAGES'
+          import json
+          import os
+          from pathlib import Path
+
+          directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          command = os.environ["STAGE_COMMAND"]
+          jobs = json.loads(os.environ["STAGE_JOBS"])
+          expected = [name for name, result in jobs.items() if result == "success"]
+          missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
+                     if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          if missing:
+              raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
+          PY_CHECK_STAGES
+          # A stage file is its job's result of the run's latest attempt when
+          # its artifact was made at or after that job's start: a job kept from
+          # an earlier attempt keeps its start, and a job run again starts after
+          # the artifact it replaces. An artifact holds a directory named by its
+          # job, and the run's list of jobs gives the start of the job of that
+          # name. The run's list of artifacts orders them by ID, not by creation,
+          # so they are read by creation time and a later directory replaces an
+          # earlier one. The listings are kept apart from jq, so that a failed
+          # listing is not read as an empty one.
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            mkdir -p "$RUNNER_TEMP/junit"
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/stage-artifacts.json" ||
+              { echo "The run's artifacts could not be listed after a wait of $delay s."; continue; }
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" > "$RUNNER_TEMP/stage-jobs.json" ||
+              { echo "The run's jobs could not be listed after a wait of $delay s."; continue; }
+            jq '[.[].jobs[] | {key: .name, value: (.started_at // "9999")}] | from_entries' "$RUNNER_TEMP/stage-jobs.json" > "$RUNNER_TEMP/stage-starts.json" || continue
+            jq -r '[.[].artifacts[] | select(.expired | not) | select(.name | startswith("stages-"))] | sort_by(.created_at)[] | "\(.id) \(.created_at)"' \
+              "$RUNNER_TEMP/stage-artifacts.json" > "$RUNNER_TEMP/stage-ids.txt" || continue
+            while read -r id created; do
+              rm -rf "$RUNNER_TEMP/stages-$id"
+              mkdir -p "$RUNNER_TEMP/stages-$id"
+              { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/stages-$id.zip" &&
+                unzip -q -o "$RUNNER_TEMP/stages-$id.zip" -d "$RUNNER_TEMP/stages-$id"; } ||
+                { echo "Artifact $id could not be fetched yet."; continue; }
+              for source in "$RUNNER_TEMP/stages-$id"/*/; do
+                [ -d "$source" ] || continue
+                job=$(basename "$source")
+                if jq -e --arg job "$job" --arg created "$created" '.[$job] != null and $created >= .[$job]' "$RUNNER_TEMP/stage-starts.json" > /dev/null; then
+                  mkdir -p "$RUNNER_TEMP/junit/$job"
+                  cp -R "$source." "$RUNNER_TEMP/junit/$job/"
+                else
+                  echo "Artifact $id holds $job, which was not made since the start of that job."
+                fi
+              done
+            done < "$RUNNER_TEMP/stage-ids.txt"
+            python3 -B "$RUNNER_TEMP/check-stages.py" && exit 0
+            echo "The stage files are incomplete after a wait of $delay s."
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.batch_manifest != '' }}
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json
+          if-no-files-found: error

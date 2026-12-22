@@ -17,10 +17,17 @@ use super::super::super::entailment::affine::{
 use super::super::super::model::{
     CheckedAffineExpression, CheckedAffineExpressionKind, CheckedAffineRelation, CheckedExpression,
     CheckedMeasure, CheckedMode, CheckedProofMultiplicity, CheckedProofUse, CheckedProofUseSource,
-    CheckedSourceProof, CheckedStatement, CheckedType, CheckedValue, IntegerType, WindowShape,
+    CheckedSourceProof, CheckedStatement, CheckedType, CheckedValue, IntegerType, NominalId, WindowShape,
 };
 use super::super::references::RequiredReferent;
 use super::super::types::SelectedPlaceType;
+use super::super::super::kernel::certificate::Multiplicity;
+use super::super::super::kernel::certificate::recording::{
+    self as certificate_recording, Retired, WrittenCertificate, WrittenPremise, WrittenStep,
+};
+use super::super::super::kernel::relation::recording::Site;
+use super::super::super::kernel::relation::{DomainSide, FormationFailure, Operand, Read, Root, Version};
+use super::super::relation_shadow::{RelationSite, recorded};
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding};
 use super::StatementResult;
 
@@ -77,14 +84,31 @@ impl<'unit> Checker<'_, 'unit> {
         }
 
         let allowed_values = bindings.keys().copied().collect::<HashSet<_>>();
-        let target = self.check_ordered_affine_relation(
+        // Every step is kept before the active checker judges the target or
+        // any step, since it stops at the first that fails.
+        if certificate_recording::active() || self.keeps_contracts() {
+            self.shadow_certificate(context, node, &name, bindings, None);
+        }
+        let shadow = self.shadow_relation(
+            RelationSite {
+                site: Site::LocalInvariant,
+                check_context,
+                function: Some(context.function),
+                bindings: Some(bindings),
+                iterations: None,
+                binder: None,
+            },
+            node,
+        );
+        let formed = self.check_ordered_affine_relation(
             context,
             node,
             bindings,
             &allowed_values,
             loop_depth,
             AffineProofOwner::InvariantTarget,
-        )?;
+        );
+        let target = recorded(shadow, formed)?;
         let premise_nodes = self
             .types
             .declarations
@@ -183,35 +207,255 @@ impl<'unit> Checker<'_, 'unit> {
         ))
     }
 
-    pub(super) fn check_ordered_affine_relation(
-        &mut self,
+    /// Keeps the separation certificate written on the counted loop's
+    /// `apart` clause at `node` [PAR-3], its two iteration names read as one
+    /// iteration's binder each.
+    pub(super) fn shadow_apart_certificate(
+        &self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-        allowed_values: &HashSet<DeclarationId>,
-        loop_depth: usize,
-        owner: AffineProofOwner,
-    ) -> Result<CheckedAffineRelation, CheckStop> {
-        self.types
-            .check_range_referent_places(context.check_context, node, bindings)?;
-        let normalization = self
+    ) {
+        let Ok(names) = self
             .types
             .declarations
-            .ordered_relation_normalization(owner, node)?;
-        let mut relation =
-            self.form_affine_relation(context, node, bindings, allowed_values, loop_depth, owner)?;
-        if normalization.reverse {
-            std::mem::swap(&mut relation.left, &mut relation.right);
-        }
-        relation.bound = normalization.bound;
-        relation.equality = normalization.equality;
-        self.types
-            .declarations
-            .validate_affine_relation(node, &relation, owner)?;
-        Ok(relation)
+            .declarations_at(node, crate::DeclarationRole::ApartBinder)
+        else {
+            return;
+        };
+        let [first, second] = names.as_slice() else {
+            return;
+        };
+        self.shadow_certificate(context, node, "apart", bindings, Some([first.id(), second.id()]));
     }
 
-    fn form_affine_relation(
+    /// Keeps the certificate written after the local invariant at `node` as
+    /// the new checker reads it [PRF-1, PRF-2]: in the unit's contract table
+    /// where it is filled, and in a test's recording.
+    ///
+    /// A counted loop's separation certificate is kept the same way, where
+    /// `iterations` names its two iterations [PAR-3].
+    pub(super) fn shadow_certificate(
+        &self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        name: &str,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        iterations: Option<[DeclarationId; 2]>,
+    ) {
+        let tree = &self.types.declarations.tree;
+        let Ok(uses) = tree.children_with(node, Production::ProofUse) else {
+            return;
+        };
+        if uses.is_empty() {
+            return;
+        }
+        let site = RelationSite {
+            site: Site::LocalInvariant,
+            check_context: context.check_context,
+            function: Some(context.function),
+            bindings: Some(bindings),
+            iterations,
+            binder: None,
+        };
+        let Ok(invariant) = tree.path(node) else {
+            return;
+        };
+        let mut steps = Vec::with_capacity(uses.len());
+        for step in uses {
+            // A step the recorder cannot read is kept, as the new checker's
+            // gap, so the certificate is still judged as far as it reaches.
+            let written = self.written_step(site, step, bindings).unwrap_or_else(|| WrittenStep {
+                node: tree.path(step).map_or_else(|_| invariant.clone(), Clone::clone),
+                spelling: tree.source_spelling(step).unwrap_or_default(),
+                premise: WrittenPremise::Unread(
+                    "its premise, its name's lookup or its multiplicity does not resolve as the draft reads it"
+                        .to_owned(),
+                ),
+                multiplicity: None,
+            });
+            steps.push(written);
+        }
+        let certificate = WrittenCertificate {
+            invariant: invariant.clone(),
+            name: name.to_owned(),
+            steps,
+        };
+        if self.keeps_contracts() {
+            self.keep_certificate(context.function.id, certificate.clone());
+        }
+        certificate_recording::record_certificate(certificate);
+    }
+
+    /// One `proof_use` as written: its premise formed in the local
+    /// invariant's environment, its name's lexical lookup, and its
+    /// multiplicity; `None` where the canonical tree breaks its shape.
+    fn written_step(
+        &self,
+        site: RelationSite<'_>,
+        step: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Option<WrittenStep> {
+        let tree = &self.types.declarations.tree;
+        let premises = tree.children_with(step, Production::UsePremise).ok()?;
+        let [premise] = premises.as_slice() else {
+            return None;
+        };
+        let premise = *premise;
+        let decimal = tree
+            .direct_token_with(step, crate::syntax::terminal::TerminalPredicate::Digits)
+            .ok()?
+            .is_some();
+        let multiplied = !tree.direct_identifiers(step).ok()?.is_empty();
+        let comparison = !tree.children_with(premise, Production::AffineExpr).ok()?.is_empty();
+        let applied = tree.first_child_with(premise, Production::AtomList).ok()?;
+        let written = if decimal {
+            WrittenPremise::Retired(Retired::DecimalMultiplicity)
+        } else if comparison {
+            WrittenPremise::Comparison {
+                formed: self.form_in(site, premise),
+                shape: self.written_comparison_in(site, premise),
+            }
+        } else if multiplied {
+            WrittenPremise::Retired(Retired::MultipliedName)
+        } else if let Some(list) = applied {
+            let identifiers = tree.direct_identifiers(premise).ok()?;
+            let name = std::str::from_utf8(tree.token_bytes(*identifiers.first()?).ok()?)
+                .ok()?
+                .to_owned();
+            let atoms = tree.children_with(list, Production::Atom).ok()?;
+            let arguments = self.form_atoms_in(site, &atoms);
+            // [PRF-2] A pending argument prevents reading the values, but
+            // the first argument's declared type still selects a name.
+            // Recover only its type, retaining the original PRF-1 failure.
+            let lookup = |operands: &[Operand]| match operands.first() {
+                Some(Operand::Place(_, CheckedType::Nominal(nominal))) => {
+                    self.struct_of(*nominal).map(|declaration| (declaration, *nominal))
+                }
+                _ => None,
+            };
+            let first_type = match &arguments {
+                Ok(operands) => lookup(&operands.values),
+                Err(FormationFailure::Pending(_)) => {
+                    let context = CheckContext { pending_reads: None, ..*site.check_context };
+                    let type_site = RelationSite { check_context: &context, ..site };
+                    self.form_atoms_in(type_site, atoms.first_chunk::<1>()?).ok().and_then(|first| lookup(&first.values))
+                }
+                _ => None,
+            };
+            WrittenPremise::Named {
+                name,
+                arguments,
+                lexical: self.lexical_range_fact(site, premise),
+                first_type,
+            }
+        } else {
+            WrittenPremise::Retired(Retired::BareName)
+        };
+        let multiplicity = if multiplied && comparison && !decimal {
+            Some(self.written_multiplicity(site, step, bindings)?)
+        } else {
+            None
+        };
+        Some(WrittenStep {
+            node: tree.path(step).ok()?.clone(),
+            spelling: tree.source_spelling(step).ok()?,
+            premise: written,
+            multiplicity,
+        })
+    }
+
+    /// The struct declaration `nominal` instantiates, whatever its
+    /// substitution [FN-2]; none for a nominal no source struct declares.
+    fn struct_of(&self, nominal: NominalId) -> Option<DeclarationId> {
+        let (template, _) = self.types.source_nominal_instance_entry(nominal).ok()??;
+        Some(self.types.nominal_templates.get(template)?.declaration)
+    }
+
+    /// The node of the range fact a named step's name resolves to in its
+    /// scope, the lexical lookup [PRF-2]: a range requirement of the
+    /// function or a range invariant of an enclosing loop header.
+    fn lexical_range_fact(&self, site: RelationSite<'_>, premise: NodeId) -> Option<crate::NodePath> {
+        let usage = self
+            .types
+            .declarations
+            .use_at(site.check_context, premise, LexicalUseRole::InvariantFact)
+            .ok()?;
+        let ResolvedTarget::Source { declaration, .. } = usage.target() else {
+            return None;
+        };
+        let record = self.types.declarations.resolved.declaration(declaration)?;
+        (record.role() == crate::DeclarationRole::RangeFact).then(|| record.origin().node().clone())
+    }
+
+    /// A multiplied step's multiplicity, resolved as the draft reads it
+    /// [PRF-1]: a binding, read where the step is, or a named const.
+    fn written_multiplicity(
+        &self,
+        site: RelationSite<'_>,
+        step: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Option<Multiplicity> {
+        let tree = &self.types.declarations.tree;
+        let identifiers = tree.direct_identifiers(step).ok()?;
+        let spelling = std::str::from_utf8(tree.token_bytes(*identifiers.first()?).ok()?)
+            .ok()?
+            .to_owned();
+        let declarations = &self.types.declarations;
+        let roles = &[LexicalUseRole::ProofValue];
+        if let Some(read) = declarations.pending_read(site.check_context, step, roles) {
+            return Some(Multiplicity::Pending(Box::new(read)));
+        }
+        let usage = declarations.use_at_roles(site.check_context, step, roles).ok()?;
+        match usage.target() {
+            ResolvedTarget::Source {
+                declaration,
+                class: DeclarationClass::NamedConst,
+            } => Some(
+                match self
+                    .types
+                    .affine_named_const(declaration, step, AffineProofOwner::ProofUse)
+                {
+                    Ok((value, ty)) => Multiplicity::Const {
+                        spelling,
+                        value,
+                        ty: CheckedType::Integer(ty),
+                    },
+                    Err(_) => Multiplicity::NotInteger { spelling },
+                },
+            ),
+            ResolvedTarget::Source {
+                declaration,
+                class: DeclarationClass::Value,
+            } => {
+                let local = bindings.get(&declaration)?;
+                let root = site
+                    .function
+                    .and_then(|function| {
+                        function
+                            .parameters
+                            .iter()
+                            .position(|parameter| parameter.declaration == declaration)
+                    })
+                    .and_then(|position| u32::try_from(position).ok())
+                    .map_or(Root::Local(local.binding), Root::Parameter);
+                Some(Multiplicity::Binding {
+                    spelling,
+                    read: Read {
+                        root,
+                        steps: Vec::new(),
+                        version: Version::AtPoint,
+                        domain: DomainSide::ProvedBefore,
+                    },
+                    ty: local.ty,
+                    live: local.live,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn check_ordered_affine_relation(
         &mut self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
@@ -228,6 +472,16 @@ impl<'unit> Checker<'_, 'unit> {
         let [left_node, right_node] = expressions.as_slice() else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         };
+        // [DIAG-1] Only this relation's places participate in TYPE-7
+        // preflight. Each step forms after the target and its multiplier.
+        for &side in &expressions {
+            self.types
+                .check_range_referent_places(context.check_context, side, bindings)?;
+        }
+        let normalization = self
+            .types
+            .declarations
+            .ordered_relation_normalization(owner, node)?;
         let left = self.check_affine_expression(
             context,
             *left_node,
@@ -244,13 +498,20 @@ impl<'unit> Checker<'_, 'unit> {
             loop_depth,
             owner,
         )?;
-        Ok(CheckedAffineRelation {
+        let mut relation = CheckedAffineRelation {
             node_path: self.types.declarations.tree.path(node)?.clone(),
             left,
             right,
-            bound: 0,
-            equality: false,
-        })
+            bound: normalization.bound,
+            equality: normalization.equality,
+        };
+        if normalization.reverse {
+            std::mem::swap(&mut relation.left, &mut relation.right);
+        }
+        self.types
+            .declarations
+            .validate_affine_relation(node, &relation, owner)?;
+        Ok(relation)
     }
 
     fn check_affine_expression(

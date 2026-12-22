@@ -923,13 +923,18 @@ fn ceiling_pair(
         // `Array<T>` is a pointer and a length.
         IrType::Run { .. } => (Finite(24), 8),
         IrType::Buffer { .. } | IrType::Segments { .. } | IrType::Range { .. } => (Finite(16), 8),
-        // A key set is its count and its store's pointer; the entries an
-        // entry binding names are the statement's record [SHARE-1, SHARE-2].
+        // A key set is its count and its store's pointer [SHARE-1]; the
+        // type `Entries<V>` has the cell OP-9 gives it, and its reference is
+        // no stored type [TYPE-8].
         IrType::KeySet => (Finite(16), 8),
         IrType::Entries { .. } => (Finite(24), 8),
+        IrType::EntriesReference { .. } => (Finite(32), 8),
         IrType::Address(_) => (Finite(8), 8),
         // This compiler-only task capture has no source layout ceiling.
         IrType::RuntimeBoxPayload { .. } => return None,
+        // An analysis-phase type has no layout; every caller in lowering
+        // reports the missing ceiling as an invalid program.
+        IrType::Checked(_) => return None,
         IrType::Array { element, length } => {
             if length == 0 {
                 return Some((Finite(0), 1));

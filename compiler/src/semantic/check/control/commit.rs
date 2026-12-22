@@ -275,6 +275,13 @@ impl<'unit> Checker<'_, 'unit> {
         // target is a proper prefix of. Writing the storage at the target's
         // own path, or below it, is a content write and invalidates nothing.
         for place in &mutation.place.members {
+            if !mutation
+                .admissions
+                .iter()
+                .any(|admission| admission.admits(place))
+            {
+                return Err(SemanticCompilerFailure::InvalidResolution.into());
+            }
             self.record_held_write(node, place);
             self.types.invalidate_references_with_separation(
                 bindings,
@@ -297,6 +304,7 @@ impl<'unit> Checker<'_, 'unit> {
                 value: value.expression,
                 displaces_live_value,
                 releases_displaced_storage,
+                atomic_read_out,
             },
             effects,
         ))
@@ -523,17 +531,13 @@ impl<'unit> Checker<'_, 'unit> {
                 loop_id: context.id,
                 owner: binding,
             };
-            let summarized = self.body.loop_reference_summaries.contains_key(&token);
-            if summarized
-                && self.join_loop_reference_summary(
-                    check_context,
-                    token,
-                    expected_type,
-                    previous_kind,
-                    &reference.paths,
-                    bindings,
-                )?
-            {
+            if self.add_loop_reference_rebinding(
+                check_context,
+                token,
+                expected_type,
+                &reference,
+                bindings,
+            )? {
                 return Err(CheckStop::ReferenceSummaryChanged);
             }
         }
@@ -557,9 +561,12 @@ impl<'unit> Checker<'_, 'unit> {
                     declares: false,
                 }),
                 value: value.expression,
-                // [REF-1] a reference rebinding displaces no owner.
+                // [REF-1] a reference rebinding displaces no owner. It writes
+                // no storage the reference names either, so it asks for no
+                // write admission.
                 displaces_live_value: false,
                 releases_displaced_storage: false,
+                atomic_read_out: false,
             },
             value.effects,
         )))
