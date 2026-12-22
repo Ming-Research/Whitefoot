@@ -183,7 +183,7 @@ They are outside `SourceFormat`: GRAM-2's `fn_decl` has no members, and
 `SourceRecord.kindShape` gives each declaration form only its own parts. -/
 
 #guard mod15 fixtureParams p rootMod == []
-#guard (moduleStaged fixtureParams l3Fixture (p.typed fixtureParams l3Fixture).untyped rootMod).isEmpty
+#guard (moduleReports fixtureParams l3Fixture (p.typed fixtureParams l3Fixture).untyped rootMod).isEmpty
 -- The per-declaration shape admits the record; the per-kind shape does not.
 #guard SourceRecord.shape (declaration [member])
 #guard !SourceRecord.kindShape (declaration [member])
@@ -302,10 +302,10 @@ private def typed := p.typed fixtureParams l3Fixture
 -- FN-3 condition 3 refuses each of the two introductions of the binding
 -- `B`, at the declaration that writes it; the interface and the binding
 -- have no FN-3 report.
-#guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).any fun (stage, r) =>
+#guard (moduleReports fixtureParams l3Fixture typed.untyped rootMod).any fun (stage, r) =>
   stage == .semantic && r.rule == "FN-3" && r.payload.take 2 == ["condition 3", "B"] &&
     r.site == declaration.site
-#guard ((moduleStaged fixtureParams l3Fixture typed.untyped rootMod).filter (·.2.rule == "FN-3")).map
+#guard ((moduleReports fixtureParams l3Fixture typed.untyped rootMod).filter (·.2.rule == "FN-3")).map
     (fun x => (x.1 == .semantic, x.2.site, x.2.payload.take 2)) ==
   [(true, declaration.site, ["condition 3", "B"]), (true, implementation.site, ["condition 3", "B"])]
 
@@ -461,7 +461,7 @@ private def typed := p.typed fixtureParams l3Fixture
 -- MOD-15 is the one report of the module's chapter 5 judgments.
 #guard ((tagged (chapter5Judgments fixtureParams) typed rootMod).map (·.2.rule)) == ["MOD-15"]
 #guard (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty
-#guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
+#guard (moduleReports fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 
 end ResultRow
 
@@ -548,7 +548,7 @@ private def typed := p.typed fixtureParams l3Fixture
    ("MOD-15", implementation.site, ["parameter 1"])]
 #guard (tagged (chapter5Judgments fixtureParams) typed dataMod).isEmpty
 #guard p.unitModules.all fun m => (type6Inventory fixtureParams l3Fixture typed.untyped m).isEmpty
-#guard p.unitModules.all fun m => (moduleStaged fixtureParams l3Fixture typed.untyped m).isEmpty
+#guard p.unitModules.all fun m => (moduleReports fixtureParams l3Fixture typed.untyped m).isEmpty
 
 end AtomDefine
 
@@ -632,7 +632,7 @@ private def typed := p.typed fixtureParams l3Fixture
 -- MOD-15 is the one report of the module's chapter 5 judgments.
 #guard ((tagged (chapter5Judgments fixtureParams) typed rootMod).map (·.2.rule)) == ["MOD-15"]
 #guard (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty
-#guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
+#guard (moduleReports fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 
 end FnParamConst
 
@@ -693,7 +693,7 @@ private def typed := p.typed fixtureParams l3Fixture
 -- MOD-15 is the one report of the module's chapter 5 judgments.
 #guard ((tagged (chapter5Judgments fixtureParams) typed rootMod).map (·.2.rule)) == ["MOD-15"]
 #guard (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty
-#guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
+#guard (moduleReports fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 
 end FnParamBinder
 
@@ -953,8 +953,7 @@ private def pair (p : Program) : NameScope × NameScope :=
 private def reports (p : Program) : List (String × List String) :=
   let t := p.typed fixtureParams l3Fixture
   ((tagged (chapter5Judgments fixtureParams) t rootMod).map fun x => (x.2.rule, x.2.payload)) ++
-    ((type6Inventory fixtureParams l3Fixture t.untyped rootMod).map fun r => (r.rule, r.payload)) ++
-    (moduleStaged fixtureParams l3Fixture t.untyped rootMod).map fun x => (x.2.rule, x.2.payload)
+    (moduleReports fixtureParams l3Fixture t rootMod).map fun x => (x.2.rule, x.2.payload)
 
 /-- The questions each slot of a scope's declaration asks at `ρ`. -/
 private def asks (sc : NameScope) (ρ : List CArg) : List Bool :=
@@ -1103,6 +1102,75 @@ private def covered (p : Program) (ρ : List CArg) : Bool :=
 
 end EveryKind
 
+/-! ## A negative const in a const parameter's type
+
+The interface record writes `const base: i32 = -1_i32;`, `struct Counter<const
+n: i32>` and `fn f<const n: i32, const q: Counter<n + least>>() -> result: u8
+pure`, and the definition the same `f` with `low`, where `least` and `low` are
+the two records' aliases of `base`. `elabCTerm` keeps the written name of a
+const below zero, which no literal argument holds, so the two headers expand
+to different types of `q` though MOD-15 finds one header. Nothing
+instantiates `f`: each instance is refused, since `least` lies outside `u64`
+[CONST-1]. So `BoundaryConstTypes` speaks of integer types alone, as at `n`. -/
+
+namespace NegativeConst
+
+private def konst (value : Int) : DeclView :=
+  { kind := .constDecl, name := "base", isPublic := true, constTy := tyP "i32", cvalue := [.num value "i32"],
+    site := at' 40 49 }
+
+private def i32Generic (name : String) : Generic := { name, kind := "const", ty := tyP "i32" }
+
+private def counter : DeclView :=
+  { kind := .struct, name := "Counter", isPublic := true, generic := true,
+    header := { generics := [i32Generic "n"] },
+    fields := [{ name := "x", ty := tyP "u8", isPublic := true, site := at' 64 66 }], site := at' 60 69 }
+
+private def sig (least : String) : Sig :=
+  { u8Sig with
+    generics := [i32Generic "n",
+      { name := "q", kind := "const", ty := tyN "Counter" [cOp (.name "n") "+" (.name least)] }] }
+
+private def declaration : DeclView :=
+  { kind := .func, name := "f", isPublic := true, doc := true, generic := true, header := sig "least",
+    site := at' 80 99 }
+
+private def implementation : DeclView :=
+  { fnDef "f" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "low") with
+    generic := true }
+
+private def program (value : Int) : Program :=
+  { TwoScopes.program "base" with
+    records := [(rootIface, { items := [pathAlias "least" false ["base"] rootIface 0 9, .decl (konst value),
+                    .decl counter, .decl declaration] }),
+                (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9, .decl implementation] })] }
+
+/-- The const parameter types of the definition and of the interface
+declaration at a position. -/
+private def types (p : Program) (j : Nat) : Option (Option Ty × Option Ty) := do
+  let sc ← instanceScope fixtureParams l3Fixture p (.decl rootMod "f")
+  let sb ← boundaryScope fixtureParams l3Fixture p (.decl rootMod "f")
+  guard (sc.d == implementation && sb.d == declaration)
+  return (slotReceiver (expandParams sc sc.d.header.generics) j,
+    slotReceiver (expandParams sb sb.d.header.generics) j)
+
+private def counterOf (c : CArg) : Option Ty := some (.named (.program rootMod "Counter") [] [c])
+
+#guard VerdictInputs.sourceRecords (program (-1)) && VerdictInputs.sourceRecords (program 1)
+#guard match boundUnit ((program (-1)).typed fixtureParams l3Fixture) with
+  | .ok u => u.modules.length == 1
+  | _ => false
+#guard reports (program (-1)) == []
+#guard types (program (-1)) 0 == some (some (.int 32 true), some (.int 32 true))
+#guard types (program (-1)) 1 ==
+  some (counterOf (.op "+" (.param 0) (.named "low")), counterOf (.op "+" (.param 0) (.named "least")))
+-- The control: a const with a literal gives one type.
+#guard reports (program 1) == []
+#guard types (program 1) 1 ==
+  some (counterOf (.op "+" (.param 0) (.lit 1)), counterOf (.op "+" (.param 0) (.lit 1)))
+
+end NegativeConst
+
 /-! A type name and a const term have different identities because an alias's
 class is its spelling's (`SourceRecord.aliasClass`). An alias `low` flagged
 as a TYPEID would name the struct, and the const term `low` would have the
@@ -1134,7 +1202,8 @@ private def shadowed' : Program :=
   { program "base" with
     records := [(rootIface, { items := [.decl iface] }), (rootMain, { items := [.decl shadowing] })] }
 
-#guard (type6Inventory fixtureParams l3Fixture shadowed' rootMod).map (fun r => (r.rule, r.payload.take 2)) ==
+#guard ((moduleReports fixtureParams l3Fixture shadowed' rootMod).filter (·.1 == .inventory)).map
+    (fun x => (x.2.rule, x.2.payload.take 2)) ==
   [("TYPE-6", ["condition 5", "I"])]
 #guard group (NameScope.of fixtureParams l3Fixture shadowed' rootMod rootMain shadowing) "I" ==
   some (true, .decl rootMod "I", "I")

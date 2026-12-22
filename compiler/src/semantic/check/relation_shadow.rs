@@ -654,8 +654,8 @@ impl Environment<'_, '_> {
             .map_err(|_| Unanswered::Malformed)?
             .kind
         {
-            CheckedNominalKind::Box { referent, .. } if name == "inner" => {
-                Ok(StepForm::Field(0, *referent))
+            CheckedNominalKind::Box { content, .. } if name == "inner" => {
+                Ok(StepForm::Field(0, content.read()))
             }
             CheckedNominalKind::Struct { fields } => fields
                 .iter()
@@ -707,7 +707,7 @@ impl Environment<'_, '_> {
             return None;
         };
         match self.types.nominal(nominal).ok()?.kind {
-            CheckedNominalKind::Box { referent, .. } => Some(referent),
+            CheckedNominalKind::Box { content, .. } => Some(content.read()),
             _ => None,
         }
     }

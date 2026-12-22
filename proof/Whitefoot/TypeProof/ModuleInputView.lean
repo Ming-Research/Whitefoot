@@ -154,9 +154,9 @@ namespace Kernel
 theorem moduleInputDetermined : ModuleInputDetermined :=
   fun p q m hv => L3.ModuleInput.determined p q m hv
 
-/-- The three candidate judgments read only the comparison scope. -/
+/-- Chapter 6's judgments read only the comparison scope. -/
 theorem moduleInputReadsOnly (pr : Modules.Params) (l3 : L3Params) :
-    ∀ j ∈ L3.ModuleInput.judgments pr l3, Modules.ReadsOnly Modules.closureScope j :=
+    ∀ j ∈ chapter6Judgments pr l3, Modules.ReadsOnly Modules.closureScope j :=
   L3.ModuleInput.readsOnly_of moduleInputDetermined pr l3
 
 end Kernel
