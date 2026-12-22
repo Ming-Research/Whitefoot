@@ -25,11 +25,15 @@ count of the slot.
 `rowHeldFit_of_occupied` proves it from the two occupancy statements
 (`RowSelectedOccupied`, `RowOuterEntryOccupied`), the typed positions of the
 entry targets (`RowEntriesTyped`), the declared type of the open statement's
-state at the row's end (`OpenStateRootTyped`), that no pending
-destination is a storage's slots component (`RowDestsNoSlots`) and that each
-key set a valid reference depends on is still backed by live storage
-(`RowSelectorRootsLive`).
+state at the row's end (`OpenStateRootTyped`) and that each key set a valid
+reference depends on is still backed by live storage (`RowSelectorRootsLive`).
 `rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations`.
+
+A restoration never meets a hole at a storage's slots component, where a
+value's fit (`fitsF`) and a place's (`exemptUnder`) exempt different slots:
+the storage's fit requires its slots component to hold an aggregate, and a
+pending destination is a binding, holds nothing or holds a primitive's value
+(`RowOwners.dest_holds`).
 -/
 
 namespace Kernel
@@ -223,6 +227,20 @@ theorem holds_of_below {s : Store} {x : Place} {r : Path} (h : s.holds (x.below 
           cases hv : v0.at? (y :: ys) with
           | none => simp [hv] at h
           | some _ => simp
+
+/-- Whether a value is one a storage's slots component holds: a window's
+aggregate of slots or a map's sparse entries. -/
+def slotsPart : Owned → Bool
+  | .agg _ _ _ | .keyed _ => true
+  | _ => false
+
+/-- No slots component's value fits a primitive type. -/
+theorem slotsPart_of_primitive {t : Ty} {v : Owned} (hp : tc.primitive t = true)
+    (h : fitsTy tc t v = true) : slotsPart v = false := by
+  cases v with
+  | agg => simp [fitsTy, fitsF, hp] at h
+  | keyed => simp [fitsTy, fitsF] at h
+  | _ => rfl
 
 /-- A part `i` that holds `w` is the value at `c`'s child. -/
 theorem get_part {s : Store} {c : Place} {hp tag} {parts : Parts} {i : Nat} {w : Owned}
@@ -780,15 +798,17 @@ variable {s : Store} {rt : Root → Option Ty} {H X : List Place} {q : Place}
 
 /-- The fit of a place, with the entry targets below it exempt, restored from
 the fit of each outermost one, which holds a value counted filled where it is
-a slot. -/
+a slot. A hole at a storage's slots component would exempt each slot from the
+children's fits but no slot from the storage's own (`fitsF`), so `slotsH` asks
+that no hole under the place holds what such a component holds (`slotsPart`). -/
 theorem restore_core (law : LawfulCells tc)
     (each : ∀ x ∈ X, q.covers x = true → (∀ z ∈ X, z.covers x = true → z = x) →
       (∀ d ∈ H, d.covers x = false) → ∀ t, RowEdit.addressTy tc s rt x = some t →
         holdsFitExcept tc s t x H = true ∧ slotFilled tc s rt x = true)
     (slotsX : ∀ x ∈ X, ∀ c t, q.covers c = true → x = c.below [Layout.slots] →
       RowEdit.addressTy tc s rt c = some t → (tc.primitive t || tc.handle t) = false → tc.elem t = none)
-    (slotsH : ∀ d ∈ H, ∀ c t, q.covers c = true → d = c.below [Layout.slots] →
-      RowEdit.addressTy tc s rt c = some t → (tc.primitive t || tc.handle t) = false → tc.elem t = none) :
+    (slotsH : ∀ d ∈ H, ∀ c, q.covers c = true → d = c.below [Layout.slots] →
+      ∀ w, s.get? d = some (.owned w) → slotsPart w = false) :
     ∀ (n : Nat) (c : Place) (t : Ty) (v : Owned) (m : Nat), v.size < n →
     q.covers c = true → (∀ x ∈ X, x.covers c = true → x = c) →
     s.get? c = some (.owned v) → RowEdit.addressTy tc s rt c = some t →
@@ -933,6 +953,17 @@ theorem restore_core (law : LawfulCells tc)
           exact pt _ (fun i => by simp [partTy, hv, hh]) body
     | some e =>
       -- the slots part itself is neither a hole nor an entry target
+      have slotsHeld : ∃ w, s.get? (c.below [Layout.slots]) = some (.owned w) ∧ slotsPart w = true := by
+        have b := body
+        simp only [el] at b
+        split at b
+        · split at b
+          · exact ⟨_, get_part hg rfl, rfl⟩
+          · contradiction
+        · have b := (Bool.and_eq_true_iff.mp b).2
+          split at b
+          · exact ⟨_, get_part hg rfl, rfl⟩
+          · contradiction
       have noSlotsH : (exemptUnder (c.below [Layout.slots]) H).contains [] = false := by
         cases hc : (exemptUnder (c.below [Layout.slots]) H).contains [] with
         | false => rfl
@@ -940,8 +971,8 @@ theorem restore_core (law : LawfulCells tc)
           obtain ⟨d, hd, hdc⟩ := covers_of_exempt hc
           rcases covers_snoc hdc with h | h
           · rw [freeH d hd] at h; contradiction
-          · have := slotsH d hd c t hq h ht np
-            rw [el] at this; contradiction
+          · obtain ⟨w, hsl, hw⟩ := slotsHeld
+            rw [slotsH d hd c hq h w (by rw [h]; exact hsl)] at hw; contradiction
       have slotChild : ∀ j, (∀ x ∈ X, x.covers (c.below [Layout.slots, j]) = true →
           x = c.below [Layout.slots, j]) := by
         intro j x hx hc
@@ -955,8 +986,8 @@ theorem restore_core (law : LawfulCells tc)
         rintro j ⟨d, hd, hc⟩
         rcases covers_pair hc with h | h | h
         · rw [freeH d hd] at h; contradiction
-        · have := slotsH d hd c t hq h ht np
-          rw [el] at this; contradiction
+        · obtain ⟨w, hsl, hw⟩ := slotsHeld
+          rw [slotsH d hd c hq h w (by rw [h]; exact hsl)] at hw; contradiction
         · subst h
           exact List.contains_iff_mem.mpr (mem_pathsUnder.mpr (mem_pathsUnder.mpr (child_hole2 hd)))
       have freeSlot : ∀ j, (pathsUnder (pathsUnder (exemptUnder c H) Layout.slots) j).contains [] = false →
@@ -1106,8 +1137,8 @@ theorem restore (law : LawfulCells tc) {u : Ty} {K : List Place}
         holdsFitExcept tc s t x H = true ∧ slotFilled tc s rt x = true)
     (slotsX : ∀ x ∈ X, ∀ c t, q.covers c = true → x = c.below [Layout.slots] →
       RowEdit.addressTy tc s rt c = some t → (tc.primitive t || tc.handle t) = false → tc.elem t = none)
-    (slotsH : ∀ d ∈ H, ∀ c t, q.covers c = true → d = c.below [Layout.slots] →
-      RowEdit.addressTy tc s rt c = some t → (tc.primitive t || tc.handle t) = false → tc.elem t = none)
+    (slotsH : ∀ d ∈ H, ∀ c, q.covers c = true → d = c.below [Layout.slots] →
+      ∀ w, s.get? d = some (.owned w) → slotsPart w = false)
     (hK : ∀ d ∈ K, d ∈ H ++ X) (above : ∀ x ∈ X, x.covers q = false)
     (fit : holdsFitExcept tc s u q K = true) (tq : RowEdit.addressTy tc s rt q = some u) :
     holdsFitExcept tc s u q H = true := by
@@ -1481,7 +1512,7 @@ theorem constant_fit (d : RowContext C P Ty) {c : String} {T : Ty}
 /-- One place a valid reference selects at a row's end fits the type its
 typed address gives, but at the holes of the row's end. -/
 theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupied)
-    (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped) (dests : RowDestsNoSlots)
+    (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped)
     (d : RowContext C P Ty) {h : Holder Ty} {w : RowSelection Ty} (hm : h ∈ d.output.holders)
     (hv : h.invalid = none) (hs : RowSelected d.toRowRun h d.store d.events w)
     (hfit : fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true)
@@ -1707,12 +1738,17 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
             rw [hxo] at hxc
             have := congrArg (fun z : Place => z.path.length) hxc
             simp [Place.below] at this
-      · intro z hz c t qc hzc tc' np
+      · -- a hole is a binding, holds nothing, or holds a primitive's value
+        -- (`RowOwners.dest_holds`), never a slots component's value
+        intro z hz c qc hzc w hget
         rcases end_hole d h.name hz with hD | ⟨o, ho⟩
-        · have noSt := dests C P Ty d z hD c hzc
-          cases el : d.R.tc.elem t with
-          | none => rfl
-          | some e => simp [RowEdit.storageAt, tc', el, Bool.or_eq_false_iff.mp np] at noSt
+        · rcases RowOwners.dest_holds d hD with ⟨y, hy⟩ | hnone | ⟨t, hpr, hfv⟩
+          · rw [hy] at hzc
+            have := congrArg (fun z : Place => z.path.length) hzc
+            simp [Place.binding, Place.below] at this
+          · rw [hnone] at hget
+            cases hget
+          · exact slotsPart_of_primitive hpr (hfv _ hget)
         · rw [ho] at hzc
           have := congrArg (fun z : Place => z.path.length) hzc
           simp [Place.below] at this
@@ -1720,11 +1756,11 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
 end Row
 
 /-- `RowHeldFit` from the two occupancy statements, the typing of entry
-targets, the type of the open statement's state and the shape of pending
-destinations. -/
+targets and the type of the open statement's state. A pending destination
+holds no storage's slots component (`RowOwners.dest_holds`). -/
 theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupied)
-    (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped) (dests : RowDestsNoSlots)
-    (live : RowSelectorRootsLive) : RowHeldFit := by
+    (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped) (live : RowSelectorRootsLive) :
+    RowHeldFit := by
   intro C P Ty _ _ d h w hm hv hs hfit
   have qual := hs.2.1
   unfold Held.qualified at qual
@@ -1765,7 +1801,7 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
         exact List.mem_singleton_self q
       simp only [RowEdit.selectionTyped, beq_iff_eq] at qual
       simp only [selFitsExcept]
-      refine place_fit selected outer typed openTyped dests d hm hv hs hfit hq qual ?_
+      refine place_fit selected outer typed openTyped d hm hv hs hfit hq qual ?_
       intro out
       have f := oldFit (by
         simp only [Bool.and_eq_true, List.all_eq_true]
@@ -1816,7 +1852,7 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
             intro y hy
             rw [ok.1 y hy]
             rfl
-          refine place_fit selected outer typed openTyped dests d hm hv hs hfit (by rw [tes]; exact hz) tz ?_
+          refine place_fit selected outer typed openTyped d hm hv hs hfit (by rw [tes]; exact hz) tz ?_
           intro out
           have outBase : outsideAct d.f.act base = true := by
             unfold outsideAct at out ⊢
@@ -1838,10 +1874,15 @@ theorem rowEventsAgreeShared_of_open (apart : RowEntriesApart) (typed : RowEntri
     (bound : RowLastBinding) (sound : RowInvalidationSound) (keysApart : RowSelectorsApart)
     (kept : RowSelectionKept)
     (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupied) (openTyped : OpenStateRootTyped)
-    (dests : RowDestsNoSlots) (live : RowSelectorRootsLive) : RowEventsAgreeShared :=
+    (live : RowSelectorRootsLive) : RowEventsAgreeShared :=
   rowEventsAgree_of_obligations rowLiveFit rowEntryTargetsFit rowTemporariesFit rowOwnersLive apart typed
     rowHeldWellFormed rowEntryHolder bound sound keysApart kept
-    (rowHeldFit_of_occupied selected outer typed openTyped dests live)
+    (rowHeldFit_of_occupied selected outer typed openTyped live)
+
+/-- `rowHeldFit_of_occupied` takes exactly these five statements. -/
+example : RowSelectedOccupied → RowOuterEntryOccupied → RowEntriesTyped → OpenStateRootTyped →
+    RowSelectorRootsLive → RowHeldFit :=
+  rowHeldFit_of_occupied
 
 end RowHeldFit
 end Kernel

@@ -835,6 +835,17 @@ def ReadsAvailable (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (ss : 
   (∀ s ∈ ss, ∃ ctx k, statedFailure σ.toRelSetting ctx k s = none) ∧
   ∀ v, realized v → CoversUnder σ st a v → ReadSources σ st v a (ss.flatMap Stated.readUses)
 
+/-- A referent read of a return clause takes its value from the path the
+state selects: for the reference the call passes for the read's
+parameter, where the state reads that reference's target, the frame's
+binding of the parameter holds what that selected path gives in the
+store the read selects. -/
+def ReturnSelectionSource (σ : StateSetting) (st : State σ) (info : CallInfo σ)
+    (v : SValuation) (f : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
+  ∀ atEntry, u.selection = some atEntry → ∀ r, info.refs.lookup u.root = some r →
+    st.readsTarget r = true → ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+      SelectedSource σ st v (if atEntry then f.entry else f.now) r e.held ty
+
 /-- At a concrete return only the selected clauses read the frame.
 The source is the argument supplied by the caller. The history is
 the callee's final history even for a read of the pre-call store. -/
@@ -843,11 +854,7 @@ def CallReadSources (σ : StateSetting) (st : State σ) (info : CallInfo σ)
   ∀ s tag, (s, tag) ∈ info.returnClauses →
     (∀ variant ∈ tag,
       evalRel σ.toRelSetting f (.isV (.name info.contract.result) false variant) = some true) →
-    ∀ u ∈ s.readUses, u.available σ f ∧
-      ∀ atEntry, u.selection = some atEntry → ∃ r e ty,
-        info.refs.lookup u.root = some r ∧ f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
-        st.readsTarget r = true →
-          SelectedSource σ st v (if atEntry then f.entry else f.now) r e.held ty
+    ∀ u ∈ s.readUses, u.available σ f ∧ ReturnSelectionSource σ st info v f u
 
 /-- The callee's argument comparison uses its signature and the
 evaluated caller places. The value accesses also include any reads

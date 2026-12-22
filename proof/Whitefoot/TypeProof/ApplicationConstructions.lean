@@ -14,13 +14,14 @@ open TypingState (Reports)
 
 variable {sc : NameScope} {u : BoundUnit} {id : DeclId} {c : CallW}
 
-private def Selected (sc : NameScope) : DeclId → Prop
+/-- A construction or type name selects a program nominal of a unit module under its own identity. -/
+def SelectedId (sc : NameScope) : DeclId → Prop
   | .program m n =>
     m ∈ sc.p.unitModules ∧ DeclId.ofRef sc.p.stdRoot (.decl m n) = .program m n
   | _ => True
 
-private theorem selectedRef (unit : Selection.InUnit u sc) {r : DeclRef}
-    (home : Selection.Home u r) : Selected sc (DeclId.ofRef sc.p.stdRoot r) := by
+theorem selectedId_ref (unit : Selection.InUnit u sc) {r : DeclRef}
+    (home : Selection.Home u r) : SelectedId sc (DeclId.ofRef sc.p.stdRoot r) := by
   cases eq : DeclId.ofRef sc.p.stdRoot r with
   | host | prelude => trivial
   | program m n =>
@@ -32,7 +33,7 @@ private theorem selectedRef (unit : Selection.InUnit u sc) {r : DeclRef}
 
 /-- A bare variant's owner is a PRE-1 enum, never a program declaration. -/
 private theorem selectedOwner {n d} (h : Prelude.variantOwner n = some (id, d)) :
-    Selected sc id := by
+    SelectedId sc id := by
   obtain ⟨k, _, eq⟩ := Option.map_eq_some_iff.mp h
   obtain ⟨rfl, -⟩ := Prod.mk.inj eq
   exact True.intro
@@ -50,10 +51,10 @@ private theorem variantHome {r : DeclRef} {d : Modules.DeclView} {n : String}
 
 -- Every discriminant of typeCallee's match is made a constructor, so each
 -- arm reduces and leaves the identity it builds.
-private theorem selectedConstructor {cx : TCtx} {pt : Point} {v : Option String}
+theorem selectedId_construct {cx : TCtx} {pt : Point} {v : Option String}
     (unit : Selection.InUnit u cx.sc) (path : c.callee ∈ cx.sc.d.paths)
     (h : (Id.run ((resolveCallee cx pt c).run {})).1 = some (.construct id v)) :
-    Selected cx.sc id := by
+    SelectedId cx.sc id := by
   simp only [resolveCallee] at h
   split at h
   · cases get : lookup cx.sc (typeCalleeUse c.callee pt c.member c.site) with
@@ -69,9 +70,9 @@ private theorem selectedConstructor {cx : TCtx} {pt : Point} {v : Option String}
       all_goals (try subst_vars)
       all_goals first
         | exact True.intro
-        | exact selectedRef unit
+        | exact selectedId_ref unit
             (declHome (unit.look (use := typeCalleeUse c.callee pt c.member c.site) (Or.inr path) get))
-        | exact selectedRef unit
+        | exact selectedId_ref unit
             (variantHome (unit.look (use := typeCalleeUse c.callee pt c.member c.site) (Or.inr path) get))
         | (apply selectedOwner; assumption)
   · split at h
@@ -92,7 +93,7 @@ private theorem rowExists {inv : Inventory} {d : Decl} (mem : (id, d) ∈ inv.de
     have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp get) (id, d) mem
     simp at no
 
-private theorem constructorRow {hdr : ConstructionHeader} (sel : Selected sc id)
+private theorem constructorRow {hdr : ConstructionHeader} (sel : SelectedId sc id)
     (header : constructionHeader sc id = some hdr) :
     ∃ d, (Inventory.ofProgram sc.pr sc.l3 sc.p).find? id = some d := by
   cases id with
@@ -134,7 +135,7 @@ theorem outer (encoding : ArgumentEncoding) (unit : Selection.InUnit u sc) :
   rintro s id xs ks ⟨pt, c, calls, rfl, ⟨v, found⟩, read⟩ expected wrong
   rcases calls with ⟨i, rfl, written⟩ | ⟨rfl, init⟩
   · let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
-    have selected := selectedConstructor (cx := TCtx.of sc inv) unit
+    have selected := selectedId_construct (cx := TCtx.of sc inv) unit
       (Selection.written_callee written) found
     obtain ⟨args, hdr, payload, actual, header, bad⟩ := construction_mismatch encoding read expected wrong
     obtain ⟨decl, row⟩ := constructorRow (sc := sc) selected header

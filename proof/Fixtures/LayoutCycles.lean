@@ -1,5 +1,6 @@
 import Fixtures.Modules
 import Whitefoot.TypeProof.ModuleFields
+import Whitefoot.ModuleInputs
 
 /-! # TYPE-2 condition 4 and the module verdict (MOD-8)
 
@@ -211,6 +212,17 @@ private def checkGrowthOwner (p : Program) : IO Unit := do
 
 #eval checkGrowthOwner outside
 #eval checkGrowthOwner foreignSite
+
+-- Each module's judgment on its restricted input keeps the same FN-6
+-- reports, in the same order and at the same sites.
+private def inputAgrees (p : Program) : Bool :=
+  p.unitModules.all fun m =>
+    ((L3.ModuleInput.read p m).checks fixtureParams l3Fixture).recursion ==
+      (moduleChecks fixtureParams l3Fixture p m (Inventory.ofProgram fixtureParams l3Fixture p)
+        p.nominals p.unitOrdinal).recursion
+
+#guard inputAgrees outside
+#guard inputAgrees foreignSite
 
 -- The obstruction carries the reachable instance, the original field
 -- index, the growing application, its argument and the zero-edge route

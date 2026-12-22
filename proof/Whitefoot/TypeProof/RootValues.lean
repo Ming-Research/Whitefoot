@@ -473,7 +473,7 @@ private theorem Reading.order (reading : Reading e sc) {g : Generic} {r dst}
     (binderArgs sc g.binders).map Argument.kind = header dst := by
   obtain ⟨_, _, _, iface⟩ := Scope.groupDecl scope
   obtain ⟨_, _, passed⟩ := e.modules
-  have legal := record.genericKinds (by rw [reading.program.2.2]; exact passed.source) iface
+  have legal := record.genericKinds (by rw [reading.program.2.2]; exact passed.source.shape) iface
   obtain ⟨params, len, kinds⟩ := Scope.groupInputs
     (Scope.argumentChecks reading.reports.arguments).1 mem scope legal
     (Scope.argumentChecks other.reports.arguments).1

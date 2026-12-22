@@ -1561,9 +1561,6 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
       · simp [wordRead] at hk
       · simp [wordRead] at hk
       · simp at hk
-      · obtain rfl := List.mem_singleton.mp hl
-        obtain rfl := binding_root hy
-        exact .inl hx
       · obtain ⟨l0, hl0, rfl⟩ := List.mem_map.mp hl
         have hy0 : l0.root = .binding y := (LiveTargets.root_extend l0 _).symm.trans hy
         have hready := FirstEvent.access hbok
@@ -1592,6 +1589,9 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
             | false => rfl
             | true => exact absurd (ref_whole (base := true) hpf hnd' hr).1 (by decide)
           exact .inl (h1 y (hready.2 y (path_owner hy' hnd' hpt hnr)))
+      · obtain rfl := List.mem_singleton.mp hl
+        obtain rfl := binding_root hy
+        exact .inl hx
   | formRef r p =>
     rcases List.mem_append.mp hsa with h | h
     · exact absurd hk (noWrites_resolve c a p sa h)
@@ -2671,6 +2671,53 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
           obtain ⟨t, hpt, hpr⟩ := land_update hland d.body d.atNode ins he htc
           exact primitive_quiet law hpr (fit_update hfit' hl htc hpt hpr hh)
   exact owners_of hroot hholes
+
+/-- After an ordinary node's step, each pending destination is a binding of
+the activation, holds nothing (a consuming update's target), or holds only
+values of a primitive type's shape (a copying update's target) [OP-12, TYPE-1]. -/
+theorem dest_holds {C P : Type} [Code C P] (d : RowContext C P Ty) {q : Place}
+    (hq : q ∈ d.ctl.pendingDest) :
+    (∃ y, q = Place.binding d.f.act y) ∨ d.store.get? q = none ∨
+      ∃ t, d.R.tc.primitive t = true ∧
+        ∀ v, d.store.get? q = some (.owned v) → fitsTy d.R.tc t v = true := by
+  -- The step's realization at the node, as `live` reads it.
+  obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
+  rw [d.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  have run := d.result
+  unfold Realized.result at run
+  rw [run] at real
+  obtain ⟨c, st0, node, hnode, acts, leaves⟩ := stepRealizes_ok real
+  have ins := Realized.ins_of_stateAt d.body d.state
+  obtain ⟨b', hb', hi', hn', hcq⟩ := nodeAt?_some hnode
+  obtain rfl := Option.some.inj (d.body.symm.trans hb')
+  obtain rfl := Option.some.inj (Option.some.inj (ins.symm.trans hi'))
+  obtain rfl := Option.some.inj (d.atNode.symm.trans hn')
+  have hctx : c = ctxAt d.R.tc (d.R.pr d.fn) d.b d.j := hcq
+  subst hctx
+  unfold stepActs at acts
+  simp only [Bool.and_eq_true] at acts
+  have hm := acts.1.2
+  have hc := acts.2
+  have hfit := (stepLeaves_parts leaves).pendingFit
+  obtain ⟨-, hform, -⟩ := d.reached.1
+  have hland : resultsLandDead d.R.tc d.R.pr d.R.prog = true := by
+    have h := hform
+    simp only [programFormed, Bool.and_eq_true] at h
+    exact h.1.2
+  rcases pending_shape hc hq with ⟨e, y, -, -, rfl⟩ | ⟨p, f, args, ws, hl, hpd, -⟩
+  · exact .inl ⟨y, rfl⟩
+  · have he := split_last _ hl
+    cases htc : targetConsumed (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) p with
+    | true =>
+      have hm2 := hm
+      rw [hpd, he] at hm2
+      exact .inr (.inl (vacant_run run q (update_vacant hm2 htc)))
+    | false =>
+      obtain ⟨t, hpt, hpr⟩ := land_update hland d.body d.atNode ins he htc
+      have hfit' := hfit
+      rw [hpd] at hfit'
+      exact .inr (.inr ⟨t, hpr, fun v hv => fit_update hfit' hl htc hpt hpr hv⟩)
 
 end
 

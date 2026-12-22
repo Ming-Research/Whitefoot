@@ -628,7 +628,7 @@ def genericShape (g : Generic) : Bool :=
 
 def sourceRecords (p : Program) : Bool :=
   unfilled p && p.records.all fun (f, r) =>
-    r.decls.all fun d => paths f r d && shape d && kindShape d
+    r.aliases.all aliasClass && r.decls.all fun d => paths f r d && shape d && kindShape d
 
 -- The alias names the parent. The binding also selects its child, whose
 -- interface view can be present even when the host lists no file for it.
@@ -966,7 +966,12 @@ private def readsBack (p : Program) (id : DeclId) : Bool :=
   Kernel.readWhole (Kernel.Ty.ofTyRef inv 0 (r.length + 1) r) == some t
 
 #guard checked (twoNames "T") && readsBack (twoNames "T") (.program rootMod "T")
-#guard checked (twoNames "data::T") && readsBack (twoNames "data::T") (.program dataMod "T")
+-- GRAM-2's TYPEID has no separator, so that name is no source record. The
+-- chapters still judge the program and its identities read back apart.
+#guard
+  let p := twoNames "data::T"
+  !sourceRecords p && p.unitModules.all (interfaceRecorded p) && clean fixtureParams l3Fixture p &&
+    readsBack p (.program dataMod "T")
 #guard readsBack (twoNames "data::T") (.program rootMod "data::T")
 
 -- The host can supply directory components containing punctuation.

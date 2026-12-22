@@ -274,7 +274,7 @@ theorem directSourceHeader {cx : TCtx} {pt : Point} {c : Modules.CallW}
   cases source.symm.trans file
   exact hdr
 
-private theorem ordinary {q : Modules.Path} {pt s qualifier target r}
+theorem ordinary {q : Modules.Path} {pt s qualifier target r}
     (selected : fnArgTarget sc q pt s qualifier = .ok target)
     (ref : target.ordinaryRef = some r) :
     ordinaryFnArgTarget sc q pt s = .ok target := by

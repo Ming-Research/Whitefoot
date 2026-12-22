@@ -55,7 +55,7 @@ private theorem implicitRecords :
       (Prelude.function? n).any fun f => !f.header.generics.isEmpty) = true := by
   decide +kernel
 
-private theorem implicitFunction (implicit : Prelude.implicitHeader n = true) :
+theorem implicitFunction (implicit : Prelude.implicitHeader n = true) :
     ∃ f, Prelude.function? n = some f ∧ f.header.generics ≠ [] := by
   have mem : n ∈ "swap" :: WinOp.all.map WinOp.spelling := by
     simp only [Prelude.implicitHeader, Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at implicit
@@ -69,7 +69,7 @@ private theorem implicitFunction (implicit : Prelude.implicitHeader n = true) :
     refine ⟨f, rfl, fun empty => ?_⟩
     simp [found, empty] at hit
 
-private theorem implicit_of_exchange (exchange : sc.l3.exchange n = true) :
+theorem implicit_of_exchange (exchange : sc.l3.exchange n = true) :
     Prelude.implicitHeader n = true := by
   simp only [L3Params.exchange, beq_iff_eq] at exchange
   subst exchange

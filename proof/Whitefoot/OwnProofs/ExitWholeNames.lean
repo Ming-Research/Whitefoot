@@ -272,7 +272,7 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
     generalize c.body.placeTy c.tc b = t
     refine .append (.of_reads (allReads_resolve _ _ _)) ?_
     refine .cons (wholeIn_word _ _ _) (.cons (wholeIn_word _ _ _) (.cons (wholeIn_word _ _ _)
-      (.cons ?_ (.cons (wholeIn_binding (Or.inl (by simp [Ev.valueWrites]))) (.cons wholeIn_placed .nil)))))
+      (.cons ?_ (.cons wholeIn_placed (.cons (wholeIn_binding (Or.inl (by simp [Ev.valueWrites]))) .nil)))))
     cases t with
     | none => exact wholeIn_empty
     | some t => exact wholeIn_placed

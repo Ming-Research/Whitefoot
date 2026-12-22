@@ -391,8 +391,15 @@ structure Inv (m : Machine P) : Prop where
   frames : ∀ y ∈ m.strands, ∀ g ∈ y.frames, Reserved m g.origin
   first : ∀ x, 0 < (m.counts x).acts
 
+/-- Activation `act` is one `m`'s counts have numbered, under an origin `m`
+has reserved: every activation of a machine the invariant holds of is. -/
+def Allocated (m : Machine P) (act : ActId) : Prop :=
+  act.2 < (m.counts act.1).acts ∧ Reserved m act.1
+
 /-- Machine `m`, built by strand `s`'s step from `a`, differs from `a` only
-where the step's events so far or the activations it began or ended say. -/
+where the step's events so far or the activations it began or ended say. An
+activation it began is one `a`'s counts had not numbered, so an activation
+that has ended is never begun again. -/
 structure Rel (s : StrandId) (a m : Machine P) : Prop where
   old : Inv a
   now : Inv m
@@ -404,6 +411,7 @@ structure Rel (s : StrandId) (a m : Machine P) : Prop where
   grow : ∀ y, (a.counts y).acts ≤ (m.counts y).acts ∧ (a.counts y).started ≤ (m.counts y).started
   members : ∀ y ∈ a.members, y ∈ m.members
   store : ∀ q, m.store.get? q ≠ a.store.get? q → InFootprint a m q
+  numbered : ∀ act ∈ m.store.acts, act ∈ a.store.acts ∨ ¬ Allocated a act
   /-- A release walk is recorded only for an object the step's origin
   creates: the identity of an object is its creating origin and a count. -/
   walks : ∀ o, m.walk? o ≠ a.walk? o → o.1 = a.originOf s
@@ -449,6 +457,7 @@ theorem Rel.refl (h : Inv a) : Rel s a a where
   grow := fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩
   members := fun _ hy => hy
   store := fun _ ne => absurd rfl ne
+  numbered := fun _ h => .inl h
   walks := fun _ ne => absurd rfl ne
 
 theorem stepEvents_extend {a m n : Machine P} (pre : a.trace.toList <+: m.trace.toList) {new : List Event}
@@ -475,13 +484,13 @@ theorem Rel.extend (h : Rel s a m) (new : List Event)
     (grow : ∀ y, (m.counts y).acts ≤ (n.counts y).acts ∧ (m.counts y).started ≤ (n.counts y).started)
     (members : ∀ y ∈ m.members, y ∈ n.members)
     (kept : ∀ act ∈ m.store.acts, act ∈ n.store.acts)
-    (fresh : ∀ act ∈ n.store.acts, act ∉ m.store.acts → act ∉ a.store.acts)
+    (fresh : ∀ act ∈ n.store.acts, act ∉ m.store.acts → ¬ Allocated a act)
     (store : ∀ q, n.store.get? q ≠ m.store.get? q → Written new q ∨
       ∃ act name, q.root = .binding act name ∧ act ∉ a.store.acts ∧ act ∈ n.store.acts)
     (walks : ∀ o, n.walk? o ≠ m.walk? o → o.1 = a.originOf s) :
     Rel s a n := by
   have ev : stepEvents a n = stepEvents a m ++ new := stepEvents_extend h.trace trace
-  refine ⟨h.old, inv, h.trace.trans ⟨new, trace.symm⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨h.old, inv, h.trace.trans ⟨new, trace.symm⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro t ht hne
     by_cases same : n.strand? t = m.strand? t
     · obtain ⟨none, e, he, hk⟩ := h.strands t ht (by rwa [same] at hne)
@@ -507,10 +516,14 @@ theorem Rel.extend (h : Rel s a m) (new : List Event)
     · rcases h.store q (by rwa [same] at hne) with ⟨e, he, x, hk, hw, ho⟩ | ⟨act, name, hr, hiff⟩
       · exact .inl ⟨e, by rw [ev]; exact List.mem_append_left _ he, x, hk, hw, ho⟩
       · refine .inr ⟨act, name, hr, fun iff => hiff ⟨fun ha => ?_, fun hm => iff.mpr (kept act hm)⟩⟩
-        exact Classical.byContradiction fun hm => fresh act (iff.mp ha) hm ha
+        exact Classical.byContradiction fun hm => fresh act (iff.mp ha) hm (h.old.acts act ha)
     · rcases store q same with ⟨e, he, x, hk, hw, ho⟩ | ⟨act, name, hr, na, nn⟩
       · exact .inl ⟨e, by rw [ev]; exact List.mem_append_right _ he, x, hk, hw, ho⟩
       · exact .inr ⟨act, name, hr, fun iff => na (iff.mpr nn)⟩
+  · intro act ha
+    by_cases hm : act ∈ m.store.acts
+    · exact h.numbered act hm
+    · exact .inr (fresh act ha hm)
   · intro o hne
     by_cases same : n.walk? o = m.walk? o
     · exact h.walks o (by rwa [same] at hne)
@@ -592,7 +605,8 @@ theorem Rel.write (h : Rel s a m) {hs : List ObjId} {p : Place} {v : Held}
 
 theorem Rel.drop (h : Rel s a m) (act : ActId) :
     Rel s a (m.dropActivation act) := by
-  refine ⟨h.old, ?_, h.trace, h.strands, h.objects, h.counts, h.grow, h.members, ?_, h.walks⟩
+  refine ⟨h.old, ?_, h.trace, h.strands, h.objects, h.counts, h.grow, h.members, ?_,
+    fun x hx => h.numbered x (mem_drop.mp hx).1, h.walks⟩
   · refine ⟨h.now.record, ?_, ?_, h.now.ids, h.now.frames, h.now.first⟩
     · intro act' name hs
       change ((m.store.dropActivation act).root? (.binding act' name)).isSome = true at hs
@@ -629,7 +643,7 @@ theorem Rel.set (h : Rel s a m) (hs : a.strand? s = some x) (hid : st.id = s)
   have reach : ∀ z, Reserved a z → Reserved m z := fun z r => reservedGrow r (fun y => (h.grow y).2)
   have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
   have xid : x.id = s := StepWalk.found_id hs
-  refine ⟨h.old, ?_, h.trace, ?_, h.objects, h.counts, h.grow, h.members, h.store, h.walks⟩
+  refine ⟨h.old, ?_, h.trace, ?_, h.objects, h.counts, h.grow, h.members, h.store, h.numbered, h.walks⟩
   · refine ⟨h.now.record, h.now.bound, h.now.acts, ?_, ?_, h.now.first⟩
     · intro y hy
       rcases setStrand_mem hy with rfl | hy
@@ -684,7 +698,7 @@ theorem Rel.begun (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) {act : 
     (origins : n.origins = (o, c') :: m.origins.filter (·.1 != o))
     (members : ∀ y ∈ m.members, y ∈ n.members) (record : n.record = m.record)
     (grow : (m.counts o).acts ≤ c'.acts ∧ (m.counts o).started ≤ c'.started)
-    (fresh : act ∉ a.store.acts) (number : act.2 < (n.counts act.1).acts) (born : Reserved n act.1)
+    (fresh : ¬ Allocated a act) (number : act.2 < (n.counts act.1).acts) (born : Reserved n act.1)
     (starts : ∀ z ∈ extra, Reserved n z.id ∧ (∀ g ∈ z.frames, Reserved n g.origin) ∧
       ∃ e ∈ new, e.kind = .start z.id) :
     Rel s a n := by
@@ -747,7 +761,7 @@ theorem Rel.begun (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) {act : 
   · intro q hq
     by_cases hb : ∃ name, q.root = .binding act name
     · obtain ⟨name, hr⟩ := hb
-      exact .inr ⟨act, name, hr, fresh, by rw [nacts]; exact List.mem_cons_self⟩
+      exact .inr ⟨act, name, hr, fun mem => fresh (h.old.acts act mem), by rw [nacts]; exact List.mem_cons_self⟩
     · exact absurd (by rw [store]; exact get?_of_root (hroots _ (fun n e => hb ⟨n, e⟩))) hq
 
 /-- The activation `(o, k)` of the step's origin numbered by `m`'s count is
@@ -759,6 +773,13 @@ theorem Rel.freshCall (h : Rel s a m) (o : StrandId) : (o, (m.counts o).acts) �
   simp at *
   omega
 
+/-- Nor has `a` numbered it. -/
+theorem Rel.allocCall (h : Rel s a m) (o : StrandId) : ¬ Allocated a (o, (m.counts o).acts) := by
+  intro al
+  have lt : (m.counts o).acts < (a.counts o).acts := al.1
+  have := (h.grow o).1
+  omega
+
 /-- The first activation of the child that `m`'s count of starts numbers is
 not in `a`. -/
 theorem Rel.freshChild (h : Rel s a m) (o : StrandId) :
@@ -766,6 +787,14 @@ theorem Rel.freshChild (h : Rel s a m) (o : StrandId) :
   intro mem
   have r := (h.old.acts _ mem).2
   have lt : (m.counts o).started < (a.counts o).started := r o _ (List.prefix_refl _)
+  have := (h.grow o).2
+  omega
+
+/-- Nor has `a` reserved its origin. -/
+theorem Rel.allocChild (h : Rel s a m) (o : StrandId) :
+    ¬ Allocated a (o ++ [(m.counts o).started], 0) := by
+  intro al
+  have lt : (m.counts o).started < (a.counts o).started := al.2 o _ (List.prefix_refl _)
   have := (h.grow o).2
   omega
 
@@ -789,7 +818,7 @@ theorem Rel.call (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (hx : �
   rw [emit_eq _ y _ hr]
   have reach : Reserved m o := reservedGrow (ho ▸ h.old.origin hs) (fun y => (h.grow y).2)
   refine h.begun ho (walks := rfl) (extra := []) (trace_toList_append _ _) rfl (List.append_nil _).symm rfl rfl
-    (fun _ hy => hy) rfl ⟨Nat.le_succ _, Nat.le_refl _⟩ (h.freshCall o) ?_ ?_ (fun _ hz => by cases hz)
+    (fun _ hy => hy) rfl ⟨Nat.le_succ _, Nat.le_refl _⟩ (h.allocCall o) ?_ ?_ (fun _ hz => by cases hz)
   · show (m.counts o).acts < ((m.setCounts o _).counts o).acts
     rw [StepWalk.counts_setCounts]
     exact Nat.lt_succ_self _
@@ -838,7 +867,7 @@ theorem Rel.start (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (hx : �
   have child : Reserved N (o ++ [(m.counts o).started]) :=
     reservedChild rn (by rw [nc]; exact Nat.lt_succ_self _)
   refine h.begun ho (walks := rfl) (trace_toList_append _ _) rfl rfl rfl rfl (fun _ hy => hy) rfl
-    ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.freshChild o) ?_ child ?_
+    ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.allocChild o) ?_ child ?_
   · show 0 < (N.counts (o ++ [(m.counts o).started])).acts
     rw [show N.counts (o ++ [(m.counts o).started]) = _ from counts_ite _ o _ _, ite_eq_right (child_ne _ _)]
     exact h.now.first _
@@ -872,7 +901,7 @@ theorem Rel.memberNext (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (h
   have child : Reserved (startBase m y o site cells r k entry args) (o ++ [(m.counts o).started]) :=
     reservedChild rn (by rw [nc]; exact Nat.lt_succ_self _)
   refine h.begun ho (walks := rfl) (trace_toList_append _ _) rfl rfl rfl rfl (fun _ hy => List.mem_append_left _ hy) rfl
-    ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.freshChild o) ?_ child ?_
+    ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.allocChild o) ?_ child ?_
   · show 0 < ((startBase m y o site cells r k entry args).counts (o ++ [(m.counts o).started])).acts
     rw [show (startBase m y o site cells r k entry args).counts (o ++ [(m.counts o).started]) = _ from
       counts_ite _ o _ _, ite_eq_right (child_ne _ _)]
@@ -902,7 +931,7 @@ theorem Rel.inOrderStep (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (
     reservedChild rn (by rw [nc]; exact Nat.lt_succ_self _)
   refine h.begun ho (walks := rfl) (extra := []) (new := []) (by simp [inOrderNext, Machine.setCounts]) rfl
     (List.append_nil _).symm rfl rfl (fun _ hy => List.mem_append_left _ hy) rfl
-    ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.freshChild o) ?_ child (fun _ hz => by cases hz)
+    ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.allocChild o) ?_ child (fun _ hz => by cases hz)
   rw [show (inOrderNext m o site i args).counts (o ++ [(m.counts o).started]) = _ from
     counts_ite _ o _ _, ite_eq_right (child_ne _ _)]
   exact h.now.first _
@@ -1413,7 +1442,7 @@ theorem Rel.mark (h : Rel s a m) : Rel s a (m.markHost a.trace.size) := by
   have ev := stepEvents_mark h.trace
   obtain ⟨es, eq⟩ := h.trace
   refine ⟨h.old, h.now.congr rfl rfl rfl rfl, ⟨_, (Machine.markHost_append eq.symm).symm⟩, ?_, ?_,
-    fun y hy => h.counts y hy, fun y => h.grow y, fun y hy => h.members y hy, ?_, h.walks⟩
+    fun y hy => h.counts y hy, fun y => h.grow y, fun y hy => h.members y hy, ?_, h.numbered, h.walks⟩
   · intro t ht hne
     obtain ⟨none, e, he, hk⟩ := h.strands t ht hne
     exact ⟨none, { e with byHost := true }, by rw [ev]; exact List.mem_map_of_mem he, hk⟩
