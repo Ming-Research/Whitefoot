@@ -210,7 +210,7 @@ impl<'unit> Checker<'_, 'unit> {
             .values_mut()
             .filter_map(|local| local.reference.as_mut())
         {
-            for path in &mut reference.paths {
+            for path in reference.paths.iter_mut().chain(&mut reference.anchors) {
                 for binding in &superseded {
                     path.supersede_term(*binding);
                 }
@@ -1319,7 +1319,7 @@ impl BodyChecker {
             let Some(reference) = local.reference.as_ref() else {
                 continue;
             };
-            for path in &reference.paths {
+            for path in reference.paths.iter().chain(&reference.anchors) {
                 for (capture, binding) in path.superseded_indices() {
                     if spelled.contains(&(capture, binding)) {
                         grown |= recorded.insert(binding);
