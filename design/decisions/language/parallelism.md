@@ -10,7 +10,7 @@ Overlap of statements or iterations is permitted only by checked ownership, effe
 
 ### decision accesses-are-judged-where-both-are-made
 The draft judges two accesses disjoint under the facts before the first member and each member's own facts and branch conditions up to its access, and none an earlier member establishes.
-- replaced: judging both accesses only in the state before the first member was in the draft on main; the overseer changed it for the owner, because loops that skip empty elements would have no accepted form and the language would be weaker than it is now.
+- replaced: judging both accesses only in the state before the first member, in the draft, was on main; the overseer changed it for the owner, because loops that skip empty elements would have no accepted form and the language would be weaker than it is now.
 - rejected: an agent proposed using the branch conditions only for loops that carry `apart`; the overseer rejected it for the owner, because the same loop would be proved with `apart` and not run in parallel without it, two judgments of one thing.
 
 ### decision spawn-starts-a-concurrent-context
