@@ -1023,7 +1023,8 @@ theorem entry_holder (b : Body Ty) :
     · rw [List.mem_singleton.mp hm]
       exact ⟨t, hp, rfl⟩
 
-private theorem lookup_param (ps locals : List (String × Ty × BindMode))
+/-- A parameter's name is declared as the parameter. -/
+theorem lookup_param (ps locals : List (String × Ty × BindMode))
     (hd : (ps.map Prod.fst).Nodup) {x : String} {t : Ty} {mode : BindMode}
     (hp : (x, t, mode) ∈ ps) :
     (ps ++ locals).find? (·.1 == x) = some (x, t, mode) ∧
@@ -1410,6 +1411,35 @@ private theorem outside_root {q : Place} (ho : outsideAct d.act q = true) :
   · exact eq
   · simp [outsideAct, eq] at ho
   · simp [outsideAct, eq] at ho
+
+/-- A reference a binding of the activation holds after the row was there
+before it, or the binding is a reference parameter or an entry copy: the row
+passes a value parameter an owned value (`transferLeaves`). -/
+theorem refs {h : Held} (hh : d.store.root? (.binding d.act x) = some h) (ref : h.targets.isSome = true) :
+    d.m.store.root? (.binding d.act x) = some h ∨ (∃ t, d.c.body.decl? x = some (t, .ref)) ∨
+      ∃ y, x = entryName y := by
+  rcases (d.effects (.binding d.act x)).2 with ⟨same, _⟩ | ⟨empty, _⟩ | ⟨y, hy, eq, _⟩
+  · exact .inl (same.symm.trans hh)
+  · rw [hh] at empty
+    cases empty
+  · rw [← (Root.binding.inj eq).2] at hy
+    unfold Body.boundNames at hy
+    rcases List.mem_append.mp hy with param | entry
+    · obtain ⟨⟨y, ty, mode⟩, hp, he⟩ := List.mem_map.mp param
+      change y = x at he
+      subst y
+      obtain ⟨decl, j, _, hj⟩ := d.param hp
+      cases mode with
+      | ref => exact .inr (.inl ⟨ty, decl⟩)
+      | own =>
+        have pass := d.passed
+        unfold transferLeaves at pass
+        have fit := List.all_eq_true.mp pass j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1)
+        cases h with
+        | owned v => simp [Held.targets] at ref
+        | _ => simp [hj, holdsFitExcept, exemptUnder, Place.binding, Store.get?_root, hh] at fit
+    · obtain ⟨p, _, he⟩ := List.mem_map.mp entry
+      exact .inr (.inr ⟨p.1, he.symm⟩)
 
 end TransferRow
 
