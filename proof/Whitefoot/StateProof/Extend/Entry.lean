@@ -17,6 +17,8 @@ namespace Kernel
 namespace StateProof
 namespace Extend
 
+open ValueActs
+
 variable {σ : StateSetting}
 
 /-! ## The names of a parameter's nodes -/
@@ -84,7 +86,8 @@ def entryStep (σ : StateSetting) (sig : EntrySig σ) (st : State σ) : String �
         let st := (st.addNode (entryVerName r) (.ver .base) rty).setRoot r (entryVerName r)
         let d := formalReads σ sig x
         let capture := (d.mode.map Capture.formal).getD .plain
-        let st := st.addValue d.capture (.ref [{ cond := [], root := r, ver := entryVerName r, path := [], capture }]) ty
+        let st := st.addValue d.capture
+          (.ref [{ cond := [], root := r, ver := entryVerName r, path := [], capture }]) ty
         let st := (st.addNode (entryVerName x) (.ver (.value ("&" ++ x))) ty).setRoot x (entryVerName x)
         { st with names := (x, x) :: st.names, known := (r, d) :: st.known }
       | none => st

@@ -20,6 +20,8 @@ namespace Kernel
 namespace StateProof
 namespace Extend
 
+open ValueActs
+
 variable {σ : StateSetting}
 
 /-! ## What the steps keep -/

@@ -15,6 +15,8 @@ namespace Kernel
 namespace StateProof
 namespace Extend
 
+open ValueActs
+
 variable {σ : StateSetting}
 
 /-- `T` has what `st` has, at the same names, known formals and aliases; its

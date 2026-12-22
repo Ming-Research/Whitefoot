@@ -34,6 +34,8 @@ namespace Kernel
 namespace StateProof
 namespace Extend
 
+open ValueActs
+
 variable {σ : StateSetting}
 
 /-! ## Lists -/
@@ -201,15 +203,18 @@ def NodesKept (st T : State σ) : Prop :=
 def NoConst (st : State σ) : Prop :=
   ∀ n ∈ st.nodes, (σ.constant n.name).isNone = true
 
-theorem NodesKept.isVal {st T : State σ} (hn : NodesKept st T) {x : String} (h : st.isVal x = true) : T.isVal x = true := by
+theorem NodesKept.isVal {st T : State σ} (hn : NodesKept st T) {x : String} (h : st.isVal x = true) :
+    T.isVal x = true := by
   obtain ⟨n, sv, h1, h2⟩ := isVal_iff.1 h
   exact isVal_iff.2 ⟨n, sv, hn x n h1, h2⟩
 
-theorem NodesKept.isVer {st T : State σ} (hn : NodesKept st T) {x : String} (h : st.isVer x = true) : T.isVer x = true := by
+theorem NodesKept.isVer {st T : State σ} (hn : NodesKept st T) {x : String} (h : st.isVer x = true) :
+    T.isVer x = true := by
   obtain ⟨n, v, h1, h2⟩ := isVer_iff.1 h
   exact isVer_iff.2 ⟨n, v, hn x n h1, h2⟩
 
-theorem NodesKept.tyOf {st T : State σ} (hn : NodesKept st T) {x : String} : ∀ ty, st.tyOf x = some ty → T.tyOf x = some ty := by
+theorem NodesKept.tyOf {st T : State σ} (hn : NodesKept st T) {x : String} :
+    ∀ ty, st.tyOf x = some ty → T.tyOf x = some ty := by
   intro ty h
   obtain ⟨n, h1, h2⟩ := node?_of_tyOf h
   rw [tyOf_of_node? (hn x n h1), h2]
@@ -847,8 +852,7 @@ theorem alias_wf {st : State σ} (w : WF st) (name x : String) : QuietWF st (st.
   · rw [alias_known, alias_names]; exact w.known
 
 /-- The name an alias gives stands for the value. -/
-theorem alias_canon {st : State σ} (w : WF st) {name x : String} (hx : st.has x = true)
-    (hn : st.aliases.lookup name = none) :
+theorem alias_canon {st : State σ} (w : WF st) {name x : String} (hx : st.has x = true) :
     (st.alias name x).canon name = if st.has name then name else x := by
   unfold State.alias
   cases hh : st.has name with
@@ -895,7 +899,8 @@ theorem leave_wf {st : State σ} (w : WF st) (root : String) : Adds st (st.leave
   · intro rv h
     exact w.rootsVer rv (List.mem_filter.1 h).1
   · rw [noRepeat_iff]
-    exact (noRepeat_iff.1 w.knownNodup).sublist ((List.filter_sublist (p := fun (e : String × FormalReads) => e.1 != root)).map _)
+    exact (noRepeat_iff.1 w.knownNodup).sublist
+      ((List.filter_sublist (p := fun (e : String × FormalReads) => e.1 != root)).map _)
   · intro e he
     have k := w.known e (List.mem_filter.1 he).1
     refine ⟨?_, k.entry, k.capture⟩

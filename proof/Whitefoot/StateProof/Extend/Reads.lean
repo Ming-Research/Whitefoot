@@ -23,6 +23,8 @@ namespace Kernel
 namespace StateProof
 namespace Extend
 
+open ValueActs
+
 variable {σ : StateSetting}
 
 /-! ## Paths -/
@@ -160,7 +162,7 @@ theorem readVer_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name ver : S
       have hx' := ha.1.adds.kept.isVal hx
       have hf := addTypeFacts_wf ha.2 name ty hx'
       refine ⟨ha.1.trans hf.1.quiet, hf.2, fun _ => ?_⟩
-      rw [hf.1.canon, alias_canon w (has_of_isVal hx) hn.free]
+      rw [hf.1.canon, alias_canon w (has_of_isVal hx)]
       cases hh : st.has name with
       | true => exact hf.1.kept.isVal (ha.1.adds.kept.isVal (hn.value hh))
       | false => exact hf.1.kept.isVal hx'
