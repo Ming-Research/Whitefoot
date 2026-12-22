@@ -208,6 +208,7 @@ theorem evalVal_name {τ : RelSetting} {f : RelFrame τ} {x : String} {en : Root
       | .owned w => some (Val.ofOwned w)
       | _ => none := by
   simp only [evalVal, hb, List.lookup_nil, h]
+  cases en.held <;> rfl
 
 theorem frame_entry {st : State σ} (v : SValuation) (hw : st.WellFormed = true) (entry now : Store)
     (history : σ.History) {n : SNode σ} (hn : n ∈ st.nodes) {sv : SVal} (hk : n.kind = .val sv) {h : Held}
