@@ -345,7 +345,8 @@ theorem base_wf {j : String} {fork : State σ} {inputs : List (State σ)} (F : B
       rw [I.known first hf]
       exact h
     have k := (hw first hf).known e h'
-    refine ⟨?_, (kept first hf).isVer k.entry, (kept first hf).isVal k.capture⟩
+    have k' := k.mono (kept first hf)
+    refine ⟨?_, k'.entry, k'.capture, k'.typed⟩
     rw [List.any_eq_false]
     intro p hp
     exact (List.any_eq_false.1 k.unnamed) p (List.mem_filter.1 hp).1
@@ -517,7 +518,7 @@ theorem mstep_ok (hl : StateLaws σ) {j : String} (hj : Plain (j ++ " ").toList)
       rfl)
     have hm := plain_unused (st.readInto (st.unused (j ++ " " ++ r ++ SPath.key p ++ " value")) r p) []
       (plain_pre (plain_pre hn ".") m)
-    have hu := ValueActs.unused_apart (st.readInto (st.unused (j ++ " " ++ r ++ SPath.key p ++ " value")) r p)
+    have hu := Growing.unused_apart (st.readInto (st.unused (j ++ " " ++ r ++ SPath.key p ++ " value")) r p)
       (st.unused (j ++ " " ++ r ++ SPath.key p ++ " value") ++ "." ++ m) []
     have hms := measureRead_wf hl hrd.wf m hval hu.2.2 (noConst_of_space hl hm.1) (not_v_of_plain hm)
       (fun hh => by rw [hu.2.1] at hh; cases hh)
