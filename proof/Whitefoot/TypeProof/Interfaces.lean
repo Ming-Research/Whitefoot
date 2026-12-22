@@ -120,10 +120,10 @@ theorem clean_iff (c : ModuleChecks) : Clean c ↔ c.staged = [] := by
   constructor
   · intro h
     refine ⟨⟨⟨⟨h.perDecl, h.bindings⟩, h.layout⟩, ?_⟩, h.recursion⟩
-    rw [ModuleChecks.const2, h.perDecl]
+    rw [ModuleChecks.const2, h.perDecl, h.bindings]
     exact h.constants
   · rintro ⟨⟨⟨⟨per, bindings⟩, layout⟩, consts⟩, recursion⟩
-    rw [ModuleChecks.const2, per] at consts
+    rw [ModuleChecks.const2, per, bindings] at consts
     exact ⟨per, bindings, layout, consts, recursion⟩
 
 structure LocalChecks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop where

@@ -7919,7 +7919,8 @@ type `unit` instead made each use a second report at the same stage, which
 could be selected in place of the fault. Two judgments still use a const of
 such a type. CONST-1 refuses it as a const argument, which has an integer
 type. CONST-2 leaves out the items that have no value for this reason
-(`ConstProgram.withoutUnjudged`), in a module that reports a declaration. It
+(`ConstProgram.withoutUnjudged`), in a module that reports a declaration or a
+cycle of its bindings, whose members give no function to a type. It
 does not leave out a const whose value needs a type or a const that does not
 read in another module: that const is refused for having no value, beside the
 other module's own report. To leave it out, a passing module's CONST-2 would

@@ -983,10 +983,11 @@ structure ModuleChecks where
   judged : List Staged
   recursion : List Staged
 
-/-- The CONST-2 reports. A module whose declarations have no report writes no
-type that does not read, so each of its items is judged. -/
+/-- The CONST-2 reports. A type that does not read because of what its own
+module writes has a report in `perDecl`, or in `bindings` where it names a
+member of a binding on a cycle. Without either, every const item is judged. -/
 def ModuleChecks.const2 (c : ModuleChecks) : List Staged :=
-  if c.perDecl.isEmpty then c.constants else c.judged
+  if c.perDecl.isEmpty && c.bindings.isEmpty then c.constants else c.judged
 
 def ModuleChecks.staged (c : ModuleChecks) : List Staged :=
   c.perDecl ++ c.bindings ++ c.layout ++ c.const2 ++ c.recursion
@@ -994,8 +995,8 @@ def ModuleChecks.staged (c : ModuleChecks) : List Staged :=
 /-- A module with no report has none of CONST-2 on every const item. -/
 theorem ModuleChecks.constants_nil {c : ModuleChecks} (h : c.staged = []) : c.constants = [] := by
   simp only [ModuleChecks.staged, List.append_eq_nil_iff] at h
-  obtain ⟨⟨⟨⟨per, _⟩, _⟩, consts⟩, _⟩ := h
-  rw [ModuleChecks.const2, per] at consts
+  obtain ⟨⟨⟨⟨per, bindings⟩, _⟩, consts⟩, _⟩ := h
+  rw [ModuleChecks.const2, per, bindings] at consts
   exact consts
 
 /-- CONST-2's report on a const program of the declarations `ds`, with the
