@@ -574,7 +574,8 @@ open L3
 /-- Part 7's seventh item. A layout cycle below a concrete root of a
 successful entry lies below the open instance of a program nominal, and
 accepted modules have none. -/
-theorem rootCycleTransfer_of (below : LayoutCyclesBelow) (verdicts : ModuleVerdictSources)
+theorem rootCycleTransfer_of (below : LayoutCyclesBelow) (sources : ModuleReportSources)
+    (verdicts : ModuleVerdictSources)
     (generated : GeneratedFinite) (ea : ExpandedArguments) (lr : LookupByRoleOnly) :
     RootCycleTransfer := by
   refine ⟨?_, ?_⟩
@@ -589,7 +590,7 @@ theorem rootCycleTransfer_of (below : LayoutCyclesBelow) (verdicts : ModuleVerdi
     obtain ⟨m, file, d, decl, hn, hfind, cyc⟩ := cycle
     obtain ⟨-, fn6, regular, -⟩ := verdicts pr l3 sel p u pass
     obtain ⟨unit, hunit⟩ := typedUnitOk pass.raw.bound
-    have reports := moduleReportSources pr l3 sel p u pass
+    have reports := sources pr l3 sel p u pass
     have kinds : ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] :=
       fun m hm => (reports m hm).2.inventory
     obtain ⟨r, hr, -⟩ := layoutReportOfRegular below pr l3 p unit hunit fn6 regular kinds m file d hn decl hfind cyc

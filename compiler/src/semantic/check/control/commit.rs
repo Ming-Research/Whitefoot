@@ -275,6 +275,13 @@ impl<'unit> Checker<'_, 'unit> {
         // target is a proper prefix of. Writing the storage at the target's
         // own path, or below it, is a content write and invalidates nothing.
         for place in &mutation.place.members {
+            if !mutation
+                .admissions
+                .iter()
+                .any(|admission| admission.admits(place))
+            {
+                return Err(SemanticCompilerFailure::InvalidResolution.into());
+            }
             self.record_held_write(node, place);
             self.types.invalidate_references_with_separation(
                 bindings,
@@ -528,8 +535,7 @@ impl<'unit> Checker<'_, 'unit> {
                 check_context,
                 token,
                 expected_type,
-                previous_kind,
-                &reference.paths,
+                &reference,
                 bindings,
             )? {
                 return Err(CheckStop::ReferenceSummaryChanged);
@@ -555,7 +561,9 @@ impl<'unit> Checker<'_, 'unit> {
                     declares: false,
                 }),
                 value: value.expression,
-                // [REF-1] a reference rebinding displaces no owner.
+                // [REF-1] a reference rebinding displaces no owner. It writes
+                // no storage the reference names either, so it asks for no
+                // write admission.
                 displaces_live_value: false,
                 releases_displaced_storage: false,
                 atomic_read_out: false,

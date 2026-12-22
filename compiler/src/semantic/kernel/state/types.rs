@@ -67,17 +67,19 @@ impl Types<'_> {
         )
     }
 
-    /// What `step` names below `at`, where `key` gives a key's checked
-    /// type. A step `at` has no such part for is a defect of the table or of
+    /// What `step` names below `at`, where `named` gives what a key, or the
+    /// place a [`Step::Tail`] ends at, is read at. A step `at` has no such part for is a defect of the table or of
     /// the analysis phase.
     pub(super) fn step(
         &self,
         at: Named,
         step: &Step,
-        key: impl Fn(ValueId) -> Option<CheckedType>,
+        named: impl Fn(ValueId) -> Option<Named>,
     ) -> Result<Named, StateFailure> {
         let none = || StateFailure(format!("the step {step:?} names nothing below {at:?}"));
         Ok(match (at, *step) {
+            // [REF-1] the unknown steps end at the reference's referent.
+            (_, Step::Tail(identity)) => named(identity).ok_or_else(none)?,
             (Named::Value(ty), Step::Field(field)) => match self.nominal(ty) {
                 Some(CheckedNominalKind::Struct { fields }) => {
                     Named::Value(fields.get(field as usize).ok_or_else(none)?.ty)
@@ -96,7 +98,7 @@ impl Types<'_> {
                 _ => return Err(none()),
             },
             (Named::Value(ty), Step::Deref) => match self.nominal(ty) {
-                Some(CheckedNominalKind::Box { referent, .. }) => Named::Value(*referent),
+                Some(CheckedNominalKind::Box { content, .. }) => Named::Value(content.read()),
                 _ => return Err(none()),
             },
             // [REF-4] a subscript of a `Segments` selects one segment, and
@@ -116,7 +118,7 @@ impl Types<'_> {
                 Some(CheckedNominalKind::Shared {
                     shape: CheckedShared::Map { entry },
                     ..
-                }) if key(index) == Some(CheckedType::KeySet) => Named::Run(*entry),
+                }) if named(index) == Some(Named::Value(CheckedType::KeySet)) => Named::Run(*entry),
                 Some(CheckedNominalKind::Shared {
                     shape: CheckedShared::Map { entry },
                     ..
@@ -164,9 +166,9 @@ impl Types<'_> {
         &self,
         at: Named,
         path: &[Step],
-        key: impl Fn(ValueId) -> Option<CheckedType>,
+        named: impl Fn(ValueId) -> Option<Named>,
     ) -> Result<Named, StateFailure> {
-        path.iter().try_fold(at, |at, step| self.step(at, step, &key))
+        path.iter().try_fold(at, |at, step| self.step(at, step, &named))
     }
 
     /// The type of the element `element` names, where the program names it.

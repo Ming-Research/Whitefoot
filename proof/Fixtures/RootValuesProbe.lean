@@ -348,9 +348,9 @@ private def boundaryCase (n : Nat) (capacity : Kernel.CArg) (quiet : Bool) : Boo
 /-! ## Const parameter types of a declared function and its definition
 
 `BoundaryConstTypes` asks that under MOD-15 the two headers give the same
-receiver at each position. #1554's witness program, whose introduction
-names a binding, breaks it in the current model, as it breaks
-`BoundaryConstsQuiet`: the definition reads `B<t>` as a const binder and
+integer receivers at each position. #1554's witness program, whose introduction
+names a binding, gives different ones and different const questions
+(`BoundaryConstsQuiet`): the definition reads `B<t>` as a const binder and
 the interface declaration `B<T>` as a type binder. #1554's FN-3
 correction refuses that introduction under condition 3, so the program no
 longer passes the modules premise of either statement. -/
@@ -382,7 +382,7 @@ private def program (group : String) (declared defined : List String) : Program 
 private def p : Program := program "B" ["T"] ["t"]
 
 private def refusedByCondition3 (p : Program) : Bool :=
-  (moduleStaged fixtureParams l3Fixture p rootMod).any fun x =>
+  (moduleReports fixtureParams l3Fixture p rootMod).any fun x =>
     x.2.rule == "FN-3" && x.2.payload.head? == some "condition 3"
 
 #guard mod15 fixtureParams p rootMod == []

@@ -314,9 +314,19 @@ pub(super) struct ReferenceInfo {
     pub(super) preservations: Vec<CheckedCallSeparation>,
 }
 
-/// What one loop header knows of the locations of one rebound holder [REF-1].
+/// What one loop header knows of one rebound holder: the paths it may name
+/// [REF-1] and the places it may follow without naming them, which its
+/// rebindings bring round the backedge as they bring its paths [REF-2].
 #[derive(Clone, Debug, Default)]
-pub(super) struct LoopReferenceSummary {
+pub(super) struct LoopHolderSummary {
+    paths: LoopReferenceSummary,
+    anchors: LoopReferenceSummary,
+}
+
+/// What one loop header knows of one list of locations of a rebound holder
+/// [REF-1].
+#[derive(Clone, Debug, Default)]
+struct LoopReferenceSummary {
     /// The holder's description in this visit of the header: what enters it,
     /// joined with everything `added` holds.
     description: Vec<LoopReferenceLocation>,
@@ -582,24 +592,18 @@ impl ReferenceInfo {
 
     /// Marks this outer reference as one of a loop header's incoming values.
     /// Only a holder whose source body may rebind it takes the header's
-    /// description, for which this gives its entering paths; every other
+    /// description [`Checker::enter_loop_reference_summary`]; every other
     /// holder retains its exact path precision.
-    pub(super) fn enter_loop_header(
-        &mut self,
-        token: LoopReferenceToken,
-        rebound: bool,
-    ) -> Option<Vec<ResolvedPlace>> {
+    pub(super) fn enter_loop_header(&mut self, token: LoopReferenceToken, rebound: bool) {
         if !self.loop_dependencies.contains(&token) {
             self.loop_dependencies.push(token);
         }
-        if !rebound {
-            return None;
+        if rebound {
+            self.selection = Some(ReferenceSelection::Choice {
+                origin: ReferenceSelectionOrigin::Loop(token),
+                suffix: Vec::new(),
+            });
         }
-        self.selection = Some(ReferenceSelection::Choice {
-            origin: ReferenceSelectionOrigin::Loop(token),
-            suffix: Vec::new(),
-        });
-        Some(self.paths.clone())
     }
 
     pub(super) fn loop_dependencies(&self) -> &[LoopReferenceToken] {
@@ -748,7 +752,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .iter()
                 .any(|entry| entry != path && Checker::effect_path_covers(entry, path));
             if !covered {
-                suggested.add_write(path.clone());
+                suggested.add_declared_write(path.clone());
             }
         }
         for path in &exhibited.reads {
@@ -839,28 +843,28 @@ impl<'unit> Checker<'_, 'unit> {
         })
     }
 
-    /// [REF-1] forms the header's description of a rebound holder from the
-    /// paths that enter it and what the rebindings of its loop added, and
-    /// returns it.
+    /// [REF-1, REF-2] forms the header's description of a rebound holder from
+    /// the paths and anchors that enter it and what the rebindings of its loop
+    /// added, and returns its paths and its anchors.
     pub(super) fn enter_loop_reference_summary(
         &mut self,
         check_context: &CheckContext<'_>,
         token: LoopReferenceToken,
         ty: CheckedType,
-        kind: ReferenceKind,
-        paths: &[ResolvedPlace],
+        reference: &ReferenceInfo,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<Vec<ResolvedPlace>, CheckStop> {
-        let entering =
-            self.loop_reference_locations(check_context, token, ty, kind, paths, bindings)?;
+    ) -> Result<(Vec<ResolvedPlace>, Vec<ResolvedPlace>), CheckStop> {
+        let paths = self.loop_reference_locations(check_context, token, ty, reference, bindings)?;
+        let anchors = self.loop_anchor_locations(token, reference)?;
         let summary = self.body.loop_reference_summaries.entry(token).or_default();
-        summary.enter(entering);
-        Ok(summary.paths())
+        summary.paths.enter(paths);
+        summary.anchors.enter(anchors);
+        Ok((summary.paths.paths(), summary.anchors.paths()))
     }
 
-    /// [REF-1] joins a rebinding that reaches the header into its
+    /// [REF-1, REF-2] joins a rebinding that reaches the header into its
     /// description, and returns whether that changed it: one root is added
-    /// once, and a differing shape becomes a cone whose finite anchor can
+    /// once, and a differing shape becomes a cone whose finite prefix can
     /// only shorten. Repeated visits cannot unroll its unknown tail or mint
     /// additional captured identities. A loop whose header this visit has not
     /// described takes nothing.
@@ -869,21 +873,23 @@ impl<'unit> Checker<'_, 'unit> {
         check_context: &CheckContext<'_>,
         token: LoopReferenceToken,
         ty: CheckedType,
-        kind: ReferenceKind,
-        paths: &[ResolvedPlace],
+        reference: &ReferenceInfo,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<bool, CheckStop> {
         if !self.body.loop_reference_summaries.contains_key(&token) {
             return Ok(false);
         }
-        let added =
-            self.loop_reference_locations(check_context, token, ty, kind, paths, bindings)?;
+        let paths = self.loop_reference_locations(check_context, token, ty, reference, bindings)?;
+        let anchors = self.loop_anchor_locations(token, reference)?;
         let Some(summary) = self.body.loop_reference_summaries.get_mut(&token) else {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         };
         let mut changed = false;
-        for location in added {
-            changed |= summary.add(location);
+        for location in paths {
+            changed |= summary.paths.add(location);
+        }
+        for location in anchors {
+            changed |= summary.anchors.add(location);
         }
         Ok(changed)
     }
@@ -894,12 +900,11 @@ impl<'unit> Checker<'_, 'unit> {
         check_context: &CheckContext<'_>,
         token: LoopReferenceToken,
         ty: CheckedType,
-        kind: ReferenceKind,
-        paths: &[ResolvedPlace],
+        reference: &ReferenceInfo,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<Vec<LoopReferenceLocation>, CheckStop> {
-        let mut locations = Vec::with_capacity(paths.len());
-        for path in paths {
+        let mut locations = Vec::with_capacity(reference.paths.len());
+        for path in &reference.paths {
             let (readonly, frozen_content) =
                 self.types
                     .loop_reference_restrictions(check_context, path, bindings)?;
@@ -913,9 +918,38 @@ impl<'unit> Checker<'_, 'unit> {
                     loop_id: token.loop_id,
                     holder: token.owner,
                     ty,
-                    range: kind == ReferenceKind::Range,
+                    range: reference.kind == ReferenceKind::Range,
                     readonly,
                     frozen_content,
+                },
+            });
+        }
+        Ok(locations)
+    }
+
+    /// Each anchor with the identities it has at the header. Its target is
+    /// the key set the holder follows [SHARE-2], which the holder reaches no
+    /// write through, so it carries no restriction.
+    fn loop_anchor_locations(
+        &mut self,
+        token: LoopReferenceToken,
+        reference: &ReferenceInfo,
+    ) -> Result<Vec<LoopReferenceLocation>, CheckStop> {
+        let mut locations = Vec::with_capacity(reference.anchors.len());
+        for anchor in &reference.anchors {
+            locations.push(LoopReferenceLocation {
+                path: anchor.loop_carried(
+                    token.loop_id,
+                    token.owner,
+                    &mut self.body.loop_header_positions,
+                )?,
+                target: DescendantTarget {
+                    loop_id: token.loop_id,
+                    holder: token.owner,
+                    ty: CheckedType::KeySet,
+                    range: false,
+                    readonly: false,
+                    frozen_content: false,
                 },
             });
         }
@@ -1609,6 +1643,18 @@ impl<'unit> Checker<'_, 'unit> {
                     anchor.path.push(PlaceStep::Index(CapturedValue::unknown()));
                     anchor
                 }));
+        }
+        // [REF-1, SHARE-2, REF-2] a borrow of all a reference names follows
+        // what that reference follows. So does one of the length of the
+        // entries a key set names, which is the set's own.
+        if (path.is_empty()
+            || matches!(root_type, CheckedType::Entries { .. })
+                && matches!(path.as_slice(), [CheckedPlaceStep::Measure(_)]))
+            && let Some(source) = root_binding
+                .as_ref()
+                .and_then(|local| local.reference.as_ref())
+        {
+            reference.anchors.clone_from(&source.anchors);
         }
         let kind = ReferenceKind::Single;
         // Retain the point-current ownership judgment, not the function-wide
@@ -2901,10 +2947,10 @@ impl<'unit> TypeContext<'unit> {
         let CheckedType::Nominal(nominal) = ty else {
             return Ok(false);
         };
-        let CheckedNominalKind::Box { referent, .. } = self.nominal(nominal)?.kind else {
+        let CheckedNominalKind::Box { content, .. } = self.nominal(nominal)?.kind else {
             return Ok(false);
         };
-        self.satisfies_referent_requirement(referent, required)
+        self.satisfies_referent_requirement(content.read(), required)
     }
     pub(super) fn satisfies_referent_requirement(
         &self,

@@ -6,6 +6,7 @@ mod control;
 mod decision_cell;
 mod draft_acceptance;
 mod effect_repairs;
+mod effect_set;
 mod ensures;
 pub(in crate::semantic::check) mod expressions;
 pub(in crate::semantic) mod floats;
@@ -42,6 +43,7 @@ mod type_invariants;
 mod type_regions;
 mod types;
 mod wait_report_sources;
+mod write_admission;
 
 /// What the draft's acceptance did with each function, for a test.
 #[cfg(test)]
@@ -85,6 +87,7 @@ use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
 use super::{CheckStop, CheckedProgram};
 use control::{ControlCounters, ControlScope};
+use effect_set::{EffectPath, EffectSet};
 use generics::{GenericParameter, GenericSubstitution};
 use inventory::InventoryView;
 use references::{ReferenceInfo, ReferenceSelection};
@@ -479,89 +482,6 @@ impl TypedExpression {
     }
 }
 
-/// One ordinary resolved-place contribution to the enclosing effect row.
-#[derive(Clone, Debug)]
-struct EffectPath {
-    path: super::model::CheckedStatePath,
-    inside_payload: bool,
-}
-
-impl From<super::model::CheckedStatePath> for EffectPath {
-    fn from(path: super::model::CheckedStatePath) -> Self {
-        Self {
-            path,
-            inside_payload: false,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct EffectSet {
-    reads: Vec<super::model::CheckedStatePath>,
-    writes: Vec<super::model::CheckedStatePath>,
-    /// Roots written without a resolved enum payload step (before row truncation).
-    variant_writes: Vec<DeclarationId>,
-    /// [EFF-3] whether the boundary this set describes allocates. It is not
-    /// a row category [EFF-1, STOR-8]; it is the checked-program metadata
-    /// [EFF-3]'s deduplication and reordering licence reads.
-    allocates: bool,
-}
-
-impl EffectSet {
-    const NONE: Self = Self {
-        reads: Vec::new(),
-        writes: Vec::new(),
-        variant_writes: Vec::new(),
-        allocates: false,
-    };
-    fn union(mut self, other: Self) -> Self {
-        for path in other.reads {
-            Self::add_path(&mut self.reads, path.into());
-        }
-        for path in other.writes {
-            Self::add_path(&mut self.writes, path.into());
-        }
-        for root in other.variant_writes {
-            if !self.variant_writes.contains(&root) {
-                self.variant_writes.push(root);
-            }
-        }
-        self.variant_writes.sort_unstable();
-        self.allocates |= other.allocates;
-        self
-    }
-
-    fn add_read(&mut self, path: impl Into<EffectPath>) {
-        let path = path.into();
-        Self::add_path(&mut self.reads, path);
-    }
-
-    fn add_write(&mut self, path: impl Into<EffectPath>) {
-        let path = path.into();
-        self.add_projected_write(path);
-    }
-
-    fn add_projected_write(&mut self, path: EffectPath) {
-        if !path.inside_payload && !self.variant_writes.contains(&path.path.root) {
-            self.variant_writes.push(path.path.root);
-            self.variant_writes.sort_unstable();
-        }
-        Self::add_path(&mut self.writes, path);
-    }
-
-    fn add_path(paths: &mut Vec<super::model::CheckedStatePath>, contribution: EffectPath) {
-        if !paths.contains(&contribution.path) {
-            paths.push(contribution.path);
-            paths.sort_unstable();
-        }
-    }
-
-    /// [EFF-3] records that this boundary allocates.
-    fn add_allocation(&mut self) {
-        self.allocates = true;
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum PreludeType {
     Option(CheckedType),
@@ -707,7 +627,7 @@ struct BodyChecker {
     /// the function driver clears this scratch state on every retry.
     deferred_loop_reference_uses: Vec<references::DeferredLoopReferenceUse>,
     loop_reference_summaries:
-        HashMap<references::LoopReferenceToken, references::LoopReferenceSummary>,
+        HashMap<references::LoopReferenceToken, references::LoopHolderSummary>,
     /// [REF-1] the positions the captured values of `loop_reference_summaries`
     /// are identified by, kept with them across the function's retries.
     loop_header_positions: super::places::HeaderPositions,

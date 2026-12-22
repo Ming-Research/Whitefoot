@@ -372,24 +372,12 @@ impl Binder<'_> {
                     {
                         return Ok(Some(measure));
                     }
-                    let Some((root, path)) = state.window(call, position)? else {
-                        return Ok(None);
-                    };
                     let steps = match read.steps.first() {
                         Some(ReadStep::Referent) => &read.steps[1..],
                         _ => read.steps.as_slice(),
                     };
                     let at = if read.version == Version::Exit { *after } else { *before };
-                    state.read_from(
-                        ReadBase::Root {
-                            root,
-                            path,
-                            entry: false,
-                            at,
-                        },
-                        steps,
-                        &subscripts,
-                    )
+                    state.read_argument((call, position), at, steps, &subscripts)
                 } else {
                     let value = state.class(argument.value)?;
                     state.read_from(ReadBase::Value(value), &read.steps, &subscripts)
@@ -965,10 +953,12 @@ pub(crate) fn exit_goal(
             if !may_hold(state, point, result, route.tag)? {
                 return Ok(Ok(None));
             }
-            vec![Fact::Selection {
+            let mut assuming = vec![Fact::Selection {
                 value: result,
                 selected: Selected::Tag(route.tag),
-            }]
+            }];
+            assuming.extend(super::branches::checked_ok(walk, state, result, route.tag)?);
+            assuming
         }
         None => Vec::new(),
     };
