@@ -332,7 +332,8 @@ program execution.
   the measurements `[ci.measure.<name>]` of `wf-agents.toml`
   (`compiler-compare`, `compare-firn`, `compute-placement`,
   `compute-regression`, `fast-check`, `firn-build`, `firn-bytes`,
-  `firn-check-time`, `hash-map-bench` and `interpreter-compare`: paired
+  `firn-check-time`, `handoff-latency`, `hash-map-bench` and
+  `interpreter-compare`: paired
   timing, run by `measure.yml` on the engine-only NUC when an agent or the
   owner names one, never on a push or a pull request; each is the file
   `measure/<name>`, and a compiler it builds is kept by
