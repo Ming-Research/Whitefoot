@@ -575,3 +575,61 @@ fn a_range_requirements_repair_is_in_its_callers_names() {
         }
     }
 }
+
+/// An enum whose payload's type, or a field's of it, carries an invariant,
+/// and a call that gives one.
+fn carriers(deep: bool) -> String {
+    let leaf = "struct Leaf {\n  v: u64;\n  invariant small(leaf): leaf.v <= 9_u64;\n}\n\n";
+    let (outer, payload, built) = if deep {
+        ("struct Outer {\n  leaf: Leaf;\n  pad: u64;\n}\n\n", "outer: Outer", "  let outer = Outer(leaf: leaf, pad: 0_u64);\n  return Pick::Just(outer: outer);\n")
+    } else {
+        ("", "leaf: Leaf", "  return Pick::Just(leaf: leaf);\n")
+    };
+    format!(
+        "{leaf}{outer}enum Pick {{\n  Nothing();\n  Just({payload});\n}}\n\nfn at_most(value: u64, limit: u64) -> r: unit pure contract {{\n  requires value <= limit;\n}} {{\n  return unit;\n}}\n\nfn pick(n: u64) -> p: Pick pure contract {{\n  requires n <= 9_u64;\n}} {{\n  let leaf = Leaf(v: n);\n{built}}}\n\n"
+    )
+}
+
+/// [INV-2, CALL-6, REL-6] a type invariant an enum's payload carries, or a
+/// field of it does, holds of a joined value where it holds the variant:
+/// each input gives it while that input is taken. It is proved where every
+/// input's type carries it, and not where one builds the payload with a
+/// bound nothing gives.
+#[test]
+fn a_joined_values_payload_keeps_its_types_invariant() {
+    let inner = |requires: &str, body: &str| {
+        format!("fn inner(flag: Bool, a: u64, b: u64) -> p: Pick pure contract {{\n  requires a <= 9_u64;\n{requires}}} {{\n{body}}}\n")
+    };
+    let both = "  requires b <= 9_u64;\n";
+    let joined = |second: &str| format!("  let r = if flag {{\n    give pick(n: a);\n  }} else {{\n{second}  }}\n  return r;\n");
+    let called = "    give pick(n: b);\n";
+    let deep = "    let leaf = Leaf(v: b);\n    let outer = Outer(leaf: leaf, pad: 1_u64);\n    give Pick::Just(outer: outer);\n";
+    let flat = "    let leaf = Leaf(v: b);\n    give Pick::Just(leaf: leaf);\n";
+    let used = |arm: &str, limit: u64| {
+        format!(
+            "  let r = if flag {{\n    give pick(n: a);\n  }} else {{\n{called}  }}\n  match r {{\n    {arm} => {{\n      at_most(value: held, limit: {limit}_u64);\n    }}\n    Nothing() => {{\n    }}\n  }}\n  return r;\n"
+        ).replace("held,", if arm.contains("outer") { "outer.leaf.v," } else { "leaf.v," })
+    };
+    let mut wrong = Vec::new();
+    for (name, items, proved) in [
+        ("one call", format!("{}{}", carriers(false), inner(both, "  return pick(n: a);\n")), true),
+        ("two calls", format!("{}{}", carriers(false), inner(both, &joined(called))), true),
+        ("a call and a construction", format!("{}{}", carriers(false), inner(both, &joined(flat))), true),
+        ("no bound of the construction", format!("{}{}", carriers(false), inner("", &joined(flat))), false),
+        ("a match of the join", format!("{}{}", carriers(false), inner(both, &used("Just(leaf: leaf)", 9))), true),
+        ("a match past the bound", format!("{}{}", carriers(false), inner(both, &used("Just(leaf: leaf)", 8))), false),
+        ("one call, in a field", format!("{}{}", carriers(true), inner(both, "  return pick(n: a);\n")), true),
+        ("two calls, in a field", format!("{}{}", carriers(true), inner(both, &joined(called))), true),
+        ("no bound of the construction, in a field", format!("{}{}", carriers(true), inner("", &joined(deep))), false),
+        ("a match of the join, in a field", format!("{}{}", carriers(true), inner(both, &used("Just(outer: outer)", 9))), true),
+    ] {
+        with_sources_of(&items, "inner", &mut one(), |_, _, sources| {
+            let outcomes = outcomes(sources);
+            let all = sources.unformed.is_empty() && outcomes.iter().all(|outcome| *outcome == Outcome::Proved);
+            if all != proved {
+                wrong.push(format!("{name}: {outcomes:?}; unformed {:?}", sources.unformed));
+            }
+        });
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
