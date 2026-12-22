@@ -30,8 +30,8 @@ The proof has two halves.
   entry target is counted as filled exactly where it was on entry
   (`EntryOccupancy.occupancy_kept`).
 
-No premise is added; the pending destinations and the output fit are not
-needed.
+No premise is added; the pending destinations, the output fit and the premise
+that `e` is outermost are not needed.
 -/
 
 namespace Kernel

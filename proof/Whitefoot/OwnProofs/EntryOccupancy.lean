@@ -679,8 +679,10 @@ theorem word_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (nr : x.ac
     · obtain ⟨_, access⟩ := RowPop.matching_access (shorten.trans k.shortenIndex.symm)
       have eq : k.window.below [Layout.len] = p.below [i] :=
         ((congrArg Access.place access).trans k.shortenPlace).symm.trans place
-      have root : k.window.root = p.root := congrArg Place.root eq
-      have path : k.window.path ++ [Layout.len] = p.path ++ [i] := congrArg Place.path eq
+      have root := congrArg Place.root eq
+      have path := congrArg Place.path eq
+      change k.window.root = p.root at root
+      change k.window.path ++ [Layout.len] = p.path ++ [i] at path
       have path' := (List.append_inj' path rfl).1
       have same := place_below (l := []) root (by rw [path', List.append_nil])
       exact same.trans (by cases p; simp [Place.below])

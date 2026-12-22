@@ -163,7 +163,7 @@ and takes a parallel part's statement as a premise.
 | 4b (items 1013 and 1515), owners and entry holders | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `OwnProofs/RowEntryHolder.lean`, `OwnProofs/RowPrefixBindings.lean`, `References.lean`, `Realizes.lean` | `rowOwnersLive` covers the binding roots and pending destination (#1013). `rowEntryHolder` recovers the same valid holder on entry when the row has no binding record for it (#1515). | 4a, B's lemmas and part 5c4c2's `RowPrefixBindings` |
 | 4c (items 1516, 1579 and 1580), the last binding | `Realizes.lean`, `WalkRealizes.lean`, `OwnProofs/Interface.lean`, their consumers and fixtures | Item 1516 supplies the shared state premises, both statements and the instance proofs. Item 1579 proves `RowLastBinding` conditionally, from `RowSharingInduction` and `RowFormedPlacesPresent` ("Block D's last binding of a valid holder (#1579)" below); item 1611 drops its `FramesDistinct` premise, which main proves. Item 1580 proves occupancy at a binding from the occupancy of each event boundary (`RowOccupied.occupied_of_boundary`, `rowBindingOccupied_of_boundaries`); `RowBindingOccupied` stays open until the boundary statement is proved. | Both proofs follow item 1516 and can use 4a and part 5c4c2's `RowPrefixBindings` independently. |
 | 4c, written values and the boundary statements (item 1611) | `Ownership.lean`, `Realizes.lean`, `SecondCaseBodies.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowOccupied.lean`, `OwnProofs/RowFormed.lean`, `OwnProofs/RowLastBinding.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, the fixtures | Event typing types the values an initialization, an assignment and a creation write (`srcTyped`), and realization checks that the code writes the source's value (`writesMatchSources`), an operation chapter 7 does not model (`Src.op`) a value of its result type; `EntryInnerFilled` speaks of reached parameters; the open statements below and `RowFormed.rowFormedPlacesPresent_of_boundaries`; `RowLastBinding.rowLastBinding_at` per access, with `FramesDistinct` proved | 4c's merged proofs |
-| 4c, entry occupancy (item 1636) | `OwnProofs/` | `EntryOccupancyKept`, and from it and the entry's fits the narrowed `EntryInnerFilled` | item 1611's statements, `rowsApartHeld` on entry |
+| 4c, entry occupancy (item 1636) | `OwnProofs/EntryOccupancy.lean` | `entryOccupancyKept` proves `EntryOccupancyKept`; `entryInnerFilled` gives the narrowed `EntryInnerFilled` at every event boundary of a row, from the same equality and the entry's fits ("Entry occupancy: the proof (#1636)" below) | none; it uses `rowsApartHeld` on entry, 5c4d's access facts and 5c4e's witnesses, all merged |
 | 4c, the shape at each boundary (item 1637) | `OwnProofs/` | `RowShapeStart` and `RowShapeStep` (`BoundaryShaped`: live own-mode bindings, reached entry targets and the open state) | item 1611's statements, `BoundarySelected` at the boundary as a premise |
 | 4c, existence at a formation (item 1638) | `OwnProofs/` | `RowFormedStep` | item 1611's statements, `BoundaryShaped` and `BoundarySelected` at the event's start as premises |
 | 4d, shared corrections (item 1517) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEntries.lean`, affected proofs and fixtures | actual row selection, ancestor protection, atomic sources, `FramesDistinct`, the boundary projection and both uses of the new argument statement | `RowSharingInduction` and `RowPopShares` for the boundary, `RowTailSelections` in the two applications |
@@ -194,7 +194,7 @@ and takes a parallel part's statement as a premise.
 | 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied` (part 4c) and `ValidRootsLive` and the harness's checks of both | none |
 | 6c2a (item 1518), state sources and occupancy statements | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/Interface.lean`, `Fixtures/OwnershipHeldFit.lean` | The state source check shared with 4d, its projections and the two occupancy statements | none |
 | 6c2b (item 1575), occupancy at a selected place | `OwnProofs/` | `RowSelectedOccupied` for projection from a binding, a reached target or the state of an open statement | 4b's proved `rowEntryHolder`, 4c's `RowLastBinding` and `RowBindingOccupied`, 5b's `RowInvalidationSound` and 6b's `RowSelectionKept` |
-| 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/RowOuterEntry.lean` | `RowOuterEntryOccupied` for restoring the shape of a containing value | 4b's proved `rowEntryHolder`, 5c4c2's `RowPrefixBindings`, 5c4c3's `RowPrefixReferences`, F's `WritesUnderRow` and the prefix, coverage and state source lemmas in “Preserving an outermost entry slot with the input root types” below |
+| 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/RowOuterEntry.lean` | `RowOuterEntryOccupied` for restoring the shape of a containing value | 4b's proved `rowEntryHolder`, 5c4c2's `RowPrefixBindings`, 5c4c3's `RowPrefixReferences`, and, for the slot from the row's entry to its end, 4c's entry occupancy (item 1636) |
 | 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `rowHeldFit_of_occupied` gives `RowHeldFit`, the shape of what a valid holder selects at the row's end, from the premises listed here with 4a's fits, 6c3's `validRootsLive` and the constants' fit; `rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations` | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, and the open statement `OpenStateRootTyped` ("Proof obligations after that choice", item 3); `RowOwners.dest_holds` keeps the holes clear of a storage's slots component (#1647) |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
 
@@ -1328,6 +1328,15 @@ occupancy or fit theorem.
 
 #### Preserving an outermost entry slot with the input root types (#1576)
 
+The second half below, from the start of the row to its end, no longer has a
+proof of its own: #1636 proves the same equality at every event boundary and
+for every reached entry slot, outermost or not ("Entry occupancy: the proof
+(#1636)" below), and `rowOuterEntryOccupied` reads it at the row's last
+boundary. The argument here excludes a write of a descriptor word because it
+would lie under an entry target that is no strict ancestor of the slot. For a
+slot under another entry target that ancestor exists, so it does not carry
+over. The count on entry is still proved as described.
+
 Proposed proof for obligation 2. Fix `rt = RowKept.startTy d` and an
 outermost entry target `e` on an external nonconstant root. Separate
 the proof that the descriptor initially counts the slot from the proof
@@ -1433,17 +1442,14 @@ with these differences:
   at a binding of this activation, at a constant, or, when the node begins
   an atomic statement, at the state it binds. `fresh_under` keeps every
   later step of the formation under the place it starts from.
-- Each write at the slot's root lies under a reached entry target typed on
-  entry, as in `EntriesTyped.protected_write`, by `writesUnderRow`,
-  `stateWriteSource` and `atomicSources_noLocalState`. The root keeps its
-  declared type by #1573's `EntriesTyped.rootTy_kept`, which gives the
-  state argument above.
+- The slot stays counted from the row's start to its end by
+  `EntryOccupancy.occupancy_kept` at the last boundary, which #1636 put in
+  place of this item's own induction over the row's writes.
 - The count on entry projects the holder's fit to the window
   (`fit_project`) and reads a present slot as filled from its shape with no
   exempt slot (`filled_of_fit`), as `OccupiedSlots.storage_fit` does.
-- Neither the premise that no pending destination covers `e` nor the
-  output fit is needed. The premise that `e` is outermost alone keeps every
-  write off the window and its descriptor words.
+- The premise that no pending destination covers `e` and the output fit are
+  not needed, nor, since #1636, the premise that `e` is outermost.
 
 ### A binding between writes to shared state (#1516)
 
@@ -1772,7 +1778,9 @@ declared roots (`binding_untyped`, `root_types_kept`, `slotFilled_eq`).
 boundary) and `EntryInnerFilled`, below.
 
 **What is not proved here.**
-- `EntryInnerFilled`. A place strictly under another reached reference
+- `EntryInnerFilled`, which #1636 has since proved over the parameters the row
+  reaches (`entryInnerFilled`; "Entry occupancy: the proof (#1636)" below).
+  As this item left it: a place strictly under another reached reference
   parameter's entry target, which a reference parameter's own target supplies
   (`SlotFilled.fresh`'s second case), is filled at entry by the frame's
   agreement (`fitsIn`) and by `occupied_slot` (a slot holding a value in a
@@ -1784,8 +1792,8 @@ boundary) and `EntryInnerFilled`, below.
   holders. This item has none, and the descriptor-word gap that
   `rowsApartHeld` leaves (it compares the storage each path selects and the
   strict ancestors of range elements, which a descriptor word is neither of)
-  was not examined. So the clause is a second premise. It is not part of any
-  existing statement and needs an owner.
+  was not examined. So the clause is a second premise of
+  `rowBindingOccupied_of_boundaries`.
 - The boundary clause itself, and the composition of the three for #1577.
 
 **Controls** (`Fixtures/OwnershipState.lean`): the last filled slot and the
@@ -3910,7 +3918,8 @@ shortened intermediate ring.
 **Entry occupancy.** `EntryOccupancyKept` speaks of the places at a reached
 entry target, not under one: in `popBesideUnreached`, whose row writes `p`,
 the slot `v[1]` under `p`'s target `v` is filled on entry and vacant after
-the take (`entrySlotAround`).
+the take (`entrySlotAround`). A slot under a reached entry target that is
+itself no reached entry target is therefore kept by nothing here.
 
 **Probes.** (i) A row `writes(p), reads(r)` called as `g(&v, &v[1])` misses
 exactly `refArgsApart`: `r`'s argument lies under `p`'s written entry. (ii)
@@ -3918,6 +3927,64 @@ A row `writes(p.len), reads(r)` whose body takes `p`'s last element: part
 L4's judgment has no effect-row rejection and accepts it, and `rowsCover` is
 the one premise it misses. (iii) A move out of `v^.0` inside an atomic
 statement is rejected by OWN-1 at the move.
+
+### Entry occupancy: the proof (#1636)
+
+**Claim.** At every event boundary of a row, a reached entry target is
+counted as a filled slot exactly where it was when the row started
+(`EntryOccupancy.occupancy_kept`). `entryOccupancyKept` and `entryInnerFilled`
+follow, both with a row's context and the boundary as their only hypotheses.
+
+**Argument.** Let `t = p.[slots, j]` be a reached entry target. `slotFilled`
+reads the storage type at `p` and three words of `p`.
+
+1. No write covers `p`: it would replace a proper ancestor of an entry target
+   (`EntriesTyped.protected_write`, from `writesUnderRow`, `rowsApartHeld` and
+   `atomicSources`). So the storage type at `p` stays, with the declared type
+   of the root (`EntriesTyped.rootTy_step`).
+2. An access at a word of `p` other than its slots is at no typed address and
+   at no whole binding, so it is one of the two window edits of an end take
+   (`RowEditAccess.access_place`), and the length write of a take whose window
+   is `p` (`word_write`).
+3. No take of the row has the window `p` (`no_take`). `rowsCover` puts the
+   location of the consumed slot, the window's location followed by its
+   `last` part, under a `writes` entry. That entry's path is a prefix of the
+   location and cannot end in the window part, since `RowStep` has only
+   fields, payloads and measures. So it is a prefix of the window's location,
+   and what it selects covers `p`, a proper ancestor of `t`, which 1's lemma
+   for a `writes` entry (`EntriesTyped.covered_protected`) refuses.
+
+The length write alone would not do: a row `writes(p.len)` covers it, and the
+entry `p.len` covers no ancestor of `t`. It is the consumption that the row
+must cover.
+
+**What 3 rests on.** The static view of a call widens a row entry that names
+a window part or a position to the window, because `RowStep` stops before
+them. In the language, `writes(p.last)` beside `r = p[i]` is refused at the
+call by [WIN-2], under which every position of a window overlaps its `last`
+part, so the widening loses no accepted program here. If `RowStep` gains
+window parts, 3 has to be redone: an entry for `p.last` would cover the take
+without covering `p`, and `rowsApartHeld` on entry would have to compare the
+last slot with `t`, for every take of the row and not only the first.
+
+**On entry.** For `EntryInnerFilled`, the entry target `z` strictly above `t`
+fits its type with no exempt place when the row starts (`fitsIn`), so the
+window at `p` below it has the shape of [WIN-1] and counts each slot that
+holds a value (`filled_under`), which `t` does. Under a named constant the fit
+is the constant's own (`constantsHeld_fit`). A state open in this activation
+is above no entry target (`RowRun.entry_state`).
+
+**Controls** (`Fixtures/OwnershipHeldFit.lean`). `boundaryFindings` reports
+`EntryOccupancyKept` at each boundary where a reached entry target lost its
+slot, on every machine of every fixture walked. `popBesideNested`, a row
+`writes(p.0), reads(r)` that takes from the ring `p.0` while `r` is a slot of
+the ring `p.1`, meets every premise and has no finding. `popBesideParts`, a row
+`writes(p.len), writes(r)` that takes `r`'s own slot, misses `rowsCover` alone,
+and probe (i) misses `refArgsApart` alone; both are reported at the boundary
+after the take.
+
+**What stays open.** `RowBindingOccupied` lacks only `BoundaryOccupied`, the
+clause on valid holders (#1575), and the composition (#1577).
 
 ### Covered field types and reference-arm variants (#1523)
 
