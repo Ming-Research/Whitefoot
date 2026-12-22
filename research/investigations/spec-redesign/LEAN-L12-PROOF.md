@@ -3003,11 +3003,11 @@ prefixes from actual births (`MemberFacts.soloHandles`), proves
 `FrozenRootKept` and states the five parts below in
 `ConcurrencyLemmas.lean`. `memberJoinReplay_of` in
 `ConcurrencyProof/JoinReplay.lean` proves `MemberJoinReplay` from
-those five statements. The implication is checked; the five
-statements and `MemberJoinReplay` stay open in `theorems.txt` until
-#1166, #1167, #1168, #1614 and #1170 prove them, on #1130 and on the
-position as #1169 corrects it. The five are proved but #1614's
-`MemberReplayCleanup`, which waits for `MemberReplayRelease` (below).
+those five statements. The implication is checked, and all five are proved,
+by #1166, #1167 (with #1615), #1168, #1614 (with #1679) and #1170, on #1130
+and on the position as #1169 corrects it. No theorem applies
+`memberJoinReplay_of` to them yet, so `MemberJoinReplay` stays open in
+`theorems.txt`.
 
 `ReplayGiven` fixes all the inputs of one application, including the
 supplied `JoinLaunch`, the varied child return, the starter's current
@@ -3124,12 +3124,12 @@ around the site excepted. #1166 gives both at entry, where the subtree
 has no objects. #1167 keeps them through rows, whose writes reach an
 old root only at the held state. #1168 passes them on, and #1170 does
 not read them. #1614 proves the cleanup statement on this position,
-along the route of the other findings above, but for one case.
+along the route of the other findings above, and #1679 its paired release.
 
 **What #1614 proves (`ConcurrencyProof/ReplayCleanup.lean`).**
-`memberReplayCleanup_of` proves `MemberReplayCleanup` from the open
+`memberReplayCleanup_of` proves `MemberReplayCleanup` from
 `MemberReplayRelease` (first checked complete at commit dc045f9c1, proof
-run 50834950067), which states the one case left: the child's release
+run 50834950067), which states one case: the child's release
 of a place that is no older object's cleanup, beside the starter's release
 of the place it stands for (`Pending.onStack`).
 * The starter's leading cleanup of older objects ends (`leading`). Weigh
@@ -3147,19 +3147,28 @@ of the place it stands for (`Pending.onStack`).
   (`FrameStep.Rel.numbered`), and the run from varied copies ends with
   that activation when there is a cell.
 
-The paired release needs three facts that are not yet proved:
-1. The creation's write of the whole root of an object born in the
-   subtree lies in the child's trace after the launch. It is the only
-   comparison that `written` can give at such a root: `ahead` leaves out
-   the consumption, which `Machine.objectReleaseAt` marks.
-   `ChangeBody.made` gives only the `.create` event.
-2. The child's consumption of the state the statement around the site
-   holds is no object release, so `ahead` applies. `ChildSources.kept` of
-   the open #1595 states this.
-3. A release under a child's copy keeps `PlaceProjects` beside the
-   release under its target. `ReplayRows.projectPut` gives this for a put
-   below a copy and the same put below its target; the access proof (#1615)
-   uses it for writes through copies.
+**What #1679 proves (`ConcurrencyProof/ReplayRelease.lean`).**
+`memberReplayRelease` proves `MemberReplayRelease` with no premise, and
+`memberReplayCleanup` follows from it (first checked complete at commit
+901631fc3, proof run 51045965211). The child's place and the place it
+stands for hold the same value (`sameValue`), so both releases consume the
+same value, end the same handles of the subtree's objects and queue the same
+ends of life (`releasePaired`). Three facts give the value and keep the
+storage relation:
+1. The write of the whole root of an object born in the subtree lies in the
+   child's trace after the launch (`ObjectBirths.written`, by a walk over
+   every operation of a step). It is the comparison `written` gives at such a
+   root: `ahead` leaves out the consumption, which `Machine.objectReleaseAt`
+   marks. The launch has no object of the subtree
+   (`ReplayEntry.startUnborn`).
+2. The child's consumption of the state the statement around the site holds is
+   no object release, so `ahead` applies. `Machine.objectReleaseAt` reads the
+   object at the end `v` of the child's run, and it lives there:
+   `SoloHeld.keptAlong` keeps every object the child's launch holds live along
+   its run alone (`heldAlong`, `heldAtEnd`).
+3. A release under a child's copy keeps `PlaceProjects` beside the release
+   under its target. #1615's lemmas give this (`ReplayKeep.Paired.put`, by
+   `ReplayRows.projectPut`), with the empty place as the value written.
 
 **The position at the child's turn (#1166).** `memberReplayEntry` in
 `ConcurrencyProof/ReplayEntry.lean` proves `MemberReplayEntry` with no

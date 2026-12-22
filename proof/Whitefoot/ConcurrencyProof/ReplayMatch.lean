@@ -1,6 +1,6 @@
 import Whitefoot.ConcurrencyProof.ReplayKeep
 import Whitefoot.ConcurrencyProof.ReplayAdvance
-import Whitefoot.ConcurrencyProof.SoloHeld
+import Whitefoot.ConcurrencyProof.ReplayRelease
 import Whitefoot.ConcurrencyProof.ObjectRoots
 import Whitefoot.ConcurrencyProof.JoinChildSources
 
@@ -133,22 +133,6 @@ theorem word_shared {x : Access} {hs : List ObjId} (adm : x.admitted hs = true) 
   unfold Access.shared
   simp only [root, Bool.or_eq_true, Bool.and_eq_true] at adm ⊢
   exact adm.imp id And.right
-
-/-- An access that consumes nothing the machine cleans up is no object's
-release. -/
-theorem no_release {m : Machine P} {i : Nat} {e : Event} {x : Access} (found : m.trace[i]? = some e)
-    (kind : e.kind = .access x) (clean : x.kind = .consume → m.cleanupObject? x.place = none) :
-    m.objectReleaseAt i = false := by
-  unfold Machine.objectReleaseAt
-  split
-  · rename_i s p origin found'
-    have same := Option.some.inj (found.symm.trans found')
-    subst same
-    have k : EvKind.access ⟨.consume, p, false, false⟩ = .access x := kind
-    cases k
-    rw [clean rfl]
-    rfl
-  · rfl
 
 /-- Two machines, one of whose traces extends the other's. -/
 theorem trace_prefix {a d : Machine P} (h : a.trace.toList <+: d.trace.toList) {i : Nat} {e : Event}
@@ -310,52 +294,6 @@ theorem launched
     indexed j z entry args hj ha
   exact ⟨child, look, ⟨entry, frames⟩, holding, before⟩
 
-/-- The object the statement around the site holds lives along the child's
-actual run. -/
-theorem heldAlive
-    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
-    {u₀ : Machine P} (path : StepsAlone c env.solo z (fun _ => True) b.start u₀) :
-    ∀ o ∈ current.reach.holding, ∃ ob, u₀.obj? o = some ob ∧ ob.live = true := by
-  obtain ⟨_, birth, _, _⟩ := ReplaySides.childBirth given
-  obtain ⟨t₀, look₀, none₀, along⟩ := SoloHeld.keptAlong given.facts given.ready.live birth
-  obtain ⟨child, look, _, reach, _⟩ := launched given
-  have within : t₀.within = current.reach.holding := by
-    have same : child = t₀ := Option.some.inj (look.symm.trans look₀)
-    rw [given.input.running.2.2.2.2, ← reach, same]
-    simp [Strand.reach, none₀]
-  intro o ho
-  exact ((along u₀ path).inherited o (by rw [within]; exact ho)).1
-
-/-- The same along its run from varied copies. -/
-theorem heldVaried
-    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
-    {u : Machine P} (begun : StepsAlone c env.solo z (fun _ => True) { b.start with store := varied } u) :
-    ∀ o ∈ current.reach.holding, ∃ ob, u.obj? o = some ob ∧ ob.live = true := by
-  obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
-  obtain ⟨u₀, path₀, _, _, _, objects₀, _⟩ :=
-    ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal begun
-  intro o ho
-  obtain ⟨ob, hob, hl⟩ := heldAlive given path₀ o ho
-  refine ⟨ob, ?_, hl⟩
-  unfold Machine.obj? at hob ⊢
-  rw [← objects₀]
-  exact hob
-
-theorem viewAt
-    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
-    {u : Machine P} (begun : StepsAlone c env.solo z (fun _ => True) { b.start with store := varied } u) :
-    ReplayKeep.View b z v current u := by
-  obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
-  obtain ⟨_, _, _, _, _, _, _, _, seen, _⟩ :=
-    ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal given.input.isolated
-  have grown : ({ b.start with store := varied } : Machine P).trace.toList <+: u.trace.toList :=
-    ReplaySides.grows begun (ReplayCleanup.variedInv given)
-  refine ⟨⟨(given.facts.sites b given.ready.wait.launch).1.1, ReplayCleanup.targetRoots given⟩, ?_, ?_⟩
-  · have l := grown.length_le
-    simpa using l
-  · intro e he x kind i cl hi
-    exact seen e he x kind i cl hi
-
 /-! ## What a new activation and a new object are new to -/
 
 /-- No target is a binding of an activation of the child's subtree. -/
@@ -420,7 +358,7 @@ theorem outAt
   obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
   obtain ⟨u₀, path₀, _, _, origins, _⟩ :=
     ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal begun
-  obtain ⟨ob, found, _⟩ := heldAlive given path₀ _ mem
+  obtain ⟨ob, found, _⟩ := ReplayRelease.heldAlong given path₀ _ mem
   have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
   have valid := (ObjectPlaces.along law (ObjectPlaces.along law
     (ObjectPlaces.initial c (o := (o, (u.counts o).creations)) (r := .frozen (o, (u.counts o).creations))
@@ -492,7 +430,7 @@ theorem olderFrozen (frk : FrozenRootKept)
     {o : ObjId} (root : x.place.root = .frozen o) (older : ¬ z <+: o.1)
     (alive : ∃ ob, w.obj? o = some ob ∧ ob.live = true) :
     w.store.get? x.place = u.store.get? x.place := by
-  have base : b.start.trace.size ≤ i := Nat.le_trans (viewAt given begun).after le
+  have base : b.start.trace.size ≤ i := Nat.le_trans (ReplayRelease.viewOf given begun).after le
   have notCopy : ∀ j : Nat, (Root.frozen o) ≠ (copyPlace (z, 0) j).root := by
     intro j h
     have h' : Root.frozen o = .binding (z, 0) (copyName j) := h
@@ -598,7 +536,7 @@ theorem rowMatched (frk : FrozenRootKept)
     ctl = ctl₂ ∧ Paired (settingOf b v q current u w) b z (RowEvent.accesses evs) store store₂ ∧
       RowEvent.accesses evs₂ = (RowEvent.accesses evs).map (onto (b.onStack z)) ∧
       ∀ x ∈ RowEvent.accesses evs, ∀ o, (b.onStack z x.place).root = .word o ↔ x.place.root = .word o := by
-  have view := viewAt given pos.begun
+  have view := ReplayRelease.viewOf given pos.begun
   obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
   have begun' := ReplayControl.snoc pos.begun trivial step
   have inv' : FrameStep.Inv u' := FrameStep.inv_reaches begun'.reaches (ReplayCleanup.variedInv given)
@@ -607,13 +545,15 @@ theorem rowMatched (frk : FrozenRootKept)
   have adm : ∀ x ∈ RowEvent.accesses evs, x.admitted current.reach.holding = true := by
     rw [← holding]
     exact rowAdmittedFrom t.reach row rowT fun x hx => by cases hx
-  have heldV := heldVaried given given.input.isolated
+  have heldV := ReplayRelease.heldAtEnd given
   have info : ∀ x ∈ RowEvent.accesses evs, ∃ i e, u.trace.size ≤ i ∧ u'.trace[i]? = some e ∧
       v.trace[i]? = some e ∧ e.kind = .access x ∧ v.objectReleaseAt i = false := by
     intro x mem
     obtain ⟨i, e, le, found, kind⟩ := seen x mem
     have foundV := trace_prefix later found
-    refine ⟨i, e, le, found, foundV, kind, no_release foundV kind fun consumed => ?_⟩
+    refine ⟨i, e, le, found, foundV, kind,
+      ReplayRelease.noRelease foundV kind (Classical.or_iff_not_imp_left.mpr fun other => ?_)⟩
+    have consumed := Classical.not_not.mp other
     have a := adm x mem
     unfold Access.admitted at a
     cases hr : x.place.root with

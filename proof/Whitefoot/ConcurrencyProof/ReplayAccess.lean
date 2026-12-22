@@ -98,7 +98,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
   obtain ⟨birth, _⟩ := ReplayControl.starterBirth given
   have Fz := ReplaySides.soloFacts given.facts birthZ given.ready.live (.refl b.start)
   have Fw := ReplaySides.soloFacts given.facts birth given.ready.live (ReplayControl.starterPath given path)
-  have view := viewAt given pos.begun
+  have view := ReplayRelease.viewOf given pos.begun
   have invU : FrameStep.Inv u :=
     FrameStep.inv_reaches pos.begun.reaches (ReplayCleanup.variedInv given)
   have invU' : FrameStep.Inv u' := (FrameStep.stepAt_rel (src := .strand z) invU step).now

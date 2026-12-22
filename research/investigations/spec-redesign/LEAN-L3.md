@@ -2956,7 +2956,7 @@ Three conclusions have different domains.
 | #1063 | `ModuleDeclarationReports` | The premises of `ModuleTypingSources`. Each declaration's argument and const slot reports, TYPE-9 questions and placement verdict, and CONST-2. `moduleDeclarationReports_of` composes it from the three statements below; #1063 proves it and `ModuleTypingSources` once they are proved. |
 | #1660 | `ModuleArgumentReports` | The same premises. Each declaration's `argumentReports` agree for every typed list. |
 | #1661 | `ModuleConstantReports` | The same premises. Each declaration's const slot reports agree, and CONST-2 passing carries to the original program. |
-| #1662 | `ModulePlacementReports` | The same premises. Each declaration's `type9Questions` at its final context agree, and placement passing carries to the original program. |
+| #1662 | `ModulePlacementReports` | Proved by `modulePlacementReports` (below). The same premises. Each declaration's `type9Questions` at its final context agree, and placement passing carries to the original program. |
 | #1561 | `ModuleRecursionSources` | Proved by `moduleRecursionSources` (below). Uses lookup, #1557's readers at kept scopes and #1060's written graph to show the two ordered FN-6 report lists equal, with sites, payloads and rendered arguments. |
 
 The full specialization still takes the original inventory. FN-6 reads
@@ -3261,6 +3261,42 @@ in the restricted program (`SlotsOf`), each source a kept scope, and
 
 `found_agree` in `TypeProof/ModuleEnvironments.lean` is the identifier-found
 step of `program_agree`, extracted for CONST-2's const program.
+
+#### `ModulePlacementReports` (#1662)
+
+`modulePlacementReports` is proved from `Checked`, `Lookups`,
+`Expansions`, `Tables` and `Operations`; the
+[proof check at `9c0e11136`](https://github.com/Ming-Research/Whitefoot/actions/runs/51043330284/job/157596771252)
+builds it with the three standard axioms and the theorem table's check
+passes. It found no counterexample to the statement. `typeDeclEq` first
+gives the restricted final context as the original one with its scope and
+inventory replaced (`lift`), so both question lists are compared at one
+context with known locals. The proof has four parts, 1,130 lines in all:
+
+* `TypeProof/InputQuestionInventory.lean` (239 lines): what the questions
+  read of the inventory, and `placementReports_carry`, which carries a
+  passing verdict on questions whose placed types are known.
+* `TypeProof/InputQuestionReads.lean` (587 lines): `questions_eq`, with one
+  lemma for each builder of the list, and `questions_known`. Both take
+  `Reads` and `PlaceReads`.
+* `TypeProof/InputQuestionScope.lean` (242 lines): the two readers of written
+  tokens, `rawExchanges` and `callTypeSites`.
+* `TypeProof/InputPlacement.lean` (62 lines): the assembly.
+
+`PlaceReads` is what the questions read beyond `Reads`:
+
+| Read | How it closes |
+| --- | --- |
+| The results' types and the fields' types | `paramAt` and the field clause of `Expansions`; `header_known` and `bang_written` give known types. |
+| `rawExchanges`: the lookup of each written function argument and the expansion of its items | `fnHead_name` gives the lookup, and `args_agree` the expansion, because the tokens after a covered raw token are covered (`raw_tail_covered`). |
+| `callTypeSites`: one expansion for each written type argument, all in one memo | `expand_shared` runs from any memo that `runs` and `covered_args_keeps` both admit, and leaves such a memo; `idLoop` carries this through the loop, its early return included. |
+
+The types the questions place are known by the walk that already puts them
+in the declaration's domain: `Scope.questionsIn` (`TypeProof/ScopeTypes.lean`)
+states it for any property of types that `QuestionReads` holds of the
+context, and the domain's statement is one instance of it.
+`introducedExchanges` needs no lemma. Only an instance's questions read it,
+and `type9Questions` asks at no instance.
 
 ### Binding scopes and initializer resolution (#1328)
 

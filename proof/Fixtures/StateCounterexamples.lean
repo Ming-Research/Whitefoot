@@ -1,6 +1,7 @@
 import Fixtures.States
 import Whitefoot.Interface.Relations
 import Whitefoot.StateProof.Basics
+import Whitefoot.StateAcceptance
 
 /-!
 # Instances that show why part L8's statements read as they do
@@ -37,8 +38,9 @@ each shows a state and a larger one in which a fact means different things.
 The sections from `ConditionalFact` on, together with `UntakenRange`,
 exercise type ranges, guarded facts, and the premises on reads and frames. `UnreadName`, `IllTypedFrame` and `IllTypedReferent`
 are of what the statements ask of the derivation (`DerivesSound`), and
-`IllTypedEntry` and `ExitEntryType` of what the exit's view needs of the
-frame of the return. `ConsumedInvariant`, `ConsumedHeader`,
+`IllTypedEntry`, `ExitEntryType` and `ExitParameterContent` of what the
+exit's view needs of the frame of the return, and `ExitViewRoot` and
+`CallArgumentRoot` of the roots that view and a call's name. `ConsumedInvariant`, `ConsumedHeader`,
 `ConsumedReferent`, `ConsumedBinder` and `ConsumedAtExit` are of the
 premises that what a transfer reads holds a value (`ReadsHeld`, `HeldAt`,
 `CallReturned`, `frameReads`). `OtherStrandWrites` is of what a step of
@@ -2547,16 +2549,186 @@ def owed : List Obligation := owedAtExit fSig.contract { mayHold := none } false
 #guard (modelsProblems (exitView fSig atExit "ret") (retFrame (T.arr u64) (T.arr u64)) (viewValuation atExit (exitView fSig atExit "ret") v)).isEmpty
 
 /-- What `ExitReturnFrame` says of the entries' types, decided: each
-parameter's entry has the parameter's type, and the result's the type the
-returned value has in the state and a content of it. -/
+parameter's entry has the parameter's type and a content of it, and the
+result's the type the returned value has in the state and a content of it. -/
 def entriesTyped (sTy rTy : T) : Bool :=
-  fSig.params.all (fun p => stSetting.sameTy p.2.1 sTy) &&
+  fSig.params.all (fun p => stSetting.sameTy p.2.1 sTy) && typedHeld stSetting held sTy &&
     (atExit.tyOf (atExit.canon "ret")).any (stSetting.sameTy rTy) && typedHeld stSetting held rTy
 
 #guard !entriesTyped T.pair (T.arr u64) && !entriesTyped (T.arr u64) T.pair
 #guard entriesTyped (T.arr u64) (T.arr u64)
 
 end ExitEntryType
+
+/-! ## ExitDerivedGivesReturn: a parameter's entry whose content is no value of its type
+
+`ExitReturnFrame` then asked of a parameter's entry only the parameter's
+type, and of its content that the entry store holds it. The coverage of a
+root types the entry store at an ordinary root, but of the referent of a
+range parameter only the selected elements. Here the parameter `s` of type
+`[u64]` is a root the state knows as such a referent: the range selects no
+element, the entry store holds an aggregate with no part at `s`, and the
+state covers the arrival. The frame of the return then holds that aggregate
+at `s` as a `[u64]`, which it is not. `ModelsUnder` types a frame's roots
+whatever the valuation, so the exit's view describes no such frame. A
+derivation that derives every relation in a state is sound where the state
+describes no frame, and `result <= 4` is false of the returned 5.
+`ExitReturnFrame` now says that each parameter's content is a value of the
+parameter's type, as it says of the result's. -/
+
+namespace ExitParameterContent
+
+def post : Stated := .rel (.cmp .le (n "result") (lit 4))
+
+def fSig : EntrySig stSetting :=
+  { fn := "f", params := ([("s", T.arr u64, false)] : List (String × T × Bool)),
+    contract := { params := ["s"], result := "result", requires := [], ensures := [{ route := none, body := post }] },
+    ctx := {} }
+
+def range : FormalReads :=
+  { parameter := "p", capture := "cap", mode := some .contiguous, params := [], byValue := [], result := "result",
+    reads := [], writes := [], requirements := [], postconditions := [] }
+
+def entered : St :=
+  { nodes := [{ name := "entry p", kind := .ver (.value "cap"), ty := T.ref (T.arr u64) },
+              { name := "cap", kind := .val .own, ty := T.ref (T.arr u64) },
+              { name := "entry s", kind := .ver .base, ty := T.arr u64 }],
+    roots := [("s", "entry s")], known := [("s", range)] }
+
+def exitActs : List (Act stSetting) := [.lit "ret" (u 5) u64]
+def atExit : St := entered.applyAll exitActs
+
+/-- What the entry store holds at `s`: an aggregate with no part. -/
+def empty : Owned := .agg false 0 .nil
+def a : ArrivalAt stSetting := arrive [("s", .owned empty)]
+def v : SValuation := witness a [("entry s", empty)] [("cap", .range (pl "s") [])]
+
+def retFrame : RelFrame stSetting.toRelSetting :=
+  returnFrame stSetting [entryOf "s" (T.arr u64) (.owned empty)] (entryOf "result" u64 (o 5)) a.entry a.store a.history
+
+#guard entered.WellFormed && entered.actsFormed exitActs && atExit.WellFormed
+#guard (atExit.formal? "s").isSome
+#guard covered atExit a v
+-- `EntryKept` holds: the version of `s` at entry has the entry store's content.
+#guard sameHeld (a.entry.get? (pl "s")) (contentIn (evalAll stSetting v atExit) "entry s") &&
+  (atExit.tyOf "entry s").any (stSetting.sameTy (T.arr u64))
+#guard !decideStated stSetting.toRelSetting retFrame post
+#guard modelsProblems (exitView fSig atExit "ret") retFrame (viewValuation atExit (exitView fSig atExit "ret") v) ==
+  ["the root s holds no value of its type"]
+-- What `ExitReturnFrame` now asks of the entry of `s` is false of it.
+#guard !typedHeld stSetting (.owned empty) (T.arr u64)
+
+end ExitParameterContent
+
+/-! ## ExitDerivedGivesReturn: a root of the exit's view that a reference still selects
+
+`State.unused` chose the roots of the exit's view apart from the roots the
+state holds, and not from a root that left scope and that a value of the
+state still selects. The root `exit result` holds 1, `k` holds a reference
+to it, and it leaves scope. The state at the exit covers the arrival: `k`
+holds that reference, whose place the arrival gives. The old view named its
+result's root `exit result` again (`oldView`). With no place there, the
+reference has no content and `k` disagrees with the store. With the place
+the reference needs, the store has to hold the result there and holds
+nothing. So the old view described no frame, and a sound derivation could
+derive in it `result <= 4`, false of the returned 5. `exitView` and
+`State.onRoute` now name each root apart from `State.nodeRoots` too. -/
+
+namespace ExitViewRoot
+
+open ExitParameterContent (post)
+
+def fSig : EntrySig stSetting :=
+  { fn := "f", params := ([] : List (String × T × Bool)),
+    contract := { params := [], result := "result", requires := [], ensures := [{ route := none, body := post }] },
+    ctx := {} }
+
+def exitActs : List (Act stSetting) :=
+  [.lit "one" (u 1) u64, .declare "t" "exit result" "one" "t0", .form "r" "exit result" [] (T.ref u64) none,
+   .declare "k" "k" "r" "k0", .leave "exit result", .lit "ret" (u 5) u64]
+
+def atExit : St := (stateAtEntry stSetting fSig).applyAll exitActs
+
+def a : ArrivalAt stSetting := arrive [("k", .ref (pl "exit result"))]
+def v : SValuation := witness a [] []
+
+def retFrame : RelFrame stSetting.toRelSetting :=
+  returnFrame stSetting [] (entryOf "result" u64 (o 5)) a.entry a.store a.history
+
+/-- The exit's view as it was: its result's root apart from the state's roots alone. -/
+def oldView : St :=
+  let st := { atExit with names := [] }
+  let root := st.unused "exit result"
+  st.declare "result" root "ret" (st.unused "exit result version" [root])
+
+#guard (stateAtEntry stSetting fSig).actsFormed exitActs && atExit.WellFormed
+#guard covered atExit a v
+#guard atExit.nodeRoots == ["exit result"] && (atExit.rootVer "exit result").isNone
+#guard !decideStated stSetting.toRelSetting retFrame post
+#guard oldView.names.lookup "result" == some "exit result"
+#guard modelsProblems oldView retFrame (viewValuation atExit oldView v) == ["the store at the root k"]
+#guard modelsProblems oldView retFrame v == ["the store at the root exit result"]
+#guard (exitView fSig atExit "ret").names.lookup "result" == some "exit result'"
+#guard (modelsProblems (exitView fSig atExit "ret") retFrame (viewValuation atExit (exitView fSig atExit "ret") v)).isEmpty
+
+end ExitViewRoot
+
+/-! ## REL-6 at a call: a root of the caller's view that a reference still selects
+
+`callArgView` gives each nonliteral argument a binding with a root of its
+own, and named that root apart from the roots the state holds alone, as the
+exit's view did (`ExitViewRoot`). The root `call argument p` leaves scope
+while `k` holds a reference to it, and the call passes 5 to `p`. The state at
+the call covers the arrival, but the old view (`oldView`) gave the argument
+that root again and described no frame in which `k` and the argument hold
+what they hold. A sound derivation could derive in it the requirement
+`p <= 4`, false of the argument. `callArgView` now names each root apart from
+`State.nodeRoots` too. -/
+
+namespace CallArgumentRoot
+
+def info : CallInfo stSetting :=
+  { callee := "g",
+    contract := { params := ["p"], result := "result", requires := [.rel (.cmp .le (n "p") (lit 4))], ensures := [] },
+    values := [("p", "arg")], result := "gr", resultTy := u64, site := "call g" }
+
+def beforeActs : List (Act stSetting) :=
+  [.lit "one" (u 1) u64, .declare "t" "call argument p" "one" "t0",
+   .form "r" "call argument p" [] (T.ref u64) none, .declare "k" "k" "r" "k0", .leave "call argument p",
+   .own "arg" u64]
+
+def atCall : St := (stateAtEntry stSetting (sig [])).applyAll beforeActs
+
+def a : ArrivalAt stSetting := arrive [("k", .ref (pl "call argument p"))]
+def v : SValuation := witness a [] [("arg", o 5)]
+
+/-- The frame a view of the call describes, its argument's binding named `x`. -/
+def callFrame (x : String) : RelFrame stSetting.toRelSetting :=
+  { entry := a.entry, now := a.store, history := a.history,
+    roots := [entryOf x u64 (o 5), entryOf "k" (T.ref u64) (.ref (pl "call argument p"))] }
+
+/-- The caller's view as it was: the argument's root apart from the state's names and roots alone. -/
+def oldView : St :=
+  let root := atCall.unused "call argument p" (atCall.names.map (·.1))
+  atCall.declare root root "arg" (atCall.unused "call version p" [root])
+
+def view : St := (callArgView atCall info).1
+
+#guard (stateAtEntry stSetting (sig [])).actsFormed beforeActs && atCall.WellFormed
+#guard covered atCall a v
+#guard atCall.nodeRoots == ["call argument p"] && (atCall.rootVer "call argument p").isNone
+#guard oldView.names.lookup "call argument p" == some "call argument p"
+#guard modelsProblems oldView (callFrame "call argument p") (viewValuation atCall oldView v) ==
+  ["the root k", "the store at the root k"]
+#guard modelsProblems oldView (callFrame "call argument p") v == ["the store at the root call argument p"]
+#guard view.names.lookup "call argument p'" == some "call argument p'"
+#guard (modelsProblems view (callFrame "call argument p'") (viewValuation atCall view v)).isEmpty
+-- The requirement the call owes in the view is false of the argument.
+#guard (owedAtCall info.contract (callArgView atCall info).2).all fun
+  | .holds _ _ s _ => !decideStated stSetting.toRelSetting (callFrame "call argument p'") s
+  | _ => false
+
+end CallArgumentRoot
 
 /-! ## LocalInvariantHolds: an invariant over a name whose root holds no value
 
@@ -6604,6 +6776,100 @@ def branchWith (w : Owned) : Owned := .agg false 1 (Parts.ofList [some (u 1), so
 #guard !cxTyped (branchWith (arrV [0])) T.insn
 
 end PairParts
+
+/-! ## ValueActsCovered: a read that names an older value with no content
+
+A read of a version along a path that an older value of the state already
+reads names that value again (`readVer`) and publishes its type's facts
+over it, which ask that it has a content. A read that names an older value
+makes no node, so `NewNodesTaken` asks nothing of it, and `ActTaken` asked
+of a read besides only that its root is valid and that it is a version
+read. The state below is well formed and holds the read `r1` of `a`'s
+version at `i` with no fact over it. At the arrival `i` is 5 and `a` holds
+two elements, so `r1` has no content and the arrival is covered. The read
+of `a` at `i` names `r1` again, and the state after it does not cover the
+arrival. `r1` is an old node, so every valuation that keeps the old
+contents (`ActOutput`) gives it none. `ActTaken` now asks that the value a
+read names has a content: the read was made, so its value exists. -/
+
+namespace ReusedReadNoContent
+
+def st0 : Cx := (stateAtEntry cx (sigOf [("a", .arr u64, false)])).perform (.own "i" u64)
+def st : Cx := { st0 with nodes := ⟨"r1", .val (.read "entry a" [.index "i"]), u64⟩ :: st0.nodes }
+def a : ArrivalAt cx := arriveCx [("a", .owned (arrV [1, 2]))]
+def v : SValuation := val a [("entry a", arrV [1, 2])] [("i", o 5)]
+def act : Act cx := .read "x" "a" [.index "i"]
+
+#guard st.WellFormed
+#guard covers st a v
+#guard act.formedIn st
+-- What `ActTaken` asked first: no node is new, the root is no formal, and
+-- the read is a version read.
+#guard (st.perform act).nodes.length == st.nodes.length
+#guard formalValid st a "a" && st.versionRead "a" [.index "i"]
+#guard (st.perform act).canon "x" == "r1"
+#guard (probs (st.perform act) a v).any (·.endsWith "names a value with no content")
+-- What `ActTaken` asks now fails here.
+#guard (contentIn (evalAll cx v (st.perform act)) ((st.perform act).canon "x")).isNone
+-- With `i` at 1 the value has a content and the state after the read covers the arrival.
+def v1 : SValuation := val a [("entry a", arrV [1, 2])] [("i", o 1)]
+#guard covers st a v1
+#guard (contentIn (evalAll cx v1 (st.perform act)) ((st.perform act).canon "x")).isSome
+#guard covers (st.perform act) a v1
+
+end ReusedReadNoContent
+
+/-! ## ValueActsCovered: a formal's version that holds another extent
+
+A formal's version agrees with the store only at the positions its relations
+observe, which are evaluated from the frozen parameters and the named
+constants. `versionRead` compares a subscript with a row's position by the
+entry version of its name. The state below is well formed and has a version
+named as the entry version of the constant `N`, which is no parameter of the
+formal. The row `p^[N]` observes position 8, outside the array, while the
+subscript `i` reads that version and holds 1. Position 1 of the store has
+grown from one element to two since entry, so the arrival is covered. Forming
+a reference to `p^[i]` measures the extent 2 in the store, and the length of
+the reference is measured of the version's read, which is 1. `ActTaken` now
+asks that the value measured holds what the store holds there
+(`extentRead`). -/
+
+namespace FormalExtent
+
+def rowsV (xs : List (List Int)) : Owned := .fullArray (xs.map arrV)
+def refTy : T := T.ref (T.arr u64)
+def st0 : Cx := entryRoots cx (sigOf [("p", T.ref (T.arr (T.arr u64)), true)])
+def observed : Cx :=
+  { st0 with known := st0.known.map fun (r, d) => (r, { d with reads := [{ path := [.index "N"] }] }) }
+def st : Cx := (observed.addNode (entryVerName "N") (.ver .base) u64).addValue "i" (.read (entryVerName "N") []) u64
+def before : ArrivalAt cx :=
+  { arriveCx [("p", .ref (pl "xs")), ("xs", .owned (rowsV [[3], [3]]))] [] [("p^", "xs")] with
+    history := [rootOf "p"] }
+def later : ArrivalAt cx :=
+  { before with store := storeOf [("p", .ref (pl "xs")), ("xs", .owned (rowsV [[3], [3, 7]]))] }
+def v (a : ArrivalAt cx) : SValuation :=
+  val a [(entryVerName "p^", rowsV [[3], [3]]), (entryVerName "N", u 1)]
+def act (k : Int) : Act cx := .form "ref" "p^" [.index "i"] refTy (some (lit k))
+def newTyped (k : Int) (a : ArrivalAt cx) : Bool :=
+  let out := st.perform (act k)
+  out.nodes.all fun n => st.has n.name ||
+    (contentIn (evalAll cx (v a) out) n.name).any fun h => typedHeld cx h n.ty
+
+#guard st.WellFormed && (act 2).formedIn st
+#guard covers st before (v before) && covers st later (v later)
+-- What `ActTaken` asked first.
+#guard newTyped 2 later && formalValid st later "p^" && st.versionRead "p^" [.index "i"]
+#guard extentAt cx st (v later) later "p^" [.index "i"] refTy (some (lit 2))
+#guard sameHeld (contentIn (evalAll cx (v later) (st.perform (act 2))) "length ref") (some (o 1))
+#guard factBad (st.perform (act 2)) later (v later)
+-- What `ActTaken` asks now fails here.
+#guard !extentRead cx st (v later) later "ref" "p^" [.index "i"] refTy (some (lit 2))
+-- Before the element grows the version holds the measured extent.
+#guard newTyped 1 before && extentAt cx st (v before) before "p^" [.index "i"] refTy (some (lit 1))
+#guard extentRead cx st (v before) before "ref" "p^" [.index "i"] refTy (some (lit 1))
+#guard covers (st.perform (act 1)) before (v before)
+
+end FormalExtent
 
 /-! ## UntouchedKeepsCovered: what another strand's step may write
 
