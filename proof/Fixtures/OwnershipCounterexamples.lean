@@ -91,6 +91,9 @@ def premisesBesideAcceptance (L : Lowered) : Bool :=
 `missed`, which it misses. -/
 def missesOnly (L : Lowered) (missed : List String) : Bool := judgedPremisesHold L && premisesMissed L == missed
 
+/-- The events of program `L` that are not typed (`untypedEventsIn`). -/
+def untypedEvents (L : Lowered) : List (Nat × Nat × Nat) := untypedEventsIn cells L
+
 /-- The conjuncts of `RealizesProgram` that judge the program alone, with the
 program's form as first written, its nodes formed (`programNodesFormed`), in
 place of `programFormed`. -/
@@ -139,6 +142,25 @@ private def leavesAt (L : Lowered) (pt : Pt) : Option Bool := do
   let (m, f, .ok store es ctl) ← stepAt L pt | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
   return stepLeaves c L.prog Sym.own m.store f.act (stepStoreBefore L m) a node store es ctl
+
+/-- At the first step at `pt`: whether each initialization, assignment and
+creation writes the value its source gives (`writesMatchSources`), and the
+value of each of realization's fit clauses, by name. -/
+def writesAndFits (L : Lowered) (pt : Pt) : Option (Bool × List (String × Bool)) := do
+  let (m, f, .ok store es ctl) ← stepAt L pt | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
+  return (writesMatchSources c (stepStoreBefore L m) (RowEvent.accesses es) a node.evs ctl,
+    [("fitsAfter", fitsAfter c store f.act a node.evs ctl.pendingDest),
+     ("pendingFit", pendingFit c store a node.evs ctl.pendingDest),
+     ("retFits", retFits c ctl), ("openStateFit", openStateFit c m.store store f.act node ctl)])
+
+/-- Whether, at the first step at `pt`, every write is its source's value and
+the fit clause `name` fails: a step only that clause refuses, beside the
+values the writes are checked to be. -/
+def fitAloneRefuses (L : Lowered) (pt : Pt) (name : String) : Bool :=
+  match writesAndFits L pt with
+  | some (true, fits) => fits.lookup name == some false
+  | _ => false
 
 /-- The reached nodes, as points, whose events `nodeFormed` refuses in the
 state the analysis gives on entry to them. -/
@@ -383,7 +405,7 @@ def escapeThroughParam : Lowered :=
       if p == Place.binding ([], 0) "x" then .ref (Place.binding ([], 1) "r") else v) id)] }
 
 #guard premisesHold escapeThroughParam
-#guard firstUnrealized escapeThroughParam == some "function 1 node 0: what it leaves"
+#guard firstUnrealized escapeThroughParam == some "function 1 node 0: what it writes"
 #guard writesOtherRoot escapeThroughParam (1, 0)
 #guard (checkRun escapeThroughParam).stuck escapeThroughParam
 #guard ((rootFrame (checkRun escapeThroughParam).machine).map (·.2.point)) == some (0, 3)
@@ -438,7 +460,7 @@ def unitStruct : Lowered :=
 
 #guard premisesHold unitStruct
 #guard ((checkRun unitStruct).of "FrameAgrees").head? == some "function 0 node 1"
-#guard firstUnrealized unitStruct == some "function 0 node 0: what it leaves"
+#guard firstUnrealized unitStruct == some "function 0 node 0: what it writes"
 #guard !((checkRun unitStruct).of "ValidReferenceExists").isEmpty
 
 /-- `o: Outer` initialized, then `i = move o.0`, which releases `o.1` and
@@ -464,7 +486,7 @@ def releasesEmptyPlace (L : Lowered) (pt : Pt) : Bool :=
   | _ => false
 
 #guard premisesHold missingField
-#guard firstUnrealized missingField == some "function 0 node 0: what it leaves"
+#guard firstUnrealized missingField == some "function 0 node 0: what it writes"
 #guard releasesEmptyPlace missingField (0, 1)
 
 /-- `s` initialized, then `x = s[i]` with `i < s.len` stated. -/
@@ -489,11 +511,11 @@ def holeBelowLen : Owned := storage 2 2 0 [some (u 1), none]
 def lenPastCap : Owned := storage 5 2 0 [some (u 1), some (u 2)]
 
 #guard premisesHold (windowRead holeBelowLen 1)
-#guard firstUnrealized (windowRead holeBelowLen 1) == some "function 0 node 0: what it leaves"
+#guard firstUnrealized (windowRead holeBelowLen 1) == some "function 0 node 0: what it writes"
 #guard !((checkRun (windowRead holeBelowLen 1)).of "NoHoleObserved").isEmpty
 #guard !windowShaped cells "Slots<u64>" lenPastCap
 #guard premisesHold (windowRead lenPastCap 3)
-#guard firstUnrealized (windowRead lenPastCap 3) == some "function 0 node 0: what it leaves"
+#guard firstUnrealized (windowRead lenPastCap 3) == some "function 0 node 0: what it writes"
 #guard !((checkRun (windowRead lenPastCap 3)).of "NoHoleObserved").isEmpty
 
 /-! ## Two subscripts of a ring proved apart that select one slot
@@ -578,7 +600,11 @@ def ringTwo : Owned := storage 2 2 0 [some (u 1), some (u 2)]
 #guard overlapAtFrame (ringFrame ringTwo [.ne 100 102]) (ringAt 100) (ringAt 102)
 #guard premisesHold (ringFrame ringTwo [.le 101 102])
 #guard overlapAtFrame (ringFrame ringTwo [.le 101 102]) (ringRange 100 101) (ringRange 102 103)
-#guard premisesHold (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")])
+-- The third instance's initialization writes a ring of no `Ring<u64>` shape,
+-- the one event typing refuses (`srcTyped`) and the one premise it misses;
+-- `ringTwo`'s instances are its typed twins.
+#guard missesOnly (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")]) ["callsTyped"]
+#guard untypedEvents (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")]) == [(0, 0, 0)]
 #guard overlapAtFrame (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")])
   (ringAt 100) (ringAt 102)
 #guard !overlapPremisesAt (ringFrame ringTwo [.ne 100 102]) (ringAt 100) (ringAt 102)
@@ -761,7 +787,7 @@ def misfitThroughParam : Lowered :=
 #guard premisesHold wrongArg
 #guard firstUnrealized wrongArg == some "function 0 node 1: what it leaves"
 #guard premisesHold misfitThroughParam
-#guard firstUnrealized misfitThroughParam == some "function 1 node 0: what it leaves"
+#guard firstUnrealized misfitThroughParam == some "function 1 node 0: what it writes"
 
 /-! ## A return with no value where its node returns one
 
@@ -807,6 +833,31 @@ def retMisfit : Lowered :=
 #guard premisesHold retMisfit
 #eval expectEq "retMisfit's first unrealized step" (firstUnrealized retMisfit)
   (some "function 1 node 0: what it leaves")
+#guard fitAloneRefuses retMisfit (1, 0) "retFits"
+
+/-- `x` and `y` exchanged, then `x = seven()` over the live word `x`, the
+exchange's row writing `x` a record of no parts: no initialization or
+assignment writes it, so only the clause on a pending destination's shape
+(`pendingFit`) refuses the step, `fitsAfter` exempting the destination. -/
+def pendingMisfit : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (u 2)))] [1],
+        nd [.swap (B "x") (B "y"), .call 1 [] [] (some "x") false] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] },
+    { result := some "u64", nodes := [nd [.ret (some (.leaf (lit (u 7)))) none] []] }],
+    patch := [((0, 1), patchRow (fun p v =>
+      match p with
+      | ⟨.binding _ "x", []⟩ => .owned (strct [])
+      | _ => v) id)] }
+
+#guard premisesHold pendingMisfit
+#eval expectEq "pendingMisfit's first unrealized step" (firstUnrealized pendingMisfit)
+  (some "function 0 node 1: what it leaves")
+#guard fitAloneRefuses pendingMisfit (0, 1) "pendingFit"
+#guard realizedThroughout (checkRun { pendingMisfit with patch := [] })
 
 /-! ## An owned argument of another shape than its parameter's type
 
@@ -864,6 +915,7 @@ def misfitTailArg : Lowered :=
 #guard premisesHold misfitTailArg
 #eval expectEq "misfitTailArg's first unrealized step" (firstUnrealized misfitTailArg)
   (some "function 1 node 4: what it leaves")
+#guard fitAloneRefuses misfitTailArg (1, 4) "fitsAfter"
 #eval expectEq "misfitTailArg's first frames that do not agree" (((checkRun misfitTailArg).of "FrameAgrees").take 2)
   ["function 1 node 5", "function 1 node 0"]
 
@@ -1968,7 +2020,9 @@ owns an allocation. The statement now takes premises part L2's construct
 table owes: its rows keep the handles the store holds (`RowsKeepHandles`),
 which `droppedHandle`'s ring initialization does not, and its graphs leave no
 owner to a return (`programReleasesOwners`), which `returnLiveBox` and
-`returnLiveHandle` do not. That a control's result lands on a place that owns
+`returnLiveHandle` do not. Realization now also checks that an
+initialization writes its source's value (`writesMatchSources`), which
+refuses `droppedHandle`'s step as well. That a control's result lands on a place that owns
 nothing is now part of the program's form (`resultsLandDead` in
 `programFormed`), which the frame invariant reads too and which
 `overwrittenHandle` and `overwrittenByCall` do not have. -/
@@ -2023,17 +2077,24 @@ def overwrittenByCall : Lowered :=
         nd [.share "y" (.leaf (lit (u 0))) "u64"] [1],
         nd [.ret (some (.leaf (mv (B "y")))) none] []] }] }
 
-/-- Whether a run ends with status 0, a status holding no handle, with every
-step realizing its node, and the handle of object `o` given once and never
-ended: `ReleasedExactlyOnce`'s count at the end fails. -/
-def handleNeverEnded (L : Lowered) (o : ObjId) : Bool :=
+/-- Whether a run ends with status 0, a status holding no handle, and the
+handle of object `o` given once and never ended: `ReleasedExactlyOnce`'s
+count at the end fails. -/
+def handleLost (L : Lowered) (o : ObjId) : Bool :=
   let r := checkRun L
-  realizedThroughout r && r.exit == some 0 &&
-    (r.machine.ended.map fun h => h.handleList.isEmpty) == some true &&
+  r.exit == some 0 && (r.machine.ended.map fun h => h.handleList.isEmpty) == some true &&
     handlesGiven r.machine.trace o == 1 && handlesEnded r.machine.trace o == 0
 
+/-- `handleLost`, with every step realizing its node. -/
+def handleNeverEnded (L : Lowered) (o : ObjId) : Bool :=
+  realizedThroughout (checkRun L) && handleLost L o
+
+-- The ring's initialization writes another value than its source's, which
+-- realization now refuses at that step (`writesMatchSources`); the run still
+-- loses the handle.
 #guard premisesHold droppedHandle
-#guard handleNeverEnded droppedHandle ([], 0)
+#guard firstUnrealized droppedHandle == some "function 0 node 3: what it writes"
+#guard handleLost droppedHandle ([], 0)
 #guard ((checkRun droppedHandle).of "ReleasedExactlyOnce").isEmpty
 #guard premisesHold returnLiveBox
 #guard realizedThroughout (checkRun returnLiveBox) && (checkRun returnLiveBox).exit == some 0
@@ -2259,6 +2320,7 @@ private def stateRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool 
 -- (`openStateFit`).
 #eval expectEq "earlyEnd's unrealized step" ((checkRun earlyEnd).of "realizes")
   ["function 0 node 4: open state"]
+#guard fitAloneRefuses earlyEnd (0, 4) "openStateFit"
 #guard ((checkRun earlyEnd).of "RowsKeepHandles").isEmpty
 #eval expectEq "earlyEnd's walk mismatch" ((checkRun earlyEnd).of "ExitsWalkTheirType")
   ["function 0 node 3"]
@@ -2287,8 +2349,10 @@ private def twice : Lowered := { two with
 #guard premisesHold two && stepPremisesHold two
 #guard (checkRun two).exit == some 0 && (checkRun two).findings.isEmpty
 #guard premisesHold twice
-#eval expectEq "twice's unrealized step" ((checkRun twice).of "realizes")
-  ["function 0 node 5: open state"]
+-- The move writes `u` another handle than the one it reads, which
+-- realization refuses at that step (`writesMatchSources`).
+#eval expectEq "twice's unrealized steps" ((checkRun twice).of "realizes")
+  ["function 0 node 3: what it writes", "function 0 node 5: open state"]
 #guard ((checkRun twice).of "ExitsWalkTheirType").isEmpty
 #eval expectEq "only the move writes the wrong handle" ((checkRun twice).of "RowsKeepHandles")
   ["function 0 node 3"]
@@ -2368,7 +2432,8 @@ private def stuckRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool 
 #eval expectEq "three's run" ((checkRun three).exit, (checkRun three).findings.map fun (k, w) => k ++ ": " ++ w)
   (some 0, ([] : List String))
 #eval expectEq "thrice's premises and stop" [premisesHold thrice, (checkRun thrice).stuck thrice] [true, true]
-#eval expectEq "thrice's unrealized steps" ((checkRun thrice).of "realizes") []
+#eval expectEq "thrice's unrealized steps: the moves that write another handle"
+  ((checkRun thrice).of "realizes") ["function 0 node 4: what it writes", "function 0 node 5: what it writes"]
 #eval expectEq "the moves write the wrong handle" ((checkRun thrice).of "RowsKeepHandles")
   ["function 0 node 4", "function 0 node 5"]
 #eval expectEq "agreement, sharing, then validity, agreement and a stuck owed step after release"
@@ -2535,7 +2600,9 @@ In `tempInScopeExit` a self-tail call's node lists its argument temporary
 exit ends, and the exit, which releases only declared bindings, does not
 release it. Every step realizes its node and every premise holds; the first
 run ends with the first handle never ended, and the second ends an owner its
-scope exit does not release. The statement now takes walks that end exactly
+scope exit does not release. Realization now also checks that an
+initialization writes its source's value (`writesMatchSources`), which
+refuses `misfitAtExit`'s ring initialization as well. The statement now takes walks that end exactly
 the handles of the values they meet (`ExitsWalkTheirType`), which the release
 of `r` does not, and scope exits that list only declared bindings
 (`scopesNameDeclared` in `programReleasesOwners`), which the second graph
@@ -2593,8 +2660,12 @@ def returnsAndTransfers (L : Lowered) : Bool :=
     | _ => true) && tailCallsTransfer L.prog
 
 #guard premisesHold misfitAtExit && programReleasesOwners cells misfitAtExit.pr misfitAtExit.prog
-#guard realizedThroughout (checkRun misfitAtExit) && ((checkRun misfitAtExit).of "RowsKeepHandles").isEmpty
-#guard handleNeverEnded misfitAtExit ([], 0)
+-- The ring's initialization writes another ring than its source's, which
+-- realization now refuses at that step (`writesMatchSources`); the run still
+-- loses the handle.
+#guard firstUnrealized misfitAtExit == some "function 0 node 3: what it writes" &&
+  ((checkRun misfitAtExit).of "RowsKeepHandles").isEmpty
+#guard handleLost misfitAtExit ([], 0)
 #eval expectEq "misfitAtExit's exits whose walks miss a handle" ((checkRun misfitAtExit).of "ExitsWalkTheirType")
   ["function 0 node 3"]
 #guard missesOnly tempInScopeExit ["namesFormed"] && returnsAndTransfers tempInScopeExit
@@ -6433,8 +6504,11 @@ private def displacedUndeclared : Lowered :=
     unformedNodes L, stuckAtAssignment && r.stuck L, realizedThroughout r))
   (true, [(0, 0)], true, true)
 
+-- The initialization writes a box where its source is the word 1, which
+-- realization refuses at that step (`writesMatchSources`); `pendingMisfit`
+-- is the instance only the pending destination's fit refuses.
 #eval expectEq "a box awaiting overwrite by a call" (firstUnrealized boxBeforeCall)
-  (some "function 0 node 0: what it leaves")
+  (some "function 0 node 0: what it writes")
 
 /-- In a copying update the argument fits but the pending target still
 has to hold a scalar if it holds anything [OP-12]. Keep the argument
@@ -6460,7 +6534,7 @@ def boxBeforeUpdate : Lowered :=
 #guard premisesHold boxBeforeUpdate && agreesIn boxBeforeUpdate (0, 0) (fun _ s => s)
 #guard rowOwnership boxBeforeUpdate (0, 0) == some false
 #eval expectEq "a box awaiting overwrite by a copying update" (firstUnrealized boxBeforeUpdate)
-  (some "function 0 node 0: what it leaves")
+  (some "function 0 node 0: what it writes")
 
 /-! ### Projecting a field from the reference binding itself [REF-1, OWN-17]
 
@@ -8298,7 +8372,9 @@ def unresolvedWrite : Lowered :=
    missesOnly { L with prog := L.prog.set 1 declared } ["rowsCover"])
 
 #guard entryTakesNothing unresolvedWrite.prog
-#guard firstUnrealized unresolvedWrite == some "function 1 node 0: what it leaves"
+-- `z`'s initialization writes a reference where its source is the word 0
+-- (`writesMatchSources`).
+#guard firstUnrealized unresolvedWrite == some "function 1 node 0: what it writes"
 #guard (checkRun unresolvedWrite).exit == some 0
 #guard agreesIn unresolvedWrite (1, 1) fun _ s => s
 #guard (match stepAt unresolvedWrite (1, 1), unresolvedWrite.prog[1]? with
@@ -8678,16 +8754,23 @@ def reusedShell : Lowered :=
         nd [.scopeExit [["i"]]] [3],
         nd [retStatus 0] []] }] }
 
-/-- As in missingField, the initializer omits the sibling. This time the
-same node consumes the field, so its owner is dead at the row's end. -/
-def missingSibling : Lowered :=
+/-- `o` initialized to `written`, then `i = move o.0` in the same node, so
+the owner is dead at the row's end. -/
+def siblingThenMove (written : Owned) : Lowered :=
   { prog := [{
       locals := [("o", "Outer", .own), ("i", "Inner", .own)],
       nodes := [
-        nd [.init "o" (.leaf (lit (strct [strct [u 1]]))),
+        nd [.init "o" (.leaf (lit written)),
           .init "i" (.leaf (mv (at_ "o" [.field 0]))), .scopeExit []] [1],
         nd [.scopeExit [["o", "i"]]] [2],
         nd [retStatus 0] []] }] }
+
+/-- As in missingField, the initializer omits the sibling. This time the
+same node consumes the field, so its owner is dead at the row's end. -/
+def missingSibling : Lowered := siblingThenMove (strct [strct [u 1]])
+
+/-- Its typed twin, whose initializer has the sibling. -/
+def siblingKept : Lowered := siblingThenMove (strct [strct [u 1], u 2])
 
 #guard premisesHold repeatedExit
 #guard realizedThroughout (checkRun repeatedExit)
@@ -8711,10 +8794,14 @@ def missingSibling : Lowered :=
 #guard releasedAt reusedShell (0, 1) ==
   [(Place.binding oneAct "o").below [1], Place.binding oneAct "o", Place.binding oneAct "o"]
 #guard !releasesEmptyPlace reusedShell (0, 1)
-#guard premisesHold missingSibling
+-- Event typing refuses the initializer of no `Outer` shape (`srcTyped`), the
+-- one premise the program misses; its run still releases the missing sibling.
+#guard missesOnly missingSibling ["callsTyped"] && untypedEvents missingSibling == [(0, 0, 0)]
 #guard realizedThroughout (checkRun missingSibling)
 #guard releasedAt missingSibling (0, 0) == [(Place.binding oneAct "o").below [1], Place.binding oneAct "o"]
 #guard releasesEmptyPlace missingSibling (0, 0)
+#guard premisesHold siblingKept && realizedThroughout (checkRun siblingKept)
+#guard !releasesEmptyPlace siblingKept (0, 0)
 
 /-! ## A bounded subscript of a fitting value
 
@@ -10229,7 +10316,8 @@ private def slotBeforeTake : Option (List (Bool × Bool × Bool)) := do
   let (m, f, .ok _ es _) ← stepAt L (0, 6) | none
   let (st, _) ← rootFrame m
   let steps := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
-  let x ← steps.getLast?
+  -- The length write follows the consumption, and the result binding follows it.
+  let x ← steps.reverse[1]?
   let some (.ref q) := x.before.root? (.binding f.act "cur") | none
   let some (.ref first) := x.before.root? (.binding f.act "r") | none
   guard (first == q.below [Layout.slots, 0] &&

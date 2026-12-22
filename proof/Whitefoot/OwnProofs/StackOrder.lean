@@ -1760,7 +1760,7 @@ def ArgumentsOutside (a : ActId) (args : List (String × Held)) : Prop :=
 
 def Passed (cnt : StrandId → Counts) (origin : StrandId) : Control P → Prop
   | .call _ args _ _ => ArgumentsOutside (origin, (cnt origin).acts) args
-  | .start _ args _ _ _ => ∀ a, ArgumentsOutside a args
+  | .start _ args _ _ _ => ∀ z ∈ args, z.2.targets = none
   | _ => True
 
 theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
@@ -1780,10 +1780,7 @@ theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
   case call =>
     intro z hz ts ht
     exact ((selected_iff (a := d.f.act) ht).mp (pushed.1 z hz)).outside orig.symm lt
-  case start =>
-    intro a z hz ts ht
-    rw [pushed z hz] at ht
-    cases ht
+  case start => exact fun z hz => pushed z hz
 
 /-- A call allocates the current count of its origin, above all frames
 that already have this origin, including frames on other strands. -/

@@ -1236,13 +1236,13 @@ private theorem bound_filled {a : AState Ty} {k : Nat} {e : Ev Ty}
     exact (hf _ _ _ _ rfl).elim
   case pop b dest =>
     subst x
-    -- The element take precedes both the result write and the length update.
+    -- The element take precedes the length update, and the result write follows both.
     have writes (r s t u : SAccess Ty) (ls : List (Loc Ty)) (pl : Option (RPlace Ty)) :
         FilledBy (resolveAccesses c a b ++ [r, s, t, u,
-          ⟨.write, [bindingLoc dest], false, none⟩, ⟨.write, ls, false, pl⟩]) dest := by
-      let post : List (SAccess Ty) := [⟨.write, [bindingLoc dest], false, none⟩, ⟨.write, ls, false, pl⟩]
+          ⟨.write, ls, false, pl⟩, ⟨.write, [bindingLoc dest], false, none⟩]) dest := by
+      let post : List (SAccess Ty) := [⟨.write, ls, false, pl⟩, ⟨.write, [bindingLoc dest], false, none⟩]
       exact ⟨resolveAccesses c a b ++ [r, s, t, u], post,
-        (List.append_assoc (resolveAccesses c a b) [r, s, t, u] post).symm, ⟨_, .head _⟩, rfl⟩
+        (List.append_assoc (resolveAccesses c a b) [r, s, t, u] post).symm, ⟨_, .tail _ (.head _)⟩, rfl⟩
     exact writes _ _ _ _ _ _
 
 /-! ## Sources of temporary releases -/

@@ -7230,9 +7230,7 @@ private theorem callResultArgumentFit (d : RowContext C P Ty)
   have prim : d.R.tc.primitive t = true := by
     change name ∈ (stateBeforeLast (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input d.node.evs).live at live
     simpa [live, decl] using site
-  have leaves := d.toRowRun.stepChecks.2
-  simp only [stepLeaves, Bool.and_eq_true] at leaves
-  have checked := leaves.2
+  have checked := (stepLeaves_parts d.toRowRun.stepChecks.2).pendingFit
   have hd : d.context.body.decl? name = some (t, .own) := decl
   have hp : d.context.tc.primitive t = true := prim
   simp only [pendingFit, last, alive, Bool.not_true, Bool.false_or, hd, Option.any, hp,

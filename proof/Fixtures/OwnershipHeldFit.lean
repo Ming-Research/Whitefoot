@@ -252,19 +252,23 @@ private def readAtBoundary : Option (List Bool) := do
     (conflicts l, realizedThroughout r, r.exit))
   (List.replicate 7 ([], true, some 0))
 
--- The source check passes both. Only the state checks refuse the ring
--- declaration: its creation type and guard state at the begin and its
--- open state at the end. A closed binding's type does not hide it. The walk
--- over every boundary reports `v` at the begin's boundary as well.
+-- The source check passes both. The ring declaration moves a `Shared`
+-- handle into a binding of another handle type, which the event typing
+-- refuses at that initialization and nowhere else (`srcTyped`). The run's
+-- own checks refuse it too: its creation type and guard state at the begin
+-- and its open state at the end. A closed binding's type does not hide it.
+-- The walk over every boundary reports `v` at the begin's boundary as well.
 #eval expectEq "closed binding at a later begin, with or without a type change"
   ([false, true].map fun ring =>
     let l := stateReopen ring
     let r := checkRun l
     (premisesHold l, r.of "realizes", r.exit, conflicts l, reopenedType l, r.rowStatements))
   [(true, [], some 0, [], some (some "u64", true, some "u64", true), []),
-   (true, ["function 0 node 6: creation type", "function 0 node 6: guard state",
+   (false, ["function 0 node 6: creation type", "function 0 node 6: guard state",
       "function 0 node 7: open state"], some 0, [], some (some "u64", false, some "Ring<Shared>", true),
      [("RowLastBinding", "function 0 node 6: v"), ("RowBoundarySelected", "function 0 node 6: v")])]
+
+#guard missesOnly (stateReopen true) ["callsTyped"] && untypedEvents (stateReopen true) == [(0, 5, 0)]
 
 /-- Unit inputs only. Keep the reached stores and vary just the named
 roots or the node. These are not additional claims of reachability. -/
@@ -614,5 +618,347 @@ private def formedAtHole :
 -- where the row's hole exempts it.
 #eval expectEq "a binding under a hole, judged through the row" formedAtHole
   (some (true, [("r", true, true)], [("r", true, false)], []))
+
+/-! ## The typing of written values, an end take beside an unreached parameter, and the boundary clauses (#1611)
+
+An initialization, an assignment and a creation write a value of their
+destination's declared type (`srcTyped`, which `evTyped` asks) [TYPE-5,
+SET-1, EXEC-2]. `RowOccupied.EntryInnerFilled` asks, at each event boundary,
+that each place of the entry target of a parameter the row reaches that lies
+strictly under a reached entry target is a filled slot. `g(&v, &v[1])`, whose
+row writes `p` and has no entry for `r`, takes `p`'s last element, after which
+`r`'s target lies outside the window: the clause over every reference
+parameter is false there, and over the parameters the row reaches it holds.
+Two rows write a value of another shape than the place's, bind a reference
+into it and write the place again: a local record, emptied, and a field of an
+object's state. Event typing refuses both; each has a typed twin. -/
+
+/-- The judgment `srcTyped` of what a node writes, at a type, in the body of
+`ringRelease`, which declares `x1`, a handle, and `slots`, a struct of two
+handles: a literal of the type, the ring's own aggregate, a struct's and an
+enum's aggregates; and a literal of another shape, a use of another type, a
+struct's aggregate of one part too few, an enum's of a tag it does not have, a
+ring's whose slots struct has fewer fields than its `cap`, and a ring's whose
+`len` leaves one of the struct's slots outside its window; and an operation
+chapter 7 does not model, of its result type and of another. -/
+private def writtenTyped : List Bool :=
+  let b := (ringRelease false).low.prog.headD {}
+  [srcTyped cells b "u64" (.leaf (lit (u 1))),
+   srcTyped cells b "Ring<Shared>" (.agg false 0 [lit (u 2), lit (u 2), lit (u 1), mv (B "slots")]),
+   srcTyped cells b "Outer" (.agg false 0 [lit (strct [u 1]), lit (u 2)]),
+   srcTyped cells b "E" (.agg false 1 [lit (u 1), lit (u 2)]),
+   srcTyped cells b "Outer" (.leaf (lit (strct []))),
+   srcTyped cells b "u64" (.leaf (bare (B "x1"))),
+   srcTyped cells b "Outer" (.agg false 0 [lit (strct [u 1])]),
+   srcTyped cells b "E" (.agg false 2 [lit (u 1), lit (u 2)]),
+   srcTyped cells b "Ring<Shared>" (.agg false 0 [lit (u 3), lit (u 3), lit (u 0), mv (B "slots")]),
+   srcTyped cells b "Ring<Shared>" (.agg false 0 [lit (u 1), lit (u 2), lit (u 0), mv (B "slots")]),
+   srcTyped cells b "u64" (.op "u64" [lit (u 1), bare (B "x1")]),
+   srcTyped cells b "Outer" (.op "u64" [lit (u 1)])]
+
+#eval expectEq "written values typed: four of their types, six not, and an operation of its result type, not another"
+  writtenTyped [true, true, true, true, false, false, false, false, false, false, true, false]
+
+/-- The findings at the boundaries of the row the root frame runs at its
+first step at point `pt` (`boundaryFindings`). -/
+private def boundaryAt (L : Lowered) (pt : Pt) : Option (List Finding) := do
+  let (m, f, _) ← stepAt L pt
+  let (st, _) ← rootFrame m
+  return boundaryFindings cells L m st f
+
+/-- `g(&v, &v[1])`, `g`'s effect row `row`, the call recording the written
+paths `ws`; `g` takes `p`'s last element. -/
+def popBeside (row : List RowEntry) (ws : List (RPlace T) := [B "v"]) : Lowered :=
+  { prog := [{
+      locals := [("v", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.call 1 [.ref (B "v"), .ref (at_ "v" [.index "Slots<u64>" 1])] ws none false] [2],
+        nd [.scopeExit [["v"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Slots<u64>", .ref), ("r", "u64", .ref)], locals := [("y", "u64", .own)],
+      row := row,
+      nodes := [
+        nd [.pop (via "p") "y"] [1],
+        nd [.scopeExit [["y"]]] [2],
+        nd [retUnit] []] }] }
+
+/-- `g` writes `p`, and its row has no entry for `r`. -/
+def popBesideUnreached : Lowered := popBeside [rowWrites "p"]
+
+/-- `EntryInnerFilled` in store `s` over the reference parameters `names`, of
+activation `act` of body `b` at node `j`, whose row started from `entry`:
+over the parameters the row reaches, the clause `RowOccupied.EntryInnerFilled`
+states; over every reference parameter, the clause it narrowed. -/
+private def entryInnerIn (b : Body T) (act : ActId) (j : Nat) (entry s : Store) (rt : Root → Option T)
+    (names : List String) : Bool :=
+  names.all fun name =>
+    match rootSel s act (.refParam name) with
+    | some x =>
+      x.places.all fun q =>
+        !(!outsideAct act q || (rowEntryTargets entry b act j).any fun t => t.covers q && t != q) ||
+          slotFilled cells s rt q
+    | none => true
+
+/-- At `g`'s node, `EntryInnerFilled` before and after the take, over every
+reference parameter and over those the row reaches. -/
+private def entryInnerAround : Option (List Bool × List Bool) := do
+  let (m, f, .ok s _ _) ← stepAt popBesideUnreached (1, 0) | none
+  let (st, _) ← rootFrame m
+  let b ← popBesideUnreached.prog[1]?
+  let rt := fun (x : Store) => stackRootTy popBesideUnreached.prog (fun p => some p) st.frames x
+  let all := b.params.map (·.1)
+  let reached := all.filter b.inRow
+  return ([m.store, s].map fun x => entryInnerIn b f.act 0 m.store x (rt x) all,
+    [m.store, s].map fun x => entryInnerIn b f.act 0 m.store x (rt x) reached)
+
+#eval expectEq "an end take beside an unreached parameter: premises, run, findings, EntryInnerFilled"
+  (premisesHold popBesideUnreached, realizedThroughout (checkRun popBesideUnreached),
+    (checkRun popBesideUnreached).exit, (checkRun popBesideUnreached).findings, entryInnerAround)
+  (true, true, some 0, ([] : List Finding), some ([true, false], [true, true]))
+
+/-- Whether the slot `v[1]`, `r`'s target, is filled before and after the
+take, where the clause judges it: where it is a reached entry target, as
+`EntryOccupancyKept` states, which it is not here; and where it is at or
+under one, which `p`'s target `v` is, a clause the take refutes. -/
+private def entrySlotAround : Option (List Bool × List Bool) := do
+  let (m, f, .ok s _ _) ← stepAt popBesideUnreached (1, 0) | none
+  let (st, _) ← rootFrame m
+  let b ← popBesideUnreached.prog[1]?
+  let rt := fun (x : Store) => stackRootTy popBesideUnreached.prog (fun p => some p) st.frames x
+  let entered := rowEntryTargets m.store b f.act 0
+  let slot : Place := (Place.binding (st.frames.getLastD f).act "v").below [Layout.slots, 1]
+  let judged := fun (under : Bool) (x : Store) =>
+    !(entered.any fun t => t == slot || (under && t.covers slot)) || slotFilled cells x (rt x) slot
+  return ([m.store, s].map (judged false), [m.store, s].map (judged true))
+
+#eval expectEq "an end take: the slot r's target is, at and under the reached entry targets"
+  entrySlotAround (some ([true, true], [true, false]))
+
+/-- `popBeside` with a row of `entry` for `p` and a `reads` entry for `r`,
+so the row reaches both parameters, the call recording `ws`. -/
+def popBesideReached (entry : RowEntry) (ws : List (RPlace T) := [B "v"]) : Lowered :=
+  popBeside [entry, rowReads "r"] ws
+
+-- Probe (i): the row writes `p` and reads `r`, and `r`'s argument lies under
+-- `p`'s written entry: the two are not kept apart (`refArgsApart`), the one
+-- premise it misses. The take vacates the slot `r`'s target is, strictly
+-- under `p`'s, which `EntryInnerFilled` and the reached entry targets' fit
+-- report at the boundary after it.
+#eval expectEq "probe (i): writes(p), reads(r): judged premises, premises missed, boundaries"
+  (accepted cells (popBesideReached (rowWrites "p")).pr (popBesideReached (rowWrites "p")).prog,
+    programFormed cells (popBesideReached (rowWrites "p")).pr (popBesideReached (rowWrites "p")).prog,
+    programArgsApart cells (popBesideReached (rowWrites "p")).pr (popBesideReached (rowWrites "p")).prog,
+    premisesMissed (popBesideReached (rowWrites "p")), boundaryAt (popBesideReached (rowWrites "p")) (1, 0))
+  (true, true, true, ["refArgsApart"],
+    some [("BoundaryShaped", "function 1 node 0: boundary 1"), ("EntryInnerFilled", "function 1 node 0: boundary 1")])
+
+/-- Probe (ii)'s program: the row writes only `p`'s `len`, which the call
+records, and reads `r`. -/
+def popBesideLen : Lowered :=
+  popBesideReached (rowWrites "p" [.measure Layout.len]) [at_ "v" [.measure Layout.len]]
+
+-- Probe (ii): part L4's judgment has no effect-row rejection, so it
+-- accepts the program; the take through `p`, a consumption the row does not
+-- cover, is refused by the premise that rows cover what the bodies reach
+-- (`rowsCover`), the one premise it misses.
+#eval expectEq "probe (ii): writes(p.len), reads(r): premises missed, rejections"
+  (missesOnly popBesideLen ["rowsCover"], rejectionsOf popBesideLen)
+  (true, ([] : List String))
+
+/-- Within an atomic statement over an `Outer` state, `x = move v^.0`. -/
+def stateFieldMoved : Lowered :=
+  { prog := [{
+      locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref), ("x", "Inner", .own)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
+        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.init "x" (.leaf (mv (via "v" [.field 0]))), .scopeExit [["x"]]] [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v"]]] [5],
+        nd [.scopeExit [["h"]]] [6],
+        nd [retStatus 0] []] }] }
+
+-- Probe (iii): a consumption out of the open state, which no own-mode
+-- binding roots [OWN-1], so no boundary's open state lacks a moved part.
+#eval expectEq "probe (iii): a move out of an object's state: rejections"
+  (rejectionsOf stateFieldMoved) ["OWN-1 at node 2"]
+
+/-- `o` holds `Outer(Inner(1), 2)`; then, in one node, `o` takes `written`,
+`y = &o.0`, and `o` takes `Outer(Inner(3), 4)` again. -/
+def fieldRewrittenWith (written : Owned) : Lowered :=
+  { prog := [{
+      locals := [("o", "Outer", .own), ("y", "Inner", .ref)],
+      nodes := [
+        nd [.init "o" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.assign (B "o") (.leaf (lit written)), .formRef "y" (at_ "o" [.field 0]),
+            .assign (B "o") (.leaf (lit (strct [strct [u 3], u 4]))), .scopeExit []] [2],
+        nd [.scopeExit [["o", "y"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- The emptied record: `o` takes a record of no parts. -/
+def fieldRewritten : Lowered := fieldRewrittenWith (strct [])
+
+/-- Its typed twin: `o` takes `Outer(Inner(0), 0)`. -/
+def fieldRewrittenTyped : Lowered := fieldRewrittenWith (strct [strct [u 0], u 0])
+
+/-- Within an atomic statement over an `Outer` state: `v^.0 = written`,
+`y = &v^.0`, `v^.0 = Inner(3)`, then a read through `y`. -/
+def stateRewrittenWith (written : Owned) : Lowered :=
+  { prog := [{
+      locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref), ("y", "Inner", .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
+        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.assign (via "v" [.field 0]) (.leaf (lit written)), .formRef "y" (via "v" [.field 0]),
+            .assign (via "v" [.field 0]) (.leaf (lit (strct [u 3]))), .scopeExit []] [3],
+        nd [.init "seen" (.leaf (bare (via "y" [.field 0]))), .scopeExit [["y", "seen"]]] [4],
+        nd [.atomicEnd "v"] [5],
+        nd [.scopeExit [["v"]]] [6],
+        nd [.scopeExit [["h"]]] [7],
+        nd [retStatus 0] []] }] }
+
+/-- A number where `Inner` is declared. -/
+def stateRewrittenUnderBinding : Lowered := stateRewrittenWith (u 9)
+
+/-- Its typed twin: `Inner(9)`. -/
+def stateRewrittenTyped : Lowered := stateRewrittenWith (strct [u 9])
+
+/-- Whether the reference variable `x` is valid after node `j` of the root
+function, and the findings `rowFindings` gives at that node of `RowFormedPlacesPresent`
+and `RowLastBinding`. -/
+private def rewrittenAt (L : Lowered) (j : Nat) (x : String) : Option (Bool × List Finding) := do
+  let (m, f, .ok _ _ _) ← stepAt L (0, j) | none
+  let (st, _) ← rootFrame m
+  let b ← L.prog[0]?
+  let out ← ((analyzeBody cells (L.pr 0) b).pass.outs[j]?).bind id
+  let h ← out.holders.find? (·.name == x)
+  return (h.invalid.isNone, (rowFindings cells L [] m st f).filter fun k =>
+    k.1 == "RowFormedPlacesPresent" || k.1 == "RowLastBinding")
+
+-- Event typing refuses the two ill-shaped writes and nothing else of either
+-- program: `callsTyped` is the one premise each misses, at the write alone.
+-- Before it typed written values, both met every premise, every step
+-- realized its node and each run exited 0 (LEAN-L4.md, #1611).
+#eval expectEq "ill-shaped writes: the premises missed, and the events not typed"
+  (missesOnly fieldRewritten ["callsTyped"], untypedEvents fieldRewritten,
+    missesOnly stateRewrittenUnderBinding ["callsTyped"], untypedEvents stateRewrittenUnderBinding)
+  (true, [(0, 1, 0)], true, [(0, 2, 0)])
+
+#eval expectEq "typed twins: premises, rejections, realization, exit, findings"
+  [(premisesHold fieldRewrittenTyped, rejectionsOf fieldRewrittenTyped,
+      realizedThroughout (checkRun fieldRewrittenTyped), (checkRun fieldRewrittenTyped).exit,
+      (checkRun fieldRewrittenTyped).findings),
+    (premisesHold stateRewrittenTyped, rejectionsOf stateRewrittenTyped,
+      realizedThroughout (checkRun stateRewrittenTyped), (checkRun stateRewrittenTyped).exit,
+      (checkRun stateRewrittenTyped).findings)]
+  [(true, ([] : List String), true, some 0, ([] : List Finding)), (true, [], true, some 0, [])]
+
+/-- `fieldRewrittenTyped`, whose code writes `o` a record of no parts where
+the node's first assignment writes `Outer(Inner(0), 0)`. -/
+def fieldRewrittenByCode : Lowered :=
+  { fieldRewrittenTyped with
+    patch := [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "o", [], .owned w => if w == strct [strct [u 0], u 0] then .owned (strct []) else h
+      | _, _, _ => h) id)] }
+
+-- The typed source meets every premise. Realization once read only the
+-- places an initialization or an assignment accesses and the shapes a row
+-- leaves, so this step realized its node, the run exited 0, and the
+-- boundaries after the first write lacked `o`'s shape while `y` selected a
+-- field the store did not have (LEAN-L4.md, #1611). It now checks that each
+-- write is its source's value (`writesMatchSources`), which this one is not.
+#eval expectEq "a typed source whose code writes an ill-shaped value: premises, first unrealized step"
+  (premisesHold fieldRewrittenByCode, firstUnrealized fieldRewrittenByCode)
+  (true, some "function 0 node 1: what it writes")
+
+/-! ### What a write writes
+
+Each initialization, assignment and creation writes the value its source
+gives (`writesMatchSources`): a use the value its access read, an aggregate
+the aggregate of its operands' values, a literal itself, and an operation
+chapter 7 does not model a value of its result type. In each control below
+the code writes a value of the destination's type that is not the source's,
+so no fit clause refuses it, and the step that writes it is the first not to
+realize its node, refused by that check. -/
+
+/-- `x = 1`, then `y = x`, both words; `patched` has the code write `y` the
+word 2. -/
+def useWrittenAs (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.init "y" (.leaf (bare (B "x")))] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), patchRow (fun p v =>
+      match p with
+      | ⟨.binding _ "y", []⟩ => .owned (u 2)
+      | _ => v) id)] else [] }
+
+/-- `unitStruct`'s `x = Pair(1, 2)`, the code writing `Pair(1, 3)`. -/
+def pairWrittenAs : Lowered :=
+  { unitStruct with
+    patch := [((0, 0), patchRow (fun _ v =>
+      match v with
+      | .owned _ => .owned (strct [u 1, u 3])
+      | v => v) id)] }
+
+/-- `ringRelease`'s creation of `x1` with state `0`, the code creating it
+with `1`. -/
+def shareCreatedWith : Lowered :=
+  { (ringRelease true).low with
+    patch := [((0, 0), patchRow (fun _ v => v) fun c =>
+      match c with
+      | .create k w _ d n => .create k w (u 1) d n
+      | c => c)] }
+
+/-- `x = 1`, then `y = op(x)`, an operation of result type `u64` chapter 7
+does not model; `value` is the code's value for it, none leaving the
+lowering's stand-in, the aggregate of its operands. -/
+def opWrittenAs (value : Option Owned) : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.init "y" (.op "u64" [bare (B "x")])] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := match value with
+      | some v => [((0, 1), patchRow (fun p h =>
+          match p with
+          | ⟨.binding _ "y", []⟩ => .owned v
+          | _ => h) id)]
+      | none => [] }
+
+#eval expectEq "writes not their sources' values: premises and first unrealized step"
+  ([useWrittenAs true, pairWrittenAs, shareCreatedWith, opWrittenAs none].map fun L =>
+    (premisesHold L, firstUnrealized L))
+  [(true, some "function 0 node 1: what it writes"), (true, some "function 0 node 0: what it writes"),
+   (true, some "function 0 node 0: what it writes"), (true, some "function 0 node 1: what it writes")]
+
+#eval expectEq "their twins writing their sources' values: realization and exit"
+  ([useWrittenAs false, opWrittenAs (some (u 2)), (ringRelease true).low].map fun L =>
+    (premisesHold L, realizedThroughout (checkRun L), (checkRun L).exit))
+  (List.replicate 3 (true, true, some 0))
+
+-- The refused programs still run. In the emptied record `RowFormedPlacesPresent`
+-- fails at `y` (`o.0` does not exist at the binding), which `y`'s second
+-- write ends; in the state's, the open state is exempted at an intermediate
+-- cut (`selectionHoles`), so `v^.0`'s number is no finding there.
+#eval expectEq "a place written again under a binding: validity and findings"
+  [rewrittenAt fieldRewritten 1 "y", rewrittenAt stateRewrittenUnderBinding 2 "y"]
+  [some (false, [("RowFormedPlacesPresent", "function 0 node 1: y")]), some (true, [])]
+
+-- The boundary clauses on the refused runs: the emptied record is a live
+-- binding of no `Outer` shape, and the number an open state of no `Outer`
+-- shape, at the two boundaries between the ill-shaped write and the write
+-- that restores the shape. `boundaryFindings` reports each.
+#eval expectEq "ill-shaped writes: the boundaries the shape fails at"
+  [boundaryAt fieldRewritten (0, 1), boundaryAt stateRewrittenUnderBinding (0, 2)]
+  [some [("BoundaryShaped", "function 0 node 1: boundary 1"), ("BoundaryShaped", "function 0 node 1: boundary 2")],
+   some [("BoundaryShaped", "function 0 node 2: boundary 1"), ("BoundaryShaped", "function 0 node 2: boundary 2")]]
 
 end OwnCounter

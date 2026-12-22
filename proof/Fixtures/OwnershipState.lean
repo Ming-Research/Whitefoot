@@ -59,11 +59,18 @@ def stateBindingChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
     stateBindingChecks (stateAtBinding v))
   [some (true, true, true), some (false, false, true)]
 
+-- The empty aggregate is no word: the event typing refuses its write, and
+-- only it (`srcTyped`), and the state at the boundaries it stands between
+-- is not of the statement's type (`BoundaryShaped`).
 #eval expectEq "state at binding, word and empty aggregate" ([u 1, .agg false 0 .nil].map fun v =>
     let L := stateAtBinding v
     let r := checkRun L
     (judgedPremisesHold L, premisesMissed L, r.exit, r.findings))
-  [(true, [], some 0, []), (true, [], some 0, [("RowsKeepHandles", "function 0 node 2")])]
+  [(true, [], some 0, []),
+   (true, ["callsTyped"], some 0, [("RowsKeepHandles", "function 0 node 2"),
+     ("BoundaryShaped", "function 0 node 2: boundary 1"), ("BoundaryShaped", "function 0 node 2: boundary 2")])]
+#guard untypedEvents (stateAtBinding (.agg false 0 .nil)) == [(0, 2, 0)] &&
+  untypedEvents (stateAtBinding (u 1)) == []
 
 /-- Exchange a local with the state, bind through the statement's
 reference, and optionally exchange back. No assignment saves an old
@@ -146,23 +153,38 @@ private def stateReport (L : Lowered) : Bool × List Finding :=
     stateBegin false].map stateReport)
   (List.replicate 3 (true, []))
 
+-- The local initialized with the empty aggregate is a word binding: the
+-- event typing refuses that initialization alone (`srcTyped`). With the
+-- word restored, the state between the exchanges is not of its type
+-- (`BoundaryShaped`).
 #eval expectEq "exchanging an aggregate into a word" ([true, false].map fun restore =>
     let L := stateExchange (.agg false 0 .nil) restore
     (stateBindingChecks L, stateReport L))
-  ([true, false].map fun restore => (some (false, false, true), true,
-    if restore then [] else
+  ([true, false].map fun restore => (some (false, false, true), false,
+    if restore then
+      [("BoundaryShaped", "function 0 node 2: boundary 1"), ("BoundaryShaped", "function 0 node 2: boundary 2"),
+       ("BoundaryShaped", "function 0 node 2: boundary 3"), ("BoundaryShaped", "function 0 node 2: boundary 4")]
+    else
       [("realizes", "function 0 node 2: open state"), ("RowEventsAgree", "function 0 node 2"),
        ("FrameAgrees owed", "function 0 node 3"), ("realizes", "function 0 node 3: open state"),
        ("FrameAgrees", "function 0 node 3"), ("RowEventsAgree", "function 0 node 3"),
        ("realizes", "function 0 node 4: open state"), ("FrameAgrees", "function 0 node 4")]))
+#guard [true, false].all fun restore =>
+  missesOnly (stateExchange (.agg false 0 .nil) restore) ["callsTyped"] &&
+    untypedEvents (stateExchange (.agg false 0 .nil) restore) == [(0, 2, 0)]
 
+-- The ring declaration moves a `Shared` handle into a binding of another
+-- handle type, which the event typing refuses at that initialization alone
+-- (`srcTyped`); the run's own checks refuse the begin and the state after it.
 #eval expectEq "state at begin and after a take" ([(stateBegin false, 2), (stateBegin true, 2),
     (stateTake, 6)].map fun (L, j) => (stateShape L j (j == 6), stateReport L))
   [(some (true, true, true), true, []),
-   (some (false, true, false), true, [("realizes", "function 0 node 2: creation type"),
+   (some (false, true, false), false, [("realizes", "function 0 node 2: creation type"),
      ("realizes", "function 0 node 2: guard state"), ("realizes", "function 0 node 3: open state"),
      ("FrameAgrees", "function 0 node 3")]),
    (some (false, true, true), true, [])]
+#guard missesOnly (stateBegin true) ["callsTyped"] && untypedEvents (stateBegin true) == [(0, 1, 0)] &&
+  untypedEvents (stateBegin false) == []
 
 /-- As in `stateBegin`, but first open the object at its original type
 and close that statement, including the scope of its binding. -/
@@ -207,8 +229,9 @@ boundaries reports `RowBoundarySelected` at the same boundary. -/
     let r := checkRun L
     (premisesHold L, realizedThroughout r, r.exit, r.rowStatements, stateShape L 6 false, reopenedType L))
   [(true, true, some 0, [], some (true, true, true), some (some "u64", true, some "u64", true)),
-   (true, false, some 0, [("RowLastBinding", "function 0 node 6: v"), ("RowBoundarySelected", "function 0 node 6: v")],
+   (false, false, some 0, [("RowLastBinding", "function 0 node 6: v"), ("RowBoundarySelected", "function 0 node 6: v")],
     some (false, false, false), some (some "u64", false, some "Ring<Shared>", true))]
+#guard missesOnly (stateReopen true) ["callsTyped"] && untypedEvents (stateReopen true) == [(0, 5, 0)]
 
 /-- The type at the open statement's binding and the state root it
 names in the store on entry, independently of the holder being bound. -/
@@ -317,8 +340,9 @@ private def realized (l : Lowered) (m : Machine Pt) : Bool :=
   realizedAt l cells l.prog l.pr some Sym.own l.insOf m
 
 /-- The entry frame, formation sources, the walk's test and the first
-reported failure at this begin. Keep reading the selection even when the
-type of the captured handle disagrees with its creation. -/
+reported failure at this begin, of a run that meets the premises or is a
+typing control, missing only the event typing. Keep reading the selection
+even when the type of the captured handle disagrees with its creation. -/
 private def beginReport (l : Lowered) (p : Pt) :
     Option (Bool × Bool × Bool × List String × List Finding) := do
   let (m, f, .ok _ _ (.atomicBegin ..)) ← OwnCounter.stepAt l p | none
@@ -326,7 +350,7 @@ private def beginReport (l : Lowered) (p : Pt) :
   let (c, a, node) ← nodeAt? cells l.prog l.pr p.1 p.2
   let rt := frameTypes l st.frames
   let r := checkRunUntil l (· == p)
-  guard (premisesHold l && (checkRun l).exit == some 0)
+  guard ((premisesHold l || missesOnly l ["callsTyped"]) && (checkRun l).exit == some 0)
   let sources := rowSources c l.prog Sym.own m.store rt f.act (rowStoreBefore l m st f)
     ⟨a, 0, 0, []⟩ node.evs
   return (frameAgrees cells Sym.own m.store m.trace (rt m.store) c.body f.act [] [] a &&
