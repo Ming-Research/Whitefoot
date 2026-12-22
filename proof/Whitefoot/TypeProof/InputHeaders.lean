@@ -327,7 +327,7 @@ theorem named_const (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expans
       (fun source => elabTy! source none source.d.constTy) = some t → Known (key p m) t
   rw [scope, Option.map_map]
   cases hs : L3.inventoryScope pr l3 p mm nn (· == .constDecl) with
-  | none => exact ⟨rfl, fun t ht => by cases ht⟩
+  | none => exact ⟨by simp only [Option.map_none], fun t ht => by cases ht⟩
   | some s =>
     obtain ⟨g, d', rfl, hd, named', kind'⟩ := scope_found hs
     have hret := (found (g, d') hd (Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr named', kind'⟩)).2

@@ -290,13 +290,13 @@ private def callbackKey (name : String) : Inst :=
 private def callback (name : String) : Kernel.L3.Instance :=
   ⟨g, [.function (.decl bundleModule name) []]⟩
 
--- A callback keeps its own actuals during substitution, even when the
--- key forgets the function inside its nominal argument.
+-- A callback keeps its own actuals during substitution, and the key
+-- holds the function inside its nominal argument [FN-2].
 private def wrapped (name : String) : Kernel.L3.Instance :=
   ⟨g, [.function (.decl bundleModule "inner")
     [.nominal (.program bundleModule "Tag") [.function (.decl bundleModule name) []]]]⟩
 
-example : (wrapped "a").erase = (wrapped "b").erase := rfl
+#guard encoding.pack (wrapped "a") != encoding.pack (wrapped "b")
 
 example (name : String) :
     substitute (wrapped name).args (.fnParam 0) =
@@ -370,12 +370,9 @@ private def holderId := DeclId.program bundleModule "Holder"
     | _ => false
   | _ => false
 
--- Substitution in the single construction distinguishes the full
--- requests, even though the inspection key cannot distinguish them.
+-- Substitution in the single construction distinguishes the requests.
 private def holderAt (name : String) :=
   substitute (callback name).args (.nominal holderId [.fnParam 0])
-
-example : (holderAt "a").map Argument.erase = (holderAt "b").map Argument.erase := rfl
 
 example : holderAt "a" ≠ holderAt "b" := by
   intro h
@@ -573,22 +570,15 @@ private def demand (leaf : String) (a n : Nat) : NominalDemand :=
 
 #guard cleanModules both
 
-example : (demand "Left" 800 0).term.erase = (demand "Right" 820 0).term.erase := rfl
-
--- Read the complete erased shapes in this example. An unexpected
--- argument fails the check instead of being dropped from the key.
-private def directKeys (ds : List NominalDemand) : Option (List (DeclId × Option Nat)) := do
-  let terms := ds.flatMap fun d => GeneratedProof.parts d.term
-  let keys ← (terms.filter fun | .nominal .. => true | _ => false).mapM fun a =>
-    match a.erase with
-    | .nominal id [] => some (id, none)
-    | .nominal id [.constant (.lit n)] => some (id, some n)
-    | _ => none
-  return Modules.dedup keys
-
-#guard directKeys [demand "Left" 800 0, demand "Right" 820 0, demand "Left" 800 1] ==
-  some [(.program bundleModule "Holder", some 0), (.program bundleModule "Left", none),
-        (.program bundleModule "Right", none), (.program bundleModule "Holder", some 1)]
+-- Two applications of Holder that differ only in the callback's own type
+-- argument are two nominals [FN-2], and each is asked for.
+#guard
+  let terms := [demand "Left" 800 0, demand "Right" 820 0, demand "Left" 800 1].flatMap fun d =>
+    GeneratedProof.parts d.term
+  let nominals := (terms.filter fun | .nominal .. => true | _ => false).eraseDups
+  let leaf := fun n => Argument.nominal (.program bundleModule n) []
+  decide (nominals = [(demand "Left" 800 0).term, leaf "Left", (demand "Right" 820 0).term,
+    leaf "Right", (demand "Left" 800 1).term])
 
 #guard
   let inv := Inventory.ofProgram fixtureParams l3Fixture both
@@ -611,37 +601,39 @@ private def actualVisits : NominalVisits :=
 
 private def trace (ds : Visits) := ds.map fun (k, d) => (k, d.term, d.request)
 
--- Both g rows request the same erased key. Keeping row 2 would still
--- cover that key once, but would change both the requester and callback.
+-- The two g rows request two nominals, each at its own callback.
 #guard
   let p := withHolder.typed fixtureParams l3Fixture
   let r := DeclRef.decl bundleModule "main"
   let vs := closure fixtureParams probeFuel p r
   let s := actualVisits fixtureParams l3Fixture 1 (withEntries withHolder []) vs
-  let expected := Argument.nominal holderId [.function (.decl bundleModule "a") []]
+  let expected := fun f => Argument.nominal holderId [.function (.decl bundleModule f) []]
   let raw := (indexed s.1.toList).flatMap fun (k, ds) => ds.map (k, ·)
-  s.2 && s.1.size == vs.length && decide (trace raw = [(1, expected, cat 205 215)])
+  s.2 && s.1.size == vs.length && decide (trace raw =
+    [(1, expected "a", cat 205 215), (2, expected "b", cat 205 215)])
 
--- The two calls to take agree on the erased Holder, but both leaves
--- are needed. The Inner field inherits the first request's site. Keep
--- inspections with no reports beside the failing Holder<..., 0>.
+-- The two calls to take ask for two Holders, each with its leaf, and each
+-- Inner field inherits its own request's site. Keep inspections with no
+-- reports beside the two failing Holder<..., 0>.
 #guard
   let p := both.typed fixtureParams l3Fixture
   let run := runEntry fixtureParams probeFuel (entryChecks actualVisits fixtureParams l3Fixture both)
     p (.decl bundleModule "main")
   let left := demand "Left" 800 0
+  let right := demand "Right" 820 0
   let leaf := fun n => Argument.nominal (.program bundleModule n) []
-  match inner left, run.checked with
-  | some child, (_, [(_, [fault]), (_, []), (_, []), (_, [])]) :: _ =>
-    fault.rule == "CONST-1" && fault.site == cat 122 134 &&
+  match inner left, inner right, run.checked with
+  | some x, some y, (_, [(_, [fault]), (_, []), (_, [other]), (_, []), (_, []), (_, [])]) :: _ =>
+    fault.rule == "CONST-1" && fault.site == cat 122 134 && other == fault &&
     decide (trace (inspectedNominals run) =
       [(0, left.term, cat 800 805), (0, leaf "Left", cat 800 805),
-       (0, leaf "Right", cat 820 825), (0, child, cat 800 805)])
-  | _, _ => false
+       (0, right.term, cat 820 825), (0, leaf "Right", cat 820 825),
+       (0, x, cat 800 805), (0, y, cat 820 825)])
+  | _, _, _ => false
 
--- Both fields of Parent request Inner at the same inherited site. The
--- first callback wins, but only the second field supplies Left. Right
--- already has a direct request in take before any fields are expanded.
+-- Both fields of Parent request Inner at the same inherited site, each
+-- with its own callback. Right already has a direct request in take before
+-- any fields are expanded.
 private def siblings : Program :=
   let child (leaf : String) := tyN "Inner" [[.fnArg (here "act") 1] ++ tyN leaf]
   constructed [.decl { kind := .struct, name := "Left", site := cat 4 8 },
@@ -664,11 +656,11 @@ private def siblings : Program :=
   let (slots, done) := checks.schedule 4 p vs
   let seen := inspectVisits checks p vs slots
   let leaf := fun n => Argument.nominal (.program bundleModule n) []
-  let child := Argument.nominal (.program bundleModule "Inner")
-    [.function (.decl bundleModule "act") [leaf "Right"]]
+  let child := fun n => Argument.nominal (.program bundleModule "Inner")
+    [.function (.decl bundleModule "act") [leaf n]]
   done && decide (trace (inspectedNominals seen) =
-    [(0, leaf "Parent", cat 800 805), (0, child, cat 800 805),
-     (0, leaf "Left", cat 800 805), (1, leaf "Right", cat 305 310)])
+    [(0, leaf "Parent", cat 800 805), (0, child "Right", cat 800 805),
+     (0, child "Left", cat 800 805), (0, leaf "Left", cat 800 805), (1, leaf "Right", cat 305 310)])
 
 -- Controlled rows separate queue fuel from function closure fuel. The
 -- two parents compete for Inner, whose field leads back to the first

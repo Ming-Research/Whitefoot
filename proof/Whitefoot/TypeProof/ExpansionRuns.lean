@@ -274,12 +274,6 @@ end Twins
 
 /-! ## Covered items -/
 
-theorem tok_fnArg {f : FileId} {r : Modules.RecordView} {q : Modules.Path} {k a : Nat}
-    (h : SourceRecord.roleCovered f r (fnArgNameUse q none default) = true) : TokCov f r (.fnArg q k a) :=
-  List.all_eq_true.mpr fun x hx => by
-    rw [List.mem_singleton.mp hx]
-    exact h
-
 /-- A written call's arguments are covered in its record. -/
 theorem written_call_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {j : Nat}
     {c : Modules.CallW} (hc : (j, c) ∈ sc.d.writtenCalls) :

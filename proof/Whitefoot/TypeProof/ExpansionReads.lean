@@ -183,6 +183,12 @@ theorem fnArg_tok {f : FileId} {r : Modules.RecordView} {q : Modules.Path} {k a 
     (h : TokCov f r (.fnArg q k a)) : SourceRecord.roleCovered f r (fnArgNameUse q none default) = true :=
   List.all_eq_true.mp h (.fnArg q k a) List.mem_cons_self
 
+theorem tok_fnArg {f : FileId} {r : Modules.RecordView} {q : Modules.Path} {k a : Nat}
+    (h : SourceRecord.roleCovered f r (fnArgNameUse q none default) = true) : TokCov f r (.fnArg q k a) :=
+  List.all_eq_true.mpr fun x hx => by
+    rw [List.mem_singleton.mp hx]
+    exact h
+
 /-- A member path's group, covered as the function argument's name is. -/
 theorem member_group {f : FileId} {r : Modules.RecordView} {q g : Modules.Path}
     (hq : q.memberQualifier? = some g)

@@ -376,6 +376,7 @@ theorem referentItems_onto {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point)
       simp only [referentItems, lookup_onto look h (name_covered (cov _ List.mem_cons_self) pt s)]
     | _ => rfl
 
+omit look in
 theorem referentItems_cov {sc : NameScope} {pt : Point} {s : Site} {t : TyW}
     {f : FileId} {r : Modules.RecordView} (cov : ∀ x ∈ t, TokCov f r x) :
     ∀ w ∈ referentItems sc pt s t, ∀ x ∈ w, TokCov f r x := by
@@ -426,7 +427,7 @@ theorem application_onto (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScop
     bindingApplication (onto (read p m).program sc) sc.d = bindingApplication sc sc.d := by
   unfold bindingApplication
   cases hb : sc.d.bindsTo with
-  | none => rfl
+  | none => simp only [Option.bind_eq_bind, Option.bind_none]
   | some x =>
     obtain ⟨target, items⟩ := x
     simp only [Option.bind_eq_bind, Option.bind_some]

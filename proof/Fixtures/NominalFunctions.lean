@@ -116,4 +116,73 @@ private def tagged (f : String) : Kernel.L3.Argument :=
 #guard Kernel.L3.encoding.pack ⟨.decl rootMod "f", [tagged "one"]⟩ !=
   Kernel.L3.encoding.pack ⟨.decl rootMod "f", [tagged "two"]⟩
 
+/-- `struct Cover<T> { value: u8; }`. -/
+private def cover : ItemView :=
+  .decl { kind := .struct, name := "Cover", site := cat 140 141, header := { generics := [{ name := "T" }] },
+          fields := [{ name := "value", ty := tyP "u8", site := cat 142 146 }] }
+
+/-- `take(t: &Cover<Tag<fn want>>)` receives a `Cover<Tag<fn got>>`. -/
+private def nested (want got : String) : Program :=
+  let arg := fun f => tyN "Cover" [tyN "Tag" [fnW f]]
+  program [cover, takes "take" [] (arg want)] [build "t" "Cover" "value" [tyN "Tag" [fnW got]] one_u8 800]
+
+#guard Chapter6Testing.accepted (nested "one" "one")
+#guard refused (nested "one" "two")
+
+/-- `main` calls `pass::<Tag<fn one>>()` and `pass::<Tag<fn second>>()`. -/
+private def instances (second : String) : Program :=
+  constructed [code "one" "1" 10, code "two" "2" 20, tag, unitGeneric "pass" [{ name := "T" }] 300,
+    mainWith [callStmt "pass" [tyN "Tag" [fnW "one"]] 800, callStmt "pass" [tyN "Tag" [fnW second]] 820]]
+
+private def passKeys (second : String) : List Inst :=
+  let p := (instances second).typed fixtureParams l3Fixture
+  ((closure fixtureParams probeFuel p (.decl bundleModule "main")).map Prod.fst).filter
+    (·.fn == .decl bundleModule "pass")
+
+private def passKey (f : String) : Inst :=
+  Kernel.L3.encoding.pack ⟨.decl bundleModule "pass",
+    [.nominal (.program bundleModule "Tag") [.function (.decl bundleModule f) []]]⟩
+
+-- One instance for each type argument [FN-2].
+#guard Chapter6Testing.accepted (instances "two")
+#guard passKeys "one" == [passKey "one"]
+#guard passKeys "two" == [passKey "one", passKey "two"]
+
+-- An instance's key gives its type back, with the function arguments at
+-- every depth.
+#guard
+  let inv := Inventory.ofProgram fixtureParams l3Fixture (instances "two")
+  let one : Kernel.FnTy := .fn (.decl bundleModule "one") [] [] []
+  let t : Kernel.Ty := .named (.program bundleModule "Tag") [] []
+    [.fn (.decl bundleModule "via") [.named (.program bundleModule "Tag") [] [] [one]] [.lit 3] [one]]
+  Kernel.instanceArgs inv 1 [t.toTyRef 0] == some ([t], [])
+
+private def reported (p : Program) : List (String × Option String) :=
+  (moduleStaged fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule).map fun (_, r) =>
+    (r.rule, r.payload.head?)
+
+-- A function argument that names nothing keeps its one report [FN-3].
+#guard reported (withMain [tag, takes "take" [] (tyN "Tag" [fnW "missing"])]) == [("FN-3", some "condition 1")]
+
+/-- `fn count<const n: ty>() -> result: u8`. -/
+private def counted (ty : TyW) : Program :=
+  withMain [code "one" "1" 10, tag,
+    .decl (fnView "count" { u8Sig with generics := [{ name := "n", kind := "const", ty }] }
+      [retAtom (lit "0" "u8" (cat 73 76)) (cat 72 77)] (cat 70 71))]
+
+-- A const parameter's type is no integer type, with or without a function
+-- argument in it.
+#guard reported (counted (tyP "u8")) == []
+#eval reported (counted (tyN "Tag" [fnW "one"]))
+#eval reported (counted (tyN "Option" [tyP "u8"]))
+
+/-- `fn f<T>(x: &T<Run<u8>>)`. -/
+private def applied (args : List TyW) : Program :=
+  withMain [takes "f" [{ name := "T" }] (tyN "T" args)]
+
+-- A type parameter takes no argument, and a run in the argument leaves
+-- that report as it is.
+#eval reported (applied [tyP "u8"])
+#eval reported (applied [tyN "Run" [tyP "u8"]])
+
 end Kernel.Modules.Fixtures.NominalFunctions

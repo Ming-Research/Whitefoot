@@ -652,7 +652,7 @@ private def asks (p : Program) (m : ModId) (t : Kernel.Ty) (place : Kernel.Value
         | .value u => u == t
         | .reference _ => false
 
-private def plainTy : Kernel.Ty := .named (.program dataMod "Plain") [] []
+private def plainTy : Kernel.Ty := .named (.program dataMod "Plain") [] [] []
 
 /-- The root module's items beside `typingItems` and `make`'s header, which
 returns a `Plain`. `data`'s implementation holds a private type or not. -/

@@ -378,7 +378,7 @@ private def memberNominal (xs : List Argument) :=
 #guard memberNominal (memberArgs arrArg boxArg boxArg) == []
 #guard
   let xs := memberArgs arrArg (.int 8 false) boxArg
-  let qs := nominalPlacementQuestions memberScope (typeParts xs) (constants xs)
+  let qs := nominalPlacementQuestions memberScope (typeParts xs) (constants xs) (fnParts xs)
   let ts := qs.filterMap fun (q, s) =>
     match q.placed with | .value t => some (t, s) | _ => none
   ts == [(Ty.u8, cat 117 145), (Ty.prelude "Slots" [Ty.u8] [.lit 4], cat 155 192),

@@ -589,7 +589,7 @@ private theorem fieldHop : BindingHop fieldPos (here "Left") (.decl bundleModule
 set_option maxRecDepth 4096 in
 private theorem boxRead (d : DeclView) (s : Site)
     (plain : Kernel.groupTarget (scope d) none s (here "Box") = none)
-    (typed : Kernel.elabTy (scope d) none s (tyN "Box") = .ok (.named (.prelude "Box") [] [] [])) :
+    (typed : Kernel.shapeTy (scope d) none s (tyN "Box") = .ok (.named (.prelude "Box") [] [] [])) :
     Expands (scope d) none s [tyN "Box"] [box] :=
   .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] plain rfl typed (.nil ..)
 
@@ -1944,7 +1944,7 @@ private def insertedFunction : Program :=
   [.ty, .const] [.fn, .ty, .const]
 #guard rejectedConstruction insertedFunction (cat 50 62)
 
--- The declared function takes a position even though Ty.named erases it.
+-- The declared function takes a position beside the other arguments.
 private def withFunction (supply : Bool) : Program :=
   let tagged : DeclView :=
     { kind := .struct, name := "Tagged", generic := true, site := cat 12 15,
@@ -2554,7 +2554,7 @@ private def parameterScope := Kernel.NameScope.of fixtureParams l3Fixture (param
 example : ConstApplication parameterScope 0 0 none (cat 20 30) .typeName (here "T") [symbolic] :=
   ⟨_, [], symbolic, [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
 
-example : ∃ t a, Kernel.elabTy parameterScope none (cat 20 30) (tyN "T" [symbolic]) = .ok t ∧
+example : ∃ t a, Kernel.shapeTy parameterScope none (cat 20 30) (tyN "T" [symbolic]) = .ok t ∧
     (∀ id ts cs fs, t ≠ .named id ts cs fs) ∧ typePart a = some t := by
   refine ⟨.param 0, .typeParam 0, rfl, ⟨?_, rfl⟩⟩
   intro id ts cs fs eq

@@ -545,7 +545,8 @@ theorem nominalParams_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules
           have e := heads_onto look nk (gs := d.header.generics) (fun g hg => nd ▸ hg)
           have len := congrArg List.length e
           simp only [List.length_map] at len
-          simpa only [expandParams, List.length_map] using len
+          simp only [Option.map_some, expandParams, List.length_map]
+          exact len
       | _ => rfl
 
 /-! ## Const positions through bindings -/

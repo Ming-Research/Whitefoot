@@ -25,24 +25,27 @@ namespace FixtureRows
 variable {inv : Inventory}
 
 private theorem single {ctx : List Bound} {nc : Nat} {s : String} {t : Ty} {cs : List CArg}
-    (shape : (inv.find? (.prelude s)).map (fun d => (d.tparams.length, d.cparams)) =
-      some (1, cs.length)) (ht : ArgumentType inv ctx nc t) (hc : ∀ a ∈ cs, ConstScoped nc a) :
-    ArgumentType inv ctx nc (.named (.prelude s) [t] cs fas) := by
+    (shape : (inv.find? (.prelude s)).map (fun d => (d.tparams.length, d.cparams, d.fparams)) =
+      some (1, cs.length, 0)) (ht : ArgumentType inv ctx nc t) (hc : ∀ a ∈ cs, ConstScoped nc a) :
+    ArgumentType inv ctx nc (.named (.prelude s) [t] cs []) := by
   obtain ⟨d, hd, e⟩ := Option.map_eq_some_iff.mp shape
-  obtain ⟨one, n⟩ := Prod.mk.inj e
-  exact ArgumentType.named ⟨d, hd, one.symm, .inl n.symm⟩ (by simpa using ht) hc
+  obtain ⟨one, rest⟩ := Prod.mk.inj e
+  obtain ⟨n, none⟩ := Prod.mk.inj rest
+  exact ArgumentType.named ⟨d, hd, one.symm, .inl n.symm, none.symm⟩ (by simpa using ht) hc (by simp)
 
 private theorem runtimeSlots {ctx : List Bound} {nc : Nat} {t : Ty}
     (program : ProgramInventory inv) (ht : ArgumentType inv ctx nc t) :
     ArgumentType inv ctx nc (.named (.prelude "Slots") [t] [] []) := by
-  have shape : (inv.find? (.prelude "Slots")).map (fun d => d.tparams.length) = some 1 := by
+  have shape : (inv.find? (.prelude "Slots")).map (fun d => (d.tparams.length, d.fparams)) =
+      some (1, 0) := by
     obtain ⟨_, eq⟩ := program
     unfold Inventory.find?
     rw [eq]
     rfl
-  obtain ⟨d, hd, one⟩ := Option.map_eq_some_iff.mp shape
+  obtain ⟨d, hd, e⟩ := Option.map_eq_some_iff.mp shape
+  obtain ⟨one, none⟩ := Prod.mk.inj e
   exact ArgumentType.named ⟨d, hd, one.symm, .inr ⟨rfl, Rows.slotsRuntime, Rows.slotsConst,
-    rfl, rfl, rfl, List.mem_cons_self⟩⟩ (by simpa using ht) (by simp)
+    rfl, rfl, rfl, List.mem_cons_self⟩, none.symm⟩ (by simpa using ht) (by simp) (by simp)
 
 private theorem lookupSig {n : String} {sig : Sig} {xs : List (String × Sig)}
     (h : xs.lookup n = some sig) : (n, sig) ∈ xs := by
@@ -327,25 +330,25 @@ example : ¬ validSig (constSig (tyN "Option")) := by
   cases ok
   exact missingOption ht.1
 
--- All four malformed spellings project to the same Ty as Run<unit>.
+-- None of the four malformed spellings reads as a type.
 private abbrev runScope (args : List TyW) :=
   preludeScope fixtureParams l3Fixture "place_back" (runSig args)
 
 private theorem invalidRun (args : List TyW)
-    (read : elabTy (runScope args) none default (tyN "Run" args) = .ok (.run true .unit))
-    (missing : elabTy (runScope args) none default
-      (referentBody (runScope args) none default (tyN "Run" args)) ≠ .ok .unit) :
+    (unread : elabTy (runScope args) none default (tyN "Run" args) = .error none) :
     ¬ validSig (runSig args) := by
   intro h
-  obtain ⟨t, ok, _, form, _⟩ := h.1 { name := "xs", kind := "&", ty := tyN "Run" args } List.mem_cons_self
-  have eq := Except.ok.inj (read.symm.trans ok)
-  subst t
-  exact missing form.2
+  obtain ⟨t, ok, _⟩ := h.1 { name := "xs", kind := "&", ty := tyN "Run" args } List.mem_cons_self
+  cases unread.symm.trans ok
 
-example : ¬ validSig (runSig []) := invalidRun _ rfl (by intro h; cases h)
-example : ¬ validSig (runSig [[.const { left := .num 1 }]]) := invalidRun _ rfl (by intro h; cases h)
-example : ¬ validSig (runSig [[.fnArg (here "f") 0]]) := invalidRun _ rfl (by intro h; cases h)
-example : ¬ validSig (runSig [tyP "unit", tyP "u64"]) := invalidRun _ rfl (by intro h; cases h)
+set_option maxRecDepth 4096 in
+example : ¬ validSig (runSig []) := invalidRun _ rfl
+set_option maxRecDepth 4096 in
+example : ¬ validSig (runSig [[.const { left := .num 1 }]]) := invalidRun _ rfl
+set_option maxRecDepth 4096 in
+example : ¬ validSig (runSig [[.fnArg (here "f") 0]]) := invalidRun _ rfl
+set_option maxRecDepth 4096 in
+example : ¬ validSig (runSig [tyP "unit", tyP "u64"]) := invalidRun _ rfl
 
 example : validSig (runSig [tyP "unit"]) := by
   constructor
@@ -358,11 +361,10 @@ example : validSig (runSig [tyP "unit"]) := by
 set_option maxRecDepth 4096 in
 example : ¬ validSig (runSig [tyN "Run" [tyP "unit"]]) := by
   intro h
-  obtain ⟨t, ok, ordinary, _⟩ := h.1
+  obtain ⟨t, ok, _⟩ := h.1
     { name := "xs", kind := "&", ty := tyN "Run" [tyN "Run" [tyP "unit"]] } List.mem_cons_self
-  change (Except.ok (.run true (.run true .unit)) : Except (Option Rejection) Ty) = .ok t at ok
+  change (Except.error none : Except (Option Rejection) Ty) = .ok t at ok
   cases ok
-  cases ordinary
 
 -- A failing lookup must rule out the interface even when paramMT would
 -- recover with unit. Exercise the same obligation for reference results.

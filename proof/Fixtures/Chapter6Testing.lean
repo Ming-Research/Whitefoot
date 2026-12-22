@@ -2651,8 +2651,8 @@ private def arrayArgs (xs : List Kernel.L3.Argument) : List Kernel.L3.Argument :
     Kernel.L3.closedArgs xs && Kernel.L3.closedArgs ys
 #guard !Kernel.L3.sameKinds (arrayArgs [.unit, .constant (.lit 1)]) (arrayArgs [.constant (.lit 1), .unit])
 
--- Follow a callback through a second nominal, skipping any function
--- positions inside the nominal. Different declarations and the two
+-- Follow a callback through a second nominal. A function position inside
+-- the nominal is compared as the others are [FN-2]. Different declarations and the two
 -- capacity forms can already be distinguished by the type projection.
 open Kernel.L3 in
 #guard
@@ -2662,11 +2662,11 @@ open Kernel.L3 in
   !sameKinds [outer left] [outer right] &&
     sameKinds [left] (arrayArgs [.unit]) &&
     sameKinds [left] [.nominal (.program rootMod "S") [.constant (.lit 1), .unit]] &&
-    sameKinds [.nominal (.program rootMod "S") [.unit, .function (fnOf "f") []]]
+    !sameKinds [.nominal (.program rootMod "S") [.unit, .function (fnOf "f") []]]
       [.nominal (.program rootMod "S") [.function (fnOf "g") [.unit], .unit]]
 
--- The two written lengths differ. After nominal function erasure
--- the two retained positions still need FN-2's order comparison.
+-- A nominal's function argument is part of the key [FN-2], so lists of
+-- two lengths have two keys and need no comparison of their kinds.
 open Kernel.L3 in
 #guard
   let wrap := fun xs => [fnArgument "g" [.nominal (.program rootMod "S") xs]]
@@ -2674,7 +2674,7 @@ open Kernel.L3 in
   let ys := wrap [.constant (.lit 0), .unit]
   let zs := wrap [.unit, .constant (.lit 0)]
   let key := fun args => encoding.pack ⟨fnOf "f", args⟩
-  key xs == key ys && key xs == key zs && sameKinds xs zs && !sameKinds xs ys
+  key xs != key ys && key xs != key zs && sameKinds xs zs && sameKinds xs ys && !sameKinds ys zs
 
 -- The expansion law quantifies over arbitrary scopes, including one
 -- reading a different interface record from the module's inventory.
