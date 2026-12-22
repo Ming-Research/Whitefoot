@@ -21,7 +21,9 @@ The derivation runs to completion, and only the problem's size is bounded: more 
 - rejected: an agent proposed ceilings on the branches a derivation opens and the inequalities one elimination holds; the owner rejected it, because both count work that depends on the split and elimination order, so two checkers could accept differently.
 
 ### decision tighten-literals-then-rational
-The theory tightens each inequality a literal forms over the integers, and then asks only for a rational solution.
+The theory tightens each inequality a literal forms over the integers, a bound whose end a `!=` excludes included, and then asks only for a rational solution.
+- replaced: tightening an inequality only by the common divisor of its coefficients was on main; the overseer changed it for the owner, because the natural form of growing a full container was refused and a writer had to know to write `< 1` for `== 0`.
+- rejected: an agent proposed treating only the ends of a type's range as strict where a `!=` excludes them; the overseer rejected it for the owner, because it is a special case and still gives no strict bound from `x >= 4` and `x != 4`.
 - rejected: an agent proposed tightening at every elimination step; the owner rejected it, because elimination that also tightens what it derives refutes some sets in one order and not another, an order the specification does not state.
 
 ### decision integer-equality-solving

@@ -21,9 +21,9 @@ active `spec/kernel-spec.md` (RANGE-3's ceilings at 4825).
 ## 1. What this item's ledger file holds
 
 The owner assigned each case to the family of its first cited rule (questions
-`case-ownership`, option 1). 227 cases of `tests/conformance/manifest.jsonl`
-cite a RANGE rule first (RANGE-1 120, RANGE-2 79, RANGE-3 18,
-RANGE-4 5, RANGE-5 5): 128 reject, 79 accept and 20 run
+`case-ownership`, option 1). 228 cases of `tests/conformance/manifest.jsonl`
+cite a RANGE rule first (RANGE-1 120, RANGE-2 80, RANGE-3 18,
+RANGE-4 5, RANGE-5 5): 129 reject, 79 accept and 20 run
 cases. 373 cases cite a RANGE rule somewhere; the other 146 have
 another family's rule first and are handed off in section 8. None of the 227
 cites a SNAP or HOLD rule (0 found by a script over the manifest).
@@ -36,8 +36,11 @@ the case's reject rule is not among its mapped rules. The other 24 map
 without ambiguity and keep their verdict, so `spec/next/README.md` gives them
 no entry (section 1.1).
 
-The 227 cases divide into four sets, which total 228: one id,
-`range5-neg-nested-access-outer-element`, is in two. Its ledger entry holds the
+The 228 cases divide into four sets, which total 230: two ids are in two. The ledger
+entry of `range2-neg-free-empty-requirement` holds the rejection the draft
+compiler reaches, [REL-6], and its ready line (section 5, group G) the case's
+own [OP-14], until item 1682 settles which rule the target cites. The ledger
+entry of `range5-neg-nested-access-outer-element` holds the
 rejection the draft compiler reaches, since the draft front end still judges
 `apart` by the active rules, and its ready line (section 5, group F) holds the
 acceptance the redesigned rules give; the ledger holds only targets the draft
@@ -47,14 +50,16 @@ and then replaces the entry. Every other id is in exactly one set:
 
 | Set | Cases | Where |
 | --- | --- | --- |
-| entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 128 | the ledger |
-| ready line in section 5, a target the draft compiler does not reach | 75 | this record |
+| entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 187 | the ledger |
+| ready line in section 5, a target the draft compiler does not reach | 17 | this record |
 | pending line in section 6, no target yet | 1 | this record |
-| not owed, unchanged | 24 | neither |
+| not owed, unchanged | 25 | neither |
 
-`t2.jsonl` also holds 8 new cases whose verdict the draft compiler
-reaches, and section 5 holds 8 new cases whose verdict it does not:
-136 entries in the file and 83 ready lines in all. A
+`t2.jsonl` also holds 52 new cases whose verdict the draft compiler
+reaches, and section 5 holds 2 new cases whose verdict it does not:
+239 entries in the file and 19 ready lines in all. Item 1664, which let the new
+checker decide a function with range clauses, moved 65 ready lines into the
+file. A
 one-off script over the manifest, `t2.jsonl` and this record (not kept) checked
 the partition before group F was added: an id was in at most one of the three
 places, and the 227 family ids were all in exactly one set.
@@ -69,15 +74,15 @@ item, as item 485 applied it) puts a target that today's compiler does not
 reach, which the test would fail, in section 5 as a ready line and not in the
 file. Fast run 47822921655 (the ledger test on commit
 `e3ed6e22ac79bee665d94ceca25cb84d11f15c41`, which held every candidate) reported
-99 of 1374 entries failing, among them the 81 ready lines of section 5; the 18
+99 of 1374 entries failing, among them the 81 ready lines section 5 then held; the 18
 others were calibration entries of the atom ceiling that are not in the file
 (section 4).
 
 ### 1.1 The not owed cases
 
-`range2-pos-fill-contents`, `range3-pos-second-round-instance`, `range5-pos-unaccessed-reference-argument`, `range2-pos-fill-segments`, `range2-pos-place-back-value`, `range2-pos-take-back-prefix`, `range2-pos-match-deref-scalar-read`, `range2-pos-match-deref-struct-read`, `range2-pos-match-borrow-scalar-read`, `range2-pos-match-borrow-struct-read`, `range2-pos-match-deref-field-read`, `range3-pos-reads-apart-at-two-positions`, `range3-pos-sibling-field-write-keeps-fact`, `continue-pos-range-edge`, `range2-pos-unexposed-binding-survives-atomic`, `range2-neg-joined-value-bypassed-join-index`, `range2-neg-replaced-binding-written-through-reference-index`, `range2-pos-replaced-binding-written-through-reference`, `range2-pos-joined-reference-write-keeps-unrelated-facts`, `range2-pos-joined-reference-call-keeps-unrelated-facts`, `range2-neg-joined-reference-index-past-one-member`, `range2-neg-joined-reference-index-write-past-one-member`, `range2-pos-joined-reference-index-inside-every-member`, `range2-pos-joined-value-bypassed-join-in-range`.
+`range2-pos-fill-contents`, `range3-pos-second-round-instance`, `range5-pos-unaccessed-reference-argument`, `range2-pos-fill-segments`, `range2-pos-place-back-value`, `range2-pos-take-back-prefix`, `range2-pos-match-deref-scalar-read`, `range2-pos-match-deref-struct-read`, `range2-pos-match-borrow-scalar-read`, `range2-pos-match-borrow-struct-read`, `range2-pos-match-deref-field-read`, `range3-pos-reads-apart-at-two-positions`, `range3-pos-sibling-field-write-keeps-fact`, `continue-pos-range-edge`, `range2-pos-unexposed-binding-survives-atomic`, `range2-neg-joined-value-bypassed-join-index`, `range2-neg-replaced-binding-written-through-reference-index`, `range2-pos-replaced-binding-written-through-reference`, `range2-pos-joined-reference-write-keeps-unrelated-facts`, `range2-pos-joined-reference-call-keeps-unrelated-facts`, `range2-neg-joined-reference-index-past-one-member`, `range2-neg-joined-reference-index-write-past-one-member`, `range2-pos-joined-reference-index-inside-every-member`, `range2-pos-joined-value-bypassed-join-in-range`, `range2-neg-many-times-replaced-field-written`.
 
-All 24 are accept or run cases whose cited ids each have one
+All 25 are accept or run cases whose cited ids each have one
 destination (RANGE-2 retires and sends nothing, RANGE-3 goes to [DER-1],
 RANGE-5 to [PAR-3]), or reject cases at [OP-4], which the map keeps. Their
 verdicts stay. The accept and run cases among them are in the redundancy list of section 3.
@@ -122,10 +127,11 @@ case, in three steps.
 The draft compiler is the active compiler with the draft's destination map, so
 it cites the old ids. A target is therefore reached only where the map sends
 the old id to it: RANGE-1 reaches [REL-5] but not [REL-6], and RANGE-3 reaches
-only [DER-1], a rule that rejects nothing. The 58 rejects at [REL-6] that cite
-RANGE-3 today, the 6 at [REL-5] (five cite MSR-3, one RANGE-3), and the verdict
-changes are in section 5 for this reason, not because their target is uncertain. The
-reached outcomes of fast run 47822921655 for the ready lines of section 5:
+only [DER-1], a rule that rejects nothing. While the active checker judged every
+range clause, the rejects at [REL-6] that cite RANGE-3 there, the 6 at [REL-5] (five
+cite MSR-3, one RANGE-3) and the verdict changes were in section 5 for this reason,
+not because their target is uncertain. The reached outcomes of fast run 47822921655
+for the ready lines section 5 then held:
 
 | Target | Reached by the draft compiler | Lines |
 | --- | --- | --- |
@@ -227,8 +233,8 @@ over a ceiling. The target of each ceiling case is counted from [DER-2]'s and
 compiler, which counts the same ceilings under the active text (RANGE-3,
 `spec/kernel-spec.md` line 4825), is not the source of any target. It served
 only to see that a case lies near its ceiling, and its rejects cite RANGE-3,
-which the draft maps to [DER-1], so every reject of a ceiling is a ready line
-of section 5.
+which the draft maps to [DER-1]. The new checker reaches each of them at
+[REL-6].
 
 **The atoms pair.** `rel6-pos-atoms-within-the-ceiling` and
 `rel6-neg-atoms-past-the-ceiling` are one program at array lengths 300 and 4097:
@@ -270,10 +276,10 @@ RANGE-3; the reject side rests on the bounds above. The grids are not kept.
 
 | Pair | Accept | Reject | Where |
 | --- | --- | --- | --- |
-| 4096 atoms of one problem | `rel6-pos-atoms-within-the-ceiling` (an array of 300 elements, at most 3700 atoms under the widest reading) | `rel6-neg-atoms-past-the-ceiling` (4097 elements, at least 4097 under the narrowest) | accept in the ledger, reject in group D |
-| 4096 atoms, an aggregate equality over a range of 10^9 elements | `range3-pos-vacuous-aggregate-expansion` (the empty range forms no instance, though the array has 4097 elements; not owed) | `range3-neg-aggregate-atom-ceiling` (at least 10^9 atoms under every reading) | group D |
-| 256 instances of one fact | `rel6-pos-instances-at-the-ceiling` (255 guarded reads of `cells^[j]` for j = 0 to 254 and the owed binder: 256 values) | `rel6-neg-instances-past-the-ceiling` (256 guarded reads and the owed binder: 257) | accept in the ledger, reject in group D |
-| 256 instances over two rounds | `rel6-pos-instances-of-two-rounds-at-the-ceiling` (127 guarded reads and the owed binder: 128 tuples of `known` in the first round, as many more in the second through `cells^[next^[k]]`: 256) | `rel6-neg-instances-of-two-rounds-past-the-ceiling` (128 guarded reads: 129 and 129, 258) | accept in the ledger, reject in group D |
+| 4096 atoms of one problem | `rel6-pos-atoms-within-the-ceiling` (an array of 300 elements, at most 3700 atoms under the widest reading) | `rel6-neg-atoms-past-the-ceiling` (4097 elements, at least 4097 under the narrowest) | both in the ledger |
+| 4096 atoms, an aggregate equality over a range of 10^9 elements | `range3-pos-vacuous-aggregate-expansion` (the empty range forms no instance, though the array has 4097 elements; not owed) | `range3-neg-aggregate-atom-ceiling` (at least 10^9 atoms under every reading) | in the ledger |
+| 256 instances of one fact | `rel6-pos-instances-at-the-ceiling` (255 guarded reads of `cells^[j]` for j = 0 to 254 and the owed binder: 256 values) | `rel6-neg-instances-past-the-ceiling` (256 guarded reads and the owed binder: 257) | both in the ledger |
+| 256 instances over two rounds | `rel6-pos-instances-of-two-rounds-at-the-ceiling` (127 guarded reads and the owed binder: 128 tuples of `known` in the first round, as many more in the second through `cells^[next^[k]]`: 256) | `rel6-neg-instances-of-two-rounds-past-the-ceiling` (128 guarded reads: 129 and 129, 258) | both in the ledger |
 
 ## 5. Ledger lines the draft compiler does not reach
 
@@ -283,16 +289,19 @@ column of the table below merges, and the case moves with it: the new cases'
 sources are already in `tests/conformance/next/cases/`. The ledger test is not
 changed. Ground of every line: the line's `why`.
 
-| Group | Lines | Block that moves them | What the block does |
-| --- | --- | --- | --- |
-| A, reject at [REL-6] | 58 | C5 (the place table's owed instances), on C3's derivation | cites [REL-6] for an owed instance that the derivation does not derive, in place of RANGE-3 |
-| B, reject at [REL-5] | 6 | C5 (formation: condition 2's entry former and condition 7's selected exit) | cites [REL-5] in place of MSR-3 or RANGE-3 |
-| C, verdict changes | 9 | C5 for the shapes (signature, consumed parameter, Bool `!=`, payload referent), C3 for the derivation, C2 for the facts that a write no longer removes | admits what the old rules refused |
-| D, over a ceiling | 4 | C3 (the ceilings of [DER-2]) with C12 (the disposition over a ceiling) | rejects at [REL-6] naming the ceiling |
-| E, new cases | 5 | C5 for #213's exact folding of constant expressions and #148's guard read, C3 for #218's constant factor | |
-| F, a certificate the new rules hold | 1 | the wiring of C9 (the overlap permission) into the draft front end | judges [PAR-3]'s obligation over complete paths [OWN-7]; its ledger entry is replaced, not added |
+The new checker judges range clauses since item 1664. What is left waits as
+follows; each line's verdict and cause are those of run 51162630894.
 
-### Group A: reject at [REL-6] (58)
+| Group | Lines | Stopped by | Waits for |
+| --- | --- | --- | --- |
+| A, reject at [REL-6] | 4 | `range2-neg-call-formal-row-not-narrowed` and the two `range3-neg-unrelated-formal-*`: a function formal's contract keeps the active verdict. `range2-neg-call-writes-element-length`: the domain of the requirement's own read `rows^[0].len` is not answered | the switch (item 480) for the formals; item 1669 for the read's domain |
+| B, reject at [REL-5] | 5 | the active formation refuses the entry former at [MSR-3] | the switch |
+| C, verdict changes | 6 | the active formation refuses five at RANGE-1, and the active operation rule refuses `range2-neg-ordinary-variable-product` at [OP-17] | the switch |
+| E, new cases | 2 | the active formation refuses the guard's field read at RANGE-1 | the switch |
+| F, a certificate the new rules hold | 1 | the active front end judges `apart` | the wiring of C9 (the overlap permission) into the draft front end; its ledger entry is replaced, not added |
+| G, the rule of an operation's requirement | 1 | the new checker rejects the requirement of `free_empty` at [REL-6] | item 1682; its ledger entry is replaced or this line deleted |
+
+### Group A: reject at [REL-6] (4)
 
 ```jsonl
 {"id": "range2-neg-call-formal-row-not-narrowed", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "DER-1", "EFF-2", "EFF-5", "FN-4", "FN-5", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-6. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv); RANGE-2 retires: no function takes part or not; RANGE-3 -> DER-1; EFF-2 splits among EFF-2, GRAM-13 and SCOPE-3."}
@@ -301,7 +310,7 @@ changed. Ground of every line: the line's `why`.
 {"id": "range3-neg-unrelated-formal-range-write", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-2", "DER-1", "EFF-2", "FN-4", "FN-5", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-6. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv); RANGE-2 retires: no function takes part or not; RANGE-3 -> DER-1; EFF-2 splits among EFF-2, GRAM-13 and SCOPE-3."}
 ```
 
-### Group B: reject at [REL-5] (6)
+### Group B: reject at [REL-5] (5)
 
 ```jsonl
 {"id": "range1-neg-entry-loop-invariant", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-1", "REL-3", "REL-4", "MSR-3", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-5. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv)."}
@@ -311,7 +320,7 @@ changed. Ground of every line: the line's `why`.
 {"id": "range1-neg-entry-requirement-written-parameter", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-1", "REL-3", "MSR-3", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-5. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv)."}
 ```
 
-### Group C: verdict changes (9)
+### Group C: verdict changes (6)
 
 ```jsonl
 {"id": "range1-neg-equality-bool-disequality", "target": {"kind": "accept"}, "rules": ["REL-1", "REL-3"], "class": "relation-shape-widened", "why": "`!=` between two values of an equality type that are not integers is the negation of REL-1's value equality, so it is admitted in every place; the old range relation admitted noninteger equality types only with `==`. Conclusion section 6: a reject-to-accept change, a relation shape the old rules refused."}
@@ -322,12 +331,7 @@ changed. Ground of every line: the line's `why`.
 {"id": "range2-neg-ordinary-variable-product", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-3", "DER-1"], "class": "derivation-stronger", "why": "The fact xs^[k] == 2 is instanced at the read xs^[0] (DER-1 step 1), so x == 2 and y == 2, and the `*` row's domain is derived when the four products of the operands' intervals [OP-18] lie in the type's range [OP-17], with no 'range term' shape to meet. Conclusion section 6: a reject-to-accept change, the one derivation proves what the old steps did not."}
 ```
 
-### Group D: over a ceiling (4)
-
-```jsonl
-```
-
-### Group E: new cases (5)
+### Group E: new cases (2)
 
 ```jsonl
 {"id": "rel6-neg-guard-reads-a-struct-field-digit-zero", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-6"], "class": "new-case", "why": "The control of rel6-pos-guard-reads-a-struct-field: the same postcondition, the body stores the digit 0, so the conclusion fails wherever the guard holds, the instance is not derived at the exit and REL-6 rejects."}
@@ -342,6 +346,17 @@ replaces it.
 
 ```jsonl
 {"id": "range5-neg-nested-access-outer-element", "target": {"kind": "accept"}, "rules": ["PAR-3", "OWN-7", "REL-1", "REL-3", "REL-2"], "class": "derivation-stronger", "why": "Two iterations write rows^[0].entries[i] and rows^[0].entries[j]: complete paths that differ in their last subscript [OWN-7], so the places are disjoint wherever i != j, and the one derivation proves PAR-3's obligation with no step, so the certificate holds. The active rule records only the outermost element, rows^[0], which both iterations reach, and rejects. Conclusion section 6: a reject-to-accept change, the one derivation proves what the old steps did not."}
+```
+
+### Group G: the rule of an operation's requirement (1)
+
+The case's ledger entry holds the reached [REL-6] and an obligation pair. The
+requirement `window.len == 0_u64` is a relation the call owes [REL-3], which
+rejects at [REL-6], and it is the row's domain as well [OP-14, OP-17]. Item
+1682 decides the target; the line below is the one the case had.
+
+```jsonl
+{"id": "range2-neg-free-empty-requirement", "target": {"kind": "reject", "rule": "OP-14"}, "rules": ["PRE-1", "REL-6", "OP-14"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at OP-14. Rule map: RANGE-2 retires: no function takes part or not; FN-8 splits among REL-6, REL-5, REL-1, REL-3 and others."}
 ```
 
 ## 6. Pending lines (no target yet)
@@ -383,7 +398,7 @@ renumbering (OP-2 to [OP-17]).
 | `range2-neg-rejoined-reference-written-struct` | reject OP-2 | reject OP-17 | ledger | [STATE-3], [STATE-4]: a write through a reference whose value is several paths gives each target root a new version under the condition that selects that target [STATE-3], and a join passes the version of the input taken [STATE-4] |
 | `range2-neg-joined-reference-match-payload-written` | reject OP-2 | reject OP-17 | ledger | [STATE-3], [STATE-4]: a write through a reference whose value is several paths gives each target root a new version under the condition that selects that target [STATE-3], and a join passes the version of the input taken [STATE-4] |
 | `range2-neg-joined-reference-call-writes-struct` | reject OP-2 | reject OP-17 | ledger | [STATE-3], [STATE-4]: a write through a reference whose value is several paths gives each target root a new version under the condition that selects that target [STATE-3], and a join passes the version of the input taken [STATE-4] |
-| `range2-neg-joined-element-reference-written-field` | reject RANGE-3 | reject REL-6 | ready line (group A) | [STATE-3], [STATE-4]: a write through a reference whose value is several paths gives each target root a new version under the condition that selects that target [STATE-3], and a join passes the version of the input taken [STATE-4] |
+| `range2-neg-joined-element-reference-written-field` | reject RANGE-3 | reject REL-6 | in the ledger | [STATE-3], [STATE-4]: a write through a reference whose value is several paths gives each target root a new version under the condition that selects that target [STATE-3], and a join passes the version of the input taken [STATE-4] |
 | `range2-neg-joined-reference-index-past-one-member` | reject OP-4 | reject OP-4 (unchanged, not owed) | not owed (unchanged) | [STATE-3], [STATE-4]: a write through a reference whose value is several paths gives each target root a new version under the condition that selects that target [STATE-3], and a join passes the version of the input taken [STATE-4] |
 | `range2-neg-joined-reference-index-write-past-one-member` | reject OP-4 | reject OP-4 (unchanged, not owed) | not owed (unchanged) | [STATE-3], [STATE-4]: a write through a reference whose value is several paths gives each target root a new version under the condition that selects that target [STATE-3], and a join passes the version of the input taken [STATE-4] |
 
@@ -607,16 +622,15 @@ written, because its source is a relation of that shape, not a RANGE case.
 the draft's rules, each function whose records it answers. It does not reach the line of the row of C2 state and C4
 fact sources: on commit c055500a0 (fast run 48028590890) the draft's rules reject `range2-neg-exposed-binding-atomic`
 at [RANGE-3], `xs^[k] < 4_u64` missing at the return, the active verdict a function with a range clause keeps; the
-line waits for C6, which forms the instances of a range fact.
+line waited for the new checker to judge range clauses, and item 1664 moved it into the ledger.
 
 | Block | Owes |
 | --- | --- |
-| C2 state, C4 fact sources | the ledger lines of group C that depend on the facts a write no longer removes (`range2-neg-exposed-binding-atomic`); each case of section 7 still rejects, with the compiler's own diagnostic naming [OP-17] or [OP-4] |
-| C3 derivation | the lines of groups A and D that need a derivation to reach the same verdict; `range2-neg-ordinary-*`, and #213's exact arithmetic (`rel2-pos-term-product-beyond-i128`, `rel2-neg-term-product-beyond-i128`; today's compiler saturates the bound to 2^63-1 and accepts the second); the ceilings of [DER-2] at both bounds of each pair of section 4 |
-| C5 relation language | groups A, B, C and E: the cited rule, the shapes, the formation conditions of [REL-5], #148's guard read and #218's constant factor |
+| C2 state, C4 fact sources | each case of section 7 still rejects, with the compiler's own diagnostic naming [OP-17] or [OP-4] |
+| C3 derivation | `range2-neg-ordinary-*`, and #213's exact arithmetic (`rel2-pos-term-product-beyond-i128`, `rel2-neg-term-product-beyond-i128`; today's compiler saturates the bound to 2^63-1 and accepts the second); the ceilings of [DER-2] at both bounds of each pair of section 4 |
+| C5 relation language | groups B, C and E: the cited rule, the shapes, the formation conditions of [REL-5], #148's guard read and #218's constant factor |
 | C6 certificates, C7 invariants | `range4-neg-own-loop-invariant` (section 6), [PRF-2]'s lookups over the cases of `range4-*` |
 | C8 redundancy | a run over the 42 and 3 cases of section 3; any decided condition or certificate there is an accept to reject with class `now-redundant` and a pair that keeps the accept |
-| C12 diagnostics | the disposition 'over a ceiling' of group D |
 
 ## 10. What this record does not settle
 

@@ -118,7 +118,12 @@ The tallies of sections 2 and 3 predate the move (`FAMILY-VERDICTS.md`). #842 al
 reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cases below and the redesigned target of
 `fn9-neg-enum-generic-nondata-instance` wait here, each row saying for what.
 
-### 4.1 Cases of the manifest (40)
+#1664 let the new checker decide functions with range clauses. Four lines then reached their targets and moved into
+`t3.jsonl`, their rows deleted below: `inv1-neg-false-target-with-range-fact`,
+`inv1-neg-header-invariant-moving-index-write`, `range3-neg-written-err-propagated-route` and
+`type11-pos-measure-read-sealed`.
+
+### 4.1 Cases of the manifest (37)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -145,10 +150,8 @@ reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cas
 | `inv1-neg-a-subscript-inside-an-invariant-owes-its-bound` | `renumbered` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `inv1-neg-an-affine-factor-is-not-a-measure-former` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-box-content-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `inv1-neg-false-target-with-range-fact` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `inv1-neg-forward-proof-name` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-before-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-head-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `inv1-neg-header-invariant-moving-index-write` | `renumbered` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `inv1-neg-header-name-after-loop` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-len-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `prf1-neg-explicit-factor-one` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
@@ -161,9 +164,8 @@ reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cas
 | `prf1-pos-scaled-certificate-after-exhaustion` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-after-exhaustion` | C8 redundancy (the basis of C3) |
 | `prf1-pos-three-weighted-premises` | `now-redundant` | removed, replaced by `prf1-pos-three-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
-| `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (98)
+### 4.2 New cases (97)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -257,7 +259,6 @@ reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cas
 | `type11-pos-joined-reference-store-restores` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-joined-reference-swap-write-restored` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-loop-reference-restored` | `new-case` | run 3 | C7 invariants (INV-2) with C3 |
-| `type11-pos-measure-read-sealed` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-option-payload-field` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-reference-two-targets-restored` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-release-broken` | `new-case` | accept | C7 invariants (INV-2) with C3 |
