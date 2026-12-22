@@ -1,7 +1,7 @@
 import Whitefoot.TypeProof.InputGroups
 import Whitefoot.TypeProof.ArgumentResolution
 
-/-! # The types an argument expansion gives (#1560)
+/-! # What an argument expansion's elements satisfy (#1560, #1660)
 
 An expanded written list holds the types its items elaborate to, the
 forwarded binders of an introduction and the application types of the
@@ -9,7 +9,13 @@ bindings it names. A binding that a covered group use of a retained
 declaration names is read in a retained scope, whose application types
 are known. Its entries add no type of their own beyond the member
 positions of other such bindings. The memo keeps each published
-expansion of a binding read in a retained scope known. -/
+expansion of a binding read in a retained scope known.
+
+The induction over the expansion functions is stated once, for a predicate
+`K` on argument lists that holds of a list when it holds of each element and
+of the elements an expansion makes (`Carried`). Known types are one instance
+(`known_carried`), and references to functions of retained records another
+(`fns_carried` in `InputArgumentRefine`). -/
 
 namespace Kernel.L3.ModuleInput
 
@@ -59,6 +65,9 @@ theorem XKnown.nil : XKnown key [] := XKnown.untyped fun _ h => nomatch h
 theorem XKnown.cons {x : XArg} {xs : List XArg} (hx : ∀ t, x = .ty t → Known key t)
     (h : XKnown key xs) : XKnown key (x :: xs) :=
   XKnown.intro fun t ht => (List.mem_cons.mp ht).elim (fun e => hx t e.symm) h.of_mem
+
+theorem XKnown.single {t : Ty} (h : Known key t) : XKnown key [.ty t] :=
+  XKnown.cons (fun _ e => by cases e; exact h) XKnown.nil
 
 theorem forwarded_known {sc : NameScope} {gi : Nat} {g : Modules.Generic} :
     XKnown key (forwardedArgs sc gi g) := by
@@ -150,34 +159,52 @@ theorem option_map_some {α β : Type} {f : α → β} {x : Option α} {y : β} 
   | none => cases h
   | some a => exact ⟨a, rfl, Option.some.inj h⟩
 
+/-- `K` holds of every published expansion of a binding read in a retained
+scope. -/
+def MemoHolds (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (K : List XArg → Prop) (memo : BindingMemo) : Prop :=
+  ∀ r b xs, (BindingKey.mk r b, some xs) ∈ memo → GoodKey pr l3 p m r b → K xs
+
+/-- A computation keeps `MemoHolds` and gives a result satisfying `R`. -/
+def KeepsAll (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (K : List XArg → Prop) {α : Type} (x : StateM BindingMemo α) (R : α → Prop) : Prop :=
+  ∀ memo, MemoHolds pr l3 p m K memo → MemoHolds pr l3 p m K (x.run memo).2 ∧ R (x.run memo).1
+
 /-- Every published expansion of a binding read in a retained scope is known. -/
-def MemoKnown (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+abbrev MemoKnown (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (memo : BindingMemo) : Prop :=
-  ∀ r b xs, (BindingKey.mk r b, some xs) ∈ memo → GoodKey pr l3 p m r b → XKnown (key p m) xs
+  MemoHolds pr l3 p m (XKnown (key p m)) memo
 
 /-- A computation keeps the memo known and gives a result satisfying `R`. -/
-def Keeps (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) {α : Type}
+abbrev Keeps (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) {α : Type}
     (x : StateM BindingMemo α) (R : α → Prop) : Prop :=
-  ∀ memo, MemoKnown pr l3 p m memo → MemoKnown pr l3 p m (x.run memo).2 ∧ R (x.run memo).1
+  KeepsAll pr l3 p m (XKnown (key p m)) x R
 
-theorem keeps_pure {α : Type} {a : α} {R : α → Prop} (h : R a) : Keeps pr l3 p m (pure a) R :=
+variable {K : List XArg → Prop}
+
+theorem keeps_pure {α : Type} {a : α} {R : α → Prop} (h : R a) : KeepsAll pr l3 p m K (pure a) R :=
   fun _ hm => ⟨hm, h⟩
 
 theorem keeps_bind {α β : Type} {x : StateM BindingMemo α} {f : α → StateM BindingMemo β}
-    {S : α → Prop} {R : β → Prop} (hx : Keeps pr l3 p m x S) (hf : ∀ a, S a → Keeps pr l3 p m (f a) R) :
-    Keeps pr l3 p m (x >>= f) R := by
+    {S : α → Prop} {R : β → Prop} (hx : KeepsAll pr l3 p m K x S)
+    (hf : ∀ a, S a → KeepsAll pr l3 p m K (f a) R) :
+    KeepsAll pr l3 p m K (x >>= f) R := by
   intro memo hm
   have h1 := hx memo hm
   exact hf _ h1.2 _ h1.1
 
-theorem keeps_weaken {α : Type} {x : StateM BindingMemo α} {S R : α → Prop} (hx : Keeps pr l3 p m x S)
-    (h : ∀ a, S a → R a) : Keeps pr l3 p m x R := fun memo hm =>
+theorem keeps_weaken {α : Type} {x : StateM BindingMemo α} {S R : α → Prop}
+    (hx : KeepsAll pr l3 p m K x S) (h : ∀ a, S a → R a) : KeepsAll pr l3 p m K x R := fun memo hm =>
   let h1 := hx memo hm
   ⟨h1.1, h _ h1.2⟩
 
+theorem keeps_get :
+    KeepsAll pr l3 p m K (get : StateM BindingMemo BindingMemo) (MemoHolds pr l3 p m K) :=
+  fun _ h => ⟨h, h⟩
+
 theorem keeps_mapM {β γ : Type} {f : β → StateM BindingMemo γ} {R : β → γ → Prop} :
-    ∀ ts : List β, (∀ t ∈ ts, Keeps pr l3 p m (f t) (R t)) →
-      Keeps pr l3 p m (ts.mapM f) (fun rs => ∀ r ∈ rs, ∃ t ∈ ts, R t r)
+    ∀ ts : List β, (∀ t ∈ ts, KeepsAll pr l3 p m K (f t) (R t)) →
+      KeepsAll pr l3 p m K (ts.mapM f) (fun rs => ∀ r ∈ rs, ∃ t ∈ ts, R t r)
   | [], _ => by
     rw [List.mapM_nil]
     exact keeps_pure fun _ hr => nomatch hr
@@ -205,15 +232,16 @@ theorem lookup_eq_mem {k : BindingKey} {v : Option (List XArg)} :
       exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (lookup_eq_mem h)
 
-/-- What a binding's expansion gives: a known list when it is read in a
+/-- What a binding's expansion gives: a list `K` holds of when it is read in a
 retained scope. -/
-def BindsOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (r : DeclRef)
+def BindsOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (K : List XArg → Prop) (r : DeclRef)
     (b : DeclView) (res : Option (List XArg)) : Prop :=
-  GoodKey pr l3 p m r b → ∀ xs, res = some xs → XKnown (key p m) xs
+  GoodKey pr l3 p m r b → ∀ xs, res = some xs → K xs
 
 theorem keeps_read {r : DeclRef} {b : DeclView} {read : Unit → StateM BindingMemo (Option (List XArg))}
-    (h : Keeps pr l3 p m (read ()) (BindsOK pr l3 p m r b)) :
-    Keeps pr l3 p m (readBinding ⟨r, b⟩ read) (BindsOK pr l3 p m r b) := by
+    (h : KeepsAll pr l3 p m K (read ()) (BindsOK pr l3 p m K r b)) :
+    KeepsAll pr l3 p m K (readBinding ⟨r, b⟩ read) (BindsOK pr l3 p m K r b) := by
   intro memo hm
   have start : (get : StateM BindingMemo BindingMemo).run memo = (memo, memo) := rfl
   cases hl : memo.lookup ⟨r, b⟩ with
@@ -234,7 +262,7 @@ theorem keeps_read {r : DeclRef} {b : DeclView} {read : Unit → StateM BindingM
       simp only [hl]
       rfl
     rw [e]
-    have hm1 : MemoKnown pr l3 p m memo1 := by
+    have hm1 : MemoHolds pr l3 p m K memo1 := by
       intro r' b' xs mem good
       rcases List.mem_cons.mp mem with e | e
       · cases e
@@ -250,45 +278,102 @@ theorem keeps_read {r : DeclRef} {b : DeclView} {read : Unit → StateM BindingM
 
 /-! ## The four expansion functions at one depth -/
 
-def BAOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (n : Nat) : Prop :=
-  ∀ sc, Base pr l3 p sc → ∀ r b, Keeps pr l3 p m (bindingArgsAt n sc r b) (BindsOK pr l3 p m r b)
+def BAOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (K : List XArg → Prop) (n : Nat) : Prop :=
+  ∀ sc, Base pr l3 p sc → ∀ r b, KeepsAll pr l3 p m K (bindingArgsAt n sc r b) (BindsOK pr l3 p m K r b)
 
-/-- An item's expansion in a retained scope: known when its tokens are
-covered and its elaborations known. -/
-def ItemOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (sc : NameScope)
+/-- An item's expansion in a retained scope: `K` holds of it when its tokens
+are covered and `K` holds of its elaborations. -/
+def ItemOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (K : List XArg → Prop) (sc : NameScope)
     (pt : Point) (site : Site) (t : TyW) (res : Except (Option Modules.Rejection) (List XArg)) : Prop :=
   Good pr l3 p m sc → (∀ tok ∈ t, Covered sc tok) →
-    (∀ ty, elabTy sc pt site t = .ok ty → Known (key p m) ty) → ∀ xs, res = .ok xs → XKnown (key p m) xs
+    (∀ ty, elabTy sc pt site t = .ok ty → K [.ty ty]) → ∀ xs, res = .ok xs → K xs
 
-def EIOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (n : Nat) : Prop :=
+def EIOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (K : List XArg → Prop) (n : Nat) : Prop :=
   ∀ sc, Base pr l3 p sc → ∀ pt site t,
-    Keeps pr l3 p m (expandItemAt n sc pt site t) (ItemOK pr l3 p m sc pt site t)
+    KeepsAll pr l3 p m K (expandItemAt n sc pt site t) (ItemOK pr l3 p m K sc pt site t)
 
-def ListOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (sc : NameScope)
+def ListOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (K : List XArg → Prop) (sc : NameScope)
     (pt : Point) (site : Site) (items : List TyW) (res : Option (List XArg) × List Modules.Rejection) :
     Prop :=
   Good pr l3 p m sc → (∀ t ∈ items, ∀ tok ∈ t, Covered sc tok) →
-    (∀ t ∈ items, ∀ ty, elabTy sc pt site t = .ok ty → Known (key p m) ty) →
-    ∀ xs, res.1 = some xs → XKnown (key p m) xs
+    (∀ t ∈ items, ∀ ty, elabTy sc pt site t = .ok ty → K [.ty ty]) →
+    ∀ xs, res.1 = some xs → K xs
 
-def EAOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (n : Nat) : Prop :=
+def EAOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (K : List XArg → Prop) (n : Nat) : Prop :=
   ∀ sc, Base pr l3 p sc → ∀ pt site items,
-    Keeps pr l3 p m (expandArgsAt n sc pt site items) (ListOK pr l3 p m sc pt site items)
+    KeepsAll pr l3 p m K (expandArgsAt n sc pt site items) (ListOK pr l3 p m K sc pt site items)
 
 /-- The raw functions of an expanded list are covered uses of the scope. -/
 def RawCov (sc : NameScope) (xs : List XArg) : Prop :=
   ∀ q items, XArg.raw q items ∈ xs →
     SourceRecord.roleCovered sc.f (sc.p.view sc.f) (fnArgNameUse q none default) = true
 
-def ResOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (sc : NameScope)
+def ResOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (K : List XArg → Prop) (sc : NameScope)
     (xs : List XArg) (res : Option (List XArg)) : Prop :=
-  Good pr l3 p m sc → RawCov sc xs → XKnown (key p m) xs → ∀ ys, res = some ys → XKnown (key p m) ys
+  Good pr l3 p m sc → RawCov sc xs → K xs → ∀ ys, res = some ys → K ys
 
-def RFOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (n : Nat) : Prop :=
+def RFOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (K : List XArg → Prop) (n : Nat) : Prop :=
   ∀ sc, Base pr l3 p sc → ∀ pt site fuel xs,
-    Keeps pr l3 p m (resolveFnsAt n sc pt site fuel xs) (ResOK pr l3 p m sc xs)
+    KeepsAll pr l3 p m K (resolveFnsAt n sc pt site fuel xs) (ResOK pr l3 p m K sc xs)
 
 variable {u0 : Modules.BoundUnit}
+
+/-- A predicate on argument lists that an expansion in retained scopes
+carries: it is a predicate of the elements, and it holds of each element an
+expansion makes besides an elaborated type. -/
+structure Carried (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (K : List XArg → Prop) : Prop where
+  each : ∀ xs, K xs ↔ ∀ x ∈ xs, K [x]
+  const : ∀ a, K [.c a]
+  formal : ∀ k, K [.formal k]
+  raw : ∀ q items, K [.raw q items]
+  forwarded : ∀ (sc : NameScope) (gi : Nat) (g : Modules.Generic), K (forwardedArgs sc gi g)
+  marked : ∀ (r : DeclRef) (es : List XArg), K es → K (markEntries r es)
+  /-- The application arguments of a binding read in retained scopes. -/
+  applied : ∀ (depth : Nat) (sc : NameScope) (r : DeclRef) (b : DeclView),
+    (∀ src, scopeOf sc r b = some src → Good pr l3 p m src) →
+    ∀ app tail, (bindingItems depth sc r b).run [] = .ok (app, tail) → K (app.map TArg.toXArg)
+  /-- The ordinary function a covered raw function names. -/
+  source : ∀ (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) (target : FnArgTarget)
+    (r : DeclRef), Good pr l3 p m sc →
+    SourceRecord.roleCovered sc.f (sc.p.view sc.f) (fnArgNameUse q none default) = true →
+    fnArgTarget sc q pt site = .ok target → target.ordinaryRef = some r →
+    ∀ args, K [.entry r args none]
+
+namespace Carried
+
+theorem nil (F : Carried pr l3 p m K) : K [] := (F.each _).mpr fun _ h => nomatch h
+
+theorem of_mem (F : Carried pr l3 p m K) {xs : List XArg} (h : K xs) {x : XArg} (hx : x ∈ xs) : K [x] :=
+  (F.each _).mp h x hx
+
+theorem cons (F : Carried pr l3 p m K) {x : XArg} {xs : List XArg} (hx : K [x]) (h : K xs) :
+    K (x :: xs) :=
+  (F.each _).mpr fun y hy => by
+    rcases List.mem_cons.mp hy with e | hy
+    · rw [e]
+      exact hx
+    · exact F.of_mem h hy
+
+theorem tail (F : Carried pr l3 p m K) {x : XArg} {xs : List XArg} (h : K (x :: xs)) : K xs :=
+  (F.each _).mpr fun _ hy => F.of_mem h (List.mem_cons_of_mem _ hy)
+
+theorem append (F : Carried pr l3 p m K) {xs ys : List XArg} (a : K xs) (b : K ys) : K (xs ++ ys) :=
+  (F.each _).mpr fun _ hy => (List.mem_append.mp hy).elim (F.of_mem a) (F.of_mem b)
+
+theorem flatten (F : Carried pr l3 p m K) {gs : List (List XArg)} (h : ∀ g ∈ gs, K g) : K gs.flatten :=
+  (F.each _).mpr fun _ hy =>
+    let ⟨g, hg, hx⟩ := List.mem_flatten.mp hy
+    F.of_mem (h g hg) hx
+
+end Carried
 
 theorem ok_of_toOption {ε α : Type} {x : Except ε α} {a : α} (h : x.toOption = some a) : x = .ok a := by
   cases x with
@@ -322,26 +407,26 @@ theorem mapM_toOption {ε α : Type} :
         · exact List.mem_cons_of_mem _ (mapM_toOption h' g e)
 
 /-- An item's expansion at one depth, given the bindings' at that depth. -/
-theorem item_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
-    (ba : BAOK pr l3 p m n) : EIOK pr l3 p m n := by
+theorem item_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
+    (ba : BAOK pr l3 p m K n) : EIOK pr l3 p m K n := by
   intro sc hb pt site t
   unfold expandItemAt
   try dsimp only
   split
   · exact keeps_pure fun _ _ _ xs hx => by
       obtain ⟨a, _, rfl⟩ := map_ok hx
-      exact XKnown.untyped fun _ h => by simp at h
+      exact F.const a
   · split
     · split
       · split
         · exact keeps_pure fun _ _ _ xs hx => by cases hx
         · exact keeps_pure fun _ _ _ xs hx => by
             cases hx
-            exact XKnown.untyped fun _ h => by simp at h
+            exact F.formal _
       · split
         · exact keeps_pure fun _ _ _ xs hx => by
             cases hx
-            exact XKnown.untyped fun _ h => by simp at h
+            exact F.raw _ _
         · exact keeps_pure fun _ _ _ xs hx => by cases hx
     · exact keeps_pure fun _ _ _ xs hx => by cases hx
   · split
@@ -361,25 +446,25 @@ theorem item_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
       · split
         · exact keeps_pure fun _ _ _ xs hx => by
             cases hx
-            exact forwarded_known
+            exact F.forwarded _ _ _
         · exact keeps_pure fun _ _ _ xs hx => by cases hx
       · exact keeps_pure fun _ _ _ xs hx => by cases hx
     · refine keeps_pure fun _ _ el xs hx => ?_
       obtain ⟨a, ha, rfl⟩ := map_ok hx
-      exact XKnown.cons (fun t e => by cases e; exact el a ha) XKnown.nil
+      exact el a ha
   · refine keeps_pure fun _ _ el xs hx => ?_
     obtain ⟨a, ha, rfl⟩ := map_ok hx
-    exact XKnown.cons (fun t e => by cases e; exact el a ha) XKnown.nil
+    exact el a ha
 
 /-- A list's expansion at one depth, given its items'. -/
-theorem list_ok {n : Nat} (ei : EIOK pr l3 p m n) : EAOK pr l3 p m n := by
+theorem list_ok (F : Carried pr l3 p m K) {n : Nat} (ei : EIOK pr l3 p m K n) : EAOK pr l3 p m K n := by
   intro sc hb pt site items
   unfold expandArgsAt
-  refine keeps_bind (keeps_mapM (R := ItemOK pr l3 p m sc pt site) items
+  refine keeps_bind (keeps_mapM (R := ItemOK pr l3 p m K sc pt site) items
     fun t _ => ei sc hb pt site t) fun rs hrs => ?_
   refine keeps_pure fun G cov el xs hx => ?_
   obtain ⟨gs, hgs, rfl⟩ := option_map_some hx
-  refine XKnown.flatten fun g hg => ?_
+  refine F.flatten fun g hg => ?_
   obtain ⟨t, ht, ok⟩ := hrs _ (mapM_toOption hgs g hg)
   exact ok G (cov t ht) (el t ht) g rfl
 
@@ -415,32 +500,29 @@ theorem member_good (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {sc : NameS
     exact bind_good C L G cov' hg' hs
 
 /-- An element kept as it is. -/
-theorem plain {sc : NameScope} {x : XArg} {rest : List XArg} {k : StateM BindingMemo (Option (List XArg))}
-    (ih : Keeps pr l3 p m k (ResOK pr l3 p m sc rest)) :
-    Keeps pr l3 p m (k >>= fun more => pure (more.map (x :: ·))) (ResOK pr l3 p m sc (x :: rest)) := by
+theorem plain (F : Carried pr l3 p m K) {sc : NameScope} {x : XArg} {rest : List XArg}
+    {k : StateM BindingMemo (Option (List XArg))}
+    (ih : KeepsAll pr l3 p m K k (ResOK pr l3 p m K sc rest)) :
+    KeepsAll pr l3 p m K (k >>= fun more => pure (more.map (x :: ·)))
+      (ResOK pr l3 p m K sc (x :: rest)) := by
   refine keeps_bind ih fun more hm => keeps_pure fun G cov kn ys hy => ?_
   obtain ⟨zs, hz, rfl⟩ := option_map_some hy
   have rest_cov : RawCov sc rest := fun q items h => cov q items (List.mem_cons_of_mem _ h)
-  have rest_kn : XKnown (key p m) rest :=
-    XKnown.intro fun _ ht => kn.of_mem (List.mem_cons_of_mem _ ht)
-  refine XKnown.cons (fun t e => kn.of_mem ?_) (hm G rest_cov rest_kn zs hz)
-  subst e
-  exact List.mem_cons_self
+  exact F.cons (F.of_mem kn List.mem_cons_self) (hm G rest_cov (F.tail kn) zs hz)
 
 /-- A resolved raw element before a resolved rest. -/
-theorem raw_tail {sc : NameScope} {q : Modules.Path} {items : List Modules.TyW} {rest : List XArg}
-    {a : XArg} {more : List XArg} (hmore : ResOK pr l3 p m sc rest (some more))
-    (ha : Good pr l3 p m sc → RawCov sc (.raw q items :: rest) → ∀ t, a = .ty t → Known (key p m) t) :
-    ResOK pr l3 p m sc (.raw q items :: rest) (some (a :: more)) := by
+theorem raw_tail (F : Carried pr l3 p m K) {sc : NameScope} {q : Modules.Path}
+    {items : List Modules.TyW} {rest : List XArg} {a : XArg} {more : List XArg}
+    (hmore : ResOK pr l3 p m K sc rest (some more))
+    (ha : Good pr l3 p m sc → RawCov sc (.raw q items :: rest) → K [a]) :
+    ResOK pr l3 p m K sc (.raw q items :: rest) (some (a :: more)) := by
   intro G cov kn ys hy
   cases hy
   have rest_cov : RawCov sc rest := fun q' items' h => cov q' items' (List.mem_cons_of_mem _ h)
-  have rest_kn : XKnown (key p m) rest :=
-    XKnown.intro fun _ ht => kn.of_mem (List.mem_cons_of_mem _ ht)
-  exact XKnown.cons (ha G cov) (hmore G rest_cov rest_kn more rfl)
+  exact F.cons (ha G cov) (hmore G rest_cov (F.tail kn) more rfl)
 
-theorem resolve_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
-    (ba : BAOK pr l3 p m n) (ea : EAOK pr l3 p m n) : RFOK pr l3 p m n := by
+theorem resolve_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
+    (ba : BAOK pr l3 p m K n) (ea : EAOK pr l3 p m K n) : RFOK pr l3 p m K n := by
   intro sc hb pt site fuel
   induction fuel with
   | zero =>
@@ -448,7 +530,7 @@ theorem resolve_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
     induction xs with
     | nil =>
       simp only [resolveFnsAt]
-      exact keeps_pure fun _ _ _ ys hy => by cases hy; exact XKnown.nil
+      exact keeps_pure fun _ _ _ ys hy => by cases hy; exact F.nil
     | cons x rest ih =>
       cases x with
       | raw q items =>
@@ -456,13 +538,13 @@ theorem resolve_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
         exact keeps_pure fun _ _ _ ys hy => by cases hy
       | _ =>
         simp only [resolveFnsAt]
-        exact plain ih
+        exact plain F ih
   | succ f ihf =>
     intro xs
     induction xs with
     | nil =>
       simp only [resolveFnsAt]
-      exact keeps_pure fun _ _ _ ys hy => by cases hy; exact XKnown.nil
+      exact keeps_pure fun _ _ _ ys hy => by cases hy; exact F.nil
     | cons x rest ih =>
       cases x with
       | raw q items =>
@@ -487,11 +569,9 @@ theorem resolve_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
                   cases more with
                   | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
                   | some more =>
-                    refine keeps_pure (raw_tail hmore fun G cov t e => ?_)
+                    refine keeps_pure (raw_tail F hmore fun G cov => ?_)
                     have good := member_good C L G ht (cov q items List.mem_cons_self)
-                    refine (hres good xs rfl).of_mem ?_
-                    subst e
-                    exact member_mem harg.symm
+                    exact F.of_mem (hres good xs rfl) (member_mem harg.symm)
             | formal k =>
               dsimp only
               refine keeps_bind (keeps_pure (R := fun a => a = some (XArg.formal k)) rfl)
@@ -500,7 +580,7 @@ theorem resolve_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
               refine keeps_bind ih fun more hmore => ?_
               cases more with
               | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
-              | some more => exact keeps_pure (raw_tail hmore fun _ _ t e => by cases e)
+              | some more => exact keeps_pure (raw_tail F hmore fun _ _ => F.formal _)
             | _ =>
               simp only [FnArgTarget.ordinaryRef]
               refine keeps_bind (keeps_weaken (ea sc hb pt site items) fun _ _ => True.intro)
@@ -513,8 +593,12 @@ theorem resolve_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
                 cases res with
                 | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
                 | some args =>
-                  refine keeps_bind (keeps_pure (R := fun a => ∀ x, a = some x → ∀ t, x ≠ XArg.ty t)
-                    fun x hx t e => by cases hx; cases e) fun arg harg => ?_
+                  refine keeps_bind (keeps_pure (R := fun a => ∀ x, a = some x →
+                      Good pr l3 p m sc → RawCov sc (.raw q items :: rest) → K [x])
+                    fun x hx G cov => by
+                      cases hx
+                      exact F.source sc q pt site _ _ G (cov q items List.mem_cons_self) ht rfl args)
+                    fun arg harg => ?_
                   cases arg with
                   | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
                   | some a =>
@@ -522,11 +606,11 @@ theorem resolve_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
                     cases more with
                     | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
                     | some more =>
-                      exact keeps_pure (raw_tail hmore fun _ _ t e => absurd e (harg a rfl t))
+                      exact keeps_pure (raw_tail F hmore (harg a rfl))
         · exact keeps_pure fun _ _ _ ys hy => by cases hy
       | _ =>
         simp only [resolveFnsAt]
-        exact plain ih
+        exact plain F ih
 
 /-! ## A binding's entries -/
 
@@ -537,7 +621,7 @@ def EntryShape (b : DeclView) (xs : List XArg) : Prop :=
 
 theorem entry_item {n : Nat} {sc : NameScope} {pt : Point} {site : Site} {b : DeclView}
     {e : Modules.BindEntry} (he : e ∈ b.entries) :
-    Keeps pr l3 p m (expandItemAt n sc pt site (entryItem e))
+    KeepsAll pr l3 p m K (expandItemAt n sc pt site (entryItem e))
       (fun res => ∀ xs, res = .ok xs → EntryShape b xs) := by
   unfold entryItem
   split
@@ -566,13 +650,15 @@ theorem entry_item {n : Nat} {sc : NameScope} {pt : Point} {site : Site} {b : De
       · exact keeps_pure fun xs hx => by cases hx
   · exact keeps_pure fun xs hx => by cases hx
 
-theorem entries_ok {n : Nat} {sc : NameScope} {pt : Point} {site : Site} {b : DeclView} :
-    Keeps pr l3 p m (expandArgsAt n sc pt site (b.entries.map entryItem))
+/-- A list of a binding's entry items. -/
+theorem entries_ok {n : Nat} {sc : NameScope} {pt : Point} {site : Site} {b : DeclView}
+    (items : List TyW) (hitems : ∀ t ∈ items, ∃ e ∈ b.entries, t = entryItem e) :
+    KeepsAll pr l3 p m K (expandArgsAt n sc pt site items)
       (fun out => ∀ xs, out.1 = some xs → EntryShape b xs) := by
   unfold expandArgsAt
-  refine keeps_bind (keeps_mapM (R := fun _ res => ∀ xs, res = .ok xs → EntryShape b xs) _
+  refine keeps_bind (keeps_mapM (R := fun _ res => ∀ xs, res = .ok xs → EntryShape b xs) items
     fun t ht => ?_) fun rs hrs => ?_
-  · obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+  · obtain ⟨e, he, rfl⟩ := hitems t ht
     exact entry_item he
   · refine keeps_pure fun xs hx => ?_
     obtain ⟨gs, hgs, rfl⟩ := option_map_some hx
@@ -582,30 +668,34 @@ theorem entries_ok {n : Nat} {sc : NameScope} {pt : Point} {site : Site} {b : De
     exact ok g rfl x hxg
 
 theorem entries_cov (C : Checked pr l3 p u0) {sc : NameScope} (G : Good pr l3 p m sc)
-    {xs : List XArg} (h : EntryShape sc.d xs) : RawCov sc xs ∧ XKnown (key p m) xs := by
+    {xs : List XArg} (h : EntryShape sc.d xs) : RawCov sc xs := by
   obtain ⟨hd, _⟩ := good_decl G
   have hp : sc.p = p := (good_base G).2.2
   have all := C.source.paths sc.f sc.d hd
   simp only [SourceRecord.paths, Bool.and_eq_true, and_assoc] at all
-  refine ⟨fun q items hx => ?_, XKnown.untyped fun t ht => ?_⟩
-  · rcases h _ hx with ⟨k, e⟩ | ⟨e, he, items', e'⟩
-    · cases e
-    · cases e'
-      rw [hp]
-      exact List.all_eq_true.mp all.2.2.1 e he
-  · rcases h _ ht with ⟨k, e⟩ | ⟨e, he, items', e'⟩
-    · cases e
-    · cases e'
+  intro q items hx
+  rcases h _ hx with ⟨k, e⟩ | ⟨e, he, items', e'⟩
+  · cases e
+  · cases e'
+    rw [hp]
+    exact List.all_eq_true.mp all.2.2.1 e he
+
+theorem entries_hold (F : Carried pr l3 p m K) {b : DeclView} {xs : List XArg} (h : EntryShape b xs) :
+    K xs :=
+  (F.each _).mpr fun x hx => by
+    rcases h x hx with ⟨k, rfl⟩ | ⟨e, _, items, rfl⟩
+    · exact F.formal k
+    · exact F.raw e.fn items
 
 /-! ## Bindings -/
 
-theorem bind_zero : BAOK pr l3 p m 0 := by
+theorem bind_zero : BAOK pr l3 p m K 0 := by
   intro sc hb r b
   simp only [bindingArgsAt]
   exact keeps_pure fun _ xs hx => by cases hx
 
-theorem bind_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {d : Nat}
-    (rf : RFOK pr l3 p m d) : BAOK pr l3 p m (d + 1) := by
+theorem bind_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) {d : Nat}
+    (rf : RFOK pr l3 p m K d) : BAOK pr l3 p m K (d + 1) := by
   intro sc hb r b
   rw [bindingArgsAt]
   refine keeps_read ?_
@@ -616,7 +706,9 @@ theorem bind_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {d : Nat}
     have bb : Base pr l3 p bsc := scope_base hb hs
     split
     · rename_i app tail happ
-      refine keeps_bind (entries_ok (b := b)) fun out hout => ?_
+      refine keeps_bind (entries_ok (b := b) _ fun t ht => ?_) fun out hout => ?_
+      · obtain ⟨e, he, e'⟩ := List.mem_map.mp ht
+        exact ⟨e, he, e'.symm⟩
       split
       · rename_i xs _
         refine keeps_bind (rf bsc bb none b.site _ _) fun res hres => ?_
@@ -627,25 +719,52 @@ theorem bind_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {d : Nat}
           have shape : EntryShape bsc.d xs := by
             rw [scope_decl hs]
             exact hout xs (by first | rfl | assumption)
-          obtain ⟨raw, kn⟩ := entries_cov C G shape
-          have appK := (binding_known C L (fun n => key_prelude n) _ sc r b
-            (fun src hs' => good src ((scope_eq hb r b).symm.trans hs')) []
-            (fun _ h => nomatch h) app tail (ok_of_toOption happ)).1
-          exact (applied_known appK).append (marked_known (hres G raw kn _ (by first | rfl | assumption)))
+          exact F.append
+            (F.applied _ sc r b (fun src hs' => good src ((scope_eq hb r b).symm.trans hs')) app tail
+              (ok_of_toOption happ))
+            (F.marked r _ (hres G (entries_cov C G shape) (entries_hold F shape) _
+              (by first | rfl | assumption)))
         · exact keeps_pure fun _ ys hy => by cases hy
       · exact keeps_pure fun _ ys hy => by cases hy
     · exact keeps_pure fun _ ys hy => by cases hy
 
-theorem expand_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) :
-    ∀ n, BAOK pr l3 p m n ∧ EAOK pr l3 p m n ∧ RFOK pr l3 p m n
+/-- The four expansion functions carry `K` at every depth. -/
+theorem carried_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) :
+    ∀ n, BAOK pr l3 p m K n ∧ EAOK pr l3 p m K n ∧ RFOK pr l3 p m K n
   | 0 =>
     have ba := bind_zero
-    have ea := list_ok (item_ok C L ba)
-    ⟨ba, ea, resolve_ok C L ba ea⟩
+    have ea := list_ok F (item_ok F C L ba)
+    ⟨ba, ea, resolve_ok F C L ba ea⟩
   | n + 1 =>
-    have ba := bind_ok C L (expand_ok C L n).2.2
-    have ea := list_ok (item_ok C L ba)
-    ⟨ba, ea, resolve_ok C L ba ea⟩
+    have ba := bind_ok F C (carried_ok F C L n).2.2
+    have ea := list_ok F (item_ok F C L ba)
+    ⟨ba, ea, resolve_ok F C L ba ea⟩
+
+/-! ## Known types are carried -/
+
+theorem known_carried (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) :
+    Carried pr l3 p m (XKnown (key p m)) where
+  each xs := by
+    constructor
+    · intro h x hx
+      refine XKnown.intro fun t ht => h.of_mem ?_
+      rw [List.mem_singleton.mp ht]
+      exact hx
+    · exact fun h => XKnown.intro fun t ht => (h _ ht).of_mem List.mem_cons_self
+  const _ := XKnown.untyped fun _ h => by simp at h
+  formal _ := XKnown.untyped fun _ h => by simp at h
+  raw _ _ := XKnown.untyped fun _ h => by simp at h
+  forwarded _ _ _ := forwarded_known
+  marked _ _ h := marked_known h
+  applied depth sc r b good app tail e :=
+    applied_known (binding_known C L (fun n => key_prelude n) depth sc r b good []
+      (fun _ h => nomatch h) app tail e).1
+  source _ _ _ _ _ _ _ _ _ _ _ := XKnown.untyped fun _ h => by simp at h
+
+theorem expand_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (n : Nat) :
+    BAOK pr l3 p m (XKnown (key p m)) n ∧ EAOK pr l3 p m (XKnown (key p m)) n ∧
+      RFOK pr l3 p m (XKnown (key p m)) n :=
+  carried_ok (known_carried C L) C L n
 
 /-! ## Covered token lists at every depth and memo -/
 
@@ -658,8 +777,8 @@ theorem covered_item_keeps (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n :
     Keeps pr l3 p m (expandItemAt depth (NameScope.of pr l3 p n f d) pt site t)
       (fun res => ∀ xs, res = .ok xs → XKnown (key p m) xs) := by
   have G : Good pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
-  exact keeps_weaken (item_ok C L (expand_ok C L depth).1 _ (good_base G) pt site t)
-    fun _ ok => ok G cov fun _ e => covered_written_known C L h cov e
+  exact keeps_weaken (item_ok (known_carried C L) C L (expand_ok C L depth).1 _ (good_base G) pt site t)
+    fun _ ok => ok G cov fun _ e => XKnown.single (covered_written_known C L h cov e)
 
 /-- A list's expansion from covered tokens of a retained declaration's
 scope, at every depth and from every known memo, keeps the memo known
@@ -671,7 +790,8 @@ theorem covered_args_keeps (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n :
       (fun res => ∀ xs, res.1 = some xs → XKnown (key p m) xs) := by
   have G : Good pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
   exact keeps_weaken ((expand_ok C L depth).2.1 _ (good_base G) pt site items)
-    fun _ ok => ok G cov fun t ht _ e => covered_written_known C L h (cov t ht) e
+    fun _ ok => ok G cov fun t ht _ e =>
+      XKnown.single (covered_written_known C L h (cov t ht) e)
 
 /-- A covered argument list of a retained declaration expands to known
 types in the original program. -/

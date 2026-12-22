@@ -336,13 +336,6 @@ theorem constType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept
   unfold constType8Faults
   exact constVisit_onto P h root rawStart w 0 [] acc cov
 
-theorem foldl_congr_mem {α β : Type} {f g : β → α → β} :
-    ∀ (l : List α) (b : β), (∀ x ∈ l, ∀ b, f b x = g b x) → l.foldl f b = l.foldl g b
-  | [], _, _ => rfl
-  | x :: xs, b, h => by
-    rw [List.foldl_cons, List.foldl_cons, h x List.mem_cons_self]
-    exact foldl_congr_mem xs _ fun y hy => h y (List.mem_cons_of_mem _ hy)
-
 /-- The const parameters' walk. -/
 def checked8 (sc : NameScope) (inv : Inventory) (cs rs : Nat) (formals : List Modules.Generic) :
     ConstType8 :=
@@ -354,7 +347,7 @@ theorem checked8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p
     checked8 (onto (read p m).program sc) ((read p m).inventory pr l3) cs rs formals =
       checked8 sc (Inventory.ofProgram pr l3 p) cs rs formals := by
   unfold checked8
-  refine foldl_congr_mem _ _ fun x hx acc => ?_
+  refine ModuleTables.foldl_congr _ fun acc x hx => ?_
   obtain ⟨i, g⟩ := x
   exact constType8Faults_onto P h _ _ (cov g (List.of_mem_zip hx).2) acc
 
@@ -511,7 +504,7 @@ theorem writtenType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Ke
   rw [writtenType8_shape, writtenType8_shape]
   dsimp only [onto_d]
   simp only [checked8_onto P h _ _ fcov]
-  refine app_eq (app_eq (app_eq (app_eq (app_eq (app_eq ?_ ?_) rfl) ?_) ?_) rfl) ?_
+  refine append_eq (append_eq (append_eq (append_eq (append_eq (append_eq ?_ ?_) rfl) ?_) ?_) rfl) ?_
   · exact judges_onto P h _ _ wcov
   · exact rawJudge_onto P h _ (fun x hx => List.mem_of_mem_take hx)
   · exact rawJudge_onto P h _ (fun x hx => List.mem_of_mem_drop hx)

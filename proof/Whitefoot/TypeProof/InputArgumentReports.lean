@@ -1,14 +1,20 @@
 import Whitefoot.TypeProof.InputDeclState
+import Whitefoot.TypeProof.ExpansionReads
 
 /-! # The argument reports of a module's input (#1660): shared reads
 
-`argumentReports` appends ten readers to the typed list. This file holds
-what several of them read: the premises of one module, the scopes a found
-declaration is read in, and the two readers that look names up alone
-(`constResolution`, `groupFaults`). The other readers are in
-`InputArgumentApplications`, `InputArgumentBindings`,
-`InputArgumentRaw` and `InputArgumentTypes`; `InputArgumentReports.lean`'s
-successor `InputArgumentCompose` joins them. -/
+`argumentReports` appends ten readers to the typed list. This file holds the
+premises of one module (`Prem`) and the two readers that look names up alone,
+`constResolution` and `groupFaults`. The others are in
+
+* `InputArgumentBindings`: `bindingFaults`;
+* `InputArgumentApplications`: `applicationFaults` and
+  `applicationBoundFaults`, over the covered roots of `InputArgumentRoots`;
+* `InputArgumentEntries`: `entryArgumentFaults`;
+* `InputArgumentTypes`: `initializerArgumentFaults` and `writtenType8Faults`;
+* `InputArgumentRefine`: `entryFaults` and `rawArgsOf`.
+
+`InputArgumentCompose` joins the ten. -/
 
 namespace Kernel.L3.ModuleInput
 
@@ -50,38 +56,6 @@ theorem Prem.lookup_eq (P : Prem pr l3 p m u0) {n : ModId} {f : FileId} {d : Dec
     lookup (NameScope.of pr l3 (read p m).program n f d) u =
       lookup (NameScope.of pr l3 p n f d) u :=
   (P.L.names n f d h).2.2.2.2 u cov
-
-/-- The scope a found declaration is read in is, in each program, the scope
-of one retained declaration; or it has no record in either. -/
-theorem Prem.scope_twin (P : Prem pr l3 p m u0) {n : ModId} {f : FileId} {d : DeclView}
-    (h : retained p m n f d) {u : NameUse}
-    (cov : SourceRecord.roleCovered f (p.view f) u = true) {r : DeclRef} {d' : DeclView}
-    {cls : DeclClass}
-    (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl r d') cls)) :
-    (scopeOf (NameScope.of pr l3 (read p m).program n f d) r d' = none ∧
-      scopeOf (NameScope.of pr l3 p n f d) r d' = none) ∨
-    ∃ n' f', retained p m n' f' d' ∧
-      scopeOf (NameScope.of pr l3 (read p m).program n f d) r d' =
-        some (NameScope.of pr l3 (read p m).program n' f' d') ∧
-      scopeOf (NameScope.of pr l3 p n f d) r d' = some (NameScope.of pr l3 p n' f' d') := by
-  obtain ⟨eq, ret⟩ := P.L.targets n f d h u cov r d' cls hl
-  cases hs : declSource p r d' with
-  | none =>
-    left
-    refine ⟨?_, ?_⟩
-    · simp [scopeOf, NameScope.of, eq, hs]
-    · simp [scopeOf, NameScope.of, hs]
-  | some x =>
-    right
-    obtain ⟨n', f'⟩ := x
-    refine ⟨n', f', ret n' f' hs, ?_, ?_⟩
-    · simp [scopeOf, NameScope.of, eq, hs]
-    · simp [scopeOf, NameScope.of, hs]
-
-theorem app_eq {α : Type} {a b c d : List α} (h1 : a = c) (h2 : b = d) : a ++ b = c ++ d := by
-  subst h1
-  subst h2
-  rfl
 
 /-! ## `constResolution` -/
 
@@ -148,9 +122,9 @@ theorem groupFaults_eq (P : Prem pr l3 p m u0) {n : ModId} {f : FileId} {d : Dec
     groupFaults (NameScope.of pr l3 p n f d) d
   unfold groupFaults
   dsimp only
-  refine app_eq (app_eq ?_ rfl) rfl
+  refine append_eq (append_eq ?_ rfl) rfl
   refine flatMap_congr' fun g hg => ?_
-  refine app_eq ?_ ?_
+  refine append_eq ?_ ?_
   · cases hb : g.bound with
     | none => rfl
     | some b =>

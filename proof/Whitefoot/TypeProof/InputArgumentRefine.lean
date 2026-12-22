@@ -10,7 +10,7 @@ scope (`fnFormalSignature`, `sigMTs`), and the supplied function from the
 resolved list, which names it by a `DeclRef` (`actualSignature`). A resolved
 reference names a function of a kept record (`Fns`), so the inventory's
 search finds the same function in both programs. The expansion functions
-keep that property, by the induction `InputExpand` uses for known types. -/
+keep that property, because it is one `InputExpand` carries (`fns_carried`). -/
 
 namespace Kernel.L3.ModuleInput
 
@@ -317,30 +317,6 @@ def Fns (p : Modules.Program) (m : ModId) (xs : List XArg) : Prop :=
 theorem fns_none {xs : List XArg} (h : ∀ r args o, XArg.entry r args o ∉ xs) : Fns p m xs :=
   fun _ _ _ _ mem => absurd mem (h _ _ _)
 
-theorem fns_nil : Fns p m [] := fns_none fun _ _ _ h => by cases h
-
-theorem fns_append {xs ys : List XArg} (a : Fns p m xs) (b : Fns p m ys) : Fns p m (xs ++ ys) := by
-  intro k n args o mem
-  rcases List.mem_append.mp mem with h | h
-  · exact a k n args o h
-  · exact b k n args o h
-
-theorem fns_flatten {gs : List (List XArg)} (h : ∀ g ∈ gs, Fns p m g) : Fns p m gs.flatten := by
-  intro k n args o mem
-  obtain ⟨g, hg, hm⟩ := List.mem_flatten.mp mem
-  exact h g hg k n args o hm
-
-theorem fns_cons {x : XArg} {xs : List XArg}
-    (hx : ∀ k n args o, x = .entry (.decl k n) args o → RetainedFn p m k n) (h : Fns p m xs) :
-    Fns p m (x :: xs) := by
-  intro k n args o mem
-  rcases List.mem_cons.mp mem with e | mem
-  · exact hx k n args o e.symm
-  · exact h k n args o mem
-
-theorem fns_tail {x : XArg} {xs : List XArg} (h : Fns p m (x :: xs)) : Fns p m xs :=
-  fun k n args o mem => h k n args o (List.mem_cons_of_mem _ mem)
-
 theorem fns_app (app : List TArg) : Fns p m (app.map TArg.toXArg) := by
   refine fns_none fun r args o mem => ?_
   obtain ⟨t, _, e⟩ := List.mem_map.mp mem
@@ -370,400 +346,40 @@ theorem fns_mark (r : DeclRef) {es : List XArg} (h : Fns p m es) : Fns p m (mark
       | (simp at e; obtain ⟨rfl, rfl, rfl⟩ := e; exact h _ _ _ _ hx')
   | _ => first | cases e | simp at e
 
-/-- A binding's published list keeps the references kept where the binding is
-read in a retained scope. -/
-def MemoFns (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
-    (memo : BindingMemo) : Prop :=
-  ∀ r b xs, (BindingKey.mk r b, some xs) ∈ memo → GoodKey pr l3 p m r b → Fns p m xs
+/-- An expansion in retained scopes references functions of kept records alone. -/
+theorem fns_carried (P : Prem pr l3 p m u0) : Carried pr l3 p m (Fns p m) where
+  each xs := by
+    constructor
+    · intro h x hx k n args o mem
+      refine h k n args o ?_
+      rw [List.mem_singleton.mp mem]
+      exact hx
+    · exact fun h k n args o mem => h _ mem k n args o List.mem_cons_self
+  const _ := fns_none fun _ _ _ h => by simp at h
+  formal _ := fns_none fun _ _ _ h => by simp at h
+  raw _ _ := fns_none fun _ _ _ h => by simp at h
+  forwarded _ _ _ := fns_forwarded
+  marked r _ h := fns_mark r h
+  applied _ _ _ _ _ app _ _ := fns_app app
+  source sc q pt site target r G cov ht hr args := by
+    intro k n args' o mem
+    have e := List.mem_singleton.mp mem
+    cases target with
+    | source r' d =>
+      have hr : r' = r := Option.some.inj hr
+      subst hr
+      rw [(good_base G).2.2] at cov
+      cases e
+      exact fn_ref P G cov ht k n rfl
+    | prelude nm =>
+      have hr : Modules.DeclRef.prel nm = r := Option.some.inj hr
+      subst hr
+      cases e
+    | formal j => exact absurd hr (by simp [FnArgTarget.ordinaryRef])
+    | member r' b j => exact absurd hr (by simp [FnArgTarget.ordinaryRef])
 
-/-- A computation keeps `MemoFns` and gives a result satisfying `R`. -/
-def RKeeps (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) {α : Type}
-    (x : StateM BindingMemo α) (R : α → Prop) : Prop :=
-  ∀ memo, MemoFns pr l3 p m memo → MemoFns pr l3 p m (x.run memo).2 ∧ R (x.run memo).1
-
-theorem rk_pure {α : Type} {a : α} {R : α → Prop} (h : R a) : RKeeps pr l3 p m (pure a) R :=
-  fun _ hm => ⟨hm, h⟩
-
-theorem rk_bind {α β : Type} {x : StateM BindingMemo α} {f : α → StateM BindingMemo β}
-    {S : α → Prop} {R : β → Prop} (hx : RKeeps pr l3 p m x S) (hf : ∀ a, S a → RKeeps pr l3 p m (f a) R) :
-    RKeeps pr l3 p m (x >>= f) R := by
-  intro memo hm
-  have h1 := hx memo hm
-  exact hf _ h1.2 _ h1.1
-
-theorem rk_weaken {α : Type} {x : StateM BindingMemo α} {S R : α → Prop} (hx : RKeeps pr l3 p m x S)
-    (h : ∀ a, S a → R a) : RKeeps pr l3 p m x R := fun memo hm =>
-  let h1 := hx memo hm
-  ⟨h1.1, h _ h1.2⟩
-
-theorem rk_get : RKeeps pr l3 p m (get : StateM BindingMemo BindingMemo) (MemoFns pr l3 p m) :=
-  fun _ h => ⟨h, h⟩
-
-theorem rk_mapM {β γ : Type} {f : β → StateM BindingMemo γ} {R : β → γ → Prop} :
-    ∀ ts : List β, (∀ t ∈ ts, RKeeps pr l3 p m (f t) (R t)) →
-      RKeeps pr l3 p m (ts.mapM f) (fun rs => ∀ r ∈ rs, ∃ t ∈ ts, R t r)
-  | [], _ => by
-    rw [List.mapM_nil]
-    exact rk_pure fun _ hr => nomatch hr
-  | t :: ts, h => by
-    rw [List.mapM_cons]
-    refine rk_bind (h t List.mem_cons_self) fun r hr => ?_
-    refine rk_bind (rk_mapM ts fun t' ht' => h t' (List.mem_cons_of_mem _ ht')) fun rs hrs => ?_
-    refine rk_pure fun r' hr' => ?_
-    rcases List.mem_cons.mp hr' with e | e
-    · subst e
-      exact ⟨t, List.mem_cons_self, hr⟩
-    · obtain ⟨t', ht', h'⟩ := hrs r' e
-      exact ⟨t', List.mem_cons_of_mem _ ht', h'⟩
-
-def FnBinds (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (r : DeclRef)
-    (b : DeclView) (res : Option (List XArg)) : Prop :=
-  GoodKey pr l3 p m r b → ∀ xs, res = some xs → Fns p m xs
-
-theorem rk_read {r : DeclRef} {b : DeclView} {read : Unit → StateM BindingMemo (Option (List XArg))}
-    (h : RKeeps pr l3 p m (read ()) (FnBinds pr l3 p m r b)) :
-    RKeeps pr l3 p m (readBinding ⟨r, b⟩ read) (FnBinds pr l3 p m r b) := by
-  intro memo hm
-  have start : (get : StateM BindingMemo BindingMemo).run memo = (memo, memo) := rfl
-  cases hl : memo.lookup ⟨r, b⟩ with
-  | some res =>
-    have e : (readBinding ⟨r, b⟩ read).run memo = (res, memo) := by
-      rw [readBinding, ExpansionMemo.run_bind start]
-      simp only [hl]
-      rfl
-    rw [e]
-    refine ⟨hm, fun good xs hx => ?_⟩
-    subst hx
-    exact hm r b xs (lookup_eq_mem hl) good
-  | none =>
-    let memo1 : BindingMemo := (⟨r, b⟩, none) :: memo
-    have e : (readBinding ⟨r, b⟩ read).run memo =
-        (((read ()).run memo1).1, (⟨r, b⟩, ((read ()).run memo1).1) :: ((read ()).run memo1).2) := by
-      rw [readBinding, ExpansionMemo.run_bind start]
-      simp only [hl]
-      rfl
-    rw [e]
-    have hm1 : MemoFns pr l3 p m memo1 := by
-      intro r' b' xs mem good
-      rcases List.mem_cons.mp mem with e | e
-      · cases e
-      · exact hm r' b' xs e good
-    obtain ⟨hm2, res⟩ := h memo1 hm1
-    refine ⟨?_, res⟩
-    intro r' b' xs mem good
-    rcases List.mem_cons.mp mem with e | e
-    · obtain ⟨ke, ve⟩ := Prod.mk.inj e
-      cases ke
-      exact res good xs ve.symm
-    · exact hm2 r' b' xs e good
-
-def RBA (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (n : Nat) : Prop :=
-  ∀ sc, Base pr l3 p sc → ∀ r b, RKeeps pr l3 p m (bindingArgsAt n sc r b) (FnBinds pr l3 p m r b)
-
-def FnItem (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (sc : NameScope)
-    (t : TyW) (res : Except (Option Modules.Rejection) (List XArg)) : Prop :=
-  Good pr l3 p m sc → (∀ tok ∈ t, Covered sc tok) → ∀ xs, res = .ok xs → Fns p m xs
-
-def REI (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (n : Nat) : Prop :=
-  ∀ sc, Base pr l3 p sc → ∀ pt site t,
-    RKeeps pr l3 p m (expandItemAt n sc pt site t) (FnItem pr l3 p m sc t)
-
-def FnList (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (sc : NameScope)
-    (items : List TyW) (res : Option (List XArg) × List Modules.Rejection) : Prop :=
-  Good pr l3 p m sc → (∀ t ∈ items, ∀ tok ∈ t, Covered sc tok) → ∀ xs, res.1 = some xs → Fns p m xs
-
-def REA (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (n : Nat) : Prop :=
-  ∀ sc, Base pr l3 p sc → ∀ pt site items,
-    RKeeps pr l3 p m (expandArgsAt n sc pt site items) (FnList pr l3 p m sc items)
-
-def FnResolved (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (sc : NameScope)
-    (xs : List XArg) (res : Option (List XArg)) : Prop :=
-  Good pr l3 p m sc → RawCov sc xs → Fns p m xs → ∀ ys, res = some ys → Fns p m ys
-
-def RRF (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (n : Nat) : Prop :=
-  ∀ sc, Base pr l3 p sc → ∀ pt site fuel xs,
-    RKeeps pr l3 p m (resolveFnsAt n sc pt site fuel xs) (FnResolved pr l3 p m sc xs)
-
-theorem item_fns (P : Prem pr l3 p m u0) {n : Nat} (ba : RBA pr l3 p m n) : REI pr l3 p m n := by
-  intro sc hb pt site t
-  unfold expandItemAt
-  try dsimp only
-  split
-  · exact rk_pure fun _ _ xs hx => by
-      obtain ⟨a, _, rfl⟩ := map_ok hx
-      exact fns_none fun _ _ _ h => by simp at h
-  · split
-    · split
-      · split
-        · exact rk_pure fun _ _ xs hx => by cases hx
-        · exact rk_pure fun _ _ xs hx => by
-            cases hx
-            exact fns_none fun _ _ _ h => by simp at h
-      · split
-        · exact rk_pure fun _ _ xs hx => by
-            cases hx
-            exact fns_none fun _ _ _ h => by simp at h
-        · exact rk_pure fun _ _ xs hx => by cases hx
-    · exact rk_pure fun _ _ xs hx => by cases hx
-  · split
-    · rename_i r b hg
-      split
-      · exact rk_pure fun _ _ xs hx => by cases hx
-      · refine rk_bind (ba sc hb r b) fun res hres => ?_
-        split
-        · refine rk_pure fun G cov ys hy => ?_
-          cases hy
-          refine hres ?_ _ (by first | rfl | assumption)
-          intro src hs
-          rw [← scope_eq hb] at hs
-          exact bind_good P.C P.L G (cov _ List.mem_cons_self) hg hs
-        · exact rk_pure fun _ _ xs hx => by cases hx
-    · split
-      · split
-        · exact rk_pure fun _ _ xs hx => by
-            cases hx
-            exact fns_forwarded
-        · exact rk_pure fun _ _ xs hx => by cases hx
-      · exact rk_pure fun _ _ xs hx => by cases hx
-    · refine rk_pure fun _ _ xs hx => ?_
-      obtain ⟨a, _, rfl⟩ := map_ok hx
-      exact fns_none fun _ _ _ h => by simp at h
-  · refine rk_pure fun _ _ xs hx => ?_
-    obtain ⟨a, _, rfl⟩ := map_ok hx
-    exact fns_none fun _ _ _ h => by simp at h
-
-theorem list_fns {n : Nat} (ei : REI pr l3 p m n) : REA pr l3 p m n := by
-  intro sc hb pt site items
-  unfold expandArgsAt
-  refine rk_bind (rk_mapM (R := FnItem pr l3 p m sc) items fun t _ => ei sc hb pt site t) fun rs hrs => ?_
-  refine rk_pure fun G cov xs hx => ?_
-  obtain ⟨gs, hgs, rfl⟩ := option_map_some hx
-  refine fns_flatten fun g hg => ?_
-  obtain ⟨t, ht, ok⟩ := hrs _ (mapM_toOption hgs g hg)
-  exact ok G (cov t ht) g rfl
-
-theorem rk_keep {sc : NameScope} {x : XArg} {rest : List XArg}
-    {k : StateM BindingMemo (Option (List XArg))} (ih : RKeeps pr l3 p m k (FnResolved pr l3 p m sc rest)) :
-    RKeeps pr l3 p m (k >>= fun more => pure (more.map (x :: ·))) (FnResolved pr l3 p m sc (x :: rest)) := by
-  refine rk_bind ih fun more hm => rk_pure fun G cov kn ys hy => ?_
-  obtain ⟨zs, hz, rfl⟩ := option_map_some hy
-  have rest_cov : RawCov sc rest := fun q items h => cov q items (List.mem_cons_of_mem _ h)
-  exact fns_cons (fun k n args o e => kn k n args o (e ▸ List.mem_cons_self))
-    (hm G rest_cov (fns_tail kn) zs hz)
-
-theorem rk_raw_tail {sc : NameScope} {q : Modules.Path} {items : List Modules.TyW} {rest : List XArg}
-    {a : XArg} {more : List XArg} (hmore : FnResolved pr l3 p m sc rest (some more))
-    (ha : Good pr l3 p m sc → RawCov sc (.raw q items :: rest) →
-      ∀ k n args o, a = .entry (.decl k n) args o → RetainedFn p m k n) :
-    FnResolved pr l3 p m sc (.raw q items :: rest) (some (a :: more)) := by
-  intro G cov kn ys hy
-  cases hy
-  have rest_cov : RawCov sc rest := fun q' items' h => cov q' items' (List.mem_cons_of_mem _ h)
-  exact fns_cons (ha G cov) (hmore G rest_cov (fns_tail kn) more rfl)
-
-theorem resolve_fns (P : Prem pr l3 p m u0) {n : Nat} (ba : RBA pr l3 p m n) (ea : REA pr l3 p m n) :
-    RRF pr l3 p m n := by
-  intro sc hb pt site fuel
-  induction fuel with
-  | zero =>
-    intro xs
-    induction xs with
-    | nil =>
-      simp only [resolveFnsAt]
-      exact rk_pure fun _ _ _ ys hy => by cases hy; exact fns_nil
-    | cons x rest ih =>
-      cases x with
-      | raw q items =>
-        simp only [resolveFnsAt]
-        exact rk_pure fun _ _ _ ys hy => by cases hy
-      | _ =>
-        simp only [resolveFnsAt]
-        exact rk_keep ih
-  | succ f ihf =>
-    intro xs
-    induction xs with
-    | nil =>
-      simp only [resolveFnsAt]
-      exact rk_pure fun _ _ _ ys hy => by cases hy; exact fns_nil
-    | cons x rest ih =>
-      cases x with
-      | raw q items =>
-        simp only [resolveFnsAt]
-        split
-        · rename_i target ht
-          split
-          · exact rk_pure fun _ _ _ ys hy => by cases hy
-          · cases target with
-            | member r b j =>
-              dsimp only
-              refine rk_bind (ba sc hb r b) fun res hres => ?_
-              cases res with
-              | none => exact rk_pure fun _ _ _ ys hy => by cases hy
-              | some xs =>
-                refine rk_bind (rk_pure (R := fun a => a = bindingMemberArg b j xs) rfl)
-                  fun arg harg => ?_
-                cases arg with
-                | none => exact rk_pure fun _ _ _ ys hy => by cases hy
-                | some a =>
-                  refine rk_bind ih fun more hmore => ?_
-                  cases more with
-                  | none => exact rk_pure fun _ _ _ ys hy => by cases hy
-                  | some more =>
-                    refine rk_pure (rk_raw_tail hmore fun G cov k n args o e => ?_)
-                    have good := member_good P.C P.L G ht (cov q items List.mem_cons_self)
-                    exact hres good xs rfl k n args o (e ▸ member_mem harg.symm)
-            | formal k =>
-              dsimp only
-              refine rk_bind (rk_pure (R := fun a => a = some (XArg.formal k)) rfl) fun arg harg => ?_
-              subst harg
-              refine rk_bind ih fun more hmore => ?_
-              cases more with
-              | none => exact rk_pure fun _ _ _ ys hy => by cases hy
-              | some more => exact rk_pure (rk_raw_tail hmore fun _ _ _ _ _ _ e => by cases e)
-            | source r' d' =>
-              simp only [FnArgTarget.ordinaryRef]
-              refine rk_bind (ea sc hb pt site items) fun out _ => ?_
-              obtain ⟨o, rs⟩ := out
-              cases o with
-              | none => exact rk_pure fun _ _ _ ys hy => by cases hy
-              | some xs =>
-                refine rk_bind (ihf xs) fun res _ => ?_
-                cases res with
-                | none => exact rk_pure fun _ _ _ ys hy => by cases hy
-                | some args =>
-                  refine rk_bind (rk_pure (R := fun a => a = some (XArg.entry r' args none)) rfl)
-                    fun arg harg => ?_
-                  subst harg
-                  refine rk_bind ih fun more hmore => ?_
-                  cases more with
-                  | none => exact rk_pure fun _ _ _ ys hy => by cases hy
-                  | some more =>
-                    refine rk_pure (rk_raw_tail hmore fun G cov k n args' o e => ?_)
-                    cases e
-                    have hp : sc.p = p := (good_base G).2.2
-                    have c := cov q items List.mem_cons_self
-                    rw [hp] at c
-                    exact fn_ref P G c ht k n rfl
-            | prelude nm =>
-              simp only [FnArgTarget.ordinaryRef]
-              refine rk_bind (ea sc hb pt site items) fun out _ => ?_
-              obtain ⟨o, rs⟩ := out
-              cases o with
-              | none => exact rk_pure fun _ _ _ ys hy => by cases hy
-              | some xs =>
-                refine rk_bind (ihf xs) fun res _ => ?_
-                cases res with
-                | none => exact rk_pure fun _ _ _ ys hy => by cases hy
-                | some args =>
-                  refine rk_bind (rk_pure (R := fun a => a = some (XArg.entry (.prel nm) args none)) rfl)
-                    fun arg harg => ?_
-                  subst harg
-                  refine rk_bind ih fun more hmore => ?_
-                  cases more with
-                  | none => exact rk_pure fun _ _ _ ys hy => by cases hy
-                  | some more => exact rk_pure (rk_raw_tail hmore fun _ _ _ _ _ _ e => by cases e)
-        · exact rk_pure fun _ _ _ ys hy => by cases hy
-      | _ =>
-        simp only [resolveFnsAt]
-        exact rk_keep ih
-
-/-- An entry's item gives its function parameter or its raw function. -/
-theorem entry_shape {n : Nat} {sc : NameScope} {pt : Point} {site : Site} {b : DeclView}
-    {e : Modules.BindEntry} (he : e ∈ b.entries) :
-    RKeeps pr l3 p m (expandItemAt n sc pt site (entryItem e))
-      (fun res => ∀ xs, res = .ok xs → EntryShape b xs) := by
-  unfold entryItem
-  split
-  case isFalse =>
-    unfold expandItemAt
-    refine rk_pure fun xs hx => ?_
-    first
-      | (simp [elab_nil, Except.map] at hx; done)
-      | (rw [elab_nil] at hx; cases hx)
-  simp only [entryStream, expandItemAt]
-  split
-  · split
-    · split
-      · exact rk_pure fun xs hx => by cases hx
-      · refine rk_pure fun xs hx => ?_
-        cases hx
-        intro x hx'
-        rcases List.mem_singleton.mp hx' with rfl
-        exact .inl ⟨_, rfl⟩
-    · split
-      · refine rk_pure fun xs hx => ?_
-        cases hx
-        intro x hx'
-        rcases List.mem_singleton.mp hx' with rfl
-        exact .inr ⟨e, he, _, rfl⟩
-      · exact rk_pure fun xs hx => by cases hx
-  · exact rk_pure fun xs hx => by cases hx
-
-theorem entries_shape {n : Nat} {sc : NameScope} {pt : Point} {site : Site} {b : DeclView}
-    (items : List TyW) (hitems : ∀ t ∈ items, ∃ e ∈ b.entries, t = entryItem e) :
-    RKeeps pr l3 p m (expandArgsAt n sc pt site items)
-      (fun out => ∀ xs, out.1 = some xs → EntryShape b xs) := by
-  unfold expandArgsAt
-  refine rk_bind (rk_mapM (R := fun _ res => ∀ xs, res = .ok xs → EntryShape b xs) items
-    fun t ht => ?_) fun rs hrs => ?_
-  · obtain ⟨e, he, rfl⟩ := hitems t ht
-    exact entry_shape he
-  · refine rk_pure fun xs hx => ?_
-    obtain ⟨gs, hgs, rfl⟩ := option_map_some hx
-    intro x hx'
-    obtain ⟨g, hg, hxg⟩ := List.mem_flatten.mp hx'
-    obtain ⟨_, _, ok⟩ := hrs _ (mapM_toOption hgs g hg)
-    exact ok g rfl x hxg
-
-theorem shape_fns {b : DeclView} {xs : List XArg} (h : EntryShape b xs) : Fns p m xs := by
-  intro k n args o mem
-  rcases h _ mem with ⟨_, e⟩ | ⟨_, _, _, e⟩ <;> cases e
-
-theorem bind_fns_zero : RBA pr l3 p m 0 := by
-  intro sc hb r b
-  simp only [bindingArgsAt]
-  exact rk_pure fun _ xs hx => by cases hx
-
-theorem bind_fns (P : Prem pr l3 p m u0) {d : Nat} (rf : RRF pr l3 p m d) : RBA pr l3 p m (d + 1) := by
-  intro sc hb r b
-  rw [bindingArgsAt]
-  refine rk_read ?_
-  dsimp only
-  split
-  · exact rk_pure fun _ xs hx => by cases hx
-  · rename_i bsc hs
-    have bb : Base pr l3 p bsc := scope_base hb hs
-    split
-    · rename_i app tail happ
-      refine rk_bind (entries_shape (b := b) _ (fun t ht => by
-        obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-        exact ⟨e, he, rfl⟩)) fun out hout => ?_
-      split
-      · rename_i xs _
-        refine rk_bind (rf bsc bb none b.site _ _) fun res hres => ?_
-        split
-        · refine rk_pure fun good ys hy => ?_
-          cases hy
-          have G : Good pr l3 p m bsc := good bsc ((scope_eq hb r b).symm.trans hs)
-          have shape : EntryShape bsc.d xs := by
-            rw [scope_decl hs]
-            exact hout xs (by first | rfl | assumption)
-          exact fns_append (fns_app app)
-            (fns_mark r (hres G (entries_cov P.C G shape).1 (shape_fns shape) _ (by first | rfl | assumption)))
-        · exact rk_pure fun _ ys hy => by cases hy
-      · exact rk_pure fun _ ys hy => by cases hy
-    · exact rk_pure fun _ ys hy => by cases hy
-
-theorem expand_fns (P : Prem pr l3 p m u0) :
-    ∀ n, RBA pr l3 p m n ∧ REA pr l3 p m n ∧ RRF pr l3 p m n
-  | 0 =>
-    have ba := bind_fns_zero
-    have ea := list_fns (item_fns P ba)
-    ⟨ba, ea, resolve_fns P ba ea⟩
-  | n + 1 =>
-    have ba := bind_fns P (expand_fns P n).2.2
-    have ea := list_fns (item_fns P ba)
-    ⟨ba, ea, resolve_fns P ba ea⟩
+/-- A type references no function. -/
+theorem fns_ty (t : Ty) : Fns p m [.ty t] := fns_none fun _ _ _ h => by simp at h
 
 /-! ## A call's callee -/
 
@@ -933,26 +549,27 @@ theorem expandWritten_twin (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr
 theorem expandWritten_fns (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) (d : Nat)
     (pt : Point) (written : List (Modules.TyW × Site))
     (cov : ∀ x ∈ written, ∀ t ∈ x.1, TokCov sc.f (p.view sc.f) t) :
-    RKeeps pr l3 p m (expandWritten d sc pt written) (fun o => ∀ expanded memo, o = some (expanded, memo) →
-      MemoFns pr l3 p m memo ∧ ∀ y ∈ expanded, Fns p m [y.1]) := by
+    KeepsAll pr l3 p m (Fns p m) (expandWritten d sc pt written) (fun o => ∀ expanded memo, o = some (expanded, memo) →
+      MemoHolds pr l3 p m (Fns p m) memo ∧ ∀ y ∈ expanded, Fns p m [y.1]) := by
   have hb : Base pr l3 p sc := good_base h
   have cv : ∀ x ∈ written, ∀ t ∈ x.1, Covered sc t := fun x hx t ht =>
     tokCov_covered h.p_eq (cov x hx t ht)
   unfold expandWritten
-  refine rk_bind (rk_mapM (R := fun _ o => ∀ l, o = some l → ∀ y ∈ l, Fns p m [y.1]) written
+  refine keeps_bind (keeps_mapM (R := fun _ o => ∀ l, o = some l → ∀ y ∈ l, Fns p m [y.1]) written
     fun x hx => ?_) fun items hitems => ?_
   · obtain ⟨w, site⟩ := x
     unfold expandOne
-    refine rk_bind (item_fns P (expand_fns P d).1 sc hb pt site w) fun e he => ?_
-    refine rk_pure fun l hl y hy => ?_
+    refine keeps_bind (item_ok (fns_carried P) P.C P.L
+      (carried_ok (fns_carried P) P.C P.L d).1 sc hb pt site w) fun e he => ?_
+    refine keeps_pure fun l hl y hy => ?_
     obtain ⟨args, ha, rfl⟩ := Option.map_eq_some_iff.mp hl
     obtain ⟨a, ha', rfl⟩ := List.mem_map.mp hy
-    have fa := he h (cv _ hx) args (ok_of_toOption ha)
+    have fa := he h (cv _ hx) (fun t _ => fns_ty t) args (ok_of_toOption ha)
     intro k n args' o mem
     have same : XArg.entry (.decl k n) args' o = a := List.mem_singleton.mp mem
     rw [← same] at ha'
     exact fa k n args' o ha'
-  · refine rk_bind rk_get fun memo hm => rk_pure fun expanded memo' eq => ?_
+  · refine keeps_bind keeps_get fun memo hm => keeps_pure fun expanded memo' eq => ?_
     obtain ⟨xs, hxs, e⟩ := Option.map_eq_some_iff.mp eq
     obtain ⟨e1, e2⟩ := Prod.mk.inj e
     subst e1
@@ -966,7 +583,7 @@ theorem refineOne_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : Kept pr
     (hc : Kept pr l3 p m csc) (pt : Point) {dQ d : Nat}
     (hQ : ExpansionMemo.Path (onto (read p m).program sc) [] dQ) (hP : ExpansionMemo.Path sc [] d)
     (F : FnRuns pr l3 p m dQ d) (xs : List XArg) {memo : BindingMemo} (holds : Holds [] memo)
-    (fns : MemoFns pr l3 p m memo) (x : Nat × XArg × Site × Modules.TyW)
+    (fns : MemoHolds pr l3 p m (Fns p m) memo) (x : Nat × XArg × Site × Modules.TyW)
     (raws : RawsCovered p sc [x.2.1]) (refs : Fns p m [x.2.1]) :
     refineOne dQ (onto (read p m).program sc) (onto (read p m).program csc) pt xs memo x =
       refineOne d sc csc pt xs memo x := by
@@ -994,7 +611,7 @@ theorem refineOne_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : Kept pr
           have e : (resolveFnsAt dQ (onto (read p m).program sc) pt site fuel [t]).run' memo =
               (resolveFnsAt d sc pt site fuel [t]).run' memo := run'_congr twin.1
           rw [e]
-          have safe := ((expand_fns P d).2.2 sc (good_base h) pt site fuel [t] memo fns).2
+          have safe := ((carried_ok (fns_carried P) P.C P.L d).2.2 sc (good_base h) pt site fuel [t] memo fns).2
           have rawcov : RawCov sc [t] := fun q' items' mem => by
             rw [h.p_eq]
             exact (raws q' items' mem).1
@@ -1169,11 +786,11 @@ theorem nestedArgRefinement_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
 theorem rawArgsOf_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) :
     rawArgsOf (onto (read p m).program sc) sc.d = rawArgsOf sc sc.d := by
   unfold rawArgsOf
-  refine app_eq (flatMap_congr' fun x hx => ?_) (flatMap_congr' fun y hy => ?_)
+  refine append_eq (flatMap_congr' fun x hx => ?_) (flatMap_congr' fun y hy => ?_)
   · obtain ⟨ordinal, pt, site, q, k, a, rest⟩ := x
     have hx' := (List.of_mem_zip hx).2
     dsimp only
-    exact app_eq (rawArgFaults_onto P h hx' _) (nestedArgRefinement_onto P h ordinal hx')
+    exact append_eq (rawArgFaults_onto P h hx' _) (nestedArgRefinement_onto P h ordinal hx')
   · obtain ⟨i, c⟩ := y
     exact rawArgRefinement_onto P h hy
 
@@ -1192,23 +809,24 @@ def entryOne (sc isc : NameScope) (i : DeclView) (app : List XArg) (e : Modules.
 theorem resolved_fns (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     {e : Modules.BindEntry} (he : e ∈ sc.d.entries) :
     ∀ ys, (resolveFns sc none e.site [entryItem e]).run' [] = some ys → Fns p m ys := by
-  have safe : RKeeps pr l3 p m (resolveFns sc none e.site [entryItem e])
+  have safe : KeepsAll pr l3 p m (Fns p m) (resolveFns sc none e.site [entryItem e])
       (fun o => ∀ ys, o = some ys → Fns p m ys) := by
     unfold resolveFns
     dsimp only
-    refine rk_bind (entries_shape (b := sc.d) [entryItem e]
+    refine keeps_bind (entries_ok (b := sc.d) [entryItem e]
       (fun t ht => ⟨e, he, List.mem_singleton.mp ht⟩)) fun out hout => ?_
     obtain ⟨o, rs⟩ := out
     cases o with
     | none =>
       dsimp only
-      exact rk_pure fun ys hy => by cases hy
+      exact keeps_pure fun ys hy => by cases hy
     | some xs =>
       have shape : EntryShape sc.d xs := hout xs rfl
-      have raw : RawCov sc xs := (entries_cov P.C h shape).1
+      have raw : RawCov sc xs := entries_cov P.C h shape
       dsimp only
-      refine rk_weaken ((expand_fns P _).2.2 sc (good_base h) none e.site _ xs) fun res hres ys hy => ?_
-      exact hres h raw (shape_fns shape) ys hy
+      refine keeps_weaken ((carried_ok (fns_carried P) P.C P.L _).2.2 sc (good_base h) none e.site _ xs)
+        fun res hres ys hy => ?_
+      exact hres h raw (entries_hold (fns_carried P) shape) ys hy
   exact (safe [] (fun _ _ _ h => nomatch h)).2
 
 theorem entryOne_onto (P : Prem pr l3 p m u0) {sc isc : NameScope} (h : Kept pr l3 p m sc)

@@ -3241,11 +3241,11 @@ scope as `onto` of the original, a kept scope, and has its own equality:
 | Reader | Lemma | What closes it |
 | --- | --- | --- |
 | `constResolution` | `constResolution_eq` | The declaration's own covered lookups. |
-| `groupFaults` | `groupFaults_eq` | The found interface's scope is the same retained declaration's (`Prem.scope_twin`). |
+| `groupFaults` | `groupFaults_eq` | Each bound and group use is covered, so its lookup agrees (`single_lookup`, `Prem.lookup_eq`), and each group path resolves to the same interface (`groupInterface_eq`, from `Lookups.paths`). |
 | `bindingFaults` | `bindingFaults_onto` | `args_agree` and the interface's parameters (`found_params`). |
 | `applicationFaults`, `applicationBoundFaults` | `applicationFaults_onto`, `applicationBoundFaults_onto` | Every name of a root is covered (`roots_cov`, from #1661's `constRoots_ok`), a nominal's header and parameters agree at a key identity (`named_agree`), and bounds are judged at known types (`covered_expanded_known`). |
 | `entryArgumentFaults` | `entryArgumentFaults_onto` | `fnArgTarget_onto` and #1661's `functionParams_eq`. |
-| `entryFaults`, `rawArgsOf` | `entryFaults_onto`, `rawArgsOf_onto` | FN-4 finds the supplied function by module and name in the inventory. Expansion keeps every reference it resolves a function of a retained record (`expand_fns`), so both programs find the same one (`find_fn_eq`). |
+| `entryFaults`, `rawArgsOf` | `entryFaults_onto`, `rawArgsOf_onto` | FN-4 finds the supplied function by module and name in the inventory. Every function reference an expansion resolves names a function of a retained record (`fns_carried`, an instance of the induction `carried_ok` in `InputExpand.lean`), so both programs find the same one (`find_fn_eq`). |
 | `initializerArgumentFaults` | `initializerArgumentFaults_onto` | The constructor is covered as a type name and its header agrees. |
 | `writtenType8Faults` | `writtenType8Faults_onto` | `ty_onto`, and `type8Faults` agrees at known types (`covered_written_known`). |
 
