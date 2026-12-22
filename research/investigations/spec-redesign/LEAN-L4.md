@@ -1138,42 +1138,87 @@ guessed at 1,500 to 3,000 lines. Item #1620 proved `OpenStateRootTyped`
 by another route and removed `open_state_type_of_valid_entry`, `entry_type`,
 `no_begin` and `rootTy_of_typedAt`, which nothing else used.
 
-**Result for item #1666.** The statement the item asked for, that the binding of
-the statement open on entry to a node is a valid reference variable of the
-analysis's state on entry (`staticValid`), is false of some accepted, formed
-bodies even when every node is forward reachable, so adding the draft's FN-11
-reachability to the program form would not make it true and no proof of it
-exists. `Fixtures/OpenBinderWriteThroughParam.lean` has the body, checked by the
-`proof` stage of [run 50835301874](https://github.com/Ming-Research/Whitefoot/actions/runs/50835301874)
-on `91d24e0f7`: two reference parameters `p` (a handle) and `q` (a `Box<u64>`),
-node 0 begins the statement on `*p`, node 1 writes `q^` whole, node 2 is empty
-and inside the statement, node 3 ends it, and nodes 1 to 5 each follow the node
-before. The body is accepted, `atomicsFormed` and `programFormed`;
-`openBinder 2 = some "x"`; `staticValid` is false at node 2. With `q` a `u64`
-the same body holds the binding valid. The mechanism, read in the model: a
-write of a place whose type is not primitive invalidates every reference it
-may be a proper prefix of (`writeEffect`, `AState.invalidate`, `invalidates`,
-`mayProperPrefix`); `depthsUnknown` makes any reference parameter's target a
-possible ancestor of the state, `rootsApart` does not separate a reference
-parameter from a state, and no `requires` fact proves them apart. That is a
-reading of the draft, not something a run showed: OWN-7 says "A pair this rule
-does not separate overlaps" (`spec/next/kernel-spec.md:1233`) and REF-2 says
-prefix and overlap are "judged by [OWN-7], conservatively"
-(`spec/next/kernel-spec.md:1376`), and `rootsApart` (`Places.lean`) follows
-them. Letting the binding stay valid would therefore change the draft.
+**Result for item #1666, corrected by #1705.** #1666 asked whether the binding
+of the statement open on entry to a node is always a valid reference variable of
+the analysis's state on entry (`staticValid`) when every node is forward
+reachable, and answered no with `Fixtures/OpenBinderWriteThroughParam.lean`
+([run 50835301874](https://github.com/Ming-Research/Whitefoot/actions/runs/50835301874)
+on `91d24e0f7`). The body has two reference parameters, `p` (a handle) and `q` (a
+`Box<u64>`): node 0 begins the statement on `*p`, node 1 writes `q^` whole, and
+node 2 is empty and inside the statement. The model then ended the binding at
+node 1, because no judgment separated a reference parameter from an object's
+state.
 
-#1648's `open_state_type_of_valid_entry` types the open state only where the
-entry state holds the binding valid, which
-the analysis does not give for every accepted, formed body: the dead-predecessor
-body of #1648 is one reason, a write through another reference parameter the
-other. The entry agreement (`frameAgrees`) types only the reference variables
-the state holds valid, so no row-local proof through validity can cover the
-second kind.
+That was a gap of the draft and the model, not a property of the language. A
+statement begins only where its strand holds no state [SHARE-2, WAIT-1], so no
+reference parameter names a state the function opens. OWN-7 now says that places
+of different roots do not overlap, and that each reference parameter's referent
+and each opened state is a root of its own. At node 2 of that body the binding is
+valid. So the counterexample is withdrawn, and with it the claim that no proof
+through validity can exist for forward reachable bodies. No proof of the
+statement for such bodies has been given either: `openStateRootTyped` does not
+need one. The dead-predecessor body of #1648 still shows that the statement is
+false of bodies the program form admits.
 
-The model's FN-11 gap (O5529) is also still open: the program form does not
-require every node to be forward reachable, so it accepts bodies the draft
-excludes, and the analysis can mark invalid there a reference that is valid in
-the source program. This item leaves it to a later item.
+In the model:
+
+- The answer is `Query.apart`'s. `rootsApart` still leaves the pair undecided,
+  since it reads no body: separating it there would give every proof that reads
+  `rootsApart` the statement's premise to carry. `apartGround` accepts the pair of a reference parameter
+  of the body and the state of one of its statements with no row entry, and part
+  L6's `rowApart` answers it so, for the same pairs (`besideOpened`).
+- The ground is checked of each realized step. `atomicSources` and
+  `Body.refsOutsideState` read every reference parameter, where they read only
+  those the row reaches. A function that passes on a parameter its row does not
+  name needs this: `stateWrittenWhole` in `Fixtures/DraftReferenceGaps.lean`
+  writes its state whole and then passes such a parameter to a function with an
+  empty row.
+- `ParameterStateApart` (`OwnProofs/StatesApart.lean`) says that the answer holds
+  in the store a step starts from. Its proof reads `atomicSources` and no answer
+  of the judgment. `StatesApart.at_access` and `at_boundary` give the same ground
+  in the stores inside a row: a row that begins no statement binds no statement
+  binding (`binder_kept`).
+- `RowComparisons` has a second alternative for this pair, whose roots select
+  different storage (`RootsBeside`). No row entry covers it.
+
+What stays conservative: two reference parameters, one of which no row entry
+names, still overlap for the judgment, since no caller compared them.
+
+**The other gaps #1705 closed.**
+
+- *A write through a loop's cursor* (O5636). `mayProperPrefix` took a write below
+  a cover `R.**` to be a possible proper ancestor of every path under `R`'s root.
+  Each place under a cover is at or below its anchor, so it is no proper ancestor
+  of a path at or above the anchor. `mayPrefixOrSelf`, which judges a consumption,
+  needs the path to lie strictly above the anchor by selection depth, because a
+  range and its elements are at one level and a parameter may start at captured
+  elements.
+- *A loop entered with two covers of one root* (O5677). A header's description
+  gives each root one cover with the longest common prefix [REF-1].
+  `Holder.joinCovers` contributes each entering cover to the paths by
+  `contribute`, after `Holder.atHeader` and before the summary joins, in both
+  branches of `passInput`.
+- *A row at operands of one value* (O5683). `ScalarRow.singleFacts` publishes the
+  row's integer result where each operand's interval is one value [OP-17], read
+  from `row.eval` for every row alike (part L5's `Singles.lean`).
+
+**The form of an atomic statement in a body (O5637).** A body has one form for
+every statement: its own binding, which only its begin binds, and, where the
+source rebinds the name in the block, a reference variable formed from that
+binding at the block's start, which carries the source's name.
+`Body.atomicsFormed` refuses a body that rebinds the statement's own binding,
+since `rootSel` reads the opened state from it. `reboundBinding` and
+`reboundAlias` in `Fixtures/DraftReferenceGaps.lean` are the two forms. The
+relation of a source body to this form is #762's. The machine's row for an atomic
+statement (`Rows.lean`) binds only the source's name today, so realizing the form
+from source also needs that row to bind the statement's own binding.
+
+**Forward reachability (O5529).** The program form does not require every node to
+be forward reachable [FN-11]. So it admits bodies the draft excludes, such as the
+dead-predecessor body, and the analysis can hold invalid there a reference that is
+valid in every source program. This is left out by choice: a theorem over the
+larger set of bodies holds of the source programs in it, and the one statement
+that needed the restriction was proved without it.
 
 Background item 3 (O5548), the compiler's verdict on an unreachable statement
 inside an atomic statement. The compiler binary built at `91d24e0f7`, run with
@@ -1194,7 +1239,7 @@ analysis's validity (below).
 `openStateRootTyped` in `OwnProofs/OpenStateRootTyped.lean`
 ([proof run 50843972277](https://github.com/Ming-Research/Whitefoot/actions/runs/50843972277)
 on `3550eed6d`, every stage passing, the theorem table and Lean's three
-standard axioms included). Because of the fixtures of #1648 and #1666, the
+standard axioms included). Because of the fixture of #1648, the
 route takes the type at the row's start from a fact of the whole run rather
 than from the entry agreement. `OwnProofs/StatementBindingsTyped.lean` proves
 `StatementBindings.bindersTyped_reached`: at every machine a realized run
@@ -1360,7 +1405,9 @@ At the second begin of `stateOverField`, the caller's open statement
 binding names the state, so the whole relation refuses that begin even
 when the running frame's holders are all invalid (`holderOrigins`).
 `atomicSources_holder` now reads the holder clause from
-`refsOutsideState`.
+`refsOutsideState`. Since #1705 both clauses read every reference parameter, not
+only those the row reaches, so removing the row leaves them as they are
+(`isolate`, `stateSourceInputs`).
 
 Item 1518 supplies the shared conditions and the two statements.
 Items 1575 and 1576 prove obligations 1 and 2 above. Item 1577 uses
@@ -2069,13 +2116,17 @@ the pair its row gives, and is refused [REF-2] without it.
 `rootsApart` beside EFF-5's clause 1: the clause counts "different roots" as
 proof of disjointness. `rootsApart` separates a reference parameter's target
 from the body's own bindings, but not two reference parameters' targets,
-which may be one caller's storage. Those are separated only by `.apart`, whose
+which may be one caller's storage, nor a parameter's target from an object's
+state. A parameter's target and a state the function opens are answered apart by
+`.apart` with no row entry (#1705, above). Two parameters' targets are separated
+only by `.apart`, whose
 ground is the function's row: each place its reference parameters' targets
 hold is known only along the paths the row names [STATE-6], and every caller
 judged those paths, substituted with its arguments, disjoint where one writes
 (`refArgsApart`). So the model admits "different roots" of two reference
-parameters exactly where the rows make them so, and treats every other pair of
-different roots as `rootsApart` does.
+parameters exactly where the rows make them so, and of a parameter and an opened
+state always, and treats every other pair of different roots as `rootsApart`
+does.
 
 ### Why block F can keep the invariant
 

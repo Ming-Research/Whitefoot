@@ -3316,7 +3316,7 @@ private theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b a
     (shared : targetsShared c.tc val u rt c.body act G sa = true)
     (facts : RowComparison.Facts c.tc c.proves val st u act)
     (roots : ∀ name, rootSel u act (.refParam name) = rootSel st act (.refParam name))
-    (ground : RowComparison.Ground c val st act)
+    (ground : RowComparison.Ground c val st act) (opened : StatesOpened c.body st u act)
     (formed : ∀ e i p v, RowActual c val st store act sa b written off e i p v →
       resolveFormation c val u act [] p = v.sel?) :
     rowsApartHeld (bindArgs store fresh args) b fresh = true := by
@@ -3349,7 +3349,7 @@ private theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b a
         ((h.origin hv.actual left hv.selection).ready good).1 hl
       have dr := RowComparison.argumentSuffix (c := c) good
         ((h.origin hv'.actual right hv'.selection).ready good).1 hr
-      exact RowComparison.heldApart facts roots ground lx ry dl dr sx sy
+      exact RowComparison.heldApart facts roots ground opened lx ry dl dr sx sy
         (hcomp _ _ _ _ _ hs (hv'.substituted he') hne
           (l.extend (e.path.steps.map RowStep.toStepR))
             (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl)
@@ -9232,7 +9232,7 @@ private theorem CheckedCall.entryApart {d : RowContext C P Ty} {cb : Body Ty}
     rowsApartHeld (bindArgs d.store fresh args) cb fresh = true := by
   obtain ⟨_, _, prior, _, cut, good, shared, facts, roots⟩ := d.sharedBeforeLast boundaries last
   obtain ⟨params, comp⟩ := d.reached.comparedRows d.body d.atNode d.state last body sub
-  exact h.rowsApart bind params comp good shared facts roots d.grounded
+  exact h.rowsApart bind params comp good shared facts roots d.grounded (StatesApart.at_boundary d cut)
     (h.rowBefore (d := d) seq last callee body cut)
 
 /-- The waiting frame's protection at a call, from `RowCallApart` on the

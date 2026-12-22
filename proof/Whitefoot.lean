@@ -387,6 +387,7 @@ import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
+import Whitefoot.OwnProofs.StatesApart
 import Whitefoot.OwnProofs.RowBinding
 import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowPrefixes
@@ -520,6 +521,7 @@ import Whitefoot.OpProof.Rounding
 import Whitefoot.OpProof.Accumulate
 import Whitefoot.OpProof.WindowFacts
 import Whitefoot.OpProof.Windows
+import Whitefoot.OpProof.Singles
 import Whitefoot.OpProof.Compose
 import Whitefoot.Interfaces
 import Whitefoot.Boundary
