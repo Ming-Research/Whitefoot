@@ -1,6 +1,7 @@
 //! Statements: each checked statement is one region of the statement tree,
 //! built into the current block and the blocks it opens.
 
+use super::super::places::Places;
 use super::super::SemanticCompilerFailure;
 use super::super::model::{
     BindingId, CheckedDrop, CheckedEnumType, CheckedExpression, CheckedLoopId,
@@ -671,7 +672,7 @@ impl Builder<'_> {
                             variant: tag,
                             field: binder.field,
                         });
-                        let path = self.borrow(parts, binder.ty, binder_node, true, mode, None, Vec::new())?;
+                        let path = self.borrow(parts, binder.ty, binder_node, true, mode, None, Places::default())?;
                         self.bind(binder.binding, path, binder_node)?;
                     }
                     _ => {
@@ -930,7 +931,7 @@ impl Builder<'_> {
                     false,
                     super::super::CheckedMode::Reference,
                     None,
-                    Vec::new(),
+                    Places::default(),
                 )?;
                 self.rebind(target.binding, state, target_node, true)?;
             }

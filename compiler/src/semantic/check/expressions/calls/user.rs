@@ -1761,7 +1761,7 @@ impl<'unit> TypeContext<'unit> {
                         (
                             match exactness.exact_path(local) {
                                 Some(path) => self.goal_referent_image(
-                                    path,
+                                    &path,
                                     local.ty,
                                     place,
                                     admission.clone(),

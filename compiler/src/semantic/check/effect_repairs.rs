@@ -8,7 +8,6 @@ use std::collections::{HashMap, HashSet};
 use super::{CheckStop, Checker, EffectSet, FunctionId, FunctionSignature, LocalBinding};
 use crate::semantic::model::{CheckedEffectStep, CheckedStatePath};
 use crate::semantic::places::{CapturedValue, Listing, PlaceStep, Places, WindowPart};
-use crate::syntax::NodeId;
 use crate::{DeclarationId, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 
 /// Private inputs to the same checker, never enabled for accepted programs.

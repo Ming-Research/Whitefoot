@@ -6,6 +6,7 @@ use super::super::model::{
     CheckedPlaceStep, CheckedRangeElementPlace, CheckedRangeRoot, CheckedRangeSource,
     CheckedSegmentSelect, CheckedSegmentSource, CheckedType, CheckedValue,
 };
+use super::super::places::Places;
 use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::Builder;
 use super::roots::Parts;
@@ -241,7 +242,7 @@ impl Builder<'_> {
                 self.offer(obligation)?;
                 self.owe_at_carrier(expression)?;
                 let in_place = range_source_in_place(source);
-                self.borrow(parts, ty, node, in_place, CheckedMode::Range, None, Vec::new())
+                self.borrow(parts, ty, node, in_place, CheckedMode::Range, None, Places::default())
             }
             CheckedExpression::RangeMeasure { measure, root } => {
                 let parts = self
@@ -265,7 +266,7 @@ impl Builder<'_> {
                 let parts = self.range_element_parts(place, node)?;
                 self.owe_at_carrier(expression)?;
                 let in_place = place.root.formation.is_some();
-                self.borrow(parts, ty, node, in_place, CheckedMode::Reference, None, Vec::new())
+                self.borrow(parts, ty, node, in_place, CheckedMode::Reference, None, Places::default())
             }
             CheckedExpression::ContainerMeasure { measure, root } => {
                 let parts = self
@@ -309,7 +310,7 @@ impl Builder<'_> {
                     CheckedSegmentSource::Storage(_) => true,
                     CheckedSegmentSource::Element(place) => place.root.formation.is_some(),
                 };
-                self.borrow(parts, ty, node, in_place, CheckedMode::Range, None, Vec::new())
+                self.borrow(parts, ty, node, in_place, CheckedMode::Range, None, Places::default())
             }
             CheckedExpression::BoxDeref { value, .. } => {
                 match self.expression_parts(value, node)? {

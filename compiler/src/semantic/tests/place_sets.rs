@@ -334,6 +334,19 @@ fn in_block(step: PlaceStep) -> Option<PlaceStep> {
     })
 }
 
+/// The oracle of two entries whose last steps, as many as `supplied` gives
+/// for each, a callee's row supplied.
+fn pair_entries<'p>(
+    supplied: (usize, usize),
+    one: &'p ResolvedPlace,
+    other: &'p ResolvedPlace,
+) -> Entries<'p> {
+    Entries([
+        (one, one.path.len() - supplied.0),
+        (other, other.path.len() - supplied.1),
+    ])
+}
+
 fn block_place(place: &ResolvedPlace) -> ResolvedPlace {
     ResolvedPlace {
         path: place.path.iter().map_while(|step| in_block(*step)).collect(),
@@ -421,15 +434,9 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
         let bound_open = |meeting: Meeting| meeting.below() == BelowWindow::Bounded;
         let not_descriptor =
             |meeting: Meeting| meeting.may_be_prefix(false) && !meeting.is_descriptor();
-        let oracle = |one_place, other_place| {
-            let formed = |place: &ResolvedPlace, supplied| place.path.len() - supplied;
-            Entries([
-                (one_place, formed(one_place, one)),
-                (other_place, formed(other_place, other)),
-            ])
-        };
+        let supplied = (one, other);
         let entries = |one: &ResolvedPlace, other: &ResolvedPlace| {
-            places_overlap(&oracle(one, other), one, other)
+            places_overlap(&pair_entries(supplied, one, other), one, other)
         };
         let named = |one: &ResolvedPlace, other: &ResolvedPlace| {
             separable_by_position(one, other).is_some_and(|(positions, _)| {
@@ -468,7 +475,7 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
                 listed: &|one, other| {
                     decided(
                         entries(one, other)
-                            && !one.exchange_safe(&oracle(one, other), other),
+                            && !one.exchange_safe(&pair_entries(supplied, one, other), other),
                         named(one, other),
                     )
                 },
