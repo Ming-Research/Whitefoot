@@ -169,11 +169,12 @@ L3's proof that layout descendants of a concrete root stay concrete uses the sha
 - rejected: an agent proposed a separate open statement for field consts; the architect rejected it for the owner, because it would state the same fact twice and the field proof would have to switch to `ConstsTraced` later.
 
 ### decision l3-literal-arguments-are-proved-in-three-parts
-L3's literal-argument proof has an item for the constant-type correction, two for the shared statements, and for `BoundaryConstsQuiet` one each for corrections, group part, slot cover and composition.
+L3's literal-argument proof takes an item for the constant-type correction, two for shared statements, and for `BoundaryConstsQuiet` seven: corrections, group part, slot cover in four and composition.
 - rejected: an agent proposed two items, with the nested-const coverage proof in the first; the architect rejected it for the owner, because the correction would reach main only after the longest proof while other items wrote against a definition with a counterexample.
 - rejected: an agent proposed proving everything in one item; the architect rejected it for the owner, because the three proofs would be written one after another, the correction would reach main last and one review would cover them all.
 - replaced: proving `BoundaryConstsQuiet` with its corrections in one item was on main; the architect changed it for the owner, because its remaining proof, estimated at 2,200 to 3,900 lines, exceeded the item's estimate, the corrections should merge soon and `BoundaryConstTypes` reuses its parts.
 - replaced: proving the group part, the slot cover and the composition of `BoundaryConstsQuiet` in one item was on main; the architect changed it for the owner, because the group part alone took 705 lines, twice its estimate, and the slot cover is estimated at 2,000 to 3,000 lines.
+- replaced: proving the slot cover of `BoundaryConstsQuiet` in one item was on main; the architect changed it for the owner, because only the decoding and the name classes were done when the whole was estimated at more than 3,000 lines.
 
 ### decision l3-evaluated-values-are-corrected-before-their-proof
 L3's proof that evaluated root types are concrete follows a separate item that corrects operation results and value binder visibility in the model and guards them.
