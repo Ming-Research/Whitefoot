@@ -108,6 +108,20 @@ private def memberAndFunction : Program :=
 #guard judged memberAndFunction
 #guard differs memberAndFunction
 
+-- `S<fn B::run>` against `S<fn h>`, where `B` selects `h`. The definition
+-- repeats the header as written, and expanding a binding is no step of the
+-- comparison.
+private def memberAndSelected : Program :=
+  program (taking [] (run "B")) (taking [] (here "h")) []
+#guard judged memberAndSelected
+#guard differs memberAndSelected
+
+-- `S<fn B::run>` against `S<fn E::run>`, where both bindings select `h`.
+private def membersSelectingOne : Program :=
+  program (taking [] (run "B")) (taking [] (run "E")) [bound "E" "h" 70]
+#guard judged membersSelectingOne
+#guard differs membersSelectingOne
+
 -- `S<fn B::run>` against `S<fn D::run>`, where the definition's record has
 -- `alias D = pkg::B;`.
 private def aliasedMember : Program :=
@@ -162,17 +176,29 @@ private def qualified (g : String) (extra : List DeclView) : Program :=
 `const item: S<fn B::run> = S::<fn B::run>(x: 1_u8);` is well formed whether
 or not the module has a function `run`. -/
 
-private def constant (g : String) : DeclView :=
-  let arg : TyW := [.fnArg (run g) 0]
-  { constItem "item" (.name (here "S") 1 :: arg) [.construct (here "S") [arg] none ["x"], .num 1 "u8"]
-      (at' 100 140) with isPublic := true }
+private def typeArgument : Site := at' 113 122
+private def initializerArgument : Site := at' 127 136
 
-private def withConstant (g : String) (extra : List DeclView) : List String :=
-  rules (program (taking [] (run "B")) (taking [] (run "B")) (extra ++ [constant g]))
+/-- `const item: S<fn t::run> = S::<fn v::run>(x: 1_u8);`. -/
+private def constant (t v : String) : DeclView :=
+  { constItem "item" [.name (here "S") 1, .fnArg (run t) 0]
+      [.construct (here "S") [[.fnArg (run v) 0]] none ["x"], .num 1 "u8"] (at' 100 140) with
+    isPublic := true, rawArgSites := [(0, typeArgument), (1, initializerArgument)] }
 
-#guard withConstant "B" [] == []
-#guard withConstant "B" [helper "run" 60] == []
-#guard withConstant "N" [] != rules (qualified "B" [])
-#guard withConstant "N" [helper "run" 60] != rules (qualified "B" [])
+private def constantReports (t v : String) (extra : List DeclView) : List Rejection :=
+  let p := (program (taking [] (run "B")) (taking [] (run "B")) (extra ++ [constant t v])).typed fixtureParams l3Fixture
+  (moduleStaged fixtureParams l3Fixture p.untyped rootMod).map (·.2)
+
+/-- The function arguments FN-3 refuses. -/
+private def refused (rs : List Rejection) : List Site := (rs.filter (·.rule == "FN-3")).map (·.site)
+
+#guard constantReports "B" "B" [] == []
+#guard constantReports "B" "B" [helper "run" 60] == []
+-- `const item: S<fn B::run> = S::<fn N::run>(x: 1_u8);`: nothing is named `N`.
+#guard refused (constantReports "B" "N" []) == [initializerArgument]
+#guard refused (constantReports "B" "N" [helper "run" 60]) == [initializerArgument]
+-- The type names `N` too.
+#guard refused (constantReports "N" "N" []) == [typeArgument, initializerArgument]
+#guard refused (constantReports "N" "N" [helper "run" 60]) == [typeArgument, initializerArgument]
 
 end Kernel.Modules.Fixtures.HeaderFunctionArguments
