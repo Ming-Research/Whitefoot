@@ -978,12 +978,6 @@ theorem Side.binder_resolve (S : Side pr l3 p m f d) {n : String} (hn : n ∈ ty
       · exact .inr rfl
       · exact .inl rfl
 
-private theorem identity_none {q : Modules.Path} {dom : Modules.Domain} {t : Target}
-    (h : ([Modules.Domain.typeName, .callable, .value].findSome? fun dom => Modules.resolvePath pr p m f dom q) =
-      some t) : Modules.identity pr p m f q = t.text := by
-  unfold Modules.identity
-  rw [h]
-
 /-- A type binder applied to arguments keeps its own spelling. -/
 theorem Side.binder_identity (S : Side pr l3 p m f d) {n : String} (hn : n ∈ typeBinders d.header.generics) :
     Modules.identity pr p m f ⟨.here, [n]⟩ = n ∨

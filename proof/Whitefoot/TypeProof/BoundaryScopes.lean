@@ -222,18 +222,20 @@ theorem fnRead_of_selected {sc : NameScope} {pt : Point} {s : Modules.Site} {q :
       all_goals first
         | (cases target; cases args; done)
         | (cases target; done)
-    · cases hit : lookup sc (fnArgUse q pt s) with
-      | error miss => rw [hit] at target; cases target
+    · have ordinary : ordinaryFnArgTarget sc q pt s = .ok t := target
+      unfold ordinaryFnArgTarget at ordinary
+      cases hit : lookup sc (fnArgUse q pt s) with
+      | error miss => rw [hit] at ordinary; cases ordinary
       | ok x =>
         cases x with
         | target t c => exact ⟨s, t, c, hit⟩
         | «local» l =>
-          rw [hit] at target
-          dsimp only at target
-          split at target
-          · cases target
+          rw [hit] at ordinary
+          dsimp only at ordinary
+          split at ordinary
+          · cases ordinary
             cases args
-          · cases target
+          · cases ordinary
 
 theorem functions_agree {f₁ f₂ : FileId} {d₁ d₂ : DeclView} (S₁ : Side pr l3 p m f₁ d₁)
     (S₂ : Side pr l3 p m f₂ d₂) {pt₁ pt₂ : Point} {q₁ q₂ : Modules.Path}
@@ -419,7 +421,6 @@ theorem Side.name_index (S : Side pr l3 p m f d) {i : Nat} {n : String} (h : (ty
       rw [List.mem_iff_getElem?]
       exact ⟨j, by rw [List.getElem?_take_of_lt lt]; exact loc hx⟩
     apply List.find?_eq_none.mp none _ earlier
-    dsimp only
     obtain ⟨scope, cls, _⟩ := decl_header (l := x) (by rw [form]; rfl)
     have sort : x.sort = if Modules.isTypeId n then .typeParam else .constParam := by rw [form]; rfl
     rw [scope, cls, sort]
@@ -647,7 +648,7 @@ theorem find_agree {α β : Type} {R : α → β → Prop} {p₁ q₁ : α → B
   induction h with
   | nil => exact .inl ⟨rfl, rfl⟩
   | cons r _ ih =>
-    rename_i a b l₁ l₂
+    rename_i a b l₁ l₂ _
     obtain ⟨hp, hq⟩ := same a b r
     cases pa : p₁ a with
     | false =>
@@ -680,6 +681,10 @@ private def paramFn : XParam → Option String
   | .fn n _ => some n
   | _ => none
 
+private theorem append_of_nil {xs ys zs : List String} (h : xs = []) (k : ys = zs) : xs ++ ys = zs := by
+  subst h
+  exact k
+
 theorem fnBinders_eq (sc : NameScope) :
     fnBinders sc = (Modules.indexed sc.d.header.generics).flatMap (generatedNames sc) := by
   show (expandParams sc sc.d.header.generics).filterMap paramFn = _
@@ -702,7 +707,7 @@ theorem fnBinders_eq (sc : NameScope) :
       obtain ⟨r, isc⟩ := y
       dsimp only
       rw [List.filterMap_append]
-      refine (congrArg₂ (· ++ ·) (List.filterMap_eq_nil_iff.mpr ?_) ?_).trans (List.nil_append _)
+      refine append_of_nil (List.filterMap_eq_nil_iff.mpr ?_) ?_
       · intro x hx
         obtain ⟨⟨j, b⟩, _, rfl⟩ := List.mem_map.mp hx
         dsimp only
@@ -761,7 +766,8 @@ theorem generated_agree (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m
   dsimp only
   rw [← kind]
   by_cases hi : g₁.kind = "interface"
-  · rw [(group hi).1]
+  · have hi' : (g₁.kind == "interface") = true := beq_iff_eq.mpr hi
+    simp only [hi', ↓reduceIte, (group hi).1]
   · have hi' : (g₁.kind == "interface") = false := by simpa using hi
     by_cases hf : g₁.kind = "fn"
     · have own {f : FileId} {d : DeclView} {g : Generic} (S : Side pr l3 p m f d) (mem : g ∈ d.header.generics)
@@ -783,8 +789,8 @@ theorem generated_agree (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m
 
 theorem forwarded_length (sc : NameScope) (gi : Nat) (g : Generic) : (forwardedArgs sc gi g).length =
     g.binders.length + ((fnBinders sc).filter (·.startsWith s!"#{gi}.")).length := by
-  have pairs : ∀ L : List (Nat × String), (L.filterMap fun (k, n) =>
-      if n.startsWith s!"#{gi}." then some (XArg.formal k) else none).length =
+  have pairs : ∀ L : List (Nat × String), (L.filterMap fun x =>
+      if x.2.startsWith s!"#{gi}." then some (XArg.formal x.1) else none).length =
         ((L.map Prod.snd).filter (·.startsWith s!"#{gi}.")).length := by
     intro L
     induction L with
@@ -793,14 +799,16 @@ theorem forwarded_length (sc : NameScope) (gi : Nat) (g : Generic) : (forwardedA
       obtain ⟨k, n⟩ := x
       rw [List.filterMap_cons, List.map_cons, List.filter_cons]
       cases c : n.startsWith s!"#{gi}." with
-      | true => simp only [↓reduceIte, List.length_cons, ih]
-      | false => simp only [Bool.false_eq_true, ↓reduceIte, ih]
+      | true => simp only [c, ↓reduceIte, List.length_cons, ih]
+      | false => simp only [c, Bool.false_eq_true, ↓reduceIte, ih]
   have names : (Modules.indexed (fnBinders sc)).map Prod.snd = fnBinders sc := by
     unfold Modules.indexed
     apply List.map_snd_zip
     simp
   unfold forwardedArgs
-  rw [List.length_append, List.length_map, pairs, names]
+  rw [List.length_append, List.length_map]
+  refine congrArg (g.binders.length + ·) ((pairs (Modules.indexed (fnBinders sc))).trans ?_)
+  rw [names]
 
 /-- Items related token by token name the introduction at one position, which
 forwards as many arguments on both sides, or none on either side. -/
@@ -940,7 +948,7 @@ theorem filter_at {α : Type} (q : α → Bool) : ∀ (xs : List α) (i : Nat) {
   | y :: xs, 0, x, h, hx => by
     rw [List.getElem?_cons_zero] at h
     cases h
-    simp [List.filter_cons, hx]
+    simp [hx]
   | y :: xs, i + 1, x, h, hx => by
     rw [List.getElem?_cons_succ] at h
     have ih := filter_at q xs i h hx
