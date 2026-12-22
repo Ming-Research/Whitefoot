@@ -98,3 +98,46 @@ Eighteen with a reject target are accepted by the draft front end: six
 that a loop's write of `rows^[1_u64]` overlaps `rows^[2_u64].len` at the
 header, while STATE-5 takes "each subscript standing for any of its values",
 and the constant 1 has the one value 1.
+
+## Cause H: variants and routed bounds through joins (item 1654)
+
+Runs: 51052994307 (before, `8622c553f`), 51052995691 (prototype, `69af5a03d`),
+51054009387 (part counts before, `450a8c423`), 51054015405 and 51054013697
+(prototype with the `join-*` probes, the whole ledger walk, the corpus walks
+and the `semantic::` tests).
+
+One join is within the draft. REL-6 owes a routed postcondition "in the state
+where it holds that variant", so in that state each input's routed relation
+holds under that input's condition alone, which DER-1 step 4 reads as part of
+the join's case. With the prototype the seven lines of this cause reach their
+targets, and the whole ledger walk fails at no entry but five probes below.
+
+Two joins are not. A fact of the inner join's input then depends on both
+joins, and step 4 tries a case with the theory step alone, asserting no
+instance whose premises are not entailed yet. For an integer the inner join's
+recorded bound serves [STATE-4]; a payload is no place STATE-4 bounds. The
+verdicts, on the prototype for the draft's rules:
+
+| Probe | Active checker | Draft's rules |
+| --- | --- | --- |
+| `join-sequential-joins`: a joined call result is one input of a second join | accept | reject REL-6 |
+| `join-both-joined`: both inputs of the second join are joined call results | accept | reject REL-6 |
+| `join-constructed-both`: the same with constructed variants | accept | reject REL-6 |
+| `join-inner-join-checked`: a joined checked conversion is an input | accept | reject REL-6 |
+| `join-product-of-joined-payload`: one join, the product of two payload fields | accept | reject OP-17 |
+| `join-constructed-sequential`: constructed variants, one input joined | accept | accept |
+| `join-sequential-through-match`: a match between the joins states the bound as an invariant | accept | accept |
+| `join-product-invariant`: an invariant states each field's bound before the product | accept | accept |
+| `join-integers-both`: `join-both-joined` with integers in place of the enum | reject FN-9 | accept |
+
+The product is rejected because an operation's domain by intervals reads facts
+"with no branch split" [OP-18], and no join bound of the payload is recorded.
+On these commits `join-inner-join-checked` also lacks cause F's facts of a
+checked conversion; item 1652's run 51051664706 rejects it with them.
+
+A chain of joins that each take the two values before resolved 465 parts of a
+value at 12 joins and 150049 at 24, and 951 and 300143 measures of a joined
+reference: every path through the joins was walked. With each part of one
+lookup kept, both grow at most five times when the chain doubles
+(`semantic::tests::kernel_state::a_part_of_a_chain_of_joins_resolves_each_joined_value_once`
+and `a_measure_of_a_chain_of_joined_references_resolves_each_reference_once`).
