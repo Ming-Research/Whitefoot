@@ -1534,9 +1534,10 @@ with these differences:
 - The slot stays counted from the row's start to its end by
   `EntryOccupancy.occupancy_kept` at the last boundary, which #1636 put in
   place of this item's own induction over the row's writes.
-- The count on entry projects the holder's fit to the window
-  (`fit_project`) and reads a present slot as filled from its shape with no
-  exempt slot (`filled_of_fit`), as `OccupiedSlots.storage_fit` does.
+- The count on entry (`counted`) applies `EntryOccupancy.filled_of_fit` to
+  the holder's target. The target has an address type, fits it with no exempt
+  place and covers the slot, and the slot holds a value on entry, so the slot
+  counts as filled.
 - The premise that no pending destination covers `e` and the output fit are
   not needed, nor, since #1636, the premise that `e` is outermost.
 
