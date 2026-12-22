@@ -6809,15 +6809,18 @@ A formal's positions are observed at the type of its referent's version, and
 a clause reads through the reference at the type of the reference. In the
 state below, which `State.WellFormed` admits, the capture of `q` and the
 version of `q^` have the type `bool`, which has no elements, while the entry
-version of `q`, a conditional one, has the type of a reference to an array. The formal of `q` lists the read of the
-index `q^[0]` and observes nothing there, so slot 0 of `q^` moves from 0 to 1
-under its entry version. The kept read of `p^` gave 7 where the arrival holds
-9 while `positionsKept` did not compare the two types. A state built by
-`entryRoots` gives these nodes one type. -/
+version of `q`, a conditional one, has the type of a reference to an array.
+The state gives that version no path, so it maps no read of `q^`. The formal
+of `q` lists the read of the index `q^[0]` and observes nothing there, so slot
+0 of `q^` moves from 0 to 1 under its entry version. The value mapped for
+`p^`, read at the index's value 1, gave 7 where the arrival holds 9 while
+`positionsKept` did not compare the two types. A state built by `entryRoots`
+gives these nodes one type. -/
 
 namespace ForeignReferent
 
-def element : Term := .index (deref "p") (.index (deref "q") (lit 0))
+def index : Term := .index (deref "q") (lit 0)
+def element : Term := .index (deref "p") index
 def clause : Stated := .rel (.cmp .le (lit 0) element)
 def params : List (String × T × Bool) := [("p", T.ref (T.arr u64), true), ("q", T.ref (T.arr u64), true)]
 def plain : Cx := entryRoots cx (sigOf params [clause])
@@ -6836,16 +6839,19 @@ def a : ArrivalAt cx :=
   { store := at' 1 9, entry := at' 0 7, history := [rootOf "p", rootOf "q"],
     place := fun r => some (pl (if r == "p^" then "xs" else if r == "q^" then "ys" else r)), took := fun _ => none }
 def v : SValuation := val a [("entry p^", arrV [3, 7]), ("entry q^", arrV [0, 0])]
+/-- What the value `valuesFor` gives `p^` holds at slot 1, the index's value. -/
 def mapped : Option Int :=
   let f := pointFrame cx blind v a
   let (t, m) := blind.valuesFor ["p", "q"] (requests := some clause.readUses)
   let w := v.supply (m.batch cx f)
   let g := frameOf cx t (evalAll cx w t) a.entry a.store a.history
-  evalInt cx.toRelSetting g (Term.toValues m [] element)
+  (m.deref "p").bind fun y => evalInt cx.toRelSetting g (.index (.name y) (lit 1))
 
 #guard blind.WellFormed && covers blind a v && !covers plain a v
 #guard blind.bindingsApart ["p", "q"] && heldAt cx blind a ["p", "q"]
 #guard constantsKept cx.toRelSetting a.entry a.store
+#guard !blind.readsTarget "entry q"
+#guard evalInt cx.toRelSetting (pointFrame cx blind v a) index == some 1
 #guard evalInt cx.toRelSetting (pointFrame cx blind v a) element == some 9
 #guard mapped == some 9
 

@@ -461,7 +461,7 @@ theorem observe_shape (i : String → Option Int) :
           omega
       obtain ⟨D, x, he, hx, hD, hl⟩ := shape
       rw [he]
-      refine ⟨by simp, ends_append (List.cons_ne_nil _ _) hx D, ?_⟩
+      refine ⟨by simp, ends_append (B := [x]) (List.cons_ne_nil _ _) hx D, ?_⟩
       intro p hp
       rcases List.mem_append.1 hp with hp | hp
       · exact hD p hp
@@ -634,10 +634,9 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
     rw [observe_missing] at hp
     rw [List.mem_singleton.1 hp]
     rfl
-  | measure m =>
+  | @measure r e m =>
     intro _ base ty w w' projected h
     obtain ⟨heq, ht⟩ := h
-    rename_i r e
     rw [measure_form i (fun _ => none) m r e base ty w projected] at heq ht
     rw [measure_form i (fun _ => none) m r e base ty w' projected] at heq
     exact ⟨heq, fun p hp => by rw [ht p hp, Bool.or_true]⟩
@@ -750,7 +749,6 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
       have htyped : ∀ p ∈ observePath σ i (.index (Int.ofNat z.toNat) :: r) base ty w projected,
           p.typed = true := fun p hp =>
         ht p (List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨z.toNat, hk, hp⟩)))
-      dsimp only at hblock
       rw [hzk] at hblock htyped
       exact refine_index (fun b t x x' hx => ih hP' b t x x' false hx) ⟨hblock, htyped⟩
     · have ho := outside laws (base := base) (z := z) fun n hl hz => hin ⟨n, hl, hz⟩
