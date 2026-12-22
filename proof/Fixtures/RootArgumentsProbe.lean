@@ -1069,6 +1069,10 @@ position in the head's parameters, and the declaration that wrote it. -/
 private def places (sc : NameScope) : List (Nat × Nat × Nat × String) :=
   (sc.d.constSlots sc).map fun s => (s.root, s.head, s.position, s.source.d.name)
 
+#eval places (pair (program "base")).1
+#eval places (pair (program "base")).2
+#eval (declaration.constRoots.length, implementation.constRoots.length)
+
 /-- `InterfaceSlotsCovered` at one vector: where a slot of the interface
 declaration asks a question, one of the definition's does. -/
 private def covered (p : Program) (ρ : List CArg) : Bool :=
