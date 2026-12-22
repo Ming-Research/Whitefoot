@@ -15,7 +15,7 @@ namespace SuffixCounter
 open Kernel
 
 /-- One storage type `0`, injective under `slot`, a run of segments where
-`seg`, with extents `ext`, no element type, no range, page or handle. -/
+`seg` and a window otherwise, with extents `ext`, no element type, no range, page or handle. -/
 def suffixCells (seg : Bool) (ext : Owned → Nat → Option (Nat × Nat)) (slot : Nat → Nat → Nat → Nat) :
     TypeCells Nat where
   copy _ := false
@@ -23,16 +23,16 @@ def suffixCells (seg : Bool) (ext : Owned → Nat → Option (Nat × Nat)) (slot
   fields _ := []
   variants _ := []
   elem _ := none
-  window _ := true
+  window _ := !seg
   subscript _ := { injective := true, reads := false, slot := slot }
   rangeKind _ := none
   pageSize _ := 0
   segmentExtent _ := ext
   segmented _ := seg
   handle _ := false
-  primitive _ := false
+  primitive t := t == 1
   releaseAction _ := false
-  word := 0
+  word := 1
 
 def act0 : ActId := ([], 0)
 
@@ -71,7 +71,7 @@ def sA' : List (StepR Nat) := [.index 0 1]
 #guard overlapsLoc tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid sA') == false
 
 theorem lawfulA : LawfulCells tcA := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro _ _ _ _ _ _ _ _ _ _ h
     exact h
   · intro _ h
@@ -165,7 +165,7 @@ def sC' : List (StepR Nat) := [.index 0 2]
 #guard overlapsLoc tcC (holdsIn tcC storeC) (.cover anchor0 tid sC) (.cover anchor0 tid sC') == false
 
 theorem lawfulC : LawfulCells tcC := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl, fun _ h => absurd h Bool.false_ne_true⟩
   · intro _ _ _ c n hn i k hi hk h
     change i % c = k % c at h
     rwa [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h
