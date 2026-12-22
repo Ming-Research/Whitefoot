@@ -20,7 +20,7 @@ namespace Kernel
 namespace StateProof
 namespace Extend
 
-open ValueActs
+open Growing ValueActs
 
 variable {σ : StateSetting}
 
@@ -547,7 +547,8 @@ theorem formRef_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : 
     have L := measureRead_wf hl R.wf "len" hval hlen.free hlen.noConst hlen.notRead hlen.value
     have hl' := L.value trivial
     rw [measureRead_canon, canon_of_free hlen.free] at hl'
-    have h2 : QuietWF st (M.measureRead len selected "len") := h1.trans ((⟨R.quiet, R.wf⟩ : QuietWF W M).trans ⟨L.quiet, L.wf⟩)
+    have h2 : QuietWF st (M.measureRead len selected "len") :=
+      h1.trans (QuietWF.trans (show QuietWF W M from ⟨R.quiet, R.wf⟩) ⟨L.quiet, L.wf⟩)
     exact h2.trans (addRel_wf h2.2 s!"{name}:formation" .formation
       (.cmp (name_ok hl') ((he e rfl).mono h2.1.adds.kept))).quiet
 

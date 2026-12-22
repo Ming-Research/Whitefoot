@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.CallReads
 import Whitefoot.StateProof.Extend.Acts
 
 /-!
@@ -21,45 +22,30 @@ namespace Kernel
 namespace StateProof
 namespace Extend
 
-open ValueActs
+open Growing ValueActs CallReads
 
 variable {σ : StateSetting}
 
 /-! ## What a formed call gives -/
 
-/-- What the proof reads of `CallInfo.argumentsFormed`. -/
+/-- What the proof reads of `CallInfo.argumentsFormed`: what `Formed` gives,
+that the callee's parameters are distinct, what each of its writes names, and
+that no alias has a name of the call's. -/
 structure CallFormed (info : CallInfo σ) (st : State σ) : Prop where
-  params : info.ctx.params.map (·.1) = info.contract.params
+  formed : Formed info st
   distinct : info.contract.params.Nodup
-  keys : (info.values.map (·.1) ++ info.refs.map (·.1)).Nodup
-  count : (info.values.map (·.1) ++ info.refs.map (·.1)).length = info.contract.params.length
-  args : ∀ x ty, (x, ty) ∈ info.ctx.params → ∃ v,
-    (if (σ.referent ty).isSome then info.refs else info.values).lookup x = some v ∧ st.readsVal v = true
   writes : ∀ w ∈ σ.rowWrites info.callee, ∃ ref row, info.actualWrite st.canon w = some (ref, row) ∧
     (∀ p ∈ row.positions, st.isVal p = true) ∧ st.has ref = true
-  site : State.madeByTransfer (info.site ++ " ") = false
-  result : st.fresh info.result = true
-  aliases : ∀ a ∈ st.aliases, a.1.startsWith (info.site ++ " ") = false
-  nodes : ∀ n ∈ st.nodes, n.name.startsWith (info.site ++ " ") = false
+  aliases : ∀ a ∈ st.aliases, ¬ Prefixed info.site a.1
 
 theorem callFormed_of {info : CallInfo σ} {st : State σ} (h : info.formedIn st = true) : CallFormed info st := by
+  have hF := formed_of h
   unfold CallInfo.formedIn at h
   rw [Bool.and_eq_true] at h
   have h := h.1
   simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, _⟩, h6⟩, _⟩, _⟩, h9⟩, _⟩, h11⟩, h12⟩, _⟩, h14⟩, h15⟩ := h
-  refine ⟨beq_iff_eq.1 h1, of_decide_eq_true h2, of_decide_eq_true h3, beq_iff_eq.1 h4, ?_, ?_, ?_, h12, ?_, ?_⟩
-  · intro x ty hm
-    have h := List.all_eq_true.1 h6 _ hm
-    have h' : ((if (σ.referent ty).isSome then info.refs else info.values).lookup x).any (fun v =>
-      st.readsVal v && (st.tyOf (st.canon v)).any (σ.sameTy ty)) = true := h
-    cases hl : (if (σ.referent ty).isSome then info.refs else info.values).lookup x with
-    | none =>
-      rw [hl] at h'
-      cases h'
-    | some v =>
-      rw [hl] at h'
-      exact ⟨v, rfl, (Bool.and_eq_true_iff.1 h').1⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h2⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, h9⟩, _⟩, _⟩, _⟩, _⟩, h14⟩, _⟩ := h
+  refine ⟨hF, of_decide_eq_true h2, ?_, fun a ha => not_prefixed (List.all_eq_true.1 h14 a ha)⟩
   · intro w hm
     have h := List.all_eq_true.1 h9 w hm
     cases ha : info.actualWrite st.canon w with
@@ -83,57 +69,8 @@ theorem callFormed_of {info : CallInfo σ} {st : State σ} (h : info.formedIn st
         rw [ht] at h2
         cases h2
       | some ty => exact has_of_tyOf ht
-  · cases hb : State.madeByTransfer (info.site ++ " ") with
-    | false => rfl
-    | true =>
-      rw [hb] at h11
-      cases h11
-  · intro a ha
-    have h := List.all_eq_true.1 h14 a ha
-    rw [Bool.not_eq_true'] at h
-    exact h
-  · intro n hn
-    have h := List.all_eq_true.1 h15 n hn
-    rw [Bool.not_eq_true'] at h
-    exact h
 
 /-! ## A passed reference stands for a value -/
-
-theorem lookup_of_mem {β : Type} : ∀ {l : List (String × β)}, (l.map (·.1)).Nodup → ∀ {x : String} {b : β},
-    (x, b) ∈ l → l.lookup x = some b
-  | [], _, _, _, h => by cases h
-  | (y, c) :: l, hd, x, b, h => by
-    rw [List.map_cons, List.nodup_cons] at hd
-    rw [List.lookup_cons]
-    rcases List.mem_cons.1 h with h | h
-    · cases h
-      rw [beq_self_eq_true]
-    · have hne : (x == y) = false := beq_eq_false_iff_ne.2 fun he => hd.1 (List.mem_map.2 ⟨(x, b), h, he⟩)
-      rw [hne]
-      exact lookup_of_mem hd.2 h
-
-/-- A list without repeats inside one no longer than it has every element of
-that one. -/
-theorem nodup_full : ∀ (l l' : List String), l.Nodup → (∀ x ∈ l, x ∈ l') → l'.length ≤ l.length →
-    ∀ x ∈ l', x ∈ l
-  | [], l', _, _, hlen, x, hx => by
-    cases l' with
-    | nil => cases hx
-    | cons a t =>
-      rw [List.length_cons] at hlen
-      exact absurd hlen (Nat.not_succ_le_zero _)
-  | a :: l, l', hd, hs, hlen, x, hx => by
-    rw [List.nodup_cons] at hd
-    by_cases hxa : x = a
-    · rw [hxa]
-      exact List.mem_cons_self
-    · have ha := hs a List.mem_cons_self
-      have he := List.length_erase_of_mem ha
-      refine List.mem_cons_of_mem _ (nodup_full l (l'.erase a) hd.2 (fun y hy => ?_) ?_ x ?_)
-      · exact (List.mem_erase_of_ne fun h => hd.1 (by rw [← h]; exact hy)).2 (hs y (List.mem_cons_of_mem _ hy))
-      · rw [List.length_cons] at hlen
-        omega
-      · exact (List.mem_erase_of_ne hxa).2 hx
 
 /-- Each passed reference is a parameter's, since the arguments are as many
 as the parameters, so formation has checked it. -/
@@ -143,48 +80,37 @@ theorem ref_readsVal {info : CallInfo σ} {st : State σ} (hf : CallFormed info 
   have hk : p ∈ info.refs.map (·.1) := List.mem_map.2 ⟨(p, r), hm, rfl⟩
   have hin : ∀ x ∈ info.contract.params, x ∈ info.values.map (·.1) ++ info.refs.map (·.1) := by
     intro x hx
-    rw [← hf.params] at hx
+    rw [← hf.formed.params] at hx
     obtain ⟨⟨y, ty⟩, hy, he⟩ := List.mem_map.1 hx
     have he' : y = x := he
     subst he'
-    obtain ⟨v, hl, _⟩ := hf.args y ty hy
+    obtain ⟨v, hl, _⟩ := hf.formed.args y ty hy
     split at hl
     · exact List.mem_append_right _ (List.mem_map.2 ⟨(y, v), mem_of_lookup _ hl, rfl⟩)
     · exact List.mem_append_left _ (List.mem_map.2 ⟨(y, v), mem_of_lookup _ hl, rfl⟩)
-  have hp := nodup_full _ _ hf.distinct hin (Nat.le_of_eq hf.count) p (List.mem_append_right _ hk)
-  rw [← hf.params] at hp
+  have hp := nodup_full _ _ hf.distinct hin (Nat.le_of_eq hf.formed.count) p (List.mem_append_right _ hk)
+  rw [← hf.formed.params] at hp
   obtain ⟨⟨q, ty⟩, hq, he⟩ := List.mem_map.1 hp
   have he' : q = p := he
   subst he'
-  obtain ⟨v, hl, hv⟩ := hf.args q ty hq
-  obtain ⟨_, hrefs, hapart⟩ := List.nodup_append.1 hf.keys
+  obtain ⟨v, hl, hv⟩ := hf.formed.args q ty hq
   split at hl
-  · rw [lookup_of_mem hrefs hm] at hl
+  · rw [lookup_of_mem (nodup_right hf.formed.keys) hm] at hl
     rw [Option.some.inj hl]
     exact hv
-  · exact absurd rfl (hapart q (List.mem_map.2 ⟨(q, v), mem_of_lookup _ hl, rfl⟩) q hk)
+  · exact absurd hk (nodup_apart hf.formed.keys q (List.mem_map.2 ⟨(q, v), mem_of_lookup _ hl, rfl⟩))
 
-/-! ## The names a call makes -/
+/-! ## The names a call makes
 
-/-- The text begins with the call's site and a space. -/
-def OfSite (site : String) (l : List Char) : Prop := ∃ s, l = (site ++ " ").toList ++ s
+Each begins with the call's site and a space (`Prefixed`). -/
 
-theorem OfSite.append {site : String} {x : String} (h : OfSite site x.toList) (y : String) :
-    OfSite site (x ++ y).toList := by
-  obtain ⟨s, hs⟩ := h
-  exact ⟨s ++ y.toList, by rw [String.toList_append, hs, List.append_assoc]⟩
+theorem writeName_prefixed (info : CallInfo σ) (i : Nat) : Prefixed info.site (info.writeName i) :=
+  prefixed_more (written_prefixed (y := info.site ++ " write ") (r := []) (List.append_nil _).symm) (toString i)
 
-theorem ofSite_space (site : String) : OfSite site (site ++ " ").toList := ⟨[], (List.append_nil _).symm⟩
-
-theorem ofSite_write (site : String) (i : Nat) : OfSite site (site ++ " write " ++ toString i).toList := by
-  refine OfSite.append ⟨"write ".toList, ?_⟩ _
-  rw [String.toList_append, String.toList_append, List.append_assoc,
-    show " write ".toList = " ".toList ++ "write ".toList by decide]
-
-theorem ofSite_plain {site : String} (hs : State.madeByTransfer (site ++ " ") = false) {l : List Char}
-    (h : OfSite site l) : Plain l := by
+theorem prefixed_plain {site y : String} (hs : State.madeByTransfer (site ++ " ") = false) (h : Prefixed site y) :
+    Plain y.toList := by
   obtain ⟨s, hs'⟩ := h
-  rw [hs']
+  rw [← hs']
   refine Plain.append ⟨?_, fun hp => ?_⟩ s
   · rw [String.toList_append]
     exact List.mem_append_right _ (by decide)
@@ -195,26 +121,16 @@ theorem ofSite_plain {site : String} (hs : State.madeByTransfer (site ++ " ") = 
     rw [h1] at h2
     cases h2
 
-theorem ofSite_version (hl : StateLaws σ) {st : State σ} {info : CallInfo σ} (hf : CallFormed info st) {x : String}
-    (h : OfSite info.site x.toList) : VersionName st x := by
-  have hp := ofSite_plain hf.site h
-  have hs : x.startsWith (info.site ++ " ") = true := by
-    rw [String.startsWith_string_iff]
-    obtain ⟨s, hs⟩ := h
-    exact ⟨s, hs.symm⟩
+theorem prefixed_version (hl : StateLaws σ) {st : State σ} {info : CallInfo σ} (hf : CallFormed info st) {x : String}
+    (h : Prefixed info.site x) : VersionName st x := by
+  have hp := prefixed_plain hf.formed.site h
   refine ⟨?_, ?_, noConst_of_space hl hp.1, not_v_of_plain hp⟩
   · rw [has_false_iff]
     intro n hn he
-    have h1 := hf.nodes n hn
-    rw [he, hs] at h1
-    cases h1
+    exact hf.formed.nodes n hn (by rw [he]; exact h)
   · cases ha : st.aliases.lookup x with
     | none => rfl
-    | some b =>
-      have h1 := hf.aliases _ (mem_of_lookup _ ha)
-      have h2 : x.startsWith (info.site ++ " ") = false := h1
-      rw [hs] at h2
-      cases h2
+    | some b => exact absurd h (hf.aliases _ (mem_of_lookup _ ha))
 
 /-! ## The writes -/
 
@@ -247,12 +163,12 @@ theorem callWritten_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
   rw [hact] at he
   cases he
   have hposh : ∀ p ∈ row.positions, st.has p = true := fun p hp => has_of_isVal (hpos p hp)
-  have hname : OfSite info.site (info.writeName i).toList := ofSite_write info.site i
+  have hname := writeName_prefixed info i
   dsimp only
   refine writeThrough_inv h (targetsOf_ok h.wf _ _) (fun j => ⟨?_, ?_⟩) ?_ ⟨fun p hp => ?_, fun x hx => by cases hx⟩
     fun row2 hrow2 => ?_
-  · exact ofSite_version hl hf ((hname.append "#").append (toString j))
-  · exact ofSite_version hl hf ((hname.append "?").append (toString j))
+  · exact prefixed_version hl hf (prefixed_more (prefixed_more hname "#") (toString j))
+  · exact prefixed_version hl hf (prefixed_more (prefixed_more hname "?") (toString j))
   · rw [w.canon href]
     exact href
   · rw [subscripts_append] at hp
@@ -274,7 +190,7 @@ theorem callReadMap_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
   unfold callReadMap
   dsimp only
   generalize callWritten σ st info = T at h1 ⊢
-  have hn := fresh_name hf.result
+  have hn := fresh_name hf.formed.fresh
   have h2 := addValue_wf h1.wf (name := info.result) (sv := .own) (ty := info.resultTy) fun _ =>
     ⟨by rw [h1.rooted.aliases]; exact hn.free, hn.noConst, fun y hy => (by cases hy), rfl, readNamed_of_not_v hn.notRead⟩
   generalize T.addValue info.result .own info.resultTy = U at h2 ⊢
@@ -291,11 +207,11 @@ theorem callReadMap_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
   · split
     · next t ht =>
       refine mapSelections_inv hl h ((singleTarget_ok w ht).mono hs) (hs.has hr) _ _ false fun _ => ⟨?_, ?_⟩
-      · exact ofSite_plain hf.site (((ofSite_space info.site).append p).append "^ at the exit")
+      · exact prefixed_plain hf.formed.site (exitName_prefixed info.site p)
       · intro e he
         obtain ⟨ov, _, hov⟩ := Option.map_eq_some_iff.1 he
         rw [← hov]
-        exact ofSite_plain hf.site (((ofSite_space info.site).append p).append "^ at entry")
+        exact prefixed_plain hf.formed.site (entryName_prefixed info.site p)
     · exact mapAlternatives_inv hl h p (hs.has hr) st.rootVer
 
 /-! ## The statement -/
@@ -312,12 +228,8 @@ theorem callContinuation_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {inf
       let (body, tag) := e.atResult info.contract.result
       st.addMapped s!"{info.site} postcondition {k}" body m .call (tag.map fun v => (info.result, v)))
     fun s _ ws a _ => addMapped_wf ws _ _ _ _ _ (Or.inr rfl)
-  refine (h.trans h1.quiet.addsWF).trans (factsWF_foldl h1.2 _ fun s _ ws a _ => ?_).quiet.addsWF
-  obtain ⟨⟨x, binder, c⟩, k⟩ := a
-  dsimp only
-  split
-  · exact addMapped_wf ws _ _ _ _ none (Or.inl rfl)
-  · exact ⟨Facts.refl s, ws⟩
+  exact (h.trans h1.quiet.addsWF).trans (factsWF_foldl h1.2 _ fun s _ ws a _ =>
+    addMapped_wf ws _ _ _ _ none (Or.inl rfl)).quiet.addsWF
 
 end Extend
 end StateProof

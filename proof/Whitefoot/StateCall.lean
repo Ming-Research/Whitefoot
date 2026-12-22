@@ -69,18 +69,28 @@ def callWrites (σ : StateSetting) (info : CallInfo σ) (canon : String → Stri
     List (String × RowRegion) :=
   (σ.rowWrites info.callee).filterMap (info.actualWrite canon)
 
-/-- REL-3 postconditions keep their binder for the invariant frame.
-Only the collection of reads substitutes the particular result or exit
-referent. -/
-def CallInfo.carriedPosts {σ : StateSetting} (info : CallInfo σ) : List (String × String × Stated) :=
-  (invariantPositions σ.toRelSetting info.ctx).filterMap fun (x, c, k) =>
-    if k == .postcondition then some (x, σ.carriedClause c) else none
+/-- The place context a callee's postconditions are formed in at the call:
+its parameters, and the result binder at the call's result type. -/
+def CallInfo.returnCtx {σ : StateSetting} (info : CallInfo σ) : PlaceCtx σ.toRelSetting :=
+  { info.ctx with results := [(info.contract.result, info.resultTy)] }
 
+/-- The type invariants the continuation adds: for each REL-3 gives as a
+postcondition, its clause with the binder replaced by the result, or by the
+referent of a written reference parameter. The clause is formed where its
+type declares it (`CallInfo.clausesFormed`), and replacing the binder can
+make it larger than a relation as written may be. A range parameter's
+referent is the vector of its elements, so the clause reads them and its
+length as a written postcondition does. -/
+def CallInfo.carriedPosts {σ : StateSetting} (info : CallInfo σ) : List Stated :=
+  ((invariantPositions σ.toRelSetting info.ctx).filter (·.2.2 == .postcondition)).map fun (x, c, _) =>
+    (σ.carriedClause c).2.substMany
+      [((σ.carriedClause c).1, if x == info.contract.result then Term.name x else .deref (.name x))]
+
+/-- The clauses the continuation adds as facts, each with the variant its
+route names: the written postconditions, then the type invariants. -/
 def CallInfo.returnClauses {σ : StateSetting} (info : CallInfo σ) : List (Stated × Option String) :=
   info.contract.ensures.map (Ensures.atResult info.contract.result) ++
-    info.carriedPosts.map fun (x, binder, s) =>
-      let t := if x == info.contract.result then Term.name x else .deref (.name x)
-      (s.substMany [(binder, t)], none)
+    info.carriedPosts.map fun s => (s, none)
 
 /-- The version name for a substituted write in the call's row [CALL-6]. -/
 def CallInfo.writeName {σ : StateSetting} (info : CallInfo σ) (i : Nat) : String :=
@@ -132,20 +142,16 @@ route selects, with the arguments' values before the call in place of the
 parameters read at entry, the result in place of the result binder, and the
 new version of each referent the call writes in place of a read at the exit
 [MSR-3], a routed postcondition holding where its result holds its variant,
-then each type invariant REL-3 gives as a postcondition. Multiple ordinary header
+then each type invariant REL-3 gives as a postcondition, read as one over
+the result or the referent its binder names. Multiple ordinary header
 paths use a private observation of the selected argument. -/
 def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
   let (st, m) := callReadMap σ st info
   let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>
     let (body, tag) := e.atResult info.contract.result
     st.addMapped s!"{info.site} postcondition {k}" body m .call (tag.map fun v => (info.result, v))) st
-  info.carriedPosts.zipIdx.foldl (fun (st : State σ) ((x, binder, s), k) =>
-    let value := if x == info.contract.result then some info.result else m.deref x
-    match value with
-    | some v =>
-      st.addMapped s!"{info.site} invariant {k}" s
-        { name := fun y => if y == binder then some v else none } .call
-    | none => st) st
+  info.carriedPosts.zipIdx.foldl (fun (st : State σ) (s, k) =>
+    st.addMapped s!"{info.site} invariant {k}" s m .call) st
 
 /-- Check a routed clause where it was written. Replacing its binders
 by payload paths at the call can increase the size of the expression. -/
@@ -154,9 +160,6 @@ def Ensures.formedForMap (σ : RelSetting) (ctx : PlaceCtx σ) (e : Ensures) : B
   | none => (statedFailure σ ctx .postcondition e.body).isNone
   | some rt => (routeFailure σ ctx rt).isNone &&
     (statedFailure σ (routedCtx σ ctx rt) .postcondition e.body).isNone
-
-def CallInfo.returnCtx {σ : StateSetting} (info : CallInfo σ) : PlaceCtx σ.toRelSetting :=
-  { info.ctx with results := [(info.contract.result, info.resultTy)] }
 
 def CallInfo.clausesFormed {σ : StateSetting} (info : CallInfo σ) : Bool :=
   let ctx := info.returnCtx

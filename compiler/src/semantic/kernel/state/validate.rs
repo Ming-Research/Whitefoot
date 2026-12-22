@@ -2,12 +2,12 @@
 //! a value has one checked type, which is both its IR value's type and the
 //! type of each place it is held at, the root's type walked down the place's
 //! path, every step of which selects a part of that type (checked as each
-//! value is formed); each condition compares integers of one known type, and
-//! a fact names only values defined where it holds.
+//! value is formed); each condition names an arm its join has or compares
+//! integers of one known type, and a fact names only values defined where it holds.
 
 use super::facts::Fact;
 use super::graph::Def;
-use super::values::{Node, ValueId};
+use super::values::{Condition, Node, ValueId};
 use super::{State, StateFailure};
 use crate::ir::IrValueId;
 use crate::semantic::model::CheckedType;
@@ -44,6 +44,15 @@ impl State<'_> {
                 }
                 Node::Cond { conditions, .. } => {
                     for condition in conditions {
+                        if let Condition::Taken { join, arm } = condition {
+                            let edges = self.graph.arms(join.index()).len();
+                            if *arm >= edges {
+                                return Err(StateFailure(format!(
+                                    "a condition names arm {arm} of the {edges} edges of block {}",
+                                    join.0
+                                )));
+                            }
+                        }
                         let mut integer = None;
                         for operand in condition.operands() {
                             match (self.values.ty(operand), integer) {
@@ -107,7 +116,10 @@ impl State<'_> {
         let path_anchors = |path: &[super::values::Step], anchors: &mut Vec<Anchor>| {
             for step in path {
                 match *step {
-                    super::values::Step::Index(index) | super::values::Step::Key(index) | super::values::Step::Page(index) => {
+                    super::values::Step::Index(index)
+                    | super::values::Step::Key(index)
+                    | super::values::Step::Page(index)
+                    | super::values::Step::Tail(index) => {
                         self.anchors(index, anchors);
                     }
                     super::values::Step::Range { start, end } => {
@@ -149,6 +161,9 @@ impl State<'_> {
                 otherwise,
             } => {
                 for condition in conditions {
+                    if let Condition::Taken { join, .. } = condition {
+                        anchors.push(Anchor::Join(join.index()));
+                    }
                     for operand in condition.operands() {
                         self.anchors(operand, anchors);
                     }
@@ -156,6 +171,7 @@ impl State<'_> {
                 self.anchors(*then, anchors);
                 self.anchors(*otherwise, anchors);
             }
+            Node::Target { content, .. } => anchors.push(Anchor::Value(*content)),
             Node::Select { join, .. } => anchors.push(Anchor::Join(join.index())),
             Node::Offset { value, .. } => self.anchors(*value, anchors),
             Node::Constant(_) | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::Unspecified | Node::Iteration(_) => {}
