@@ -376,19 +376,21 @@ theorem advance_other {r : StrandReach} {row next : Row P} {s t : Store}
     · cases write; rfl
     · exact put_other write other
 
+/-- An access leaves the binding that holds what a parameter was passed. -/
+theorem entry_binding (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (name : String) :
+    x.after.root? (.binding d.f.act (entryName name)) = x.before.root? (.binding d.f.act (entryName name)) := by
+  cases h : x.access.writes with
+  | true => exact advance_other x.advance (Ne.symm (not_entry h name))
+  | false =>
+    have isRead : x.access.kind = .read := by simpa [Access.writes] using h
+    rcases x with ⟨row, s, prior, acc, added, next, t, path, adv, rest⟩
+    cases adv <;> simp_all
+
 private theorem entry_selection (d : RowContext C P Ty) (x : RowAccess d.toRowRun)
     (before : ∀ name, rootSel x.before d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) :
     ∀ name, rootSel x.after d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
   intro name
-  have keep : x.after.root? (.binding d.f.act (entryName name)) =
-      x.before.root? (.binding d.f.act (entryName name)) := by
-    cases h : x.access.writes with
-    | true => exact advance_other x.advance (Ne.symm (not_entry h name))
-    | false =>
-      have isRead : x.access.kind = .read := by simpa [Access.writes] using h
-      rcases x with ⟨row, s, prior, acc, added, next, t, path, adv, rest⟩
-      cases adv <;> simp_all
-  simpa only [rootSel, keep] using before name
+  simpa only [rootSel, entry_binding d x name] using before name
 
 private def Facts (d : RowContext C P Ty) (s : Store) : Prop :=
   (∀ name, rootSel s d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) ∧

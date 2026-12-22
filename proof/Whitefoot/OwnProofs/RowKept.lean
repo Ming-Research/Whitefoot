@@ -187,6 +187,13 @@ inductive SameHead : Option Held → Option Held → Prop
       SameHead (some (.owned (.agg hp tag ps))) (some (.owned (.agg hp tag ps')))
   | keyed {e e' : Sparse} : SameHead (some (.owned (.keyed e))) (some (.owned (.keyed e')))
 
+/-- Two values of one head back a selecting set alike. -/
+theorem SameHead.backed_eq {a b : Option Held} (h : SameHead a b) : selectorBacked b = selectorBacked a := by
+  cases h with
+  | same => rfl
+  | keyed => rfl
+  | @agg hp tag => cases hp <;> cases tag <;> rfl
+
 theorem Edit.head (h : Edit s t p) (hn : p.covers q ≠ true) : SameHead (s.get? q) (t.get? q) := by
   rcases h.at_place hn with eq | ⟨u, v, l, w, hu, hv, _, he⟩
   · rw [eq]; exact .same _
@@ -1418,7 +1425,7 @@ theorem typed_held {b : Body Ty} {act : ActId} {held : Held}
   · rfl
 
 omit [DecidableEq Ty] in
-theorem protected_targets {a : Access} {strand origin : StrandId} (keep : keepsTests strand origin a w = true)
+theorem protected_targets {a : Access} {strand origin : StrandId} (keep : keepsPathTests strand origin a w = true)
     (wr : a.writes = true) (mem : q ∈ w.targets) : Protected a.place q := by
   apply protect
   intro cover
@@ -1430,7 +1437,7 @@ theorem protected_targets {a : Access} {strand origin : StrandId} (keep : keepsT
   have ends (ev : InvEv Place Root) (bad : invalidates machineRel ev q = true)
       (which : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some ev) : False := by
     have someBad := List.any_eq_true.mpr ⟨q, mem, bad⟩
-    simp [keepsTests, which, someBad] at keep
+    simp [keepsPathTests, which, someBad] at keep
   cases ha : a.kind with
   | read => simp [Access.writes, ha] at wr
   | write => exact ends (.write a.place) above (by simp [invEvOf, ha])
@@ -1796,7 +1803,7 @@ theorem preserve (hseq : d.R.prog.sequential = true)
   obtain ⟨root, places, member, selection, qualified, known⟩ := after
   rw [Realized.rootTy_store hseq d.st.frames x.before x.after] at qualified known
   have edit : Edit x.before x.after x.access.place := Or.inr ⟨value, hput⟩
-  have safe := fun q (m : q ∈ w.targets) => protected_targets tests wr m
+  have safe := fun q (m : q ∈ w.targets) => protected_targets (keepsPathTests_of_keepsTests tests) wr m
   have typed := before.typed
   rw [at_start hseq] at typed
   refine RowSelected.intro root places member selection ?_ trace ?_ ?_ qualified known

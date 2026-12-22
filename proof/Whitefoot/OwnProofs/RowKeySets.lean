@@ -101,43 +101,7 @@ theorem witness_kept {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : 
     exact (access_edit events boundary atBoundary split count carried (passes_of_carried events hc _) old read
       notBegin).2
 
-/-! ## The parameters a place names -/
-
-/-- A slot path rooted at a reference parameter's target names a parameter. -/
-theorem slot_param {p : RPlace Ty} (slot : slotRootTyped d.b p = true) {z : String}
-    (root : p.root = .refParam z) : ∃ x ∈ d.b.params, x.1 = z := by
-  simp only [slotRootTyped, root, Bool.and_eq_true, beq_iff_eq] at slot
-  obtain ⟨x, found, _⟩ := Option.map_eq_some_iff.mp slot.2
-  exact ⟨x, List.mem_of_find?_eq_some found, by simpa using List.find?_some found⟩
-
-/-- A selecting set read below a reference parameter's target is under an
-entry of the row, and a row's entries name parameters [EFF-1, EFF-2]. -/
-theorem keys_param {pre post : List (Ev Ty)} {y : String} {m keys : RPlace Ty} {i : Sym}
-    (events : d.node.evs = pre ++ .formEntries y m keys i :: post) {z : String}
-    (root : keys.root = .refParam z) : ∃ x ∈ d.b.params, x.1 = z := by
-  have under := nodeAccessesUnderRow d.toRowRun.nodeAtRow d.reached.1.2.2.2.2.2.1
-  have mem : (⟨.read, resolve (d.captures pre).input keys, false, some keys⟩ : SAccess Ty) ∈
-      nodeAccesses d.context d.input d.node.evs := by
-    obtain ⟨_, _, _, splitAt⟩ := d.capturePositions pre
-    rw [events, splitAt]
-    refine List.mem_append_right _ ?_
-    simp [nodeAccessesFrom, evAccesses]
-  have here := List.all_eq_true.mp (List.all_eq_true.mp under _ mem)
-  have direct : Loc.path keys ∈ resolve (d.captures pre).input keys := by
-    unfold resolve
-    simp [root]
-  have ok := here _ direct
-  unfold underRow at ok
-  have hr : (Loc.path keys).root = .refParam z := root
-  rw [hr] at ok
-  obtain ⟨entry, he, covers⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp ok).2
-  simp only [entryCovers, Bool.and_eq_true, beq_iff_eq] at covers
-  have rows : rowsOnRefParams d.R.prog = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).1
-  have param := List.all_eq_true.mp (List.all_eq_true.mp rows d.b (List.mem_of_getElem? d.body)) entry he
-  obtain ⟨x, hx, eq⟩ := List.any_eq_true.mp param
-  simp only [Bool.and_eq_true, beq_iff_eq] at eq
-  exact ⟨x, hx, eq.1.trans covers.1.1.1⟩
+/-! ## The key sets a place inherits, and the selecting set itself -/
 
 /-- A typed place rooted at a binding names a declared one. -/
 theorem typed_user {p : RPlace Ty} {t : Ty} (typed : d.b.placeTy d.R.tc p = some t) {x : String}
@@ -147,8 +111,6 @@ theorem typed_user {p : RPlace Ty} {t : Ty} (typed : d.b.placeTy d.R.tc p = some
   cases hd : d.b.decl? x with
   | none => simp [hd] at typed
   | some m => exact RowTail.decl_not_machine d.toRowRun hd
-
-/-! ## The key sets a place inherits, and the selecting set itself -/
 
 /-- Each key set a place inherits at an event boundary is an argument's or is
 selected by a dependency of the place. -/
@@ -291,7 +253,7 @@ theorem bound_depends {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
   have param : ∀ z, p.root = .refParam z → ∃ x ∈ d.b.params, x.1 = z := by
     intro z root
     obtain ⟨p0, slot, same⟩ := OuterEntry.formed_root d he bound place
-    exact slot_param slot (same.trans root)
+    exact RowFormedStep.slot_param slot (same.trans root)
   rcases StateLanding.captureSelectors_cases place hq with inh | ⟨y, m, keys, i, rfl, inh | set⟩
   · exact (inherited events boundary atBoundary keyed bound nd
       (fun r hr => StateLanding.formation_valid clean place hr) param inh).imp id (deps _)
@@ -301,7 +263,7 @@ theorem bound_depends {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
       simp only [Ev.referentFormed, Bool.and_eq_true] at formed
       simpa using formed.2
     exact (inherited events boundary atBoundary keyed bound ndk
-      (fun r hr => StateLanding.entries_valid clean hr) (fun z root => keys_param events root) inh).imp id
+      (fun r hr => StateLanding.entries_valid clean hr) (fun z root => RowFormedStep.keys_param events root) inh).imp id
       fun has => StateLanding.keys_deps clean member named ht (.inr has)
   · have named : h.name = y := by simpa [Ev.boundRefs] using bound
     obtain ⟨t, ht⟩ := nonempty

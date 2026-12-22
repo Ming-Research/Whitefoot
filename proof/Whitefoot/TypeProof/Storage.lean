@@ -6,7 +6,8 @@ import Whitefoot.OpLayout
 /-! # The chapter 7 cells and segmented construction
 
 LawfulCells reads the slot, range, page and segment projections and
-requires primitive types and handles to be disjoint.
+requires primitive types and handles to be disjoint and a window's slot map
+to be injective.
 The reader of the lengths is independent of the proof of bounds. The
 construction obligation also requires successful selection in the store.
 -/
@@ -83,6 +84,10 @@ def rowRange (inv : Inventory) (t : Ty) : Option RangeKind :=
   | .run => some .run
   | .noOrigin => none
 
+/-- A row that gives both `len` and `cap` is a window's [WIN-1]. -/
+def rowWindow (r : TypeRow) : Bool :=
+  r.measures.any fun c => c == .capExact || c == .capConstant
+
 /-- Project every cell constrained by LawfulCells. Only a row with the
 page subscript admits a page selection. -/
 def rowCells (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (List Nat))
@@ -91,6 +96,8 @@ def rowCells (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (
     primitive := rowPrimitive
     keySet := fun t => (rowOf inv t).measures.contains .bytesBounded
     handle := rowHandle inv
+    word := Ty.u64
+    window := fun t => rowWindow (rowOf inv t)
     subscript := fun t => slotCell (rowOf inv t)
     rangeKind := rowRange inv
     pageSize := fun t => if (rowOf inv t).subscript.contains .page then page t else 0
@@ -154,7 +161,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     keyed := fun t => (rowOf inv t).parts == .entriesOwned
     keySet := fun t => (rowOf inv t).measures.contains .bytesBounded
     entryView := fun t => if (rowOf inv t).parts == .entriesReached then slotType inv t else none
-    window := fun t => (rowOf inv t).measures.any fun c => c == .capExact || c == .capConstant
+    window := fun t => rowWindow (rowOf inv t)
     handle := rowHandle inv
     state := stateType inv
     primitive := rowPrimitive
