@@ -113,7 +113,6 @@ macro_rules! operation_operands {
             | IrOperation::TableHoldWhole { .. }
             | IrOperation::TableHoldTake { .. }
             | IrOperation::TableHoldRelease { .. }
-            | IrOperation::EntriesRecord { .. }
             | IrOperation::WatchBegin { .. }
             | IrOperation::WatchPark { .. } => Vec::new(),
             IrOperation::Call { arguments, .. }
@@ -155,6 +154,9 @@ macro_rules! operation_operands {
             }
             | IrOperation::KeySetNew { capacity: value }
             | IrOperation::KeySetBytes { set: value }
+            | IrOperation::EntriesOfHold { set: value, .. }
+            | IrOperation::EntriesCount { entries: value }
+            | IrOperation::EntriesSet { entries: value }
             | IrOperation::WatchTable { table: value, .. } => vec![$value(value)],
             // A wake test reads its state, field addresses and captured
             // operands where the watch registers.
@@ -170,12 +172,9 @@ macro_rules! operation_operands {
             }
             | IrOperation::TableHeldEntry { table, key, .. }
             | IrOperation::TableLockEntry { table, key, .. } => vec![$value(table), $value(key)],
-            IrOperation::EntriesFill {
-                entries,
-                position,
-                set,
-                ..
-            } => vec![$value(entries), $value(position), $value(set)],
+            IrOperation::EntriesSlot { entries, offset } => {
+                vec![$value(entries), $value(offset)]
+            }
             IrOperation::KeySetInsert { set, key } => vec![$value(set), $value(key)],
             IrOperation::ConcurrentHashMapScan {
                 table,
@@ -290,8 +289,7 @@ macro_rules! operation_operands {
                 | super::IrPlaceStep::EnumVariant { .. } => vec![$value(address)],
                 super::IrPlaceStep::RunElement { offset, .. }
                 | super::IrPlaceStep::ArrayElement { offset, .. }
-                | super::IrPlaceStep::BufferElement { offset, .. }
-                | super::IrPlaceStep::EntriesElement { offset } => {
+                | super::IrPlaceStep::BufferElement { offset, .. } => {
                     vec![$value(address), $value(offset)]
                 }
             },
