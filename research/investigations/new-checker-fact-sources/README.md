@@ -135,7 +135,12 @@ What the runs showed beyond the causes above:
 - An `else if` chain of checked results is one join and reaches its bound at
   the exit. A joined result bound to a name and given into a second join does
   not (`7bdeacd5b`, run 51051664706): a probe of the outer join asserts no
-  fact that depends on the inner one. No ledger line needs it.
+  fact that depends on the inner one. No ledger line needs it. Where the
+  conditions of both joins are known at the use, the bound is reached
+  (`op17-pos-checked-nested-join-known-arms`) if the inner join lies on every
+  way to that point. One inside an arm of the outer join is rejected (`7797e901b`,
+  run 51055293109), as nothing excludes that the inner join was bypassed
+  where the outer took that arm (`derive/problem.rs` `bypasses`).
 - A struct constant's field had no value, since the read of a named constant
   followed subscripts only.
 - Two rows still had no exact value in the second prototype: a signed `%`,

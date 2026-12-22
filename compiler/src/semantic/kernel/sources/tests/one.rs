@@ -403,13 +403,13 @@ fn a_constant_conversion_is_refuted_only_where_every_pair_fails() {
 #[test]
 fn a_constant_domain_conjunct_leaves_the_first_conjunct_not_derived() {
     let cases = [
-        ("band(fits, low)", "2.0_f64", Outcome::Open { undecided: Vec::new() }, "x <= 9_u64"),
-        ("band(low, fits)", "2.5_f64", Outcome::Refuted, "x <= 9_u64"),
-        ("band(fits, low)", "2.5_f64", Outcome::Refuted, "cvt.defined::<f64, u8>(2.5_f64)"),
+        ("band(fits, low)", "16777218_u32", Outcome::Open { undecided: Vec::new() }, "x <= 9_u64"),
+        ("band(low, fits)", "16777217_u32", Outcome::Refuted, "x <= 9_u64"),
+        ("band(fits, low)", "16777217_u32", Outcome::Refuted, "cvt.defined::<u32, f32>(16777217_u32)"),
     ];
     for (clause, constant, expected, first) in cases {
         let items = format!(
-            "fn need(f: f64, x: u64) -> r: unit pure contract {{\n  define fits = cvt.defined::<f64, u8>(f);\n  define low = x <= 9_u64;\n  requires {clause};\n}} {{\n  return unit;\n}}\n\nfn probe(x: u64) -> r: unit pure {{\n  need(f: {constant}, x: x);\n  return unit;\n}}\n"
+            "fn need(f: u32, x: u64) -> r: unit pure contract {{\n  define fits = cvt.defined::<u32, f32>(f);\n  define low = x <= 9_u64;\n  requires {clause};\n}} {{\n  return unit;\n}}\n\nfn probe(x: u64) -> r: unit pure {{\n  need(f: {constant}, x: x);\n  return unit;\n}}\n"
         );
         with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
             let answer = answer_of(kept, sources, RecordKind::CallRequirement);

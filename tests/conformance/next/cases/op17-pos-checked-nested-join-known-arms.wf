@@ -7,12 +7,12 @@ fn small(value: u64) -> result: unit pure contract {
 fn probe(value: u64, a: Bool, c: Bool) -> result: unit pure contract {
   requires value < 8_u64;
 } {
+  let inner = if c {
+    give value *checked 2_u64;
+  } else {
+    give value +checked 100_u64;
+  }
   let outer = if a {
-    let inner = if c {
-      give value *checked 2_u64;
-    } else {
-      give value +checked 100_u64;
-    }
     give inner;
   } else {
     give value +checked 100_u64;
