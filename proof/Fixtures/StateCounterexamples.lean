@@ -6781,6 +6781,53 @@ def carriedTrue (st : CxI) (k y : Int) : List Bool := st.carried.map fun c =>
 #guard !(probsF moved 8 5).isEmpty
 #guard (probsF moved 8 0).isEmpty && !(carriedTrue joined 8 0).isEmpty && (carriedTrue joined 8 0).all id
 
+/-! The theory step of `cxI` folds `N` too, so `StateLaws.theory_sound` and
+`StateLaws.sup_holds`, which range over every frame, fail of it in the frame
+of the first arrival: three relations true there are contradictory with `N`
+as 8, and `theorySup` bounds `vy` by 1 where it is 5. The derivation of `cxI` fails
+`DerivesSound` for the same reason. -/
+
+def frame0 : RelFrame cxI.toRelSetting :=
+  frameOf cxI moved (evalAll cxI (v 0 5) moved) (a 0 5).entry (a 0 5).store (a 0 5).history
+def scaled (k : Int) : List Rel := [.cmp .le (.mul (n "N") (n "vy")) (lit k), .cmp .ge (n "vy") (lit 0)]
+def refuted : List Rel :=
+  [.cmp .le (.mul (n "N") (n "vy")) (n "vx"), .cmp .le (n "vx") (lit 2), .cmp .ge (n "vy") (lit 1)]
+def positive : CxI := moved.addFact "positive" [] (.rel (.cmp .ge (n "vy") (lit 1))) .branch
+
+#guard cxI.theoryContra refuted && refuted.all (evalRel cxI.toRelSetting frame0 · == some true)
+#guard cxI.theorySup (scaled 8) (n "vy") == some 1 && (scaled 8).all (evalRel cxI.toRelSetting frame0 · == some true)
+#guard evalRel cxI.toRelSetting frame0 (.cmp .le (n "vy") (.lit 128 true 1)) == some false
+#guard (probsF positive 0 5).isEmpty && IntervalTheory.derives cxI positive .falsum
+
+/-! With a theory step that folds no const, which reads `N * y` as no bound,
+neither law fails in that frame, and the join still carries the false form.
+So the join's own folding needs the premise on the stores. -/
+
+def unfolded : RelSetting := { RelProbe.setting with constant := fun _ => none }
+def cxP : StateSetting := cxWith tRowCmp (IntervalTheory.contra unfolded) (IntervalTheory.sup unfolded)
+
+def sigP : EntrySig cxP :=
+  { fn := "f", params := ([("x", u64, false), ("y", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["x", "y"], result := "result", requires := [], ensures := [] }, ctx := {} }
+def forkP : State cxP :=
+  (((stateAtEntry cxP sigP).applyAll [.read "vx" "x" [], .read "vy" "y" []]).addFact
+    "small" [] (.rel (.cmp .le (n "vx") (lit 2))) .branch).addFact
+    "scaled" [] (.rel (.cmp .le (.mul (n "N") (n "vy")) (n "vx"))) .branch
+def movedP : State cxP := forkP.applyAll [.lit "two" (u 2) u64, .write "x" [] (.value "two") "x1"]
+def joinedP : State cxP := join cxP "J" forkP [movedP, forkP]
+def aP (k y : Int) : ArrivalAt cxP :=
+  { store := storeN k 2 y, entry := storeN k 1 y, history := ([] : List Root), place := fun r => some (pl r),
+    took := fun j => if j == "J" then some 0 else none }
+def carriedTrueP (k y : Int) : List Bool := joinedP.carried.map fun c =>
+  decideStated cxP.toRelSetting
+    (frameOf cxP joinedP (evalAll cxP (v k y) joinedP) (aP k y).entry (aP k y).store (aP k y).history) (.rel c.rel)
+
+#guard !cxP.theoryContra refuted && (cxP.theorySup (scaled 8) (n "vy")).isNone
+#guard forkP.WellFormed && movedP.WellFormed && joinFormed "J" forkP [movedP, forkP]
+#guard !basisContradictory cxP movedP && movedP.carried.isEmpty
+#guard (checkCovers cxP movedP (aP 0 5) (v 0 5) (fun _ => "")).problems.isEmpty && (carriedTrueP 0 5).any (!·)
+#guard !(carriedTrueP 8 0).isEmpty && (carriedTrueP 8 0).all id
+
 end FoldedConst
 
 end StateCounter
