@@ -1163,7 +1163,8 @@ false of bodies the program form admits.
 In the model:
 
 - The answer is `Query.apart`'s. `rootsApart` still leaves the pair undecided,
-  since it reads no body. `apartGround` accepts the pair of a reference parameter
+  since it reads no body: separating it there would give every proof that reads
+  `rootsApart` the statement's premise to carry. `apartGround` accepts the pair of a reference parameter
   of the body and the state of one of its statements with no row entry, and part
   L6's `rowApart` answers it so, for the same pairs (`besideOpened`).
 - The ground is checked of each realized step. `atomicSources` and

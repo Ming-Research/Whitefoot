@@ -23,8 +23,7 @@ The model of `spec/next/` models the host call layer once; appendix B's host dec
 - rejected: an agent proposed the host declarations hand-copied into Lean as instance data; the architect rejected it for the owner, because the copy duplicates the appendix's interface text, drift shows only through line hashes, and the grammar part reads the same text.
 
 ### decision reference-parameters-apart-by-the-enclosing-row
-The Lean model answers paths under two reference parameters apart where the enclosing row or requirements cover both, one by a write, and a parameter apart from every state the function opens.
-- rejected: an agent proposed separating a parameter from an opened state in the judgment of roots alone; the architect rejected it for the owner, because every proof that reads that judgment would need the statement's premise for the same programs.
+The Lean model's chapter 9 judgments take paths under two reference parameters as apart where the enclosing row or requirements cover both, one by a write; the trusted base keeps the entry's apart.
 - rejected: an agent proposed keeping L4's judgment that any two reference parameters overlap until the draft states the rule; the architect rejected it for the owner, because the model would refuse every call passing two reference parameters to a helper that writes both, against the verdict table.
 
 ### decision syntax-attribution-is-outside-the-lean-model
@@ -484,7 +483,6 @@ Part L4's shared realization premise `evTyped` judges a reference formation's ro
 
 ### decision l4-separates-entry-state-from-local-statements
 At both ends of a realized row, no atomic binding of this activation names the whole state of an object any of its reference parameters' input target or range base names.
-- replaced: a check of only the parameters the effect row reaches was on main; the architect changed it for the owner, because a function may pass on a parameter its row does not name, and it is apart from the opened state too.
 - rejected: an agent proposed requiring an empty holding list at every begin; the architect rejected it for the owner, because using it at later nodes needs a proof relating saved references and stored bindings to continuous holding across calls, transfers and scope exits.
 
 ### decision l4-row-end-shape-takes-the-open-state-type-as-a-statement
@@ -744,10 +742,6 @@ L4 excludes an atomic begin while any frame of its strand holds a typed referenc
 - rejected: an agent proposed tracking each handle's origin and state type through the run; the architect rejected it for the owner, because that must cover moves, aggregates and calls and still permits nested statements with matching declarations.
 - rejected: an agent proposed checking only the frame that begins and giving the statement that waiting frames keep agreement its own premise; the architect rejected it for the owner, because that statement is false under the shared premises and every proof reading it would pass the premise on.
 
-### decision l4-atomic-statements-keep-their-own-binding
-In the Lean model only an atomic statement's begin binds its binding; a block that rebinds the source's name rebinds a reference variable formed from that binding at the block's start.
-- rejected: an agent proposed letting a body rebind the statement's binding; the architect rejected it for the owner, because the opened state is read from that binding and would no longer be found after the rebinding.
-
 ### decision l4-atomic-entry-requires-a-binding-record
 Part L4 checks that every atomic begin records the binding of its state reference, even on reentry with the same target.
 - rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
@@ -862,7 +856,7 @@ For covers of one target, L4 rules out ancestry by depth only if logical levels 
 - rejected: an agent proposed requiring compatible layouts, resolved suffixes and restrictions on consumption and release comparisons as premises; the architect rejected it for the owner, because part 5c4 lacks those premises and its statement and callers would have to change.
 
 ### decision l4-apart-answers-require-the-covering-comparison
-L4 checks each positive apart answer of two reference parameters against the entries their caller compared, one written; a parameter beside a state the function opens needs no entry.
+For two reference parameters L4 checks each positive apart answer against the covering entries the caller compared, one written, and checks their actual selections apart at node entry.
 - rejected: an agent proposed checking boundary dependencies only for filled and last slots; the architect rejected it for the owner, because each other use would still need to rule out answers without a caller comparison.
 
 ### decision l4-apart-answers-speak-of-a-range-base
