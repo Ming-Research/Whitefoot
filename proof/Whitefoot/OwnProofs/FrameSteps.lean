@@ -19,8 +19,9 @@ either. The records of an activation a call or a start begins are those of
 its arguments, since no earlier record names an activation not yet begun.
 
 Root tracking (`ExitFrames.lean`), the origins of state selections
-(`StateRuns.lean`) and the holding of the states a frame names
-(`StateHeld.lean`) are instances of this induction.
+(`StateRuns.lean`), the holding of the states a frame names
+(`StateHeld.lean`) and the names that hold references
+(`ReferenceNames.lean`) are instances of this induction.
 -/
 
 namespace Kernel.FrameSteps

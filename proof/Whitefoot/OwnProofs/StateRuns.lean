@@ -223,7 +223,7 @@ private theorem frame_at {ctl : Control P} (reach : R.Reached m) (run : RunningF
   obtain ⟨b, body, hi, _, rfl⟩ := nodeAt?_some hat
   exact ⟨fn, j, b, a, point, body, Realized.stateAt_of body hi⟩
 
-private theorem top_frame (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) :
+theorem top_frame (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) :
     f.act.1 = f.origin ∧ RootAligned R m.store f ∧ f.act.2 < (m.counts f.act.1).acts := by
   obtain ⟨_, live, found, _, mode, callers, frames⟩ := run
   have mem := List.mem_of_find?_eq_some found
@@ -233,7 +233,7 @@ private theorem top_frame (reach : R.Reached m) (run : RunningFrame R.code R.env
   obtain ⟨id, origin, aligned⟩ := ready f hf
   exact ⟨id.trans origin.symm, aligned, StackOrder.counted reach mem hf⟩
 
-private theorem fresh_call (reach : R.Reached m) (o : StrandId) (name : String) :
+theorem fresh_call (reach : R.Reached m) (o : StrandId) (name : String) :
     m.store.root? (.binding (o, (m.counts o).acts) name) = none := by
   obtain ⟨_, roots, bounds⟩ := PlaceFrame.reached reach.2.2.1
   cases h : m.store.root? (.binding (o, (m.counts o).acts) name) with
@@ -243,7 +243,7 @@ private theorem fresh_call (reach : R.Reached m) (o : StrandId) (name : String) 
     simp [Store.rootExists] at ex
     exact absurd (bounds.number _ ex) (Nat.lt_irrefl _)
 
-private theorem fresh_child (reach : R.Reached m) (o : StrandId) (name : String) :
+theorem fresh_child (reach : R.Reached m) (o : StrandId) (name : String) :
     m.store.root? (.binding (o ++ [(m.counts o).started], 0) name) = none := by
   obtain ⟨_, roots, bounds⟩ := PlaceFrame.reached reach.2.2.1
   cases h : m.store.root? (.binding (o ++ [(m.counts o).started], 0) name) with
@@ -254,16 +254,16 @@ private theorem fresh_child (reach : R.Reached m) (o : StrandId) (name : String)
     exact absurd (bounds.child o _ ex) (Nat.lt_irrefl _)
 
 /-- A binding of a new activation that the call does not bind selects nothing. -/
-private theorem unbound {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem unbound {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) {act : ActId} (ne : act ≠ f.act)
     (fresh : ∀ name, m.store.root? (.binding act name) = none) {args : List (String × Held)}
-    {name : String} (hn : name ∉ args.map Prod.fst) {o : ObjId}
-    (sel : selectsState (bindArgs u act args) act name o) : False := by
+    {name : String} (hn : name ∉ args.map Prod.fst) {r : Root}
+    (sel : RootPoints (bindArgs u act args) act name r) : False := by
   obtain ⟨held, ts, get, ht, sel⟩ := sel
   have same : (bindArgs u act args).root? (.binding act name) = u.root? (.binding act name) :=
     Kernel.bind_fold_other args (u.beginActivation act) hn
   rw [same] at get
-  obtain ⟨_, _, get', _, _⟩ := other_row reach run res ne name (.state o) ⟨held, ts, get, ht, sel⟩
+  obtain ⟨_, _, get', _, _⟩ := other_row reach run res ne name r ⟨held, ts, get, ht, sel⟩
   rw [fresh] at get'
   cases get'
 
@@ -297,7 +297,8 @@ private theorem binder_param {fn : Nat} {b : Body Ty} (reach : R.Reached m) (bod
   have any : b.params.any (·.1 == x) = true := List.any_eq_true.mpr ⟨_, par, by simp⟩
   simp [any] at apart
 
-private theorem names_nodup {fn : Nat} {b : Body Ty} (reach : R.Reached m) (body : R.prog[fn]? = some b) :
+/-- The names a call of a function of the program binds are distinct. -/
+theorem names_nodup {fn : Nat} {b : Body Ty} (reach : R.Reached m) (body : R.prog[fn]? = some b) :
     b.boundNames.Nodup := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := reach.1
   have h := List.all_eq_true.mp names b (List.mem_of_getElem? body)

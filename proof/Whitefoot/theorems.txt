@@ -250,8 +250,9 @@ ModuleArgumentReports L3 open
 # #1661 the const slot reports and CONST-2 (TypeProof/InputConstants.lean and
 # TypeProof/InputConstSlots.lean).
 ModuleConstantReports L3 proved moduleConstantReports
-# #1662 the TYPE-9 questions and their placement verdict.
-ModulePlacementReports L3 open
+# #1662 the TYPE-9 questions and their placement verdict
+# (TypeProof/InputPlacement.lean).
+ModulePlacementReports L3 proved modulePlacementReports
 # TypeProof/RecursionSources.lean proves the FN-6 reports (#1561) from
 # the readers of TypeProof/RecursionReads.lean and the graph transport of
 # TypeProof/RecursionGraph.lean.
@@ -634,20 +635,20 @@ RowSelectedOccupied L4 open
 # #1577 OwnProofs/RowHeldFit.lean: RowHeldFit.rowHeldFit_of_occupied gives it
 # from RowSelectedOccupied, RowOuterEntryOccupied, RowEntriesTyped and the
 # statement below, and RowHeldFit.rowEventsAgreeShared_of_open passes it to
-# rowEventsAgree_of_obligations. It stays open while RowSelectedOccupied,
-# RowEntriesTyped and OpenStateRootTyped are. What a pending destination holds
+# rowEventsAgree_of_obligations. It stays open while RowSelectedOccupied and
+# RowEntriesTyped are. What a pending destination holds
 # (RowOwners.dest_holds, #1647) keeps it clear of a storage's slots component.
 RowHeldFit L4 open
-# The declared type of the open statement's state at a row's end.
-# OpenStateRootTyped.open_state_type_of_valid_entry (#1648) proves it of a row
-# whose entry state holds the statement's binding valid. That holds not for
-# every accepted, formed body: Fixtures/OpenBinderDeadPredecessor.lean has a
-# forward predecessor no label reaches whose join makes the binding invalid
-# (LEAN-L4.md, the result for item #1648), and with every node forward
+# The declared type of the open statement's state at a row's end, from the run
+# invariant StatementBindings.bindersTyped_reached (#1620,
+# OwnProofs/StatementBindingsTyped.lean): every statement binding that names an
+# object is declared alike. The row's entry state need not hold the binding
+# valid: Fixtures/OpenBinderDeadPredecessor.lean has a forward predecessor no
+# label reaches whose join makes it invalid, and with every node forward
 # reachable Fixtures/OpenBinderWriteThroughParam.lean has a write through
-# another reference parameter that ends it (the result for item #1666), so the
-# route through validity does not prove this row.
-OpenStateRootTyped L4 open
+# another reference parameter that ends it (LEAN-L4.md, the results for items
+# #1648, #1666 and #1620).
+OpenStateRootTyped L4 proved openStateRootTyped
 
 # #1576 OwnProofs/RowOuterEntry.lean, block D, part 6c2c
 RowOuterEntryOccupied L4 proved rowOuterEntryOccupied
@@ -721,9 +722,10 @@ StateOriginsLanding L4 proved stateOriginsLanding
 # from AtomicStackHolds, StateRootsHeld and RowEventsAgreeShared, for every
 # program: exitStackOrigins, writesUnderRow, reachableWellFormed and the
 # other lemmas it reads are proved, and so are the first two premises. The
-# row stays open until RowEventsAgreeShared is proved (#814). Its general part, that a strand's stack keeps
-# the frame invariant across a step that changes no root the strand reads,
-# is OwnProofs/StrandLocal.lean and OwnProofs/StackLocal.lean.
+# row stays open until RowEventsAgreeShared is proved (#814). Its general
+# part, that a strand's stack keeps the frame invariant across a step that
+# changes no root the strand reads, is OwnProofs/StrandLocal.lean and
+# OwnProofs/StackLocal.lean.
 OtherExitStacksAgree L4 open
 # #1587 scopeExitStepAgrees_of_obligations (OwnProofs/Exits.lean) gives this
 # from RowEventsAgreeShared, SuspendedFramesAgree and OtherExitStacksAgree, for
@@ -732,11 +734,14 @@ OtherExitStacksAgree L4 open
 # also gives OtherExitStacksAgree, and SuspendedFramesAgree.
 ScopeExitStepAgrees L4 open
 
-# #1072 OwnProofs/Owed.lean; ExitHistory.pendingObjectsEnded (#1605,
-# OwnProofs/PendingObjectsEnded.lean) proves that a queued release of an
-# object's root names an object whose life has ended, which the proof still
-# to write, from ExitStackOrigins, PendingHeadOrigin and StateRootsHeld, reads
-OwedStepAgrees L4 open
+# #1072, #1630 owedStepAgrees_of_stateRootsHeld (OwnProofs/Owed.lean) gives this
+# from StateRootsHeld alone, for every program. PendingHeadOrigin splits the head
+# of the queue: OwedEndOfLifeAgrees, OwedObjectReleaseAgrees,
+# OwedBindingStepAgrees, OwedDiscardAgrees and OwedDropAgrees below are its
+# cases, and exitStackOrigins, pendingHeadOrigin and
+# wholeBindingReleaseHoldsNoRef are used as proved. The row's theorem applies it
+# to #1625's stateRootsHeld.
+OwedStepAgrees L4 proved owedStepAgrees
 # #1631 OwnProofs/ConsumeKeeps.lean: one shared lemma for the releases the strand
 # owes, which OwedStepAgrees (#1605), #1586 and #1587 read. A release (or the end
 # of an object's life, with no receiver) keeps every strand's frames in agreement,
@@ -755,13 +760,12 @@ EndOfLifeKeepsFrames L4 proved endOfLifeKeepsFrames
 # form). Proved from ReleaseOfBindingKeepsFrames, with the conclusion carried to
 # the machine after the step. The release of a part of a binding finds an owned
 # value there (put succeeds only on one), so it holds no reference; the release
-# of a whole binding is defined for a reference too, and no statement on main
-# says the binding a scope exit queued holds none (ExitFacts.bindingRelease
-# constrains the valid holders and the places references select, not the
-# binding's value), so that is the open statement below, a premise of
-# OwedBindingStepAgrees until a statement about the history of own-mode bindings
-# proves it.
-WholeBindingReleaseHoldsNoRef L4 open
+# of a whole binding is defined for a reference too, and
+# WholeBindingReleaseHoldsNoRef, a premise of OwedBindingStepAgrees, says that a
+# binding a scope exit queued holds none. #1630 OwnProofs/ReferenceNames.lean
+# proves it: along a run only reference variables, entry copies and argument
+# temporaries hold references, and a scope exit queues none of them.
+WholeBindingReleaseHoldsNoRef L4 proved wholeBindingReleaseHoldsNoRef
 OwedBindingStepAgrees L4 proved owedBindingStepAgrees
 
 # #1632 OwnProofs/OwedNoStore.lean: OwedStepAgrees for a queue whose head is the end
@@ -770,19 +774,22 @@ OwedBindingStepAgrees L4 proved owedBindingStepAgrees
 # allAgree_of_valuedAt_kept moves EndOfLifeKeepsFrames' conclusion there, and
 # serves any owed step, which leaves every strand's frame list as it was. A
 # release of a place, the discarded result and the drop of an activation change
-# the store and are not this head; OwedStepAgrees stays open.
+# the store and are not this head.
 OwedEndOfLifeAgrees L4 proved owedEndOfLifeAgrees
 # #1633 OwnProofs/OwedRelease.lean and OwnProofs/OwedObject.lean: the release of
 # an object's root, the first origin PendingHeadOrigin gives a queued release,
 # keeps the frames in agreement under the next machine's valuation, which is
-# what OwedStepAgrees concludes. #1630 assembles it. Its premises are
-# ExitStackOrigins, StateRootsHeld and, as its first premise, the
-# conversion #1632 proves as allAgree_of_valuedAt_kept (OwnProofs/OwedNoStore.lean,
-# not yet on main): for a step that leaves every strand's frames as they were,
-# agreement under the valuation of the machine before the step gives agreement
-# under the next machine's. The assembly instantiates that premise with #1632's
-# lemma.
+# what OwedStepAgrees concludes: ReleaseOfObjectKeepsFrames, carried to the
+# machine after the step by #1632's allAgree_of_valuedAt_kept. Its premises are
+# ExitStackOrigins and StateRootsHeld.
 OwedObjectReleaseAgrees L4 proved owedObjectReleaseAgrees
+# #1630 OwnProofs/OwedRetire.lean: the two steps a strand owes once it has no
+# frame left, the release of a result no binding receives and the retirement of
+# its last activation. Both change only bindings of the strand's own
+# activations, so the other strands' stacks keep their agreement as at a scope
+# exit (OwnProofs/ExitOthers.lean). Their premise is StateRootsHeld.
+OwedDiscardAgrees L4 proved owedDiscardAgrees
+OwedDropAgrees L4 proved owedDropAgrees
 
 # #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
 # and joins no strand (otherStepsAgree_of_sequential); #1221 made it a
