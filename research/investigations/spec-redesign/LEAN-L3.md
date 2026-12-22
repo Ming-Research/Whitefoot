@@ -4411,8 +4411,8 @@ correspondence) and the proof of `RootArgumentsLiteral` from them.
 closed applications reach `ConstSourceInputs` only through #1318's
 generalized `ConstApplicationFacts`. #1554 was to prove
 `BoundaryConstsQuiet` after #1319 merged; it corrected the model and
-reduced the statement to two others; #1607 proved the group one and #1672 the slot cover (see
-their sections below). #1552, which carries #1320's proof of the value
+reduced the statement to two others; #1607 proved the group one, #1672 the slot cover and
+#1658 composed them (see their sections below). #1552, which carries #1320's proof of the value
 types, may use the latter for the consts of a result type written at an
 interface.
 
@@ -4486,11 +4486,11 @@ gives no literal; the silent questions that `WrittenEvaluation` takes do.
 `constsTraced_of` in `TypeProof/ConstsTraced.lean` proves `ConstsTraced`
 from `ConstApplicationSources` alone. Its other inputs are proved:
 `constArgumentSources`, `moduleReportSources`, `Resolution.names` and the
-source format `ModulesPass` carries. An example in the same file composes
-it with `rootArgumentsLiteral_of`, so `RootArgumentsLiteral` now rests on
-`ConstApplicationSources`, whose receivers (#1385) are open,
-`BoundaryConstsQuiet` (#1658, from the slot cover that #1672 proves) and `ModuleVerdictSources`. The example is
-not in `TypeProof/RootArguments.lean`, which `ConstsTraced.lean` imports.
+source format `ModulesPass` carries. An example in
+`TypeProof/BoundaryTypes.lean` composes it with `rootArgumentsLiteral_of`
+and `boundaryConstsQuiet` (#1658), so `RootArgumentsLiteral` now rests on
+`ConstApplicationSources`, whose receivers (#1385) are open, and
+`ModuleVerdictSources`.
 `ConstsTraced` stays open in the theorem table until those premises are
 proved.
 
@@ -4703,7 +4703,7 @@ The pieces `position_aligned`, `resolve_agree`, `lookupIn_unique`,
 `constBinders_nodup` and `constParamIndex_at` are what (f) and
 `BoundaryConstTypes` reuse.
 
-**Open at the end of #1607: (b), (c), (d), (f) and the two statements that need them.** #1659 has since proved (d), #1670 (b), #1671 (c) and #1672 (f); the two statements are #1658.
+**Open at the end of #1607: (b), (c), (d), (f) and the two statements that need them.** #1659 has since proved (d), #1670 (b), #1671 (c) and #1672 (f), and #1658 the two statements, the second of them narrowed.
 When #1607 ended, `InterfaceSlotsCovered`, `BoundaryConstsQuiet` (which
 `boundaryConstsQuiet_of` derives from the cover) and `BoundaryConstTypes`
 were open. The (g) work used none of the pieces the estimates above name
@@ -4830,7 +4830,7 @@ lemma (its section below).
 the six agreement families above and the exclusion of the cross pair (#1671,
 the section after it). The congruence of the slot walk,
 `L3.interfaceSlotsCovered`, is [#1672](#the-slot-cover-of-the-interface-pair-the-walk-1672).
-`boundaryConstsQuiet_of` is unchanged, and #1658 applies it.
+`boundaryConstsQuiet_of` is unchanged, and `boundaryConstsQuiet` (#1658) applies it.
 
 ### The slot cover of the interface pair: roots and items (#1670)
 
@@ -4957,8 +4957,8 @@ The proof check passes on `b9e371018` (run 51045946324).
 ### The slot cover of the interface pair: the walk (#1672)
 
 `L3.interfaceSlotsCovered` proves `L3.InterfaceSlotsCovered` with no premise,
-and the theorem table lists it as `proved`. #1658 composes it with
-`L3.interfaceGroupsQuiet` for `BoundaryConstsQuiet`.
+and the theorem table lists it as `proved`. `boundaryConstsQuiet` (#1658)
+composes it with `L3.interfaceGroupsQuiet`.
 
 **The module graph has no cycle.** The walk reads a header's names in the two
 scopes, so it needs their lookups to succeed. #1671 gives that for an
@@ -5053,6 +5053,41 @@ argument that finds an ordinary function is no function parameter, which would
 compete with it (`Side.callable_path`), so `functions_agree` still compares
 identities. `member_unresolved` holds for every member path. The proof check
 passes on `37d8f8a94` (run 51104234551).
+
+### The two boundary statements (#1658)
+
+`TypeProof/BoundaryTypes.lean` proves both. `boundaryConstsQuiet` applies
+`boundaryConstsQuiet_of` to the slot cover and the group part.
+
+**`BoundaryConstTypes` was false as first stated.** It asked that the
+definition and the interface declaration expand to one const parameter type at
+each position. The record formats and the modeled chapters let a const
+parameter's type be any type, a nominal with const arguments included.
+`elabCTerm` keeps the written name of a named const below zero, since no
+literal argument holds its value. In `NegativeConst`
+(`Fixtures/RootArgumentsProbe.lean`) the interface record writes `const base:
+i32 = -1_i32;` and `fn f<const n: i32, const q: Counter<n + least>>()`, the
+definition `Counter<n + low>`, and `least` and `low` are two aliases of
+`base`. MOD-15 finds one header and no judgment of the module reports
+anything, but the two types of `q` hold `.named "least"` and `.named "low"`.
+With `base` at 1 they are equal. The guards passed on `8d05ed8cf` ([run
+51097503361](https://github.com/Ming-Research/Whitefoot/actions/runs/51097503361)).
+No instance of `f` is accepted: the const lies outside `u64` [CONST-1].
+
+**The statement now speaks of integer types.** At each position one of the two
+has a const parameter of an integer type exactly when the other has one of the
+same type. Its one reader, `Facts.constInteger`, already holds that the
+receiver of a supplied argument is an integer type, so it loses nothing.
+Giving a const below zero its value or its identity in `CArg` would also
+remove the counterexample. It was not done: `CArg` is read by most of the
+merged const proofs, and the wider statement would need two related written
+types of any form to elaborate alike, for a fact nothing reads.
+
+**The proof.** An integer type elaborates only from one primitive token
+(`prim_of_int`), which MOD-15's normal form keeps and every scope reads alike.
+`InterfacePair.params` then relates the two expanded lists position by
+position: a group introduction's parameters come from one interface scope and
+one pattern of binders, and the other kinds give one parameter each.
 
 ### Layout cycles (#1064)
 
@@ -6080,12 +6115,12 @@ position. `ConstApplicationSources` places the receiver in the header of
 the declaration lookup selects, and `lookupBoundary` in
 `TypeProof/RootBoundary.lean` shows that this is `boundaryScope`. A
 function with a separate interface declaration has its definition in a
-different record. `BoundaryConstTypes`, open in `TypeProof/Sources.lean`
-(#1658 is to prove it), states that under MOD-15 the two headers expand to the same
-const parameter types.
+different record. `BoundaryConstTypes`, proved in
+`TypeProof/BoundaryTypes.lean` (#1658), states that under MOD-15 the two
+headers have const parameters of the same integer types.
 
-**A shared counterexample.** `BoundaryConstTypes` fails in the current
-model on #1554's witness for `BoundaryConstsQuiet`, for the same cause.
+**A shared counterexample.** Before #1554, `BoundaryConstTypes` failed on
+#1554's witness for `BoundaryConstsQuiet`, for the same cause.
 In that program, an interface group introduction names a binding, the
 interface declaration writes the binder `T` and the definition writes `t`.
 `expandParams` classes a binding introduction's binders by spelling.
@@ -6095,17 +6130,15 @@ the boundary scope is the interface declaration. At position 0,
 `slotReceiver` gives a receiver for the definition and none for the
 interface
 ([`proof` run 50619873865](https://github.com/Ming-Research/Whitefoot/actions/runs/50619873865)
-at `a872bbb50`). The witness passes `ModulesPass` by #1554's `passed`
-lemma on its branch. The statement stays as written. Narrowing it to the
-positions the proof uses would not help, because position 0 is a const
-position the body reads. #1554's FN-3 correction refuses an
-introduction that names a binding, so the witness no longer passes the
-modules premise of either statement.
+at `a872bbb50`). #1554's FN-3 correction refuses an introduction that names
+a binding, so the witness no longer passes the modules premise of either
+statement. A second counterexample, in types that are no integer type, led
+#1658 to narrow the statement
+([its section](#the-two-boundary-statements-1658)).
 
 **Remaining premises for #1043.** These remain open:
 - `ConstsTraced`, which #1553's `constsTraced_of` derives from
   `ConstApplicationSources` below;
-- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both #1658, from the slot cover that #1672 proves;
 - `ConstApplicationSources`, which #1379's `constApplicationSources_of_parts`
   joins from `ConstApplicationExpansions` (#1383, proved),
   `ConstApplicationPositions` (proved by #1384) and

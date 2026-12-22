@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::super::model::{CheckedNominalKind, CheckedReleaseClass, CheckedShared, CheckedType};
+use super::super::model::{CheckedNominalKind, CheckedShared, CheckedType};
 use super::super::kernel::property::recording::Question;
 use super::{CheckContext, CheckStop, Checker, LocalBinding, TypeContext};
 use crate::syntax::NodeId;
@@ -172,8 +172,8 @@ impl TypeContext<'_> {
                         }
                     }
                     CheckedNominalKind::Opaque => {}
-                    CheckedNominalKind::Box { referent, .. } => {
-                        pending.push((*referent, format!("{path}.inner")))
+                    CheckedNominalKind::Box { content, .. } => {
+                        pending.push((content.read(), format!("{path}.inner")))
                     }
                     CheckedNominalKind::Struct { fields } => {
                         for field in fields.iter().rev() {
@@ -221,7 +221,7 @@ impl TypeContext<'_> {
     pub(super) fn is_frozen_type(&self, ty: CheckedType) -> Result<bool, CheckStop> {
         Ok(
             matches!(ty, CheckedType::Nominal(id) if matches!(self.nominal(id)?.kind,
-            CheckedNominalKind::Box { release: CheckedReleaseClass::Frozen, .. })),
+            CheckedNominalKind::Box { content, .. } if content.is_frozen())),
         )
     }
 }
