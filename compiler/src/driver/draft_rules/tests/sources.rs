@@ -3,7 +3,8 @@
 //! written call requirements and postconditions, loop header and local
 //! invariants and local certificates. Functions with a type invariant's
 //! requirement, a carried record or a range clause keep the active verdict
-//! even when the walk answers them.
+//! even when the walk answers them, unless no exit selects a postcondition
+//! [REL-5], which `variants` judges.
 
 use super::{MAIN, assert_accepted, cited_span, judge, rejected};
 use crate::RuleSet;
