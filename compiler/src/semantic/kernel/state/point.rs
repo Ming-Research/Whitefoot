@@ -1,6 +1,7 @@
 //! Values at a point: what a place, a root's path, or a relation's read holds
 //! there.
 
+use super::super::number::Num;
 use super::super::relation::{Linear, Read, Root, Step as ReadStep, Version};
 use super::facts::ClauseRoots;
 use super::targets::{Folded, Naming};
@@ -494,16 +495,19 @@ impl State<'_> {
         linear: &Linear<Read>,
     ) -> Result<Option<ValueId>, StateFailure> {
         if linear.terms.is_empty() {
-            return self.constant(crate::semantic::model::IntegerType::U64, linear.constant);
+            return match linear.constant.small() {
+                Some(constant) => self.constant(crate::semantic::model::IntegerType::U64, constant),
+                None => Ok(None),
+            };
         }
         let mut terms = Vec::with_capacity(linear.terms.len());
         for (read, coefficient) in &linear.terms {
             let Some(value) = self.clause_value(at, roots, bound, read)? else {
                 return Ok(None);
             };
-            terms.push((value, *coefficient));
+            terms.push((value, coefficient.clone()));
         }
-        self.affine(&terms, linear.constant)
+        self.affine(&terms, &linear.constant)
     }
 
     /// The value of an affine sum of reads at `point`.
@@ -513,9 +517,9 @@ impl State<'_> {
             let Some(value) = self.value_of(point, read)? else {
                 return Ok(None);
             };
-            terms.push((value, *coefficient));
+            terms.push((value, coefficient.clone()));
         }
-        self.affine(&terms, linear.constant)
+        self.affine(&terms, &linear.constant)
     }
 
     /// The value of `terms + constant`, each coefficient 1 or -1, through
@@ -523,11 +527,11 @@ impl State<'_> {
     /// coefficient is 1: one value for one sum, as the program's own
     /// application of those rows to those operands is [OP-17]. `None` for
     /// any other sum.
-    pub(crate) fn affine(&mut self, terms: &[(ValueId, i128)], constant: i128) -> Result<Option<ValueId>, StateFailure> {
-        let Some(start) = terms.iter().position(|(_, coefficient)| *coefficient == 1) else {
+    pub(crate) fn affine(&mut self, terms: &[(ValueId, Num)], constant: &Num) -> Result<Option<ValueId>, StateFailure> {
+        let Some(start) = terms.iter().position(|(_, coefficient)| *coefficient == Num::ONE) else {
             return Ok(None);
         };
-        let (first, _) = terms[start];
+        let first = terms[start].0;
         let Some(CheckedType::Integer(ty)) = self.values.ty(first) else {
             return Ok(None);
         };
@@ -545,20 +549,20 @@ impl State<'_> {
                 continue;
             }
             let operation = match coefficient {
-                1 => IrIntegerOperation::AddExact,
-                -1 => IrIntegerOperation::SubtractExact,
+                Num::Small(1) => IrIntegerOperation::AddExact,
+                Num::Small(-1) => IrIntegerOperation::SubtractExact,
                 _ => return Ok(None),
             };
             value = self.apply_row(&row(operation), vec![value, *term])?;
             self.values.note_type(value, CheckedType::Integer(ty))?;
         }
-        if constant != 0 {
-            let operation = if constant > 0 {
+        if !constant.is_zero() {
+            let operation = if constant.is_positive() {
                 IrIntegerOperation::AddExact
             } else {
                 IrIntegerOperation::SubtractExact
             };
-            let Some(magnitude) = constant.checked_abs() else {
+            let Some(magnitude) = constant.abs().small() else {
                 return Ok(None);
             };
             let Some(magnitude) = self.constant(ty, magnitude)? else {
