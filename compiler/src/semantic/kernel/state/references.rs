@@ -7,11 +7,12 @@
 //! A page's or a segment's `len` is the length that extent had at the
 //! formation, read there.
 //!
-//! What a reference names is read from where the reference was formed, not
-//! from the places it names at a point, so a cursor a loop rebinds through
-//! itself, whose places the state does not know, is still a run reference.
+//! Whether a reference names a run is read from where the reference was
+//! formed, not from the places it names at a point, so it is known of a cursor
+//! a loop rebinds through itself before the loop's places are.
 
 use super::graph::Def;
+use super::targets::Folded;
 use super::types::Named;
 use super::values::{Node, Step, ValueId};
 use super::{Point, State, StateFailure};
@@ -40,8 +41,8 @@ impl State<'_> {
 
     /// The `len` of a page or a segment the formation `formed` selects: the
     /// length that extent had where the reference was formed [REF-4]. `None`
-    /// where `formed` is no formation, selects otherwise, or its place names
-    /// no one place there.
+    /// where `formed` is no formation, selects otherwise, or its place is not
+    /// known.
     fn extent_length(&mut self, formed: IrValueId) -> Result<Option<ValueId>, StateFailure> {
         let form = self.form;
         let Some(Def::Instruction { block, index }) = self.graph.defs.get(formed.index()).copied().flatten() else {
@@ -53,15 +54,22 @@ impl State<'_> {
         };
         let place = *place;
         let point = Point::at(block, index)?;
-        let steps = form.analysis.places[place.index()].steps.len();
-        let Some((root, mut path)) = self.place_path(point, place, steps)? else {
+        let Some(naming) = self.place_naming(place, point, usize::MAX)? else {
             return Ok(None);
         };
-        if !matches!(path.last(), Some(Step::Page(_) | Step::Index(_))) {
-            return Ok(None);
-        }
-        path.push(Step::Measure(CheckedMeasure::Length));
-        self.value_at(point, root, &path)
+        self.fold(vec![naming], Folded::Read, &mut |state, targets| {
+            let [target] = targets else {
+                return Ok(None);
+            };
+            let Some(mut path) = state.target_path(target)? else {
+                return Ok(None);
+            };
+            if !matches!(path.last(), Some(Step::Page(_) | Step::Index(_))) {
+                return Ok(None);
+            }
+            path.push(Step::Measure(CheckedMeasure::Length));
+            state.value_at(point, target.0, &path)
+        })
     }
 
     /// [`Self::reference_measure`] of the reference a place's first `keep`
@@ -231,7 +239,7 @@ impl State<'_> {
     /// parameter's storage, the place a formation names, and through a
     /// rebinding, a read of a reference variable or a join the reference
     /// any entering arm gives.
-    fn reference_named(&mut self, value: IrValueId, visiting: &mut Vec<IrValueId>) -> Result<Option<Named>, StateFailure> {
+    pub(super) fn reference_named(&mut self, value: IrValueId, visiting: &mut Vec<IrValueId>) -> Result<Option<Named>, StateFailure> {
         if visiting.contains(&value) {
             return Ok(None);
         }
@@ -304,7 +312,7 @@ impl State<'_> {
         };
         let unknown = self.values.intern(Node::Unspecified);
         for step in steps {
-            let mut key = None;
+            let mut named = None;
             let step = match *step {
                 IrStep::Referent => return Ok(None),
                 IrStep::Field(field) => Step::Field(field),
@@ -312,7 +320,7 @@ impl State<'_> {
                 IrStep::Deref => Step::Deref,
                 IrStep::Index { offset, .. } => {
                     if self.types.is_map(at) {
-                        key = self.value_type(offset);
+                        named = self.value_type(offset).map(Named::Value);
                         Step::Key(unknown)
                     } else {
                         Step::Index(unknown)
@@ -326,26 +334,21 @@ impl State<'_> {
                 IrStep::All => Step::All,
                 IrStep::Measure(measure) => Step::Measure(measure),
             };
-            at = self.types.step(at, &step, |_| key)?;
+            at = self.types.step(at, &step, |_| named)?;
         }
         Ok(Some(at))
     }
 
     /// The length at `point` of the key set the subscript `keys` of a map
-    /// selects by, as a read of `ks^.len` there gives it: the storage the
-    /// subscript names, where it names one place, and otherwise the length
+    /// selects by, as a read of `ks^.len` there gives it: that of the storage
+    /// the subscript names, where that is known, and otherwise the length
     /// below the subscript's value.
     pub(crate) fn key_set_length(&mut self, point: Point, keys: IrValueId) -> Result<Option<ValueId>, StateFailure> {
         let length = Step::Measure(CheckedMeasure::Length);
-        if let Some(targets) = self.path_targets(keys, &mut Vec::new())?
-            && let [(root, raw)] = targets.as_slice()
+        if let Some(naming) = self.naming_of(keys)?
+            && let Some(held) = self.held(naming, point, &[length])?
         {
-            let root = *root;
-            let start = self.root_named(root)?;
-            if let Some(mut path) = self.convert(start, raw, super::table::Subscripts::Classes, None)? {
-                path.push(length);
-                return self.value_at(point, root, &path);
-            }
+            return Ok(Some(held));
         }
         let value = self.class(keys)?;
         self.sub(value, vec![length]).map(Some)
@@ -371,18 +374,18 @@ impl State<'_> {
             Node::Leaf { content, .. } | Node::Header { content, .. } | Node::Fresh { content, .. } => {
                 match self.graph.content_roots.get(content).copied() {
                     Some(root) => match self.root_named(root)? {
-                        Some(named) => Some(self.types.walk(named, prefix, |key| self.values.ty(key))?),
+                        Some(named) => Some(self.types.walk(named, prefix, |value| self.values.named(value))?),
                         None => None,
                     },
                     None => None,
                 }
             }
             Node::Entry { root, .. } => match self.root_named(*root)? {
-                Some(named) => Some(self.types.walk(named, prefix, |key| self.values.ty(key))?),
+                Some(named) => Some(self.types.walk(named, prefix, |value| self.values.named(value))?),
                 None => None,
             },
             Node::Sub { value, .. } => match self.values.named(*value) {
-                Some(named) => Some(self.types.walk(named, prefix, |key| self.values.ty(key))?),
+                Some(named) => Some(self.types.walk(named, prefix, |value| self.values.named(value))?),
                 None => None,
             },
             _ => None,

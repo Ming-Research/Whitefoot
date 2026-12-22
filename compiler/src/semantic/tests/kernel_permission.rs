@@ -139,6 +139,190 @@ fn a_written_root_reads_as_its_entry_content() {
     );
 }
 
+/// Two statements that each write through a cursor of a loop before them, the
+/// second cursor below `second`, and a loop that writes through a cursor it
+/// moves.
+fn cursors(second: &str) -> String {
+    let descend = |cursor: &str, binder: &str| {
+        format!("  for ({binder} in 0_u64..2_u64) {{\n    match {cursor}^.next {{\n      Some(value: child) => {{\n        set {cursor} = &child^.inner;\n      }}\n      None() => {{\n        break;\n      }}\n    }}\n  }}\n")
+    };
+    format!(
+        "struct Node {{\n  value: u64;\n  next: Option<Box<Node>>;\n}}\n\nstruct Pair {{\n  left: Node;\n  right: Node;\n}}\n\nfn walk(root: &Pair) -> result: unit writes(root) {{\n  let first = &root^.left;\n  let second = &root^.{second};\n{}{}  set first^.value = 1_u64;\n  set second^.value = 2_u64;\n  return unit;\n}}\n",
+        descend("first", "i"),
+        descend("second", "j")
+    )
+}
+
+/// [PAR-1, OWN-7] two writes through cursors loops moved are apart where the
+/// cursors' known prefixes separate, and may meet where both descend one
+/// subtree.
+#[test]
+fn writes_through_loop_cursors_are_apart_by_their_prefixes() {
+    for (second, expected) in [("right", "granted"), ("left", "Open")] {
+        let functions = concrete(&cursors(second));
+        let (record, permissions) = function(&functions, "walk");
+        let pair = permissions
+            .pairs
+            .iter()
+            .find(|pair| record.spell(&pair.first).contains("set first^.value"))
+            .unwrap_or_else(|| panic!("the two writes are a pair: {}", report(&functions, "walk")));
+        assert_eq!(kind(&pair.verdict), expected, "{second}: {}", report(&functions, "walk"));
+    }
+}
+
+/// The verdict of the pair `name` has whose second statement spells `second`
+/// and whose first is a loop.
+fn after_loop(functions: &[FunctionRecord], name: &str, second: &str) -> String {
+    let (record, permissions) = function(functions, name);
+    let pair = permissions
+        .pairs
+        .iter()
+        .find(|pair| record.spell(&pair.first).starts_with("`for (") && record.spell(&pair.second).contains(second))
+        .unwrap_or_else(|| panic!("the loop and the statement after it are a pair: {}", report(functions, name)));
+    kind(&pair.verdict)
+}
+
+/// [PAR-1, REF-1, OWN-7] a statement after a loop reads the last iteration's
+/// target, and the loop's accesses are every iteration's: the box an
+/// iteration places in `next` holds the node the cursor names afterwards, so
+/// the two fields below the cursor's unknown steps separate nothing. Below
+/// another field of the root the statement stays apart.
+#[test]
+fn a_loop_and_a_write_through_the_cursor_it_moved_are_not_apart() {
+    let functions = concrete(
+        "struct Node {\n  value: u64;\n  next: Option<Box<Node>>;\n}\n\nstruct Pair {\n  left: Node;\n  right: Node;\n}\n\nfn fresh() -> result: Option<Box<Node>> pure {\n  let end = None<Box<Node>>();\n  let node = Node(value: 0_u64, next: move end);\n  let boxed = box_new::<Node>(value: move node);\n  return Some<Box<Node>>(value: move boxed);\n}\n\nfn descend(root: &Pair) -> result: unit writes(root) {\n  let q = &root^.left;\n  for (i in 0_u64..2_u64) {\n    set q^.next = fresh();\n    match q^.next {\n      Some(value: child) => {\n        set q = &child^.inner;\n      }\n      None() => {\n        break;\n      }\n    }\n  }\n  set q^.value = 1_u64;\n  return unit;\n}\n\nfn beside(root: &Pair) -> result: unit writes(root) {\n  let q = &root^.left;\n  for (i in 0_u64..2_u64) {\n    set q^.next = fresh();\n    match q^.next {\n      Some(value: child) => {\n        set q = &child^.inner;\n      }\n      None() => {\n        break;\n      }\n    }\n  }\n  set root^.right.value = 1_u64;\n  return unit;\n}\n",
+    );
+    for (name, second, expected) in [
+        ("descend", "set q^.value", "Open"),
+        ("beside", "set root^.right.value", "granted"),
+    ] {
+        assert_eq!(after_loop(&functions, name, second), expected, "{}", report(&functions, name));
+    }
+}
+
+/// [PAR-1, REF-1, OWN-7] a statement after a loop names the last iteration's
+/// range or element: the element at 1 of the range an earlier iteration held
+/// is the element at 0 of the last one. Two fields of the elements are apart
+/// at every subscript.
+#[test]
+fn a_loop_and_a_write_at_the_subscript_it_moved_are_not_apart() {
+    let functions = concrete(
+        "struct Row {\n  first: u64;\n  second: u64;\n}\n\nfn slide(items: &[u64]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let r = &items^[0_u64..4_u64];\n    for (i in 0_u64..2_u64) {\n      if 1_u64 < r^.len {\n        set r^[1_u64] = 7_u64;\n      }\n      set r = &items^[i..4_u64];\n    }\n    if 0_u64 < r^.len {\n      set r^[0_u64] = 1_u64;\n    }\n  }\n  return unit;\n}\n\nfn fields(items: &[Row]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let q = &items^[0_u64];\n    for (i in 0_u64..2_u64) {\n      set q^.first = 7_u64;\n      set q = &items^[i];\n    }\n    set q^.second = 1_u64;\n  }\n  return unit;\n}\n",
+    );
+    for (name, second, expected) in [
+        ("slide", "if 0_u64 < r^.len", "Open"),
+        ("fields", "set q^.second", "granted"),
+    ] {
+        assert_eq!(after_loop(&functions, name, second), expected, "{}", report(&functions, name));
+    }
+}
+
+/// [PAR-1, REF-1, REF-4, OWN-7] a loop writes the first element of the range it
+/// moves, and the statement after it finds an index from the last range's
+/// length. In each program the loop writes the element at 0 and leaves the
+/// range from 1 to 4, so the statement writes the element at 3 - 3, the same
+/// one, whether the loop stands alone, in a branch or in another loop. An
+/// element of another parameter's storage at that index is apart.
+#[test]
+fn a_loop_and_a_write_at_an_index_the_moved_range_gives_are_not_apart() {
+    let counted = "for (i in 0_u64..2_u64) {\n  if 0_u64 < r^.len {\n    set r^[0_u64] = 7_u64;\n  }\n  set r = &items^[i..4_u64];\n}\n";
+    let indented = |text: &str| text.lines().map(|line| format!("  {line}\n")).collect::<String>();
+    let program = |around: Option<&str>, written: &str| {
+        let (row, write) = if written == "items" {
+            ("writes(items)", "      set items^[gone] = 1_u64;\n")
+        } else {
+            (
+                "writes(items), writes(others)",
+                "      if gone < others^.len {\n        set others^[gone] = 1_u64;\n      }\n",
+            )
+        };
+        let looped = around.map_or_else(|| counted.to_owned(), |head| format!("{head} {{\n{}}}\n", indented(counted)));
+        format!(
+            "fn moved(flag: Bool, items: &[u64], others: &[u64]) -> result: unit {row} {{\n  if 4_u64 <= items^.len {{\n    let r = &items^[0_u64..4_u64];\n{}    if r^.len < 4_u64 {{\n      let gone = 3_u64 - r^.len;\n{write}    }}\n  }}\n  return unit;\n}}\n",
+            indented(&indented(&looped))
+        )
+    };
+    for around in [None, Some("if flag"), Some("for (k in 0_u64..1_u64)")] {
+        for (written, expected) in [("items", false), ("others", true)] {
+            let functions = concrete(&program(around, written));
+            let (record, permissions) = function(&functions, "moved");
+            let pair = permissions
+                .pairs
+                .iter()
+                .find(|pair| {
+                    record.spell(&pair.first).contains("set r = &") && record.spell(&pair.second).contains("let gone")
+                })
+                .unwrap_or_else(|| panic!("the loop and the write are a pair: {}", report(&functions, "moved")));
+            let granted = kind(&pair.verdict) == "granted";
+            assert_eq!(granted, expected, "{around:?} {written}: {}", report(&functions, "moved"));
+        }
+    }
+}
+
+/// [PAR-1] a write through a reference a join gives two places accesses both,
+/// so it is apart only from a statement that meets neither.
+#[test]
+fn a_write_through_a_joined_reference_is_apart_from_what_meets_neither_target() {
+    for (other, expected) in [("a", false), ("b", false), ("c", true)] {
+        let functions = concrete(&format!(
+            "fn joined(left: Bool, y: u64) -> result: u64 pure {{\n  let a = 1_u64;\n  let b = 2_u64;\n  let c = 3_u64;\n  let q = &a;\n  if left {{\n    set q = &b;\n  }}\n  set q^ = y;\n  set {other} = 7_u64;\n  return a;\n}}\n"
+        ));
+        let (record, permissions) = function(&functions, "joined");
+        let pair = permissions
+            .pairs
+            .iter()
+            .find(|pair| record.spell(&pair.first).contains("set q^ = y"))
+            .unwrap_or_else(|| panic!("the two writes are a pair: {}", report(&functions, "joined")));
+        assert_eq!(kind(&pair.verdict) == "granted", expected, "{other}: {}", report(&functions, "joined"));
+    }
+}
+
+/// [PAR-2] a cursor each iteration moves names another place in the other
+/// iteration, so two iterations' writes through it may meet.
+#[test]
+fn two_iterations_of_a_loop_that_moves_its_cursor_are_not_apart() {
+    let functions = concrete(
+        "struct Entry {\n  value: u64;\n  next: u64;\n}\n\nfn follow(items: &[Entry]) -> result: unit writes(items) {\n  if items^.len > 0_u64 {\n    let q = &items^[0_u64];\n    for (i in 0_u64..4_u64) {\n      set q^.value = i;\n      let at = q^.next;\n      if at < items^.len {\n        set q = &items^[at];\n      }\n    }\n  }\n  return unit;\n}\n",
+    );
+    assert_ne!(
+        kind(&only_loop(&functions, "follow").verdict),
+        "granted",
+        "{}",
+        report(&functions, "follow")
+    );
+}
+
+/// [PAR-2, REF-1] two iterations are apart where every place each may name
+/// is: at the binder in both of two arrays, and not where one arm names a
+/// place both iterations share, nor where the writes through the reference
+/// accumulate in one of two places.
+#[test]
+fn two_iterations_through_a_joined_reference_need_every_place_apart() {
+    let functions = concrete("fn own_either(flags: &[Bool]) -> result: u64 reads(flags) {\n  let a = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  let b = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if flags^.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let q = &a.inner[i];\n      if flags^[i] {\n        set q = &b.inner[i];\n      }\n      set q^ = i;\n    }\n  }\n  return a.inner[0_u64];\n}\n\nfn own_or_first(flags: &[Bool]) -> result: u64 reads(flags) {\n  let a = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  let b = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if flags^.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let q = &a.inner[i];\n      if flags^[i] {\n        set q = &a.inner[0_u64];\n      }\n      set q^ = i;\n    }\n  }\n  return a.inner[0_u64];\n}\n\nfn own_or_other_first(flags: &[Bool]) -> result: u64 reads(flags) {\n  let a = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  let b = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if flags^.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let q = &a.inner[i];\n      if flags^[i] {\n        set q = &b.inner[0_u64];\n      }\n      set q^ = i;\n    }\n  }\n  return a.inner[0_u64];\n}\n\nfn sum_either(flags: &[Bool]) -> result: u64 reads(flags) {\n  let a = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  let b = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if flags^.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let q = &a.inner[0_u64];\n      if flags^[i] {\n        set q = &a.inner[1_u64];\n      }\n      set q^ = q^ +wrap 1_u64;\n    }\n  }\n  return a.inner[0_u64];\n}\n");
+    for (name, expected) in [
+        ("own_either", true),
+        ("own_or_first", false),
+        ("own_or_other_first", false),
+        ("sum_either", false),
+    ] {
+        let granted = kind(&only_loop(&functions, name).verdict) == "granted";
+        assert_eq!(granted, expected, "{}", report(&functions, name));
+    }
+}
+
+/// [PAR-2, REF-1, OWN-7] an inner loop that forms its reference again at the
+/// outer binder, which it never writes, keeps it at or below that element, so
+/// two outer iterations are apart; one that names the first element does not.
+#[test]
+fn an_inner_loop_that_keeps_the_outer_index_keeps_iterations_apart() {
+    for (at, expected) in [("0_u64", false), ("i", true)] {
+        let functions = concrete(&"struct Row {\n  first: u64;\n  second: u64;\n}\n\nfn rows(rows: &[Row]) -> result: unit writes(rows) {\n  if rows^.len > 3_u64 {\n    for (i in 0_u64..4_u64) {\n      let q = &rows^[i].first;\n      for (j in 0_u64..2_u64) {\n        set q = &rows^[AT].second;\n      }\n      set q^ = i;\n    }\n  }\n  return unit;\n}\n".replace("AT", at));
+        let (_, permissions) = function(&functions, "rows");
+        let granted = kind(&permissions.loops[0].verdict) == "granted";
+        assert_eq!(granted, expected, "{at}: {}", report(&functions, "rows"));
+    }
+}
+
 /// [PAR-1] a member that may wait, one whose call's declared boundary
 /// reaches a one-word cell, and one with an edge that leaves it have no
 /// permission; a `continue` of the loop whose iteration the member is ends
