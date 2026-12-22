@@ -3341,7 +3341,8 @@ take from each other (13 before it, 14 with it) and none of the chapter's 21
 in `OwnStatements.lean`, states what a creation keeps of the frames that
 wait: their agreement after the row, with the destination exempt, holds
 after the creation's two writes with the creation's exemption removed.
-Item 1145 proves it and `CreateStepAgrees` takes it.
+`createKeepsSuspended` (`OwnProofs/WaitingCreate.lean`, item 1145) proves
+it of every program and `CreateStepAgrees` takes it.
 `createKeepsCallers` checks the instance `createBelowCaller`: the frame that
 waits agrees at the creation's step with its call's destination exempt.
 
@@ -12686,7 +12687,7 @@ discharges the hypotheses.
 | 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Waiting.lean`, ownership fixtures | Call and update checks, the waiting relation, preservation under narrower writes and the implication for `UpdateEntryApart` | Selection of the callee's writes and soundness of the comparison at the call |
 | 4, older callers (item 1146) | `OwnProofs/` | `WaitingStackOrder` excludes references and saved destinations into newer activations | Realized reachable executions, with the machine's well-formedness if needed |
 | 4, the row (item 1144) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `WaitingDestApart` | Item 1146, D's `RowEventsAgree`, with `writesUnderRow` and B's proved lemmas |
-| 4, creation (item 1145) | `OwnProofs/` | `CreateKeepsSuspended` | Item 1146, D's `RowEventsAgree` and L1's `ReachableWellFormed` when reusing `Creation.installed_at` |
+| 4, creation (item 1145) | `OwnProofs/WaitingCreate.lean` | `CreateKeepsSuspended` of every program: the state write leaves every root the strand reads, and the handle's write is one to a local binding, as a return's (`localWriteBelow`) | None |
 | 4, segment boundaries (item 1083) | `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Stability under edits to elements and their parts, the excluded table and the fixed-boundary control | A law for L3 to discharge in `LawfulCells` |
 | 4, one call (item 1148) | `OwnStatements.lean`, `OwnProofs/CallCover.lean`, `proof/Fixtures/OwnershipTesting.lean` | `CallAliasing` restated from the call over its duration (`ReachesAbove`); each `writes` entry of the callee selects at entry what the call's substituted path selects in the store its calling row left (`entry_places_selected`), and a step's outside writes are covered where its entries select under those places (`writes_under_call`) | None |
 | 4, call aliasing (item 1147) | `OwnProofs/Aliasing.lean` | `callAliasing` follows the callee along `ReachesAbove`, covering each external write by the original call's selections through nested calls and self transfers | None |
@@ -13473,7 +13474,8 @@ Do not require the frame invariant on every reachable machine to obtain
 this fact. For #1144 retain the original stack and valuation, adding
 the pending destination to the suffix. For #1145 take that agreement
 after the row as input and remove only the creation's own destination
-after the two writes. These are proof obligations internal to L4.
+after the two writes, as `createKeepsSuspended` does. These are proof
+obligations internal to L4.
 
 ### A segment selected after a loop summary (#1083)
 
