@@ -369,24 +369,12 @@ impl Binder<'_> {
                     {
                         return Ok(Some(measure));
                     }
-                    let Some((root, path)) = state.window(call, position)? else {
-                        return Ok(None);
-                    };
                     let steps = match read.steps.first() {
                         Some(ReadStep::Referent) => &read.steps[1..],
                         _ => read.steps.as_slice(),
                     };
                     let at = if read.version == Version::Exit { *after } else { *before };
-                    state.read_from(
-                        ReadBase::Root {
-                            root,
-                            path,
-                            entry: false,
-                            at,
-                        },
-                        steps,
-                        &subscripts,
-                    )
+                    state.read_argument((call, position), at, steps, &subscripts)
                 } else {
                     let value = state.class(argument.value)?;
                     state.read_from(ReadBase::Value(value), &read.steps, &subscripts)

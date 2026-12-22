@@ -3,7 +3,8 @@
 //! callee's declared row with the actual paths substituted [EFF-5]. A loop's
 //! write set [STATE-5] and the overlap permission [PAR-1] read this one list.
 
-use super::table::{Raw, RawPath, Subscripts};
+use super::table::Subscripts;
+use super::targets::{Offset, Raw, RawPath, Target};
 use super::values::Path;
 use super::{Point, State, StateFailure};
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId};
@@ -56,13 +57,9 @@ pub(crate) struct Access {
 }
 
 /// The paths one reference argument's row entries name at each place the
-/// argument may name, the actual paths substituted [EFF-5].
-pub(super) struct ArgumentRows {
-    /// How many places the argument may name.
-    pub(super) places: usize,
-    /// Each place converted, with its paths; `None` where one is not known.
-    pub(super) rows: Vec<(IrRootId, Option<Vec<Path>>)>,
-}
+/// argument may name, the actual paths substituted [EFF-5]; `None` at a place
+/// where one is not known.
+type ArgumentRows = Vec<(IrRootId, Option<Vec<Path>>)>;
 
 impl State<'_> {
     /// The accesses of the instruction at `point`, each subscript its value
@@ -184,7 +181,7 @@ impl State<'_> {
     fn target_accesses(
         &mut self,
         kind: AccessKind,
-        targets: &[(IrRootId, RawPath)],
+        targets: &[Target],
         subscripts: Subscripts,
         argument: Option<u32>,
         accesses: &mut Vec<Access>,
@@ -251,7 +248,11 @@ impl State<'_> {
                 continue;
             }
             if storage {
-                let Some(targets) = self.path_targets(argument.value, &mut Vec::new())? else {
+                let targets = match self.argument_naming(call, position)? {
+                    Some(naming) => self.targets(&naming)?,
+                    None => None,
+                };
+                let Some(targets) = targets else {
                     accesses.push(unknown(AccessKind::Write));
                     continue;
                 };
@@ -287,7 +288,7 @@ impl State<'_> {
         accesses: &mut Vec<Access>,
     ) -> Result<Vec<IrRootId>, StateFailure> {
         let argument = u32::try_from(position).ok();
-        let Some(rows) = self.argument_rows(call, position, entries, None, subscripts, None)? else {
+        let Some(rows) = self.argument_rows(call, position, entries, subscripts)? else {
             let within = call
                 .arguments
                 .get(position)
@@ -301,7 +302,7 @@ impl State<'_> {
             return Ok(Vec::new());
         };
         let mut reached = Vec::new();
-        for (root, paths) in rows.rows {
+        for (root, paths) in rows {
             reached.push(root);
             match paths {
                 Some(paths) => accesses.extend(paths.into_iter().map(|path| Access {
@@ -322,61 +323,62 @@ impl State<'_> {
     }
 
     /// The paths a reference argument's row entries name at each place the
-    /// argument may name, the actual paths substituted [EFF-5]: below the
-    /// whole argument, the whole argument itself where the row has no
-    /// entry. `None` where the argument's places are not known. Only the
-    /// places at `only` are converted where it is given.
-    pub(super) fn argument_rows(
+    /// argument may name [EFF-5]; `None` where the argument's places are not
+    /// known.
+    fn argument_rows(
         &mut self,
         call: &IrAnalysisCall,
         position: usize,
         entries: &[Vec<CheckedEffectStep>],
-        only: Option<IrRootId>,
+        subscripts: Subscripts,
+    ) -> Result<Option<ArgumentRows>, StateFailure> {
+        let targets = match self.argument_naming(call, position)? {
+            Some(naming) => self.targets(&naming)?,
+            None => None,
+        };
+        let Some(targets) = targets else {
+            return Ok(None);
+        };
+        let mut rows = Vec::with_capacity(targets.len());
+        for target in &targets {
+            rows.push((target.0, self.row_paths(call, entries, target, subscripts, None)?));
+        }
+        Ok(Some(rows))
+    }
+
+    /// The paths row entries name where their reference argument names
+    /// `target`, the actual paths substituted [EFF-5]: below the whole
+    /// argument, the whole argument itself where the row has no entry.
+    /// `None` where one is not known.
+    pub(super) fn row_paths(
+        &mut self,
+        call: &IrAnalysisCall,
+        entries: &[Vec<CheckedEffectStep>],
+        (root, base): &Target,
         subscripts: Subscripts,
         previous: Option<crate::ir::IrValueId>,
-    ) -> Result<Option<ArgumentRows>, StateFailure> {
+    ) -> Result<Option<Vec<Path>>, StateFailure> {
         let callees = self.callees;
         let callee = callees
             .get(call.callee.0 as usize)
             .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
-        let Some(argument) = call.arguments.get(position) else {
-            return Ok(None);
-        };
-        let Some(targets) = self.path_targets(argument.value, &mut Vec::new())? else {
-            return Ok(None);
-        };
-        let mut rows = Vec::new();
-        for (target, base) in &targets {
-            if only.is_some_and(|only| only != *target) {
-                continue;
-            }
-            let mut raws = Vec::new();
-            if entries.is_empty() {
-                raws.push(base.clone());
-            }
-            let substituted = entries
-                .iter()
-                .map(|entry| {
-                    substitute(call, &callee.parameter_declarations, entry).map(|steps| {
-                        let mut full = base.clone();
-                        full.extend(steps);
-                        full
-                    })
-                })
-                .collect::<Option<Vec<_>>>();
-            let paths = match substituted {
-                Some(substituted) => {
-                    raws.extend(substituted);
-                    self.converted(*target, &raws, subscripts, previous)?
-                }
-                None => None,
-            };
-            rows.push((*target, paths));
+        if entries.is_empty() {
+            return self.converted(*root, std::slice::from_ref(base), subscripts, previous);
         }
-        Ok(Some(ArgumentRows {
-            places: targets.len(),
-            rows,
-        }))
+        let substituted = entries
+            .iter()
+            .map(|entry| {
+                substitute(call, &callee.parameter_declarations, entry).map(|steps| {
+                    let mut full = base.clone();
+                    full.extend(steps);
+                    full
+                })
+            })
+            .collect::<Option<Vec<_>>>();
+        match substituted {
+            Some(raws) => self.converted(*root, &raws, subscripts, previous),
+            None => Ok(None),
+        }
     }
 
     /// Each raw path below `root` converted; `None` where one is not known.
@@ -405,32 +407,28 @@ fn substitute(
     declarations: &[crate::DeclarationId],
     steps: &[CheckedEffectStep],
 ) -> Option<RawPath> {
-    use crate::ir::IrStep;
     let value = |declaration: crate::DeclarationId| {
         declarations
             .iter()
             .position(|candidate| *candidate == declaration)
             .and_then(|position| call.arguments.get(position))
-            .map(|argument| argument.value)
+            .map(|argument| Offset::Ir(argument.value))
     };
     steps
         .iter()
         .map(|step| {
             Some(match *step {
-                CheckedEffectStep::Field(field) => Raw::Ir(IrStep::Field(field)),
-                CheckedEffectStep::Deref => Raw::Ir(IrStep::Deref),
-                CheckedEffectStep::Payload { variant, field } => Raw::Ir(IrStep::Payload { variant, field }),
-                CheckedEffectStep::Index(declaration) => Raw::Ir(IrStep::Index {
-                    offset: value(declaration)?,
-                    target_domain: None,
-                }),
-                CheckedEffectStep::Page(declaration) => Raw::Ir(IrStep::Page(value(declaration)?)),
-                CheckedEffectStep::Range { start, end } => Raw::Ir(IrStep::Range {
+                CheckedEffectStep::Field(field) => Raw::Field(field),
+                CheckedEffectStep::Deref => Raw::Deref,
+                CheckedEffectStep::Payload { variant, field } => Raw::Payload { variant, field },
+                CheckedEffectStep::Index(declaration) => Raw::Index(value(declaration)?),
+                CheckedEffectStep::Page(declaration) => Raw::Page(value(declaration)?),
+                CheckedEffectStep::Range { start, end } => Raw::Range {
                     start: value(start)?,
                     end: value(end)?,
-                }),
+                },
                 CheckedEffectStep::Part(part) => Raw::Part(part),
-                CheckedEffectStep::Measure(measure) => Raw::Ir(IrStep::Measure(measure)),
+                CheckedEffectStep::Measure(measure) => Raw::Measure(measure),
             })
         })
         .collect()

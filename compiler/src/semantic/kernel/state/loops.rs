@@ -300,14 +300,18 @@ impl State<'_> {
             } => {
                 self.varies(counted, *then, seen)
                     || self.varies(counted, *otherwise, seen)
-                    || conditions
-                        .iter()
-                        .flat_map(Condition::operands)
-                        .any(|operand| self.varies(counted, operand, seen))
+                    || conditions.iter().any(|condition| match condition {
+                        Condition::Taken { join, .. } => self.in_counted(counted, *join),
+                        _ => condition
+                            .operands()
+                            .into_iter()
+                            .any(|operand| self.varies(counted, operand, seen)),
+                    })
             }
             Node::Select { join, arms } => {
                 self.in_counted(counted, *join) || arms.iter().any(|arm| self.varies(counted, *arm, seen))
             }
+            Node::Target { content, .. } => self.defined_in(counted, *content),
             Node::Offset { value, .. } => self.varies(counted, *value, seen),
             // The binder of one iteration is another value in the other.
             Node::Iteration(_) => true,

@@ -830,6 +830,7 @@ fn active_step(step: Step) -> PlaceStep {
         Step::Measure(measure) => PlaceStep::Measure(measure),
         Step::All => panic!("the active judgment has no `all` step"),
         Step::Tag => panic!("the active judgment has no tag step"),
+        Step::Tail(_) => panic!("the active judgment has no step of a loop header's description"),
     }
 }
 
@@ -846,6 +847,7 @@ fn question(condition: &Condition) -> Question {
         Condition::AtOrPast { index, .. } => Question::IndexIsLive(captured(index)),
         Condition::RangePast { start, end, .. } => Question::RangeWithinLength(captured_range(start, end)),
         Condition::Less(..) => panic!("no comparison of two paths is a condition `<`"),
+        Condition::Taken { .. } => panic!("no comparison of two paths is a condition on a join"),
     }
 }
 

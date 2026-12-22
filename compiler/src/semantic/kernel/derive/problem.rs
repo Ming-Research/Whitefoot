@@ -953,6 +953,17 @@ impl<'s, 'f> Former<'s, 'f> {
                     vec![vec![Literal::below(&index, &length)]]
                 }
             }
+            Condition::Taken { join, arm } => {
+                let selector = Lin::atom(self.atom_at(first, AtomKey::Selector(join))?);
+                let selected = self.copy_of(first, AtomKey::Selector(join));
+                self.joins.entry((selected, join.0)).or_default();
+                let arm = Lin::constant(Num::from(arm as i128));
+                if holds {
+                    vec![vec![Literal::equal(&selector, &arm)]]
+                } else {
+                    vec![vec![Literal::unequal(&selector, &arm)]]
+                }
+            }
             Condition::RangePast { start, end, length } => {
                 let (start, end, length) = (one(self, start)?, one(self, end)?, other(self, length)?);
                 if holds {
@@ -983,6 +994,10 @@ impl<'s, 'f> Former<'s, 'f> {
                 let mut held = vec![vec![Literal::equal(&this, &then)]];
                 let mut alternatives = Vec::new();
                 for condition in &conditions {
+                    if let Condition::Taken { join, .. } = condition {
+                        let selected = self.copy_of(copy, AtomKey::Selector(*join));
+                        self.join_names.entry((selected, *join)).or_default().push(atom);
+                    }
                     let holds = self.condition((copy, copy), condition, true)?;
                     held = held
                         .iter()

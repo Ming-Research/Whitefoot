@@ -13,7 +13,6 @@ use crate::ir::{
 };
 use crate::semantic::entailment::ObligationFamily;
 use crate::semantic::kernel::relation::Written;
-use crate::semantic::kernel::state::values::Step;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedMeasure, CheckedType};
 use crate::semantic::SemanticRule;
@@ -453,11 +452,7 @@ fn prefix_measure(
     if let Some(value) = state.referent_measure(point, place, keep, measure)? {
         return Ok(Some(value));
     }
-    let Some((root, mut path)) = state.place_path(point, place, keep)? else {
-        return Ok(None);
-    };
-    path.push(Step::Measure(measure));
-    state.value_at(point, root, &path)
+    state.place_measure(point, place, keep, measure)
 }
 
 /// [OP-4] the bounds of the subscript the record guards: its offset lies

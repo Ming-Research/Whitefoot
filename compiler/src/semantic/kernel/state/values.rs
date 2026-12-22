@@ -46,13 +46,18 @@ pub(crate) enum Step {
     /// The number of the variant a value of a type with variants holds, as
     /// a relation's variant atom reads it [REL-1].
     Tag,
+    /// The unknown steps a loop-carried reference takes below the prefix its
+    /// header's description knows, by their identity, a
+    /// [`TargetPart::Tail`] of the header: one iteration's one place below
+    /// that prefix [REF-1].
+    Tail(ValueId),
 }
 
 impl Step {
     /// The values the step names.
     pub(crate) fn values(&self) -> Vec<ValueId> {
         match *self {
-            Self::Index(value) | Self::Key(value) | Self::Page(value) => vec![value],
+            Self::Index(value) | Self::Key(value) | Self::Page(value) | Self::Tail(value) => vec![value],
             Self::Range { start, end } => vec![start, end],
             Self::Part { length, .. } => length.into_iter().collect(),
             Self::Field(_) | Self::Payload { .. } | Self::Deref | Self::All | Self::Measure(_) | Self::Tag => Vec::new(),
@@ -62,8 +67,8 @@ impl Step {
 
 pub(crate) type Path = Vec<Step>;
 
-/// One condition on integer values; a [`Node::Cond`] holds the conjunction of
-/// its conditions.
+/// One condition on integer values or on the arm a join took; a
+/// [`Node::Cond`] holds the conjunction of its conditions.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Condition {
     /// `left == right`.
@@ -90,10 +95,13 @@ pub(crate) enum Condition {
         end: ValueId,
         length: ValueId,
     },
+    /// The join was reached by this arm, numbered as `Graph::arms` orders the
+    /// join's arms.
+    Taken { join: IrBlockId, arm: usize },
 }
 
 impl Condition {
-    /// The values the condition compares.
+    /// The values the condition compares; the arm of a join is none.
     pub(crate) fn operands(&self) -> Vec<ValueId> {
         match *self {
             Self::Equal(left, right) | Self::Less(left, right) => vec![left, right],
@@ -101,15 +109,48 @@ impl Condition {
             Self::RangesMeet { left, right } => vec![left.0, left.1, right.0, right.1],
             Self::AtOrPast { index, length } => vec![index, length],
             Self::RangePast { start, end, length } => vec![start, end, length],
+            Self::Taken { .. } => Vec::new(),
         }
     }
+}
+
+/// One kind of step of a path, its subscripts left out: two paths of the same
+/// kinds are one shape [REF-1].
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum StepKind {
+    Field(u32),
+    Payload { variant: u32, field: u32 },
+    Deref,
+    Index,
+    Page,
+    Range,
+    All,
+    Measure(CheckedMeasure),
+    Part(WindowPart),
+    Tail,
+}
+
+/// What a [`Node::Target`] says of the place a loop-carried reference names.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum TargetPart {
+    /// Which of the header's described places it is, by position.
+    Choice,
+    /// The steps below the known prefix of a description that has one.
+    Tail,
+    /// The `endpoint`th subscript of a described place of this shape below
+    /// `root`, where the loop may change it.
+    Offset {
+        root: IrRootId,
+        kinds: Vec<StepKind>,
+        endpoint: usize,
+    },
 }
 
 /// What one state value is.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Node {
     /// A value no rule relates to another: a literal, a path, a call's
-    /// result, or a read through a reference that names several places.
+    /// result, or a read through a reference whose places are not known.
     Opaque(IrValueId),
     /// One shared operation row, by its index among the function's rows, on
     /// operand values.
@@ -127,6 +168,10 @@ pub(crate) enum Node {
     /// The value a loop header's content holds at a path the loop may
     /// write: one iteration's value, which no earlier one gives.
     Header { content: IrValueId, path: Path },
+    /// One iteration's part of the place the reference whose loop-header
+    /// content is `content` names. A problem over two iterations reads one
+    /// per iteration, and never as what the loop was entered with.
+    Target { content: IrValueId, part: TargetPart },
     /// A value only its type describes, at a path of a content.
     Fresh { content: IrValueId, path: Path },
     /// A path below a value that is not a place.
