@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.ObjectEvents
+import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # The frozen values after the last child (#1601)
 
@@ -33,19 +34,13 @@ namespace Kernel
 namespace JoinFrozen
 
 open ObjectPlaces
+open StorePut (agrees_symm agrees_trans)
 
 variable {C P Q : Type} [Code C P] {c : C}
 
-/-! ## Agreement is an equivalence, and a frozen root decides it -/
+/-! ## A frozen root decides agreement -/
 
 theorem agrees_refl (s : Store) (p : Place) : PlaceAgrees s s p := ⟨rfl, fun _ _ => rfl⟩
-
-theorem agrees_symm {s t : Store} {p : Place} (h : PlaceAgrees s t p) : PlaceAgrees t s p :=
-  ⟨h.1.symm, fun q hq => (h.2 q hq).symm⟩
-
-theorem agrees_trans {s t r : Store} {p : Place} (h : PlaceAgrees s t p)
-    (h' : PlaceAgrees t r p) : PlaceAgrees s r p :=
-  ⟨h.1.trans h'.1, fun q hq => (h.2 q hq).trans (h'.2 q hq)⟩
 
 /-- Equal contents at the root of a frozen value or a word give agreement under it. -/
 theorem agrees_of_root {s t : Store} {p : Place} {r : Root} {o : ObjId} (hp : p.root = r)
@@ -629,11 +624,11 @@ theorem joinFrozenAgree : JoinFrozenAgree := by
       (fun cl hcl => JoinFrozen.apart_of hp (JoinFrozen.cellRoot inputs.available hcl).1)
   by_cases hchild : ∃ z ∈ ids, z <+: o.1
   · obtain ⟨z, hz, hzo⟩ := hchild
-    exact JoinFrozen.agrees_trans (JoinFrozen.agrees_symm unchanged)
+    exact StorePut.agrees_trans (StorePut.agrees_symm unchanged)
       (JoinFrozen.childBorn roots absent fresh inputs toStart toAfter hz hzo hp liveM pre liveU)
   · have hnc : ∀ z ∈ ids, ¬ z <+: o.1 := fun z hz h => hchild ⟨z, hz, h⟩
     by_cases hyo : y <+: o.1
-    · exact JoinFrozen.agrees_trans (JoinFrozen.agrees_symm unchanged)
+    · exact StorePut.agrees_trans (StorePut.agrees_symm unchanged)
         (JoinFrozen.middleCase roots absent started inputs toStart toAfter hyo hnc hp liveM
           liveN pre liveU hout)
     · exact JoinFrozen.outsideCase roots inputs toStart toAfter hyo hp liveN pre liveU hout
