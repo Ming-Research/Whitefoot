@@ -765,6 +765,7 @@ import Whitefoot.TypeProof.BoundaryNames
 import Whitefoot.TypeProof.BoundaryRoots
 import Whitefoot.TypeProof.BoundaryScopes
 import Whitefoot.TypeProof.BoundarySlots
+import Whitefoot.TypeProof.BoundaryTypes
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
 
