@@ -555,27 +555,30 @@ def ConstsTraced : Prop :=
 
 /-- #1554. Under MOD-15 a defined function's interface declaration, which
 callers and `Inferred.signature` read, has no failed const question at a
-literal vector at which its definition has none. `boundaryConstsQuiet_of`
-derives it from `L3.InterfaceSlotsCovered` and `L3.InterfaceGroupsQuiet`;
-`L3.interfaceGroupsQuiet` proves the second and the first is open. -/
+literal vector at which its definition has none. `boundaryConstsQuiet` in
+`TypeProof/BoundaryTypes.lean` proves it from the cover of the slots and the
+group part. -/
 def BoundaryConstsQuiet : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
     ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
       ∀ ρ : List CArg, ρ.length = (constBinders sc.d.header.generics).length →
         (∀ c ∈ ρ, ∃ n, c = .lit n) → L3.constQuestions sc ρ = [] → L3.constQuestions sb ρ = []
 
-/-- #1554. Under MOD-15 a defined function's interface declaration, whose
-header a caller's const arguments are checked against, expands to a const
-parameter of the same type at each position as its definition does.
-Like `BoundaryConstsQuiet` it failed on an interface group introduction
-naming a binding, whose binders `expandParams` classes by spelling
-(`BindingGroup` in `Fixtures/RootValuesProbe.lean`), which FN-3's condition
-3 now refuses (#1554); both statements are open on the slot cover. -/
+/-- #1658. Under MOD-15 a defined function's interface declaration, whose
+header a caller's const arguments are checked against, has at each position a
+const parameter of an integer type exactly when its definition has one of the
+same type. The two need not expand to one type where it is no integer type:
+`elabCTerm` keeps the written name of a const below zero, and the two headers
+may name one const by different aliases (`NegativeConst` in
+`Fixtures/RootArgumentsProbe.lean`). `Facts.constInteger` reads the integer
+case, the only one a supplied argument admits [CONST-1].
+`TypeProof/BoundaryTypes.lean` proves it. -/
 def BoundaryConstTypes : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
     ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
-      ∀ j, slotReceiver (expandParams sc sc.d.header.generics) j =
-        slotReceiver (expandParams sb sb.d.header.generics) j
+      ∀ j (ty : Ty), ty.intRange?.isSome = true →
+        (slotReceiver (expandParams sc sc.d.header.generics) j = some ty ↔
+          slotReceiver (expandParams sb sb.d.header.generics) j = some ty)
 
 /-- Even when a work queue is too short, its one-step projections must
 agree with Storage and Parts on each complete encoding. -/
@@ -620,7 +623,7 @@ the inventory and the bound unit and commutes with typing. -/
 def TypedViewsEntryFree : Prop :=
   ∀ pr l3 p, L3.EntryViewsIndependent pr l3 p
 
-/-- Part 4b transfers the reports on the typed unit to the original
+/-- The verdict on the typed unit gives the reports of the original
 modules. This includes every TYPE-9 question needed by ScopeTypeSources. -/
 def ModuleReportSources : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.OriginalReports pr l3 p u

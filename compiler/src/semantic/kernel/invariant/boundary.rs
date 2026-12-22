@@ -64,10 +64,7 @@ fn referent_type(
     call: &IrAnalysisCall,
     position: usize,
 ) -> Result<Option<CheckedType>, StateFailure> {
-    match state.window(call, position)? {
-        Some((root, path)) => state.path_type(root, &path),
-        None => Ok(None),
-    }
+    state.argument_type(call, position)
 }
 
 /// The source node of the instruction at `point`.

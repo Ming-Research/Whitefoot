@@ -310,7 +310,7 @@ theorem writes_of_rows {prog : OwnProgram Ty} (hw : writesFromRows prog = true) 
 
 /-- A realized call or update enters its callee's entry node and binds its
 callee's names (`controlMatches`). -/
-private theorem call_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem call_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId}
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {e : Ev Ty} {f : Nat}
     {ws : List (RPlace Ty)} (hl : evs.getLast? = some e) (he : e.callee = some (f, ws))
@@ -369,7 +369,7 @@ private theorem ref_param_arg {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuati
       exact ⟨k, substRow_mem hea (by simpa using hk) hr hx⟩
   · simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
       Bool.and_eq_true] at hm
-    obtain ⟨hd, hent⟩ := hm
+    obtain ⟨⟨hd, _⟩, hent⟩ := hm
     obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp hent
     obtain ⟨y, hk', h, hAk, hmem, hsame⟩ := entry_sameRef cb.params (args.take cb.params.length)
       (args.drop cb.params.length) (by omega) hE hall (by intro p y h hp; simp [hp])
@@ -588,11 +588,22 @@ private theorem call_applied {c : C} {env : Env} {m m' : Machine P} {s : StrandI
   rw [← hid]
   exact hss
 
-private theorem call_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
+/-- A call binds its arguments in the next activation of its frame's origin. -/
+theorem call_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     {accs : List Access} {eff e : List Effect}
     (h : applyControl env m1 st f callers (.call entry args dests resume) accs eff = .next m₂ e) :
     m₂.store = bindArgs m1.store (f.origin, (m1.counts f.origin).acts) args := by
+  simp only [applyControl] at h
+  cases h
+  simp only [Machine.setStrand, Machine.setCounts, Machine.emit_store]
+
+/-- A start binds its arguments in the started strand's first activation. -/
+theorem start_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
+    {callers : List (Frame P)} {entry n : P} {args : List (String × Held)} {dest : Option Place}
+    {walk : Option (Owned → List ObjId)} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m1 st f callers (.start entry args dest n walk) accs eff = .next m₂ e) :
+    m₂.store = bindArgs m1.store (f.origin ++ [(m1.counts f.origin).started], 0) args := by
   simp only [applyControl] at h
   cases h
   simp only [Machine.setStrand, Machine.setCounts, Machine.emit_store]

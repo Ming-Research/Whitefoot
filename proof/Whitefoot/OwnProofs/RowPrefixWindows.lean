@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.RowComparison
+import Whitefoot.OwnProofs.Cover
 
 /-!
 # Part L4, block D, part 5c4c4. Windows and covering selections
@@ -63,35 +64,6 @@ private theorem covered_prefix {c : Ctx Ty} {name : String} {w : Bool}
   simp only [entryCovers, Bool.and_eq_true, decide_eq_true_eq] at cover
   exact ⟨ov_judge_same (beq_iff_eq.mp cover.2), cover.1.2⟩
 
-omit [DecidableEq Ty] in
-/-- The appended filled part cannot occur in a covering row entry. -/
-private theorem row_filled_prefix (e : RowEntry) (l : Loc Ty) (t : Ty)
-    (len : (e.path.place (Ty := Ty)).steps.length ≤ (l.known.extend [.part t .filled]).steps.length)
-    (path : e.path.place = (l.known.extend [.part t .filled]).take (e.path.place (Ty := Ty)).steps.length) :
-    e.path.place.steps <+: l.known.steps := by
-  let n := (e.path.place (Ty := Ty)).steps.length
-  have len' : n ≤ l.known.steps.length := by
-    by_cases short : n ≤ l.known.steps.length
-    · exact short
-    exfalso
-    have all : (l.known.steps ++ [StepR.part t .filled]).length ≤ n := by
-      change n ≤ (l.known.steps ++ [StepR.part t .filled]).length at len
-      simp only [List.length_append, List.length_singleton] at len ⊢
-      omega
-    have part : StepR.part t .filled ∈ e.path.place.steps := by
-      have eq : e.path.place.steps = (l.known.steps ++ [StepR.part t .filled]).take n :=
-        congrArg RPlace.steps path
-      rw [eq]
-      rw [List.take_of_length_le all]
-      simp
-    simp only [RowPath.place, List.mem_map] at part
-    obtain ⟨step, _, h⟩ := part
-    cases step <;> cases h
-  have equality := congrArg RPlace.steps path
-  change e.path.place.steps = (l.known.steps ++ [StepR.part t .filled]).take n at equality
-  rw [List.take_append_of_le_length len'] at equality
-  exact ⟨l.known.steps.drop n, by rw [equality, List.take_append_drop]⟩
-
 private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {name : String} {p : RPlace Ty} {x outer : Sel} {e : RowEntry} {w : Bool}
     (root : p.root = .refParam name) (mem : e ∈ c.body.row)
@@ -120,7 +92,9 @@ private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Stor
       obtain ⟨b, hb⟩ := first
       exact ⟨a ++ b, by rw [← List.append_assoc, ha, hb]⟩
     · rw [eq] at len path
-      exact row_filled_prefix e l t len path
+      have cut := congrArg RPlace.steps (rowPath_part path len).2
+      rw [cut]
+      exact List.take_prefix _ _
   have root' : p.root = l.known.root := by
     rcases choice with h | ⟨_, h⟩
     · exact h.1

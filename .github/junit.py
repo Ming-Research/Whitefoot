@@ -981,6 +981,121 @@ class Tests(unittest.TestCase):
             self.assertFalse(os.path.exists(legacy))
             self.assertIsNone(report("success", "success", "skipped"))
 
+    def test_fast_tests_job_records_its_build_stage_alone(self):
+        # The engine compares the seconds of one step and unit across runs, so the tests job
+        # reports only its build, under the programs it built: what the list and the runs
+        # take follows the names a request gives.
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        root = os.path.dirname(os.path.dirname(WORKFLOWS))
+        [steps] = results_job_steps(workflow, "tests")
+
+        def named(name):
+            [step] = [step for step in steps if step[0].strip() == f"- name: {name}"]
+            return step
+
+        recorder, build, run = (named(name) for name in
+                                ("Name the time-budget record", "Build the tests", "Run the named tests"))
+        publisher, budget = named("Write the stage seconds"), named("Hold the tests stages to their budgets")
+        report = named("Name the results")
+        self.assertEqual([steps.index(step) for step in (recorder, build, run, publisher, budget, report)],
+                         sorted(steps.index(step) for step in (recorder, build, run, publisher, budget, report)))
+        # run-check.pl writes a stage line wherever it is given the record: the build step alone.
+        self.assertEqual([step[0].strip() for step in steps
+                          if any("WHITEFOOT_TIME_BUDGET_RECORD" in line for line in step)],
+                         ["- name: Build the tests"])
+        self.assertIn("          WHITEFOOT_TIME_BUDGET_RECORD: ${{ env.BUILD_BUDGET_RECORD }}", build)
+        condition = "\n".join(publisher)
+        for part in ("!cancelled()", "env.BUILD_BUDGET_RECORD != ''", "steps.build.outputs.timed == 'true'"):
+            self.assertIn(part, condition)
+        self.assertIn("steps.timing.outputs.recorded == 'true'", "\n".join(budget))
+        self.assertIn("          TIMING: ${{ steps.timing.outcome }}", report)
+        self.assertIn("          BUDGET: ${{ steps.budget.outcome }}", report)
+        # bash 3.2, macOS's, has no `mapfile`; the steps run on Linux.
+        shim = ('type mapfile >/dev/null 2>&1 || mapfile() { local line; eval "$2=()"; '
+                'while IFS= read -r line; do eval "$2+=(\\"\\$line\\")"; done; }\n')
+
+        def execute(step, checkout, **env):
+            return subprocess.run(["bash", "-ec", shim + step_run(step)], capture_output=True, text=True,
+                                  cwd=checkout, env={**os.environ, **env})
+
+        def text(path):
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    return handle.read()
+            except FileNotFoundError:
+                return ""
+
+        with tempfile.TemporaryDirectory() as directory:
+            os.mkdir(os.path.join(directory, ".github"))
+            table = os.path.join(directory, ".github", "time-budgets.txt")
+            environment = os.path.join(directory, "environment")
+            # A commit whose table has no row for the build names no record; its job would
+            # otherwise fail on the missing budget.
+            for row, expected in (("fast/test-build 1 1 1\n", True), ("check/unit 1 1 1\n", False)):
+                with open(table, "w", encoding="utf-8") as handle:
+                    handle.write(row)
+                if os.path.exists(environment):
+                    os.unlink(environment)
+                done = execute(recorder, directory, RUNNER_TEMP=directory, GITHUB_ENV=environment)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(text(environment), f"BUILD_BUDGET_RECORD={directory}/time-budget-overruns.txt\n"
+                                 if expected else "")
+            if os.path.exists(environment):
+                os.unlink(environment)
+            done = execute(recorder, root, RUNNER_TEMP=directory, GITHUB_ENV=environment)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("BUILD_BUDGET_RECORD=", text(environment), "the repository's table has no row for the build")
+
+            with open(os.path.join(directory, ".github", "run-check.pl"), "w", encoding="utf-8") as handle:
+                handle.write("print \"@ARGV\\n\";\n")
+            script = os.path.join(directory, "selector.sh")
+            with open(script, "w", encoding="utf-8") as handle:
+                handle.write('case $1 in\n'
+                             '    select) [ "$SELECTION" != broken ] || exit 1; printf "%b" "$SELECTION" ;;\n'
+                             '    cargo-args) echo --profile=gate ;;\n'
+                             'esac\n')
+            outputs = os.path.join(directory, "outputs")
+            for selection, status, expected in (
+                    ("--lib\\n--test=corpus\\n", 0, "unit=--lib --test=corpus\ntimed=true\n"),
+                    ("", 0, ""),
+                    ("broken", 1, "")):
+                with self.subTest(selection=selection):
+                    if os.path.exists(outputs):
+                        os.unlink(outputs)
+                    done = execute(build, directory, RUNNER_TEMP=directory, FAST_SCRIPT=script,
+                                   SELECTION=selection, GITHUB_OUTPUT=outputs)
+                    self.assertEqual(done.returncode, status, done.stdout + done.stderr)
+                    self.assertEqual(text(outputs), expected)
+                    self.assertEqual("fast/test-build cargo test" in done.stdout, bool(expected))
+
+            record = os.path.join(directory, "time-budget-overruns.txt")
+            with open(record + ".stages", "w", encoding="utf-8") as handle:
+                handle.write("fast/test-build\t93.500\t305\n")
+            done = execute(publisher, root, RUNNER_TEMP=directory, BUILD_BUDGET_RECORD=record,
+                           FAST_JUNIT=os.path.join(root, ".github", "junit.py"), STAGE="success",
+                           UNIT="--lib --test=corpus", GITHUB_OUTPUT=outputs, RUNNER_ENVIRONMENT="")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            for kind, column, value in (("seconds", "seconds", "93.500"), ("budgets", "budget", "305")):
+                with open(os.path.join(directory, "junit", "tests", f"tests.{kind}.csv"), encoding="utf-8") as handle:
+                    self.assertEqual(list(csv.reader(handle)), [
+                        ["command", "step", "unit", column],
+                        ["tests", "fast/test-build", "--lib --test=corpus", value]])
+            # A selection of one program is one flag, which the step must hand over as the unit's
+            # value: the library, a binary, and the corpus test each take that form.
+            for unit in ("--lib", "--bin=whitefootc", "--test=corpus"):
+                with self.subTest(unit=unit):
+                    done = execute(publisher, root, RUNNER_TEMP=directory, BUILD_BUDGET_RECORD=record,
+                                   FAST_JUNIT=os.path.join(root, ".github", "junit.py"), STAGE="success",
+                                   UNIT=unit, GITHUB_OUTPUT=outputs, RUNNER_ENVIRONMENT="")
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    for kind, column, value in (("seconds", "seconds", "93.500"), ("budgets", "budget", "305")):
+                        path = os.path.join(directory, "junit", "tests", f"tests.{kind}.csv")
+                        with open(path, encoding="utf-8") as handle:
+                            self.assertEqual(list(csv.reader(handle)), [
+                                ["command", "step", "unit", column],
+                                ["tests", "fast/test-build", unit, value]])
+
     def test_fast_static_and_runtime_upload_their_stage_times_with_junit(self):
         # The engine reads the seconds of a fast check's stages from the CSV files its job
         # uploads; static and runtime wrote none, so `timed_steps` had no row for them.

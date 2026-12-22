@@ -1,7 +1,7 @@
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.ConstApplications
-import Whitefoot.TypeProof.ModuleReports
+import Whitefoot.TypeProof.ModuleInputCompose
 import Whitefoot.TypeProof.Constants
 
 /-! # Written const arguments at literal instances (L3, part 7, item 3)

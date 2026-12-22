@@ -64,11 +64,11 @@ rule cites it is the draft's choice.
 
 | Report | Under the draft's rules | Probes |
 | --- | --- | --- |
-| O367, a write through a descending cursor | Reproduced: a range cursor narrowed in a loop loses its length at a write of an element's field (OP-4 at the read back), while the same write through a cursor formed without a loop, and two reads through the loop's cursor with no write, are accepted. Cause A. The second point, two cursors in two subtrees, was not probed. It needs what the new checker lacks: a place for a cursor a loop rebinds through itself. Such a holder names no place (`state/table.rs` `holder_targets` on a cycle), so a write through it is unresolved and the loop's writes are unknown (`find_loop_writes`); the active checker's loop summaries (a containing prefix with an unknown tail) have no counterpart in the new state. It belongs with O371, references whose targets the state does not know as one place | `cursor-field-write-keeps-length` rejected; `cursor-straight-field-write`, `cursor-read-twice-no-write` accepted |
+| O367, a write through a descending cursor | Reproduced: a range cursor narrowed in a loop loses its length at a write of an element's field (OP-4 at the read back), while the same write through a cursor formed without a loop, and two reads through the loop's cursor with no write, are accepted. Cause A. The second point, two cursors in two subtrees, was not probed then. #1655 describes each cursor a loop rebinds by the places it may name at the header, a known prefix with unknown steps below it where it descends (`state/targets.rs` `describe_headers`), so a write through one cursor keeps a fact read through another in a separate field (`state5-pos-loop-cursors-in-separate-fields-keep-a-fact`), and two cursors in one subtree lose it (`state5-neg-loop-cursors-in-one-subtree-lose-a-fact`) | `cursor-field-write-keeps-length` rejected; `cursor-straight-field-write`, `cursor-read-twice-no-write` accepted |
 | O370, a rebound reference and its target | Not reproduced: the guard through the rebound holder proves the call through the target, and the reverse; the ready lines `fn8-neg-guard-through-rebound-local-holder` and `fn8-neg-old-holder-guard-through-original-target` reach their accept targets; `fn8-neg-guard-before-holder-rebinding`, `fn8-neg-guard-on-one-target-of-joined-holder` and `inv1-pos-header-invariant-through-rebound-reference` (the `walk` the report names) keep theirs. The disjunctive form, ready line `fn8-neg-disjunctive-guard-through-rebound-alias`, is rejected: cause G | `rebind-guard-target-call-holder` accepted |
-| O371, a reference that names one of two windows | Reproduced: the new checker resolves a call's reference argument only when it names one place (`state/table.rs` `window` returns none for two), so the record is unanswered and the active rejection (`FN-8`) stands; one full window is still refused | `joined-slots-place-back` rejected at FN-8; `joined-slots-one-full` rejected |
+| O371, a reference that names one of two windows | Reproduced at the time of the probes: the new checker resolved a call's reference argument only when it named one place, so the record was unanswered and the active rejection (`FN-8`) stood. Since #1655 a write or read through the reference is decided for the window each branch names (`state/targets.rs` `fold`), and `state3-pos-write-through-joined-reference-keeps-each-window` is accepted; one full window is still refused | `joined-slots-place-back` rejected at FN-8; `joined-slots-one-full` rejected |
 | O381, a ring moved into a box | The draft gives no fact through `box_new`, which has no postcondition [STATE-3: a call's result is a value of its own], so the rejection is the draft's; `box_ring_new` publishes the boxed ring's empty length | `boxed-ring-length-zero` rejected; `box-ring-new-length-zero`, `unboxed-ring-length-zero` accepted |
-| O385, call arguments resolved by a function-wide inventory | The new checker reads each argument's paths at the call (`state/accesses.rs` `argument_rows` and `state/table.rs` `window` follow `path_targets`, the holder's content at that point), and its parallel permission reads the same state's accesses; only the IR's list of roots a call may write falls back to every published origin where the flow shows none (`analysis_form/roots.rs` `current_roots`). What remains is O371's: a reference with several targets is renewed with no condition at a write and gives no value at a read | code |
+| O385, call arguments resolved by a function-wide inventory | The new checker reads each argument's paths at the call (`state/accesses.rs` `argument_rows` reads the reference's value at that point), and its parallel permission reads the same state's accesses; only the IR's list of roots a call may write falls back to every published origin where the flow shows none (`analysis_form/roots.rs` `current_roots`). A reference with several targets is O371's, answered by #1655 | code |
 | O412, an effect row naming one segment | Not reproduced: `writes(s[k])` and `writes(values.inner[item])` are admitted, and a fact about another segment survives the call | `segment-row-one-segment`, `boxed-segment-row-one-segment` accepted |
 | O422, a field's bound written back | Not reproduced: an element's field (`ent6-neg-field-image-element-field`, accept), an integer reference `p^` and a box's content field keep a requirement's bound through the write back; a write of another element at an unproved index refutes it | `reference-integer-bound-write-back`, `box-content-field-bound` accepted; `element-field-bound-other-write` rejected |
 | O423, a field difference or product | Not reproduced: `span.end - span.start` under a requirement, through a reference, under a guard and under a type invariant, and `stride * header^.height` under two bounds, are accepted; a write of the field and a write through a local reference to it refute the difference | the six `field-*` probes as their targets |
@@ -98,3 +98,64 @@ Eighteen with a reject target are accepted by the draft front end: six
 that a loop's write of `rows^[1_u64]` overlaps `rows^[2_u64].len` at the
 header, while STATE-5 takes "each subscript standing for any of its values",
 and the constant 1 has the one value 1.
+
+## Causes E and F and the checked conversion (item 1652)
+
+Item 1652 takes the 9 lines of cause E, the 3 of cause F and
+`op6-pos-checked-integer-evidence` of cause H. Prototypes on no branch
+confirmed each cause by removing it, and the compiler now does what the third
+one did. The verdicts are measurements of
+2026-12-22 on `720b34b06`.
+
+| Commit | Holds | Run | Result |
+| --- | --- | --- | --- |
+| `2524f4f8f` | the 13 lines back and 30 probes, no change of the compiler | 51045083625 | the 13 miss as the pending record says |
+| `e95a3b1b5` | the first prototype | 51045090759, 51045087684 | 11 of the 13 reach their targets; one unit test fails, a fault of the prototype |
+| `733f43971` | the second prototype, 36 probes | 51047603709 | the whole ledger walk passes, the 13 lines and the 36 probes among them; `--lib semantic::` 2337 of 2337; the corpus recordings of the new checker 36 of 36 |
+| `684f4e23d` | the third prototype, 39 probes and three unit tests, after review | 51050608550 | the whole ledger walk passes (2412 entries); `--lib semantic::` 2340 of 2340; the corpus recordings 36 of 36 |
+
+The probes are 39 of the `op17-*` cases of `tests/conformance/next/cases/`,
+each with a control beside it.
+
+What the runs showed beyond the causes above:
+
+- A hull is not the row's value at single operands: `ictz(0_u8)` publishes
+  `[0, 8]` and `ipopcount(255_u8)` `[1, 8]`, so the value replaces the hull
+  wherever the hull is wider than one value. Keying on "no hull published"
+  left `op8-pos-integer-width-edges-run` rejected.
+- A saturating row's value is the clamped result and a `defined` row's result
+  is a truth value: `every_published_row_fact_holds_at_the_values_the_row_computes`
+  refused the first prototype, which gave a `defined` row an integer value.
+- A fact "where the result holds `Ok`", published at the checked step, does
+  not pass a join: a join's choice is probed, and a probe asserts no
+  conditional fact [DER-1 step 4]. The facts of the `Ok` edge given to each
+  input of the joined value under that input's condition do, at the match's
+  edge and at the exit alike. Integer checked rows have the same gap at an
+  exit, joined or not.
+- An `else if` chain of checked results is one join and reaches its bound at
+  the exit. A joined result bound to a name and given into a second join does
+  not (`7bdeacd5b`, run 51051664706): a probe of the outer join asserts no
+  fact that depends on the inner one. No ledger line needs it. Where the
+  conditions of both joins are known at the use, the bound is reached
+  (`op17-pos-checked-nested-join-known-arms`) if the inner join lies on every
+  way to that point. One inside an arm of the outer join is rejected (`7797e901b`,
+  run 51055293109), as nothing excludes that the inner join was bypassed
+  where the outer took that arm (`derive/problem.rs` `bypasses`).
+- A struct constant's field had no value, since the read of a named constant
+  followed subscripts only.
+- Two rows still had no exact value in the second prototype: a signed `%`,
+  whose hull at `-7` and `3` is `[-2, 0]`, and `ishr.wrap` by an amount of the
+  width or more. A test that only checks published facts for truth cannot
+  show a missing one; the third prototype also tests that single operand
+  values leave each result one value.
+- The cells of all admitted pairs together suffice for a conversion's atom and
+  do not equal it, so they may not refute it: `200_u32` converted to a
+  `D: Int` is unproved, not refuted.
+- Joins that share inputs have exponentially many paths. Each checked result
+  below a second join gives its facts once: a chain of 6 to 30 joins gives the
+  exit 3 facts each time. `State::sub` walked such paths too, with no memory.
+- Those facts hold wherever the row at those operands is `Ok`, so they read no
+  interval of the step: a later step of the same row at the same operands has
+  the same value, and a bound read inside a branch need not hold there
+  (`op17-neg-checked-nested-join-interval`). A constant operand is one value
+  at every step and keeps its facts.

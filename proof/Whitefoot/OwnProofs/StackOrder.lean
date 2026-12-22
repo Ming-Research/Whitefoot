@@ -850,12 +850,12 @@ private theorem args_of {a : ActId} {c : Ctx Ty} {val : Valuation} {store : Stor
           | ref p =>
             simp only [argsMatch, Bool.and_eq_true] at hm
             refine ⟨?_, hm.2⟩
-            have hl := hm.1.1
+            have hl := hm.1.1.1.1.2
             cases ht : v.targets with
             | none => simp [ht] at hl
             | some qs =>
-              simp only [ht, Bool.and_eq_true, List.any_eq_true] at hl
-              obtain ⟨l, _, he⟩ := hl.2
+              simp only [ht, List.any_eq_true] at hl
+              obtain ⟨l, _, he⟩ := hl
               exact (selected_iff ht).mpr (location_of (post.path ha l.known) (argLoc_parts he).2)
         intro w hw
         rcases List.mem_cons.mp hw with rfl | hw
@@ -935,7 +935,7 @@ private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : 
           simp only [callArgsMatch, he, paramTys, hb, Option.map_some, Option.getD_some,
             List.length_map, Bool.and_eq_true] at hm
           apply entries hm.2
-          have hu := hm.1
+          have hu := hm.1.1
           split at hu
           · rename_i ty ts x v rest ht hf
             rw [hf, List.map_cons]
@@ -984,6 +984,16 @@ private theorem Frames.order {fs : List (Frame P)} (h : Frames fs) :
   | cons _ _ ih =>
     obtain ⟨_, _, older, rest⟩ := h
     exact List.pairwise_cons.mpr ⟨older, ih rest⟩
+
+private theorem Frames.origins {fs : List (Frame P)} (h : Frames fs) : ∀ g ∈ fs, g.origin = g.act.1 := by
+  induction fs with
+  | nil => intro g hg; cases hg
+  | cons x xs ih =>
+    intro g hg
+    obtain ⟨origin, _, _, rest⟩ := h
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact origin
+    · exact ih rest g hg
 
 private theorem Frames.dests {fs : List (Frame P)} (h : Frames fs) :
     ∀ g ∈ fs, ∀ d ∈ g.dests, Below g.act d.root := by
@@ -1691,6 +1701,11 @@ theorem object_owned {m : Machine P} (h : R.Reached m) {k : ObjKind} {o : ObjId}
 theorem activationOrder {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
     st.frames.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) :=
   ((reached h).2 st mem).frames.order
+
+/-- A frame's origin is its activation's. -/
+theorem frameOrigin {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+    ∀ g ∈ st.frames, g.origin = g.act.1 :=
+  ((reached h).2 st mem).frames.origins
 
 /-- The places a frame saves for its return lie strictly below its
 activation: they are reachable from it and no binding of it. -/

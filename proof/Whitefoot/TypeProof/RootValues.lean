@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.ModuleInputCompose
 import Whitefoot.TypeProof.Names
 import Whitefoot.TypeProof.RootBoundary
 import Whitefoot.TypeProof.RootProjection
@@ -785,7 +786,7 @@ private theorem declSourceAt {p : Modules.Program} {n m : Modules.ModId} {name :
 /-- A const parameter of a defined instance has an integer type. The
 writer of its argument checked the receiver of the declaration lookup
 selects, which is the function's inventory declaration, and MOD-15 gives
-the definition the same type at that position. -/
+the definition the same integer type at that position. -/
 theorem Facts.constInteger (facts : Facts e) (reach : e.reaches i)
     (body : Defined e.pr e.l3 e.p i.fn sc) {n : String} (get : constParamTy sc n = some t) :
     t.intRange?.isSome = true := by
@@ -823,13 +824,13 @@ theorem Facts.constInteger (facts : Facts e) (reach : e.reaches i)
         exact lookupBoundary (u := fnArgUse q pt s) v.file unique rfl rfl looked src1
       obtain ⟨sel, u, passed⟩ := e.modules
       obtain ⟨_, _, _, clean⟩ := e.entry
-      have agree := facts.types e.pr e.l3 sel e.p u passed clean i.fn sc _ scope body hb j
+      have agree := facts.types e.pr e.l3 sel e.p u passed clean i.fn sc _ scope body hb j ty' int
       have own : slotReceiver (expandParams sc sc.d.header.generics) j = some t := by
         simp [slotReceiver, atJ]
       have theirs : slotReceiver (expandParams (NameScope.of sc'.pr sc'.l3 sc'.p m1 f1 d)
           d.header.generics) j = some ty' := by
         simp [slotReceiver, entry]
-      have result : some t = some ty' := own.symm.trans (agree.trans theirs)
+      have result : some t = some ty' := own.symm.trans (agree.mpr theirs)
       cases result
       exact int
     · cases eq
