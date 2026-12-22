@@ -56,6 +56,24 @@ The search needs no finiteness. It stops at the first vector above an allowance,
 so on acceptance and refusal it expands at most 1 + K W D vectors from each
 declaration (`ExpansionWalkBounded`).
 
+**Finding a repeat needs shared subterms.** Two chains that apply
+`Pair<T, T>` at each of n levels build two equal terms of 2^n leaves without
+sharing between them. Comparing the terms would read all of both. A const
+argument `m + m` and a function argument that holds its parameter twice grow
+the same way. The search therefore keeps one table of subterms for each g. A
+row holds a constructor and the numbers of its children, so two vectors are
+equal exactly when their numbers are. `ExpansionWalkBounded` bounds this work
+too. With N the written argument nodes visited, g's own parameters included,
+and A the applications tried, numbering compares at most N^2 rows and finding
+repeats compares at most A^2 vectors. One comparison reads at most as many
+numbers as one written argument list has arguments. The model scans its table
+and its vectors. An implementation can hash both.
+
+N counts an argument list as written out in full. The theorem takes its
+largest size as given and does not bound it by the program's bytes. Comparing
+two written applications, to drop exact repeats, reads their terms and is
+outside these counts.
+
 **Only g's own paths matter.** A declaration g does not reach changes neither
 number, which is the fault that ruled out C. Repeating a call with the same
 arguments changes neither number. A different open application on the path can
@@ -123,6 +141,12 @@ smaller graph has the smaller allowance too.
 - **Payload.** The target d, the count at which the search stopped, the
   allowance, and for each vector its applications in order with a site that
   writes each. The search stops at allowance + 1, so the count is no total.
+- **Representation.** One table of shared subterms for each search, for type,
+  function and const arguments and the operands of const operations, with
+  vectors compared by number. Comparing whole terms makes an accepted program
+  exponential, and so does printing one without its shared parts. Written
+  arguments should enter the table shared as well, since a written list can
+  repeat what a binding supplies.
 - **Repair.** Write one of the applications with closed arguments, give the
   applications at one level the same wrapping type, or move the part that does
   not depend on the parameter into a function that is not generic. The program

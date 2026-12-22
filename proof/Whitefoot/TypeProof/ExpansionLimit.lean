@@ -1,13 +1,15 @@
 import Whitefoot.ExpansionLimitStatements
+import Whitefoot.TypeProof.ExpansionTable
 import Whitefoot.TypeProof.GraphPaths
 
 /-! # The search decides the limit on generic expansion
 
 The search keeps three facts of the vectors it has found: each has a trace
 from the start, none occurs twice, and no target holds more than its
-allowance. The last bounds their number, and with it the search, without a
-premise of finiteness. When every found vector is expanded, induction on a
-trace shows that every arriving vector is found. -/
+allowance. Its table numbers each vector's arguments, so equal numbers are
+equal vectors. The allowances bound their number, and with it the search,
+without a premise of finiteness. When every found vector is expanded,
+induction on a trace shows that every arriving vector is found. -/
 
 namespace Kernel.L3.ExpansionLimit
 
@@ -232,10 +234,12 @@ theorem allowance_le (d : DeclRef) : allowance (allowances es) d ≤ factor * es
 /-! ## What the search keeps -/
 
 structure Good (es : List Application) (g : DeclRef) (start : List Argument) (limit : DeclRef → Nat)
-    (found : List Found) : Prop where
-  trace : ∀ x ∈ found, x.path ≠ [] ∧ Trace es g start x.path x.decl x.args
-  once : (found.map Found.key).Nodup
-  within : ∀ d, (vectorsAt d found).length ≤ limit d
+    (s : State) : Prop where
+  trace : ∀ x ∈ s.found, x.path ≠ [] ∧ Trace es g start x.path x.decl x.args
+  once : (s.found.map Found.key).Nodup
+  within : ∀ d, (vectorsAt d s.found).length ≤ limit d
+  sound : Sound s.table.rows
+  named : ∀ x ∈ s.found, Named s.table.rows x.numbers x.args
 
 /-- Every image of a vector over one application is found. -/
 def Served (es : List Application) (x : Found) (found : List Found) : Prop :=
@@ -296,35 +300,70 @@ section Attempt
 
 variable {x : Found} {e : Application} {s : State}
 
-private theorem fresh_good (inv : Good es g start limit s.found)
-    (tx : Trace es g start x.path x.decl x.args) (he : e ∈ es) (hs : e.src = x.decl)
-    (sub : substituteList x.args e.args = some ys)
-    (fresh : ¬ (s.found.any fun y => decide (y.decl = e.dst ∧ y.args = ys)) = true) :
-    (∀ y ∈ s.found ++ [⟨e.dst, ys, e :: x.path⟩], y.path ≠ [] ∧ Trace es g start y.path y.decl y.args) ∧
-    ((s.found ++ [(⟨e.dst, ys, e :: x.path⟩ : Found)]).map Found.key).Nodup := by
-  constructor
+/-- The numbers an application gives its image, and the table after it. -/
+private theorem numbered (inv : Good es g start limit s) (nx : Named s.table.rows x.numbers x.args)
+    (sub : substituteList x.args e.args = some ys) {r : Numbered × Table}
+    (eq : internList true (x.args.zip x.numbers) e.args s.table = r) :
+    Sound r.2.rows ∧ (∃ l, r.2.rows = s.table.rows ++ l) ∧ Named r.2.rows (r.1.map Prod.snd) ys := by
+  obtain ⟨numbers, args⟩ := zip_numbers nx
+  have grown := internList_grown true (x.args.zip x.numbers) e.args s.table
+  obtain ⟨sound, named, value⟩ := internList_spec (subst := true) e.args s.table ys
+    (by show substituteList _ _ = _; rw [args]; exact sub) inv.sound numbers
+  rw [eq] at grown sound named value
+  refine ⟨sound, grown.rows, ?_⟩
+  rw [value] at named
+  exact named
+
+private theorem fresh_good (inv : Good es g start limit s) (tx : Trace es g start x.path x.decl x.args)
+    (he : e ∈ es) (hs : e.src = x.decl) (sub : substituteList x.args e.args = some ys)
+    {t : Table} {ns : List Nat} (sound : Sound t.rows) (more : ∃ l, t.rows = s.table.rows ++ l)
+    (nys : Named t.rows ns ys)
+    (fresh : ¬ (s.found.any fun y => decide (y.decl = e.dst ∧ y.numbers = ns)) = true) :
+    (∀ y ∈ s.found ++ [⟨e.dst, ys, ns, e :: x.path⟩],
+      y.path ≠ [] ∧ Trace es g start y.path y.decl y.args) ∧
+    ((s.found ++ [(⟨e.dst, ys, ns, e :: x.path⟩ : Found)]).map Found.key).Nodup ∧
+    ∀ y ∈ s.found ++ [⟨e.dst, ys, ns, e :: x.path⟩], Named t.rows y.numbers y.args := by
+  obtain ⟨l, more⟩ := more
+  have old : ∀ y ∈ s.found, Named t.rows y.numbers y.args := by
+    intro y hy
+    rw [more]
+    exact (inv.named y hy).append l
+  refine ⟨?_, ?_, ?_⟩
   · intro y hy
-    rcases List.mem_append.mp hy with old | new
-    · exact inv.trace y old
+    rcases List.mem_append.mp hy with hy | new
+    · exact inv.trace y hy
     · rw [List.mem_singleton.mp new]
       exact ⟨by simp, .step x.path e x.args ys (by rw [hs]; exact tx) he sub⟩
   · apply fresh_once inv.once
     intro y hy eq
     apply fresh
-    refine List.any_eq_true.mpr ⟨y, hy, decide_eq_true ?_⟩
-    exact Prod.mk.inj eq
+    obtain ⟨hd, ha⟩ := Prod.mk.inj eq
+    refine List.any_eq_true.mpr ⟨y, hy, decide_eq_true ⟨hd, ?_⟩⟩
+    have named := old y hy
+    rw [show y.args = ys from ha] at named
+    exact named.unique sound nys
+  · intro y hy
+    rcases List.mem_append.mp hy with hy | new
+    · exact old y hy
+    · rw [List.mem_singleton.mp new]
+      exact nys
 
-theorem attempt_ok {t : State} (inv : Good es g start limit s.found)
-    (tx : Trace es g start x.path x.decl x.args) (he : e ∈ es) (hs : e.src = x.decl)
-    (h : attempt limit x e s = .ok t) :
-    Good es g start limit t.found ∧ (∃ more, t.found = s.found ++ more) ∧
+theorem attempt_ok {t : State} (inv : Good es g start limit s)
+    (tx : Trace es g start x.path x.decl x.args) (nx : Named s.table.rows x.numbers x.args)
+    (he : e ∈ es) (hs : e.src = x.decl) (h : attempt limit x e s = .ok t) :
+    Good es g start limit t ∧ (∃ more, t.found = s.found ++ more) ∧
+      (∃ l, t.table.rows = s.table.rows ++ l) ∧
       ∀ ys, substituteList x.args e.args = some ys → (e.dst, ys) ∈ t.found.map Found.key := by
   unfold attempt at h
   split at h
   · rename_i none
     cases h
-    exact ⟨inv, ⟨[], (List.append_nil _).symm⟩, fun _ eq => by rw [none] at eq; cases eq⟩
+    exact ⟨⟨inv.trace, inv.once, inv.within, inv.sound, inv.named⟩, ⟨[], (List.append_nil _).symm⟩,
+      ⟨[], (List.append_nil _).symm⟩, fun _ eq => by rw [none] at eq; cases eq⟩
   · rename_i ys sub
+    dsimp only at h
+    generalize table : internList true (x.args.zip x.numbers) e.args s.table = r at h
+    obtain ⟨sound, more, nys⟩ := numbered inv nx sub table
     have same : ∀ zs, substituteList x.args e.args = some zs → zs = ys := by
       intro zs eq
       rw [sub] at eq
@@ -332,49 +371,61 @@ theorem attempt_ok {t : State} (inv : Good es g start limit s.found)
     split at h
     · rename_i old
       cases h
-      refine ⟨inv, ⟨[], (List.append_nil _).symm⟩, fun zs eq => ?_⟩
+      have kept : ∀ y ∈ s.found, Named r.2.rows y.numbers y.args := by
+        obtain ⟨l, more⟩ := more
+        intro y hy
+        rw [more]
+        exact (inv.named y hy).append l
+      refine ⟨⟨inv.trace, inv.once, inv.within, sound, kept⟩, ⟨[], (List.append_nil _).symm⟩, more,
+        fun zs eq => ?_⟩
       obtain ⟨y, hy, hit⟩ := List.any_eq_true.mp old
-      obtain ⟨hd, ha⟩ := of_decide_eq_true hit
+      obtain ⟨hd, hn⟩ := of_decide_eq_true hit
+      have named := kept y hy
+      rw [hn] at named
       rw [same zs eq]
-      exact List.mem_map.mpr ⟨y, hy, by simp only [Found.key, hd, ha]⟩
+      exact List.mem_map.mpr ⟨y, hy, by simp only [Found.key, hd, named.terms nys]⟩
     · rename_i fresh
-      obtain ⟨trace, once⟩ := fresh_good inv tx he hs sub fresh
+      obtain ⟨trace, once, named⟩ := fresh_good inv tx he hs sub sound more nys fresh
       split at h
       · rename_i room
         cases h
-        refine ⟨⟨trace, once, fun d => ?_⟩, ⟨_, rfl⟩, fun zs eq => ?_⟩
+        refine ⟨⟨trace, once, fun d => ?_, sound, named⟩, ⟨_, rfl⟩, more, fun zs eq => ?_⟩
         · by_cases hd : e.dst = d
           · subst hd
             exact room
           · have w := inv.within d
+            dsimp only
             rw [vectorsAt_append]
             simpa [hd] using w
         · rw [same zs eq, List.map_append]
           exact List.mem_append_right _ (by simp [Found.key])
       · cases h
 
-theorem attempt_error {b : Excess} (inv : Good es g start limit s.found)
-    (tx : Trace es g start x.path x.decl x.args) (he : e ∈ es) (hs : e.src = x.decl)
-    (h : attempt limit x e s = .error b) : Witness es g start limit b := by
+theorem attempt_error {b : Excess} (inv : Good es g start limit s)
+    (tx : Trace es g start x.path x.decl x.args) (nx : Named s.table.rows x.numbers x.args)
+    (he : e ∈ es) (hs : e.src = x.decl) (h : attempt limit x e s = .error b) : Witness es g start limit b := by
   unfold attempt at h
   split at h
   · cases h
   · rename_i ys sub
+    dsimp only at h
+    generalize table : internList true (x.args.zip x.numbers) e.args s.table = r at h
+    obtain ⟨sound, more, nys⟩ := numbered inv nx sub table
     split at h
     · cases h
     · rename_i fresh
-      obtain ⟨trace, once⟩ := fresh_good inv tx he hs sub fresh
+      obtain ⟨trace, once, _⟩ := fresh_good inv tx he hs sub sound more nys fresh
       split at h
       · cases h
       · rename_i full
         cases h
         refine ⟨rfl, ?_, args_once once _, ?_⟩
         · have w := inv.within e.dst
-          have len : (vectorsAt e.dst (s.found ++ [⟨e.dst, ys, e :: x.path⟩])).length =
+          have len : (vectorsAt e.dst (s.found ++ [⟨e.dst, ys, r.1.map Prod.snd, e :: x.path⟩])).length =
               (vectorsAt e.dst s.found).length + 1 := by
             rw [vectorsAt_append]
             simp
-          show (vectorsAt e.dst (s.found ++ [⟨e.dst, ys, e :: x.path⟩])).length = limit e.dst + 1
+          show (vectorsAt e.dst (s.found ++ [⟨e.dst, ys, r.1.map Prod.snd, e :: x.path⟩])).length = limit e.dst + 1
           omega
         · intro y hy
           obtain ⟨mem, hd⟩ := List.mem_filter.mp hy
@@ -411,41 +462,42 @@ private theorem walk_error (h : s.found[i]? = some x) (step : expand limit es x 
   simp only [walk, h, step]
 
 private theorem search_ok (h : expand (allowance (allowances (searched es g))) (searched es g)
-      ⟨g, start, []⟩ {} = .ok t) :
+      (startVector g start) (initial start) = .ok t) :
     search es g start = walk (allowance (allowances (searched es g))) (searched es g)
       (capacity (searched es g) + 1) 0 t := by
   simp only [search, h]
 
 private theorem search_error (h : expand (allowance (allowances (searched es g))) (searched es g)
-      ⟨g, start, []⟩ {} = .error b) : search es g start = .error b := by
+      (startVector g start) (initial start) = .error b) : search es g start = .error b := by
   simp only [search, h]
 
 end Equations
 
 theorem attempts_spec {x : Found} (tx : Trace es g start x.path x.decl x.args) :
     ∀ (l : List Application) (s : State), (∀ e ∈ l, e ∈ es ∧ e.src = x.decl) →
-      Good es g start limit s.found →
+      Named s.table.rows x.numbers x.args → Good es g start limit s →
       (∀ t, attempts limit x l s = .ok t →
-        Good es g start limit t.found ∧ (∃ more, t.found = s.found ++ more) ∧
+        Good es g start limit t ∧ (∃ more, t.found = s.found ++ more) ∧
         ∀ e ∈ l, ∀ ys, substituteList x.args e.args = some ys → (e.dst, ys) ∈ t.found.map Found.key) ∧
       ∀ b, attempts limit x l s = .error b → Witness es g start limit b
-  | [], s, _, inv => by
+  | [], s, _, _, inv => by
     have eq : attempts limit x [] s = .ok s := rfl
     refine ⟨fun t h => ?_, fun b h => ?_⟩ <;> rw [eq] at h
     · cases h
       exact ⟨inv, ⟨[], (List.append_nil _).symm⟩, fun _ he => by cases he⟩
     · cases h
-  | e :: l, s, sub, inv => by
+  | e :: l, s, sub, nx, inv => by
     obtain ⟨he, hs⟩ := sub e List.mem_cons_self
     cases step : attempt limit x e s with
     | error b =>
       refine ⟨fun t h => ?_, fun c h => ?_⟩ <;> rw [attempts_error step] at h
       · cases h
       · cases h
-        exact attempt_error inv tx he hs step
+        exact attempt_error inv tx nx he hs step
     | ok t =>
-      obtain ⟨good, ⟨more, grown⟩, served⟩ := attempt_ok inv tx he hs step
-      obtain ⟨ok, error⟩ := attempts_spec tx l t (fun e h => sub e (List.mem_cons_of_mem _ h)) good
+      obtain ⟨good, ⟨more, grown⟩, ⟨rows, table⟩, served⟩ := attempt_ok inv tx nx he hs step
+      obtain ⟨ok, error⟩ := attempts_spec tx l t (fun e h => sub e (List.mem_cons_of_mem _ h))
+        (by rw [table]; exact nx.append rows) good
       refine ⟨fun u h => ?_, fun c h => ?_⟩ <;> rw [attempts_ok step] at h
       · obtain ⟨good', ⟨more', grown'⟩, served'⟩ := ok u h
         refine ⟨good', ⟨more ++ more', by rw [grown', grown, List.append_assoc]⟩, ?_⟩
@@ -457,27 +509,28 @@ theorem attempts_spec {x : Found} (tx : Trace es g start x.path x.decl x.args) :
       · exact error c h
 
 theorem expand_spec {x : Found} (tx : Trace es g start x.path x.decl x.args) {s : State}
-    (inv : Good es g start limit s.found) :
+    (nx : Named s.table.rows x.numbers x.args) (inv : Good es g start limit s) :
     (∀ t, expand limit es x s = .ok t →
-      Good es g start limit t.found ∧ (∃ more, t.found = s.found ++ more) ∧ Served es x t.found) ∧
+      Good es g start limit t ∧ (∃ more, t.found = s.found ++ more) ∧ Served es x t.found) ∧
     ∀ b, expand limit es x s = .error b → Witness es g start limit b := by
   have spec := attempts_spec tx (es.filter fun e => decide (e.src = x.decl))
-    ⟨s.found, { s.cost with keys := s.cost.keys + 1 }⟩
-    (fun e h => by simpa using List.mem_filter.mp h) inv
+    ⟨s.found, s.table, { s.cost with keys := s.cost.keys + 1 }⟩
+    (fun e h => by simpa using List.mem_filter.mp h) nx
+    ⟨inv.trace, inv.once, inv.within, inv.sound, inv.named⟩
   refine ⟨fun t h => ?_, spec.2⟩
   obtain ⟨good, grown, served⟩ := spec.1 t h
   exact ⟨good, grown, fun e he hs => served e (List.mem_filter.mpr ⟨he, by simpa using hs⟩)⟩
 
-theorem walk_spec {bound : Nat} (small : ∀ found, Good es g start limit found → found.length ≤ bound) :
-    ∀ (n i : Nat) (s : State), Good es g start limit s.found → i ≤ s.found.length → bound < i + n →
+theorem walk_spec {bound : Nat} (small : ∀ s, Good es g start limit s → s.found.length ≤ bound) :
+    ∀ (n i : Nat) (s : State), Good es g start limit s → i ≤ s.found.length → bound < i + n →
       (∀ j y, j < i → s.found[j]? = some y → Served es y s.found) →
       (∀ t, walk limit es n i s = .ok t →
-        Good es g start limit t.found ∧ (∃ more, t.found = s.found ++ more) ∧
+        Good es g start limit t ∧ (∃ more, t.found = s.found ++ more) ∧
         ∀ y ∈ t.found, Served es y t.found) ∧
       ∀ b, walk limit es n i s = .error b → Witness es g start limit b
   | 0, i, s, inv, le, lt, _ => by
     exfalso
-    have := small s.found inv
+    have := small s inv
     omega
   | n + 1, i, s, inv, le, lt, done => by
     cases next : s.found[i]? with
@@ -493,7 +546,7 @@ theorem walk_spec {bound : Nat} (small : ∀ found, Good es g start limit found 
     | some x =>
       have mem : x ∈ s.found := List.mem_of_getElem? next
       obtain ⟨hi, _⟩ := List.getElem?_eq_some_iff.mp next
-      obtain ⟨ok, error⟩ := expand_spec (inv.trace x mem).2 inv
+      obtain ⟨ok, error⟩ := expand_spec (inv.trace x mem).2 (inv.named x mem) inv
       cases step : expand limit es x s with
       | error b =>
         refine ⟨fun t h => ?_, fun c h => ?_⟩ <;> rw [walk_error next step] at h
@@ -518,7 +571,7 @@ theorem walk_spec {bound : Nat} (small : ∀ found, Good es g start limit found 
           exact ⟨good', ⟨more ++ more', by rw [grown', grown, List.append_assoc]⟩, all⟩
         · exact error' c h
 
-theorem complete {found : List Found} (root : Served es ⟨g, start, []⟩ found)
+theorem complete {found : List Found} (root : Served es (startVector g start) found)
     (all : ∀ y ∈ found, Served es y found) {p : List Application}
     (h : Trace es g start p d ys) : p = [] ∨ (d, ys) ∈ found.map Found.key := by
   induction h with
@@ -533,25 +586,35 @@ theorem complete {found : List Found} (root : Served es ⟨g, start, []⟩ found
       obtain ⟨hd, ha⟩ := Prod.mk.inj eq
       exact all y hy e he hd.symm ys (by rw [ha]; exact sub)
 
-theorem good_length (cap : ∀ d, limit d ≤ factor * es.length) {found : List Found}
-    (h : Good es g start limit found) : found.length ≤ capacity es :=
-  bounded_length (targets es) found
+theorem good_length (cap : ∀ d, limit d ≤ factor * es.length) {s : State}
+    (h : Good es g start limit s) : s.found.length ≤ capacity es :=
+  bounded_length (targets es) s.found
     (fun y hy => mem_targets.mpr (trace_target (h.trace y hy).2 (h.trace y hy).1))
     fun d => Nat.le_trans (h.within d) (cap d)
 
-private theorem good_nil : Good es g start limit [] :=
-  ⟨fun _ h => (by cases h), by simp, fun _ => by simp [vectorsAt]⟩
+private theorem start_named (g : DeclRef) (start : List Argument) :
+    Sound (initial start).table.rows ∧
+      Named (initial start).table.rows (startVector g start).numbers start := by
+  obtain ⟨sound, named, value⟩ := internList_spec (subst := false) (env := []) start {} start
+    ⟨rfl, rfl⟩ sound_nil (fun _ h => by cases h)
+  rw [value] at named
+  exact ⟨sound, named⟩
+
+private theorem good_initial : Good es g start limit (initial start) :=
+  ⟨fun _ h => (by cases h), by simp [initial], fun _ => by simp [vectorsAt, initial],
+    (start_named g start).1, fun _ h => (by cases h)⟩
 
 theorem search_spec (es : List Application) (g : DeclRef) (start : List Argument) :
     (∀ s, search es g start = .ok s →
-      Good (searched es g) g start (allowance (allowances (searched es g))) s.found ∧
+      Good (searched es g) g start (allowance (allowances (searched es g))) s ∧
       ∀ p d ys, Trace (searched es g) g start p d ys → p ≠ [] → (d, ys) ∈ s.found.map Found.key) ∧
     ∀ b, search es g start = .error b →
       Witness (searched es g) g start (allowance (allowances (searched es g))) b := by
   have root : Trace (searched es g) g start [] g start := .start
   obtain ⟨ok, error⟩ := expand_spec (limit := allowance (allowances (searched es g)))
-    (x := ⟨g, start, []⟩) (s := {}) root good_nil
-  cases first : expand (allowance (allowances (searched es g))) (searched es g) ⟨g, start, []⟩ {} with
+    (x := startVector g start) (s := initial start) root (start_named g start).2 good_initial
+  cases first : expand (allowance (allowances (searched es g))) (searched es g)
+      (startVector g start) (initial start) with
   | error b =>
     refine ⟨fun s h => ?_, fun c h => ?_⟩ <;> rw [search_error first] at h
     · cases h
@@ -663,81 +726,153 @@ def costOf : Except Excess State → Cost
   | .ok s => s.cost
   | .error b => b.cost
 
-def Spent (out size : Nat) (c : Cost) : Prop := c.tried ≤ c.keys * out ∧ c.nodes ≤ c.tried * size
+/-- What the counters bound after some applications, for a table that held
+`base` rows when nothing had been tried. -/
+structure Spent (out size base : Nat) (c : Cost) : Prop where
+  tried : c.tried ≤ c.keys * out
+  nodes : c.nodes ≤ c.tried * size
+  rows : c.rows ≤ (base + c.nodes) * (base + c.nodes)
+  vectors : c.vectors ≤ c.tried * c.tried
 
-theorem attempt_cost {x : Found} {e : Application} {s : State} :
-    costOf (attempt limit x e s) = charge s.cost e := by
+/-- What a state that goes on also keeps. -/
+structure Counted (base : Nat) (s : State) : Prop where
+  read : s.cost.rows = s.table.read
+  table : s.table.rows.length ≤ base + s.cost.nodes
+  found : s.found.length ≤ s.cost.tried
+
+private theorem square_grows {a r n k : Nat} (h : r ≤ a * a) (len : n ≤ a) :
+    r + k * (n + k) ≤ (a + k) * (a + k) := by
+  have most : k * (n + k) ≤ k * (a + k) := Nat.mul_le_mul_left _ (by omega)
+  have split : (a + k) * (a + k) = a * (a + k) + k * (a + k) := Nat.add_mul _ _ _
+  have less : a * a ≤ a * (a + k) := Nat.mul_le_mul_left _ (by omega)
+  omega
+
+private theorem attempt_cost {base : Nat} {x : Found} {e : Application} {s : State}
+    (counted : Counted base s) (rows : s.cost.rows ≤ (base + s.cost.nodes) * (base + s.cost.nodes))
+    (vectors : s.cost.vectors ≤ s.cost.tried * s.cost.tried) :
+    let c := costOf (attempt limit x e s)
+    c.keys = s.cost.keys ∧ c.tried = s.cost.tried + 1 ∧ c.nodes = s.cost.nodes + nodesList e.args ∧
+      c.rows ≤ (base + c.nodes) * (base + c.nodes) ∧ c.vectors ≤ c.tried * c.tried ∧
+      ∀ t, attempt limit x e s = .ok t → Counted base t := by
+  have more : (s.cost.tried + 1) * (s.cost.tried + 1) =
+      s.cost.tried * s.cost.tried + s.cost.tried + (s.cost.tried + 1) := by
+    rw [Nat.succ_mul, Nat.mul_succ]
+  have wider : (base + s.cost.nodes) * (base + s.cost.nodes) ≤
+      (base + (s.cost.nodes + nodesList e.args)) * (base + (s.cost.nodes + nodesList e.args)) :=
+    Nat.mul_le_mul (by omega) (by omega)
+  have read := counted.read
+  have table := counted.table
+  have found := counted.found
+  have grown := internList_grown true (x.args.zip x.numbers) e.args s.table
+  have reads : (internList true (x.args.zip x.numbers) e.args s.table).2.read ≤
+      (base + (s.cost.nodes + nodesList e.args)) * (base + (s.cost.nodes + nodesList e.args)) := by
+    refine Nat.le_trans grown.read ?_
+    rw [← Nat.add_assoc]
+    exact square_grows (by rw [← read]; exact rows) table
+  have size := grown.size
   unfold attempt
   split
-  · rfl
-  · split
-    · rfl
-    · split <;> rfl
-
-theorem attempts_cost {size : Nat} {x : Found} : ∀ (l : List Application) (s : State),
-    (∀ e ∈ l, nodesList e.args ≤ size) →
-    (costOf (attempts limit x l s)).keys = s.cost.keys ∧
-      (costOf (attempts limit x l s)).tried ≤ s.cost.tried + l.length ∧
-      (s.cost.nodes ≤ s.cost.tried * size →
-        (costOf (attempts limit x l s)).nodes ≤ (costOf (attempts limit x l s)).tried * size)
-  | [], s, _ => ⟨rfl, Nat.le_refl _, id⟩
-  | e :: l, s, sizes => by
-    have cost := attempt_cost (limit := limit) (x := x) (e := e) (s := s)
-    have small := sizes e List.mem_cons_self
-    have next : s.cost.nodes ≤ s.cost.tried * size →
-        (charge s.cost e).nodes ≤ (charge s.cost e).tried * size := by
-      intro h
-      show s.cost.nodes + nodesList e.args ≤ (s.cost.tried + 1) * size
-      rw [Nat.succ_mul]
+  · refine ⟨rfl, rfl, rfl, ?_, ?_, fun t h => ?_⟩
+    · show s.table.read ≤ (base + (s.cost.nodes + nodesList e.args)) * _
+      rw [← read]
+      exact Nat.le_trans rows wider
+    · show s.cost.vectors + 0 ≤ (s.cost.tried + 1) * (s.cost.tried + 1)
       omega
+    · cases h
+      refine ⟨rfl, ?_, ?_⟩
+      · show s.table.rows.length ≤ base + (s.cost.nodes + nodesList e.args)
+        omega
+      · show s.found.length ≤ s.cost.tried + 1
+        omega
+  · dsimp only
+    have compared : s.cost.vectors + s.found.length ≤ (s.cost.tried + 1) * (s.cost.tried + 1) := by
+      omega
+    have held : (internList true (x.args.zip x.numbers) e.args s.table).2.rows.length ≤
+        base + (s.cost.nodes + nodesList e.args) := by omega
+    split
+    · refine ⟨rfl, rfl, rfl, reads, compared, fun t h => ?_⟩
+      cases h
+      exact ⟨rfl, held, Nat.le_succ_of_le found⟩
+    · split
+      · refine ⟨rfl, rfl, rfl, reads, compared, fun t h => ?_⟩
+        cases h
+        refine ⟨rfl, held, ?_⟩
+        show (s.found ++ [_]).length ≤ s.cost.tried + 1
+        rw [List.length_append]
+        exact Nat.succ_le_succ found
+      · exact ⟨rfl, rfl, rfl, reads, compared, fun t h => by cases h⟩
+
+theorem attempts_cost {size base : Nat} {x : Found} : ∀ (l : List Application) (s : State),
+    (∀ e ∈ l, nodesList e.args ≤ size) → Counted base s →
+    s.cost.nodes ≤ s.cost.tried * size →
+    s.cost.rows ≤ (base + s.cost.nodes) * (base + s.cost.nodes) →
+    s.cost.vectors ≤ s.cost.tried * s.cost.tried →
+    let c := costOf (attempts limit x l s)
+    c.keys = s.cost.keys ∧ c.tried ≤ s.cost.tried + l.length ∧ c.nodes ≤ c.tried * size ∧
+      c.rows ≤ (base + c.nodes) * (base + c.nodes) ∧ c.vectors ≤ c.tried * c.tried ∧
+      ∀ t, attempts limit x l s = .ok t → Counted base t
+  | [], s, _, counted, nodes, rows, vectors =>
+    ⟨rfl, Nat.le_refl _, nodes, rows, vectors, fun t h => by cases h; exact counted⟩
+  | e :: l, s, sizes, counted, nodes, rows, vectors => by
+    obtain ⟨k, tr, no, ro, ve, next⟩ := attempt_cost (limit := limit) (x := x) (e := e) counted rows vectors
+    have small := sizes e List.mem_cons_self
+    have step_nodes : (costOf (attempt limit x e s)).nodes ≤ (costOf (attempt limit x e s)).tried * size := by
+      rw [no, tr, Nat.succ_mul]
+      omega
+    dsimp only
     cases step : attempt limit x e s with
     | error b =>
-      rw [step] at cost
-      have eq : costOf (.error b) = charge s.cost e := cost
-      rw [attempts_error step, eq]
-      refine ⟨rfl, ?_, next⟩
-      show s.cost.tried + 1 ≤ s.cost.tried + (l.length + 1)
+      rw [step] at k tr ro ve step_nodes
+      rw [attempts_error step]
+      refine ⟨k, ?_, step_nodes, ro, ve, fun t h => by cases h⟩
+      rw [tr, List.length_cons]
       omega
     | ok t =>
-      rw [step] at cost
-      have eq : t.cost = charge s.cost e := cost
-      obtain ⟨keys, tried, built⟩ := attempts_cost (x := x) (size := size) l t
-        fun e h => sizes e (List.mem_cons_of_mem _ h)
-      rw [eq] at keys tried built
+      rw [step] at k tr ro ve step_nodes
+      have k : t.cost.keys = s.cost.keys := k
+      have tr : t.cost.tried = s.cost.tried + 1 := tr
+      obtain ⟨keys, tried, rest⟩ := attempts_cost (x := x) (size := size) (base := base) l t
+        (fun e h => sizes e (List.mem_cons_of_mem _ h)) (next t step) step_nodes ro ve
       rw [attempts_ok step]
-      refine ⟨keys, ?_, fun h => built (next h)⟩
-      have tried : (costOf (attempts limit x l t)).tried ≤ s.cost.tried + 1 + l.length := tried
-      show _ ≤ s.cost.tried + (l.length + 1)
+      refine ⟨keys.trans k, ?_, rest⟩
+      rw [tr] at tried
+      rw [List.length_cons]
       omega
 
-theorem expand_cost {out size : Nat} {x : Found} {s : State}
+theorem expand_cost {out size base : Nat} {x : Found} {s : State}
     (outs : ∀ r, (es.filter fun e => decide (e.src = r)).length ≤ out)
-    (sizes : ∀ e ∈ es, nodesList e.args ≤ size) (spent : Spent out size s.cost) :
+    (sizes : ∀ e ∈ es, nodesList e.args ≤ size) (counted : Counted base s)
+    (spent : Spent out size base s.cost) :
     (costOf (expand limit es x s)).keys = s.cost.keys + 1 ∧
-      Spent out size (costOf (expand limit es x s)) := by
-  obtain ⟨keys, tried, built⟩ := attempts_cost (limit := limit) (x := x) (size := size)
-    (es.filter fun e => decide (e.src = x.decl)) ⟨s.found, { s.cost with keys := s.cost.keys + 1 }⟩
-    fun e h => sizes e (List.mem_filter.mp h).1
+      Spent out size base (costOf (expand limit es x s)) ∧
+      ∀ t, expand limit es x s = .ok t → Counted base t := by
+  obtain ⟨keys, tried, nodes, rows, vectors, next⟩ := attempts_cost (limit := limit) (x := x)
+    (size := size) (base := base) (es.filter fun e => decide (e.src = x.decl))
+    ⟨s.found, s.table, { s.cost with keys := s.cost.keys + 1 }⟩
+    (fun e h => sizes e (List.mem_filter.mp h).1) ⟨counted.read, counted.table, counted.found⟩
+    spent.nodes spent.rows spent.vectors
   have k : (costOf (expand limit es x s)).keys = s.cost.keys + 1 := keys
   have t : (costOf (expand limit es x s)).tried ≤
       s.cost.tried + (es.filter fun e => decide (e.src = x.decl)).length := tried
-  refine ⟨k, ?_, built spent.2⟩
+  refine ⟨k, ⟨?_, nodes, rows, vectors⟩, next⟩
   rw [k, Nat.succ_mul]
-  exact Nat.le_trans t (Nat.add_le_add spent.1 (outs x.decl))
+  exact Nat.le_trans t (Nat.add_le_add spent.tried (outs x.decl))
 
-theorem walk_cost {out size bound : Nat} (outs : ∀ r, (es.filter fun e => decide (e.src = r)).length ≤ out)
+theorem walk_cost {out size base bound : Nat}
+    (outs : ∀ r, (es.filter fun e => decide (e.src = r)).length ≤ out)
     (sizes : ∀ e ∈ es, nodesList e.args ≤ size)
-    (small : ∀ found, Good es g start limit found → found.length ≤ bound) :
-    ∀ (n i : Nat) (s : State), Good es g start limit s.found → i ≤ s.found.length →
-      s.cost.keys = i + 1 → Spent out size s.cost →
-      (costOf (walk limit es n i s)).keys ≤ bound + 1 ∧ Spent out size (costOf (walk limit es n i s))
-  | 0, i, s, inv, le, keys, spent => by
-    have := small s.found inv
+    (small : ∀ s, Good es g start limit s → s.found.length ≤ bound) :
+    ∀ (n i : Nat) (s : State), Good es g start limit s → i ≤ s.found.length →
+      s.cost.keys = i + 1 → Counted base s → Spent out size base s.cost →
+      (costOf (walk limit es n i s)).keys ≤ bound + 1 ∧
+        Spent out size base (costOf (walk limit es n i s))
+  | 0, i, s, inv, le, keys, _, spent => by
+    have := small s inv
     refine ⟨?_, spent⟩
     show s.cost.keys ≤ bound + 1
     omega
-  | n + 1, i, s, inv, le, keys, spent => by
-    have len := small s.found inv
+  | n + 1, i, s, inv, le, keys, counted, spent => by
+    have len := small s inv
     cases next : s.found[i]? with
     | none =>
       rw [walk_last next]
@@ -746,7 +881,7 @@ theorem walk_cost {out size bound : Nat} (outs : ∀ r, (es.filter fun e => deci
       omega
     | some x =>
       obtain ⟨hi, _⟩ := List.getElem?_eq_some_iff.mp next
-      obtain ⟨more, spent'⟩ := expand_cost (limit := limit) (x := x) outs sizes spent
+      obtain ⟨more, spent', counted'⟩ := expand_cost (limit := limit) (x := x) outs sizes counted spent
       cases step : expand limit es x s with
       | error b =>
         rw [step] at more spent'
@@ -754,27 +889,41 @@ theorem walk_cost {out size bound : Nat} (outs : ∀ r, (es.filter fun e => deci
         exact ⟨by omega, spent'⟩
       | ok t =>
         rw [step] at more spent'
+        have mem := List.mem_of_getElem? next
         obtain ⟨good, ⟨tail, grown⟩, _⟩ :=
-          (expand_spec (inv.trace x (List.mem_of_getElem? next)).2 inv).1 t step
+          (expand_spec (inv.trace x mem).2 (inv.named x mem) inv).1 t step
         have longer : s.found.length ≤ t.found.length := by rw [grown]; simp
         have eq : t.cost.keys = s.cost.keys + 1 := more
         rw [walk_ok next step]
-        exact walk_cost outs sizes small n (i + 1) t good (by omega) (by omega) spent'
+        exact walk_cost outs sizes small n (i + 1) t good (by omega) (by omega) (counted' t step) spent'
 
 theorem search_cost {out size : Nat}
     (outs : ∀ r, ((searched es g).filter fun e => decide (e.src = r)).length ≤ out)
     (sizes : ∀ e ∈ searched es g, nodesList e.args ≤ size) :
     (costOf (search es g start)).keys ≤ capacity (searched es g) + 1 ∧
-      Spent out size (costOf (search es g start)) := by
-  have none : Spent out size ({} : State).cost := ⟨Nat.zero_le _, Nat.zero_le _⟩
-  obtain ⟨keys, spent⟩ := expand_cost (limit := allowance (allowances (searched es g)))
-    (x := ⟨g, start, []⟩) (s := {}) outs sizes none
+      Spent out size (nodesList start) (costOf (search es g start)) := by
+  have grown := internList_grown false [] start {}
+  have counted : Counted (nodesList start) (initial start) := by
+    refine ⟨rfl, ?_, Nat.zero_le _⟩
+    show (internList false [] start {}).2.rows.length ≤ nodesList start + 0
+    have size : (internList false [] start {}).2.rows.length ≤ 0 + nodesList start := grown.size
+    omega
+  have none : Spent out size (nodesList start) (initial start).cost := by
+    refine ⟨Nat.zero_le _, Nat.zero_le _, ?_, Nat.zero_le _⟩
+    show (internList false [] start {}).2.read ≤ (nodesList start + 0) * (nodesList start + 0)
+    have read : (internList false [] start {}).2.read ≤
+        0 + nodesList start * (0 + nodesList start) := grown.read
+    rw [Nat.zero_add, Nat.zero_add] at read
+    exact read
+  obtain ⟨keys, spent, next⟩ := expand_cost (limit := allowance (allowances (searched es g)))
+    (x := startVector g start) (s := initial start) outs sizes counted none
   have keys : (costOf (expand (allowance (allowances (searched es g))) (searched es g)
-    ⟨g, start, []⟩ {})).keys = 1 := keys
+    (startVector g start) (initial start))).keys = 1 := keys
   have root : Trace (searched es g) g start [] g start := .start
-  have specs := expand_spec (limit := allowance (allowances (searched es g))) (x := ⟨g, start, []⟩)
-    (s := {}) root good_nil
-  cases first : expand (allowance (allowances (searched es g))) (searched es g) ⟨g, start, []⟩ {} with
+  have specs := expand_spec (limit := allowance (allowances (searched es g)))
+    (x := startVector g start) (s := initial start) root (start_named g start).2 good_initial
+  cases first : expand (allowance (allowances (searched es g))) (searched es g)
+      (startVector g start) (initial start) with
   | error b =>
     rw [first] at keys spent
     rw [search_error first]
@@ -783,7 +932,7 @@ theorem search_cost {out size : Nat}
     rw [first] at keys spent
     rw [search_ok first]
     exact walk_cost outs sizes (fun _ => good_length allowance_le) _ 0 t (specs.1 t first).1
-      (Nat.zero_le _) keys spent
+      (Nat.zero_le _) keys (next t first) spent
 
 /-! ## The judgment -/
 
@@ -881,13 +1030,13 @@ theorem expansionWalkBounded : ExpansionWalkBounded := by
   intro es g start out size
   dsimp only
   intro outs sizes cost h
-  obtain ⟨keys, tried, built⟩ := search_cost (start := start) outs sizes
+  obtain ⟨keys, spent⟩ := search_cost (start := start) outs sizes
   have eq : costOf (search es g start) = cost := by
     rcases h with ⟨s, hs, rfl⟩ | ⟨b, hb, rfl⟩
     · rw [hs]; rfl
     · rw [hb]; rfl
-  rw [eq] at keys tried built
-  refine ⟨?_, tried, built⟩
+  rw [eq] at keys spent
+  refine ⟨?_, spent.tried, spent.nodes, spent.rows, spent.vectors⟩
   unfold capacity at keys
   rw [Nat.mul_comm (targets (searched es g)).length] at keys
   omega

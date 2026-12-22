@@ -47,15 +47,15 @@ def two : List Argument := [over "Option" [T], over "Box" [T]]
 
 -- Two constructors at each of eight levels: 256 vectors arrive at `f8`,
 -- which 16 applications lead to. The allowance is 256.
-#guard outcome (chain 8 two) == .within 510 ⟨511, 510, 510⟩
+#guard outcome (chain 8 two) == .within 510 ⟨511, 510, 1020, 130305, 129795⟩
 -- At nine levels 512 would arrive at `f9`, whose allowance is 288. The
 -- search stops at the 289th vector there.
-#guard outcome (chain 9 two) == .beyond (level 9) 288 289 ⟨400, 799, 799⟩
+#guard outcome (chain 9 two) == .beyond (level 9) 288 289 ⟨400, 799, 1598, 319600, 318801⟩
 -- 87 more levels do not add to the search.
-#guard outcome (chain 96 two) == .beyond (level 9) 288 289 ⟨400, 799, 799⟩
+#guard outcome (chain 96 two) == .beyond (level 9) 288 289 ⟨400, 799, 1598, 319600, 318801⟩
 -- Every order of the applications gives one verdict, and a repeat of an
 -- application is the same application.
-#guard outcome (chain 9 two).reverse == .beyond (level 9) 288 289 ⟨400, 799, 799⟩
+#guard outcome (chain 9 two).reverse == .beyond (level 9) 288 289 ⟨400, 799, 1598, 319600, 318801⟩
 #guard accepts (chain 8 two).reverse && accepts (chain 8 two ++ chain 8 two)
 #guard !accepts (chain 9 two ++ chain 9 two)
 
@@ -72,10 +72,32 @@ def sourceTypes (n : Nat) : List Application :=
 
 -- One application at each level stays one vector at each target. The repeat
 -- is the same application, so each level tries one.
-#guard outcome (chain 96 [over "Option" [T], over "Option" [T]]) == .within 96 ⟨97, 96, 96⟩
--- `Pair<T, T>` doubles the text at each level. Each application builds one
--- node for it.
-#guard outcome (chain 96 [over "Pair" [T, T]]) == .within 96 ⟨97, 96, 96⟩
+#guard outcome (chain 96 [over "Option" [T], over "Option" [T]]) == .within 96 ⟨97, 96, 192, 4656, 4560⟩
+-- `Pair<T, T>` doubles the text at each level. Each application visits its
+-- three written nodes and makes one lookup.
+#guard outcome (chain 96 [over "Pair" [T, T]]) == .within 96 ⟨97, 96, 288, 4656, 4560⟩
+
+/-- `g` leads to `a0` and to `b0`, each of which starts a chain of `n`
+applications of `step`. Both chains end at `k`. -/
+def twins (n : Nat) (start step : Argument) : List Application :=
+  ["a", "b"].map (fun c => ⟨node "g", node s!"{c}0", [start]⟩) ++
+    ["a", "b"].flatMap fun c =>
+      ((List.range n).map fun i => ⟨node s!"{c}{i}", node s!"{c}{i + 1}", [step]⟩) ++
+        [⟨node s!"{c}{n}", node "k", [start]⟩]
+
+/-- A parameter of each kind, and a term that holds it twice. -/
+def doubled : List (Argument × Argument) :=
+  [(T, over "Pair" [T, T]),
+    (.fnParam 0, .function (node "twice") [.fnParam 0, .fnParam 0]),
+    (.constant (.param 0), .constant (.op "+" (.param 0) (.param 0)))]
+
+-- Each chain builds the vector at `k` apart, a term of `2^n` parameters. The
+-- second is found to repeat the first by its number, so doubling `n` about
+-- doubles the nodes visited and multiplies the comparisons by about four.
+#guard doubled.all fun (start, step) =>
+  outcome (twins 10 start step) (node "g") [start] == .within 23 ⟨24, 24, 64, 120, 276⟩ &&
+  outcome (twins 20 start step) (node "g") [start] == .within 43 ⟨44, 44, 124, 440, 946⟩ &&
+  outcome (twins 40 start step) (node "g") [start] == .within 83 ⟨84, 84, 244, 1680, 3486⟩
 
 /-- `f<T0, .., Tn>` applies itself once for each parameter, with that
 parameter replaced by `u8`. -/
@@ -95,7 +117,7 @@ def resetStart (n : Nat) : List Argument := (List.range n).map .typeParam
   | _ => false
 
 -- The vector a declaration starts from does not count as an arrival.
-#guard outcome [] == .within 0 ⟨1, 0, 0⟩
+#guard outcome [] == .within 0 ⟨1, 0, 0, 0, 0⟩
 
 /-- Applications of declarations `f0` does not reach. -/
 def elsewhere : List Application :=

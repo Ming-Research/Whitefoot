@@ -672,6 +672,7 @@ import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.GraphPaths
 import Whitefoot.ExpansionLimit
 import Whitefoot.ExpansionLimitStatements
+import Whitefoot.TypeProof.ExpansionTable
 import Whitefoot.TypeProof.ExpansionLimit
 import Whitefoot.TypeProof.GraphSites
 import Whitefoot.TypeProof.GraphEdges

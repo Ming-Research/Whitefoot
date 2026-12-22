@@ -116,8 +116,11 @@ def ExpansionRefusalWitness : Prop :=
 
 /-- On acceptance and on refusal, the search expands at most one vector more
 than the allowances admit, tries at most the largest number of applications
-one declaration writes for each, and builds at most the largest written
-argument list for each application tried. -/
+one declaration writes for each, and visits at most the largest written
+argument list for each application tried. Numbering the results compares at
+most the square of the nodes visited in table rows, the starting vector's
+included, and finding repeats at most the square of the applications tried in
+vectors. -/
 def ExpansionWalkBounded : Prop :=
   ∀ es g start (out size : Nat),
     let own := searched es g
@@ -127,7 +130,9 @@ def ExpansionWalkBounded : Prop :=
         ∃ b, search es g start = .error b ∧ b.cost = cost) →
       cost.keys ≤ 1 + factor * own.length * (targets own).length ∧
       cost.tried ≤ cost.keys * out ∧
-      cost.nodes ≤ cost.tried * size
+      cost.nodes ≤ cost.tried * size ∧
+      cost.rows ≤ (nodesList start + cost.nodes) * (nodesList start + cost.nodes) ∧
+      cost.vectors ≤ cost.tried * cost.tried
 
 /-- The declarations a declaration does not reach are never read: the
 result is the same on every graph with the same reached applications. -/

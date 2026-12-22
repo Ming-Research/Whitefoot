@@ -87,11 +87,131 @@ end Rule
 def Within (ts judged : List Template) : Prop :=
   ∀ t ∈ judged, WithinLimit (applications ts) t.1 (parameters t.2)
 
+/-! ## Shared subterms
+
+Two equal vectors can arrive along different paths, built apart. Comparing
+their terms would read a repeated child once for each occurrence, twice as
+often at each level of `Pair<T, T>`. So the search keeps one table of the
+subterms its vectors hold. A row names its children by their numbers, and two
+terms are equal exactly when their numbers are. -/
+
+/-- A term whose children are rows. An atom has no children. -/
+inductive Node where
+  | atom (a : Argument)
+  | nominal (d : DeclId) (children : List Nat)
+  | function (r : DeclRef) (children : List Nat)
+  | op (o : String) (left right : Nat)
+  deriving DecidableEq
+
+/-- `term` is what the row stands for. No lookup reads it. -/
+structure Row where
+  node : Node
+  term : Argument
+
+/-- `read` counts the rows that lookups compare, all of them for each. -/
+structure Table where
+  rows : List Row := []
+  read : Nat := 0
+
+def intern (n : Node) (a : Argument) (t : Table) : Nat × Table :=
+  match t.rows.findIdx? fun r => decide (r.node = n) with
+  | some i => (i, ⟨t.rows, t.read + t.rows.length⟩)
+  | none => (t.rows.length, ⟨t.rows ++ [⟨n, a⟩], t.read + t.rows.length⟩)
+
+/-- A vector's arguments, each with its number. -/
+abbrev Numbered := List (Argument × Nat)
+
+def numberedConstants (env : Numbered) : List (CArg × Nat) :=
+  env.filterMap fun x =>
+    match x.1 with
+    | .constant c => some (c, x.2)
+    | _ => none
+
+/-- An operation over substituted operands, folded as `CArg.subst` does. -/
+def folded (o : String) : CArg → CArg → CArg
+  | .lit x, .lit y =>
+    match CArg.foldOp o x y with
+    | some v => .lit v
+    | none => .op o (.lit x) (.lit y)
+  | a, b => .op o a b
+
+def joined (subst : Bool) (o : String) (a b : CArg) : CArg :=
+  match subst with
+  | true => folded o a b
+  | false => .op o a b
+
+/-- Number the value `c` of an operation over the numbered `x` and `y`. A
+folded value is an atom. -/
+def internOp (o : String) (x y : CArg × Nat) (c : CArg) (t : Table) : Nat × Table :=
+  match c with
+  | .op .. => intern (.op o x.2 y.2) (.constant c) t
+  | _ => intern (.atom (.constant c)) (.constant c) t
+
+/-- The value and number of `c`, with `env`'s constants for its parameters.
+Without `subst` the term stays as written, and `env` is empty. -/
+def internConst (subst : Bool) (env : Numbered) : CArg → Table → (CArg × Nat) × Table
+  | .param j, t =>
+    match (numberedConstants env)[j]? with
+    | some x => (x, t)
+    | none =>
+      let r := intern (.atom (.constant (.param j))) (.constant (.param j)) t
+      ((.param j, r.1), r.2)
+  | .op o a b, t =>
+    let x := internConst subst env a t
+    let y := internConst subst env b x.2
+    let c := joined subst o x.1.1 y.1.1
+    let r := internOp o x.1 y.1 c y.2
+    ((c, r.1), r.2)
+  | .lit n, t =>
+    let r := intern (.atom (.constant (.lit n))) (.constant (.lit n)) t
+    ((.lit n, r.1), r.2)
+  | .named n, t =>
+    let r := intern (.atom (.constant (.named n))) (.constant (.named n)) t
+    ((.named n, r.1), r.2)
+
+mutual
+/-- The number of the term `substitute` gives, or without `subst` of the
+term itself. A parameter's number is the vector's, with no lookup. -/
+def internArg (subst : Bool) (env : Numbered) : Argument → Table → (Argument × Nat) × Table
+  | .typeParam j, t =>
+    match (env.filter fun x => x.1.kind == .ty)[j]? with
+    | some x => (x, t)
+    | none => let r := intern (.atom (.typeParam j)) (.typeParam j) t; ((.typeParam j, r.1), r.2)
+  | .fnParam j, t =>
+    match (env.filter fun x => x.1.kind == .fn)[j]? with
+    | some x => (x, t)
+    | none => let r := intern (.atom (.fnParam j)) (.fnParam j) t; ((.fnParam j, r.1), r.2)
+  | .constant c, t =>
+    let r := internConst subst env c t
+    ((.constant r.1.1, r.1.2), r.2)
+  | .nominal d xs, t =>
+    let ys := internList subst env xs t
+    let a := .nominal d (ys.1.map Prod.fst)
+    let r := intern (.nominal d (ys.1.map Prod.snd)) a ys.2
+    ((a, r.1), r.2)
+  | .function f xs, t =>
+    let ys := internList subst env xs t
+    let a := .function f (ys.1.map Prod.fst)
+    let r := intern (.function f (ys.1.map Prod.snd)) a ys.2
+    ((a, r.1), r.2)
+  | .int n s, t => let r := intern (.atom (.int n s)) (.int n s) t; ((.int n s, r.1), r.2)
+  | .float n, t => let r := intern (.atom (.float n)) (.float n) t; ((.float n, r.1), r.2)
+  | .unit, t => let r := intern (.atom .unit) .unit t; ((.unit, r.1), r.2)
+
+def internList (subst : Bool) (env : Numbered) : List Argument → Table → Numbered × Table
+  | [], t => ([], t)
+  | a :: xs, t =>
+    let r := internArg subst env a t
+    let rs := internList subst env xs r.2
+    (r.1 :: rs.1, rs.2)
+end
+
 /-! ## The search
 
 One breadth-first search from each declaration. It checks the allowance at
-each new vector and stops at the first excess, so its cost has the bound the
-allowances give, on acceptance and on refusal. -/
+each new vector and stops at the first excess, so the allowances bound its
+work on acceptance and on refusal. It compares vectors by the numbers of their
+arguments. -/
 
 def holds {α : Type} [DecidableEq α] (xs : List α) (x : α) : Bool := decide (x ∈ xs)
 
@@ -116,21 +236,28 @@ def allowances (es : List Application) : List (DeclRef × Nat) :=
 
 def allowance (table : List (DeclRef × Nat)) (d : DeclRef) : Nat := (atKey table d).headD 0
 
-/-- A vector the search found, with the applications that carry it there,
-the last one first. A path shares its tail with its predecessor's. -/
+/-- A vector the search found, with the number of each argument and the
+applications that carry it there, the last one first. A path shares its tail
+with its predecessor's. -/
 structure Found where
   decl : DeclRef
   args : List Argument
+  numbers : List Nat
   path : List Application := []
 
 def Found.key (x : Found) : DeclRef × List Argument := (x.decl, x.args)
 
 /-- `keys` counts the vectors expanded, `tried` the applications
-substituted, and `nodes` the argument nodes those substitutions build. -/
+substituted, `nodes` the written argument nodes those substitutions visit,
+`rows` the table rows compared to number their results, and `vectors` the
+vectors compared to find a repeat. A row and a vector hold at most one number
+for each argument of one written list. -/
 structure Cost where
   keys : Nat := 0
   tried : Nat := 0
   nodes : Nat := 0
+  rows : Nat := 0
+  vectors : Nat := 0
   deriving Repr, DecidableEq
 
 def constNodes : CArg → Nat
@@ -138,10 +265,8 @@ def constNodes : CArg → Nat
   | _ => 1
 
 mutual
-/-- The nodes `substitute` builds: one for each written node except a type or
-function parameter, for which it returns the vector's own argument. -/
+/-- The nodes of an argument, each occurrence counted. -/
 def nodes : Argument → Nat
-  | .typeParam _ | .fnParam _ => 0
   | .constant c => constNodes c
   | .nominal _ xs | .function _ xs => nodesList xs + 1
   | _ => 1
@@ -153,6 +278,7 @@ end
 
 structure State where
   found : List Found := []
+  table : Table := {}
   cost : Cost := {}
 
 /-- The first target with more vectors than its allowance, and all of those
@@ -166,20 +292,23 @@ structure Excess where
 def vectorsAt (d : DeclRef) (found : List Found) : List Found :=
   found.filter fun y => decide (y.decl = d)
 
-def charge (c : Cost) (e : Application) : Cost :=
-  ⟨c.keys, c.tried + 1, c.nodes + nodesList e.args⟩
+/-- `t` is the table after the application, and `n` vectors were compared. -/
+def charge (c : Cost) (e : Application) (t : Table) (n : Nat) : Cost :=
+  ⟨c.keys, c.tried + 1, c.nodes + nodesList e.args, t.read, c.vectors + n⟩
 
 def attempt (limit : DeclRef → Nat) (x : Found) (e : Application) (s : State) : Except Excess State :=
   match substituteList x.args e.args with
-  | none => .ok ⟨s.found, charge s.cost e⟩
+  | none => .ok ⟨s.found, s.table, charge s.cost e s.table 0⟩
   | some ys =>
-    if s.found.any (fun y => decide (y.decl = e.dst ∧ y.args = ys)) then
-      .ok ⟨s.found, charge s.cost e⟩
-    else if (vectorsAt e.dst (s.found ++ [⟨e.dst, ys, e :: x.path⟩])).length ≤ limit e.dst then
-      .ok ⟨s.found ++ [⟨e.dst, ys, e :: x.path⟩], charge s.cost e⟩
+    let r := internList true (x.args.zip x.numbers) e.args s.table
+    let ns := r.1.map Prod.snd
+    let cost := charge s.cost e r.2 s.found.length
+    if s.found.any (fun y => decide (y.decl = e.dst ∧ y.numbers = ns)) then
+      .ok ⟨s.found, r.2, cost⟩
+    else if (vectorsAt e.dst (s.found ++ [⟨e.dst, ys, ns, e :: x.path⟩])).length ≤ limit e.dst then
+      .ok ⟨s.found ++ [⟨e.dst, ys, ns, e :: x.path⟩], r.2, cost⟩
     else
-      .error ⟨e.dst, limit e.dst, vectorsAt e.dst (s.found ++ [⟨e.dst, ys, e :: x.path⟩]),
-        charge s.cost e⟩
+      .error ⟨e.dst, limit e.dst, vectorsAt e.dst (s.found ++ [⟨e.dst, ys, ns, e :: x.path⟩]), cost⟩
 
 def attempts (limit : DeclRef → Nat) (x : Found) : List Application → State → Except Excess State
   | [], s => .ok s
@@ -191,7 +320,7 @@ def attempts (limit : DeclRef → Nat) (x : Found) : List Application → State 
 def expand (limit : DeclRef → Nat) (es : List Application) (x : Found) (s : State) :
     Except Excess State :=
   attempts limit x (es.filter fun e => decide (e.src = x.decl))
-    ⟨s.found, { s.cost with keys := s.cost.keys + 1 }⟩
+    ⟨s.found, s.table, { s.cost with keys := s.cost.keys + 1 }⟩
 
 /-- Expand the vectors in the order they were found, from the one at `i`.
 The first argument only makes the recursion structural. -/
@@ -208,10 +337,18 @@ def walk (limit : DeclRef → Nat) (es : List Application) : Nat → Nat → Sta
 /-- The most vectors the allowances admit over all targets. -/
 def capacity (es : List Application) : Nat := (targets es).length * (factor * es.length)
 
+/-- The vector the search starts from, numbered as it stands. -/
+def startVector (g : DeclRef) (start : List Argument) : Found :=
+  ⟨g, start, (internList false [] start {}).1.map Prod.snd, []⟩
+
+def initial (start : List Argument) : State :=
+  let t := (internList false [] start {}).2
+  ⟨[], t, { rows := t.read }⟩
+
 def search (es : List Application) (g : DeclRef) (start : List Argument) : Except Excess State :=
   let own := searched es g
   let limit := allowance (allowances own)
-  match expand limit own ⟨g, start, []⟩ {} with
+  match expand limit own (startVector g start) (initial start) with
   | .ok s => walk limit own (capacity own + 1) 0 s
   | .error b => .error b
 
