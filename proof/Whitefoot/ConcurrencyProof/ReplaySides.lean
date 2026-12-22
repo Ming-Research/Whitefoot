@@ -80,8 +80,7 @@ theorem Still.calm {k : EvKind} (h : Still k) : Calm k := by
     | exact absurd rfl (h.access _)
     | exact absurd rfl (h.close _)
 
-theorem still_one {k : EvKind} (h : Still k) : ∀ k' ∈ [k], Still k' := by
-  intro k' hk
+theorem still_one {k k' : EvKind} (hk : k' ∈ [k]) (h : Still k) : Still k' := by
   obtain rfl := List.mem_singleton.mp hk
   exact h
 
@@ -256,7 +255,7 @@ theorem shared (h : Adds R m n) (ok : share n s hs x p = .ok u) (still : ∀ k, 
   split at ok <;> try contradiction
   refine Adds.write (Adds.emit (h.obj _ _) ?_) ok still acc
   intro e he
-  exact still e (still_one ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩ e he)
+  exact still e (still_one he ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
 
 theorem endOne {dest : Option Place} (h : Adds Calm m n)
     (ok : endHandle n s x dest = .ok (u, ps)) : Adds Calm m u := by
@@ -414,8 +413,8 @@ theorem returnEvents {results : List Owned}
   · cases step
   split at step
   · cases step
-    exact (h.finish _).emit fun k hk =>
-      still k (still_one ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩ k hk)
+    refine Adds.emit (h.finish _) fun k hk => ?_
+    exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
   cases fs with
   | nil =>
     simp only [List.isEmpty_nil, ↓reduceIte] at step
@@ -508,8 +507,8 @@ theorem controlEvents {ctl : Control P} (calm : ctl.waits = false)
     apply Adds.set
     split
     · exact h
-    · exact h.emit fun k hk =>
-        still k (still_one ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩ k hk)
+    · refine h.emit fun k hk => ?_
+      exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
   | atomicBegin => simp [Control.waits] at calm
   | atomicEnd next => exact (notEnd next rfl).elim
   | host fn args waits dest writes next =>
@@ -518,12 +517,13 @@ theorem controlEvents {ctl : Control P} (calm : ctl.waits = false)
     all_goals first
       | contradiction
       | (cases step
-         exact ((h.counts _ _).emit fun k hk =>
-           still k (still_one ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩ k hk)).set _)
+         refine Adds.set (Adds.emit (Adds.counts h _ _) fun k hk => ?_) _
+         exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩))
       | (cases step
-         exact (Adds.write (Adds.writes ((h.counts _ _).emit fun k hk =>
-             still k (still_one ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩ k hk))
-           ‹_› still (by exact reachedPairs)) ‹_› still (by exact reachedKind dest)).set _)
+         refine Adds.set (Adds.write (Adds.writes
+           (Adds.emit (Adds.counts h _ _) fun k hk => ?_)
+           ‹_› still (by exact reachedPairs)) ‹_› still (by exact reachedKind dest)) _
+         exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩))
   | input dest next =>
     simp only [applyControl] at step
     split at step <;> try contradiction

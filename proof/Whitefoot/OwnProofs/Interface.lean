@@ -11,9 +11,9 @@ each strand agrees with the analysis's state on entry to its node
 releases its strand owes, and a frame waiting on a call with the state on
 entry to the node it resumes at, but at the places the frames above it write
 on their return (`Frame.dests`). Each waiting frame holds no prepared
-reference arguments. It covers the possible writes of the frame above it
-and protects its valid references, dead bindings and reserved destinations
-(`WaitsHeldAt`).
+reference arguments. It covers the possible writes of the frame above it,
+protects its dead bindings and reserved destinations from them, and protects
+its valid references from the structural ones (`WaitsHeldAt`).
 
 `framesAgree_of_obligations` proves the invariant from one obligation per
 kind of step a realized run takes, each a statement of its own that a block
@@ -444,7 +444,7 @@ def waitingRefs (store : Store) (a : AState Ty) (act : ActId) : List Held :=
   a.holders.filterMap fun h =>
     if h.invalid.isSome then none else store.root? (.binding act h.name)
 
-/-- A content write may hit the selected place itself. For a range, even
+/-- A structural write may hit the selected place itself. For a range, even
 an empty one, the base is a proper prefix of its path [REF-2]. -/
 def protectHeld (refs : List Held) (q : Place) : Bool :=
   refs.all fun h =>
@@ -479,18 +479,29 @@ def protectedDest (tc : TypeCells Ty) (b : Body Ty) (act : ActId)
 structure WaitingView where
   act : ActId
   writes : List Place
+  /-- The places of its structural `writes` entries (`Body.structuralRow`). -/
+  structural : List Place
   refs : List Held
   live : List String
   dests : List Place
 
+/-- What the waiting frame asks of every possible write of the frame above. -/
 def WaitingView.allows (v : WaitingView) (q : Place) : Bool :=
-  coverHeld v.act v.writes q && protectHeld v.refs q &&
-    liveHeld v.act v.live q && apartFromDest v.dests q
+  coverHeld v.act v.writes q && liveHeld v.act v.live q && apartFromDest v.dests q
+
+/-- What it asks besides of a structural one. A structural write of the frame
+above the next lies under one of the next frame's, so a frame lower in the
+stack is protected from it by the same clause. A write to a primitive asks no
+prefix question [REF-2]: it can hit storage above another variant's payload,
+whose part has the same index, and changes no tag. -/
+def WaitingView.allowsStructural (v : WaitingView) (q : Place) : Bool :=
+  coverHeld v.act v.structural q && protectHeld v.refs q
 
 /-- The caller can resume at `r` from a call to `fa`, holds no prepared
-reference arguments, and protects its bindings, references and saved results
-against each possible write of the frame above it. The edge witnesses
-resumption only. The destinations come from the actual pushed frame. -/
+reference arguments, and protects its bindings and saved results against
+each possible write of the frame above it, and its references against each
+structural one. The edge witnesses resumption only. The destinations come
+from the actual pushed frame. -/
 def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool) (store : Store)
     (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) (dests : List Place) : Bool :=
   match prog[fn]?, prog[fa]? with
@@ -508,9 +519,11 @@ def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Q
     calls && noPreparedRefs store actg &&
       (match ((analyzeBody tc (pr fn) bg).pass.ins[r]?).bind id with
        | some a =>
-         let v : WaitingView := ⟨actg, writeEntryPlaces store bg actg, waitingRefs store a actg,
+         let v : WaitingView := ⟨actg, writeEntryPlaces store bg actg,
+           writeEntryPlaces store (bg.structuralRow tc) actg, waitingRefs store a actg,
            a.live, protectedDest tc bg actg dests⟩
-         (writeEntryPlaces store ba acta).all v.allows
+         (writeEntryPlaces store ba acta).all v.allows &&
+           (writeEntryPlaces store (ba.structuralRow tc) acta).all v.allowsStructural
        | none => false)
   | _, _ => false
 
@@ -821,8 +834,10 @@ def FrameAgreesAt (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy frames m.store) b f.act holes releasing a = true
 
 /-- Frame `g` of `m` waits on the call that runs frame `above`, and what
-`above` may write is covered, preserves valid references, avoids dead
-bindings and respects the result places saved in `above.dests` (`waitsHeld`). -/
+`above` may write is covered, avoids dead bindings and respects the result
+places saved in `above.dests`; what it may write at a structural path is also
+covered by `g`'s structural entries and preserves `g`'s valid references
+(`waitsHeld`). -/
 def WaitsHeldAt (R : Realized C P Ty) (m : Machine P) (g above : Frame P) : Prop :=
   ∃ fn r fa ja, R.nodeOf g.point = some (fn, r) ∧ R.nodeOf above.point = some (fa, ja) ∧
     waitsHeld R.tc R.prog R.pr m.store fn r g.act fa above.act above.dests = true
@@ -2270,7 +2285,9 @@ def RowCoversApart : Prop :=
 /-- The comparison needed by the waiting frame at a call or update.
 The argument binding comes from the machine's call. Compare each
 substituted write against every alternative before choosing witnesses.
-A primitive store asks no prefix question [REF-2]. -/
+Only a structural write is compared: a store to a primitive asks no prefix
+question [REF-2], and the place it selects can be a proper prefix of a
+holder's selection through another variant's payload. -/
 def RowCallApart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (e : Ev Ty)
     (fn off i : Nat) (cb : Body Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
@@ -2288,9 +2305,9 @@ def RowCallApart : Prop :=
     r ∈ cb.row → r.cat = .writes → (i, r.cat, r.path.subst p) ∈ substRow cb args off →
     h ∈ a.holders → h ∈ (evStep c a e).1.holders → h.invalid = none →
     d.store.root? (.binding d.f.act h.name) = some held →
-    (((d.b.placeTy d.R.tc (r.path.subst p)).map d.R.tc.primitive).getD false = false →
-      ∀ l ∈ resolve a p, ∀ t ∈ h.targets,
-        mayProperPrefix d.R.tc c.proves (l.extend (r.path.steps.map RowStep.toStepR)) t = false) →
+    ((d.b.placeTy d.R.tc (r.path.subst p)).map d.R.tc.primitive).getD false = false →
+    (∀ l ∈ resolve a p, ∀ t ∈ h.targets,
+      mayProperPrefix d.R.tc c.proves (l.extend (r.path.steps.map RowStep.toStepR)) t = false) →
     ∀ q ∈ heldRowPlaces r.path (some v), (∀ y ∈ held.targets.getD [],
       machineRel.properPrefix q y = false) ∧ ∀ b ∈ held.base, q.covers b = false
 
@@ -2561,9 +2578,12 @@ keeps the frames that wait on calls in agreement, but at the place the
 step's control writes later. What the step writes to another activation's binding is
 under a place a `writes` entry of the running frame's row selects
 (`WritesUnderRow`), which lies, frame by frame down the stack, in a waiting
-frame's activation or under one of its own `writes` entries' places, is no
-proper prefix of a place a reference it holds valid selects, and is in no
-binding it holds dead (`waitsHeld`); and the written place is a part of the
+frame's activation or under one of its own `writes` entries' places, and is in
+no binding it holds dead (`waitsHeld`). A structural write is also under a
+structural entry of each frame's (`structuralWritesCovered`, `waitsHeld`), and
+is no proper prefix of a place a reference the waiting frame holds valid
+selects. `waitsHeld` says no such thing of a write to a primitive, which keeps
+the references because no typed place lies below the one written. And the written place is a part of the
 writer's parameter's type in every value that contains it (`refsTyped`). The
 frames are valued as at the step's machine (`Realized.valuedAt`): a frame that
 waits keeps every symbol's value across the step (`CapturesKept`). -/

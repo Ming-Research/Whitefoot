@@ -148,6 +148,10 @@ ValuesForCovered L8 open
 ValueActsCovered L8 open
 EdgeActsCovered L8 open
 
+# #895 StateProof/Edges.lean: a change of the store that keeps what a state reads keeps the
+# arrival covered, but for the roots left out
+StoreChangeKeepsCovered L8 proved storeChangeKeepsCovered
+
 # #1688 StateProof/ReadMap.lean
 ReadMapMeans L8 proved readMapMeans
 
@@ -585,8 +589,8 @@ RowEntriesApart L4 open
 # OwnProofs/RowLastBinding.lean proves RowLastBinding from RowSharingInduction
 # and RowFormedPlacesPresent (RowLastBinding.rowLastBinding_of), through
 # RowLastBinding.rowLastBinding_at, which takes the formed places' conclusion
-# at the one access (FormedPlacesPresentAt). The entry stays open while those
-# premises are.
+# at the one access (FormedPlacesPresentAt). RowSharingInduction is proved; the
+# entry stays open while RowFormedPlacesPresent is.
 RowLastBinding L4 open
 # The places a source binding records exist at its access. #1611's
 # OwnProofs/RowFormed.lean derives it from RowFormedStep, which is proved, and
@@ -660,15 +664,15 @@ RowBindingShares L4 proved RowBinding.rowBindingShares
 RowEditWalk L4 proved RowEdit.rowEditWalk
 RowEditShares L4 proved RowEditAccess.rowEditShares
 RowPopShares L4 proved RowPop.rowPopShares
-# Part 5c4e, OwnProofs/RowShares.lean: the node induction proves the first
-# three conclusions of RowSharingInduction. #1612 proves RowCallApart, the call
-# projection, and assembles RowSharingInduction.
-RowSharingInduction L4 open
+# Part 5c4e: the node induction in OwnProofs/RowShares.lean proves the first
+# three conclusions of RowSharingInduction. OwnProofs/CallSteps.lean proves
+# RowCallApart, the call projection, and assembles RowSharingInduction (#1612).
+RowSharingInduction L4 proved rowSharingInduction
 # RowEdit.boundaries projects the first conclusion of the same induction.
 RowBoundaryWitnesses L4 proved RowShares.rowBoundaryWitnesses
 RowKeepsSharing L4 proved RowShares.rowKeepsSharing
 RowCoversApart L4 proved RowShares.rowCoversApart
-RowCallApart L4 open
+RowCallApart L4 proved rowCallApart
 # Part 5c5, OwnProofs/StepShares.lean
 OwedStepShares L4 open
 GotoStepShares L4 open

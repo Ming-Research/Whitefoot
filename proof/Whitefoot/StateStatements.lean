@@ -29,12 +29,12 @@ and each takes `StateLaws` where it needs what the setting's parts give. The
 interface statements at the end (`TransfersExtend` and its seven clauses
 `EntryWellFormed`, `ActsExtend`, `ValuesForExtends`, `HeaderExtends`,
 `CallExtends`, `LocalInvariantExtends` and `JoinExtends`; `ReadMapMeans`,
-`ValuesForCovered`, `ValueActsCovered`, `EdgeActsCovered`,
-`CallWritesCovered`, `CallReadMapAgrees`, `UntouchedKeepsCovered`, and the
-five parts of a loop's header `HeaderOverlayObserved`,
-`HeaderIterationsKept`, `HeaderSummariesAgree`, `HeaderBinderCovered` and
-`HeaderInvariantsCovered`) are what
-the proof pieces of part L8 take of one another as premises
+`ValuesForCovered`, `ValueActsCovered`, `StoreChangeKeepsCovered`,
+`EdgeActsCovered`, `CallWritesCovered`, `CallReadMapAgrees`,
+`UntouchedKeepsCovered`, and the five parts of a loop's header
+`HeaderOverlayObserved`, `HeaderIterationsKept`, `HeaderSummariesAgree`,
+`HeaderBinderCovered` and `HeaderInvariantsCovered`) are what the proof
+pieces of part L8 take of one another as premises
 (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs"). `theorems.txt` lists each with its part and whether it is proved;
 `lake exe theorems` checks the list against this library.
@@ -630,10 +630,55 @@ def ValueActsCovered : Prop :=
       (∃ name s vn f ty, act = .payloadRef name s vn f ty) →
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
+/-- Two arrivals agree on what a state reads of the store, the roots of
+`except` left out: the later store holds at an ordinary root's place what
+the earlier one held there, and gives a formal referent's observations what
+the earlier one gave them, region by region as `formalAgreement` compares
+them, through the capture the contents `memo` name. An
+observation is compared with all it depends on, the tags and descriptors
+met on its path among them, so a write inside a referent keeps it where it
+is apart from those (`StateProof.readsKept_put`). -/
+def ReadsKept {σ : StateSetting} (st : State σ) (memo : List (String × Option Held)) (a a' : ArrivalAt σ)
+    (except : String → Bool) : Prop :=
+  ∀ r ∈ st.roots, except r.1 = false → ∀ p, a.place r.1 = some p →
+    match st.formal? r.1 with
+    | none => a'.store.get? p = a.store.get? p
+    | some d => ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName r.1) = some ty →
+        observedEach st d memo a.entry ty (captureContents a'.store h) =
+          observedEach st d memo a.entry ty (captureContents a.store h)
+
+/-- `CoversUnder` with the roots of `except` left out: nothing is said of
+the store at those roots' places. With none left out it is `CoversUnder`
+(`StateProof.coversExcept_none`). -/
+def CoversExcept (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (except : String → Bool) : Prop :=
+  v.took = a.took ∧ v.place = a.place ∧ v.choosesIn st ∧
+  (∀ r ∈ st.roots, except r.1 = false → ∃ p, a.place r.1 = some p ∧
+    RootAgreement st (evalAll σ v st) a.entry a.store r.1 r.2 p) ∧
+  FactsHold σ st v a.entry a.store a.history
+
+/-- A change of the store that keeps what a state reads keeps the arrival
+covered: the arrival after it has the same activation entry, join choices,
+places of the state's roots and constants, and the reads of every root but
+those of `except` give what they gave (`ReadsKept`). The valuation may give
+places to further roots, where it gives each node of the state the content
+it had. A write leaves the written root out and proves the agreement of
+that root's new version itself; an act that places a new root leaves none
+out. Proved in `StateProof/Edges.lean`. -/
+def StoreChangeKeepsCovered : Prop :=
+  ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v v' : SValuation) (except : String → Bool),
+    st.WellFormed = true → CoversUnder σ st a v →
+    v'.took = v.took → v'.place = a'.place → evalAll σ v' st = evalAll σ v st →
+    a'.entry = a.entry → a'.took = a.took → (∀ r ∈ st.roots, a'.place r.1 = a.place r.1) →
+    ConstantsKept σ.toRelSetting a.store a'.store →
+    ReadsKept st (evalAll σ v st) a a' except →
+    CoversExcept σ st a' v' except
+
 /-- The acts of an edge keep a covered arrival covered: a binding's coming
 to exist, a branch's edge, a selection's arm, a counted binder's edge, the
 entry of an atomic statement's block and a root's leaving scope, each formed
-in a well-formed state. Proved by piece 2 (#895). -/
+in a well-formed state. `StateProof.edgeActsCovered_of` proves it from
+`TransfersExtend` and `ValuesForCovered`. -/
 def EdgeActsCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v : SValuation) (act : Act σ),
     StateLaws σ → st.WellFormed = true → act.formedIn st = true → CoversUnder σ st a v →
