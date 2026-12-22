@@ -23,14 +23,16 @@ def i32 : Ty := .int 32 true
 def f64 : Ty := .float 64
 
 /-- A program's own nominal type. -/
-def prog (n : String) (ts : List Ty := []) (cs : List CArg := []) : Ty := .named (.program bundleModule n) ts cs
+def prog (n : String) (ts : List Ty := []) (cs : List CArg := [])
+    (fs : List FnTy := []) : Ty :=
+  .named (.program bundleModule n) ts cs fs
 
 /-- A prelude type written with a constant capacity. -/
 def sized (n : String) (t : Ty) (k : Nat) : Ty := Ty.prelude n [t] [.lit k]
 
 def box (t : Ty) : Ty := Ty.prelude "Box" [t]
 def cmap (v : Ty) : Ty := Ty.prelude "ConcurrentHashMap" [v]
-def readFile : Ty := .named (.host "std::fs::ReadFile") [] []
+def readFile : Ty := .named (.host "std::fs::ReadFile") [] [] []
 
 def fld (name : String) (ty : Ty) : Field := { name, ty }
 
@@ -205,7 +207,7 @@ def block8 (lengths total : Nat) : Nat := (lengths + 1) * 8 + total * 8
 #guard layoutOf (Inventory.of []) (sized "Ring" u8 3) == some (24, 8)
 -- A host opaque struct with fields takes its class's row, `fields in
 -- sequence`; a host handle takes appendix B's row, (32, 16).
-#guard layoutOf (Inventory.of []) (.named (.host "std::time::Instant") [] []) == some (8, 8)
+#guard layoutOf (Inventory.of []) (.named (.host "std::time::Instant") [] [] []) == some (8, 8)
 #guard layoutOf (Inventory.of []) readFile == some (32, 16)
 
 /-! ## TYPE-12: Drop `as state` and Release does work -/
@@ -259,9 +261,9 @@ def exchangePlaces : FnPlaces := [(.param 0, .exchangeOperand), (.unit, .result)
 #guard (judgeType9 (Inventory.of [])
     (([⟨.reference (cmap u8), .valueParam, .type⟩, ⟨.reference (cmap u8), .valueParam, .type⟩,
         ⟨.value .unit, .result, .type⟩] : List PlaceQuestion) ++
-      instQuestions exchangePlaces [cmap u8] [] .targ)).accepts
+      instQuestions exchangePlaces [cmap u8] [] [] .targ)).accepts
 -- type9-neg-generic-runtime-content-swap (reject TYPE-9): `exchange::<Slots<u64>>`.
-#guard match judgeType9 (Inventory.of []) (instQuestions exchangePlaces [Ty.prelude "Slots" [u64]] [] .targ) with
+#guard match judgeType9 (Inventory.of []) (instQuestions exchangePlaces [Ty.prelude "Slots" [u64]] [] [] .targ) with
   | .reject "TYPE-9" .semantic "targ" (.placement t .exchangeOperand [.cellContent]) (some .given) =>
     t == Ty.prelude "Slots" [u64]
   | _ => false

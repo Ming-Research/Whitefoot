@@ -401,7 +401,8 @@ private theorem root_domain (scopes : ScopeTypeSources) (passed : ModulesPass pr
   have domain : Scoped (typeParts i.args).length (constants i.args).length w := by
     rw [nt, nc]
     exact inScope
-  exact ⟨applied.subst args _, domain.subst (types_scoped i.args closed) (constants_scoped closed)⟩
+  exact ⟨applied.subst (fun t ht => args t (key_mem ht)) _ (functions_applied i.args args),
+    domain.subst (types_scoped i.args closed) (constants_scoped closed) (functions_scoped i.args closed)⟩
 
 end PartsWalk
 

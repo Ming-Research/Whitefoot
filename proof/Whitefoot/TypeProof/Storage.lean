@@ -6,7 +6,8 @@ import Whitefoot.OpLayout
 /-! # The chapter 7 cells and segmented construction
 
 LawfulCells reads the slot, range, page and segment projections and
-requires primitive types and handles to be disjoint.
+requires primitive types and handles to be disjoint and a window's slot map
+to be injective.
 The reader of the lengths is independent of the proof of bounds. The
 construction obligation also requires successful selection in the store.
 -/
@@ -38,6 +39,10 @@ def rowRange (inv : Inventory) (t : Ty) : Option RangeKind :=
   | .run => some .run
   | .noOrigin => none
 
+/-- A row that gives both `len` and `cap` is a window's [WIN-1]. -/
+def rowWindow (r : TypeRow) : Bool :=
+  r.measures.any fun c => c == .capExact || c == .capConstant
+
 /-- Project every cell constrained by LawfulCells. Only a row with the
 page subscript admits a page selection. -/
 def rowCells (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (List Nat))
@@ -45,6 +50,8 @@ def rowCells (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (
   { rest with
     primitive := rowPrimitive
     handle := rowHandle inv
+    word := Ty.u64
+    window := fun t => rowWindow (rowOf inv t)
     subscript := fun t => slotCell (rowOf inv t)
     rangeKind := rowRange inv
     pageSize := fun t => if (rowOf inv t).subscript.contains .page then page t else 0
@@ -58,22 +65,22 @@ def pageFor (inv : Inventory) (t : Ty) : Nat :=
 
 def fieldTypes (inv : Inventory) (t : Ty) : List Ty :=
   match (rowOf inv t).parts, inv.declOf t, t with
-  | .contentOwned, _, .named _ ts _ => ts.take 1
-  | .fieldsOwned, some d, .named _ ts cs
-  | .payloadFieldsOwned, some d, .named _ ts cs => d.fields.map fun f => f.ty.subst ts cs
+  | .contentOwned, _, .named _ ts _ _ => ts.take 1
+  | .fieldsOwned, some d, .named _ ts cs fs
+  | .payloadFieldsOwned, some d, .named _ ts cs fs => d.fields.map fun f => f.ty.subst ts cs fs
   | _, _, _ => []
 
 def payloadTypes (inv : Inventory) (t : Ty) : List (List Ty) :=
   match (rowOf inv t).parts, inv.declOf t, t with
-  | .fieldsOwned, some d, .named _ ts cs
-  | .payloadFieldsOwned, some d, .named _ ts cs =>
-    d.variants.map fun v => v.fields.map fun f => f.ty.subst ts cs
+  | .fieldsOwned, some d, .named _ ts cs fs
+  | .payloadFieldsOwned, some d, .named _ ts cs fs =>
+    d.variants.map fun v => v.fields.map fun f => f.ty.subst ts cs fs
   | _, _, _ => []
 
 /-- A map owns its entries. The Entries view only reaches them. -/
 def slotType (inv : Inventory) (t : Ty) : Option Ty :=
   match (rowOf inv t).parts, t with
-  | .entriesOwned, .named _ (v :: _) _ => some (Ty.option v)
+  | .entriesOwned, .named _ (v :: _) _ _ => some (Ty.option v)
   | _, _ => elementType inv t
 
 /-- A shared handle's state type: the type argument of a row whose release
@@ -82,7 +89,7 @@ ends a handle and whose parts reach a shared state, `Shared<T>` and
 statement reaches, so `Frozen<T>` has none. -/
 def stateType (inv : Inventory) (t : Ty) : Option Ty :=
   match (rowOf inv t).release, (rowOf inv t).parts, t with
-  | .handle, .stateReached, .named _ (s :: _) _ => some s
+  | .handle, .stateReached, .named _ (s :: _) _ _ => some s
   | _, _, _ => none
 
 /-- A type's Drop cell with its declaration test: drop as TYPE-12 decides it,
@@ -103,7 +110,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     variants := payloadTypes inv
     elem := slotType inv
     canHoldElements := fun t => !hasZeroElementCapacity inv t
-    window := fun t => (rowOf inv t).measures.any fun c => c == .capExact || c == .capConstant
+    window := fun t => rowWindow (rowOf inv t)
     handle := rowHandle inv
     state := stateType inv
     primitive := rowPrimitive
