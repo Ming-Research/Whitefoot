@@ -170,6 +170,53 @@ fn writes_through_loop_cursors_are_apart_by_their_prefixes() {
     }
 }
 
+/// The verdict of the pair `name` has whose second statement spells `second`
+/// and whose first is a loop.
+fn after_loop(functions: &[FunctionRecord], name: &str, second: &str) -> String {
+    let (record, permissions) = function(functions, name);
+    let pair = permissions
+        .pairs
+        .iter()
+        .find(|pair| record.spell(&pair.first).starts_with("for (") && record.spell(&pair.second).contains(second))
+        .unwrap_or_else(|| panic!("the loop and the statement after it are a pair: {}", report(functions, name)));
+    kind(&pair.verdict)
+}
+
+/// [PAR-1, REF-1, OWN-7] a statement after a loop reads the last iteration's
+/// target, and the loop's accesses are every iteration's: the box an
+/// iteration places in `next` holds the node the cursor names afterwards, so
+/// the two fields below the cursor's unknown steps separate nothing. Below
+/// another field of the root the statement stays apart.
+#[test]
+fn a_loop_and_a_write_through_the_cursor_it_moved_are_not_apart() {
+    let functions = concrete(
+        "struct Node {\n  value: u64;\n  next: Option<Box<Node>>;\n}\n\nstruct Pair {\n  left: Node;\n  right: Node;\n}\n\nfn fresh() -> result: Option<Box<Node>> pure {\n  let end = None<Box<Node>>();\n  let node = Node(value: 0_u64, next: move end);\n  let boxed = box_new::<Node>(value: move node);\n  return Some<Box<Node>>(value: move boxed);\n}\n\nfn descend(root: &Pair) -> result: unit writes(root) {\n  let q = &root^.left;\n  for (i in 0_u64..2_u64) {\n    set q^.next = fresh();\n    match q^.next {\n      Some(value: child) => {\n        set q = &child^.inner;\n      }\n      None() => {\n        break;\n      }\n    }\n  }\n  set q^.value = 1_u64;\n  return unit;\n}\n\nfn beside(root: &Pair) -> result: unit writes(root) {\n  let q = &root^.left;\n  for (i in 0_u64..2_u64) {\n    set q^.next = fresh();\n    match q^.next {\n      Some(value: child) => {\n        set q = &child^.inner;\n      }\n      None() => {\n        break;\n      }\n    }\n  }\n  set root^.right.value = 1_u64;\n  return unit;\n}\n",
+    );
+    for (name, second, expected) in [
+        ("descend", "set q^.value", "Open"),
+        ("beside", "set root^.right.value", "granted"),
+    ] {
+        assert_eq!(after_loop(&functions, name, second), expected, "{}", report(&functions, name));
+    }
+}
+
+/// [PAR-1, REF-1, OWN-7] a statement after a loop names the last iteration's
+/// range or element: the element at 1 of the range an earlier iteration held
+/// is the element at 0 of the last one. Two fields of the elements are apart
+/// at every subscript.
+#[test]
+fn a_loop_and_a_write_at_the_subscript_it_moved_are_not_apart() {
+    let functions = concrete(
+        "struct Row {\n  first: u64;\n  second: u64;\n}\n\nfn slide(items: &[u64]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let r = &items^[0_u64..4_u64];\n    for (i in 0_u64..2_u64) {\n      if 1_u64 < r^.len {\n        set r^[1_u64] = 7_u64;\n      }\n      set r = &items^[i..4_u64];\n    }\n    if 0_u64 < r^.len {\n      set r^[0_u64] = 1_u64;\n    }\n  }\n  return unit;\n}\n\nfn fields(items: &[Row]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let q = &items^[0_u64];\n    for (i in 0_u64..2_u64) {\n      set q^.first = 7_u64;\n      set q = &items^[i];\n    }\n    set q^.second = 1_u64;\n  }\n  return unit;\n}\n",
+    );
+    for (name, second, expected) in [
+        ("slide", "if 0_u64 < r^.len", "Open"),
+        ("fields", "set q^.second", "granted"),
+    ] {
+        assert_eq!(after_loop(&functions, name, second), expected, "{}", report(&functions, name));
+    }
+}
+
 /// [PAR-1] a write through a reference a join gives two places accesses both,
 /// so it is apart only from a statement that meets neither.
 #[test]
