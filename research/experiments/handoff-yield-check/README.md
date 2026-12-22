@@ -25,7 +25,8 @@ Pieces and what each reports:
   `c_reference.c` (the same work with a plain counter and with a spin lock),
   six runs each, in the published details.
 - `firn-counts`: the scheduler's yield requests and reassignments of the pinned
-  Firn server over one `SET` run at pipeline depth 16.
+  Firn server over one `SET` run at pipeline depth 16. A runtime whose report
+  has no `yield_requests` counter reads 0 yield requests.
 
 `latency.py` runs one piece of the first four groups in one side; the script
 runs `firn-counts` itself.
