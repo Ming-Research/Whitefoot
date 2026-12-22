@@ -4,7 +4,8 @@
 //! ([`crate::semantic::check::repairs`]).
 
 use super::super::derive::instances::Ceiling;
-use super::super::derive::{Judgment, Outcome as Derived};
+use super::super::derive::Outcome as Derived;
+use super::super::sources::derivation::Judged;
 use super::super::relation::{Refusal, Relation};
 use super::Target;
 use crate::NodePath;
@@ -32,8 +33,8 @@ impl Rejection {
         }
     }
 
-    /// The rejection as the payload lines and repair a writer reads.
-    pub(crate) fn render(&self) -> String {
+    /// The rejection as the payload lines a writer reads, without its repair.
+    pub(crate) fn payload(&self) -> String {
         let mut lines = vec![format!("[{}]", self.rule())];
         match self {
             Self::Prf1(payload) => {
@@ -72,6 +73,13 @@ impl Rejection {
                 }
             }
         }
+        lines.join("\n")
+    }
+
+    /// The payload lines, then a line for each alternative of the repair.
+    #[cfg(test)]
+    pub(crate) fn render(&self) -> String {
+        let mut lines = vec![self.payload()];
         for alternative in self.repair() {
             lines.push(format!("repair: {}", alternative.words()));
         }
@@ -214,7 +222,7 @@ impl Rel6 {
     /// certificate's steps do not derive [REL-6]. The first atom not derived
     /// is the first part of the judgment's residual, as the target's parts
     /// are written; the whole target where the residual is the goal.
-    pub(crate) fn of(target: &Target, place: &str, judgment: &Judgment) -> Self {
+    pub(crate) fn of(target: &Target, place: &str, judgment: &Judged) -> Self {
         let disposition = match &judgment.outcome {
             Derived::Refuted => Disposition::Refuted,
             Derived::OverCeiling(ceiling) => Disposition::OverCeiling(*ceiling),

@@ -1144,7 +1144,7 @@ macro_rules! variant_names {
 variant_names! {
     CallRequirementDisposition { Refuted, Unproved }
     ContractShapeIssue { MissingClause }
-    DerivedDisposition { Refuted, Unproved, OverAtoms, OverInstances }
+    DerivedDisposition { Refuted, Unproved, OverAtoms, OverInstances, Redundant }
     DeclarationClass {
         Function, FunctionParameter, NamedConst, ConstGeneric, Value, GenericType, NominalType,
         StructConstructor, EnumVariant, BuiltinBound, Interface, Binding, Label, Invariant,

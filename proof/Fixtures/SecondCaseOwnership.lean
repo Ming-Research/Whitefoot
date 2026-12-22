@@ -1,3 +1,5 @@
+import Whitefoot.SecondCaseOwnership
+import Whitefoot.SecondCaseProof.Acceptance
 import Fixtures.BoundContextSchedules
 import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseRealizes
@@ -59,7 +61,7 @@ theorem ownership (holes : NoHoleObserved)
   simp only [node, Bool.and_eq_true] at record
   exact secondCaseOwnership Lowered Pt secondCaseLowered env some valuation secondCaseAccepted
     holes live refs provesHoldsOfCover (realizes env) (covered env) (sound env) (agrees env)
-    m s st f f.point.1 f.point.2 run.1 record.1.1.2 (clean reach) run rfl
+    m s st f f.point.1 f.point.2 run.1 record.1.1.1.2 (clean reach) run rfl
 
 end SecondCaseRuns.LoweredWalk
 

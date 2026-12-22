@@ -5,7 +5,7 @@
 //! `draft-only-obligations-come-from-one-table`).
 
 use super::operations::{conversion_domain, float_constant_converts, integer_domain, relation, sum};
-use super::{Context, Goal, Unsupported, Walk};
+use super::{Context, Goal, Unsupported, Walk, payloads};
 use crate::NodePath;
 use crate::diagnostic_repairs::described;
 use crate::ir::{
@@ -442,7 +442,7 @@ fn claim_step(
 }
 
 /// The value of the measure `measure` of the place's first `keep` steps at
-/// `point`.
+/// `point`: a run reference's own where those steps are its referent.
 fn prefix_measure(
     state: &mut State<'_>,
     point: Point,
@@ -450,6 +450,9 @@ fn prefix_measure(
     keep: usize,
     measure: CheckedMeasure,
 ) -> Result<Option<crate::semantic::kernel::state::values::ValueId>, StateFailure> {
+    if let Some(value) = state.referent_measure(point, place, keep, measure)? {
+        return Ok(Some(value));
+    }
     let Some((root, mut path)) = state.place_path(point, place, keep)? else {
         return Ok(None);
     };
@@ -487,9 +490,16 @@ fn bounds_goal(
     let site = match subscripted_read(walk, state, point, index, &site) {
         Some((read, base)) => {
             if measure == CheckedMeasure::Length {
-                walk.spelled
-                    .entry((length, point))
-                    .or_insert_with(|| format!("{base}.{}", measure.spelling()));
+                let text = format!("{base}.{}", measure.spelling());
+                // A requirement writes the same text where the entry names
+                // the same length by it.
+                if let Some(entry) = payloads::entry_point(state)
+                    && prefix_measure(state, entry, place, position, measure)? == Some(length)
+                    && payloads::place_named(walk, state, entry, place, position, 0)?
+                {
+                    walk.spelled.entry((length, entry)).or_insert_with(|| text.clone());
+                }
+                walk.spelled.entry((length, point)).or_insert(text);
             }
             read
         }

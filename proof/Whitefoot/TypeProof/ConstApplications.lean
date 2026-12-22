@@ -1,9 +1,10 @@
 import Whitefoot.TypeProof.EntryConsts
 
-/-! # Declaration facts for symbolic const applications (L3, piece 14.4.2)
+/-! # Declaration facts for const applications (L3, piece 14.4.2)
 
-Every part sees the same source program and both ways to locate a slot.
-Only the last part reads the parameter that receives it. -/
+Every part sees the same source program and both ways to locate a slot,
+for a symbolic argument and a closed one alike. Only the last part reads
+the parameter that receives it. -/
 
 namespace Kernel
 namespace L3
@@ -16,7 +17,6 @@ def AtConstApplications
       let sc := NameScope.of pr l3 p m f d
       ∀ (slot : ConstSlot) a,
         elabConst slot.source slot.point slot.sites.argument slot.value = .ok a →
-        a.closed = false →
         (slot ∈ sc.d.constSlots sc ∨ ∃ ty, WrittenConst sc slot ty) →
         ∀ pt s dom q items, ConstApplication sc slot.root slot.head pt s dom q items →
           P sc slot pt s dom q items
@@ -26,6 +26,18 @@ def ConstPosition (slot : ConstSlot) (xs : List Argument) : Prop :=
 
 end L3
 open L3
+
+/-- A parameter or other non-nominal head can close by Expands.atom
+without a derivation for its written children. Recover the child list
+at the original occurrence. The typePart witness excludes Run itself. -/
+def ParameterHeadExpansions : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      let sc := NameScope.of pr l3 p m f d
+      ∀ root head pt s q items, L3.ConstApplication sc root head pt s .typeName q items →
+        (∃ t a, elabTy sc pt s (.name q items.length :: items.flatten) = .ok t ∧
+          (∀ id ts cs, t ≠ .named id ts cs) ∧ L3.typePart a = some t) →
+        ∃ xs, L3.Expands sc pt s items xs
 
 /-- Expand the complete actual list at the selected head. -/
 def ConstApplicationExpansions : Prop :=
@@ -49,13 +61,13 @@ def ConstApplicationReceivers : Prop :=
 theorem constApplicationSources_of_parts (expansions : ConstApplicationExpansions)
     (positions : ConstApplicationPositions) (receivers : ConstApplicationReceivers) :
     ConstApplicationSources := by
-  intro pr l3 sel p u pass m hm f d hd slot a hel opened origin pt s dom q items app
+  intro pr l3 sel p u pass m hm f d hd slot a hel origin pt s dom q items app
   obtain ⟨xs, ex⟩ :=
-    expansions pr l3 sel p u pass m hm f d hd slot a hel opened origin pt s dom q items app
+    expansions pr l3 sel p u pass m hm f d hd slot a hel origin pt s dom q items app
   obtain ⟨inputs, pos⟩ :=
-    positions pr l3 sel p u pass m hm f d hd slot a hel opened origin pt s dom q items app xs ex
+    positions pr l3 sel p u pass m hm f d hd slot a hel origin pt s dom q items app xs ex
   obtain ⟨agrees, recv⟩ :=
-    receivers pr l3 sel p u pass m hm f d hd slot a hel opened origin pt s dom q items app xs ex pos
+    receivers pr l3 sel p u pass m hm f d hd slot a hel origin pt s dom q items app xs ex pos
   exact ⟨agrees, inputs, ⟨xs, ex⟩, recv⟩
 
 example (expansions : ConstApplicationExpansions) (positions : ConstApplicationPositions)

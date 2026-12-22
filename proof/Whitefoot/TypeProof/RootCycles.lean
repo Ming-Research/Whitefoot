@@ -283,19 +283,9 @@ theorem simple_chain {start : Ty} {y : Ty} {ys : List Ty} (chain : Chain inv t y
         · exact hu e.symm
         · exact fresh hs
 
-mutual
-theorem ty_beq_self : (t : Ty) → t.beq t = true
-  | .int b s => by simp [Ty.beq]
-  | .float b => by simp [Ty.beq]
-  | .unit => rfl
-  | .named d ts cs => by simp [Ty.beq, ty_beqList_self ts]
-  | .param k => by simp [Ty.beq]
-  | .run p e => by simp [Ty.beq, ty_beq_self e]
+theorem ty_beq_self : (t : Ty) → t.beq t = true := same_type
 
-theorem ty_beqList_self : (ts : List Ty) → Ty.beqList ts ts = true
-  | [] => rfl
-  | t :: ts => by simp [Ty.beqList, ty_beq_self t, ty_beqList_self ts]
-end
+theorem ty_beqList_self : (ts : List Ty) → Ty.beqList ts ts = true := same_types
 
 theorem ty_beq_refl (t : Ty) : (t == t) = true := ty_beq_self t
 
@@ -487,25 +477,8 @@ nominals. -/
 theorem nominal_of_find {m : Modules.ModId} {name : String} {d : Decl}
     (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d) :
     ∃ file dv, (m, file, dv) ∈ p.nominals ∧ dv.name = name := by
-  have mem := find_mem found
-  rw [Inventory.ofProgram] at mem
-  rcases List.mem_append.mp mem with fixed | own
-  · have table : (Prelude.decls ++ Host.decls).all
-        (fun x => match x.1 with | .program .. => false | _ => true) = true := by rfl
-    have bad : false = true := List.all_eq_true.mp table _ fixed
-    contradiction
-  · obtain ⟨⟨n, file, decl⟩, hd, eq⟩ := List.mem_filterMap.mp own
-    have ref : DeclId.ofRef (.decl n decl.name) = .program n decl.name ∨
-        ∃ s, DeclId.ofRef (.decl n decl.name) = .host s := by
-      simp only [DeclId.ofRef]
-      split
-      · right
-        exact ⟨_, rfl⟩
-      · left
-        rfl
-    dsimp only at eq
-    rcases ref with h | ⟨_, h⟩ <;> rw [h] at eq <;> cases eq
-    exact ⟨file, decl, hd, rfl⟩
+  obtain ⟨_, file, dv, hd, same, _⟩ := program_entry found
+  exact ⟨file, dv, hd, same⟩
 
 /-- A cycle below a program nominal's instance either lies inside one of
 its actual arguments or repeats a type below its open instance. -/
@@ -585,9 +558,9 @@ theorem open_of_recurs (decls : Declarations (Inventory.ofProgram pr l3 p))
 /-- The checks of TYPE-2's walk report each cycle as a semantic rejection
 of the module. -/
 theorem cycle_staged {m : Modules.ModId} {r : Modules.Rejection}
-    (h : r ∈ layoutCycleFaults (Inventory.ofProgram pr l3 p) m ((moduleDecls p m).map Prod.snd)) :
+    (h : r ∈ layoutCycleFaults pr l3 p (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal m) :
     (Modules.Stage.semantic, r) ∈ moduleStaged pr l3 p m := by
-  unfold moduleStaged
+  unfold moduleStaged ModuleChecks.staged moduleChecks
   dsimp only
   exact List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_right _ (List.mem_map.mpr ⟨r, h, rfl⟩)))
@@ -614,15 +587,15 @@ theorem rootCycleTransfer_of (below : LayoutCyclesBelow) (verdicts : ModuleVerdi
       t concrete.1 (RootCycles.recurs_of_cyclicBelow cyclic)
   · intro pr l3 sel p u pass cycle
     obtain ⟨m, file, d, decl, hn, hfind, cyc⟩ := cycle
-    obtain ⟨formed, fn6, -⟩ := verdicts pr l3 sel p u pass
+    obtain ⟨-, fn6, regular, -⟩ := verdicts pr l3 sel p u pass
     obtain ⟨unit, hunit⟩ := typedUnitOk pass.raw.bound
     have reports := moduleReportSources pr l3 sel p u pass
     have kinds : ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] :=
       fun m hm => (reports m hm).2.inventory
-    obtain ⟨found, -⟩ := below pr l3 p unit hunit fn6 formed.declarations kinds
-    obtain ⟨owner, howner, r, hr, -⟩ := found m file d hn decl hfind cyc
-    have staged := RootCycles.cycle_staged (pr := pr) (l3 := l3) (p := p) (m := owner) hr
-    rw [(reports owner howner).2.staged] at staged
+    obtain ⟨r, hr, -⟩ := layoutReportOfRegular below pr l3 p unit hunit fn6 regular kinds m file d hn decl hfind cyc
+    have hm : m ∈ p.unitModules := (PartTypes.nominal_source.mp hn).1
+    have staged := RootCycles.cycle_staged hr
+    rw [(reports m hm).2.staged] at staged
     cases staged
 
 end Kernel

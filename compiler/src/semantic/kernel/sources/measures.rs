@@ -1,9 +1,9 @@
-//! Measure reads [MSR-1], range formations [REF-4] and named-constant reads
-//! [CONST-2]: a measure read is the constant its cell fixes and a window's
-//! length is at most its capacity; a formed range's length is its upper
-//! endpoint less its lower, once both its formation records are proved; a
-//! read of a named integer constant lies between the least and greatest
-//! integer the constant holds at the read's path.
+//! Measure reads [MSR-1], reference formations [REF-4] and named-constant
+//! reads [CONST-2]: a measure read is the constant its cell fixes; a formed
+//! range's length is its upper endpoint less its lower, once both its
+//! formation records are proved, and an entries view's is its key set's; a
+//! read of a named constant lies between the least and greatest integer the
+//! constant holds at the read's path.
 
 use super::Walk;
 use super::super::derive::Outcome;
@@ -14,9 +14,9 @@ use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::facts::Fact;
-use crate::semantic::kernel::state::values::{Step, ValueId};
-use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure};
-use crate::semantic::model::{CheckedConstant, CheckedMeasure, CheckedType, CheckedValue, MeasureCell};
+use crate::semantic::kernel::state::values::ValueId;
+use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure_const};
+use crate::semantic::model::{CheckedConst, CheckedConstant, CheckedMeasure, CheckedType, CheckedValue};
 
 fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Option<Fact> {
     relation(&sum(left, 0), written, &sum(right, constant)).map(Fact::Relation)
@@ -55,7 +55,8 @@ pub(crate) fn read(
 
 /// [CONST-2] a read of a named constant at `steps` lies between the least
 /// and greatest integer the constant holds there: each subscript selects
-/// any element.
+/// any element, and each field step the field it names, a field named as a
+/// measure word included [TYPE-5].
 fn constant_facts(constant: &CheckedConstant, steps: &[IrStep], value: ValueId) -> Vec<Fact> {
     let mut held = vec![&constant.value];
     for step in steps {
@@ -65,6 +66,13 @@ fn constant_facts(constant: &CheckedConstant, steps: &[IrStep], value: ValueId) 
                 .flat_map(|value| match value {
                     CheckedValue::Array { elements, .. } => elements.iter().collect(),
                     _ => Vec::new(),
+                })
+                .collect(),
+            IrStep::Field(ordinal) => held
+                .into_iter()
+                .filter_map(|value| match value {
+                    CheckedValue::Struct { fields, .. } => fields.get(*ordinal as usize),
+                    _ => None,
                 })
                 .collect(),
             _ => return Vec::new(),
@@ -96,7 +104,8 @@ fn constant_facts(constant: &CheckedConstant, steps: &[IrStep], value: ValueId) 
 }
 
 /// [MSR-1] a measure read of the place's first `keep` steps: the constant
-/// its cell fixes, and a window's length at most its capacity.
+/// its cell fixes. A window's length at most its capacity holds of every
+/// read of a length, and the derivation gives it where it reads one.
 fn measure_facts(
     state: &mut State<'_>,
     point: Point,
@@ -111,63 +120,69 @@ fn measure_facts(
     let Some(ty) = state.path_type(root, &path)? else {
         return Ok(Vec::new());
     };
-    let Some(measured) = ty.measured() else {
-        return Ok(Vec::new());
-    };
-    let mut facts = Vec::new();
-    if let Some(constant) = fixed_measure(ty, measure) {
-        facts.extend(holds(&[(value, 1)], Written::Equal, &[], i128::from(constant)));
-    }
-    if measure == CheckedMeasure::Length
-        && matches!(ty, CheckedType::Window { .. })
-        && CheckedMeasure::Capacity.cell(measured) != MeasureCell::Absent
-    {
-        let mut capacity = path;
-        capacity.push(Step::Measure(CheckedMeasure::Capacity));
-        if let Some(capacity) = state.value_at(point, root, &capacity)? {
-            facts.extend(holds(&[(value, 1)], Written::LessEqual, &[(capacity, 1)], 0));
+    let fact = match fixed_measure_const(ty, measure) {
+        Some(CheckedConst::Value(constant)) => holds(&[(value, 1)], Written::Equal, &[], i128::from(constant)),
+        // At the symbolic instance the argument may name const generics.
+        Some(argument) => {
+            let fixed = state.const_argument(argument)?;
+            holds(&[(value, 1)], Written::Equal, &[(fixed, 1)], 0)
         }
-    }
-    Ok(facts)
+        None => None,
+    };
+    Ok(fact.into_iter().collect())
 }
 
-/// [REF-4] a range formed at `point` has length `hi - lo`, once both its
-/// formation records are proved.
+/// The length of a reference formed at `point` into `result`, a value of the
+/// reference [REF-4]: a range's is `hi - lo`, once both its formation
+/// records are proved; an entries view's over a key set is the set's
+/// [SHARE-2].
 pub(crate) fn borrow(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     point: Point,
+    result: IrValueId,
     place: IrPlaceId,
 ) -> Result<(), StateFailure> {
     let form = state.form();
     let Some(ir_place) = form.analysis.places.get(place.index()) else {
         return Ok(());
     };
-    let Some(IrStep::Range { start, end }) = ir_place.steps.last() else {
-        return Ok(());
-    };
-    let proved = [0, 1].iter().all(|conjunct| {
-        let outcomes = walk.guarded(point, RecordKind::RangeFormation(*conjunct));
-        !outcomes.is_empty() && outcomes.iter().all(|outcome| *outcome == Outcome::Proved)
-    });
-    if !proved {
-        return Ok(());
-    }
     let after = Point {
         block: point.block,
         index: point.index + 1,
     };
-    let Some((root, mut path)) = state.place_path(after, place, ir_place.steps.len())? else {
-        return Ok(());
+    let facts = match ir_place.steps.last() {
+        Some(IrStep::Range { start, end }) => {
+            let proved = [0, 1].iter().all(|conjunct| {
+                let outcomes = walk.guarded(point, RecordKind::RangeFormation(*conjunct));
+                !outcomes.is_empty() && outcomes.iter().all(|outcome| *outcome == Outcome::Proved)
+            });
+            if !proved {
+                return Ok(());
+            }
+            let Some(length) = state.reference_measure(result, CheckedMeasure::Length)? else {
+                return Ok(());
+            };
+            let (start, end) = (state.class(*start)?, state.class(*end)?);
+            holds(&[(length, 1)], Written::Equal, &[(end, 1), (start, -1)], 0)
+                .into_iter()
+                .collect()
+        }
+        Some(IrStep::Index { offset, .. })
+            if form.values.get(offset.index()).cloned().and_then(|ty| state.checked(ty)) == Some(CheckedType::KeySet) =>
+        {
+            let Some(length) = state.reference_measure(result, CheckedMeasure::Length)? else {
+                return Ok(());
+            };
+            let Some(keys) = state.key_set_length(point, *offset)? else {
+                return Ok(());
+            };
+            holds(&[(length, 1)], Written::Equal, &[(keys, 1)], 0)
+                .into_iter()
+                .collect()
+        }
+        _ => return Ok(()),
     };
-    path.push(Step::Measure(CheckedMeasure::Length));
-    let Some(length) = state.value_at(after, root, &path)? else {
-        return Ok(());
-    };
-    let (start, end) = (state.class(*start)?, state.class(*end)?);
-    let facts = holds(&[(length, 1)], Written::Equal, &[(end, 1), (start, -1)], 0)
-        .into_iter()
-        .collect();
     Walk::publish(state, after, facts);
     Ok(())
 }

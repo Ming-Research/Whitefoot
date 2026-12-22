@@ -594,26 +594,58 @@ theorem reaches_keeps_constants [Code C P] {c : C} {env : Env} {m : Machine P}
   exact key hr (ConstsSame.refl _) (pendingApart_start c)
 
 open ConstantsKept in
+/-- A store with every named constant of one that holds the program's holds
+them. -/
+theorem constantsHeld_same {Ty : Type} {tc : TypeCells Ty} {prog : OwnProgram Ty} {s t : Store}
+    (same : ConstsSame s t) (h : constantsHeld tc prog s = true) : constantsHeld tc prog t = true := by
+  unfold constantsHeld at h ⊢
+  simp only [List.all_eq_true] at h ⊢
+  intro b hb ct hct
+  obtain ⟨cn, ty⟩ := ct
+  have hc : (match s.get? ⟨.constant cn, []⟩ with
+      | some (.owned v) => fitsTy tc ty v
+      | _ => false) = true := h b hb (cn, ty) hct
+  have e : t.get? ⟨.constant cn, []⟩ = s.get? ⟨.constant cn, []⟩ := same cn
+  show (match t.get? ⟨.constant cn, []⟩ with
+      | some (.owned v) => fitsTy tc ty v
+      | _ => false) = true
+  rw [e]
+  exact hc
+
+/-- In a store that holds the program's named constants, a constant has the
+shape of its declared type. -/
+theorem constantsHeld_fit {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
+    {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {s u : Store} {c : String} {t : Ty}
+    (held : constantsHeld tc prog s = true) (type : stackRootTy prog nodeOf frames u (.constant c) = some t) :
+    holdsFitExcept tc s t ⟨.constant c, []⟩ [] = true := by
+  simp only [stackRootTy] at type
+  obtain ⟨b, hb, hfind⟩ := List.exists_of_findSome?_eq_some type
+  obtain ⟨ct, hct, eq⟩ := Option.map_eq_some_iff.mp hfind
+  have mem := List.mem_of_find?_eq_some hct
+  have name : ct.1 = c := by simpa using List.find?_some hct
+  unfold constantsHeld at held
+  have each := List.all_eq_true.mp (List.all_eq_true.mp held b hb) ct mem
+  obtain ⟨cn, ty⟩ := ct
+  simp only at name eq each
+  subst name
+  subst eq
+  cases hg : s.get? ⟨.constant cn, []⟩ with
+  | none => simp [hg] at each
+  | some v =>
+    cases v with
+    | owned v =>
+      simp only [hg] at each
+      simpa [holdsFitExcept, exemptUnder, hg, fitsTyExcept, fitsTy] using each
+    | ref _ => simp [hg] at each
+    | range _ _ => simp [hg] at each
+
+open ConstantsKept in
 /-- The store an execution starts with holds the program's named constants
 (`constantsHeld`), so every store the execution reaches does: no step changes
 what a constant's root holds (`reaches_keeps_constants`). -/
 theorem constantsHeld_reached {Ty : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {prog : Program Ty} {m : Machine P} (h : constantsHeld tc prog (Machine.start c : Machine P).store = true)
-    (hr : Reaches c env (Machine.start c) m) : constantsHeld tc prog m.store = true := by
-  have same := (reaches_keeps_constants hr).1
-  unfold constantsHeld at h ⊢
-  simp only [List.all_eq_true] at h ⊢
-  intro b hb ct hct
-  obtain ⟨cn, t⟩ := ct
-  have hc : (match (Machine.start c : Machine P).store.get? ⟨.constant cn, []⟩ with
-      | some (.owned v) => fitsTy tc t v
-      | _ => false) = true := h b hb (cn, t) hct
-  have e : m.store.get? ⟨.constant cn, []⟩ = (Machine.start c : Machine P).store.get? ⟨.constant cn, []⟩ :=
-    same cn
-  show (match m.store.get? ⟨.constant cn, []⟩ with
-      | some (.owned v) => fitsTy tc t v
-      | _ => false) = true
-  rw [e]
-  exact hc
+    {prog : OwnProgram Ty} {m : Machine P} (h : constantsHeld tc prog (Machine.start c : Machine P).store = true)
+    (hr : Reaches c env (Machine.start c) m) : constantsHeld tc prog m.store = true :=
+  constantsHeld_same (reaches_keeps_constants hr).1 h
 
 end Kernel

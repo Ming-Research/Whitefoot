@@ -56,9 +56,9 @@ inductive StepTag where
 /-- A captured value: an index offset, a range endpoint or a page index, fixed
 at the formation that captured it [REF-1]. `at n` is the value the source's
 occurrence `n` captured. `header` is the opaque identity a loop header gives a
-captured value of a reference variable its body may rebind, distinguished by
-the loop's head, the variable, the path of the step that holds the value (its
-root and the kinds of the steps down to that step) and the endpoint [REF-1]. -/
+captured value of a reference variable its body may rebind, one for each loop
+head, variable, root, endpoint and sequence of step kinds from the root down to
+the step that holds the value [REF-1]. -/
 inductive Sym where
   | at (n : Nat)
   | header (loop : Nat) (holder : String) (root : SRoot) (path : List StepTag) (endpoint : Nat)
@@ -1091,8 +1091,11 @@ or nothing: a primitive holds a scalar, a type that names an object a handle,
 a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose
 initialized slots fit its element type, an enum the payload fields of the
 variant its discriminant selects, and a struct its fields, each part present
-and fitting its type. The fuel is the value's size, which every step down
-consumes. -/
+and fitting its type. Within a storage only a slot's path, or a path under
+a slot, exempts: a path at the slots component or at a descriptor word
+exempts nothing, neither being a typed position (`typeAtPath`), while a
+place's fit (`exemptUnder`) exempts every place under a hole. The fuel is
+the value's size, which every step down consumes. -/
 def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
   | 0, _, _, _ => false
   | n + 1, t, v, ps =>

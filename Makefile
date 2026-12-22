@@ -178,14 +178,23 @@ DESIGN_BASE_SH = base='$(DESIGN_REVIEW_BASE)'; \
 # reads only the older form (`design/language.md`, `design/compiler.md` and
 # their directories), and no file of it is left: given those trees it would
 # fail on their missing root nodes, and with --require-approval it would ask
-# the frozen `design/log.md` for an entry naming every removed node. So
+# an old-form change log for an entry naming every removed node. So
 # design-lint runs only the skill's own tests, and design-ready only the
-# specification log's readiness, against DESIGN_BASE_SH's base; both pass with
-# no older node file left.
+# specification log's readiness, against DESIGN_BASE_SH's base, and that no
+# design change log is made again; both pass with no older node file left.
+# The old tree's change log is frozen in `archive/design-log.md`: a change to
+# the design tree is recorded by its decisions and by git history, and no
+# build or check reads `archive/`.
 design-lint:
 	@$(PY) -m unittest discover -s design/skill -p 'test_lint.py'
 
-design-ready:
+design-log-archived:
+	@if [ -e design/log.md ]; then \
+		echo "design/log.md is archived (archive/design-log.md); record a design tree change in design/decisions and git history, and drop this file" >&2; \
+		exit 1; \
+	fi
+
+design-ready: design-log-archived
 	@$(DESIGN_BASE_SH); \
 	sh .github/check-spec-archives.sh --require-approval "$$base"
 
@@ -215,8 +224,11 @@ _repository-files:
 	@$(PY) .github/recompute-time-budgets.py --self-test
 	@perl .github/shard-tests.pl --self-test
 	@sh .github/test-gate-matrix.sh
-	@sh .github/merge-base.sh --self-test
-	@sh .github/test-merge-base.sh
+	@# The self-tests build their own fixture repositories, so they must not read
+	@# the batch an engine check names in WHITEFOOT_LOT_MANIFEST; a value that no
+	@# fixture satisfies makes a self-test that reads it fail.
+	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/merge-base.sh --self-test
+	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/test-merge-base.sh
 	@sh .github/test-gate-scope.sh
 	@sh .github/test-completion-scratch.sh
 	@sh .github/test-gate-both-platforms.sh
@@ -429,4 +441,4 @@ install-hooks:
 	git config core.hooksPath governance/hooks
 	@echo "installed governance/hooks (pre-commit, pre-merge-commit)"
 
-.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives spec-next readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-ready conformance compiler performance-instrument conformance-run install-hooks
+.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives spec-next readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-log-archived design-ready conformance compiler performance-instrument conformance-run install-hooks

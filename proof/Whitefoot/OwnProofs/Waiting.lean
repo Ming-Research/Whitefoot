@@ -109,7 +109,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 /-- The argument and row comparisons at the last event both see the
 state after all preceding events. -/
 private theorem checkedLast {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : Program Ty} {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {e : Ev Ty}
+    {prog : OwnProgram Ty} {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {e : Ev Ty}
     {ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool}
     (args : programArgsApart tc pr prog = true)
     (all : programEvsAll tc pr prog ok = true) (lookup : nodeAt? tc prog pr fn j = some (c, a, node))
@@ -181,6 +181,7 @@ private theorem consumedApart {c : Ctx Ty} {sa : AState Ty} {target q : RPlace T
   obtain ⟨h₀, _⟩ := List.getElem?_eq_some_iff.mp head
   obtain ⟨h₁, _⟩ := List.getElem?_eq_some_iff.mp other
   unfold argumentsApart at checked
+  replace checked := (Bool.and_eq_true_iff.mp checked).1
   have pair := List.all_eq_true.mp (List.all_eq_true.mp checked 0 (List.mem_range.mpr h₀))
     (i + 1) (List.mem_range.mpr h₁)
   dsimp only [sel, places] at head other
@@ -204,7 +205,7 @@ theorem UpdatePush.selected (u : UpdatePush R) :
   obtain ⟨c, a, node, here, _, leaves⟩ := stepRealizes_ok rz
   simp only [u.lookup, Option.some.injEq, Prod.mk.injEq] at here
   obtain ⟨rfl, rfl, rfl⟩ := here
-  have args := (stepLeaves_parts leaves).2.2.1
+  have args := (stepLeaves_parts leaves).callArgsMatch
   simp only [callArgsMatch, u.last, Bool.and_eq_true] at args
   have h := args.1
   split at h

@@ -21,9 +21,10 @@ variable {σ : StateSetting}
 /-- Points where the symbolic projection stops short [STATE-1, STATE-4].
 Start with every function entry and follow the destinations of the
 reachable edges recorded by `buildFn`. Each needs a state. A return
-ends the path, every other point must continue, and a test needs both
-outcomes even when the two arms go to the same point. A source call
-in an if condition tests its result on resumption at phase 1. -/
+ends the path, every other point must continue, and a test needs an edge for
+each outcome, both of a conditional and every arm of a `match`, even when
+two of them go to the same point. A source call in an if condition or a
+match scrutinee tests its result on resumption at phase 1. -/
 def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
     List SourcePt :=
   let entered := (src.fns.map entryOf ++ c.arrivals.map (·.1.2)).eraseDups
@@ -35,12 +36,17 @@ def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List
       | some s =>
         let stmt := s.stmt
         let edges := c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []
-        let test : Bool := match stmt.prod, p.phase with
-          | "if_stmt", 0 => ((stmt.kids.find? (·.prod == "expr")).bind (callOf prm src)).isNone
-          | "if_stmt", 1 | "for_stmt", 2 => true
-          | _, _ => false
-        if test then !([true, false].all fun b => edges.any (·.branch == some b))
-        else stmt.prod != "return_stmt" && edges.isEmpty
+        let calls := ((stmt.kids.find? (·.prod == "expr")).bind (callOf prm src)).isSome
+        let arms := List.range (armsOf stmt).length
+        let outcomes : Option (List Nat) := match stmt.prod, p.phase with
+          | "if_stmt", 0 => if calls then none else some [0, 1]
+          | "if_stmt", 1 | "for_stmt", 2 => some [0, 1]
+          | "match_stmt", 0 => if calls then none else some arms
+          | "match_stmt", 1 => some arms
+          | _, _ => none
+        match outcomes with
+        | some ks => !(ks.all fun k => edges.any (·.choice == some k))
+        | none => stmt.prod != "return_stmt" && edges.isEmpty
 
 /-- Calls missing from the order that `callRejections` visits [REL-3, REL-6].
 Read the sites from each statement's own syntax, independently of the
@@ -107,15 +113,18 @@ def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt
 `State.valuesFor` reads binding names. Give each nonliteral a fresh binding
 to its evaluated value, so a later argument can change the original root
 without changing that value. For a reference this preserves the captured
-path and reads its target at the version just before the call. Only the
-requirement check sees these bindings. -/
+path and reads its target at the version just before the call. Each
+binding's root is named apart from the roots the state's nodes read, as the
+exit's view names its roots (`exitView`), so no node's content reads the
+place of a root that has none. Only the requirement check sees these
+bindings. -/
 def callArgView (st : State σ) (info : CallInfo σ) : State σ × List Term :=
   info.contract.params.foldr (fun x (acc : State σ × List Term) =>
     let (view, args) := acc
     let actual := info.values.lookup x <|> info.refs.lookup x
     match actual.map st.termOf with
     | some (.name v) =>
-      let root := view.unused ("call argument " ++ x) (view.names.map (·.1))
+      let root := view.unused ("call argument " ++ x) (view.names.map (·.1) ++ view.nodeRoots)
       let ver := view.unused ("call version " ++ x) [root]
       (view.declare root root v ver, .name root :: args)
     | some literal => (view, literal :: args)

@@ -5,11 +5,16 @@ The legacy lock name excludes ordinary checks, including older revisions.
 A symlink occupies that name while the reservation is stored privately.
 The transition lock serializes changes to that name by measurement guards.
 Only the kernel cgroup records whether the phase can still have writers.
+The kernel can keep a just-exited process in its cgroup for a few milliseconds,
+so a scope that still reads as populated or as unreadable is read again for up
+to DRAIN_WAIT before the reservation is kept.
 """
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+import errno
 import fcntl
+import io
 import json
 import os
 from pathlib import Path
@@ -19,12 +24,15 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 import uuid
 
 
 CGROUP = Path("/sys/fs/cgroup")
 RECORD = "measurement.json"
 BUSY = 75
+DRAIN_WAIT = 1.0
+DRAIN_POLL = 0.005
 TOKEN = re.compile(r"[0-9a-f]{32}\Z")
 HOST_FIELDS = ("boot", "pid_namespace", "mount_namespace", "cgroup_namespace", "hierarchy")
 JOB_FIELDS = ("run", "attempt", "job", "revision", "runner", "phase")
@@ -34,8 +42,16 @@ class Refusal(Exception):
     """The evidence does not authorize changing the shared files."""
 
 
+class StillDraining(Refusal):
+    """The scope may still be emptying: it reads as populated, or as unreadable while listed."""
+
+
 class TransitionBusy(Refusal):
     """A different claimant is inspecting or updating the lock name."""
+
+
+class RetirementCleanupError(Refusal):
+    """Discarding the detached reservation failed after the lock was removed."""
 
 
 def file_identity(info):
@@ -49,6 +65,15 @@ def directory_identity(path, private=False):
     if private and (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700):
         raise Refusal(f"{path} is not a private directory of this user")
     return file_identity(info)
+
+
+@contextmanager
+def opened_directory(path, *, dir_fd=None):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
 
 
 def host_identity():
@@ -77,8 +102,17 @@ def scope_path(name, relative):
     return CGROUP / path.relative_to("/")
 
 
-def populated(path):
-    rows = (path / "cgroup.events").read_text().splitlines()
+def populated(path, scope_fd):
+    events_path = path / "cgroup.events"
+
+    def open_events(_path, flags):
+        return os.open(events_path.name, flags | os.O_NOFOLLOW, dir_fd=scope_fd)
+
+    try:
+        with io.open(events_path, opener=open_events) as events:
+            rows = events.read().splitlines()
+    except OSError as error:
+        raise OSError(error.errno, f"read cgroup population: {error.strerror}", events_path) from error
     values = [row for row in rows if row.split()[:1] == ["populated"]]
     if values not in (["populated 0"], ["populated 1"]):
         raise Refusal(f"invalid population record at {path}")
@@ -91,10 +125,48 @@ def own_scope(token):
     if len(paths) != 1:
         raise Refusal("cannot verify the phase's cgroup membership")
     path = scope_path(scope_name(token), paths[0])
-    identity = directory_identity(path)
-    if not populated(path) or identity != directory_identity(path):
-        raise Refusal("cannot verify the identity of the phase's live cgroup")
-    return {"path": paths[0], "identity": identity, "parent": directory_identity(path.parent)}
+    with opened_directory(path.parent) as parent_fd:
+        parent = file_identity(os.fstat(parent_fd))
+        with opened_directory(path.name, dir_fd=parent_fd) as scope_fd:
+            identity = file_identity(os.fstat(scope_fd))
+            if not populated(path, scope_fd):
+                raise Refusal("cannot verify the phase's live cgroup")
+            info = os.stat(path.name, dir_fd=parent_fd, follow_symlinks=False)
+            if file_identity(info) != identity or directory_identity(path.parent) != parent:
+                raise Refusal("cannot verify the identity of the phase's live cgroup")
+    return {"path": paths[0], "identity": identity, "parent": parent}
+
+
+def scope_drain_evidence(path, parent_fd, identity):
+    try:
+        with opened_directory(path.name, dir_fd=parent_fd) as scope_fd:
+            if file_identity(os.fstat(scope_fd)) != identity:
+                raise Refusal("recorded cgroup was replaced")
+            try:
+                live = populated(path, scope_fd)
+            except OSError as error:
+                if error.errno != errno.ENODEV:
+                    raise
+                unavailable = error
+            else:
+                if live:
+                    raise StillDraining("recorded scope still has live processes")
+                info = os.stat(path.name, dir_fd=parent_fd, follow_symlinks=False)
+                if file_identity(info) != identity:
+                    raise Refusal("recorded cgroup changed during inspection")
+                return "recorded cgroup reports populated 0"
+    except FileNotFoundError as error:
+        unavailable = error
+    # An open cgroup.events can return ENODEV as systemd removes its scope.
+    # Only absence in the verified parent establishes removal.
+    try:
+        os.stat(path.name, dir_fd=parent_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return "recorded cgroup removed from its verified parent"
+    if isinstance(unavailable, OSError) and unavailable.errno == errno.ENODEV:
+        raise StillDraining(
+            f"recorded cgroup changed or became unreadable during inspection: {unavailable}") from unavailable
+    raise Refusal(f"recorded cgroup changed or became unreadable during inspection: {unavailable}") from unavailable
 
 
 def drained(record):
@@ -102,24 +174,21 @@ def drained(record):
         raise Refusal("recorded host, namespace or user identity differs")
     scope = record["scope"]
     path = scope_path(scope_name(record["id"]), scope["path"])
-    if directory_identity(path.parent) != scope["parent"]:
-        raise Refusal("recorded cgroup parent was replaced")
-    try:
-        identity = directory_identity(path)
-        if identity != scope["identity"]:
-            raise Refusal("recorded cgroup was replaced")
-        if populated(path):
-            raise Refusal("recorded scope still has live processes")
-        if directory_identity(path) != identity:
-            raise Refusal("recorded cgroup changed during inspection")
-    except FileNotFoundError:
-        try:
-            path.lstat()
-        except FileNotFoundError:
-            if directory_identity(path.parent) == scope["parent"]:
-                return "recorded cgroup removed from its verified parent"
-        raise Refusal("recorded cgroup changed or became unreadable during inspection")
-    return "recorded cgroup reports populated 0"
+    with opened_directory(path.parent) as parent_fd:
+        if file_identity(os.fstat(parent_fd)) != scope["parent"]:
+            raise Refusal("recorded cgroup parent was replaced")
+        deadline = time.monotonic() + DRAIN_WAIT
+        while True:
+            try:
+                evidence = scope_drain_evidence(path, parent_fd, scope["identity"])
+                break
+            except StillDraining:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(DRAIN_POLL)
+        if directory_identity(path.parent) != scope["parent"]:
+            raise Refusal("recorded cgroup parent was replaced")
+        return evidence
 
 
 def process_identity(pid):
@@ -254,6 +323,14 @@ def log(event, lock, record=None, **details):
     print(f"measure-lock: {event} {lock} {json.dumps(details, sort_keys=True)}", file=sys.stderr, flush=True)
 
 
+def log_retirement_failure(lock, record, operation, error, *, released=False):
+    if isinstance(error, RetirementCleanupError):
+        operation = "clean detached reservation"
+        released = True
+    event = "release cleanup failed" if released else "retained"
+    log(event, lock, record, operation=operation, reason=str(error))
+
+
 @contextmanager
 def transitions(lock):
     state = state_directory(lock)
@@ -294,7 +371,10 @@ def retire(lock, state, snapshot):
         lock.unlink()
     except (FileNotFoundError, IsADirectoryError) as error:
         raise Refusal("measurement link was removed or replaced before unlink") from error
-    retire_record(state)
+    try:
+        retire_record(state)
+    except (OSError, ValueError) as error:
+        raise RetirementCleanupError(str(error)) from error
 
 
 def reserve(lock, record, command):
@@ -307,17 +387,23 @@ def reserve(lock, record, command):
         reservation = published.reservation if published else read_reservation(active)
         if reservation is not None:
             old = reservation.record
+            operation = "inspect cgroup"
+            released = False
             try:
                 evidence = drained(old)
+                operation = "check owner exit"
                 owner_exited(old)
+                operation = "retire reservation"
                 if published:
                     retire(lock, state, published)
                 else:
                     if read_reservation(active) != reservation:
                         raise Refusal("detached measurement record was replaced")
+                    operation = "clean detached reservation"
+                    released = True
                     retire_record(state)
             except (Refusal, OSError, ValueError) as error:
-                log("retained", lock, old, reason=str(error))
+                log_retirement_failure(lock, old, operation, error, released=released)
                 raise
             log("recovered", lock, old, evidence=evidence, claimant=record["id"],
                 claimant_run=record["run"], claimant_runner=record["runner"])
@@ -378,20 +464,32 @@ def run(lock, mode, phase, command):
     owner = os.getpid()
     _, owner_start = process_identity(owner)
     status = launch(token, owner, owner_start, phase, command)
-    snapshot = read_lock(lock, state_directory(lock))
+    exit_status = 128 - status if status < 0 else status
+    try:
+        snapshot = read_lock(lock, state_directory(lock))
+    except (Refusal, OSError, ValueError) as error:
+        log("release refused", lock, id=token, phase=phase, operation="read reservation", reason=str(error))
+        return exit_status or (0 if mode == "cleanup" else BUSY)
     if snapshot is None or snapshot.reservation.record["id"] != token:
         raise Refusal(f"scope setup or reservation failed for {phase} (exit {status})")
     record = snapshot.reservation.record
+    operation = "enter transition"
+    released = False
     try:
         with transitions(lock) as state:
+            operation = "inspect cgroup"
             evidence = drained(record)
+            operation = "retire reservation"
             retire(lock, state, snapshot)
-            log("released", lock, record, evidence=evidence)
+            released = True
+            operation = "leave transition"
     except (Refusal, OSError, ValueError) as error:
-        log("retained", lock, record, reason=str(error))
+        log_retirement_failure(lock, record, operation, error, released=released)
         if status == 0 and mode != "cleanup" and not isinstance(error, TransitionBusy):
             return BUSY
-    return 128 - status if status < 0 else status
+    else:
+        log("released", lock, record, evidence=evidence)
+    return exit_status
 
 
 def main(args):

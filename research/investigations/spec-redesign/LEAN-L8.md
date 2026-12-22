@@ -127,9 +127,11 @@ read premise of `DerivesSound`.
   read, so L8 does not read them. `SymCode` gives how each point's state
   arises (`Into`: an entry, a step with its acts, a join, a header, a call's
   continuation, a local invariant), and `statesOf` computes every point's
-  state from it. `Describes` states that a symbolic code is faithful to the
-  machine: every arrival of every execution is a `SymRun`. No statement of
-  L8 takes it, and `StateLaws` has no field for it. The construct table's
+  state from it. `Describes` (`ReadyArrivals.lean`) states that a symbolic
+  code is faithful to the machine: at every machine of every execution,
+  every strand that executes a row next is reached by a `SymRun` at its
+  point. `DescribedRunsCovered` turns it, with `StepStaysCovered`, into
+  `CoveredRuns`, and `StateLaws` has no field for it. The construct table's
   parts give only its steps: each machine row taken from an arrival is its
   symbolic step's acts. L8 gives the `SymCode` of L2's `Source`
   (`srcCode`, `StateSourceCode.lean`): its edges are those `sourceRowWith`
@@ -158,6 +160,11 @@ read premise of `DerivesSound`.
     `InvariantAtExit` of `Fixtures/StateCounterexamples.lean`), so until
     part L7's owed lists hold REL-3's type invariant row these two premises
     have no provider;
+  - the reads of an entry's clauses, available in the entry frame
+    (`ReadUse.available`, in `EntryArrival`): no part of the model gives it
+    yet. It includes that a passed range has no more elements than its
+    length's type counts ("The reads of the entry's clauses"). The assembly
+    has to prove it or list it as an assumption;
   - the written postconditions at a return from a function whose body the
     program gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived
     at the exit in the exit's view (`exitView`: the result binder reads the
@@ -242,7 +249,8 @@ read premise of `DerivesSound`.
   makes `v` and the encoded version and path (`read v` when an
   alias occupies the name), a reference parameter's value `&x`, a
   constant's version `K` and the constant, an exit view's roots and
-  versions `exit`, and what a join, a header or a call makes the join's,
+  versions `exit` (its roots, and those of a call's view of its arguments,
+  also apart from the roots a node reads), and what a join, a header or a call makes the join's,
   header's or call site's name and a space. `State.fresh` keeps an act's
   names out of those forms and off every named const, the formation
   premises keep a join's, a header's and a call's names off the nodes they
@@ -313,8 +321,9 @@ with part L8: the twelve statements of the part's sentences,
 `Call6RejectsContradictoryRoute`, with `ContradictoryHasNoArrival`; and the
 five the pieces take of one another, `TransfersExtend`, `ReadMapMeans`,
 `ValuesForCovered`, `ValueActsCovered` and `EdgeActsCovered`.
-`ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute` are proved
-(`StateProof/Basics.lean`); the others are open. `theorems.txt` groups the
+`ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
+(`StateProof/Basics.lean`) and `ExitDerivedGivesReturn`
+(`StateProof/Exit.lean`) are proved; the others are open. `theorems.txt` groups the
 rows by the item that marks them proved. The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
 `HeaderArrival` of every iteration, and `CallContinuationCovered`, whose
@@ -350,7 +359,8 @@ Their premises on the derivation, statement by statement:
 - `EntryCovered`, `CallContinuationCovered`: the requirements in the entry
   frame and the postconditions in the return frame, as holding, and the
   type invariants REL-3 gives as requirements and postconditions, apart from
-  them. Their obligations are derived in other states, the caller's at the
+  them; `EntryCovered` also that the reads of the entry's clauses are
+  available in the entry frame. The clauses' obligations are derived in other states, the caller's at the
   call and the callee's at its exits, and the hand-offs above name what
   gives each.
 
@@ -606,7 +616,8 @@ holds of every state and step the transfers make.
     `StateStatements.lean`). `UnreadName` separates `DerivesSound` from the
     stronger requirement on an arbitrary frame with missing reads.
     `ExitReturnFrame` checks the parameter and result types
-    (`ExitEntryType`) and the result's content (`ExitResultContent`).
+    (`ExitEntryType`) and the contents of the result (`ExitResultContent`)
+    and of the parameters (`ExitParameterContent`).
     These are premises about the frames used by REL-6 and CALL-6.
 
 ### Premises found after the first instances
@@ -1091,7 +1102,7 @@ acceptance test follows from the draft.
 The owner chose to defer the general entry-domain proof pending that
 amendment. This also postpones the sufficient implication that uses only
 entry facts and the result type. Even that restricted case has no general
-lemma for the eleven pieces to reuse. No piece assumes such a lemma.
+lemma for the pieces to reuse. No piece assumes such a lemma.
 
 L7's `ScopedRead` retains the preceding binders and projects to the former
 ordered `owedReads`. `ScopedRead.obligation` keeps an empty scope on
@@ -1538,6 +1549,207 @@ still checks that both facts reuse `B` directly.
 passed both implications and their controls. Neither clause of
 `TransfersExtend` takes an arrival as a premise.
 
+### The header's intermediate states (item 901)
+
+`header` computes its state in three stages: `headerSummaries` (the
+written roots' header versions, the summaries and their inputs), then
+`headerValues` (the counted binder, read through `valuesFor` on the first
+stage), then `valuesFor` and `addMapped` for the invariants on the second.
+Piece 8 applies `ValuesForCovered`, which takes a well-formed state, to the
+first two stages, and moves the entering facts into the second by
+`holds_sub`, which takes that it extends the entering state. The header
+clause of `TransfersExtend` gave `Extends` and `WellFormed` only for
+`header`. The statement was not false, only too weak an interface, so no
+counterexample comes with the change: the clause now also gives
+`st.Extends (headerSummaries st h)`, `(headerSummaries st h).WellFormed`,
+`(headerSummaries st h).Extends (headerValues σ derives st h)` and
+`(headerValues σ derives st h).WellFormed`. Piece 3 passes through these
+facts on its way to `header`'s, since its own `valuesFor` clause needs the
+state it is applied to well formed. The owner's question
+`transfers-extend-header-states` on item 901 chose this over proving the two
+states well formed in piece 8 itself.
+
+### Agreement across iterations (item 901)
+
+`UnwrittenKept` compared each next-header arrival only with the one before,
+by `headerOverlay`, which takes a part's presence from the later content
+wherever either side's part holds no value. The comparison does not compose:
+`VacatedSlot` in `Fixtures/StateCounterexamples.lean` is a loop that writes
+only `xs[i].hi`, whose first iteration leaves slot 1 vacant and whose second
+refills it with a pair whose `lo` differs from the entering one. Each step
+passes, and the header, whose version reads every unwritten place at its
+entering content, covers the second arrival and not the third. A program
+can vacate a slot only by writing the slot, which the header does not list,
+so the premise was too weak rather than the header wrong.
+[Run 50836123847](https://github.com/Ming-Research/Whitefoot/actions/runs/50836123847/job/156895776716)
+on `ac44f8143` checked the instance's guards. The premise now also asks
+that every content the earlier arrival's content agrees with by the overlay
+agree so with the later one's, for an ordinary root and for a formal's
+observation alike. The fixture proves that the corrected premise refuses the
+third arrival and that an iteration that keeps both slots and writes only
+their `hi` passes it for every earlier content
+([run 50846520321](https://github.com/Ming-Research/Whitefoot/actions/runs/50846520321/job/156932149785)
+on `61d91e4cd`; on the old definition the refusal does not build,
+[run 50842114649](https://github.com/Ming-Research/Whitefoot/actions/runs/50842114649/job/156916739420)
+on the trial commit `102e3723a`). The owner's question
+`unwritten-kept-across-iterations` on item 901 chose this over comparing each
+arrival with the arrival on entering the loop and over a condition that the
+loop keep the shape above each written place. The composition (#893) proves
+the new conjunct of each real iteration's writes.
+
+The same premise let a written root's content change from or to no value at
+all wherever the header lists the root as written, comparing nothing, since
+`HeaderInfo.replacesBinding` held of every written root. `VacatedRoot` is a
+loop that writes only `x.hi`, whose first iteration consumes `x` and whose
+second gives it a pair whose `lo` differs from the entering one: each step
+passes, and the header covers the second arrival and not the third.
+[Run 50848725923](https://github.com/Ming-Research/Whitefoot/actions/runs/50848725923/job/156939790085)
+on `e5fd4db66` proved both steps pass the premise and checked the guards. A
+program empties a root only by writing the whole root, so `replacesBinding`
+now holds only of a root the loop writes whole or summarizes, and the formal
+branch takes the later content in the same case and otherwise asks the
+captured content to hold a value at both arrivals or at neither, as the
+answer to `root-emptied-across-iterations` on item 901 asks of formal
+referents too. The fixture proves the
+corrected premise refuses the first step and that a loop that writes the
+whole root passes it
+([run 50848727250](https://github.com/Ming-Research/Whitefoot/actions/runs/50848727250/job/156939792696)
+on `2dfb3ee38`).
+
+### The read through a reference in piece 1 (item 894)
+
+`Act.readThrough`, the read of a place through a reference's current
+target, came with 3eb3350f1 (Lean call arguments that read a rebound
+reference's current target), after item 510 wrote the piece statements.
+None of `ValueActsCovered`, `EdgeActsCovered` and `WriteKeepsCovered`
+listed it, while `SourceFactsHold` leaves out only `.write` and
+`.through`, so the composition could not have given `SourceFactsHold`
+for that act from the pieces. The read makes a value as `.read` does and
+changes no root or store, so `ValueActsCovered` lists it now and piece 1
+proves it. `ActTaken`'s case supplies what its proof reads: the
+reference is valid, the selected targets are one, `throughPlace` gives
+the place, and the new value's content is what the store holds there.
+The fault is a missing case, not a false statement, so it has no
+counterexample section. Piece 1 also proves
+`ValueActsCovered → EdgeActsCovered → SourceFactsHold` by cases on the
+act (`sourceFactsHold_of_pieces`), so a constructor of `Act` that neither
+statement lists fails the build of the change that adds it.
+
+### A read that names an older value (item 894)
+
+`ReusedReadNoContent` (`Fixtures/StateCounterexamples.lean`) refuted
+`ValueActsCovered`. A read of a version along a path that an older value
+already reads names that value again (`readVer`) and publishes its type's
+facts over it, and `FactsHold` asks that a value a type fact names has a
+content. Such a read makes no node, so `NewNodesTaken` asked nothing of it,
+and `ActTaken`'s read case asked besides only that the root is valid and
+that the read is a version read. A well-formed state may hold an older read
+with no fact over it whose content is missing at the arrival: the read `r1`
+of `a`'s version at `i`, with `i` at 5 and two elements in `a`. That arrival
+is covered, the read of `a` at `i` names `r1` again, and no valuation that
+keeps the old contents gives `r1` one. `ActTaken`'s read case now also asks
+that the value the read names, `canon name` in the state after it, has a
+content, as the machine's read was made there. With `i` at 1 the section's
+control is covered after the read. The other acts that name an older value
+need no such premise: a row's alias adds no fact, a read through a
+reference states the content of the value it names, and a constant's read
+gives its one version's content.
+
+### The extent of a reference to a formal's part (item 894)
+
+`FormalExtent` (`Fixtures/StateCounterexamples.lean`) refuted
+`ValueActsCovered`. A formal's version agrees with the store only at the
+positions its rows and relations observe, and `versionRead` decides whether
+a path is among them by comparing a subscript with the entry version of the
+position's name. Nothing in a well-formed state keeps that name apart from
+the named constants, whose observation reads the constant instead. In the
+section's state the row `p^[N]` observes position 8 of an array of two,
+while the subscript `i` reads a version named as `N`'s entry version and
+holds 1. The array at position 1 has grown from one element to two since
+entry, which no observation sees, so the arrival is covered. Forming
+`&p^[i]` measures the extent 2 in the store (`extentAt`), the length of the
+new reference is measured of the version's read, 1, and the formation's
+fact that the two are equal is false.
+
+`ActTaken`'s formation case now also asks, for a formal root and a captured
+extent, that the value whose length is taken holds what the store holds at
+the place `extentAt` measured (`extentRead`). A read through a reference
+already states the content of the value it names in the same way. An
+ordinary root's version is compared whole with the store, so piece 1 proves
+the equality there and `extentRead` asks nothing. The premise is owed with
+the rest of `ActTaken` by SAFE-2's assembly (L14 by the skeleton), from the
+observation of a formal's selected path in the states a program reaches,
+where no parameter is named as a constant. Before the element grows, the
+section's control is covered after the formation.
+
+### The return read sources (item 902)
+
+`CallReadSources` asked of each referent read of a selected return clause
+`∃ r e ty, info.refs.lookup u.root = some r ∧ f.lookup u.root = some e ∧
+σ.referent e.ty = some ty ∧ st.readsTarget r = true → SelectedSource …`.
+Lean reads the implication inside the existential, so an `e` whose type
+has no referent satisfies it for every call, and `CallContinuationCovered`
+was given nothing of where a returned referent read takes its value.
+Item 902 replaced it by `ReturnSelectionSource`, the form `ReadSources`
+has at a point: for the reference the call passes for the read's
+parameter, where the state reads that reference's target, the frame's
+binding holds what the selected path gives in the store the read selects.
+The section `OverlappingActuals`, "the return read sources say nothing of
+a selection", of `Fixtures/StateCounterexamples.lean` proves the old
+conjunct for every call (`oldSelection_holds`), shows a frame whose `arg`
+holds the second slot while the one selected target of `&p` resolves to
+the whole array, where the old conjunct holds and the corrected one fails
+(`selection_bad`), and proves the corrected one on the frame the call
+returns (`selection_returned`).
+
+The correction strengthens a premise of `CallContinuationCovered` and of
+`SymRun`'s continuation case. `Describes` now has one more obligation at
+every real call: SAFE-2's assembly (L14 by the skeleton) proves it, with the
+resolution and validity of the selections that L4 supplies (see the
+hand-offs above), and the composition of part L8 (#893) does not.
+`selection_returned` is the evidence that a real call can give it.
+
+O3876 asked whether a routed range postcondition whose upper bound reads
+a payload field, at a result of another variant, left the continuation's
+fact undefined while `ExitHolds` held vacuously. Item 510 had already
+corrected it by guarding the whole clause by the route (`Fact.route`,
+`Fact.Selected`), and `RoutedBound` is that instance: its range `0 <= i < bt`
+reads `bt` from the `Branch` payload and the continuation covers a `Jump`.
+
+### The roots of the exit's view and the parameters' contents (item 903)
+
+Proving piece 10 found two faults in shared definitions, `ExitViewRoot` and
+`ExitParameterContent`. In both, every premise of `ExitDerivedGivesReturn`
+held and the exit's view described no frame, so a sound derivation could
+derive anything in it. The sections of `Fixtures/StateCounterexamples.lean`
+take the postcondition `result <= 4` at a returned 5.
+
+- **`ExitViewRoot`.** `exitView` and `State.onRoute` named their roots
+  apart from the roots the state holds. A root that left scope is not among
+  them, though a reference the state keeps can still select it. The view
+  then gave the selected root's name to a root of its own, which has no
+  place, and the reference lost its content. `State.nodeRoots` lists the
+  roots whose places a state's nodes read, and both definitions now name
+  each new root apart from those too.
+- **`CallArgumentRoot`.** `callArgView` (`StateAcceptance.lean`), the view a
+  call's requirements are derived in, named its arguments' roots in the same
+  way and had the same fault: an argument 5 passed where a requirement asks
+  `p <= 4`. No statement of part L8 reads this view, so the proofs did not
+  show it. It now names each root apart from `State.nodeRoots` too.
+- **`ExitParameterContent`.** `ExitReturnFrame` gave each parameter's entry
+  the parameter's type and the entry store's content, and did not say that
+  the content is a value of the type. `CoversUnder` types the entry store
+  at an ordinary root, but at the referent of a range parameter only the
+  selected elements, and no premise says that a parameter's own root is not
+  such a referent. `ExitReturnFrame` now asks each parameter's content to
+  be a value of the parameter's type, as it asks of the result's.
+
+The correction of `ExitReturnFrame` strengthens a premise. The assembly of SAFE-2, which
+builds the frame of the return, supplies it from part L3's typing of the
+activation's entry store. The others change only names: where no node reads
+a root the view would name, the three definitions give the states they gave
+before.
+
 ## What item 510 merged and what it hands on
 
 On 12-15 the owner narrowed item 510 to merging what the reviews accepted
@@ -1800,17 +2012,141 @@ The machine events are unchanged.
 These guards decide concrete computations. The pieces below still owe
 their general statements and the assembled setting must supply its laws.
 
-### Several strands, left to item 1211
+### Several strands and the host's steps (item 1211)
 
-At the close of item 510, `Describes`, `SymRun`, `StepStaysCovered` and
-the statements they share kept the meaning they had at `f863927ad`.
-That merge added two acts and recorded that `arrivals` reads an execution
-from its start (`fromStart`). Item 1212 updates the shared definitions
-and header premises in `SymRun`. Item 1211 will give the statements
-their general form over several strands, following the owner's answer to
-`facts_form` in item 1175. The first case's walks over both schedules
-already check each arrival with `checkCovers` and reported no problem
-on the merged model (run 49634741363 on `196cf3b19`).
+**What failed.** Every edge of a `SymRun` was one activation's own
+transfer, and each pinned the whole store: a write or a declaration by
+`Store.put`, a value or edge act by `a' = a`, a call's return outside the
+call's write places, an atomic statement's entry outside the object's
+store root. Between two arrivals of one strand, other strands step. In
+the first case the parent writes its own binding and the object's state
+before the started context arrives at its block (item 1175's measurement
+1, run 49478620127, `FIRST-CASE-PROOF.md`). So no run reached that
+arrival unless the symbolic code gave the other strand's places roots of
+its own and invented their writes. `Describes` also took its arrivals as a
+free argument, so `fun _ => []` made it hold of every code, and
+`Execution` chained strand steps (`stepBy`) only. An execution with one
+production of a host outcome was no execution, and nothing was stated of
+any machine after it (O4721).
+
+**What the model says now.**
+
+- `Execution` chains the steps of every source (`stepAt`): a strand's, the
+  host's production of an outcome, and its termination.
+- `SymRun` gains one step, `others`. A step of another source keeps the run
+  at its point, with the same inputs and the same entry, places and
+  joins taken. It must leave untouched what the point's state reads
+  (`Untouched`, decided by `untouchedB`):
+  - an ordinary root's whole place;
+  - a formal referent's captured places;
+  - the referents of the reference values that the state's facts and
+    carried forms read (`valueRefPlaces`, over `State.clauseNames`). A
+    reference value that no clause reads is left out: the first case's
+    setting has `refValid` true at every history, so the atomic
+    statement's reference stays readable after the object's root has left
+    scope. That a clause reads the store through a value only at the held
+    places of the names it reads is inferred, not proved: `stepDeref`
+    dereferences only a frame entry's own held cursor, a `.place` cursor
+    gives `none`, and a relation reaches a frame entry only by a name it
+    reads. Item 1649's proof of `UntouchedKeepsCovered` confirms it, or
+    reports the counterexample as "A fault in a shared statement or
+    definition" below says;
+  - the validity of each value;
+  - every named constant.
+- Every other step of `SymRun`, `ActTaken`, `ActsTaken`, `CallReturned`
+  and every header premise are unchanged. A transfer stays the step of one
+  activation alone, so the statements of pieces 1 to 11 do not change, and
+  each piece reasons about other strands nowhere.
+- A run may pass through arrivals that no machine holds: the activation's
+  own acts applied to the store before them. It reaches the machine's
+  arrival by `others`. That is how a wait ends, and how a call with other
+  strands' steps interleaved ends.
+- A code that gives another strand's place a root of its own cannot take
+  in that strand's write. The write changes a place the state reads, which
+  `others` refuses.
+- `Describes` now quantifies the strands `readyArrivals` reads, with
+  `CoveredRuns`'s parameters, and has no free list.
+- `UntouchedKeepsCovered` (open, item 1649, `StateProof/Untouched.lean`)
+  states `others`'s case of `StepStaysCovered`: the valuation that covered
+  the arrival before the step covers it after, and the carried forms still
+  hold.
+- `DescribedRunsCovered` (proved) gives `CoveredRuns` from `Describes`,
+  `StepStaysCovered` and its premises. `FirstCaseFactsOfDescribed`
+  (proved) gives the first case's `FirstCaseFacts` by that route. The
+  kernel's walk still proves `FirstCaseFacts` on its own.
+
+**The host's steps.** With the new `Execution`, the proofs over it were
+redone through one lemma, `stepAt_strand_of`: where the host produces no
+outcome, a step that leaves the execution running is a strand's. The
+statements over it are `ArrivalReady`, `ReadySinceArrival`, the facts
+closure, the second case's walk, the second case's prefixes and the
+division variants. Their statements are unchanged and they stay proved.
+In `ReadySinceArrival` a production leaves the strand it produces for
+waiting at its host call (`produce_mode`), and a termination leaves no
+strand ready (`terminate_ended`). `Fixtures/HostSteps.lean` holds an
+execution in which a started context's waiting call is produced while the
+root context runs, after which the root context is ready and steps, and
+one the host terminates, after which no strand is ready and no source
+steps.
+
+Under the old `Execution` its two execution theorems fail to build (run
+50795255977 on `c28eb2587`). The production writes only the places its
+call names. For the strand it produces for, that is its own call's
+return. For any other strand it is a step of `others`.
+
+Checking the coverage of real frames after a host's production waits for a
+program with a symbolic code that makes a waiting host call. The model has
+none yet.
+
+**What an assembly owes.** An assembly that proves `Describes` for a
+program owes two things:
+
+- the interference: that every other source's step leaves the state's read
+  places untouched. Its sources are part L12's `StartedStrandIsolated`,
+  `AtomicExclusive`, `ReferencesStayInContext` and `FrameWrites`;
+- for a call that other strands interleave with, the callee's
+  postconditions carried to the constructed return store, by the locality
+  of what relations read.
+
+**Runs.**
+
+- `Fixtures/StateCounterexamples.lean`, section `OtherStrandWrites`, has
+  seven cases:
+  - (a) another strand writes its own binding and adds its events: the
+    state is untouched and still covers the arrival;
+  - (b) a write to a root's place: touched, and `checkCovers` reports it;
+  - (c) a write to a captured place: touched;
+  - (d) the state also gives the other strand's binding a root of its
+    own: touched, and that root's content is refused.
+
+  With `coverPlaces` dropping ordinary roots, (b) and (d) fail to build
+  (run 50796928841 on `52deeaa6c`). Three more cases test the reads
+  through values:
+  - (e) a fact reads a valid reference value, and another strand writes
+    its target: touched;
+  - (f) the same write where no clause reads the value: untouched;
+  - (g) only the history changes, and the value is no longer valid:
+    touched.
+
+  With `valueRefPlaces` always empty, (e) fails to build (run 50806920119
+  on `85690c22e`); with the validity comparison always agreeing, (g) fails
+  (run 50806923645 on `ab49302e8`).
+- The state monitor of `lake exe runs` decides `others`'s condition at
+  every step of both first-case schedules (`checkUntouched`). It decides it
+  for every activation it holds a witness of that is on no frame of the
+  stepping strand, ready or waiting at a guard or a join. The code that
+  keeps the root context's state root after its atomic statement must fail
+  it (`FirstCaseStates.noLeave`). The counts are printed with the monitor's
+  report: in each schedule the condition is decided 15 times, 7 of them
+  while the root context waits at its join, and holds each time (run
+  50800850604). With the check made to pass always, the `noLeave` control
+  reports no step and `lake exe runs` fails (the same run, on `02b7aca37`);
+  with the check as merged it passes (run 50800855008).
+
+**Members.** An overlap site's members have no symbolic code yet. They
+share their starter's bindings, so their reads may need a finer comparison
+than a root's whole place: the paths a reference parameter's row reads.
+That would change only `coverPlaces` and `UntouchedKeepsCovered`.
 
 ### The atomic statement and the scope end
 
@@ -1897,6 +2233,96 @@ constants (`fragment_constants_kept`).
 The deferral of the entry reads that depend on the return stays as
 "Range selections and entry reads that depend on the return" records it.
 
+### A type invariant at the entry (item 898)
+
+`stateAtEntry` requested the reads of each requirement-kind type invariant
+with its binder replaced by the parameter, a reference parameter's by its
+referent (`p^`), and then added the clause with the binder mapped to the
+value `valuesFor` gave that parameter or referent. `InvariantsAtEntry`
+asked the clause of a frame whose one root, the binder, held what the
+referent's root holds. Two things follow.
+
+- **A false fact.** For a range parameter whose requested reads are all
+  lengths, `mapLeg` gives the capture itself as the referent's value, so
+  the fact read the length of the passed range, while the premise read the
+  whole array at the referent's root. The section `RangeInvariant` of
+  `proof/Fixtures/StateCounterexamples.lean` gives `[u64]` the invariant
+  `2 <= w.len` and passes one element of a two-element array: the premise
+  holds and the fact is false at the witness that matches every root (run
+  50836256133, commit e4c35de4b).
+- **No route through the pieces' statements.** Even where the values agree,
+  `ReadMapMeans` needs `ReadUse.Agrees` at the binder's use, which has no
+  selection and asks the mapped value to be exactly the binder's, while
+  `ValuesForCovered` gives of a referent's mapped value only that it agrees
+  with the store along each requested read (`selectionAgrees`).
+
+The entry state now adds each such invariant as a requirement is added: the
+clause with its binder replaced by the parameter's term, under the map
+`valuesFor` returns, whose reads are the ones requested. `InvariantsAtEntry`
+asks that clause of the entry frame, as REL-3 makes it a requirement; it
+reads a range parameter's referent through the passed range. In
+`RangeInvariant` the arrival passing one element no longer meets the
+premise, and the one passing both is covered (run 50836246383, commit
+6ecc7ea59, where the fixtures and `lake exe runs` passed with their
+recorded totals unchanged). No part of the model provides `InvariantsAtEntry`, so
+no proof changes. Block 3's `TransfersExtend` (the entry state well formed)
+and block 11's `UninhabitedBodyDerivesAll` read `stateAtEntry` and now read
+this form. `callContinuation` still maps a postcondition invariant's binder
+to the value read; `InvariantsAtReturn` keeps a passed range as the binder's
+value, so the false fact does not arise there, and piece 9b's
+`CallReadMapAgrees` has to show that the two agree.
+
+`ReadMapMeans` asks the clause it rewrites to be formed at some place
+(`MapSource`). `EntrySig.formed` checks each invariant in its binder's frame
+(`carriedFormed`), and that does not give the substituted clause's formation
+as a requirement: the substitution replaces each read of the binder by a
+longer term, so a clause at REL-5's size limit is formed and its rewrite is
+not. The entry state therefore adds only a substituted clause formed as a
+requirement of the signature's parameters, and requests only its reads. A
+signature whose rewrite is not formed keeps its other facts, and its
+arrivals stay within `EntryCovered`; strengthening `EntrySig.formed` instead
+would have left those signatures outside the theorem.
+
+This leaves a gap. REL-3 gives every such invariant as a requirement, but a
+clause just within the limit of 4,096 nodes can pass it once `p^` replaces
+its binder. The entry state then lacks the fact, and no premise or
+diagnostic says so (read from the code, not run here; run 51047481133 of item
+1681 shows the same loss at a call's return). The model proves less there
+than the rule gives, and no false fact arises. Item 1681 widens `MapSource`
+to a type invariant formed under its binder and then rewritten. With that on
+main the formation test in `entryInvariants` is to be removed, and
+`entryClauses_hold` in `StateProof/Entry.lean` takes the formation from
+`carriedFormed`; whichever of the two items merges second does it.
+
+The names the entry state maps are those its clauses read, the invariants'
+included, and the root of each read it requests, the names
+`ValuesForCovered` asks to contain those roots; before, an invariant's
+constants were requested and not named.
+
+### The reads of the entry's clauses (item 898)
+
+`EntryArrival` named no premise for the reads of the clauses the entry adds,
+while a local invariant takes `ReadsAvailable` and a return `CallReadSources`,
+and `ValuesForCovered` asks `ReadSources` of the entry too. One part of it
+does not follow from the other premises, the length of a passed range. A
+clause that reads an element of a range parameter makes the state name the
+range's length, a `u64`, with its type's facts (`mapSelections`). Where the range has more elements than the type counts, the
+length lies outside its type's range, so it has no value (`evalNode`) and its
+type facts hold under no valuation. `EntryCovered` was false there. The
+section `LongRange` of `proof/Fixtures/StateCounterexamples.lean` shows it in
+a setting whose word type counts to 1, with two elements passed: each other
+premise holds, every root agrees and the length's type fact names a value with
+no content. One element passed is covered.
+
+`EntryArrival` now asks that each read of the entry's clauses (`entryUses`) be
+available in the entry frame (`ReadUse.available`), the same premise the two
+other places take. No storage of a machine holds so many elements, so no
+arrival of a program is lost. `available` accepts a subscript with no value
+under a binder, which REL-4 lets a range clause's conclusion have, so a clause
+such as `p^[q^[k]]` over all `k` of a longer range keeps its arrivals too.
+A bound on the length alone, inside `captureTyped`, would have changed
+`RootAgreement`, which every piece reads.
+
 ## The table of conjuncts
 
 Each row traces a statement's conjuncts to its premises, the laws of
@@ -1952,12 +2378,12 @@ when that root is itself a formal referent.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `WriteKeepsCovered` (2) | prem `CoversUnder`; prem `ActTaken` (`sameBut`) | prem `CoversUnder`; a write adds no join (`addNode_joins`, `setRoot_joins`) | the written root: prem `Act.formedIn` (typed version), `ActTaken` (`placeUnder`, `WriteGives`, the store's `put`, and for a through write `referenceValid` and the unique `RefTarget.selected` target checked by `throughPlace` and used by `Ver.cond`); apply the selected-path update lemma. For other roots use `ActTaken` (`PlaceApart`), the disjoint observation lemma, `setRoot_rootVer_ne` and `content_sub` under `TransfersExtend` | prem `ActTaken` (`StoreTyped`) | prem `CoversUnder`, `ActTaken` (`sameBut`); `content_sub`; prem `Act.formedIn` (the new version is no entry version) | prem `CoversUnder`; stable transport under `TransfersExtend` with constants preserved by the write | none (`addNode_facts`, `setRoot_facts`) | `TransfersExtend` |
 | `EdgeActsCovered` (2) | prem `CoversUnder`; prem `ActTaken` gives the new root's place and preserves other places and choices, for a binding and for an atomic statement's entry. Apply the `placementFresh` argument above to both, and for an atomic entry `StoreRootApart`, which keeps every old root's place and capture off the object's store root. A scope end and the other cases have `a' = a` | prem `CoversUnder`; `addNode_joins`, `setRoot_joins`, `addFact_joins`; a scope end keeps `joins` | a binding: prem `ActTaken` (the store's `put` of the bound value's content, `FreshPlacement`); an atomic entry: prem `ActTaken` (the store at the root's place holds the new version's content and is unchanged under every other store root, and `StoreRootApart` puts every old root and capture under such another store root); a scope end: the root leaves `roots` and the others keep their versions; the others: `a' = a`; `content_sub` under `TransfersExtend` | a binding and an atomic entry: prem `ActTaken` (`StoreTyped`); the others: prem `CoversUnder`, `addFact_tyOf` | prem `CoversUnder`; `content_sub`; prem `Act.formedIn` | prem `CoversUnder`; stable transport with constant agreement (`ConstantsKept` in `ActTaken`) for a binding and an atomic entry, otherwise `holds_sub`, under `TransfersExtend` | a branch: `nodeKinds` gives value operands for the expanded row, prem `ActTaken` (the condition holds its truth and has the truth type), laws `row_cmp`, `row_truth`, `row_query`, `truth_variants`; an arm: prem `ActTaken` (its facts hold), `holds_sub`; a counted binder's edge uses `ActTaken` (`HeldAt` for the binder and upper bound), `ValuesForCovered` for the type facts and `ActTaken` for the comparison; an atomic entry: `Act.formedIn` supplies `atomicInvariant?` for each clause, prem `ActTaken` (the invariants it adds hold; `NewNodesTaken` for its read's content), `typeFacts_hold` for that read's type facts; a scope end: none | `TransfersExtend` |
-| `ValueActsCovered` (1) | prem `CoversUnder`; prem `ActTaken` (`a' = a`) | prem `CoversUnder`; `addNode_joins`, `addFact_joins` | `nodeKinds` puts every existing root version among the old nodes (`MissingAllocation`), prem `CoversUnder` (`a' = a`; `addValue_roots`, `addFact_roots`. For a constant use `constantFormed` and the placed `base` in `ActTaken` as in `ConstantRoot`); `content_sub` under `TransfersExtend` | prem `CoversUnder`; `addValue_rootVer`, `addFact_tyOf`, `tyOf_of_mem`. For a constant use the typed declaration content in `ActTaken` | prem `CoversUnder`; `content_sub`; prem `Act.formedIn` | prem `CoversUnder`; `holds_sub` under `TransfersExtend` | a value's type uses prem `ActTaken` (`NewNodesTaken` supplies its content), `inTypeRange_of_typed`, `typeFacts_hold` and law `parts`; a row's: `NewNodesTaken` (its value defined), law `row_facts`; a measure's: law `measures`; a constant's: prem `ActTaken` (the stored content agrees with the folded integer), law `const_bounds`; formation and payload reads use `CoversUnder`, the resolved target type, validity and `NewNodesTaken`. For extents combine `extentAt` with `referencePath`, `readVer`, `nodeKinds` and law `same_ty` before applying `measures`, or use `independentRead` (`ReusedExtent`, `IndependentExtent`). For a subrange `rangeAt` uses `validReferenceSource`, REF-2 validity and `sameHeld` on the stored capture or the last temporary range binding (`ParentValidity`, `TemporaryCapture`) | `TransfersExtend` |
-| `SourceFactsHold` (composition) | `ValueActsCovered` or `EdgeActsCovered`, by the act's case | as before | as before | as before | as before | as before | as before | `TransfersExtend` |
-| `EntryCovered` (5) | the valuation the piece builds: the arrival's places and choices, the parameter values and projected referent snapshots (prem `EntryArrival`) | the entry state names no join (`addNode_joins`, `addFact_joins`; `ValuesForCovered` for its reads) | prem `EntryArrival` (placed parameters, exact captures and available selected contents) | prem `EntryArrival` (typed parameters and present referent projections) | prem `EntryArrival` (`a.entry = a.store`) | none: the entry state is the first | requirements: prem `EntryArrival` (they hold in `entryFrame` and `EntrySig.formed` supplies formation), `ReadMapMeans`, `ValuesForCovered`; REL-3's invariants: prem `EntryArrival` (`InvariantsAtEntry`), `ReadMapMeans`; type facts use `ValuesForCovered` with `HeldAt` from `EntryArrival` for parameters and actual selections; constants: prem `EntryArrival` (`ConstantsInStore`) | not concluded; `TransfersExtend` gives it to the composition |
+| `ValueActsCovered` (1) | prem `CoversUnder`; prem `ActTaken` (`a' = a`) | prem `CoversUnder`; `addNode_joins`, `addFact_joins` | `nodeKinds` puts every existing root version among the old nodes (`MissingAllocation`), prem `CoversUnder` (`a' = a`; `addValue_roots`, `addFact_roots`. For a constant use `constantFormed` and the placed `base` in `ActTaken` as in `ConstantRoot`); `content_sub` under `TransfersExtend` | prem `CoversUnder`; `addValue_rootVer`, `addFact_tyOf`, `tyOf_of_mem`. For a constant use the typed declaration content in `ActTaken` | prem `CoversUnder`; `content_sub`; prem `Act.formedIn` | prem `CoversUnder`; `holds_sub` under `TransfersExtend` | a value's type uses prem `ActTaken` (`NewNodesTaken` supplies its content), `inTypeRange_of_typed`, `typeFacts_hold` and law `parts`; a row's: `NewNodesTaken` (its value defined), law `row_facts`; a measure's: law `measures`; a constant's: prem `ActTaken` (the stored content agrees with the folded integer), law `const_bounds`; formation and payload reads use `CoversUnder`, the resolved target type, validity and `NewNodesTaken`; a read through a reference uses prem `ActTaken` (`referenceValid`, the one selected target, `throughPlace` and the stored content) and `NewNodesTaken` for a new `refRead` value, and where it reuses an older one, that value's type facts. For extents combine `extentAt` with `referencePath`, `readVer`, `nodeKinds` and law `same_ty` before applying `measures`, or use `independentRead` (`ReusedExtent`, `IndependentExtent`), and for a formal root `extentRead` (`FormalExtent`). For a subrange `rangeAt` uses `validReferenceSource`, REF-2 validity and `sameHeld` on the stored capture or the last temporary range binding (`ParentValidity`, `TemporaryCapture`) | `TransfersExtend` |
+| `SourceFactsHold` (1, from the pieces' statements) | `ValueActsCovered` or `EdgeActsCovered`, by the act's case (`sourceFactsHold_of_pieces`) | as before | as before | as before | as before | as before | as before | `TransfersExtend` |
+| `EntryCovered` (5) | the valuation the piece builds: the arrival's places and choices, the parameter values and projected referent snapshots (prem `EntryArrival`) | the entry state names no join (`addNode_joins`, `addFact_joins`; `ValuesForCovered` for its reads) | prem `EntryArrival` (placed parameters, exact captures and available selected contents) | prem `EntryArrival` (typed parameters and present referent projections) | prem `EntryArrival` (`a.entry = a.store`) | none: the entry state is the first | requirements: prem `EntryArrival` (they hold in `entryFrame` and `EntrySig.formed` supplies formation), `ReadMapMeans`, `ValuesForCovered`; REL-3's invariants: the same as the requirements, over the clause with its binder replaced (prem `InvariantsAtEntry` in `entryFrame`); type facts use `ValuesForCovered` with `HeldAt` from `EntryArrival` for parameters and actual selections; constants: prem `EntryArrival` (`ConstantsInStore`) | not concluded; `TransfersExtend` gives it to the composition |
 | `LocalInvariantHolds` (11) | prem `CoversUnder` | prem `CoversUnder`; `addFact_joins` | prem `CoversUnder`; `content_sub` under `TransfersExtend` | prem `CoversUnder`; `addFact_tyOf` | prem `CoversUnder`; `content_sub` | prem `CoversUnder`; `holds_sub` under `TransfersExtend` | Use prem `out v` and `CoversUnder` to specialize `ReadsAvailable` to `v` for `ReadSources`. Use `DerivesSound`, `ReadsHeld`, `coversUnder_models` and `ReadMapMeans` for the invariant. The read's type facts use `ValuesForCovered` with `HeldAt` from `heldAt_of_readsHeld` for names distinct from constants | `TransfersExtend` |
 | `JoinKeepsCovered` (6) | prem: the input's covering valuation, `a.took j = some i` | the input's covering; law `theory_sound` (the basis leaves out no input whose facts hold, so `i` remains); prem `joinFormed` (no input names `j`) | kept versions: the input's covering, `content_sub` under `TransfersExtend` (the join extends the input for the valuations that took it); joined versions: the input's covering, read through the version input `i` passes, prem `joinFormed` (one node to a name) | the input's covering; prem `joinFormed` (versions of one type) | the input's covering; `content_sub` | the input's covering, `holds_sub` under `TransfersExtend`; another input's facts hold under its own input's literal, which the valuation does not meet | bounds use `JoinBoundsHold` and law `theory_sound`. Joined values use `typeFacts_hold` and the chosen input's `CoversUnder` and `readPlain` for a content, for a binding and for a measure | `TransfersExtend` |
-| `HeaderCoversEveryIteration` (8) | prem `HeaderArrival` (`CoversUnder` of the entering state or next input, `UnwrittenKept`, `TookKept`, `KeepsInputs`) | the entering state's covering at the base arrival, prem `TookKept`; the header adds no join | `atArrival` supplies `overlayRoots` from the current store. `UnwrittenKept` preserves the other observations. Use the input state in `HeaderArrival` and prem `SummaryInputs`. `withSummaries` keeps every actual binding. For a live one use `enabled`, `headerBases`, `targetAt` and the symbolic walk or `summaryRange`. Use `targetInputs` and `selectorPaths` in `readsOlder` order for the selected parent chain. `parentSteps` retains the position through earlier headers (`SlicePositions`, `SharedParents`). Use `RefTarget.selected` on sources and parents. `TookKept` preserves earlier join inputs (`GuardedSlice`) and `KeepsInputs` preserves the contents of the entering state’s outer choice nodes (`NestedSlices`). Use `HeaderInfo.arriving` for the enabled static position or a marked range cover, retaining the last slice and its parent (`SelfSlice`). Check the input version's ordered capture using `selectorValues` and, for a page, `savedPage` with the captured length. For an expired one use the stored capture and empty selection. Preserve all `summaryInputNames` by freshness and `content_sub` to obtain `SummaryFrom`. The binder uses prem `BinderHolds` and `NextBinder` | prem `HeaderArrival` (`CoversUnder` of the input); prem `HeaderInfo.formedIn` (each next-header input gives each root its entering type) | prem `UnwrittenKept`; the base covering; `content_sub` | the base arrival's covering of the entering state, whose values keep their contents by `KeepsInputs` at each iteration and whose choices persist by `TookKept`; stable transport under `TransfersExtend` with old-node agreement and constants preserved from the base | the binder uses the valuation from `BinderHolds` and `NextBinder`. For invariants use prem `out v`, `HeaderArrival`’s input coverage, `KeepsInputs` and `SummaryFrom` to construct `FromHeader` before specializing `ReadsAvailable` at the covered header values (`InnerInvariant`). Apply prem `headerRejection … = none`, `DerivesSound`, `coversUnder_models` and `ReadMapMeans`. Endpoint and invariant type facts use `ValuesForCovered` with `HeaderArrival`'s `ReadsHeld`, `heldAt_of_readsHeld` and `HeaderInfo.formedIn` (same roots) | `TransfersExtend` |
+| `HeaderCoversEveryIteration` (8) | prem `HeaderArrival` (`CoversUnder` of the entering state or next input, `UnwrittenKept`, `TookKept`, `KeepsInputs`) | the entering state's covering at the base arrival, prem `TookKept`; the header adds no join | `atArrival` supplies `overlayRoots` from the current store. `UnwrittenKept` preserves the other observations. Use the input state in `HeaderArrival` and prem `SummaryInputs`. `withSummaries` keeps every actual binding. For a live one use `enabled`, `headerBases`, `targetAt` and the symbolic walk or `summaryRange`. Use `targetInputs` and `selectorPaths` in `readsOlder` order for the selected parent chain. `parentSteps` retains the position through earlier headers (`SlicePositions`, `SharedParents`). Use `RefTarget.selected` on sources and parents. `TookKept` preserves earlier join inputs (`GuardedSlice`) and `KeepsInputs` preserves the contents of the entering state’s outer choice nodes (`NestedSlices`). Use `HeaderInfo.arriving` for the enabled static position or a marked range cover, retaining the last slice and its parent (`SelfSlice`). Check the input version's ordered capture using `selectorValues` and, for a page, `savedPage` with the captured length. For an expired one use the stored capture and empty selection. Preserve all `summaryInputNames` by freshness and `content_sub` to obtain `SummaryFrom`. The binder uses prem `BinderHolds` and `NextBinder` | prem `HeaderArrival` (`CoversUnder` of the input); prem `HeaderInfo.formedIn` (each next-header input gives each root its entering type) | prem `UnwrittenKept`; the base covering; `content_sub` | the base arrival's covering of the entering state, whose values keep their contents by `KeepsInputs` at each iteration and whose choices persist by `TookKept`; stable transport under `TransfersExtend` with old-node agreement and constants preserved from the base | the binder uses the valuation from `BinderHolds` and `NextBinder`. For invariants use prem `out v`, `HeaderArrival`’s input coverage, `KeepsInputs` and `SummaryFrom` to construct `FromHeader` before specializing `ReadsAvailable` at the covered header values (`InnerInvariant`). Apply prem `headerRejection … = none`, `DerivesSound`, `coversUnder_models` and `ReadMapMeans`. Endpoint and invariant type facts use `ValuesForCovered` with `HeaderArrival`'s `ReadsHeld`, `heldAt_of_readsHeld` and `HeaderInfo.formedIn` (same roots) | `TransfersExtend`, whose header clause also gives `headerSummaries` and `headerValues` well formed, each extending the one before, for `ValuesForCovered` at the endpoints and the invariants |
 | `CallContinuationCovered` (9) | prem `CallReturned` (`sameBut`), `CoversUnder` | prem `CoversUnder`; the continuation adds no join (`addNode_joins`, `addFact_joins`) | written paths use the return store and STATE-3 update cases with `RowRegion.typedAt` from `CallInfo.argumentsFormed`, the unique `RefTarget.selected` in `CallReturned`, `rowPlaces` and `applyRegion`. Other observations use `CallReturned` on disjoint places and `content_sub` under `TransfersExtend`; the result (the conclusion's last conjunct): the piece's valuation gives it `result.held`, prem `CallInfo.formedIn` (the result is new) | prem `CallReturned` (`StoreTyped`) | prem `CallReturned` (`sameBut`), `CoversUnder`; `content_sub` | prem `CoversUnder`; stable transport under `TransfersExtend` with old-node agreement and constants preserved across the call | written postconditions: prem `CallInfo.clausesFormed`, `PostconditionsAtReturn`, `ReturnArgs`, `ResultEntry`, `ReadMapMeans` (the return frame against the frame of the continuation's values), the whole-clause guard `Fact.Selected` and comparison of the two selections in `RoutedBound` and `UnchangedBits`; REL-3's invariants: prem `InvariantsAtReturn`, `ReadMapMeans`; the result's type uses the valuation assigning `ResultEntry`'s content and `inTypeRange_of_typed`. Each occurrence uses the inputs in the read-map table below | `TransfersExtend` |
 | `ValuesForCovered` (4) | prem `CoversUnder` | prem `CoversUnder`; `addNode_joins`, `addFact_joins` | prem `CoversUnder`, `nodeKinds` for every old root version, `content_sub` under `TransfersExtend`; the map (the conclusion's second conjunct): `State.WellFormed` (`readNamed` and the type checks in `nodeKinds`), `same_ty` for both `readVer` reuse cases, `content_sub` and projected lookup for known paths. `ReadSources` gives `SelectedSource` for mapped targets. Use `ReadMap.batch` for independent reads and ordinary or range alternatives. Use the singleton in `SelectedSource` for `activeChoice` on the full targets, including the arm conditions from `targetsOf`. Transport the guard across memo extension by `choiceHolds_congr` and `activeChoice_congr` | prem `CoversUnder`; `addFact_tyOf`, `alias_tyOf` | prem `CoversUnder`; `content_sub` | prem `CoversUnder`; `holds_sub` under `TransfersExtend` | the reads' types use prem `HeldAt` for contents, `CoversUnder` for `typedHeld` at the actual path, law `parts` and `typeFacts_hold` | `TransfersExtend` |
 
@@ -1969,7 +2395,7 @@ The statements with other conclusions:
 | | a join of contradictory inputs is contradictory | `TransfersExtend` (the join extends each input for the valuations that took it, every input being contradictory or none left out), `factsHold_of_extends`, `choosesIn_of_extends`, prem `joinFormed` (an input exists), prem: each input well formed and contradictory |
 | `JoinBoundsHold` (7) | each bound the join records holds | a transition, interval or arm form: law `sup_holds` over the input's facts with no condition (prem `CoversUnder`, `CarriedHold` for a carried source), `typeFacts_hold` over all connected values, including an untaken input's, `holds_sub` under `TransfersExtend` into the join's frame; a state form: its source (prem `fork.facts ⊆ st.facts`, `fork.carried ⊆ st.carried`, `CarriedHold`) and the bounds of its places' moves. Only unconditional facts and carried forms supply state forms |
 | | each form the join carries holds | prem `CarriedHold` and `fork.carried ⊆ st.carried` for a form every input carries; a new carried form: its source and the bounds of its places' moves, as above |
-| `ExitDerivedGivesReturn` (10) | each written postcondition holds in the return frame | prem: each owed obligation derived in `exitState`; prem `DerivesSound`, `CoversUnder`, `EntryKept`, `ExitReturnFrame` and reads in the corresponding frame, with the prefix of `EarlierBinder` for a later bound. A route needs `variantOf`, `mayHold`, distinct roots (`ExitRootRoles`), selected typed fields and a simultaneous substitution argument for `Ensures.atResult` |
+| `ExitDerivedGivesReturn` (10) | each written postcondition holds in the return frame | prem: each owed obligation derived in `exitState`; prem `DerivesSound`, `CoversUnder`, `EntryKept`, `ExitReturnFrame` and reads in the corresponding frame, with the prefix of `EarlierBinder` for a later bound. A route needs `variantOf`, `mayHold`, distinct roots (`ExitRootRoles`), selected typed fields and the simultaneous substitution `RelSubst.holds_subst` for `Ensures.atResult` |
 | `StepStaysCovered` (composition) | the point has a state | `SymCode.Ordered` puts every reached point in the order by induction on the run using `incoming`. Induct on prefixes for the total construction of states there. All dependencies are earlier. Use distinctness and `LawfulBEq` to preserve earlier lookups, `SymCode.formedAt` for each transfer and `TransfersExtend` for well-formedness, including the other arms and next-header inputs. |
 | | one witness satisfies `inputs`, `CoversUnder` and `CarriedHold` | Use the induction below, starting from `EntryCovered`, unconstrained entry inputs and no carried forms. |
 | `ContradictoryHasNoArrival` (proved) | no covered arrival | `covers_models` from prem `Covers`, prem `DerivesSound` applied to `Obligation.falsum`, which reads nothing |
@@ -2006,7 +2432,7 @@ mapping cannot justify a goal.
 
 | Consumer | Source of selection and version | What gives agreement |
 | --- | --- | --- |
-| Entry requirements and carried invariants | `EntryArrival` at equal stores, the parameter capture and REL-3's binder frame | Restrict the entry snapshot to the normalized occurrence, with actual validity and held inputs for `ValuesForCovered`. |
+| Entry requirements and carried invariants | `EntryArrival` at equal stores and the parameter capture, in the entry frame; an invariant is its clause with the binder replaced by the parameter or its referent | Restrict the entry snapshot to the normalized occurrence, with actual validity and held inputs for `ValuesForCovered`. |
 | Local after its acts, header endpoints, base, next and publication | The corresponding point frame, `ReadsHeld` and `heldAt_of_readsHeld` with name separation | Apply `ValuesForCovered` at that point. Use the protected suffix or realize an independent read there. Keep base facts tied to their original inputs. |
 | Continuation, including a forwarded reference | Unique `ReturnArgs` and `ResultEntry`, actual selection in the return history, pre-call store for entry and returned store for current | Piece 9 uses the projection and fresh-input lemmas directly with `CoversUnder`, `CallReturned` and `StoreTyped`. Check the enclosing formal's paths separately. A nested contract grants it no additional path. |
 | Exit and selected payloads | `EntryKept`, typed `ExitReturnFrame` and the selected field extension | Use the activation snapshot for entry and the arrival for current, including independent index dependencies. Use the applicable comparison separately for each leg of `unchanged`. |
@@ -2029,10 +2455,10 @@ conditions and the order of renaming.
 | Clause | Name, type and placement | Selected store and validity | Freshness and constants |
 | --- | --- | --- | --- |
 | Entry requirements | `EntrySig.formed` checks `statedFailure` in the parameter context for `MapSource`. `EntryArrival` and `entryFrame` give the corresponding typed binding and place. Project the typed entry capture in order. | Equal stores and validity at that root in `EntryArrival` supply the source even for a vacuous requirement (`EntryValidity`). | Start with the empty state. Use `TransfersExtend` on the named reads and `prepare_inputs` for the batch. The two frames use the same stores. |
-| Carried entry and return invariants | Use `carriedFormed` from `EntrySig.formed` or `CallInfo.clausesFormed` for `MapSource`, with the same single binder of `carriedClause` as in `InvariantsAtEntry` or `InvariantsAtReturn`. The binder's type comes from the parameter, declared referent or result. | At entry use the argument or its selected target. At return use the result or the written referent in the returned store. Collect the binder's actual selections before allocating the map. | The binder map replaces the binder only. Avoid the introduced name in the clause's ranges. The invariant uses the enclosing frame's stores. |
+| Carried return invariants (an entry invariant is an entry requirement over its substituted clause) | Use `CallInfo.clausesFormed` for `MapSource`, with the same single binder of `carriedClause` as in `InvariantsAtReturn`. The binder's type comes from the result or the written parameter's declared referent. | Use the result or the written referent in the returned store. Collect the binder's actual selections before allocating the map. | The binder map replaces the binder only. Avoid the introduced name in the clause's ranges. The invariant uses the enclosing frame's stores. |
 | Local and header clauses | `ReadsAvailable` supplies the direct `MapSource` case. `pointEntry_spec` and the input covering give the binding type and place. `bindingsApart` and `heldAt_of_readsHeld` exclude the folded-constant collision. | Apply `ReadsAvailable` to the covering witness with `out v` from the preceding acts at a local invariant or `FromHeader` at a header. Its incoming witness has `out v` and covers the edge input. `KeepsInputs` retains outer choices and `SummaryFrom` supplies the current header’s operands. `ReadSources` supplies `SelectedSource` and `ReadUse.available`. For multiple targets `mapAlternatives` uses `ReadInput.content` for the chosen ordinary value or ordered projection. The derivation batches have their own `ReadsHeld`. No entry map is inferred from a current read. | `TransfersExtend` supplies distinct fresh inputs. Use `prepare_inputs` and `pointFrame_supply` before `ValuesForCovered`. Old header facts use `UnwrittenKept` for constants across iterations. |
 | Written return clauses | `clausesFormed` checks `Ensures.formedForMap` in `returnCtx`, with `routeFailure` and `routedCtx` for payloads. Use the original clause and single result as the `MapSource` witness for `Ensures.atResult`. `CallInfo.formedIn` and `ReturnArgs` match the whole formal list to typed pre-call values or captures. `ResultEntry` gives the separate result. | For a subrange argument, `rangeAt` checks the live parent's base and ordered elements before `ArgsBind` and `ReturnArgs` transport the capture. `CallReadSources` uses the actual return root and history. `SelectedSource` checks the path. `mapAlternatives` takes separate observations of the pre-call and returned stores for ordinary or range targets under the same choice as `rowPlaces`. On a different tag, use the false route antecedent before considering any bound. | Allocate after the writes and result. `sameBut` keeps the observable constants across this call. The callee's entry store is the caller's current store before the call. |
-| Exit obligations | `EntryKept` gives root membership and the entry version's signature type. `ExitReturnFrame` gives actual bindings and the typed return. | `exitReads` uses the same clause index as `exitState`. `payloadFrame` extends the ordinary return frame only for the actual variant. | `unused` reserves each new root and version, including earlier allocations within the same view. Preserve old placements and both stores. |
+| Exit obligations | `EntryKept` gives root membership and the entry version's signature type. `ExitReturnFrame` gives actual bindings, each with a value of its type, and the typed return. | `exitReads` uses the same clause index as `exitState`. `payloadFrame` extends the ordinary return frame only for the actual variant. | `unused` reserves each new root and version, including earlier allocations within the same view. A new root is also apart from `nodeRoots`, the roots the nodes read. Preserve old placements and both stores. |
 | Atomic statement invariants | `carriedClause` of the object's type, its binder mapped to the read `versionReadName ver []` of the new version, whose type is the root's | The arrival's store at the place `ActTaken` gives the root; the root is an ordinary root, so no capture or validity is read | `Act.formedIn` requires fresh names and `atomicInvariant?` for every clause. `carriedFormed` checks the binder context, `checkedValues` checks occurrences, scope and stability, and `addRead` checks value and constant names. |
 
 ### Frames used by the derivation
@@ -2060,32 +2486,54 @@ derivation to that view.
 
 | Frame | Join choices | No bound variable | Frame roots match versions | Each name with content occurs | Frame roots typed | Current store matches | Current store typed | Entry store matches | Entry store typed | Active facts true | Active type facts have contents | Obligation reads |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `returnFrame` | `CoversUnder`, `addNode_joins` | `returnFrame` | `EntryKept` gives contents. `ExitReturnFrame` gives signature types and the result version. `ExitVersionType` distinguishes the parameter version's type | `ExitReturnFrame` gives all parameters and result | `ExitReturnFrame` for result, `CoversUnder` entry typing for parameters with matching entry versions | `CoversUnder` root contents | `CoversUnder` root typing | `CoversUnder` entry contents | `CoversUnder` entry typing | `CoversUnder`, `holds_sub` | `CoversUnder`, `content_sub` | prem `frameReads` for each obligation |
-| Selected route | `CoversUnder`, `addNode_joins` | `returnFrame` extended by payload entries | `ExitReturnFrame` for result, `EntryKept` for parameters, `onRoute` reads fields | `ExitReturnFrame` supplies the bare frame. `RouteReads` distinguishes its extension | `ExitReturnFrame` for result, `CoversUnder` for matching parameter versions | `CoversUnder` root contents | `CoversUnder` root typing | `CoversUnder` entry contents | `CoversUnder` entry typing | `CoversUnder`, `holds_sub`, prem on `variantOf` | `CoversUnder`, `content_sub` for old facts | `RouteReads` tests the premise on the two frames |
+| `returnFrame` | `CoversUnder`, `addNode_joins` | `returnFrame` | `EntryKept` gives contents. `ExitReturnFrame` gives signature types and the result version. `ExitVersionType` distinguishes the parameter version's type | `ExitReturnFrame` gives all parameters and result | `ExitReturnFrame` for parameters and result | `CoversUnder` root contents | `CoversUnder` root typing | `CoversUnder` entry contents | `CoversUnder` entry typing | `CoversUnder`, `holds_sub` | `CoversUnder`, `content_sub` | prem `frameReads` for each obligation |
+| Selected route | `CoversUnder`, `addNode_joins` | `returnFrame` extended by payload entries | `ExitReturnFrame` for result, `EntryKept` for parameters, `onRoute` reads fields | `ExitReturnFrame` supplies the bare frame. `RouteReads` distinguishes its extension | `ExitReturnFrame` for parameters and result, `payloadFrame` for fields | `CoversUnder` root contents | `CoversUnder` root typing | `CoversUnder` entry contents | `CoversUnder` entry typing | `CoversUnder`, `holds_sub`, prem on `variantOf` | `CoversUnder`, `content_sub` for old facts | `RouteReads` tests the premise on the two frames |
 
 Neither act main added, an atomic statement's entry or a scope end, asks
 the derivation anything, so neither has a frame here.
 
 ## The pieces of the proofs
 
-The owner split the part's proofs into this item's block and eleven pieces,
+The owner split the part's proofs into this item's block and twelve pieces,
 each an item with its own file under `proof/Whitefoot/StateProof/`, and a
-composition. The blocks are numbered as the items' backgrounds cite them:
+composition. The twelfth was added with item 1211's statements, the owner's
+answer to its question `split`. The blocks are numbered as the items' backgrounds cite them:
 
 | Block | Item | File | Proves | May take as premises |
 | --- | --- | --- | --- | --- |
-| 1 | 894 | `Values.lean` | `ValueActsCovered` | `TransfersExtend` |
+| 1 | 894 | `Values.lean` | `ValueActsCovered`, and `SourceFactsHold` from it and `EdgeActsCovered` | `TransfersExtend`, `EdgeActsCovered` |
 | 2 | 895 | `Edges.lean` | `WriteKeepsCovered`, `EdgeActsCovered` | `TransfersExtend`, `ValuesForCovered` |
 | 3 | 896 | `Extend.lean` | `TransfersExtend`, from the formation premises (`Act.formedIn`, `HeaderInfo.formedIn`, `CallInfo.formedIn`, `joinFormed`) and the three naming laws | none |
 | 4 | 897 | `ReadMap.lean` | `ReadMapMeans`, `ValuesForCovered` | `TransfersExtend` |
-| 5 | 898 | `Entry.lean` | `EntryCovered` | `ReadMapMeans`, `ValuesForCovered` |
+| 5 | 898 | `Entry.lean` | `EntryCovered` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` (the freshness of the inputs `valuesFor` allocates, which `prepare_inputs` needs) |
 | 6 | 899 | `Join.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
 | 7 | 900 | `Bounds.lean` | `JoinBoundsHold` | `TransfersExtend` |
-| 8 | 901 | `Header.lean` | `HeaderCoversEveryIteration` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
-| 9 | 902 | `Call.lean` | `CallContinuationCovered` | `ReadMapMeans`, `TransfersExtend` |
-| 10 | 903 | `Exit.lean` | `ExitDerivedGivesReturn` | `ReadMapMeans`, L7's `InstanceIsSubstitution` |
+| 8 | 901 | `Header.lean` | `HeaderCoversEveryIteration`, in the parts "Piece 8 split (item 901)" gives | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
+| 9 | 902 | `Call.lean` | `CallContinuationCovered` (`callContinuationCovered_of`) | `ReadMapMeans`, `CallWritesCovered`, `CallReadMapAgrees` |
+| 9a | opened by the architect | its own file | `CallWritesCovered`: the state after a call's writes (`callWritten`) covers the returned arrival; the `writeThrough` fold is proved over any per-target update, so piece 2 can use it | `TransfersExtend` |
+| 9b | opened by the architect | its own file | `CallReadMapAgrees`: the state of the continuation's reads covers the returned arrival, and each clause it adds reads in the frame of its values what it reads in the frame of the return | `TransfersExtend`, `ValuesForCovered` |
+| 10 | 903 | `Exit.lean`, over `ExitView.lean` | `ExitDerivedGivesReturn`, proved outright (`exitDerivedGivesReturn`) | none: it uses `RelSubst.holds_subst` of part L7's `RelSubstitution.lean` directly |
 | 11 | 904 | `Invariant.lean` | `LocalInvariantHolds`, `UninhabitedBodyDerivesAll` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
-| composition | 893 | `Compose.lean` | `SourceFactsHold`, `StepStaysCovered`; every implication composed; every L8 row `proved` | every statement above |
+| 12 | 1649 | `Untouched.lean` | `UntouchedKeepsCovered` | none: it relates two arrivals at one point under one state, so it involves no transfer |
+| composition | 893 | `Compose.lean` | `SourceFactsHold`, `StepStaysCovered`; every implication composed; every L8 row `proved` | every statement above, `UntouchedKeepsCovered` among them |
+
+Piece 9 is proved in three parts, the owner's answer to item 902's
+question `split9`: 9a and 9b prove the writes and the reads of a call's
+continuation, and piece 9 proves `CallContinuationCovered` from their
+statements and `ReadMapMeans`, the facts the continuation adds holding by
+`coversUnder_callContinuation`. Both statements are listed `open` in
+`theorems.txt` until their items prove them.
+
+Piece 10 needs no premise. No name is read through a map at an exit: the
+exit's view binds its names itself, so `ReadMapMeans` does not enter. Its
+last step reads a routed postcondition with each field binder replaced by
+the payload field it binds. L7's `InstanceIsSubstitution` states that step
+for the names of a call's instance. `RelSubstitution.lean` now proves one
+simulation for both, `RelSubst.sim_of` over the assumptions `ReadSim`, and
+`RelSubst.walk_of` for a range clause's binders. L7's lemmas are its
+instances with their names and types unchanged. `RelSubst.holds_subst` is
+the exit's: a clause that holds where its names are bound holds with each
+name replaced by a term that reads the same content.
 
 A piece reads what item 510 proved (`StateProof/Basics.lean`, the two
 theorems) directly, and another piece's statement only as the premise of an
@@ -2094,12 +2542,22 @@ composition joins the implications once every piece has merged. A statement
 proved under another's premise stays `open` in `theorems.txt` until the
 composition, as in part L9.
 
-Two items come before the pieces and may still change what they read.
-Item 1212 corrected the three findings in the shared definitions.
-Item 1211 gives `Describes`, `SymRun`, `StepStaysCovered` and the
-statements they share their form over several strands. The owner's order
-of 12-15 puts item 1212 first and item 1211 after it; items 894 to 904 and
-the composition, item 893, wait for item 1211.
+Piece 11's implications are `uninhabitedBodyDerivesAll_of : TransfersExtend
+→ UninhabitedBodyDerivesAll` and `localInvariantHolds_of : TransfersExtend →
+ValuesForCovered → ReadMapMeans → LocalInvariantHolds`. The join case of the
+first reads `join`'s own first recorded join, over the inputs the basis keeps.
+`TransfersExtend` gives the extension for each of those inputs and, where the
+basis finds every input contradictory, for every input. It does not say which
+input a valuation takes, so the proof reads that from the recorded join. The
+second reads piece 9's merged `coversUnder_addMapped` directly. It supplies
+the reads' fresh inputs to the covering valuation, so it carries `ReadsAvailable`'s read sources to that
+valuation and proves that each use a relation makes reads one of the names
+it reads.
+
+Two items came before the pieces. Item 1212 corrected the three findings
+in the shared definitions. Item 1211 has given `Describes` and `SymRun`
+their form over several strands and the host's steps ("Several strands and
+the host's steps"), and the twelfth piece, item 1649, waits for it.
 
 **A fault in a shared statement or definition.** A piece that finds a
 statement or a definition of part L8 wrong commits the counterexample to
@@ -2154,6 +2612,39 @@ coverage of every arrival from `covered_arrivals`. The variant uses the
 same checked keys for coverage and for the absence of redirected reads
 at its division. See
 [the proof and the distinct key count](../places-and-progress/FIRST-CASE-PROOF.md#the-facts-closure-as-built).
+
+### Piece 8 split (item 901)
+
+Item 901 merged the header clause's intermediate states ("The header's
+intermediate states"), the two corrections of `UnwrittenKept` ("Agreement
+across iterations"), and lemmas of the header's overlay in
+`StateProof/Header.lean`: an overlay of a content on itself gives it back
+(`headerOverlay_self`) and a pattern that names the whole root gives the
+later content (`headerOverlay_of_nil_mem`). `HeaderCoversEveryIteration`
+stays `open`. The rest of the piece is an interface item and five items
+after it, the answer to the question `split-header-piece` on item 901. Each
+proves "if the named statements hold, this one does", as the pieces above do.
+
+| Part | File | Proves | Route |
+| --- | --- | --- | --- |
+| interface | `StateProof/Header.lean` | first the suspected fault below, by the process for a fault in a shared statement or definition; then a `Prop` for each of (a) to (e) and `TransfersExtend → ReadMapMeans → ValuesForCovered → (a) → … → (e) → HeaderCoversEveryIteration` | the base arrival's covering of the entering state carried to each arrival by (b), the header's written, summarized and binder roots and its facts by (a) to (e) |
+| (a) | `StateProof/Header/Observed.lean` | where `observed e = observed x`, `observed (headerOverlay e x) = observed x` | an overlay agrees with `x` at every path where `e` and `x` agree, and keeps `e`'s tag and part count or is `x`; `layout_stable` carries slots, measures, offsets and layout paths from `e`; induction over observation paths |
+| (b) | `StateProof/Header/Iterations.lean` | `UnwrittenKept` composed from the base arrival to every arrival for each root that is not summarized, and the header's written roots and formal versions agree with each arrival | both contents owned: the second conjunct with the entering content as the earlier one; a presence change: `replacesBinding`, whose `[]` pattern makes the overlay the later content (`headerOverlay_of_nil_mem`); a formal version's base case: (a) |
+| (c) | `StateProof/Header/Summaries.lean` | each summarized root agrees with each arrival and `SummaryFrom` holds | `SummaryInputs`, `withSummaries`, `summaryAgreement`, the supplied names fresh by `HeaderInfo.formedIn` |
+| (d) | `StateProof/Header/Binder.lean` | the counted binder, its version and the facts `binder lower` and `binder upper` | `ValuesForCovered` on `headerSummaries`, `BinderHolds`, `NextBinder`, `DerivesSound` for `lo <= hi` |
+| (e) | `StateProof/Header/Invariants.lean` | the entering facts and carried forms at each arrival and the invariants `header` adds | `factsHold_of_agreement` and `carriedHold_of_agreement` across `KeepsInputs` and `ConstantsKept`; `ReadsAvailable`, `DerivesSound`, `coversUnder_models`, `ValuesForCovered` on `headerValues` and `ReadMapMeans` |
+
+**The suspected fault.** A root the header writes below the root and does
+not summarize may hold a reference: `typedHeld` holds of a `.ref` at any
+type, and no law of `StateLaws` keeps a type that has a referent from having
+fields, so `HeaderInfo.formedIn` can pass a write `(r, [.field f])`. The
+header version's content is then `none`, `headerOverlay` applying only to an
+owned own value (`nodeContent`'s `.header` case), while the store holds the
+reference, and the header would not cover even the base arrival. This is
+read from the definitions and not run: its counterexample needs a setting
+whose reference type has a field. The interface item builds it before the
+sub-statements, so that (a) to (e) start from corrected definitions, as the
+shared corrections came before the twelve pieces.
 
 ## What the checks cover
 

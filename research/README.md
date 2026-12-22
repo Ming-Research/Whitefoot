@@ -51,6 +51,9 @@ the work-branch and merge boundary.
   deferred research into no-heap computations with proved completion and
   storage bounds; retained stack/rank/cleanup evidence, proposals and a
   resumption checkpoint reached from the single TODO topic.
+- [Implicit generic expansion](investigations/generic-expansion/README.md):
+  how per-origin and pooled limits compare on repeated calls, recursive
+  resets, containers and pinned downstream programs.
 - [Containers over x1](investigations/containers-and-resources/X1-LIBRARY.md):
   complete container operations and representation costs over merged PR #70,
   the restored source-library home, and the next implementation trials.
@@ -237,6 +240,10 @@ the work-branch and merge boundary.
   the draft's redundancy rules judged by the new checker's basis beside the
   active checker over the corpus, against the targets the redesign's works
   handed to the redundancy block.
+- [The new checker's missing fact sources](investigations/new-checker-fact-sources/README.md):
+  the cause and draft rule of each pending ledger line's missing fact, by a
+  witness or the code, and ten reports against the active checker judged
+  again under the draft's rules.
 - [The join rule's revision and its cost on long chains](investigations/join-carry-cost/README.md):
   [STATE-4]'s four changes from #783, measured one at a time on five chains
   of joins, the derivation study's probes and new witnesses, and the corpus.
