@@ -367,17 +367,6 @@ def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt
       | none => false
     | _, _ => false
 
-/-- A formal's version agrees with the store only at its observed
-positions, so the value whose length the reference takes must hold what
-the store holds at the measured place. An ordinary root's version is
-compared whole and needs no such evidence. -/
-def extentRead (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (name root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term) : Bool :=
-  let next := st.perform (.form name root path ty extent)
-  extent.isNone || (st.formal? root).isNone ||
-    sameHeld (contentIn (evalAll σ v next) (next.canon (st.formationTarget name)))
-      ((formalPlace σ st v a root path).bind a.store.get?)
-
 /-- The captured indices of a single selector are local to that
 formation. Use the same slot map and stored descriptors as L4. -/
 def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
@@ -519,10 +508,8 @@ under the object's store root (`StoreRootApart`), and the invariants it adds hol
 which every edge that leaves a block on that object owes [REL-3]; every
 other act, a root's leaving scope among them, changes nothing; each node
 an act makes has a content, a value of its type, the step's row being
-defined there; the value a read names has a content, an older value it
-names again among them, the read being made there; and a reference formed
-below a formal takes the length of what the store holds there
-(`extentRead`). -/
+defined there; and the value a read names has a content, an older value it
+names again among them, the read being made there. -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w ver =>
     ∃ p h, formalValid st a root = true ∧ placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
@@ -576,8 +563,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
       formalValid st a root = true ∧ extentAt σ st v a root path ty extent = true ∧
       (extent.isNone || st.versionRead root path ||
-        independentRead σ st v a (st.formationTarget name) root path) = true ∧
-      extentRead σ st v a name root path ty extent = true
+        independentRead σ st v a (st.formationTarget name) root path) = true
   | .payloadRef name s variant field ty =>
     a' = a ∧ NewNodesTaken σ st v (.payloadRef name s variant field ty) ∧
       referenceValid st a v s = true
@@ -967,7 +953,7 @@ root's value present, so only these may empty or fill the root itself. -/
 def HeaderInfo.replacesBinding (h : HeaderInfo) (r : String) : Bool :=
   h.writes.any (fun w => w.1 == r && w.2.isEmpty) || h.summaries.any (·.1 == r)
 
--- spec STATE-5 76fa11ce9f035fe6
+-- spec STATE-5 7a055cad74eb2259
 /-- An arrival at a loop's header in a later iteration agrees with an earlier
 one at every place of a root of the entering state but those the header
 lists as written: its content is the earlier content with the written

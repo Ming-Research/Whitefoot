@@ -688,7 +688,7 @@ fn check_accesses(
             && accesses.iter().all(|access| {
                 access.kind == AccessKind::Read
                     && match &access.place {
-                        Accessed::Path { root, .. } => reaches(*root),
+                        Accessed::Places { roots, .. } => roots.iter().copied().all(reaches),
                         Accessed::Unresolved { .. } => true,
                     }
             });

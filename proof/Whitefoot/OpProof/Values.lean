@@ -173,9 +173,9 @@ theorem namedRow_none {d : DeclId} {cs : List CArg} (h : (namedRow d cs).isNone 
   | some r => rw [hr] at h; cases h
 
 /-- An enum no row of the property table names takes the enum row. -/
-theorem rowOf_enum {inv : Inventory} {d : DeclId} {ts : List Ty} {cs : List CArg} {decl : Decl}
+theorem rowOf_enum {inv : Inventory} {d : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {decl : Decl}
     (hn : namedRow d cs = none) (hf : inv.find? d = some decl) (hk : decl.kind = .enum) :
-    (rowOf inv (.named d ts cs)).parts = .payloadFieldsOwned := by
+    (rowOf inv (.named d ts cs fas)).parts = .payloadFieldsOwned := by
   simp only [rowOf, hn, hf, classRow, hk] <;> rfl
 
 /-- A prelude enum's variant with no payload field. -/
@@ -185,7 +185,7 @@ theorem hasType_tag (own : List (String × Decl)) {n : String} {decl : Decl} {ta
     (hv : decl.variants[tag]? = some v) (hfl : v.fields = []) :
     HasType (Inventory.of own) (Ty.prelude n) (tagValue tag) := by
   have hf := Inventory.of_find?_prelude own hd
-  refine HasType.enum_ (.prelude n) [] [] decl tag v .nil hf (rowOf_enum hn hf hk) hv ?_
+  refine HasType.enum_ (.prelude n) [] [] [] decl tag v .nil hf (rowOf_enum hn hf hk) hv ?_
   rw [hfl]
   exact PartsTyped.nil
 
@@ -255,7 +255,7 @@ theorem hasType_result_variant (own : List (String × Decl)) {t e : Ty} {tag k :
     (hz : HasType (Inventory.of own) ([t, e].getD k (.param k)) z) :
     HasType (Inventory.of own) (Ty.result t e) (.agg false tag (.full z .nil)) := by
   have hf := Inventory.of_find?_prelude own prelude_result
-  refine HasType.enum_ (.prelude "Result") [t, e] [] _ tag _ (.full z .nil) hf
+  refine HasType.enum_ (.prelude "Result") [t, e] [] [] _ tag _ (.full z .nil) hf
     (rowOf_enum namedRow_result hf rfl) hv ?_
   have hp : PartsTyped (Inventory.of own) [[t, e].getD k (.param k)] (.full z .nil) :=
     PartsTyped.cons _ [] z .nil hz PartsTyped.nil

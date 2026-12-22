@@ -26,25 +26,83 @@ def ConstScoped (nc : Nat) : CArg → Prop
   | .op _ a b => ConstScoped nc a ∧ ConstScoped nc b
   | _ => True
 
+mutual
+/-- The type and const parameters a type inside a function argument names, at
+every depth. -/
+def ScopedIn (nt nc : Nat) : Ty → Prop
+  | .param k => k < nt
+  | .run _ e => ScopedIn nt nc e
+  | .named _ ts cs fs => ScopedTys nt nc ts ∧ (∀ c ∈ cs, ConstScoped nc c) ∧ ScopedFns nt nc fs
+  | _ => True
+
+def ScopedTys (nt nc : Nat) : List Ty → Prop
+  | [] => True
+  | t :: ts => ScopedIn nt nc t ∧ ScopedTys nt nc ts
+
+/-- The same for a function argument, whose own function parameters
+`Ty.fnParams` lists. -/
+def ScopedFn (nt nc : Nat) : FnTy → Prop
+  | .param _ => True
+  | .fn _ ts cs fs => ScopedTys nt nc ts ∧ (∀ c ∈ cs, ConstScoped nc c) ∧ ScopedFns nt nc fs
+
+def ScopedFns (nt nc : Nat) : List FnTy → Prop
+  | [] => True
+  | f :: fs => ScopedFn nt nc f ∧ ScopedFns nt nc fs
+end
+
+/-- The parameters a type names: the first two conditions range over its type
+arguments, which a property query reads, and the last over its function
+arguments, which its key also holds. -/
 def Scoped (nt nc : Nat) (t : Ty) : Prop :=
   (∀ k ∈ t.paramsIn, k < nt) ∧
-  ∀ id ts cs, Ty.named id ts cs ∈ t.withArgs → ∀ a ∈ cs, ConstScoped nc a
+  (∀ id ts cs fas, Ty.named id ts cs fas ∈ t.withArgs → ∀ a ∈ cs, ConstScoped nc a) ∧
+  ∀ g ∈ t.fnArgs, ScopedFn nt nc g
 
-/-- The projected domain for property queries. Full applications are
-checked in written order before erasing their function arguments. -/
+/-- As many arguments of each kind as the declaration has parameters. -/
+def Arity (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : Prop :=
+  ∃ d, inv.find? id = some d ∧ ts.length = d.tparams.length ∧
+    (cs.length = d.cparams ∨ (cs = [] ∧ RuntimeForm id)) ∧ fs.length = d.fparams
+
+mutual
+/-- The applications a type inside a function argument writes, at every
+depth. -/
+def AppliedIn (inv : Inventory) : Ty → Prop
+  | .int b s => primTy (Ty.int b s).text = some (.int b s)
+  | .float b => primTy (Ty.float b).text = some (.float b)
+  | .run _ e => AppliedIn inv e
+  | .named id ts cs fs => Arity inv id ts cs fs ∧ AppliedTys inv ts ∧ AppliedFns inv fs
+  | _ => True
+
+def AppliedTys (inv : Inventory) : List Ty → Prop
+  | [] => True
+  | t :: ts => AppliedIn inv t ∧ AppliedTys inv ts
+
+/-- The types a function argument writes are applied. The function's own
+argument list is judged against its header where it is written. -/
+def AppliedFn (inv : Inventory) : FnTy → Prop
+  | .param _ => True
+  | .fn _ ts _ fs => AppliedTys inv ts ∧ AppliedFns inv fs
+
+def AppliedFns (inv : Inventory) : List FnTy → Prop
+  | [] => True
+  | f :: fs => AppliedFn inv f ∧ AppliedFns inv fs
+end
+
+/-- The domain for property queries: a nominal type has as many arguments of
+each kind as its declaration has parameters, at every depth of the type and
+of its function arguments. -/
 def Applied (inv : Inventory) (t : Ty) : Prop :=
   inv.Applies t ∧
   (∀ x ∈ t.withArgs, match x with
     | .int .. | .float _ => primTy x.text = some x
     | _ => True) ∧
-  ∀ id ts cs, Ty.named id ts cs ∈ t.withArgs →
-    ∃ d, inv.find? id = some d ∧ ts.length = d.tparams.length ∧
-      (cs.length = d.cparams ∨ (cs = [] ∧ RuntimeForm id))
+  (∀ id ts cs fas, Ty.named id ts cs fas ∈ t.withArgs → Arity inv id ts cs fas) ∧
+  ∀ g ∈ t.fnArgs, AppliedFn inv g
 
 def Declarations (inv : Inventory) : Prop :=
   ProgramInventory inv ∧ inv.WellFormed ∧ (inv.decls.map fun x => x.1.text).Nodup ∧
     ∀ id d, (id, d) ∈ inv.decls → ∀ f ∈ d.allFields,
-      Applied inv f.ty ∧ Scoped d.tparams.length d.cparams f.ty
+      Applied inv f.ty ∧ Scoped d.tparams.length d.cparams f.ty ∧ ∀ k ∈ f.ty.fnParams, k < d.fparams
 
 /-- The domain of a type question can include a refused placement. -/
 def ArgumentType (inv : Inventory) (ctx : List Bound) (nc : Nat) (t : Ty) : Prop :=
@@ -53,7 +111,7 @@ def ArgumentType (inv : Inventory) (ctx : List Bound) (nc : Nat) (t : Ty) : Prop
 def Concrete (inv : Inventory) (t : Ty) : Prop :=
   Applied inv t ∧ Scoped 0 0 t ∧
     (∀ paged elem, Ty.run paged elem ∉ t.withArgs) ∧
-    ∀ id ts cs, Ty.named id ts cs ∈ t.withArgs → ∀ c ∈ cs, ∃ n, c = .lit n
+    ∀ id ts cs fas, Ty.named id ts cs fas ∈ t.withArgs → ∀ c ∈ cs, ∃ n, c = .lit n
 
 def CyclicBelow (inv : Inventory) (t : Ty) : Prop :=
   ∃ u, Reach (layoutStepTys inv) t u ∧ LayoutCycle inv u
@@ -196,8 +254,12 @@ def parameter (p : Param) : Bool :=
   | .run :: ts => p.kind == "&" && typeTokens ts
   | ts => (p.kind == "" || p.kind == "&") && typeTokens ts
 
+/-- GRAM-2 names each `param` and `result_binding` by an IDENT. A header, an
+interface member and a function parameter's `fn_sig` all write their
+parameters and results this way. -/
 def signature (ps rs : List Param) : Bool :=
-  ps.all parameter && rs.all fun p => p.kind == "" && typeTokens p.ty
+  (ps ++ rs).all (token [.ident] ·.name) &&
+    (ps.all parameter && rs.all fun p => p.kind == "" && typeTokens p.ty)
 
 /-- A separately stored argument must fill exactly its own position.
 Flattening first would let an incomplete argument consume its neighbour. -/
@@ -308,7 +370,9 @@ def nameClass (d : DeclView) : Bool :=
 which: `upper` is true exactly for a TYPEID. -/
 def aliasClass (a : Modules.AliasView) : Bool := a.upper == Modules.isTypeId a.name
 
-/-- The parts each declaration form has, apart from its name. -/
+/-- The parts each declaration form has, apart from its name. A field and an
+interface member are named by an IDENT and a variant by a TYPEID; `signature`
+checks the names of parameters and results. -/
 def formParts (d : DeclView) : Bool :=
   let fnParts := d.header.params.isEmpty && d.header.results.isEmpty && d.header.row.isEmpty &&
     !d.header.waits && d.header.clauses.isEmpty && !d.body && !d.doc && d.stmts.isEmpty
@@ -321,12 +385,15 @@ def formParts (d : DeclView) : Bool :=
     effectRow d.header.row && (d.body || d.stmts.isEmpty) && typeParts && ifaceParts && bindingParts &&
       constParts
   | .struct =>
-    fnParts && d.fields.all (·.variant.isNone) && d.variants.isEmpty && ifaceParts && bindingParts &&
+    fnParts && d.fields.all (fun f => token [.ident] f.name && f.variant.isNone) && d.variants.isEmpty && ifaceParts && bindingParts &&
       constParts
   | .enum =>
-    fnParts && d.fields.all (fun f => f.variant.any d.variants.contains) && !d.isOpaque && ifaceParts &&
+    fnParts && d.variants.all (token [.typeid]) &&
+      d.fields.all (fun f => token [.ident] f.name && f.variant.any d.variants.contains) && !d.isOpaque &&
+      ifaceParts && bindingParts && constParts
+  | .interface =>
+    fnParts && d.members.all (fun m => token [.ident] m.name && effectRow m.sig.row) && typeParts &&
       bindingParts && constParts
-  | .interface => fnParts && d.members.all (effectRow ·.sig.row) && typeParts && bindingParts && constParts
   | .binding => fnParts && typeParts && ifaceParts && constParts
   | .constDecl => fnParts && typeParts && ifaceParts && bindingParts
 
@@ -338,7 +405,8 @@ of which names a variant, its capability modifier and `opaque`; an
 `enum_decl` its variants, payload fields that each name one of them, and
 its capability modifier; an `interface_decl` its member signatures; a
 `binding_decl` its interface application and entries; a `const_decl` its
-type and value. Every part of another form is empty. A function's row and
+type and value. A part's name has the class GRAM-2 gives it. Every part of
+another form is empty. A function's row and
 each member signature's row are its `effects`. Typing results and written
 sites are not parts of a form. -/
 def kindShape (d : DeclView) : Bool := nameClass d && formParts d
@@ -473,8 +541,8 @@ def CycleField (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
   ∃ d, (m, file, d) ∈ p.nominals ∧
     let fs := d.fields.filter (!·.payload) ++
       d.variants.flatMap fun v => d.fields.filter (·.variant == some v)
-    (∃ s ∈ steps, ∃ ts cs, s.owner = .named (.program m d.name) ts cs ∧ fs[s.index]? = some f) ∧
-    ∃ s ∈ steps, ∃ id ts cs, s.owner = .named id ts cs ∧
+    (∃ s ∈ steps, ∃ ts cs fas, s.owner = .named (.program m d.name) ts cs fas ∧ fs[s.index]? = some f) ∧
+    ∃ s ∈ steps, ∃ id ts cs fas, s.owner = .named id ts cs fas ∧
       NamesNominal (NameScope.of pr l3 p m file d) f id
 
 /-- The field and payload refer to the same returning segment. -/
@@ -503,11 +571,11 @@ def DependencyBack (inv : Inventory) (x : DeclId) : List DeclId → DeclId → P
 on an application whose written dependencies return to its owner. -/
 def LayoutObstruction (inv : Inventory) (t : Ty) (b : LayoutSearch.Obstruction) : Prop :=
   Reach (layoutStepTys inv) t b.owner ∧
-  ∃ id ts cs d f x us ds,
-    b.owner = .named id ts cs ∧ inv.find? id = some d ∧ d.allFields[b.index]? = some f ∧
+  ∃ id ts cs fas d f x us ds gs,
+    b.owner = .named id ts cs fas ∧ inv.find? id = some d ∧ d.allFields[b.index]? = some f ∧
     LayoutSearch.fieldBlock inv id f = some b.reason ∧
-    b.reason.application = .named x us ds ∧ b.reason.application ∈ f.ty.withArgs ∧
-    b.reason.arg ∈ LayoutSearch.badArgs us ds ∧ DependencyBack inv x b.reason.back id
+    b.reason.application = .named x us ds gs ∧ b.reason.application ∈ f.ty.withArgs ∧
+    b.reason.arg ∈ LayoutSearch.badArgs us ds gs ∧ DependencyBack inv x b.reason.back id
 
 def ReportedBelow (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     (unit : Modules.BoundUnit) (checking : Modules.ModId) (t : Ty) : Prop :=

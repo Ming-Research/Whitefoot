@@ -4,6 +4,7 @@
 use super::super::number::Num;
 use super::super::relation::{Linear, Read, Root, Step as ReadStep, Version};
 use super::facts::ClauseRoots;
+use super::table::Subscripts;
 use super::targets::{Folded, Naming};
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
@@ -84,9 +85,12 @@ impl State<'_> {
     }
 
     /// Whether the place names one place at `point`, whichever way the
-    /// function reached it.
+    /// function reached it: the arms of a join that name one element by equal
+    /// subscripts name one place.
     pub(crate) fn names_one_place(&mut self, point: Point, place: IrPlaceId) -> Result<bool, StateFailure> {
-        Ok(self.resolve_place(place, point)?.is_some_and(|targets| targets.len() == 1))
+        Ok(self
+            .resolve_place(place, point, Subscripts::Classes)?
+            .is_some_and(|placed| placed.unresolved.is_empty() && placed.node.is_some_and(|(node, _)| self.places.single(node))))
     }
 
     /// The one root a place names at `point` and the path below it of the
@@ -121,6 +125,7 @@ impl State<'_> {
     }
 
     /// The checked type the value at `path` below `root` has.
+    #[cfg(test)]
     pub(crate) fn path_type(&self, root: IrRootId, path: &[Step]) -> Result<Option<CheckedType>, StateFailure> {
         let Some(named) = self.root_named(root)? else {
             return Ok(None);
@@ -132,15 +137,21 @@ impl State<'_> {
     /// reads there; `None` where they are not known.
     #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests and recording read a place's roots"))]
     pub(crate) fn place_roots(&mut self, point: Point, place: IrPlaceId) -> Result<Option<Vec<IrRootId>>, StateFailure> {
-        Ok(self
-            .resolve_place(place, point)?
-            .map(|targets| targets.into_iter().map(|(root, _)| root).collect()))
+        Ok(self.resolve_place(place, point, Subscripts::Classes)?.map(|placed| {
+            let mut roots = placed.node.map_or_else(Vec::new, |(node, _)| self.places.roots(node));
+            roots.extend(placed.unresolved);
+            roots
+        }))
     }
 
     /// Every place a place may name at `point`, as a root and a path below it.
     #[cfg(test)]
     pub(crate) fn place_paths(&mut self, point: Point, place: IrPlaceId) -> Result<Option<Vec<(IrRootId, Path)>>, StateFailure> {
-        let Some(targets) = self.resolve_place(place, point)? else {
+        let targets = match self.place_naming(place, point, usize::MAX)? {
+            Some(naming) => self.targets(&naming)?,
+            None => None,
+        };
+        let Some(targets) = targets else {
             return Ok(None);
         };
         let mut paths = Vec::with_capacity(targets.len());
@@ -522,16 +533,20 @@ impl State<'_> {
         self.affine(&terms, &linear.constant)
     }
 
-    /// The value of `terms + constant`, each coefficient 1 or -1, through
-    /// the exact `+` and `-` rows at the integer type of a term whose
-    /// coefficient is 1: one value for one sum, as the program's own
-    /// application of those rows to those operands is [OP-17]. `None` for
-    /// any other sum.
+    /// The value of `terms + constant`, each coefficient 1 or -1: the term
+    /// itself where it is the whole sum, which needs no row and so no type of
+    /// the analysis phase, and any other through the exact `+` and `-` rows at
+    /// the integer type of a term whose coefficient is 1, one value for one
+    /// sum, as the program's own application of those rows to those operands
+    /// is [OP-17]. `None` for any other sum.
     pub(crate) fn affine(&mut self, terms: &[(ValueId, Num)], constant: &Num) -> Result<Option<ValueId>, StateFailure> {
         let Some(start) = terms.iter().position(|(_, coefficient)| *coefficient == Num::ONE) else {
             return Ok(None);
         };
         let first = terms[start].0;
+        if terms.len() == 1 && constant.is_zero() {
+            return Ok(Some(first));
+        }
         let Some(CheckedType::Integer(ty)) = self.values.ty(first) else {
             return Ok(None);
         };

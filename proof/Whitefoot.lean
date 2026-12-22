@@ -141,6 +141,7 @@ import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Iterations
+import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
@@ -582,8 +583,10 @@ import Whitefoot.Modules.Statements
 import Whitefoot.Modules.Acyclic
 import Whitefoot.Modules.ClosedWorld
 import Whitefoot.Names
-import Whitefoot.Declarations
+import Whitefoot.TypeShapes
 import Whitefoot.BindingKeys
+import Whitefoot.ArgumentReader
+import Whitefoot.Declarations
 import Whitefoot.Typing
 import Whitefoot.Generics
 import Whitefoot.WrittenArguments
@@ -662,7 +665,7 @@ import Whitefoot.TypeProof.ArgumentResolution
 import Whitefoot.TypeProof.ArgumentProjection
 import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.EntryVisits
-import Whitefoot.TypeProof.ErasedRequests
+import Whitefoot.TypeProof.RequestCoverage
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
@@ -757,6 +760,10 @@ import Whitefoot.TypeProof.ArgumentEncoding
 import Whitefoot.TypeProof.Arguments
 import Whitefoot.TypeProof.Placement
 import Whitefoot.TypeProof.Values
+import Whitefoot.TypeProof.FullTypes
+import Whitefoot.TypeProof.ReaderTransport
+import Whitefoot.TypeProof.ElaboratedShapes
+import Whitefoot.TypeProof.Shapes
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.Capabilities
 import Whitefoot.TypeProof.Layout

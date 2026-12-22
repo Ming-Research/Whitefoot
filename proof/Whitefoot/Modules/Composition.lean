@@ -47,7 +47,11 @@ def tyText (t : TyRef) : String :=
   " ".intercalate (t.map fun
     | .param k => s!"T{k}"
     | .head n _ => n
-    | .const n => toString n)
+    | .const n => toString n
+    | .constTerm n _ => n
+    | .fnParam k => s!"F{k}"
+    | .fn (.decl _ n) _ _ => n
+    | .fn (.prel n) _ _ => n)
 
 -- spec PROG-5 25dd7a40886c1091
 /-- A heap-allocating operation: a construction record whose declared
@@ -234,10 +238,22 @@ instance : DecidableEq Inst := fun a b =>
       let pair := ShareCommon.shareCommon' (a, b)
       Inst.decEq pair.1 pair.2
 
-/-- A type with the instance's type actuals put for its type parameters. -/
-def substTy (actuals : List TyRef) (t : TyRef) : TyRef :=
+mutual
+/-- An instance as the tokens of a function argument inside a type. -/
+def Inst.toTyRef : Inst → TyRef
+  | ⟨r, tys, fns⟩ => .fn r tys.length fns.length :: (tys.flatten ++ Inst.toTyRefList fns)
+
+def Inst.toTyRefList : List Inst → TyRef
+  | [] => []
+  | i :: is => i.toTyRef ++ Inst.toTyRefList is
+end
+
+/-- A type with the instance's type actuals put for its type parameters, and
+its function actuals for the function parameters a nominal's list holds. -/
+def substTy (i : Inst) (t : TyRef) : TyRef :=
   t.flatMap fun
-    | .param k => actuals[k]?.getD [.param k]
+    | .param k => i.tys[k]?.getD [.param k]
+    | .fnParam k => (i.fns[k]?.map Inst.toTyRef).getD [.fnParam k]
     | tok => [tok]
 
 /-- The definition of a function: the declaration that writes its body, in
@@ -274,7 +290,7 @@ substituted into its type arguments and its own function-kind arguments, at
 every depth; or the function-kind actual the instance names for a formal. -/
 def fnActual (i : Inst) : FnArg → StateM ActualMemo (Option Inst)
   | .formal k => pure i.fns[k]?
-  | .ref r tys fns => do return some ⟨r, tys.map (substTy i.tys), (← fnActualsWith i fns)⟩
+  | .ref r tys fns => do return some ⟨r, tys.map (substTy i), (← fnActualsWith i fns)⟩
 
 def fnActualsWith (i : Inst) : List FnArg → StateM ActualMemo (List Inst)
   | [] => pure []
@@ -306,7 +322,7 @@ def callsOf (pr : Params) (p : Program) (i : Inst) : List CallStep :=
       | .formal k => (i.fns[k]?).map fun a => .inst a c.site
       | .func q tys fns =>
         (resolveFn pr p n f q).map fun r =>
-          .inst ⟨r, tys.map (substTy i.tys), fnActuals i fns⟩ c.site
+          .inst ⟨r, tys.map (substTy i), fnActuals i fns⟩ c.site
       | .op k t => some (.op k t c.site)
 
 /-- The concrete types of an instance's parameters, results and the values
@@ -314,7 +330,7 @@ its body evaluates, binds or releases. -/
 def typesOf (p : Program) (i : Inst) : List TyRef :=
   match definitionOf p i.fn with
   | none => []
-  | some (_, _, d) => d.types.map (substTy i.tys)
+  | some (_, _, d) => d.types.map (substTy i)
 
 -- spec MOD-17 c7f3b04a8b413f4c
 /-- An instance uses the heap on its own when its body calls a
