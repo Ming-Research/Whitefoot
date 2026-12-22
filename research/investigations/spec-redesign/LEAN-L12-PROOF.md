@@ -3157,9 +3157,9 @@ The paired release needs three facts that are not yet proved:
    holds is no object release, so `ahead` applies. `ChildSources.kept` of
    the open #1595 states this.
 3. A release under a child's copy keeps `PlaceProjects` beside the
-   release under its target. The store lemmas for a put inside a projected
-   subtree are `StorePut.lean`'s `pairedPut` and `Compared.put`, which the
-   access proof (#1615) uses for writes through copies.
+   release under its target. `ReplayRows.projectPut` gives this for a put
+   below a copy and the same put below its target; the access proof (#1615)
+   uses it for writes through copies.
 
 **The position at the child's turn (#1166).** `memberReplayEntry` in
 `ConcurrencyProof/ReplayEntry.lean` proves `MemberReplayEntry` with no
@@ -3237,17 +3237,24 @@ goes through the step in three parts.
 * The control (`ReplayKeep.lean`, `ReplayTurn.lean`). A stage records the
   events since the step began and keeps the relation of the two stores
   (`Paired`) through each write, activation, creation, share and queue. A new
-  activation or object is new to the launch, to `q` and to each target by the
-  creation and activation counts (`youngAt`, `outAt`). The child's last
+  activation of the subtree is not `(z, 0)`, is not in the store at the
+  launch, and no target is a binding of it (`youngAt`); a new object is none
+  the statement around the site holds (`outAt`). The child's last
   return writes nothing, since its bottom frame has no destination
   (`destsAt`), and the starter's drop of `(z, 0)` there comes at the end of
   the child's run, where `ahead` has no later access to compare.
 
-A write puts the same value at a copy and at its target. The lemmas for that
-(`deepEdit`, `pairedEdit`, `ownedInj`, `putOther`, `putPart`, `pairedPut`,
-`below`, `slotExists`, `pairedExists`, `Compared`, `Compared.put`,
+A write through a copy puts the same value at two different places, the copy
+and its target, and `ReplayRows.projectPut` keeps the target holding what
+the copy holds. A write at a place that stands for itself is the same write
+at the same place in two stores. The lemmas for that (`deepEdit`,
+`pairedEdit`, `ownedInj`, `putOther`, `putPart`, `pairedPut`, `below`,
+`slotExists`, `pairedExists`, `Compared`, `Compared.put`,
 `Compared.observe`) are in `ConcurrencyProof/StorePut.lean`, which the launch
-proof (`JoinLaunch.lean`) also uses.
+proof (`JoinLaunch.lean`) also uses. The module also owns the general store
+lemmas several join and replay proofs read: what a store holds below a place
+(`get?_append`, `below_of`), and that agreement at a place is symmetric and
+transitive (`agrees_symm`, `agrees_trans`).
 `ObjectPlaces.noBirth` now follows from `noBirthValid`, which takes the object
 invariant `Valid` at both machines and no path between them.
 

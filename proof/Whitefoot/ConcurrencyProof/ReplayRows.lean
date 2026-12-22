@@ -28,49 +28,11 @@ namespace Kernel
 namespace ReplayRows
 
 open ChildWrites (accesses_append accesses_single accesses_ofWrite)
+open StorePut (get?_append below_of)
 
 variable {P : Type}
 
-/-! ## A subtree read through its top -/
-
-/-- What a store holds at path `d` below a place, from what it holds at the
-place. -/
-def sub : Option Held → Path → Option Held
-  | h, [] => h
-  | some (.owned w), i :: d => (w.at? (i :: d)).map Held.owned
-  | _, _ :: _ => none
-
-theorem get?_append (s : Store) (X : Place) (d : Path) :
-    s.get? ⟨X.root, X.path ++ d⟩ = sub (s.get? X) d := by
-  obtain ⟨r, l⟩ := X
-  cases d with
-  | nil => simp only [List.append_nil, sub]
-  | cons i d =>
-    cases l with
-    | nil =>
-      simp only [List.nil_append, Store.get?]
-      cases h : s.root? r with
-      | none => rfl
-      | some x =>
-        cases x with
-        | owned v => rfl
-        | ref _ => rfl
-        | range _ _ => rfl
-    | cons j l =>
-      simp only [List.cons_append, Store.get?]
-      cases h : s.root? r with
-      | none => rfl
-      | some x =>
-        cases x with
-        | owned v =>
-          show ((v.at? (j :: (l ++ i :: d))).map Held.owned) =
-            sub ((v.at? (j :: l)).map Held.owned) (i :: d)
-          rw [← List.cons_append, rel_at?_append]
-          cases v.at? (j :: l) with
-          | none => rfl
-          | some w => rfl
-        | ref _ => rfl
-        | range _ _ => rfl
+/-! ## A write below a place, seen from the place -/
 
 /-- What a store holds at a place after a write at path `d` below it, from
 what it held there. -/
@@ -128,8 +90,7 @@ theorem projects_iff {a b : Store} {T C : Place} :
     have h := get []
     simpa only [List.append_nil] using h
   · rintro ⟨ex, get⟩
-    refine ⟨ex, fun d => ?_⟩
-    rw [get?_append, get?_append, get]
+    exact ⟨ex, below_of get⟩
 
 /-- The top of a write keeps whether the place it writes below exists. -/
 theorem put_exists_top {s s' : Store} {X : Place} {d : Path} {x : Option Held}
@@ -206,20 +167,6 @@ theorem agreesWritten {a b a' b' : Store} {x p : Place} {h : Option Held}
     subst hr hd
     rw [get?_append, get?_append, StateProof.get?_put_self left, StateProof.get?_put_self right]
   exact PlaceFrame.agrees_below top under
-
-/-- Two stores that hold the same at an existing place agree under it. -/
-theorem agreesTop {a b : Store} {x : Place} (ea : a.placeExists x = true) (eb : b.placeExists x = true)
-    (get : a.get? x = b.get? x) : PlaceAgrees a b x := by
-  refine ⟨ea.trans eb.symm, fun q hq => ?_⟩
-  obtain ⟨r, l⟩ := q
-  obtain ⟨hr, d, hd⟩ := ov_covers_iff.mp hq
-  change r = x.root at hr
-  change x.path ++ d = l at hd
-  subst hr hd
-  rw [get?_append, get?_append, get]
-
-theorem agrees_symm {a b : Store} {p : Place} (h : PlaceAgrees a b p) : PlaceAgrees b a p :=
-  ⟨h.1.symm, fun q hq => (h.2 q hq).symm⟩
 
 /-! ## Two executions of one row -/
 

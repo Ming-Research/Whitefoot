@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.ReplaySides
 import Whitefoot.ConcurrencyProof.JoinSegments
+import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.ConcurrencyProof.ObjectRoots
 
 /-! # The position at the child's turn on the starter's stack (#1166)
@@ -132,45 +133,6 @@ theorem only_first (inv : FrameStep.Inv m) {z : StrandId} (blank : m.counts z = 
     omega
 
 /-! ## Stores -/
-
-/-- What a place holds at a path below a place holding `h`. -/
-def descend (h : Option Held) : Path → Option Held
-  | [] => h
-  | i :: d => h.bind fun x => match x with
-    | .owned w => (w.at? (i :: d)).map Held.owned
-    | _ => none
-
-/-- What a store holds below a place is a function of what the place holds. -/
-theorem get?_append (s : Store) (r : Root) (l d : Path) :
-    s.get? ⟨r, l ++ d⟩ = descend (s.get? ⟨r, l⟩) d := by
-  cases d with
-  | nil => simp [descend]
-  | cons j d =>
-    cases l with
-    | nil =>
-      cases h : s.root? r with
-      | none => simp [Store.get?, h, descend]
-      | some x =>
-        cases x with
-        | owned w => simp [Store.get?, h, descend]
-        | ref | range => simp [Store.get?, h, descend]
-    | cons i l =>
-      cases h : s.root? r with
-      | none => simp [Store.get?, h, descend]
-      | some x =>
-        cases x with
-        | owned w =>
-          simp only [Store.get?, h, descend]
-          change (w.at? ((i :: l) ++ j :: d)).map Held.owned = _
-          rw [rel_at?_append]
-          cases w.at? (i :: l) <;> rfl
-        | ref | range => simp [Store.get?, h, descend]
-
-/-- Two places that hold the same hold the same down their subtrees. -/
-theorem below_of {s t : Store} {p p' : Place} (same : s.get? p = t.get? p') (d : Path) :
-    s.get? ⟨p.root, p.path ++ d⟩ = t.get? ⟨p'.root, p'.path ++ d⟩ := by
-  rw [get?_append, get?_append]
-  exact congrArg (descend · d) same
 
 /-- No root of an object holds a handle of an object that does not exist,
 where the store's object roots are a machine's whose stored handles live. -/
@@ -355,7 +317,7 @@ theorem memberReplayEntry : MemberReplayEntry := by
   · exact
       { copies := fun i cl hi => by
           obtain ⟨present, same⟩ := g.input.copies i cl hi
-          exact ⟨present.trans (Segments.copyExists zVaried i).symm, fun d => below_of same d⟩
+          exact ⟨present.trans (Segments.copyExists zVaried i).symm, StorePut.below_of same⟩
         ahead := fun i e a le he k hr away cmp => g.input.places i e a le he k hr away
           fun o fr present => absurd (objs o (by rw [fr] at cmp; exact cmp)).1 present
         untouched := fun _ _ _ _ _ => ⟨rfl, fun _ _ => rfl⟩

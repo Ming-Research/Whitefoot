@@ -2,6 +2,7 @@ import Whitefoot.ConcurrencyProof.ReplayKeep
 import Whitefoot.ConcurrencyProof.ReplayAdvance
 import Whitefoot.ConcurrencyProof.SoloHeld
 import Whitefoot.ConcurrencyProof.ObjectRoots
+import Whitefoot.ConcurrencyProof.JoinChildSources
 
 /-! # The child's row beside the starter's, at a position of the replay (#1615)
 
@@ -57,13 +58,6 @@ theorem admitted_mono {x : Access} {hs hs' : List ObjId} (sub : ∀ o ∈ hs, o 
     simp only [hr] at h ⊢
     exact h
 
-theorem writeHolding_sub (r : StrandReach) : ∀ o ∈ r.writeHolding, o ∈ r.holding := by
-  intro o h
-  unfold StrandReach.writeHolding at h
-  split at h
-  · cases h
-  · exact h
-
 theorem growAdmitted {acc ys : List RowEvent} {a : Access} {hs : List ObjId}
     (old : ∀ x ∈ RowEvent.accesses acc, x.admitted hs = true) (adm : a.admitted hs = true)
     (single : RowEvent.accesses ys = [a]) :
@@ -81,7 +75,7 @@ theorem rowAdmittedFrom (r : StrandReach) (row : Row P) {s s' : Store} {acc evs 
     (old : ∀ x ∈ RowEvent.accesses acc, x.admitted r.holding = true) :
     ∀ x ∈ RowEvent.accesses evs, x.admitted r.holding = true := by
   have up : ∀ {a : Access} {t : Store}, a.defined t r.writeHolding = true → a.admitted r.holding = true :=
-    fun d => admitted_mono (writeHolding_sub r) (ChildWrites.defined_admitted d)
+    fun d => admitted_mono (fun _ => ChildWrites.writeHolding_sub) (ChildWrites.defined_admitted d)
   induction row generalizing s acc with
   | read p k ih =>
     simp only [execRow] at h
@@ -316,12 +310,6 @@ theorem launched
     indexed j z entry args hj ha
   exact ⟨child, look, ⟨entry, frames⟩, holding, before⟩
 
-theorem toLaunch
-    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest) :
-    Reaches c env (Machine.start c) b.start := by
-  obtain ⟨reach, _, _, _, _, _, _, step, _⟩ := given.ready.wait.launch
-  exact Lineage.append reach (.step _ _ _ (.strand b.starter.id) step (.refl _))
-
 /-- The object the statement around the site holds lives along the child's
 actual run. -/
 theorem heldAlive
@@ -436,7 +424,7 @@ theorem outAt
   have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
   have valid := (ObjectPlaces.along law (ObjectPlaces.along law
     (ObjectPlaces.initial c (o := (o, (u.counts o).creations)) (r := .frozen (o, (u.counts o).creations))
-      (.inl rfl)) (toLaunch given)).1 path₀.reaches).1
+      (.inl rfl)) (ChildRun.reachesStart given.ready.wait.launch)).1 path₀.reaches).1
   have bound := valid.bound ((ObjectPlaces.life_ne _ _).mpr (by rw [found]; simp))
   have same : u₀.counts o = u.counts o := by
     unfold Machine.counts
@@ -550,7 +538,7 @@ theorem olderFrozen (frk : FrozenRootKept)
   obtain ⟨xi, _, toXi, _, _, _, _, ob₁, hob₁, _⟩ := reads x kind o read root
   have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
   have valid := (ObjectPlaces.along law (ObjectPlaces.initial c (o := o) (r := .frozen o) (.inl rfl))
-    (toLaunch given)).1
+    (ChildRun.reachesStart given.ready.wait.launch)).1
   have atStart : b.start.obj? o ≠ none := by
     rcases (ObjectPlaces.solo law valid toXi).2 ((ObjectPlaces.life_ne _ _).mpr (by rw [hob₁]; simp)) with
       h | h
@@ -562,7 +550,7 @@ theorem olderFrozen (frk : FrozenRootKept)
     unfold Machine.obj? at aliveU ⊢
     rw [objects₀]
     exact aliveU
-  have keptU := frk C P c env env.solo b.start b.start u₀ o (toLaunch given) (.refl _) path₀.reaches
+  have keptU := frk C P c env env.solo b.start b.start u₀ o (ChildRun.reachesStart given.ready.wait.launch) (.refl _) path₀.reaches
     atStart aliveU₀
   have own := gets x.place (fun a name h => by rw [root] at h; cases h)
   calc w.store.get? x.place = q.store.get? x.place := getOf keptW
