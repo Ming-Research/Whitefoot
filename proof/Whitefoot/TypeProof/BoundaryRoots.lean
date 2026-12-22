@@ -706,7 +706,7 @@ theorem signature_param {g : Generic} (h : SourceRecord.genericParam g = true) {
   unfold SourceRecord.genericParam at h
   split at h <;> simp_all
 
-theorem const_param {g : Generic} (h : SourceRecord.genericParam g = true) (k : g.kind = "const") :
+theorem const_param_parts {g : Generic} (h : SourceRecord.genericParam g = true) (k : g.kind = "const") :
     g.bound = none ∧ g.group = none ∧ g.binders = [] ∧ SourceRecord.typeTokens g.ty = true := by
   unfold SourceRecord.genericParam at h
   split at h <;> simp_all
@@ -745,7 +745,7 @@ theorem signatureRoots_rel {g₁ g₂ : Generic} (p₁ : SourceRecord.genericPar
 theorem const_bounds {res : Modules.Path → String} {s : Sig} {g : Generic}
     (h : SourceRecord.genericParam g = true) (k : g.kind = "const") :
     (normalGeneric res s g).bounds = typeStream res s g.ty := by
-  obtain ⟨bound, group, binders, _⟩ := const_param h k
+  obtain ⟨bound, group, binders, _⟩ := const_param_parts h k
   simp [normalGeneric, Modules.Generic.ntoks, bound, group, binders, typeStream]
 
 theorem constTypeRoot_rel {g₁ g₂ : Generic} (p₁ : SourceRecord.genericParam g₁ = true)
@@ -759,8 +759,8 @@ theorem constTypeRoot_rel {g₁ g₂ : Generic} (p₁ : SourceRecord.genericPara
     rw [ite_eq_left (beq_iff_eq.mpr k), ite_eq_left (beq_iff_eq.mpr k')]
     have stream := congrArg Modules.NGeneric.bounds e
     rw [const_bounds p₁ k, const_bounds p₂ k'] at stream
-    exact .cons (rootRel_of_stream (typeTokens_tokens (const_param p₁ k).2.2.2)
-      (typeTokens_tokens (const_param p₂ k').2.2.2) stream x y) .nil
+    exact .cons (rootRel_of_stream (typeTokens_tokens (const_param_parts p₁ k).2.2.2)
+      (typeTokens_tokens (const_param_parts p₂ k').2.2.2) stream x y) .nil
   · have k' : g₂.kind ≠ "const" := fun h => k (kinds.trans h)
     rw [ite_eq_right (fun h => k (beq_iff_eq.mp h)), ite_eq_right (fun h => k' (beq_iff_eq.mp h))]
     exact .nil
