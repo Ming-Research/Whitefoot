@@ -381,7 +381,8 @@ theorem writes_narrow {m m' : Machine P} {s waiting : StrandId} {upper lower : A
   let w : CallScope.Call := ⟨waiting, (g :: older).length, upper, fn, pos⟩
   obtain ⟨u, effects, hu⟩ := stepBy_next step
   have live₀ := (stepStrand_next_shape hu).1
-  have ids := ExitHistory.frame_ids reach live₀
+  have ids : ∀ {y : Strand P}, y ∈ m.strands → ∀ z ∈ y.frames, z.act.1 = y.id :=
+    fun hy => ExitHistory.frame_ids reach live₀ hy
   have loc : CallScope.Located w R.nodeOf m.strands := by
     refine ⟨⟨st₀, hs, younger, f, g :: older, shape, rfl, ?_, ?_, fa, j, point⟩, ?_⟩
     · intro z hz same
