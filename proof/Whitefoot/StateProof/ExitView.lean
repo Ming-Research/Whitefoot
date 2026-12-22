@@ -426,7 +426,10 @@ theorem roots_isVer (hw : st.WellFormed = true) : ∀ rr ∈ st.roots, st.isVer 
 theorem known_clause (hw : st.WellFormed = true) : ∀ R d, (R, d) ∈ st.known →
     (!(st.names.any (·.2 == R)) && st.isVer (entryVerName R) && st.isVal d.capture) = true := by
   simp only [State.WellFormed, Bool.and_eq_true] at hw
-  exact fun R d h => List.all_eq_true.1 hw.2.2.2.2 (R, d) h
+  intro R d h
+  have h1 := List.all_eq_true.1 hw.2.2.2.2 (R, d) h
+  simp only [Bool.and_eq_true] at h1 ⊢
+  exact h1.1
 
 theorem formal?_view (hw : st.WellFormed = true) (hk : T.known = st.known) {R : String}
     (hn : ∀ p ∈ T.names, p.2 ≠ R) : T.formal? R = st.formal? R := by
