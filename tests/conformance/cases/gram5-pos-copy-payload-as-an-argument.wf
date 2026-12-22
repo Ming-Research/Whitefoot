@@ -11,7 +11,7 @@ fn same(value: u8) -> result: u8 pure {
 }
 
 fn count_of(slot: &Slot) -> result: u8 reads(slot) {
-  match slot {
+  match slot^ {
     Held(..) => {
       return same(value: slot^.Held.count);
     }
