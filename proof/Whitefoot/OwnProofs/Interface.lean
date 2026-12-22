@@ -11,9 +11,9 @@ each strand agrees with the analysis's state on entry to its node
 releases its strand owes, and a frame waiting on a call with the state on
 entry to the node it resumes at, but at the places the frames above it write
 on their return (`Frame.dests`). Each waiting frame holds no prepared
-reference arguments. It covers the possible writes of the frame above it
-and protects its valid references, dead bindings and reserved destinations
-(`WaitsHeldAt`).
+reference arguments. It covers the possible writes of the frame above it,
+protects its dead bindings and reserved destinations from them, and protects
+its valid references from the structural ones (`WaitsHeldAt`).
 
 `framesAgree_of_obligations` proves the invariant from one obligation per
 kind of step a realized run takes, each a statement of its own that a block
@@ -834,8 +834,10 @@ def FrameAgreesAt (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy frames m.store) b f.act holes releasing a = true
 
 /-- Frame `g` of `m` waits on the call that runs frame `above`, and what
-`above` may write is covered, preserves valid references, avoids dead
-bindings and respects the result places saved in `above.dests` (`waitsHeld`). -/
+`above` may write is covered, avoids dead bindings and respects the result
+places saved in `above.dests`; what it may write at a structural path is also
+covered by `g`'s structural entries and preserves `g`'s valid references
+(`waitsHeld`). -/
 def WaitsHeldAt (R : Realized C P Ty) (m : Machine P) (g above : Frame P) : Prop :=
   ∃ fn r fa ja, R.nodeOf g.point = some (fn, r) ∧ R.nodeOf above.point = some (fa, ja) ∧
     waitsHeld R.tc R.prog R.pr m.store fn r g.act fa above.act above.dests = true
@@ -2551,9 +2553,12 @@ keeps the frames that wait on calls in agreement, but at the place the
 step's control writes later. What the step writes to another activation's binding is
 under a place a `writes` entry of the running frame's row selects
 (`WritesUnderRow`), which lies, frame by frame down the stack, in a waiting
-frame's activation or under one of its own `writes` entries' places, is no
-proper prefix of a place a reference it holds valid selects, and is in no
-binding it holds dead (`waitsHeld`); and the written place is a part of the
+frame's activation or under one of its own `writes` entries' places, and is in
+no binding it holds dead (`waitsHeld`). A structural write is also under a
+structural entry of each frame's (`structuralWritesCovered`, `waitsHeld`), and
+is no proper prefix of a place a reference the waiting frame holds valid
+selects. `waitsHeld` says no such thing of a write to a primitive, which keeps
+the references because no typed place lies below the one written. And the written place is a part of the
 writer's parameter's type in every value that contains it (`refsTyped`). The
 frames are valued as at the step's machine (`Realized.valuedAt`): a frame that
 waits keeps every symbol's value across the step (`CapturesKept`). -/

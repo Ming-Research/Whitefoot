@@ -577,8 +577,8 @@ RowEntriesApart L4 open
 # OwnProofs/RowLastBinding.lean proves RowLastBinding from RowSharingInduction
 # and RowFormedPlacesPresent (RowLastBinding.rowLastBinding_of), through
 # RowLastBinding.rowLastBinding_at, which takes the formed places' conclusion
-# at the one access (FormedPlacesPresentAt). The entry stays open while those
-# premises are.
+# at the one access (FormedPlacesPresentAt). RowSharingInduction is proved; the
+# entry stays open while RowFormedPlacesPresent is.
 RowLastBinding L4 open
 # The places a source binding records exist at its access. #1611's
 # OwnProofs/RowFormed.lean derives it from RowFormedStep, which is proved, and

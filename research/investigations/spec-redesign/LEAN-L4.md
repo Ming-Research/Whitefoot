@@ -4486,9 +4486,9 @@ imports and cache rules. It did not change the L4 statements.
 
 `OwnProofs/RowEntriesApart.lean` proves `rowEntriesApart_of`, which takes
 `RowTailSelections` (#1572) and `RowBoundaryWitnesses` to `RowEntriesApart`.
-The table still lists the statement as open: the first premise is #1572's,
-and the second projects the open `RowSharingInduction`
-(`rowBoundaries_of_induction`). The proof reads neither `RowEntriesTyped`,
+Both premises are proved (`rowTailSelections`,
+`RowShares.rowBoundaryWitnesses`). The table still lists the statement as
+open, because no theorem applies `rowEntriesApart_of` to them. The proof reads neither `RowEntriesTyped`,
 nor `RowEventsAgree`, nor the frame's agreement after the row.
 
 `rowsApartHeld` pairs an entry copy only with an entry copy and an
@@ -5261,7 +5261,7 @@ declaration. Nothing in this subsection was run.
 
 * `theorems.txt` marks `RowCoversApart`, `RowBoundaryWitnesses`,
   `RowEditShares` and `RowPopShares` proved. Part 5b does not read
-  `RowCallApart`, the remaining part of `RowSharingInduction`.
+  `RowCallApart`, the fourth part of `RowSharingInduction`.
 * `RowShares.walk`, with `begin_obligations` and `boundaries_of`, gives
   the mapped witness in the store before every access of an event, for
   a holder that `Passes` it. `carried_of_survives` derives `Carried` from
