@@ -926,36 +926,50 @@ def entryRoots (σ : StateSetting) (sig : EntrySig σ) : State σ :=
       let st := (st.addNode (entryVerName x) (.ver .base) ty).setRoot x (entryVerName x)
       { st with names := (x, x) :: st.names }) {}
 
+/-- The type invariants the entry state adds: for each REL-3 gives a parameter
+as a requirement, its clause with the binder replaced by the parameter, a
+reference parameter's by its referent, where that clause is formed as a
+requirement of the signature's parameters. -/
+def entryInvariants (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
+  let ctx := { sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) }
+  let invs := (invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .requirement)
+  invs.filterMap fun (x, c, _) =>
+    let (binder, s) := σ.carriedClause c
+    let isRef := sig.params.any fun (y, _, r) => y == x && r
+    let s := s.substMany [(binder, if isRef then Term.deref (.name x) else .name x)]
+    if (statedFailure σ.toRelSetting ctx .requirement s).isNone then some s else none
+
+/-- The clauses the entry state adds as facts. -/
+def entryClauses (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
+  sig.contract.requires ++ entryInvariants σ sig
+
+/-- The reads the entry state requests. -/
+def entryUses (σ : StateSetting) (sig : EntrySig σ) : List ReadUse :=
+  (entryClauses σ sig).flatMap Stated.readUses
+
 -- spec STATE-2 2e69ebb8d6348bde
 -- spec STATE-6 30cea2195227b9a9
 /-- The state at a function's entry: its roots, and, at the body's entry,
 each requirement of the function, then each type invariant its parameters
 carry, in the order REL-3's rows give, as facts over the parameters' values
-there. A parameter's type invariant reads the parameter, a reference
-parameter's the referent. A clause that reads what the state has no value
-of, such as the referent of a reference of several paths, adds no fact
-(`State.addRead`). -/
+there. A parameter's type invariant is its clause with the binder replaced by
+the parameter, a reference parameter's by its referent, read as a
+requirement is: the reads `valuesFor` gives the clause are the ones it was
+asked for, and the names it maps are those the clauses read and the root of
+each read requested. Only a substituted clause formed as a requirement of the
+signature's parameters is added: formation in the binder's frame does not
+carry over a rewrite that changes the clause's size. A clause that reads what
+the state has no value of, such as the referent of a reference of several
+paths, adds no fact (`State.addRead`). -/
 def stateAtEntry (σ : StateSetting) (sig : EntrySig σ) : State σ :=
   let st := entryRoots σ sig
-  let reqs := sig.contract.requires
-  let invs := (invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .requirement)
-  let invClauses := invs.map fun (x, c, _) =>
-    let (binder, s) := σ.carriedClause c
-    let isRef := sig.params.any fun (y, _, r) => y == x && r
-    (x, isRef, binder, s)
-  let names := (reqs.flatMap Stated.names ++ invClauses.map (·.1)).eraseDups
-  let uses := reqs.flatMap Stated.readUses ++ invClauses.flatMap fun (x, isRef, binder, s) =>
-    let term := if isRef then Term.deref (.name x) else .name x
-    (s.substMany [(binder, term)]).readUses
+  let uses := entryUses σ sig
+  let names := ((entryClauses σ sig).flatMap Stated.names ++ uses.map (·.root)).eraseDups
   let (st, m) := st.valuesFor names st.rootVer (some uses)
-  let st := reqs.zipIdx.foldl (fun st (s, i) =>
+  let st := sig.contract.requires.zipIdx.foldl (fun st (s, i) =>
     st.addMapped s!"entry requirement {i}" s m .entry) st
-  invClauses.zipIdx.foldl (fun st ((x, isRef, binder, s), i) =>
-    let value := if isRef then m.deref x else m.name x
-    match value with
-    | some v => st.addMapped s!"entry invariant {i}" s
-        { name := fun y => if y == binder then some v else none } .entry
-    | none => st) st
+  (entryInvariants σ sig).zipIdx.foldl (fun st (s, i) =>
+    st.addMapped s!"entry invariant {i}" s m .entry) st
 
 namespace State
 

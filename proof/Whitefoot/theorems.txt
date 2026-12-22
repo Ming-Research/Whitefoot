@@ -241,14 +241,14 @@ ModuleTableInputs L3 proved moduleTableInputs
 ModuleEnvironmentSources L3 proved moduleEnvironmentSources
 # TypeProof/ModuleOperations.lean proves the operation reads (#1559).
 ModuleOperationSources L3 proved moduleOperationSources
-# TypeProof/InputDeclReports.lean proves moduleTypingSources_of from
-# ModuleDeclarationReports, the declaration reports and CONST-2, and
-# moduleDeclarationReports_of from the three statements below; #1063
-# proves both rows once those three are proved.
-ModuleTypingSources L3 open
-ModuleDeclarationReports L3 open
+# TypeProof/InputDeclCompose.lean proves both: ModuleTypingSources with
+# moduleTypingSources_of from ModuleDeclarationReports, the declaration
+# reports and CONST-2, and that with moduleDeclarationReports_of from the
+# three statements below.
+ModuleTypingSources L3 proved moduleTypingSources
+ModuleDeclarationReports L3 proved moduleDeclarationReports
 # #1660 the argument reports of each declaration, for every typed list.
-ModuleArgumentReports L3 open
+ModuleArgumentReports L3 proved moduleArgumentReports
 # #1661 the const slot reports and CONST-2 (TypeProof/InputConstants.lean and
 # TypeProof/InputConstSlots.lean).
 ModuleConstantReports L3 proved moduleConstantReports
@@ -695,9 +695,10 @@ PendingHeadOrigin L4 proved pendingHeadOrigin
 # ExitHoldEnd, ExitHoldCall) and by the strands' exclusion (OwnProofs/ExitExclusive.lean).
 AtomicStackHolds L4 proved atomicStackHolds
 # #1585 Fixtures/StateRootsHeld.lean reads it over every interleaving of the
-# hand-written graphs. Its proof, from AtomicStackHolds as a premise, is four
-# parts (#1626, #1627, #1628, #1625) whose theorem has the type
-# AtomicStackHolds -> StateRootsHeld, so the row stays open. The first part is
+# hand-written graphs. Its proof is four parts (#1626, #1627, #1628, #1625).
+# The last, OwnProofs/StateHeld.lean, proves stateRootsHeld_of_holding :
+# AtomicStackHolds -> StateRootsHeld, and the row's theorem applies it to
+# atomicStackHolds. The first part is
 # #1626, OwnProofs/HoldingChanges.lean: HoldingChangePoints says that a step
 # changes a strand's holding only where a guard takes effect and where a
 # statement ends, of the machine's step alone; HoldingChangesAreLabelled
@@ -712,7 +713,7 @@ HoldingChangesAreLabelled L4 proved holdingChangesAreLabelled
 # the waiting frames). The local-root history above is their instance
 # (tracked_row, aligned_pending). They have declaration parameters, so they
 # are not rows of this table.
-StateRootsHeld L4 open
+StateRootsHeld L4 proved stateRootsHeld
 # #1628 OwnProofs/StateOrigins.lean states the origin of a frame's state
 # selections as two statements under the premise AtomicStackHolds:
 # FrameStateOrigins, which the induction over the run gives of every reached
@@ -729,16 +730,17 @@ StateOriginsLanding L4 proved stateOriginsLanding
 # #1586 otherExitStacksAgree_of_holding (OwnProofs/ExitOthers.lean) gives this
 # from AtomicStackHolds, StateRootsHeld and RowEventsAgreeShared, for every
 # program: exitStackOrigins, writesUnderRow, reachableWellFormed and the
-# other lemmas it reads are proved. The row stays open until those three
-# statements are proved (#814). Its general part, that a strand's stack keeps
-# the frame invariant across a step that changes no root the strand reads,
-# is OwnProofs/StrandLocal.lean and OwnProofs/StackLocal.lean.
+# other lemmas it reads are proved, and so are the first two premises. The
+# row stays open until RowEventsAgreeShared is proved (#814). Its general
+# part, that a strand's stack keeps the frame invariant across a step that
+# changes no root the strand reads, is OwnProofs/StrandLocal.lean and
+# OwnProofs/StackLocal.lean.
 OtherExitStacksAgree L4 open
 # #1587 scopeExitStepAgrees_of_obligations (OwnProofs/Exits.lean) gives this
 # from RowEventsAgreeShared, SuspendedFramesAgree and OtherExitStacksAgree, for
 # every program: edgeKeepsAgreement, exitStackOrigins and scopeExitRecords are
-# used as proved. It stays open until #814 discharges those three statements,
-# the last through AtomicStackHolds and StateRootsHeld.
+# used as proved. It stays open until #814 proves RowEventsAgreeShared, which
+# also gives OtherExitStacksAgree, and SuspendedFramesAgree.
 ScopeExitStepAgrees L4 open
 
 # #1072, #1630 owedStepAgrees_of_stateRootsHeld (OwnProofs/Owed.lean) gives this
@@ -746,9 +748,9 @@ ScopeExitStepAgrees L4 open
 # of the queue: OwedEndOfLifeAgrees, OwedObjectReleaseAgrees,
 # OwedBindingStepAgrees, OwedDiscardAgrees and OwedDropAgrees below are its
 # cases, and exitStackOrigins, pendingHeadOrigin and
-# wholeBindingReleaseHoldsNoRef are used as proved. The row stays open until
-# #1625 proves StateRootsHeld.
-OwedStepAgrees L4 open
+# wholeBindingReleaseHoldsNoRef are used as proved. The row's theorem applies it
+# to #1625's stateRootsHeld.
+OwedStepAgrees L4 proved owedStepAgrees
 # #1631 OwnProofs/ConsumeKeeps.lean: one shared lemma for the releases the strand
 # owes, which OwedStepAgrees (#1605), #1586 and #1587 read. A release (or the end
 # of an object's life, with no receiver) keeps every strand's frames in agreement,
@@ -788,13 +790,13 @@ OwedEndOfLifeAgrees L4 proved owedEndOfLifeAgrees
 # keeps the frames in agreement under the next machine's valuation, which is
 # what OwedStepAgrees concludes: ReleaseOfObjectKeepsFrames, carried to the
 # machine after the step by #1632's allAgree_of_valuedAt_kept. Its premises are
-# ExitStackOrigins and StateRootsHeld (open).
+# ExitStackOrigins and StateRootsHeld.
 OwedObjectReleaseAgrees L4 proved owedObjectReleaseAgrees
 # #1630 OwnProofs/OwedRetire.lean: the two steps a strand owes once it has no
 # frame left, the release of a result no binding receives and the retirement of
 # its last activation. Both change only bindings of the strand's own
 # activations, so the other strands' stacks keep their agreement as at a scope
-# exit (OwnProofs/ExitOthers.lean). The only open premise is StateRootsHeld.
+# exit (OwnProofs/ExitOthers.lean). Their premise is StateRootsHeld.
 OwedDiscardAgrees L4 proved owedDiscardAgrees
 OwedDropAgrees L4 proved owedDropAgrees
 
@@ -1014,7 +1016,7 @@ FrozenNeverChanges L12 proved frozenNeverChanges
 # ReplayStorage.lean, over the position as #1169 corrects it (walks and older
 # roots in ReplayStorage).
 MemberReplayEntry L12 proved memberReplayEntry
-MemberReplayAccess L12 open
+MemberReplayAccess L12 proved memberReplayAccess
 MemberReplayControl L12 proved memberReplayControl
 # #1614 ConcurrencyProof/ReplayCleanup.lean proves the cleanup from the paired
 # release, which #1679 proves in ConcurrencyProof/ReplayRelease.lean.

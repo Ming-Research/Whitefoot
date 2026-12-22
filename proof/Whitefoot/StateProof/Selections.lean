@@ -1512,7 +1512,7 @@ structure Holds1 (s : State σ) (v : SValuation) (y : String) (w : Owned) (ty : 
   content : contentIn (evalAll σ v s) y = some (.owned w)
 
 /-- A fact of the type of a value that has a content. -/
-def TypeFactOf (s : State σ) (v : SValuation) (fact : Fact) : Prop :=
+def TypeFactHolds (s : State σ) (v : SValuation) (fact : Fact) : Prop :=
   ∃ n ∈ s.nodes, (∃ sv, n.kind = .val sv) ∧ (contentIn (evalAll σ v s) n.name).isSome = true ∧
     fact.stated ∈ typeFacts σ n.name n.ty
 
@@ -1598,7 +1598,7 @@ theorem readVer_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = 
     (hc : readContent σ (evalAll σ v s) s.tyOf ver path = some (.owned w))
     (hr : inTypeRange σ (.owned w) ty = true) :
     Holds1 s v ((t.readVer name ver path).canon name) w ty ∧
-      ∀ f ∈ (t.readVer name ver path).facts, f ∈ t.facts ∨ TypeFactOf s v f := by
+      ∀ f ∈ (t.readVer name ver path).facts, f ∈ t.facts ∨ TypeFactHolds s v f := by
   have h0 : Grow t s := (grow_readVer hname.free ver path).trans hg
   have hR := h0.readable hw
   have hcp : path.canonical t.canon = path := canonical_self path fun y hy => h0.canon_self hw (hpath y hy)
@@ -1611,7 +1611,7 @@ theorem readVer_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = 
     obtain ⟨n, hn, rfl, ht, hk, hread⟩ := olderRead_spec hl hR hx
     subst ht
     exact ⟨n, h0.mem n hn, rfl, rfl, holdsRead_value hw (h0.mem n hn) hk (holdsRead_sub h0.mem hread) hc hr⟩
-  have fact : ∀ {x : String}, Holds1 s v x w ty → ∀ f : Fact, f.stated ∈ typeFacts σ x ty → TypeFactOf s v f := by
+  have fact : ∀ {x : String}, Holds1 s v x w ty → ∀ f : Fact, f.stated ∈ typeFacts σ x ty → TypeFactHolds s v f := by
     rintro x ⟨⟨n, hn, rfl, rfl, hk⟩, hcx⟩ f hf
     exact ⟨n, hn, hk, by rw [hcx]; rfl, hf⟩
   rcases hname with ⟨hhas, hal, hne⟩ | ⟨n, hn, rfl, hk⟩
@@ -1694,7 +1694,7 @@ def SourceAt (memo : List (String × Option Held)) (S : Store) (proj : Option St
       ∃ parent, parentIn memo proj p = some parent ∧
         (t.path = [] ∧ b = p ∨ t.path ≠ [] ∧
           selectedPlace σ S (contentIndex memo) baseTy parent t.path = some b) ∧
-        (∃ u, ownedAt S b = some u) ∧
+        (proj = none → ∃ u, ownedAt S b = some u) ∧
         ∀ q ∈ es, b.covers q = true ∧ (t.path = [] ∨ proj = none) ∧
           ∀ r, ((⟨t.root, r, proj⟩ : RangeSource).relative (some p) (some parent) q).isSome = true
   | .owned _ => False
@@ -1866,11 +1866,12 @@ theorem LegSource.projected {t s : State σ} {v : SValuation} {entry S : Store} 
   | owned _ => exact hsrc.elim
   | ref _ => exact absurd hsrc.1 hcap
   | range b es =>
-    obtain ⟨_, hnd, hel, parent, hpar, harr, ⟨u, hu⟩, hin⟩ := hsrc
+    obtain ⟨_, hnd, hel, parent, hpar, harr, hheld, hin⟩ := hsrc
     have hW : W = projectRange S es := (Option.some.inj hcont).symm
     rw [hW, hs.place]
     cases hproj : s.projectionOf tg.root with
     | none =>
+      obtain ⟨u, hu⟩ := hheld hproj
       rw [hproj] at hpar hin
       have hpe : parent = .ref hs.p := (Option.some.inj hpar).symm
       subst hpe
@@ -1913,7 +1914,7 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
     (hinput : ∀ n, (⟨n, x, atEntry⟩ : ReadInput).content σ f = some (.owned W))
     (hs : LegSource t s v entry S m x ref tg target atEntry activation ver h W P) :
     (∀ fact ∈ (t.mapLeg m x ref tg target atEntry activation ver name).1.facts,
-      fact ∈ t.facts ∨ TypeFactOf s v fact) ∧
+      fact ∈ t.facts ∨ TypeFactHolds s v fact) ∧
     ∀ y, (t.mapLeg m x ref tg target atEntry activation ver name).2.2 = some y →
       (tg.capture ≠ .plain ∧ ∃ us ∈ m.requested x atEntry, ∀ u ∈ us, ∃ b, u.term = .measure (.deref b) "len") ∨
         ∃ W', (W' = W ∨ P W') ∧
@@ -2261,7 +2262,7 @@ theorem leg_holds (hl : StateLaws σ) {t t1 s : State σ} (hw : s.WellFormed = t
     (hown : ∀ i ∈ (t1.mapLeg m1 x ref tg target atEntry activation ver name).2.1.inputs,
       v.own i.name = i.content σ f) :
     (∀ fact ∈ (t1.mapLeg m1 x ref tg target atEntry activation ver name).1.facts,
-      fact ∈ t1.facts ∨ TypeFactOf s v fact) ∧
+      fact ∈ t1.facts ∨ TypeFactHolds s v fact) ∧
     LegHolds s v m x target (tg.capture != .plain) atEntry W P
       (t1.mapLeg m1 x ref tg target atEntry activation ver name).2.2 := by
   subst hm
@@ -2301,7 +2302,7 @@ theorem mapSelections_eq {t : State σ} {m : ReadMap} {x ref : String} {tg : Ref
   cases entry <;> dsimp only <;> split <;> rfl
 
 theorem addValue_facts_typed {t s : State σ} {v : SValuation} {name : String} {sv : SVal} {w : Owned} {ty : σ.Ty}
-    (hv : Holds1 s v name w ty) : ∀ f ∈ (t.addValue name sv ty).facts, f ∈ t.facts ∨ TypeFactOf s v f := by
+    (hv : Holds1 s v name w ty) : ∀ f ∈ (t.addValue name sv ty).facts, f ∈ t.facts ∨ TypeFactHolds s v f := by
   intro f hf
   rcases addValue_facts_mem t name sv ty hf with h | ⟨_, _, _, h⟩
   · exact Or.inl h
@@ -2412,7 +2413,7 @@ theorem mapSelections_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFor
     (hkind : tg.capture ≠ .plain ↔ ∃ b es, h = .range b es)
     (hlen : ∀ b es, h = .range b es →
       inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true) :
-    (∀ fact ∈ (t.mapSelections m x ref tg entry name activation).1.facts, fact ∈ t.facts ∨ TypeFactOf s v fact) ∧
+    (∀ fact ∈ (t.mapSelections m x ref tg entry name activation).1.facts, fact ∈ t.facts ∨ TypeFactHolds s v fact) ∧
     LegHolds s v m x target (tg.capture != .plain) false (W false) P
       ((t.mapSelections m x ref tg entry name activation).2.deref x) ∧
     LegHolds s v m x target (tg.capture != .plain) true (W true) P
@@ -2430,7 +2431,7 @@ theorem mapSelections_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFor
         | some e => l1.1.mapLeg l1.2.1 x ref tg target true activation e.1 e.2) →
       Grow l1.1 l2.1 ∧ (∀ i ∈ l1.2.1.inputs, i ∈ l2.2.1.inputs) ∧
       (Grow l2.1 s → (∀ i ∈ l2.2.1.inputs, v.own i.name = i.content σ f) →
-        (∀ fact ∈ l2.1.facts, fact ∈ l1.1.facts ∨ TypeFactOf s v fact) ∧
+        (∀ fact ∈ l2.1.facts, fact ∈ l1.1.facts ∨ TypeFactHolds s v fact) ∧
         LegHolds s v m x target (tg.capture != .plain) true (W true) P l2.2.2) := by
     rintro l2 rfl
     cases entry with
@@ -2451,7 +2452,7 @@ theorem mapSelections_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFor
       (if (tg.capture == .plain || (l1.2.2.isNone && l2.2.2.isNone)) = true then (l2.1, none)
         else (l2.1.addValue (l2.1.unused ("length " ++ ref)) (.extent (l2.1.canon ref)) (σ.int 64 false),
           some (l2.1.unused ("length " ++ ref)))) → Grow l2.1 l3.1 ∧
-      (Grow l3.1 s → (∀ fact ∈ l3.1.facts, fact ∈ l2.1.facts ∨ TypeFactOf s v fact) ∧
+      (Grow l3.1 s → (∀ fact ∈ l3.1.facts, fact ∈ l2.1.facts ∨ TypeFactHolds s v fact) ∧
         (tg.capture = .plain → l3.2 = none) ∧ ∀ b es, h = .range b es →
           (l1.2.2.isSome = true ∨ l2.2.2.isSome = true) → ∃ z, l3.2 = some z ∧ l3.1.has z = true ∧
             Holds1 s v z (.int 64 false (Int.ofNat es.length)) (σ.int 64 false)) := by
@@ -2767,7 +2768,7 @@ theorem mapAlternatives_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellF
     (hel : ∀ b es, h = .range b es → (σ.element target).isSome = true ∧
       inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true)
     (hnone : m.deref x = none ∧ m.entryDeref x = none ∧ m.length x = none) :
-    (∀ fact ∈ (t.mapAlternatives m x ref entryVers).1.facts, fact ∈ t.facts ∨ TypeFactOf s v fact) ∧
+    (∀ fact ∈ (t.mapAlternatives m x ref entryVers).1.facts, fact ∈ t.facts ∨ TypeFactHolds s v fact) ∧
     ∃ range : Bool, (range = true ↔ ∃ b es, h = .range b es) ∧
     LegHolds s v m x target range false (W false) P ((t.mapAlternatives m x ref entryVers).2.deref x) ∧
     LegHolds s v m x target range true (W true) P ((t.mapAlternatives m x ref entryVers).2.entryDeref x) ∧
@@ -3120,7 +3121,7 @@ theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (St
     have ha' : (tg.capture != .plain && decide es.Nodup && (σ.element target).isSome &&
         ((if tg.path.isEmpty then some p
           else selectedPlace σ S (contentIndex (evalAll σ v t)) baseTy parent tg.path) == some b) &&
-        (ownedAt S b).isSome &&
+        (proj.isSome || (ownedAt S b).isSome) &&
         es.all fun q => b.covers q && (tg.path.isEmpty || proj.isNone) &&
           ((t.rangeSource tg.root "").relative (some p) (some parent) q).isSome) = true := by
       cases proj with
@@ -3137,7 +3138,11 @@ theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (St
     rw [hsrc] at ha'
     simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq, List.all_eq_true] at ha'
     obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := ha'
-    refine ⟨h1, h2, h3, parent, hpar, ?_, Option.isSome_iff_exists.1 h5, fun q hq => ?_⟩
+    have hheld : proj = none → ∃ u, ownedAt S b = some u := by
+      intro hn
+      rw [hn] at h5
+      exact Option.isSome_iff_exists.1 (show (ownedAt S b).isSome = true from h5)
+    refine ⟨h1, h2, h3, parent, hpar, ?_, hheld, fun q hq => ?_⟩
     · by_cases he : tg.path = []
       · have h4' : some p = some b := by
           rw [← h4, he]

@@ -1329,7 +1329,7 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
     (hreq : m.requests = some R) (hnone : m.deref p = none ∧ m.entryDeref p = none ∧ m.length p = none)
     (hg : Grow (refStep st info (t, m) (p, r)).1 s)
     (hown : ∀ i ∈ (refStep st info (t, m) (p, r)).2.inputs, w.own i.name = i.content σ f) :
-    (∀ fact ∈ (refStep st info (t, m) (p, r)).1.facts, fact ∈ t.facts ∨ TypeFactOf s w fact) ∧
+    (∀ fact ∈ (refStep st info (t, m) (p, r)).1.facts, fact ∈ t.facts ∨ TypeFactHolds s w fact) ∧
       Mapped s w S (refStep st info (t, m) (p, r)).2 p h target := by
   have hmg := (refStep_grow st info hm t m p r).2.1
   have hts : Grow t s := (refStep_grow st info hm t m p r).1.trans hg
@@ -1492,7 +1492,7 @@ theorem refs_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation} {e
       (∀ p r, (p, r) ∈ l → m.deref p = none ∧ m.entryDeref p = none ∧ m.length p = none) →
       Grow (l.foldl (refStep st info) (t, m)).1 s →
       (∀ i ∈ (l.foldl (refStep st info) (t, m)).2.inputs, w.own i.name = i.content σ f) →
-      (∀ fact ∈ (l.foldl (refStep st info) (t, m)).1.facts, fact ∈ t.facts ∨ TypeFactOf s w fact) ∧
+      (∀ fact ∈ (l.foldl (refStep st info) (t, m)).1.facts, fact ∈ t.facts ∨ TypeFactHolds s w fact) ∧
         ∀ p r, (p, r) ∈ l → (∀ a, reqs R p a = []) ∨ ∃ h target, RefFacts st v f S R p r h target ∧
           Mapped s w S (l.foldl (refStep st info) (t, m)).2 p h target
   | [], _, _, _, _, _, _, _, _, _ => ⟨fun _ h => Or.inl h, fun _ _ h => nomatch h⟩
@@ -1518,7 +1518,7 @@ theorem refs_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation} {e
         obtain ⟨q1, q2, q3⟩ := hnone p' r' (List.mem_cons_of_mem _ h)
         exact ⟨(g2.deref p' hne).trans q1, (g2.entryDeref p' hne).trans q2, (g2.length p' hne).trans q3⟩)
       hg hown
-    have hhead : (∀ fact ∈ t'.facts, fact ∈ t.facts ∨ TypeFactOf s w fact) ∧
+    have hhead : (∀ fact ∈ t'.facts, fact ∈ t.facts ∨ TypeFactHolds s w fact) ∧
         ((∀ a, reqs R p a = []) ∨ ∃ h target, RefFacts st v f S R p r h target ∧
           Mapped s w S (l.foldl (refStep st info) (t', m')).2 p h target) := by
       rcases hfacts p r List.mem_cons_self with h | ⟨h, target, F⟩
@@ -2056,7 +2056,7 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
   -- The state of the reads covers the arrival.
   have hcover : CoversUnder σ s a' (w.supply batch) := by
     refine kept_covers hwb hs hg.mem hg.kept (fun fact hfact => ?_) hcb'
-    have htrue : TypeFactOf s (w.supply batch) fact → FactTrue s a' (w.supply batch) fact := by
+    have htrue : TypeFactHolds s (w.supply batch) fact → FactTrue s a' (w.supply batch) fact := by
       rintro ⟨n, hn, ⟨sv, hk⟩, hcn, hsn⟩
       exact typeFact_true hl hs a' hn hk hcn hsn
     rcases hnew fact hfact with h | h
