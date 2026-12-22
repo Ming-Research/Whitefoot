@@ -20,7 +20,9 @@ verdict depends on what a header's summary keeps of an earlier round. The
 last sections give the header's opaque identities to a variable an inner
 loop rebinds, or one that a path breaking out of an inner loop rebinds, and
 not to one rebound only on a path that breaks out of the loop, and give one
-identity to one position under two alternatives.
+identity to one position under two alternatives, those that enter the loop
+together included. Two more take a binding whose scope ends before the
+backedge and a projection of another variable's cover into a header.
 -/
 
 namespace OwnHeaderTesting
@@ -262,14 +264,13 @@ def passRejections (po : PassOut T) : List String :=
 /-! ## Rebinding on a nested or breaking path, and one position under two alternatives
 
 REF-1 gives a loop header's opaque identities to each reference variable that
-a structurally continuing body path of the loop may rebind, "distinguished by
-loop, holder, path and endpoint". A rebinding inside an inner loop's body is
+a structurally continuing body path of the loop may rebind, one "for each
+loop, holder, root, endpoint and sequence of step kinds". A rebinding inside an inner loop's body is
 on a continuing path of both loops (`nestedRecapture`), and so is one on a
 path that breaks out of the inner loop and goes on to the outer backedge
 (`breakInnerAlias`), while one on a path that breaks out of the loop is on no
-continuing path of it (`breakOnlyRebind`). The path of an identity is the path
-from the root down to its selector, so one position under a variable's two
-alternatives has one identity (`sharedPosition`).
+continuing path of it (`breakOnlyRebind`). One position under a variable's two
+alternatives has one identity (`sharedPosition`, `sharedEntry`).
 
 `nestedRecapture`: `r = &y`, then an outer loop of two iterations whose inner
 loop forms `r = &x[i]` once, after which `i` is set to 1. The formation reads
@@ -471,6 +472,141 @@ def coverAt (root : String) (steps : List (StepR T)) : Loc T → Bool
 #eval expectEq "sharedPosition's description of r under x at its head, as covers anchored at x[ι]"
   (((locationsAt sharedPosition 2 "r").filter (·.root == .binding "x")).map
     (coverAt "x" [.index "Array<Outer>" (.header 2 "r" (.binding "x") [.index] 0)])) [true]
+
+/-! `sharedEntry`: `r` enters a loop (head 4) as the join of two locations and
+the body rebinds it to `x[k].1`. Two locations of `x` that differ in the
+captured index share the identity `ι` of that index, and a location of `y`
+beside one of `x`, in either order, leaves it as it is, so under `x` the head
+holds the one cover `x[ι].**` [REF-1]. Identities that counted a variable's
+alternatives would lose the element step in the first case, and in one of the
+two orders. -/
+
+/-- Symbols 20, 21 and 22 are read from `i`, `j` and `k`, which are 0, 1
+and 2. The run takes the first location and one iteration. -/
+def sharedEntry (first second : RPlace T) : Lowered :=
+  { prog := [{
+      locals := [("x", "Array<Outer>", .own), ("y", "Array<Outer>", .own), ("i", "u64", .own), ("j", "u64", .own),
+        ("k", "u64", .own), ("more", "bool", .own), ("pick", "bool", .own), ("r", "u64", .ref)],
+      syms := [(20, "i"), (21, "j"), (22, "k")],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [outerOf 1, outerOf 2, outerOf 3]))),
+          .init "y" (.leaf (lit (full [outerOf 4, outerOf 5, outerOf 6]))), .init "i" (.leaf (lit (u 0))),
+          .init "j" (.leaf (lit (u 1))), .init "k" (.leaf (lit (u 2))), .init "more" (.leaf (lit (bool true))),
+          .init "pick" (.leaf (lit (bool true)))] [1],
+        nd [.branch (B "pick")] [2, 3],
+        nd [.formRef "r" first] [4],
+        nd [.formRef "r" second] [4],
+        nd [.branch (B "more")] [5, 7],
+        nd [.formRef "r" (at_ "x" [.index "Array<Outer>" 22, .field 1])] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 4),
+        nd [.read (via "r")] [8],
+        nd [.scopeExit [["x", "y", "i", "j", "k", "more", "pick", "r"]]] [9],
+        nd [retStatus 0] []] }],
+    facts := [(0, .ltLen 20 (B "x")), (0, .ltLen 21 (B "x")), (0, .ltLen 22 (B "x")), (0, .ltLen 20 (B "y")),
+      (0, .ltLen 21 (B "y"))] }
+
+/-- The three pairs of entering locations: two elements of `x`, then an
+element of `x` and one of `y` in both orders. -/
+def sharedEntries : List Lowered :=
+  let leaf := fun (x : String) (i : Nat) => at_ x [.index "Array<Outer>" i, .field 0, .field 0]
+  [sharedEntry (leaf "x" 20) (leaf "x" 21), sharedEntry (leaf "x" 20) (leaf "y" 21),
+    sharedEntry (leaf "y" 20) (leaf "x" 21)]
+
+#eval expectEq "sharedEntry's rejections" (sharedEntries.map rejectionsOf) [[], [], []]
+#guard sharedEntries.all premisesHold
+#eval expectEq "sharedEntry's runs" (sharedEntries.map fun L => ((checkRun L).findings, (checkRun L).exit))
+  [([], some 0), ([], some 0), ([], some 0)]
+#eval expectEq "sharedEntry's description of r under x at its head, as covers anchored at x[ι]"
+  (sharedEntries.map fun L => ((locationsAt L 4 "r").filter (·.root == .binding "x")).map
+    (coverAt "x" [.index "Array<Outer>" (.header 4 "r" (.binding "x") [.index] 0)]))
+  [[true], [true], [true]]
+
+/-! `replacedRebinding`: `x = &e`, then a loop whose body uses `x^`, declares
+`y`, binds `x = &y` and then `x = &e` again, and leaves `y`'s scope at the
+backedge. The backedge delivers `x` on `e` alone, so the head's description
+names no binding that is dead there and `x` is valid: the program is accepted
+whether the use reads or writes [REF-1]. In `carriedRebinding` the last
+rebinding is left out, the backedge delivers `x` on `y`, whose scope ends on
+that edge, and the use is refused [REF-2]. -/
+
+/-- The loop with `use` as its use of `x^` and `last` as the body's last
+rebinding of `x`; it runs twice. -/
+def rebindingLoop (use : Ev T) (last : List (Ev T)) : Lowered :=
+  { prog := [{
+      locals := [("e", "u64", .own), ("total", "u64", .own), ("more", "bool", .own), ("again", "bool", .own),
+        ("y", "u64", .own), ("x", "u64", .ref)],
+      nodes := [
+        nd [.init "e" (.leaf (lit (u 7))), .init "total" (.leaf (lit (u 0))),
+          .init "more" (.leaf (lit (bool true))), .init "again" (.leaf (lit (bool true)))] [1],
+        nd [.formRef "x" (B "e")] [2],
+        nd [.branch (B "more")] [3, 9],
+        nd [use, .scopeExit []] [4],
+        nd [.init "y" (.leaf (lit (u 5)))] [5],
+        nd [.formRef "x" (B "y")] [6],
+        nd last [7],
+        nd [.assign (B "more") (.leaf (bare (B "again"))), .scopeExit []] [8],
+        nd [.assign (B "again") (.leaf (lit (bool false))), .scopeExit [["y"]]] [] (some 2),
+        nd [.scopeExit [["e", "total", "more", "again", "x"]]] [10],
+        nd [retStatus 0] []] }] }
+
+/-- `total = x^` and `x^ = 1`. -/
+def loopUses : List (Ev T) :=
+  [.assign (B "total") (.leaf (bare (via "x"))), .assign (via "x") (.leaf (lit (u 1)))]
+
+def replacedRebinding : List Lowered := loopUses.map (rebindingLoop · [.formRef "x" (B "e")])
+def carriedRebinding : List Lowered := loopUses.map (rebindingLoop · [])
+
+#eval expectEq "replacedRebinding's rejections, read and write" (replacedRebinding.map rejectionsOf) [[], []]
+#guard replacedRebinding.all premisesHold
+#eval expectEq "replacedRebinding's runs"
+  (replacedRebinding.map fun L => ((checkRun L).findings, (checkRun L).exit)) [([], some 0), ([], some 0)]
+#eval expectEq "the roots of x at replacedRebinding's head"
+  (replacedRebinding.map fun L => (locationsAt L 2 "x").map (·.root)) [[.binding "e"], [.binding "e"]]
+#eval expectEq "carriedRebinding's rejections, read and write" (carriedRebinding.map rejectionsOf)
+  [["REF-2 at node 3"], ["REF-2 at node 3"]]
+
+/-! `enteringProjection`: the outer head (1) describes `q` as a cover of `e`.
+The inner loop (head 8) is entered with `x` on `q^.0` or `z.0`, and its body
+writes through `x`, reads `q^.1` and rebinds `x = &z.0`, a shape `x` entered
+with. The inner head holds `x` as its own cover of `e`, with no suffix below
+`q`'s target [REF-1], so the write may replace a proper prefix of the place
+`q` names and the read after it is refused [REF-2]. With a read of `x^` in
+place of the write the program is accepted and its run is clean. -/
+
+def enteringProjection (use : Ev T) : Lowered :=
+  { prog := [{
+      locals := [("e", "OuterPair", .own), ("z", "Outer", .own), ("more", "bool", .own), ("first", "bool", .own),
+        ("pick", "bool", .own), ("inner", "bool", .own), ("q", "Outer", .ref), ("x", "Inner", .ref)],
+      nodes := [
+        nd [.init "e" (.leaf (lit (strct [outerOf 1, outerOf 2]))), .init "z" (.leaf (lit (outerOf 3))),
+          .init "more" (.leaf (lit (bool true))), .init "first" (.leaf (lit (bool true))),
+          .init "pick" (.leaf (lit (bool true))), .init "inner" (.leaf (lit (bool true))),
+          .formRef "q" (at_ "e" [.field 0])] [1],
+        nd [.branch (B "more")] [2, 15],
+        nd [.branch (B "first")] [3, 5],
+        nd [.formRef "q" (at_ "e" [.field 1])] [4],
+        nd [.assign (B "first") (.leaf (lit (bool false))), .scopeExit []] [] (some 1),
+        nd [.branch (B "pick")] [6, 7],
+        nd [.formRef "x" (via "q" [.field 0])] [8],
+        nd [.formRef "x" (at_ "z" [.field 0])] [8],
+        nd [.branch (B "inner")] [9, 13],
+        nd [use, .scopeExit []] [10],
+        nd [.read (via "q" [.field 1])] [11],
+        nd [.formRef "x" (at_ "z" [.field 0])] [12],
+        nd [.assign (B "inner") (.leaf (lit (bool false))), .scopeExit []] [] (some 8),
+        nd [.formRef "q" (at_ "e" [.field 0])] [14],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit [["x"]]] [] (some 1),
+        nd [.scopeExit [["e", "z", "more", "first", "pick", "inner", "q"]]] [16],
+        nd [retStatus 0] []] }] }
+
+#eval expectEq "enteringProjection's rejections with the write"
+  (rejectionsOf (enteringProjection (.assign (via "x") (.leaf (lit (strct [u 9])))))) ["REF-2 at node 10"]
+#eval expectEq "enteringProjection's rejections with the read"
+  (rejectionsOf (enteringProjection (.read (via "x" [.field 0])))) []
+#guard premisesHold (enteringProjection (.read (via "x" [.field 0])))
+#eval expectEq "enteringProjection's run with the read"
+  ((checkRun (enteringProjection (.read (via "x" [.field 0])))).findings,
+    (checkRun (enteringProjection (.read (via "x" [.field 0])))).exit) ([], some 0)
 
 /-! `reboundAt` over bodies with no events but the bindings, read against
 REF-1's structurally continuing body paths: a `continue` of the outer loop

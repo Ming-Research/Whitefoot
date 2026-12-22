@@ -2694,6 +2694,24 @@ fn a_loop_cover_does_not_depend_on_the_order_of_entering_paths() {
     }
 }
 
+/// [REF-1, REF-2] the cover stands for some element of `xs`, not for one that
+/// is known: a write through `r` may replace the box that `n` names a part
+/// of, whichever candidate comes first.
+#[test]
+fn a_loop_cover_may_select_the_element_another_reference_names() {
+    for (first, second) in [
+        ("&xs^[1_u64].b", "&ys^[0_u64].a"),
+        ("&ys^[0_u64].a", "&xs^[1_u64].b"),
+        ("&xs^[1_u64].b", "&xs^[2_u64].b"),
+    ] {
+        assert_rule_at(
+            &loop_cover_program("&xs^[0_u64].a.inner", first, second, WRITE_R),
+            SemanticRule::Ref2,
+            "n^",
+        );
+    }
+}
+
 /// Two nested loops whose outer header holds `q` as a cover of `e` [REF-1].
 /// The inner loop is entered with `x` below `q`'s target and writes through
 /// `x` before it reads through `q`. `x` gives `x`'s entering value and
@@ -2770,8 +2788,9 @@ fn an_entering_projection_belongs_to_the_receiving_header_holder() {
 /// different prefixes, `e.left.**` and `e.right.**`, and from `z`, which the
 /// inner body rebinds it to, so no rebinding changes that header's
 /// description [REF-1]. The inner body writes through `x` and reads `n`, a
-/// field of `e` in neither cover. With `replay`, the loops are followed by one whose rebinding changes another
-/// header's description, so the walk visits the inner header again.
+/// field of `e` in neither cover. With `replay`, the loops are followed by one
+/// whose rebinding changes another header's description, so the walk visits
+/// the inner header again.
 fn two_entering_covers_program(replay: bool) -> Vec<u8> {
     let tail = if replay {
         "  let w = &e^.left;\n  for (k in 0_u64..2_u64) {\n    set total = w^.stamp;\n    set w = &e^.right;\n  }\n"
