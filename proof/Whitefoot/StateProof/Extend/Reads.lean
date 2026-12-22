@@ -23,7 +23,7 @@ namespace Kernel
 namespace StateProof
 namespace Extend
 
-open ValueActs
+open Growing ValueActs
 
 variable {σ : StateSetting}
 
