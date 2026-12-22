@@ -6745,7 +6745,10 @@ A fact's product is an affine form by the integer the const folds to
 store has one. The fork holds `N * y <= x` with `N` folding to 8. In a store
 whose place for `N` holds 0 that fact is true at every `x`, and the form
 `8 * y - x <= 0` the join carries is not. An activation's entry store holds
-each const's own value (`EntryArrival`), and no step changes it. -/
+each const's own value (`EntryArrival`), and no step changes it, so
+`JoinBoundsHold` and `JoinKeepsCovered` now take that the arrival's stores
+hold each const at its folded value (`ConstantsInStore`), which this
+arrival's do not (`stores_apart`). -/
 
 namespace FoldedConst
 
@@ -6789,11 +6792,13 @@ def carriedTrue (st : CxI) (k y : Int) : List Bool := st.carried.map fun c =>
 #guard !(probsF moved 8 5).isEmpty
 #guard (probsF moved 8 0).isEmpty && !(carriedTrue joined 8 0).isEmpty && (carriedTrue joined 8 0).all id
 
-/-! The theory step of `cxI` folds `N` too, so `StateLaws.theory_sound` and
-`StateLaws.sup_holds`, which range over every frame, fail of it in the frame
-of the first arrival: three relations true there are contradictory with `N`
-as 8, and `theorySup` bounds `vy` by 1 where it is 5. The derivation of `cxI` fails
-`DerivesSound` for the same reason. -/
+/-! The theory step of `cxI` folds `N` too. `StateLaws.theory_sound` and
+`StateLaws.sup_holds` ranged over every frame, and fail of it in the frame of
+the first arrival: three relations true there are contradictory with `N` as
+8, and `theorySup` bounds `vy` by 1 where it is 5. Both laws now take
+`ConstantsRead` of the frame, which this frame does not meet. The derivation
+of `cxI` fails `DerivesSound` for the same reason, which that statement still
+allows. -/
 
 def frame0 : RelFrame cxI.toRelSetting :=
   frameOf cxI moved (evalAll cxI (v 0 5) moved) (a 0 5).entry (a 0 5).store (a 0 5).history
@@ -6806,6 +6811,14 @@ def positive : CxI := moved.addFact "positive" [] (.rel (.cmp .ge (n "vy") (lit 
 #guard cxI.theorySup (scaled 8) (n "vy") == some 1 && (scaled 8).all (evalRel cxI.toRelSetting frame0 · == some true)
 #guard evalRel cxI.toRelSetting frame0 (.cmp .le (n "vy") (.lit 128 true 1)) == some false
 #guard (probsF positive 0 5).isEmpty && IntervalTheory.derives cxI positive .falsum
+
+/-- The first arrival's stores hold `N` at 0, and it folds to 8. -/
+theorem stores_apart : ¬ ConstantsInStore cxI.toRelSetting frame0 := by
+  intro h
+  have hn : cxI.toRelSetting.constant "N" = some (u64, some 8) := rfl
+  obtain ⟨b, s, he⟩ := (h "N" _ _ hn).2 8 (o 0) rfl rfl
+  have hz : (0 : Int) = 8 := congrArg (fun h : Held => match h with | .owned (.int _ _ z) => z | _ => 0) he
+  exact absurd hz (by decide)
 
 /-! With a theory step that folds no const, which reads `N * y` as no bound,
 neither law fails in that frame, and the join still carries the false form.

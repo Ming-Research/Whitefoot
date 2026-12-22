@@ -1316,10 +1316,18 @@ def TruthRow.apply : TruthRow → List Bool → Option Bool
   | .bxor, [a, b] => some (a != b)
   | _, _ => none
 
+/-- What a frame needs for a constant expression to fold to the value it has
+there (`ConstantsFoldExactly`): its stores hold each named const the setting
+folds at the folded value (`ConstantsInStore`), and no bound variable or root
+of it has a const's name. -/
+def ConstantsRead (σ : RelSetting) (f : RelFrame σ) : Prop :=
+  ConstantsInStore σ f ∧ ∀ x, (σ.constant x).isSome = true → List.lookup x f.bound = none ∧ f.lookup x = none
+
 /-- What part L8 takes from the parts that define its setting, each owed by
 the part named: the theory step is sound, `theorySup` its least bound, and a
-recorded supremum holds in every frame where the relations it was computed
-from hold (L9); a row's result facts hold of its Result value where its
+recorded supremum holds where the relations it was computed from hold, each
+in every frame that reads the named consts as they fold (`ConstantsRead`),
+since the theory step computes with the folded values (L9); a row's result facts hold of its Result value where its
 Domain admits the operands, a comparison, truth or query row's Result value
 is the truth of what it states, and its result facts, like a measure's, name
 only its operands and its result (L5, L3); the truth type's variants are
@@ -1332,10 +1340,10 @@ equality (L3); and a named const's name is a name the program writes, which
 holds none of the characters a transfer puts in each name it makes, a space,
 `#`, `?`, `^` or `&`, so no node a transfer makes has a const's name (L3). -/
 structure StateLaws (σ : StateSetting) : Prop where
-  theory_sound : ∀ (fs : List Rel) (f : RelFrame σ.toRelSetting),
+  theory_sound : ∀ (fs : List Rel) (f : RelFrame σ.toRelSetting), ConstantsRead σ.toRelSetting f →
     σ.theoryContra fs = true → ¬ ∀ r ∈ fs, evalRel σ.toRelSetting f r = some true
   theory_sup : TheorySup σ
-  sup_holds : ∀ (fs : List Rel) (F : Term) (c : Int) (f : RelFrame σ.toRelSetting),
+  sup_holds : ∀ (fs : List Rel) (F : Term) (c : Int) (f : RelFrame σ.toRelSetting), ConstantsRead σ.toRelSetting f →
     σ.theorySup fs F = some c → (∀ r ∈ fs, evalRel σ.toRelSetting f r = some true) →
     evalRel σ.toRelSetting f (.cmp .le F (.lit 128 true c)) = some true
   row_facts : ∀ (r : String) (args : List Term) (res : Term) (ws : List Owned) (z : Owned)

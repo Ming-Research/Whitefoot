@@ -113,7 +113,8 @@ def CarriedHold (σ : StateSetting) (st : State σ) (v : SValuation) (entry now 
 
 /-- STATE-4: a join keeps covered an arrival that took one of its inputs and
 that the input's state covered, where that state holds the fork's facts and
-carried forms and its own carried forms hold: the basis does not leave the
+carried forms, its own carried forms hold and the stores hold each named
+const at its folded value: the basis does not leave the
 input out, the theory step being sound, each root holds the content of the
 version that input passes, and every bound holds. -/
 def JoinKeepsCovered : Prop :=
@@ -123,14 +124,16 @@ def JoinKeepsCovered : Prop :=
     inputs[i]? = some st → a.took j = some i →
     fork.facts ⊆ st.facts → fork.carried ⊆ st.carried →
     ∀ v, CoversUnder σ st a v → CarriedHold σ st v a.entry a.store a.history →
+      ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
       CoversUnder σ (join σ j fork inputs) a v ∧
         CarriedHold σ (join σ j fork inputs) v a.entry a.store a.history
 
 /-- STATE-4: each bound a join records holds, and so does each form it
 carries, under a valuation that covers the input taken, which the basis
 does not leave out, where that input's state holds the fork's facts and
-carried forms and its own carried forms hold: the theory step's supremum of
-a bounded form bounds it in every remaining input, and a state form whose
+carried forms, its own carried forms hold and the stores hold each named
+const at its folded value, by which a form's coefficients are computed
+[REL-2]: the theory step's supremum of a bounded form bounds it in every remaining input, and a state form whose
 margin is at most 0 is bounded by the fact or carried form it comes from
 and the bounds the join records of its places' moves. The bounds this join
 records are its facts of the join's source that no input holds. -/
@@ -140,6 +143,7 @@ def JoinBoundsHold : Prop :=
     StateLaws σ → joinFormed j fork inputs = true → (∀ s ∈ inputs, s.WellFormed = true) →
     inputs[i]? = some st → a.took j = some i → CoversUnder σ st a v →
     fork.facts ⊆ st.facts → fork.carried ⊆ st.carried → CarriedHold σ st v a.entry a.store a.history →
+    ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
     basisContradictory σ st = false →
     (∀ fact ∈ (join σ j fork inputs).facts, fact.source = .join →
       (∀ s ∈ inputs, s.facts.all (·.id != fact.id) = true) →
