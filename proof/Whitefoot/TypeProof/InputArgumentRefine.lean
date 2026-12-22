@@ -550,7 +550,7 @@ theorem expandWritten_fns (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
     (pt : Point) (written : List (Modules.TyW × Site))
     (cov : ∀ x ∈ written, ∀ t ∈ x.1, TokCov sc.f (p.view sc.f) t) :
     KeepsAll pr l3 p m (Fns p m) (expandWritten d sc pt written) (fun o => ∀ expanded memo, o = some (expanded, memo) →
-      MemoHolds pr l3 p m (Fns p m) memo ∧ ∀ y ∈ expanded, Fns p m [y.1]) := by
+      MemoCarries pr l3 p m (Fns p m) memo ∧ ∀ y ∈ expanded, Fns p m [y.1]) := by
   have hb : Base pr l3 p sc := good_base h
   have cv : ∀ x ∈ written, ∀ t ∈ x.1, Covered sc t := fun x hx t ht =>
     tokCov_covered h.p_eq (cov x hx t ht)
@@ -583,7 +583,7 @@ theorem refineOne_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : Kept pr
     (hc : Kept pr l3 p m csc) (pt : Point) {dQ d : Nat}
     (hQ : ExpansionMemo.Path (onto (read p m).program sc) [] dQ) (hP : ExpansionMemo.Path sc [] d)
     (F : FnRuns pr l3 p m dQ d) (xs : List XArg) {memo : BindingMemo} (holds : Holds [] memo)
-    (fns : MemoHolds pr l3 p m (Fns p m) memo) (x : Nat × XArg × Site × Modules.TyW)
+    (fns : MemoCarries pr l3 p m (Fns p m) memo) (x : Nat × XArg × Site × Modules.TyW)
     (raws : RawsCovered p sc [x.2.1]) (refs : Fns p m [x.2.1]) :
     refineOne dQ (onto (read p m).program sc) (onto (read p m).program csc) pt xs memo x =
       refineOne d sc csc pt xs memo x := by

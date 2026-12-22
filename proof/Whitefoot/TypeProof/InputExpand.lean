@@ -161,19 +161,19 @@ theorem option_map_some {α β : Type} {f : α → β} {x : Option α} {y : β} 
 
 /-- `K` holds of every published expansion of a binding read in a retained
 scope. -/
-def MemoHolds (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+def MemoCarries (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (K : List XArg → Prop) (memo : BindingMemo) : Prop :=
   ∀ r b xs, (BindingKey.mk r b, some xs) ∈ memo → GoodKey pr l3 p m r b → K xs
 
-/-- A computation keeps `MemoHolds` and gives a result satisfying `R`. -/
+/-- A computation keeps `MemoCarries` and gives a result satisfying `R`. -/
 def KeepsAll (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (K : List XArg → Prop) {α : Type} (x : StateM BindingMemo α) (R : α → Prop) : Prop :=
-  ∀ memo, MemoHolds pr l3 p m K memo → MemoHolds pr l3 p m K (x.run memo).2 ∧ R (x.run memo).1
+  ∀ memo, MemoCarries pr l3 p m K memo → MemoCarries pr l3 p m K (x.run memo).2 ∧ R (x.run memo).1
 
 /-- Every published expansion of a binding read in a retained scope is known. -/
 abbrev MemoKnown (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (memo : BindingMemo) : Prop :=
-  MemoHolds pr l3 p m (XKnown (key p m)) memo
+  MemoCarries pr l3 p m (XKnown (key p m)) memo
 
 /-- A computation keeps the memo known and gives a result satisfying `R`. -/
 abbrev Keeps (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) {α : Type}
@@ -199,7 +199,7 @@ theorem keeps_weaken {α : Type} {x : StateM BindingMemo α} {S R : α → Prop}
   ⟨h1.1, h _ h1.2⟩
 
 theorem keeps_get :
-    KeepsAll pr l3 p m K (get : StateM BindingMemo BindingMemo) (MemoHolds pr l3 p m K) :=
+    KeepsAll pr l3 p m K (get : StateM BindingMemo BindingMemo) (MemoCarries pr l3 p m K) :=
   fun _ h => ⟨h, h⟩
 
 theorem keeps_mapM {β γ : Type} {f : β → StateM BindingMemo γ} {R : β → γ → Prop} :
@@ -262,7 +262,7 @@ theorem keeps_read {r : DeclRef} {b : DeclView} {read : Unit → StateM BindingM
       simp only [hl]
       rfl
     rw [e]
-    have hm1 : MemoHolds pr l3 p m K memo1 := by
+    have hm1 : MemoCarries pr l3 p m K memo1 := by
       intro r' b' xs mem good
       rcases List.mem_cons.mp mem with e | e
       · cases e
