@@ -832,6 +832,30 @@ def callArgumentSites (d : DeclView) (i : Nat) (c : CallW) : List (TyW × Site) 
   let prior := (before.map (fun (_, w, _) => rawCount w)).sum + (c.bare.map rawCount).sum
   locatedArguments d c.site root 1 prior c.targs
 
+/-- One argument of an expanded application with its function resolved
+where it is written. One that names no function stays as it is. -/
+def resolvedArgument (depth : Nat) (sc : NameScope) (pt : Point) (memo : BindingMemo) : XArg × Site × TyW → XArg
+  | (t, site, w) =>
+    match (resolveFnsAt depth sc pt site (w.length + 1) [t]).run' memo with
+    | some [x] => x
+    | _ => t
+
+/-- The function parameters the types of a mode and type name. -/
+def MT.fnParams : MT → List Nat
+  | .owned t => t.fnParams
+  | .ref (.one t) => t.fnParams
+  | .ref (.run _ t) => t.fnParams
+
+/-- The signature of function parameter `k` at an application's arguments,
+which its types can name [FN-4]. While an argument names no function, a
+signature that names a function parameter has no instance to compare, and
+FN-3 reports that argument. -/
+def formalAt (csc : NameScope) (k : Nat) (args : List XArg) : Option InstantiatedSignature := do
+  let own ← fnFormalSignature csc k []
+  let unresolved := args.any fun | .raw .. => true | _ => false
+  if unresolved && (own.types.1 ++ own.types.2).any (!·.fnParams.isEmpty) then none
+  else fnFormalSignature csc k args
+
 /-- Apply FN-4 to the actuals written in one complete generic application.
 A separate invocation checks each nested function's own application. -/
 def refineArguments (sc csc : NameScope) (pt : Point) (written : List (TyW × Site)) : List Staged :=
@@ -849,13 +873,14 @@ def refineArguments (sc csc : NameScope) (pt : Point) (written : List (TyW × Si
     let xs := expanded.map Prod.fst
     if !kindsAgree ps xs then []
     else
+      let full := expanded.map (resolvedArgument depth sc pt memo)
       let functions := (ps.zip expanded).filterMap fun
         | (.fn .., actual) => some actual
         | _ => none
       (indexed functions).filterMap fun (k, t, site, w) => do
         let .fnArg q n a :: rest := w | none
         let (qualifier, _, _) ← fnArgumentItems n a rest
-        let formal ← fnFormalSignature csc k xs
+        let formal ← formalAt csc k full
         let read := resolveFnsAt depth sc pt site (w.length + 1) [t]
         let some [actual] := read.run' memo | none
         let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)

@@ -345,6 +345,18 @@ private def reports (p : Program) : List (String × Option String) :=
   (tagged (chapter5Judgments fixtureParams ++ chapter6Judgments fixtureParams l3Fixture)
     (p.typed fixtureParams l3Fixture) bundleModule).map fun (_, r) => (r.rule, r.payload.head?)
 
+/-- `apply<fn w, fn cb(t: &Tag<fn formal>) -> u8>()` at a `w` that names no
+function and `take(t: &Tag<fn two>)`. -/
+private def besideMissing (formal : String) : List (String × Option String) :=
+  reports (program [u8Fn "apply" 100 [u8Formal "w", callbackFormal (tagW (fnW formal))], takes (tagW (fnW "two"))]
+    [callStmt "apply" [fnW "missing", fnW "take"] 800])
+
+-- A signature that names the missing function has no instance to compare
+-- [FN-4], and another signature is compared as ever.
+#guard besideMissing "w" == [("FN-3", some "condition 1")]
+#guard besideMissing "two" == [("FN-3", some "condition 1")]
+#guard (besideMissing "one").contains ("FN-4", some "condition 1")
+
 /-- `struct Cell { content: ty; }` in a bundle that opens with the heap
 declaration. -/
 private def heapFree (ty : TyW) : Program :=

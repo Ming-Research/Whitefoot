@@ -227,6 +227,11 @@ theorem fnFormalSignature_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kep
       simp only [Option.map_some, Option.bind_some, formalSlot]
       rw [instantiate_onto P facts.1 sig.params sig.results sig.row sig.waits σ ρ φ (facts.2 sig rfl)]
 
+theorem formalAt_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
+    (k : Nat) (args : List XArg) :
+    formalAt (onto (read p m).program sc) k args = formalAt sc k args := by
+  simp only [formalAt, fnFormalSignature_onto P h]
+
 /-! ## A supplied function's signature -/
 
 theorem actualSignature_decl (sc : NameScope) (k : ModId) (n : String) (args : List XArg)
@@ -471,7 +476,7 @@ def refineOne (depth : Nat) (sc csc : NameScope) (pt : Point) (xs : List XArg) (
   | (k, t, site, w) => do
     let .fnArg q n a :: rest := w | none
     let (qualifier, _, _) ← fnArgumentItems n a rest
-    let formal ← fnFormalSignature csc k xs
+    let formal ← formalAt csc k xs
     let read := resolveFnsAt depth sc pt site (w.length + 1) [t]
     let some [actual] := read.run' memo | none
     let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)
@@ -488,7 +493,8 @@ theorem refineArguments_shape (sc csc : NameScope) (pt : Point) (written : List 
         else (Modules.indexed ((ps.zip expanded).filterMap fun
             | (.fn .., actual) => some actual
             | _ => none)).filterMap
-          (refineOne (L3.FullArguments.bound sc.p + 1) sc csc pt xs memo)
+          (refineOne (L3.FullArguments.bound sc.p + 1) sc csc pt
+            (expanded.map (resolvedArgument (L3.FullArguments.bound sc.p + 1) sc pt memo)) memo)
       | none => [] := by
   rfl
 
@@ -608,8 +614,8 @@ theorem refineOne_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : Kept pr
       | some y =>
         obtain ⟨qualifier, items, tail⟩ := y
         simp only [Option.bind_eq_bind, Option.bind_some]
-        rw [fnFormalSignature_onto P hc]
-        cases hfs : fnFormalSignature csc k xs with
+        rw [formalAt_onto P hc]
+        cases hfs : formalAt csc k xs with
         | none => rfl
         | some formal =>
           simp only [Option.bind_some]
@@ -668,6 +674,18 @@ theorem refineArguments_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : K
     have fns := (safe [] (fun _ _ _ h => nomatch h)).2 expanded memo hr
     dsimp only
     refine ite_congr rfl (fun _ => rfl) (fun _ => ?_)
+    have full : expanded.map (resolvedArgument (L3.FullArguments.bound (onto (read p m).program sc).p + 1)
+          (onto (read p m).program sc) pt memo) =
+        expanded.map (resolvedArgument (L3.FullArguments.bound sc.p + 1) sc pt memo) := by
+      refine List.map_congr_left fun y hy => ?_
+      have raws := facts.2 y hy
+      obtain ⟨t, site, w⟩ := y
+      have same : (resolveFnsAt (L3.FullArguments.bound (onto (read p m).program sc).p + 1)
+            (onto (read p m).program sc) pt site (w.length + 1) [t]).run' memo =
+          (resolveFnsAt (L3.FullArguments.bound sc.p + 1) sc pt site (w.length + 1) [t]).run' memo :=
+        run'_congr (F [] sc h hQ hP pt site (w.length + 1) [t] raws memo facts.1).1
+      simp only [resolvedArgument, same]
+    rw [full]
     refine InputTyping.filterMap_congr_mem fun x hx => ?_
     obtain ⟨⟨ps1, actual⟩, hz, hf⟩ := List.mem_filterMap.mp (List.of_mem_zip hx).2
     have hm : actual ∈ expanded := (List.of_mem_zip hz).2
