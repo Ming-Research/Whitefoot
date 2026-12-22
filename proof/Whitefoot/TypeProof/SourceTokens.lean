@@ -46,7 +46,7 @@ theorem typeTokens_tokens {w : TyW} (h : SourceRecord.typeTokens w = true) : ∀
 
 theorem signature_tokens {ps rs : List Param} {p : Param} (h : SourceRecord.signature ps rs = true)
     (m : p ∈ ps ++ rs) : ∀ t ∈ p.ty, SourceToken t := by
-  obtain ⟨pars, results⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨pars, results⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2
   rcases List.mem_append.mp m with hp | hr
   · have good := List.all_eq_true.mp pars p hp
     unfold SourceRecord.parameter at good
