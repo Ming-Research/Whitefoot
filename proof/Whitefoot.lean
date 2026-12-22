@@ -473,6 +473,7 @@ import Whitefoot.OwnProofs.SlotOfFit
 import Whitefoot.OwnProofs.WriteSource
 import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.OwnProofs.StoreEdits
+import Whitefoot.OwnProofs.RowEdits
 import Whitefoot.OwnProofs.RowOuterEntry
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowInvalidation

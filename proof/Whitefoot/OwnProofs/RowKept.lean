@@ -835,11 +835,12 @@ theorem entry_typed {b : Body Ty} {act : ActId} {name : String} {u : Ty}
         simp only [hr, he] at typed
         exact ⟨e, List.all_eq_true.mp typed q target⟩
 
-theorem entry (d : RowContext C P Ty) : Covered d d.m.store := by
-  intro a ha hw ho
-  obtain ⟨e, he, _, r, hr, cover⟩ :=
-    writesUnderRow C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.input d.store d.events d.ctl
-      d.reached d.running d.point d.body d.state d.agrees d.result a ha hw ho
+/-- What an entry of the row selects lies below an entry target, which is
+typed when the row starts. -/
+theorem entry_hole (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row) {r : Place}
+    (hr : r ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param)))) (dests : List Place) :
+    ∃ q ∈ rowHoles d.m.store d.b d.f.act dests, r = q.below e.path.below ∧
+      ∃ ty, typedAt d.R.tc d.m.store (startTy d) ty q = true := by
   obtain ⟨q, hq, eqr⟩ : ∃ q ∈ heldTargets d.m.store (.binding d.f.act (entryName e.path.param)),
       r = q.below e.path.below := by
     unfold heldTargets
@@ -848,7 +849,6 @@ theorem entry (d : RowContext C P Ty) : Covered d d.m.store := by
     | some v =>
       rw [root] at hr
       exact heldRowPlaces_target hr
-  subst r
   have rows : rowsOnRefParams d.R.prog = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).1
   have inBody := List.mem_of_getElem? d.body
@@ -861,29 +861,43 @@ theorem entry (d : RowContext C P Ty) : Covered d d.m.store := by
     have agree := d.agrees
     simp only [frameAgrees, refsTyped, Bool.and_eq_true] at agree
     exact agree.1.2.1.2.1
-  refine ⟨q, ?_, ov_covers_trans (ov_covers_below _ _) cover, entry_typed entries hm inRow hq⟩
+  refine ⟨q, ?_, eqr, entry_typed entries hm inRow hq⟩
   apply List.mem_append_right
   exact List.mem_flatMap.mpr ⟨_, hm, by simpa [inRow] using hq⟩
+
+theorem entry (d : RowContext C P Ty) : Covered d d.m.store := by
+  intro a ha hw ho
+  obtain ⟨e, he, _, r, hr, cover⟩ :=
+    writesUnderRow C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.input d.store d.events d.ctl
+      d.reached d.running d.point d.body d.state d.agrees d.result a ha hw ho
+  obtain ⟨q, hq, rfl, typed⟩ := entry_hole d he hr d.ctl.pendingDest
+  exact ⟨q, hq, ov_covers_trans (ov_covers_below _ _) cover, typed⟩
+
+theorem nonread_edit {r : StrandReach} {row next : Row P} {a : Access} {added : List RowEvent}
+    (adv : RowAdvance r row s a added next t) (nr : a.kind ≠ .read) :
+    a.writes = true ∧ Edit s t a.place ∧ ∀ c, a.place.root ≠ .constant c := by
+  have hw : a.writes = true := by simpa [Access.writes] using nr
+  have fixed {holding : List ObjId} (hd : a.defined s holding = true) : ∀ c, a.place.root ≠ .constant c := by
+    intro c eq
+    have admits := (Bool.and_eq_true_iff.mp hd).2
+    simp [Access.admitted, eq] at admits
+    exact nr admits
+  cases adv with
+  | read ha => exact (nr (by rw [ha])).elim
+  | consume _ hd _ hp => exact ⟨hw, .inr ⟨_, hp⟩, fixed hd⟩
+  | write _ hd hp => exact ⟨hw, .inr ⟨_, hp⟩, fixed hd⟩
+  | claim _ hd _ _ hp =>
+    refine ⟨hw, ?_, fixed hd⟩
+    split at hp
+    · exact .inl (Option.some.inj hp)
+    · exact .inr ⟨_, hp⟩
 
 theorem edit_of_advance {r : StrandReach} {row next : Row P} {a : Access} {added : List RowEvent}
     (adv : RowAdvance r row s a added next t) :
     s = t ∨ (a.writes = true ∧ Edit s t a.place ∧ ∀ c, a.place.root ≠ .constant c) := by
-  have write (holding : List ObjId) (hd : a.defined s holding = true) (hw : a.writes = true)
-      (w : Option Held) (hp : s.put a.place w = some t) :
-      a.writes = true ∧ Edit s t a.place ∧ ∀ c, a.place.root ≠ .constant c := by
-    refine ⟨hw, .inr ⟨w, hp⟩, ?_⟩
-    intro c eq
-    have admits := (Bool.and_eq_true_iff.mp hd).2
-    simp [Access.admitted, eq] at admits
-    simp [Access.writes, admits] at hw
-  cases adv with
-  | read => exact .inl rfl
-  | consume ha hd _ hp => exact .inr (write _ hd (by rw [ha]; rfl) _ hp)
-  | write ha hd hp => exact .inr (write _ hd (by rw [ha]; rfl) _ hp)
-  | claim ha hd _ _ hp =>
-    split at hp
-    · exact .inl (Option.some.inj hp)
-    · exact .inr (write _ hd (by rw [ha]; rfl) _ hp)
+  by_cases read : a.kind = .read
+  · exact .inl (adv.read_store read).symm
+  · exact .inr (nonread_edit adv read)
 
 /-- The induction ranges over all the writes of this execution, including
 the ones still to come. An edit above a witness contributes its own witness. -/
