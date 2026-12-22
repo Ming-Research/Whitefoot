@@ -27,7 +27,7 @@ use super::super::super::contract_reads::{ContractReadStep, range_term_goal};
 use super::super::super::generics::{
     GenericArgument, GenericParameterKey, HEAP_ALLOCATING_PRELUDE_FUNCTIONS,
 };
-use super::super::super::references::InvalidationEvent;
+use super::super::super::references::{InvalidationEvent, ReferenceInfo};
 use super::super::super::write_admission::WriteAdmission;
 use super::super::super::{
     CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature,
@@ -776,13 +776,7 @@ impl<'unit> Checker<'_, 'unit> {
             .ok_or(SemanticCompilerFailure::CounterOverflow)?;
         for (argument, anchors) in actual_anchors.iter().enumerate() {
             for anchor in anchors {
-                // An anchor ends one step inside its set, so that a write of
-                // the set itself ends the reference; compare the set. A loop
-                // header gives that step an identity of its own.
-                let mut place = anchor.clone();
-                if matches!(place.path.last(), Some(PlaceStep::Index(_))) {
-                    place.path.pop();
-                }
+                let place = ReferenceInfo::key_set_of(anchor);
                 compared.push(SubstitutedEntry {
                     contract_read: false,
                     key_set: true,

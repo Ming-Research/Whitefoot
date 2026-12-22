@@ -22,7 +22,7 @@ use super::super::model::{
     BindingId, CheckedDrop, CheckedLoopId, CheckedMode, CheckedProjectedDrop, CheckedStatement,
     CheckedType, ValueInitializerKind,
 };
-use super::references::{InvalidationEvent, REF3_RETURN_AN_INDEX, ReferenceInfo};
+use super::references::{REF3_RETURN_AN_INDEX, ReferenceInfo};
 use super::{CheckStop, Checker, EffectSet, LocalBinding};
 pub(super) use atomic::{SHARE2_PROVE_THE_HANDLE_PLACES_APART, SHARE2_WAIT_OUTSIDE_THE_BLOCK};
 pub(super) use commit::CommitReadOut;
@@ -101,9 +101,7 @@ impl GiveContext {
         let Some(reference) = delivered.as_mut() else {
             return;
         };
-        if reference.follows_any_root(leaving) {
-            reference.invalidate(InvalidationEvent::RootScopeEnded);
-        }
+        reference.end_with_scopes(leaving);
     }
 }
 

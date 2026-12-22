@@ -140,6 +140,10 @@ pub(super) enum InvalidationEvent {
     CallWrite,
     /// The scope of the local variable the path starts at ended.
     RootScopeEnded,
+    /// A key set that selects the entries the reference goes through was
+    /// written, moved out of or released [SHARE-2]. The set is on no path of
+    /// the reference.
+    KeySetEnded,
     /// A window operation moved the boundary or the logical origin the
     /// reference's bound was formed under [OP-10, REF-4].
     ///
@@ -158,6 +162,9 @@ impl InvalidationEvent {
             Self::PrefixReleased => "the reference's path or a prefix of it was released",
             Self::CallWrite => "a call wrote a proper prefix of the reference's path",
             Self::RootScopeEnded => "the scope of the local variable the path starts at ended",
+            Self::KeySetEnded => {
+                "a key set that selects the entries the reference goes through was written, moved out of or released"
+            }
             Self::WindowBoundaryMoved => {
                 "a window operation moved the boundary or origin the reference was formed under"
             }
@@ -470,16 +477,29 @@ impl LoopReferenceSummary {
 }
 
 impl ReferenceInfo {
-    /// [REF-2, SHARE-2] whether a path or an anchor starts at one of `roots`,
-    /// so that the end of that root's scope ends the reference.
-    pub(super) fn follows_any_root(&self, roots: &[BindingId]) -> bool {
-        self.paths
-            .iter()
-            .chain(&self.anchors)
-            .any(|path| match path.root {
-                PlaceRoot::Binding(binding) => roots.contains(&binding),
-                PlaceRoot::Constant(_) => false,
-            })
+    /// [REF-2, SHARE-2] ends the reference when a path or a key set it
+    /// depends on starts at one of `leaving`, whose scopes end.
+    pub(super) fn end_with_scopes(&mut self, leaving: &[BindingId]) {
+        let leaves = |path: &ResolvedPlace| match path.root {
+            PlaceRoot::Binding(binding) => leaving.contains(&binding),
+            PlaceRoot::Constant(_) => false,
+        };
+        if self.paths.iter().any(leaves) {
+            self.invalidate(InvalidationEvent::RootScopeEnded);
+        } else if self.anchors.iter().any(leaves) {
+            self.invalidate(InvalidationEvent::KeySetEnded);
+        }
+    }
+
+    /// The key set an anchor follows. An anchor ends one step inside its
+    /// set, so that a write of the set itself ends the reference; a loop
+    /// header gives that step an identity of its own.
+    pub(super) fn key_set_of(anchor: &ResolvedPlace) -> ResolvedPlace {
+        let mut set = anchor.clone();
+        if matches!(set.path.last(), Some(PlaceStep::Index(_))) {
+            set.path.pop();
+        }
+        set
     }
 
     /// One freshly formed reference naming one path.
@@ -1102,9 +1122,7 @@ impl<'unit> Checker<'_, 'unit> {
             .values_mut()
             .flat_map(|local| local.reference.iter_mut())
         {
-            if reference.follows_any_root(leaving) {
-                reference.invalidate(InvalidationEvent::RootScopeEnded);
-            }
+            reference.end_with_scopes(leaving);
         }
     }
 
@@ -3165,39 +3183,58 @@ impl<'unit> TypeContext<'unit> {
                 if primitive_write || !reference.is_valid() {
                     continue;
                 }
-                let mut invalidated = reference
+                // [SHARE-2] a key set the reference depends on ends it as a
+                // path does, and is told apart from the write as a path is.
+                let followed = reference
                     .anchors
                     .iter()
-                    .any(|anchor| written.may_be_prefix_of(&oracle, anchor, include_equal));
-                for path in &reference.paths {
-                    if invalidated {
-                        break;
-                    }
+                    .map(|anchor| {
+                        (
+                            anchor,
+                            ReferenceInfo::key_set_of(anchor),
+                            InvalidationEvent::KeySetEnded,
+                        )
+                    })
+                    .chain(
+                        reference
+                            .paths
+                            .iter()
+                            .map(|path| (path, path.clone(), event.clone())),
+                    );
+                let mut ended = None;
+                for (path, named, event) in followed {
                     if !written.may_be_prefix_of(&oracle, path, include_equal) {
                         continue;
                     }
                     if let Some((site, (positions, window))) =
-                        site.zip(Checker::separable_by_position(written, path))
+                        site.zip(Checker::separable_by_position(written, &named))
                     {
-                        preserved.push((*declaration, site, positions, window, path.clone()));
+                        preserved.push((
+                            *declaration,
+                            site,
+                            positions,
+                            window,
+                            named,
+                            event.phrase(),
+                        ));
                     } else {
-                        invalidated = true;
+                        ended = Some(event);
                         break;
                     }
                 }
-                if invalidated {
-                    reference.invalidate(event.clone());
+                if let Some(event) = ended {
+                    reference.invalidate(event);
                 }
             }
         }
-        for (declaration, site, positions, window, path) in preserved {
+        for (declaration, site, positions, window, path, event) in preserved {
             let query = CheckedCallSeparation {
                 site: site.clone(),
                 occasion: super::super::model::CheckedSeparationOccasion::Call,
                 reference_use: Some(super::super::model::CheckedReferencePreservationUse {
                     site: site.clone(),
                     binder: String::new(),
-                    event: event.phrase(),
+                    event,
                 }),
                 held_use: None,
                 positions,
