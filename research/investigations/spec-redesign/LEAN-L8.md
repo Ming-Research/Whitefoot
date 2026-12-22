@@ -3176,7 +3176,8 @@ until `HeaderExtends` is proved.
 
 **Part (b) as built (item 1743).** `headerIterationsKept_of` has the type
 `HeaderExtends → HeaderOverlayObserved → HeaderIterationsKept`. The statement
-needed no correction. The `proof` check accepted the file in
+needed no correction. The `proof` check accepted the proof, before it took
+`versionName` and `versionStep` from `Summaries.lean`, in
 [run 51121582765](https://github.com/Ming-Research/Whitefoot/actions/runs/51121582765/job/157868346258)
 on `474cd4aba`. `theorems.txt` keeps the statement `open` until both premises
 are proved.
