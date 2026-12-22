@@ -18,6 +18,7 @@ the new checker's answer to each record and both permission reports.
 | --- | --- | --- |
 | 51156444130 | fa78df0c7 | the compiler of main at 02eb7cb0a |
 | 51158254795 | d7cbdf731 | the same with the two trial changes below, and 156 kernel, analysis-form and effect tests, which passed |
+| 51160781930 | 40a9d3a0e | the first compiler again, with the four `17-product-callee-fact` probes and the rewrites of items 1a and 9 added |
 
 Nine probes were repaired between the two runs; the answers for items 3, 25
 (recorded subscript, written allocation count) and 26 (module form) are from
@@ -49,7 +50,7 @@ that the function keeps the active verdict for another reason.
 | 14, 25 a measure or payload written directly as a subscript | unsupported (CompositeValues) | same | front-end gap, `references.rs` and `places.rs` |
 | 15 page length in `ensures` | unsupported | same; the new checker has no value for it | front-end gap and a missing value |
 | 17 `bor(x < 2, x > 2)` | rejects | new proves; the control stays open | #1664 |
-| 17 product of two elements | rejects | rejects | by reading: OP-18 takes no instance of a range fact |
+| 17 product of two elements | rejects | rejects, OP-17, decided by the new checker | the draft's own rule: see below |
 | 18 rebound cursor | rejects | not decided | #1664 |
 | 19 sibling field in one range | unsupported | not decided | #1664 |
 | 19 origin through a join | accepts | new proves | reached |
@@ -66,6 +67,26 @@ that the function keeps the active verdict for another reason.
 | 25 other positions | accept direct and `let` forms, reject after a write | same | reached |
 | 26 readonly field | accepts | new proves | reached |
 | 27 prefix after `take_back` or `remove_at` | rejects | rejects, REF-2 | the draft's own rule: OP-10 |
+
+## The product of two elements (item 17)
+
+A function that states a range requirement keeps the active verdict, so
+`17-product-goal-pos` shows only the new checker's answer: not proved. In
+`17-product-callee-fact-pos` the fact "every element equals 2" comes from a
+callee's `ensures`, and the new checker decides the function: it rejects
+`x * y` by OP-17. The same fact proves `x == 2` and `y == 2` at a call
+(`17-product-callee-fact-reaches-pos`), so it does reach the point; by
+reading, OP-18's interval takes no instance of it. Stating
+each factor with an `invariant` first is accepted
+(`17-product-callee-fact-invariant-pos`), and with `>=` in place of `==` the
+product stays rejected (`17-product-callee-fact-invariant-neg`).
+
+## Rewrites that both checkers accept
+
+- Item 1a: call in each branch (`01-joined-references-call-in-branch-pos`).
+- Item 9: name both through their pages (`09-paged-both-pages-pos`).
+- Item 17, product: an `invariant` for each factor
+  (`17-product-callee-fact-invariant-pos`).
 
 ## Defects the probes found
 
