@@ -1,0 +1,51 @@
+# research-boundary: manual-only
+name: tmp-1769
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/host-toolchain.sh start sanitizers
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - run: cargo build --manifest-path compiler/Cargo.toml --release --locked --offline
+      - run: sh .github/host-toolchain.sh wait sanitizers
+      - name: Run each probe in order, overlapped and under ThreadSanitizer
+        shell: bash
+        run: |
+          set +e
+          compiler=$PWD/compiler/target/release/whitefootc
+          nproc
+          for source in research/investigations/apart-iteration-facts/probes/*.wf; do
+            name=$(basename "$source" .wf)
+            echo "=== $name"
+            "$compiler" --par --par-ledger "$source" -o "$RUNNER_TEMP/$name.ledger" 2>&1 | head -40
+            for mode in order par; do
+              flag=
+              [ "$mode" = par ] && flag=--par
+              plain=$RUNNER_TEMP/$name.$mode
+              "$compiler" $flag -o "$plain" "$source" 2>&1 | head -20
+              [ -x "$plain" ] || continue
+              for try in 1 2 3 4 5; do
+                WF_WORKERS=4 timeout 60 "$plain"
+                echo "$mode run $try: exit $?"
+              done
+              "$compiler" $flag --sanitize thread -o "$plain.tsan" "$source" 2>&1 | head -20
+              WF_WORKERS=4 timeout 300 "$plain.tsan" > "$plain.log" 2>&1
+              echo "$mode ThreadSanitizer: exit $?"
+              grep -c 'WARNING: ThreadSanitizer' "$plain.log"
+              head -30 "$plain.log"
+            done
+          done
+  judgments:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --nocapture scratch_probe

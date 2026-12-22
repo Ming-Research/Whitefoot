@@ -28,6 +28,7 @@
 //   under [OP-13] over the one heap [STOR-8].
 mod aggregate_postconditions;
 mod analysis_form;
+mod apart_alone;
 mod arithmetic_obligations;
 mod arrays;
 mod atomic_reads;
