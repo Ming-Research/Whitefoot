@@ -6956,7 +6956,7 @@ namespace CarriedChecked
 
 def carrying (k : Int) : Cx :=
   { (({} : Cx).applyAll [.lit "five" (u 5) u64, .declare "x" "x" "five" "x0", .read "vx" "x" []]) with
-    carried := [{ id := "J carries 0", rel := .cmp .le (n "five") (.lit 128 true k) }] }
+    carried := [{ id := "J carries 0", rel := .cmp .le (n "five") (lit k) }] }
 def a : ArrivalAt cx := arriveCx [("x", o 5)] []
 def v : SValuation := val a [] []
 
