@@ -1956,9 +1956,9 @@ fn first_alone(items: &str, body: &str) -> String {
 /// any two writes; `order` may name one element of `out` at 1 and at 2.
 #[test]
 fn no_kind_of_fact_resting_on_the_loops_header_separates_its_iterations() {
-    let small = "struct Small {\n  held: u64;\n  invariant low(small): small.held == 0_u64;\n}\n\n";
-    let read = format!("{small}fn held(small: &Small) -> slot: u64 reads(small.held) contract {{\n  ensures slot == small^.held;\n  ensures slot == 0_u64;\n}} {{\n  return small^.held;\n}}\n\n");
-    let make = format!("{small}fn make(value: u64) -> made: Small pure contract {{\n  requires value == 0_u64;\n  ensures made.held == value;\n}} {{\n  return Small(held: value);\n}}\n\n");
+    let small = "struct Small {\n  amount: u64;\n  invariant low(small): small.amount == 0_u64;\n}\n\n";
+    let read = format!("{small}fn amount_of(small: &Small) -> slot: u64 reads(small.amount) contract {{\n  ensures slot == small^.amount;\n  ensures slot == 0_u64;\n}} {{\n  return small^.amount;\n}}\n\n");
+    let make = format!("{small}fn make(value: u64) -> made: Small pure contract {{\n  requires value == 0_u64;\n  ensures made.amount == value;\n}} {{\n  return Small(amount: value);\n}}\n\n");
     let rounds = |header: &str| {
         format!("    let y = 0_u64;\n    let turns = 0_u64;\n    loop @again (\n      invariant still: {header}\n    ) {{\n      if 2_u64 <= turns {{\n        break @again;\n      }}\n      if 0_u64 < y {{\n        let at = order^[k];\n        if at < out^.len {{\n          set out^[at] = k;\n        }}\n      }}\n      set y = k;\n      set turns = turns +wrap 1_u64;\n    }}\n")
     };
@@ -1968,8 +1968,8 @@ fn no_kind_of_fact_resting_on_the_loops_header_separates_its_iterations() {
         ("an exact conversion", "", "    let wide = k + 255_u64;\n    let tight = cvt::<u64, u8>(wide);\n    WRITE\n".to_owned()),
         ("a range's length", "", "    let part = &order^[k..0_u64];\n    let length = part^.len;\n    WRITE\n".to_owned()),
         ("a local invariant", "", "    invariant none: k == 0_u64;\n    WRITE\n".to_owned()),
-        ("a call whose argument's type carries its requirement", read.as_str(), "    let small = Small(held: k);\n    let got = held(small: &small);\n    WRITE\n".to_owned()),
-        ("the invariant a call's result carries", make.as_str(), "    let small = make(value: k);\n    let got = small.held;\n    WRITE\n".to_owned()),
+        ("a call whose argument's type carries its requirement", read.as_str(), "    let small = Small(amount: k);\n    let got = amount_of(small: &small);\n    WRITE\n".to_owned()),
+        ("the invariant a call's result carries", make.as_str(), "    let small = make(value: k);\n    let got = small.amount;\n    WRITE\n".to_owned()),
         ("the invariant of a plain loop", "", rounds("y == 0_u64")),
         ("a range invariant of an inner loop", "", cells.to_owned()),
     ]
