@@ -339,9 +339,9 @@ parts of `HeaderCoversEveryIteration`: `HeaderOverlayObserved`,
 `HeaderInvariantsCovered` ("Piece 8 split (item 901)").
 `ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
 (`StateProof/Basics.lean`), `ExitDerivedGivesReturn`
-(`StateProof/Exit.lean`), `EntryWellFormed`, `ActsExtend`,
-`ValuesForExtends`, `HeaderExtends`, `CallExtends`, `LocalInvariantExtends`
-and `JoinExtends`
+(`StateProof/Exit.lean`), `ReadMapMeans` (`StateProof/ReadMap.lean`),
+`EntryWellFormed`, `ActsExtend`, `ValuesForExtends`, `HeaderExtends`,
+`CallExtends`, `LocalInvariantExtends` and `JoinExtends`
 (`StateProof/Extend/`), `TransfersExtend` (`StateProof/Extend.lean`) and
 `HeaderBinderCovered` (`StateProof/Header/Binder.lean`) are proved;
 `theorems.txt` marks each statement proved or open, and groups the
@@ -1615,21 +1615,49 @@ What the corrections mean for the other pieces:
 - `ReadUse.selectionAgrees`: one more premise for `ReadMapMeans`, and one
   more conclusion for `ValuesForCovered` and `CallReadMapAgrees`.
 
-`StateProof/ReadMap.lean` (959 lines) holds lemmas toward `ReadMapMeans`
-that follow a read one step at a time in the source's frame and in the
-rewrite's:
+`StateProof/ReadMap/Steps.lean` holds the lemmas that follow a read one step
+at a time in the source's frame and in the rewrite's:
 
 - equal observations of a referent and of the value standing for it give
   equal observations after a field, payload, subscript or measure step
-  (`ObsRel`, `obs_field` to `obs_deref`);
+  (`ObsRel`, `obs_field` to `obs_measure`);
 - an element of a range reads as the same element of its private vector
   (`RangeRel`, `range_index`);
-- two reads of one root's value stay alike under each step (`VRel`);
-- a read that reads nothing at the source stays so (`Dead`).
+- two reads of one root's value stay alike under each step (`VRel`).
 
-They and the four corrections pass the `proof` check together with item
+They and the four corrections passed the `proof` check together with item
 902's proof ([run 51040747256](https://github.com/Ming-Research/Whitefoot/actions/runs/51040747256)
 on `0a5562579`).
+
+### The proof of `ReadMapMeans` (item 1688)
+
+`readMapMeans` (`StateProof/ReadMap.lean`) proves the statement as it stands,
+with no premise: it speaks of one clause and two frames, and no state is
+extended. It joins five parts under `StateProof/ReadMap/`:
+
+- `Source.lean`: each source `MapSource` admits has one form
+  (`StatedShaped`): an entry former encloses a read, no referent selection
+  begins at a bound variable, and `P unchanged` is of a read of a referent.
+  Formation gives it, and a capture-avoiding substitution of reads keeps it
+  (`shaped_subst`). The substituted clause is not formed again, so a type
+  invariant longer than the size limit after its binder is replaced
+  (`shaped_invariant`) is covered like any other.
+- `Norm.lean`: a relation of the form has the value of its normal form, with
+  `P unchanged` as the pair of its two versions (`evalRel_nf`).
+- `Steps.lean`: the steps of a read, above.
+- `Read.lean`: a term and its rewrite have one value and one type, and form
+  reads all defined in both frames or in neither (`core`). One induction
+  follows a read from its root and hands on, at each step, what the root's
+  observation still lists. A range's referent is followed only by the
+  subscript that selects its element, or is the read of its length.
+- `Clause.lean`: the relations, and the walk over a range clause's binders
+  (`walk_map`). A read use agrees only at the tuples its binders reach; the
+  walk is at one of them (`Walk.reach`), since each binder's ends have the
+  same values in the two frames.
+
+It uses three laws of `StateLaws`: `int_no_referent` for the form,
+`element_len` for the type of a range's length, and `projection_slots` for an
+element of the private vector. No further counterexample was found.
 
 ### The header's intermediate states (item 901)
 
@@ -2946,7 +2974,7 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 3b | 1709 | `Extend/Acts.lean`, `Extend/Call.lean` | `ActsExtend`, `CallExtends`: each act and a call's continuation, over the reads and writes of piece 3 | `ValuesForExtends`, proved |
 | 3c | 1710 | `Extend/Header.lean` | `HeaderExtends`, proved outright (`headerExtends`): the header and its intermediate states `headerSummaries` and `headerValues`, which piece 8 reads | `ValuesForExtends`, proved |
 | 3d | 1711 | `Extend/Join.lean`, over `Extend/JoinForms.lean` | `JoinExtends`, over piece 7's lemmas of the join and its renaming | none |
-| 4a | 1688 | `ReadMap.lean` | `ReadMapMeans` | `TransfersExtend` |
+| 4a | 1688 | `ReadMap.lean`, `ReadMap/` | `ReadMapMeans`, proved | none |
 | 4b | 1689 | `ValuesFor.lean` | `ValuesForCovered`, over item 1681's lemmas on the shared read map in `Selections.lean` | `TransfersExtend` |
 | 5 | 898 | `Entry.lean` | `EntryCovered` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` (the freshness of the inputs `valuesFor` allocates, which `prepare_inputs` needs) |
 | 6 | 899 | `Join.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
@@ -3010,7 +3038,7 @@ composition applies it.
 
 Piece 4 is proved in two parts, the architect's answer for the owner to
 item 897's question `split-piece-4`. Item 897 supplied four corrections of
-shared definitions and the lemmas in `ReadMap.lean` that 4a builds on
+shared definitions and the lemmas in `ReadMap/Steps.lean` that 4a builds on
 ("Read maps of piece 4" above). Neither part needs the other's statement.
 
 Piece 9 is proved in three parts, the owner's answer to item 902's
