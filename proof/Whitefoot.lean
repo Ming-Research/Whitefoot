@@ -129,6 +129,7 @@ import Whitefoot.StateProof.ReadMap.Read
 import Whitefoot.StateProof.ReadMap.Clause
 import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Entry
+import Whitefoot.StateProof.JoinStages
 import Whitefoot.StateProof.Join
 import Whitefoot.StateProof.Bounds.Lin
 import Whitefoot.StateProof.Bounds.Forms
