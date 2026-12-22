@@ -17,7 +17,7 @@ single-record probe rewritten across a module boundary in four ways:
   that the source bundle selects.
 
 The rewritten program keeps the conformance case's verdict, so the case's
-rule is the reference beside the whole program's reports.
+rule in the manifest is a reference beside the whole program's reports.
 -/
 
 namespace Kernel.Modules.Fixtures.ModuleVerdicts
@@ -134,15 +134,29 @@ private def rewritten : List (Probe × String × Program) :=
 
 #eval expectNone (rewritten.flatMap fun (pr, how, p) => differing s!"{pr.id}, {how}" p)
 
-/-- The rewritten programs whose module judgments lose the case's verdict:
-no report of its rule, or a report on an accepted case. -/
+/-- Whether chapter 6's module judgments give the case's verdict as it is
+transcribed. The rest are rejected by chapter 5's PROG-5 or at an instance. -/
+private def ownVerdict (pr : Probe) (rs : List Kernel.Staged) (rule : Option String) : Bool :=
+  match pr.kind with
+  | .accept => rs.isEmpty
+  | .reject => rs.any fun (_, r) => some r.rule == rule
+
+private def elsewhere (pr : Probe) : Bool :=
+  !(pr.program.any fun p => ownVerdict pr (p.unitModules.flatMap (judged p)) pr.rule)
+
+#guard ((cases.map (·.1)).filter elsewhere).map (·.id) ==
+  ["stor8-neg-no-heap-names-box", "stor8-neg-no-heap-calls-allocating-row", "const1-neg-eval-overflow"]
+
+/-- The rewritten programs that lose the case's verdict. A local name beside
+a const of its module fails TYPE-6; beside an alias of the moved const it
+fails MOD-4, whose judgment is chapter 5's. -/
 private def changed : List String :=
-  rewritten.filterMap fun (pr, how, p) =>
-    let rs := p.unitModules.flatMap (judged p)
-    let kept := match pr.kind with
-      | .accept => rs.isEmpty
-      | .reject => rs.any fun (_, r) => some r.rule == pr.rule
-    if kept then none else some s!"{pr.id}, {how}: {pr.rule} became [{line rs}]"
+  (rewritten.filter fun (pr, _) => !elsewhere pr).filterMap fun (pr, how, p) =>
+    let aliased := pr.id == "type6-neg-local-beside-const"
+    let rs := p.unitModules.flatMap fun m =>
+      if aliased then (mod4 fixtureParams p m).map (Stage.inventory, ·) else judged p m
+    if ownVerdict pr rs (if aliased then some "MOD-4" else pr.rule) then none
+    else some s!"{pr.id}, {how}: {pr.rule} became [{line rs}]"
 
 #eval expectNone changed
 
