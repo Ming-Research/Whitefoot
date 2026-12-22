@@ -6684,4 +6684,103 @@ def aRh : ArrivalAt cx := { aR with history := [] }
 
 end OtherStrandWrites
 
+/-! ## JoinBoundsHold: a form whose place's value also selects an element
+
+The fork holds `x + a[x] <= 3`. The value of `x` is an atom of its own with
+the coefficient 1, and the subscript of the element the other atom reads.
+The join puts the joined value in place of `x`'s in both atoms, so the form
+it carries reads another element of `a`, which no fact bounds: the margin 0
+accounts only for how far `x` moved. STATE-4 puts `v` in place of `x0`, a
+value of the form, and `a[x0]` is a value of its own, which the form keeps.
+The input taken sets `x` from 1 to 0, and `a` is `[9, 0]`. -/
+
+namespace SubscriptForm
+
+open UntakenValue (cxI CxI)
+
+def sigS : EntrySig cxI :=
+  { fn := "f", params := ([("x", u64, false), ("a", T.arr u64, false)] : List (String × T × Bool)),
+    contract := { params := ["x", "a"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def fork : CxI :=
+  (((stateAtEntry cxI sigS).applyAll [.read "vx" "x" [], .read "va" "a" []]).addFact
+    "low" [] (.rel (.cmp .ge (n "vx") (lit 1))) .branch).addFact
+    "sum" [] (.rel (.cmp .le (.add (n "vx") (.index (n "va") (n "vx"))) (lit 3))) .branch
+def moved : CxI := fork.applyAll [.lit "zero" (u 0) u64, .write "x" [] (.value "zero") "x1"]
+def joined : CxI := join cxI "J" fork [moved, fork]
+
+/-- An arrival that took the first input. -/
+def a : ArrivalAt cxI :=
+  { store := storeOf [("x", o 0), ("a", .owned (arrV [9, 0]))],
+    entry := storeOf [("x", o 1), ("a", .owned (arrV [9, 0]))], history := ([] : List Root),
+    place := fun r => some (pl r), took := fun j => if j == "J" then some 0 else none }
+def v : SValuation :=
+  { base := fun x => [("entry x", u 1), ("entry a", arrV [9, 0])].lookup x, own := fun _ => none, took := a.took,
+    place := a.place }
+
+def probsS (st : CxI) : List String := (checkCovers cxI st a v (fun _ => "")).problems
+def carriedTrue (st : CxI) : List Bool := st.carried.map fun c =>
+  decideStated cxI.toRelSetting (frameOf cxI st (evalAll cxI v st) a.entry a.store a.history) (.rel c.rel)
+
+#guard fork.WellFormed && moved.WellFormed && joinFormed "J" fork [moved, fork]
+#guard !basisContradictory cxI moved && fork.carried.isEmpty
+#guard (probsS moved).isEmpty
+#guard joined.carried.any fun c => c.rel.names.contains "va"
+#guard (carriedTrue joined).any (!·)
+
+end SubscriptForm
+
+/-! ## JoinBoundsHold: a const whose place holds another value than it folds to
+
+A fact's product is an affine form by the integer the const folds to
+[REL-2], while the frame reads the const's place in the store where the
+store has one. The fork holds `N * y <= x` with `N` folding to 8. In a store
+whose place for `N` holds 0 that fact is true at every `x`, and the form
+`8 * y - x <= 0` the join carries is not. An activation's entry store holds
+each const's own value (`EntryArrival`), and no step changes it. -/
+
+namespace FoldedConst
+
+open UntakenValue (cxI CxI)
+
+def sigF : EntrySig cxI :=
+  { fn := "f", params := ([("x", u64, false), ("y", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["x", "y"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def fork : CxI :=
+  (((stateAtEntry cxI sigF).applyAll [.read "vx" "x" [], .read "vy" "y" []]).addFact
+    "small" [] (.rel (.cmp .le (n "vx") (lit 2))) .branch).addFact
+    "scaled" [] (.rel (.cmp .le (.mul (n "N") (n "vy")) (n "vx"))) .branch
+def moved : CxI := fork.applyAll [.lit "two" (u 2) u64, .write "x" [] (.value "two") "x1"]
+def joined : CxI := join cxI "J" fork [moved, fork]
+
+/-- A store whose place for `N` holds `k`, with `x` and `y`. -/
+def storeN (k x y : Int) : Store :=
+  { roots := (.constant "N", o k) :: (storeOf [("x", o x), ("y", o y)]).roots }
+
+/-- An arrival that took the first input, with `x` at 1 at entry. -/
+def a (k y : Int) : ArrivalAt cxI :=
+  { store := storeN k 2 y, entry := storeN k 1 y, history := ([] : List Root), place := fun r => some (pl r),
+    took := fun j => if j == "J" then some 0 else none }
+def v (k y : Int) : SValuation :=
+  { base := fun x => [("entry x", u 1), ("entry y", u y)].lookup x, own := fun _ => none, took := (a k y).took,
+    place := (a k y).place }
+
+def probsF (st : CxI) (k y : Int) : List String := (checkCovers cxI st (a k y) (v k y) (fun _ => "")).problems
+def carriedTrue (st : CxI) (k y : Int) : List Bool := st.carried.map fun c =>
+  decideStated cxI.toRelSetting
+    (frameOf cxI st (evalAll cxI (v k y) st) (a k y).entry (a k y).store (a k y).history) (.rel c.rel)
+
+#guard fork.WellFormed && moved.WellFormed && joinFormed "J" fork [moved, fork]
+#guard !basisContradictory cxI moved
+#guard joined.carried.any fun c => c.rel.names.contains "vy"
+-- `N`'s place holds 0: the input covers the arrival, and a carried form is false.
+#guard (probsF moved 0 5).isEmpty && (carriedTrue joined 0 5).any (!·)
+-- `N`'s place holds 8, as it folds: the input covers no arrival at `y` 5, and
+-- at `y` 0 every carried form is true.
+#guard !(probsF moved 8 5).isEmpty
+#guard (probsF moved 8 0).isEmpty && !(carriedTrue joined 8 0).isEmpty && (carriedTrue joined 8 0).all id
+
+end FoldedConst
+
 end StateCounter
