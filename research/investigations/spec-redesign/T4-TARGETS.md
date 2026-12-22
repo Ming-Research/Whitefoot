@@ -113,10 +113,11 @@ change a verdict.
 
 The five `shared_map_new` lines keep their case ids, and their sources are respelled when C10 moves them: PR 523
 modified 103 case sources in place (`ONE-OBJECT.md`), and C10 brings its respelled sources of the cases that call
-`shared_map_new`; a line whose source C10 does not respell moves with its own respelling. Three more of item 487's list for this family
-(`share-neg-map-key-computed-in-block`, `type7-neg-atomic-entries-implicit-index`,
-`type9-pos-map-type-argument-behind-a-handle`) cite no id with several destinations and keep their manifest verdict
-in the redesigned language (inferred); they have no line, and judge OP-1 today for the same missing prelude function.
+`shared_map_new`; a line whose source C10 does not respell moves with its own respelling. Two more of item 487's list for this family
+(`share-neg-map-key-computed-in-block`, `type7-neg-atomic-entries-implicit-index`) cite no id with several destinations and keep their manifest verdict
+in the redesigned language (inferred); they have no line, and judge OP-1 today for the same missing prelude function. A third,
+`type9-pos-map-type-argument-behind-a-handle`, is a removed entry of `t4.jsonl`, replaced by its form with `map_new`,
+`type9-pos-map-type-argument-behind-a-handle-one-object`.
 
 `const2-neg-enum-const-with-a-window-payload` initialises its const with the payload-free variant `Held::Empty()`, so
 the payload field `Slots<u64, 2>` is the only thing that can refuse it once the enum row admits a const. Today the draft
@@ -218,7 +219,7 @@ affected.
 | chapter 6: the owned parts are defined once (the three walks that listed different members: map entries, shared and frozen contents) | OWN-15 (T6), SHARE-1 and SHARE-3 (T7) | none here; the draft's OWN-15 defines owned parts and the Parts cell says which steps they are | T6 and T7, whose cases read it |
 | chapter 7: `free_empty` takes "a window whose length is proved zero", not the bare `Slots<T>` and `Ring<T>` that TYPE-9 refuses | OP-14 (T5) | `op14-neg-free-empty-nonempty-window`, `op14-pos-paged-linear-empty`; D1153 still lists bare `Slots<T>` and `Ring<T>` forms that no source can write | T5, and the table row is reported as an observation for chapter 8 |
 | chapter 7: one rule owns the refusal of a consume that leaves a linear part | PROV-7 (T4) | section 5 | done here |
-| chapter 6: a type argument's placement is judged at each place (the cell `by argument`) | TYPE-9 (T4) | `type9-pos-map-type-argument-behind-a-handle` (no entry, verdict unchanged), `type9-neg-map-type-argument-in-a-result` (ready line) | C10 moves the second |
+| chapter 6: a type argument's placement is judged at each place (the cell `by argument`) | TYPE-9 (T4) | `type9-pos-map-type-argument-behind-a-handle` (removed, replaced by its `-one-object` form), `type9-neg-map-type-argument-in-a-result` (ready line) | C10 moves the second |
 | chapter 12: `PAR-2` index accumulation conditions on the property "slot map injective" | PAR-2 (T7) | no case of this family | T7 |
 | chapter 8: `swap` is one row of the construct table | OP-11 (T5) | `type9-pos-runtime-box-swap`, `type9-pos-generic-runtime-box-swap` and the `type9-neg-*-content-swap` cases keep their verdicts as renumbered entries | T5 judges the exchange |
 | chapter 6: enum const as an arm label | GRAM-12 (T8) | no case here; `give1-pos-integer-value-match-run` stays T8's | T8 |
