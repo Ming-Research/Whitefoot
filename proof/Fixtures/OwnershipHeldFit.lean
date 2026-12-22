@@ -956,7 +956,7 @@ def opWrittenAs (value : Option Owned) : Lowered :=
 -- short of one of its type's two parts, `boundaryFindings` reports the
 -- reference at both boundaries of the row that reads it, and over a whole
 -- constant none.
-#eval expectEq "a valid reference to a short and to a whole constant: the boundaries its selection does not fit at"
+#eval expectEq "a valid reference to a short and to a whole constant: the boundaries it does not fit at"
   [boundaryAt { prog := constLocal.prog, consts := [("C", strct [u 1])] } (0, 1), boundaryAt constLocalHeld (0, 1)]
   [some [("BoundarySelected", "function 0 node 1: boundary 0"), ("BoundarySelected", "function 0 node 1: boundary 1")],
    some []]
