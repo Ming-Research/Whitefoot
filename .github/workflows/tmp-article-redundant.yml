@@ -1,0 +1,28 @@
+name: tmp-article-redundant
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  article:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          (cd compiler && cargo fetch --locked)
+      - name: Build
+        run: perl .github/run-check.pl article-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
+      - name: Check every program of the article
+        run: |
+          out="$RUNNER_TEMP/article"
+          mkdir -p "$out"
+          awk -v dir="$out" '/^```whitefoot/ { n++; f = dir "/" n; system("mkdir -p " f); file = f "/example.wf"; print substr($0, 4) > (f "/info"); next } /^```$/ { file = ""; next } file != "" { print > file }' docs/articles/redundant-conditions.md
+          bin="$PWD/compiler/target/gate/whitefootc"
+          for d in "$out"/*/; do
+            echo "=== program $(basename "$d"): $(cat "$d/info")"
+            status=0
+            (cd "$d" && "$bin" --check example.wf) || status=$?
+            echo "=== exit $status"
+          done
