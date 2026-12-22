@@ -926,7 +926,7 @@ theorem index_mix (laws : StateLaws σ) {o : ObservationPath} (ih : Keeps σ idx
     | some k =>
       have hc := h3 k hs
       rw [List.append_nil, List.append_nil] at hc
-      simp only [slotTail]
+      simp only [slotTail, Option.bind_some]
       rw [ih _ _ _ _ _ (hm.at (slotAt σ projected ty k)) hc]
 
 /-- Where two contents are observed alike, so is every mix of them. -/
