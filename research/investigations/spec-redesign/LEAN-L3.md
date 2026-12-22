@@ -5054,7 +5054,9 @@ n: u64`. Rows and a function parameter's own signature had the same defect.
 use. `markCallables` finds a clause's callables by their place in the written
 tokens: after `fn`, or before `(` or `::`, a range clause's name excepted. A
 row names no callable. The guards are in the section "Clauses and effect rows"
-of `Fixtures/HeaderFunctionArguments.lean`.
+of `Fixtures/HeaderFunctionArguments.lean`. Nine of them were red on the model
+before this correction (run 51161414175 on `72c85575c`), and all pass after it
+(run 51161417499 on `2f53a72e1`).
 
 The comparison stays on the written form: `S<fn B::run>` and `S<fn h>` differ
 although `B` selects `h`, since an implementation repeats the interface's
