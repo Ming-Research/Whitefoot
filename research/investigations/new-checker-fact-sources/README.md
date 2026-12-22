@@ -111,6 +111,7 @@ confirmed each cause by removing it. The verdicts are measurements of
 | `2524f4f8f` | the 13 lines back and 30 probes, no change of the compiler | 51045083625 | the 13 miss as the pending record says |
 | `e95a3b1b5` | the first prototype | 51045090759, 51045087684 | 11 of the 13 reach their targets; one unit test fails, a fault of the prototype |
 | `733f43971` | the second prototype, 36 probes | 51047603709 | the whole ledger walk passes, the 13 lines and the 36 probes among them; `--lib semantic::` 2337 of 2337; the corpus recordings of the new checker 36 of 36 |
+| `684f4e23d` | the third prototype, 39 probes and three unit tests, after review | 51050608550 | the whole ledger walk passes (2412 entries); `--lib semantic::` 2340 of 2340; the corpus recordings 36 of 36 |
 
 The probes are the cases `op17-*` this record's commit adds to
 `tests/conformance/next/cases/`.
@@ -132,3 +133,14 @@ What the runs showed beyond the causes above:
   exit, joined or not.
 - A struct constant's field had no value, since the read of a named constant
   followed subscripts only.
+- Two rows still had no exact value in the second prototype: a signed `%`,
+  whose hull at `-7` and `3` is `[-2, 0]`, and `ishr.wrap` by an amount of the
+  width or more. A test that only checks published facts for truth cannot
+  show a missing one; the third prototype also tests that single operand
+  values leave each result one value.
+- The cells of all admitted pairs together suffice for a conversion's atom and
+  do not equal it, so they may not refute it: `200_u32` converted to a
+  `D: Int` is unproved, not refuted.
+- Joins that share inputs have exponentially many paths. Each checked result
+  below a second join gives its facts once: a chain of 6 to 30 joins gives the
+  exit 3 facts each time. `State::sub` walked such paths too, with no memory.
