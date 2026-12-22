@@ -1958,9 +1958,13 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
     refine ⟨fun _ hf => Or.inl hf, fun y _ => Or.inl ?_⟩
     rw [Bool.and_eq_true] at c2
     refine ⟨by simpa using c2.1, ?_⟩
-    obtain ⟨us, hus, hall⟩ := Option.any_eq_true_iff_get.1 c2.2 |> fun ⟨h1, h2⟩ =>
-      (⟨_, Option.get_mem h1, h2⟩ : ∃ us, us ∈ m.requested x atEntry ∧ _)
-    refine ⟨us, hus, fun u hu => ?_⟩
+    have h2 := c2.2
+    cases hus : m.requested x atEntry with
+    | none => rw [hus] at h2; cases h2
+    | some us =>
+    rw [hus] at h2
+    have hall : us.all _ = true := h2
+    refine ⟨us, rfl, fun u hu => ?_⟩
     have h1 := List.all_eq_true.1 hall u hu
     split at h1
     · next b hb => exact ⟨b, hb⟩
