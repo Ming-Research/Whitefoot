@@ -777,6 +777,48 @@ fn top() -> r: unit pure {{
     }
 }
 
+/// `source` rejects at PRF-1 with `said`, at the symbolic instance of its
+/// function `scaled` and not at the call that gives `n` a value.
+fn rejects_at_the_symbolic_instance(source: &str, said: &str) {
+    let ((failure, _), decisions) = decisions(|| rejected(source, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
+    let text = format!("{failure}\n");
+    assert!(text.contains(said) && !text.contains("requested_at"), "{text}");
+    assert_eq!(of(&decisions, "scaled::<n>"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+}
+
+/// [FN-2, PRF-1] a generic body is judged for redundancy at its symbolic
+/// instance: a certificate the basis decides for every argument rejects.
+#[test]
+fn a_certificate_redundant_for_every_argument_rejects_at_the_symbolic_instance() {
+    let source = format!(
+        "fn scaled<const n: u64>(x: u64, y: u64) -> r: unit pure contract {{
+  requires x <= n;
+  requires x <= y;
+}} {{
+  invariant again: x <= y {{
+    use (x <= y);
+  }}
+  return unit;
+}}
+
+fn top() -> r: unit pure {{
+  let got = scaled::<3>(x: 1_u64, y: 2_u64);
+  return got;
+}}
+{MAIN}"
+    );
+    rejects_at_the_symbolic_instance(&source, "\n  disposition: Redundant\n");
+}
+
+/// [FN-2, PRF-1] a generic body is judged for repeated steps at its symbolic
+/// instance: a step it needs and writes twice rejects.
+#[test]
+fn a_step_a_generic_body_writes_twice_rejects_at_the_symbolic_instance() {
+    let source = scaled_by_a_const_generic(" {\n    use k times (x <= y);\n    use k times (x <= y);\n  }");
+    rejects_at_the_symbolic_instance(&source, "the step states what the earlier step");
+}
+
 /// [PRF-1, REL-6] a target its derived steps do not reach is no failure of
 /// the certificate: the invariant rejects at the place that owes it.
 #[test]
