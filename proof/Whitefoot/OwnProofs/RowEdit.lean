@@ -792,9 +792,12 @@ theorem observed_restore {rt : Root → Option Ty} {d q : Place} {t e : Ty}
     (fun _ => safe) (.inr ⟨_, put, fun h => nomatch h⟩) ok
   obtain ⟨_, len, head, cap, seg⟩ := h
   have word (i) : wordAt original q i = wordAt u q i := by simp only [wordAt, same]
-  refine ⟨(word _).trans len, (word _).trans head, (word _).trans cap, ?_⟩
+  refine ⟨(word _).trans len, (word _).trans head, (word _).trans cap, ?_, ?_⟩
+  · have kept := seg.1
+    unfold mapBaseKept at kept ⊢
+    simpa only [same] using kept
   intro a i ha
-  obtain ⟨x, x', get, get', edit, _⟩ := seg a i ha
+  obtain ⟨x, x', get, get', edit, _⟩ := seg.2 a i ha
   exact ⟨x, x', get, (same q).symm.trans get', edit⟩
 
 /-! ## A walk from a resolved selection -/

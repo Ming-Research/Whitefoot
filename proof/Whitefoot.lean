@@ -118,6 +118,8 @@ import Whitefoot.StateSourceEdges
 import Whitefoot.StateSourceCode
 import Whitefoot.StateStatements
 import Whitefoot.StateProof.Basics
+import Whitefoot.StateProof.Growing
+import Whitefoot.StateProof.Selections
 import Whitefoot.StateProof.Values
 import Whitefoot.StateProof.Edges
 import Whitefoot.StateProof.Extend
@@ -138,6 +140,7 @@ import Whitefoot.StateProof.Bounds.Join
 import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Call
+import Whitefoot.StateProof.CallReads
 import Whitefoot.StateProof.ExitView
 import Whitefoot.StateProof.Exit
 import Whitefoot.StateProof.Invariant

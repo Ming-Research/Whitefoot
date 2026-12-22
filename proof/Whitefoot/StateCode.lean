@@ -805,8 +805,12 @@ def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Pr
   InvariantsAtEntry σ sig a ∧
   ∀ u ∈ entryUses σ sig, u.available σ (entryFrame σ sig a)
 
-/-- Resolve the captured path to physical storage. For a range,
-each logical slot must be in the backing root or parent capture.
+/-- Resolve the captured path to physical storage. For a range, the
+array is the one the path names, and each logical slot must be in it and in
+the backing root or parent capture. The array holds a value where the root is
+not a range formal: the version of a range formal has a content whatever its
+array holds. That version lists the elements of its capture alone, so no slot
+below one of them has a place in it.
 An ordinary path has the type and address given by its source.
 No comparison with a generated read node is made here. -/
 def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
@@ -826,8 +830,11 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
       selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
   | .range b es _ =>
     let src := st.rangeSource t.root ""
+    let array := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
     return t.capture != .plain && decide es.Nodup && (σ.element ty).isSome &&
-      es.all fun q => b.covers q && (src.relative (some p) (some parent) q).isSome
+      array == some b && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
+      es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
+        (src.relative (some p) (some parent) q).isSome
   | _ => return false
 
 /-- The capture in the frame must agree with the unique active
@@ -870,15 +877,17 @@ def ReturnSelectionSource (σ : StateSetting) (st : State σ) (info : CallInfo �
     st.readsTarget r = true → ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
       SelectedSource σ st v (if atEntry then f.entry else f.now) r e.held ty
 
-/-- At a concrete return only the selected clauses read the frame.
-The source is the argument supplied by the caller. The history is
-the callee's final history even for a read of the pre-call store. -/
+/-- What the clauses of a concrete return read. The continuation reads the
+referents of every clause, with their types' facts, before any route is
+known, so what each reads is available and has a source whichever variant
+the result holds. A subscript by a payload field the result does not have
+selects nothing, which `ReadUse.available` admits. The source is the
+argument supplied by the caller. The history is the callee's final history
+even for a read of the pre-call store. -/
 def CallReadSources (σ : StateSetting) (st : State σ) (info : CallInfo σ)
     (v : SValuation) (f : RelFrame σ.toRelSetting) : Prop :=
-  ∀ s tag, (s, tag) ∈ info.returnClauses →
-    (∀ variant ∈ tag,
-      evalRel σ.toRelSetting f (.isV (.name info.contract.result) false variant) = some true) →
-    ∀ u ∈ s.readUses, u.available σ f ∧ ReturnSelectionSource σ st info v f u
+  ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
+    u.available σ f ∧ ReturnSelectionSource σ st info v f u
 
 /-- The callee's argument comparison uses its signature and the
 evaluated caller places. The value accesses also include any reads
@@ -906,7 +915,10 @@ def ancestorsKept (s t : Store) (q : Place) : Bool :=
 
 /-- Every substituted effect has one selected target. A change must
 be under a resolved write, apart from the other arguments' protected
-observations. The resulting store types those observations. -/
+observations. The resulting store types those observations. The return's
+frame reads the store before the call as its entry store, where the state's
+frame reads the activation's, so the two hold the same constants: no step of
+an execution changes one (`reaches_keeps_constants`). -/
 def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
     (a a' : ArrivalAt σ) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
   a.sameBut a' ∧ callCompared σ st info v a.store params = true ∧
@@ -920,7 +932,7 @@ def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
     ∀ q ∈ qs, attributedWrite st a t.root q = true ∧ PlaceApart st a t.root q ∧
       ancestorsKept a.store a'.store q = true) ∧
   CallReadSources σ st info v (returnFrame σ params result a.store a'.store a'.history) ∧
-  StoreTyped σ st a'
+  StoreTyped σ st a' ∧ ConstantsKept σ.toRelSetting a.entry a.store
 
 /-- The roots of a callee's exit frame are the call's arguments: each
 parameter passed by value holds its argument's value before the call, and
@@ -945,18 +957,12 @@ def ResultEntry (σ : StateSetting) (info : CallInfo σ) (result : RootEntry σ.
 
 -- spec REL-3 35503342afb4244a
 /-- The type invariants REL-3 gives as postconditions hold in the frame of a
-call's return: each over its binder, which reads the result, or a written
-reference parameter's referent at the exit. Part L7's `owedAtExit` owes the
-written postconditions alone, so no part of the model owes these yet. -/
+call's return, each as the continuation adds it: its clause with the binder
+replaced by the result, or by a written reference parameter's referent at
+the exit (`CallInfo.carriedPosts`). Part L7's `owedAtExit` owes the written
+postconditions alone, so no part of the model owes these yet. -/
 def InvariantsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
-  ∀ x c, (x, c, PlaceKind.postcondition) ∈ invariantPositions σ.toRelSetting info.ctx →
-    ∀ e ∈ f.roots, e.name = x → ∀ h bty,
-      (match e.held with
-       | .ref q _ => f.now.get? q
-       | h' => some h') = some h →
-      (if x == info.contract.result then some e.ty else σ.referent e.ty) = some bty →
-      Holds σ.toRelSetting { f with roots := [{ e with name := (σ.carriedClause c).1, held := h, ty := bty }] }
-        (σ.carriedClause c).2
+  ∀ s ∈ info.carriedPosts, Holds σ.toRelSetting f s
 
 /-- Whether a loop may give a root another binding: a write of the whole
 root, or a reference root's summary. A write below the root keeps the
@@ -990,13 +996,13 @@ def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a 
           | some o, some o' => some (over o o')
           | _, _ => if h.replacesBinding r.1 then after else before
         (before.isSome = after.isSome ∨ h.replacesBinding r.1 = true) ∧
-        observed entering d (a.inputs d) a.entry ty patched =
-          observed entering d (a.inputs d) a.entry ty after ∧
+        observedEach entering d (a.inputs d) a.entry ty patched =
+          observedEach entering d (a.inputs d) a.entry ty after ∧
         ∀ o o' o0, before = some o → after = some o' →
-          observed entering d (a.inputs d) a.entry ty (some (over o0 o)) =
-            observed entering d (a.inputs d) a.entry ty (some o) →
-          observed entering d (a.inputs d) a.entry ty (some (over o0 o')) =
-            observed entering d (a.inputs d) a.entry ty (some o')
+          observedEach entering d (a.inputs d) a.entry ty (some (over o0 o)) =
+            observedEach entering d (a.inputs d) a.entry ty (some o) →
+          observedEach entering d (a.inputs d) a.entry ty (some (over o0 o')) =
+            observedEach entering d (a.inputs d) a.entry ty (some o')
     | none =>
       match a.store.get? p, a'.store.get? p, entering.tyOf r.2 with
       | some (.owned o), some (.owned o'), some ty =>
