@@ -36,7 +36,7 @@ pub(crate) enum CarriedSet {
     Within(Vec<Carried>),
     /// The type carries some declared invariant on more paths than the limit
     /// allows.
-    Over(Excess),
+    Over(Box<Excess>),
 }
 
 /// What a refusal of a type names [INV-2]: the first item of its carried set,
@@ -250,13 +250,13 @@ impl Graph {
         }
         let mut reached = Vec::new();
         for (node, declared) in self.declared.iter().enumerate().filter(|(node, _)| open[*node]) {
-            for left in 0..=BOUND_VARIABLES {
+            for (left, distance) in distances.0[node].iter_mut().enumerate() {
                 if declared
                     .iter()
                     .enumerate()
                     .any(|(ordinal, own)| *own <= left && wanted((node, ordinal)))
                 {
-                    distances.0[node][left] = Some(0);
+                    *distance = Some(0);
                     reached.push((node, left));
                 }
             }
@@ -411,7 +411,7 @@ fn form(ty: CheckedType, types: Types<'_>, table: &ContractTable) -> CarriedSet 
         .first(&|declared| over.contains_key(&declared))
         .and_then(|found| Some((graph.carried(&found, table)?, *over.get(&(found.path.last(), found.ordinal))?)))
     {
-        return CarriedSet::Over(Excess { item: found, ways });
+        return CarriedSet::Over(Box::new(Excess { item: found, ways }));
     }
     CarriedSet::Within(
         graph

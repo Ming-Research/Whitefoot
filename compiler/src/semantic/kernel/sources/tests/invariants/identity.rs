@@ -17,7 +17,7 @@ const PARTS: &str = "struct Twin {\n  left: Leaf;\n  right: Leaf;\n}\n\nstruct C
 
 /// A function that writes a part of a reference and leaves by two returns,
 /// with a result whose part carries the same invariant.
-const TWO_EXITS: &str = "struct Held {\n  leaf: Leaf;\n}\n\nfn swap_out(held: &Held, early: Bool) -> old: Held reads(held), writes(held) {\n  let old = held^;\n  if early {\n    return old;\n  }\n  set held^.leaf.v = 0_u64;\n  return old;\n}\n";
+const TWO_EXITS: &str = "struct Held {\n  leaf: Leaf;\n}\n\nfn swap_out(cell: &Held, early: Bool) -> old: Held reads(cell), writes(cell) {\n  let old = cell^;\n  if early {\n    return old;\n  }\n  set cell^.leaf.v = 0_u64;\n  return old;\n}\n";
 
 fn drafts(sources: &Sources) -> Vec<&CarriedAt> {
     sources.draft_only.iter().filter_map(|goal| goal.carried.as_ref()).collect()

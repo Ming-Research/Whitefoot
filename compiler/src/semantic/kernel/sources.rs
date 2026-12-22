@@ -194,7 +194,6 @@ pub(crate) struct Drafted {
 /// owed at the function's exits the statement that leaves by this one, since
 /// the obligation is the function's and each exit answers it.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "the audit and the sources' tests read which obligation a draft goal is"))]
 pub(crate) struct CarriedAt {
     pub(crate) key: ObligationKey,
     pub(crate) exit: Option<NodePath>,

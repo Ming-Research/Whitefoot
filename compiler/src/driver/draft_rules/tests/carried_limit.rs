@@ -52,14 +52,14 @@ fn each_position_refuses_a_type_over_the_limit_at_its_node() {
         "let tree",
     );
     refused(
-        "enum Held {\n  Nothing();\n  Whole(left: Fork8, right: Fork8);\n}\n\nfn join(left: Fork8, right: Fork8) -> r: unit pure {\n  let held = Held::Whole(left: left, right: right);\n  return unit;\n}\n",
+        "enum Held {\n  Nothing();\n  Whole(left: Fork8, right: Fork8);\n}\n\nfn join(left: Fork8, right: Fork8) -> r: unit pure {\n  let whole = Held::Whole(left: left, right: right);\n  return unit;\n}\n",
         "Held::Whole(left: left, right: right)",
-        "let held",
+        "let whole",
     );
     refused(
-        "fn share<fn make() -> tree: Fork9 pure>() -> r: unit pure {\n  let tree = make();\n  let held = shared_new::<Fork9>(value: tree);\n  return unit;\n}\n",
+        "fn share<fn make() -> tree: Fork9 pure>() -> r: unit pure {\n  let tree = make();\n  let handle = shared_new::<Fork9>(value: tree);\n  return unit;\n}\n",
         "shared_new::<Fork9>(value: tree)",
-        "let held",
+        "let handle",
     );
     refused(
         "struct State {\n  n: u64;\n  tree: Fork9;\n}\n\nfn touch(state: Shared<State>) -> r: unit pure waits {\n  atomic s = &state {\n    set s^.n = 0_u64;\n  }\n  return unit;\n}\n",
@@ -68,11 +68,11 @@ fn each_position_refuses_a_type_over_the_limit_at_its_node() {
     );
 }
 
-/// [INV-2] a type at its allowance is accepted at each of those positions,
-/// and so is the ninth level where no position is of that type.
+/// [INV-2] a type at its allowance is accepted at a position, and so is a
+/// type over it that no position is of: a shared handle owns no part.
 #[test]
 fn a_type_at_its_allowance_is_accepted() {
-    let items = "fn join(left: Fork7, right: Fork7) -> tree: Fork8 pure {\n  let tree = Fork8(left: left, right: right);\n  return tree;\n}\n\nfn keep(tree: &Fork8, handle: Shared<Fork9>) -> r: unit pure {\n  return unit;\n}\n";
+    let items = "fn keep(tree: &Fork8, handle: Shared<Fork9>) -> r: unit pure {\n  return unit;\n}\n";
     assert_accepted(&format!("{LEAF}{}{items}{MAIN}", fork("Leaf", 9)), RuleSet::Draft);
 }
 
@@ -82,14 +82,15 @@ fn a_type_at_its_allowance_is_accepted() {
 /// carried past one subscript more.
 #[test]
 fn a_refusal_names_the_instances_the_path_and_the_counts() {
-    let capped = "struct Capped<const most: u64> {\n  v: u64;\n  invariant small(capped): capped.v <= most;\n}\n\n";
-    let keep = "fn keep(tree: &Fork9) -> r: unit pure {\n  return unit;\n}\n";
-    let source = format!("{capped}{}{keep}{MAIN}", fork("Capped<9>", 9));
+    let pair = "struct Pair<T> {\n  left: T;\n  right: T;\n}\n\n";
+    let nested = (0..9).fold("Leaf".to_owned(), |part, _| format!("Pair<{part}>"));
+    let source = format!("{LEAF}{pair}fn keep(tree: &{nested}) -> r: unit pure {{\n  return unit;\n}}\n{MAIN}");
     let (failure, _) = rejected(&source, RuleSet::Draft);
     let text = format!("{failure}\n");
+    let carrying = format!("\n  carrying: {nested}\n");
     for field in [
-        "\n  carrying: Fork9\n",
-        "\n  declaring: Capped<9>\n",
+        carrying.as_str(),
+        "\n  declaring: Leaf\n",
         "\n  path: left.left.left.left.left.left.left.left.left\n",
         "\n  steps: 18\n",
         "\n  allowed_paths: 288\n",
@@ -98,6 +99,7 @@ fn a_refusal_names_the_instances_the_path_and_the_counts() {
         assert!(text.contains(field), "{field:?} in {text}");
     }
     let strip = "struct Strip {\n  cells: Array<u64, 4>;\n  invariant(strip): forall low(k in 0_u64..strip^.cells.len): strip^.cells[k] <= 9_u64;\n}\n\nstruct Row {\n  strips: Array<Strip, 2>;\n}\n\n";
+    let keep = "fn keep(tree: &Fork9) -> r: unit pure {\n  return unit;\n}\n";
     let source = format!("{strip}{}{keep}{MAIN}", fork("Row", 9));
     let (failure, _) = rejected(&source, RuleSet::Draft);
     assert_eq!(failure.rule_id(), Some("INV-2"), "{failure}");

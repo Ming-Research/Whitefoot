@@ -81,7 +81,7 @@ fn a_type_with_more_paths_than_can_be_listed_is_refused() {
 /// so however wide it is it stays within the limit.
 #[test]
 fn a_wide_struct_is_within_the_limit() {
-    let fields = (0..300).map(|field| format!("  f{field}: Leaf;\n")).collect::<String>();
+    let fields = (0..300).map(|field| format!("  leaf{field}: Leaf;\n")).collect::<String>();
     let form = form_of(&format!("struct Wide {{\n{fields}}}\n\n"), "Wide");
     let found = carried(nominal(&form, "Wide"), form.types(), &form.contracts);
     let paths = found.iter().map(|item| item.path.clone()).collect::<Vec<_>>();
@@ -95,7 +95,7 @@ fn a_wide_struct_is_within_the_limit() {
 #[test]
 fn a_refusal_names_the_first_item_over_its_allowance() {
     let items = format!(
-        "struct Cap {{\n  v: u64;\n  w: u64;\n  invariant low(cap): cap.v <= 3_u64;\n  invariant high(cap): cap.w <= 5_u64;\n}}\n\n{}{}struct Both {{\n  leaf: Leaf;\n  caps: Caps9;\n  leaves: Fork9;\n}}\n\nstruct Swapped {{\n  leaf: Leaf;\n  leaves: Fork9;\n  caps: Caps9;\n}}\n\nstruct Pair {{\n  both: Both;\n  swapped: Swapped;\n}}\n\n",
+        "struct Lone {{\n  v: u64;\n  invariant small(lone): lone.v <= 9_u64;\n}}\n\nstruct Cap {{\n  v: u64;\n  w: u64;\n  invariant low(cap): cap.v <= 3_u64;\n  invariant high(cap): cap.w <= 5_u64;\n}}\n\n{}{}struct Both {{\n  lone: Lone;\n  caps: Caps9;\n  leaves: Fork9;\n}}\n\nstruct Swapped {{\n  lone: Lone;\n  leaves: Fork9;\n  caps: Caps9;\n}}\n\nstruct Pair {{\n  both: Both;\n  swapped: Swapped;\n}}\n\n",
         fork("Fork", "Leaf", 9),
         fork("Caps", "Cap", 9),
     );
