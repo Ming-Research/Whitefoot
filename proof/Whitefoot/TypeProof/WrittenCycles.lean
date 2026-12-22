@@ -226,9 +226,9 @@ private theorem interface_from {g : Modules.Generic} {isc : NameScope}
 
 private theorem nominal_from (res : LookupExtendsResolve) {k : Nat} {rest : Modules.TyW}
     {ts : List Ty} {cs : List CArg} {fs : List FnTy}
-    (h : elabTy sc pt s (.name q k :: rest) = .ok (.named id ts cs fs)) :
+    (h : shapeTy sc pt s (.name q k :: rest) = .ok (.named id ts cs fs)) :
     TypeFrom sc.p sc.m id := by
-  obtain ⟨found, args, hl, he⟩ := elabTy_name h
+  obtain ⟨found, args, hl, he⟩ := shapeTy_name h
   simp only [namedTy] at he
   repeat' split at he
   all_goals cases he

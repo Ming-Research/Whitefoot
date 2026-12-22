@@ -245,7 +245,7 @@ theorem expansion_headed {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW
   | nominal sc pt s q n rest items d ts cs fs args _ _ read _ ih =>
     intro f i b hb
     rw [List.mem_singleton.mp hb]
-    obtain ⟨found, targs, get, eq⟩ := elabTy_name read
+    obtain ⟨found, targs, get, eq⟩ := shapeTy_name read
     exact .nominal _ _ (typeName_header f i get eq.symm) (ih f i)
   | formal => intro _ _ b hb; rw [List.mem_singleton.mp hb]; exact .fnParam _
   | function sc pt s q n rest items target r args _ _ _ _ _ ih =>

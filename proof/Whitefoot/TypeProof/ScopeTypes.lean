@@ -2027,7 +2027,7 @@ theorem writtenReferent {w : TyW} (ea : ExpandedArguments) (unique : LookupUniqu
   | error => exact .inl unit
   | ok u =>
     refine readReferent ea unique checked items written ?_ param project
-    have same := PartTypes.type_site lr sc pt default s w
+    have same := PartTypes.type_site sc pt default s w
     rw [e] at same
     cases h : elabTy sc pt s w <;> rw [h] at same <;> cases same
     rfl

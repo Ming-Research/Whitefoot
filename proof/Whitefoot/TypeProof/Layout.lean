@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.RootCycles
 import Whitefoot.TypeProof.FixedPoint
+import Whitefoot.TypeProof.Shapes
 
 /-! # Layout ceilings and allocation sizes
 
@@ -354,17 +355,6 @@ private theorem fill_nil (t : Ty) : fill [] t = t := by
   | run b t ih => rw [fill, ih]
   | param => simp [fill, List.getD_eq_getElem?_getD]
   | _ => simp [fill]
-
-/-- A type with every function argument left out. No layout cell reads one,
-so two types with one form have the same pairs, steps and depth of steps. -/
-private def strip : Ty → Ty
-  | .named d ts cs _ => .named d (ts.map strip) cs []
-  | .run b t => .run b (strip t)
-  | t => t
-
-private theorem strip_param {t : Ty} {j : Nat} (h : strip t = .param j) : t = .param j := by
-  cases t <;> simp only [strip, reduceCtorEq] at h
-  exact h
 
 private theorem strip_fill (σ ts : List Ty) (cs : List CArg) (fs gs : List FnTy) (t : Ty)
     (scope : ∀ j ∈ t.paramsIn, j < ts.length) :

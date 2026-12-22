@@ -74,17 +74,6 @@ theorem forwarded_known {sc : NameScope} {gi : Nat} {g : Modules.Generic} :
     dsimp only at e
     split at e <;> cases e
 
-theorem applied_known {app : List TArg} (h : ArgsKnown key app) :
-    XKnown key (app.map TArg.toXArg) := by
-  refine XKnown.intro fun t ht => ?_
-  obtain ⟨a, ha, e⟩ := List.mem_map.mp ht
-  cases a with
-  | ty u =>
-    have same : u = t := by simpa [TArg.toXArg] using e
-    subst same
-    exact h _ ha
-  | c => simp [TArg.toXArg] at e
-
 theorem marked_known {r : DeclRef} {es : List XArg} (h : XKnown key es) :
     XKnown key (markEntries r es) := by
   refine XKnown.intro fun t ht => ?_
@@ -615,7 +604,9 @@ theorem bind_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {d : Nat}
   · rename_i bsc hs
     have bb : Base pr l3 p bsc := scope_base hb hs
     split
-    · rename_i app tail happ
+    · split
+      case h_2 => exact keeps_pure fun _ ys hy => by cases hy
+      rename_i app happ
       refine keeps_bind (entries_ok (b := b)) fun out hout => ?_
       split
       · rename_i xs _
@@ -628,10 +619,10 @@ theorem bind_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {d : Nat}
             rw [scope_decl hs]
             exact hout xs (by first | rfl | assumption)
           obtain ⟨raw, kn⟩ := entries_cov C G shape
-          have appK := (binding_known C L (fun n => key_prelude n) _ sc r b
-            (fun src hs' => good src ((scope_eq hb r b).symm.trans hs')) []
-            (fun _ h => nomatch h) app tail (ok_of_toOption happ)).1
-          exact (applied_known appK).append (marked_known (hres G raw kn _ (by first | rfl | assumption)))
+          have appK : XKnown (key p m) app := XKnown.intro (application_known C L G (by
+            rw [scope_decl hs]
+            assumption))
+          exact appK.append (marked_known (hres G raw kn _ (by first | rfl | assumption)))
         · exact keeps_pure fun _ ys hy => by cases hy
       · exact keeps_pure fun _ ys hy => by cases hy
     · exact keeps_pure fun _ ys hy => by cases hy

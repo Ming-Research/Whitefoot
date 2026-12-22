@@ -342,7 +342,8 @@ theorem no_group (reports : ModuleReports pr l3 p m) {file : FileId} {d : DeclVi
 theorem head_miss {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path} {k : Nat} {rest : TyW}
     {miss : Miss} (h : lookup sc (typeNameUse q pt s) = .error miss) :
     elabTy sc pt s (WTok.name q k :: rest) = .error (missRejection (typeNameUse q pt s) miss) := by
-  unfold elabTy
+  apply elab_fails
+  unfold shapeTy
   simp only [shapeArgs, shapeItems, Bool.false_eq_true, ↓reduceIte, h]
   rfl
 
@@ -537,7 +538,7 @@ theorem field_arg {enc : Encoding} (lr : LookupByRoleOnly) (faithful : EncodingF
   obtain ⟨a, ha, part⟩ := expanded_type faithful whole single
   have bang : elabTy! sc none x.ty = t := by
     unfold elabTy!
-    have eq := type_site lr sc none default x.site x.ty
+    have eq := type_site sc none default x.site x.ty
     rw [read] at eq
     cases h : elabTy sc none default x.ty <;> rw [h] at eq <;> cases eq
     rfl

@@ -21,19 +21,22 @@ open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW 
 
 /-! ## Written types -/
 
-/-- The type a written type's items give in full. The referent of a
-reference is the run of its one element, which is no argument [TYPE-8]. -/
-def readTy (sc : NameScope) (pt : Point) (site : Site) (t : TyW) : Ty → Option Ty
-  | .run p _ =>
+/-- The type a written type's items give in full, from its shape. The referent
+of a reference is the run of its one element, which is no argument [TYPE-8].
+A primitive type and a type parameter hold no argument. -/
+def readTy (sc : NameScope) (pt : Point) (site : Site) : TyW → Ty → Option Ty
+  | .run :: rest, .run _ e => (readTy sc pt site rest e).map (.run false)
+  | t, .run p _ =>
     (L3.FullArguments.read sc pt site (L3.referentItems sc pt site t)).bind fun xs =>
       match L3.typeParts xs with
       | [e] => some (.run p e)
       | _ => none
-  | _ =>
+  | t, .named .. =>
     (L3.FullArguments.read sc pt site [t]).bind fun xs =>
       match L3.typeParts xs with
       | [ty] => some ty
       | _ => none
+  | _, shape => some shape
 
 /-- A written type's elaboration at a point of its declaration: its shape's
 failed lookup, or the type with every function argument it writes [FN-2]. A

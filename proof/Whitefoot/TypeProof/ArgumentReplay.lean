@@ -28,7 +28,7 @@ namespace Kernel.L3.ArgumentExpansion.Prefix
 open Modules (Site TyW)
 
 theorem type {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {t : Ty}
-    (ok : elabTy sc pt s w = .ok t) (suffix : TyW) :
+    (ok : shapeTy sc pt s w = .ok t) (suffix : TyW) :
     shapeArgs sc pt s false 1 (w ++ suffix) = .ok ([.ty t], suffix) := by
   obtain ⟨_, done⟩ := BindingProjection.scan_root ok
   exact ((BindingProjection.continues done).replay suffix).elaborates

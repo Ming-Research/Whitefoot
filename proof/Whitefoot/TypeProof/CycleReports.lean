@@ -746,7 +746,7 @@ theorem cycle_field {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
       rw [h] at hty'
       cases hty'
   have read' : elabTy (NameScope.of pr l3 p m file dv) none fv.site fv.ty = .ok (.named x us ds gs) := by
-    have eq := PartTypes.type_site lookupByRoleOnly (NameScope.of pr l3 p m file dv) none default
+    have eq := PartTypes.type_site (NameScope.of pr l3 p m file dv) none default
       fv.site fv.ty
     rw [read] at eq
     cases h : elabTy (NameScope.of pr l3 p m file dv) none fv.site fv.ty <;> rw [h] at eq <;> cases eq

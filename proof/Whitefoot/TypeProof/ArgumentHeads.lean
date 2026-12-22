@@ -161,11 +161,11 @@ theorem Head.ordinary (o : Head sc pt s root pre q k rest) (h : Clean sc)
 
 /-- An atomic head expects no positions. The executable success
 premise is essential because a failed child suppresses the outer FN-2. -/
-theorem emptyKinds {found : Found} {args : List TArg} {as : List XArg} {a : Argument}
+theorem emptyKinds {found : Found} {args : List TArg} {as : List Kind} {a : Argument}
     (hit : lookup sc (typeNameUse q pt s) = .ok found)
     (atom : ∀ id ts cs fs, namedTy found args sc ≠ .named id ts cs fs)
     (part : typePart a = some (namedTy found args sc))
-    (success : (expandArgs sc pt s ws).1 = some as)
+    (success : argumentKinds sc pt s ws = some as)
     (ok : typeApplicationFault sc pt s q ws = none) : as = [] := by
   have empty : namedTy found [] sc = .unit ∨ ∃ j, namedTy found [] sc = .param j := by
     cases found with

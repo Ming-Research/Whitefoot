@@ -86,8 +86,15 @@ private theorem excludes (path : RunPath sc none w) (full : arguments 1 w = true
       simp only [List.cons_append, signatureType8Faults.nested, List.append_eq_nil_iff] at clear
       have absent := clear.1
       rw [one] at absent
+      obtain ⟨u, form, rel⟩ := form_of_shape (ok (sc.d.sitesAt root tok parent).argument)
+      have run : ∃ e, u = .run b e := by
+        rcases rel with rfl | same
+        · exact ⟨t, rfl⟩
+        · obtain ⟨e, eq, _⟩ := run_of_strip same
+          exact ⟨e, eq⟩
+      obtain ⟨e, rfl⟩ := run
       cases b <;>
-        simp [ok, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at absent
+        simp [form, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at absent
   | @child q items item each mem _ ih =>
     rw [List.cons_append, List.length_cons] at room
     cases fuel with
@@ -108,14 +115,16 @@ def NestedRun (sc : NameScope) (w : TyW) : Prop :=
 
 theorem Clean.signature (h : Clean sc) {p : Modules.Param} {result : Bool}
     (mem : (parent, p, result) ∈ sc.d.signatureTypeRoots)
-    {t : Ty} (read : elabTy sc none parent p.ty = .ok t)
+    {t : Ty} (read : shapeTy sc none parent p.ty = .ok t)
     (bad : argumentForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t ≠ [])
     (path : NestedRun sc p.ty) : False := by
   obtain ⟨j, get⟩ := List.mem_iff_getElem?.mp mem
   have all := h.forms
   simp only [writtenType8Faults, List.append_eq_nil_iff] at all
   have check := List.flatMap_eq_nil_iff.mp all.1.1.2 (j, parent, p, result) (indexed_iff.mpr get)
-  simp only [List.map_eq_nil_iff, signatureType8Faults, read, List.isEmpty_iff, bad,
+  obtain ⟨u, form, rel⟩ := form_of_shape read
+  have bad' := fun clear => bad ((argumentForms_shape rel).mp clear)
+  simp only [List.map_eq_nil_iff, signatureType8Faults, form, List.isEmpty_iff, bad',
     ↓reduceIte, List.append_eq_nil_iff] at check
   obtain ⟨ws, eq, each, v, hv, inside⟩ := path
   have nested := check.2
@@ -132,19 +141,19 @@ theorem Clean.signature (h : Clean sc) {p : Modules.Param} {result : Bool}
 result and field checks operate on the elaborated type. A signature
 also needs the original path, because it reports at the child site. -/
 theorem Clean.header_arguments (h : Clean sc) (mem : (none, w, parent) ∈ headerTypes sc.d)
-    {t : Ty} (read : elabTy sc none parent w = .ok t) (path : NestedRun sc w) :
+    {t : Ty} (read : shapeTy sc none parent w = .ok t) (path : NestedRun sc w) :
     argumentForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t = [] := by
   simp only [headerTypes, List.mem_append] at mem
   rcases mem with (((parameters | signatures) | fields) | constant)
   · obtain ⟨p, hp, eq⟩ := List.mem_map.mp parameters
     cases eq
-    exact TypingState.parameter_forms h.types hp read
+    exact argumentForms_written read fun u form => TypingState.parameter_forms h.types hp form
   · obtain ⟨⟨site, p, result⟩, hp, eq⟩ := List.mem_map.mp signatures
     cases eq
     exact Classical.byContradiction fun bad => h.signature hp read bad path
   · obtain ⟨f, hf, eq⟩ := List.mem_map.mp fields
     cases eq
-    have placed := TypingState.field_forms h.types hf read
+    have placed := noPlaceForms_written read fun u form => TypingState.field_forms h.types hf form
     exact Classical.byContradiction fun bad =>
       Unrepresented.unplaced (.inr bad) placed
   · split at constant
@@ -154,7 +163,8 @@ theorem Clean.header_arguments (h : Clean sc) (mem : (none, w, parent) ∈ heade
     have all := h.forms
     simp only [writtenType8Faults, List.append_eq_nil_iff] at all
     have ok := all.2
-    simp only [nonempty, Bool.false_eq_true, ↓reduceIte, read, List.map_eq_nil_iff] at ok
+    refine argumentForms_written read fun u form => ?_
+    simp only [nonempty, Bool.false_eq_true, ↓reduceIte, form, List.map_eq_nil_iff] at ok
     exact TypingState.arguments_of_type8 ok
 
 end Kernel.L3.ArgumentExpansion

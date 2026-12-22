@@ -520,17 +520,11 @@ theorem args_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
   unfold shapeArgs
   exact congrArg (Except.map Prod.fst) (a.symm.trans (c.trans b))
 
-theorem ty_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point)
+theorem shape_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point)
     (s : Modules.Site) {t : Modules.TyW} (cov : ∀ x ∈ t, TokCov sc.f (p.view sc.f) x) :
-    elabTy (onto (read p m).program sc) pt s t = elabTy sc pt s t := by
-  unfold elabTy
+    shapeTy (onto (read p m).program sc) pt s t = shapeTy sc pt s t := by
+  unfold shapeTy
   rw [args_onto look fmt h pt s false 1 cov]
-
-theorem tyOr_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point)
-    {t : Modules.TyW} (cov : ∀ x ∈ t, TokCov sc.f (p.view sc.f) x) :
-    elabTy! (onto (read p m).program sc) pt t = elabTy! sc pt t := by
-  unfold elabTy!
-  rw [ty_onto look fmt h pt default cov]
 
 /-! ## The scopes' types and applications -/
 
@@ -541,27 +535,6 @@ theorem scopes_items (fmt : SourceFormat p) {n : ModId} {f : FileId} {d : DeclVi
       (.decl n d.name) d).run [] =
     (bindingShapes (FullArguments.bound p) (NameScope.of pr l3 p n f d) (.decl n d.name) d).run [] :=
   items_bound look fmt (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ (start_reached look h)
-
-/-- The types a kept declaration writes. -/
-theorem scopes_types (fmt : SourceFormat p) {n : ModId} {f : FileId} {d : DeclView}
-    (h : retained p m n f d) :
-    ∀ pt w s, (pt, w, s) ∈ rawItems d →
-      elabTy (NameScope.of pr l3 (read p m).program n f d) pt s w = elabTy (NameScope.of pr l3 p n f d) pt s w :=
-  fun pt w s hx => ty_onto look fmt (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ pt s
-    (kept_items fmt (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ pt w s hx)
-
-/-- The fields of a kept declaration. -/
-theorem scopes_fields (fmt : SourceFormat p) {n : ModId} {f : FileId} {d : DeclView}
-    (h : retained p m n f d) :
-    ∀ fl ∈ d.fields, elabTy! (NameScope.of pr l3 (read p m).program n f d) none fl.ty =
-      elabTy! (NameScope.of pr l3 p n f d) none fl.ty := by
-  intro fl hf
-  have mem : ((none : Point), fl.ty, fl.site) ∈ rawItems d :=
-    List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-        (List.mem_append_right _ (List.mem_map.mpr ⟨fl, hf, rfl⟩)))))))))
-  exact tyOr_onto look fmt (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ none
-    (kept_items fmt (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ _ _ _ mem)
 
 /-! ## Function arguments -/
 

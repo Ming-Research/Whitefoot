@@ -16,7 +16,7 @@ variable {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
 
 def Referent (sc : NameScope) (pt : Point) (s : Site) (w : TyW) : Prop :=
   ∃ xs, Tracked sc pt s (referentItems sc pt s w) xs ∧
-    ∀ u, elabTy sc pt s w = .ok (.run true u) → ∃ a, xs = [a] ∧ typePart a = some u
+    ∀ u, shapeTy sc pt s w = .ok (.run true u) → ∃ a t, xs = [a] ∧ typePart a = some t ∧ strip t = u
 
 /-- A name that already expanded as a whole cannot denote the prelude
 wrapper. This also covers a literal suffix with no written children. -/
@@ -27,7 +27,7 @@ theorem Tracked.name_referent {k : Nat} {rest : TyW} {xs : List Argument}
       (hit : lookup sc (typeNameUse q pt s) = .ok (.target (.prelude "Run" dom) cls)) :
       False := by
     obtain ⟨t, ok, other⟩ := tr.read.name_type (PartTypes.ordinary_target hit)
-    obtain ⟨f, args, eq, rfl⟩ := elabTy_name ok
+    obtain ⟨f, args, eq, rfl⟩ := shapeTy_name ok
     rw [hit] at eq
     cases eq
     exact other true _ rfl
@@ -37,7 +37,7 @@ theorem Tracked.name_referent {k : Nat} {rest : TyW} {xs : List Argument}
     · exact (absent (by assumption)).elim
     · exact tr
   · intro u ok
-    obtain ⟨f, args, hit, eq⟩ := elabTy_name ok
+    obtain ⟨f, args, hit, eq⟩ := shapeTy_name ok
     unfold namedTy at eq
     split at eq <;> try contradiction
     exact (absent hit).elim
@@ -50,19 +50,19 @@ theorem Tracked.referent {xs : List Argument} (tr : Tracked sc pt s [w] xs)
     cases tok with
     | run => simp [arguments] at full
     | name => exact tr.name_referent
-    | fnArg q n a => exact ⟨xs, tr, fun _ ok => (elabTy_fnArg_ne_ok sc pt s q n a rest _ ok).elim⟩
+    | fnArg q n a => exact ⟨xs, tr, fun _ ok => (shapeTy_fnArg_ne_ok sc pt s q n a rest _ ok).elim⟩
     | const c =>
       simp only [arguments, Bool.and_eq_true, List.isEmpty_iff] at full
       obtain ⟨_, rfl⟩ := full
-      exact ⟨xs, tr, fun _ ok => (elabTy_const_ne_ok sc pt s c _ ok).elim⟩
+      exact ⟨xs, tr, fun _ ok => (shapeTy_const_ne_ok sc pt s c _ ok).elim⟩
     | prim kw =>
       simp only [arguments, Bool.and_eq_true, List.isEmpty_iff] at full
       obtain ⟨known, rfl⟩ := full
       obtain ⟨t, hit⟩ := Option.isSome_iff_exists.mp known
       refine ⟨xs, tr, ?_⟩
       intro u ok
-      have read : elabTy sc pt s [.prim kw] = .ok t := by
-        simp only [elabTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hit]
+      have read : shapeTy sc pt s [.prim kw] = .ok t := by
+        simp only [shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hit]
         all_goals rfl
       rw [read] at ok
       cases ok
@@ -70,10 +70,10 @@ theorem Tracked.referent {xs : List Argument} (tr : Tracked sc pt s [w] xs)
       obtain ⟨entry, _, eq⟩ := Option.bind_eq_some_iff.mp hit
       split at eq <;> cases eq
 
-private theorem run_position {as : List XArg}
+private theorem run_position {ks : List Kind}
     (hit : lookup sc (typeNameUse q pt s) = .ok (.target (.prelude "Run" dom) cls))
-    (read : (expandArgs sc pt s ws).1 = some as)
-    (ok : typeApplicationFault sc pt s q ws = none) : as.map XArg.kindOf = [.ty] := by
+    (read : argumentKinds sc pt s ws = some ks)
+    (ok : typeApplicationFault sc pt s q ws = none) : ks = [.ty] := by
   have form : namedTy (.target (.prelude "Run" dom) cls) [] sc = .run true .unit := rfl
   simp only [typeApplicationFault, hit, read, Option.bind_eq_bind, Option.bind_some,
     form, Bool.and_false, Bool.or_false] at ok
@@ -84,7 +84,7 @@ private theorem run_position {as : List XArg}
 
 private theorem TypeInputs.paged {ts : List Ty} (inputs : TypeInputs sc pt s ws ts)
     (hit : lookup sc (typeNameUse q pt s) = .ok (.target (.prelude "Run" dom) cls)) :
-    elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok (.run true (ts.headD .unit)) := by
+    shapeTy sc pt s (.name q ws.length :: ws.flatten) = .ok (.run true (ts.headD .unit)) := by
   obtain ⟨args, read, eq⟩ := inputs.named hit
   rw [← eq]
   exact read
@@ -92,7 +92,7 @@ private theorem TypeInputs.paged {ts : List Ty} (inputs : TypeInputs sc pt s ws 
 /-- Keep the parent read and a child path together. The signature walk
 uses the path to find the report in the original token stream. -/
 def Below (sc : NameScope) (s : Site) (w : TyW) : Prop :=
-  ∀ t, elabTy sc none s w = .ok t → NestedRun sc w →
+  ∀ t, shapeTy sc none s w = .ok t → NestedRun sc w →
     argumentForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t = []
 
 private theorem sole_type {ts : List Ty} {t : Ty} (le : ts.length ≤ 1) (mem : t ∈ ts) :
@@ -119,40 +119,26 @@ private theorem Readers.paged (r : Readers sc)
   · obtain ⟨_, enc⟩ := r.encoding
     obtain ⟨as, success, kinds⟩ := enc.expandedKinds (expansion_at tr.read site)
     have single : xs.map Argument.kind = [.ty] :=
-      kinds.symm.trans (run_position atSite (congrArg Prod.fst success) ok)
+      kinds.symm.trans (run_position atSite (Scope.argumentKinds_of (congrArg Prod.fst success)) ok)
     obtain ⟨a, rfl, kind⟩ := List.map_eq_singleton_iff.mp single
     have present : ∃ t, typePart a = some t := by
       cases a <;> first | exact ⟨_, rfl⟩ | cases kind
     obtain ⟨t, part⟩ := present
     have projected := (TypeInputs.expanded tr.read).paged hit
-    simp only [typeParts, part, Option.toList_some, List.append_nil] at projected
+    simp only [typeParts, part, Option.toList_some, List.append_nil, List.map_cons, List.map_nil,
+      List.headD_cons] at projected
     refine ⟨[a], ?_, ?_⟩
     · rw [referentItems, hit, Prefix.whole each]
       exact tr
     · intro u actual
-      have same : t = u := (Ty.run.inj (Except.ok.inj (projected.symm.trans actual))).2
-      exact ⟨a, rfl, same ▸ part⟩
+      exact ⟨a, t, rfl, part, (Ty.run.inj (Except.ok.inj (projected.symm.trans actual))).2⟩
   · obtain ⟨as, ts, success, inputs, contains, bound, _⟩ := children.project r.encoding site
     have count := congrArg List.length (run_position atSite success ok)
-    simp only [List.length_map, List.length_cons, List.length_nil] at count
+    simp only [List.length_cons, List.length_nil] at count
     have eq := sole_type (by rw [count] at bound; exact bound) (contains p k rest mem plain t read)
     have projected := inputs.paged hit
     rw [eq] at projected
     exact (bad (below _ projected ⟨ws, rfl, each, _, mem, path⟩)).elim
-
-private theorem contiguous {t : Ty} (read : elabTy sc pt s w = .ok t) :
-    elabTy sc pt s (.run :: w) = .ok (.run false t) := by
-  have arg := Scope.oneType read
-  simp only [shapeArgs] at arg
-  simp only [elabTy, shapeArgs, List.length_cons, shapeItems, StateT.run_bind]
-  let binding := fun r b => bindingShapes (FullArguments.bound sc.p) sc r b
-  cases step : (shapeItems binding sc pt s false (w.length + 1) 1 w).run [] with
-  | error => rw [step] at arg; cases arg
-  | ok pair =>
-    obtain ⟨⟨es, rest⟩, memo⟩ := pair
-    rw [step] at arg
-    cases arg
-    first | rfl | (rw [step] <;> rfl)
 
 theorem Readers.contiguous (r : Readers sc)
     (src : Slice sc.d none s (.run :: w)) (full : arguments 1 w = true)
@@ -164,7 +150,7 @@ theorem Readers.contiguous (r : Readers sc)
     cases eq
   · have nested : NestedRun sc (.run :: w) :=
       ⟨[w], by simp, by simpa using full, w, List.mem_cons_self, path⟩
-    exact (bad.unplaced (below _ (ArgumentExpansion.contiguous read) nested)).elim
+    exact (bad.unplaced (below _ (Scope.contiguous_shape read) nested)).elim
 
 theorem Readers.typeRow (r : Readers sc)
     (src : Slice sc.d none s w) (shape : TypeRowShape w) (below : Below sc s w) :
@@ -174,7 +160,7 @@ theorem Readers.typeRow (r : Readers sc)
     · exact tr.referent full
     cases path with
     | here ok =>
-      obtain ⟨found, args, hit, eq⟩ := elabTy_name (ok s)
+      obtain ⟨found, args, hit, eq⟩ := shapeTy_name (ok s)
       unfold namedTy at eq
       split at eq <;> try contradiction
       simp only [arguments, Bool.and_eq_true, Nat.zero_add] at full
@@ -183,7 +169,7 @@ theorem Readers.typeRow (r : Readers sc)
     | child each mem path =>
       have clear := below _ read ⟨_, rfl, each, _, mem, path⟩
       rcases bad with ⟨b, u, rfl⟩ | bad
-      · obtain ⟨found, args, hit, eq⟩ := elabTy_name read
+      · obtain ⟨found, args, hit, eq⟩ := shapeTy_name read
         unfold namedTy at eq
         split at eq <;> try contradiction
         exact r.paged src each hit below

@@ -50,7 +50,7 @@ theorem types_count (sc : NameScope) : (header sc).count .ty = (boundsOf sc sc.d
   PartTypes.header_types sc
 
 theorem fn_count (sc : NameScope) : (header sc).count .fn = (fnBinders sc).length := by
-  unfold header fnBinders
+  rw [header_eq, fnBinders_eq]
   generalize expandParams sc sc.d.header.generics = ps
   induction ps with
   | nil => rfl
@@ -163,8 +163,8 @@ theorem elabConst_scoped {sc : NameScope} (ls : sc.locals = localsOf sc.d) {pt :
 /-! ## Type and function parameters -/
 
 /-- A type reads as a parameter only through its head name's local. -/
-theorem elabTy_param {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {j : Nat}
-    (read : elabTy sc pt s w = .ok (.param j)) :
+theorem shapeTy_param {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {j : Nat}
+    (read : shapeTy sc pt s w = .ok (.param j)) :
     ∃ q k rest l, w = .name q k :: rest ∧ lookup sc (typeNameUse q pt s) = .ok (.local l) ∧
       j = typeParamIndex sc.d l.name := by
   cases w with
@@ -175,7 +175,7 @@ theorem elabTy_param {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {j : Nat
   | cons tok rest =>
     cases tok with
     | name q k =>
-      obtain ⟨found, args, get, eq⟩ := elabTy_name read
+      obtain ⟨found, args, get, eq⟩ := shapeTy_name read
       cases found with
       | «local» l =>
         have same : Ty.param j = Ty.param (typeParamIndex sc.d l.name) := eq
@@ -292,7 +292,7 @@ theorem expansion_params {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW
       cases sub
       have eq : t = .param j := (Option.some.inj part).symm
       subst eq
-      obtain ⟨q, k, rest, l, _, get, rfl⟩ := elabTy_param read
+      obtain ⟨q, k, rest, l, _, get, rfl⟩ := shapeTy_param read
       obtain ⟨n, _, name, cls, binder, _, _, other⟩ :=
         Scope.localName lookupUnique ls (by intro h; cases h) get
       change l.cls ∈ [DeclClass.genericType, .nominalType] at cls

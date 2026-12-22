@@ -519,7 +519,7 @@ theorem program_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Su
     dsimp only
     rw [scope_onto (p := p) (read p m).program n f d,
       cvalue_onto look fmt sp kb (d.cvalue.length + 1) d.cvalue (fun t ht => ht),
-      tyOr_onto look fmt kb none (t := d.constTy) (const_cov fmt kb)]
+      tyOr_onto look fmt sp kb none (t := d.constTy) (const_cov fmt kb)]
   have hF := found_agree look ret
   refine ⟨?_, ?_⟩
   · rw [program_items, program_items, hI, hF]

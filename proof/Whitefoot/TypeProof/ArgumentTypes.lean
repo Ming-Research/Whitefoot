@@ -326,12 +326,12 @@ private theorem namedTy_ne_float {found : Found} {args : List TArg} {sc : NameSc
 
 /-- An atom's type is a primitive keyword's or a type name's. -/
 private theorem atom_source {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {t : Ty}
-    (src : ItemSource sc pt w) (read : elabTy sc pt s w = .ok t) :
+    (src : ItemSource sc pt w) (read : shapeTy sc pt s w = .ok t) :
     (∃ kw, primTy kw = some t) ∨ ∃ found args, t = namedTy found args sc := by
   have name : ∀ q k rest, w = .name q k :: rest →
       (∃ kw, primTy kw = some t) ∨ ∃ found args, t = namedTy found args sc := by
     rintro q k rest rfl
-    obtain ⟨found, args, _, eq⟩ := elabTy_name read
+    obtain ⟨found, args, _, eq⟩ := shapeTy_name read
     exact .inr ⟨found, args, eq⟩
   rcases src with ⟨s', _, full⟩ | ⟨_, e, _, rfl⟩ | ⟨q, rfl, _⟩
   · cases w with
@@ -342,22 +342,22 @@ private theorem atom_source {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {
         simp only [SourceRecord.arguments, Bool.and_eq_true, List.isEmpty_iff] at full
         obtain ⟨known, rfl⟩ := full
         obtain ⟨u, hit⟩ := Option.isSome_iff_exists.mp known
-        have direct : elabTy sc pt s [.prim kw] = .ok u := by
-          simp only [elabTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hit]
+        have direct : shapeTy sc pt s [.prim kw] = .ok u := by
+          simp only [shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hit]
           all_goals rfl
         rw [direct] at read
         cases read
         exact .inl ⟨kw, hit⟩
       | name q k => exact name q k rest rfl
-      | fnArg q n a => exact (elabTy_fnArg_ne_ok sc pt s q n a rest t read).elim
+      | fnArg q n a => exact (shapeTy_fnArg_ne_ok sc pt s q n a rest t read).elim
       | const c =>
         simp only [SourceRecord.arguments, Bool.and_eq_true, List.isEmpty_iff] at full
         obtain ⟨_, rfl⟩ := full
-        exact (elabTy_const_ne_ok sc pt s c t read).elim
+        exact (shapeTy_const_ne_ok sc pt s c t read).elim
       | run => simp [SourceRecord.arguments] at full
   · unfold entryItem at read
     split at read
-    · exact (elabTy_fnArg_ne_ok sc pt s e.fn e.targs.length e.qualifier.length
+    · exact (shapeTy_fnArg_ne_ok sc pt s e.fn e.targs.length e.qualifier.length
         (e.qualifier ++ e.targs).flatten t read).elim
     · change (Except.error none : Except (Option Modules.Rejection) Ty) = .ok t at read
       cases read
@@ -495,7 +495,7 @@ theorem expansion_facts {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
     rw [List.mem_singleton.mp hx]
     have here := src _ List.mem_cons_self
     refine .nominal _ _ ?_ (ih v records (name_children here take))
-    obtain ⟨found, targs, get, eq⟩ := elabTy_name read
+    obtain ⟨found, targs, get, eq⟩ := shapeTy_name read
     obtain ⟨u, unit⟩ := v.selected
     have path := name_head_path here
     cases found with

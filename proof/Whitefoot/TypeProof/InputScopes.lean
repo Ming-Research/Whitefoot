@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.InputElab
 import Whitefoot.TypeProof.BindingTable
+import Whitefoot.TypeProof.ElaboratedShapes
 
 /-! # The scopes a retained declaration's lookups lead to (#1560)
 
@@ -235,6 +236,19 @@ theorem binding_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Loo
 
 /-! ## Written types -/
 
+/-- A type names the nominals its shape names. A function argument's own
+types are no part of the type's row. -/
+theorem known_strip {K : DeclId → Prop} (t : Ty) : Known K (strip t) ↔ Known K t := by
+  induction t using tyInduction with
+  | named d ts cs fs ih =>
+    rw [strip_named, ModuleTables.known_named, ModuleTables.known_named]
+    refine and_congr_right fun _ => ⟨fun h t ht => (ih t ht).mp (h _ (List.mem_map.mpr ⟨t, ht, rfl⟩)), ?_⟩
+    intro h u hu
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hu
+    exact (ih t ht).mpr (h t ht)
+  | run b t ih => rw [strip_run]; exact ih
+  | _ => rfl
+
 theorem key_prelude (n : String) : key p m (.prelude n) := trivial
 
 theorem map_ok {α β ε : Type} {f : α → β} {x : Except ε α} {y : β} (h : x.map f = .ok y) :
@@ -271,15 +285,58 @@ theorem covered_written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) 
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {w : TyW} {s : Site}
     (cov : ∀ tok ∈ w, Covered (NameScope.of pr l3 p n f d) tok) {t : Ty}
     (ok : elabTy (NameScope.of pr l3 p n f d) pt s w = .ok t) : Known (key p m) t := by
-  unfold elabTy at ok
-  split at ok <;> try contradiction
+  rw [← known_strip]
+  have shape := elab_strip ok
+  unfold shapeTy at shape
+  split at shape <;> try contradiction
   rename_i ty he
-  cases ok
+  rw [← Except.ok.inj shape]
   simp only [shapeArgs] at he
   obtain ⟨⟨⟨xs, rest⟩, memo'⟩, hr, e⟩ := map_ok he
   cases e
   exact (covered_items_known C L h (w.length + 1) false 1 w cov [] (fun _ h => nomatch h) _ _ _ hr).1
     _ List.mem_cons_self
+
+/-- The types a kept binding's interface application gives name only
+identities in `key`. -/
+theorem application_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+    {sc : NameScope} (G : Good pr l3 p m sc) {app : List XArg}
+    (h : bindingApplication sc sc.d = some app) : ∀ t, XArg.ty t ∈ app → Known (key p m) t := by
+  unfold bindingApplication at h
+  obtain ⟨⟨target, ws⟩, written, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨xs, read, h⟩ := Option.bind_eq_some_iff.mp h
+  cases h
+  have cov : ∀ tok ∈ ws.flatten, Covered sc tok := by
+    intro tok htok
+    obtain ⟨w, hw, ht⟩ := List.mem_flatten.mp htok
+    obtain ⟨hd, hsc⟩ := good_decl G
+    have raw : (none, w, sc.d.site) ∈ rawItems sc.d := by
+      simp only [rawItems, nonInitializerItems, List.mem_append]
+      refine .inl (.inr ?_)
+      rw [written]
+      exact List.mem_map.mpr ⟨w, hw, rfl⟩
+    rw [hsc]
+    exact raw_covered C.source hd raw tok ht
+  have parse := (BindingProjection.parsed ((FullArguments.reads.exactly _ _ _ _ _).mp read)
+    sc.d.site).run _ (Nat.lt_succ_self _) []
+  have shapes := (items_known (key := key p m) key_prelude (sc := sc) (Cov := Covered sc)
+    (fun q k cov r d' c hl => by
+      obtain ⟨n0, f0, d0, hret, rfl⟩ := G
+      exact found_key C L hret (u := typeNameUse q none d0.site) cov rfl hl rfl)
+    (fun q k cov r b hg memo hm xs memo' run => by
+      obtain ⟨hit, rfl⟩ := BindingProjection.read_ok.mp run
+      obtain ⟨_, full⟩ := BindingProjection.binding_ok hit
+      exact ⟨(binding_known C L key_prelude _ _ r b (fun src hs => bind_good C L G cov hg hs) []
+        (fun _ h => nomatch h) _ _ full).1, hm⟩)
+    _ _ _ _ cov [] (fun _ h => nomatch h) _ _ _ parse).1
+  intro t ht
+  obtain ⟨a, ha, e⟩ := List.mem_filterMap.mp ht
+  have part : typePart a = some t := by
+    cases a <;> simpa [Argument.toXArg, typePart] using e
+  rw [← known_strip]
+  refine filtered_known shapes _ ?_
+  rw [(BindingProjection.projected_columns xs).1]
+  exact List.mem_map.mpr ⟨t, List.mem_filterMap.mpr ⟨a, ha, part⟩, rfl⟩
 
 /-- A written type of a retained declaration names only identities in `key`. -/
 theorem written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)

@@ -805,15 +805,31 @@ def writtenType8Faults (sc : NameScope) (inv : Inventory) : List Staged :=
     signatures ++ semantic checked.types.reverse ++
     (if d.constTy.isEmpty then [] else judge none (none, d.constTy, d.site))
 
-/-- Check one type's own arguments before elaboration separates type
-and const arguments and erases the function positions. -/
+/-- The kinds of the positions one written item gives, from what its expansion
+gives [FN-2]. A written type takes one type position also where it is no
+argument, because it nests a run or a function argument in it does not read. -/
+def itemKinds (sc : NameScope) (pt : Point) (site : Site) (w : TyW) :
+    Except (Option Rejection) (List XArg) → Option (List L3.Kind)
+  | .ok xs => some (xs.map XArg.kindOf)
+  | .error _ => (shapeTy sc pt site w).toOption.map fun _ => [.ty]
+
+/-- The kinds of a written list's positions after FN-3's expansion, which FN-2
+compares with a header. -/
+def argumentKinds (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
+    Option (List L3.Kind) :=
+  let kinds := (items.mapM fun w =>
+    itemKinds sc pt site w <$> expandItemAt (L3.FullArguments.bound sc.p + 1) sc pt site w).run []
+  (kinds.1.mapM id).map List.flatten
+
+/-- Check one type's own arguments in their written order, before elaboration
+separates the type, const and function arguments. -/
 def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
     (q : Modules.Path) (items : List TyW) : Option Staged :=
   let use := typeNameUse q pt site
   match lookup sc use with
   | .error miss => (missRejection use miss).map fun r => (Modules.Stage.resolution, r)
   | .ok found => do
-    let xs ← (expandArgs sc pt site items).1
+    let actual ← argumentKinds sc pt site items
     let (name, ks, runtime) := match namedTy found [] sc with
       | .named id .. =>
         -- The identity also fixes the header of a host type. An
@@ -822,7 +838,6 @@ def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
         (id.text, ks, hasRuntimeCapacity id)
       | .run .. => (q.text, [L3.Kind.ty], false)
       | _ => (q.text, [], false)
-    let actual := xs.map XArg.kindOf
     if actual == ks || (actual ++ [.const] == ks && runtime) then none
     else some (Modules.Stage.semantic, condRej "FN-2" 1 site
       [name, s!"{ks.map L3.Kind.text}", s!"{actual.map L3.Kind.text}"])

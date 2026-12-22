@@ -262,7 +262,7 @@ private theorem item_node {enc : Encoding} (faithful : EncodingFaithful enc)
     have bang : elabTy! sc none w = t := by simp [elabTy!, e]
     rw [bang] at node
     have read : elabTy sc none s w = .ok t := by
-      have eq := type_site lookupByRoleOnly sc none default s w
+      have eq := type_site sc none default s w
       rw [e] at eq
       cases h : elabTy sc none s w <;> rw [h] at eq <;> cases eq
       rfl

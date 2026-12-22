@@ -1,8 +1,9 @@
 import Whitefoot.TypeProof.ApplicationItems
+import Whitefoot.TypeProof.Shapes
 
 /-! # The application projection of FN-3 expansion
 
-A binding's application supplies type and const arguments. Its entries
+The shape reader gives each type without its function arguments. A binding's application supplies type and const arguments. Its entries
 are functions, so they contribute nothing to this projection. The stable
 table lets us follow the derivation in the scope of each declaration.
 -/
@@ -18,7 +19,7 @@ variable {sc src dst : NameScope} {pt : Point} {s : Site} {ws : List TyW}
 
 def column : Argument → Option TArg
   | .constant c => some (.c c)
-  | a => (typePart a).map TArg.ty
+  | a => (typePart a).map fun t => .ty (strip t)
 
 def project (xs : List Argument) : List TArg := xs.filterMap column
 
@@ -44,10 +45,10 @@ theorem project_forwards (sc : NameScope) (i : Nat) (g : Modules.Generic) :
   | nil => rfl
   | cons b bs ih =>
     unfold project at *
-    cases h : Modules.isTypeId b <;> simp [h, column, typePart, ih]
+    cases h : Modules.isTypeId b <;> simp [h, column, typePart, strip, ih]
 
 theorem projected_columns (xs : List Argument) :
-    ((project xs).filterMap fun | .ty t => some t | _ => none) = typeParts xs ∧
+    ((project xs).filterMap fun | .ty t => some t | _ => none) = (typeParts xs).map strip ∧
     ((project xs).filterMap fun | .c c => some c | _ => none) = constants xs := by
   induction xs with
   | nil => exact ⟨rfl, rfl⟩
@@ -96,7 +97,7 @@ private theorem functions (h : Expands sc pt s ws xs) (tokens : Functions ws) :
   | boundMember _ _ _ _ _ _ _ _ _ _ _ _ _ _ fn _ => simp [fn]
   | atom sc pt s w t a _ read _ _ =>
     obtain ⟨q, n, k, rest, rfl⟩ := tokens _ List.mem_cons_self
-    exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ read).elim
+    exact (shapeTy_fnArg_ne_ok _ _ _ _ _ _ _ _ read).elim
   | _ =>
     obtain ⟨_, _, _, _, impossible⟩ := tokens _ List.mem_cons_self
     cases impossible
@@ -136,7 +137,7 @@ private theorem supplies_none (h : Expands sc pt s ws xs) (point : pt = none)
     | nil => rfl
     | cons tok ts =>
       cases tok with
-      | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ read).elim
+      | fnArg => exact (shapeTy_fnArg_ne_ok _ _ _ _ _ _ _ _ read).elim
       | name q n =>
         have target : groupTarget sc none sc.d.site q = none := plain q n ts rfl
         simp [suppliesFunction, target]
@@ -163,9 +164,9 @@ private theorem supplies_none (h : Expands sc pt s ws xs) (point : pt = none)
 /-! ## Type heads -/
 
 /-- At a type root the reader does not expand a group at the head. -/
-theorem scan_root (ok : elabTy sc pt s w = .ok t) :
+theorem scan_root (ok : shapeTy sc pt s w = .ok t) :
     ∃ m, (scan sc pt s false (w.length + 1) 1 w).run [] = .ok (([.ty t], []), m) := by
-  unfold elabTy at ok
+  unfold shapeTy at ok
   split at ok <;> try contradiction
   rename_i ty he
   cases ok
@@ -183,14 +184,14 @@ theorem scan_root (ok : elabTy sc pt s w = .ok t) :
     exact ⟨m, done⟩
 
 theorem scan_type (plain : ∀ q n rest, w = .name q n :: rest → groupTarget sc pt s q = none)
-    (ok : elabTy sc pt s w = .ok t) :
+    (ok : shapeTy sc pt s w = .ok t) :
     ∃ m, (scan sc pt s true (w.length + 1) 1 w).run [] = .ok (([.ty t], []), m) := by
   have same : scan sc pt s true (w.length + 1) 1 w = scan sc pt s false (w.length + 1) 1 w := by
     cases w with
     | nil => rfl
     | cons tok ts =>
       cases tok with
-      | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ok).elim
+      | fnArg => exact (shapeTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ok).elim
       | name q n => simp only [scan, List.length_cons, shapeItems, plain q n ts rfl,
           Bool.false_eq_true, ↓reduceIte]
       | _ => simp only [scan, List.length_cons, shapeItems]
@@ -212,12 +213,12 @@ stable table to determine both columns, even when groups are nested. -/
 theorem nominal_type {n : Nat} {rest : TyW} {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
     (plain : groupTarget sc pt s q = none)
     (take : takeItems (rest.length + 1) n rest = some (ws, []))
-    (ok : elabTy sc pt s (.name q n :: rest) = .ok (.named d ts cs fs))
+    (ok : shapeTy sc pt s (.name q n :: rest) = .ok (.named d ts cs fs))
     (parse : Parsed sc pt s true ws.length ws.flatten (project xs) []) :
-    ts = typeParts xs ∧ cs = constants xs := by
+    ts = (typeParts xs).map strip ∧ cs = constants xs ∧ fs = [] := by
   have flat : ws.flatten = rest := by simpa using Selection.partition_items take
   rw [flat, taken_count take] at parse
-  obtain ⟨found, _, lookupEq, _⟩ := elabTy_name ok
+  obtain ⟨found, _, lookupEq, _⟩ := shapeTy_name ok
   obtain ⟨m, success⟩ := scan_type (by
     intro p k t eq
     cases eq
@@ -230,7 +231,7 @@ theorem nominal_type {n : Nat} {rest : TyW} {d : DeclId} {ts : List Ty} {cs : Li
   have eq := TArg.ty.inj (List.cons.inj (Prod.mk.inj (Prod.mk.inj (Except.ok.inj success)).1).1).1
   obtain ⟨types, consts⟩ := projected_columns xs
   unfold namedTy at eq
-  split at eq <;> cases eq <;> exact ⟨types, consts⟩
+  split at eq <;> cases eq <;> exact ⟨types, consts, rfl⟩
 
 /-! ## Binding applications -/
 
@@ -272,9 +273,12 @@ private theorem application {target : Modules.Path} (loc : scopeOf sc r b = some
 private theorem project_function {a : Argument} (fn : a.kind = .fn) : project [a] = [] := by
   cases a <;> first | rfl | (cases fn; done)
 
-private theorem atom_column {a : Argument} (part : typePart a = some t) :
-    project [a] = [.ty t] := by
-  cases a <;> simp [typePart] at part <;> subst t <;> rfl
+private theorem atom_column {a : Argument} (part : typePart a = some t)
+    (atom : ∀ d ts cs fs, t ≠ .named d ts cs fs) : project [a] = [.ty t] := by
+  cases a <;> simp [typePart] at part <;> subst t <;>
+    first
+    | exact (atom _ _ _ _ rfl).elim
+    | simp [project, column, typePart, strip]
 
 /-- The site is the location for a diagnostic. A successful application
 can use either the argument span or the binding's own span. -/
@@ -293,19 +297,19 @@ theorem parsed (h : Expands sc pt s ws xs) (site : Site) :
     simp only [List.length_cons, List.length_nil, List.flatten_cons, List.flatten_nil,
       List.append_nil, scan, shapeItems, elabConst_at_site read site]
     rfl
-  | atom sc pt s w t a plain read _ part =>
-    obtain ⟨m, ok⟩ := scan_type (s := site) (fun p n ts eq => plain p n ts eq) (elabTy_at_site read site)
-    rw [atom_column part]
+  | atom sc pt s w t a plain read atom part =>
+    obtain ⟨m, ok⟩ := scan_type (s := site) (fun p n ts eq => plain p n ts eq) (shapeTy_at_site read site)
+    rw [atom_column part atom]
     simpa using parsed_of ok
   | nominal sc pt s q n rest ws d ts cs fs xs plain take read _ ih =>
-    obtain ⟨rfl, rfl⟩ := nominal_type plain take read (ih s)
+    obtain ⟨rfl, rfl, rfl⟩ := nominal_type plain take read (ih s)
     have head : ∀ q' n' ts, WTok.name q n :: rest = .name q' n' :: ts →
         groupTarget sc pt site q' = none := by
       intro q' n' ts eq
       cases eq
       exact plain
-    obtain ⟨m, ok⟩ := scan_type head (elabTy_at_site read site)
-    simpa [project, column, typePart] using parsed_of ok
+    obtain ⟨m, ok⟩ := scan_type head (shapeTy_at_site read site)
+    simpa [project, column, typePart, strip_named] using parsed_of ok
   | formal sc pt s q a rest qualifier j take _ =>
     have replay := take_more take [] (show rest.length ≤ rest.length + 2 by omega)
     simp only [List.append_nil] at replay
@@ -346,6 +350,20 @@ theorem parsed (h : Expands sc pt s ws xs) (site : Site) :
       read, known]
     simp
     <;> rfl
+
+/-- The one type a written type expands to has the type's shape. -/
+theorem expanded_shape (h : Expands sc pt s [w] xs)
+    (plain : ∀ q n rest, w = .name q n :: rest → groupTarget sc pt s q = none)
+    (ok : shapeTy sc pt s w = .ok t) : (typeParts xs).map strip = [t] := by
+  obtain ⟨m, scanned⟩ := scan_type plain ok
+  have read := (parsed h s).run (w.length + 1)
+    (by simp only [List.flatten_cons, List.flatten_nil, List.append_nil]; exact Nat.lt_succ_self _) []
+  simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_cons,
+    List.length_nil, Nat.zero_add] at read
+  rw [scanned] at read
+  have eq := (Prod.mk.inj (Prod.mk.inj (Except.ok.inj read)).1).1
+  rw [← (projected_columns xs).1, ← eq]
+  rfl
 
 /-- The application read by the checker from an empty cache. -/
 theorem binding_application {target : Modules.Path} (loc : scopeOf sc r b = some src)

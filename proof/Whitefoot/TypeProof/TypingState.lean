@@ -116,6 +116,10 @@ private theorem growsElab {cx : TCtx} {pt site t} : Grows (cx.elab pt site t) :=
   unfold TCtx.elab
   repeat' grow_step
 
+private theorem growsForm {cx : TCtx} {pt site t} : Grows (cx.form pt site t) := by
+  unfold TCtx.form
+  repeat' grow_step
+
 set_option maxHeartbeats 1600000 in
 private theorem growsPlace {cx pt p w} : Grows (placeTy cx pt p w) := by
   unfold placeTy
@@ -372,10 +376,10 @@ private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (t : Ty)
   exact placed_of_type8 eq
 
 private def FieldOK (cx : TCtx) (fl : FieldView) : Prop :=
-  ∀ ty, elabTy cx.sc none fl.site fl.ty = .ok ty → noPlaceForms cx.inv ty = []
+  ∀ ty, formTy cx.sc none fl.site fl.ty = .ok ty → noPlaceForms cx.inv ty = []
 
 private theorem cleanField {cx : TCtx} {fl : FieldView} {m : TM α}
-    (h : ∀ t, elabTy cx.sc none fl.site fl.ty = .ok t → Clean m (noPlaceForms cx.inv t = [])) :
+    (h : ∀ t, formTy cx.sc none fl.site fl.ty = .ok t → Clean m (noPlaceForms cx.inv t = [])) :
     Clean m (FieldOK cx fl) :=
   ⟨fun s empty t ok => (h t ok).run s empty⟩
 
@@ -386,7 +390,7 @@ private theorem cleanHeader (cx : TCtx) :
   refine cleanRight fun _ => cleanRight fun _ => cleanLeft ?_ (fun _ => ?_)
   · refine cleanLoop (P := FieldOK cx) ?_ ?_ ?_
     · intro fl b
-      repeat' first | with_reducible exact growsElab | grow_step
+      repeat' first | with_reducible exact growsForm | grow_step
     · intro fl b
       repeat' first
         | with_reducible refine returnsAfter (fun _ => ?_)
@@ -395,7 +399,7 @@ private theorem cleanHeader (cx : TCtx) :
         | split
     · intro fl b
       refine cleanField fun ty ok => ?_
-      simp only [TCtx.elab, ok, pure_bind]
+      simp only [TCtx.form, ok, pure_bind]
       first
       | refine cleanLeft (cleanFieldRejections cx fl ty ?_ ?_) (fun _ => growsPure _)
       | refine cleanFieldRejections cx fl ty ?_ ?_
@@ -403,15 +407,15 @@ private theorem cleanHeader (cx : TCtx) :
         repeat' grow_step
       · intro r y
         exact cleanLeft cleanEmit (fun _ => growsPure _)
-  · repeat' first | with_reducible exact growsElab | grow_step
+  · repeat' first | with_reducible exact growsForm | grow_step
 
 /-- The only exemption at a parameter or result is the referent of
 a reference parameter. The statement here only needs the owned case. -/
 private def OwnedOK (cx : TCtx) (p : Modules.Param) : Prop :=
-  (p.kind == "&") = false → ∀ b u, elabTy cx.sc none cx.sc.d.site p.ty ≠ .ok (.run b u)
+  (p.kind == "&") = false → ∀ b u, formTy cx.sc none cx.sc.d.site p.ty ≠ .ok (.run b u)
 
 private theorem cleanOwned {cx : TCtx} {p : Modules.Param} {m : TM α}
-    (h : (p.kind == "&") = false → ∀ b u, elabTy cx.sc none cx.sc.d.site p.ty = .ok (.run b u) →
+    (h : (p.kind == "&") = false → ∀ b u, formTy cx.sc none cx.sc.d.site p.ty = .ok (.run b u) →
       Clean m False) : Clean m (OwnedOK cx p) :=
   ⟨fun s empty owned b u ok => (h owned b u ok).run s empty⟩
 
@@ -438,7 +442,7 @@ private theorem cleanOwnedHeader (cx : TCtx) :
     | refine cleanLeft (cleanLoop (P := OwnedOK cx) ?_ ?_ ?_) (fun _ => ?_)
     | refine cleanRight fun _ => cleanLeft (cleanLoop (P := OwnedOK cx) ?_ ?_ ?_) (fun _ => ?_)
     · intro x y
-      repeat' first | with_reducible exact growsElab | grow_step
+      repeat' first | with_reducible exact growsForm | grow_step
     · intro x y
       repeat' first
         | with_reducible refine returnsAfter (fun _ => ?_)
@@ -447,7 +451,7 @@ private theorem cleanOwnedHeader (cx : TCtx) :
         | split
     · intro x y
       refine cleanOwned fun owned b u ok => ?_
-      simp only [TCtx.elab, ok, pure_bind, type8ParameterPosition, owned, Bool.false_eq_true,
+      simp only [TCtx.form, ok, pure_bind, type8ParameterPosition, owned, Bool.false_eq_true,
         ↓reduceIte]
       first
       | refine cleanLeft (cleanRun ?_ ?_) (fun _ => growsPure _)
@@ -456,7 +460,7 @@ private theorem cleanOwnedHeader (cx : TCtx) :
         repeat' grow_step
       · intro r z
         exact cleanLeft cleanEmit (fun _ => growsPure _)
-    · repeat' first | with_reducible exact growsElab | grow_step
+    · repeat' first | with_reducible exact growsForm | grow_step
 
 theorem headerNoRun {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv).1 = [])
     {x : Modules.Param} (mem : x ∈ sc.d.header.params ++ sc.d.header.results)
@@ -464,13 +468,16 @@ theorem headerNoRun {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv
     elabTy sc none sc.d.site x.ty ≠ .ok (.run b u) := by
   obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
   have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
-  exact (cleanOwnedHeader (TCtx.of sc inv)).run {} h x mem owned b u
+  intro read
+  exact (cleanOwnedHeader (TCtx.of sc inv)).run {} h x mem owned b u (by
+    change formTy sc none sc.d.site x.ty = _
+    simp only [formTy, read])
 
 private def ParameterOK (cx : TCtx) (p : Modules.Param) : Prop :=
-  ∀ t, elabTy cx.sc none cx.sc.d.site p.ty = .ok t → argumentForms cx.inv t = []
+  ∀ t, formTy cx.sc none cx.sc.d.site p.ty = .ok t → argumentForms cx.inv t = []
 
 private theorem cleanParameter {cx : TCtx} {p : Modules.Param} {m : TM α}
-    (h : ∀ t, elabTy cx.sc none cx.sc.d.site p.ty = .ok t → Clean m (argumentForms cx.inv t = [])) :
+    (h : ∀ t, formTy cx.sc none cx.sc.d.site p.ty = .ok t → Clean m (argumentForms cx.inv t = [])) :
     Clean m (ParameterOK cx p) :=
   ⟨fun s empty t ok => (h t ok).run s empty⟩
 
@@ -487,13 +494,13 @@ private theorem cleanParameters (cx : TCtx) :
     Clean (headerFaults cx) (∀ p ∈ cx.sc.d.header.params, ParameterOK cx p) ∧
     Clean (headerFaults cx) (∀ p ∈ cx.sc.d.header.results, ParameterOK cx p) := by
   unfold headerFaults
-  refine ⟨cleanLeft ?_ (fun _ => by repeat' first | with_reducible exact growsElab | grow_step),
+  refine ⟨cleanLeft ?_ (fun _ => by repeat' first | with_reducible exact growsForm | grow_step),
     cleanRight fun _ => cleanLeft ?_ (fun _ => by
-      repeat' first | with_reducible exact growsElab | grow_step)⟩
+      repeat' first | with_reducible exact growsForm | grow_step)⟩
   all_goals
     refine cleanLoop (P := ParameterOK cx) ?_ ?_ ?_
     · intro p b
-      repeat' first | with_reducible exact growsElab | grow_step
+      repeat' first | with_reducible exact growsForm | grow_step
     · intro p b
       repeat' first
         | with_reducible refine returnsAfter (fun _ => ?_)
@@ -502,7 +509,7 @@ private theorem cleanParameters (cx : TCtx) :
         | split
     · intro p b
       refine cleanParameter fun ty ok => ?_
-      simp only [TCtx.elab, ok, pure_bind]
+      simp only [TCtx.form, ok, pure_bind]
       first
       | refine cleanLeft (cleanParameterRejections cx _ ty ?_ ?_) (fun _ => growsPure _)
       | refine cleanParameterRejections cx _ ty ?_ ?_
@@ -513,7 +520,7 @@ private theorem cleanParameters (cx : TCtx) :
 
 theorem parameter_forms {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv).1 = [])
     {p : Modules.Param} (mem : p ∈ sc.d.header.params ++ sc.d.header.results)
-    {t : Ty} (read : elabTy sc none sc.d.site p.ty = .ok t) : argumentForms inv t = [] := by
+    {t : Ty} (read : formTy sc none sc.d.site p.ty = .ok t) : argumentForms inv t = [] := by
   obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
   have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
   obtain ⟨params, results⟩ := cleanParameters (TCtx.of sc inv)
@@ -522,7 +529,7 @@ theorem parameter_forms {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc
   · exact results.run {} h p hp t read
 
 theorem field_forms {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv).1 = [])
-    {fl : FieldView} (mem : fl ∈ sc.d.fields) {t : Ty} (read : elabTy sc none fl.site fl.ty = .ok t) :
+    {fl : FieldView} (mem : fl ∈ sc.d.fields) {t : Ty} (read : formTy sc none fl.site fl.ty = .ok t) :
     noPlaceForms inv t = [] := by
   obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
   have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
@@ -532,7 +539,7 @@ theorem field_forms {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv
 
 /-- An elaboration that typing would report fails with no rejection. -/
 def NoReport (cx : TCtx) (pt : Point) (site : Modules.Site) (t : Modules.TyW) : Prop :=
-  ∀ r, elabTy cx.sc pt site t ≠ .error (some r)
+  ∀ r, formTy cx.sc pt site t ≠ .error (some r)
 
 /-- Every type `headerFaults` elaborates, at the site it elaborates it. -/
 def HeaderElabs (cx : TCtx) : Prop :=
@@ -542,10 +549,10 @@ def HeaderElabs (cx : TCtx) : Prop :=
   ∀ root ∈ headerTypeRoots cx.sc.d, NoReport cx none root.1 root.2
 
 private theorem cleanElab (cx : TCtx) (pt : Point) (site : Modules.Site) (t : Modules.TyW) :
-    Clean (cx.elab pt site t) (NoReport cx pt site t) := by
+    Clean (cx.form pt site t) (NoReport cx pt site t) := by
   constructor
   intro s empty r eq
-  simp only [TCtx.elab, eq] at empty
+  simp only [TCtx.form, eq] at empty
   exact (cleanLeft cleanEmit (fun _ => growsPure _)).run s empty
 
 private theorem cleanBoth {m : TM α} {f : α → TM β} {P Q : Prop}
@@ -556,7 +563,7 @@ private theorem cleanBoth {m : TM α} {f : α → TM β} {P Q : Prop}
 local macro "elab_loop" : tactic => `(tactic| (
   refine cleanLoop ?_ ?_ ?_
   · intro _ _
-    repeat' first | with_reducible exact growsElab | grow_step
+    repeat' first | with_reducible exact growsForm | grow_step
   · intro _ _
     repeat' first
       | with_reducible refine returnsAfter (fun _ => ?_)
@@ -565,7 +572,7 @@ local macro "elab_loop" : tactic => `(tactic| (
       | split
   · intro _ _
     exact cleanLeft (cleanElab _ _ _ _) (fun _ => by
-      repeat' first | with_reducible exact growsElab | grow_step)))
+      repeat' first | with_reducible exact growsForm | grow_step)))
 
 set_option maxHeartbeats 800000 in
 private theorem cleanElabs (cx : TCtx) : Clean (headerFaults cx) (HeaderElabs cx) := by
@@ -579,7 +586,7 @@ private theorem cleanElabs (cx : TCtx) : Clean (headerFaults cx) (HeaderElabs cx
     | (refine cleanLeft ?_ (fun _ => growsPure _); elab_loop)
   all_goals
     intro _
-    repeat' first | with_reducible exact growsElab | grow_step
+    repeat' first | with_reducible exact growsForm | grow_step
 
 /-! ## TYPE-8 at all argument depths -/
 
@@ -1326,13 +1333,16 @@ theorem headerElabs {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv
 
 theorem noReferenceStored : NoReferenceStored := by
   intro sc inv clean fl mem t ok
-  exact noRun inv t (field_forms clean mem ok)
+  exact noRun inv t (field_forms clean mem (by simp only [formTy, ok]))
 
 /-- A declaration with no typing report elaborates none of its fields to a
 reported failure. -/
 theorem fieldElabReported (sc : NameScope) (inv : Inventory) (clean : (typeDecl sc inv).1 = []) :
     ∀ fl ∈ sc.d.fields, ∀ r, elabTy sc none fl.site fl.ty ≠ .error (some r) := by
-  exact (headerElabs clean).2.2.1
+  intro fl mem r failed
+  exact (headerElabs clean).2.2.1 fl mem r (by
+    change formTy sc none fl.site fl.ty = _
+    simp only [formTy, failed])
 
 theorem binderTypeFunctional : BinderTypeFunctional := by
   intro sc inv k a b checked _ ha hb

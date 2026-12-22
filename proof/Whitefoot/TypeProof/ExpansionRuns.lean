@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ExpansionReads
+import Whitefoot.TypeProof.ReaderTransport
 import Whitefoot.TypeProof.ArgumentResolution
 
 /-! # FN-3's expansion on a module's restricted input
@@ -67,10 +68,15 @@ theorem plain_append {xs ys : List XArg} (a : Plain xs) (b : Plain ys) : Plain (
   · exact a q items h
   · exact b q items h
 
-theorem plain_app (app : List TArg) : Plain (app.map TArg.toXArg) := by
+theorem plain_app {bsc : NameScope} {b : DeclView} {app : List XArg}
+    (h : bindingApplication bsc b = some app) : Plain app := by
   intro q items mem
-  obtain ⟨t, _, e⟩ := List.mem_map.mp mem
-  cases t <;> cases e
+  unfold bindingApplication at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨xs, _, h⟩ := Option.bind_eq_some_iff.mp h
+  cases h
+  obtain ⟨a, _, e⟩ := List.mem_filterMap.mp mem
+  cases a <;> simp [Argument.toXArg, typePart] at e
 
 theorem plain_mark (r : DeclRef) {es : List XArg} (h : Plain es) : Plain (markEntries r es) := by
   intro q items mem
@@ -274,54 +280,6 @@ theorem tok_fnArg {f : FileId} {r : Modules.RecordView} {q : Modules.Path} {k a 
     rw [List.mem_singleton.mp hx]
     exact h
 
-theorem scope_binding {sc bsc : NameScope} {r : DeclRef} {b : DeclView} (loc : Kernel.scopeOf sc r b = some bsc) :
-    bsc.d = b := by
-  obtain ⟨⟨n, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
-  rfl
-
-theorem takes_onto (q : Modules.Program) (sc : NameScope) (t : FnArgTarget) :
-    t.takesArguments (onto q sc) = t.takesArguments sc := by
-  cases t <;> rfl
-
-/-- The function argument a written stream holds after its head names
-tokens of the stream. -/
-theorem fnArgument_sub {n a : Nat} {rest : Modules.TyW} {qualifier items : List Modules.TyW}
-    {tail : Modules.TyW} (h : fnArgumentItems n a rest = some (qualifier, items, tail)) :
-    ∀ w ∈ items, ∀ t ∈ w, t ∈ rest := by
-  unfold fnArgumentItems at h
-  cases ht : takeItems (rest.length + 1) (a + n) rest with
-  | none => rw [ht] at h; first | cases h | simp at h
-  | some x =>
-    obtain ⟨its, tl⟩ := x
-    rw [ht] at h
-    have e : (its.take a, its.drop a, tl) = (qualifier, items, tail) := Option.some.inj h
-    simp only [Prod.mk.injEq] at e
-    obtain ⟨_, rfl, _⟩ := e
-    intro w hw t htw
-    exact (take_sub _ _ _ ht).2 w (List.mem_of_mem_drop hw) t htw
-
-/-- A kept binding's entries are covered in its record. -/
-theorem entry_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) :
-    ∀ w ∈ sc.d.entries.map entryItem, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t := by
-  have hp := kept_paths fmt h
-  unfold SourceRecord.paths at hp
-  simp only [Bool.and_eq_true] at hp
-  have entries := hp.1.1.1.1.1.1.2
-  have items := kept_items fmt h
-  intro w hw t ht
-  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hw
-  unfold entryItem at ht
-  split at ht
-  · unfold entryStream at ht
-    rcases List.mem_cons.mp ht with rfl | ht
-    · exact tok_fnArg (List.all_eq_true.mp entries e he)
-    · obtain ⟨v, hv, htv⟩ := List.mem_flatten.mp ht
-      have mem : ((none : Point), v, e.site) ∈ rawItems sc.d :=
-        List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
-          (List.mem_flatMap.mpr ⟨e, he, List.mem_map.mpr ⟨v, hv, rfl⟩⟩)))
-      exact items _ _ _ mem t htv
-  · cases ht
-
 /-- A written call's arguments are covered in its record. -/
 theorem written_call_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {j : Nat}
     {c : Modules.CallW} (hc : (j, c) ∈ sc.d.writtenCalls) :
@@ -372,13 +330,13 @@ def FnRuns (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModI
 
 section Runs
 
-theorem ty_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) {S : List BindingKey} {sc : NameScope}
+theorem ty_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {S : List BindingKey} {sc : NameScope}
     (h : Kept pr l3 p m sc) (pt : Point)
     (site : Modules.Site) {t : Modules.TyW} (cov : ∀ x ∈ t, TokCov sc.f (p.view sc.f) x) :
     Twin S (ItemOut p sc)
       (Pure.pure ((elabTy (onto (read p m).program sc) pt site t).map fun a => [XArg.ty a]))
       (Pure.pure ((elabTy sc pt site t).map fun a => [XArg.ty a])) := by
-  rw [ty_onto look fmt h pt site cov]
+  rw [ty_onto look fmt sp h pt site cov]
   refine Twin.ret _ fun xs e => ?_
   cases hx : elabTy sc pt site t with
   | error => rw [hx] at e; cases e
@@ -398,16 +356,16 @@ theorem item_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
         (expandItemAt d sc pt site t)
   | [], cov => by
     unfold expandItemAt
-    exact ty_twin look fmt h pt site cov
+    exact ty_twin look fmt sp h pt site cov
   | .prim kw :: rest, cov => by
     unfold expandItemAt
-    exact ty_twin look fmt h pt site cov
+    exact ty_twin look fmt sp h pt site cov
   | .run :: rest, cov => by
     unfold expandItemAt
-    exact ty_twin look fmt h pt site cov
+    exact ty_twin look fmt sp h pt site cov
   | .const k :: x :: rest, cov => by
     unfold expandItemAt
-    exact ty_twin look fmt h pt site cov
+    exact ty_twin look fmt sp h pt site cov
   | [.const k], _ => by
     unfold expandItemAt
     try dsimp only
@@ -470,7 +428,7 @@ theorem item_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
     try dsimp only
     simp only [groupTarget_onto look h gcov]
     cases hg : groupTarget sc pt site q with
-    | none => exact ty_twin look fmt h pt site cov
+    | none => exact ty_twin look fmt sp h pt site cov
     | some g =>
       cases g with
       | binding r b =>
@@ -645,7 +603,7 @@ theorem fn_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p
         exact keep_twin (fun _ _ e => by cases e) (ih (rawCov_tail cov))
 
 /-- A binding's complete list agrees one bound up from its entries'. -/
-theorem bind_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) {dQ d : Nat}
+theorem bind_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {dQ d : Nat}
     (C : ArgRuns pr l3 p m dQ d) (D : FnRuns pr l3 p m dQ d) :
     BindRuns pr l3 p m (dQ + 1) (d + 1) := by
   intro S sc h hQ hP r b reach
@@ -670,10 +628,15 @@ theorem bind_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) {dQ d : Nat}
     have pP := hP.enter loc fresh
     have cov := entry_cov fmt kb
     rw [scope_binding loc] at cov
-    cases hi : ((bindingShapes (FullArguments.bound sc.p) sc r b).run []).toOption with
+    have appEq := application_onto look fmt sp kb
+    rw [scope_binding loc] at appEq
+    cases ((bindingShapes (FullArguments.bound sc.p) sc r b).run []).toOption with
     | none => exact Twin.ret _ fun _ e => by cases e
     | some x =>
-      obtain ⟨app, l⟩ := x
+    simp only [appEq]
+    cases hi : bindingApplication bsc b with
+    | none => exact Twin.ret _ fun _ e => by cases e
+    | some app =>
       refine Twin.next (C _ bsc kb pQ pP none b.site _ cov) fun x hx => ?_
       obtain ⟨_ | xs, rejs⟩ := x
       · exact Twin.ret _ fun _ e => by cases e
@@ -683,7 +646,7 @@ theorem bind_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) {dQ d : Nat}
         | some es =>
           exact Twin.ret _ fun zs e => by
             cases e
-            exact plain_append (plain_app app) (plain_mark r (hy es rfl))
+            exact plain_append (plain_app hi) (plain_mark r (hy es rfl))
 
 theorem binds_at_zero (dQ : Nat) : BindRuns pr l3 p m dQ 0 :=
   fun _ _ _ _ hP => absurd hP.positive (Nat.lt_irrefl 0)
@@ -703,7 +666,7 @@ theorem runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m)
     have A : BindRuns pr l3 p m dQ (d + 1) := by
       cases dQ with
       | zero => exact fun _ _ _ hQ => absurd hQ.positive (Nat.lt_irrefl 0)
-      | succ dQ => exact bind_runs look fmt (ih dQ).2.1 (ih dQ).2.2
+      | succ dQ => exact bind_runs look fmt sp (ih dQ).2.1 (ih dQ).2.2
     have C := args_runs look fmt sp A
     exact ⟨A, C, fn_runs look fmt sp A C⟩
 
@@ -760,7 +723,7 @@ theorem expansions (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Suppl
       fun _ => by
         unfold bindingReads
         exact ⟨scopes_items look fmt h, scopes_args look fmt sp h, scopes_position look fmt h⟩,
-      scopes_types look fmt h, scopes_fields look fmt h, fun j c hc => ⟨?_, ?_⟩, fun c hc => ?_⟩
+      scopes_types look fmt sp h, scopes_fields look fmt sp h, fun j c hc => ⟨?_, ?_⟩, fun c hc => ?_⟩
     · exact args_agree look fmt sp kb (some j) c.site
         fun w hw => written_call_cov fmt kb hc w (List.mem_append_right _ hw)
     · exact args_agree look fmt sp kb (some j) c.site

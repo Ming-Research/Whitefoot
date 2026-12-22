@@ -269,7 +269,7 @@ private theorem argsEq (pt : Point) (site : Site) (args : Bool) (n : Nat) (ts : 
     shapeArgs (inScope es sc) pt site args n ts = shapeArgs sc pt site args n ts := by
   simp only [shapeArgs, scProgram, bindingBoundEq, bindingItemsEq, itemsEq]
 
-private theorem shapeTyEq (pt : Point) (site : Site) (t : TyW) :
+theorem shapeTyEq (pt : Point) (site : Site) (t : TyW) :
     shapeTy (inScope es sc) pt site t = shapeTy sc pt site t := by
   simp only [shapeTy, argsEq]
 
@@ -458,9 +458,16 @@ private theorem referentItemsEq (pt : Point) (s : Site) (w : TyW) :
   unfold L3.referentItems
   simp only [lookupEq]
 
+private theorem readTyEq (pt : Point) (site : Site) (t : TyW) (shape : Ty) :
+    readTy (inScope es sc) pt site t shape = readTy sc pt site t shape := by
+  induction t generalizing shape with
+  | nil => cases shape <;> simp only [readTy, referentItemsEq, readFullEq]
+  | cons tok rest ih =>
+    cases tok <;> cases shape <;> simp only [readTy, referentItemsEq, readFullEq, ih]
+
 theorem tyEq (pt : Point) (site : Site) (t : TyW) :
     elabTy (inScope es sc) pt site t = elabTy sc pt site t := by
-  simp only [elabTy, readTy, shapeTyEq, referentItemsEq, readFullEq]
+  simp only [elabTy, shapeTyEq, readTyEq]
 
 private theorem formTyEq (pt : Point) (site : Site) (t : TyW) :
     formTy (inScope es sc) pt site t = formTy sc pt site t := by

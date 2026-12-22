@@ -599,7 +599,7 @@ theorem referent_self {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {ys : L
           (hit : lookup sc (typeNameUse q pt s) = .ok (.target (.prelude "Run" dom) cls)) :
           False := by
         obtain ⟨t, ok, other⟩ := ex.name_type (PartTypes.ordinary_target hit)
-        obtain ⟨f, args, eq, rfl⟩ := elabTy_name ok
+        obtain ⟨f, args, eq, rfl⟩ := shapeTy_name ok
         rw [hit] at eq
         cases eq
         exact other true _ rfl

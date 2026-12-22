@@ -96,7 +96,7 @@ positions of the same introduction are const or function parameters. -/
 theorem type_count (sc : NameScope)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true) :
     (header sc).count .ty = (typeBinders sc.d.header.generics).length := by
-  unfold header expandParams typeBinders
+  unfold header paramHeads typeBinders
   apply count_indexed
   intro i g hg
   dsimp only
@@ -118,7 +118,7 @@ theorem type_count (sc : NameScope)
         repeat' split
         all_goals rfl
       · apply List.count_eq_zero_of_not_mem
-        simp [List.mem_map, kindOf]
+        simp [List.mem_map, ParamHead.kind]
   | false =>
     cases c : g.kind == "const" with
     | true => simp only [eq_of_beq c]; rfl
@@ -268,7 +268,7 @@ private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : Encod
     simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, Ty.fnArgs]
   | ok t =>
     have read : elabTy sc none x.site x.ty = .ok t := by
-      have eq := type_site lr sc none default x.site x.ty
+      have eq := type_site sc none default x.site x.ty
       rw [e] at eq
       cases h : elabTy sc none x.site x.ty <;> rw [h] at eq <;> cases eq
       rfl

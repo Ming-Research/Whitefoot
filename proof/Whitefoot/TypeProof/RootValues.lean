@@ -253,7 +253,7 @@ private theorem paramOfReferent {P : Ty → Prop}
   have ordinary (owned : (x.kind == "&") = false) (b : Bool) (u : Ty)
       (eq : elabTy! sc none x.ty = .run b u) : False := by
     apply position owned b u
-    have same := PartTypes.type_site lookupByRoleOnly sc none default s x.ty
+    have same := PartTypes.type_site sc none default s x.ty
     unfold elabTy! at eq
     cases get : elabTy sc none default x.ty <;> rw [get] at eq <;> cases eq
     rw [get] at same
