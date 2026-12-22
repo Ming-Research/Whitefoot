@@ -58,18 +58,13 @@ def clients(cpus, test, depth, count, connections=3):
         running[child.pid] = cpu
     done = {}
     while running:
-        pid, status, usage = os.wait4(-1 if False else next(iter(running)), os.WNOHANG)
-        if pid == 0:
-            time.sleep(0.002)
-            # poll the others as well
-            for other in list(running)[1:]:
-                pid, status, usage = os.wait4(other, os.WNOHANG)
-                if pid:
-                    break
-        if pid:
-            if status:
-                raise SystemExit("probe: a redis-benchmark client failed")
-            done[running.pop(pid)] = (time.monotonic() - began, usage.ru_utime + usage.ru_stime)
+        for pid in list(running):
+            ended, status, usage = os.wait4(pid, os.WNOHANG)
+            if ended:
+                if status:
+                    raise SystemExit("probe: a redis-benchmark client failed")
+                done[running.pop(pid)] = (time.monotonic() - began, usage.ru_utime + usage.ru_stime)
+        time.sleep(0.002)
     return time.monotonic() - began, [done[cpu] for cpu in cpus]
 
 
@@ -94,10 +89,9 @@ def timed(server, server_cpus, client_cpus, test, depth, requests):
 
 def show(label, rows):
     out(f"{label}: krps " + " ".join(f"{r['krps']:.0f}" for r in rows))
-    out(f"{label}: srv_util " + " ".join(f"{r['srv']*100:.0f}" for r in rows))
-    out(f"{label}: srv_us " + " ".join(f"{r['srvus']:.3f}" for r in rows))
-    out(f"{label}: cli_util_max " + " ".join(f"{max(r['cli'])*100:.0f}" for r in rows))
-    out(f"{label}: cli_end_spread_ms " + " ".join(f"{(max(r['cliwall'])-min(r['cliwall']))*1000:.0f}" for r in rows))
+    out(f"{label}: srv_util%/us " + " ".join(f"{r['srv']*100:.0f}/{r['srvus']:.3f}" for r in rows))
+    out(f"{label}: cli_util_max%/end_spread_ms " + " ".join(
+        f"{max(r['cli'])*100:.0f}/{(max(r['cliwall'])-min(r['cliwall']))*1000:.0f}" for r in rows))
 
 
 def group(label, server_cpus, client_cpus, test, depth, requests, runs, prefix=(), one_server=False):
