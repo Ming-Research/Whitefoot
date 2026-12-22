@@ -29,7 +29,7 @@ use crate::ir::{
     IrRootKey, IrStep, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::{CheckedMeasure, CheckedType, IntegerType};
+use crate::semantic::model::{CheckedConst, CheckedMeasure, CheckedType, CheckedValue, IntegerType, MeasureCell};
 use crate::semantic::places::WindowPart;
 
 /// One step of a path before its subscripts are values of the state.
@@ -178,6 +178,12 @@ impl State<'_> {
                     None => Ok(self.values.intern(Node::Opaque(value))),
                 }
             }
+            // [MSR-6] every read of a const generic is the one symbolic
+            // constant it is at the symbolic instance.
+            IrAnalysisInstruction::Literal {
+                value: CheckedValue::ConstGeneric { declaration, ty },
+                ..
+            } => self.const_generic(*declaration, *ty),
             IrAnalysisInstruction::Literal { .. } | IrAnalysisInstruction::Borrow { .. } => {
                 Ok(self.values.intern(Node::Opaque(value)))
             }
@@ -312,7 +318,7 @@ impl State<'_> {
     pub(crate) fn leaf(&mut self, content: IrValueId, path: Path) -> Result<ValueId, StateFailure> {
         if let Some((step @ Step::Measure(_), prefix)) = path.split_last() {
             let measured = self.place_named(content, prefix)?;
-            if let Some(constant) = self.fixed_constant(measured, step) {
+            if let Some(constant) = self.fixed_constant(measured, step)? {
                 return Ok(constant);
             }
         }
@@ -1272,7 +1278,7 @@ impl State<'_> {
     ) -> Result<ValueId, StateFailure> {
         if let (Some(start), Some((step @ Step::Measure(_), prefix))) = (self.values.named(value), path.split_last()) {
             let measured = self.types.walk(start, prefix, |key| self.values.ty(key))?;
-            if let Some(constant) = self.fixed_constant(Some(measured), step) {
+            if let Some(constant) = self.fixed_constant(Some(measured), step)? {
                 return Ok(constant);
             }
         }
@@ -1290,12 +1296,11 @@ impl State<'_> {
 
     /// The constant the measure `step` is where the type of what it measures,
     /// `measured`, fixes it [MSR-1, TYPE-12], below a root or a value alike.
-    fn fixed_constant(&mut self, measured: Option<Named>, step: &Step) -> Option<ValueId> {
+    fn fixed_constant(&mut self, measured: Option<Named>, step: &Step) -> Result<Option<ValueId>, StateFailure> {
         let (Some(Named::Value(ty)), Step::Measure(measure)) = (measured, step) else {
-            return None;
+            return Ok(None);
         };
-        let fixed = fixed_measure(ty, *measure)?;
-        Some(self.values.intern(Node::Constant(i128::from(fixed))))
+        self.fixed_measure_value(ty, *measure)
     }
 
     /// How many times a part of a value, a reference's measure or the places
@@ -1372,6 +1377,8 @@ impl State<'_> {
             | Node::Operation { .. }
             | Node::Offset { .. }
             | Node::Constant(_)
+            | Node::ConstGeneric(_)
+            | Node::DerivedConst(_)
             | Node::Iteration(_)
             | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
             #[cfg(test)]
@@ -1429,6 +1436,18 @@ impl State<'_> {
         Ok(self.values.intern(Node::Select { join, arms }))
     }
 
+    /// The value a measure of a value of `ty` is, where the type's Measures
+    /// cell fixes it [MSR-1]: the type's const argument [STATE-2].
+    pub(crate) fn fixed_measure_value(
+        &mut self,
+        ty: CheckedType,
+        measure: CheckedMeasure,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        fixed_measure_const(ty, measure)
+            .map(|constant| self.const_argument(constant))
+            .transpose()
+    }
+
     /// The content `root` holds at `point`.
     pub(crate) fn content_at(&self, root: IrRootId, point: Point) -> Option<IrValueId> {
         self.graph
@@ -1438,22 +1457,26 @@ impl State<'_> {
 
 /// The constant a measure of a value of `ty` is, where the type's Measures
 /// cell fixes it [MSR-1, TYPE-12]: an exact constant, a fixed array's
-/// length or a fixed window's capacity.
-pub(crate) fn fixed_measure(ty: CheckedType, measure: CheckedMeasure) -> Option<u64> {
+/// length or a fixed window's capacity, a const generic included [MSR-6].
+pub(crate) fn fixed_measure_const(ty: CheckedType, measure: CheckedMeasure) -> Option<CheckedConst> {
     let measured = ty.measured()?;
     match (measure.cell(measured), ty, measure) {
-        (crate::semantic::model::MeasureCell::ExactConstant(constant), _, _) => Some(constant),
-        (crate::semantic::model::MeasureCell::ExactTypeConstant, CheckedType::Array { length, .. }, CheckedMeasure::Length) => {
-            length.value()
-        }
+        (MeasureCell::ExactConstant(constant), _, _) => Some(CheckedConst::Value(constant)),
+        (MeasureCell::ExactTypeConstant, CheckedType::Array { length, .. }, CheckedMeasure::Length) => Some(length),
         (
-            crate::semantic::model::MeasureCell::ExactTypeConstant,
+            MeasureCell::ExactTypeConstant,
             CheckedType::Window {
                 capacity: Some(capacity),
                 ..
             },
             CheckedMeasure::Capacity,
-        ) => capacity.value(),
+        ) => Some(capacity),
         _ => None,
     }
+}
+
+/// The integer a measure of a value of `ty` is, where its cell fixes it as
+/// a written constant [MSR-1].
+pub(crate) fn fixed_measure(ty: CheckedType, measure: CheckedMeasure) -> Option<u64> {
+    fixed_measure_const(ty, measure).and_then(CheckedConst::value)
 }

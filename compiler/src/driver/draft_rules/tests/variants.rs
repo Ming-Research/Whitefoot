@@ -659,10 +659,10 @@ fn a_postcondition_no_exit_selects_is_cited_at_its_route() {
 }
 
 /// [REL-5] condition 7 is judged of a function with a local invariant, a
-/// parameter's type invariant or a range clause too, though the new checker's
-/// other answers do not decide it: the active checker accepts each, and the
-/// draft's rules reject it. With an exit that returns a `Full`, each keeps
-/// the active verdict.
+/// parameter's type invariant or a range clause too: the active checker
+/// accepts each, and the draft's rules reject it. With an exit that returns a
+/// `Full`, the new checker decides the first, and the other two keep the
+/// active verdict.
 #[test]
 fn an_invariant_or_a_range_clause_does_not_keep_an_unselected_postcondition() {
     let index = "struct Index {
@@ -693,11 +693,13 @@ fn an_invariant_or_a_range_clause_does_not_keep_an_unselected_postcondition() {
         let source = format!("{}{MAIN}", items("  return seven(n: 7_u64);\n"));
         let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));
         let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
-        let kept = matches!(
-            probe.as_slice(),
-            [(_, Decision::Kept { why: Kept::NotJudged(_) | Kept::TypeInvariant(_) | Kept::Range, .. })]
-        );
-        if verdict.is_err() || !kept {
+        let expected = match probe.as_slice() {
+            [(_, Decision::Decided { accepted: true })] => name == "a-local-invariant",
+            [(_, Decision::Kept { why: Kept::TypeInvariant(_), .. })] => name == "a-type-invariant",
+            [(_, Decision::Kept { why: Kept::Range, .. })] => name == "a-range-clause",
+            _ => false,
+        };
+        if verdict.is_err() || !expected {
             wrong.push(format!("{name}, with an exit that selects it: {verdict:?}; probe: {probe:?}"));
         }
     }

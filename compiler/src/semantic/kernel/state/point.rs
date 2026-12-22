@@ -117,8 +117,9 @@ impl State<'_> {
     }
 
     /// The value a relation's read [REL-1] names at `point`: a parameter's or
-    /// a local binding's path, at entry or at the point, or the application
-    /// of a row to the values of its operands. Every other root names no
+    /// a local binding's path, at entry or at the point, a const generic's
+    /// symbolic constant, or the application of a row to the values of its
+    /// operands. Every other root names no
     /// storage of the state, and a pages or whole-selection step names no
     /// value here. A read keys a `Box`'s `inner` as field 0; the read's steps
     /// are walked down what the root names, and field 0 of a `Box` selects
@@ -166,6 +167,9 @@ impl State<'_> {
                 };
                 return self.read_from(ReadBase::Value(applied), &read.steps, subscripts);
             }
+            // [MSR-6] a const generic is one symbolic constant wherever it is
+            // read, in a certificate's step and a subscript as in a relation.
+            Root::ConstGeneric(declaration, ty) => return self.const_generic(*declaration, *ty).map(Some),
             _ => (None, false),
         };
         let Some(binding) = binding else {

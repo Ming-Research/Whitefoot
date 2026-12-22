@@ -480,6 +480,61 @@ fn a_loop_header_renews_only_written_paths() {
     });
 }
 
+/// [EFF-5, STATE-5] a prelude storage row's writes are its declared row's:
+/// at the header of a loop that calls `place_back`, whose row writes the
+/// window's `next` and `len`, `cap` keeps its entry value and `len` does
+/// not; with `place_front`, whose row writes the window, neither does.
+#[test]
+fn a_storage_row_in_a_loop_renews_only_the_measures_its_row_writes() {
+    for (operation, keeps_capacity) in [("place_back", true), ("place_front", false)] {
+        let items = format!(
+            "fn fill(q: &Box<Ring<u8>>, limit: u64) -> result: u64 writes(q) {{\n  let entry_cap = q^.inner.cap;\n  let entry_len = q^.inner.len;\n  let i = 0_u64;\n  loop @fill {{\n    if i == limit {{\n      break @fill;\n    }}\n    if q^.inner.len < q^.inner.cap {{\n      {operation}(window: &q^.inner, value: 1_u8);\n    }}\n    set i = i +wrap 1_u64;\n  }}\n  let cap = q^.inner.cap;\n  let len = q^.inner.len;\n  return cap;\n}}\n"
+        );
+        with_state_of(&items, "fill", |kept, state| {
+            let entry_cap = bound(kept, state, 0);
+            let entry_len = bound(kept, state, 1);
+            let cap = bound(kept, state, 4);
+            let len = bound(kept, state, 5);
+            assert_eq!(cap == entry_cap, keeps_capacity, "cap with {operation}: {:?}", state.node(cap));
+            assert_ne!(len, entry_len, "len with {operation}: {:?}", state.node(len));
+            assert_eq!(state.validate(), Ok(()));
+        });
+    }
+}
+
+/// [EFF-5, STATE-5, PRE-1] the other prelude rows over one window: at the
+/// header of a loop that calls one, `cap` keeps its entry value where the
+/// row's record names parts and `len`, and is renewed where it names the
+/// window; `len` is renewed by each, and so is an element a row of `last` or
+/// `filled` may take away and a later append may replace.
+#[test]
+fn every_storage_row_in_a_loop_renews_what_its_record_writes() {
+    let rows = [
+        ("0_u64 < q^.inner.len", "let out = take_back(window: &q^.inner);", true),
+        ("0_u64 < q^.inner.len", "let out = remove_at(window: &q^.inner, index: 0_u64);", true),
+        ("q^.inner.len < q^.inner.cap", "insert_at(window: &q^.inner, index: 0_u64, value: 1_u8);", true),
+        ("0_u64 < q^.inner.len", "clear(window: &q^.inner);", true),
+        ("0_u64 < q^.inner.len", "let out = take_front(window: &q^.inner);", false),
+    ];
+    for (guard, call, keeps_capacity) in rows {
+        let items = format!(
+            "fn drive(q: &Box<Ring<u8>>, limit: u64) -> result: u64 writes(q) contract {{\n  requires q^.inner.len >= 1_u64;\n}} {{\n  let entry_cap = q^.inner.cap;\n  let entry_len = q^.inner.len;\n  let entry_first = q^.inner[0_u64];\n  let i = 0_u64;\n  loop @drive {{\n    if i == limit {{\n      break @drive;\n    }}\n    if {guard} {{\n      {call}\n    }}\n    set i = i +wrap 1_u64;\n  }}\n  let cap = q^.inner.cap;\n  let len = q^.inner.len;\n  if 0_u64 < len {{\n  }} else {{\n    return cap;\n  }}\n  let first = q^.inner[0_u64];\n  return cap;\n}}\n"
+        );
+        with_state_of(&items, "drive", |kept, state| {
+            let entry_cap = bound(kept, state, 0);
+            let entry_len = bound(kept, state, 1);
+            let entry_first = bound(kept, state, 2);
+            let cap = bound(kept, state, 5);
+            let len = bound(kept, state, 6);
+            let first = bound(kept, state, 8);
+            assert_eq!(cap == entry_cap, keeps_capacity, "cap with {call}: {:?}", state.node(cap));
+            assert_ne!(len, entry_len, "len with {call}: {:?}", state.node(len));
+            assert_ne!(first, entry_first, "the first element with {call}: {:?}", state.node(first));
+            assert_eq!(state.validate(), Ok(()));
+        });
+    }
+}
+
 /// [EFF-5, STATE-1] a recursive call writes only what its row names: the
 /// caller's own locals keep their values, and the written argument is
 /// renewed.

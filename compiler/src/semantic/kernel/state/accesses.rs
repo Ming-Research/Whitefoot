@@ -203,10 +203,9 @@ impl State<'_> {
     }
 
     /// A call's accesses: each entry of its callee's declared row with the
-    /// actual paths substituted [EFF-5]. A prelude storage row writes the
-    /// whole place each written argument names, which covers every entry
-    /// of its row. A call whose row the state does not hold accesses every
-    /// root its reference arguments may name.
+    /// actual paths substituted [EFF-5], a prelude storage row's included.
+    /// A call whose row the state does not hold accesses every root its
+    /// reference arguments may name.
     fn call_accesses(
         &mut self,
         call: &IrAnalysisCall,
@@ -217,7 +216,6 @@ impl State<'_> {
         let callee = callees
             .get(call.callee.0 as usize)
             .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
-        let storage = self.storage_row(call)?.is_some();
         let known = call.formal_effects.is_none() && call.arguments.len() == callee.parameter_declarations.len();
         for (position, argument) in call.arguments.iter().enumerate() {
             let Some(reference) = &argument.reference else {
@@ -248,14 +246,6 @@ impl State<'_> {
                 None => accesses.push(unknown(AccessKind::Read)),
             }
             if !reference.written {
-                continue;
-            }
-            if storage {
-                let Some(targets) = self.path_targets(argument.value, &mut NamedPlaces::new())? else {
-                    accesses.push(unknown(AccessKind::Write));
-                    continue;
-                };
-                self.target_accesses(AccessKind::Write, &targets, subscripts, at, accesses)?;
                 continue;
             }
             let entries = callee.parameter_writes.get(position).map_or(&[][..], Vec::as_slice);

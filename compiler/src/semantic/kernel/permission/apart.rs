@@ -191,7 +191,14 @@ fn attempt(
         refuted: false,
     };
     let mut derivation = One::over_iterations(Shortcuts::On, counted.clone());
-    let outcome = certificate::judge_owed(&mut state, &mut derivation, counted.entry, &mut owed, &steps)?;
+    let outcome = certificate::judge_owed(
+        &mut state,
+        &mut derivation,
+        counted.entry,
+        &mut owed,
+        &steps,
+        read.names.judged_at_template,
+    )?;
     let unformed = judged.unformed.first().map(|unsupported| format!("{unsupported:?}"));
     Ok(settled(outcome, unformed, (&certificate.node, owed.first, owed.refuted)))
 }

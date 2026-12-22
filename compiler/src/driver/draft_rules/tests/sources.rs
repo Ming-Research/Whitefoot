@@ -1,8 +1,10 @@
-//! [OP-17, REL-6] The draft front end can use the new checker's answers for
-//! operation domains, subscript bounds, range formations, written call
-//! requirements and postconditions. Functions with invariant records or
-//! range clauses keep the active verdict even when the walk answers them,
-//! unless no exit selects a postcondition [REL-5], which `variants` judges.
+//! [OP-17, REL-6, PRF-1] The draft front end can use the new checker's
+//! answers for operation domains, subscript bounds, range formations,
+//! written call requirements and postconditions, loop header and local
+//! invariants and local certificates. Functions with a type invariant's
+//! requirement, a carried record or a range clause keep the active verdict
+//! even when the walk answers them, unless no exit selects a postcondition
+//! [REL-5], which `variants` judges.
 
 use super::{MAIN, assert_accepted, cited_span, judge, rejected};
 use crate::RuleSet;
@@ -299,11 +301,11 @@ fn a_division_domain_not_derived_rejects_at_op_17_under_the_draft_rules() {
     }
 }
 
-/// The walk judges the local invariant [INV-1]. Its presence keeps the
-/// active verdict for the whole function, including the rejection of the
-/// call that uses the quotient under the later guard.
+/// [INV-1, REL-6] The walk judges the local invariant, and the new checker
+/// decides the function: the call that uses the quotient under the later
+/// guard, which the active checker rejects, is accepted.
 #[test]
-fn a_function_with_a_local_invariant_keeps_the_active_verdict_under_the_draft_rules() {
+fn a_function_with_a_local_invariant_is_decided_by_the_new_checker_under_the_draft_rules() {
     let source = "fn probe(dividend: i64, divisor: i64) -> result: unit pure contract {
   requires 1_i64 <= divisor;
 } {
@@ -318,22 +320,25 @@ fn a_function_with_a_local_invariant_keeps_the_active_verdict_under_the_draft_ru
     .to_owned()
         + AT_MOST
         + MAIN;
-    let (active, _) = rejected(&source, RuleSet::Active);
-    let ((draft, _), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
-    assert_eq!(draft.rule_id(), active.rule_id(), "{draft}");
-    assert_eq!(draft.kind_name(), active.kind_name(), "{draft}");
-    assert!(
-        matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::NotJudged(_), .. }]),
-        "{decisions:?}"
-    );
+    assert!(judge(&source, RuleSet::Active).is_err(), "the active checker rejects the call");
+    let (verdict, decisions) = decided(&source);
+    if let Err(failure) = verdict {
+        panic!("expected acceptance under the draft's rules, got {failure}");
+    }
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
 }
 
 /// [FN-9, REL-6] The new checker judges the postcondition on the returned
-/// call's value. The local invariant keeps the function's active verdict,
-/// including the rejection of a return with no admitted datum.
+/// call's value. A parameter's type invariant keeps the function's active
+/// verdict, including the rejection of a return with no admitted datum.
 #[test]
 fn a_returned_call_the_new_checker_does_not_judge_keeps_the_active_rejection() {
-    let source = "fn bounded(n: u64) -> r: u64 pure contract {
+    let source = "struct Small {
+  v: u64;
+  invariant capped(small): small.v <= 9_u64;
+}
+
+fn bounded(n: u64) -> r: u64 pure contract {
   ensures r <= 5_u64;
 } {
   if n <= 5_u64 {
@@ -342,11 +347,10 @@ fn a_returned_call_the_new_checker_does_not_judge_keeps_the_active_rejection() {
   return 5_u64;
 }
 
-fn forward(n: u64) -> r: u64 pure contract {
+fn forward(n: u64, small: Small) -> r: u64 pure contract {
   requires n <= 9_u64;
   ensures r <= 5_u64;
 } {
-  invariant small: n <= 9_u64;
   return bounded(n: n);
 }
 "
@@ -359,7 +363,167 @@ fn forward(n: u64) -> r: u64 pure contract {
     assert_eq!(draft.kind_name(), Some("InvalidPostconditionReturn"), "{draft}");
     assert_eq!(cited, active_cited, "{draft}");
     assert!(
-        matches!(of(&decisions, "forward")[..], [Decision::Kept { why: Kept::NotJudged(_), .. }]),
+        matches!(of(&decisions, "forward")[..], [Decision::Kept { why: Kept::TypeInvariant(_), .. }]),
+        "{decisions:?}"
+    );
+}
+
+/// A counted loop summing `step` per iteration under the header invariant
+/// `sum <= i`, `sum` starting at `start`, with `before` written first in the
+/// body; `values` is read only where `before` reads it.
+fn summed(start: &str, step: &str, before: &str) -> String {
+    let row = if before.is_empty() { "pure" } else { "reads(values)" };
+    format!(
+        "fn probe(values: &Array<u64, 4>, limit: u64) -> result: u64 {row} contract {{
+  requires limit <= 100_u64;
+}} {{
+  let sum = {start};
+  for (
+    i in 0_u64..limit,
+    invariant sum_bound: sum <= i
+  ) {{
+{before}    set sum = sum + {step};
+  }}
+  return sum;
+}}
+{MAIN}"
+    )
+}
+
+/// [REL-6, STATE-5] a loop header invariant not derived at one of its
+/// inputs rejects under REL-6 at the invariant, with the place, the
+/// instance and the disposition its payload states: at the next-header
+/// input where each iteration adds 2, and at the base input where the sum
+/// starts at 5.
+#[test]
+fn a_header_invariant_not_derived_at_an_input_rejects_at_rel_6_under_the_draft_rules() {
+    for (start, step) in [("0_u64", "2_u64"), ("5_u64", "1_u64")] {
+        let source = summed(start, step, "");
+        let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
+        assert!(cited.contains("sum <= i"), "starting at {start}: {cited:?} in {failure}");
+        let text = format!("{failure}\n");
+        for field in ["\n  place: LoopHeaderInvariant\n", "\n  disposition: "] {
+            assert!(text.contains(field), "{field:?} in {text}");
+        }
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+    }
+    assert_accepted(&summed("0_u64", "1_u64", ""), RuleSet::Draft);
+}
+
+/// [DIAG-4, STATE-5] the failure reported is the first the walk judges: a
+/// subscript in the body, judged after the base input and before the
+/// next-header input, comes before the header invariant that input breaks.
+#[test]
+fn a_body_subscript_is_reported_before_the_header_invariant_its_back_edge_breaks() {
+    let source = summed("0_u64", "2_u64", "    let read = values^[i];\n");
+    let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
+    assert!(cited.contains("[i]"), "{cited:?} in {failure}");
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+}
+
+/// [REL-6] a local invariant not derived rejects under REL-6 at the
+/// invariant, its place a local invariant.
+#[test]
+fn a_local_invariant_not_derived_rejects_at_rel_6_under_the_draft_rules() {
+    let source = format!(
+        "fn probe(a: u64) -> result: u64 pure contract {{
+  requires a <= 10_u64;
+}} {{
+  invariant small: a <= 5_u64;
+  return a;
+}}
+{MAIN}"
+    );
+    let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+    assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
+    assert!(cited.contains("a <= 5_u64"), "{cited:?} in {failure}");
+    let text = format!("{failure}\n");
+    for field in ["\n  place: LocalInvariant\n", "\n  disposition: Unproved\n"] {
+        assert!(text.contains(field), "{field:?} in {text}");
+    }
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+}
+
+/// [PRF-1, DER-3] a certificate whose target the basis already derives is
+/// redundant: the new checker rejects it under PRF-1 with the condition its
+/// payload states, the disposition redundant [DIAG-1] and one repair.
+#[test]
+fn a_redundant_certificate_rejects_at_prf_1_under_the_draft_rules() {
+    let source = include_str!(
+        "../../../../../tests/conformance/next/cases/prf1-neg-certificate-redundant-after-header-bound.wf"
+    );
+    let ((failure, _), decisions) = decisions(|| rejected(source, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
+    assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
+    let text = format!("{failure}");
+    for field in ["[PRF-1]", "condition: ", "\n  disposition: Redundant\n"] {
+        assert!(text.contains(field), "{field:?} in {text}");
+    }
+    assert!(!text.contains("repair: "), "the repair is the mechanical fix alone: {text}");
+    assert_eq!(of(&decisions, "scaled_bound"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+}
+
+/// [PRF-1, DIAG-1] a certificate's step the state refutes rejects at the
+/// step, its disposition refuted.
+#[test]
+fn a_refuted_certificate_step_rejects_as_refuted_under_the_draft_rules() {
+    let source = format!(
+        "fn probe(a: u64, b: u64) -> result: u64 pure contract {{
+  requires a <= 5_u64;
+  requires b <= 5_u64;
+}} {{
+  invariant small: b <= 4_u64 {{
+    use (a >= 6_u64);
+  }}
+  return a;
+}}
+{MAIN}"
+    );
+    let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
+    assert!(cited.contains("a >= 6_u64"), "{cited:?} in {failure}");
+    let text = format!("{failure}\n");
+    assert!(text.contains("\n  disposition: Refuted\n"), "{text}");
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+}
+
+/// A function with a local invariant still keeps the active verdict where
+/// it also has a range clause or a parameter's type invariant.
+#[test]
+fn a_local_invariant_beside_a_range_clause_or_a_type_invariant_keeps_the_active_verdict() {
+    let ranged = format!(
+        "fn probe(a: &Array<u64, 8>, i: u64) -> r: u64 reads(a) contract {{
+  requires i < 8_u64;
+  requires forall small(k in 0_u64..8_u64): a^[k] <= 10_u64;
+}} {{
+  let x = a^[i];
+  invariant bounded: x <= 10_u64;
+  return x;
+}}
+{MAIN}"
+    );
+    let typed = format!(
+        "struct Leaf {{
+  v: u64;
+  invariant small(leaf): leaf.v <= 9_u64;
+}}
+
+fn probe(leaf: Leaf) -> r: u64 pure {{
+  let x = leaf.v;
+  invariant bounded: x <= 9_u64;
+  return x;
+}}
+{MAIN}"
+    );
+    let (_, decisions) = decided(&ranged);
+    assert!(matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::Range, .. }]), "{decisions:?}");
+    let (_, decisions) = decided(&typed);
+    assert!(
+        matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::TypeInvariant(_), .. }]),
         "{decisions:?}"
     );
 }
@@ -485,4 +649,335 @@ fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
     assert_ne!(cited, "pick(values: values, at: at)", "{failure}");
     assert!(cited.starts_with("[at]"), "{failure}");
     assert_accepted(&program(bound, bound), RuleSet::Draft);
+}
+
+/// A generic function whose invariant scales `x <= y` by a factor equal to
+/// the const generic `n`, with `steps` after the invariant's relation.
+fn scaled_by_a_const_generic(steps: &str) -> String {
+    format!(
+        "fn scaled<const n: u64>(k: u64, x: u64, y: u64) -> r: unit pure contract {{
+  requires k <= 100_u64;
+  requires k == n;
+  requires x <= 100_u64;
+  requires y <= 100_u64;
+  requires x <= y;
+}} {{
+  let sx = k * x;
+  let sy = k * y;
+  invariant ordered: sx <= sy{steps}
+  return unit;
+}}
+
+fn top() -> r: unit pure {{
+  let got = scaled::<3>(k: 3_u64, x: 1_u64, y: 2_u64);
+  return got;
+}}
+{MAIN}"
+    )
+}
+
+/// [FN-2, PRF-1, DIAG-5] whether a written certificate is redundant is a
+/// judgment of the written body, as [OP-5]'s of a condition is, so it is
+/// made at the symbolic instance and not again at a concrete one. The step
+/// is needed there, where `n * x` is a product of two unknowns: without it
+/// the generic body rejects. At `n = 3` the basis decides the target, and a
+/// rejection there would have a repair, deleting the step, that the generic
+/// body does not admit, so the function could be written in no way.
+#[test]
+fn a_certificate_the_generic_body_needs_is_not_redundant_at_a_concrete_instance() {
+    let without = scaled_by_a_const_generic(";");
+    let ((failure, _), decisions) = decisions(|| rejected(&without, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("REL-6"), "without its step the symbolic instance rejects: {failure}");
+    assert_eq!(of(&decisions, "scaled::<n>"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+    let with = scaled_by_a_const_generic(" {\n    use k times (x <= y);\n  }");
+    assert_accepted(&with, RuleSet::Active);
+    assert_accepted(&with, RuleSet::Draft);
+}
+
+/// [DIAG-1, DIAG-5, REL-6] the payload spells a datum as the writer writes
+/// it, and only one with no source spelling in words; and a repair can be
+/// carried out as it directs. The parameters `a` and `b` have their names
+/// at a local invariant and at a loop's header, whether or not the body
+/// read them before.
+#[test]
+fn an_invariant_s_rejection_spells_the_parameters_it_names() {
+    let sources = [
+        "  invariant same: a == b;\n",
+        "  loop @once (\n    invariant same: a == b\n  ) {\n    break @once;\n  }\n",
+    ];
+    for body in sources {
+        let source = format!(
+            "fn probe(a: u64, b: u64) -> r: unit pure contract {{\n  requires a <= b;\n}} {{\n{body}  return unit;\n}}\n{MAIN}"
+        );
+        let (failure, _) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        let text = format!("{failure}\n");
+        assert!(
+            text.contains("\n  instance: a == b\n") || text.contains("\n  instance: b == a\n"),
+            "the instance names the two parameters: {text}"
+        );
+        assert!(!text.contains("held at entry"), "a named parameter is not described in words: {text}");
+    }
+}
+
+/// [DIAG-1, DIAG-5, REL-6] a value only the judged relation reads has its
+/// name in the payload: a parameter a postcondition names, and a binding an
+/// invariant names, which the repair's requirement does not name.
+#[test]
+fn a_value_only_the_judged_relation_reads_is_spelled_by_its_name() {
+    let postcondition = "fn probe(b: u64) -> r: u64 pure contract {\n  ensures r <= b;\n} {\n  return 5_u64;\n}\n";
+    let call = "fn five() -> r: u64 pure {\n  return 5_u64;\n}\n\nfn probe() -> r: unit pure {\n  let m = five();\n  invariant small: m <= 3_u64;\n  return unit;\n}\n";
+    let overwritten = "struct Cell {\n  x: u64;\n}\n\nfn probe(c: &Cell) -> r: unit writes(c) {\n  let m = c^.x;\n  set c^.x = 5_u64;\n  invariant small: m <= 3_u64;\n  return unit;\n}\n";
+    for (items, instance, requirement) in [
+        (postcondition, "5_u64 <= b", Some("5_u64 <= b")),
+        (call, "m <= 3_u64", None),
+        (overwritten, "m <= 3_u64", Some("c^.x <= 3_u64")),
+    ] {
+        let (failure, _) = rejected(&format!("{items}{MAIN}"), RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        let text = format!("{failure}\n");
+        assert!(text.contains(&format!("\n  instance: {instance}\n")), "{text}");
+        let offered = text.contains("to the function, so that each caller");
+        assert_eq!(offered, requirement.is_some(), "{text}");
+        if let Some(requirement) = requirement {
+            assert!(text.contains(&format!("add `requires {requirement};`")), "{text}");
+        }
+    }
+}
+
+/// [DIAG-5, REL-3] a requirement is spelled as the entry names its values: a
+/// subscript written with a local binding is required by the parameter the
+/// binding took its value from.
+#[test]
+fn a_repair_s_requirement_names_no_local_binding() {
+    let probe = |contract: &str| {
+        format!(
+            "fn probe(a: &Array<u8, 4>, x: u64) -> r: u8 reads(a){contract} {{\n  let t = x;\n  let read = a^[t];\n  return read;\n}}\n{MAIN}"
+        )
+    };
+    let (failure, _) = rejected(&probe(""), RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
+    let text = format!("{failure}\n");
+    assert!(text.contains("add `requires x < a^.len;`"), "{text}");
+    assert_accepted(&probe(" contract {\n  requires x < a^.len;\n}"), RuleSet::Draft);
+}
+
+/// [DIAG-1, DIAG-5] a place's text names what its subscripts name: after `t`
+/// is overwritten, `a^[t]` is no longer the element `v` was read from, and
+/// where the function is entered there is no `t` to subscript with.
+#[test]
+fn a_place_is_spelled_only_while_its_subscripts_hold() {
+    let overwritten = format!(
+        "fn probe(a: &Array<u64, 4>, x: u64) -> r: unit reads(a) contract {{\n  requires x < 4_u64;\n}} {{\n  let t = x;\n  let v = a^[t];\n  set t = 0_u64;\n  invariant small: v <= 5_u64;\n  return unit;\n}}\n{MAIN}"
+    );
+    let (failure, _) = rejected(&overwritten, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+    let text = format!("{failure}\n");
+    assert!(text.contains("\n  instance: v <= 5_u64\n") && !text.contains("a^[t]"), "{text}");
+}
+
+/// [DIAG-5, REL-3] the length of an element subscripted by a local binding
+/// is named by it where the bound is judged, and not in a requirement.
+#[test]
+fn a_repair_s_requirement_subscripts_by_no_local_binding() {
+    let nested = format!(
+        "fn probe(a: &Array<Array<u8, 4>, 4>, x: u64, i: u64) -> r: u8 reads(a) contract {{\n  requires x < 4_u64;\n}} {{\n  let t = x;\n  let read = a^[t][i];\n  return read;\n}}\n{MAIN}"
+    );
+    let (failure, _) = rejected(&nested, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
+    let text = format!("{failure}\n");
+    assert!(text.contains("\n  obligation: i < a^[t].len\n"), "{text}");
+    assert!(!text.contains("requires i < a^[t]"), "{text}");
+}
+
+/// [FN-2, PRF-1] whether two steps state one comparison is a judgment of the
+/// written body too. The last two steps differ where `n` is unknown and
+/// are one at `n = 3`, whose verdict is no ground to change the generic body.
+/// [MSR-6] `n` is a value in a step at the symbolic instance, so the new
+/// checker decides that instance too.
+#[test]
+fn steps_a_concrete_argument_makes_one_are_not_repeated_there() {
+    let source = format!(
+        "fn scaled<const n: u64>(k: u64, x: u64, y: u64) -> r: unit pure contract {{
+  requires n <= 100_u64;
+  requires k <= 100_u64;
+  requires x <= 100_u64;
+  requires y <= 100_u64;
+  requires x <= y;
+}} {{
+  let kx = k * x;
+  let ky = k * y;
+  invariant ordered: kx + 2_u64 * x <= ky + 2_u64 * y + n + 3_u64 {{
+    use k times (x <= y);
+    use (x <= y + n);
+    use (x <= y + 3_u64);
+  }}
+  return unit;
+}}
+
+fn top() -> r: unit pure {{
+  let got = scaled::<3>(k: 3_u64, x: 1_u64, y: 2_u64);
+  return got;
+}}
+{MAIN}"
+    );
+    let ((), decisions) = decisions(|| assert_accepted(&source, RuleSet::Draft));
+    for function in ["scaled::<n>", "scaled::<3>"] {
+        assert_eq!(of(&decisions, function), [&Decision::Decided { accepted: true }], "{decisions:?}");
+    }
+}
+
+/// `source` rejects at PRF-1 with `said`, at the symbolic instance of its
+/// function `scaled` and not at the call that gives `n` a value.
+fn rejects_at_the_symbolic_instance(source: &str, said: &str) {
+    let ((failure, _), decisions) = decisions(|| rejected(source, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
+    let text = format!("{failure}\n");
+    assert!(text.contains(said) && !text.contains("requested_at"), "{text}");
+    assert_eq!(of(&decisions, "scaled::<n>"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+}
+
+/// [FN-2, PRF-1] a generic body is judged for redundancy at its symbolic
+/// instance: a certificate the basis decides for every argument rejects.
+#[test]
+fn a_certificate_redundant_for_every_argument_rejects_at_the_symbolic_instance() {
+    let source = format!(
+        "fn scaled<const n: u64>(x: u64, y: u64) -> r: unit pure contract {{
+  requires x <= n;
+  requires x <= y;
+}} {{
+  invariant again: x <= y {{
+    use (x <= y);
+  }}
+  return unit;
+}}
+
+fn top() -> r: unit pure {{
+  let got = scaled::<3>(x: 1_u64, y: 2_u64);
+  return got;
+}}
+{MAIN}"
+    );
+    rejects_at_the_symbolic_instance(&source, "\n  disposition: Redundant\n");
+}
+
+/// [FN-2, PRF-1] a generic body is judged for repeated steps at its symbolic
+/// instance: a step it needs and writes twice rejects.
+#[test]
+fn a_step_a_generic_body_writes_twice_rejects_at_the_symbolic_instance() {
+    let source = scaled_by_a_const_generic(" {\n    use k times (x <= y);\n    use k times (x <= y);\n  }");
+    rejects_at_the_symbolic_instance(&source, "the step states what the earlier step");
+}
+
+/// [DIAG-5, REL-3] a requirement reads the entry state, so a repair offers
+/// one only in the words of what the entry holds. After the two writes
+/// `c^.x` holds what `c^.y` held at entry: `requires c^.x <= 5_u64` would
+/// bound the overwritten value, and the relation would still reject, at a
+/// local invariant and at a postcondition alike.
+#[test]
+fn a_repair_adds_no_requirement_on_a_place_the_body_overwrote() {
+    let probe = |requirement: &str, postcondition: &str, invariant: &str| {
+        let contract = format!("{requirement}{postcondition}");
+        let contract = if contract.is_empty() { String::new() } else { format!(" contract {{\n{contract}}}") };
+        format!(
+            "struct Cell {{\n  x: u64;\n  y: u64;\n}}\n\nfn probe(c: &Cell) -> r: unit writes(c.x), writes(c.y){contract} {{\n  set c^.x = c^.y;\n  set c^.y = 0_u64;\n{invariant}  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let bound = "  requires c^.x <= 5_u64;\n";
+    let entry = "  requires c^.y <= 5_u64;\n";
+    for (postcondition, invariant) in [
+        ("", "  invariant small: c^.x <= 5_u64;\n"),
+        ("  ensures c^.x <= 5_u64;\n", ""),
+    ] {
+        assert_accepted(&probe(entry, postcondition, invariant), RuleSet::Draft);
+        for requirement in ["", bound] {
+            let source = probe(requirement, postcondition, invariant);
+            let (failure, _) = rejected(&source, RuleSet::Draft);
+            assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+            let text = format!("{failure}\n");
+            assert!(
+                !text.contains("requires c^.x <= 5_u64"),
+                "the repair requires a bound on the value the body overwrote: {text}"
+            );
+        }
+    }
+}
+
+/// [DIAG-5, REL-3] a repair's requirement, carried out as written, is
+/// accepted: where the goal's value is computed through two local bindings,
+/// and where it is computed from a place the body overwrites later. A
+/// repair that offers no requirement is right too.
+#[test]
+fn a_requirement_a_repair_offers_for_a_computed_value_is_accepted() {
+    let chain = |added: &str| {
+        format!(
+            "fn probe(a: &Array<u8, 4>, x: u64) -> r: u8 reads(a) contract {{\n  requires x <= 9_u64;\n{added}}} {{\n  let t = x;\n  let s = t + 1_u64;\n  let read = a^[s];\n  return read;\n}}\n{MAIN}"
+        )
+    };
+    let overwritten = |added: &str| {
+        format!(
+            "struct Cell {{\n  x: u64;\n}}\n\nfn probe(c: &Cell) -> r: unit writes(c) contract {{\n  requires c^.x <= 9_u64;\n{added}}} {{\n  let m = c^.x + 1_u64;\n  set c^.x = 0_u64;\n  invariant small: m <= 3_u64;\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    for (rule, program) in [("OP-4", chain as fn(&str) -> String), ("REL-6", overwritten)] {
+        let source = program("");
+        let (failure, _) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some(rule), "{failure}");
+        let text = format!("{failure}\n");
+        let Some((_, rest)) = text.split_once("add `requires ") else {
+            continue;
+        };
+        let (requirement, _) = rest.split_once(";`").expect("the requirement ends in a semicolon");
+        let repaired = program(&format!("  requires {requirement};\n"));
+        if let Err(again) = judge(&repaired, RuleSet::Draft) {
+            panic!("`requires {requirement};` does not repair {text}: {again}");
+        }
+    }
+}
+
+/// [PRF-1, REL-6] a target its derived steps do not reach is no failure of
+/// the certificate: the invariant rejects at the place that owes it.
+#[test]
+fn a_target_its_certificate_does_not_reach_rejects_at_rel_6_under_the_draft_rules() {
+    let source = format!(
+        "fn probe(n: u64, x: u64, y: u64) -> r: unit pure contract {{
+  requires n <= 100_u64;
+  requires x <= 100_u64;
+  requires y <= 100_u64;
+  requires x <= y;
+}} {{
+  let sx = n * x;
+  let sy = n * y;
+  invariant ordered: sx + 1_u64 <= sy {{
+    use n times (x <= y);
+  }}
+  return unit;
+}}
+{MAIN}"
+    );
+    let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+    assert!(cited.contains("invariant ordered"), "{cited:?} in {failure}");
+    assert!(format!("{failure}\n").contains("\n  place: LocalInvariant\n"), "{failure}");
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+}
+
+/// [DIAG-4] a rejected certificate takes its place in the walk's order among
+/// the other failures: before a subscript after it, and after one before it.
+#[test]
+fn a_rejected_certificate_is_ordered_among_the_other_failures() {
+    let redundant = "  invariant small: i <= 9_u64 {\n    use (i <= 9_u64);\n  }\n";
+    let subscript = "  let read = a^[i];\n";
+    for (body, rule) in [
+        (format!("{redundant}{subscript}"), "PRF-1"),
+        (format!("{subscript}{redundant}"), "OP-4"),
+    ] {
+        let source = format!(
+            "fn probe(a: &Array<u8, 4>, i: u64) -> r: u8 reads(a) contract {{\n  requires i <= 9_u64;\n}} {{\n{body}  return read;\n}}\n{MAIN}"
+        );
+        let ((failure, _), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+        assert_eq!(failure.rule_id(), Some(rule), "{failure}");
+        assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+    }
 }
