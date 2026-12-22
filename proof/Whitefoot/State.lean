@@ -584,8 +584,6 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
       | _, _ => [{ path, typed := false }]
     else [{ path, value := w, typed := w.all fun x => typedHeld σ (.owned x) ty }]
   | step :: rest, path, ty, w, projected =>
-    -- A sequence of elements starts with their number, so that a list of
-    -- several observations has one division into its paths.
     let absent : ObservedPart := { path, support := true }
     let under := fun (q : Path) (el : σ.Ty) =>
       observePath σ idx rest (path ++ q) el (w.bind fun x => x.at? q) false
@@ -646,8 +644,7 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         | _ => dependencies (.offsets sel)
       deps ++ (match positions with
       | none => [{ absent with typed := false }]
-      | some offsets =>
-        { absent with number := some (Int.ofNat offsets.length) } :: offsets.flatMap fun i => atIndex (Int.ofNat i))
+      | some offsets => absent :: offsets.flatMap fun i => atIndex (Int.ofNat i))
 
 /-- Resolve the logical slot before appending its physical suffix.
 A range's own length and offset bounds depend only on its capture. -/
@@ -998,12 +995,20 @@ def captureTyped (σ : StateSetting) (ty : σ.Ty) (mode : Option RangeMode)
       es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)
   | _ => false
 
+/-- The observations of a formal's referent, one list for each region. Each is
+compared with its own: lists joined end to end can agree where the offsets of
+two selections differ. -/
+def observedEach {σ : StateSetting} (st : State σ) (d : FormalReads)
+    (memo : List (String × Option Held)) (entry : Store) (ty : σ.Ty)
+    (w : Option Owned) (includeEntry : Bool := false) : List (List ObservedPart) :=
+  let eval := frozenIndex st entry memo d
+  (d.regions σ eval includeEntry).map fun path =>
+    observePath σ (fun x => eval (.name x)) path [] ty w d.mode.isSome
+
 def observed {σ : StateSetting} (st : State σ) (d : FormalReads)
     (memo : List (String × Option Held)) (entry : Store) (ty : σ.Ty)
     (w : Option Owned) (includeEntry : Bool := false) : List ObservedPart :=
-  let eval := frozenIndex st entry memo d
-  (d.regions σ eval includeEntry).flatMap fun path =>
-    observePath σ (fun x => eval (.name x)) path [] ty w d.mode.isSome
+  (observedEach st d memo entry ty w includeEntry).flatten
 
 def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
     (memo : List (String × Option Held)) (entry now : Store) (root ver : String) (p : Place) : Bool :=
@@ -1012,7 +1017,7 @@ def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
   | some h, some ty, some current =>
     let actual := captureContents now h
     let version := contentValue memo ver
-    let parts := observed st d memo entry ty actual
+    let parts := observedEach st d memo entry ty actual
     st.isVer e && st.isVer ver && σ.sameTy ty current &&
       sameHeld (some h) (contentIn memo (entryVerName d.parameter)) &&
       captureTyped σ ty d.mode entry p h &&
@@ -1020,7 +1025,7 @@ def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
       (match h with
        | .range _ es => version.any fun w => w.partCount == es.length
        | _ => true) &&
-      parts.all (·.typed) && decide (parts = observed st d memo entry ty version)
+      parts.all (·.all (·.typed)) && decide (parts = observedEach st d memo entry ty version)
   | _, _, _ => false
 
 /-- A synthetic formal root is never an ordinary source binding. -/

@@ -1,0 +1,52 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn walk(m: &ConcurrentHashMap<Box<u64>>, first: &KeySet, second: &KeySet) -> result: unit reads(first), reads(second), writes(m) {
+  let chosen = first;
+  let previous = &m^[first^];
+  for @each (i in 0_u64..2_u64) {
+    let fresh = &m^[chosen^];
+    if 1_u64 < previous^.len {
+      let made = box_new::<u64>(value: i);
+      set previous^[1_u64] = Some<Box<u64>>(value: move made);
+    }
+    set previous = fresh;
+    set chosen = second;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store = shared_map_new::<Box<u64>>(capacity: 2_u64);
+  let keys = key_set_new(capacity: 2_u64);
+  key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
+  key_set_insert(keys: &keys, key: &names[1_u64..2_u64]);
+  let other = key_set_new(capacity: 2_u64);
+  key_set_insert(keys: &other, key: &names[1_u64..2_u64]);
+  key_set_insert(keys: &other, key: &names[0_u64..1_u64]);
+  let kept = 20_u64;
+  let replaced = 20_u64;
+  atomic t = &store {
+    let made = box_new::<u64>(value: 7_u64);
+    set t^[&names[0_u64..1_u64]] = Some<Box<u64>>(value: move made);
+    walk(m: t, first: &keys, second: &other);
+    match t^[&names[0_u64..1_u64]] {
+      Some(value: content) => {
+        set kept = content^.inner;
+      }
+      None() => {
+      }
+    }
+    match t^[&names[1_u64..2_u64]] {
+      Some(value: content) => {
+        set replaced = content^.inner;
+      }
+      None() => {
+      }
+    }
+  }
+  if replaced != 1_u64 {
+    return std::process::exit_status(code: 30_u8);
+  }
+  let code = cvt.wrap::<u64, u8>(kept);
+  return std::process::exit_status(code: code);
+}

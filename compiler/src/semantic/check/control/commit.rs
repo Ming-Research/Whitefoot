@@ -528,8 +528,7 @@ impl<'unit> Checker<'_, 'unit> {
                 check_context,
                 token,
                 expected_type,
-                previous_kind,
-                &reference.paths,
+                &reference,
                 bindings,
             )? {
                 return Err(CheckStop::ReferenceSummaryChanged);

@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.CallFill
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Exits
@@ -1796,6 +1797,26 @@ theorem waitsHeldAt_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
   obtain ⟨fn, r, fa, ja, h1, h2, h3⟩ := hw
   exact ⟨fn, r, fa, ja, h1, h2, waitsHeld_release h hg hg' ha ha' h3⟩
 
+/-- A waiting frame keeps its pending results' positions and its holders
+clear of the places owed after a release of a root it holds no binding at
+and no saved result lies under. -/
+theorem pendingHeld_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
+    (h : Released d m.store m'.store) (hnr : NoRef d m.store)
+    {g above : Frame P} {rest : List (Frame P)} {holes : List Place}
+    (hg : ∀ n, Root.binding g.act n ≠ d) (hdest : ∀ q ∈ above.dests, q.root ≠ d)
+    (hp : (R.valuedAt m).PendingHeld m g rest holes above) :
+    (R.valuedAt m).PendingHeld m' g rest holes above := by
+  obtain ⟨⟨fn, j, b, a, h1, h2, h3, held⟩, dests⟩ := hp
+  refine ⟨⟨fn, j, b, a, h1, h2, h3, fun z hz hv x hx => held z hz hv x ?_⟩, fun q hq => ?_⟩
+  · rw [← h.root _ (hg z.name)]
+    exact hx
+  · obtain ⟨fa, ja, b', t, p1, p2, p3, pos⟩ := dests q hq
+    refine ⟨fa, ja, b', t, p1, p2, p3, ?_⟩
+    have hrt : (R.valuedAt m).rootTy (g :: rest) m'.store = (R.valuedAt m).rootTy (g :: rest) m.store :=
+      stackRootTy_release h hnr _ _ _
+    rw [hrt, (CallFill.position_root (h.root _ (hdest q hq))).2]
+    exact pos
+
 /-- The frames that wait still agree after a release of a root they do not
 read: the places the frames above them may write are not under it, and no
 waiting activation has a binding at it. -/
@@ -1815,14 +1836,14 @@ theorem suspendedAgree_release {R : Realized C P Ty} {m m' : Machine P} {d : Roo
   | cons g rest ih =>
     intro holes above hmem hoff hholes hab hs
     simp only [Realized.SuspendedAgree] at hs ⊢
-    obtain ⟨hf, hw, hrest⟩ := hs
+    obtain ⟨hf, hw, hp, hrest⟩ := hs
     have hg : g ∈ frames := hmem g List.mem_cons_self
     have hholes' : ∀ q ∈ holes ++ above.dests, q.root ≠ d := by
       intro q hq
       rcases List.mem_append.mp hq with hq | hq
       · exact hholes q hq
       · exact hdest above hab q hq
-    refine ⟨?_, ?_, ?_⟩
+    refine ⟨?_, ?_, pendingHeld_release h hnr (hoff g List.mem_cons_self) (hdest above hab) hp, ?_⟩
     · exact frameAgreesAt_release h hnr hev (hun g hg) hholes' (fun q hq => by simp at hq)
         (fun n hn _ => absurd hn (hoff g List.mem_cons_self n)) hf
     · exact waitsHeldAt_release (R := R.valuedAt m) h (hun g hg).1 (hun g hg).2.1 (hun above hab).1
@@ -2135,11 +2156,14 @@ theorem suspendedAgree_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.s
   | cons g rest ih =>
     intro holes above hsa
     simp only [Realized.SuspendedAgree] at hsa ⊢
-    obtain ⟨hf, hw, hrest⟩ := hsa
-    refine ⟨frameAgreesAt_inert hs hev (fun q hq => hq) hf, ?_, ih (holes ++ above.dests) g hrest⟩
-    unfold Realized.WaitsHeldAt at hw ⊢
-    rw [hs]
-    exact hw
+    obtain ⟨hf, hw, hp, hrest⟩ := hsa
+    refine ⟨frameAgreesAt_inert hs hev (fun q hq => hq) hf, ?_, ?_, ih (holes ++ above.dests) g hrest⟩
+    · unfold Realized.WaitsHeldAt at hw ⊢
+      rw [hs]
+      exact hw
+    · unfold Realized.PendingHeld at hp ⊢
+      rw [hs]
+      exact hp
 
 theorem stackAgrees_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)

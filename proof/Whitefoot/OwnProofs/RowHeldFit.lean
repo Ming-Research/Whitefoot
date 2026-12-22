@@ -372,7 +372,7 @@ theorem route_split {s : Store} :
       cases el : tc.elem t with
       | some e => simp [typeAtPath, el] at hty
       | none =>
-        simp only [typeAtPath, el] at hty
+        simp only [typeAtPath, np', Bool.false_eq_true, ↓reduceIte, el] at hty
         exact route_field hg np' el hty
   | i :: j :: rest, r, c, t, a, b, v, hg, hty, hr => by
     rw [List.cons_append, RowEdit.route] at hr
@@ -386,7 +386,7 @@ theorem route_split {s : Store} :
         by_cases hi : i = Layout.slots
         · subst hi
           simp only [beq_self_eq_true, ite_true] at hr
-          simp only [typeAtPath, el, beq_self_eq_true, ite_true] at hty
+          simp only [typeAtPath, np', Bool.false_eq_true, ↓reduceIte, el, beq_self_eq_true, ite_true] at hty
           rw [RowEdit.route]
           simp only [np', Bool.false_eq_true, ↓reduceIte, el, beq_self_eq_true]
           cases rest with
@@ -410,7 +410,7 @@ theorem route_split {s : Store} :
         · rename_i v' hv
           rw [hg] at hv
           cases hv
-          simp only [typeAtPath, el] at hty
+          simp only [typeAtPath, np', Bool.false_eq_true, ↓reduceIte, el] at hty
           cases hp : partTy tc t v i with
           | none => simp [hp] at hr
           | some ft =>
@@ -1376,7 +1376,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).1
     have lroot := local_root outside resolved hs.selection hq hroot
     have live := validRootsLive C P Ty d.R d.fn d.j d.b d.output d.reached.1.1 d.reached.1.2.1 d.body
-      (.inr d.out) h hm hv w.loc hloc x lroot hown
+      (.inr (.inl d.out)) h hm hv w.loc hloc x lroot hown
     have lf := rowLiveFit C P Ty d
     unfold liveFit at lf
     have bf := List.all_eq_true.mp lf x live
