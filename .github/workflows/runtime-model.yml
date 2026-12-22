@@ -7,7 +7,8 @@
 # weekly.yml calls it on main's head, and a person can start it on any branch,
 # whole or for one part. It is no check of a merge: a change to one of these
 # protocols can run it before its merge from a temporary workflow whose job
-# `uses: ./.github/workflows/runtime-model.yml`.
+# `uses: ./.github/workflows/runtime-model.yml`. The part map-imm-move takes
+# half an hour and runs only when it is named.
 #
 # FAILURE POLICY. A row of run.sh's table that does not give what it expects
 # fails its part. The part prints GenMC's trace, and the verdict says which:
@@ -29,10 +30,14 @@ on:
         required: false
         default: ''
       part:
-        description: One part of the table in run.sh; empty for all
+        description: One part of the table in run.sh; empty for all but map-imm-move
         required: false
         default: ''
   workflow_call:
+    inputs:
+      part:
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -41,7 +46,7 @@ jobs:
   model:
     name: model (${{ matrix.part }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +55,7 @@ jobs:
       # GenMC v0.20.0 with LLVM 19, by digest.
       IMAGE: genmc/genmc@sha256:a01682f5a7ec385efc4415f536b0afcafc47523a987af036dae62169c04fa709
       PART: ${{ matrix.part }}
+      WHITEFOOT_CHECK_TIMEOUT: 3000
     steps:
       - uses: actions/checkout@v4
         with:

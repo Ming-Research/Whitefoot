@@ -443,6 +443,7 @@ model-self-test                 1800       1800       1800       1800        180
 model-faults                    1800       1800       1800       1800        1800        -      -
 model-map-rc11                  1800       1800       1800       1800        1800        -      -
 model-map-imm                   1800       1800       1800       1800        1800        -      -
+model-map-imm-move              3000       3000       3000       3000        3000        -      -
 model-shared-short              1800       1800       1800       1800        1800        -      -
 model-shared-guard              1800       1800       1800       1800        1800        -      -
 model-shared-guards             1800       1800       1800       1800        1800        -      -

@@ -1,0 +1,135 @@
+# Model checking the runtime's protocols
+
+**Question.** The concurrent map's claims and the shared objects' hand-off
+rested on arguments in comments, stress tests and tests with broken builds.
+The map's first claim protocol let one key take two cells, and a review found
+it, not a test ([the map's design](../concurrent-map/DESIGN.md), "Reuse and a
+key's second cell"). Do these protocols keep their safety properties in every
+execution the C11 memory model allows of small clients, and can a checker find
+that first fault again?
+
+**Answer.** In every client that finished, no execution breaks a property, so
+no fault of the runtime was found. The first claim protocol, put back, fails
+within a second or two the assertion that key K has exactly one cell, and
+every other planted fault is reported. This holds for the clients listed below, of two or three
+threads with one or two statements each. It is no proof for any number of
+threads.
+
+The clients, the case table and the planted faults are in
+[`compiler/src/backend/model/`](../../../compiler/src/backend/model/run.sh);
+[`runtime-model.yml`](../../../.github/workflows/runtime-model.yml) runs them
+in `weekly.yml` and on request. Its header says what a failure means.
+
+## The tool
+
+[GenMC](https://github.com/MPI-SWS/genmc) v0.20.0 with LLVM 19, as the image
+`genmc/genmc@sha256:a01682f5a7ec385efc4415f536b0afcafc47523a987af036dae62169c04fa709`.
+It visits every execution of a C program under a memory model, one for each
+class of equivalent interleavings, and reports races, failed assertions and
+uses of freed memory. With `--check-liveness` it also reports a wait that
+nothing ends.
+
+It reads `concurrent_map.c` and `completion/bridge.c` themselves. A separate
+model, in TLA+ for example, could cover more threads and longer runs. It was
+not chosen because it can differ from the code, does not show an error in a
+C11 memory order, and must follow each change of the code.
+
+## What each client checks
+
+Every map client ends by counting the cells that hold each key and reading its
+value. A plain word that every statement on K sets and clears makes two writers
+at once a race.
+
+| `map.c` case | Threads | Beyond one writer at a time and no use of freed memory |
+|---|---|---|
+| 1 | insert K; remove G, then insert K | K has one cell and both updates |
+| 2 | insert K; insert K; remove G | the same |
+| 3 | insert K; insert or remove K in turn | K has at most one cell |
+| 4 | insert K; hold the whole map | the hold sees no statement under way |
+| 5 | remove K; read K | the reader races with no write of the slot |
+| 6 | insert K; insert K, at the table's threshold | the move loses no update |
+| 7 | hold K and G; hold G and K | both keys have both updates |
+| 8 | hold K and G; insert K | the same |
+| 9 | insert K; insert H, at the threshold | the move loses neither key |
+| 10 | insert K; a payload-only write of K, absent at first | that write claims no cell |
+| 11 | remove K; a payload-only write of K, present | K has no cell at the end |
+
+K and G start at one cell. `HASTY` uses up a statement's patience at its first
+wait, so that it holds the whole table. `WF_CMAP_TAG_MASK=1` leaves two
+hashes for all keys. `STABLE=1` asks that an absent key stay absent until the
+payload-only statement ends.
+
+Every shared-object client ends with the number of updates made, no waiter, no
+claim, no watch and no holder left; two holders at once race on the count.
+
+| `shared.c` case | Threads |
+|---|---|
+| 1, 5 | two, three statements that park |
+| 2, 6 | one, two that park, and one that takes (it cannot park, so it queues a claim) |
+| 3 | two that take |
+| 7 | one that parks, two that take |
+| 4, 8 | a guarded statement, and one, two that park |
+| 9 | two guarded, one that parks |
+| 10 | a guarded statement, one that takes |
+| 11 | a guarded statement, one that parks, one that takes |
+| 12 | a guarded statement, a thread that takes twice |
+| 13 | two guarded statements that write nothing, one that parks |
+
+`DUE=2` starts each statement with the vain wakes after which an unlock hands
+it the object; at `DUE=0` an unlock wakes it to try again. `AGED` makes each
+watch older than the threshold, so that its notification reserves the object.
+
+## Results
+
+RESULTS
+
+## How the checked build differs from the production build
+
+| Difference | Reason |
+|---|---|
+| A table of 4 cells, 2 or 3 users, small chunks of nodes | A full scan or a move is then a few steps |
+| `WF_SHARED_SPINS` is 0 | A miss parks at once; more looks only repeat the first |
+| `WF_CONTEXT_RECORD_BUCKETS` is 1 | GenMC sets static storage up again for each execution |
+| A weak compare-and-swap is a strong one | A spurious failure only repeats its read |
+| A pause in the map, and in a spin lock, is an assumption that ends the execution | The execution in which the awaited write was seen covers it. So a wait nothing ends does not show in the map |
+| A spin lock's test-and-set is a compare-and-swap whose failure only reads | GenMC then sees its waiter as waiting and can report a wait without end |
+| The functions the shared objects' waits call are inlined | GenMC takes a loop for a wait only when it calls nothing. Without this, cases 6, 7, 11 and 12 with `DUE=2` did not finish |
+| Allocation, `memcpy`, `memset` and `memcmp` are the clients' own, by whole words | GenMC has no model of the host's |
+| The clock is fixed | A watch's age is a setting of the client |
+| Drivers and contexts are made by hand, one for each thread | The scheduler and the host are outside these protocols |
+
+The unit is first cut to what `main` reaches, because GenMC's passes do not
+finish on the whole of `bridge.c` in minutes.
+
+## What is not covered
+
+- **More threads or longer statements.** Nothing here extends to them.
+- **Whether a wait in the map ends.** A deadlock of the map only leaves
+  executions blocked. A trial with `--check-liveness` did not finish cases 1
+  and 3 in 20 minutes each.
+- **The move with two keys and patience used up** (`HASTY`, case 9) did not
+  finish in 90 minutes under either model. Each half is covered apart.
+- **Load buffering.** RC11 excludes executions in which a read sees a write
+  that depends on it in program order. The map's cases and the two-thread
+  shared cases also pass under IMM, a weaker model that allows some of them.
+  Two of the shared cases with three threads (6 and 7) did not finish under
+  IMM in 7 minutes in a trial made before the waits were inlined, and none is
+  in the table.
+- **Statements over several objects** (`wf__atomic_group_acquire`), and guards
+  that watch several units or a map. Each client has one object.
+- **Read holds of a shared object.** No compiled program takes one: lowering
+  asks only for write holds.
+- **The map's swaps, scans and the release of its reserve.**
+
+## The other two protocols
+
+- **The scheduler's deque: check it next, as work of its own.** `sched/core.c`
+  has a push, a pop and a steal over `top` and `bottom`, a few lines each,
+  whose correctness is a matter of memory order alone. The clients would be an
+  owner that pushes and pops beside one or two thieves, with each task taken
+  exactly once.
+- **Wake-ups: half is done.** The race between a context that parks and the
+  one that wakes it is in every shared-object client, and the planted lost
+  wake is found. An idle driver's or lane's sleep goes through the operating
+  system and needs stand-ins for its calls. Decide on it after the deque,
+  which will show what the lanes' side needs.

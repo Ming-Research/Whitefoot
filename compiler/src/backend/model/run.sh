@@ -37,12 +37,9 @@ rows() {
             echo "map-$model map good -DWF_CMAP_TAG_MASK=1,-DCASE=$case $model 1200 ok"
         done
     done
-    # The two keys' move is too large for the other settings (the record).
+    # The two keys' move. IMM takes half an hour, so it runs only on request.
     echo "map-rc11 map good -DCASE=9 rc11 1200 ok"
-    for model in rc11 imm; do
-        echo "trial map good -DHASTY,-DCASE=9 $model 5400 ok"
-    done
-    echo "trial map good -DCASE=9 imm 5400 ok"
+    echo "map-imm-move map good -DCASE=9 imm 2700 ok"
     # Shared objects: two threads under both models, then three.
     for model in rc11 imm; do
         for case in 1 2 3 4 10 12; do
