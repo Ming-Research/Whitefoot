@@ -371,9 +371,10 @@ impl State<'_> {
         let mut pages = false;
         for step in steps {
             // A page is selected in two steps, its window's pages and the
-            // page's offset.
+            // page's offset, and the length of the pages is their count.
             let of_pages = std::mem::replace(&mut pages, *step == ReadStep::Pages);
             let step = match step {
+                ReadStep::Measure(CheckedMeasure::Length) if of_pages => Step::Measure(CheckedMeasure::Pages),
                 ReadStep::Pages => continue,
                 ReadStep::Field(0) if at.ty().is_some_and(|ty| self.types.is_box(ty)) => Step::Deref,
                 ReadStep::Field(field) => Step::Field(*field),
@@ -399,6 +400,10 @@ impl State<'_> {
             };
             at = self.types.step(at, &step, |value| self.values.named(value))?;
             path.push(step);
+        }
+        // The pages together are no value.
+        if pages {
+            return Ok(None);
         }
         match base {
             ReadBase::Value(value) => Ok(Some(self.sub(value, path[below..].to_vec())?)),

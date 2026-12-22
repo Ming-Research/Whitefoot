@@ -42,7 +42,7 @@ that the function keeps the active verdict for another reason.
 | 1a swapped references | rejects | rejects, EFF-5 | the draft's own rule: REF-1 checks every member of the set |
 | 1b `x != 4` after a join | rejects | accepts; the control rejects | reached |
 | 2 loop reading through an alias | denies the alias form | new permission grants it and denies both controls | repair 1; it granted the controls before |
-| 3 nested subscript, readonly fields | rejects | new proves | the subscript of the requirement is unanswered (#1669) |
+| 3 nested subscript, readonly fields | rejects | accepts; the control rejects | reached since #1656, which answers a requirement's subscripts |
 | 3, 20, 26 writable fields | refuse the clause | refuse the clause | the front end's formation; the draft admits the read (REL-2) |
 | 4 element through a range | rejects | rejects | #1664, change 4 |
 | 5 function argument of a nominal | accepts equal, rejects different (TYPE-5) | same | reached; no unsound acceptance |
@@ -64,7 +64,7 @@ that the function keeps the active verdict for another reason.
 | 19 sibling field in one range | unsupported | not decided | #1664 |
 | 19 origin through a join | accepts | new proves | reached |
 | 19 subscript of a function parameter's row | accepts; the control rejects, FN-4 | same | repair 3; FN-4 before |
-| 20 sum of element fields, readonly | rejects | new proves | #1669 |
+| 20 sum of element fields, readonly | rejects | accepts; the controls reject | reached since #1656 |
 | 20 in `ensures` or a local invariant | refuse the clause | refuse the clause | the front end's formation |
 | 21 result in a field; a sum | rejects | accepts; the control rejects | reached |
 | 22 `values^[at].Held.value` in its arm | accepts; the controls reject, REF-1 | same | repair 5; REF-1 before |
@@ -72,7 +72,7 @@ that the function keeps the active verdict for another reason.
 | 23 broken element at an exit | accepts | keeps the active verdict | #1103; by reading, INV-2 with REL-3 rejects it |
 | 23 reference binder, then a subscript | rejects | accepts; the control rejects | repair 1; the new checker had no value for it before |
 | 23 field invariant for a range goal | rejects | not decided | #1664, #1103 |
-| 24 length of a nested segment | rejects | new proves; the control stays open | #1669 |
+| 24 length of a nested segment | rejects | accepts; the control rejects | reached since #1656 |
 | 25 other positions | accept direct and `let` forms, reject after a write | same | reached |
 | 26 readonly field | accepts | new proves | reached |
 | 27 prefix after `take_back` or `remove_at` | rejects | rejects, REF-2 | the draft's own rule: OP-10 |
@@ -189,8 +189,8 @@ reference after it, so no built program had the gap (the test
 
 ## Where each item's cases are
 
-"T3" and "T4" are ready lines in `../spec-redesign/T3-READY-LINES.jsonl` and
-`../spec-redesign/T4-READY-LINES.jsonl`, each of which names what it waits for.
+"T3" marks a ready line in `../spec-redesign/T3-READY-LINES.jsonl`, which names
+what it waits for.
 The other cases are in the conformance manifest or, where only the draft gives
 the verdict, in its ledger.
 
@@ -199,7 +199,7 @@ the verdict, in its ledger.
 | 1a | `eff5-pos-a-call-in-each-arm-names-its-own-places` | `eff5-neg-joined-references-may-name-one-place` |
 | 1b | `state4-pos-a-disequality-from-a-bound-on-each-side` | `state4-neg-a-disequality-one-side-does-not-give` |
 | 2 | `par2-pos-tag-of-its-own-element-through-a-reference` | `par2-neg-tag-of-a-fixed-element-through-a-reference` |
-| 3 | `op4-pos-a-field-of-an-element-as-a-subscript` (T3) | `op4-neg-a-nested-field-subscript-after-an-element-write` |
+| 3 | `op4-pos-a-field-of-an-element-as-a-subscript` | `op4-neg-a-nested-field-subscript-after-an-element-write` |
 | 4 | `op4-pos-an-element-length-through-a-range` (T3) | `op4-neg-an-element-length-through-a-range-after-its-write` |
 | 5 | `type5-pos-nominal-of-the-same-binding` | `type5-neg-nominal-of-another-binding` |
 | 6 | `fn8-pos-exact-sum-publishes-its-equality` | `fn8-neg-wrapping-sum-publishes-no-equality` |
@@ -211,16 +211,16 @@ the verdict, in its ledger.
 | 12 | `state3-pos-a-parameter-reference-read-before-it-is-rebound` | `eff5-neg-a-rebound-parameter-names-the-other-argument` |
 | 13 | `state3-pos-a-subscript-below-a-reference-payload`, `inv1-pos-a-header-invariant-over-a-reference-payload` (T3) | `rel6-neg-a-payload-in-a-box-with-no-fact`, `inv1-neg-a-header-invariant-over-an-unbounded-reference-payload` (T3) |
 | 14, 25 | `op4-pos-payload-written-as-a-subscript`, `op4-pos-measure-written-as-a-subscript`, `op4-pos-a-measure-subscript-repeated-under-its-guard` | `op4-neg-payload-subscript-after-its-write`, `op4-neg-measure-subscript-after-an-append`, `op4-neg-a-measure-subscript-after-its-window-changed` |
-| 15 | `rel4-pos-a-page-length-in-an-ensures` (T3) | `rel4-neg-a-page-length-in-an-ensures-unbounded` (T3) |
+| 15 | `rel4-pos-a-page-length-in-an-ensures` (T3) | `rel4-neg-a-page-length-in-an-ensures-unbounded` |
 | 16 | `par1-pos-one-reference-writes-two-fields` | `par1-neg-rebind-then-write-through-the-reference` |
 | 17 disjunction | `range2-neg-ordinary-disjunction`, rejected by the active rules; the line that accepts it under the draft is in `../spec-redesign/T2-TARGETS.md` and waits for #1664 | `rel6-neg-disjunction-not-derived` |
 | 17 product | `op2-pos-product-of-elements-each-stated-by-an-invariant` | `op2-neg-product-of-elements-known-from-a-range-fact` |
 | 18 | `state5-pos-a-rebound-cursor-keeps-other-range-facts` (T3) | `state5-neg-a-rebound-cursor-writes-the-elements-of-a-fact` (T3) |
 | 19 | `fn4-pos-row-subscript-by-ordinal`, `der1-pos-a-call-writes-a-sibling-field-in-one-range` (T3) | `fn4-neg-row-subscript-of-another-parameter`, `rel6-neg-a-call-writes-the-field-of-a-range-fact` (T3) |
-| 20 | `op17-pos-a-sum-of-element-fields`, `rel2-pos-an-element-field-in-an-ensures`, `rel2-pos-an-element-field-in-a-local-invariant` (all T3) | `op4-neg-a-sum-of-element-fields-after-the-index-changed` |
+| 20 | `op17-pos-a-sum-of-element-fields`, `rel2-pos-an-element-field-in-an-ensures` (T3), `rel2-pos-an-element-field-in-a-local-invariant` (T3) | `op4-neg-a-sum-of-element-fields-after-the-index-changed` |
 | 21 | `op4-pos-a-conversion-result-kept-in-a-field`, `op4-pos-a-conversion-result-of-a-sum` | `op4-neg-a-conversion-result-in-a-field-may-be-the-length` |
 | 22 | `ref1-pos-payload-through-the-same-subscript` | `ref1-neg-payload-through-a-rewritten-subscript`, `ref1-neg-payload-through-a-replaced-element` |
 | 23 | `inv2-pos-clear-after-the-element-is-repaired`, `state3-pos-a-subscript-below-a-reference-payload`, `inv2-pos-a-field-invariant-gives-a-range-requirement` (T3) | `op4-neg-a-subscript-below-a-reference-payload-past-its-length`, and T3: `inv2-neg-clear-of-a-broken-element`, `inv2-neg-a-broken-element-at-the-exit`, `rel6-neg-a-field-invariant-too-weak-for-a-range-requirement` |
-| 24 | `ref4-pos-a-range-of-a-segment-under-its-length` (T4) | `ref4-neg-a-range-of-a-segment-past-its-length` |
+| 24 | `ref4-pos-a-range-of-a-segment-under-its-length` | `ref4-neg-a-range-of-a-segment-past-its-length` |
 | 26 | `fn8-pos-readonly-field-below-subscript-requirement`, `fn8-pos-writable-field-below-subscript-requirement` (T3) | `ent2-neg-requirement-readonly-field-unbounded-subscript`, `fn8-neg-writable-field-below-subscript-requirement` |
 | 27 | `ref2-pos-first-element-reference-formed-again-after-take-back` | `ref2-neg-first-element-reference-after-take-back` |

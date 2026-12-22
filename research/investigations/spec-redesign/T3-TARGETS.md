@@ -129,6 +129,8 @@ it, and `ent2-pos-indexed-aggregate-goal-datum` and `rel1-pos-requirement-bool-`
 All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-postcondition` and
 `rel3-neg-no-later-postcondition-after-a-generic-route`, reach REL-6 only by the active refusal of their form and wait.
 
+#1697 gave a read below a page selector its value, and `ent2-pos-placement-page-writable-field` moved into `t3.jsonl`.
+
 ### 4.1 Cases of the manifest (30)
 
 | Case | Class | Target | Reached by |
@@ -164,7 +166,7 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (108)
+### 4.2 New cases (104)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -175,7 +177,6 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 | `eff5-pos-ordinary-element-selector-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
 | `ent2-pos-counted-subscript-endpoint` | `new-case` | accept | rejected at [ENT-2]'s counted endpoint (`InvalidCountedEndpoint`), which the front end applies under the draft's rules too; waits for the draft's front end to drop it [STATE-5] |
 | `ent2-pos-placement-entries-writable-payload-field` | `new-case` | accept | the new checker rejects at [OP-17]: the payload field read through `cell` is a value from before a later write, so `cell^.value +defined 254_u8` is not derived; waits for C4 |
-| `ent2-pos-placement-page-writable-field` | `new-case` | accept | rejected at [OP-2] as the active checker rejects it: `probe` keeps the active verdict because the state forms no value of a read below a page selector, so its requirement over `cells^.pages[0_u64].len` is no fact; waits for that read's value (C4) |
 | `ent2-pos-writable-field-below-subscript-endpoint` | `new-case` | accept | rejected at [ENT-2]'s counted endpoint (`InvalidCountedEndpoint`), which the front end applies under the draft's rules too; waits for the draft's front end to drop it [STATE-5] |
 | `ent5-neg-element-array-replacement-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
 | `ent5-neg-element-consumed-owner-reset` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
@@ -219,8 +220,6 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 | `inv2-neg-a-broken-element-at-the-exit` | `new-case` | reject REL-6 | waits for #1103 |
 | `inv2-neg-clear-of-a-broken-element` | `new-case` | reject REL-6 | waits for #1103 |
 | `inv2-pos-a-field-invariant-gives-a-range-requirement` | `new-case` | accept | waits for #1664 and #1103 |
-| `op17-pos-a-sum-of-element-fields` | `new-case` | accept | waits for #1669, which answers the subscripts of the requirements |
-| `op4-pos-a-field-of-an-element-as-a-subscript` | `new-case` | accept | waits for #1669, which answers the subscript of the requirement |
 | `op4-pos-an-element-length-through-a-range` | `new-case` | accept | waits for #1664 |
 | `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
 | `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
@@ -237,7 +236,6 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 | `rel3-neg-no-later-postcondition-after-a-generic-route` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the routed postcondition over a `copy` parameter; waits for the switch (item 480) |
 | `rel3-pos-a-later-postcondition-after-a-generic-route` | `new-case` | accept | the active formation refuses the routed postcondition over a `copy` parameter at [FN-9]; waits for the switch (item 480) |
 | `rel3-pos-an-option-route-at-a-bool-instance` | `new-case` | run 0 | the active formation refuses the routed postcondition at [FN-9]; waits for the switch (item 480) |
-| `rel4-neg-a-page-length-in-an-ensures-unbounded` | `new-case` | reject REL-6 | waits for #1669 |
 | `rel4-pos-a-page-length-in-an-ensures` | `new-case` | accept | waits for #1669, which answers the subscripts of a postcondition; the active stop PageLengthPostcondition does not reach a function the new checker decides |
 | `rel6-neg-a-call-writes-the-field-of-a-range-fact` | `new-case` | reject REL-6 | waits for #1664 |
 | `rel6-neg-a-field-invariant-too-weak-for-a-range-requirement` | `new-case` | reject REL-6 | waits for #1664 and #1103 |

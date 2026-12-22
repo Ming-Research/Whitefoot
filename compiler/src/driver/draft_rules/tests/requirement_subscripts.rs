@@ -84,6 +84,7 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length_under_the_draft
             NESTED,
             "  requires i < rows^.len;\n  requires k < rows^[i].len;\n  requires rows^[i][k].len >= 1_u64;\n",
         ),
+        ("(rows: &Paged<u8>, at: u64)", "  requires at < rows^.pages.len;\n  requires rows^.pages[at].len >= 1_u64;\n"),
     ] {
         let source = probe(head, "pure", contract, "");
         assert!(decided(&source).is_ok(), "{head}\n{contract}");
@@ -135,6 +136,14 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length_under_the_draft
             "  requires rows^.inner[at].len >= 1_u64;\n",
             "[at]",
             "requires rows^.inner[at].len >= 1_u64;",
+        ),
+        // A page's subscript is bounded by the page count, not by the number
+        // of elements.
+        (
+            "(rows: &Paged<u8>, at: u64)",
+            "  requires at < rows^.len;\n  requires rows^.pages[at].len >= 1_u64;\n",
+            "[at]",
+            "requires rows^.pages[at].len >= 1_u64;",
         ),
         // Another base's length is none of this one's.
         (

@@ -108,8 +108,6 @@ ledger with those whose target is REL-6 at a relation's subscript (item 1656).
 A function whose postcondition, loop header invariant, local invariant or
 certificate step reads a subscript still keeps the active verdict, since the
 walk forms no goal for that bound; item 1669 is to answer them.
-So does one whose requirement reads through a page selector, of which the
-state forms no value (`ReadStep::Pages` in `state/point.rs`).
 
 ## Cause H: variants and routed bounds through joins (item 1654)
 

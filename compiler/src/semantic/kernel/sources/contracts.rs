@@ -698,9 +698,8 @@ fn requirement_reads(
 
 /// [REL-3, REL-4] the bounds of a subscript the function's own requirement
 /// reads, at the entry after its earlier requirements: the offset lies below
-/// the length of what it subscripts, and an offset that is no one value is
-/// also at least zero. A page selector's has no goal: the state forms no
-/// value of a read through one ([`Unsupported::NoValue`]).
+/// the length of what it subscripts, a page selector's being the page count,
+/// and an offset that is no one value is also at least zero.
 pub(crate) fn requirement_bounds(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
