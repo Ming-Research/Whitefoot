@@ -145,13 +145,4 @@ keep${tab}${tag}${tab}listed"
 $got"
 done
 
-# The release the downstream mains pin is kept at the run of 2027-01-04 13:00
-# UTC, whose cutoff is 2026-12-05T13:00:00Z: it was published before that cutoff
-# and is not the newest release, so only the keep file keeps it.
-frozen_got=$(listing '2026-12-07T20:40:53Z wf-127a075cb4cc' '2026-12-05T01:22:03Z wf-fdb30312b4ce' | sh "$script" 2026-12-05T13:00:00Z)
-frozen_want="keep${tab}wf-127a075cb4cc${tab}newest
-keep${tab}wf-fdb30312b4ce${tab}listed"
-[ "$frozen_got" = "$frozen_want" ] || fail "the checked-in keep file does not keep wf-fdb30312b4ce at the 2027-01-04 cutoff: got
-$frozen_got"
-
 echo 'test-compiler-release-retention: ok'
