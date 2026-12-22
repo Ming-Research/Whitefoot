@@ -994,7 +994,8 @@ stay a set of static shapes, and each of its covers is a contribution to it
 cover with their longest common prefix. Any other variable is as it is. -/
 def Holder.joinCovers (h : Nat) (rebound : List String) (x : Holder Ty) : Holder Ty :=
   if rebound.contains x.name then
-    { x with targets := (x.targets.filter Loc.isCover).foldl (contribute (h, x.name))
+    { x with
+      targets := (x.targets.filter Loc.isCover).foldl (contribute (h, x.name))
         (x.targets.filter fun l => !l.isCover) }
   else x
 

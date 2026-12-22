@@ -118,9 +118,12 @@ def reboundAlias : Lowered := { prog := [
       nd [.scopeExit [["h", "n"]]] [10],
       nd [retStatus 0] []] }] }
 
-#eval expectEq "a rebound binding is formed" (programFormed cells reboundBinding.pr reboundBinding.prog) true
-#eval expectNone "a rebound binding, through a reference variable of its own"
-  (walksClean "rebound alias" reboundAlias)
+#eval expectEq "a statement's own binding rebound in its block"
+  (programFormed cells reboundBinding.pr reboundBinding.prog) false
+#eval expectEq "a rebound reference variable formed from the binding"
+  (accepted cells reboundAlias.pr reboundAlias.prog &&
+    programFormed cells reboundAlias.pr reboundAlias.prog && callsTyped cells reboundAlias.prog) true
+#eval expectNone "a run of the rebound reference variable" (walksClean "rebound alias" reboundAlias)
 
 /-! ## A row at operands of one value gives its value [OP-17] -/
 

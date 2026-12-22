@@ -25,6 +25,11 @@ theorem FactCtx.itv_of_constInt? {c : FactCtx} {i : Nat} {z : Int} (h : c.constI
     · cases h
   · cases h
 
+private theorem int_release {inv : Inventory} (b : Nat) (s : Bool) :
+    (rowOf inv (.int b s)).release ≠ .handle := by
+  unfold rowOf
+  split <;> simp_all [Rows.i8, Rows.i16, Rows.i32, Rows.i64]
+
 /-- Operands of the operand types, within the step's intervals, are the values
 `singlesFrom` gives. -/
 theorem singlesFrom_eq {inv : Inventory} {c : FactCtx} (tys : List Ty) :
@@ -63,6 +68,7 @@ theorem singlesFrom_eq {inv : Inventory} {c : FactCtx} (tys : List Ty) :
             obtain ⟨le, ge⟩ := Itv.mem_iff.mp hm
             have eq : x = z := Int.le_antisymm ge le
             rw [← Option.some.inj h, rest, eq]
+          | handle _ _ hr => exact absurd hr (int_release b s)
         · cases h
       | _ => simp [FactCtx.singlesFrom] at h
 
@@ -75,8 +81,7 @@ theorem ScalarRow.eval_fixed {row : ScalarRow} (h : row.readsNanRule = false) (n
     unfold ScalarRow.readsNanRule at h
     unfold ScalarRow.valueAt
     split at h
-    · rename_i f hf
-      rw [hf]
+    · rfl
     · cases h
   simp only [ScalarRow.eval, value]
 
