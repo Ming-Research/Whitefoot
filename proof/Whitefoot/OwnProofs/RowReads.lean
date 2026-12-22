@@ -498,8 +498,20 @@ theorem Here.through (H : Here d pre e post s prior) {a : AState Ty} {u : Store}
       · obtain rfl := Option.some.inj eq
         exact .inr mem
 
+/-- A location of the row that lies under a reference parameter has an entry
+of that parameter in the row. -/
+theorem inRow_of {c : Ctx Ty} {pr : Query Ty → Bool} {write : Bool} {l : Loc Ty} {n : String}
+    (under : underRow c.tc pr c.body.row write l = true) (kroot : l.known.root = .refParam n) :
+    c.body.inRow n = true := by
+  unfold underRow at under
+  simp only [RowKept.root_known l, kroot, Bool.and_eq_true] at under
+  obtain ⟨en, hen, cov⟩ := List.any_eq_true.mp under.2
+  unfold entryCovers at cov
+  simp only [Bool.and_eq_true] at cov
+  exact List.any_eq_true.mpr ⟨en, hen, cov.1.1.1⟩
+
 /-- An access at a written place is at or under a whole place, where its root
-has a type. -/
+has a type. The place's root is as the boundary left it. -/
 theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store} (M : Mid d pre s a u)
     {x : RowAccess d.toRowRun} (bef : x.before = u) {sa : SAccess Ty} (ev : x.atEvent pre e sa) {p : RPlace Ty}
     (hp : sa.place = some p) (ready : FirstEvent.Ready d.context a p) (noPart : namesPart p = false)
@@ -507,7 +519,7 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     (locs : ∀ l ∈ sa.locs, ((∃ r, holderOf d.context p = some r) ∧ LiveTargets.LiveRoot a.live l.root) ∨
       (holderOf d.context p = none ∧ l = .path p))
     {T0 : Ty} (root : RowKept.startTy d x.access.place.root = some T0) :
-    ∃ T Z, Z.covers x.access.place = true ∧ Whole d u T Z := by
+    ∃ T Z, Z.covers x.access.place = true ∧ Whole d u T Z ∧ u.root? Z.root = s.root? Z.root := by
   obtain ⟨_, matched, _, operand⟩ := x.positions.2 _ _ _ ev
   obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
   obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
@@ -528,8 +540,9 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
   by_cases constant : ∃ c, x.access.place.root = .constant c
   · obtain ⟨c, hc⟩ := constant
     rw [hc] at root
-    refine ⟨T0, ⟨.constant c, []⟩, ov_covers_iff.mpr ⟨hc, List.nil_prefix⟩, ?_⟩
-    refine Whole.same (s := s) (M.same _ fun n eq => by cases eq) ⟨?_, .inl (rooted rfl root)⟩
+    have same : u.root? (.constant c) = s.root? (.constant c) := M.same _ fun n eq => by cases eq
+    refine ⟨T0, ⟨.constant c, []⟩, ov_covers_iff.mpr ⟨hc, List.nil_prefix⟩, ?_, same⟩
+    refine Whole.same (s := s) same ⟨?_, .inl (rooted rfl root)⟩
     exact constant_fit_of d H.before.consts (by rw [types]; exact root)
   cases kroot : l.known.root with
   | binding y =>
@@ -547,19 +560,15 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
         have plain : p.steps.contains .deref = false := nd
         have own' : d.context.body.isOwn y = true := own
         simp only [ownRoot, kroot', own', plain, Bool.not_false, Bool.and_self, ite_true]
-    refine ⟨T0, _, cover, Whole.same (s := s) (M.same _ fun n eq => ?_) ⟨?_, .inl (rooted rfl root)⟩⟩
-    · obtain rfl : y = n := (Root.binding.inj eq).2
+    have same : u.root? (Place.binding d.f.act y).root = s.root? (Place.binding d.f.act y).root := by
+      refine M.same _ fun n eq => ?_
+      obtain rfl : y = n := (Root.binding.inj eq).2
       exact ⟨by simp [decl], fun _ => live⟩
+    refine ⟨T0, _, cover, Whole.same (s := s) same ⟨?_, .inl (rooted rfl root)⟩, same⟩
     · have f := List.all_eq_true.mp H.before.live y (M.restricts.live y live)
       simpa only [decl] using f
   | refParam n =>
-    have inRow : d.b.inRow n = true := by
-      unfold underRow at under
-      simp only [rootLoc, kroot, Bool.and_eq_true] at under
-      obtain ⟨en, hen, cov⟩ := List.any_eq_true.mp under.2
-      unfold entryCovers at cov
-      simp only [Bool.and_eq_true] at cov
-      exact List.any_eq_true.mpr ⟨en, hen, cov.1.1.1⟩
+    have inRow : d.b.inRow n = true := inRow_of under kroot
     rw [kroot, RowTail.rootSel_formationStore] at hr
     cases hx : rootSel d.m.store d.f.act (.refParam n) with
     | none =>
@@ -570,8 +579,9 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       have hole := EntryOccupancy.target_hole d inRow (EntryOccupancy.rootSel_targets hx r hr)
       obtain ⟨t, fit, ty⟩ := RowFormedStep.entry_at H.before hole
       rw [types] at ty
-      refine ⟨t, r, cover, Whole.same (s := s) (M.outside (entry_outside d (List.mem_append_left _ hole)))
-        ⟨fit, .inr ⟨ty, fun c hc => constant ⟨c, sameRoot.trans hc⟩⟩⟩⟩
+      have same := M.outside (entry_outside d (List.mem_append_left _ hole))
+      exact ⟨t, r, cover, Whole.same (s := s) same
+        ⟨fit, .inr ⟨ty, fun c hc => constant ⟨c, sameRoot.trans hc⟩⟩⟩, same⟩
   | constant c =>
     rw [kroot] at hr
     obtain rfl : r = ⟨.constant c, []⟩ := ov_mem_one.mp hr
@@ -601,8 +611,8 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     by_cases opened : (⟨.state o, []⟩ : Place) ∈ (d.b.openState d.j d.m.store d.f.act).toList
     · obtain ⟨t', o', eq, hT, fit⟩ := RowFormedStep.open_at H.before opened
       rw [types] at hT
-      exact ⟨t', ⟨.state o, []⟩, cover, Whole.same (s := s) (M.outside (by simp [outsideAct]))
-        ⟨fit, .inl (rooted rfl hT)⟩⟩
+      have same := M.outside (q := ⟨.state o, []⟩) (by simp [outsideAct])
+      exact ⟨t', ⟨.state o, []⟩, cover, Whole.same (s := s) same ⟨fit, .inl (rooted rfl hT)⟩, same⟩
     · have apart : ∀ z ∈ rowEntryTargets d.m.store d.b d.f.act d.j, z.root ≠ y0.root := by
         intro z hz eq
         rw [yroot] at eq
@@ -612,7 +622,8 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
         · obtain ⟨_, o', rfl, _⟩ := RowFormedStep.open_at H.before hz'
           obtain rfl : o' = o := Root.state.inj eq
           exact opened hz'
-      refine ⟨v, y0, cov, Whole.same (s := s) (M.outside oy) ⟨?_, .inl (by rw [← types]; exact addr y0 hy0)⟩⟩
+      refine ⟨v, y0, cov, Whole.same (s := s) (M.outside oy) ⟨?_, .inl (by rw [← types]; exact addr y0 hy0)⟩,
+        M.outside oy⟩
       have f := each y0 hy0
       unfold holdsFitExcept at f ⊢
       rw [exempt_none apart] at f
@@ -636,7 +647,7 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     obtain ⟨q, S, eq, st, hi⟩ := fresh_measure last fresh mem
     have tq := (RowEdit.storage_facts st).1
     obtain ⟨R0, hR0⟩ := root_typed tq
-    obtain ⟨T, Z, cov, whole⟩ := H.cover_at M bef ev hp ready noPart noState locs (T0 := R0)
+    obtain ⟨T, Z, cov, whole, _⟩ := H.cover_at M bef ev hp ready noPart noState locs (T0 := R0)
       (by rw [eq]; exact hR0)
     rw [eq] at cov hv
     have cq := whole.over_word st hi cov
@@ -654,7 +665,7 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     exact ⟨w, k, rfl, hk⟩
   · have addr := edit_address edit (fun i h => last ⟨i, h⟩) ty
     obtain ⟨R0, hR0⟩ := root_typed addr
-    obtain ⟨T, Z, cov, whole⟩ := H.cover_at M bef ev hp ready noPart noState locs hR0
+    obtain ⟨T, Z, cov, whole, _⟩ := H.cover_at M bef ev hp ready noPart noState locs hR0
     exact whole.below cov addr hv
 
 /-! ## The operands of the event -/
