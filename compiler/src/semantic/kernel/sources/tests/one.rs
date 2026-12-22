@@ -12,11 +12,13 @@ use super::super::contracts::{ClauseKind, Contract, ContractTable};
 use super::super::derivation::One;
 use super::super::obligations::RecordKind;
 use super::super::{Claim, ExitAnswer, Slot, Unsupported};
-use super::{answer_of, atom, define_of, entry_of, forms_of, holds, kept, next, with_row_state, with_sources_of};
-use crate::ir::{IrIntegerOperation, IrOperation, IrType, IrValueId};
+use super::{
+    answer_of, atom, define_of, entry_of, forms_of, holds, instructions, kept, next, storage_root, with_row_state, with_sources_of,
+};
+use crate::ir::{IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrOperation, IrType, IrValueId};
 use crate::semantic::kernel::relation::{Formed as FormedRelation, Relation, Written};
 use crate::semantic::kernel::state::facts::{Fact, FamilySum};
-use crate::semantic::kernel::state::values::ValueId;
+use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::{Point, State};
 use crate::semantic::model::{CheckedType, IntegerType};
 use crate::semantic::obligations::ObligationSubject;
@@ -85,6 +87,52 @@ fn an_equality_with_no_listed_parts_is_a_compiler_limit() {
                 "{length}: {:?}",
                 sources.unformed
             );
+        });
+    }
+}
+
+/// [REL-4, STATE-2] a range clause under `when nodes^[k].live is True` gives
+/// its conclusion on the edge where the element's `live` is True and not on
+/// the other: the clause and the edge number the variant alike.
+#[test]
+fn a_range_guard_holds_on_the_edge_of_its_truth_alone() {
+    let read = "    let slot = nodes^[0_u64].slot;\n    need_zero(slot: slot);\n";
+    for (arms, proved) in [(format!("{{\n{read}  }}"), true), (format!("{{\n  }} else {{\n{read}  }}"), false)] {
+        let items = format!(
+            "struct Node {{\n  live: Bool;\n  slot: u64;\n}}\n\nfn need_zero(slot: u64) -> result: unit pure contract {{\n  requires slot == 0_u64;\n}} {{\n  return unit;\n}}\n\nfn probe(nodes: &Slots<Node, 1>) -> result: unit reads(nodes) contract {{\n  requires nodes^.len == 1_u64;\n  requires forall observed(k in 0_u64..nodes^.len) when nodes^[k].live is True: nodes^[k].slot == 0_u64;\n}} {{\n  if nodes^[0_u64].live {arms}\n  return unit;\n}}\n"
+        );
+        with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::CallRequirement);
+            assert_eq!(answer.outcome == Outcome::Proved, proved, "{arms}: {answer:?}");
+        });
+    }
+}
+
+/// [STATE-3] a write of a payload field leaves the variant its enum holds: in
+/// the arm of `Full`, the tag read after the write is the one tested. After a
+/// write of the whole enum it is not known.
+#[test]
+fn a_payload_write_keeps_the_variant_that_was_tested() {
+    for (write, known) in [("cell^.Full.value = 41_u64", true), ("cell^ = next", false)] {
+        let items = format!(
+            "enum Slot {{\n  Empty();\n  Full(value: u64);\n}}\n\nfn mark() -> result: unit pure {{\n  return unit;\n}}\n\nfn probe(cell: &Slot, next: Slot) -> result: unit writes(cell) {{\n  match cell^ {{\n    Full(..) => {{\n      set {write};\n      mark();\n    }}\n    Empty() => {{\n    }}\n  }}\n  return unit;\n}}\n"
+        );
+        with_sources_of(&items, "probe", &mut one(), |kept, state, _| {
+            let at = instructions(&kept.form)
+                .into_iter()
+                .find(|(_, instruction)| matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { .. })))
+                .map(|(at, _)| at)
+                .expect("the call of mark");
+            let entry = entry_of(kept, state, "cell");
+            let full = state.variant_tag(state.type_of(entry).expect("Slot"), "Full").expect("Full");
+            let tag = state
+                .value_at(at, storage_root(kept, "cell"), &[Step::Tag])
+                .expect("a value")
+                .expect("the cell holds one");
+            let goal = atom(&[(tag, 1)], Written::Equal, &[], i128::from(full));
+            let outcome = derive::judge(state, at, &goal).expect("judged").outcome;
+            assert_eq!(outcome == Outcome::Proved, known, "after `set {write}`: {outcome:?}");
+            assert_ne!(outcome, Outcome::Refuted, "after `set {write}`");
         });
     }
 }
