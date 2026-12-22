@@ -29,9 +29,10 @@ use super::certificate;
 use super::derive::problem::integer_range;
 use super::derive::{Outcome, Shortcuts, judge_with};
 use super::redundancy::EdgeRelations;
+use super::number::Num;
 use super::relation::recording::{FormationRecord, Site};
 use super::sources::Certified;
-use super::relation::{Exact, Formed, Read, Relation, Sum, Written, compare};
+use super::relation::{Formed, Read, Relation, Sum, Written, compare};
 use super::state::facts::Fact;
 use super::state::values::ValueId;
 use super::state::{Point, State, StateFailure};
@@ -156,15 +157,15 @@ pub(crate) fn try_walk_with(
                     };
                     let mut sum = Sum::term(state.class(*left)?);
                     let sign = if *operation == IrIntegerOperation::AddExact { 1 } else { -1 };
-                    sum.add_term(state.class(*right)?, &Exact::from(sign));
+                    sum.add_term(state.class(*right)?, &Num::from(sign));
                     let (low, high) = integer_range(ty);
                     let domain = Relation::And(vec![
-                        relation(&sum, Written::LessEqual, &Sum::constant(high.exact()))?,
-                        relation(&sum, Written::GreaterEqual, &Sum::constant(low.exact()))?,
+                        compare(&sum, Written::LessEqual, &Sum::constant(high)),
+                        compare(&sum, Written::GreaterEqual, &Sum::constant(low)),
                     ]);
                     let judgment = judge_with(state, point, &[], &domain, shortcuts)?;
                     if judgment.outcome == Outcome::Proved {
-                        let fact = relation(&Sum::term(result), Written::Equal, &sum)?;
+                        let fact = compare(&Sum::term(result), Written::Equal, &sum);
                         state.add(after, Fact::Relation(fact));
                     }
                 }
@@ -277,11 +278,7 @@ fn edge_relation(
     };
     let (left, right) = (Sum::term(state.class(left)?), Sum::term(state.class(right)?));
     let selected = if tag == 1 { written } else { negation(written) };
-    relation(&left, selected, &right).map(Some)
-}
-
-fn relation(left: &Sum<ValueId>, written: Written, right: &Sum<ValueId>) -> Result<Relation<ValueId>, StateFailure> {
-    compare(left, written, right).map_err(|_| StateFailure("a comparison leaves i128".to_owned()))
+    Ok(Some(compare(&left, selected, &right)))
 }
 
 /// The comparison an integer comparison row defining `value` states, with
