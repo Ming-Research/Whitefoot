@@ -112,8 +112,11 @@ Call6RejectsContradictoryRoute L8 proved call6RejectsContradictoryRoute
 # #896 StateProof/Extend.lean
 TransfersExtend L8 open
 
-# #893 StateProof/Compose.lean: each statement the pieces #894, #895 and #897
-# to #904 prove under another piece's statement, proved once the
+# #903 StateProof/Exit.lean
+ExitDerivedGivesReturn L8 proved exitDerivedGivesReturn
+
+# #893 StateProof/Compose.lean: each statement the pieces #894, #895, #897 to
+# #902 and #904 prove under another piece's statement, proved once the
 # implications compose (research/investigations/spec-redesign/LEAN-L8.md)
 UninhabitedBodyDerivesAll L8 open
 WriteKeepsCovered L8 open
@@ -124,7 +127,6 @@ JoinKeepsCovered L8 open
 JoinBoundsHold L8 open
 HeaderCoversEveryIteration L8 open
 CallContinuationCovered L8 open
-ExitDerivedGivesReturn L8 open
 StepStaysCovered L8 open
 ReadMapMeans L8 open
 ValuesForCovered L8 open
@@ -1027,10 +1029,10 @@ FrozenNeverChanges L12 proved frozenNeverChanges
 MemberReplayEntry L12 proved memberReplayEntry
 MemberReplayAccess L12 open
 MemberReplayControl L12 proved memberReplayControl
-# #1614 ConcurrencyProof/ReplayCleanup.lean proves memberReplayCleanup_of from
-# the open MemberReplayRelease.
-MemberReplayCleanup L12 open
-MemberReplayRelease L12 open
+# #1614 ConcurrencyProof/ReplayCleanup.lean proves the cleanup from the paired
+# release, which #1679 proves in ConcurrencyProof/ReplayRelease.lean.
+MemberReplayCleanup L12 proved memberReplayCleanup
+MemberReplayRelease L12 proved memberReplayRelease
 MemberReplayStorage L12 proved memberReplayStorage
 MemberJoinReplay L12 open
 # #1131 ConcurrencyProof/JoinOrder.lean composes it from the six statements
