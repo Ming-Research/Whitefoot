@@ -39,30 +39,6 @@ namespace ConsumeKeeps
 /-- A root `d` of `s` holds no reference. -/
 def NoRef (d : Root) (s : Store) : Prop := ∀ v, s.root? d = some v → v.targets = none
 
-theorem NoRef.cases {d : Root} {s : Store} (h : NoRef d s) :
-    s.root? d = none ∨ ∃ o, s.root? d = some (.owned o) := by
-  cases hv : s.root? d with
-  | none => exact Or.inl rfl
-  | some v =>
-    right
-    cases v with
-    | owned o => exact ⟨o, rfl⟩
-    | ref p =>
-      have := h _ hv
-      simp [Held.targets] at this
-    | range b es =>
-      have := h _ hv
-      simp [Held.targets] at this
-
-/-- A root's entry that holds no reference selects nothing. -/
-def Plain : Option Held → Prop
-  | none => True
-  | some (.owned _) => True
-  | _ => False
-
-theorem NoRef.plain {d : Root} {s : Store} (h : NoRef d s) : Plain (s.root? d) := by
-  rcases h.cases with e | ⟨o, e⟩ <;> rw [e] <;> trivial
-
 /-- The store `s'` is `s` with the root `d` consumed or a part of it consumed:
 every other root holds what it held, the activations are the same, every entry
 of `s'` is one of `s` or the entry of `d`, and what `s'` holds at `d` is no
@@ -157,14 +133,15 @@ theorem placeExists (h : Released d s s') {q : Place} (hq : q.root ≠ d) :
     h.get? (q := ⟨q.root, q.path.dropLast⟩) hq
   simp only [h.rootExists, hh, hg]
 
-/-- Either a root holds the same in both stores, or it holds no reference in
-either. -/
-theorem same_or_plain (h : Released d s s') (hnr : NoRef d s) (q : Root) :
-    s'.root? q = s.root? q ∨ (Plain (s'.root? q) ∧ Plain (s.root? q)) := by
-  by_cases hq : q = d
-  · subst hq
-    exact Or.inr ⟨h.noRef.plain, hnr.plain⟩
-  · exact Or.inl (h.root q hq)
+/-- Each binding of an activation is another root than `d`, or `d`, which holds
+no reference in either store. -/
+theorem bindRead (h : Released d s s') (hnr : NoRef d s) (act : ActId) :
+    StrandLocal.BindRead (fun r => r ≠ d) s s' act := by
+  intro n
+  by_cases e : Root.binding act n = d
+  · subst e
+    exact Or.inr ⟨hnr, h.noRef⟩
+  · exact Or.inl e
 
 end Released
 
@@ -240,55 +217,6 @@ theorem rootSel_refParam_bind (st : Store) (act : ActId) (x : String) :
   cases hr : st.root? (.binding act (entryName x)) with
   | none => rfl
   | some v => cases v <;> rfl
-
-theorem Plain.sel? {o : Option Held} (h : Plain o) : o.bind Held.sel? = none := by
-  cases o with
-  | none => rfl
-  | some v => cases v <;> simp_all [Plain, Held.sel?]
-
-theorem rootSel_state_plain {st : Store} {act : ActId} {x : String}
-    (h : Plain (st.root? (.binding act x))) : rootSel st act (.state x) = none := by
-  simp only [rootSel]
-  cases hr : st.root? (.binding act x) with
-  | none => rfl
-  | some v =>
-    rw [hr] at h
-    cases v with
-    | owned o => rfl
-    | ref p => exact (h : False).elim
-    | range b es => exact (h : False).elim
-
-theorem rootSel_same (h : Released d s s') (hnr : NoRef d s) (act : ActId) (x : SRoot) :
-    rootSel s' act x = rootSel s act x := by
-  cases x with
-  | binding y => rfl
-  | constant c => rfl
-  | refParam y =>
-    rw [rootSel_refParam_bind, rootSel_refParam_bind]
-    rcases h.same_or_plain hnr (.binding act (entryName y)) with e | ⟨p1, p2⟩
-    · rw [e]
-    · rw [p1.sel?, p2.sel?]
-  | state y =>
-    rcases h.same_or_plain hnr (.binding act y) with e | ⟨p1, p2⟩
-    · simp only [rootSel, e]
-    · rw [rootSel_state_plain p1, rootSel_state_plain p2]
-
-omit [DecidableEq Ty] in
-theorem entryTargetsFit_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
-    {b : Body Ty} {act : ActId} {holes : List Place}
-    (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedAvoids d s act (entryName x)) :
-    entryTargetsFit tc s' b act holes = entryTargetsFit tc s b act holes := by
-  unfold entryTargetsFit
-  apply own_all_congr
-  rintro ⟨x, t, m⟩ hm
-  cases m with
-  | own => rfl
-  | ref =>
-    by_cases hin : b.inRow x = true
-    · have hsel := StrandLocal.selIn_rootSel_refParam (Z := (· ≠ d)) (hent x t hm hin)
-      simp only [hin, rootSel_same h hnr, StrandLocal.selFitsExcept_congr h.sameOn hsel]
-    · have hf : b.inRow x = false := by simpa using hin
-      simp [hf]
 
 omit [DecidableEq Ty] in
 theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
@@ -385,7 +313,7 @@ theorem fitsIn_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells T
   refine ⟨⟨?_, ?_⟩, temporariesFit_release h hnr htmp htemp h3⟩
   · rw [StrandLocal.liveFit_congr h.sameOn hlive]
     exact h1
-  · rw [entryTargetsFit_release h hnr hent]
+  · rw [StrandLocal.entryTargetsFit_congr h.sameOn (h.bindRead hnr act) hent]
     exact h2
 
 end Fits
@@ -643,13 +571,8 @@ theorem concretize_good (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h :
       fin hc hz).2 n
   refine ⟨mid, h1, h2, ?_⟩
   change selWalk tc val s' (p.steps.take n) (rootSel s' act p.root) = some mid
-  rw [rootSel_same h hnr]
+  rw [StrandLocal.rootSel_same h.sameOn (h.bindRead hnr act)]
   exact h3
-
-theorem covers_false {p q : Place} (h : q.root ≠ p.root) : p.covers q = false := by
-  cases hc : p.covers q with
-  | false => rfl
-  | true => exact absurd (StrandLocal.covers_root hc) h
 
 theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : TypeCells Ty}
     {val : Valuation} {act : ActId} (l : Loc Ty) {ts : List Place} {base : Option Place}
@@ -748,155 +671,6 @@ end Walks
 section Frame
 variable {Ty : Type} [DecidableEq Ty] {d : Root} {s s' : Store}
 
-omit [DecidableEq Ty] in
-theorem typeUnder_release (h : Released d s s') {tc : TypeCells Ty} {t : Ty} {a q : Place}
-    (ha : a.root ≠ d) : typeUnder tc s' t a q = typeUnder tc s t a q := by
-  unfold typeUnder
-  rw [h.get? ha]
-
-theorem typedAt_root (h : Released d s s') {tc : TypeCells Ty} {rt : Root → Option Ty} {want : Ty}
-    {q : Place} {rr : Root} (hz : rr ≠ d) :
-    (match rt rr with
-     | some t => typeUnder tc s' t ⟨rr, []⟩ q == some want
-     | none => false) =
-    (match rt rr with
-     | some t => typeUnder tc s t ⟨rr, []⟩ q == some want
-     | none => false) := by
-  cases hrt : rt rr with
-  | none => rfl
-  | some t => simp only [typeUnder_release h (a := ⟨rr, []⟩) hz]
-
-theorem typedAt_release (h : Released d s s') {tc : TypeCells Ty} {rt : Root → Option Ty} {want : Ty}
-    {q : Place} (hq : q.root ≠ d) : typedAt tc s' rt want q = typedAt tc s rt want q := by
-  unfold typedAt
-  rcases hr : q.root with ⟨a, n⟩ | o | c | o | o
-  · rw [hr] at hq
-    exact typedAt_root h hq
-  · rw [hr] at hq
-    exact typedAt_root h hq
-  · rfl
-  · rw [hr] at hq
-    exact typedAt_root h hq
-  · rw [hr] at hq
-    exact typedAt_root h hq
-
-theorem bindingTyped_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
-    {rt : Root → Option Ty} {act : ActId} {t : Ty} {x : String} (hn : NamedAvoids d s act x) :
-    bindingTyped tc s' rt act t x = bindingTyped tc s rt act t x := by
-  unfold bindingTyped
-  rcases h.same_or_plain hnr (.binding act x) with e | ⟨p1, p2⟩
-  · rw [e]
-    cases hr : s.root? (.binding act x) with
-    | none => rfl
-    | some held =>
-      have hh := hn held hr
-      cases held with
-      | owned v => rfl
-      | ref q => exact typedAt_release h hh
-      | range b es =>
-        cases tc.elem t with
-        | none => rfl
-        | some e =>
-          apply own_all_congr
-          intro q hq
-          exact typedAt_release h (hh.2 q hq)
-  · generalize s'.root? (.binding act x) = o1 at p1 ⊢
-    generalize s.root? (.binding act x) = o2 at p2 ⊢
-    rcases o1 with _ | ⟨_ | _ | _⟩ <;> rcases o2 with _ | ⟨_ | _ | _⟩ <;>
-      first | rfl | (exfalso; exact p1) | (exfalso; exact p2)
-
-theorem entriesTyped_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
-    {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
-    (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedAvoids d s act (entryName x))
-    (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedAvoids d s act (tempName "arg" i)) :
-    entriesTyped tc s' rt b act = entriesTyped tc s rt b act := by
-  unfold entriesTyped
-  apply own_all_congr
-  intro k _
-  cases hp : b.params[k]? with
-  | none => rfl
-  | some p =>
-    obtain ⟨x, t, m⟩ := p
-    cases m with
-    | own => rfl
-    | ref =>
-      have hmem : (x, t, BindMode.ref) ∈ b.params := List.mem_of_getElem? hp
-      have htk := bindingTyped_release (tc := tc) (rt := rt) (t := t) h hnr (htemp k x t hp)
-      cases hin : b.inRow x with
-      | false => simp [hin, htk]
-      | true => simp [hin, htk, bindingTyped_release (tc := tc) (rt := rt) (t := t) h hnr (hent x t hmem hin)]
-
-theorem holderTyped_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
-    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {g : Holder Ty} (hn : NamedAvoids d s act g.name) :
-    holderTyped tc s' rt b act g = holderTyped tc s rt b act g := by
-  unfold holderTyped
-  cases hd : b.decl? g.name with
-  | none => rfl
-  | some dd =>
-    obtain ⟨t, m⟩ := dd
-    cases m with
-    | own => rfl
-    | ref => exact bindingTyped_release h hnr hn
-
-theorem refsTyped_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
-    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {a : AState Ty}
-    (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedAvoids d s act (entryName x))
-    (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedAvoids d s act (tempName "arg" i))
-    (hholder : ∀ g ∈ a.holders, g.invalid = none → NamedAvoids d s act g.name) :
-    refsTyped tc s' rt b act a = refsTyped tc s rt b act a := by
-  unfold refsTyped
-  rw [entriesTyped_release h hnr hent htemp]
-  congr 1
-  apply own_all_congr
-  intro g hg
-  cases hv : g.invalid with
-  | some _ => simp
-  | none => simp [holderTyped_release h hnr (hholder g hg hv)]
-
-omit [DecidableEq Ty] in
-theorem heldFits_release (h : Released d s s') {tc : TypeCells Ty} {holes : List Place} {b : Body Ty}
-    {x : String} {held : Held} (hh : HeldAvoids d held) :
-    heldFits tc s' holes b x held = heldFits tc s holes b x held := by
-  unfold heldFits
-  cases hd : b.decl? x with
-  | none => rfl
-  | some dd =>
-    obtain ⟨t, m⟩ := dd
-    cases m with
-    | own => rfl
-    | ref => exact StrandLocal.selFitsExcept_congr h.sameOn (StrandLocal.selIn_sel? hh)
-
-omit [DecidableEq Ty] in
-theorem mem_roots_name {b : Body Ty} {x n : String}
-    (hn : n ∈ entryName x :: ((b.params.findIdx? (·.1 == x)).map (tempName "arg")).toList) :
-    (∃ y, n = entryName y) ∨ ∃ i, n = tempName "arg" i := by
-  rcases List.mem_cons.mp hn with e | e
-  · exact Or.inl ⟨x, e⟩
-  · right
-    cases hf : b.params.findIdx? (·.1 == x) with
-    | none => simp [hf] at e
-    | some i =>
-      simp [hf] at e
-      exact ⟨i, e⟩
-
-omit [DecidableEq Ty] in
-theorem rowsApartHeld_release (h : Released d s s') {b : Body Ty} {act : ActId}
-    (hn : ∀ n, ((∃ y, n = entryName y) ∨ ∃ i, n = tempName "arg" i) → Root.binding act n ≠ d) :
-    rowsApartHeld s' b act = rowsApartHeld s b act := by
-  simp only [rowsApartHeld]
-  apply own_all_congr
-  intro e _
-  congr 1
-  apply own_all_congr
-  intro e' _
-  congr 1
-  apply own_all_congr
-  rintro ⟨n1, n2⟩ hp
-  have hp' := List.of_mem_zip hp
-  have h1 := h.root _ (hn n1 (mem_roots_name hp'.1))
-  have h2 := h.root _ (hn n2 (mem_roots_name hp'.2))
-  simp only [h1, h2]
-
 theorem or_last {a b c e e' : Bool} (h : (a || b || c || e) = true) (he : e = true → e' = true) :
     (a || b || c || e') = true := by
   cases a <;> cases b <;> cases c <;> cases e <;> cases e' <;> simp_all
@@ -990,12 +764,12 @@ theorem consume_step {d R : Root} {ts : List Place} {base : Option Place} {t : H
     simp only [invEvOf, hk, hu] at hev
     cases hev
     refine ⟨List.any_eq_false.mpr (fun q hq => ?_), ?_, rfl⟩
-    · have := covers_false (p := a.place) (q := q) (by rw [hr]; exact hts q hq)
+    · have := StrandLocal.covers_false (p := a.place) (q := q) (by rw [hr]; exact hts q hq)
       simp [invalidates, machineRel, this]
     · cases base with
       | none => rfl
       | some q =>
-        have := covers_false (p := a.place) (q := q) (by rw [hr]; exact hb q rfl)
+        have := StrandLocal.covers_false (p := a.place) (q := q) (by rw [hr]; exact hb q rfl)
         simp [rangePathEnds, invalidates, rangePathRel, this]
   | _ => exact absurd he (by simp [ConsumeKind])
 
@@ -1112,9 +886,9 @@ theorem frameAgrees_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCe
   refine ⟨⟨⟨?_, ?_⟩, ⟨⟨?_, ?_⟩, ?_⟩⟩, ?_⟩
   · exact fitsIn_release h hnr hlive hent htmp htemp hA
   · exact ownersLive_release h hholes hrel hpart hB
-  · rw [rowsApartHeld_release h hn]
+  · rw [StrandLocal.rowsApartHeld_congr h.sameOn hn]
     exact hC
-  · rw [refsTyped_release h hnr hent htemp hhold]
+  · rw [StrandLocal.refsTyped_congr h.sameOn (h.bindRead hnr act) hent htemp hhold]
     exact hD
   · exact heldWellFormed_release h hE
   · intro g hg
@@ -1151,7 +925,7 @@ theorem frameAgrees_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCe
             · obtain ⟨i, ts0, base0, hlb⟩ := lastBind_of_valid hrv
               have hra0 := hrec g hg hv held ts hr ht i ts0 base0 hlb
               exact refValid_extend hra0.1 hra0.2 evs hevs trace i hlb hrv
-            · rw [heldFits_release h hh]
+            · rw [StrandLocal.heldFits_congr h.sameOn hh]
               exact hfit
 
 end FrameLemma
@@ -1358,39 +1132,6 @@ end Machine
 section Agrees
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-theorem plain_ne {o : Option Held} (h : Plain o) (q : Place) : (o == some (.ref q)) = false := by
-  cases o with
-  | none => rfl
-  | some v =>
-    cases v with
-    | owned x => simp
-    | ref x => exact (h : False).elim
-    | range b es => exact (h : False).elim
-
-omit [DecidableEq Ty] in
-/-- A release leaves the declared types of a stack's roots as they were: the
-type of an object's state is read from the binding that holds a reference to
-it, and a root that holds no reference is never that binding. -/
-theorem stackRootTy_release {d : Root} {s s' : Store} (h : Released d s s') (hnr : NoRef d s)
-    (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P)) :
-    stackRootTy prog nodeOf frames s' = stackRootTy prog nodeOf frames s := by
-  have hfind : ∀ (a : ActId) (o : ObjId) (l : List String),
-      List.find? (fun x => s'.root? (.binding a x) == some (.ref ⟨.state o, []⟩)) l =
-        List.find? (fun x => s.root? (.binding a x) == some (.ref ⟨.state o, []⟩)) l := by
-    intro a o l
-    congr 1
-    funext x
-    rcases h.same_or_plain hnr (.binding a x) with e | ⟨h1, h2⟩
-    · rw [e]
-    · rw [plain_ne h1, plain_ne h2]
-  funext r
-  cases r with
-  | binding a x => rfl
-  | state o => simp only [stackRootTy, hfind]
-  | constant c => rfl
-  | frozen o => rfl
-  | word o => rfl
-
 /-- What the frame `f` of the machine `m` must not read of the consumed root
 `d` (the hypotheses of `frameAgrees_release`, but those about what is owed):
 its entry and temporary bindings are not `d`; and at the node it is at, no
@@ -1427,7 +1168,7 @@ theorem frameAgreesAt_release {R : Realized C P Ty} {m m' : Machine P} {d : Root
   obtain ⟨hlive, hent, htemp, hhold, hrec⟩ := hu fn j b a hn hb ha
   refine ⟨fn, j, b, a, hn, hb, ha, ?_⟩
   have hrt : (R.valuedAt m).rootTy frames m'.store = (R.valuedAt m).rootTy frames m.store :=
-    stackRootTy_release h hnr _ _ _
+    StrandLocal.stackRootTy_congr h.sameOn frames (fun g _ => h.bindRead hnr g.act)
   rw [hrt]
   exact frameAgrees_release h hnr hlive hentN htmp hent htemp hhold hholes hrel hpart hrec hev hag
 
@@ -1478,40 +1219,6 @@ theorem protectHeld_release (h : Released d s s') {a : AState Ty} {act : ActId} 
     refine List.mem_filterMap.mpr ⟨hh, hhm, ?_⟩
     simp [hx'.1, ← h.root _ hr, hx'.2]
 
-theorem flatMap_congr_mem {α β : Type} {l : List α} {f g : α → List β} (h : ∀ x ∈ l, f x = g x) :
-    l.flatMap f = l.flatMap g := by
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    simp only [List.flatMap_cons]
-    rw [h a List.mem_cons_self, ih (fun x hx => h x (List.mem_cons_of_mem _ hx))]
-
-omit [DecidableEq Ty] in
-theorem writeEntryPlaces_release (h : Released d s s') {b : Body Ty} {act : ActId}
-    (hge : ∀ y, Root.binding act (entryName y) ≠ d) (hgt : ∀ i, Root.binding act (tempName "arg" i) ≠ d) :
-    writeEntryPlaces s' b act = writeEntryPlaces s b act := by
-  unfold writeEntryPlaces
-  congr 1
-  funext e
-  split
-  · apply flatMap_congr_mem
-    intro x hx
-    have hx' : (∃ y, x = entryName y) ∨ ∃ i, x = tempName "arg" i := by
-      rcases List.mem_cons.mp hx with rfl | hx
-      · exact Or.inl ⟨_, rfl⟩
-      · cases hfi : b.params.findIdx? (·.1 == e.path.param) with
-        | none => simp [hfi] at hx
-        | some i =>
-          simp only [hfi, Option.map_some, Option.toList_some, List.mem_singleton] at hx
-          exact Or.inr ⟨i, hx⟩
-    have hne : Root.binding act x ≠ d := by
-      rcases hx' with ⟨y, rfl⟩ | ⟨i, rfl⟩
-      · exact hge y
-      · exact hgt i
-    show heldRowPlaces e.path (s'.root? (.binding act x)) = heldRowPlaces e.path (s.root? (.binding act x))
-    rw [h.root _ hne]
-  · rfl
-
 theorem waitsHeld_release (h : Released d s s') {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn r : Nat} {actg : ActId} {fa : Nat} {acta : ActId}
     {dests : List Place}
@@ -1533,7 +1240,10 @@ theorem waitsHeld_release (h : Released d s s') {tc : TypeCells Ty} {prog : OwnP
       | none => simp [hin] at hrest
       | some a =>
         simp only [hin] at hrest ⊢
-        rw [writeEntryPlaces_release h hge hgt, writeEntryPlaces_release h hae hat]
+        rw [StrandLocal.writeEntryPlaces_congr h.sameOn
+            (fun n hn => by rcases hn with ⟨y, rfl⟩ | ⟨i, rfl⟩ <;> first | exact hge y | exact hgt i),
+          StrandLocal.writeEntryPlaces_congr h.sameOn
+            (fun n hn => by rcases hn with ⟨y, rfl⟩ | ⟨i, rfl⟩ <;> first | exact hae y | exact hat i)]
         rw [List.all_eq_true] at hrest ⊢
         intro q hq
         have hq' := hrest q hq

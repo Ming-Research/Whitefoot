@@ -148,7 +148,7 @@ theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : L
   obtain ⟨hpar, hrec⟩ := origins fn j b a hn hb hs
   obtain ⟨hhold, hpass⟩ := hstates fn j b a hn hb hs
   have hrt : R.rootTy frames m'.store = R.rootTy frames m.store :=
-    stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h frames hframes
+    stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h frames (fun g' hg' => .of_all (hframes g' hg'))
   have hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
       NamedIn Z m.store g.act (entryName x) := by
     intro x t mem hrow

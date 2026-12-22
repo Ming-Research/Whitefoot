@@ -446,6 +446,7 @@ section Controls
 variable {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store} {M1 m₂ : Machine P}
   {fn j : Nat} {b : Body Ty} {node : Node Ty} {env : Env} {accs : List Access} {eff e : List Effect}
 
+omit [Code C P] [DecidableEq Ty] in
 theorem goto_inv {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.goto n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
@@ -528,6 +529,7 @@ theorem scopeExit_inv {es : List Root} {rs : List (Place × (Owned → List ObjI
     rw [eb, e2]
     exact hx'n
 
+omit [Code C P] [DecidableEq Ty] in
 theorem create_inv {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
     (hinv : HoldInv R m) (S : RowStep R m st f callers u (.create kind w v dest n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
@@ -558,6 +560,7 @@ theorem create_inv {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest
       (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
   | _ => exact False.elim S.rf.edge
 
+omit [Code C P] [DecidableEq Ty] in
 theorem share_inv {o : ObjId} {dest : Place} {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.share o dest n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
@@ -585,7 +588,7 @@ theorem share_inv {o : ObjId} {dest : Place} {n : P} (hinv : HoldInv R m)
     (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode'
     (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
 
-omit [DecidableEq Ty] in
+omit [Code C P] [DecidableEq Ty] in
 theorem join_inv {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.join n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
@@ -605,7 +608,7 @@ theorem join_inv {n : P} (hinv : HoldInv R m)
     (wl_join hmode' hfr' S.rf.point hk S.rf.body hlab)
     (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
 
-omit [DecidableEq Ty] in
+omit [Code C P] [DecidableEq Ty] in
 theorem joinOne_inv {dest : Place} {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.joinOne dest n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers

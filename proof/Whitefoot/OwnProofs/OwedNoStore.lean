@@ -88,9 +88,9 @@ theorem owedEndOfLifeAgrees : OwedEndOfLifeAgrees := by
   obtain ⟨a, hma, hst''⟩ :=
     ConsumeKeeps.strand?_replace hX hext.strands (by rw [hm'] at hst'; exact hst')
   by_cases hts : t = s
-  · rw [if_pos hts] at hst''
+  · rw [ite_eq_left hts] at hst''
     exact ⟨st, by rw [hts]; exact hst, by rw [hst'']⟩
-  · rw [if_neg hts] at hst''
+  · rw [ite_eq_right hts] at hst''
     exact ⟨a, hma, by rw [hst'']⟩
 
 end Kernel
