@@ -3,7 +3,7 @@
 Item 796 put the new checker's answers behind the draft's rules: under
 `RuleSet::Draft` a function whose records the new checker answers takes its
 verdict from them (`compiler/src/semantic/check/draft_acceptance.rs`). The
-ledger entries below, 84 at first and 28 now, then missed their target in the ledger test
+ledger entries below, 84 at first and 15 now, then missed their target in the ledger test
 (`conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules`),
 each because the new checker does not derive a fact the active checker gives;
 none because it accepts what its target rejects. The owner chose to merge #796
@@ -77,7 +77,14 @@ into their ledger files, each reaching its target as `ledger/<id>` (fast runs
 50802788599 and 50803552253). The two `free_empty` lines of "A window's length
 after a library call" stay: the new checker rejects them at the right site
 and cites REL-6, while their target cites OP-14, a choice of the draft's that
-the item on operation rows takes up.
+item 1682 takes up.
+Item 1652 gave the exact values at constant operands, the conversions' domains
+at constants and type parameters, the shift's quotient and the payload of a
+checked conversion (its
+[record](../new-checker-fact-sources/README.md), the last section): the 13
+lines they missed moved back into their ledger files. The whole ledger walk
+with those lines passed on commit 684f4e23d, a prototype of that change
+(run 51050608550).
 
 ## What the new checker does not derive
 
@@ -110,7 +117,7 @@ A value equality over a struct [OP-16]: the requirement `left == right` over two
 | --- | --- | --- | --- |
 | `op16-pos-requires-struct` | `t5.jsonl` | Run(0) | reject [REL-6] UndischargedRelation: `a value a parameter held at entry == a value a parameter held at entry` |
 
-### A variant or payload fact across a join or a routed result (8)
+### A variant or payload fact across a join or a routed result (7)
 
 A variant or payload fact of a value joined from branches or taken from a callee's routed result: the join gives the value the branch takes with no variant fact, or the payload's bound from the callee's routed `ensures` is not carried, so a routed postcondition, a payload's requirement, an operation on a payload field, or REL-5's selection of no exit is not derived.
 
@@ -123,38 +130,3 @@ A variant or payload fact of a value joined from branches or taken from a callee
 | `fn9-pos-result-value-transport` | `t3.jsonl` | Run(27) | reject [OP-17] UnprovedObligation: `shifted *defined 10_i32` |
 | `fn9-pos-routed-ok-struct-payload-match` | `t3.jsonl` | Run(24) | reject [OP-17] UnprovedObligation: `width *defined 4_u32` |
 | `fn9-pos-routed-ok-struct-payload-propagate` | `t3.jsonl` | Run(24) | reject [OP-17] UnprovedObligation: `columns *defined 4_u32` |
-| `op6-pos-checked-integer-evidence` | `t5.jsonl` | Run(0) | reject [REL-6] UndischargedRelation: `the value the branch taken gives <= 7_u8` |
-
-### A conversion's domain (4)
-
-A conversion's domain [OP-17]: the interval of a shifted value converted to a narrower integer, a float conversion's row, or a conversion between type parameters is not derived.
-
-| Case | Ledger file | Target | Under the draft's rules now |
-| --- | --- | --- | --- |
-| `op1-pos-integer-width-sign-run` | `t5.jsonl` | Run(42) | reject [OP-17] UnprovedObligation: `cvt.defined::<i64, u8>(shifted)` |
-| `op6-pos-exact-domain-proofs` | `t5.jsonl` | Run(0) | reject [OP-17] UnprovedObligation: `cvt.defined::<u32, f32>(a value the program computes)` |
-| `op6-pos-generic-conversions` | `t5.jsonl` | Run(0) | reject [OP-17] UnprovedObligation: `cvt.defined::<a numeric type parameter, a numeric type parameter>(a value the program computes)` |
-| `op6-pos-nearest-rounding` | `t5.jsonl` | Run(0) | reject [OP-17] UnprovedObligation: `cvt.defined::<f64, f32>(the result of an operation the program applies)` |
-
-### A wrapping, shifting or rotating row's result (5)
-
-A wrapping, shifting or rotating row's result on known operands: `hi +wrap 1_i32` and the results of shifts and rotations are given no exact value or interval, so the exact `+` or `-` that reads them is not derived [OP-17].
-
-| Case | Ledger file | Target | Under the draft's rules now |
-| --- | --- | --- | --- |
-| `op1-pos-infix-rows-run` | `t5.jsonl` | Run(64) | reject [OP-17] UnprovedObligation: `wrapped -defined low` |
-| `op8-pos-integer-width-edges-run` | `t5.jsonl` | Run(35) | reject [OP-17] UnprovedObligation: `shifted8 +defined rotated8` |
-| `x-arith-iadd-wrap-overflow-to-negative` | `t5.jsonl` | Run(42) | reject [OP-17] UnprovedObligation: `w +defined hi` |
-| `x-arith-isub-wrap-min-roundtrip-runs` | `t5.jsonl` | Run(42) | reject [OP-17] UnprovedObligation: `back -defined 2147483605_i32` |
-| `x-arith-wrapping-overflow-observed` | `t5.jsonl` | Run(42) | reject [OP-17] UnprovedObligation: `w +defined hi` |
-
-### A product of a quotient by its divisor (3)
-
-A product of a quotient or a shift by the power of two it divided by: `(total / 2^s) * 2^s <= total` is not derived from the rows' facts.
-
-| Case | Ledger file | Target | Under the draft's rules now |
-| --- | --- | --- | --- |
-| `msr4-pos-narrow-shift-quotient-product-bound` | `t1.jsonl` | Accept | reject [REL-6] UndischargedRelation: `product <= total` |
-| `msr4-pos-shift-quotient-product-bound` | `t1.jsonl` | Accept | reject [REL-6] UndischargedRelation: `product <= total` |
-| `op17-pos-power-of-two-shift` | `t5.jsonl` | Accept | reject [REL-6] UndischargedRelation: `product <= total` |
-
