@@ -268,6 +268,8 @@ struct Generator {
     unknown: &'static str,
     /// The depth where a fork may open.
     base: usize,
+    /// The place most statements name.
+    focus: Option<usize>,
     body: String,
 }
 
@@ -321,7 +323,10 @@ impl Generator {
     fn statement(&mut self, depth: usize, paths: BTreeSet<Counts>) -> BTreeSet<Counts> {
         let nested = if depth == self.base { 13 } else { 11 };
         let form = self.pick(nested);
-        let at = self.pick(4);
+        let at = match (self.focus, self.pick(4)) {
+            (Some(focus), 1..) => focus,
+            (_, any) => any,
+        };
         let place = PLACES[at];
         let write = |paths: BTreeSet<Counts>, at: usize, value: bool| -> BTreeSet<Counts> {
             paths
@@ -469,7 +474,7 @@ impl Generator {
 
 /// Programs of `seeds` that replace, move, exchange and write the four
 /// parts of two pairs: how many were accepted, and the wrong ones.
-fn generated_verdicts(seeds: std::ops::Range<u64>) -> (usize, Vec<String>) {
+fn generated_verdicts(seeds: std::ops::Range<u64>, focused: bool) -> (usize, Vec<String>) {
     let mut accepted = 0;
     let mut wrong = Vec::new();
     for seed in seeds {
@@ -479,8 +484,12 @@ fn generated_verdicts(seeds: std::ops::Range<u64>) -> (usize, Vec<String>) {
             known: "n",
             unknown: "x",
             base: 1,
+            focus: None,
             body: String::new(),
         };
+        if focused {
+            generator.focus = Some(generator.pick(4));
+        }
         let mut start = [false; 4];
         for (base, root) in [(0, "a"), (2, "b")] {
             let (left_value, left) = generator.part(1);
@@ -493,7 +502,10 @@ fn generated_verdicts(seeds: std::ops::Range<u64>) -> (usize, Vec<String>) {
             start[base + 1] = right_value;
         }
         let before = generator.block(1, BTreeSet::from([start]), 5);
-        let at = generator.pick(4);
+        let at = match generator.focus {
+            Some(focus) => focus,
+            None => generator.pick(4),
+        };
         let read = format!("{}.count", PLACES[at]);
         generator.line(1, &format!("let seen = {read};"));
         generator.line(1, "if seen <= 4_u8 {");
@@ -518,6 +530,11 @@ fn generated_verdicts(seeds: std::ops::Range<u64>) -> (usize, Vec<String>) {
         }
         if found.is_none() {
             accepted += 1;
+            if !focused {
+                let mut lines: Vec<&str> = generator.body.lines().collect();
+                lines.dedup();
+                println!("ACCEPTED {seed}\n{}", lines.join("\n"));
+            }
             if may_overflow {
                 wrong.push(format!("seed {seed}:\n{}", generator.body));
             }
@@ -530,7 +547,7 @@ macro_rules! explore {
     ($($name:ident: $from:literal..$to:literal;)*) => {$(
         #[test]
         fn $name() {
-            let (accepted, wrong) = generated_verdicts($from..$to);
+            let (accepted, wrong) = generated_verdicts($from..$to, $from != 60);
             println!("{accepted} accepted of {}", $to - $from);
             assert!(wrong.is_empty(), "{accepted} accepted, wrong {:?}", wrong.iter().map(|text| text.lines().next().unwrap().to_owned()).collect::<Vec<_>>());
             assert_eq!(accepted, 0, "count only");
