@@ -441,6 +441,26 @@ impl Builder<'_> {
         }))
     }
 
+    /// The place a reference scrutinee names, whose tag the dispatch reads
+    /// [OWN-13].
+    pub(super) fn referent_parts(&mut self, expression: &CheckedExpression, at: IrNodeId) -> Built<Option<Parts>> {
+        let node = self.expression_node(expression, at)?;
+        let parts = match expression {
+            CheckedExpression::BorrowAddressed { root, write_places, .. } => {
+                let mut parts = self.container_parts(root, node)?;
+                if !write_places.is_empty() {
+                    parts.possible = self.exact_roots(write_places)?;
+                }
+                parts
+            }
+            CheckedExpression::BorrowRangeIndex { place, .. } => self.range_element_parts(place, node)?,
+            CheckedExpression::Binding { binding, .. } if self.is_holder(*binding) => self.binding_parts(*binding, None)?,
+            _ => return Ok(None),
+        };
+        self.owe_at_carrier(expression)?;
+        Ok(Some(parts))
+    }
+
     fn operands(&mut self, expressions: &[CheckedExpression], at: IrNodeId) -> Built<Vec<IrValueId>> {
         expressions
             .iter()

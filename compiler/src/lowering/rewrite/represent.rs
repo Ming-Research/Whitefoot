@@ -1991,39 +1991,6 @@ impl Representation<'_, '_> {
                             // statement holds that storage only to read it.
                             let write = writable == Some(true) && !self.read_targets.contains(&borrowed.base);
                             self.borrow(&mut rewritten, result, &borrowed, &state, write)?;
-                            // [REF-1] a match of a borrowed place, `match
-                            // &r^`, whose arms bind payloads reads the enum
-                            // at the address it borrows, and those arms
-                            // project their payloads from that address; one
-                            // that binds none matches the address itself.
-                            let terminator = &self.function.blocks[block].terminator;
-                            if let IrTerminator::Match {
-                                scrutinee,
-                                enum_type: crate::IrEnumType::Source(_),
-                                ..
-                            } = terminator
-                                && *scrutinee == result
-                                && matches!(
-                                    self.function.analysis.regions[arm.index()].kind,
-                                    IrRegionKind::Branch | IrRegionKind::Initializer(_)
-                                )
-                                && self.binds_held_payload(arm, result)
-                            {
-                                let IrType::Address(referent) = self.value_type(result)? else {
-                                    return Err(RewriteFailure::malformed());
-                                };
-                                let loaded = self.define(
-                                    &mut rewritten,
-                                    referent.ty(),
-                                    IrOperation::Load {
-                                        address: result,
-                                        referent,
-                                    },
-                                )?;
-                                if let IrTerminator::Match { scrutinee, .. } = &mut self.function.blocks[block].terminator {
-                                    *scrutinee = loaded;
-                                }
-                            }
                         }
                     }
                 }

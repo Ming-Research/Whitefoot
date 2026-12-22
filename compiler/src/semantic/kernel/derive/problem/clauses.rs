@@ -30,7 +30,6 @@ use super::super::super::state::values::{Node, ValueId};
 use super::super::super::state::{Point, StateFailure};
 use super::super::instances::{Clause, Conclusion, Key, Reads, Template, TemplateLiteral};
 use super::super::search::Problem;
-use super::super::theory::AtomKind;
 use super::super::literal::{Lin, Literal, Rel};
 use super::super::super::number::Num;
 use super::{AtomKey, Former, Guards};

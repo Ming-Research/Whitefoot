@@ -60,6 +60,9 @@ pub(crate) trait Env {
     /// The parts value equality compares in a value of `ty`, or
     /// [`Parts::Opaque`] where `ty` is not an equality type [OP-16].
     fn parts(&self, ty: CheckedType) -> Parts;
+    /// Whether `ty` is the argument of a type parameter at a concrete
+    /// instance of the relation's function [REL-3].
+    fn argument(&self, ty: CheckedType) -> bool;
     /// The number of the variant `variant` names in `ty`.
     fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Unanswered>;
     /// What a call in a relation denotes, over operands of the formed types
@@ -393,6 +396,8 @@ struct Former<'env> {
     defines: Vec<NodeId>,
     /// Whether a range clause's guard or conclusion is being formed.
     in_range_relation: bool,
+    /// Whether that is a conclusion.
+    in_conclusion: bool,
     range_reads: Vec<Read>,
     /// Collect the obligations of a range endpoint or named arguments
     /// while the selections and their source spellings are available.
@@ -419,6 +424,7 @@ impl<'env> Former<'env> {
             domain: env.domain_side(),
             defines: Vec::new(),
             in_range_relation: false,
+            in_conclusion: false,
             range_reads: Vec::new(),
             read_checks: None,
             variants: Variants::default(),
@@ -753,9 +759,11 @@ impl Former<'_> {
         is_guard: bool,
     ) -> Formation<(Vec<Relation<Read>>, Variants)> {
         self.in_range_relation = true;
+        self.in_conclusion = !is_guard;
         self.variants = Variants::default();
         let formed = self.range_relation_parts(node, is_guard);
         self.in_range_relation = false;
+        self.in_conclusion = false;
         let variants = std::mem::take(&mut self.variants);
         Ok((formed?, variants))
     }
@@ -866,7 +874,13 @@ impl Former<'_> {
                     }
                     (Value::Place(_, ty), _) | (_, Value::Place(_, ty)) => {
                         let ty = *ty;
-                        self.equality(node, left, right, ty)?
+                        // At a concrete instance only `==` is a value
+                        // equality between two values of a type parameter
+                        // that is no integer there [REL-3].
+                        if self.in_range_relation && written == Written::NotEqual && self.env.argument(ty) {
+                            return Err(Failure::refused(node, Refusal::NotAnInteger));
+                        }
+                        self.equality(node, left, right, ty, self.in_conclusion && written == Written::Equal)?
                     }
                     // Two integers compared above.
                     _ => return Err(Failure::malformed(node)),
@@ -892,8 +906,19 @@ impl Former<'_> {
         }
     }
 
-    /// The parts of `left == right` at type `ty`.
-    fn equality(&self, node: NodeId, left: Value, right: Value, ty: CheckedType) -> Formation<Vec<Part>> {
+    /// The parts of `left == right` at type `ty`. Those of an equality of more
+    /// parts than a problem holds atoms are cut to one more than that where it
+    /// is a range clause's `conclusion`: a problem an instance of the clause
+    /// enters is over the ceiling, and the clause as a goal is
+    /// [`super::super::derive`]'s to judge so [DER-2].
+    fn equality(
+        &self,
+        node: NodeId,
+        left: Value,
+        right: Value,
+        ty: CheckedType,
+        conclusion: bool,
+    ) -> Formation<Vec<Part>> {
         if matches!(self.env.parts(ty), Parts::Integer) {
             return Ok(vec![Part {
                 relation: compare(&self.integer_of(node, left)?, Written::Equal, &self.integer_of(node, right)?),
@@ -901,9 +926,10 @@ impl Former<'_> {
             }]);
         }
         let (left, right) = (self.place_read(node, &left)?, self.place_read(node, &right)?);
-        equality_parts(&left, &right, ty, &|ty| self.env.parts(ty)).map_err(|none| match none {
-            NoParts::Unlisted => Failure::unsupported(node, Limit::EqualityParts),
-            NoParts::Opaque => Failure::refused(node, Refusal::NotAnEqualityType),
+        equality_parts(&left, &right, ty, &|ty| self.env.parts(ty)).or_else(|none| match none {
+            NoParts::Past(parts) if conclusion => Ok(parts),
+            NoParts::Past(_) | NoParts::Unlisted => Err(Failure::unsupported(node, Limit::EqualityParts)),
+            NoParts::Opaque => Err(Failure::refused(node, Refusal::NotAnEqualityType)),
         })
     }
 

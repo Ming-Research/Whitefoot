@@ -325,7 +325,7 @@ impl State<'_> {
     /// where the fact sources publish, which add what the edge states of it
     /// [STATE-2].
     fn selection(&mut self, scrutinee: IrValueId, selected: Selected) -> Result<Option<Fact>, StateFailure> {
-        let value = self.selected_value(scrutinee)?;
+        let value = self.class(scrutinee)?;
         let published = self.sourced && self.type_of(value) == Some(CheckedType::Bool);
         Ok((!published).then_some(Fact::Selection { value, selected }))
     }

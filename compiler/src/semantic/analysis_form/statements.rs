@@ -573,7 +573,10 @@ impl Builder<'_> {
             .iter()
             .flat_map(|arm| &arm.binders)
             .any(|binder| binder.mode != CheckedMode::Own);
-        let place = if borrowed {
+        let referent = self.referent_parts(branch.scrutinee, node)?;
+        let place = if referent.is_some() {
+            referent
+        } else if borrowed {
             self.expression_parts(branch.scrutinee, node)?
         } else {
             None

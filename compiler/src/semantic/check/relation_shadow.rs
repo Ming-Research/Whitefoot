@@ -260,7 +260,9 @@ impl Checker<'_, '_> {
     /// Keeps a contract's or an invariant's relation `new`, formed at
     /// `node`, in the unit's contract table, keyed by `selector` where it is
     /// given: a function's under its id, a type invariant's under the type
-    /// its binder is a value of [REL-3].
+    /// its binder is a value of [REL-3]. A range clause that a concrete
+    /// instance of a generic function leaves inactive is owed nowhere and
+    /// holds nowhere, so the table keeps none.
     fn keep_contract(
         &self,
         site: &RelationSite<'_>,
@@ -273,6 +275,9 @@ impl Checker<'_, '_> {
         let Ok(path) = tree.path(node) else {
             return;
         };
+        if matches!(new, Err(FormationFailure::Refused { .. })) && self.is_range(node) && !self.at_symbolic_instance(site) {
+            return;
+        }
         let contract = |result_list: bool| Contract {
             node: selector.map_or(path, |selector| &selector.block).clone(),
             route: selector.and_then(|selector| selector.route),
@@ -314,12 +319,7 @@ impl Checker<'_, '_> {
         elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
     ) -> Recorded {
         let tree = &self.types.declarations.tree;
-        let range = tree
-            .production(node)
-            .is_ok_and(|production| production == Production::RangeClause)
-            || tree
-                .first_child_with(node, Production::RangeClause)
-                .is_ok_and(|range| range.is_some());
+        let range = self.is_range(node);
         let home = site.function.and_then(|function| {
             match self
                 .types
@@ -342,6 +342,16 @@ impl Checker<'_, '_> {
             type_bound,
             elsewhere,
         }
+    }
+
+    /// Whether the relation at `node` is a range clause.
+    fn is_range(&self, node: NodeId) -> bool {
+        let tree = &self.types.declarations.tree;
+        tree.production(node)
+            .is_ok_and(|production| production == Production::RangeClause)
+            || tree
+                .first_child_with(node, Production::RangeClause)
+                .is_ok_and(|range| range.is_some())
     }
 
     /// Whether the site judges its function at the symbolic instance: no
@@ -1262,6 +1272,17 @@ impl Env for Environment<'_, '_> {
                 }
             }
         }
+    }
+
+    fn argument(&self, ty: CheckedType) -> bool {
+        self.site.function.is_some_and(|function| {
+            !function.substitution.is_symbolic()
+                && function
+                    .substitution
+                    .entries()
+                    .iter()
+                    .any(|(_, argument)| matches!(argument, super::generics::GenericArgument::Type(given) if *given == ty))
+        })
     }
 
     fn parts(&self, ty: CheckedType) -> Parts {

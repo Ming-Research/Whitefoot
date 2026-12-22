@@ -33,7 +33,7 @@ pub(crate) mod theory;
 #[cfg(test)]
 mod tests;
 
-use super::relation::{RangeClause, Read, ReadCheck, Relation};
+use super::relation::{RangeClause, Read, ReadCheck, Relation, Sum, Written, compare};
 use super::state::facts::{ClauseRoots, Fact, Instance};
 use super::state::loops::CountedLoop;
 use super::state::values::{Condition, ValueId};
@@ -450,6 +450,23 @@ fn decide_with(
     goal: Option<Posed<'_>>,
     shortcuts: Shortcuts,
 ) -> Result<Option<(Outcome, Work)>, StateFailure> {
+    // A clause whose conclusions are more than a problem's atoms holds only
+    // where no tuple of its ranges meets its guards: each other tuple's
+    // problem names every conclusion [DER-2].
+    if let Some(Posed::Clause(clause, at, roots)) = goal
+        && clause.conclusions.len() > ATOMS
+    {
+        let empty = RangeClause {
+            conclusions: vec![compare(&Sum::constant(Num::ONE), Written::LessEqual, &Sum::constant(Num::from(0)))],
+            conclusion_reads: vec![Vec::new()],
+            ..clause.clone()
+        };
+        let empty = decide_with(state, point, iterations, facts, Some(Posed::Clause(&empty, at, roots)), shortcuts)?;
+        return Ok(empty.map(|(outcome, work)| match outcome {
+            Outcome::Proved => (outcome, work),
+            _ => (Outcome::OverCeiling(Ceiling::Atoms), work),
+        }));
+    }
     let Some(formed) = phases::time(phases::Phase::Formed, || form(state, point, iterations, facts, goal))? else {
         return Ok(None);
     };

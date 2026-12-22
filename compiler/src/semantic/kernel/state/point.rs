@@ -441,20 +441,6 @@ impl State<'_> {
         self.read_argument((call, position), at, below, subscripts)
     }
 
-    /// The value a match on `scrutinee` selects a variant of: what the
-    /// reference names where the scrutinee is a reference [STATE-3], and
-    /// otherwise the scrutinee.
-    pub(crate) fn selected_value(&mut self, scrutinee: IrValueId) -> Result<ValueId, StateFailure> {
-        if let Some(super::graph::Def::Instruction { block, index }) = self.graph.defs.get(scrutinee.index()).copied().flatten()
-            && let IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) =
-                &self.form.blocks[block].instructions[index]
-            && let Some(value) = self.place_value(Point::at(block, index)?, *place)?
-        {
-            return Ok(value);
-        }
-        self.class(scrutinee)
-    }
-
     /// The value a range clause's `read` names, read at `at`, `subscripts`
     /// holding the value of each of its subscripts in order: a root in
     /// `roots` at the read's version stands for what

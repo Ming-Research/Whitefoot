@@ -122,6 +122,30 @@ fn two_iterations_name_each_loop_value_once() {
     );
 }
 
+/// [OWN-13, PAR-2] a match on a reference reads the enum it names, so an
+/// iteration that writes the element the next one matches is not apart from
+/// it, whether the arms bind a payload or not and however the reference is
+/// written.
+#[test]
+fn a_match_on_a_reference_reads_what_it_names() {
+    let probe = |name: &str, scrutinee: &str| {
+        format!(
+            "fn {name}(flags: &Array<Flag, 5>, out: &Array<u64, 5>) -> result: unit writes(flags), writes(out) {{\n  for (i in 0_u64..4_u64) {{\n    set flags^[i] = Flag::On(level: i);\n    let next = i + 1_u64;\n{scrutinee} {{\n      Off() => {{\n        set out^[i] = i;\n      }}\n      On(..) => {{\n        set out^[i] = i +wrap next;\n      }}\n    }}\n  }}\n  return unit;\n}}\n\n"
+        )
+    };
+    let items = [
+        "enum Flag {\n  Off();\n  On(level: u64);\n}\n\n".to_owned(),
+        probe("next_through_a_name", "    let selected = &flags^[next];\n    match &selected^"),
+        probe("next_in_place", "    match &flags^[next]"),
+        probe("own_in_place", "    match &flags^[i]"),
+    ]
+    .concat();
+    let functions = concrete(&items);
+    let verdicts = ["next_through_a_name", "next_in_place", "own_in_place"]
+        .map(|name| kind(&only_loop(&functions, name).verdict) == "granted");
+    assert_eq!(verdicts, [false, false, true], "{}", ["next_through_a_name", "next_in_place", "own_in_place"].map(|name| report(&functions, name)).join("\n"));
+}
+
 /// [PAR-2] a root the loop writes reads, at a path the loop does not write,
 /// one value in both iterations: the last slot of the array a loop writes,
 /// found from its length, is one place in each, so the two iterations'

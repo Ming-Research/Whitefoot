@@ -863,7 +863,7 @@ fn a_contradiction_from_any_entry_fact_asks_for_no_selected_exit() {
 /// [REL-5] condition 7 is judged of each clause and each result by itself,
 /// of a success route beside an error exit, and of a type invariant a written
 /// reference parameter owes at every exit [INV-2]. A range postcondition is no
-/// record of the walk: its function keeps the active verdict, which rejects it.
+/// record of the walk, and is judged at each exit as a written one is.
 #[test]
 fn each_postcondition_of_a_function_needs_its_own_exit() {
     let both = "fn both(n: u64) -> s: Slot pure contract {
@@ -1006,9 +1006,9 @@ fn probe(n: u64) -> result: Result<u64, u64> pure contract {
     for (name, items) in ranges {
         let (verdict, decisions) = decisions(|| judge(&format!("{items}{MAIN}"), RuleSet::Draft));
         let failure = verdict.expect_err(name);
-        assert_eq!(failure.rule_id(), Some("RANGE-3"), "{name}: {failure}");
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{name}: {failure}");
         let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
-        assert!(matches!(probe.as_slice(), [(_, Decision::Kept { why: Kept::Range, .. })]), "{name}: {probe:?}");
+        assert!(matches!(probe.as_slice(), [(_, Decision::Kept { why: Kept::UnselectedRange(_), .. })]), "{name}: {probe:?}");
     }
 }
 
