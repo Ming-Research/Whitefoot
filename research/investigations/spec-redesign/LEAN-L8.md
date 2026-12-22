@@ -2111,10 +2111,22 @@ not. The entry state therefore adds only a substituted clause formed as a
 requirement of the signature's parameters, and requests only its reads. A
 signature whose rewrite is not formed keeps its other facts, and its
 arrivals stay within `EntryCovered`; strengthening `EntrySig.formed` instead
-would have left those signatures outside the theorem. The names the entry
-state maps are those its clauses read, the invariants' included, and the root
-of each read it requests, the names `ValuesForCovered` asks to contain
-those roots; before, an invariant's constants were requested and not named.
+would have left those signatures outside the theorem.
+
+This leaves a gap. REL-3 gives every such invariant as a requirement, but a
+clause just within the limit of 4,096 nodes can pass it once `p^` replaces
+its binder. The entry state then lacks the fact, and no premise or
+diagnostic says so (read from the code, not run here; run 51047481133 of item
+1681 shows the same loss at a call's return). The model proves less there
+than the rule gives, and no false fact arises. Item 1681 widens `MapSource`
+to a type invariant formed under its binder and then rewritten. With that on
+main the formation test in `entryInvariants` is to be removed, and
+`entryClauses_hold` in `StateProof/Entry.lean` takes the formation from
+`carriedFormed`; whichever of the two items merges second does it.
+
+The names the entry state maps are those its clauses read, the invariants'
+included, and the root of each read it requests, the names
+`ValuesForCovered` asks to contain those roots; before, an invariant's constants were requested and not named.
 
 ### The reads of the entry's clauses (item 898)
 
