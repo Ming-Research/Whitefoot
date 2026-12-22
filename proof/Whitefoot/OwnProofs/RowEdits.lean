@@ -338,7 +338,7 @@ private theorem bind_root {reach : StrandReach} {row next : Row P} {s t : Store}
     unfold RowEvent.ofWrite at mem
     split at mem
     · simp only [List.mem_cons, reduceCtorEq, RowEvent.refBind.injEq, List.not_mem_nil, or_false, false_or] at mem
-      exact ⟨by rw [ha]; decide, mem.1.symm⟩
+      exact ⟨by rw [ha]; simp, mem.1.symm⟩
     · simp at mem
   | _ => simp at mem
 
