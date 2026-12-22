@@ -3889,6 +3889,173 @@ def elem : Term := .index (deref "p") (n "i")
 
 end UnchangedBits
 
+/-! ## Two versions of different kinds under `bnot`
+
+`P unchanged` compares the two versions with `Owned.same`, which is false of
+an integer and an aggregate. The rewrite reads the two versions as values of
+the state and compares them in a `paired` relation, which must be false of
+the two as well, so that `bnot` of it holds exactly where the source's does
+(`ReadMapMeans`). The setting types an integer and an aggregate with no part
+at `pair`, a type with no range and no variants; no law of `StateLaws`
+constrains `typed` at such a type, so the integer is no value of a ranged
+type. Both versions are typed values of the referent's type, as the
+observation of each selection checks. -/
+
+namespace PairedShapes
+
+def rel : RelSetting := { RelProbe.setting with field := fun _ _ => none, carries := fun _ => [] }
+def typed : Owned → T → Bool
+  | .int 64 false _, .pair => true
+  | .agg false 0 .nil, .pair => true
+  | w, ty => cxTyped w ty
+def cfg : StateSetting := { cx with toRelSetting := rel, typed := typed }
+def empty : Owned := .agg false 0 .nil
+def post : Stated := .rel (.truth1 .bnot (.unchanged (deref "p")))
+def ctx : PlaceCtx rel := { params := [("p", T.ref T.pair)], written := ["p"] }
+def source : RelFrame rel :=
+  { entry := storeOf [("x", .owned empty)], now := storeOf [("x", o 0)], history := [rootOf "p"],
+    roots := [{ name := "p", root := rootOf "p", held := .ref (pl "x"), ty := T.ref T.pair }] }
+def values : RelFrame rel :=
+  { entry := storeOf [], now := storeOf [], history := [],
+    roots := [{ name := "now", root := rootOf "now", held := o 0, ty := T.pair },
+              { name := "old", root := rootOf "old", held := .owned empty, ty := T.pair }] }
+def m : ReadMap :=
+  { deref := fun x => if x == "p" then some "now" else none,
+    entryDeref := fun x => if x == "p" then some "old" else none }
+def body : Option Stated := post.checkedValues cfg m
+
+#guard (statedFailure rel ctx .postcondition post).isNone
+#guard typedHeld cfg (o 0) T.pair && typedHeld cfg (.owned empty) T.pair
+#guard post.readUses.all fun u => (u.mapped m).isSome
+#guard decideStated rel source post
+#guard body.any fun b => decideStated rel values b
+
+end PairedShapes
+
+/-! ## A range's length in a domain query
+
+The rewrite reads a range's `len` as the value of its captured length, of
+type `u64`, while the read `p^.len` has a type only where the referent's
+type has the measure `len`. The frame's referent type `pair` here has
+elements but no `len`, so the source's query has no operand type and no
+truth value, while its rewrite holds. Formation judges the clause in the
+place's context, where `p` refers to an array; nothing ties the frame's
+types to it. -/
+
+namespace RangeLength
+
+def rel : RelSetting :=
+  { RelProbe.setting with element := fun t => match t with | .pair => some u64 | t => tElement t }
+def cfg : StateSetting := { cx with toRelSetting := rel }
+def clause : Stated := .rel (.defined "+defined" (len (deref "p")) (lit 0))
+def ctx : PlaceCtx rel := { params := [("p", T.ref (T.arr u64))] }
+def source : RelFrame rel :=
+  { entry := storeOf [("a", o 5)], now := storeOf [("a", o 5)], history := [rootOf "p"],
+    roots := [{ name := "p", root := rootOf "p", held := .range (pl "x") [pl "a"], ty := T.ref T.pair }] }
+def values : RelFrame rel :=
+  { entry := storeOf [], now := storeOf [], history := [],
+    roots := [{ name := "n", root := rootOf "n", held := o 1, ty := u64 }] }
+def m : ReadMap :=
+  { deref := fun x => if x == "p" then some "cur" else none,
+    length := fun x => if x == "p" then some "n" else none }
+def body : Option Stated := clause.checkedValues cfg m
+
+#guard (statedFailure rel ctx .requirement clause).isNone
+#guard clause.readUses.all fun u => (u.mapped m).isSome
+-- The setting gives `pair` elements and no `len`, which `StateLaws.element_len`
+-- excludes, and the source and its rewrite disagree.
+#guard (rel.element T.pair).isSome && !rel.hasMeasure T.pair "len"
+#guard !decideStated rel source clause && body.any fun b => decideStated rel values b
+
+-- Where the referent's type has elements and `len`, as at an array, both hold.
+def arrSource : RelFrame rel :=
+  { source with roots := [{ name := "p", root := rootOf "p", held := .range (pl "x") [pl "a"],
+                            ty := T.ref (T.arr u64) }] }
+#guard rel.hasMeasure (T.arr u64) "len"
+#guard decideStated rel arrSource clause && body.any fun b => decideStated rel values b
+
+end RangeLength
+
+/-! ## A range's element place holding a reference
+
+The rewrite reads a range's elements from the private vector of its
+capture, which holds no content where an element place holds no owned
+value. The read through the range itself is defined wherever the store
+holds anything at the element's place, a reference too. Here the element
+place holds a reference: the source's conclusion reads a defined element
+with no value and fails, while the rewrite's element is undefined and its
+conclusion holds vacuously. -/
+
+namespace RangeHeldElement
+
+def held (h : Held) : Store := storeOf [("a", h)]
+def clause : Stated :=
+  .range { name := "elems", binders := [{ var := "k", lo := lit 0, hi := lit 1 }], guards := [],
+           concl := [.cmp .eq (.index (deref "p") (n "k")) (lit 0)] }
+def source (h : Held) : RelFrame cx.toRelSetting :=
+  { entry := held h, now := held h, history := [rootOf "p"],
+    roots := [{ name := "p", root := rootOf "p", held := .range (pl "x") [pl "a"], ty := T.ref (T.arr u64) }] }
+def values (h : Held) : RelFrame cx.toRelSetting :=
+  { entry := storeOf [], now := storeOf [], history := [],
+    roots := [{ name := "cur", root := rootOf "cur", held := .owned (projectRange (held h) [pl "a"]),
+                ty := cx.projectionTy (T.arr u64) }] }
+def m : ReadMap :=
+  { deref := fun x => if x == "p" then some "cur" else none,
+    length := fun x => if x == "p" then some "n" else none }
+def body : Option Stated := clause.checkedValues cx m
+def agree (h : Held) : Bool :=
+  decideStated cx.toRelSetting (source h) clause == body.any fun b => decideStated cx.toRelSetting (values h) b
+
+#guard clause.readUses.all fun u => (u.mapped m).isSome
+-- The element place holds a reference, which the agreement now excludes, and
+-- the source and its rewrite disagree.
+#guard (held (.ref (pl "z"))).get? (pl "a") |>.isSome
+#guard (ownedAt (held (.ref (pl "z"))) (pl "a")).isNone
+#guard !agree (.ref (pl "z"))
+-- An element place holding an owned value or nothing: they agree.
+#guard agree (o 0) && agree (o 5)
+
+end RangeHeldElement
+
+/-! ## A referent selection of a bound variable
+
+Formation types a range clause's bound variable as an integer and judges a
+referent selection of it by that type's referent. A setting that gives the
+integer type a referent forms `i^`, whose selection the map reads as a value
+of the state while the source reads the bound variable, which has no
+referent: the source's conclusion holds vacuously and its rewrite fails. -/
+
+namespace BoundReferent
+
+def rel : RelSetting :=
+  { RelProbe.setting with
+    referent := fun t => match t with | .int 64 true => some u64 | t => tReferent t }
+def cfg : StateSetting := { cx with toRelSetting := rel }
+def clause : Stated :=
+  .range { name := "bound", binders := [{ var := "i", lo := lit 0, hi := lit 1 }], guards := [],
+           concl := [.cmp .eq (deref "i") (lit 3)] }
+def ctx : PlaceCtx rel := { params := [("i", T.ref u64)] }
+def source : RelFrame rel :=
+  { entry := storeOf [("x", o 4)], now := storeOf [("x", o 4)], history := [rootOf "i"],
+    roots := [{ name := "i", root := rootOf "i", held := .ref (pl "x"), ty := T.ref u64 }] }
+def values : RelFrame rel :=
+  { entry := storeOf [], now := storeOf [], history := [],
+    roots := [{ name := "y", root := rootOf "y", held := o 4, ty := u64 }] }
+def m : ReadMap := { deref := fun x => if x == "i" then some "y" else none }
+def body : Option Stated := clause.checkedValues cfg m
+
+#guard (statedFailure rel ctx .requirement clause).isNone
+#guard clause.readUses.all fun u => (u.mapped m).isSome
+-- The setting gives an integer type a referent, which
+-- `StateLaws.int_no_referent` excludes, and the source and its rewrite
+-- disagree.
+#guard (rel.referent (rel.int 64 true)).isSome
+#guard decideStated rel source clause && !(body.any fun b => decideStated rel values b)
+-- Where the integer type has no referent, formation refuses the clause.
+#guard (statedFailure RelProbe.setting { params := [("i", T.ref u64)] } .requirement clause).isSome
+
+end BoundReferent
+
 /-! ## A stepped read in the second range's bound
 
 The clause binds i before evaluating xs[i]. Erasing the scope of

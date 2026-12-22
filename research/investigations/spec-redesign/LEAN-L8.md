@@ -88,6 +88,8 @@ needs one takes `StateLaws` whole.
 | `const_bounds` | a named const's bounds hold its folded value | L3 |
 | `same_ty`, `same_ty_refl` | a successful `sameTy` establishes equality and comparing a type with itself succeeds | L3 |
 | `const_names` | a named const's name holds none of the characters a transfer puts in each name it makes: a space, `#`, `?`, `^`, `&` | L3 |
+| `int_no_referent` | an integer type has no referent, so formation refuses a referent selection of a range clause's bound variable | L3 |
+| `element_len` | a type with elements has the measure `len`, so a range's length read has a type wherever its elements do | L3 |
 
 The three naming laws (`row_facts_names`, `measure_facts_names`,
 `const_names`) are what the transfers need to keep a state well formed:
@@ -1554,6 +1556,56 @@ still checks that both facts reuse `B` directly.
 passed both implications and their controls. Neither clause of
 `TransfersExtend` takes an arrival as a premise.
 
+### Read maps of piece 4 (item 897)
+
+Piece 4 found four counterexamples to `ReadMapMeans` as item 510 stated it.
+In each, a clause that formation and the read map accept holds in the
+source frame and not in its rewrite, or the reverse. Each is a section of
+`Fixtures/StateCounterexamples.lean` whose guard failed on its own commit
+and passed after the smallest fix, made as a commit of its own.
+
+| Section | Fault | Fix | Failing guard | Passing after the fix |
+| --- | --- | --- | --- | --- |
+| `PairedShapes` | `P unchanged` of an integer and an aggregate: `Owned.same` is false, so `bnot` of it holds in the source, while the `paired` relation of the two values had no truth value | `evalRel`'s `paired` arm (L7, `RelMeaning.lean`) is false of two values of different kinds | [`f8c50f481`](https://github.com/Ming-Research/Whitefoot/actions/runs/50831257604/job/156878798828) | [`d7c054842`](https://github.com/Ming-Research/Whitefoot/actions/runs/50831252215/job/156878779276) |
+| `RangeLength` | the rewrite reads a range's `len` as its captured length, of type `u64`, while the source's read has a type only where the referent's type has the measure `len`; a setting gave `pair` elements and no `len` | the law `element_len`: a type with elements has the measure `len` | [`9f02afa3e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836927335/job/156898598297) | [`0053ba82a`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836926061/job/156898590294) |
+| `RangeHeldElement` | a range element place holding a reference: the source's read through the range is defined with no value, while the projection holds nothing there | `ReadUse.available` and `ReadUse.selectionAgrees` require each element place of a range to hold an owned value or nothing | [`3f4f153f3`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836932305/job/156898615128) | [`a7aa01c1e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836936887/job/156898631238) |
+| `BoundReferent` | a setting gave the integer type a referent, so formation accepted `i^` of a range clause's bound variable `i`, which the map rewrote as a value of the state while the source's bound variable has no referent | the law `int_no_referent` | [`c2756b5e2`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836949638/job/156898676807) | [`381439e25`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836942973/job/156898653938) |
+
+The float case of O3875 (`P unchanged` of a float compared bitwise before
+and by `eqValue` after) no longer reproduces: W510 already reads
+`unchanged` as `paired` over `Owned.same`, and `UnchangedBits` keeps that
+case. The two laws are owed by L3 with the other laws above. The element
+condition is owed by whoever supplies `ReadsAvailable` for a frame: a
+range's element place that holds anything holds an owned value.
+
+What the corrections mean for the other pieces:
+
+- `paired`: only a clause that compares values of different kinds changes
+  its value.
+- `element_len` and `int_no_referent`: two more laws for every piece that
+  takes `StateLaws`. L3 owes them, and the composition (#893) claims them.
+- `ReadUse.available`: one more fact for a piece that takes `ReadsAvailable`,
+  `ReadSources` or `CallReadSources`, and one more obligation for whoever
+  supplies them.
+- `ReadUse.selectionAgrees`: one more premise for `ReadMapMeans`, and one
+  more conclusion for `ValuesForCovered` and `CallReadMapAgrees`.
+
+`StateProof/ReadMap.lean` (959 lines) holds lemmas toward `ReadMapMeans`
+that follow a read one step at a time in the source's frame and in the
+rewrite's:
+
+- equal observations of a referent and of the value standing for it give
+  equal observations after a field, payload, subscript or measure step
+  (`ObsRel`, `obs_field` to `obs_deref`);
+- an element of a range reads as the same element of its private vector
+  (`RangeRel`, `range_index`);
+- two reads of one root's value stay alike under each step (`VRel`);
+- a read that reads nothing at the source stays so (`Dead`).
+
+They and the four corrections pass the `proof` check together with item
+902's proof ([run 51040747256](https://github.com/Ming-Research/Whitefoot/actions/runs/51040747256)
+on `0a5562579`).
+
 ### The header's intermediate states (item 901)
 
 `header` computes its state in three stages: `headerSummaries` (the
@@ -2569,7 +2621,8 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 3b | opened by the architect | its own file | `ActsExtend`, `CallExtends`: each act and a call's continuation, over the reads and writes of piece 3 | `ValuesForExtends`, proved |
 | 3c | opened by the architect | its own file | `HeaderExtends`, the header and its intermediate states `headerSummaries` and `headerValues`, which piece 8 reads | `ValuesForExtends`, proved |
 | 3d | opened by the architect | its own file | `JoinExtends`, over piece 7's lemmas of the join and its renaming | none |
-| 4 | 897 | `ReadMap.lean` | `ReadMapMeans`, `ValuesForCovered` | `TransfersExtend` |
+| 4a | 1688 | `ReadMap.lean` | `ReadMapMeans` | `TransfersExtend` |
+| 4b | 1689 | `ValuesFor.lean` | `ValuesForCovered`; it starts once item 1681 (9b) has merged, whose lemmas on the shared read map it uses | `TransfersExtend` |
 | 5 | 898 | `Entry.lean` | `EntryCovered` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` (the freshness of the inputs `valuesFor` allocates, which `prepare_inputs` needs) |
 | 6 | 899 | `Join.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
 | 7 | 900 | `Bounds.lean` | `JoinBoundsHold` | `TransfersExtend` |
@@ -2604,6 +2657,11 @@ a well-formed state (`WF`, the conditions of `State.WellFormed` one by one):
 `transfersExtend_of` takes the seven clauses and nothing else, and
 `TransfersExtend` stays `open` until the last of them is proved. The four
 open clauses are listed `open` in `theorems.txt`.
+
+Piece 4 is proved in two parts, the architect's answer for the owner to
+item 897's question `split-piece-4`. Item 897 supplied four corrections of
+shared definitions and the lemmas in `ReadMap.lean` that 4a builds on
+("Read maps of piece 4" above). Neither part needs the other's statement.
 
 Piece 9 is proved in three parts, the owner's answer to item 902's
 question `split9`: 9a and 9b prove the writes and the reads of a call's

@@ -472,7 +472,8 @@ def ReadUse.sameObservation (σ : StateSetting) (u : ReadUse) (ty : σ.Ty)
       parts = observePath σ (fun _ => none) path [] ty (some target) projected) f u.scope
 
 /-- A range has its captured length and a private vector for indexed
-selections. The projection type has the logical slot map of
+selections, and each of its element places holds an owned value or nothing,
+as the vector reads them. The projection type has the logical slot map of
 `StateLaws.projection_slots`. A plain selection reads its own type.
 Only the selected store is used, even in the presence of both maps. -/
 def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
@@ -485,7 +486,8 @@ def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
     ∃ w w', s.get? p = some (.owned w) ∧ target.held = .owned w' ∧
       u.sameObservation σ ty f w w' false
   | .range _ es =>
-    es.Nodup ∧ (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
+    es.Nodup ∧ (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧
+    (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
     match u.term with
     | .measure (.deref _) "len" =>
       target.ty = σ.int 64 false ∧ target.held = .owned (.int 64 false (Int.ofNat es.length))
@@ -539,7 +541,7 @@ def MapSource (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (s : Stated)
 
 /-- A successful, capture-avoiding rewrite has the source meaning.
 The frames need agree only on the reads being replaced. A paired
-selection has a separate occurrence for each version. Piece 4 (#897). -/
+selection has a separate occurrence for each version. Piece 4a. -/
 def ReadMapMeans : Prop :=
   ∀ (σ : StateSetting) (ctx : PlaceCtx σ.toRelSetting) (k : PlaceKind)
     (m : ReadMap) (s body : Stated) (avoid : List String) (f g : RelFrame σ.toRelSetting),
@@ -556,7 +558,7 @@ def MappedContent (σ : StateSetting) (st : State σ) (v : SValuation)
   ∃ e, f.lookup y = some e ∧ st.tyOf y = some e.ty ∧
     contentIn (evalAll σ v st) y = some e.held
 
-/-- Piece 4 (#897). Prepare the independent inputs with
+/-- Piece 4b. Prepare the independent inputs with
 `prepare_inputs` first. The premises concern the original frame,
 the versions requested and the raw assignments. Contents in the
 extended state, its coverage and agreement of the resulting map
