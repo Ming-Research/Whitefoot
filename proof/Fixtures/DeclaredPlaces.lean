@@ -368,4 +368,39 @@ private def headerWrites (text : String) (q : SPos) : Option (List (String × Li
 -- binders are no roots there.
 #guard headerWrites breaks [2] == some [(binderName "k" [1], [])]
 
+/-! ## Constructions, parts moved out and matches through a reference (#1730) -/
+
+/-- What the machine's store ever holds at a binding of `main`'s activation. -/
+private def heldKinds (text x : String) (pos : SPos) : List String :=
+  match treeOf text with
+  | none => ["no tree"]
+  | some tree => ((machines (codeOf (readSource tree))).filterMap fun m =>
+      (m.store.get? (Place.binding ([], 0) (binderName x pos))).map fun
+        | .owned _ => "an owned value"
+        | .ref _ => "a reference"
+        | .range .. => "a range").eraseDups
+
+private def constructed := program pairDecl ["  let p = Pair(left: 1_u64, right: 2_u64);", "  let x = p.right;"]
+
+private def referentMatch := program choiceDecl ["  let m = choose(count: 6_u64);", "  let r = &m;", "  let k = 0_u64;",
+  "  match r^ {", "    Missing() => {", "    }", "    Taken(amount: a, spare: b) => {", "      set k = a^;", "    }", "  }"]
+
+private def movedArgument := program (purseDecl ++
+    "fn renew(old: Token) -> made: Token pure {\n  return move old;\n}\n\n")
+  ["  let s = make_purse(first: 6_u64);", "  let t = renew(old: move s.token);", "  let n = t.number;"]
+
+private def partProblems : List String :=
+  problems "construction with fields" constructed ++
+  problems "field moved to a binding" (moved "s.token") ++
+  problems "field moved to an argument" movedArgument ++
+  problems "field moved to a scrutinee" (matchMoved "make_folder" "o.ticket") ++
+  problems "field updated in place" (updated "Token" "s.token") ++
+  (let kinds := heldKinds referentMatch "a" [3, 1]
+   if kinds == ["a reference"] then []
+   else [s!"match through a reference: the binder holds {kinds}, not a reference [OWN-13]"])
+
+#eval show IO Unit from do
+  let bad := partProblems
+  unless bad.isEmpty do throw (IO.userError ("parts of places: " ++ " | ".intercalate bad))
+
 end DeclaredPlaces
