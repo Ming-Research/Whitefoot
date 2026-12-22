@@ -4632,7 +4632,7 @@ The pieces `position_aligned`, `resolve_agree`, `lookupIn_unique`,
 `constBinders_nodup` and `constParamIndex_at` are what (f) and
 `BoundaryConstTypes` reuse.
 
-**Open at the end of #1607: (b), (c), (d), (f) and the two statements that need them.** #1659 has since proved (d) and #1670 (b); (c) is #1671, (f) #1672 and the two statements #1658.
+**Open at the end of #1607: (b), (c), (d), (f) and the two statements that need them.** #1659 has since proved (d), #1670 (b) and #1671 (c); (f) is #1672 and the two statements #1658.
 `InterfaceSlotsCovered`, `BoundaryConstsQuiet` (derived by
 `boundaryConstsQuiet_of` once the cover is proved) and `BoundaryConstTypes`
 stay open. The (g) work used none of the pieces the estimates above name
@@ -4651,15 +4651,15 @@ next attempt:
   takes the first of the type, callable and value domains that resolves, and
   `declarationKey` holds a module and a spelling and no domain; `topCondition`
   lets declarations of different domains share a spelling, so a type and a
-  const of one spelling in one module can share an identity text. Whether
-  FN-2's argument kinds exclude the pair is not settled; #1659 excludes it by
-  name classes (its section below).
-- Two candidates of #1554's first questions: no counterexample was found,
-  and neither was proved absent in Lean. A generic type binder named like a
+  const of one spelling in one module can share an identity text. The name
+  classes of #1659 exclude it, which #1671 proves
+  (`L3.interfaceTermsApart`).
+- Two candidates of #1554's first questions: no counterexample was found
+  here, and #1671 has since proved both absent. A generic type binder named like a
   module-level interface or binding competes with it (`competes`), and
   `shadowed` reads the module's inventory, so TYPE-6 condition 5 and
-  `type6Inventory = []` exclude it for module-level declarations; this is
-  from reading `shadowed`, not a Lean fact. The IDENT/TYPEID class of a
+  `type6Inventory = []` exclude it for module-level declarations
+  (`Side.binder_inventory`). The IDENT/TYPEID class of a
   declaration's name affects only `Path.memberQualifier?` and the cross
   pair, so it belongs to (f).
 - (g) did not need either candidate: it reads the interface through
@@ -4731,16 +4731,17 @@ the exclusion of the cross pair below.
   is recorded, judged clean and its identities read back). No other
   fixture needed a repair: the proof check passed on `41623a577`.
 
-**The three cases of #1554's questions.** None is a Lean theorem yet.
+**The three cases of #1554's questions.** #1671 has since made each a Lean
+lemma (its section below).
 - A type binder named like a module-level interface or binding: excluded by
-  TYPE-6 condition 5 and `type6Inventory = []`, from reading `shadowed`.
+  TYPE-6 condition 5 and `type6Inventory = []` (`Side.binder_inventory`).
   For an alias of that spelling MOD-4's `aliasCollision` reads
   `(p.view f).locals`, which holds a header's generic binder in the type
   domain (`DeclView.localDecls`): the guards after `program` in
   `Fixtures/ConstSources.lean` (`alias A = I;` beside `Holder<A, ...>`) show
   the binder in `locals` and MOD-4's only rejection, `a local declaration
-  would shadow the alias`. So the alias form is decided by a guard, with no
-  counterexample; the inventory form is still from reading `shadowed`.
+  would shadow the alias`. `Side.binder_alias` proves it for every
+  accepted declaration.
 - A declaration or alias name without a class: this was a gap of the model,
   not of the draft. A record can hold an alias `foo` flagged upper, which
   `aliasTarget` resolves in the type domain, so a const term `foo` and a type
@@ -4752,14 +4753,12 @@ the exclusion of the cross pair below.
   declaration key ends with the declaration's own name, a lowercase alias
   binds only functions and consts and an uppercase alias only type-domain
   declarations, and a prelude name is read as written. So their identity
-  texts differ. The Lean lemma needs that the frames of `declarationKey` are
-  prefix free and a case split over the four `Target` forms; it is not
-  written.
+  texts differ (`terms_apart`).
 
 **Remaining stages, in order.** The roots of `dI` and `d` and the
-`takeItems` correspondence are proved (#1670, the next section). (1) The six
-agreement families above, as lemmas of a pair `(sb, sc)`, and the exclusion
-of the cross pair (#1671). (2) The congruence of the slot walk,
+`takeItems` correspondence are proved (#1670, the next section), and so are
+the six agreement families above and the exclusion of the cross pair (#1671,
+the section after it). What remains is the congruence of the slot walk,
 `L3.interfaceSlotsCovered`, and its entry in the table (#1672).
 `boundaryConstsQuiet_of` is unchanged, so `BoundaryConstsQuiet` waits for it.
 
@@ -4776,8 +4775,8 @@ definitions are unchanged.
   function arguments of one identity and equal counts; `.run`. The cross pair
   of a type name written alone and a const argument that is one name has two
   constructors of its own, because their images can be equal. #1671 excludes
-  it from the name classes. `tokRel_of_images` derives the relation from
-  equal images, with `SourceToken` on both sides.
+  it from the name classes (`L3.interfaceTermsApart`). `tokRel_of_images`
+  derives the relation from equal images, with `SourceToken` on both sides.
 - `SourceToken` is what `SourceRecord.arguments` requires of one token. It
   gives the `Valid` that `decode_images` needs, so no validity premise is left.
   It is in `TypeProof/SourceTokens.lean`, which `ModuleResolution.lean` and
@@ -4797,6 +4796,85 @@ definitions are unchanged.
 The proof check passes on `5ca238644` (run 51037218489). The two runs before
 it (51035948196 and 51036786434) failed on names already taken and on one
 step of `function_parts`; no statement had to change.
+
+### The slot cover of the interface pair: the two scopes (#1671)
+
+`sb` is the scope of the interface declaration `dI` and `sc` that of the
+definition `d`. #1670 relates their written tokens; this part proves that the
+two scopes read related tokens alike. No statement turned out false, and the
+model's definitions are unchanged.
+
+**Proved**, as closed statements over an `InterfacePair`:
+- `L3.interfaceTermsApart`: a type name of one header and a const argument's
+  name of the other never have one normal form, in both directions.
+- `L3.interfaceHeadsAgree`: related type names have one `groupTarget` and one
+  `nominalParams`; related function arguments have one `functionParams`; the
+  related items of an introduction select the introduction at one position,
+  and `forwardedArgs` has one length there.
+- `L3.interfaceConstsAgree`: for two related const arguments with one
+  receiver, `slotQuestion` is `some` at the same literal vectors, of any
+  length.
+
+They take as premises that the lookups of the names succeed (`TypeRead`,
+`FnRead`, `ConstReads`), because two failed lookups say nothing about each
+other's identity. `typeRead_of_head`, `fnRead_of_selected` and
+`constReads_of_root` give these for an accepted declaration.
+`fnRead_of_selected` starts from `ArgumentExpansion.Selected` with items; the
+alternative `MissingTable` of `raw_selection` is left for #1672 to exclude.
+
+**Two layers.** `TypeProof/BoundaryNames.lean` (2,033 lines) reads the
+identity of a type or const name back to what chapter 6's lookups find, and
+`Side.fnImage` in `TypeProof/BoundaryScopes.lean` (1,286 lines) does so for a
+function argument. Only these read an identity. The rest compares what they
+give, so a corrected MOD-15 comparison would replace this layer alone.
+The two files are longer than the 2,000 to 3,000 lines once estimated for
+(b), (c), (d) and (f) together.
+
+What the proofs rest on:
+- A binder's spelling is taken by no alias that binds a target
+  (`Side.binder_alias`, MOD-4) and by no nominal declaration of its module
+  (`Side.binder_inventory`, TYPE-6 condition 5) or of PRE-1
+  (`Side.binder_prelude`, condition 3).
+- The first of these answers O5562: the `locals` of a record's view do hold
+  the generic binders of its headers. They map `localDecls`, which starts
+  with the header's binders (`binder_recordLocal`).
+- Comparing two identities needs only that a module's key starts with `:`
+  and a prelude identity with `p`, and `Names.key_injective`. No further
+  prefix freedom of `declarationKey` is needed.
+- `Params` is arbitrary, so it can list a function's spelling as uppercase.
+  A type of the module can then share it, and the function argument has the
+  type's key as its identity (`FnImage.prel`).
+
+**Four wrong MOD-15 verdicts on function arguments.** A probe put a function
+argument in a parameter's type and compared the two headers. It ran on
+`54dba35a0` (run 51035810752, removed in `ef7082ebe`), and its controls gave
+the expected verdicts:
+
+| Function argument in `dI` and in `d` | Expected | Model |
+| --- | --- | --- |
+| `B::run` and `C::run`, the module having a `run` | refused | accepted |
+| `B::run` and the module's `run` | refused | accepted |
+| two function parameters, swapped | refused | accepted |
+| one function parameter, renamed in the whole header | accepted | refused |
+
+The normal form of a function argument is its path's `identity`, which knows
+neither a group's member nor the position of a function parameter. The
+statements above hold all the same: `functions_agree` is about arguments that
+find an ordinary function, and a function argument contributes only
+`ConstStep.other` to a slot's steps. Correcting the comparison is outside
+this part; the observation O5631 reports it.
+
+**Guards.** `TwoScopes` in `Fixtures/RootArgumentsProbe.lean` holds an
+accepted pair that names its struct and const through different aliases and
+its binders differently. The two scopes give one group, parameter list and
+introduction, and ask alike at two vectors. In the control the definition's
+alias names another const: MOD-15 reports `parameter 1` and the questions
+differ. Two more programs break one premise each: an alias flagged against
+its spelling gives a const term a type's identity, and a type parameter named
+like the module's interface is reported under TYPE-6 condition 5 while
+`groupTarget` still finds the interface.
+
+The proof check passes on `b9e371018` (run 51045946324).
 
 ### Layout cycles (#1064)
 

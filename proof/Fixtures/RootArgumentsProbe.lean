@@ -971,8 +971,6 @@ private def group (sc : NameScope) (n : String) : Option (Bool × DeclRef × Str
 private def intro' (sc : NameScope) (items : List TyW) : Option (Nat × Nat) :=
   (introductionOf sc (.decl rootMod "I") items).map fun x => (x.1, (forwardedArgs sc x.1 x.2).length)
 
-#eval reports (program "base")
-#eval reports (program "other")
 #guard source (program "base") && source (program "other")
 #guard reports (program "base") == []
 -- Each name reads alike in the two scopes: the struct through its two
