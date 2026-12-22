@@ -3433,15 +3433,11 @@ const REPLACED: [(usize, usize); 3] = [(1, 1), (64, 0), (70, 80)];
 #[test]
 fn a_field_replaced_many_times_forgets_its_written_value() {
     let (name, reference) = ("s.inner.count", "r^.count");
-    for (read, written) in [(name, name), (name, reference), (reference, name)] {
+    let verdicts = [(name, name), (name, reference), (reference, name)].map(|(read, written)| {
         let write = format!("    set {written} = x;\n");
-        let verdicts = REPLACED.map(|times| replaced_field_verdict(times, read, &write));
-        assert_eq!(
-            verdicts,
-            [Some(SemanticRule::Op2); 3],
-            "written as {written}, read as {read}"
-        );
-    }
+        REPLACED.map(|times| replaced_field_verdict(times, read, &write))
+    });
+    assert_eq!(verdicts, [[Some(SemanticRule::Op2); 3]; 3]);
 }
 
 #[test]
@@ -3496,7 +3492,7 @@ fn storage_replaced_many_times_is_reached_by_copy_match_and_joined_reference() {
 {}",
         "  set s.inner = Inner(count: n);\n".repeat(70)
     );
-    for (setup, read, written) in [
+    let verdicts = [
         (
             &copied,
             "t.outer.inner.count",
@@ -3504,10 +3500,11 @@ fn storage_replaced_many_times_is_reached_by_copy_match_and_joined_reference() {
         ),
         (&matched, "q.count", &nested(&matched_write)),
         (&joined, "s.inner.count", "    set r^.count = x;\n"),
-    ] {
-        let verdicts = [written, ""].map(|written| reread_count_verdict(setup, read, written));
-        assert_eq!(verdicts, [Some(SemanticRule::Op2), None], "read as {read}");
-    }
+    ]
+    .map(|(setup, read, written)| {
+        [written, ""].map(|written| reread_count_verdict(setup, read, written))
+    });
+    assert_eq!(verdicts, [[Some(SemanticRule::Op2), None]; 3]);
 }
 
 /// `statements` one block deeper.
