@@ -27,7 +27,7 @@ use super::search::{Choice, Given, JoinChoice, Problem, Rule};
 use super::theory::AtomKind;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrBooleanOperation, IrConstant, IrValueId};
-use crate::semantic::model::{CheckedType, IntegerType};
+use crate::semantic::model::{CheckedType, ConstOperation, DerivedConstId, IntegerType};
 
 mod clauses;
 
@@ -1053,6 +1053,11 @@ impl<'s, 'f> Former<'s, 'f> {
             Node::Constant(constant) => {
                 self.give(Literal::equal(&this, &Lin::constant(Num::from(constant))), true);
             }
+            Node::DerivedConst(id) => {
+                if let Some(computed) = self.derived_const(copy, id)? {
+                    self.give(Literal::equal(&this, &computed), true);
+                }
+            }
             Node::Operation { .. } => {
                 if let Some(constant) = self.constant_of(key) {
                     self.give(Literal::equal(&this, &Lin::constant(constant)), true);
@@ -1144,6 +1149,31 @@ impl<'s, 'f> Former<'s, 'f> {
             }
         }
         Ok(())
+    }
+
+    /// What a const expression over const generics computes, exactly in every
+    /// instance [CONST-1]: `+`, `-`, and `*` by a constant. A quotient, a
+    /// remainder and a product of two const generics are no affine sum, so
+    /// such an expression is one value of which nothing else is known.
+    fn derived_const(&mut self, copy: u8, id: DerivedConstId) -> Result<Option<Lin>, StateFailure> {
+        let derived = self
+            .state
+            .types()
+            .derived_consts
+            .get(id.0 as usize)
+            .copied()
+            .ok_or_else(|| StateFailure(format!("no const expression {id:?}")))?;
+        let left = self.state.const_argument(derived.left)?;
+        let left = self.lin_at(copy, AtomKey::Value(left))?;
+        let right = self.state.const_argument(derived.right)?;
+        let right = self.lin_at(copy, AtomKey::Value(right))?;
+        Ok(match derived.operation {
+            ConstOperation::Add => Some(left.plus(&right)),
+            ConstOperation::Subtract => Some(left.minus(&right)),
+            ConstOperation::Multiply if left.terms.is_empty() => Some(right.scaled(&left.constant)),
+            ConstOperation::Multiply if right.terms.is_empty() => Some(left.scaled(&right.constant)),
+            ConstOperation::Multiply | ConstOperation::Divide | ConstOperation::Remainder => None,
+        })
     }
 
     /// Each join's one choice [DER-1]: for each input, the selector at that

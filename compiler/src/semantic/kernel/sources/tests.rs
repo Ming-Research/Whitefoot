@@ -1924,12 +1924,21 @@ fn row_values_named_by_facts_are_the_programs_values() {
     });
 }
 
-/// [STATE-2] a record whose goal reads a value the state does not name, as
-/// a const generic the instance does not fix, is listed as an unsupported
-/// stop, never passed over: a postcondition owed at the exits, and a call
-/// requirement owed once.
+/// [STATE-2] a record no instruction of the body guards, as a subscript read
+/// inside a local invariant, is listed as an unsupported stop, never passed
+/// over; and a const generic is a value [MSR-6], so a postcondition owed at
+/// the exits and a call requirement owed once that read one are answered.
 #[test]
-fn an_unmapped_read_lists_its_record_as_unsupported() {
+fn a_record_no_instruction_guards_is_listed_as_unsupported() {
+    let items = "fn probe(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 pure contract {\n  requires index <= 3_u64;\n} {\n  invariant same: rows^[index].len == rows^[index].len;\n  return index;\n}\n";
+    with_sources_of(items, "probe", &mut proved(), |_, _, sources| {
+        assert_eq!(
+            sources.unanswered.iter().map(|(_, why)| why).collect::<Vec<_>>(),
+            [&Unsupported::NoInstruction, &Unsupported::NoInstruction],
+            "the invariant's two subscripts: {:?}",
+            sources.unanswered
+        );
+    });
     let items = "fn under<const n: u64>() -> r: u64 pure contract {\n  ensures r == n;\n} {\n  return n;\n}\n\nfn over<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  return i;\n}\n\nfn caller<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  let got = over::<n>(i: i);\n  return got;\n}\n";
     let forms = forms_of(items, &["under", "caller"]);
     for (name, kind) in [("under", RecordKind::Postcondition), ("caller", RecordKind::CallRequirement)] {
@@ -1942,13 +1951,15 @@ fn an_unmapped_read_lists_its_record_as_unsupported() {
             .iter()
             .position(|record| super::obligations::kind(&form.function, record) == kind)
             .unwrap_or_else(|| panic!("{name} has a {kind:?} record"));
-        let record = u32::try_from(record).expect("a record number");
-        assert!(
-            sources.unanswered.iter().any(|(listed, why)| *listed == record
-                && matches!(why, Unsupported::NoValue(_) | Unsupported::Unformed(_))),
-            "{name}: {:?}",
-            sources.unanswered
-        );
+        assert!(sources.unanswered.is_empty(), "{name}: {:?}", sources.unanswered);
+        let proved = match &sources.answers[record] {
+            Slot::One(answer) => answer.outcome == Outcome::Proved,
+            Slot::Exits(exits) => exits
+                .iter()
+                .all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
+            Slot::Inputs(_) | Slot::Unanswered | Slot::Other => false,
+        };
+        assert!(proved, "{name}: {:?}", sources.answers[record]);
     }
 }
 

@@ -31,7 +31,7 @@ use crate::ir::{
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::analysis_form::AnalysisInputs;
 use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::model::{BindingId, CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, FunctionId};
+use crate::semantic::model::{BindingId, CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst, FunctionId};
 
 /// One function's state as the hook formed and checked it.
 #[derive(Clone, Debug)]
@@ -89,6 +89,7 @@ pub(crate) struct KeptForm {
     pub(crate) callees: Vec<EntailmentCallee>,
     pub(crate) nominals: Vec<CheckedNominal>,
     pub(crate) elements: Vec<CheckedType>,
+    pub(crate) derived_consts: Vec<DerivedConst>,
     pub(crate) constants: Vec<CheckedConstant>,
     /// The program's contracts, as the relation formation formed them
     /// before this function was built.
@@ -135,6 +136,7 @@ impl KeptForm {
         Types {
             nominals: &self.nominals,
             elements: &self.elements,
+            derived_consts: &self.derived_consts,
         }
     }
 }
@@ -361,6 +363,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
+        derived_consts: inputs.derived_consts,
     };
     if waits {
         if census {
@@ -439,6 +442,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
             callees: inputs.callees.to_vec(),
             nominals: types.nominals.to_vec(),
             elements: types.elements.to_vec(),
+            derived_consts: types.derived_consts.to_vec(),
             constants: inputs.constants.to_vec(),
             contracts: inputs.contracts.clone(),
             names,
@@ -463,6 +467,7 @@ fn build_wait_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>) -> R
     Ok(KeptForm {
         function: function.clone(), form, callees: inputs.callees.to_vec(), cancel_state: inputs.cancel_state,
         nominals: inputs.nominals.to_vec(), elements: inputs.elements.to_vec(), constants: inputs.constants.to_vec(),
+        derived_consts: inputs.derived_consts.to_vec(),
         contracts: inputs.contracts.clone(), names, locations,
     })
 }
@@ -572,6 +577,7 @@ fn audit_sources(
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
+        derived_consts: inputs.derived_consts,
     };
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {

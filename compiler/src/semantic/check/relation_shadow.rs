@@ -38,7 +38,7 @@ use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
     Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Limit, Literal, Name,
     Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
-    WrittenComparison, form, form_atoms, form_with_bound, written_comparison,
+    WrittenComparison, form, form_atoms, form_with_text, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
@@ -203,12 +203,13 @@ impl Checker<'_, '_> {
         if !draft && !recording::active() {
             return None;
         }
-        let formed_at = |site: &RelationSite<'_>, bound: &mut _| {
-            form_with_bound(node, &Environment { types: &*self.types, site }, bound)
+        let formed_at = |site: &RelationSite<'_>, bound: &mut _, reads: &mut _| {
+            form_with_text(node, &Environment { types: &*self.types, site }, bound, reads)
         };
         let mut type_bound = None;
-        let new = formed_at(&site, &mut type_bound);
-        self.keep_contract(&site, node, selector, &new, type_bound.as_deref());
+        let mut reads = Vec::new();
+        let new = formed_at(&site, &mut type_bound, &mut reads);
+        self.keep_contract(&site, node, selector, &new, (type_bound.as_deref(), &reads));
         let draft = if draft && self.at_symbolic_instance(&site) {
             self.draft_rejection(site.site, &new)
         } else {
@@ -220,7 +221,7 @@ impl Checker<'_, '_> {
             let elsewhere = Site::ALL
                 .into_iter()
                 .filter(|other| *other != site.site)
-                .map(|other| (other, formed_at(&RelationSite { site: other, ..site }, &mut None)))
+                .map(|other| (other, formed_at(&RelationSite { site: other, ..site }, &mut None, &mut Vec::new())))
                 .collect();
             Some(self.recorded_relation(site, node, new, type_bound, elsewhere))
         } else {
@@ -266,7 +267,7 @@ impl Checker<'_, '_> {
         node: NodeId,
         selector: Option<&CheckedPostconditionSelector>,
         new: &Result<Formed<Read>, FormationFailure>,
-        type_bound: Option<&Bound<Read>>,
+        (type_bound, reads): (Option<&Bound<Read>>, &[(Read, String)]),
     ) {
         let tree = &self.types.declarations.tree;
         let Ok(path) = tree.path(node) else {
@@ -280,6 +281,7 @@ impl Checker<'_, '_> {
             spelling: relation_spelling(tree, node),
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
             type_bound: type_bound.cloned().map(Box::new),
+            reads: reads.to_vec(),
         };
         let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
         let clause = match site.site {
@@ -854,7 +856,12 @@ impl Environment<'_, '_> {
     fn const_value(&self, value: CheckedConst, ty: IntegerType) -> Result<Sum<Root>, Unanswered> {
         Ok(match value {
             CheckedConst::Value(value) => Sum::constant(Num::from(integer_value(ty, value))),
-            CheckedConst::Parameter(declaration) => Sum::term(Root::ConstGeneric(declaration)),
+            CheckedConst::Parameter(declaration) => Sum::term(Root::ConstGeneric(
+                declaration,
+                self.types
+                    .const_generic_type(declaration)
+                    .map_err(|_| Unanswered::Malformed)?,
+            )),
             CheckedConst::Derived(id) => {
                 let derived = self
                     .types
@@ -950,7 +957,7 @@ impl Env for Environment<'_, '_> {
 
     fn version(&self, root: &Root, entry: bool) -> Option<Version> {
         match (self.site.site, root) {
-            (_, Root::Bound(_) | Root::ConstGeneric(_) | Root::Const(_)) => {
+            (_, Root::Bound(_) | Root::ConstGeneric(..) | Root::Const(_)) => {
                 (!entry).then_some(Version::AtPoint)
             }
             (Site::Requires, _) => (!entry).then_some(Version::Entry),
@@ -1097,6 +1104,21 @@ impl Env for Environment<'_, '_> {
             }
             // A function, a type or another name that is no value.
             _ => Err(Unanswered::Refused(Refusal::NotAValue)),
+        }
+    }
+
+    fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Num> {
+        let constant = self.types.constants.get(&declaration).copied()?;
+        let mut held = &self.types.constant(constant).ok()?.value;
+        for field in fields {
+            let CheckedValue::Struct { fields, .. } = held else {
+                return None;
+            };
+            held = fields.get(*field as usize)?;
+        }
+        match held {
+            CheckedValue::Integer { ty, bits } => Some(Num::from(integer_value(*ty, *bits))),
+            _ => None,
         }
     }
 
@@ -1259,6 +1281,7 @@ impl Env for Environment<'_, '_> {
             _ => super::super::kernel::state::Types {
                 nominals: &self.types.nominals,
                 elements: &self.types.elements,
+                derived_consts: &self.types.derived_consts,
             }
             .parts(ty),
         }

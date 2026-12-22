@@ -6,8 +6,8 @@ use super::super::relation::Parts;
 use super::{StateFailure, truth_tag};
 use super::values::{Step, ValueId};
 use crate::semantic::model::{
-    CheckedConst, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, IntegerType,
-    MeasureCell, MeasuredKind,
+    CheckedConst, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, DerivedConst,
+    IntegerType, MeasureCell, MeasuredKind,
 };
 
 /// What a path names: a value of one checked type; the number of the variant
@@ -39,6 +39,8 @@ impl Named {
 pub(crate) struct Types<'f> {
     pub(crate) nominals: &'f [CheckedNominal],
     pub(crate) elements: &'f [CheckedType],
+    /// The const expressions over const generics, by their id.
+    pub(crate) derived_consts: &'f [DerivedConst],
 }
 
 impl Types<'_> {

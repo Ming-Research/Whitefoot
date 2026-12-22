@@ -354,25 +354,32 @@ fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
 }
 
 /// Judges the certificate `steps` written for `target` at `point`, the
-/// entering state [PRF-1], by `derivation`.
+/// entering state [PRF-1], by `derivation`, as [`judge_owed`] does.
 pub(crate) fn judge(
     state: &mut State<'_>,
     derivation: &mut dyn Deriving,
     point: Point,
     target: &Target,
     steps: &[Step],
+    judged_at_template: bool,
 ) -> Result<Outcome, StateFailure> {
-    judge_owed(state, derivation, point, &mut Relational(target), steps)
+    judge_owed(state, derivation, point, &mut Relational(target), steps, judged_at_template)
 }
 
 /// [`judge`] for any target `owed`: the certificate's steps derived in the
-/// entering state by `derivation`, the target by `owed`.
+/// entering state by `derivation`, the target by `owed`. Whether the steps
+/// are redundant and whether one repeats another are judgments of what is
+/// written, which a generic body gets at its symbolic instance and at no
+/// other, where `judged_at_template` is given [FN-2]: a concrete argument may decide a target
+/// or make two steps one, and the repair would delete a step the body needs
+/// for other arguments.
 pub(crate) fn judge_owed(
     state: &mut State<'_>,
     derivation: &mut dyn Deriving,
     point: Point,
     owed: &mut dyn Owed,
     steps: &[Step],
+    judged_at_template: bool,
 ) -> Result<Outcome, StateFailure> {
     // 1. Each step's formation and its multiplicity, in source order; a
     // named step's lookups and count are judged as it forms [PRF-2].
@@ -381,7 +388,7 @@ pub(crate) fn judge_owed(
         Err(fault) => return Ok(fault.outcome()),
     };
     // 2. Redundancy: the basis decides the target with no step [DER-3].
-    if !steps.is_empty() && owed.basis(state, derivation, point)? {
+    if !judged_at_template && !steps.is_empty() && owed.basis(state, derivation, point)? {
         return Ok(rejected(Prf1 {
             node: owed.node(),
             step: None,
@@ -425,7 +432,8 @@ pub(crate) fn judge_owed(
             Err(fault) => return Ok(fault.outcome()),
         }
     }
-    let instances = formed
+    let compared = if judged_at_template { &[][..] } else { &formed[..] };
+    let instances = compared
         .iter()
         .enumerate()
         .filter_map(|(index, step)| match &step.claim {
@@ -438,7 +446,7 @@ pub(crate) fn judge_owed(
     } else {
         None
     };
-    for (later, step) in formed.iter().enumerate() {
+    for (later, step) in compared.iter().enumerate() {
         let by_instance = repeated.and_then(|(first, second)| (second == later).then_some(first));
         if let Some(earlier) = by_instance.or_else(|| formed[..later].iter().position(|other| step.repeats(other))) {
             return Ok(rejected(Prf1 {

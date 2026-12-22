@@ -882,14 +882,50 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
                 "header facts once the base batch is derived: {facts:?}"
             );
         }
-        for record in records_of(form, RecordKind::HeaderInvariant) {
-            let Slot::Inputs(inputs) = &sources.answers[record as usize] else {
-                panic!("inputs: {:?}", sources.answers[record as usize]);
+        // [STATE-5, DIAG-4] the base batch is judged before the body's
+        // goals, and the next-header batch after them, so the order the
+        // draft's acceptance reports the first failure in places each input's
+        // answer where the walk reaches it.
+        let body_order = form
+            .function
+            .obligations
+            .iter()
+            .zip(&sources.answers)
+            .filter(|(record, _)| obligations::kind(&form.function, record) == RecordKind::IntegerDomain)
+            .filter_map(|(_, slot)| match slot {
+                Slot::One(answer) => Some(answer.order),
+                _ => None,
+            })
+            .min();
+        let records = records_of(form, RecordKind::HeaderInvariant);
+        let mut batches = vec![Vec::new(), Vec::new()];
+        for record in &records {
+            let Slot::Inputs(inputs) = &sources.answers[*record as usize] else {
+                panic!("inputs: {:?}", sources.answers[*record as usize]);
             };
             assert_eq!(
                 inputs.iter().map(|(point, _)| *point).collect::<Vec<_>>(),
                 vec![base_at, next_at],
                 "answered at the base input, then at the next-header one"
+            );
+            for (batch, (_, answer)) in batches.iter_mut().zip(inputs) {
+                batch.push(answer.order);
+            }
+        }
+        let (base_orders, next_orders) = (&batches[0], &batches[1]);
+        assert_eq!(base_orders.len(), records.len());
+        assert!(
+            base_orders.iter().max() < next_orders.iter().min(),
+            "the base batch's answers come before the next-header batch's: {batches:?}"
+        );
+        assert!(
+            base_orders.windows(2).all(|pair| pair[0] < pair[1]) && next_orders.windows(2).all(|pair| pair[0] < pair[1]),
+            "each batch is judged in written order: {batches:?}"
+        );
+        if let Some(body_order) = body_order {
+            assert!(
+                base_orders.iter().all(|order| *order < body_order) && next_orders.iter().all(|order| body_order < *order),
+                "the body's goal lies between the base and the next-header batches: {batches:?}, body {body_order}"
             );
         }
     }
