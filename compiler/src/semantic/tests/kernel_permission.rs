@@ -228,9 +228,10 @@ fn a_loop_and_a_write_at_an_index_the_moved_range_gives_are_not_apart() {
     let counted = "for (i in 0_u64..2_u64) {\n  if 0_u64 < r^.len {\n    set r^[0_u64] = 7_u64;\n  }\n  set r = &items^[i..4_u64];\n}\n";
     let indented = |text: &str| text.lines().map(|line| format!("  {line}\n")).collect::<String>();
     let program = |around: Option<&str>, written: &str| {
+        let row = if written == "items" { "writes(items)" } else { "writes(items), writes(others)" };
         let looped = around.map_or_else(|| counted.to_owned(), |head| format!("{head} {{\n{}}}\n", indented(counted)));
         format!(
-            "fn moved(flag: Bool, items: &[u64], others: &[u64]) -> result: unit writes(items), writes(others) {{\n  if 4_u64 <= items^.len {{\n    let r = &items^[0_u64..4_u64];\n{}    if r^.len < 4_u64 {{\n      let gone = 3_u64 - r^.len;\n      if gone < {written}^.len {{\n        set {written}^[gone] = 1_u64;\n      }}\n    }}\n  }}\n  return unit;\n}}\n",
+            "fn moved(flag: Bool, items: &[u64], others: &[u64]) -> result: unit {row} {{\n  if 4_u64 <= items^.len {{\n    let r = &items^[0_u64..4_u64];\n{}    if r^.len < 4_u64 {{\n      let gone = 3_u64 - r^.len;\n      if gone < {written}^.len {{\n        set {written}^[gone] = 1_u64;\n      }}\n    }}\n  }}\n  return unit;\n}}\n",
             indented(&indented(&looped))
         )
     };
