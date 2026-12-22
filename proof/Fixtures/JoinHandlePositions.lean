@@ -534,7 +534,7 @@ theorem not_retained {m n : Machine Pt} {t : Strand Pt} {p : Place} (hp : p.root
   intro kept
   unfold MemberRetained at kept
   rw [hp] at kept
-  change FrozenRetained m n firstObject at kept
+  change ObjectRetained m n firstObject at kept
   have h := kept.1
   rw [dead] at h
   cases h
@@ -664,7 +664,9 @@ theorem launch : JoinLaunch site [childId] (mach outerS) soloLaunch where
       refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
         by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
         ⟨childBorn, childBorn_eq, by decide +kernel, by decide +kernel, by decide +kernel,
-          by decide +kernel, List.isEmpty_iff.mp (by decide +kernel), by decide +kernel⟩, ?_⟩
+          by decide +kernel, List.isEmpty_iff.mp (by decide +kernel), by decide +kernel,
+          mode_run (by decide +kernel), by decide +kernel, by decide +kernel,
+          by decide +kernel⟩, ?_⟩
       intro name _
       exact ⟨bindings_of (by decide +kernel) name, bindings_of (by decide +kernel) name⟩
     · simp at hz
@@ -717,7 +719,7 @@ theorem replay_input :
   counts := counts_of (by decide +kernel)
   arguments := ⟨by decide +kernel, fun name _ => bindings_of (by decide +kernel) name⟩
   copies := fun i cl hcl => by simp [site] at hcl
-  places := fun i e a hi he hk _ _ => accesses_of (by decide +kernel) hi he hk
+  places := fun i e a hi he hk _ _ _ => accesses_of (by decide +kernel) hi he hk
 
 theorem replayed :
     JoinReplayed prog takeEnv site childId childEnd soloLaunch launchAt [resumeFrame] soloResumed where
@@ -741,6 +743,11 @@ theorem replayed :
     obtain ⟨name, root⟩ := writes_in (x := (childId, 0)) (by decide +kernel) hi he hk hw hc
     exact absurd root (hp name)
   born := objects_under (by decide +kernel)
+  words := fun o _ _ => by
+    have h := (agree_except (s := soloLaunch.store) (t := soloResumed.store) (x := (childId, 0))
+      (by decide +kernel) (p := ⟨.word o, []⟩) (fun name => by simp)).2 ⟨.word o, []⟩
+      (by simp [Place.covers, List.isPrefixOf_iff_prefix])
+    simpa [Store.get?] using h.symm
   untouched := by
     intro p ord _ _ _
     exact agree_except (x := (childId, 0)) (by decide +kernel) (OrdinaryRoot.not_binding ord _)

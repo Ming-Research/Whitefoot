@@ -33,6 +33,7 @@ A Linux stage budgets each CPU model with 20+ exit-0 runs at 1.1 Ã— max + (max â
 - rejected: an agent proposed budgets taken from the main line's recent stage times per model; the owner rejected it, because two models lack enough main-line runs, so it cannot replace the table, and small steps of growth would be absorbed unseen.
 - rejected: an agent proposed timing every push's gate against its merge base; the owner rejected it, because it doubles every job's builds and cases to detect growth that a fixed budget detects beyond a stage's headroom.
 - replaced: The rule over every row's own seconds was on main; the architect changed it for the owner, because the seconds of a restored Lean build follow its rebuild's size, so its row takes seconds normalized to its estimate (data: `research/investigations/test-economy/lean-stage-budgets.md`).
+- rejected: an agent proposed recomputing a row at once from 50 readings mixing runs before and after self-tests joined its stage; the architect rejected it for the owner, because the margin then counted the growth itself (data: `research/investigations/test-economy/time-budgets.md`).
 
 ### decision a-class-budget-margin-follows-its-own-spread
 A class's margin grows with its own spread above its median: the unit group's quiet classes keep +26% to +42% headroom, under the 57% once refused, and EPYC 9V74, whose runs vary most, +74%.
@@ -108,6 +109,10 @@ A hosted gate requires its path-selected groups on the exact head and base for e
 - rejected: an agent proposed scoping engine checks alone; the architect rejected it for the owner, because automatic PR checks would still run the full inventory.
 - rejected: an agent proposed scoping author runs by default with a separate full-check setting; the architect rejected it for the owner, because authors would have to opt in to the full check.
 - rejected: an agent proposed that every author run the full gate locally before handing work back; the owner rejected it, because the hosted jobs run the same Makefile groups and recipes, while a local run repeats them on one host at the author's cost.
+
+### decision tool-self-tests-run-in-every-static-group
+The self-tests of the CI tools run in `repository-invariants` of every static group, and their processor time is cut in the tests, not by running them only when the tools change.
+- rejected: an agent proposed a gate group of its own, chosen by paths changed; the architect rejected it for the owner, because it saves 45 to 69 CPU s only on merges touching no tool and costs a job, budget rows, weekly-only detection (data: `research/investigations/test-economy/time-budgets.md`).
 
 ### decision design-log-is-archived
 The design tree's older change log is frozen in `archive/design-log.md`, and `make design-ready` fails while `design/log.md` exists.
@@ -279,6 +284,15 @@ An ordinary Gate accepts its own green matrix and otherwise reads the revision's
 - replaced: Judging every run by the revision's job listing was on main; the owner changed it, because GitHub recorded finished group jobs as complete minutes late, so a passed group read as absent (data: `research/investigations/test-economy/time-budgets.md`).
 - rejected: an agent proposed keeping the listing and counting a group it lacks as the run's success; the owner rejected it, because the final job would still need GitHub's answer, so repeated HTTP 502 would still turn a green run red, and a failure already listed would still decide.
 - rejected: an agent proposed dropping the listing and judging only by the run's own groups, deleting the summary script, its self-test and the Makefile line; the owner rejected it, because the listing still decides where a later success of another run settles a run whose groups did not succeed.
+
+### decision result-artifacts-are-awaited-before-they-are-collected
+Results jobs wait up to 75 s for each artifact made since its job's latest start (found by name in Gate and fast.yml, by job directory in the stage workflows) and fail if a successful job's lacks one.
+- replaced: Downloading the run's `stages-*` artifacts with `actions/download-artifact` and a pattern, which lists once and never retries, was on main; the architect changed it for the owner, because a listing can lag the upload (data: `research/investigations/test-economy/gate-result-download.md`).
+- replaced: Merging `junit-*` in fast.yml with no check of which jobs were merged was on main; the architect changed it for the owner, because a lagging listing drops a job's results with no failed step, and a merge cannot be redone.
+- rejected: an agent proposed only a warning in fast.yml when a successful job's results are never listed; the architect rejected it for the owner, because a result missing only from a warning stays unseen unless someone reads the log.
+- replaced: Merging `junit-*` in gate.yml and fast.yml by `upload-artifact/merge`, the highest ID of a name, was on main; the architect changed it for the owner, because IDs do not follow creation in 2 of 4 readable reruns (data: `research/investigations/test-economy/gate-result-download.md`).
+- replaced: Taking each `junit-*` name's latest-created artifact was on main; the architect changed it for the owner, because a rerun's unlisted new artifact left the old one as latest, and fast.yml's wait passed on its name (data: `research/investigations/test-economy/gate-result-download.md`).
+- replaced: Taking each `stages-*` name's latest-created artifact was on main; the architect changed it for the owner, because a rerun's unlisted new artifact left the old one as latest and the stage check passed on it (data: `research/investigations/test-economy/gate-result-download.md`).
 
 ### decision ready-event-reuses-a-manual-run
 Marking a pull request ready skips the I/O host checks when its head has a successful manual run, and the gate only when that run reviewed this head and base and ran every job of a full gate.

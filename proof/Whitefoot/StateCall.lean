@@ -86,14 +86,19 @@ def CallInfo.returnClauses {σ : StateSetting} (info : CallInfo σ) : List (Stat
 def CallInfo.writeName {σ : StateSetting} (info : CallInfo σ) (i : Nat) : String :=
   s!"{info.site} write {i}"
 
+/-- The state after the call's writes: each entry of its row, substituted,
+written through the caller's reference it receives [STATE-3]. -/
+def callWritten (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
+  (callWrites σ info st.canon).zipIdx.foldl (fun (st : State σ) ((r, row), i) =>
+    st.writeThrough r (st.targetsOf st.nodes.length r) (row.path ++ row.suffix) .effect
+      (info.writeName i) (if row.selection == .whole then none else some row)) st
+
 /-- Collect the reads of the continuation after applying the row. The
 pre-call versions belong to this call, independently of the caller's
 activation-entry versions. Passing a reference alone requests no read. -/
 def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ × ReadMap :=
   let before := st
-  let st := (callWrites σ info st.canon).zipIdx.foldl (fun (st : State σ) ((r, row), i) =>
-    st.writeThrough r (st.targetsOf st.nodes.length r) (row.path ++ row.suffix) .effect
-      (info.writeName i) (if row.selection == .whole then none else some row)) st
+  let st := callWritten σ st info
   let st := st.addValue info.result .own info.resultTy
   let names := (info.contract.result, info.result) ::
     (info.values ++ info.refs).map fun (p, v) => (p, st.canon v)

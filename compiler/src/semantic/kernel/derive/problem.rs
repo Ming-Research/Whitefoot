@@ -283,7 +283,21 @@ impl<'s, 'f> Former<'s, 'f> {
         self.atom_at(self.copy, key)
     }
 
+    /// The binder and the iteration a value names where it is one of the two
+    /// names of a separation certificate's iterations [PAR-3].
+    fn named_iteration(&self, key: AtomKey) -> Option<(u8, AtomKey)> {
+        let iterations = self.iterations.as_ref()?;
+        let AtomKey::Value(value) = key else {
+            return None;
+        };
+        let position = iterations.names.iter().position(|name| *name == value)?;
+        Some((u8::try_from(position + 1).ok()?, AtomKey::Value(iterations.counter)))
+    }
+
     fn atom_at(&mut self, copy: u8, key: AtomKey) -> Result<AtomId, StateFailure> {
+        if let Some((named, binder)) = self.named_iteration(key) {
+            return self.atom_at(named, binder);
+        }
         let keyed = (self.copy_of(copy, key), key);
         if let Some(atom) = self.keys.get(&keyed) {
             return Ok(*atom);
@@ -792,6 +806,7 @@ impl<'s, 'f> Former<'s, 'f> {
             let key = self.atom_keys[self.opened];
             self.opened += 1;
             self.range(atom, key)?;
+            self.capacity(atom, key)?;
             if opening != Opening::Ranges {
                 self.define(atom, key, opening == Opening::All)?;
             }
@@ -850,6 +865,21 @@ impl<'s, 'f> Former<'s, 'f> {
         let value = Lin::atom(atom);
         self.give(Literal::at_most(&Lin::constant(low), &value), false);
         self.give(Literal::at_most(&value, &Lin::constant(high)), false);
+        Ok(())
+    }
+
+    /// [STATE-2] a read of a window's length is at most the capacity of the
+    /// same window at the same version, wherever the length is read: a
+    /// program's read, a requirement's, a call's or an exit's.
+    fn capacity(&mut self, atom: AtomId, (copy, key): Key) -> Result<(), StateFailure> {
+        let AtomKey::Value(value) = key else {
+            return Ok(());
+        };
+        let Some(capacity) = self.state.capacity_beside(value)? else {
+            return Ok(());
+        };
+        let capacity = self.lin_at(copy, AtomKey::Value(capacity))?;
+        self.give(Literal::at_most(&Lin::atom(atom), &capacity), false);
         Ok(())
     }
 

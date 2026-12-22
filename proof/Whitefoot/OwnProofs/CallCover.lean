@@ -299,7 +299,7 @@ theorem substRow_mem {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat} {p : RP
 
 /-- A call records each substituted `writes` entry of its callee's row
 among its written paths (`writesFromRows`). -/
-theorem writes_of_rows {prog : Program Ty} (hw : writesFromRows prog = true) {b : Body Ty}
+theorem writes_of_rows {prog : OwnProgram Ty} (hw : writesFromRows prog = true) {b : Body Ty}
     {node : Node Ty} {e : Ev Ty} (hb : b ∈ prog) (hn : node ∈ b.nodes) (he : e ∈ node.evs)
     {sub : List (Nat × RowCat × RPlace Ty)} {ws : List (RPlace Ty)} (hc : e.calledRow prog = some (sub, ws))
     {i : Nat} {p : RPlace Ty} (hp : (i, .writes, p) ∈ sub) : p ∈ ws := by
@@ -310,7 +310,7 @@ theorem writes_of_rows {prog : Program Ty} (hw : writesFromRows prog = true) {b 
 
 /-- A realized call or update enters its callee's entry node and binds its
 callee's names (`controlMatches`). -/
-private theorem call_control {c : Ctx Ty} {fn : Nat} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem call_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId}
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {e : Ev Ty} {f : Nat}
     {ws : List (RPlace Ty)} (hl : evs.getLast? = some e) (he : e.callee = some (f, ws))
@@ -331,7 +331,7 @@ private theorem call_control {c : Ctx Ty} {fn : Nat} {prog : Program Ty} {nodeOf
 position `k` of `cb` takes at its entry binding a reference to what its
 argument's place `p` selects in the store the row leaves, and the call
 substitutes `p` into the parameter's row entries (`callArgsMatch`). -/
-private theorem ref_param_arg {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {store : Store}
+private theorem ref_param_arg {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation} {store : Store}
     {act : ActId} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {entry resume : P}
     {args : List (String × Held)} {dests : List Place} {e : Ev Ty} {f : Nat} {ws : List (RPlace Ty)}
     {cb : Body Ty} (hl : evs.getLast? = some e) (he : e.callee = some (f, ws)) (hcb : prog[f]? = some cb)
@@ -461,6 +461,97 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
         (Ev.mem_of_getLast? hlast) hcr hi, ?_⟩
     rw [concretize_subst, hsel]
     exact congrArg (rowSels r.path.steps) (concretize_of_resolveFormation hfo)
+
+/-- At a realized call or update of callee `cb`, the reference parameter at
+position `k` takes a value bound under its own name, and its entry binding
+the same reference (`entryArgsMatch`). -/
+private theorem entry_pairs {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation} {store : Store}
+    {act : ActId} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {entry resume : P}
+    {args : List (String × Held)} {dests : List Place} {e : Ev Ty} {f : Nat} {ws : List (RPlace Ty)}
+    {cb : Body Ty} (hl : evs.getLast? = some e) (he : e.callee = some (f, ws)) (hcb : prog[f]? = some cb)
+    (hnames : args.map Prod.fst = cb.boundNames)
+    (hm : callArgsMatch c prog val store act st0 evs rows (.call entry args dests resume) = true)
+    {k : Nat} {x : String} {t : Ty} (hk : cb.params[k]? = some (x, t, .ref)) :
+    ∃ hx hy, (x, hx) ∈ args ∧ (entryName x, hy) ∈ args ∧ hy.sameRef hx = true := by
+  have hnames' := hnames
+  unfold Body.boundNames at hnames'
+  have hE := drop_names _ _ hnames'
+  rw [List.length_map] at hE
+  have hlen : cb.params.length ≤ args.length := by
+    have := congrArg List.length hnames'
+    simp only [List.length_map, List.length_append] at this
+    omega
+  have hA : (args.take cb.params.length).length = cb.params.length := by
+    rw [List.length_take, Nat.min_eq_left hlen]
+  have hent : entryArgsMatch cb args = true := by
+    rcases Ev.callee_some he with ⟨eargs, d, rfl⟩ | ⟨tgt, eargs, rfl⟩
+    · simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
+        Bool.and_eq_true] at hm
+      exact hm.2
+    · simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
+        Bool.and_eq_true] at hm
+      exact hm.2
+  obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp hent
+  obtain ⟨y, hx, hy, hAk, hmem, hsame⟩ := entry_sameRef cb.params (args.take cb.params.length)
+    (args.drop cb.params.length) (by omega) hE hall (by intro p y h hp; simp [hp])
+    (by intro p y h hp; simp [hp]) (by intro a b; rfl) k x t hk
+  have same : y = x := by
+    have h1 : ((args.take cb.params.length).map Prod.fst)[k]? = some y := by
+      simp only [List.getElem?_map, hAk, Option.map_some]
+    rw [List.map_take, hnames, Body.boundNames,
+      show cb.params.length = (cb.params.map (fun x => x.fst)).length by simp, List.take_left,
+      List.getElem?_map, hk] at h1
+    simpa using h1.symm
+  subst same
+  exact ⟨hx, hy, List.mem_of_mem_take (List.mem_of_getElem? hAk), List.mem_of_mem_drop hmem, hsame⟩
+
+/-- A realized call enters its callee's entry node and binds its callee's
+names, distinct, each reference parameter with a value whose entry copy is
+the same reference. -/
+theorem call_entries {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
+    {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P} {args : List (String × Held)}
+    {dests : List Place}
+    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (hrun : RunningFrame R.code R.env m₀ s st₀ g₀)
+    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume)) :
+    ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
+      args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
+      ∀ (k : Nat) (x : String) (t : Ty), cb.params[k]? = some (x, t, BindMode.ref) →
+        ∃ hx hy, (x, hx) ∈ args ∧ (entryName x, hy) ∈ args ∧ hy.sameRef hx = true := by
+  obtain ⟨fn, j, _, hz⟩ := realizes_at hreal hrun
+  unfold Realized.result at hres
+  rw [hres] at hz
+  obtain ⟨c, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hz
+  unfold stepActs at hacts
+  simp only [Bool.and_eq_true] at hacts
+  have hcam := (stepLeaves_parts hleaves).callArgsMatch
+  cases hl : node.evs.getLast? with
+  | none => simp [callArgsMatch, hl] at hcam
+  | some e =>
+    obtain ⟨callee, ws, hcallee⟩ : ∃ f ws, e.callee = some (f, ws) := by
+      cases e
+      case call g eargs ws d tail =>
+        cases tail
+        · exact ⟨g, ws, by simp [Ev.callee]⟩
+        · simp [callArgsMatch, hl] at hcam
+      case update p g eargs ws => exact ⟨g, ws, by simp [Ev.callee]⟩
+      all_goals simp [callArgsMatch, hl] at hcam
+    obtain ⟨hentry, hnames⟩ := call_control hl hcallee hacts.2
+    obtain ⟨_, _, _, _, _, _, _, _, hnamesF, _⟩ := hreal
+    cases hcb : R.prog[callee]? with
+    | none =>
+      exfalso
+      rcases Ev.callee_some hcallee with ⟨eargs, d, rfl⟩ | ⟨tgt, eargs, rfl⟩ <;>
+        simp [callArgsMatch, hl, hcb] at hcam
+    | some cb =>
+      rw [hcb] at hnames
+      simp only [Option.map_some, Option.getD_some] at hnames
+      have hnd : (args.map Prod.fst).Nodup := by
+        rw [hnames]
+        have h := List.all_eq_true.mp hnamesF cb (List.mem_of_getElem? hcb)
+        exact of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
+      exact ⟨callee, cb, hcb, hentry, hnames, hnd,
+        fun k x t hk => entry_pairs hl hcallee hcb hnames hcam hk⟩
 
 /-- A step of a running frame that runs its row: the control it ends with,
 applied to the machine just after its row, committed. -/

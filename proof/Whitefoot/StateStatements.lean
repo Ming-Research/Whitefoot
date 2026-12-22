@@ -1,4 +1,5 @@
 import Whitefoot.StateCode
+import Whitefoot.ReadyArrivals
 
 /-!
 # The statements of part L8
@@ -24,8 +25,9 @@ statement over a state takes that the state is well formed
 (`Act.formedIn`, `joinFormed`, `HeaderInfo.formedIn`, `CallInfo.formedIn`),
 and each takes `StateLaws` where it needs what the setting's parts give. The
 interface statements at the end (`TransfersExtend`, `ReadMapMeans`,
-`ValuesForCovered`, `ValueActsCovered`, `EdgeActsCovered`) are what the
-proof pieces of part L8 take of one another as premises
+`ValuesForCovered`, `ValueActsCovered`, `EdgeActsCovered`,
+`CallWritesCovered`, `CallReadMapAgrees`, `UntouchedKeepsCovered`) are what the proof pieces of part L8 take of one
+another as premises
 (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs"). `theorems.txt` lists each with its part and whether it is proved;
 `lake exe theorems` checks the list against this library.
@@ -291,8 +293,8 @@ every arrival a symbolic run reaches is covered by the state its point
 holds, for a sound derivation whose header obligations are derived, over a
 formed symbolic code (`CodeFormed`). Its two instances are
 `HeaderCoversEveryIteration` and `CallContinuationCovered`; with
-`Describes`, every arrival of every execution is covered, part L8's share of
-SAFE-2. -/
+`Describes`, every ready strand of every execution is covered, part L8's
+share of SAFE-2 (`DescribedRunsCovered`). -/
 def StepStaysCovered : Prop :=
   ∀ {C P : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
@@ -300,6 +302,19 @@ def StepStaysCovered : Prop :=
     CodeFormed σ c derives → SymRun σ c derives p a inputs →
     ∃ st v, stateAt c derives p = some st ∧ inputs v ∧ CoversUnder σ st a v ∧
       CarriedHold σ st v a.entry a.store a.history
+
+/-- A symbolic code that describes a program's code (`Describes`) covers
+every ready strand of every execution of it (`CoveredRuns`), where a step
+stays covered (`StepStaysCovered`) and the code meets that statement's
+premises. Proved in `StateProof/Described.lean`. -/
+def DescribedRunsCovered : Prop :=
+  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P']
+    (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
+    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')
+    (referent : String → Option String) (pointOf : P' → P),
+    StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
+    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds referent pointOf →
+    CoveredRuns σ sym code env derives hist joinOf preds referent pointOf
 
 /-- CALL-6's rejection names a route whose postconditions, with the
 requirements, the derivation finds contradictory, in a contract whose
@@ -521,5 +536,70 @@ def EdgeActsCovered : Prop :=
       (∃ s arms k site, act = .arm s arms k site) ∨ (∃ x u inside site, act = .binder x u inside site) ∨
       (∃ root ver ty site, act = .atomic root ver ty site) ∨ (∃ root, act = .leave root) →
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
+
+/-- A call's writes keep the returned arrival covered: the state with each
+written root's new version (`callWritten`) covers the arrival after the
+return under a valuation that keeps every node of the state before the call,
+and the writes make only nodes whose names begin with the call's site.
+Piece 9a proves it. -/
+def CallWritesCovered : Prop :=
+  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v : SValuation)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
+    StateLaws σ → st.WellFormed = true → info.formedIn st = true →
+    CoversUnder σ st a v → CallReturned σ st info v a a' params result →
+    ∃ w, CoversUnder σ (callWritten σ st info) a' w ∧ KeepsInputs st v w ∧
+      ∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
+
+/-- The reads of a call's continuation agree with the frame of its return:
+where the state after the writes covers the returned arrival, the state of
+the continuation's reads (`callReadMap`) covers it under a valuation that
+keeps the nodes of the state before the call, gives the call's result the
+returned value, and under which each written postcondition its route
+selects in the frame of the return, and each type invariant REL-3 gives as a
+postcondition over the value its binder reads, reads in the frame of the
+state's values what it reads in the frame of the return (`ReadMapAgrees`).
+Piece 9b proves it. -/
+def CallReadMapAgrees : Prop :=
+  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v w : SValuation)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
+    StateLaws σ → st.WellFormed = true → info.formedIn st = true →
+    CoversUnder σ st a v → CallReturned σ st info v a a' params result → ReturnArgs σ st info v params →
+    ResultEntry σ info result →
+    CoversUnder σ (callWritten σ st info) a' w → KeepsInputs st v w →
+    (∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true) →
+    let s := (callReadMap σ st info).1
+    let m := (callReadMap σ st info).2
+    let f := returnFrame σ params result a.store a'.store a'.history
+    ∃ w', CoversUnder σ s a' w' ∧ KeepsInputs st w w' ∧
+      contentIn (evalAll σ w' s) info.result = some result.held ∧
+      let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
+      (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
+      (∀ e ∈ info.contract.ensures,
+        (∀ variant ∈ (e.atResult info.contract.result).2,
+          evalRel σ.toRelSetting f (.isV (.name info.contract.result) false variant) = some true) →
+        ReadMapAgrees σ m (e.atResult info.contract.result).1 f g) ∧
+      ∀ x c y, (x, c, PlaceKind.postcondition) ∈ invariantPositions σ.toRelSetting info.ctx →
+        (if x == info.contract.result then some info.result else m.deref x) = some y →
+        ∃ e ∈ f.roots, e.name = x ∧ ∃ h bty,
+          (match e.held with
+           | .ref q => f.now.get? q
+           | h' => some h') = some h ∧
+          (if x == info.contract.result then some e.ty else σ.referent e.ty) = some bty ∧
+          ReadMapAgrees σ { name := fun z => if z == (σ.carriedClause c).1 then some y else none }
+            (σ.carriedClause c).2
+            { f with roots := [{ e with name := (σ.carriedClause c).1, held := h, ty := bty }] } g
+
+/-- A step of another source keeps a covered arrival covered: where it leaves
+the activation's entry, its roots' places and the edges its joins took as
+they were, and leaves untouched what the state reads (`Untouched`), the
+valuation that covered the arrival before it covers it after it, and the
+forms the state carries still hold. This is `SymRun.others`'s case of
+`StepStaysCovered`. Proved by the twelfth piece (`StateProof/Untouched.lean`). -/
+def UntouchedKeepsCovered : Prop :=
+  ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v : SValuation),
+    StateLaws σ → st.WellFormed = true → CoversUnder σ st a v →
+    CarriedHold σ st v a.entry a.store a.history →
+    a'.entry = a.entry → a'.place = a.place → a'.took = a.took → Untouched σ st v a a' →
+    CoversUnder σ st a' v ∧ CarriedHold σ st v a'.entry a'.store a'.history
 
 end Kernel

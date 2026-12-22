@@ -304,16 +304,16 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log : List Acc
     intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left
     simp [Row.checkCopyNames, execRow] at left
   | finish c =>
-    intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left right _ log rel
+    intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left right _ evq rel
     simp only [Row.checkCopyNames] at left
     split at left
     · simp only [execRow, RowResult.ok.injEq] at left right
       obtain ⟨rfl, rfl, rfl⟩ := left
       obtain ⟨rfl, rfl, rfl⟩ := right
-      exact ⟨rfl, rel, log⟩
+      exact ⟨rfl, rel, evq⟩
     · simp [execRow] at left
   | read p k ih =>
-    intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left right within log rel
+    intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left right within evq rel
     simp only [Row.checkCopyNames] at left
     split at left
     case isFalse => simp [execRow] at left
@@ -330,13 +330,13 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log : List Acc
       exact Option.some.inj (hv.symm.trans (e.trans hw'))
     subst same
     refine ih v _ _ _ _ _ _ _ _ _ _ left right within ?_ ?_
-    · rw [accesses_append, accesses_append, log, accesses_one, accesses_one, List.map_append]
+    · rw [accesses_append, accesses_append, evq, accesses_one, accesses_one, List.map_append]
       simp only [onto, map p plain, List.map_cons, List.map_nil]
     · rw [accesses_append, accesses_one]
       exact keep _ mem _ _ _ rel (defined_exists d₁)
         (by rw [← map p plain]; exact defined_exists d₂) (.inl rfl)
   | consume p k mark ih =>
-    intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left right within log rel
+    intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left right within evq rel
     simp only [Row.checkCopyNames] at left
     split at left
     case isFalse => simp [execRow] at left
@@ -353,14 +353,14 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log : List Acc
       exact Option.some.inj (hv.symm.trans (e.trans hw'))
     subst same
     refine ih v _ _ _ _ _ _ _ _ _ _ left right within ?_ ?_
-    · rw [accesses_append, accesses_append, log, accesses_one, accesses_one, List.map_append]
+    · rw [accesses_append, accesses_append, evq, accesses_one, accesses_one, List.map_append]
       simp only [onto, map p plain, List.map_cons, List.map_nil]
     · rw [accesses_append, accesses_one]
       exact puts _ mem _ _ _ _ _ _ rel (defined_exists d₁)
         (by rw [← map p plain]; exact defined_exists d₂) rfl put₁
         (by rw [← map p plain]; exact put₂)
   | write p h next ih =>
-    intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left right within log rel
+    intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left right within evq rel
     simp only [Row.checkCopyNames] at left
     split at left
     case isFalse => simp [execRow] at left
@@ -373,14 +373,14 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log : List Acc
     rename_i b₀ d₂ put₂
     have mem := within _ (mem_of_run left (by rw [accesses_ofWrite]; exact List.mem_singleton_self _))
     refine ih _ _ _ _ _ _ _ _ _ _ left right within ?_ ?_
-    · rw [accesses_append, accesses_append, log, accesses_ofWrite, accesses_ofWrite, List.map_append]
+    · rw [accesses_append, accesses_append, evq, accesses_ofWrite, accesses_ofWrite, List.map_append]
       simp only [onto, map p plain, List.map_cons, List.map_nil]
     · rw [accesses_append, accesses_ofWrite]
       exact puts _ mem _ _ _ _ _ _ rel (defined_exists d₁)
         (by rw [← map p plain]; exact defined_exists d₂) rfl put₁
         (by rw [← map p plain]; exact put₂)
   | claim p update k ih =>
-    intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left right within log rel
+    intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left right within evq rel
     simp only [Row.checkCopyNames] at left
     split at left
     case isFalse => simp [execRow] at left
@@ -406,7 +406,7 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log : List Acc
         have mem := within _ (mem_of_run left (by rw [accesses_one]; exact List.mem_singleton_self _))
         cases same _ mem rfl
         refine ih v _ _ _ _ _ _ _ _ _ _ left right within ?_ ?_
-        · rw [accesses_append, accesses_append, log, accesses_one, accesses_one, List.map_append]
+        · rw [accesses_append, accesses_append, evq, accesses_one, accesses_one, List.map_append]
           simp only [onto, map p plain, List.map_cons, List.map_nil]
         · rw [accesses_append, accesses_one]
           exact keep _ mem _ _ _ rel exists₁ exists₂ (.inr rfl)
@@ -434,7 +434,7 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log : List Acc
         rw [some₁] at some₂
         cases some₂
         refine ih v _ _ _ _ _ _ _ _ _ _ left right within ?_ ?_
-        · rw [accesses_append, accesses_append, log, accesses_one, accesses_one, List.map_append]
+        · rw [accesses_append, accesses_append, evq, accesses_one, accesses_one, List.map_append]
           simp only [onto, map p plain, List.map_cons, List.map_nil]
         · rw [accesses_append, accesses_one]
           exact puts _ mem _ _ _ _ _ _ rel exists₁ exists₂ rfl put₁

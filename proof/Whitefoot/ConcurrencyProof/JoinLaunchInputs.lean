@@ -29,6 +29,12 @@ subtree writes it (`Ordinary.protect`, or `Ordinary.privateBinding` for a
 binding the child's own activations hold). The cover `Ordinary.protect` needs
 is `ObligationsSound`'s, which holds of the events made inside the child, and
 `ChildSources.origin` says all of them are (`childCovered`).
+
+A child that creates a shared object writes its state, which the starter does
+not hold (`ChildSources.held`): neither launch has the object, so no store
+holds its root and they agree there (`JoinInputs.createdAgrees`, from
+`joinChildrenFresh` and `absentStateRootsEmpty`, #1599 and #1643, in
+`ObjectRoots.lean`).
 -/
 
 namespace Kernel
@@ -147,7 +153,8 @@ theorem footprint (facts : MemberFacts c env J V den T m)
     (locality : ∀ a, ChildOrdinaryAccess b z u a → ¬ OwnRoot z a.place.root →
       ∀ act name, a.place.root = .binding act name →
         ∀ x, IsContext m x → (x <+: b.starter.id ↔ x <+: act.1))
-    {a : Access} (acc : ChildOrdinaryAccess b z u a) (covered : EnclosingCover V den u z a) :
+    {a : Access} (acc : ChildOrdinaryAccess b z u a) (covered : EnclosingCover V den u z a)
+    (held : ∀ o, a.place.root = .state o → o ∈ b.starter.reach.holding) :
     OutsideFootprint c env start m y a.place := by
   obtain rfl : b.starter.id = y := pos.id
   obtain ⟨hist, reachStart, through, toStart, rest, tail⟩ := history facts ready pos
@@ -178,7 +185,7 @@ theorem footprint (facts : MemberFacts c env J V den T m)
         acc.2.1,
         fun o hroot => by
           rw [avail.reach]
-          exact sources.held a acc.1 o hroot⟩
+          exact held o hroot⟩
     exact Ordinary.protect facts path hist sel
 
 end JoinLaunchInputs
@@ -186,8 +193,8 @@ end JoinLaunchInputs
 /-- #1597. Before any child is replayed, the isolated launch agrees with the
 actual one at every ordinary access of a child's return outside its copies. -/
 theorem memberJoinLaunchInputs : MemberJoinLaunchInputs := by
-  intro sources locality C P Q _ c env J V den T m y k st b ids n start after next t ctx z hz
-    child key u pos a acc
+  intro sources locality C P Q _ c env J V den T m y k st b ids n start
+    after next t ctx z hz child key u pos a acc
   have src := sources C P Q c env J V den T m y k st b ids n start after next t ctx z hz
     child key u pos
   have loc := locality C P Q c env J V den T m y k st b ids n start after next t ctx z hz
@@ -211,13 +218,20 @@ theorem memberJoinLaunchInputs : MemberJoinLaunchInputs := by
     exact (List.contains_iff_mem.mpr inAfter).trans (List.contains_iff_mem.mpr inStart).symm
   · have away : ∀ z' ∈ ids, ∀ name, a.place.root ≠ .binding (z', 0) name :=
       fun z' hz' name h => first ⟨z', hz', name, h⟩
-    refine starts a.place away ?_
-    have fp := JoinLaunchInputs.footprint ctx.facts ctx.ready ctx.paused ctx.available
-      ctx.launched pre hz src loc acc (JoinLaunchInputs.childCovered ctx hz pos src acc.1)
-    intro q hq
-    have rq : q.root = a.place.root := (ov_covers_iff.mp hq).1
-    exact JoinLaunchInputs.pauseAgrees ctx.ready ctx.paused
-      (JoinLaunchInputs.outside_covered fp hq) (by rw [rq]; exact acc.2.1)
-      (fun o h => src.held a acc.1 o (by rw [← rq]; exact h))
+    by_cases born : ∃ o, a.place.root = .state o ∧ o ∉ b.starter.reach.holding
+    · -- The child created this object: neither launch has its state.
+      obtain ⟨o, root, nothing⟩ := born
+      have mine : z <+: o.1 := ((src.held a acc.1 o root).resolve_left nothing).1
+      exact JoinInputs.createdAgrees ctx JoinPrefix.launch hz hz mine root
+    · have held : ∀ o, a.place.root = .state o → o ∈ b.starter.reach.holding :=
+        fun o root => Classical.byContradiction fun nothing => born ⟨o, root, nothing⟩
+      refine starts a.place away ?_
+      have fp := JoinLaunchInputs.footprint ctx.facts ctx.ready ctx.paused ctx.available
+        ctx.launched pre hz src loc acc (JoinLaunchInputs.childCovered ctx hz pos src acc.1) held
+      intro q hq
+      have rq : q.root = a.place.root := (ov_covers_iff.mp hq).1
+      exact JoinLaunchInputs.pauseAgrees ctx.ready ctx.paused
+        (JoinLaunchInputs.outside_covered fp hq) (by rw [rq]; exact acc.2.1)
+        (fun o h => held o (by rw [← rq]; exact h))
 
 end Kernel
