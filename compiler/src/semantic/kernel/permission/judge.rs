@@ -22,7 +22,9 @@ use super::super::state::loops::{CountedLoop, Iterations};
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
 use super::super::state::accesses::{Access, Accessed};
+use super::super::state::facts::Fact;
 use super::accumulate::{Met, Summaries, Tags, accumulating};
+use super::apart::Loop;
 use super::members::Tree;
 use super::{
     AccessSite, Body, Cell, Disposition, LoopPermission, Overlapping, PairPermission, Permissions, Program, Verdict,
@@ -76,6 +78,7 @@ pub(crate) fn permissions(
                 counted
             }
         };
+        let was_freed = freed.is_some();
         let state = freed.as_mut().unwrap_or(&mut state);
         let points = tree.iteration(region);
         let member = mets(state, &points)?;
@@ -83,7 +86,7 @@ pub(crate) fn permissions(
         let tags = accumulating(state, program.constants, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
         let verdict = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
             Some(exclusion) => Verdict::Excluded(exclusion),
-            None => pairs(state, &tree, counted.entry, Some(&counted), &own, (&member, &member), &tags)?.verdict,
+            None => pairs(state, &tree, counted.entry, Some(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
         };
         let cells = cells(&tree, &member, &own, &tags);
         let apart = super::apart::judge(
@@ -91,8 +94,12 @@ pub(crate) fn permissions(
             body,
             &tree,
             state,
-            id,
-            &counted,
+            Loop {
+                id,
+                region,
+                counted: &counted,
+                freed: was_freed,
+            },
             (&points, &member, &own),
         )?;
         permissions.loops.push(LoopPermission {
@@ -136,7 +143,7 @@ fn statements(
         ],
         Some(summaries),
     )?;
-    Ok(pairs(state, tree, at, None, &HashSet::new(), (&members[0], &members[1]), &tags)?.verdict)
+    Ok(pairs(state, tree, at, None, &HashSet::new(), (&members[0], &members[1]), (&tags, Decide::Standard))?.verdict)
 }
 
 /// Each access of each instruction at `points`, in order.
@@ -175,6 +182,19 @@ pub(super) fn iteration_roots(state: &State<'_>, points: &[Point]) -> HashSet<Ir
     roots
 }
 
+/// How a pair's conditions are decided where the comparison of paths leaves
+/// them to the derivation.
+#[derive(Clone, Copy)]
+pub(super) enum Decide<'a> {
+    /// By the one derivation over the facts of the state [DER-1].
+    Standard,
+    /// By the one derivation with the facts of the steps of a separation
+    /// certificate holding as well [PRF-1].
+    WithSteps(&'a [Fact]),
+    /// By the basis alone [DER-3]: a pair it does not decide is left open.
+    Basis,
+}
+
 /// What the pairs of two members' accesses give.
 pub(super) struct Judged {
     /// The permission: not granted with the first refuted pair, or with the
@@ -199,7 +219,7 @@ pub(super) fn pairs(
     counted: Option<&CountedLoop>,
     own: &HashSet<IrRootId>,
     (first, second): (&[Met], &[Met]),
-    tags: &Tags,
+    (tags, decide): (&Tags, Decide<'_>),
 ) -> Result<Judged, StateFailure> {
     let (mut first_found, mut refuted): (Option<Overlapping>, Option<Overlapping>) = (None, None);
     let mut seen = HashMap::new();
@@ -216,7 +236,7 @@ pub(super) fn pairs(
             if accumulating {
                 continue;
             }
-            let Some(disposition) = disposition(state, at, counted, own, (&one.access, &other.access), &mut seen)?
+            let Some(disposition) = disposition(state, at, counted, own, (&one.access, &other.access), &mut seen, decide)?
             else {
                 continue;
             };
@@ -256,6 +276,7 @@ fn disposition(
     own: &HashSet<IrRootId>,
     (one, other): (&Access, &Access),
     seen: &mut HashMap<ValueId, bool>,
+    decide: Decide<'_>,
 ) -> Result<Option<Disposition>, StateFailure> {
     let (left, right) = match (&one.place, &other.place) {
         (Accessed::Path { root, path }, Accessed::Path { root: other_root, path: other_path }) => {
@@ -310,7 +331,17 @@ fn disposition(
             (sided.condition, copies)
         })
         .collect::<Vec<_>>();
-    let (outcome, _) = derive::meeting(state, at, counted, &sided)?;
+    let (outcome, _) = match decide {
+        Decide::Standard => derive::meeting(state, at, counted, &sided)?,
+        Decide::WithSteps(steps) => derive::meeting_with(state, at, counted, steps, &sided)?,
+        Decide::Basis => {
+            return Ok(if derive::meeting_basis(state, at, counted, &sided)? {
+                None
+            } else {
+                Some(Disposition::Open)
+            });
+        }
+    };
     Ok(match outcome {
         Outcome::Proved => None,
         Outcome::Refuted => Some(met),

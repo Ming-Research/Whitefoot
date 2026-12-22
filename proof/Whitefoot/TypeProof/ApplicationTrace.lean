@@ -15,10 +15,36 @@ open Modules (Site TyW WTok BindEntry DeclView DeclRef)
 variable {sc src : NameScope} {pt : Point} {site : Site} {w : TyW} {ws : List TyW}
   {xs : List Argument} {a : Argument} {id : DeclId} {path : List Nat}
 
+/-- Two scopes of one program under the same parameters. -/
+abbrev SameProgram (a b : NameScope) : Prop :=
+  a.pr = b.pr ∧ a.l3 = b.l3 ∧ a.p = b.p
+
+theorem SameProgram.trans {a b c : NameScope} (h : SameProgram a b) (k : SameProgram b c) :
+    SameProgram a c :=
+  ⟨h.1.trans k.1, h.2.1.trans k.2.1, h.2.2.trans k.2.2⟩
+
+theorem SameProgram.scope {x y : NameScope} {r : Modules.DeclRef} {b : DeclView}
+    (h : scopeOf x r b = some y) : SameProgram y x := by
+  obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨rfl, rfl, rfl⟩
+
+theorem SameProgram.group {x y : NameScope} {r : Modules.DeclRef} {g : Modules.Generic}
+    (h : groupScope x g = some (r, y)) : SameProgram y x := by
+  unfold groupScope at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  obtain ⟨dst, scope, eq⟩ := Option.map_eq_some_iff.mp h
+  cases eq
+  exact SameProgram.scope scope
+
+/-- The supplying token also lies in a declaration of the unit, of the
+same program as the position the trace started from. -/
 def Origin (o : ArgumentPosition) (s : Site) (items : List TyW) (j : Nat)
     (path : List Nat) (id : DeclId) (args : List Argument) : Prop :=
   ∃ out q children, SuppliesNominal out o s items j path ∧
-    NominalToken out q children id args ∧ nominalHeader out.sc = nominalHeader o.sc
+    NominalToken out q children id args ∧ nominalHeader out.sc = nominalHeader o.sc ∧
+    InRecord out.sc ∧ SameProgram out.sc o.sc
 
 -- The surrounding list and the starting token are supplied by the
 -- caller. This lets the same proof work after any number of siblings.
@@ -109,9 +135,9 @@ private theorem childOrigin {tok j i : Nat} {s : Site}
     (hit : xs[i]? = some a) (sub : ChildPath a path (.nominal id args)) :
     Origin o s ws j (i :: path) id args := by
   have inner := (placed.pick pick).children take
-  obtain ⟨out, q, cs, supply, token, same⟩ :=
+  obtain ⟨out, q, cs, supply, token, same, record, kin⟩ :=
     children.trace (o := o.atToken (tok + 1)) inner hit sub s
-  exact ⟨out, q, cs, .child _ _ _ _ _ _ _ _ _ _ pick take role supply, token, same⟩
+  exact ⟨out, q, cs, .child _ _ _ _ _ _ _ _ _ _ pick take role supply, token, same, record, kin⟩
 
 private theorem finalToken {o : ArgumentPosition} {q n rest items}
     (placed : Located o (WTok.name q n :: rest))
@@ -171,15 +197,18 @@ private theorem bindingSources {q r b target items dst args entries}
     have hop := chosen.bindingHop group scope
     by_cases lt : k < args.length
     · rw [List.getElem?_append_left lt] at hit
-      obtain ⟨out, name, children, supply, token, same⟩ :=
+      obtain ⟨out, name, children, supply, token, same, record, kin⟩ :=
         paramSources.trace (bindingItemsLocated v hd head) hit sub (b.sitesAt 0 0 b.site).argument
       exact ⟨out, name, children, .binding _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-        pick hop head iface params lt supply, token, same.trans shared⟩
+        pick hop head iface params lt supply, token, same.trans shared, record,
+        SameProgram.trans kin (SameProgram.scope scope)⟩
     · rw [List.getElem?_append_right (by omega)] at hit
       obtain ⟨e, he, read, trace⟩ := entrySources.entry hit
-      obtain ⟨out, name, children, supply, token, same⟩ := entryTrace v hd he read trace sub
+      obtain ⟨out, name, children, supply, token, same, record, kin⟩ :=
+        entryTrace v hd he read trace sub
       refine ⟨out, name, children, .entry _ _ _ _ _ _ (k - args.length) _ _ _ _ _ _ _ e _
-        ?_ hop head iface params he supply, token, same.trans shared⟩
+        ?_ hop head iface params he supply, token, same.trans shared, record,
+        SameProgram.trans kin (SameProgram.scope scope)⟩
       rwa [show args.length + (k - args.length) = k by omega]
   · intro name ref decl dst' i a eq selected source mem
     cases eq
@@ -210,9 +239,9 @@ private theorem memberSource {q r b i args}
   have hop : MemberHop ⟨sc, pt, parent, root, tok⟩ q r b i src e :=
     ⟨target, scope, he, ⟨args, a, expansion_at read parent, mem, kind, ex⟩,
       chosen.memberStep target⟩
-  obtain ⟨out, name, children, supply, token, same⟩ := entryTrace v hd he ex trace sub
+  obtain ⟨out, name, children, supply, token, same, record, kin⟩ := entryTrace v hd he ex trace sub
   exact ⟨out, name, children, .member _ _ _ _ _ _ _ _ _ _ _ _ pick hop supply,
-    token, same.trans shared⟩
+    token, same.trans shared, record, SameProgram.trans kin (SameProgram.scope scope)⟩
 
 private theorem sources (read : Expands sc pt site ws xs) : Sources sc pt ws xs := by
   induction read with
@@ -245,7 +274,7 @@ private theorem sources (read : Expands sc pt site ws xs) : Sources sc pt ws xs 
       cases sub with
       | self =>
         exact ⟨o.atToken tok, q, items, .written _ _ _ _ _ _ _ _ pick ordinary rfl,
-          finalToken (placed.pick pick) ordinary take read, rfl⟩
+          finalToken (placed.pick pick) ordinary take read, rfl, placed.record, rfl, rfl, rfl⟩
       | nominal _ _ _ _ _ _ hit child =>
         refine childOrigin o pick placed ?_ (.inl ⟨q, ?_, ordinary⟩) children hit child
         · rwa [taken_count take]
@@ -295,9 +324,11 @@ theorem origin {o : ArgumentPosition} {i : Nat} {args : List Argument}
 private theorem reported (encoding : ArgumentEncoding) {o : ArgumentPosition} {i ks}
     (trace : Origin o site ws i path id xs) (expected : nominalHeader o.sc id = some ks)
     (wrong : fitsNominal o.sc id xs = false) :
-    ∃ out, SuppliesNominal out o site ws i path ∧ NominalReport (argumentFaults out.sc) out id ks xs := by
-  obtain ⟨out, q, items, supply, token, same⟩ := trace
-  refine ⟨out, supply, localReport encoding token (by rw [same, expected]) ?_⟩
+    ∃ out, SuppliesNominal out o site ws i path ∧
+      (InRecord out.sc ∧ SameProgram out.sc o.sc) ∧
+      NominalReport (argumentFaults out.sc) out id ks xs := by
+  obtain ⟨out, q, items, supply, token, same, record, kin⟩ := trace
+  refine ⟨out, supply, ⟨record, kin⟩, localReport encoding token (by rw [same, expected]) ?_⟩
   simpa only [fitsNominal, same] using wrong
 
 -- Removing the Run wrapper leaves its children as a suffix of the
@@ -333,12 +364,30 @@ private theorem application {root : Nat} {head : Nat → WTok} (v : InRecord sc)
   ⟨v, written, ⟨[head ws.length], [], rfl, by rw [List.append_nil]; exact get⟩,
     .inl (.inl (by change 1 ≠ 0; decide))⟩
 
+/-- `Selection.report` whose supplier is a declaration of the unit, of
+the same program as the use. -/
+def _root_.Kernel.L3.Selection.recorded (sc : NameScope) (sel : Selection) (id : DeclId) (ks : List Kind)
+    (xs : List Argument) : Prop :=
+  ∃ out before,
+    ChildPath sel.original sel.path (.nominal id before) ∧
+    (match sel.via with
+     | none => before = xs
+     | some (_, _, _, actuals) => substitute actuals (.nominal id before) = some (.nominal id xs)) ∧
+    SuppliesNominal out sel.start sel.start.parent sel.items sel.index sel.path ∧
+    NominalReport (argumentFaults out.sc) out id ks before ∧
+    InRecord out.sc ∧ SameProgram out.sc sc
+
+theorem _root_.Kernel.L3.Selection.recorded.report {sc : NameScope} {sel : Selection} {id ks xs}
+    (h : sel.recorded sc id ks xs) : sel.report id ks xs := by
+  obtain ⟨out, before, child, via, supply, report, _⟩ := h
+  exact ⟨out, before, child, via, supply, report⟩
+
 /-- Trace the chosen occurrence, including the signature before
 renaming. The payload and ordered kinds are checked at the supplier. -/
-theorem origins (encoding : ArgumentEncoding) (law : ArgumentSubstitution)
+theorem originsRecorded (encoding : ArgumentEncoding) (law : ArgumentSubstitution)
     (v : InRecord sc) {sel ks} (use : SelectedUse sc site a id xs sel)
     (expected : nominalHeader sc id = some ks) (wrong : fitsNominal sc id xs = false) :
-    sel.report id ks xs := by
+    sel.recorded sc id ks xs := by
   cases use with
   | written o w ys j path eq parent item slice role read hit sub =>
     subst sc
@@ -354,8 +403,8 @@ theorem origins (encoding : ArgumentEncoding) (law : ArgumentSubstitution)
       · exact .inl (.inr header)
       · exact .inr ⟨i, e, get, pos⟩
     have trace := origin (o := bodyStart o w) read (referent placed) hit sub
-    obtain ⟨out, supply, report⟩ := reported encoding trace expected wrong
-    exact ⟨out, xs, sub, rfl, supply, report⟩
+    obtain ⟨out, supply, ⟨record, kin⟩, report⟩ := reported encoding trace expected wrong
+    exact ⟨out, xs, sub, rfl, supply, report, record, kin⟩
   | member gi g r src mi pi mem w ys j b path _ gen group member param read hit eq sub =>
     obtain ⟨record, shared⟩ := v.member (List.mem_of_getElem? gen) group
     obtain ⟨before, child, renamed, kinds⟩ := beforeForward law eq sub
@@ -365,13 +414,14 @@ theorem origins (encoding : ArgumentEncoding) (law : ArgumentSubstitution)
     have bad : fitsNominal src id before = false := by
       simpa only [fitsNominal, shared, kinds] using wrong
     have header : nominalHeader src id = some ks := by rw [shared, expected]
-    obtain ⟨out, supply, report⟩ := reported encoding trace header bad
-    exact ⟨out, before, child, renamed, supply, report⟩
+    obtain ⟨out, supply, ⟨record', kin⟩, report⟩ := reported encoding trace header bad
+    exact ⟨out, before, child, renamed, supply, report, record',
+      SameProgram.trans kin (SameProgram.group group)⟩
   | call i c r ys root j b path mem _ _ _ get read hit sub =>
     have placed := application v (Selection.written_call mem).2 get
     have trace := origin (o := ⟨sc, some i, site, root, 1⟩) read placed hit sub
-    obtain ⟨out, supply, report⟩ := reported encoding trace expected wrong
-    exact ⟨out, xs, sub, rfl, supply, report⟩
+    obtain ⟨out, supply, ⟨record, kin⟩, report⟩ := reported encoding trace expected wrong
+    exact ⟨out, xs, sub, rfl, supply, report, record, kin⟩
   | construct pt c d ys variant root j b path mem _ _ _ get read hit sub =>
     have written : Selection.Written sc.d c.bare.flatten := by
       rcases mem with ⟨i, _, call⟩ | ⟨_, init⟩
@@ -379,7 +429,13 @@ theorem origins (encoding : ArgumentEncoding) (law : ArgumentSubstitution)
       · exact Selection.written_ctor init
     have placed := application v written get
     have trace := origin (o := ⟨sc, pt, site, root, 1⟩) read placed hit sub
-    obtain ⟨out, supply, report⟩ := reported encoding trace expected wrong
-    exact ⟨out, xs, sub, rfl, supply, report⟩
+    obtain ⟨out, supply, ⟨record, kin⟩, report⟩ := reported encoding trace expected wrong
+    exact ⟨out, xs, sub, rfl, supply, report, record, kin⟩
+
+theorem origins (encoding : ArgumentEncoding) (law : ArgumentSubstitution)
+    (v : InRecord sc) {sel ks} (use : SelectedUse sc site a id xs sel)
+    (expected : nominalHeader sc id = some ks) (wrong : fitsNominal sc id xs = false) :
+    sel.report id ks xs :=
+  (originsRecorded encoding law v use expected wrong).report
 
 end Kernel.L3.ApplicationReports

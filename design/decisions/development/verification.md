@@ -110,6 +110,10 @@ A hosted gate requires its path-selected groups on the exact head and base for e
 - rejected: an agent proposed scoping author runs by default with a separate full-check setting; the architect rejected it for the owner, because authors would have to opt in to the full check.
 - rejected: an agent proposed that every author run the full gate locally before handing work back; the owner rejected it, because the hosted jobs run the same Makefile groups and recipes, while a local run repeats them on one host at the author's cost.
 
+### decision tool-self-tests-run-in-every-static-group
+The self-tests of the CI tools run in `repository-invariants` of every static group, and their processor time is cut in the tests, not by running them only when the tools change.
+- rejected: an agent proposed a gate group of its own, chosen by paths changed; the architect rejected it for the owner, because it saves 45 to 69 CPU s only on merges touching no tool and costs a job, budget rows, weekly-only detection (data: `research/investigations/test-economy/time-budgets.md`).
+
 ### decision design-log-is-archived
 The design tree's older change log is frozen in `archive/design-log.md`, and `make design-ready` fails while `design/log.md` exists.
 - replaced: Keeping the frozen log beside the tree as `design/log.md`, with no check on it and its header and workflows still saying new entries go first, was on main; the architect changed it for the owner, because agents kept adding entries to it, about 26 in December.
