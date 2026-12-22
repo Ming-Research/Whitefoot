@@ -1330,6 +1330,7 @@ impl State<'_> {
             | Node::Offset { .. }
             | Node::Constant(_)
             | Node::ConstGeneric(_)
+            | Node::DerivedConst(_)
             | Node::Iteration(_)
             | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
             #[cfg(test)]
@@ -1388,18 +1389,15 @@ impl State<'_> {
     }
 
     /// The value a measure of a value of `ty` is, where the type's Measures
-    /// cell fixes it [MSR-1]: a written constant, or at the symbolic instance
-    /// the const generic the type names, one symbolic constant [MSR-6].
+    /// cell fixes it [MSR-1]: the type's const argument [STATE-2].
     pub(crate) fn fixed_measure_value(
         &mut self,
         ty: CheckedType,
         measure: CheckedMeasure,
     ) -> Result<Option<ValueId>, StateFailure> {
-        Ok(match fixed_measure_const(ty, measure) {
-            Some(CheckedConst::Value(constant)) => Some(self.values.intern(Node::Constant(i128::from(constant)))),
-            Some(CheckedConst::Parameter(declaration)) => Some(self.const_generic(declaration, IntegerType::U64)?),
-            Some(CheckedConst::Derived(_)) | None => None,
-        })
+        fixed_measure_const(ty, measure)
+            .map(|constant| self.const_argument(constant))
+            .transpose()
     }
 
     /// The content `root` holds at `point`.

@@ -449,7 +449,7 @@ fn a_local_invariant_not_derived_rejects_at_rel_6_under_the_draft_rules() {
 
 /// [PRF-1, DER-3] a certificate whose target the basis already derives is
 /// redundant: the new checker rejects it under PRF-1 with the condition its
-/// payload states and a repair.
+/// payload states, the disposition redundant [DIAG-1] and one repair.
 #[test]
 fn a_redundant_certificate_rejects_at_prf_1_under_the_draft_rules() {
     let source = include_str!(
@@ -459,10 +459,35 @@ fn a_redundant_certificate_rejects_at_prf_1_under_the_draft_rules() {
     assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
     assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
     let text = format!("{failure}");
-    for field in ["[PRF-1]", "condition: "] {
+    for field in ["[PRF-1]", "condition: ", "\n  disposition: Redundant\n"] {
         assert!(text.contains(field), "{field:?} in {text}");
     }
+    assert!(!text.contains("repair: "), "the repair is the mechanical fix alone: {text}");
     assert_eq!(of(&decisions, "scaled_bound"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+}
+
+/// [PRF-1, DIAG-1] a certificate's step the state refutes rejects at the
+/// step, its disposition refuted.
+#[test]
+fn a_refuted_certificate_step_rejects_as_refuted_under_the_draft_rules() {
+    let source = format!(
+        "fn probe(a: u64, b: u64) -> result: u64 pure contract {{
+  requires a <= 5_u64;
+  requires b <= 5_u64;
+}} {{
+  invariant small: b <= 4_u64 {{
+    use (a >= 6_u64);
+  }}
+  return a;
+}}
+{MAIN}"
+    );
+    let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
+    assert!(cited.contains("a >= 6_u64"), "{cited:?} in {failure}");
+    let text = format!("{failure}\n");
+    assert!(text.contains("\n  disposition: Refuted\n"), "{text}");
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
 }
 
 /// A function with a local invariant still keeps the active verdict where

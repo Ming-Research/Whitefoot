@@ -430,6 +430,56 @@ fn a_fixed_capacity_named_by_a_const_generic_is_the_const_generic() {
     });
 }
 
+/// [STATE-2, TYPE-12] a capacity fixed by a const expression over a const
+/// generic is what the expression computes, where a relation names it and
+/// where the body reads it. A quotient is one value of which nothing else is
+/// known.
+#[test]
+fn a_fixed_capacity_named_by_a_const_expression_is_its_value() {
+    for (argument, right, holds_there) in [
+        ("n * 2", "2_u64 * n", true),
+        ("2 * n", "n + n", true),
+        ("n + 1", "n + 1_u64", true),
+        ("8 - n", "8_u64 - n", true),
+        ("n * 2", "n", false),
+        ("n / 2", "n", false),
+    ] {
+        for left in ["w.cap", "read"] {
+            let items = format!(
+                "fn probe<const n: u64>(w: Slots<u8, {argument}>) -> r: u64 pure contract {{\n  ensures r >= 0_u64;\n}} {{\n  let read = w.cap;\n  invariant whole: {left} == {right};\n  return read;\n}}\n"
+            );
+            with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
+                let whole = answer_of(kept, sources, RecordKind::LocalInvariant);
+                assert_eq!(whole.outcome == Outcome::Proved, holds_there, "{left} at {argument}: {whole:?}");
+            });
+        }
+    }
+}
+
+/// [CONST-2, REL-2] a relation that names a named constant's struct field
+/// reads the integer the constant holds there, in a requirement and in an
+/// invariant alike, below a nested field too.
+#[test]
+fn a_relation_reads_a_named_constant_s_field() {
+    let declared = "struct Pair {\n  low: u64;\n  high: u64;\n}\n\nstruct Limits {\n  most: u64;\n  span: Pair;\n}\n\nconst limits: Limits = Limits(most: 7_u64, span: Pair(low: 2_u64, high: 9_u64));\n\n";
+    for (required, stated, holds_there) in [
+        ("limits.most", "7_u64", true),
+        ("limits.most", "6_u64", false),
+        ("limits.span.high", "9_u64", true),
+        ("6_u64", "limits.most", true),
+        ("8_u64", "limits.most", false),
+    ] {
+        let items = format!(
+            "{declared}fn probe(x: u64) -> r: u64 pure contract {{\n  requires x <= {required};\n}} {{\n  invariant within: x <= {stated};\n  return x;\n}}\n"
+        );
+        with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
+            assert!(sources.unanswered.is_empty(), "{required}, {stated}: {:?}", sources.unanswered);
+            let within = answer_of(kept, sources, RecordKind::LocalInvariant);
+            assert_eq!(within.outcome == Outcome::Proved, holds_there, "{required}, {stated}: {within:?}");
+        });
+    }
+}
+
 /// [CONST-2] a read of a named constant's struct field is the integer the
 /// constant holds there, a field named `len` included [TYPE-5]: the
 /// narrowing conversion of the read 7 is defined, and of a field holding 300

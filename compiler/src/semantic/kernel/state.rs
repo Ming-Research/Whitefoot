@@ -44,7 +44,7 @@ use facts::Fact;
 use values::{Node, Path, ValueId};
 
 use super::super::entailment::EntailmentCallee;
-use super::super::model::{CheckedMode, CheckedNominalKind, CheckedType, FunctionId, IntegerType};
+use super::super::model::{CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, FunctionId, IntegerType};
 use crate::DeclarationId;
 use crate::ir::{
     IrBlockId, IrCheckedType, IrConstant, IrFunction, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
@@ -392,6 +392,21 @@ impl<'f> State<'f> {
         let value = self.values.intern(Node::ConstGeneric(declaration));
         self.values.note_type(value, CheckedType::Integer(ty))?;
         Ok(value)
+    }
+
+    /// The value of a type's const argument: a written constant, or at the
+    /// symbolic instance the one value its const generic or its const
+    /// expression over const generics is [CONST-1, MSR-6].
+    pub(crate) fn const_argument(&mut self, argument: CheckedConst) -> Result<ValueId, StateFailure> {
+        match argument {
+            CheckedConst::Value(constant) => Ok(self.values.intern(Node::Constant(i128::from(constant)))),
+            CheckedConst::Parameter(declaration) => self.const_generic(declaration, IntegerType::U64),
+            CheckedConst::Derived(id) => {
+                let value = self.values.intern(Node::DerivedConst(id));
+                self.values.note_type(value, CheckedType::Integer(IntegerType::U64))?;
+                Ok(value)
+            }
+        }
     }
 
     /// The number of the variant named `name` of the enum `ty`.

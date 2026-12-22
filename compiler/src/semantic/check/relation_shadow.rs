@@ -1103,6 +1103,21 @@ impl Env for Environment<'_, '_> {
         }
     }
 
+    fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Exact> {
+        let constant = self.types.constants.get(&declaration).copied()?;
+        let mut held = &self.types.constant(constant).ok()?.value;
+        for field in fields {
+            let CheckedValue::Struct { fields, .. } = held else {
+                return None;
+            };
+            held = fields.get(*field as usize)?;
+        }
+        match held {
+            CheckedValue::Integer { ty, bits } => Some(Exact::from(integer_value(*ty, *bits))),
+            _ => None,
+        }
+    }
+
     fn literal(&self, atom: NodeId, token: usize) -> Result<Literal, Unanswered> {
         let bytes = self
             .tree_view()

@@ -645,7 +645,7 @@ fn affine(state: &State<'_>, value: ValueId, at_fork: &HashSet<ValueId>) -> Opti
 /// entry value.
 fn exists_everywhere(state: &State<'_>, value: ValueId) -> bool {
     match state.node(value) {
-        Node::Constant(_) | Node::ConstGeneric(_) | Node::Entry { .. } => true,
+        Node::Constant(_) | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::Entry { .. } => true,
         Node::Operation { row, operands } => {
             operands.is_empty() && matches!(state.operation_row(*row), Some(IrOperation::Constant(_)))
         }

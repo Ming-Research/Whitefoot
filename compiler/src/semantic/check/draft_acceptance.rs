@@ -22,7 +22,7 @@
 use super::{CheckStop, TypeContext};
 use crate::NodePath;
 use crate::semantic::kernel::certificate::Outcome as Certificate;
-use crate::semantic::kernel::certificate::rejection::Rejection;
+use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::sources::obligations::{self, RecordKind};
@@ -262,7 +262,7 @@ impl TypeContext<'_> {
             location,
             kind: SemanticIssueKind::UnprovedObligation {
                 obligation: payload.obligation.clone(),
-                disposition,
+                disposition: Some(disposition),
                 mechanical_fix,
             },
             request: None,
@@ -277,8 +277,8 @@ impl TypeContext<'_> {
             rule,
             location: self.declarations.node_location(node)?,
             kind: SemanticIssueKind::UnprovedObligation {
-                obligation: rejection.render(),
-                disposition: DerivedDisposition::Unproved,
+                obligation: rejection.payload(),
+                disposition: certificate_disposition(rejection),
                 mechanical_fix: rejection
                     .repair()
                     .iter()
@@ -449,6 +449,21 @@ const fn certificate_rule(rejection: &Rejection) -> (SemanticRule, &NodePath) {
     }
 }
 
+/// The disposition a certificate's rejection names [PRF-1, DIAG-1]: its
+/// derivation's, and none where the failed condition derives nothing.
+fn certificate_disposition(rejection: &Rejection) -> Option<DerivedDisposition> {
+    let Rejection::Prf1(payload) = rejection else {
+        return None;
+    };
+    payload.derivation.as_ref().map(|derivation| match derivation.disposition {
+        CertificateDisposition::Unproved => DerivedDisposition::Unproved,
+        CertificateDisposition::Refuted => DerivedDisposition::Refuted,
+        CertificateDisposition::OverCeiling(Ceiling::Atoms) => DerivedDisposition::OverAtoms,
+        CertificateDisposition::OverCeiling(Ceiling::Instances) => DerivedDisposition::OverInstances,
+        CertificateDisposition::Redundant => DerivedDisposition::Redundant,
+    })
+}
+
 /// What the draft's acceptance did with each function it judged, on this
 /// thread, for a test that reads which functions the new checker decides.
 #[cfg(test)]
@@ -518,13 +533,13 @@ pub(crate) mod log {
 
 #[cfg(test)]
 mod tests {
-    use super::certificate_rule;
+    use super::{certificate_disposition, certificate_rule};
     use crate::NodePath;
     use crate::semantic::SemanticRule;
     use crate::semantic::kernel::certificate::rejection::{Prf2, Rejection};
 
     /// [PRF-2] a named step's rejection cites the active RANGE-4 at the
-    /// step's own node. No function the new checker decides reaches it yet:
+    /// step's own node, with no disposition, since a lookup derives nothing. No function the new checker decides reaches it yet:
     /// a named step takes a range fact or a type invariant, and either keeps
     /// the active verdict.
     #[test]
@@ -538,5 +553,6 @@ mod tests {
             repair: Vec::new(),
         });
         assert_eq!(certificate_rule(&rejection), (SemanticRule::Range4, &node));
+        assert_eq!(certificate_disposition(&rejection), None);
     }
 }

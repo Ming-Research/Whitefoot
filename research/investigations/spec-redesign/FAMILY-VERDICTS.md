@@ -63,9 +63,11 @@ as the active RANGE-4 until the switch). No function this stage decides reaches 
 a type invariant, and either keeps the active verdict. A unit test holds the mapping, and items 1103 and 1664 add the
 end-to-end test. The first failure is the failing answer of least walk order, header inputs and certificates included.
 
-Two fact sources were added on the way: a const generic is one symbolic constant at the
-symbolic instance, also where a type fixes a measure at it [MSR-6, MSR-1], and a named constant's field read is the
-integer the constant holds there [CONST-2].
+A certificate's rejection names the disposition of its derivation, a redundant certificate's being redundant [DIAG-1].
+
+Two fact sources were added on the way. A const generic is one symbolic constant at the symbolic instance, also where a
+type fixes a measure at it or at a const expression over it, such as `Slots<T, n * 2>` [MSR-6, MSR-1, CONST-1]. A named
+constant's field is the integer the constant holds there, read in a body or named in a relation [CONST-2].
 
 The whole ledger reaches its targets on the work's code (2428 entries, 0 failed, 0 unsupported; run
 [51044446881](https://github.com/Ming-Research/Whitefoot/actions/runs/51044446881), where the kernel and draft-rules
@@ -276,5 +278,9 @@ rejected (runs 50810352072 and 50810348836). The row alone keeps the capacity at
   are those of item 842's own code.
 - Under the draft, only `deque_rebase` of the standard library was judged after the storage rows' correction, as a
   copy. Library loops around `place_front` or `take_front` that need a capacity were not judged.
+- A measure fixed at a quotient, a remainder or a product of two const generics is one value of which nothing else is
+  known, since none is an affine sum. The formation stops at `Limit::DerivedConstArgument` where a relation takes one.
+- A relation that names an element of a named constant, or a value of it that is no integer, has no value in the new
+  checker (`Binder::resolve`), so its function keeps the active verdict.
 - The test times the runs print come from different runners, with printing and added lines. They are not a
   measurement of the selection's cost.

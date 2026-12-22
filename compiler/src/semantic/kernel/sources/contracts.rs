@@ -421,6 +421,8 @@ impl Binder<'_> {
                 };
                 state.read_from(ReadBase::Value(applied), &read.steps, &subscripts)
             }
+            // A named const's integers are formed as constants [CONST-2]; its
+            // elements and its values of other types have no value here yet.
             _ => Ok(None),
         }
     }

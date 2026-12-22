@@ -16,7 +16,7 @@ use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::facts::Fact;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure_const};
-use crate::semantic::model::{CheckedConst, CheckedConstant, CheckedMeasure, CheckedType, CheckedValue, IntegerType};
+use crate::semantic::model::{CheckedConst, CheckedConstant, CheckedMeasure, CheckedType, CheckedValue};
 
 fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Option<Fact> {
     relation(&sum(left, 0), written, &sum(right, constant)).map(Fact::Relation)
@@ -122,13 +122,12 @@ fn measure_facts(
     };
     let fact = match fixed_measure_const(ty, measure) {
         Some(CheckedConst::Value(constant)) => holds(&[(value, 1)], Written::Equal, &[], i128::from(constant)),
-        // [MSR-6] at the symbolic instance the const generic the type names
-        // is one symbolic constant.
-        Some(CheckedConst::Parameter(declaration)) => {
-            let fixed = state.const_generic(declaration, IntegerType::U64)?;
+        // At the symbolic instance the argument may name const generics.
+        Some(argument) => {
+            let fixed = state.const_argument(argument)?;
             holds(&[(value, 1)], Written::Equal, &[(fixed, 1)], 0)
         }
-        Some(CheckedConst::Derived(_)) | None => None,
+        None => None,
     };
     Ok(fact.into_iter().collect())
 }

@@ -56,6 +56,9 @@ pub(crate) trait Env {
         suffix: NodeId,
         next: Option<NodeId>,
     ) -> Result<StepForm, Unanswered>;
+    /// The integer the named const `declaration` holds at the end of the
+    /// field path `fields` [CONST-2]; `None` where it holds none there.
+    fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Exact>;
     /// The parts value equality compares in a value of `ty`, or
     /// [`Parts::Opaque`] where `ty` is not an equality type [OP-16].
     fn parts(&self, ty: CheckedType) -> Parts;
@@ -1571,7 +1574,10 @@ impl Former<'_> {
         self.range_read(&read);
         match selected {
             Selected::Value(ty) => match self.env.parts(ty) {
-                Parts::Integer => Ok(Value::Integer(Sum::term(read), ty)),
+                Parts::Integer => {
+                    let held = self.const_field(&read);
+                    Ok(Value::Integer(held.unwrap_or_else(|| Sum::term(read)), ty))
+                }
                 _ => Ok(Value::Place(read, ty)),
             },
             // [TYPE-7] a reference not followed by `^`, or a run read whole.
@@ -1579,6 +1585,24 @@ impl Former<'_> {
                 Err(Failure::preceded(place, "TYPE-7"))
             }
         }
+    }
+
+    /// The integer a read of a named const's field is [CONST-2], as a read of
+    /// a named integer const is its value. A read below a subscript keeps
+    /// its root: which element it is depends on the state.
+    fn const_field(&self, read: &Read) -> Option<Sum<Read>> {
+        let Root::Const(declaration) = read.root else {
+            return None;
+        };
+        let fields = read
+            .steps
+            .iter()
+            .map(|step| match step {
+                Step::Field(field) => Some(*field),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        self.env.const_field(declaration, &fields).map(Sum::constant)
     }
 
     /// Record the domain atoms while their source names are available.

@@ -140,6 +140,7 @@ fn with_forms_of(
             cancel_state: None,
             nominals: &program.data.nominals,
             elements: &program.data.elements,
+            derived_consts: &program.data.derived_consts,
             names: crate::semantic::analysis_form::SourceNames {
                 node: &|_: &crate::NodePath| -> Option<String> { None },
                 location: &|_: &crate::NodePath| None,

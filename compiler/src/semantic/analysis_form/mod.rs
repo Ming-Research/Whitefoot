@@ -21,7 +21,7 @@ use std::collections::HashMap;
 
 use super::SemanticCompilerFailure;
 use super::entailment::EntailmentCallee;
-use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedNominal, CheckedType};
+use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedNominal, CheckedType, DerivedConst};
 use crate::NodePath;
 use crate::ir::{
     IrAnalysisInstruction, IrAnalysisTables, IrBlock, IrBlockId, IrCheckedType, IrFunction,
@@ -49,6 +49,8 @@ pub(crate) struct AnalysisInputs<'a> {
     /// by element id, which the new checker's state walks its paths through.
     pub(crate) nominals: &'a [CheckedNominal],
     pub(crate) elements: &'a [CheckedType],
+    /// The const expressions over const generics, by their id.
+    pub(crate) derived_consts: &'a [DerivedConst],
     pub(crate) names: SourceNames<'a>,
 }
 
@@ -121,6 +123,7 @@ pub(crate) struct ProgramAnalysis<'a> {
     constants: &'a [CheckedConstant],
     nominals: &'a [CheckedNominal],
     elements: &'a [CheckedType],
+    derived_consts: &'a [DerivedConst],
 }
 
 impl<'a> ProgramAnalysis<'a> {
@@ -147,6 +150,7 @@ impl<'a> ProgramAnalysis<'a> {
             constants: &data.constants,
             nominals: &data.nominals,
             elements: &data.elements,
+            derived_consts: &data.derived_consts,
         }
     }
 
@@ -166,6 +170,7 @@ impl<'a> ProgramAnalysis<'a> {
                 cancel_state: None,
                 nominals: self.nominals,
                 elements: self.elements,
+                derived_consts: self.derived_consts,
                 names: SourceNames {
                     node: &|_: &NodePath| -> Option<String> { None },
                     #[cfg(test)]
