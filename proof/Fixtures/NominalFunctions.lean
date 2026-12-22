@@ -211,4 +211,104 @@ private def applied (args : List TyW) : Program :=
 #guard reported (applied [tyP "u8"]) == [("FN-2", some "condition 1")]
 #guard reported (applied [tyN "Run" [tyP "u8"]]) == [("FN-2", some "condition 1")]
 
+/-! ## Header counts beside a function argument that names nothing
+
+`Tag<fn missing>` does not read in full and still fills one type position,
+so every list that is compared with a header keeps its report. -/
+
+/-- The module's reports, but for the one of `missing` that each program has. -/
+private def besideLost (p : Program) : Option (List (String × List String)) :=
+  let rs := (moduleStaged fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule).map
+    fun (_, r) => (r.rule, r.payload)
+  let lost := fun (r : String × List String) => r.1 == "FN-3" && r.2.take 2 == ["condition 1", "missing"]
+  if rs.countP lost == 1 then some (rs.filter (!lost ·)) else none
+
+private def lostTag : TyW := tyN "Tag" [fnW "missing"]
+
+/-- `main` runs `s` and returns. -/
+private def running (decls : List ItemView) (s : StmtW) : Program :=
+  constructed ([code "one" "1" 10, tag, cover] ++ decls ++ [mainWith [s]])
+
+private def pass : ItemView := unitGeneric "pass" [{ name := "T" }] 300
+
+-- A call of a source function and of a prelude function [FN-2 condition 1].
+#guard besideLost (running [pass] (callStmt "pass" [lostTag] 800)) == some []
+#guard besideLost (running [pass] (callStmt "pass" [lostTag, tyP "u8"] 800)) ==
+  some [("FN-2", ["condition 1", "pass", "[type]", "[type, type]"])]
+#guard besideLost (running [] (callStmt "box_new" [lostTag, tyP "u8"] 800)) ==
+  some [("FN-2", ["condition 1", "box_new", "[type]", "[type, type]"])]
+
+-- An operation's row takes no third argument [OP-7].
+#guard (besideLost (running [] (letCall "x"
+    (callW (here "cvt") (cat 800 805) [("x", one_u8)] [lostTag, tyP "u8", tyP "u8"]) (cat 800 806)))).any
+  fun rs => rs.map Prod.fst == ["OP-7"]
+
+-- A construction, and one of an opaque type, which also has no value
+-- [TYPE-5 condition 6, TYPE-2 condition 1].
+#guard besideLost (running [] (build "t" "Cover" "value" [lostTag] one_u8 800)) == some []
+#guard besideLost (running [] (build "t" "Cover" "value" [lostTag, tyP "u8"] one_u8 800)) ==
+  some [("TYPE-5", ["condition 6", (DeclId.program bundleModule "Cover").text, "[type]", "[type, type]"])]
+#guard (besideLost (running [] (build "t" "Slots" "value" [lostTag, tyP "u8"] one_u8 800))).any
+  fun rs => rs.map (fun r => (r.1, r.2.head?)) ==
+    [("TYPE-2", some "condition 1"), ("TYPE-5", some "condition 6")]
+
+/-- `const c: Cover<Tag<fn one>> = Cover<args>(value: 1_u8);`. -/
+private def initialized (args : List TyW) : Program :=
+  withMain [code "one" "1" 10, tag, cover,
+    .decl { kind := .constDecl, name := "c", constTy := tyN "Cover" [tyN "Tag" [fnW "one"]],
+            cvalue := [.construct (here "Cover") args none ["value"], .num 1 "u8"], site := cat 400 420 }]
+
+-- The construction a const item writes [TYPE-5 condition 6].
+#guard (besideLost (initialized [lostTag, tyP "u8"])).any fun rs => rs.contains
+  ("TYPE-5", ["condition 6", (DeclId.program bundleModule "Cover").text, "[type]", "[type, type]"])
+
+/-- `interface J<T> { fn run() -> result: u8 pure; }` and
+`binding B : J<args> { entries }`. -/
+private def binds (args : List TyW) (entries : List BindEntry) : Program :=
+  withMain [code "one" "1" 10, tag,
+    .decl (fnView "same" { u8Sig with generics := [{ name := "T" }] }
+      [retAtom (lit "0" "u8" (cat 73 76)) (cat 72 77)] (cat 70 71)),
+    .decl (ifaceView "J" [{ name := "run", sig := u8FnSig, site := cat 92 98 }] (cat 90 91) [{ name := "T" }]),
+    .decl (bindingView "B" "J" args entries (cat 100 101))]
+
+private def entry (f : String) (targs : List TyW := []) (member : String := "run") : BindEntry :=
+  { member, fn := here f, targs, site := cat 102 108 }
+
+-- A binding's application [FN-3 condition 3], its table once the
+-- application's kinds agree [conditions 4 and 5], and an entry's own
+-- arguments [FN-2 condition 1].
+#guard besideLost (binds [lostTag] [entry "one"]) == some []
+#guard besideLost (binds [lostTag, tyP "u8"] [entry "one"]) ==
+  some [("FN-3", ["condition 3", "J", "[type]", "[type, type]"])]
+#guard besideLost (binds [lostTag] [entry "one" (member := "other")]) ==
+  some [("FN-3", ["condition 4", "other", "unknown"])]
+#guard besideLost (binds [lostTag] []) == some [("FN-3", ["condition 5", "run"])]
+#guard besideLost (binds [tyP "u8"] [entry "same" [lostTag, tyP "u8"]]) ==
+  some [("FN-2", ["condition 1", "same", "[type]", "[type, type]"])]
+
+/-- `fn f(x: &Tag<fn same::<args>>)`. -/
+private def nestedList (args : List TyW) : Program :=
+  withMain [tag, .decl (fnView "same" { u8Sig with generics := [{ name := "T" }] }
+    [retAtom (lit "0" "u8" (cat 73 76)) (cat 72 77)] (cat 70 71)),
+    unitGeneric "f" [] 300 (params := [{ name := "x", kind := "&", ty := tyN "Tag" [fnW "same" args] }])]
+
+-- A function argument's own list, by its length and by its kinds
+-- [FN-3 condition 6].
+#guard besideLost (nestedList [lostTag]) == some []
+#guard besideLost (nestedList [lostTag, tyP "u8"]) ==
+  some [("FN-3", ["condition 6", "same", "2 of 1 arguments"])]
+
+/-! ## An elaborated type's function count -/
+
+-- FN-2 condition 1 counts the functions of a type as it does its types and
+-- consts.
+#guard
+  let inv := Inventory.ofProgram fixtureParams l3Fixture (instances "two")
+  let id := DeclId.program bundleModule "Tag"
+  let one : Kernel.FnTy := .fn (.decl bundleModule "one") [] [] []
+  let check := fun fs => (instantiationFaults inv [] default (.named id [] [] fs)).map fun r => (r.rule, r.payload)
+  let bad := fun (n : Nat) => [("FN-2", ["condition 1", id.text, "0 type, 0 const and 1 function parameters",
+    s!"0 type, 0 const and {n} function arguments"])]
+  check [one] == [] && check [] == bad 0 && check [one, one] == bad 2
+
 end Kernel.Modules.Fixtures.NominalFunctions
