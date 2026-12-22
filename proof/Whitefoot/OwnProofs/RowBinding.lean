@@ -969,7 +969,9 @@ theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
   have check := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e ev)).2
   simpa using List.all_eq_true.mp check name member
 
-private def StateRoot (b : Body Ty) (r : SRoot) : Prop := ∀ name, r = .state name → name ∈ b.atomicBinders
+/-- A root at an object's state is at the binding of an atomic statement of
+the body. -/
+def StateRoot (b : Body Ty) (r : SRoot) : Prop := ∀ name, r = .state name → name ∈ b.atomicBinders
 
 private theorem event_state_root {e : Ev Ty} {node : Node Ty}
     (hn : node ∈ d.b.nodes) (he : e ∈ node.evs) : Joins.FormationRoot (StateRoot d.b) e := by
@@ -992,10 +994,10 @@ private theorem event_state_root {e : Ev Ty} {node : Node Ty}
       exact (Creation.typed_root ‹_› name root).elim
     · contradiction
 
-private theorem state_root_of_formation {pre : List (Ev Ty)} {e : Ev Ty} {name : String}
-    {p : RPlace Ty} {l : Loc Ty} (hp : pre <+: d.node.evs) (ev : e ∈ d.node.evs)
-    (formed : e.formedPlace d.context name = some p) (loc : l ∈ resolve (d.captures pre).input p) :
-    StateRoot d.b l.known.root := by
+/-- The state before an event of the node names a statement's state only
+through that statement's binding. -/
+theorem state_good {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
+    Joins.Good (StateRoot d.b) (d.captures pre).input := by
   have roots : ∀ n ∈ d.b.nodes, ∀ ev ∈ n.evs, Joins.FormationRoot (StateRoot d.b) ev :=
     fun _ hn _ he => event_state_root hn he
   obtain ⟨_, pass⟩ := Joins.final_pass_for d.reached.1.1 d.reached.1.2.1 d.body (by simp [StateRoot]) roots
@@ -1003,12 +1005,17 @@ private theorem state_root_of_formation {pre : List (Ev Ty)} {e : Ev Ty} {name :
   have hi := Realized.ins_of_stateAt d.body d.state
   rw [(pass.atNode hj).before] at hi
   have start : Joins.Good (StateRoot d.b) d.input := Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt hj).1
-  have good : Joins.Good (StateRoot d.b) (d.captures pre).input := by
-    unfold RowRun.captures capturesThrough
-    apply Joins.fold_inv (fun a : CaptureState Ty => Joins.Good (StateRoot d.b) a.input) start
-    intro a h ev mem
-    have hm : ev ∈ ((d.b.nodes[d.j]?).getD {}).evs := by rw [d.atNode]; exact hp.subset mem
-    exact h.event d.context ev (pass.formed.2 d.j hj ev hm)
+  unfold RowRun.captures capturesThrough
+  apply Joins.fold_inv (fun a : CaptureState Ty => Joins.Good (StateRoot d.b) a.input) start
+  intro a h ev mem
+  have hm : ev ∈ ((d.b.nodes[d.j]?).getD {}).evs := by rw [d.atNode]; exact hp.subset mem
+  exact h.event d.context ev (pass.formed.2 d.j hj ev hm)
+
+private theorem state_root_of_formation {pre : List (Ev Ty)} {e : Ev Ty} {name : String}
+    {p : RPlace Ty} {l : Loc Ty} (hp : pre <+: d.node.evs) (ev : e ∈ d.node.evs)
+    (formed : e.formedPlace d.context name = some p) (loc : l ∈ resolve (d.captures pre).input p) :
+    StateRoot d.b l.known.root := by
+  have good := state_good hp
   have direct : StateRoot d.b p.root := by
     have hr := event_state_root (d := d) (List.mem_of_getElem? d.atNode) ev
     cases e with
@@ -1029,20 +1036,7 @@ private theorem state_root_of_formation {pre : List (Ev Ty)} {e : Ev Ty} {name :
       exact hr
     | _ => cases formed
   rw [Joins.known_root]
-  rcases p with ⟨root, steps⟩
-  unfold resolve at loc
-  split at loc
-  · split at loc
-    · rename_i h hh
-      obtain ⟨l', mem, rfl⟩ := List.mem_map.mp loc
-      have hroot := (good.holders.paths h (List.mem_of_find?_eq_some hh) l' mem).root
-      cases l' <;> exact hroot
-    · have eq := List.mem_singleton.mp loc
-      subst l
-      exact direct
-  · have eq := List.mem_singleton.mp loc
-    subst l
-    exact direct
+  exact good.resolve_root direct loc
 
 /-- A location of a valid reference in the state before an event of the
 node, rooted at an object's state, is rooted at the binding of an atomic
@@ -1050,20 +1044,7 @@ statement. -/
 theorem state_root_at {pre : List (Ev Ty)} {h : Holder Ty} {l : Loc Ty} (hp : pre <+: d.node.evs)
     (member : h ∈ (d.captures pre).input.holders) (loc : l ∈ h.targets) :
     ∀ name, l.known.root = .state name → name ∈ d.b.atomicBinders := by
-  have roots : ∀ n ∈ d.b.nodes, ∀ ev ∈ n.evs, Joins.FormationRoot (StateRoot d.b) ev :=
-    fun _ hn _ he => event_state_root hn he
-  obtain ⟨_, pass⟩ := Joins.final_pass_for d.reached.1.1 d.reached.1.2.1 d.body (by simp [StateRoot]) roots
-  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
-  have hi := Realized.ins_of_stateAt d.body d.state
-  rw [(pass.atNode hj).before] at hi
-  have start : Joins.Good (StateRoot d.b) d.input := Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt hj).1
-  have good : Joins.Good (StateRoot d.b) (d.captures pre).input := by
-    unfold RowRun.captures capturesThrough
-    apply Joins.fold_inv (fun a : CaptureState Ty => Joins.Good (StateRoot d.b) a.input) start
-    intro a hg ev mem
-    have hm : ev ∈ ((d.b.nodes[d.j]?).getD {}).evs := by rw [d.atNode]; exact hp.subset mem
-    exact hg.event d.context ev (pass.formed.2 d.j hj ev hm)
-  have hroot := (good.holders.paths h member l loc).root
+  have hroot := ((state_good hp).holders.paths h member l loc).root
   intro name hn
   apply hroot name
   have same : l.root = l.known.root := by cases l <;> rfl

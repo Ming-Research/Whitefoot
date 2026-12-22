@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.RowEntriesTyped
+import Whitefoot.OwnProofs.WriteSource
 import Whitefoot.OwnProofs.RowFormed
 import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.OwnProofs.ExitBinderSet
@@ -17,7 +18,7 @@ keeps its storage type and its descriptor through every access of the row
 * a write of a word of `p` can only be the length write of an end take whose
   window is `p` (`word_write`). The row covers the slot that take consumes,
   and a row entry's path stops before a window part (`RowStep`), so the entry
-  is over the window (`underRow_part`) and its selection covers `p`. A
+  is over the window (`WriteSource.take_origin`) and its selection covers `p`. A
   `writes` entry's selection covers no proper ancestor of an entry target
   (`EntriesTyped.covered_protected`), so no such take runs (`no_take`);
 * the declared type of `t`'s root is the one the row started with
@@ -546,72 +547,22 @@ theorem no_take (d : RowContext C P Ty) {p : Place} {l : Path} (below : l ≠ []
     (events : d.node.evs = pre ++ .pop op dest :: post) (boundary : d.boundary pre s prior)
     (k : d.toRowRun.TakeAccesses pre op dest s prior) (window : k.window = p) : False := by
   obtain ⟨x, _, v, _, row, saved, hz⟩ := entry_parts d he
-  obtain ⟨G, entry⟩ := d.shares
-  have shared := RowShares.shared_of_witnesses
-    (RowShares.rowBoundaryWitnesses C P Ty d G entry pre s prior boundary)
-  have roots := (d.comparisonAt boundary).2
-  have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 k.len).2 _ _ _ k.lenEvent
-  have fresh := (RowPop.window_typed k facts.2.2.2.1).1
-  obtain ⟨loc, member, nd, holds, _⟩ :=
-    RowBinding.take_location events boundary k.type roots shared fresh
-  have here : concretizesB d.R.tc (d.R.val d.m d.f) s d.f.act loc p = true := by
-    apply locHolds_concretizesB holds
-    simp [Sel.places, window]
-  obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
-  have slot : (⟨.consume, (resolve (d.captures pre).input op).map (·.extend [.part k.windowTy .last]), false,
-      some (op.extend [.part k.windowTy .last])⟩ : SAccess Ty) ∈
-        nodeAccesses d.context d.input d.node.evs := by
-    rw [events, (d.toRowRun.capturePositions pre).2.2.2 (.pop op dest :: post), nodeAccessesFrom]
-    have type : d.context.body.placeTy d.context.tc op = some k.windowTy := k.type
-    apply List.mem_append_right
-    apply List.mem_append_left
-    simp [evAccesses, type]
-  have covered := List.all_eq_true.mp
-    (nodeAccessesUnderRow (RowEditEvents.node_at d.toRowRun) rowsCovered) _ slot
-  have under : underRow d.context.tc d.context.proves d.context.body.row true loc = true :=
-    underRow_part (List.all_eq_true.mp covered _ (List.mem_map.mpr ⟨loc, member, rfl⟩))
-  obtain ⟨r, hr, cover⟩ := rootCovers nd here
-  have sameRoot : p.root = r.root := (ov_covers_iff.mp cover).1
-  cases root : loc.known.root with
-  | refParam y =>
-    obtain ⟨e, mem, writes, _, q, hq, qp⟩ := selectedEntry under here (.inr ⟨y, root⟩)
-    have start : selPlaces d.R.tc (d.R.val d.m d.f) s d.f.act e.path.place =
-        selPlaces d.R.tc (d.R.val d.m d.f) d.m.store d.f.act e.path.place := by
-      have same : concretize d.R.tc (d.R.val d.m d.f) s d.f.act e.path.place =
-          concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act e.path.place := by
-        change (e.path.steps.map RowStep.toStepR).foldl (ovStep d.R.tc (d.R.val d.m d.f) s)
-            (rootSel s d.f.act (.refParam e.path.param)) =
-          (e.path.steps.map RowStep.toStepR).foldl (ovStep d.R.tc (d.R.val d.m d.f) d.m.store)
-            (rootSel d.m.store d.f.act (.refParam e.path.param))
-        rw [fold_rowSteps, fold_rowSteps, roots]
-      rw [ov_selPlaces, ov_selPlaces, same]
-    have hq' : q ∈ selPlaces d.R.tc (d.R.val d.m d.f) s d.f.act e.path.place := hq
-    rw [start, selPlaces_entry] at hq'
-    refine EntriesTyped.covered_protected d row saved hz mem writes hq' qp p (ov_covers_below p l) ?_
-      (ov_covers_refl p)
+  subst window
+  cases WriteSource.take_origin d events boundary k nc with
+  | entry e mem writes q hq cover =>
+    refine EntriesTyped.covered_protected d row saved hz mem writes hq cover k.window (ov_covers_below _ l) ?_
+      (ov_covers_refl _)
     have pos := List.length_pos_iff.mpr below
     simp only [Place.below, List.length_append]
     omega
-  | binding y =>
-    rw [root] at hr
-    have eq : r = Place.binding d.f.act y := ov_mem_one.mp hr
+  | own y root =>
     have wf := (EntriesTyped.inputFacts d).2.2
     simp only [heldWellFormed, Bool.and_eq_true] at wf
-    exact ov_entry_outside wf.1 x saved _ hz y (sameRoot.trans (congrArg Place.root eq))
-  | constant c =>
-    rw [root] at hr
-    have eq : r = ⟨.constant c, []⟩ := ov_mem_one.mp hr
-    exact nc c (sameRoot.trans (congrArg Place.root eq))
-  | state y =>
-    rw [root] at hr
-    simp only [rootSel] at hr
-    split at hr
-    · rename_i o _
-      have eq : r = ⟨.state o, []⟩ := ov_mem_one.mp hr
-      have state : (p.below l).root = .state o := sameRoot.trans (congrArg Place.root eq)
-      refine (d.toRowRun.entry_state he state).2.2 _ slot _ (List.mem_map.mpr ⟨loc, member, rfl⟩) y ?_
-      cases loc <;> exact root
-    · exact absurd hr ov_mem_none
+    exact ov_entry_outside wf.1 x saved _ hz y root
+  | statement y binder o root bound =>
+    have apart := (d.toRowRun.entry_state he root).1.1
+    have no := List.all_eq_true.mp apart y binder
+    simp [bound] at no
 
 /-- A word of a storage that is not its slots is written by nothing but the
 length write of an end take whose window is the storage: every other access

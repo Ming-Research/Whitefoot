@@ -782,6 +782,23 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
     rw [List.mem_singleton.mp hl]
     exact ⟨by simpa [Resolved, Loc.known, writtenSteps, hh] using nd, hn, trivial, parts, trivial⟩
 
+omit [DecidableEq Ty] in
+/-- A place resolves to locations at its own root or at that of a location of
+the reference it goes through. -/
+theorem Good.resolve_root (ha : Good allow a) {p : RPlace Ty} (hn : allow p.root) {l : Loc Ty}
+    (hl : l ∈ Kernel.resolve a p) : allow l.root := by
+  unfold Kernel.resolve at hl
+  split at hl
+  · split at hl
+    · rename_i h hh
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hl
+      have he := (ha.holders.paths h (List.mem_of_find?_eq_some hh) y hy).root
+      cases y <;> exact he
+    · rw [List.mem_singleton.mp hl]
+      exact hn
+  · rw [List.mem_singleton.mp hl]
+    exact hn
+
 theorem Good.form (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
     (hd : (!(writtenSteps c p).2.contains .deref) = true) (hn : allow p.root) :
     Good allow (formRef c a x p).1 := by

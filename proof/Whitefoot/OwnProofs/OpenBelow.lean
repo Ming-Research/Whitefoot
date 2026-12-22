@@ -1,0 +1,162 @@
+import Whitefoot.OwnProofs.ReferenceNames
+import Whitefoot.OwnProofs.StateHeld
+import Whitefoot.OwnProofs.ExitHoldRow
+
+/-!
+# Below a frame that holds a statement's binding no statement is open
+
+A write in the state of an object that comes from no entry of the running
+function's row is made through the binding of an atomic statement of the
+function (`WriteSource.lean`). That binding is bound by its statement's begin
+alone, and a strand begins a statement only where it holds no object, so no
+frame below has a statement open then, nor afterwards: a frame below does not
+move while the frame above it is there. The binding keeps its reference after
+its statement has ended, so the fact is one of the run, by the induction of
+`FrameSteps.lean` (`belowTracking`).
+-/
+
+namespace Kernel
+namespace OpenBelow
+
+open ExitHistory StateRuns
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- While the frame holds a reference in the binding of an atomic statement
+of its function, no frame of `rest` has a statement open. -/
+def Below (R : Realized C P Ty) (u : Store) (g : Frame P) (rest : List (Frame P)) : Prop :=
+  ∀ fn j b, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → ∀ y ∈ b.atomicBinders,
+    (∃ r, RootPoints u g.act y r) → ∀ x ∈ rest, StateRuns.Closed R x
+
+variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+  {callers : List (Frame P)} {u : Store} {es : List RowEvent} {ctl : Control P}
+
+/-- What a row leaves in the bindings of its function's statements: a
+reference it held before, or that of a statement it begins, where the strand
+holds nothing. -/
+private theorem row_below (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (stack : st.frames = f :: callers) (res : R.result m st f = .ok u es ctl)
+    (idle : ∀ o hd n, ctl = .atomicBegin o hd n → st.holding = []) (input : Below R m.store f callers)
+    {fn j : Nat} {b : Body Ty} {node : Node Ty} (rf : Hold.RowFacts R f u ctl fn j b node) :
+    ∀ y ∈ b.atomicBinders, (∃ r, RootPoints u f.act y r) → ∀ x ∈ callers, StateRuns.Closed R x := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
+  have here : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
+  have old : Strands.LastPlain node → ∀ y ∈ b.atomicBinders, (∃ r, RootPoints u f.act y r) →
+      ∀ x ∈ callers, StateRuns.Closed R x := by
+    rintro plain y hy ⟨r, held, ts, get, ht, sel⟩
+    have untyped : ∀ s', R.rootTy st.frames s' (.binding f.act y) = none := fun s' =>
+      BinderSet.rootTy_none reach ⟨f, b, y, ⟨st, mem, here, fn, j, rf.point, rf.body, hy⟩, rfl⟩ mem s'
+    have same : u.root? (.binding f.act y) = m.store.root? (.binding f.act y) :=
+      BinderSet.row_keeps reach run res rf.point rf.body rf.hn untyped
+        (fun z eq => (Root.binding.inj eq).2 ▸ hy)
+        (fun z _ e he h g => (rf.plain plain).1 e he z h g)
+    exact input fn j b rf.point rf.body y hy ⟨r, held, ts, same ▸ get, ht, sel⟩
+  have edge := rf.edge
+  cases ctl
+  case atomicBegin o hd n =>
+    intro y _ _ x hx
+    have holding := (atomicStackHolds C P Ty R m s st reach run.2.1 run.2.2.1).1
+    rw [idle o hd n rfl] at holding
+    exact closed_stack st.frames holding x (by rw [stack]; exact List.mem_cons_of_mem _ hx)
+  case atomicEnd n =>
+    intro y _ _ x hx
+    exact (StateHeld.row_leaves atomicStackHolds reach run stack res).ends n rfl x hx
+  case create kind walk value dest n =>
+    cases kind
+    · exact old edge.1
+    all_goals exact edge.elim
+  all_goals first
+    | exact old edge.1
+    | exact edge.elim
+
+/-- The fact as one of the induction over a run. It reads the store, and the
+points of the frames. -/
+def belowTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
+  At u _ _ g rest := Below R u g rest
+  Wait _ _ _ _ _ := True
+  Closed _ := True
+  keep hk k := fun fn j b pt hb y hy ⟨r, p⟩ => k fn j b pt hb y hy ⟨r, (hk _ List.mem_cons_self).1 y r p⟩
+  keepWait _ _ := trivial
+  children _ k := k
+  childrenWait _ _ := trivial
+  reheld _ _ _ k := k
+  closed _ _ _ _ _ _ := trivial
+  initial _ := fun _ _ _ _ _ _ _ _ _ hx => absurd hx List.not_mem_nil
+  landing {m s st f callers u es ctl} reach run stack res idle input := by
+    obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
+    have kept := row_below reach run stack res idle input rf
+    have go : ∀ n, (∃ k, R.nodeOf n = some (fn, k)) → Below R u { f with point := n } callers := by
+      rintro n ⟨k, hk⟩ fn' j' b' pt hb
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hk.symm.trans pt))
+      obtain rfl : b = b' := Option.some.inj (rf.body.symm.trans hb)
+      exact kept
+    have to : ∀ {n}, Strands.EdgeTo R.nodeOf fn node n → Below R u { f with point := n } callers :=
+      fun ⟨k, hk, _⟩ => go _ ⟨k, hk⟩
+    have edge := rf.edge
+    cases ctl
+    case goto n =>
+      rcases edge.2 with ⟨_, _, _, hn⟩ | next
+      · exact go n ⟨0, hn⟩
+      · exact to next
+    case scopeExit => exact to edge.2
+    case call => exact to edge.2.2
+    case ret => exact True.intro
+    case create kind walk value dest n =>
+      cases kind
+      · exact to edge.2
+      all_goals exact edge.elim
+    case start => exact to edge.2.2
+    case join => exact ⟨to edge.2, trivial⟩
+    case joinOne => exact ⟨to edge.2, trivial⟩
+    case share => exact to edge.2
+    case atomicBegin => exact ⟨to edge.1, trivial⟩
+    case atomicEnd => exact to edge.1
+    all_goals exact edge.elim
+  call {m s st f callers u es entry n args dests N} reach run stack res _ _ hN _ := by
+    rw [hN]
+    rintro fn j b pt hb y hy ⟨r, point⟩
+    exfalso
+    obtain ⟨callee, cb, hcb, hentry, nodup, _, refs⟩ := ReferenceNames.call_refs reach run res
+    change R.nodeOf entry = some (fn, j) at pt
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hentry.symm.trans pt))
+    obtain rfl : cb = b := Option.some.inj (hcb.symm.trans hb)
+    by_cases hx : y ∈ args.map Prod.fst
+    · obtain ⟨⟨z, w⟩, hw, hz⟩ := List.mem_map.mp hx
+      change z = y at hz
+      subst hz
+      obtain ⟨held, ts, get, ht, _⟩ := point
+      change (bindArgs u (f.origin, (m.counts f.origin).acts) args).root?
+        (.binding (f.origin, (m.counts f.origin).acts) z) = some held at get
+      rw [Kernel.bindArgs_root nodup hw] at get
+      cases get
+      rcases refs z w hw (by rw [ht]; rfl) with ⟨t, par⟩ | ⟨x, eq⟩
+      · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp par
+        exact Guards.binder_not_param (Guards.atomicsFormed_of_form reach.1.2.1 hcb) hy i t .ref hi
+      · have user := Guards.binder_not_machine reach.1.2.2.2.2.2.2.2.2.1 hcb hy
+        rw [eq, Creation.entry_machine] at user
+        cases user
+    · have top := top_frame reach run
+      have ne : ((f.origin, (m.counts f.origin).acts) : ActId) ≠ f.act := by
+        intro eq
+        have lt := top.2.2
+        rw [← eq] at lt
+        exact Nat.lt_irrefl _ lt
+      exact unbound reach run res ne (fresh_call reach f.origin) hx point
+  start _ _ _ _ _ _ _ _ := fun _ _ _ _ _ _ _ _ _ hx => absurd hx List.not_mem_nil
+
+/-- While a running frame holds a reference in the binding of an atomic
+statement of its function, no caller has a statement open. -/
+theorem callers_closed (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (stack : st.frames = f :: callers) {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j))
+    (body : R.prog[fn]? = some b) {y : String} (hy : y ∈ b.atomicBinders) {r : Root}
+    (sel : RootPoints m.store f.act y r) : ∀ x ∈ callers, ¬ StateHeld.Opened R x := by
+  intro x hx
+  have ready := FrameSteps.ready (belowTracking R) reach run.2.1 (List.mem_of_find?_eq_some run.2.2.1)
+  have all := ready.running run.2.2.2.2.1
+  rw [stack] at all
+  simp only [FrameSteps.Stack] at all
+  exact StateHeld.closed_opened
+    ((show Below R m.store f callers from all.1.2.2) fn j b point body y hy ⟨r, sel⟩ x hx)
+
+end OpenBelow
+end Kernel
