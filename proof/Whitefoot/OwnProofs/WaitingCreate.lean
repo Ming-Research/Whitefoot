@@ -33,6 +33,9 @@ def stateWritten {P : Type} (x : Machine P) (s a : StrandId) (o : ObjId) (v : Ow
     store := x.store.setRoot (.state o) (some (.owned v))
     trace := Creation.appendEvents x.trace s a [.create o, Creation.written ⟨.state o, []⟩] }
 
+theorem stateWritten_store {P : Type} (x : Machine P) (s a : StrandId) (o : ObjId) (v : Owned) :
+    (stateWritten x s a o v).store = x.store.setRoot (.state o) (some (.owned v)) := rfl
+
 theorem append_one (t : History) (s a : StrandId) (k : EvKind) :
     Creation.appendEvents t s a [k] = t.push ⟨s, k, a, false⟩ := by
   rw [Creation.append_cons, Creation.append_nil]
@@ -96,8 +99,9 @@ theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env 
     exact FrameStep.strand?_setStrand_self _ sid (y := st) found
   · rw [he]
     exact stored
-  · rw [he]
-    exact Creation.creation_trace recOn hmc
+  · have written := Creation.creation_trace recOn hmc
+    rw [he]
+    exact written
 
 /-- The object a creation makes is none its strand holds: those exist, and
 their identities are below the origin's count. -/
@@ -107,7 +111,7 @@ theorem unheld (reach : R.Reached m) (hs : m.strand? s = some st) (z : StrandId)
   obtain ⟨ob, found, _⟩ := statementObjectsLive_of_realizes reach.1 m reach.2.2.1 st
     (List.mem_of_find?_eq_some hs) _ (.inl held)
   obtain ⟨⟨q, ob'⟩, hq, _⟩ := Option.map_eq_some_iff.mp found
-  have same : q = (z, (m.counts z).creations) := beq_iff_eq.mp (List.find?_some hq)
+  have same : q = (z, (m.counts z).creations) := by simpa using List.find?_some hq
   subst same
   have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
   exact Nat.lt_irrefl _ (wf.2.2.2.2.1 _ ob' (List.mem_of_find?_eq_some hq))
@@ -154,7 +158,13 @@ theorem state_apart {o : ObjId} {holding : List ObjId} (fresh : o ∉ holding) (
       EvApart (Readable id holding) e := by
   intro e he
   rcases List.mem_cons.mp he with rfl | he
-  · exact ⟨fun _ _ _ eq => by cases eq, fun _ eq => by cases eq, fun _ eq => by cases eq⟩
+  · refine ⟨?_, ?_, ?_⟩
+    · intro _ _ _ eq
+      cases eq
+    · intro _ eq
+      cases eq
+    · intro _ eq
+      cases eq
   · obtain rfl := List.mem_singleton.mp he
     refine ⟨?_, ?_, ?_⟩
     · intro _ _ _ eq
@@ -308,8 +318,7 @@ theorem createKeepsSuspended : CreateKeepsSuspended := by
   refine localWriteBelow (R := R) (s := s) (a := (m.afterRow s store evs).originOf s) (name := name) (v := .handle (f.origin, (m.counts f.origin).creations))
     (d := d) (by rw [hd]; rfl) user ?_ ?_ ?_ ?_ ?_ ?_ older written
   · rw [hd, Place.binding, Store.put_root] at stored
-    change m'.store = ((m.afterRow s store evs).store.setRoot _ _).setRoot _ _
-    rw [Machine.afterRow_store]
+    rw [stateWritten_store, Machine.afterRow_store]
     exact (Option.some.inj stored).symm
   · exact step.trace.trans (append_one _ _ _ _)
   · rintro ⟨r, x⟩ hx below
@@ -340,8 +349,7 @@ theorem createKeepsSuspended : CreateKeepsSuspended := by
   · have put : (stateWritten (m.afterRow s store evs) s ((m.afterRow s store evs).originOf s)
         (f.origin, (m.counts f.origin).creations) v).store.put d
           (some (.owned (.handle (f.origin, (m.counts f.origin).creations)))) = some m'.store := by
-      change ((m.afterRow s store evs).store.setRoot _ _).put _ _ = _
-      rw [Machine.afterRow_store]
+      rw [stateWritten_store, Machine.afterRow_store]
       exact stored
     refine RowShares.stackRootTy_put put ?_
     -- the handle's binding is own-mode, and an atomic statement binds a reference
