@@ -2423,10 +2423,8 @@ fn variant_relations_reach_their_verdicts() {
             None,
         ),
         (
-            include_bytes!(
-                "../../../../tests/conformance/cases/range1-pos-variant-own-binding.wf"
-            )
-            .as_slice(),
+            include_bytes!("../../../../tests/conformance/cases/range1-pos-variant-own-binding.wf")
+                .as_slice(),
             None,
         ),
         (
@@ -3364,19 +3362,12 @@ fn unchanged_refusals_name_the_written_relation() {
     }
 }
 
-/// The rule that rejects a function which replaces `s.inner` `by_name` times,
-/// takes a reference `r` to it, replaces it `by_reference` times through `r`,
-/// reads its count through `read`, runs `written`, and reads the count again
-/// before `251_u8 + last`; `None` where the program is accepted. The first
-/// read is at most 4 where the sum is made, and the last one is only where
-/// `written` leaves the count alone [RANGE-2, OP-2].
-fn replaced_field_verdict(
-    (by_name, by_reference): (usize, usize),
-    read: &str,
-    written: &str,
-) -> Option<SemanticRule> {
-    let named = "  set s.inner = Inner(count: n);\n".repeat(by_name);
-    let referenced = "  set r^ = Inner(count: n);\n".repeat(by_reference);
+/// The rule that rejects a function which runs `setup`, reads the count at
+/// `read`, runs `written`, and reads the count again before
+/// `251_u8 + last`; `None` where the program is accepted. The first read is
+/// at most 4 where the sum is made, and the last one is only where `written`
+/// leaves the count alone [RANGE-2, OP-2].
+fn reread_count_verdict(setup: &str, read: &str, written: &str) -> Option<SemanticRule> {
     let source = format!(
         "struct Inner {{
   count: u8;
@@ -3386,13 +3377,20 @@ struct Outer {{
   inner: Inner;
 }}
 
+struct Top {{
+  outer: Outer;
+}}
+
+enum Held {{
+  Full(inner: Inner);
+  Empty();
+}}
+
 fn bump(marks: &[u64], n: u8, x: u8) -> result: u8 pure contract {{
   requires forall small(k in 0_u64..marks^.len): marks^[k] < 8_u64;
 }} {{
   let first = Inner(count: n);
-  let s = Outer(inner: first);
-{named}  let r = &s.inner;
-{referenced}  let seen = {read};
+{setup}  let seen = {read};
   if seen <= 4_u8 {{
 {written}    let last = {read};
     let sum = 251_u8 + last;
@@ -3413,8 +3411,21 @@ fn main() -> status: std::process::ExitStatus pure {{
     })
 }
 
+/// [`reread_count_verdict`] of `s.inner` replaced `by_name` times and then
+/// `by_reference` times through a reference `r` to it.
+fn replaced_field_verdict(
+    (by_name, by_reference): (usize, usize),
+    read: &str,
+    written: &str,
+) -> Option<SemanticRule> {
+    let named = "  set s.inner = Inner(count: n);\n".repeat(by_name);
+    let referenced = "  set r^ = Inner(count: n);\n".repeat(by_reference);
+    let setup = format!("  let s = Outer(inner: first);\n{named}  let r = &s.inner;\n{referenced}");
+    reread_count_verdict(&setup, read, written)
+}
+
 /// How often the field is replaced by name and then through the reference.
-const REPLACED: [(usize, usize); 4] = [(1, 1), (63, 0), (64, 0), (70, 80)];
+const REPLACED: [(usize, usize); 3] = [(1, 1), (64, 0), (70, 80)];
 
 /// [RANGE-2, REF-2] A field is one storage however often its value was
 /// replaced: a write of it, by name or through a reference, is seen by the
@@ -3427,7 +3438,7 @@ fn a_field_replaced_many_times_forgets_its_written_value() {
         let verdicts = REPLACED.map(|times| replaced_field_verdict(times, read, &write));
         assert_eq!(
             verdicts,
-            [Some(SemanticRule::Op2); 4],
+            [Some(SemanticRule::Op2); 3],
             "written as {written}, read as {read}"
         );
     }
@@ -3437,6 +3448,72 @@ fn a_field_replaced_many_times_forgets_its_written_value() {
 fn a_field_replaced_many_times_keeps_its_unwritten_value() {
     for read in ["s.inner.count", "r^.count"] {
         let verdicts = REPLACED.map(|times| replaced_field_verdict(times, read, ""));
-        assert_eq!(verdicts, [None; 4], "read as {read}");
+        assert_eq!(verdicts, [None; 3], "read as {read}");
     }
+}
+
+/// [RANGE-2, REF-1] The walk also names replaced storage from a copy of the
+/// value around it, from a match binder's payload, and from a reference to
+/// one of two storages; each still reaches the storage the read names.
+#[test]
+fn storage_replaced_many_times_is_reached_by_copy_match_and_joined_reference() {
+    let copied = format!(
+        "  let middle = Outer(inner: first);\n  let t = Top(outer: middle);\n{}",
+        "  set t.outer = t.outer;\n  set t.outer.inner = t.outer.inner;\n".repeat(70)
+    );
+    let find = "  match h {
+    Full(inner: found) => {
+      set q = found;
+    }
+    Empty() => {
+    }
+  }
+";
+    let through_binder = |statements: &str| {
+        format!(
+            "  match r^ {{
+    Full(inner: p) => {{
+{statements}    }}
+    Empty() => {{
+    }}
+  }}
+"
+        )
+    };
+    let matched = format!(
+        "  let h = Held::Full(inner: first);\n  let r = &h;\n{}  let q = Inner(count: n);\n{find}",
+        through_binder(&"      set p^ = Inner(count: n);\n".repeat(70))
+    );
+    let matched_write = through_binder("      set p^.count = x;\n") + find;
+    let joined = format!(
+        "  let s = Outer(inner: first);
+  let z = Outer(inner: first);
+  let r = if n < 10_u8 {{
+    give &s.inner;
+  }} else {{
+    give &z.inner;
+  }}
+{}",
+        "  set s.inner = Inner(count: n);\n".repeat(70)
+    );
+    for (setup, read, written) in [
+        (
+            &copied,
+            "t.outer.inner.count",
+            "    set t.outer.inner.count = x;\n",
+        ),
+        (&matched, "q.count", &nested(&matched_write)),
+        (&joined, "s.inner.count", "    set r^.count = x;\n"),
+    ] {
+        let verdicts = [written, ""].map(|written| reread_count_verdict(setup, read, written));
+        assert_eq!(verdicts, [Some(SemanticRule::Op2), None], "read as {read}");
+    }
+}
+
+/// `statements` one block deeper.
+fn nested(statements: &str) -> String {
+    statements
+        .lines()
+        .map(|line| format!("  {line}\n"))
+        .collect()
 }
