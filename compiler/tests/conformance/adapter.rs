@@ -186,8 +186,8 @@ const GENERATED_MODES: [(&str, OverlapLowering); 2] =
 /// The `accept` cases with no program to build. A module program builds from
 /// an entry [MOD-9], and this one has none: its subject is a function that is
 /// declared and not implemented yet. The decision
-/// `an-accept-case-without-an-entry-is-only-checked` puts such a case outside
-/// the generation check.
+/// `accept-cases-are-generated-in-the-walk` puts such a case outside the
+/// generation check.
 const NOTHING_TO_BUILD: &[&str] = &["mod8-pos-pending-declaration-checks"];
 
 /// What generating one `accept` case gave.

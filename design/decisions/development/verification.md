@@ -187,8 +187,14 @@ Where the draft front end reaches a verdict the redesigned rules do not give, th
 - rejected: an agent proposed deleting the entry and listing the known difference in the comparison test; the owner rejected it, because a list of known exceptions in a test is not allowed, and the difference would leave the ledger.
 
 ### decision conformance-verdicts-come-from-the-front-end
-Accept and reject conformance cases take their verdict from the same front-end continuation that full compilation uses; run cases go on through lowering and target compilation.
+Accept and reject cases take their verdict from the front-end continuation full compilation uses; an accept case's generation is judged beside it, and run cases go on to execution.
 - rejected: an agent proposed requiring every source-only verdict to produce a native image; the owner rejected it, because STOR-6 begins after source acceptance, and an incidental host address domain cannot replace the source verdict.
+
+### decision accept-cases-are-generated-in-the-walk
+The conformance walk generates each accept case that has an entry [MOD-9] with overlap off and with every permitted call offered, verifies its LLVM and reports a failure beside its verdict.
+- rejected: an agent proposed a corpus test of its own; the architect rejected it for the owner, because it would check each case twice and a fast check could not name one of its cases.
+- rejected: an agent proposed all six overlap modes; the architect rejected it for the owner, because they cost about 284 processor seconds against about 43 for the two (data: `research/investigations/test-economy/accept-case-generation.md`).
+- rejected: an agent proposed the mode `--par` selects in place of offering every permitted call; the architect rejected it for the owner, because it lowers the same way and then withdraws offers, so it emits less hand-out code, although users get it.
 
 ### decision conformance-rejections-pin-their-span
 A single-source conformance rejection may assert a half-open byte span, and the ordinary and cached adapters compare its source, span and cited rule from the same rejection.
@@ -306,7 +312,7 @@ An agent requests compute-regression before merge only when the task needs fresh
 - replaced: Running the comparison for a ready pull request, its later pushes and by hand, with a draft shown skipped, was on main; the owner changed it, because measurements run on the owner's NUC through the engine, where an agent names one before the merge and reports it in the pull request.
 
 ### decision emitted-llvm-is-verified-explicitly
-The backend tests of indexed marks and fields run the host clang's LLVM verifier on their emitted modules through one shared helper, not only the link.
+The backend tests of indexed marks and fields and the conformance walk's accept cases run the host clang's LLVM verifier on emitted modules through one shared helper, not only the link.
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
 
 ### decision fast-lean-builds-stay-with-their-work
