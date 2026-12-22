@@ -3326,3 +3326,6 @@
 {"id":"probe-stale-entries-run","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"run","exit":7},"status":"runnable","doc":"Probe."}
 {"id":"probe-self-tail-entries","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"run","exit":7},"status":"runnable","doc":"Probe."}
 {"id":"probe-musttail-entries","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"run","exit":7},"status":"runnable","doc":"Probe."}
+{"id":"probe-self-tail-incoming-sets","rules":["SHARE-2"],"expect":{"kind":"run","exit":7},"status":"runnable","doc":"Probe."}
+{"id":"probe-musttail-incoming-sets","rules":["SHARE-2"],"expect":{"kind":"run","exit":7},"status":"runnable","doc":"Probe."}
+{"id":"probe-loop-entries","rules":["SHARE-2"],"expect":{"kind":"run","exit":7},"status":"runnable","doc":"Probe."}
