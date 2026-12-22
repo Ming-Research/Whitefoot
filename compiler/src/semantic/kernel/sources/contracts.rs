@@ -760,6 +760,15 @@ pub(crate) fn relation_bounds(
     let point = binder.at();
     let measured = length_read(subscript);
     if let Some(length) = (Binder::Body { at: point, results: None }).resolve(state, &measured)? {
+        // A requirement writes the same text where the entry names the same
+        // length by it.
+        if let Some(entry) = super::payloads::entry_point(state).filter(|_| super::payloads::named_at_entry(walk, &measured))
+            && (Binder::Body { at: entry, results: None }).resolve(state, &measured)? == Some(length)
+        {
+            walk.spelled
+                .entry((length, entry))
+                .or_insert_with(|| length_text(subscript));
+        }
         walk.spelled
             .entry((length, point))
             .or_insert_with(|| length_text(subscript));
@@ -1124,7 +1133,7 @@ fn linear_reads(linear: &Linear<Read>, reads: &mut Vec<Read>) {
 
 /// `read`, then each read one of its subscripts or its root's operands
 /// names.
-fn read_reads(read: &Read, reads: &mut Vec<Read>) {
+pub(crate) fn read_reads(read: &Read, reads: &mut Vec<Read>) {
     reads.push(read.clone());
     if let Root::Apply(application) = &read.root {
         for operand in &application.operands {

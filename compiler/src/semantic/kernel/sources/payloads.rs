@@ -22,7 +22,7 @@ use super::super::derive::instances::Ceiling;
 use super::derivation::Judged;
 use super::obligations::{Formed, RecordKind};
 use super::Claim;
-use super::contracts::{Binder, Contract};
+use super::contracts::{Binder, Contract, read_reads};
 use super::respell::{arguments, referent, respell};
 use crate::NodePath;
 use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, described, sources as words};
@@ -482,7 +482,7 @@ fn integer_type_of(state: &State<'_>, values: impl IntoIterator<Item = ValueId>)
 
 /// `value` as a literal of `ty`, where `ty` holds it, and otherwise
 /// described in words (decision `normalized-constants-are-source-literals`).
-fn literal(ty: Option<IntegerType>, value: &Num) -> String {
+pub(crate) fn literal(ty: Option<IntegerType>, value: &Num) -> String {
     match ty.map(|ty| (ty, integer_range(ty))) {
         Some((ty, (least, greatest)))
             if value.small().is_some_and(|value| (least..=greatest).contains(&value)) =>
@@ -554,13 +554,7 @@ pub(crate) fn name_reads(
             version: Version::AtPoint,
             ..read.clone()
         };
-        // A body's relation reads a parameter as a local, and only a
-        // parameter is bound where the body is entered.
-        let bound = match read.root {
-            Root::Local(binding) => walk.context.function.parameters.iter().any(|parameter| parameter.binding == binding),
-            _ => true,
-        };
-        let entry = entry_point(state).filter(|_| bound);
+        let entry = entry_point(state).filter(|_| named_at_entry(walk, &read));
         for at in std::iter::once(point).chain(entry) {
             if let Some(value) = (Binder::Body { at, results: None }).resolve(state, &read)? {
                 walk.named.entry((value, at)).or_insert_with(|| text.clone());
@@ -568,6 +562,18 @@ pub(crate) fn name_reads(
         }
     }
     Ok(())
+}
+
+/// Whether every name `read` is written with is bound where the body is
+/// entered: a body's relation reads a parameter as a local, and no other
+/// local is.
+pub(crate) fn named_at_entry(walk: &Walk<'_>, read: &Read) -> bool {
+    let mut reads = Vec::new();
+    read_reads(read, &mut reads);
+    reads.iter().all(|read| match read.root {
+        Root::Local(binding) => walk.context.function.parameters.iter().any(|parameter| parameter.binding == binding),
+        _ => true,
+    })
 }
 
 /// The point where the body is entered, once every parameter has its entry

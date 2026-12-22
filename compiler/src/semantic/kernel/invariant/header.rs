@@ -22,7 +22,7 @@
 //! in the same batch.
 
 use crate::ir::analysis::LoopInputs;
-use crate::semantic::model::BindingId;
+use crate::semantic::model::{BindingId, CheckedType};
 use super::super::number::Num;
 use super::super::sources::operations::{relation, sum};
 use super::super::sources::contracts::{Contract, clause_roots, owed_reads, relation_bounds};
@@ -183,6 +183,17 @@ fn judge_input(
         let value = state.affine(&[(current, Num::ONE)], &Num::ONE)?.ok_or_else(|| StateFailure("missing successor".to_owned()))?;
         let equality = relation(&sum(&[(value, 1)], 0), Written::Equal, &sum(&[(current, 1)], 1));
         assuming.push(Fact::Relation(equality));
+        // The payload of a goal at b + 1 names it by the binder.
+        let mut reads = members.iter().flat_map(|member| &member.contract.reads);
+        if let Some((_, name)) = reads.find(|(noted, _)| noted.root == read.root && noted.steps.is_empty()) {
+            let ty = match state.type_of(current) {
+                Some(CheckedType::Integer(ty)) => Some(ty),
+                _ => None,
+            };
+            walk.spelled
+                .entry((value, point))
+                .or_insert_with(|| format!("{name} + {}", payloads::literal(ty, &Num::ONE)));
+        }
         Binder::Next { at: point, binder: id, value }
     } else {
         Binder::Body { at: point, results: None }

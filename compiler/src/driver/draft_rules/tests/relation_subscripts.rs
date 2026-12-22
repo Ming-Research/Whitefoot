@@ -73,6 +73,7 @@ fn a_header_invariant_s_subscript_is_decided_at_each_input_under_the_draft_rules
     }
     // The header after the last iteration reads one past the last element.
     let text = refused(&looped("4_u64", "k"), "[k]", "LoopHeaderInvariant");
+    assert_eq!(field(&text, "instance"), "k + 1_u64 < rows^.len", "{text}");
     let fix = field(&text, "mechanical_fix");
     assert!(fix.contains("`invariant forall fits(") && fix.contains("`requires forall fits_all("), "{fix}");
     assert!(!fix.contains("guard") && !fix.contains("incoming instance"), "{fix}");
