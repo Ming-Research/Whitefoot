@@ -169,6 +169,120 @@ private def renamed : Program :=
 #guard judged renamed
 #guard corresponds renamed
 
+/-! ## Clauses and effect rows
+
+A callable and a value of one spelling do not compete [TYPE-6], so a
+function parameter may share the name of a parameter, a const parameter or a
+contract definition. A clause names the function parameter where it calls it
+or writes it after `fn`, and the value everywhere else. An effect row names
+values alone. -/
+
+private def constant64 (n : String) : Generic := { name := n, kind := "const", ty := tyP "u64" }
+
+private def countRef : Param := { name := "n", kind := "&", ty := tyP "u64" }
+private def totalRef : Param := { name := "m", kind := "&", ty := tyP "u64" }
+private def reading (n : String) : List STok := [.lit "reads", .lit "(", .binder n, .lit ")"]
+private def positive (n : String) : Clause := .requires [.binder n, .lit ">", .lit "0"]
+private def call (n : String) : List STok := [.binder n, .lit "(", .lit ")"]
+
+/-- `fn f<gs>(n: u64, m: u64) -> result: u8 pure contract { cs }`. -/
+private def counted (gs : List Generic) (cs : List Clause) : Sig :=
+  { u8Sig with params := [{ name := "n", ty := tyP "u64" }, { name := "m", ty := tyP "u64" }], generics := gs, clauses := cs }
+
+private def differsAt (what : String) (p : Program) : Bool :=
+  (mod15 fixtureParams p rootMod).map (fun r => (r.rule, r.site, r.payload)) == [("MOD-15", mainAt 50 70, [what])]
+
+-- `f<fn n>(n: u64, m: u64) requires n > 0` against
+-- `f<fn m>(n: u64, m: u64) requires m > 0`.
+private def clauseValues : Program :=
+  program (counted [parameter "n"] [positive "n"]) (counted [parameter "m"] [positive "m"]) []
+#guard judged clauseValues
+#guard differsAt "contract clause 1" clauseValues
+
+-- `f<fn n, const n: u64>(x: u8) requires n > 0` against
+-- `f<fn a, const n: u64>(x: u8) requires n > 0`.
+private def clauseConst (a : String) : Sig :=
+  { u8Sig with params := [{ name := "x", ty := tyP "u8" }], generics := [parameter a, constant64 "n"],
+               clauses := [positive "n"] }
+private def clauseConstKept : Program := program (clauseConst "n") (clauseConst "a") []
+#guard judged clauseConstKept
+#guard corresponds clauseConstKept
+
+-- `f<fn n>(n: &u64, m: &u64) reads(n)` against `f<fn m>(n: &u64, m: &u64) reads(m)`.
+private def rowSig (n : String) : Sig :=
+  { u8Sig with params := [countRef, totalRef], generics := [parameter n], row := reading n }
+private def rowValues : Program := program (rowSig "n") (rowSig "m") []
+#guard judged rowValues
+#guard differsAt "the effect row" rowValues
+
+-- `f<fn n, fn c(n: &u64, m: &u64) -> r: unit reads(n)>` against
+-- `f<fn m, fn c(n: &u64, m: &u64) -> r: unit reads(m)>`.
+private def nestedRow (n : String) : Sig :=
+  { u8Sig with generics := [parameter n, { name := "c", kind := "fn",
+                                           fnSig := some { callable with params := [countRef, totalRef], row := reading n } }] }
+private def nestedRowValues : Program := program (nestedRow "n") (nestedRow "m") []
+#guard judged nestedRowValues
+#guard differsAt "generic 2" nestedRowValues
+
+-- `f<fn n, fn c(n: u64, m: u64) -> r: unit pure requires n > 0>` against
+-- `f<fn m, fn c(n: u64, m: u64) -> r: unit pure requires m > 0>`.
+private def nestedClause (n : String) : Sig :=
+  { u8Sig with generics := [parameter n, { name := "c", kind := "fn",
+      fnSig := some { callable with params := (counted [] []).params, clauses := [positive n] } }] }
+private def nestedClauseValues : Program := program (nestedClause "n") (nestedClause "m") []
+#guard judged nestedClauseValues
+#guard differsAt "generic 2" nestedClauseValues
+
+-- `f<fn n>(n: u64, m: u64) requires n() > n` against
+-- `f<fn a>(n: u64, m: u64) requires a() > n`.
+private def calling (gs : List String) (a : String) : Sig :=
+  counted (gs.map parameter) [.requires (call a ++ [.lit ">", .binder "n"])]
+private def calledRenamed : Program := program (calling ["n"] "n") (calling ["a"] "a") []
+#guard judged calledRenamed
+#guard corresponds calledRenamed
+
+-- `f<fn a, fn b>(..) requires a() > n` against `f<fn b, fn a>(..) requires a() > n`.
+private def calledSwapped : Program := program (calling ["a", "b"] "a") (calling ["b", "a"] "a") []
+#guard judged calledSwapped
+#guard differsAt "contract clause 1" calledSwapped
+
+-- `f<fn n>(..) requires g::<fn n>(n) > 0`, `n` written after `fn` and as a
+-- value, against `f<fn a>(..) requires g::<fn a>(n) > 0`; then the function
+-- parameters `a` and `b` swapped.
+private def passing (gs : List String) (a : String) : Sig :=
+  counted (gs.map parameter)
+    [.requires [.path (here "g"), .lit "::", .lit "<", .lit "fn", .binder a, .lit ">", .lit "(", .binder "n", .lit ")",
+      .lit ">", .lit "0"]]
+private def generic : DeclView :=
+  { helper "g" 60 with
+    generic := true
+    header := { generics := [parameter "w"], params := [{ name := "x", ty := tyP "u64" }],
+                results := [{ name := "r", ty := tyP "u64" }], row := [.lit "pure"] } }
+private def passedRenamed : Program := program (passing ["n"] "n") (passing ["a"] "a") [generic]
+#guard judged passedRenamed
+#guard corresponds passedRenamed
+private def passedSwapped : Program := program (passing ["a", "b"] "a") (passing ["b", "a"] "a") [generic]
+#guard judged passedSwapped
+#guard differsAt "contract clause 1" passedSwapped
+
+-- `f<fn k>(..) define k = n + 1; requires k > k();` against
+-- `f<fn a>(..) define k = n + 1; requires k > a();`.
+private def defining (a : String) : Sig :=
+  counted [parameter a] [.define "k" [.binder "n", .lit "+", .lit "1"], .requires ([.binder "k", .lit ">"] ++ call a)]
+private def definedBeside : Program := program (defining "k") (defining "a") []
+#guard judged definedBeside
+#guard corresponds definedBeside
+
+-- `f<fn p>(..) requires forall p(x in 0..n): x >= 0` against the same with
+-- `fn q`: the range clause's name before `(` is no call.
+private def ranged (p : String) : Sig :=
+  counted [parameter p]
+    [.requires [.lit "forall", .binder "p", .lit "(", .binder "x", .lit "in", .lit "0", .lit "..", .binder "n", .lit ")",
+      .lit ":", .binder "x", .lit ">=", .lit "0"]]
+private def rangeName : Program := program (ranged "p") (ranged "q") []
+#guard judged rangeName
+#guard corresponds rangeName
+
 /-! ## A qualifier that names no group
 
 FN-3 condition 1: the qualifier of a member is a group use, and its failed
