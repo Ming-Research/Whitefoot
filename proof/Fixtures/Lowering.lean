@@ -995,11 +995,11 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
       let node := b.nodes.getD j {}
       let total := (RowEvent.accesses evs).length
       let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store total
-      let holes := ctl.pendingDest
       let here := s!"function {fn} node {j}"
       let entered := rowEntryTargets m.store b f.act j
       (List.range (node.evs.length + 1)).flatMap fun n =>
         let pre := node.evs.take n
+        let holes := if n == node.evs.length then ctl.pendingDest else []
         let k := (nodeAccesses c input pre).length
         let cut : Option Store := if k == total then some store else (steps[k]?).map (·.before)
         match cut with

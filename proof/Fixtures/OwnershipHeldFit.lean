@@ -951,4 +951,65 @@ def opWrittenAs (value : Option Owned) : Lowered :=
   [some [("BoundaryShaped", "function 0 node 1: boundary 1"), ("BoundaryShaped", "function 0 node 1: boundary 2")],
    some [("BoundaryShaped", "function 0 node 2: boundary 1"), ("BoundaryShaped", "function 0 node 2: boundary 2")]]
 
+/-! ### What an exchange, an end take and a destructuring write (#1637)
+
+`writesMatchSources` compares the value an initialization, an assignment or a
+creation writes with its source. An exchange, an end take and a destructuring
+write values too: what they read. In each program below the typed node is
+patched so that its code writes a value of another shape, which a later
+assignment of the node replaces. -/
+
+/-- `x` and `y` exchanged, `r = &x.0`, then `x = Outer(Inner(5), 6)`; the
+code writes `x` a record of no parts at the exchange. -/
+def exchangeByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "Outer", .own), ("y", "Outer", .own), ("r", "Inner", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [strct [u 1], u 2]))),
+            .init "y" (.leaf (lit (strct [strct [u 3], u 4])))] [1],
+        nd [.swap (B "x") (B "y"), .formRef "r" (at_ "x" [.field 0]),
+            .assign (B "x") (.leaf (lit (strct [strct [u 5], u 6]))), .scopeExit []] [2],
+        nd [.scopeExit [["x", "y", "r"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "x", [], .owned w => if w == strct [strct [u 3], u 4] then .owned (strct []) else h
+      | _, _, _ => h) id)] else [] }
+
+/-- `y` takes `v`'s last element, then `y = 5`; the code writes `y` a record
+of no parts at the take. -/
+def takeByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("v", "Slots<u64>", .own), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.pop (B "v") "y", .assign (B "y") (.leaf (lit (u 5)))] [2],
+        nd [.scopeExit [["v", "y"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "y", [], .owned w => if w == u 2 then .owned (strct []) else h
+      | _, _, _ => h) id)] else [] }
+
+/-- `t` destructured into `a` and `b`, then `a = 5`; the code writes `a` a
+record of no parts at the destructuring. -/
+def destructureByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("t", "Pair", .own), ("a", "u64", .own), ("b", "u64", .own)],
+      nodes := [
+        nd [.init "t" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.destructure (mv (B "t")) [("a", 0), ("b", 1)] [], .assign (B "a") (.leaf (lit (u 5)))] [2],
+        nd [.scopeExit [["t", "a", "b"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "a", [], .owned w => if w == u 1 then .owned (strct []) else h
+      | _, _, _ => h) id)] else [] }
+
+#eval expectEq "values an exchange, a take and a destructuring write: premises, first unrealized step, exit, findings"
+  ([exchangeByCode, takeByCode, destructureByCode].flatMap fun L => [false, true].map fun k =>
+    let r := checkRun (L k)
+    (premisesHold (L k), firstUnrealized (L k), r.exit, r.findings))
+  []
+
 end OwnCounter
