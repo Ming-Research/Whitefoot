@@ -3124,7 +3124,42 @@ around the site excepted. #1166 gives both at entry, where the subtree
 has no objects. #1167 keeps them through rows, whose writes reach an
 old root only at the held state. #1168 passes them on, and #1170 does
 not read them. #1614 proves the cleanup statement on this position,
-along the route of the other findings above.
+along the route of the other findings above, but for one case.
+
+**What #1614 proves (`ConcurrencyProof/ReplayCleanup.lean`).**
+`memberReplayCleanup_of` proves `MemberReplayCleanup` from the open
+`MemberReplayRelease` (first checked complete at commit dc045f9c1, proof
+run 50834950067), which states the one case left: the child's release
+of a place that is no older object's cleanup, beside the starter's release
+of the place it stands for (`Pending.onStack`).
+* The starter's leading cleanup of older objects ends (`leading`). Weigh
+  each object by its handles plus two while it lives and zero once dead,
+  and add the length of the starter's queue. An end of life lowers the
+  object's weight by at least two and queues one release. A release lowers
+  the queue by one, and each handle it ends lowers its object's weight, by
+  at least as much as the ends of life it queues add to the queue.
+* The child's cleanup of an older object needs no step of the starter
+  (`alone`).
+* The paired drop and the paired end of life of an object born in the
+  subtree keep every `ReplayStorage` field and the filtered queues
+  (`matched`). A drop of the child's first activation happens only where
+  the site has no cell: a dropped activation is not begun again
+  (`FrameStep.Rel.numbered`), and the run from varied copies ends with
+  that activation when there is a cell.
+
+The paired release needs three facts that are not yet proved:
+1. The creation's write of the whole root of an object born in the
+   subtree lies in the child's trace after the launch. It is the only
+   comparison that `written` can give at such a root: `ahead` leaves out
+   the consumption, which `Machine.objectReleaseAt` marks.
+   `ChangeBody.made` gives only the `.create` event.
+2. The child's consumption of the state the statement around the site
+   holds is no object release, so `ahead` applies. `ChildSources.kept` of
+   the open #1595 states this.
+3. A release under a child's copy keeps `PlaceProjects` beside the
+   release under its target. This needs store lemmas for a put inside a
+   projected subtree, which the access proof (#1615) needs for writes
+   through copies.
 
 **The position at the child's turn (#1166).** `memberReplayEntry` in
 `ConcurrencyProof/ReplayEntry.lean` proves `MemberReplayEntry` with no

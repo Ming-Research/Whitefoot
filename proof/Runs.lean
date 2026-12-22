@@ -733,15 +733,30 @@ def sameRoots (store : Store) (place : String → Option Place) : List String �
   | r :: rs, k :: ks => sameHeld (heldAt store place r) k && sameRoots store place rs ks
   | _, _ => false
 
-/-- The truth a conditional at a point selects, read from the store its step
-reads: its condition's value, or at the point after a call the call's
-result. The state monitor reads it only where both of the conditional's
-edges reach one point. -/
-def branchTruth {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : ActId) (pt : SourcePt) (store : Store) : Option Bool :=
-  let ofBool : Held → Option Bool := fun h =>
+/-- The edge a conditional or a `match` at a point takes, numbered as the
+symbolic code numbers a point's edges (`SymEdge.k`): 0 where a conditional's
+condition is true and 1 where it is false, the arm's index for a `match`. It
+is read from the store its step reads: the condition's or the scrutinee's
+value, or at the point after a call the call's result. The state monitor reads
+it only where several edges from the point reach one point. -/
+def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : ActId) (pt : SourcePt) (store : Store) :
+    Option Nat :=
+  let ofBool : Held → Option Nat := fun h =>
     match h with
-    | .owned (.agg false 1 .nil) => some true
-    | .owned (.agg false 0 .nil) => some false
+    | .owned (.agg false 1 .nil) => some 0
+    | .owned (.agg false 0 .nil) => some 1
+    | _ => none
+  let ofArm : Tree → Held → Option Nat := fun s h =>
+    match h with
+    | .owned v => (selectArm c.code.params c.code.source (armsOf s) v).toOption
+    | _ => none
+  -- The value of the expression a conditional or a match tests at its point.
+  let tested : SourceFn → Tree → Tree → Option Held := fun f s e =>
+    let row : Row Held :=
+      withExpr c.code.params c.code.source act (scopeAt f pt.pos) (s.tokens.length * 4 + 8) e
+        fun h => .finish (.goto h)
+    match execRow reach row store [] with
+    | .ok _ _ (.goto h) => some h
     | _ => none
   match c.code.source.fn? pt.fn with
   | some f =>
@@ -749,16 +764,15 @@ def branchTruth {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : A
     | some s0, 0 =>
       let s := s0.stmt
       match s.prod, s.kids.find? (·.prod == "expr") with
-      | "if_stmt", some cnd =>
-        let row : Row Held :=
-          withExpr c.code.params c.code.source act (scopeAt f pt.pos) (s.tokens.length * 4 + 8) cnd
-            fun h => .finish (.goto h)
-        match execRow reach row store [] with
-        | .ok _ _ (.goto h) => ofBool h
-        | _ => none
+      | "if_stmt", some cnd => (tested f s cnd).bind ofBool
+      | "match_stmt", some scrutinee => (tested f s scrutinee).bind (ofArm s)
       | _, _ => none
     | some s0, 1 =>
-      if s0.stmt.prod == "if_stmt" then (store.get? (Place.binding act "%result")).bind ofBool else none
+      let s := s0.stmt
+      let result := store.get? (Place.binding act "%result")
+      if s.prod == "if_stmt" then result.bind ofBool
+      else if s.prod == "match_stmt" then result.bind (ofArm s)
+      else none
     | _, _ => none
   | none => none
 
@@ -847,9 +861,9 @@ iteration, and the call's result; each value it makes is set in the table
 its kind in the state it reaches names, a version with no cases in `base`,
 any other in `own`, from the root that holds it, placed where its reference
 points for a root reached through a reference. Where two edges from `src`
-reach the point, the conditional's truth chooses between them. -/
+reach the point, the edge the conditional or the `match` takes chooses between them. -/
 def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src : Option SourcePt) (dst : SourcePt)
-    (truth : Unit → Option Bool) (result : Option Held) (store entry : Store) : Cover :=
+    (selected : Unit → Option Nat) (result : Option Held) (store entry : Store) : Cover :=
   let (prior, others) := takeWitness act cv.acts
   let cv := { cv with acts := others }
   let w : Witness := match src, prior with
@@ -870,7 +884,7 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
       | some hop =>
         let chosen := match hop.cands with
           | [x] => some x
-          | cands => cands.find? fun (e : MonitorEdge σ) => e.arrival.branch == truth ()
+          | cands => cands.find? fun (e : MonitorEdge σ) => e.arrival.choice == selected ()
         match chosen with
         | none =>
           (cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: no edge of the symbolic code from {p.pos}, phase {p.phase}", w,
@@ -1025,9 +1039,9 @@ def returnValue {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : 
 
 /-- The state monitor's record after an arrival. -/
 def Watch.arrive {σ : StateSetting} (w : Watch) (c : Case σ) (act : ActId) (src : Option SourcePt) (dst : SourcePt)
-    (truth : Unit → Option Bool) (result : Option Held) (store : Store) : Watch :=
+    (selected : Unit → Option Nat) (result : Option Held) (store : Store) : Watch :=
   let entry := (List.lookup act w.entries).getD store
-  { w with cover := arriveAt c w.cover act src dst truth result store entry }
+  { w with cover := arriveAt c w.cover act src dst selected result store entry }
 
 /-- The arrival of a strand's start or of an activation's entry, in the store
 `m'` has: its entry store is kept, the function's requirements and what the
@@ -1150,11 +1164,11 @@ def observe {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : Watch) :
     | .transfer =>
       let w := passes c g.act g.point.1.fn g.point.2 m'.store w
       let src := ((w.cover.acts.lookup g.act).map (·.last)).orElse fun _ => a.stepped.map (·.point.1)
-      let truth : Unit → Option Bool := fun _ =>
+      let selected : Unit → Option Nat := fun _ =>
         match src, m.strand? a.strand with
-        | some p, some st => branchTruth c st.reach g.act p m.store
+        | some p, some st => selectedEdge c st.reach g.act p m.store
         | _, _ => none
-      w.arrive c g.act src g.point.1 truth none m'.store
+      w.arrive c g.act src g.point.1 selected none m'.store
     | .enter => enterAt c g m'.store w
 
 /-- The monitor's record before a run: no relation evaluated. -/
@@ -1282,6 +1296,132 @@ def headerWritesProbeProblems (text : String) : List String :=
     else ["the header probe: a write followed by a return is listed at a loop header"]) ++
   (if broken != text && mainHeaderWrites broken [[1], [1, 0, 1]] == some [[(x, [])], []] then []
     else ["the header probe: a write followed by a break out of the inner loop is not listed at the outer header only"])
+
+/-- The problems of one run of a program under the monitor: a premise of
+`StepStaysCovered` that does not hold, a failure of STATE-1 at an arrival, a
+relation that does not hold, or a run that does not end. -/
+def monitoredRunProblems (what text : String) : List String :=
+  match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let c := Case.of tree
+    let (outcome, w) := watchRun c
+    (c.premises ()).1.map (s!"the {what} probe: a premise does not hold: " ++ ·) ++
+      w.cover.failures.toList.map (s!"the {what} probe: " ++ ·) ++
+      w.failures.toList.map (s!"the {what} probe: " ++ ·) ++
+      (match outcome with
+       | .ended .. => []
+       | _ => [s!"the {what} probe: the run does not end"])
+  | _ => [s!"the {what} probe: part L2's syntactic stages reject its source"]
+
+/-- A program whose `main` runs `body` and returns. -/
+def matchProbeMain (body : List String) : String :=
+  "fn pick(count: u64) -> r: u64 pure {\n  return count;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n" ++
+    "".intercalate (body.map (· ++ "\n")) ++
+    "  return std::process::exit_status(code: 0_u8);\n}\n"
+
+/-- A loop whose body is a `match` on `m` that sets `k` in its first arm and
+`m` in its second, left once `k` is set. -/
+def matchLoopProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  let k = 0_u64;", "  loop {", "    match m {",
+    "      0_u64 => {", "        set k = 1_u64;", "      }", "      else => {", "        set m = 0_u64;", "      }",
+    "    }", "    if k == 1_u64 {", "      break;", "    }", "  }"]
+
+/-- A `match` whose arms are empty blocks, so that its two edges reach one
+point and the monitor chooses between them by the arm the run took. -/
+def matchEmptyProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  match m {", "    0_u64 => {", "    }", "    else => {", "    }", "  }"]
+
+/-- A `match` on the result of a call that enters a function of the source:
+its edges leave the point after the call. -/
+def matchCallProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = pick(count: {first});", "  match pick(count: m) {", "    0_u64 => {", "      set m = 1_u64;",
+    "    }", "    else => {", "      set m = 0_u64;", "    }", "  }"]
+
+/-- The phase of the point at which the join after the `match` of a probe
+program's `main`, at position [1], forks. -/
+def forkPhaseAfterMatch (text : String) : Option Nat :=
+  match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let src := readSource tree
+    let c := Fixture.srcCode src (Fixture.fnInfos tree src)
+    match SymCode.into c { fn := "main", pos := [2] } with
+    | .join _ fork _ => some fork.phase
+    | _ => none
+  | _ => none
+
+/-- The monitor follows a `match` through each arm: a loop's, an empty arm's
+and a call scrutinee's, each run once for each arm it has. A loop header lists
+the writes of both of the arms. -/
+def matchProbeProblems : List String :=
+  let both (text : String) : Bool :=
+    (mainHeaderWrites text [[2]]).any fun hs =>
+      hs.length == 1 && hs.all fun ws =>
+        ws.length == 2 && ws.contains (binderName "m" [0], []) && ws.contains (binderName "k" [1], [])
+  (["0_u64", "5_u64"].flatMap fun first =>
+    monitoredRunProblems s!"match in a loop from {first}" (matchLoopProbe first) ++
+    monitoredRunProblems s!"match of empty arms from {first}" (matchEmptyProbe first) ++
+    monitoredRunProblems s!"match of a call from {first}" (matchCallProbe first)) ++
+  (if both (matchLoopProbe "5_u64") then []
+    else ["the match probe: a loop header does not list the writes of both arms of its match"]) ++
+  (if forkPhaseAfterMatch (matchCallProbe "5_u64") == some 1 then []
+    else ["the match probe: the join after a match on a call does not fork at the point after the call"])
+
+/-- A `match` of three empty arms, so that its three edges reach one point
+and the arm the run took is the only thing that tells them apart. -/
+def matchThreeEmptyProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  match m {", "    0_u64 => {", "    }", "    1_u64 => {", "    }",
+    "    else => {", "    }", "  }"]
+
+/-- Matches nested in a loop: the first arm sets and continues, the second
+holds a match whose last arm leaves the loop, the third returns. -/
+def matchNestedLoopProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  let k = 0_u64;", "  loop {", "    match m {",
+    "      0_u64 => {", "        set m = 1_u64;", "        continue;", "      }",
+    "      1_u64 => {", "        match k {", "          0_u64 => {", "            set k = 1_u64;", "          }",
+    "          else => {", "            break;", "          }", "        }", "      }",
+    "      else => {", "        return std::process::exit_status(code: 0_u8);", "      }",
+    "    }", "  }"]
+
+/-- A counted loop whose body is a `match` of two empty arms: both edges
+reach the loop's update. -/
+def matchCountedEmptyProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  for (j in 0_u64..2_u64) {", "    match m {", "      0_u64 => {", "      }",
+    "      else => {", "      }", "    }", "  }"]
+
+/-- A loop that ends in a `match` of empty arms, whose edges reach the
+header's next-header input twice from one point. -/
+def matchLastInLoopProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  let k = 0_u64;", "  loop {", "    if k == 1_u64 {", "      break;", "    }",
+    "    set k = 1_u64;", "    match m {", "      0_u64 => {", "      }", "      else => {", "      }", "    }", "  }"]
+
+/-- A counted loop with a `match` whose arm sets from a call that enters a
+function of the source. -/
+def matchCallInArmProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  let k = 0_u64;", "  for (j in 0_u64..3_u64) {", "    match m {",
+    "      0_u64 => {", "        set k = pick(count: k);", "      }", "      else => {", "        set m = 0_u64;", "      }",
+    "    }", "  }"]
+
+/-- The matches the first probes leave out, each run once for each arm: three
+empty arms, matches in matches under `break`, `continue` and `return`, empty
+arms at a counted loop's update and at a loop's end, and a call in an arm; the
+headers of the nested loop and the last-in-loop loop list the writes of every
+arm that reaches them. -/
+def matchCornerProbeProblems : List String :=
+  let writes (text : String) (n : Nat) (roots : List String) : Bool :=
+    (mainHeaderWrites text [[2]]).any fun hs =>
+      hs.length == 1 && hs.all fun ws => ws.length == n && roots.all fun r => ws.any (·.1 == r)
+  (["0_u64", "1_u64", "7_u64"].flatMap fun first =>
+    monitoredRunProblems s!"match of three empty arms from {first}" (matchThreeEmptyProbe first) ++
+    monitoredRunProblems s!"nested matches in a loop from {first}" (matchNestedLoopProbe first) ++
+    monitoredRunProblems s!"match of empty arms in a counted loop from {first}" (matchCountedEmptyProbe first) ++
+    monitoredRunProblems s!"match last in a loop from {first}" (matchLastInLoopProbe first) ++
+    monitoredRunProblems s!"match with a call in an arm from {first}" (matchCallInArmProbe first)) ++
+  (if writes (matchNestedLoopProbe "0_u64") 2 [binderName "m" [0], binderName "k" [1]] then []
+    else ["the match corner probe: the header of nested matches does not list exactly the writes of m and k"]) ++
+  (if writes (matchLastInLoopProbe "0_u64") 1 [binderName "k" [1]] then []
+    else ["the match corner probe: the header of a loop ending in a match of empty arms does not list exactly the write of k"])
+
 
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
@@ -1494,7 +1634,8 @@ def main : IO UInt32 := do
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
   let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
-  problems := problems ++ (headerWritesProbeProblems breakFree).toArray
+  problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray ++
+    matchCornerProbeProblems.toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0

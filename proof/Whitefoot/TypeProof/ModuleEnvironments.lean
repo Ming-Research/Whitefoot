@@ -480,6 +480,23 @@ theorem const_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
         (List.mem_append_right _ hIF)))))))
   exact kept_items fmt h _ _ _ mem t ht
 
+/-- What the lookup of each IDENT of kept const declarations finds is the
+same in both programs. -/
+theorem found_agree (look : Lookups pr l3 p m) {n : ModId} {decls : List (FileId × DeclView)}
+    (ret : ∀ x ∈ decls, retained p m n x.1 x.2) :
+    identsFound pr l3 (read p m).program n (constsOf decls) = identsFound pr l3 p n (constsOf decls) := by
+  have kept : ∀ x ∈ constsOf decls, retained p m n x.1 x.2 := fun x hx => ret x (List.mem_filter.mp hx).1
+  unfold identsFound
+  apply flatMap_mem
+  intro x hx
+  obtain ⟨f, d⟩ := x
+  have hr := kept _ hx
+  dsimp only
+  apply List.map_congr_left
+  intro y _
+  try dsimp only
+  rw [(look.names n f d hr).2.2.2.2 _ (single_name_covered (u := cvalueIdentUse y d.site) rfl)]
+
 /-- A module's const program over kept declarations reads alike, its
 other modules' consts taken from environments that agree on the modules
 its lookups can find. -/
@@ -501,17 +518,7 @@ theorem program_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Su
     rw [scope_onto (p := p) (read p m).program n f d,
       cvalue_onto look fmt sp kb (d.cvalue.length + 1) d.cvalue (fun t ht => ht),
       tyOr_onto look fmt kb none (t := d.constTy) (const_cov fmt kb)]
-  have hF : identsFound pr l3 (read p m).program n (constsOf decls) = identsFound pr l3 p n (constsOf decls) := by
-    unfold identsFound
-    apply flatMap_mem
-    intro x hx
-    obtain ⟨f, d⟩ := x
-    have hr := kept _ hx
-    dsimp only
-    apply List.map_congr_left
-    intro y _
-    try dsimp only
-    rw [(look.names n f d hr).2.2.2.2 _ (single_name_covered (u := cvalueIdentUse y d.site) rfl)]
+  have hF := found_agree look ret
   refine ⟨?_, ?_⟩
   · rw [program_items, program_items, hI, hF]
   · rw [program_visible, program_visible, hF]

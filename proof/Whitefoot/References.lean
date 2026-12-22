@@ -187,6 +187,7 @@ def useLeaves (c : Ctx Ty) (st : AState Ty) (ls : List (Leaf Ty)) : AState Ty ×
 def Src.leaves : Src Ty → List (Leaf Ty)
   | .leaf l => [l]
   | .agg _ _ ps => ps
+  | .op _ ps => ps
 
 -- spec REF-1 9f62f0068c7b9130
 /-- A newly written payload step needs the state's current variant fact

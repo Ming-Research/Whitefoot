@@ -167,7 +167,7 @@ theorem starterRedirect
 /-! ## A step the child owes -/
 
 /-- A step the child owes that is not replayed: the starter stays. -/
-theorem advanceSkip (cleanup : MemberReplayCleanup)
+theorem advanceSkip (held : SoloHeldObjectsLive) (cleanup : MemberReplayCleanup)
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {u w u' : Machine P}
     (path : StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q w)
@@ -178,7 +178,7 @@ theorem advanceSkip (cleanup : MemberReplayCleanup)
     ∃ w', StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) w w' ∧
       ReplayAt c env b z varied v q current rest u' w' := by
   obtain ⟨storage, t', look', queue'⟩ :=
-    ((cleanup C P Q c env J V den T m y k st b ids n start after z varied v q current rest given u w t
+    ((cleanup held C P Q c env J V den T m y k st b ids n start after z varied v q current rest given u w t
       path pos look active).2 x xs u' hp step).1 skip
   have run := runningAt pos look active
   have notDrop : ∀ a, x ≠ .drop a := by
@@ -218,7 +218,7 @@ theorem advanceSkip (cleanup : MemberReplayCleanup)
 
 /-- A step the child owes that is replayed: the starter runs its cleanup of
 older objects, then the step this one stands for. -/
-theorem advanceOwed (cleanup : MemberReplayCleanup)
+theorem advanceOwed (held : SoloHeldObjectsLive) (cleanup : MemberReplayCleanup)
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {u w u' : Machine P}
     (path : StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q w)
@@ -230,7 +230,7 @@ theorem advanceOwed (cleanup : MemberReplayCleanup)
       ReplayAt c env b z varied v q current rest u' w' := by
   have crec := recordAt given pos look
   obtain ⟨⟨w₁, path₁, pos₁, s₁, look₁, head₁⟩, _⟩ :=
-    cleanup C P Q c env J V den T m y k st b ids n start after z varied v q current rest given u w t
+    cleanup held C P Q c env J V den T m y k st b ids n start after z varied v q current rest given u w t
       path pos look active
   have pathQ₁ := path.trans path₁
   have run₁ := runningAt pos₁ look active
@@ -263,7 +263,7 @@ theorem advanceOwed (cleanup : MemberReplayCleanup)
     exact (List.cons.inj queueX).1
   have owes : s₁.pending = Pending.onStack b z x :: ys := by rw [hs, hh]
   obtain ⟨w', stepW, storage', t', s', look', lookS', queue'⟩ :=
-    ((cleanup C P Q c env J V den T m y k st b ids n start after z varied v q current rest given u w₁ t
+    ((cleanup held C P Q c env J V den T m y k st b ids n start after z varied v q current rest given u w₁ t
       pathQ₁ pos₁ look active).2 x xs u' hp step).2 keep s₁ ys look₁ owes
   have pathW : StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) w w' :=
     path₁.trans (.step _ _ _ inside₁ stepW (.refl _))
@@ -369,7 +369,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       ReplayAt c env b z varied v q current rest u' w' := by
   have crec := recordAt given pos look
   obtain ⟨⟨w₁, path₁, pos₁, s₁, look₁, head₁⟩, _⟩ :=
-    cleanup C P Q c env J V den T m y k st b ids n start after z varied v q current rest given u w t
+    cleanup held C P Q c env J V den T m y k st b ids n start after z varied v q current rest given u w t
       path pos look active
   have pathQ₁ := path.trans path₁
   have run₁ := runningAt pos₁ look active
@@ -660,7 +660,7 @@ theorem memberReplayControl : MemberReplayControl := by
   | nil => exact ReplayAdvance.advanceRow kept held access cleanup given path pos step look active hp
   | cons x xs =>
     cases keep : Pending.replayed z u x with
-    | false => exact ReplayAdvance.advanceSkip cleanup given path pos step look active hp keep
-    | true => exact ReplayAdvance.advanceOwed cleanup given path pos step look active hp keep
+    | false => exact ReplayAdvance.advanceSkip held cleanup given path pos step look active hp keep
+    | true => exact ReplayAdvance.advanceOwed held cleanup given path pos step look active hp keep
 
 end Kernel

@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.RowEntryHolder
 import Whitefoot.OwnProofs.ExitTrace
+import Whitefoot.OwnProofs.RowEntries
 
 /-!
 # The last binding of a valid output holder (part L4, block D, part 4c)
@@ -590,13 +591,16 @@ end Stores
 
 section Conclusion
 
-/-- The last binding of a valid output holder selects a valid, existing, typed
-place at the cut just after its write, from the three statements the
-induction on the row's accesses, the operand records and the places the
-formation selects stand for. -/
-theorem rowLastBinding_of (distinct : FramesDistinct) (induct : RowSharingInduction)
-    (present : RowFormedPlacesPresent) : RowLastBinding := by
-  intro C P Ty _ _ d x h matched survives binds
+/-- The last binding of a valid output holder at the access `x` selects a
+valid, existing, typed place at the cut just after its write, from the
+induction on the row's accesses and the places the formation selects at that
+access (`FormedPlacesPresentAt`), which a boundary induction supplies access
+by access. -/
+theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : RowSharingInduction)
+    (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (h : Holder Ty)
+    (present : FormedPlacesPresentAt d x) (matched : x.Matched) (survives : x.Survives h)
+    (binds : BindsRoot (.binding d.f.act h.name) x.added) :
+    ∃ w, RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
   obtain ⟨houtput, hvalid, tail, htail, notBound⟩ := survives
   obtain ⟨ts, base, record⟩ := binds
   have user : machineName h.name = false := d.toRowRun.output_user houtput
@@ -624,7 +628,7 @@ theorem rowLastBinding_of (distinct : FramesDistinct) (induct : RowSharingInduct
       rw [a] at houtput2
       exact houtput2
     obtain ⟨G, shares⟩ := d.shares
-    have boundaries := (induct distinct rowComparisonSound rowPrefixCorrespondence
+    have boundaries := (induct framesDistinct rowComparisonSound rowPrefixCorrespondence
       RowBinding.rowBindingShares RowEditAccess.rowEditShares RowPop.rowPopShares).1 C P Ty d G shares
     obtain ⟨w, wit⟩ := boundaries [Ev.atomicBegin h.name q g] s prior hb h hmem hvalid
     have hs : s = d.store := by
@@ -688,11 +692,11 @@ theorem rowLastBinding_of (distinct : FramesDistinct) (induct : RowSharingInduct
     obtain ⟨u, later, after⟩ := d.toRowRun.boundary_exists (pre ++ [e]) ⟨post, by simp [split]⟩
     have forms := ((rowPrefixBindings C P Ty d).2 pre s prior before).2 e post split
     obtain ⟨G, shares⟩ := d.shares
-    have boundaries := (induct distinct rowComparisonSound rowPrefixCorrespondence
+    have boundaries := (induct framesDistinct rowComparisonSound rowPrefixCorrespondence
       RowBinding.rowBindingShares RowEditAccess.rowEditShares RowPop.rowPopShares).1 C P Ty d G shares
     have shared := targetsShared_of_witnesses
       (fun g hg hv => boundaries pre s prior before g hg hv)
-    have unique := distinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running
+    have unique := framesDistinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running
     have free : h.name ∉ post.flatMap refWrites := by
       intro mem
       obtain ⟨e', he', hw⟩ := List.mem_flatMap.mp mem
@@ -736,7 +740,7 @@ theorem rowLastBinding_of (distinct : FramesDistinct) (induct : RowSharingInduct
     obtain ⟨sel, l, pick, mem, write, roots, wit⟩ :=
       RowBinding.binding_witness_at (d := d) x before after forms records shared member bound slot source unique
     obtain ⟨ht, hb, hp⟩ := heldOf_record pick
-    have pres := present C P Ty d x h.name ts base (RowBinding.heldOf sel)
+    have pres := present h.name ts base (RowBinding.heldOf sel)
       (List.mem_flatMap.mpr ⟨e, he, bound⟩) record ht hb
     have exist : sel.places.all x.after.placeExists = true := by
       apply List.all_eq_true.mpr
@@ -759,6 +763,14 @@ theorem rowLastBinding_of (distinct : FramesDistinct) (induct : RowSharingInduct
       rw [write]
       exact get?_setRoot_other _ _ _ (roots q hq)
     exact (heldFits_congr same).trans (pres.2 outside')
+
+/-- The last binding of a valid output holder selects a valid, existing, typed
+place at the cut just after its write, from the induction on the row's
+accesses and the places the formation selects (`rowLastBinding_at`). -/
+theorem rowLastBinding_of (induct : RowSharingInduction) (present : RowFormedPlacesPresent) :
+    RowLastBinding := by
+  intro C P Ty _ _ d x h matched survives binds
+  exact rowLastBinding_at induct d x h (present C P Ty d x) matched survives binds
 
 end Conclusion
 

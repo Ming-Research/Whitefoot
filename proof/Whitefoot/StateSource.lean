@@ -121,6 +121,23 @@ def isReferentStep (s : Tree) : Bool :=
   | [.leaf _] => true
   | _ => false
 
+/-- A place step as a step of a symbolic path, a subscript or a range
+standing for any value [STATE-5]: a field step `. IDENT`, an enum payload
+step `. TYPEID . IDENT` or a subscript `[ atom ]`. A reference's referent step
+has none: it leaves the root the path is below. -/
+def wildStep (s : Tree) : Option SStep :=
+  match s.kids with
+  | [.leaf o, .leaf f] => if o.text == "." then some (.field f.text) else none
+  | [.leaf o, .leaf v, .leaf o', .leaf f] =>
+    if o.text == "." && o'.text == "." then some (.payload v.text f.text) else none
+  | .leaf o :: _ => if o.text == "[" then some (.index "*") else none
+  | _ => none
+
+/-- The steps of a place below its base as a symbolic path with each
+subscript standing for any value [STATE-5], or nothing where a step is a
+reference's referent step. -/
+def wildPath (steps : List Tree) : Option SPath := steps.mapM wildStep
+
 mutual
 /-- The acts that put an atom's value in the state, named `name`, with the
 value's name: a literal; a borrow, the formation of a reference to its place;

@@ -1567,7 +1567,7 @@ open Modules (Generic DeclView LocalName WTok)
 
 /-- The header and local declarations classify each group binder by
 spelling. An ordinary position contributes to exactly one numbering. -/
-private def typeNames (gs : List Generic) : List String :=
+def typeNames (gs : List Generic) : List String :=
   gs.flatMap fun g =>
     if g.kind == "interface" then g.binders.filter Modules.isTypeId
     else if g.kind == "const" then [] else if g.kind == "fn" then [] else [g.name]
@@ -1627,7 +1627,7 @@ theorem indexBound {xs : List String} {n : String} (mem : n ∈ xs) :
     · rename_i ne
       exact Nat.succ_lt_succ (ih ((List.mem_cons.mp mem).resolve_left fun e => ne (beq_iff_eq.mpr e.symm)))
 
-private theorem typeIndex {n : String} (mem : n ∈ typeNames sc.d.header.generics) :
+theorem typeIndex {n : String} (mem : n ∈ typeNames sc.d.header.generics) :
     typeParamIndex sc.d n < (boundsOf sc sc.d).length := by
   rw [boundsLength, typeParamIndex]
   have sub (gs : List Generic) : (typeBinders gs).Sublist (typeNames gs) := by
@@ -1705,8 +1705,8 @@ private theorem headerName {d : DeclView} {l : LocalName}
       | (rcases List.mem_cons.mp h with rfl | h)
       | split at h
 
-private theorem localName {u : NameUse} {l : LocalDecl}
-    (unique : LookupUnique) (checked : CheckedScope sc inv)
+theorem localName {u : NameUse} {l : LocalDecl}
+    (unique : LookupUnique) (ls : sc.locals = localsOf sc.d)
     (domain : u.domain ≠ .label) (get : lookup sc u = .ok (.local l)) :
     ∃ n, u.path.single? = some n ∧ l.name = n ∧ l.cls ∈ u.admits ∧
       (l.cls = .genericType → n ∈ typeNames sc.d.header.generics) ∧
@@ -1736,7 +1736,6 @@ private theorem localName {u : NameUse} {l : LocalDecl}
       have name : l.name = n := ok.1.1
       refine ⟨n, rfl, name, by simpa [Found.cls] using cls, ?_⟩
       rw [← name]
-      have ls : sc.locals = localsOf sc.d := congrArg NameScope.locals checked.2.2.1
       rw [ls] at hl
       obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hl
       have source := headerName hx
@@ -1760,7 +1759,7 @@ private theorem constTerm {n : Nat} {site : Site} {t : Modules.CTerm}
     cases x with
     | «local» l =>
       obtain ⟨k, hk, _, cls, _, binder, other, _⟩ :=
-        localName unique checked (by intro h; cases h) get
+        localName unique (congrArg NameScope.locals checked.2.2.1) (by intro h; cases h) get
       change some name = some k at hk
       cases hk
       change l.cls ∈ [DeclClass.namedConst, .constGeneric] at cls
@@ -1935,7 +1934,7 @@ private theorem ordinary {w : TyW} (unique : LookupUnique) (checked : CheckedSco
       cases found with
       | «local» l =>
         obtain ⟨n, _, name, cls, binder, _, _, other⟩ :=
-          localName unique checked (by intro h; cases h) get
+          localName unique (congrArg NameScope.locals checked.2.2.1) (by intro h; cases h) get
         change l.cls ∈ [DeclClass.genericType, .nominalType] at cls
         have h := binder ((List.mem_cons.mp cls).resolve_right fun e => other (List.mem_singleton.mp e))
         apply param
@@ -2416,7 +2415,7 @@ private theorem groupChecks {g : Generic} {r dst} (clean : groupFaults sc sc.d =
       simp only [Bool.or_eq_true, not_or, bne_iff_ne, ne_eq, Bool.not_eq_true] at h
       exact ⟨Classical.byContradiction h.1.1, h.2⟩
 
-private theorem binderLengths {gs : List Generic} {bs : List String}
+theorem binderLengths {gs : List Generic} {bs : List String}
     (legal : ∀ g ∈ gs, g.kind = "" ∨ g.kind = "const")
     (len : bs.length = gs.length)
     (kinds : ((gs.zip bs).any fun (h, b) => (h.kind == "") != Modules.isTypeId b) = false) :
@@ -2855,7 +2854,7 @@ private theorem inputs (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.
 
 /-! ## Reading the original module reports -/
 
-private theorem RecordAt.header {dst : NameScope} (src : RecordAt sc dst) (fmt : SourceFormat sc.p) :
+private theorem RecordAt.header {dst : NameScope} (src : RecordAt sc dst) (fmt : CompleteRecords sc.p) :
     SourceRecord.genericHeader dst.d = true ∧
       (dst.d.bindsTo.isSome = true → dst.d.kind = .binding) := by
   obtain ⟨m, _, f, d, mem, rfl⟩ := src
@@ -2866,7 +2865,7 @@ private theorem RecordAt.header {dst : NameScope} (src : RecordAt sc dst) (fmt :
   obtain ⟨hf, he⟩ := Prod.mk.inj e
   subst file
   subst decl
-  have shape := fmt.shape f d hd
+  have shape := fmt f d hd
   simp only [SourceRecord.shape, Bool.and_eq_true] at shape
   refine ⟨shape.1.1.1.1.1.1.1.1.1, ?_⟩
   have binding := shape.1.1.1.1.2
@@ -2876,7 +2875,7 @@ private theorem RecordAt.header {dst : NameScope} (src : RecordAt sc dst) (fmt :
   cases k : d.kind <;> rw [k] at binding <;> first | rfl | cases binding
 
 theorem RecordAt.genericKinds {dst : NameScope} (src : RecordAt sc dst)
-    (fmt : SourceFormat sc.p) (kind : (dst.d.kind == .interface) = true) :
+    (fmt : CompleteRecords sc.p) (kind : (dst.d.kind == .interface) = true) :
     ∀ h ∈ dst.d.header.generics,
       h.kind = "" ∨ h.kind = "const" ∨ h.kind = "fn" ∨ h.kind = "interface" := by
   have ok := (src.header fmt).1
@@ -2891,7 +2890,7 @@ theorem RecordAt.genericKinds {dst : NameScope} (src : RecordAt sc dst)
 theorem RecordAt.noGenerics {dst : NameScope} (src : RecordAt sc dst)
     (fmt : SourceFormat sc.p) (kind : dst.d.kind = .constDecl ∨ dst.d.bindsTo.isSome = true) :
     dst.d.header.generics = [] := by
-  obtain ⟨ok, binding⟩ := src.header fmt
+  obtain ⟨ok, binding⟩ := src.header fmt.shape
   rcases kind with eq | has
   · rw [SourceRecord.genericHeader, eq] at ok
     exact List.isEmpty_iff.mp ok
@@ -2998,7 +2997,7 @@ theorem introducedConstCount (reports : ModuleReportSources)
     exact (argumentChecks ((original n hn).2.declarations file decl mem).arguments).1
   have src := groupRecord current hg get
   obtain ⟨_, _, _, iface⟩ := groupDecl get
-  have legal := src.genericKinds passed.source iface
+  have legal := src.genericKinds passed.source.shape iface
   obtain ⟨params, len, kinds⟩ := groupInputs (groups sc current) hg get legal (groups dst src)
   exact (binderLengths params len kinds).2
 
@@ -3010,7 +3009,7 @@ private theorem introductions (origin : RecordAt sc sc) (fmt : SourceFormat sc.p
   intro g hg kind r dst get
   have src := groupRecord origin hg get
   obtain ⟨_, _, _, iface⟩ := groupDecl get
-  have legal := src.genericKinds fmt iface
+  have legal := src.genericKinds fmt.shape iface
   have other := known dst src
   obtain ⟨params, len, kinds⟩ := groupInputs reads.groups hg get legal other.groups
   obtain ⟨nt, nc⟩ := binderLengths params len kinds
