@@ -652,10 +652,9 @@ fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
 
 /// [REL-3, REL-4, REL-6] the new checker answers a subscript a requirement
 /// reads, in the entry state after the earlier requirements, so it decides
-/// the function: accepted where an earlier requirement gives the bound, a page
-/// selector's and one of a nested place included, and rejected at the
-/// subscript where none does, where only a later one does, and where the
-/// entry state refutes it.
+/// the function: accepted where an earlier requirement gives the bound, one
+/// through a `define` included, and rejected at the subscript where none
+/// does, where only a later one does, and where the entry state refutes it.
 #[test]
 fn the_new_checker_answers_a_requirement_s_subscript_under_the_draft_rules() {
     let probe = |parameters: &str, requirements: &str| {
@@ -667,12 +666,8 @@ fn the_new_checker_answers_a_requirement_s_subscript_under_the_draft_rules() {
     for (parameters, requirements) in [
         (rows, format!("{bound}{read}")),
         (
-            "rows: &[Slots<u8, 8>], at: u64",
+            rows,
             "  define last = at;\n  requires last < rows^.len;\n  requires rows^[last].len >= 1_u64;\n".to_owned(),
-        ),
-        (
-            "cells: &Paged<u8>",
-            "  requires cells^.pages.len > 0_u64;\n  requires cells^.pages[0_u64].len > 0_u64;\n".to_owned(),
         ),
     ] {
         let source = probe(parameters, &requirements);
@@ -718,7 +713,7 @@ fn a_kept_rejection_of_a_relation_s_subscript_cites_rel_6_under_the_draft_rules(
         )
     };
     for (source, place) in [
-        (probe(" contract {\n  ensures rows^[at].len <= 8_u64;\n}", ""), "Postcondition"),
+        (probe(" contract {\n  ensures result <= rows^[at].len;\n}", ""), "Postcondition"),
         (probe("", "  invariant row: rows^[at].len <= 8_u64;\n"), "LocalInvariant"),
         (
             probe("", "  for (\n    i in 0_u64..2_u64,\n    invariant row: rows^[at].len <= 8_u64\n  ) {\n  }\n"),

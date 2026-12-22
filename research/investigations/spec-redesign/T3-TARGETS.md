@@ -121,7 +121,12 @@ reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cas
 evaluates. Ten lines of section 4.1 with target REL-6 then reached it: `fn8-neg-formal-requirement-place-unbounded-subscript`,
 eight `fn9-neg-*` lines whose postcondition reads a subscript, and `inv1-neg-a-subscript-inside-an-invariant-owes-its-bound`.
 `ent5-neg-loop-head-sibling-element-measure` of section 4.2 reached OP-4 once the new checker answered the subscript its
-requirement reads; its accept side is the new `state5-pos-an-invariant-keeps-a-constant-row-s-length`. All are in `t3.jsonl`.
+requirement reads; its accept side is the new `state5-pos-an-invariant-keeps-a-constant-row-s-length`. A walk of every ready line on that
+change (run 51150178596) reached eight more of section 4.2. `ent2-pos-placement-segment-writable-field`,
+`msr6-neg-a-const-generic-local-invariant-past-the-end` and `op4-neg-indexed-exit-measure-after-shrink` reached theirs by
+it, and `ent2-pos-indexed-aggregate-goal-datum` and `rel1-pos-requirement-bool-` and `-enum-disequality` by earlier works.
+All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-postcondition` and
+`rel3-neg-no-later-postcondition-after-a-generic-route`, reach REL-6 only by the active refusal of their form and wait.
 
 ### 4.1 Cases of the manifest (30)
 
@@ -158,7 +163,7 @@ requirement reads; its accept side is the new `state5-pos-an-invariant-keeps-a-c
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (97)
+### 4.2 New cases (91)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -167,10 +172,8 @@ requirement reads; its accept side is the new `state5-pos-an-invariant-keeps-a-c
 | `eff5-pos-ordinary-element-contract-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
 | `eff5-pos-ordinary-element-selector-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
 | `ent2-pos-counted-subscript-endpoint` | `new-case` | accept | rejected at [ENT-2]'s counted endpoint (`InvalidCountedEndpoint`), which the front end applies under the draft's rules too; waits for the draft's front end to drop it [STATE-5] |
-| `ent2-pos-indexed-aggregate-goal-datum` | `new-case` | accept | the new checker rejects at [OP-17]: `ref^.len.value +defined 254_u8` is not derived, the field read back through the reference not being the written value; waits for C4 (`NEW-CHECKER-PENDING.md` names the family of such reads) |
 | `ent2-pos-placement-entries-writable-payload-field` | `new-case` | accept | the new checker rejects at [OP-17]: the payload field read through `cell` is a value from before a later write, so `cell^.value +defined 254_u8` is not derived; waits for C4 |
-| `ent2-pos-placement-page-writable-field` | `new-case` | accept | rejected at [OP-2] as the active checker rejects it: `probe` keeps the active verdict because the subscript of its own requirement, owed in its entry state [REL-3, REL-4], is a record the new checker does not answer; waits for C5 |
-| `ent2-pos-placement-segment-writable-field` | `new-case` | accept | rejected at [OP-2] as the active checker rejects it: `probe` keeps the active verdict because the subscript of its own requirement, owed in its entry state [REL-3, REL-4], is a record the new checker does not answer; waits for C5 |
+| `ent2-pos-placement-page-writable-field` | `new-case` | accept | rejected at [OP-2] as the active checker rejects it: `probe` keeps the active verdict because the state forms no value of a read below a page selector, so its requirement over `cells^.pages[0_u64].len` is no fact; waits for that read's value (C4) |
 | `ent2-pos-writable-field-below-subscript-endpoint` | `new-case` | accept | rejected at [ENT-2]'s counted endpoint (`InvalidCountedEndpoint`), which the front end applies under the draft's rules too; waits for the draft's front end to drop it [STATE-5] |
 | `ent5-neg-element-array-replacement-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
 | `ent5-neg-element-consumed-owner-reset` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
@@ -209,8 +212,6 @@ requirement reads; its accept side is the new `state5-pos-an-invariant-keeps-a-c
 | `inv1-pos-generic-arena-invariant-automatic` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-strict-above-i128-minimum` | `new-case` | accept | rejected at [INV-1]'s formation (the affine sides overflow i128) before any checker judges it; waits for the draft's exact sides (C5, [REL-2]) |
-| `msr6-neg-a-const-generic-local-invariant-past-the-end` | `new-case` | reject REL-6 | the invariant's subscript records are unanswered (`NoInstruction`), so the active [OP-4] stands; waits for item 1669, which answers a read's definedness inside an invariant [REL-4] |
-| `op4-neg-indexed-exit-measure-after-shrink` | `new-case` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
 | `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel1-pos-a-struct-equality-postcondition` | `new-case` | accept | the active formation refuses a non-integer postcondition at [FN-9]; waits for the switch (item 480) |
@@ -218,8 +219,6 @@ requirement reads; its accept side is the new `state5-pos-an-invariant-keeps-a-c
 | `rel1-pos-loop-invariant-bool-disequality` | `new-case` | accept | C5 relation language |
 | `rel1-pos-postcondition-bool-disequality` | `new-case` | accept | C5 relation language |
 | `rel1-pos-range-clause-bool-disequality` | `new-case` | accept | C5 relation language (formation in a range clause) with S2 grammar |
-| `rel1-pos-requirement-bool-disequality` | `new-case` | accept | C5 relation language |
-| `rel1-pos-requirement-enum-disequality` | `new-case` | accept | C5 relation language |
 | `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | `new-case` | reject REL-6 | the active grammar takes only atoms as range bounds and refuses `index + 1_u64` at [GRAM-5]; waits for the switch (item 480) |
 | `rel2-pos-a-routed-postcondition-reads-one-element` | `new-case` | accept | the active grammar refuses the affine range bound at [GRAM-5]; waits for the switch (item 480) |
 | `rel2-pos-ensures-sum-of-two-entry-lengths` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |

@@ -698,8 +698,9 @@ fn requirement_reads(
 
 /// [REL-3, REL-4] the bounds of a subscript the function's own requirement
 /// reads, at the entry after its earlier requirements: the offset lies below
-/// the length of what it subscripts, a page's below the pages, and an offset
-/// that is no one value is also at least zero.
+/// the length of what it subscripts, and an offset that is no one value is
+/// also at least zero. A page selector's has no goal: the state forms no
+/// value of a read through one ([`Unsupported::NoValue`]).
 pub(crate) fn requirement_bounds(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -721,13 +722,7 @@ pub(crate) fn requirement_bounds(
     };
     let binder = Binder::Body { at: point, results: None };
     let mut measured = subscript.base.clone();
-    let measure = if measured.steps.last() == Some(&ReadStep::Pages) {
-        measured.steps.pop();
-        CheckedMeasure::Pages
-    } else {
-        CheckedMeasure::Length
-    };
-    measured.steps.push(ReadStep::Measure(measure));
+    measured.steps.push(ReadStep::Measure(CheckedMeasure::Length));
     let Some(length) = binder.resolve(state, &measured)? else {
         return Ok(Err(Unsupported::NoValue(format!("{measured:?}"))));
     };
