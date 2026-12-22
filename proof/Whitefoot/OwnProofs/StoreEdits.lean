@@ -238,9 +238,9 @@ theorem Chain.known {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation
     (old : w.Known tc val act s rt b h) : w.Known tc val act t rt b h := by
   induction ch with
   | refl => exact old
-  | step _ st ih =>
+  | @step _ _ p _ st ih =>
     refine st.known law hd ?_ targets base ih
-    have off : ∀ n ∈ readThrough h.name w.loc.root, _ ≠ Root.binding act n := fun n mem =>
+    have off : ∀ n ∈ readThrough h.name w.loc.root, p.root ≠ .binding act n := fun n mem =>
       st.root (kept n mem) (free n mem)
     right
     cases hr : w.loc.root with
