@@ -18,8 +18,8 @@ fn write_and_read(out: &Holder, shared: &Shared<Box<u8>>) -> seen: u8 writes(out
 fn main() -> status: std::process::ExitStatus pure waits {
   let old = box_new::<u8>(value: 1_u8);
   let holder = Holder(cell: move old);
-  let held = box_new::<u8>(value: 7_u8);
-  let shared = shared_new::<Box<u8>>(value: move held);
+  let boxed = box_new::<u8>(value: 7_u8);
+  let shared = shared_new::<Box<u8>>(value: move boxed);
   let seen = write_and_read(out: &holder, shared: &shared);
   let code = seen +wrap holder.cell.inner;
   return std::process::exit_status(code: code);
