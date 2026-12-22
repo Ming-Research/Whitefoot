@@ -19,6 +19,7 @@ above or below the part, so every lookup there answers as before.
 
 namespace Kernel
 namespace StateProof
+namespace Writes
 
 variable {σ : StateSetting}
 
@@ -1208,5 +1209,6 @@ theorem range_terminal (laws : StateLaws σ) (i : String → Option Int) {ty e :
       · rw [observe_group_range i sel o [] ty a fun lo hi h => hs ⟨lo, hi, h⟩] at hx
         exact hoff _ hx
 
+end Writes
 end StateProof
 end Kernel
