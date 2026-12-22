@@ -3162,6 +3162,10 @@ and that a valuation which keeps the header's versions and summaries
 (`KeepsHeaderValues`) keeps `SummaryFrom` (`summaryFrom_of_values`). The sizes
 below are estimates, not measurements.
 
+Part (c) is proved as `headerSummariesAgree_of : HeaderExtends →
+HeaderSummariesAgree` (item 1744), so its row in `theorems.txt` stays `open`
+until `HeaderExtends` is proved.
+
 | Part | Statement and file | Premises | Route and lemmas | Lines |
 | --- | --- | --- | --- | --- |
 | (a) | `HeaderOverlayObserved`, `StateProof/Header/Observed.lean` | none but `StateLaws` | Induction over the observation's path and the pattern: the overlay agrees with the later content wherever the two contents agree. An index into a type whose slots are its own parts takes the later tag with its parts, any other step keeps the earlier tag and part count. `layout_stable` carries slots, measures, offsets and layout paths. The two contents agree region by region (`observedEach`); within a region the marks of a group or a sequence stand at its own path, so equal lists divide alike. `headerOverlay_self`, `headerOverlay_of_nil_mem`, `overlayAt_self` | 300 to 500 |
