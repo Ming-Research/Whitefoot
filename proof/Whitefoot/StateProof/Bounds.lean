@@ -56,7 +56,8 @@ theorem no_const {s : State σ} (hw : s.WellFormed = true) {y : String} (h : (σ
   · rfl
   · obtain ⟨n, hn, e⟩ := node_of_has hh
     have h1 := (wf_parts hw).2.2.1 n hn
-    rw [e, Option.isNone_iff_eq_none.1 h1] at h
+    rw [e] at h1
+    rw [Option.isNone_iff_eq_none.1 h1] at h
     cases h
 
 theorem constants_read {s : State σ} (hw : s.WellFormed = true)
@@ -154,7 +155,7 @@ theorem Arrived.raw (h : Arrived st J v entry now history bs) {fork : State σ} 
   · cases he
   · rename_i hno
     have hno' : ((hitsOf bs l).isEmpty || (hitsOf bs l).any (fun (_, _, c) => c != 1 && c != -1) ||
-        barred.any (fun x => l.coeffOf x != 0)) = false := by simpa using hno
+        barred.any (fun x => l.coeffOf x != 0)) = false := Bool.eq_false_iff.2 hno
     rw [Bool.or_eq_false_iff, Bool.or_eq_false_iff] at hno'
     have he' : ({ F := Lin.rename (renOf bs l) { l with k := 0 }, state := true, const := -l.k, sources } : Form) =
         f := Option.some.inj he
@@ -367,7 +368,6 @@ theorem Arrived.plains (h : Arrived st J v entry now history bs) {fork : State �
                     have hold : ∀ p ∈ l.terms, ∀ z ∈ p.1.names, OldName st z := by
                       intro p hp z hz
                       have h1 := List.all_eq_true.1 hcond.2 p hp
-                      dsimp only at h1
                       exact old_of_fork (hwf i s hs) h.wf (hnodes i s hs) hst hreads
                         (names_cmp.2 (Or.inr (hln p hp z hz))) (List.all_eq_true.1 h1 z hz)
                     have eL := Option.some.inj hrL
@@ -710,7 +710,7 @@ theorem joinBoundsHold_of (hT : TransfersExtend) : JoinBoundsHold := by
   have A : Arrived st (join σ j fork inputs) v a.entry a.store a.history bs :=
     { wf := hw, wfJ := hJ, sub := hkeep i st hst, facts := hcov.2.2.2.2, carried := hcar, stores := hstores,
       apart := P.apart, joined := P.joined }
-  have hcand : ∀ f ∈ joinForms σ fork (remOf σ inputs) bs barred, Candidate σ fork st
+  have hcand : ∀ f ∈ joinForms σ fork (remOf σ inputs) bs barred, Bounds.Candidate σ fork st
       (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history) bs f :=
     fun f hf => A.candidate hff hfc (fun _ s hs => hin s (hinp hs)) (fun _ s hs => hforkin s (hinp hs))
       (hforkin st hstin) P.x0 hf
