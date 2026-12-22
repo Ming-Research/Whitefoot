@@ -3,11 +3,15 @@
 //! gives its element's value, any other subscript the bounds of every
 //! element, and a contract reads the same version the body does.
 
-use super::refusals::{assert_refused, verdict_of};
+use super::refusals::{assert_refused, module_verdict_of, verdict_of};
 
 const TABLE: &str = "const table: Array<u64, 3> =[9_u64, 5_u64, 2_u64];\n\n";
 
-const ROWS: &str = "struct Row {\n  small: u64;\n}\n\nconst rows: Array<Row, 2> =[Row(small: 1_u64), Row(small: 4_u64)];\n\n";
+const ROW: &str = "struct Row {\n  small: u64;\n}\n\n";
+
+const READONLY_ROW: &str = "public struct Row {\n  public readonly small: u64;\n}\n\n";
+
+const ROWS: &str = "const rows: Array<Row, 2> =[Row(small: 1_u64), Row(small: 4_u64)];\n\n";
 
 fn assert_accepted(cases: &[(&str, String)]) {
     let missed = cases
@@ -83,15 +87,26 @@ fn a_relation_reads_an_elements_field() {
             "{ROWS}fn need(i: u64, x: u64) -> result: unit pure contract {{\n  requires i < 2_u64;\n  requires x <= rows[i].small;\n}} {{\n  return unit;\n}}\n\nfn probe() -> result: unit pure {{\n  need(i: 1_u64, x: {x}_u64);\n  return unit;\n}}\n"
         )
     };
-    assert_accepted(&[("a fact of every element", entry(4)), ("a goal of the one element", call(4))]);
-    assert_refused(&[("a fact of every element", entry(3)), ("a goal of the one element", call(5))]);
+    let mut wrong = Vec::new();
+    for (name, items, valid) in [
+        ("a fact of every element", entry(4), true),
+        ("a goal of the one element", call(4), true),
+        ("less than the greatest element", entry(3), false),
+        ("more than the one element", call(5), false),
+    ] {
+        let (accepted, said) = module_verdict_of(READONLY_ROW, &items);
+        if accepted != valid || !said.contains(&format!("[Decided {{ accepted: {valid} }}]")) {
+            wrong.push(format!("{name}: {said}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
 fn a_subscript_into_a_constant_is_bounded_by_its_length() {
     let read = |bound: u64| {
         format!(
-            "{ROWS}fn probe(i: u64) -> result: u64 pure contract {{\n  requires i < {bound}_u64;\n}} {{\n  return rows[i].small;\n}}\n"
+            "{ROW}{ROWS}fn probe(i: u64) -> result: u64 pure contract {{\n  requires i < {bound}_u64;\n}} {{\n  return rows[i].small;\n}}\n"
         )
     };
     assert_accepted(&[("within", read(2))]);
@@ -166,8 +181,13 @@ fn a_payload_spells_each_constant_as_written() {
     let cases = [
         ("a float", need("x: f64", narrow, "", "", "x: 2.5_f64"), "cvt.defined::<f64, u8>(2.5_f64)"),
         ("a named float", need("x: f64", narrow, half, "", "x: half"), "cvt.defined::<f64, u8>(half)"),
-        ("a negative integer", need("b: i64, x: i64", "b == x", "", "x: i64", "b: -3_i64, x: x"), "-3_i64 == x"),
-        ("a truth value", need("b: Bool, x: Bool", "b == x", "", "x: Bool", "b: True(), x: x"), "x is True"),
+        ("a negative integer", need("b: i64, x: i64", "b == x", "", "x: i64", "b: -3_i64, x: x"), "x == -3_i64"),
+        (
+            "a truth value",
+            need("b: Bool, x: Bool", "b == x", "", "x: Bool", "b: yes, x: x")
+                .replace("  need(b", "  let yes = True();\n  need(b"),
+            "x",
+        ),
         (
             "a named constant's element",
             need("i: u64, x: u64", rows, ROWS, "x: u64", "i: 1_u64, x: x"),
@@ -176,11 +196,25 @@ fn a_payload_spells_each_constant_as_written() {
     ];
     let mut wrong = Vec::new();
     for (name, items, spelled) in cases {
-        let (accepted, said) = verdict_of(&items);
+        let (accepted, said) =
+            if items.contains(ROWS) { module_verdict_of(READONLY_ROW, &items) } else { verdict_of(&items) };
         let mut lines = said.lines().filter(|line| line.starts_with("  instance: "));
         if accepted || lines.next() != Some(&format!("  instance: {spelled}")) || said.contains('\u{2039}') {
             wrong.push(format!("{name}: {said}"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [REL-4, CALL-6] a constant subscript of a callee's requirement is that
+/// position at the call, as it is at the callee's entry.
+#[test]
+fn a_requirement_below_a_constant_subscript_is_judged_at_the_call() {
+    let call = |given: &str| {
+        format!(
+            "fn need(rows: &[Slots<u8, 8>]) -> result: unit pure contract {{\n  requires rows^.len >= 3_u64;\n  requires rows^[2_u64].len >= 1_u64;\n}} {{\n  return unit;\n}}\n\nfn probe(rows: &[Slots<u8, 8>]) -> result: unit pure contract {{\n  requires rows^.len >= 3_u64;\n  requires rows^[{given}].len >= 1_u64;\n}} {{\n  need(rows: rows);\n  return unit;\n}}\n"
+        )
+    };
+    assert_accepted(&[("the same position", call("2_u64"))]);
+    assert_refused(&[("another position", call("1_u64"))]);
 }

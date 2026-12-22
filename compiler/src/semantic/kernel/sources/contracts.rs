@@ -398,8 +398,9 @@ impl Binder<'_> {
             }
             (Root::Apply(application), _) => {
                 let mut operands = Vec::with_capacity(application.operands.len());
-                for operand in &application.operands {
-                    let Some(value) = self.linear(state, operand)? else {
+                for (position, operand) in application.operands.iter().enumerate() {
+                    let ty = super::operations::operand_type(&application.row, position);
+                    let Some(value) = self.linear(state, operand, ty)? else {
                         return Ok(None);
                     };
                     operands.push(value);
@@ -430,7 +431,7 @@ impl Binder<'_> {
         let mut subscripts = Vec::new();
         for step in &read.steps {
             if let ReadStep::Index(offset) = step {
-                let Some(value) = self.linear(state, offset)? else {
+                let Some(value) = self.linear(state, offset, Some(IntegerType::U64))? else {
                     return Ok(None);
                 };
                 subscripts.push(value);
@@ -439,8 +440,13 @@ impl Binder<'_> {
         Ok(Some(subscripts))
     }
 
-    /// The value of an affine sum of reads.
-    pub(crate) fn linear(&self, state: &mut State<'_>, linear: &Linear<Read>) -> Result<Option<ValueId>, StateFailure> {
+    /// The value of an affine sum of reads, where the sum is of type `ty`.
+    fn linear(
+        &self,
+        state: &mut State<'_>,
+        linear: &Linear<Read>,
+        ty: Option<IntegerType>,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
         for (read, coefficient) in &linear.terms {
             let Some(value) = self.resolve(state, read)? else {
@@ -448,10 +454,7 @@ impl Binder<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        if terms.is_empty() {
-            return Ok(None);
-        }
-        state.affine(&terms, &linear.constant)
+        state.sum(&terms, &linear.constant, ty)
     }
 
     /// The relation over the values its reads name under the binder.
@@ -684,7 +687,9 @@ fn requirement_reads(
             }
             let mut measured = prefix;
             measured.steps.push(ReadStep::Measure(CheckedMeasure::Length));
-            let (Some(length), Some(offset)) = (binder.resolve(state, &measured)?, binder.linear(state, offset)?) else {
+            let length = binder.resolve(state, &measured)?;
+            let offset = binder.linear(state, offset, Some(IntegerType::U64))?;
+            let (Some(length), Some(offset)) = (length, offset) else {
                 continue;
             };
             goals.push(Formed {

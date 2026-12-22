@@ -638,11 +638,8 @@ fn named(
     for operand in values {
         let value = match operand {
             Operand::Place(read, _) => state.value_of(point, read)?,
-            Operand::Integer(linear, CheckedType::Integer(ty)) if linear.terms.is_empty() => match linear.constant.small() {
-                Some(constant) => state.constant(*ty, constant)?,
-                None => None,
-            },
-            Operand::Integer(linear, _) => state.linear_value(point, linear)?,
+            Operand::Integer(linear, CheckedType::Integer(ty)) => state.linear_value(point, linear, Some(*ty))?,
+            Operand::Integer(linear, _) => state.linear_value(point, linear, None)?,
         };
         written.push(value.ok_or_else(|| Fault::Unsupported("the state names no value for a named step's value".to_owned()))?);
     }

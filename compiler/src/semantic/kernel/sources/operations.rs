@@ -410,6 +410,19 @@ pub(crate) fn conversion_domain(source: CheckedType, destination: CheckedType, o
     domain_atom("cvt.defined", vec![source, destination], &[operand], true)
 }
 
+/// The integer type of the operand `position` of an application of `row`,
+/// where it has one: a shift's and a rotation's amount is a `u32`, and every
+/// other operand is of the first type the row names [OP-1].
+pub(crate) fn operand_type(row: &SelectedRow, position: usize) -> Option<IntegerType> {
+    if position == 1 && ["ishl", "ishr", "irotl", "irotr"].iter().any(|amount| row.family.starts_with(amount)) {
+        return Some(IntegerType::U32);
+    }
+    match row.types.first() {
+        Some(CheckedType::Integer(ty)) => Some(*ty),
+        _ => None,
+    }
+}
+
 /// The value of the row `row` selects applied to `operands`: an integer row
 /// or a conversion, whose operands and result are values of the state;
 /// `None` for any other row or one the phase has no type for.

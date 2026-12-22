@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use super::RepairPair;
 use super::super::check_under;
-use super::harness::contradictory_successes_under;
+use super::harness::{contradictory_successes_under, declared_functions};
 use crate::{CompilerLimits, RuleSet, SourceInput};
 use crate::semantic::draft_decisions::{Decision, decisions};
 
@@ -417,9 +417,9 @@ fn main() -> status: std::process::ExitStatus pure {
         sentences: &[
             "]: UndischargedRelation\n",
             "\n  place: Requirement\n",
-            "\n  instance: x is False\n",
+            "\n  instance: bnot(x)\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires x is False;` to the function, so that each caller establishes it; or guard `need(b: x)` with `if bnot(x) { ... }`, so that it is reached only where `x is False` holds\n",
+            "\n  mechanical_fix: add `requires bnot(x);` to the function, so that each caller establishes it; or guard `need(b: x)` with `if bnot(x) { ... }`, so that it is reached only where `bnot(x)` holds\n",
         ],
         repaired: &[
             br#"fn need(b: Bool) -> result: unit pure contract {
@@ -429,7 +429,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn probe(x: Bool) -> result: unit pure contract {
-  requires x is False;
+  requires bnot(x);
 } {
   need(b: x);
   return unit;
@@ -458,16 +458,25 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
+    // The other route's `requires x is Red;` is no clause of the active
+    // grammar [GRAM-2], which the pinned programs are written in, so the
+    // pair carries out only the `match`.
     RepairPair {
         name: "draft-source-variant-unproved.wf",
-        rejected: br#"fn need(p: Option<u64>) -> result: unit pure contract {
-  requires p is Some;
+        rejected: br#"enum Color {
+  Red();
+  Green();
+}
+
+fn need(a: Color, b: Color) -> result: unit pure contract {
+  requires a == b;
 } {
   return unit;
 }
 
-fn probe(p: Option<u64>) -> result: unit pure {
-  need(p: p);
+fn probe(x: Color) -> result: unit pure {
+  let red = Color::Red();
+  need(a: x, b: red);
   return unit;
 }
 
@@ -479,40 +488,29 @@ fn main() -> status: std::process::ExitStatus pure {
         sentences: &[
             "]: UndischargedRelation\n",
             "\n  place: Requirement\n",
-            "\n  instance: p is Some\n",
+            "\n  instance: x is Red\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires p is Some;` to the function, so that each caller establishes it; or move `need(p: p)` into the arms of a `match` where `p is Some` holds, so that it is reached only there\n",
+            "\n  mechanical_fix: add `requires x is Red;` to the function, so that each caller establishes it; or move `need(a: x, b: red)` into the arms of a `match` where `x is Red` holds, so that it is reached only there\n",
         ],
         repaired: &[
-            br#"fn need(p: Option<u64>) -> result: unit pure contract {
-  requires p is Some;
+            br#"enum Color {
+  Red();
+  Green();
+}
+
+fn need(a: Color, b: Color) -> result: unit pure contract {
+  requires a == b;
 } {
   return unit;
 }
 
-fn probe(p: Option<u64>) -> result: unit pure contract {
-  requires p is Some;
-} {
-  need(p: p);
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-            br#"fn need(p: Option<u64>) -> result: unit pure contract {
-  requires p is Some;
-} {
-  return unit;
-}
-
-fn probe(p: Option<u64>) -> result: unit pure {
-  match p {
-    Some(value: v) => {
-      need(p: p);
+fn probe(x: Color) -> result: unit pure {
+  let red = Color::Red();
+  match x {
+    Red() => {
+      need(a: x, b: red);
     }
-    None() => {
+    Green() => {
     }
   }
   return unit;
@@ -637,12 +635,16 @@ fn the_new_checker_decides_each_repaired_source() {
         }
         for (index, source) in pair.repaired.iter().enumerate() {
             let (verdict, made) = check(source);
-            let kept = made
+            let declared = declared_functions(source);
+            let judged = made
                 .iter()
-                .filter(|(function, decision)| function != "main" && *decision != Decision::Decided { accepted: true })
+                .filter(|(function, _)| declared.contains(function) && function != "main")
                 .collect::<Vec<_>>();
-            if verdict.is_err() || made.is_empty() || !kept.is_empty() {
-                wrong.push(format!("{}, repair {index}: {verdict:?}; {kept:?}", pair.name));
+            if verdict.is_err()
+                || judged.is_empty()
+                || judged.iter().any(|(_, decision)| *decision != Decision::Decided { accepted: true })
+            {
+                wrong.push(format!("{}, repair {index}: {verdict:?}; {judged:?}", pair.name));
             }
         }
     }

@@ -803,10 +803,9 @@ fn holder(
     Ok(found.unwrap_or_else(|| (None, described(&description(walk, state, tag)))))
 }
 
-/// A variant test as the source writes it: of an enum's value as `x is V`,
-/// and of a `Bool` one as `x is True` where a relation stands and as `x`
-/// where a condition does, since only a place takes `is` [REL-1]; `None`
-/// for a condition that would test another enum's variant.
+/// A variant test as the source writes it: of a `Bool` value as `x` or
+/// `bnot(x)`, and of another enum's as `x is V` [REL-1]; `None` for a
+/// condition that would test another enum's variant.
 fn spell_test(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -828,13 +827,7 @@ fn spell_test(
     let ty = value.and_then(|value| state.type_of(value));
     if ty == Some(CheckedType::Bool) {
         let truth = holds == (number == truth_tag(true));
-        let place = !text.contains(['(', ' ']) || text.starts_with(DESCRIBED_OPEN);
-        return Ok(Some(match (wording, place, truth) {
-            (Wording::Relation, true, true) => format!("{text} is True"),
-            (Wording::Relation, true, false) => format!("{text} is False"),
-            (_, _, true) => text,
-            (_, _, false) => format!("bnot({text})"),
-        }));
+        return Ok(Some(if truth { text } else { format!("bnot({text})") }));
     }
     if wording == Wording::Condition {
         return Ok(None);

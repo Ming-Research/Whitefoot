@@ -324,7 +324,7 @@ fn caller() -> result: u64 pure {
             .expect("read")
             .expect("the payload's first cell");
         let length = state
-            .clause_linear(at, roots, &[zero], &clause.binders[0].1)
+            .clause_linear(at, roots, &[zero], &clause.binders[0].1, Some(IntegerType::U64))
             .expect("upper bound")
             .expect("the payload's length");
         let exists = holds(&[(length, 1)], Written::Greater, &[], 0);
@@ -463,15 +463,21 @@ fn a_range_ends_at_a_derived_const_argument() {
   return unit;
 }
 
-fn hand<const n: u64>(a: &[u64]) -> r: unit pure contract {
+fn hand<const n: u64>(a: &[u64]) -> r: unit writes(a) contract {
+  requires n <= a^.len;
   ensures n <= a^.len;
   ensures forall small(k in 0_u64..n): a^[k] <= 10_u64;
 } {
-  loop {
+  for (
+    i in 0_u64..n,
+    invariant forall small(k in 0_u64..i): a^[k] <= 10_u64
+  ) {
+    set a^[i] = 1_u64;
   }
+  return unit;
 }
 
-fn inner<const m: u64>(a: &[u64]) -> r: unit pure {
+fn inner<const m: u64>(a: &[u64]) -> r: unit writes(a) {
   hand::<m / 2>(a: a);
   need::<m / 2>(a: a);
   return unit;
@@ -511,6 +517,7 @@ fn outcomes(sources: &super::super::Sources) -> Vec<Outcome> {
                 ExitAnswer::Judged { answer, .. } => Some(answer.outcome.clone()),
                 _ => None,
             })),
+            Slot::Other => {}
             other => panic!("an unanswered record: {other:?}"),
         }
     }
@@ -553,27 +560,35 @@ fn a_range_requirements_repair_is_in_its_callers_names() {
             vec![program(own, &format!("  let t = n;\n{filled}{}  need(cells: &rows, m: t);\n", establish("rows")))],
         ),
     ];
-    for (rejected, repairs, repaired) in &cases {
+    let mut wrong = Vec::new();
+    for (case, (rejected, repairs, repaired)) in cases.iter().enumerate() {
         with_sources_of(rejected, "inner", &mut one(), |_, _, sources| {
-            let goal = sources.draft_only.iter()
+            let payload = sources.draft_only.iter()
                 .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
-                .expect("the range requirement is judged");
-            let payload = goal.answer.payload.as_ref().unwrap_or_else(|| panic!("not proved: {goal:?}"));
-            assert_eq!(payload.disposition, Disposition::Unproved);
-            assert_eq!(payload.instance.as_deref(), Some("need"));
-            assert_eq!(&payload.repairs, repairs);
+                .and_then(|goal| goal.answer.payload.as_ref());
+            match payload {
+                Some(payload)
+                    if payload.disposition == Disposition::Unproved
+                        && payload.instance.as_deref() == Some("need")
+                        && payload.repairs == *repairs => {}
+                _ => wrong.push(format!("case {case}: {payload:?}; unformed {:?}", sources.unformed)),
+            }
         });
-        for source in repaired {
+        for (index, source) in repaired.iter().enumerate() {
             with_sources_of(source, "inner", &mut one(), |_, _, sources| {
-                assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
                 let outcomes = outcomes(sources);
-                assert!(outcomes.iter().all(|outcome| *outcome == Outcome::Proved), "{outcomes:?}\n{source}");
+                if !sources.unformed.is_empty() || outcomes.iter().any(|outcome| *outcome != Outcome::Proved) {
+                    wrong.push(format!("case {case}, repair {index}: {outcomes:?}; unformed {:?}", sources.unformed));
+                }
             });
             crate::semantic::tests::with_semantics(format!("{source}{}", super::MAIN).as_bytes(), |outcome| {
-                assert!(matches!(outcome, crate::SemanticOutcome::Complete(_)), "{outcome:?}\n{source}");
+                if !matches!(outcome, crate::SemanticOutcome::Complete(_)) {
+                    wrong.push(format!("case {case}, repair {index}: {outcome:?}"));
+                }
             });
         }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// An enum whose payload's type, or a field's of it, carries an invariant,

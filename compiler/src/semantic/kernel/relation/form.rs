@@ -78,8 +78,6 @@ pub(crate) enum Unanswered {
     /// A rule the draft defines before REL-5 rejects the form at this node
     /// [DIAG-4].
     Preceded(&'static str),
-    /// A compiler limit, never a source verdict.
-    Unsupported(Limit),
     /// The environment's own state broke an invariant: a compiler failure,
     /// never a source verdict.
     Malformed,
@@ -287,7 +285,6 @@ impl Failure {
             kind: match answer {
                 Unanswered::Refused(reason) => FailureKind::Refused(reason),
                 Unanswered::Preceded(rule) => FailureKind::Preceded(rule),
-                Unanswered::Unsupported(limit) => FailureKind::Unsupported(limit),
                 Unanswered::Malformed => FailureKind::Malformed,
             },
         }
