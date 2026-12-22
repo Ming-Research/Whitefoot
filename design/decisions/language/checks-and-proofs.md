@@ -14,6 +14,7 @@ A partial operation is admitted only where the specification's fixed proof syste
 ### decision redundant-certificate-rejected
 A nonempty written certificate is rejected when automatic derivation already proves its target [PRF-1].
 - replaced: tolerating an unused written certificate as advice, not an error, was on main; the owner changed it, because where automatic proof ends and written proof begins must follow from the language rules, so the writer's choice is tied to the language version, not to compiler behavior.
+- rejected: an agent proposed accepting unneeded steps where a loop has no reads or writes to compare; the overseer rejected it for the owner, because the rule would gain an exception, and the unneeded steps of most of the cases in question had nothing to do with it.
 
 ### decision generic-certificate-judged-once
 In the draft `spec/next/`, whether a certificate is redundant and whether it repeats a step are judged once, of the function as written, and not at a concrete instance.
