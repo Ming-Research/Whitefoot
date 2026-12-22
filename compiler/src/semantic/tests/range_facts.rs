@@ -3386,6 +3386,10 @@ enum Held {{
   Empty();
 }}
 
+struct Shelf {{
+  kept: Held;
+}}
+
 fn bump(marks: &[u64], n: u8, x: u8) -> result: u8 pure contract {{
   requires forall small(k in 0_u64..marks^.len): marks^[k] < 8_u64;
 }} {{
@@ -3451,15 +3455,15 @@ fn a_field_replaced_many_times_keeps_its_unwritten_value() {
 /// [RANGE-2, REF-1] The walk also names replaced storage from a copy of the
 /// value around it, from a match binder's payload, and from a reference to
 /// one of two storages; each still reaches the storage the read names.
-/// A payload bound by value is resolved three times over, so it takes more
-/// replacements than the others to tell one bounded resolution from another.
+/// The payload is matched anew every three replacements: replaced through one
+/// binder alone, it did not show the fault of a bounded resolution.
 #[test]
 fn storage_replaced_many_times_is_reached_by_copy_match_and_joined_reference() {
     let copied = format!(
         "  let middle = Outer(inner: first);\n  let t = Top(outer: middle);\n{}",
         "  set t.outer = t.outer;\n  set t.outer.inner = t.outer.inner;\n".repeat(70)
     );
-    let find = "  match h {
+    let find = "  match s.kept {
     Full(inner: found) => {
       set q = found;
     }
@@ -3479,8 +3483,8 @@ fn storage_replaced_many_times_is_reached_by_copy_match_and_joined_reference() {
         )
     };
     let matched = format!(
-        "  let h = Held::Full(inner: first);\n  let r = &h;\n{}  let q = Inner(count: n);\n{find}",
-        through_binder(&"      set p^ = Inner(count: n);\n".repeat(210))
+        "  let full = Held::Full(inner: first);\n  let s = Shelf(kept: full);\n  let r = &s.kept;\n{}  let q = Inner(count: n);\n{find}",
+        through_binder(&"      set p^ = Inner(count: n);\n".repeat(3)).repeat(70)
     );
     let matched_write = through_binder("      set p^.count = x;\n") + find;
     let joined = format!(
