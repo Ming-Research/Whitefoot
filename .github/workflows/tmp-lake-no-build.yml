@@ -1,0 +1,40 @@
+name: tmp-lake-no-build
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe lake --no-build after a failed build
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/toy/Lib"
+          cp proof/lean-toolchain "$RUNNER_TEMP/toy/"
+          cd "$RUNNER_TEMP/toy"
+          cat > lakefile.lean <<'L'
+          import Lake
+          open Lake DSL
+          package toy
+          @[default_target] lean_lib Lib where
+            roots := #[`Lib]
+            precompileModules := true
+          @[default_target] lean_exe alone where root := `Alone
+          @[default_target] lean_exe onok where root := `OnOk
+          @[default_target] lean_exe onbad where root := `OnBad
+          L
+          printf 'import Lib.Ok\nimport Lib.Bad\n' > Lib.lean
+          printf 'def ok : Nat := 1\n' > Lib/Ok.lean
+          printf '#eval (do IO.println "ELABORATING Lib.Bad"; IO.sleep 10000 : IO Unit)\ntheorem bad : (1 : Nat) = 2 := rfl\n' > Lib/Bad.lean
+          printf 'def main : IO Unit := IO.println "alone ran"\n' > Alone.lean
+          printf 'import Lib.Ok\ndef main : IO Unit := IO.println s!"onok ran {ok}"\n' > OnOk.lean
+          printf 'import Lib\ndef main : IO Unit := IO.println "onbad ran"\n' > OnBad.lean
+          run() { echo "=== $*"; local s=$SECONDS st=0; "$@" 2>&1 || st=$?; echo "=== exit $st after $(( SECONDS - s )) s"; }
+          run lake build
+          for e in alone onok onbad; do run lake exe "$e"; run lake --no-build exe "$e"; done
