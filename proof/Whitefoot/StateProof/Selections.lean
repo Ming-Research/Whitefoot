@@ -1880,7 +1880,7 @@ theorem LegSource.projected {t s : State σ} {v : SValuation} {entry S : Store} 
       subst hpe
       have hsel : selectedPlace σ S (contentIndex (evalAll σ v s)) hs.baseTy (.ref hs.p) tg.path = some b := by
         rcases harr with ⟨hp0, hb⟩ | ⟨_, hb⟩
-        · rw [hp0, hb]; rfl
+        · rw [hp0]; exact congrArg some hb.symm
         · exact hb
       obtain ⟨V, r, ty', hV, hb, _, hat⟩ := hs.at_place hw h0 hread hproj hsel hu
       rw [hV]
@@ -2073,7 +2073,7 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
     | none => rfl
     | some c => exact absurd (hprojt.trans hb) (hbase c)
   have hbt : t.projectionOf tg.root = none := hprojt.trans hbase'
-  simp only [hbt]
+  try simp only [hbt]
   rw [hbase'] at hpar
   have hpe : parent = .ref hs.p := (Option.some.inj hpar).symm
   subst hpe
@@ -2270,7 +2270,7 @@ theorem leg_holds (hl : StateLaws σ) {t t1 s : State σ} (hw : s.WellFormed = t
       (t1.mapLeg m1 x ref tg target atEntry activation ver name).2.2 := by
   subst hm
   rcases hok with h0 | ⟨S, hin, hsrc⟩
-  · rw [mapLeg_unused h0]
+  · rw [mapLeg_unused (m := { m with inputs := new }) h0]
     exact ⟨fun _ h => Or.inl h, fun _ h => nomatch h⟩
   · obtain ⟨h1, ⟨h2⟩⟩ := hsrc t1 new h01 ((mapLeg_grow hk).1.trans hg)
     obtain ⟨h3, h4⟩ := mapLeg_value hl hw h1 hg hown hin h2
@@ -2528,11 +2528,9 @@ theorem mapSelections_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFor
       · exact f1 fact hf
       · exact Or.inr hf
     · exact Or.inr hf
-  · dsimp only
-    rw [self, ite_eq_left rfl]
+  · rw [self, ite_eq_left rfl]
     exact vc u1 s3
-  · dsimp only
-    rw [self, ite_eq_left rfl]
+  · rw [self, ite_eq_left rfl]
     exact vi u2 (gn.trans hg)
   · have plainCase : tg.capture = .plain → (if (x == x) = true then (i.1.guardRead gs l3.2).2
         else l2.2.1.length x) = none := by
@@ -2574,6 +2572,521 @@ theorem mapSelections_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFor
       obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1
         (guardRead_some (ts := gs) ((gc.trans gi).has hhas))
       exact ⟨y, hy, guardRead_value hw hg ha hval y hy⟩
+
+/-! ### A selection of several paths
+
+`State.mapAlternatives` gives each leg an input of its own, guarded by the
+paths, so its value holds the content the reference selects wherever one path
+is the active one. -/
+
+/-- One leg of `State.mapAlternatives`. -/
+def alternativeStep (t : State σ) (ts : List RefTarget) (x ref : String) (ty : σ.Ty)
+    (entryVers : String → Option String) (acc : State σ × ReadMap) (atEntry : Bool) : State σ × ReadMap :=
+  let (s, m) := acc
+  let version := if atEntry then entryVers else t.rootVer
+  if (m.requested x atEntry).any List.isEmpty ||
+      !ts.all (fun u => (version u.root).any t.isVer) then acc
+  else
+    let name := s.unused ("observation " ++ ref)
+    let m := { m with inputs := ⟨name, x, atEntry⟩ :: m.inputs }
+    let m := if atEntry then
+        { m with entryDeref := fun y => if y == x then some name else m.entryDeref y }
+      else { m with deref := fun y => if y == x then some name else m.deref y }
+    (s.addNode name (.val (.guarded ts none)) ty, m)
+
+theorem mapAlternatives_eq {t : State σ} {m : ReadMap} {x ref : String} {entryVers : String → Option String}
+    {target : σ.Ty} (ha : t.hasAlternatives ref = true)
+    (ht : (t.tyOf (t.canon ref)).bind σ.referent = some target) :
+    t.mapAlternatives m x ref entryVers =
+      let ts := t.targetsOf t.nodes.length ref
+      let isRange := ts.all (·.capture != .plain)
+      let ty := if isRange then σ.projectionTy target else target
+      let a := alternativeStep t ts x ref ty entryVers (alternativeStep t ts x ref ty entryVers (t, m) false) true
+      if !isRange || ((a.2.deref x).isNone && (a.2.entryDeref x).isNone) then a
+      else
+        let z := a.1.unused ("length " ++ ref)
+        let s := a.1.addNode z (.val (.extent (a.1.canon ref))) (σ.int 64 false)
+        let g := s.guardRead ts (some z)
+        (g.1, { a.2 with length := fun y => if y == x then g.2 else a.2.length y }) := by
+  unfold State.mapAlternatives
+  rw [ht, ha]
+  rfl
+
+theorem alternativeStep_grow (t : State σ) (ts : List RefTarget) (x ref : String) (ty : σ.Ty)
+    (entryVers : String → Option String) (acc : State σ × ReadMap) (atEntry : Bool) :
+    Grow acc.1 (alternativeStep t ts x ref ty entryVers acc atEntry).1 ∧
+      MapGrow acc.2 (alternativeStep t ts x ref ty entryVers acc atEntry).2 x ∧
+      (alternativeStep t ts x ref ty entryVers acc atEntry).1.facts = acc.1.facts ∧
+      (alternativeStep t ts x ref ty entryVers acc atEntry).2.length = acc.2.length ∧
+      (atEntry = true → (alternativeStep t ts x ref ty entryVers acc atEntry).2.deref = acc.2.deref) ∧
+      (atEntry = false → (alternativeStep t ts x ref ty entryVers acc atEntry).2.entryDeref = acc.2.entryDeref) := by
+  obtain ⟨s, m⟩ := acc
+  have hne : ∀ {y : String}, y ≠ x → (y == x) = false := fun h => beq_eq_false_iff_ne.2 h
+  unfold alternativeStep
+  dsimp only
+  split
+  · exact ⟨Grow.refl _, MapGrow.refl _ _, rfl, rfl, fun _ => rfl, fun _ => rfl⟩
+  · refine ⟨grow_addNode (nameFree_prefix s "observation " ref (by decide)) _ _, ?_, addNode_facts _ _ _ _, ?_⟩
+    · cases atEntry with
+      | true => exact ⟨rfl, rfl, rfl, ⟨[_], rfl⟩, fun _ _ => rfl,
+          fun y h => (congrArg (fun b => if b = true then _ else m.entryDeref y) (hne h)).trans rfl, fun _ _ => rfl⟩
+      | false => exact ⟨rfl, rfl, rfl, ⟨[_], rfl⟩,
+          fun y h => (congrArg (fun b => if b = true then _ else m.deref y) (hne h)).trans rfl, fun _ _ => rfl,
+          fun _ _ => rfl⟩
+    · cases atEntry with
+      | true => exact ⟨rfl, fun _ => rfl, fun h => nomatch h⟩
+      | false => exact ⟨rfl, fun h => nomatch h, fun _ => rfl⟩
+
+theorem alternativeStep_value {t s : State σ} (hw : s.WellFormed = true) {v : SValuation}
+    {f : RelFrame σ.toRelSetting} {ts : List RefTarget} {x ref : String} {ty : σ.Ty}
+    {entryVers : String → Option String} {acc : State σ × ReadMap} {atEntry : Bool} {W : Owned}
+    (hg : Grow (alternativeStep t ts x ref ty entryVers acc atEntry).1 s)
+    (hown : ∀ i ∈ (alternativeStep t ts x ref ty entryVers acc atEntry).2.inputs, v.own i.name = i.content σ f)
+    (hin : acc.2.requested x atEntry = some [] ∨
+      (∀ n, (⟨n, x, atEntry⟩ : ReadInput).content σ f = some (.owned W)) ∧ inTypeRange σ (.owned W) ty = true)
+    (ha : activeChoice v (evalAll σ v s) ts = true)
+    (hnone : (if atEntry then acc.2.entryDeref x else acc.2.deref x) = none) :
+    ∀ y, (if atEntry then (alternativeStep t ts x ref ty entryVers acc atEntry).2.entryDeref x
+      else (alternativeStep t ts x ref ty entryVers acc atEntry).2.deref x) = some y → Holds1 s v y W ty := by
+  obtain ⟨s0, m⟩ := acc
+  intro y hy
+  unfold alternativeStep at hg hown hy
+  dsimp only at hg hown hy hin hnone
+  split at hg
+  · next hc =>
+    rw [ite_eq_left hc, hnone] at hy
+    cases hy
+  · next hc =>
+    rw [ite_eq_right hc] at hown hy
+    rcases hin with h0 | ⟨hin, hr⟩
+    · rw [h0] at hc
+      exact absurd rfl hc
+    · have hmem := addNode_mem (unused_apart s0 _ []).2.1 hg
+      have hself : (x == x) = true := beq_self_eq_true x
+      have hyy : y = s0.unused ("observation " ++ ref) := by
+        cases atEntry with
+        | true =>
+          simp only [ite_eq_left rfl, hself] at hy
+          exact (Option.some.inj hy).symm
+        | false =>
+          simp only [ite_eq_right Bool.false_ne_true, hself, ite_eq_left rfl] at hy
+          exact (Option.some.inj hy).symm
+      subst hyy
+      refine holds1_of_node hw hmem rfl ?_ hr
+      show (if activeChoice v (evalAll σ v s) ts = true then v.own (s0.unused ("observation " ++ ref)) else none) = _
+      rw [ite_eq_left ha]
+      have hi : (⟨s0.unused ("observation " ++ ref), x, atEntry⟩ : ReadInput) ∈
+          (if atEntry then
+            { m with
+              inputs := ⟨s0.unused ("observation " ++ ref), x, atEntry⟩ :: m.inputs
+              entryDeref := fun y => if y == x then some (s0.unused ("observation " ++ ref)) else m.entryDeref y }
+          else
+            { m with
+              inputs := ⟨s0.unused ("observation " ++ ref), x, atEntry⟩ :: m.inputs
+              deref := fun y => if y == x then some (s0.unused ("observation " ++ ref)) else m.deref y } :
+            ReadMap).inputs := by
+        cases atEntry <;> exact List.mem_cons_self
+      exact (hown _ hi).trans (hin _)
+
+theorem mapAlternatives_grow (t : State σ) (m : ReadMap) (x ref : String) (entryVers : String → Option String) :
+    Grow t (t.mapAlternatives m x ref entryVers).1 ∧ MapGrow m (t.mapAlternatives m x ref entryVers).2 x := by
+  cases ha : t.hasAlternatives ref with
+  | false =>
+    unfold State.mapAlternatives
+    rw [ha]
+    exact ⟨Grow.refl t, MapGrow.refl m x⟩
+  | true =>
+  cases ht : (t.tyOf (t.canon ref)).bind σ.referent with
+  | none =>
+    unfold State.mapAlternatives
+    rw [ha, ht]
+    exact ⟨Grow.refl t, MapGrow.refl m x⟩
+  | some target =>
+  rw [mapAlternatives_eq ha ht]
+  dsimp only
+  generalize (if (t.targetsOf t.nodes.length ref).all (·.capture != .plain) = true then σ.projectionTy target
+    else target) = ty
+  generalize t.targetsOf t.nodes.length ref = ts
+  obtain ⟨g1, m1, _⟩ := alternativeStep_grow t ts x ref ty entryVers (t, m) false
+  generalize alternativeStep t ts x ref ty entryVers (t, m) false = a1 at g1 m1 ⊢
+  obtain ⟨g2, m2, _⟩ := alternativeStep_grow t ts x ref ty entryVers a1 true
+  generalize alternativeStep t ts x ref ty entryVers a1 true = a at g2 m2 ⊢
+  have m3 : MapGrow m a.2 x := by
+    obtain ⟨n1, e1⟩ := m1.inputs
+    obtain ⟨n2, e2⟩ := m2.inputs
+    exact ⟨m2.name.trans m1.name, m2.requests.trans m1.requests, m2.shadowed.trans m1.shadowed,
+      ⟨n2 ++ n1, by rw [e2, e1, List.append_assoc]⟩, fun y h => (m2.deref y h).trans (m1.deref y h),
+      fun y h => (m2.entryDeref y h).trans (m1.entryDeref y h), fun y h => (m2.length y h).trans (m1.length y h)⟩
+  split
+  · exact ⟨g1.trans g2, m3⟩
+  · refine ⟨(g1.trans g2).trans ((grow_addNode (nameFree_prefix a.1 "length " ref (by decide)) _ _).trans
+      (guardRead_grow _ _ _)), m3.name, m3.requests, m3.shadowed, m3.inputs, m3.deref, m3.entryDeref, fun y h => ?_⟩
+    have hne : (y == x) = false := beq_eq_false_iff_ne.2 h
+    dsimp only
+    rw [hne]
+    exact m3.length y h
+
+/-- **A selection of several paths**: as `mapSelections_value`, for the map
+`State.mapAlternatives` gives where one of the reference's paths is active. -/
+theorem mapAlternatives_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = true) {v : SValuation}
+    {f : RelFrame σ.toRelSetting} {m : ReadMap} {x ref : String} {entryVers : String → Option String}
+    {target : σ.Ty} {h : Held} {W : Bool → Owned} {P : Owned → Prop}
+    (ht : (t.tyOf (t.canon ref)).bind σ.referent = some target)
+    (hg : Grow (t.mapAlternatives m x ref entryVers).1 s)
+    (hown : ∀ i ∈ (t.mapAlternatives m x ref entryVers).2.inputs, v.own i.name = i.content σ f)
+    (hin : ∀ b, m.requested x b = some [] ∨
+      (∀ n, (⟨n, x, b⟩ : ReadInput).content σ f = some (.owned (W b))) ∧
+        ((∀ b' es, h ≠ .range b' es) → inTypeRange σ (.owned (W b)) target = true))
+    (ha : t.hasAlternatives ref = true → activeChoice v (evalAll σ v s) (t.targetsOf t.nodes.length ref) = true)
+    (hcap : contentIn (evalAll σ v s) (t.canon ref) = some h)
+    (href : t.has ref = true ∨ (t.aliases.lookup ref).isSome = true)
+    (hkind : t.hasAlternatives ref = true →
+      ((t.targetsOf t.nodes.length ref).all (·.capture != .plain) = true ↔ ∃ b es, h = .range b es))
+    (hel : ∀ b es, h = .range b es → (σ.element target).isSome = true ∧
+      inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true)
+    (hnone : m.deref x = none ∧ m.entryDeref x = none ∧ m.length x = none) :
+    (∀ fact ∈ (t.mapAlternatives m x ref entryVers).1.facts, fact ∈ t.facts ∨ TypeFactOf s v fact) ∧
+    ∃ range : Bool, (range = true ↔ ∃ b es, h = .range b es) ∧
+    LegHolds s v m x target range false (W false) P ((t.mapAlternatives m x ref entryVers).2.deref x) ∧
+    LegHolds s v m x target range true (W true) P ((t.mapAlternatives m x ref entryVers).2.entryDeref x) ∧
+    LengthHolds s v (t.mapAlternatives m x ref entryVers).2 x h := by
+  cases hal : t.hasAlternatives ref with
+  | false =>
+    have he : t.mapAlternatives m x ref entryVers = (t, m) := by
+      unfold State.mapAlternatives
+      rw [hal]
+      rfl
+    rw [he]
+    refine ⟨fun _ h => Or.inl h, match h with | .range _ _ => true | _ => false, ?_, ?_, ?_, ?_⟩
+    · cases h <;> simp
+    · intro y hy; rw [hnone.1] at hy; cases hy
+    · intro y hy; rw [hnone.2.1] at hy; cases hy
+    · cases h with
+      | range _ _ =>
+        intro hs
+        rw [hnone.1, hnone.2.1] at hs
+        rcases hs with h | h <;> cases h
+      | _ => exact hnone.2.2
+  | true =>
+  have ha := ha hal
+  have hkind := hkind hal
+  rw [mapAlternatives_eq hal ht] at hg hown ⊢
+  dsimp only at hg hown ⊢
+  generalize hts : t.targetsOf t.nodes.length ref = ts at ha hkind hg hown ⊢
+  generalize ts.all (·.capture != .plain) = range at hkind hg hown ⊢
+  have hrt : ∀ b, m.requested x b = some [] ∨ (∀ n, (⟨n, x, b⟩ : ReadInput).content σ f = some (.owned (W b))) ∧
+      inTypeRange σ (.owned (W b)) (if range = true then σ.projectionTy target else target) = true := by
+    intro b
+    rcases hin b with h0 | ⟨h1, h2⟩
+    · exact Or.inl h0
+    · refine Or.inr ⟨h1, ?_⟩
+      split
+      · next hr =>
+        obtain ⟨b', es, he⟩ := hkind.1 hr
+        exact inRange_projection hl (hel b' es he).1 _
+      · next hr => exact h2 fun b' es he => hr (hkind.2 ⟨b', es, he⟩)
+  obtain ⟨g1, m1, f1, l1, _, e1⟩ := alternativeStep_grow t ts x ref
+    (if range = true then σ.projectionTy target else target) entryVers (t, m) false
+  have v1 := fun hg' hown' => alternativeStep_value (t := t) (acc := (t, m)) (atEntry := false) (entryVers := entryVers)
+    (ref := ref) (f := f) hw hg' hown' (hrt false) ha hnone.1
+  generalize alternativeStep t ts x ref (if range = true then σ.projectionTy target else target) entryVers (t, m)
+    false = a1 at g1 m1 f1 l1 e1 v1 hg hown ⊢
+  obtain ⟨g2, m2, f2, l2, d2, _⟩ := alternativeStep_grow t ts x ref
+    (if range = true then σ.projectionTy target else target) entryVers a1 true
+  have v2 := fun hg' hown' => alternativeStep_value (t := t) (acc := a1) (atEntry := true) (entryVers := entryVers)
+    (ref := ref) (f := f) (W := W true) hw hg' hown' (by
+      have hq : a1.2.requested x true = m.requested x true := by
+        unfold ReadMap.requested
+        rw [m1.requests]
+      rw [hq]
+      exact hrt true) ha (by
+      show a1.2.entryDeref x = none
+      rw [e1 rfl]
+      exact hnone.2.1)
+  generalize alternativeStep t ts x ref (if range = true then σ.projectionTy target else target) entryVers a1
+    true = a at g2 m2 f2 l2 d2 v2 hg hown ⊢
+  obtain ⟨n2, i2⟩ := m2.inputs
+  have legs : Grow a.1 s → (∀ i ∈ a.2.inputs, v.own i.name = i.content σ f) →
+      LegHolds s v m x target range false (W false) P (a.2.deref x) ∧
+      LegHolds s v m x target range true (W true) P (a.2.entryDeref x) := by
+    intro hg' hown'
+    constructor
+    · intro y hy
+      rw [d2 rfl] at hy
+      exact Or.inr ⟨_, Or.inl rfl, v1 (g2.trans hg')
+        (fun i hi => hown' i (by rw [i2]; exact List.mem_append_right _ hi)) y hy⟩
+    · intro y hy
+      exact Or.inr ⟨_, Or.inl rfl, v2 hg' hown' y hy⟩
+  have hfacts : a.1.facts = t.facts := f2.trans f1
+  have hlen0 : a.2.length x = none := by rw [l2, l1]; exact hnone.2.2
+  split at hg
+  · next hc =>
+    rw [ite_eq_left hc] at hown ⊢
+    obtain ⟨u1, u2⟩ := legs hg hown
+    refine ⟨fun fact hf => Or.inl (by rwa [hfacts] at hf), range, hkind, u1, u2, ?_⟩
+    cases h with
+    | range b es =>
+      intro hs
+      rw [hkind.2 ⟨b, es, rfl⟩] at hc
+      simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at hc
+      rcases hs with h | h
+      · rw [← Option.not_isNone, hc.1] at h; cases h
+      · rw [← Option.not_isNone, hc.2] at h; cases h
+    | _ => exact hlen0
+  · next hc =>
+    rw [ite_eq_right hc] at hown ⊢
+    have g3 := guardRead_grow (a.1.addNode (a.1.unused ("length " ++ ref)) (.val (.extent (a.1.canon ref)))
+      (σ.int 64 false)) ts (some (a.1.unused ("length " ++ ref)))
+    have g4 := grow_addNode (nameFree_prefix a.1 "length " ref (by decide)) (.val (.extent (a.1.canon ref)))
+      (σ.int 64 false)
+    obtain ⟨u1, u2⟩ := legs (g4.trans (g3.trans hg)) hown
+    refine ⟨fun fact hf => Or.inl ?_, range, hkind, u1, u2, ?_⟩
+    · rw [guardRead_facts, addNode_facts, hfacts] at hf
+      exact hf
+    · have hrange : range = true := by
+        cases range
+        · exact absurd rfl hc
+        · rfl
+      obtain ⟨b, es, rfl⟩ := hkind.1 hrange
+      intro _
+      have hh := (unused_apart a.1 ("length " ++ ref) []).2.1
+      have hmem := addNode_mem hh (g3.trans hg)
+      have hcan : a.1.canon ref = t.canon ref := (g1.trans g2).canon href
+      have hval : Holds1 s v (a.1.unused ("length " ++ ref)) (.int 64 false (Int.ofNat es.length))
+          (σ.int 64 false) := by
+        refine holds1_of_node hw hmem rfl ?_ (hel b es rfl).2
+        simp [nodeContent, hcan, hcap, derefStep]
+      have hhas : (a.1.addNode (a.1.unused ("length " ++ ref)) (.val (.extent (a.1.canon ref)))
+          (σ.int 64 false)).has (a.1.unused ("length " ++ ref)) = true := by
+        apply has_of_mem (n := ⟨_, .val (.extent (a.1.canon ref)), σ.int 64 false⟩)
+        rw [addNode_nodes _ _ _ _ hh]
+        exact List.mem_cons_self
+      obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1 (guardRead_some (ts := ts) hhas)
+      refine ⟨y, ?_, guardRead_value hw hg (Or.inr ha) hval y hy⟩
+      dsimp only
+      rw [beq_self_eq_true x, ite_eq_left rfl]
+      exact hy
+
+/-! ### A reference's paths in a state that grew -/
+
+/-- A path of a reference is one a node of the state stores: its subscripts
+and its choice are among the node's reads. -/
+theorem targets_node {t : State σ} {holds : Cond → Bool} : ∀ (n : Nat) (x : String) (tg : RefTarget),
+    tg ∈ t.targetsVia holds n x → ∃ k ∈ t.nodes, ∀ y ∈ tg.path.subscripts ++ choiceReads tg.choice, y ∈ k.reads
+  | 0, _, _, h => by simp [State.targetsVia] at h
+  | n + 1, x, tg, h => by
+    unfold State.targetsVia at h
+    split at h
+    · cases h
+    · next node hnode =>
+      have hm := List.mem_of_find?_eq_some hnode
+      have step : ∀ (c : Cond) (y : String), tg ∈ (if (!holds c) = true then [] else
+          if c.isEmpty = true then t.targetsVia holds n y
+          else (t.targetsVia holds n y).map fun u => { u with cond := c ++ u.cond }) →
+          ∃ k ∈ t.nodes, ∀ y ∈ tg.path.subscripts ++ choiceReads tg.choice, y ∈ k.reads := by
+        intro c y hy
+        split at hy
+        · cases hy
+        · split at hy
+          · exact targets_node n y tg hy
+          · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hy
+            exact targets_node n y u hu
+      have stored : ∀ ts : List RefTarget, tg ∈ ts →
+          ∀ y ∈ tg.path.subscripts ++ choiceReads tg.choice,
+            y ∈ ts.flatMap fun u => u.ver :: (u.path.subscripts ++ u.operands) := by
+        intro ts ht y hy
+        refine List.mem_flatMap.2 ⟨tg, ht, List.mem_cons_of_mem _ ?_⟩
+        rcases List.mem_append.1 hy with hy | hy
+        · exact List.mem_append_left _ hy
+        · exact List.mem_append_right _ (List.mem_append_right _ hy)
+      obtain ⟨nm, kind, ty⟩ := node
+      unfold targetInputs at h
+      dsimp only at h
+      split at h
+      · next ts => exact ⟨_, hm, stored ts h⟩
+      · next ts => exact ⟨_, hm, stored ts h⟩
+      · exact step _ _ h
+      · exact step _ _ h
+      · exact step _ _ h
+      · obtain ⟨⟨y, i⟩, _, hy⟩ := List.mem_flatMap.1 h
+        exact step _ _ hy
+      · cases h
+
+/-- The paths of a node depend on it and older nodes alone, so a later state
+gives it the paths the first state gives, whatever fuel each search has above
+the node's place. -/
+theorem targets_same {t s : State σ} {holds : Cond → Bool}
+    (hnode : ∀ y, t.has y = true → s.node? y = t.node? y)
+    (hcanon : ∀ y, t.has y = true → t.canon y = y ∧ s.canon y = y)
+    (hdis : noRepeat (t.nodes.map (·.name)) = true) (hold : readsOlder t.nodes = true) :
+    ∀ (d : Nat) (pre : List (SNode σ)) (node : SNode σ) (older : List (SNode σ)),
+      t.nodes = pre ++ node :: older → older.length ≤ d → ∀ n n', older.length < n → older.length < n' →
+        t.targetsVia holds n node.name = s.targetsVia holds n' node.name
+  | d, pre, node, older, hns, hd, n, n', hn, hn' => by
+    have hm : node ∈ t.nodes := by rw [hns]; exact List.mem_append_right _ List.mem_cons_self
+    obtain ⟨n, rfl⟩ : ∃ k, n = k + 1 := ⟨n - 1, by omega⟩
+    obtain ⟨n', rfl⟩ : ∃ k, n' = k + 1 := ⟨n' - 1, by omega⟩
+    have hh := has_of_mem hm
+    obtain ⟨c1, c2⟩ := hcanon node.name hh
+    have hsuf : ∀ (a b : List (SNode σ)), readsOlder (a ++ b) = true → readsOlder b = true := by
+      intro a
+      induction a with
+      | nil => exact fun _ h => h
+      | cons x a ih => exact fun b h => ih b (readsOlder_cons h).2
+    have hreads : ∀ y ∈ node.reads, ∃ m ∈ older, m.name = y := by
+      rw [hns] at hold
+      exact (readsOlder_cons (hsuf pre _ hold)).1
+    have rec : ∀ y ∈ node.reads, t.targetsVia holds n y = s.targetsVia holds n' y := by
+      intro y hy
+      obtain ⟨m, hmo, rfl⟩ := hreads y hy
+      obtain ⟨p2, o2, ho⟩ := List.append_of_mem hmo
+      have hlen : o2.length < older.length := by rw [ho]; simp; omega
+      cases d with
+      | zero => omega
+      | succ d =>
+        exact targets_same hnode hcanon hdis hold d (pre ++ node :: p2) m o2
+          (by rw [hns, ho, List.append_assoc]; rfl) (by omega) n n' (by omega) (by omega)
+    unfold State.targetsVia
+    rw [c1, c2, hnode _ hh, node?_of_mem hdis hm]
+    dsimp only
+    have follow : ∀ (c : Cond) (y : String), y ∈ node.reads →
+        (if (!holds c) = true then [] else if c.isEmpty = true then t.targetsVia holds n y
+          else (t.targetsVia holds n y).map fun u => { u with cond := c ++ u.cond }) =
+        (if (!holds c) = true then [] else if c.isEmpty = true then s.targetsVia holds n' y
+          else (s.targetsVia holds n' y).map fun u => { u with cond := c ++ u.cond }) := by
+      intro c y hy
+      rw [rec y hy]
+    obtain ⟨nm, kind, ty⟩ := node
+    unfold targetInputs
+    dsimp only
+    split
+    · rfl
+    · rfl
+    · exact follow _ _ List.mem_cons_self
+    · exact follow _ _ List.mem_cons_self
+    · exact follow _ _ (by simp [SNode.reads])
+    · apply List.flatMap_congr
+      rintro ⟨y, i⟩ hy
+      exact follow _ _ (fst_mem_of_zipIdx _ _ hy)
+    · rfl
+
+/-- A reference of a state has the same paths in a state that grew from it. -/
+theorem targets_grow {t s : State σ} (hw : t.WellFormed = true)
+    (hnode : ∀ y, t.has y = true → s.node? y = t.node? y) (hself : ∀ y, t.has y = true → s.canon y = y)
+    (hlen : t.nodes.length ≤ s.nodes.length) {x : String} (hx : t.has (t.canon x) = true)
+    (hc : s.canon x = t.canon x) :
+    s.targetsOf s.nodes.length x = t.targetsOf t.nodes.length x := by
+  obtain ⟨node, hm, hname⟩ := node_of_has hx
+  obtain ⟨pre, older, hns⟩ := List.append_of_mem hm
+  have hcan : ∀ y, t.has y = true → t.canon y = y ∧ s.canon y = y := by
+    intro y hy
+    refine ⟨?_, hself y hy⟩
+    obtain ⟨n, hn, rfl⟩ := node_of_has hy
+    exact wf_canon hw n hn
+  have hl : older.length < t.nodes.length := by rw [hns]; simp; omega
+  have h := targets_same (holds := fun _ => true) hnode hcan (wf_parts hw).1 (wf_parts hw).2.1 older.length pre
+    node older hns (Nat.le_refl _) t.nodes.length s.nodes.length hl (by omega)
+  have via : ∀ (u : State σ) (n : Nat) (y : String), u.canon (u.canon y) = u.canon y →
+      u.targetsVia (fun _ => true) n (u.canon y) = u.targetsVia (fun _ => true) n y := by
+    intro u n y hu
+    cases n with
+    | zero => rfl
+    | succ n =>
+      unfold State.targetsVia
+      rw [hu]
+  unfold State.targetsOf
+  rw [← via t _ x (hcan _ hx).1, ← via s _ x (by rw [hc]; exact (hcan _ hx).2), hc, ← hname, h]
+
+/-! ### The place a reference names, in a later state's contents -/
+
+theorem selectedPlace_congr {S : Store} {idx idx' : String → Option Int} {ty : σ.Ty} {h : Held} {path : SPath}
+    (hi : ∀ x ∈ path.subscripts, idx x = idx' x) :
+    selectedPlace σ S idx ty h path = selectedPlace σ S idx' ty h path := by
+  unfold selectedPlace
+  cases h with
+  | owned _ => rfl
+  | ref p =>
+    dsimp only
+    split
+    · rfl
+    · have : ∀ w : Owned, walkPath σ idx w ty path = walkPath σ idx' w ty path :=
+        fun w => walkPath_congr w ty path hi
+      simp only [this]
+  | range b es =>
+    cases path with
+    | nil => rfl
+    | cons st rest =>
+      cases st with
+      | field _ => rfl
+      | payload _ _ => rfl
+      | index x =>
+        have hx : idx x = idx' x := hi x List.mem_cons_self
+        have hr : ∀ (w : Owned) (el : σ.Ty), walkPath σ idx w el rest = walkPath σ idx' w el rest :=
+          fun w el => walkPath_congr w el rest fun y hy => hi y (List.mem_cons_of_mem _ hy)
+        dsimp only
+        simp only [hx, hr]
+
+/-- `targetAt` in the terms `SourceAt` uses, in the contents of any state that
+agrees on what the path reads. -/
+theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (String × Option Held)} {S : Store}
+    {tg : RefTarget} {h : Held} {target : σ.Ty} (ha : targetAt σ t v S tg h target = true)
+    (hmemo : ∀ y ∈ tg.path.subscripts, contentIndex (evalAll σ v t) y = contentIndex memo y)
+    (hproj : ∀ c, t.projectionOf tg.root = some c → contentIn (evalAll σ v t) c = contentIn memo c)
+    (hplace : v'.place = v.place) :
+    ∃ p ver baseTy, v'.place tg.root = some p ∧ t.rootVer tg.root = some ver ∧ t.isVer ver = true ∧
+      t.tyOf ver = some baseTy ∧ SourceAt memo S (t.projectionOf tg.root) p baseTy target tg h := by
+  unfold targetAt at ha
+  cases hp : v.place tg.root with
+  | none => simp [hp] at ha
+  | some p =>
+  cases hr : t.rootVer tg.root with
+  | none => simp [hp, hr] at ha
+  | some ver =>
+  cases hv : t.isVer ver with
+  | false => simp [hp, hr, hv] at ha
+  | true =>
+  cases hty : t.tyOf ver with
+  | none => simp [hp, hr, hv, hty] at ha
+  | some baseTy =>
+  cases hb : (match t.projectionOf tg.root with
+      | some r => contentIn (evalAll σ v t) r
+      | none => some (.ref p) : Option Held) with
+  | none => simp [hp, hr, hv, hty, hb] at ha
+  | some parent =>
+  have hpar : parentIn memo (t.projectionOf tg.root) p = some parent := by
+    unfold parentIn
+    cases hq : t.projectionOf tg.root with
+    | none => rw [hq] at hb; exact hb
+    | some c => rw [hq] at hb; exact (hproj c hq).symm.trans hb
+  refine ⟨p, ver, baseTy, by rw [hplace, hp], rfl, hv, hty, ?_⟩
+  cases h with
+  | owned _ => simp [hp, hr, hv, hty, hb] at ha
+  | ref q =>
+    simp only [hp, hr, hv, hty, hb, Bool.not_true, Id.run, pure, Bool.false_eq_true, ite_eq_right,
+      Bool.and_eq_true, beq_iff_eq, not_false_eq_true] at ha
+    obtain ⟨⟨h1, h2⟩, h3⟩ := ha
+    refine ⟨h1, ?_, parent, hpar, ?_⟩
+    · cases hq : pathTy σ baseTy tg.path with
+      | none => rw [hq] at h2; cases h2
+      | some ty' => rw [hq] at h2; exact ⟨ty', rfl, h2⟩
+    · rw [← selectedPlace_congr hmemo]
+      exact h3
+  | range b es =>
+    simp only [hp, hr, hv, hty, hb, Bool.not_true, Id.run, pure, Bool.false_eq_true, ite_eq_right,
+      Bool.and_eq_true, beq_iff_eq, not_false_eq_true, bne_iff_ne, decide_eq_true_eq, List.all_eq_true] at ha
+    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := ha
+    refine ⟨h1, h2, h3, parent, hpar, ?_, Option.isSome_iff_exists.1 h5, fun q hq => ?_⟩
+    · by_cases he : tg.path = []
+      · rw [he] at h4
+        exact Or.inl ⟨he, (Option.some.inj h4).symm⟩
+      · have he' : ¬ tg.path.isEmpty = true := fun h => he (List.isEmpty_iff.1 h)
+        rw [ite_eq_right he'] at h4
+        exact Or.inr ⟨he, by rw [← selectedPlace_congr hmemo]; exact h4⟩
+    · obtain ⟨⟨h7, h8⟩, h9⟩ := h6 q hq
+      refine ⟨h7, ?_, fun r => h9⟩
+      rcases Bool.or_eq_true_iff.1 h8 with h | h
+      · exact Or.inl (List.isEmpty_iff.1 h)
+      · exact Or.inr (Option.isNone_iff_eq_none.1 h)
 
 end StateProof
 end Kernel
