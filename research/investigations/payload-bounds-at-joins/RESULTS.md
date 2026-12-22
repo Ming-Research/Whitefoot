@@ -39,6 +39,11 @@ changed no answer and brought Fields on Halo from 1,244,967 literals to
 `yes` is accepted; otherwise the rule that refuses. Every `neg-*` probe is
 refused in every arm. Named answers as All does.
 
+One control shows nothing: `neg-bound-of-another-variant` is refused by FN-9
+because no normal exit holds the variant its postcondition names, under the
+active rules too, so it never asks whether one variant's bound is used for
+another. The implementation needs a control that does.
+
 | Probe | Active | Off | All | Fields | Forms | Parts | Fixed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `join-both-joined`, `join-constructed-both`, `join-inner-join-checked`, `join-sequential-joins` | yes | REL-6 | yes | yes | yes | yes | yes |
