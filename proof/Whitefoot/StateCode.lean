@@ -843,11 +843,15 @@ def SelectedSource (σ : StateSetting) (st : State σ) (v : SValuation) (s : Sto
 
 /-- Physical sources for the names of a batch of clauses. The
 activation-entry leg, when requested, uses its entry version. The
-target is found from the *input* binding, before allocating reads. -/
+target is found from the *input* binding, before allocating reads.
+A read at a position a named constant gives also needs the two stores to
+agree on the constants: `State.positionsKept` takes the constant's value at
+entry for its value at the point. No step of an execution changes a constant
+(`reaches_keeps_constants`), so every reachable arrival has that agreement. -/
 def ReadSources (σ : StateSetting) (st : State σ) (v : SValuation)
     (a : ArrivalAt σ) (us : List ReadUse) : Prop :=
   let f := pointFrame σ st v a
-  ∀ u ∈ us, u.available σ f ∧
+  ∀ u ∈ us, ConstantsKept σ.toRelSetting a.entry a.store ∧ u.available σ f ∧
     ∀ atEntry, u.selection = some atEntry → ∀ r ver,
       st.names.lookup u.root = some r → st.rootVer r = some ver → st.readsTarget ver = true →
       ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧

@@ -2001,7 +2001,9 @@ theorem entryRoots_sources (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalA
   have hfr := entryRoots_frame ha w hw
   unfold ReadSources
   intro f u hu
-  refine ⟨available_roots (f := entryFrame σ sig a) (pointFrame σ (entryRoots σ sig) w a).roots hfr (hav u hu), ?_⟩
+  refine ⟨?_, available_roots (f := entryFrame σ sig a) (pointFrame σ (entryRoots σ sig) w a).roots hfr (hav u hu), ?_⟩
+  · intro x _ _ _
+    rw [ha.2.1]
   intro b _ r ver hr hver hrt
   obtain ⟨hrx, ty, c, hp⟩ := entryRoots_names_mem hf hr
   subst hrx

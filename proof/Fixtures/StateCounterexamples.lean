@@ -6215,7 +6215,8 @@ takes a named constant as such a position, and the clause reads the constant
 in the store at the point. Where the entry store holds 0 for `N` and the
 store at the point 1, the version agrees at position 0 alone, and the read at
 `N` gives 7 where the arrival holds 9. No step of an execution changes a
-constant (`reaches_keeps_constants`). -/
+constant (`reaches_keeps_constants`), and `ReadSources` asks for that of the
+arrival, which this one lacks (`not_sourced`). -/
 
 namespace ConstantMoved
 
@@ -6243,6 +6244,14 @@ def mapped (k : Int) : Option Int :=
 #guard source 0 == some 3 && mapped 0 == some 3
 #guard !constantsKept cx.toRelSetting (a 1).entry (a 1).store
 #guard source 1 == some 9 && mapped 1 == some 7
+
+theorem not_sourced : ¬ ReadSources cx st v (a 1) clause.readUses := by
+  intro h
+  have hu : (⟨[], "p", element, some false⟩ : ReadUse) ∈ clause.readUses := List.mem_cons_self
+  have hk := (h _ hu).1 "N" _ _ rfl
+  have e := congrArg (fun x => sameHeld x (some (o 0))) hk
+  change true = false at e
+  contradiction
 
 end ConstantMoved
 
@@ -7379,7 +7388,7 @@ example (st : Cx) (here : ArrivalAt cx) (w : SValuation) (ver : String) (occ : R
     ¬ ReadsAvailable cx st here [.rel inv.rel] := by
   intro available
   obtain ⟨_, _, _, _, t, one, _⟩ :=
-    (available.2 w trivial hc occ (by simp [hu])).2 false hs "p" ver hn hr ht
+    (available.2 w trivial hc occ (by simp [hu])).2.2 false hs "p" ver hn hr ht
   unfold SameAddress.chosen at empty
   rw [one] at empty
   contradiction
@@ -7424,7 +7433,7 @@ example (st : Cx) (here : ArrivalAt cx) (w : SValuation) (ver : String) (occ : R
     (empty : SameAddress.chosen st ver w = []) :
     ¬ ReadsAvailable cx st here inner.stated (fun u => SummaryHolds cx st inner u here) := by
   intro available
-  obtain ⟨_, _, _, _, t, one, _⟩ := (available.2 w rfl hc occ hu).2 false hs "p" ver hn hr ht
+  obtain ⟨_, _, _, _, t, one, _⟩ := (available.2 w rfl hc occ hu).2.2 false hs "p" ver hn hr ht
   unfold SameAddress.chosen at empty
   rw [one] at empty
   contradiction

@@ -304,8 +304,8 @@ private theorem readSources_supply {st : State σ} {v : SValuation} {a : Arrival
   dsimp only [ReadSources] at h ⊢
   rw [hf]
   intro u hu
-  obtain ⟨h1, h2⟩ := h u (hsub u hu)
-  refine ⟨h1, fun atEntry hsel r ver hl hr hrt => ?_⟩
+  obtain ⟨hk, h1, h2⟩ := h u (hsub u hu)
+  refine ⟨hk, h1, fun atEntry hsel r ver hl hr hrt => ?_⟩
   obtain ⟨e, ty, he1, hty, hss⟩ := h2 atEntry hsel r ver hl hr hrt
   refine ⟨e, ty, he1, hty, ?_⟩
   unfold SelectedSource at hss ⊢
