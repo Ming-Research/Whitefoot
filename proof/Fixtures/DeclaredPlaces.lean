@@ -1,6 +1,7 @@
 import Fixtures.FirstCaseExecution
 import Fixtures.SourceStates
 import Whitefoot.FactsStep
+import Whitefoot.SourceSites
 
 /-!
 # Runs over field places, payload places and payload binders (#1678)
@@ -302,29 +303,33 @@ private def elementMatch := program choiceDecl ["  let m = choose(count: 6_u64);
 -- field of the referent.
 private def throughField := program (choiceDecl ++ pairDecl ++ deepDecl) ["  let d = deepen(count: 6_u64);",
   "  let r = &d;", "  match r^.Nested.inner {", "    Missing() => {", "    }", "    Taken(amount: a, ..) => {", "    }", "  }"]
-private def edgesAt (text : String) (pos : SPos) : Option Nat := do
+private def edgesAt (text : String) (pos : SPos) (phase : Nat := 0) : Option Nat := do
   let tree ← treeOf text
   let src := readSource tree
   let d := typeDeclsOf tree
   let f ← src.fn? "main"
-  return (symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos }).length
+  return (symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos, phase }).length
 #guard edgesAt throughField [2] == some 2
 
--- A move out of a field has no edge (`atomActs`), as a `let`'s value, as a
--- scrutinee, where it ends the owner [WIN-3], or in an in-place update, where
--- the owner stays [OP-12]; the same with the whole binding has its edges.
+-- A move out of a field, a `let`'s value or a scrutinee, ends the owner
+-- [WIN-3]: one edge to the statement's second row, which has the edges the
+-- statement has where it moves the whole binding. In an in-place update the
+-- owner stays [OP-12] and the statement has one row.
 private def moved (place : String) := program purseDecl ["  let s = make_purse(first: 6_u64);", s!"  let t = move {place};"]
-#guard edgesAt (moved "s.token") [1] == some 0
+#guard edgesAt (moved "s.token") [1] == some 1
+#guard edgesAt (moved "s.token") [1] afterPartMove == some 1
 #guard edgesAt (moved "s") [1] == some 1
 private def updated (type place : String) := program (purseDecl ++
     s!"fn renew(old: {type}) -> made: {type} pure \{\n  return move old;\n}\n\n")
   ["  let s = make_purse(first: 6_u64);", s!"  set {place} = renew(old: move {place});"]
 #guard edgesAt (updated "Token" "s.token") [1] == some 1
+#guard edgesAt (updated "Token" "s.token") [1] afterPartMove == some 0
 #guard edgesAt (updated "Purse" "s") [1] == some 1
 private def matchMoved (make place : String) := program folderDecl [s!"  let o = {make}(first: 6_u64);",
   "  let k = 0_u64;", s!"  match move {place} \{", "    Blank() => {", "      set k = 1_u64;", "    }",
-  "    Issued(serial: n, seat: w) => {", "      set k = w;", "      set k = n;", "    }", "  }"]
-#guard edgesAt (matchMoved "make_folder" "o.ticket") [2] == some 0
+  "    Issued(serial: n, seat: w) => {", "      set k = w;", "      set k = n;", "    }", "  }", "  let e = k;"]
+#guard edgesAt (matchMoved "make_folder" "o.ticket") [2] == some 1
+#guard edgesAt (matchMoved "make_folder" "o.ticket") [2] afterPartMove == some 2
 #guard edgesAt (matchMoved "make_ticket" "o") [2] == some 2
 
 /-- What a borrow of `place` forms: a reference to the root's place along its
@@ -435,9 +440,127 @@ private def referentDelivers := program choiceDecl ["  let m = choose(count: 6_u
 #guard heldKinds referentDelivers "a" [2, 1] == ["a reference"]
 #guard endHolds referentDelivers "y" [3] 6
 
+/-! ### Moves of a part [WIN-3] -/
+
+private def movedBinding := program purseDecl ["  let s = make_purse(first: 6_u64);", "  let t = move s.token;",
+  "  let n = t.number;"]
+#guard endHolds movedBinding "n" [2] 6
+
 private def movedArgument := program (purseDecl ++
     "fn renew(old: Token) -> made: Token pure {\n  return move old;\n}\n\n")
   ["  let s = make_purse(first: 6_u64);", "  let t = renew(old: move s.token);", "  let n = t.number;"]
+
+private def payDecl := purseDecl ++ "fn pay(count: u64, token: Token) -> made: u64 pure {\n" ++
+  "  return count +wrap token.number;\n}\n\n"
+
+/-- An operand before the moved part reads a field of the owner the move ends. -/
+private def movedBesideField := program payDecl ["  let s = make_purse(first: 6_u64);",
+  "  let x = pay(count: s.count, token: move s.token);", "  let y = x;"]
+#guard endHolds movedBesideField "y" [2] 14
+
+/-- An operand reads the owner through a reference before the move ends it. -/
+private def movedBesideReferent := program payDecl ["  let s = make_purse(first: 6_u64);", "  let r = &s;",
+  "  let x = pay(count: r^.count, token: move s.token);", "  let y = x;"]
+#guard endHolds movedBesideReferent "y" [3] 14
+
+private def tallyDecl := purseDecl ++ "fn tally(slot: &u64, token: Token) -> made: u64 writes(slot) {\n" ++
+  "  set slot^ = token.number;\n  return token.mark;\n}\n\n"
+
+/-- A reference argument beside the moved part: the callee writes its referent. -/
+private def movedBesideReference := program tallyDecl ["  let c = 0_u64;", "  let r = &c;",
+  "  let s = make_purse(first: 6_u64);", "  let x = tally(slot: r, token: move s.token);", "  let y = c;"]
+#guard endHolds movedBesideReference "y" [4] 6
+
+private def movedInLoop := program tallyDecl ["  let c = 0_u64;", "  let r = &c;", "  for (i in 0_u64..2_u64) {",
+  "    let s = make_purse(first: i);", "    let x = tally(slot: r, token: move s.token);", "  }", "  let y = c;"]
+#guard endHolds movedInLoop "y" [3] 1
+#guard headerWrites movedInLoop [2] == some [(binderName "c" [0], [])]
+
+/-- A borrow beside the moved part, its offset a field of the owner. -/
+private def movedBesideBorrow := program (purseDecl ++ "fn peek(slot: &u64, token: Token) -> made: u64 reads(slot) {\n" ++
+    "  return slot^ +wrap token.number;\n}\n\n")
+  ["  let v = array_filled::<u64, 9>(value: 2_u64);", "  let s = make_purse(first: 6_u64);",
+   "  let x = peek(slot: &v[s.count], token: move s.token);", "  let y = x;"]
+#guard endHolds movedBesideBorrow "y" [3] 8
+
+/-- A part moved to a call whose result a conditional tests. -/
+private def movedCondition := program (purseDecl ++ "fn rich(token: Token) -> made: Bool pure {\n" ++
+    "  return token.number == 6_u64;\n}\n\n")
+  ["  let s = make_purse(first: 6_u64);", "  let k = 0_u64;", "  if rich(token: move s.token) {", "    set k = 1_u64;",
+   "  }", "  let e = k;"]
+#guard endHolds movedCondition "e" [3] 1
+
+private def movedResult := program (purseDecl ++ "fn token_of(first: u64) -> made: Token pure {\n" ++
+    "  let s = make_purse(first: first);\n  return move s.token;\n}\n\n")
+  ["  let t = token_of(first: 6_u64);", "  let n = t.number;"]
+#guard endHolds movedResult "n" [1] 6
+
+/-- A payload field moved out of the value that holds it. -/
+private def movedPayload := program (folderDecl ++ "nocopy enum Pouch {\n  Empty();\n  Full(pass: Ticket, rank: u64);\n}\n\n" ++
+    "fn fill(first: u64) -> made: Pouch pure {\n  let some = make_ticket(first: first);\n" ++
+    "  return Full(pass: move some, rank: 3_u64);\n}\n\n")
+  ["  let u = fill(first: 6_u64);", "  let c = move u.Full.pass;", "  let n = c.Issued.serial;"]
+#guard endHolds movedPayload "n" [2] 6
+
+/-- The owner is built again from the part it lost [SET-1]. -/
+private def movedAndRebuilt := program purseDecl ["  let s = make_purse(first: 6_u64);",
+  "  set s = Purse(count: 1_u64, token: move s.token);", "  let c = s.count;", "  let n = s.token.number;"]
+#guard endHolds movedAndRebuilt "c" [2] 1
+#guard endHolds movedAndRebuilt "n" [3] 6
+#guard derivedValues movedAndRebuilt [3] "c" [1, 8] == [1]
+
+private def burnDecl := purseDecl ++ "fn burn(old: Token) -> result: unit pure {\n  return unit;\n}\n\n"
+
+private def movedStatements := program burnDecl ["  let s = make_purse(first: 6_u64);", "  let q = make_purse(first: 7_u64);",
+  "  burn(old: move s.token);", "  burn(old: move q.token);"]
+
+-- Two calls that move a part run one after another: no site is derived with
+-- one, and a site given by hand does not start [PAR-1].
+#guard (treeOf movedStatements).any fun tree =>
+  let base : SourceCodeK := { source := readSource tree, params }
+  let given : SiteCode := ⟨base, [{ fn := "main", first := [2], count := 2 }]⟩
+  (siteCodeOf base).sites.isEmpty &&
+    match Code.rowAt given { fn := "main", pos := [2] } ([], 0) with
+    | .outside why => why == "a member that moves a part of a binding"
+    | _ => false
+
+/-- The names a point's edges give what the call it makes is given, and the
+names of the values the point's acts read. -/
+private def callValues (text : String) (pos : SPos) (phase : Nat) : Option (List String × List String) := do
+  let tree ← treeOf text
+  let src := readSource tree
+  let d := typeDeclsOf tree
+  let f ← src.fn? "main"
+  let edges := symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos, phase }
+  return (edges.flatMap fun e => e.call.toList.flatMap (·.info.values.map (·.2)),
+    edges.flatMap fun e => e.acts.filterMap fun
+      | .read n _ _ => some n
+      | _ => none)
+
+-- A starting call launched with a part: its join names the value the launch's
+-- second row read [WAIT-3].
+private def movedToStart := program (purseDecl ++ "fn renew(old: Token) -> made: Token pure waits {\n  return move old;\n}\n\n")
+  ["  let s = make_purse(first: 6_u64);", "  let t = spawn renew(old: move s.token);", "  let n = t.number;"]
+#guard edgesAt movedToStart [1] == some 1
+#guard match callValues movedToStart [1] afterPartMove, callValues movedToStart [1] 5 with
+  | some ([], [read]), some ([given], []) => read == given
+  | _, _ => false
+
+private def partMoves : List (String × String) :=
+  [("field moved to a binding", movedBinding), ("field moved to an argument", movedArgument),
+   ("field moved to a scrutinee", matchMoved "make_folder" "o.ticket"),
+   ("field moved beside a field of its owner", movedBesideField),
+   ("field moved beside a read through a reference", movedBesideReferent),
+   ("field moved beside a reference", movedBesideReference), ("field moved in a loop", movedInLoop),
+   ("field moved beside a borrow", movedBesideBorrow), ("field moved to a condition's call", movedCondition),
+   ("field moved to a result", movedResult), ("payload moved to a binding", movedPayload),
+   ("owner built again", movedAndRebuilt), ("fields moved to statements", movedStatements)]
+
+-- The check sees an owner that keeps its value after a part moved out.
+#guard (treeOf movedBinding).any fun tree =>
+  !(runProblems tree (changed tree fun
+    | .write r p v ver => if ver.endsWith " ended" then none else some (.write r p v ver)
+    | a => some a)).isEmpty
 
 /-! ### In-place updates [OP-12] -/
 
@@ -502,7 +625,7 @@ private def updatePaths (text : String) (pos : SPos) : Option (List (List String
 -- The moved element's offset is evaluated once: the write goes along the
 -- path the read took. The setting's arrays hold integers alone, so this reads
 -- the edge of a program that would not type.
-#guard match updatePaths (program renewDecl ["  let s = make_token(first: 6_u64);", "  let j = 0_u64;",
+#guard match updatePaths (program renewDecl ["  let s = make_purse(first: 6_u64);", "  let j = 0_u64;",
     "  set s[j] = renew(old: move s[j]);"]) [2] with
   | some ([[], [i]], [[i']]) => i == i' && i != "[*]"
   | _ => false
@@ -522,9 +645,7 @@ private def updatePaths (text : String) (pos : SPos) : Option (List (List String
 private def partProblems : List String :=
   problems "construction with fields" constructed ++
   problems "construction of constructions" constructedNested ++
-  problems "field moved to a binding" (moved "s.token") ++
-  problems "field moved to an argument" movedArgument ++
-  problems "field moved to a scrutinee" (matchMoved "make_folder" "o.ticket") ++
+  partMoves.flatMap (fun (what, text) => problems what text) ++
   updates.flatMap (fun (what, text) => problems what text) ++
   problems "match through a reference" referentMatch ++
   problems "match on a referent's field" referentFieldMatch ++

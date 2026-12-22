@@ -150,8 +150,8 @@ def commonPosPrefix : List SPos → SPos
   | p :: ps => ps.foldl (fun acc q => (acc.zip q).takeWhile (fun (a, b) => a == b) |>.map (·.1)) p
 
 /-- The point where a join's inputs fork: the innermost statement that holds
-every input's source, at phase 1 for a conditional or a `match` whose condition
-or scrutinee is a call that enters a function of the source. -/
+every input's source, at the phase where it tests its value for a conditional
+or a `match` (`testPhase`). -/
 def forkOf (prm : Params) (src : Source) (f : SourceFn) (srcs : List SourcePt) : Option SPt :=
   let pre := commonPosPrefix (srcs.map (·.pos))
   let pos := if pre.length % 2 == 1 then pre else pre.dropLast
@@ -160,8 +160,7 @@ def forkOf (prm : Params) (src : Source) (f : SourceFn) (srcs : List SourcePt) :
     let phase := match stmtAt f.body pos with
       | some s0 =>
         let s := s0.stmt
-        if (s.prod == "if_stmt" || s.prod == "match_stmt") &&
-            ((s.kids.find? (·.prod == "expr")).bind (callOf prm src)).isSome then 1 else 0
+        if s.prod == "if_stmt" || s.prod == "match_stmt" then testPhase prm src (scopeAt f pos) s else 0
       | none => 0
     some { fn := f.name, pos, phase }
 
@@ -282,7 +281,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
     let inv := sp.localInvariant f
     let (e0, passed0) := entryWith f
     let pts : List SourcePt := (fnPositions f).flatMap fun pos =>
-      (List.range 10).map fun phase => { fn := f.name, pos, phase }
+      (List.range (afterPartMove + 1)).map fun phase => { fn := f.name, pos, phase }
     let all := pts.flatMap (symEdgesOf prm sp src f)
     let live := reachable e0 all
     let edges := all.filter fun e => live.contains e.src

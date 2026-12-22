@@ -23,26 +23,24 @@ Start with every function entry and follow the destinations of the
 reachable edges recorded by `buildFn`. Each needs a state. A return
 ends the path, every other point must continue, and a test needs an edge for
 each outcome, both of a conditional and every arm of a `match`, even when
-two of them go to the same point. A source call in an if condition or a
-match scrutinee tests its result on resumption at phase 1. -/
+two of them go to the same point. A conditional and a `match` test their
+value at `testPhase`. -/
 def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
     List SourcePt :=
   let entered := (src.fns.map entryOf ++ c.arrivals.map (·.1.2)).eraseDups
   entered.filter fun p =>
     if (states.lookup (SPt.of p)).isNone then true
     else
-      match (src.fn? p.fn).bind (fun f => stmtAt f.body p.pos) with
+      match (src.fn? p.fn).bind (fun f => (stmtAt f.body p.pos).map (scopeAt f p.pos, ·)) with
       | none => true
-      | some s =>
+      | some (scope, s) =>
         let stmt := s.stmt
         let edges := c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []
-        let calls := ((stmt.kids.find? (·.prod == "expr")).bind (callOf prm src)).isSome
-        let arms := List.range (armsOf stmt).length
+        let tests := p.phase == testPhase prm src scope stmt
         let outcomes : Option (List Nat) := match stmt.prod, p.phase with
-          | "if_stmt", 0 => if calls then none else some [0, 1]
-          | "if_stmt", 1 | "for_stmt", 2 => some [0, 1]
-          | "match_stmt", 0 => if calls then none else some arms
-          | "match_stmt", 1 => some arms
+          | "for_stmt", 2 => some [0, 1]
+          | "if_stmt", _ => if tests then some [0, 1] else none
+          | "match_stmt", _ => if tests then some (List.range (armsOf stmt).length) else none
           | _, _ => none
         match outcomes with
         | some ks => !(ks.all fun k => edges.any (·.choice == some k))
@@ -53,7 +51,8 @@ Read the sites from each statement's own syntax, independently of the
 edges that argument evaluation can project. A function needs a continuation
 even when its declaration could not be read. Operations executed directly
 by the rows owe a check here only if their declaration has requirements.
-Match each occurrence once by caller, position and resolved callee. -/
+Match each occurrence once by caller, position and resolved callee, a
+statement that moves a part calling from its second row. -/
 def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
     List (SPt × String) :=
   let written : List (SPt × String) := src.fns.flatMap fun f =>
@@ -73,7 +72,8 @@ def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : 
             | _ => none
   c.order.foldl (fun (pending : List (SPt × String)) q =>
     match SymCode.into c q with
-    | .continuation p _ info _ => pending.erase (p, info.callee)
+    | .continuation p _ info _ =>
+      pending.erase ({ p with phase := if p.phase == afterPartMove then 0 else p.phase }, info.callee)
     | _ => pending) written
 
 /-- Check the source projection against the targets that `callReadMap`

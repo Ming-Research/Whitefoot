@@ -136,13 +136,12 @@ mutual
 /-- The acts that put an atom's value in the state, named `name`, with the
 value's name: a literal; a borrow, the formation of a reference to its place;
 a `move`'s read, which then leaves its binding without a value; a place's
-read. A `move` out of a proper part of a binding, a field, a payload field or
-an element, has none: a read and a consumption of the part leave the root, at
-the next arrival, a value with a part missing, which is no value of its
-version's type (`storeTyped`). In an in-place update the owner stays and the
-call's result fills the part [OP-12]; elsewhere a move out of a field ends the
-whole owner and releases its other parts [WIN-3, OWN-17]. No act here says
-either. -/
+read. A `move` out of a proper part of a binding has none here: a read and a
+consumption of the part leave the root, at the next arrival, a value with a
+part missing, which is no value of its version's type (`storeTyped`). In an
+in-place update the owner stays and the call's result fills the part [OP-12]
+(`updateActs`); elsewhere the move ends the whole owner before the
+statement's second row [WIN-3] (`partMoveActs`). -/
 def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tree → Option (List (Act σ) × String)
   | 0, _ => none
   | fuel + 1, a =>
@@ -212,6 +211,29 @@ def stepsActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → N
         | some step => (stepsActs rd name fuel (j + 1) rest).map fun (as, path) => (as, step :: path)
     | _ => none
 end
+
+/-- The first row of a statement that moves a part, `holdRow`: each held
+atom's value, named by the binding that holds it from there on, a moved part
+read where it stands; then the end of each owner, which leaves its root
+without a value once what is left of it is released [WIN-3, STATE-3]. -/
+def partMoveActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (pos : SPos) (m : PartMove) (nm : String → String) :
+    Option (List (Act σ)) := do
+  let holds ← m.held.mapM fun (x, a) => do
+    let taken := if (movedPart? a).isSome then Tree.node a.prod (a.kids.drop 1) else a
+    let (acts, v) ← atomActs rd (nm x) fuel taken
+    return acts ++ [Act.declare x (binderName x pos) v (nm s!"{x} version")]
+  return holds.flatten ++ m.ended.map fun r => .write r [] .consumed (nm s!"{r} ended")
+
+/-- A tree of the second row of a statement that moves a part, with the atoms
+the first row evaluated in place of the moves of their values: the source's
+own tree, which part L3 types. -/
+def PartMove.written (m : PartMove) : Nat → Tree → Tree
+  | 0, t => t
+  | _ + 1, .leaf t => .leaf t
+  | fuel + 1, .node p kids =>
+    match kids with
+    | [.leaf _, .node "place" [.node "pbase" [.leaf x]]] => (m.held.lookup x.text).getD (.node p kids)
+    | _ => .node p (kids.map (m.written fuel))
 
 /-- The step that selects a field of a value a construction makes: a
 struct's field, or the payload field of the variant the callee names. -/

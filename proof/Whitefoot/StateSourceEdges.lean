@@ -21,6 +21,8 @@ root that holds each. Production by production:
 * a `return`, with the consumption of each value it releases;
 * a conditional's two edges and a `match`'s one edge for each arm, only where
   every arm gives one, which establishes the payload binders of its arm;
+* a `let`, `set`, call, `return`, conditional or `match` that moves a part of
+  a binding: an edge that ends the binding, then its own edges [WIN-3];
 * an ordinary loop's entry, `break`, `continue` and an invariant statement;
 * a counted loop's preheader, header and update;
 * an atomic statement's begin, its block's end and the edge after it.
@@ -111,7 +113,9 @@ def SymEdge.referenceWrites {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) 
 -- spec CALL-6 0e3e423fa1cd6bb3
 /-- Recover the names given to a bound start's arguments by phase 0.
 Only that phase executes the argument acts. The join uses those names
-in the state that arrives at the join, with no second evaluation. -/
+in the state that arrives at the join, with no second evaluation. A launch
+that moves a part evaluates its arguments in the statement's second row, whose
+names are phase 0's (`symEdgesOf`). -/
 def startInfo {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source)
     (rd : ActReads σ) (fuel : Nat) (ck : List Tree) (launch joinName : String → String) :
     Option (CallInfo σ) := do
@@ -189,327 +193,354 @@ def bindPayloads {σ : StateSetting} (m : Matched σ) (nm : String → String) (
   | _, _ => some []
 
 -- spec SHARE-2 1e6eadba342a1a2b
-/-- The edges of a point's row, as `sourceRowWith` makes its steps. -/
+/-- The edges of the row of the statement `s` at a point, as `stmtRow` makes
+its steps, its operands read by `rd`. -/
+def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (pt : SourcePt) (s : Tree) (rd : ActReads σ) (fuel : Nat) : List (SymEdge σ) :=
+  let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
+  let nm0 := fun (tag : String) => s!"{pt.pos}.0 {tag}"
+  let next := followingWith f.body pt.pos
+  let resume := next.map (stmtContinuation posInfo f pt.pos)
+  let edge := mkEdge (σ := σ) f pt []
+  let again : Option Arrival := some ((pt.pos, 1), [])
+  let returned : Option Arrival := some ((pt.pos, 4), [])
+  let expr? := fun (n : Tree) => n.kids.find? (·.prod == "expr")
+  -- A declared call to `q`, its result named at phase 0, with the acts
+  -- that take its result. Where the rows carry the call out where it
+  -- stands, no return gives the result, and the root that takes it holds
+  -- it once the edge is taken.
+  let callEdgeWith := fun (established : List String) (k : Nat) (q : Option Arrival) (dc : DeclaredCall σ)
+      (after : List (Act σ)) (holder : Option String) =>
+    match callInfoOf rd fuel dc nm (nm0 "result") (nm0 "call") with
+    | some (acts, info) =>
+      mkEdge f pt established k q acts (some { info, after })
+        (wholeCallWrites rd acts info ++ (if dc.enters then [] else holder.toList.map fun r => (info.result, r)))
+    | none => []
+  let callEdge := callEdgeWith []
+  let branches := fun (acts : List (Act σ)) (c : String) (blocks : Nat) =>
+    edge 0 (enterWith f.body pt.pos 0) (acts ++ [.branch c true (nm "true")]) none [] ++
+      edge 1 (if blocks ≥ 2 then enterWith f.body pt.pos 1 else next)
+        (acts ++ [.branch c false (nm "false")]) none []
+  -- The pattern of a match's arm: the variant it names, `else`, or the
+  -- integer it equals. An arm that names a constant has no pattern here,
+  -- so the match has no edge.
+  let armPattern : Tree → Option ArmPattern := fun a =>
+    match a.kids with
+    | .leaf t :: _ =>
+      if t.shape == .upper then some (ArmPattern.variant t.text)
+      else if t.text == "else" then some ArmPattern.other
+      else if t.shape == .lower then none
+      else
+        match literalValue t with
+        | .ok (.int bits signed z) => some (ArmPattern.literal (.lit bits signed z))
+        | _ => none
+    | _ => none
+  -- What each arm's edge adds once the scrutinee's value `v` is in the
+  -- state, with the roots it establishes: the arm's fact, then its payload
+  -- binders. None where an arm has no pattern, or binds a payload of what
+  -- has nothing to read it from: a match gives an edge for every arm or
+  -- for none [STATE-2].
+  let armSteps := fun (v : String) (m : Option (Matched σ)) =>
+    (((armsOf s).mapM armPattern).bind fun pats =>
+      (armsOf s).zipIdx.mapM fun (a, k) =>
+        let blk := pt.pos ++ [k]
+        let fact : Act σ := .arm v pats k (nm s!"arm {k}")
+        match m, armBinders a with
+        | none, _ :: _ => none
+        | none, [] => some ([fact], [])
+        | some m, _ => (bindPayloads m (fun tag => nm s!"arm {k} {tag}") blk a).map fun binds =>
+          (fact :: binds, (boundIn s k blk).map (·.2))).getD []
+  let held := binderName "%scrutinee" pt.pos
+  let armEdges := fun (acts after : List (Act σ)) (v : String) (m : Option (Matched σ)) =>
+    (armSteps v m).zipIdx.flatMap fun ((steps, established), k) =>
+      mkEdge f pt established k (enterWith f.body pt.pos k) (acts ++ steps ++ after) none []
+  -- A return's releases: each binding in scope whose value the return
+  -- releases is consumed [STOR-3], the activation going on at phase 4.
+  let released : List (Act σ) :=
+    (releasedRoots prm pt (pointScopeBy posInfo f pt.pos pt.phase)).map fun r =>
+      .write r [] .consumed (nm s!"{r} released")
+  -- The join site of the starting call a binding statement binds: the
+  -- name, the starting calls joined there and the site's key [WAIT-3].
+  let site : Option (String × List Tree × List Nat × Option Nat × List Tree) :=
+    match spawnBinding? s, blockAt f.body pt.pos.dropLast with
+    | some (x, ck), some ss =>
+      let b := pt.pos.dropLast
+      let key := siteKey ss (joinSiteOf f.body b ss (pt.pos.getLast?.getD 0) x)
+      some (x, ck, joinsAt f.body b ss key, key, ss)
+    | _, _ => none
+  match s.prod, pt.phase with
+  | _, 5 =>
+    -- The join point binds the starting call's result, a value of its own.
+    match site with
+    | some (x, ck, chain, _, _) =>
+      let i := pt.pos.getLast?.getD 0
+      let after : Arrival := match chain.dropWhile (· != i) with
+        | _ :: j :: _ => ((pt.pos.dropLast ++ [j], 5), [])
+        | _ => ((pt.pos, 6), [])
+      let root := binderName x pt.pos
+      match startInfo prm sp src rd fuel ck nm0 nm with
+      | some info =>
+        let take : List (Act σ) := [.declare x root info.result (nm "version")]
+        edge 0 (some after) [] (some { info, after := take }) [(info.result, root)]
+      | none => []
+    | none => []
+  | _, 6 =>
+    match site with
+    | some (_, _, _, key, ss) => edge 0 (joinTarget f.body pt.pos.dropLast ss key) [] none []
+    | none => []
+  | "atomic_stmt", 7 =>
+    -- The block's end completes the statement, and the root of the
+    -- statement's state leaves scope [SHARE-2].
+    match atomicTargets s with
+    | [(x, _)] => edge 0 (some ((pt.pos, 8), [])) [.leave (referentName (binderName x (pt.pos ++ [0])))] none []
+    | _ => []
+  | "atomic_stmt", 8 => edge 0 next [] none []
+  | "let_stmt", 0 =>
+    let plain := match formOf s with
+      | some (_, "tuple") | some (_, "destructure") => false
+      | _ => (valueForm? s).isNone
+    match plain, s.kids, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind expr? with
+    | true, _ :: .leaf x :: _, some e =>
+      let root := binderName x.text pt.pos
+      let bind := fun (v : String) => [Act.declare x.text root v (nm "version")]
+      match declaredCall? prm sp src e, spawnOf prm src e, objectOf prm src e with
+      | some dc, _, _ => callEdge 0 (if dc.enters then resume else next) dc
+          (bind (nm0 "result")) (some root)
+      | none, some (_, as), _ =>
+        -- A starting call evaluates its arguments; its join binds.
+        match (as.mapM fun (n, a) => atomActs rd (nm s!"argument {n}") fuel a) with
+        | some parts => edge 0 next (parts.flatMap (·.1)) none []
+        | none => []
+      | none, none, some (_, [a]) =>
+        -- An object's creation or a further handle: a value of its own.
+        match atomActs rd (nm "argument") fuel a, rd.exprTy e with
+        | some (acts, _), some ty =>
+          edge 0 resume (acts ++ [.own (nm "object") ty] ++ bind (nm "object")) none [(nm "object", root)]
+        | _, _ => []
+      | none, none, some _ => []
+      | none, none, none =>
+        match exprActs prm sp src rd σ.truth fuel (nm "value") e with
+        | some (acts, v) => edge 0 next (acts ++ bind v) none []
+        | none => []
+    | _, _, _ => []
+  | "let_stmt", 1 => edge 0 next [] none []
+  | "set_stmt", 0 =>
+    match s.kids.find? (·.prod == "place"), expr? s with
+    | some p, some e =>
+      match declaredCall? prm sp src e, updateOf prm src s with
+      | some dc, some u =>
+        match updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") (nm "written") with
+        | some (acts, info, write) =>
+          edge 0 resume acts (some { info, after := [write] }) (wholeCallWrites rd acts info)
+        | none => []
+      | some dc, none =>
+        if dc.enters then callEdge 0 again dc [] none
+        else
+          match targetActs rd fuel (nm "written") (nm0 "result") p,
+              (placeActs (σ := σ) rd (nm "written") fuel p).bind fun (_, q) =>
+                if q.path.isEmpty then q.root else none with
+          | some ws, holder => callEdge 0 next dc ws holder
+          | none, _ => []
+      | none, _ =>
+        match exprActs prm sp src rd σ.truth fuel (nm "value") e with
+        | some (acts, v) =>
+          match targetActs rd fuel (nm "written") v p with
+          | some ws => edge 0 next (acts ++ ws) none []
+          | none => []
+        | none => []
+    | _, _ => []
+  | "set_stmt", 1 =>
+    if (updateOf prm src s).isSome then edge 0 next [] none []
+    else
+      match s.kids.find? (·.prod == "place") with
+      | some p =>
+        match targetActs rd fuel (nm "written") (nm0 "result") p with
+        | some ws => edge 0 next ws none []
+        | none => []
+      | none => []
+  | "expr_stmt", 0 =>
+    match s.kids with
+    | c :: _ =>
+      match declaredCall? prm sp src (.node "expr" [c]) with
+      | some dc => callEdge 0 (if dc.enters then resume else next) dc [] none
+      | none =>
+        if (spawnOf prm src (.node "expr" [c])).isSome then []
+        else
+          match exprActs prm sp src rd σ.truth fuel (nm "value") (.node "expr" [c]) with
+          | some (acts, _) => edge 0 next acts none []
+          | none => []
+    | [] => []
+  | "expr_stmt", 1 => edge 0 next [] none []
+  | "return_stmt", 0 =>
+    if (atomicAround f.body pt.pos).isSome || startsWhole f.body then []
+    else
+      match s.kids.filter (·.prod == "expr") with
+      | [e] =>
+        match declaredCall? prm sp src e with
+        | some dc =>
+          if dc.enters then callEdge 0 again dc [] none
+          else if released.isEmpty then []
+          else callEdge 0 returned dc released none
+        | none =>
+          if released.isEmpty then []
+          else
+            match exprActs prm sp src rd σ.truth fuel (nm "value") e with
+            | some (acts, _) => edge 0 returned (acts ++ released) none []
+            | none => []
+      | _ => []
+  | "return_stmt", 1 =>
+    if released.isEmpty || startsWhole f.body then [] else edge 0 returned released none []
+  | "if_stmt", 0 =>
+    let blocks := (blocksOf s).length
+    match expr? s with
+    | some c =>
+      match declaredCall? prm sp src c with
+      | some dc =>
+        if dc.enters then callEdge 0 again dc [] none
+        else
+          callEdge 0 (enterWith f.body pt.pos 0) dc [.branch (nm0 "result") true (nm "true")] none ++
+            callEdge 1 (if blocks ≥ 2 then enterWith f.body pt.pos 1 else next) dc
+              [.branch (nm0 "result") false (nm "false")] none
+      | none =>
+        match exprActs prm sp src rd σ.truth fuel (nm "condition") c with
+        | some (acts, v) => branches acts v blocks
+        | none => []
+    | none => []
+  | "if_stmt", 1 => branches [] (nm0 "result") (blocksOf s).length
+  | "match_stmt", 0 =>
+    match expr? s with
+    | some c =>
+      match declaredCall? prm sp src c with
+      | some dc =>
+        if dc.enters then callEdge 0 again dc [] none
+        else
+          (armSteps (nm0 "result") (some (.value held (nm0 "result")))).zipIdx.flatMap
+            fun ((steps, established), k) =>
+              callEdgeWith established k (enterWith f.body pt.pos k) dc steps none
+      | none =>
+        match exprActs prm sp src rd σ.truth fuel (nm "scrutinee") c with
+        | some (acts, v) =>
+          -- A `move` ends with its place's consumption, which follows the
+          -- payloads' reads.
+          let after := acts.drop (acts.length - 1) |>.filter fun
+            | .write .. => true
+            | _ => false
+          armEdges (acts.take (acts.length - after.length)) after v (matchedOf rd sp.refOf fuel held v c)
+        | none => []
+    | none => []
+  | "match_stmt", 1 => armEdges [] [] (nm0 "result") (some (.value held (nm0 "result")))
+  | "loop_stmt", 0 => edge 0 (enterWith f.body pt.pos 0) [] none []
+  | "for_stmt", 0 =>
+    -- The preheader evaluates both endpoints into the hidden captures and
+    -- sets the binder, then enters the header.
+    match s.kids.find? (·.prod == "for_binding"), bindsIn s 0 with
+    | some b, [x] =>
+      match b.kids.filter (·.prod == "atom") with
+      | [lo, hi] =>
+        match atomActs rd (nm "lower value") fuel lo, atomActs rd (nm "upper value") fuel hi with
+        | some (las, l), some (uas, u) =>
+          edge 0 (some ((pt.pos, 2), [.header pt.pos]))
+            (las ++ uas ++ [.declare "%lower" (binderName "%lower" pt.pos) l (nm "lower"),
+              .declare "%upper" (binderName "%upper" pt.pos) u (nm "upper"),
+              .declare x (binderName x (pt.pos ++ [0])) l (nm "binder")]) none []
+        | _, _ => []
+      | _ => []
+    | _, _ => []
+  | "for_stmt", 2 =>
+    -- The header's edges: into the body where the binder is below the
+    -- upper endpoint, and past the loop where it is not [STATE-5].
+    match bindsIn s 0 with
+    | [x] =>
+      edge 0 (enterWith f.body pt.pos 0) [.binder x "%upper" true (nm "inside")] none [] ++
+        edge 1 next [.binder x "%upper" false (nm "outside")] none []
+    | _ => []
+  | "for_stmt", 3 =>
+    -- The update adds one to the binder, a next-header input.
+    match bindsIn s 0, sp.litTy (.int 64 false 1) with
+    | [x], some ty =>
+      let root := binderName x (pt.pos ++ [0])
+      edge 0 (some ((pt.pos, 2), [.header pt.pos]))
+        [.read (nm "binder") root [], .lit (nm "one") (.int 64 false 1) ty,
+         .row (nm "next") (rowKeyOf "+" []) [nm "binder", nm "one"] ty,
+         .write root [] (.value (nm "next")) (nm "binder next")] none []
+    | _, _ => []
+  | "break_stmt", 0 =>
+    match enclosingLoop f.body pt.pos (labelOf s.kids) with
+    | some q => edge 0 (followingWith f.body q) [] none []
+    | none => []
+  | "continue_stmt", 0 =>
+    match enclosingLoop f.body pt.pos (labelOf s.kids) with
+    | some q =>
+      if (stmtAt f.body q).map (·.stmt.prod) == some "for_stmt" then edge 0 (some ((q, 3), [])) [] none []
+      else edge 0 (enterWith f.body q 0) [] none []
+    | none => []
+  | "invariant_stmt", 0 => edge 0 next [] none []
+  | "atomic_stmt", 0 =>
+    -- The statement reads its handle; at each arrival its object's state
+    -- is a root of its own, the statement's binding a reference to it; the
+    -- guard, read through that binding, holds on the edge into the block
+    -- [STATE-3, SHARE-2, SHARE-3].
+    match atomicTargets s, enterWith f.body pt.pos 0 with
+    | [(x, target)], some entry =>
+      let binder := binderName x (pt.pos ++ [0])
+      let state := referentName binder
+      let tys : Option (σ.Ty × σ.Ty) :=
+        (rd.exprTy (.node "expr" [.node "atom" [target]])).bind fun hty =>
+          (sp.stateOf hty).bind fun sty => (sp.refOf sty).map fun rty => (sty, rty)
+      -- The guard reads the binding, in scope at the block's first
+      -- position.
+      let inner : ActReads σ :=
+        { rd with
+          names := (x, binder) :: rd.names, referent := fun r => if r == binder then some state else rd.referent r,
+          exprTy := sp.exprTy f (pt.pos ++ [0, 0]) }
+      let guard : Option (List (Act σ)) := match atomicGuard? s with
+        | some g => (exprActs prm sp src inner σ.truth fuel (nm "guard") g).map fun (gs, c) =>
+            gs ++ [.branch c true (nm "guard holds")]
+        | none => some []
+      match placeActs rd (nm "handle") fuel target, tys, guard with
+      | some (hacts, q), some (sty, rty), some gs =>
+        match q.root, q.through with
+        | some root, none =>
+          edge 0 (some entry)
+            (hacts ++ [.read (nm "handle") root q.path, .atomic state (nm "state") sty (nm "atomic"),
+              .form (nm "reference") state [] rty none, .declare x binder (nm "reference") (nm "binding")] ++ gs)
+            none [(nm "state", state)]
+        | _, _ => []
+      | _, _, _ => []
+    | _, _ => []
+  | _, _ => []
+
+/-- The edges of a point's row, as `sourceRowWith` makes its steps. A
+statement that moves a part has one edge to its second row, which ends the
+part's owner, and that row's edges are the statement's over the held values.
+They name their values as phase 0 does, for phase 1 and a join to read, and
+the bindings that held values leave the state on them [WIN-3, STATE-3]. -/
 def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (pt : SourcePt) : List (SymEdge σ) :=
   match stmtAt f.body pt.pos with
   | none => []
   | some s0 =>
     let s := s0.stmt
-    let rd : ActReads σ :=
-      { names := scopeAt f pt.pos, referent := referentAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos }
+    let scope := scopeAt f pt.pos
     let fuel := s.tokens.length * 4 + 8
-    let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
-    let nm0 := fun (tag : String) => s!"{pt.pos}.0 {tag}"
-    let next := followingWith f.body pt.pos
-    let resume := next.map (stmtContinuation posInfo f pt.pos)
-    let edge := mkEdge (σ := σ) f pt []
-    let again : Option Arrival := some ((pt.pos, 1), [])
-    let returned : Option Arrival := some ((pt.pos, 4), [])
-    let expr? := fun (n : Tree) => n.kids.find? (·.prod == "expr")
-    -- A declared call to `q`, its result named at phase 0, with the acts
-    -- that take its result. Where the rows carry the call out where it
-    -- stands, no return gives the result, and the root that takes it holds
-    -- it once the edge is taken.
-    let callEdgeWith := fun (established : List String) (k : Nat) (q : Option Arrival) (dc : DeclaredCall σ)
-        (after : List (Act σ)) (holder : Option String) =>
-      match callInfoOf rd fuel dc nm (nm0 "result") (nm0 "call") with
-      | some (acts, info) =>
-        mkEdge f pt established k q acts (some { info, after })
-          (wholeCallWrites rd acts info ++ (if dc.enters then [] else holder.toList.map fun r => (info.result, r)))
-      | none => []
-    let callEdge := callEdgeWith []
-    let branches := fun (acts : List (Act σ)) (c : String) (blocks : Nat) =>
-      edge 0 (enterWith f.body pt.pos 0) (acts ++ [.branch c true (nm "true")]) none [] ++
-        edge 1 (if blocks ≥ 2 then enterWith f.body pt.pos 1 else next)
-          (acts ++ [.branch c false (nm "false")]) none []
-    -- The pattern of a match's arm: the variant it names, `else`, or the
-    -- integer it equals. An arm that names a constant has no pattern here,
-    -- so the match has no edge.
-    let armPattern : Tree → Option ArmPattern := fun a =>
-      match a.kids with
-      | .leaf t :: _ =>
-        if t.shape == .upper then some (ArmPattern.variant t.text)
-        else if t.text == "else" then some ArmPattern.other
-        else if t.shape == .lower then none
-        else
-          match literalValue t with
-          | .ok (.int bits signed z) => some (ArmPattern.literal (.lit bits signed z))
-          | _ => none
-      | _ => none
-    -- What each arm's edge adds once the scrutinee's value `v` is in the
-    -- state, with the roots it establishes: the arm's fact, then its payload
-    -- binders. None where an arm has no pattern, or binds a payload of what
-    -- has nothing to read it from: a match gives an edge for every arm or
-    -- for none [STATE-2].
-    let armSteps := fun (v : String) (m : Option (Matched σ)) =>
-      (((armsOf s).mapM armPattern).bind fun pats =>
-        (armsOf s).zipIdx.mapM fun (a, k) =>
-          let blk := pt.pos ++ [k]
-          let fact : Act σ := .arm v pats k (nm s!"arm {k}")
-          match m, armBinders a with
-          | none, _ :: _ => none
-          | none, [] => some ([fact], [])
-          | some m, _ => (bindPayloads m (fun tag => nm s!"arm {k} {tag}") blk a).map fun binds =>
-            (fact :: binds, (boundIn s k blk).map (·.2))).getD []
-    let held := binderName "%scrutinee" pt.pos
-    let armEdges := fun (acts after : List (Act σ)) (v : String) (m : Option (Matched σ)) =>
-      (armSteps v m).zipIdx.flatMap fun ((steps, established), k) =>
-        mkEdge f pt established k (enterWith f.body pt.pos k) (acts ++ steps ++ after) none []
-    -- A return's releases: each binding in scope whose value the return
-    -- releases is consumed [STOR-3], the activation going on at phase 4.
-    let released : List (Act σ) :=
-      (releasedRoots prm pt (pointScopeBy posInfo f pt.pos pt.phase)).map fun r =>
-        .write r [] .consumed (nm s!"{r} released")
-    -- The join site of the starting call a binding statement binds: the
-    -- name, the starting calls joined there and the site's key [WAIT-3].
-    let site : Option (String × List Tree × List Nat × Option Nat × List Tree) :=
-      match spawnBinding? s, blockAt f.body pt.pos.dropLast with
-      | some (x, ck), some ss =>
-        let b := pt.pos.dropLast
-        let key := siteKey ss (joinSiteOf f.body b ss (pt.pos.getLast?.getD 0) x)
-        some (x, ck, joinsAt f.body b ss key, key, ss)
-      | _, _ => none
-    match s.prod, pt.phase with
-    | _, 5 =>
-      -- The join point binds the starting call's result, a value of its own.
-      match site with
-      | some (x, ck, chain, _, _) =>
-        let i := pt.pos.getLast?.getD 0
-        let after : Arrival := match chain.dropWhile (· != i) with
-          | _ :: j :: _ => ((pt.pos.dropLast ++ [j], 5), [])
-          | _ => ((pt.pos, 6), [])
-        let root := binderName x pt.pos
-        match startInfo prm sp src rd fuel ck nm0 nm with
-        | some info =>
-          let take : List (Act σ) := [.declare x root info.result (nm "version")]
-          edge 0 (some after) [] (some { info, after := take }) [(info.result, root)]
-        | none => []
-      | none => []
-    | _, 6 =>
-      match site with
-      | some (_, _, _, key, ss) => edge 0 (joinTarget f.body pt.pos.dropLast ss key) [] none []
-      | none => []
-    | "atomic_stmt", 7 =>
-      -- The block's end completes the statement, and the root of the
-      -- statement's state leaves scope [SHARE-2].
-      match atomicTargets s with
-      | [(x, _)] => edge 0 (some ((pt.pos, 8), [])) [.leave (referentName (binderName x (pt.pos ++ [0])))] none []
-      | _ => []
-    | "atomic_stmt", 8 => edge 0 next [] none []
-    | "let_stmt", 0 =>
-      let plain := match formOf s with
-        | some (_, "tuple") | some (_, "destructure") => false
-        | _ => (valueForm? s).isNone
-      match plain, s.kids, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind expr? with
-      | true, _ :: .leaf x :: _, some e =>
-        let root := binderName x.text pt.pos
-        let bind := fun (v : String) => [Act.declare x.text root v (nm "version")]
-        match declaredCall? prm sp src e, spawnOf prm src e, objectOf prm src e with
-        | some dc, _, _ => callEdge 0 (if dc.enters then resume else next) dc
-            (bind (nm0 "result")) (some root)
-        | none, some (_, as), _ =>
-          -- A starting call evaluates its arguments; its join binds.
-          match (as.mapM fun (n, a) => atomActs rd (nm s!"argument {n}") fuel a) with
-          | some parts => edge 0 next (parts.flatMap (·.1)) none []
-          | none => []
-        | none, none, some (_, [a]) =>
-          -- An object's creation or a further handle: a value of its own.
-          match atomActs rd (nm "argument") fuel a, sp.exprTy f pt.pos e with
-          | some (acts, _), some ty =>
-            edge 0 resume (acts ++ [.own (nm "object") ty] ++ bind (nm "object")) none [(nm "object", root)]
-          | _, _ => []
-        | none, none, some _ => []
-        | none, none, none =>
-          match exprActs prm sp src rd σ.truth fuel (nm "value") e with
-          | some (acts, v) => edge 0 next (acts ++ bind v) none []
-          | none => []
-      | _, _, _ => []
-    | "let_stmt", 1 => edge 0 next [] none []
-    | "set_stmt", 0 =>
-      match s.kids.find? (·.prod == "place"), expr? s with
-      | some p, some e =>
-        match declaredCall? prm sp src e, updateOf prm src s with
-        | some dc, some u =>
-          match updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") (nm "written") with
-          | some (acts, info, write) =>
-            edge 0 resume acts (some { info, after := [write] }) (wholeCallWrites rd acts info)
-          | none => []
-        | some dc, none =>
-          if dc.enters then callEdge 0 again dc [] none
-          else
-            match targetActs rd fuel (nm "written") (nm0 "result") p,
-                (placeActs (σ := σ) rd (nm "written") fuel p).bind fun (_, q) =>
-                  if q.path.isEmpty then q.root else none with
-            | some ws, holder => callEdge 0 next dc ws holder
-            | none, _ => []
-        | none, _ =>
-          match exprActs prm sp src rd σ.truth fuel (nm "value") e with
-          | some (acts, v) =>
-            match targetActs rd fuel (nm "written") v p with
-            | some ws => edge 0 next (acts ++ ws) none []
-            | none => []
-          | none => []
-      | _, _ => []
-    | "set_stmt", 1 =>
-      if (updateOf prm src s).isSome then edge 0 next [] none []
-      else
-        match s.kids.find? (·.prod == "place") with
-        | some p =>
-          match targetActs rd fuel (nm "written") (nm0 "result") p with
-          | some ws => edge 0 next ws none []
-          | none => []
-        | none => []
-    | "expr_stmt", 0 =>
-      match s.kids with
-      | c :: _ =>
-        match declaredCall? prm sp src (.node "expr" [c]) with
-        | some dc => callEdge 0 (if dc.enters then resume else next) dc [] none
-        | none =>
-          if (spawnOf prm src (.node "expr" [c])).isSome then []
-          else
-            match exprActs prm sp src rd σ.truth fuel (nm "value") (.node "expr" [c]) with
-            | some (acts, _) => edge 0 next acts none []
-            | none => []
-      | [] => []
-    | "expr_stmt", 1 => edge 0 next [] none []
-    | "return_stmt", 0 =>
-      if (atomicAround f.body pt.pos).isSome || startsWhole f.body then []
-      else
-        match s.kids.filter (·.prod == "expr") with
-        | [e] =>
-          match declaredCall? prm sp src e with
-          | some dc =>
-            if dc.enters then callEdge 0 again dc [] none
-            else if released.isEmpty then []
-            else callEdge 0 returned dc released none
-          | none =>
-            if released.isEmpty then []
-            else
-              match exprActs prm sp src rd σ.truth fuel (nm "value") e with
-              | some (acts, _) => edge 0 returned (acts ++ released) none []
-              | none => []
-        | _ => []
-    | "return_stmt", 1 =>
-      if released.isEmpty || startsWhole f.body then [] else edge 0 returned released none []
-    | "if_stmt", 0 =>
-      let blocks := (blocksOf s).length
-      match expr? s with
-      | some c =>
-        match declaredCall? prm sp src c with
-        | some dc =>
-          if dc.enters then callEdge 0 again dc [] none
-          else
-            callEdge 0 (enterWith f.body pt.pos 0) dc [.branch (nm0 "result") true (nm "true")] none ++
-              callEdge 1 (if blocks ≥ 2 then enterWith f.body pt.pos 1 else next) dc
-                [.branch (nm0 "result") false (nm "false")] none
-        | none =>
-          match exprActs prm sp src rd σ.truth fuel (nm "condition") c with
-          | some (acts, v) => branches acts v blocks
-          | none => []
-      | none => []
-    | "if_stmt", 1 => branches [] (nm0 "result") (blocksOf s).length
-    | "match_stmt", 0 =>
-      match expr? s with
-      | some c =>
-        match declaredCall? prm sp src c with
-        | some dc =>
-          if dc.enters then callEdge 0 again dc [] none
-          else
-            (armSteps (nm0 "result") (some (.value held (nm0 "result")))).zipIdx.flatMap
-              fun ((steps, established), k) =>
-                callEdgeWith established k (enterWith f.body pt.pos k) dc steps none
-        | none =>
-          match exprActs prm sp src rd σ.truth fuel (nm "scrutinee") c with
-          | some (acts, v) =>
-            -- A `move` ends with its place's consumption, which follows the
-            -- payloads' reads.
-            let after := acts.drop (acts.length - 1) |>.filter fun
-              | .write .. => true
-              | _ => false
-            armEdges (acts.take (acts.length - after.length)) after v (matchedOf rd sp.refOf fuel held v c)
-          | none => []
-      | none => []
-    | "match_stmt", 1 => armEdges [] [] (nm0 "result") (some (.value held (nm0 "result")))
-    | "loop_stmt", 0 => edge 0 (enterWith f.body pt.pos 0) [] none []
-    | "for_stmt", 0 =>
-      -- The preheader evaluates both endpoints into the hidden captures and
-      -- sets the binder, then enters the header.
-      match s.kids.find? (·.prod == "for_binding"), bindsIn s 0 with
-      | some b, [x] =>
-        match b.kids.filter (·.prod == "atom") with
-        | [lo, hi] =>
-          match atomActs rd (nm "lower value") fuel lo, atomActs rd (nm "upper value") fuel hi with
-          | some (las, l), some (uas, u) =>
-            edge 0 (some ((pt.pos, 2), [.header pt.pos]))
-              (las ++ uas ++ [.declare "%lower" (binderName "%lower" pt.pos) l (nm "lower"),
-                .declare "%upper" (binderName "%upper" pt.pos) u (nm "upper"),
-                .declare x (binderName x (pt.pos ++ [0])) l (nm "binder")]) none []
-          | _, _ => []
-        | _ => []
-      | _, _ => []
-    | "for_stmt", 2 =>
-      -- The header's edges: into the body where the binder is below the
-      -- upper endpoint, and past the loop where it is not [STATE-5].
-      match bindsIn s 0 with
-      | [x] =>
-        edge 0 (enterWith f.body pt.pos 0) [.binder x "%upper" true (nm "inside")] none [] ++
-          edge 1 next [.binder x "%upper" false (nm "outside")] none []
-      | _ => []
-    | "for_stmt", 3 =>
-      -- The update adds one to the binder, a next-header input.
-      match bindsIn s 0, sp.litTy (.int 64 false 1) with
-      | [x], some ty =>
-        let root := binderName x (pt.pos ++ [0])
-        edge 0 (some ((pt.pos, 2), [.header pt.pos]))
-          [.read (nm "binder") root [], .lit (nm "one") (.int 64 false 1) ty,
-           .row (nm "next") (rowKeyOf "+" []) [nm "binder", nm "one"] ty,
-           .write root [] (.value (nm "next")) (nm "binder next")] none []
-      | _, _ => []
-    | "break_stmt", 0 =>
-      match enclosingLoop f.body pt.pos (labelOf s.kids) with
-      | some q => edge 0 (followingWith f.body q) [] none []
-      | none => []
-    | "continue_stmt", 0 =>
-      match enclosingLoop f.body pt.pos (labelOf s.kids) with
-      | some q =>
-        if (stmtAt f.body q).map (·.stmt.prod) == some "for_stmt" then edge 0 (some ((q, 3), [])) [] none []
-        else edge 0 (enterWith f.body q 0) [] none []
-      | none => []
-    | "invariant_stmt", 0 => edge 0 next [] none []
-    | "atomic_stmt", 0 =>
-      -- The statement reads its handle; at each arrival its object's state
-      -- is a root of its own, the statement's binding a reference to it; the
-      -- guard, read through that binding, holds on the edge into the block
-      -- [STATE-3, SHARE-2, SHARE-3].
-      match atomicTargets s, enterWith f.body pt.pos 0 with
-      | [(x, target)], some entry =>
-        let binder := binderName x (pt.pos ++ [0])
-        let state := referentName binder
-        let tys : Option (σ.Ty × σ.Ty) :=
-          (sp.exprTy f pt.pos (.node "expr" [.node "atom" [target]])).bind fun hty =>
-            (sp.stateOf hty).bind fun sty => (sp.refOf sty).map fun rty => (sty, rty)
-        -- The guard reads the binding, in scope at the block's first
-        -- position.
-        let inner : ActReads σ :=
-          { rd with
-            names := (x, binder) :: rd.names, referent := fun r => if r == binder then some state else rd.referent r,
-            exprTy := sp.exprTy f (pt.pos ++ [0, 0]) }
-        let guard : Option (List (Act σ)) := match atomicGuard? s with
-          | some g => (exprActs prm sp src inner σ.truth fuel (nm "guard") g).map fun (gs, c) =>
-              gs ++ [.branch c true (nm "guard holds")]
-          | none => some []
-        match placeActs rd (nm "handle") fuel target, tys, guard with
-        | some (hacts, q), some (sty, rty), some gs =>
-          match q.root, q.through with
-          | some root, none =>
-            edge 0 (some entry)
-              (hacts ++ [.read (nm "handle") root q.path, .atomic state (nm "state") sty (nm "atomic"),
-                .form (nm "reference") state [] rty none, .declare x binder (nm "reference") (nm "binding")] ++ gs)
-              none [(nm "state", state)]
-          | _, _ => []
-        | _, _, _ => []
-      | _, _ => []
-    | _, _ => []
+    let rd : ActReads σ :=
+      { names := scope, referent := referentAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos }
+    match partMove? scope s with
+    | none => stmtEdges prm sp src f pt s rd fuel
+    | some m =>
+      let held := m.names pt.pos
+      let over : ActReads σ :=
+        { rd with names := held ++ scope, exprTy := fun e => sp.exprTy f pt.pos (m.written fuel e) }
+      if pt.phase == 0 then
+        match prm.remaining pt ([], 0) m.ended, partMoveActs rd fuel pt.pos m fun tag => s!"{pt.pos}.0 {tag}" with
+        | some _, some acts => [{ src := pt, k := 0, dst := { pt with phase := afterPartMove }, passed := [], acts }]
+        | _, _ => []
+      else if pt.phase == afterPartMove then
+        let leaves : List (Act σ) := held.map fun (_, r) => .leave r
+        (stmtEdges prm sp src f { pt with phase := 0 } m.stmt over fuel).map fun e =>
+          match e.call with
+          | some c => { e with src := pt, call := some { c with after := c.after ++ leaves } }
+          | none => { e with src := pt, acts := e.acts ++ leaves }
+      else stmtEdges prm sp src f pt m.stmt over fuel
 
 end Kernel

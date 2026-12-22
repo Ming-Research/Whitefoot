@@ -384,19 +384,45 @@ private def assign (prm : Params) (src : Source) (act : ActId) (pi : PosInfo)
   | some p => withPlace prm src act pi.scope pi.fuel p (fun q => .write q v jump)
   | none => .outside "an assignment with no target"
 
+/-- An assignment of an operation over an atom that keeps the store and a
+referent moves no part of a binding. -/
+private theorem noPartMoves {scope refScope : List (String × String)} {fuel : Nat} {s e a op b : Tree} {r : String}
+    (kind : s.prod = "set_stmt") (he : s.kids.find? (·.prod == "expr") = some e)
+    (kids : e.kids = [a, .node "infix_tail" [op, b]]) (keep : atomKeepsStore (fuel + 1) a = true)
+    (site : referentAtom? refScope b = some r) : partMove? scope s = none := by
+  have first : movedPart? a = none := by
+    unfold movedPart?
+    split
+    · rename_i eq
+      simp [atomKeepsStore, eq] at keep
+    · rfl
+  have second : movedPart? b = none := by
+    unfold referentAtom? at site
+    split at site
+    · rename_i eq
+      simp [movedPart?, eq]
+    · cases site
+  have none_ended : endedOwners scope s = [] := by
+    have operands : (rowExprs s).flatMap operandsOf = [a, b] := by simp [rowExprs, kind, he, operandsOf, kids]
+    unfold endedOwners updateOperands
+    rw [operands]
+    cases isInPlaceUpdate s.kids <;> simp [List.filterMap_cons, first, second] <;> rfl
+  simp only [partMove?, none_ended]
+
 set_option maxHeartbeats 1000000 in
 private theorem set_row (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) (fn : SourceFn) (pi : PosInfo)
     (e a op b : Tree) (hf : src.fn? pt.fn = some fn) (hi : info fn pt.pos = some pi)
     (ordinary : pt.caller = none) (phase : pt.phase = 0) (kind : pi.stmt.prod = "set_stmt")
     (he : pi.stmt.kids.find? (·.prod == "expr") = some e)
-    (kids : e.kids = [a, .node "infix_tail" [op, b]]) :
+    (kids : e.kids = [a, .node "infix_tail" [op, b]]) (moves : partMove? pi.scope pi.stmt = none) :
     sourceRowWith mk prm src info pt act =
       withExpr prm src act pi.scope pi.fuel e
         (assign prm src act pi (edge mk prm info fn act pt.pos 0 [] pi.next)) := by
   have call : callOf prm src e = none := by simp only [callOf, kids]
   have update : updateOf prm src pi.stmt = none := by simp only [updateOf, he, Option.bind_some, call]
-  simp only [sourceRowWith, ordinary, hf, hi, phase, kind, update, he, call, beq_self_eq_true, ↓reduceIte]
+  simp only [sourceRowWith, ordinary, hf, hi, moves]
+  simp only [stmtRow, phase, kind, update, he, call, beq_self_eq_true, ↓reduceIte]
   rfl
 
 private theorem assign_not_report (prm : Params) (src : Source) (act : ActId) (pi : PosInfo)
@@ -448,7 +474,13 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
     | some _ =>
       simp only [sourceRowWith, h, execRow, Reports] at report
       exact False.elim (different _ (by decide) sp report)
-  rw [set_row _ _ _ _ _ _ fn pi e a op b hf hi ordinary kind.1 kind.2 he kids] at report
+  have moves : partMove? pi.scope pi.stmt = none := by
+    have fuel : pi.fuel = (pi.fuel - 1) + 1 := by
+      obtain ⟨s0, _, rfl⟩ := Option.map_eq_some_iff.mp (show Option.map _ _ = some pi from hi)
+      rfl
+    rw [fuel] at keep
+    exact noPartMoves kind.2 he kids keep refSite
+  rw [set_row _ _ _ _ _ _ fn pi e a op b hf hi ordinary kind.1 kind.2 he kids moves] at report
   rcases infixReadsReferent c.params c.source f.act pi.scope pi.fuel e a op b k st.reach
       m.store [] r kids refSite with before | ⟨va, u, events, q, vb, alone, same, ref, got, outcome⟩
   · exact False.elim (other_not_report before sp report)

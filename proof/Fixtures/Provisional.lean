@@ -12,7 +12,8 @@ stands in for them, so that the machine runs the conformance cases of the older
 model's fragment through the front end and the rows of part L2 (`Runs.lean`).
 It computes every operation of the table by part L5's rows, resolves a callee
 by the aliases and functions of the source, the prelude's `Bool` and the few
-host and prelude functions those cases call, releases nothing, gives a field
+host and prelude functions those cases call, releases only what is left of a
+binding a part moves out of, gives a field
 its declared index and reads a propagated `Result`'s variant `Ok` as its success
 [ERR-3]. These fixture parameters stand in until those parts give the model
 its own parameters.
@@ -99,6 +100,8 @@ def params : Params where
   operation := operation
   callee := callee
   release := fun _ _ _ => []
+  -- No type of these cases holds a handle, so nothing in what is left ends one.
+  remaining := fun _ act ended => some (ended.map fun r => (Place.binding act r, fun _ => []))
   step := declaredStep
   -- The fragment uses only direct offsets into array storage.
   subscript := fun _ _ => some directSubscript

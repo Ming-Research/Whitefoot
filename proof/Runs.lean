@@ -740,7 +740,8 @@ def sameRoots (store : Store) (place : String → Option Place) : List String �
 symbolic code numbers a point's edges (`SymEdge.k`): 0 where a conditional's
 condition is true and 1 where it is false, the arm's index for a `match`. It
 is read from the store its step reads: the condition's or the scrutinee's
-value, or at the point after a call the call's result. The state monitor reads
+value, at the second row of a statement that moves a part where it has one, or
+at the point after a call the call's result. The state monitor reads
 it only where several edges from the point reach one point. -/
 def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : ActId) (pt : SourcePt) (store : Store) :
     Option Nat :=
@@ -754,9 +755,9 @@ def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : 
     | .owned v => (selectArm c.code.params c.code.source (armsOf s) v).toOption
     | _ => none
   -- The value of the expression a conditional or a match tests at its point.
-  let tested : SourceFn → Tree → Tree → Option Held := fun f s e =>
+  let tested : List (String × String) → Tree → Tree → Option Held := fun scope s e =>
     let row : Row Held :=
-      withExpr c.code.params c.code.source act (scopeAt f pt.pos) (s.tokens.length * 4 + 8) e
+      withExpr c.code.params c.code.source act scope (s.tokens.length * 4 + 8) e
         fun h => .finish (.goto h)
     match execRow reach row store [] with
     | .ok _ _ (.goto h) => some h
@@ -764,19 +765,24 @@ def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : 
   match c.code.source.fn? pt.fn with
   | some f =>
     match stmtAt f.body pt.pos, pt.phase with
-    | some s0, 0 =>
-      let s := s0.stmt
-      match s.prod, s.kids.find? (·.prod == "expr") with
-      | "if_stmt", some cnd => (tested f s cnd).bind ofBool
-      | "match_stmt", some scrutinee => (tested f s scrutinee).bind (ofArm s)
-      | _, _ => none
     | some s0, 1 =>
       let s := s0.stmt
       let result := store.get? (Place.binding act "%result")
       if s.prod == "if_stmt" then result.bind ofBool
       else if s.prod == "match_stmt" then result.bind (ofArm s)
       else none
-    | _, _ => none
+    | some s0, phase =>
+      let scope := scopeAt f pt.pos
+      let (scope, s) := match partMove? scope s0.stmt with
+        | some m => (m.names pt.pos ++ scope, m.stmt)
+        | none => (scope, s0.stmt)
+      if phase != testPhase c.code.params c.code.source (scopeAt f pt.pos) s0.stmt then none
+      else
+        match s.prod, s.kids.find? (·.prod == "expr") with
+        | "if_stmt", some cnd => (tested scope s cnd).bind ofBool
+        | "match_stmt", some scrutinee => (tested scope s scrutinee).bind (ofArm s)
+        | _, _ => none
+    | none, _ => none
   | none => none
 
 /-- A failure of the state monitor, kept while fewer than 20 are. -/

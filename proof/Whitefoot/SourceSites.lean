@@ -416,8 +416,8 @@ def sitesOf (prm : Params) (src : Source) : List Site :=
 
 /-! ## The code with its sites -/
 
-/-- Phase after the call of an overlap member. Ordinary source phases
-run through 9. The member returns to the machine, which resumes the site
+/-- Phase after the call of an overlap member, which is no phase of the
+source's own rows: those are 0 to 9 and `afterPartMove`. The member returns to the machine, which resumes the site
 only after all the members have returned. -/
 def memberReturnPhase : Nat := 10
 
@@ -435,7 +435,9 @@ def memberBindings (caller : ActId) (pi : PosInfo) : List (String × Held) :=
   names.eraseDups.map fun n => ("%arg." ++ n, Held.ref (Place.binding caller n))
 
 /-- Check the same whole-statement call shape as the permission view,
-including for a site supplied independently of the judgment. -/
+including for a site supplied independently of the judgment. A member that
+moves a part of a binding is refused: the view resolves no such place, and
+the binding it ends is released in a row of its own [WIN-3]. -/
 def siteMember (prm : Params) (src : Source) (s : Site) (f : SourceFn)
     (caller : ActId) (p : SPos) : Except String (SourcePt × List (String × Held)) :=
   match posInfo f p with
@@ -444,9 +446,12 @@ def siteMember (prm : Params) (src : Source) (s : Site) (f : SourceFn)
     match pi.stmt.kids with
     | [] => .error "a member with no call"
     | call :: _ =>
-      if pi.stmt.prod == "expr_stmt" && (callOf prm src (.node "expr" [call])).isSome then
-        .ok (s.entry caller p, memberBindings caller pi)
-      else .error "a member that is no call of a function of the source"
+      match partMove? pi.scope pi.stmt with
+      | some _ => .error "a member that moves a part of a binding"
+      | none =>
+        if pi.stmt.prod == "expr_stmt" && (callOf prm src (.node "expr" [call])).isSome then
+          .ok (s.entry caller p, memberBindings caller pi)
+        else .error "a member that is no call of a function of the source"
 
 /-- Launch the statements in source order. The starter takes the final
 statement's normal edge once all members have completed. -/

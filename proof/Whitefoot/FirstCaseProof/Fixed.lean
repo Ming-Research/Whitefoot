@@ -15,6 +15,7 @@ private theorem firstCase_walks (src : Source) : firstCaseParams.Walks src Owned
     intro pt act gone e he
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
     rfl
+  remaining := by simp [firstCaseParams]
   resultRelease := by simp [firstCaseParams]
 
 theorem firstCase_codeFixed :
