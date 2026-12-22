@@ -59,7 +59,7 @@ private theorem advance_ref {P : Type} {r : StrandReach} {row next : Row P} {s t
     | some h =>
       have same : h = .ref q := Option.some.inj (put_ref put at_).2
       subst h
-      have none := claimOwned _ (by rw [eq]) (by simp)
+      have none := claimOwned (.ref q) (by rw [eq]) (by simp)
       simp [Held.targets] at none
 
 section

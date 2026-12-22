@@ -426,12 +426,16 @@ example : (rowApart (bnd [refP "a"] []) (overlapAt []) ⟨.refParam "a", []⟩ �
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
   (bnd [refP "p"] [ent .writes "p" []]) (overlapAt []) 0
   { callee := "helper", args := [par "p", .ref [{ root := .constant "K", steps := [] }]] }).isNone
--- EFF-5 clause 1 and SET-1 (draft line 956), no conformance case: the state of
--- a shared object may be a reference parameter's referent, so a write through
--- the parameter beside a read of the state is refused.
+-- EFF-5 clause 1 and OWN-7, no conformance case: no parameter names a state the
+-- function opens, so a write through one beside a read of the state is
+-- admitted, with no entry of the row; the state beside itself is refused.
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
-  (bnd [refP "p"] [ent .writes "p" []]) (overlapAt []) 0
-  { callee := "helper", args := [par "p", .ref [{ root := .state "h", steps := [] }]] }).isSome
+  (bnd [refP "p"] []) (overlapAt []) 0
+  { callee := "helper", args := [par "p", .ref [{ root := .state "h", steps := [] }]] }).isNone
+#guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
+  (bnd [refP "p"] []) (overlapAt []) 0
+  { callee := "helper", args := [.ref [{ root := .state "h", steps := [] }],
+    .ref [{ root := .state "h", steps := [] }]] }).isSome
 
 /-- A body whose one node is a call. -/
 def callBody (site : CallSite) : BodyView FTy :=
