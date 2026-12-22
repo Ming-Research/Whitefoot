@@ -39,7 +39,7 @@ variable {C P Ty : Type}
 target of its activation selects it, or a destination it saves is in it. -/
 def Names (t : History) (g : Frame P) (o : ObjId) : Prop :=
   (∃ x k ts base, lastBind t (.binding g.act (entryName x)) = some (k, ts, base) ∧
-    Selects ts base (.state o)) ∨ ∃ d ∈ g.dests, d.root = .state o
+    ExitHistory.Selects ts base (.state o)) ∨ ∃ d ∈ g.dests, d.root = .state o
 
 theorem Names.earlier {t t' : History} {g : Frame P} {o : ObjId} (q : Quiet g.act t t') :
     Names t' g o → Names t g o
@@ -52,7 +52,7 @@ variable [Code C P] [DecidableEq Ty]
 def Opened (R : Realized C P Ty) (g : Frame P) : Prop :=
   ∃ fn j b x, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ labelAt b j = some (some x)
 
-theorem closed_opened {R : Realized C P Ty} {g : Frame P} (closed : Closed R g) : ¬ Opened R g :=
+theorem closed_opened {R : Realized C P Ty} {g : Frame P} (closed : StateRuns.Closed R g) : ¬ Opened R g :=
   fun ⟨fn, j, b, x, point, body, label⟩ => closed fn j b x point body label
 
 /-- The strand holds each object whose state the frame names, and a frame
@@ -132,11 +132,11 @@ structure RowLeaves (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : S
   /-- The row gives its frame no new name. -/
   names : ∀ o, Names (m.afterRow s u es).trace f o → Names m.trace f o
   /-- A statement ends in the only frame with an open one. -/
-  ends : ∀ n, ctl = .atomicEnd n → ∀ g ∈ callers, Closed R g
+  ends : ∀ n, ctl = .atomicEnd n → ∀ g ∈ callers, StateRuns.Closed R g
   /-- What a call passes and saves is in a state the frame's own open
   statement holds or the frame names. -/
   calls : ∀ entry args dests n, ctl = .call entry args dests n → ∀ o,
-    ((∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ Selects ts v.base (.state o)) ∨
+    ((∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ ExitHistory.Selects ts v.base (.state o)) ∨
       ∃ q ∈ dests, q.root = .state o) →
     (o ∈ st.holding ∧ Opened R { f with point := n }) ∨ Names m.trace f o
   /-- A start passes no reference. -/
@@ -171,7 +171,7 @@ private theorem ordinary_control : controlMatches d.context d.fn d.R.prog d.R.no
 
 private theorem ordinary_ends (H : AtomicStackHolds) {callers : List (Frame P)}
     (frames : d.st.frames = d.f :: callers) {n : P} (ctl : d.ctl = .atomicEnd n) :
-    ∀ g ∈ callers, Closed d.R g := by
+    ∀ g ∈ callers, StateRuns.Closed d.R g := by
   have control := ordinary_control d
   rw [ctl] at control
   unfold controlMatches at control
@@ -253,7 +253,7 @@ private theorem call_edge {entry n : P} {args : List (String × Held)} {dests : 
 
 private theorem ordinary_calls (tin : TrackedIn d) {entry n : P} {args : List (String × Held)}
     {dests : List Place} (ctl : d.ctl = .call entry args dests n) {o : ObjId}
-    (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ Selects ts v.base (.state o)) ∨
+    (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ ExitHistory.Selects ts v.base (.state o)) ∨
       ∃ q ∈ dests, q.root = .state o) :
     (o ∈ d.st.holding ∧ Opened d.R { d.f with point := n }) ∨ Names d.m.trace d.f o := by
   obtain ⟨⟨k, point, edge⟩, plain⟩ := call_edge d ctl
@@ -309,7 +309,7 @@ section Transfer
 private theorem entry_param (d : SelfTransfer.TransferRow P Ty) {y : String} {ts : List Place}
     {base : Option Place}
     (mem : RowEvent.refBind (.binding d.act (entryName y)) ts base ∈ d.es) :
-    ∃ i x t, d.c.body.params[i]? = some (x, t, BindMode.ref) ∧ entryName x = entryName y := by
+    ∃ (i : Nat) (x : String) (t : Ty), d.c.body.params[i]? = some (x, t, BindMode.ref) ∧ entryName x = entryName y := by
   have bound : entryName y ∈ d.c.body.boundNames := by
     apply Classical.byContradiction
     intro free
@@ -428,7 +428,7 @@ a run. It reads neither the store nor the frame's own point. -/
 def heldTracking (H : AtomicStackHolds) (R : Realized C P Ty) : FrameSteps.Tracking R where
   At _ t h g rest := NamesHeld R t h g rest
   Wait _ t h g rest := NamesHeld R t h g rest
-  Closed := Closed R
+  Closed := StateRuns.Closed R
   keep hk k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
   keepWait hk k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
   children _ k := k
@@ -496,7 +496,7 @@ theorem named_held (H : AtomicStackHolds) (reach : R.Reached m) (live : m.ended 
   | run =>
     simp only [mode] at ready
     obtain ⟨_, k⟩ := ready.mem g hg
-    exact (k o named).1
+    exact ((show NamesHeld R _ _ _ _ from k) o named).1
   | joining ids cells p =>
     simp only [mode] at ready
     cases hfs : st.frames with
@@ -504,9 +504,9 @@ theorem named_held (H : AtomicStackHolds) (reach : R.Reached m) (live : m.ended 
     | cons top rest =>
       rw [hfs] at hg ready
       rcases List.mem_cons.mp hg with rfl | below
-      · exact (ready.2.2 o named).1
+      · exact ((show NamesHeld R _ _ _ _ from ready.2.2) o named).1
       · obtain ⟨_, k⟩ := ready.2.1.mem g (List.mem_cons_of_mem _ below)
-        exact (k o named).1
+        exact ((show NamesHeld R _ _ _ _ from k) o named).1
   | atomic o' hd seen p =>
     have empty := atomic o' hd seen p mode
     simp only [mode] at ready
@@ -517,9 +517,9 @@ theorem named_held (H : AtomicStackHolds) (reach : R.Reached m) (live : m.ended 
     | cons top rest =>
       rw [hfs] at hg ready closed
       rcases List.mem_cons.mp hg with rfl | below
-      · exact (ready.2.2 o named).1
+      · exact ((show NamesHeld R _ _ _ _ from ready.2.2) o named).1
       · obtain ⟨_, k⟩ := (ready.2.1.2.reheld [] fun x hx => closed x (List.mem_cons_of_mem _ hx)).mem g below
-        exact (k o named).1
+        exact ((show NamesHeld R _ _ _ _ from k) o named).1
   | host => simp only [mode] at ready
 
 end Kernel.StateHeld
@@ -545,7 +545,7 @@ theorem stateRootsHeld_of_holding : AtomicStackHolds → StateRootsHeld := by
     · exact held
     · exact named o (.inl records)
   have roots : ∀ (ts : List Place) (base : Option Place),
-      (∀ o, Selects ts base (.state o) → o ∈ st.holding) → rootsOf ts base (stateHeld st.holding) := by
+      (∀ o, ExitHistory.Selects ts base (.state o) → o ∈ st.holding) → rootsOf ts base (stateHeld st.holding) := by
     intro ts base sel
     refine ⟨fun q hq => ?_, fun q hq => ?_⟩
     · cases root : q.root with
