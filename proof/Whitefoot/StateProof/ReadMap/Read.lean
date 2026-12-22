@@ -38,7 +38,7 @@ def selTerm (x : String) : Bool → Term
   | true => .deref (.entry (.name x))
 
 /-- What the map reads a referent selection as. -/
-def ReadMap.sel (m : ReadMap) (x : String) (a : Bool) : Option String :=
+def _root_.Kernel.ReadMap.sel (m : ReadMap) (x : String) (a : Bool) : Option String :=
   if a then m.entryDeref x else m.deref x
 
 mutual
@@ -531,7 +531,15 @@ theorem mapped_sel {m : ReadMap} {u : ReadUse} {a : Bool} {y : String} (h1 : u.s
   unfold ReadUse.mapped at h
   rw [h1] at h
   obtain ⟨_, -, h⟩ := rel_bind_some h
-  obtain ⟨d, hd, h⟩ := rel_bind_some h
+  have h' : (m.sel u.root a).bind (fun d =>
+      match m.length u.root, u.term with
+      | none, _ => some d
+      | some n, .measure (.deref _) "len" => some n
+      | some _, t => if t.belowSlot then some d else none) = some y := by
+    cases a <;> first | exact h | simpa [ReadMap.sel] using h
+  clear h
+  obtain ⟨d, hd, h⟩ := rel_bind_some h'
+  clear h'
   refine ⟨d, hd, ?_⟩
   cases hl : m.length u.root with
   | none =>
@@ -548,9 +556,13 @@ theorem mapped_sel {m : ReadMap} {u : ReadUse} {a : Bool} {y : String} (h1 : u.s
         by_cases hk : k = "len"
         · subst hk
           intro h
-          exact Or.inl ⟨⟨t, rfl⟩, (Option.some.inj h).symm⟩
+          first
+            | exact Or.inl ⟨⟨t, rfl⟩, (Option.some.inj h).symm⟩
+            | (simp at h; exact Or.inl ⟨⟨t, rfl⟩, h.symm⟩)
         · intro h
-          simp [hk, Term.belowSlot] at h
+          first
+            | (simp [hk, Term.belowSlot] at h; done)
+            | (split at h <;> simp_all [Term.belowSlot])
       | _ =>
         intro h
         refine Or.inr ?_
@@ -608,7 +620,7 @@ theorem const_alike {f g : RelFrame σ.toRelSetting} {x : String}
         exact Or.inl ⟨by simp [constRead, hc, hg], by simp [constRead, hc, hg']⟩
       | some v =>
         have hg' := h1.symm.trans hg
-        exact Or.inr ⟨f.now, g.now, _, ty, by simp [constRead, hc, hg]; rfl, by simp [constRead, hc, hg'], h1⟩
+        exact Or.inr ⟨f.now, g.now, _, ty, by simp [constRead, hc, hg], by simp [constRead, hc, hg'], h1⟩
     | true =>
       cases hg : f.entry.get? ⟨.constant x, []⟩ with
       | none =>
@@ -616,7 +628,7 @@ theorem const_alike {f g : RelFrame σ.toRelSetting} {x : String}
         exact Or.inl ⟨by simp [constRead, hc, hg], by simp [constRead, hc, hg']⟩
       | some v =>
         have hg' := h2.symm.trans hg
-        exact Or.inr ⟨f.entry, g.entry, _, ty, by simp [constRead, hc, hg]; rfl, by simp [constRead, hc, hg'], h2⟩
+        exact Or.inr ⟨f.entry, g.entry, _, ty, by simp [constRead, hc, hg], by simp [constRead, hc, hg'], h2⟩
 
 section Core
 
@@ -650,7 +662,7 @@ theorem root_free {x : String} {whole : Term} (h : UseOk m F G fb gb φ bd ⟨bs
       rcases hk a with ⟨k1, k2⟩ | ⟨s, s', p, ty, k1, k2, k3⟩
       · exact Or.inl ⟨k1, k2⟩
       · refine Or.inr ⟨.place s p, .place s' p, ty, false, false, k1, k2, ?_, partless_place s p,
-          partless_place s' p, fun _ _ hh => by cases hh, fun _ _ hh => by cases hh⟩
+          partless_place s' p, fun _ _ => nofun, fun _ _ => nofun⟩
         simp only [Cursor.value?, k3]
     · rcases hk false with ⟨k1, k2⟩ | ⟨s, s', p, ty, k1, k2, k3⟩
       · simp only [evalVal, hb, hb', hl, hl', k1, k2]
@@ -666,7 +678,7 @@ theorem root_free {x : String} {whole : Term} (h : UseOk m F G fb gb φ bd ⟨bs
       intro a
       rw [readAt_root hb hl, readAt_root hby hl', h3, h4]
       exact Or.inr ⟨_, _, _, _, _, rfl, rfl, held_value _ _ _, partless_held _ _, partless_held _ _,
-        fun _ _ hh => by cases hh, fun _ _ hh => by cases hh⟩
+        fun _ _ => nofun, fun _ _ => nofun⟩
     refine ⟨hr, ?_, by rw [type_name hb hl, type_name hby hl', h4]⟩
     rw [value_name hb hl, value_name hby hl', relValueOf_cvo, relValueOf_cvo, (vRel_value (hr false)).1]
 
