@@ -1769,3 +1769,25 @@ fn a_measure_of_a_chain_of_joined_references_resolves_each_reference_once() {
     assert!(short >= 12, "the chain's length is read through its joins: {short}");
     assert!(long <= 5 * short, "{short} parts at 12 joins, {long} at 24");
 }
+
+/// The same chain of reference variables, whose last one's referent is read:
+/// the read's place is each place the reference may name.
+#[test]
+fn the_places_of_a_chain_of_joined_references_resolve_each_reference_once() {
+    let chain = |length: usize| {
+        let mut text =
+            "fn chain(flag: Bool, a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {\n  let r0 = a;\n  let r1 = b;\n".to_owned();
+        for join in 2..=length {
+            text.push_str(&format!(
+                "  let r{join} = r{};\n  if flag {{\n    set r{join} = r{};\n  }}\n",
+                join - 2,
+                join - 1
+            ));
+        }
+        text.push_str(&format!("  let read = r{length}^;\n  return read;\n}}\n"));
+        text
+    };
+    let (short, long) = (parts_of_a_chain(12, chain), parts_of_a_chain(24, chain));
+    assert!(short >= 12, "the places are read through the joins: {short}");
+    assert!(long <= 5 * short, "{short} parts at 12 joins, {long} at 24");
+}

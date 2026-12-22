@@ -99,8 +99,9 @@ pub(crate) struct State<'f> {
     /// Classes and lookups under way, to stop a cycle.
     classing: HashSet<IrValueId>,
     looking: HashSet<(IrValueId, Path)>,
-    /// How many times a part of a value or a reference's measure was
-    /// resolved, each input of a joined value counted.
+    /// How many times a part of a value, a reference's measure or the places
+    /// a reference variable names were resolved, each input of a join
+    /// counted.
     parts: usize,
     /// Each block's facts where it begins, formed for the first blocks of
     /// the reverse postorder, and the bounds each join recorded.

@@ -1049,6 +1049,7 @@ impl State<'_> {
         content: IrValueId,
         visiting: &mut Vec<IrValueId>,
     ) -> Result<Targets, StateFailure> {
+        self.parts += 1;
         if visiting.contains(&content) {
             return Ok(None);
         }
@@ -1263,8 +1264,8 @@ impl State<'_> {
         Some(self.values.intern(Node::Constant(i128::from(fixed))))
     }
 
-    /// How many times a part of a value or a reference's measure was
-    /// resolved so far.
+    /// How many times a part of a value, a reference's measure or the places
+    /// a reference variable names were resolved so far.
     #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests count the parts a chain of joins resolves"))]
     pub(crate) const fn parts_resolved(&self) -> usize {
         self.parts
