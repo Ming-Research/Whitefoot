@@ -115,6 +115,7 @@ import Whitefoot.StateProof.Extend.Reads
 import Whitefoot.StateProof.Extend.Writes
 import Whitefoot.StateProof.Extend.ValuesFor
 import Whitefoot.StateProof.Extend.Entry
+import Whitefoot.StateProof.Extend.Header
 import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.Join

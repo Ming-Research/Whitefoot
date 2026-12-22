@@ -10,9 +10,10 @@ are statements of their own in `StateStatements.lean`, and
 
 This piece proves three of the seven: `ValuesForExtends` and
 `LocalInvariantExtends` (`StateProof/Extend/ValuesFor.lean`) and
-`EntryWellFormed` (`StateProof/Extend/Entry.lean`). The other four,
-`ActsExtend`, `CallExtends`, `HeaderExtends` and `JoinExtends`, are pieces of
-their own over the same lemmas: `StateProof/Extend/Base.lean` for the
+`EntryWellFormed` (`StateProof/Extend/Entry.lean`). The other four are pieces
+of their own: `HeaderExtends` is proved in `StateProof/Extend/Header.lean`,
+and `ActsExtend`, `CallExtends` and `JoinExtends` are open. They share the
+same lemmas: `StateProof/Extend/Base.lean` for the
 operations a transfer is made of, `Reads.lean` for the reads and
 `Writes.lean` for the writes.
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
