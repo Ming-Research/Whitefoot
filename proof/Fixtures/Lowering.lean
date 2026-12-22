@@ -143,6 +143,7 @@ def rows : List TRow := [
   { name := "Inner", fields := ["u64"] },
   { name := "Outer", fields := ["Inner", "u64"] },
   { name := "Deep", fields := ["Outer", "u64"] },
+  { name := "OuterPair", fields := ["Outer", "Outer"] },
   { name := "Array<Outer>", elem := some "Outer", rangeKind := some .contiguous },
   { name := "Range<Outer>", elem := some "Outer", rangeKind := some .contiguous },
   { name := "E", variants := [["u64", "u64"], ["u64", "u64"]] },
