@@ -67,7 +67,7 @@ theorem selects_plain {n : Nat} {l : Loc Ty} (plain : SelectorIdentities.Plain n
     | cover a t suf =>
       obtain ⟨resolved, start, map, wf, walk, run, capture⟩ := h.2.2
       refine ⟨resolved, start, (atKey_other plain.2.1).trans map, wf, walk, ?_, capture⟩
-      rw [stepsFrom_congr (val' := v) (val := val) start suf
+      rw [TargetIdentities.stepsFrom_congr (val' := v) (val := val) start suf
         (fun i hi => same i (List.mem_append.mpr (.inr hi)))]
       exact run
 
@@ -494,7 +494,7 @@ theorem window_apart {p : RPlace Ty} {dest : String} (take : d.toRowRun.TakeAcce
   have test := RowEditEvents.pop_keys d.context (d.captures pre).input p dest h take.windowTy valid checked
     take.type survives l hl k hk
   obtain ⟨tq, typed, _⟩ := reads_typed reads
-  have clear := RowComparison.noProper_of_survival f comp roots (selects_plain plain vals q window)
+  have clear := RowPop.noProper_of_survival f comp roots (selects_plain plain vals q window)
     (reads_selects reads) (part_free reads.known) (suffix_parts reads) test (by
       intro i hi enclosed
       obtain ⟨a, ha, covers⟩ := enclosed.1 q (by simp [Sel.places])
@@ -548,10 +548,11 @@ theorem take_keeps {p : RPlace Ty} {dest : String} (events : d.node.evs = pre ++
     have eq := (congrArg Access.place access).trans take.shortenPlace
     obtain ⟨t, storage⟩ := RowPop.shorten_storage take
     rw [← before] at storage
+    have sameRoot := congrArg Place.root eq
     have misses : x.access.place.covers q = false :=
       below (by rw [eq]; exact ov_covers_below _ _) (by simp [eq, Place.below])
     exact ⟨misses, reads_after x reads wf roots (by rw [kind]; decide) misses
-      (typed_rooted events state (a := take.window) (congrArg Place.root eq) (RowEdit.storage_facts storage).1)
+      (typed_rooted events state (a := take.window) sameRoot (RowEdit.storage_facts storage).1)
       (.inr (.inr (.inr ⟨take.window, t, kind, eq, storage,
         RowPop.storage_excluded (w := keySelection q k.selector) rfl reads.selects
           (Bool.and_eq_true_iff.mp reads.below).1 (deref_free reads.known) (suffix_resolved reads) targets base⟩)))⟩

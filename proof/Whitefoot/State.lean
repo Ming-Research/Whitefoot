@@ -1221,6 +1221,16 @@ def checkCovers (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SVal
     { r with facts := r.facts ++ (if v.holds fact.cond then [fact.source] else []),
              problems := r.problems ++ factProblems σ st v memo fr fact }) r
 
+/-- Decide that each form a state carries is true in the frame of its values
+at an arrival under a valuation. A carried form is no fact, so STATE-1 does
+not say it, while a later join reads it as a fact of each input [STATE-4]. -/
+def checkCarried (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation) : List String :=
+  if st.carried.isEmpty then []
+  else
+    let fr := frameOf σ st (evalAll σ v st) a.entry a.store a.history
+    st.carried.flatMap fun c =>
+      problemUnless (decideStated σ.toRelSetting fr (.rel c.rel)) s!"the carried form {c.id} is not true"
+
 -- spec STATE-1 1bd97dd118f67560
 /-- A state is contradictory when no valuation that chooses among its joins'
 inputs makes its facts true. -/
