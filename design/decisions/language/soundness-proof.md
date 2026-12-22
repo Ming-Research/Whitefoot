@@ -75,6 +75,10 @@ After one item supplies L8's shared corrections, lemmas and interfaces, twelve p
 L8's `TransfersExtend` is proved from seven clause statements: piece 3 proves the reads', local invariant's and entry's with the shared lemmas; acts with calls, header and join are three later pieces.
 - replaced: piece 3 as one item was on main; the architect changed it for the owner, because four to seven thousand lines, by estimate, would be written in sequence, and two corrected premises other pieces read would reach main only at the end.
 
+### decision l8-header-and-join-conditions-are-checked-at-formation
+A loop header whose counted binder has a known formal's referent root, and a join whose fork aliases a node of its own, are refused by L8's formation checks `HeaderInfo.formedIn` and `joinFormed`.
+- rejected: an agent proposed taking both conditions as premises of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove them, and the header's statement and a merged piece's statement and proof would be reopened.
+
 ### decision l8-call-return-is-proved-in-three-parts
 L8's piece 9 has three parts joined by statements: the call's writes (`CallWritesCovered`), its continuation's reads (`CallReadMapAgrees`), and their assembly with `ReadMapMeans`.
 - replaced: piece 9 as one item was on main; the architect changed it for the owner, because an estimated three to five thousand lines would be written in sequence on one account, the longest L8 item, holding up the composition.
