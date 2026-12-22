@@ -819,6 +819,40 @@ fn a_step_a_generic_body_writes_twice_rejects_at_the_symbolic_instance() {
     rejects_at_the_symbolic_instance(&source, "the step states what the earlier step");
 }
 
+/// [DIAG-5, REL-3] a requirement reads the entry state, so a repair offers
+/// one only in the words of what the entry holds. After the two writes
+/// `c^.x` holds what `c^.y` held at entry: `requires c^.x <= 5_u64` would
+/// bound the overwritten value, and the relation would still reject, at a
+/// local invariant and at a postcondition alike.
+#[test]
+fn a_repair_adds_no_requirement_on_a_place_the_body_overwrote() {
+    let probe = |requirement: &str, postcondition: &str, invariant: &str| {
+        let contract = format!("{requirement}{postcondition}");
+        let contract = if contract.is_empty() { String::new() } else { format!(" contract {{\n{contract}}}") };
+        format!(
+            "struct Cell {{\n  x: u64;\n  y: u64;\n}}\n\nfn probe(c: &Cell) -> r: unit writes(c.x), writes(c.y){contract} {{\n  set c^.x = c^.y;\n  set c^.y = 0_u64;\n{invariant}  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let bound = "  requires c^.x <= 5_u64;\n";
+    let entry = "  requires c^.y <= 5_u64;\n";
+    for (postcondition, invariant) in [
+        ("", "  invariant small: c^.x <= 5_u64;\n"),
+        ("  ensures c^.x <= 5_u64;\n", ""),
+    ] {
+        assert_accepted(&probe(entry, postcondition, invariant), RuleSet::Draft);
+        for requirement in ["", bound] {
+            let source = probe(requirement, postcondition, invariant);
+            let (failure, _) = rejected(&source, RuleSet::Draft);
+            assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+            let text = format!("{failure}\n");
+            assert!(
+                !text.contains("requires c^.x <= 5_u64"),
+                "the repair requires a bound on the value the body overwrote: {text}"
+            );
+        }
+    }
+}
+
 /// [PRF-1, REL-6] a target its derived steps do not reach is no failure of
 /// the certificate: the invariant rejects at the place that owes it.
 #[test]
