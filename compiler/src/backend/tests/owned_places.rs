@@ -975,12 +975,23 @@ fn main() -> status: std::process::ExitStatus pure {
         let host = allocation_observer(8, 0);
         let output = compile_link_and_run(&observed, Some(&host), &[]);
         assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let events = String::from_utf8_lossy(&output.stdout);
         // `second` is released through its content first, then its cell, and
         // `tail` after the enum it follows; the moved `first` goes last.
-        assert_eq!(
-            String::from_utf8_lossy(&output.stdout),
-            "A1;A2;A3;F1;F3;F2;A4;F4;A5;A6;A7;A8;F6;F7;F8;F5;"
-        );
+        let in_order = "A1;A2;A3;F1;F3;F2;A4;F4;A5;A6;A7;A8;F6;F7;F8;F5;";
+        if overlap == super::OverlapLowering::Off {
+            assert_eq!(events, in_order);
+        } else {
+            // Workers may allocate the boxes in any order, and the observer
+            // numbers them as they arrive, so the numbers say only that each
+            // was released once; the observer stops at any other release.
+            let sorted = |events: &str| {
+                let mut events: Vec<_> = events.split(';').map(str::to_owned).collect();
+                events.sort();
+                events
+            };
+            assert_eq!(sorted(&events), sorted(in_order));
+        }
         assert!(output.stderr.is_empty(), "{output:?}");
     }
 }

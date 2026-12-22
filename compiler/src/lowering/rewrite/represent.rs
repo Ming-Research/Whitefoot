@@ -1247,7 +1247,8 @@ impl Representation<'_, '_> {
         Ok(())
     }
 
-    /// [TYPE-9] a move out of a `Box`'s content: the selected value loaded
+    /// [TYPE-9, WIN-3] a move out of a `Box`'s content or of an enum's
+    /// payload: the selected value loaded
     /// from the address its path projects from the binding's storage, then
     /// each cell and part the move leaves released from the address its own
     /// path projects there, a part by its release and a cell freed without
@@ -1915,7 +1916,13 @@ impl Representation<'_, '_> {
                     ..
                 } => {
                     let taken = self.place(place)?.clone();
-                    if !cleanup.is_empty() {
+                    // A payload with nothing beside it leaves no cleanup, and
+                    // its path is still read from storage.
+                    let below_field = taken
+                        .steps
+                        .iter()
+                        .any(|step| matches!(step, IrStep::Payload { .. } | IrStep::Deref));
+                    if !cleanup.is_empty() || below_field {
                         if !residual_drops.is_empty() {
                             return Err(RewriteFailure::malformed());
                         }

@@ -412,20 +412,6 @@ impl<'unit> Checker<'_, 'unit> {
                         PlaceStep::Field(_) | PlaceStep::Deref | PlaceStep::Payload { .. }
                     )
                 }) {
-                    // [SHARE-1] `reject_frozen_consume` follows field names
-                    // only; a payload on either side of the frozen value is
-                    // known once the whole path is resolved.
-                    if self
-                        .types
-                        .frozen_member_on_resolved_path(
-                            check_context,
-                            &place.resolved.identity,
-                            bindings,
-                        )?
-                        .is_some()
-                    {
-                        return self.frozen_consume_issue(node);
-                    }
                     self.types.reject_runtime_content_move(
                         check_context,
                         use_node,
@@ -1466,11 +1452,10 @@ impl<'unit> TypeContext<'unit> {
         Ok(checked)
     }
 
-    /// The content of the cell `id` for a move out of it. A move that crosses a
-    /// frozen value is refused before its path is formed
-    /// ([`Checker::reject_frozen_consume`] and, for a payload or cell path, the
-    /// owned take), so one that arrives here is a missing judgment and stops
-    /// the check.
+    /// The content of the cell `id` for a move out of it. The checker refuses
+    /// a move that crosses a frozen value before it forms the move's path
+    /// ([`TypeContext::frozen_member_on_resolved_path`]), so one that arrives
+    /// here is a missing judgment and stops the check.
     fn exclusive_content(&self, id: NominalId) -> Result<ExclusiveContent, CheckStop> {
         let CheckedNominalKind::Box { content, .. } = self.nominal(id)?.kind else {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
