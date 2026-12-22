@@ -395,7 +395,8 @@ def EntryWellFormed : Prop :=
   ∀ (σ : StateSetting), StateLaws σ →
     ∀ sig : EntrySig σ, sig.formed = true → (stateAtEntry σ sig).WellFormed = true
 
-/-- An act formed in a state extends it and keeps it well formed. -/
+/-- An act formed in a state extends it and keeps it well formed. Proved in
+`StateProof/Extend/Acts.lean`. -/
 def ActsExtend : Prop :=
   ∀ (σ : StateSetting), StateLaws σ →
     ∀ (st : State σ) (act : Act σ), st.WellFormed = true → act.formedIn st = true →
@@ -425,7 +426,7 @@ def HeaderExtends : Prop :=
       st.Extends (header σ derives st h) ∧ (header σ derives st h).WellFormed = true
 
 /-- A call's continuation formed in a state extends it and keeps it well
-formed. -/
+formed. Proved in `StateProof/Extend/Call.lean`. -/
 def CallExtends : Prop :=
   ∀ (σ : StateSetting), StateLaws σ →
     ∀ (st : State σ) (info : CallInfo σ), st.WellFormed = true → info.formedIn st = true →
