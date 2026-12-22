@@ -4792,8 +4792,9 @@ definitions are unchanged.
   a relation without the cross pair can use it too. `takeItems_rel_length`
   is the form at the fuel `ts.length + 1` the slot walk uses.
 
-The first proof run, on `fc72b9e30` (run 51035948196), failed on a name
-already taken and on one step of `function_parts`; no statement had to change.
+The proof check passes on `5ca238644` (run 51037218489). The two runs before
+it (51035948196 and 51036786434) failed on names already taken and on one
+step of `function_parts`; no statement had to change.
 
 ### Layout cycles (#1064)
 
