@@ -31,27 +31,38 @@ fn a_certificate_separates_by_one_position_and_not_by_two_together() {
     }
 }
 
-/// [PAR-3] the steps of a certificate name the iterations in one order, and
-/// two places of one access meet in both: `cross(i, j)` says that the first
-/// iteration's `a` is not the second's `b`, which separates the two places
-/// whichever iteration takes which.
+/// A loop that writes, by `body`, through a reference that takes the element
+/// `one` or `two` names, `one` a value of `a` and `two` one of `b`. The
+/// values of `a` differ from each other, and those of `b`, by facts a problem
+/// instantiates by itself. That a value of `a` differs from one of `b` is
+/// stated of `x` and `y`, which equal them through one more array each, too
+/// far for a problem that does not read them to reach: it holds only between
+/// the iterations a step names, in the order it names them.
 fn either(steps: &str, body: &str) -> String {
+    let arrays = ["a", "s", "x", "b", "t", "y"];
+    let parameters = arrays.map(|array| format!(", {array}: &[u64]")).concat();
+    let lengths = arrays.map(|array| format!("  requires {array}^.len == flags^.len;\n")).concat();
+    let equal = [("a", "s"), ("s", "x"), ("b", "t"), ("t", "y")]
+        .map(|(one, other)| format!("  requires forall {one}_{other}(k in 0_u64..{one}^.len): {one}^[k] == {other}^[k];\n"))
+        .concat();
     format!(
-        "fn put(cells: &Array<u64, 2>, m: u64, n: u64) -> result: unit writes(cells[m]), writes(cells[n]) contract {{\n  requires m < 2_u64;\n  requires n < 2_u64;\n}} {{\n  set cells^[m] = 1_u64;\n  set cells^[n] = 2_u64;\n  return unit;\n}}\n\nfn scatter_either(flags: &[Bool], a: &[u64], b: &[u64], c: &[u64], out: &[Array<u64, 2>]) -> result: unit reads(flags), reads(a), reads(b), reads(c), writes(out) contract {{\n  requires b^.len == a^.len;\n  requires flags^.len == a^.len;\n  requires c^.len == a^.len;\n  requires forall in_a(k in 0_u64..a^.len): a^[k] < out^.len;\n  requires forall in_b(k in 0_u64..b^.len): b^[k] < out^.len;\n  requires forall in_c(k in 0_u64..c^.len): c^[k] < 2_u64;\n  requires forall one_a(p in 0_u64..a^.len, q in 0_u64..a^.len) when a^[p] == a^[q]: p == q;\n  requires forall one_b(p in 0_u64..b^.len, q in 0_u64..b^.len) when b^[p] == b^[q]: p == q;\n  requires forall cross(p in 0_u64..a^.len, q in 0_u64..b^.len) when a^[p] == b^[q]: p == q;\n}} {{\n  let count = a^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n{steps}    }}\n  ) {{\n    let one = a^[k];\n    let two = b^[k];\n    let m = c^[k];\n    let n = 0_u64;\n    let q = &out^[one];\n    if flags^[k] {{\n      set q = &out^[two];\n    }}\n{body}  }}\n  return unit;\n}}\n"
+        "fn put(cells: &Array<u64, 2>, m: u64, n: u64) -> result: unit writes(cells[m]), writes(cells[n]) contract {{\n  requires m < 2_u64;\n  requires n < 2_u64;\n}} {{\n  set cells^[m] = 1_u64;\n  set cells^[n] = 2_u64;\n  return unit;\n}}\n\nfn scatter_either(flags: &[Bool]{parameters}, c: &[u64], out: &[Array<u64, 2>]) -> result: unit reads(flags), reads(a), reads(b), reads(c), writes(out) contract {{\n{lengths}  requires c^.len == flags^.len;\n{equal}  requires forall in_c(k in 0_u64..c^.len): c^[k] < 2_u64;\n  requires forall one_a(p in 0_u64..a^.len, q in 0_u64..a^.len) when a^[p] == a^[q]: p == q;\n  requires forall one_b(p in 0_u64..b^.len, q in 0_u64..b^.len) when b^[p] == b^[q]: p == q;\n  requires forall cross(p in 0_u64..x^.len, q in 0_u64..y^.len) when x^[p] == y^[q]: p == q;\n}} {{\n  let count = flags^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n{steps}    }}\n  ) {{\n    let one = a^[k];\n    let two = b^[k];\n    let m = c^[k];\n    let n = 0_u64;\n    if one < out^.len {{\n      if two < out^.len {{\n        let q = &out^[one];\n        if flags^[k] {{\n          set q = &out^[two];\n        }}\n{body}      }}\n    }}\n  }}\n  return unit;\n}}\n"
     )
 }
 
+/// [PAR-3] a step that names the two iterations in one order separates the
+/// two places one write names in either, and the entries of one call's row:
+/// `cross(i, j)` says that the first iteration's `a` is not the second's
+/// `b`, whichever iteration takes which.
 #[test]
 fn a_certificate_whose_steps_name_one_order_holds_through_a_two_way_reference() {
-    let steps = "      use one_a(i, j);\n      use one_b(i, j);\n      use cross(i, j);\n";
     for body in [
-        "    set q^[m] = k;\n",
-        "    if m != n {\n      put(cells: q, m: m, n: n);\n    }\n",
+        "        set q^[m] = k;\n",
+        "        if m != n {\n          put(cells: q, m: m, n: n);\n        }\n",
     ] {
-        let (apart, shown) = certified(&either(steps, body), "scatter_either");
+        let (apart, shown) = certified(&either("      use one_a(i, j);\n      use cross(i, j);\n", body), "scatter_either");
         assert_eq!(apart, Some(Apart::Holds), "{body}: {shown}");
-        let lacking = steps.replace("      use cross(i, j);\n", "");
-        let (apart, shown) = certified(&either(&lacking, body), "scatter_either");
+        let (apart, shown) = certified(&either("      use one_a(i, j);\n", body), "scatter_either");
         assert!(matches!(apart, Some(Apart::Rejects { .. })), "{body} without `cross`: {apart:?}: {shown}");
     }
 }

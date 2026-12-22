@@ -1,0 +1,139 @@
+# Compares every permission, certificate and accumulated cell the new checker
+# gives over the conformance cases, the draft's cases, the programs and the
+# standard library, between main's merge base and this branch, and shows that
+# a planted defect is found. Removed before the merge.
+name: tmp-1752
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+env:
+  BASE: 7691884ff9fa772ee4ec1be373de9c7410f6b06b
+jobs:
+  verdicts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, branch, planted]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Take the side's sources
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          if [ "$SIDE" = base ]; then git checkout -q "$BASE"; fi
+          if [ "$SIDE" = planted ]; then
+            grep -q '!self.pairing.own.contains(&root)' compiler/src/semantic/kernel/permission/judge.rs
+            sed -i 's/!self.pairing.own.contains(&root)/root == root/' compiler/src/semantic/kernel/permission/judge.rs
+          fi
+          echo 'mod tmp_1752;' >> compiler/src/driver/tests.rs
+          cat > compiler/src/driver/tests/tmp_1752.rs <<'RUST'
+          use std::fmt::Write as _;
+          use std::path::{Path, PathBuf};
+
+          use super::conformance_walk::{check_case, over_cases};
+          use crate::semantic::kernel::permission::recording::Recording;
+
+          fn walk(at: &Path, found: &mut Vec<PathBuf>) {
+              if at.join("modules.wfg").exists() {
+                  found.push(at.to_path_buf());
+                  return;
+              }
+              for entry in std::fs::read_dir(at).expect("a directory reads") {
+                  let path = entry.expect("an entry reads").path();
+                  if path.is_dir() {
+                      walk(&path, found);
+                  } else if path.extension().is_some_and(|extension| extension == "wf") {
+                      found.push(path);
+                  }
+              }
+          }
+
+          #[test]
+          fn verdicts() {
+              let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the root").to_path_buf();
+              let mut cases = Vec::new();
+              for directory in ["tests/conformance/cases", "tests/conformance/next/cases", "tests/programs", "lib/std"] {
+                  let before = cases.len();
+                  walk(&root.join(directory), &mut cases);
+                  eprintln!("{directory}: {} cases", cases.len() - before);
+              }
+              cases.sort();
+              let lines = over_cases(&cases, |path| {
+                  let recording = Recording::start();
+                  let _ = check_case(path);
+                  let case = path.strip_prefix(&root).expect("below the root").display().to_string();
+                  let mut text = String::new();
+                  let mut functions = 0;
+                  for (at, group) in recording.finish().iter().enumerate() {
+                      for (index, function) in group.functions.iter().enumerate() {
+                          functions += 1;
+                          let name = format!("{case}\t{at}.{index}\t{}", function.function);
+                          match &function.permissions {
+                              Err(failure) => writeln!(text, "{name}\tFAILS {failure:?}").expect("written"),
+                              Ok(permissions) => {
+                                  writeln!(text, "{name}\tjudged").expect("written");
+                                  for pair in &permissions.pairs {
+                                      writeln!(text, "{name}\t{pair:?}").expect("written");
+                                  }
+                                  for counted in &permissions.loops {
+                                      writeln!(text, "{name}\t{counted:?}").expect("written");
+                                  }
+                              }
+                          }
+                      }
+                  }
+                  (functions, text)
+              });
+              eprintln!("{} functions", lines.iter().map(|(_, (functions, _))| functions).sum::<usize>());
+              let text = lines.into_iter().map(|(_, (_, text))| text).collect::<String>();
+              std::fs::write(std::env::var("VERDICTS").expect("a file"), text).expect("written");
+          }
+          RUST
+      - run: |
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+      - name: Record the verdicts
+        run: |
+          set -o pipefail
+          export VERDICTS=$RUNNER_TEMP/raw.txt
+          perl .github/run-check.pl tmp/verdicts cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- driver::tests::tmp_1752::verdicts --exact --nocapture 2>&1 | tail -n 40
+          # The number of a value is its place in the state's table, no verdict.
+          sed -E 's/ValueId\([0-9]+\)/ValueId(_)/g' "$RUNNER_TEMP/raw.txt" > verdicts.txt
+          wc -l verdicts.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verdicts-${{ matrix.side }}
+          path: verdicts.txt
+      - name: Walk the corpus tests of the new checker
+        if: matrix.side == 'branch'
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl tmp/corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- driver::tests::kernel_corpus:: driver::tests::redundancy_corpus driver::tests::relation_formation driver::tests::property_table wait_restoration --nocapture 2>&1 | cut -c1-600 | tail -n 150
+  compare:
+    needs: verdicts
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: |
+          for side in base branch planted; do
+            echo "$side: $(wc -l < verdicts-$side/verdicts.txt) lines, $(grep -c $'\tjudged$' verdicts-$side/verdicts.txt) functions, $(grep -c $'\tFAILS ' verdicts-$side/verdicts.txt) failures"
+          done
+          differ() { diff "verdicts-base/verdicts.txt" "verdicts-$1/verdicts.txt" | grep '^[<>]' > "$1.diff" || true; echo "$1 against base: $(grep -c '^<' "$1.diff") lines of base, $(grep -c '^>' "$1.diff") lines of $1"; }
+          differ planted
+          head -n 4 planted.diff | cut -c1-700
+          [ -s planted.diff ] || { echo "the planted defect is not found"; exit 1; }
+          differ branch
+          head -n 300 branch.diff | cut -c1-900
+          [ ! -s branch.diff ]

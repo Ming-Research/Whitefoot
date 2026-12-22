@@ -125,6 +125,7 @@ impl State<'_> {
     }
 
     /// The checked type the value at `path` below `root` has.
+    #[cfg(test)]
     pub(crate) fn path_type(&self, root: IrRootId, path: &[Step]) -> Result<Option<CheckedType>, StateFailure> {
         let Some(named) = self.root_named(root)? else {
             return Ok(None);
