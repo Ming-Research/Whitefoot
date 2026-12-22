@@ -37,7 +37,7 @@ variable {P : Type} {b : MemberSite P} {z : StrandId}
 /-- The site's dataflow condition on a place of the child's
 (`Cell.copyAccess`), at every cell. -/
 def OnSite (b : MemberSite P) (z : StrandId) (p : Place) : Prop :=
-  ∀ i cl, b.cells[i]? = some cl → cl.copyAccess b.starter.reach z i p = true
+  ∀ i (cl : Cell), b.cells[i]? = some cl → cl.copyAccess b.starter.reach z i p = true
 
 theorem OnSite.apart {p : Place} (site : OnSite b z p) {cl : Cell} (mem : cl ∈ b.cells) :
     p.overlaps (b.starter.reached cl.cell) = false := by
@@ -701,7 +701,7 @@ theorem Stage.note (S : Stage b z v q current u w m n) (s s₂ : StrandId) {ks k
   refine S.next (D := []) (by rw [Machine.emit_record]; exact S.record)
     (ChildWrites.emit_trace m s ks S.record) ?_ ?_ ?_
   · intro x
-    exact ⟨fun h => by cases h, fun h => absurd rfl (silent _ h x)⟩
+    exact ⟨fun h => (by cases h), fun h => absurd rfl (silent _ h x)⟩
   · intro L R
     rw [List.append_nil, FrameStep.emit_store, FrameStep.emit_store]
     exact R
@@ -882,7 +882,7 @@ theorem Stage.begin (S : Stage b z v q current u w m n) {act : ActId} {args : Li
     (walkM : m'.walks = m.walks) (walkN : n'.walks = n.walks) :
     Stage b z v q current u w m' n' := by
   refine S.next (ks := []) (sid := []) (o := []) (D := []) (record.trans S.record) (by rw [trace]; simp)
-    (fun x => ⟨fun h => by cases h, fun h => by cases h⟩) ?_ ?_
+    (fun x => ⟨fun h => (by cases h), fun h => (by cases h)⟩) ?_ ?_
   · intro L R
     have off : ∀ {r : Root}, ¬ (∃ name, r = .binding act name) → ∀ name, r ≠ .binding act name :=
       fun h name e => h ⟨name, e⟩
@@ -916,11 +916,10 @@ theorem find_append {α : Type} {l l' : List (ObjId × α)} (x : ObjId × α) (k
     (h : (l'.find? (·.1 == k)).map (·.2) = (l.find? (·.1 == k)).map (·.2)) :
     ((l' ++ [x]).find? (·.1 == k)).map (·.2) = ((l ++ [x]).find? (·.1 == k)).map (·.2) := by
   rw [List.find?_append, List.find?_append]
-  cases h1 : l.find? (·.1 == k) <;> cases h2 : l'.find? (·.1 == k) <;> rw [h1, h2] at h
-  · rfl
-  · cases h
-  · cases h
-  · simpa using h
+  cases h1 : l.find? (·.1 == k) <;> cases h2 : l'.find? (·.1 == k) <;> rw [h1, h2] at h <;> first
+    | rfl
+    | (cases h; done)
+    | simpa using h
 
 theorem kindRoot_exists (s : Store) (k : ObjKind) (o : ObjId) : s.rootExists (k.root o) = true := by
   cases k <;> rfl
@@ -990,7 +989,7 @@ theorem Stage.share (S : Stage b z v q current u w m n) (V : View b z v current 
   case isFalse => cases okN
   refine Stage.write (Stage.note (ks := [.share o]) (ks₂ := [.share o]) ?_ s s₂ ?_) V sub okM okN later
   · refine S.next (ks := []) (sid := []) (o := []) (D := []) S.record (by simp [Machine.setObj])
-      (fun x => ⟨fun h => by cases h, fun h => by cases h⟩) (fun L R => by rw [List.append_nil]; exact R) ?_
+      (fun x => ⟨fun h => (by cases h), fun h => (by cases h)⟩) (fun L R => by rw [List.append_nil]; exact R) ?_
     intro k hk
     obtain ⟨ho, hw⟩ := S.fresh k hk
     refine ⟨?_, hw⟩
@@ -1030,7 +1029,9 @@ theorem Stage.row (S : Stage b z v q current u w u w) {s s₂ : StrandId} {store
       x.place.root = .word o) :
     Stage b z v q current u w (ReplaySteps.rowMachine u s store evs)
       (ReplaySteps.rowMachine w s₂ store₂ evs₂) := by
-  refine ⟨?_, ⟨_, RowEvent.accesses evs, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨?_, ⟨(evs.map RowEvent.toEvKind).map fun k =>
+    ({ strand := s, kind := k, origin := ({ u with store } : Machine P).originOf s } : Event),
+    RowEvent.accesses evs, ?_, ?_, ?_⟩, ?_⟩
   · unfold ReplaySteps.rowMachine
     rw [Machine.noteClaims_record, Machine.emit_record]
     exact S.record
