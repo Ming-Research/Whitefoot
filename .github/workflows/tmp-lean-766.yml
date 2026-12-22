@@ -1,0 +1,58 @@
+name: tmp-lean-766
+# Temporary, removed before the merge: builds the modules named in
+# .github/tmp-lean-766.txt and keeps the build even when a module fails, so
+# that the next trial rebuilds only what changed.
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  lean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Take the last trial's build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=lake-766&per_page=20" \
+            --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          echo "last build: ${run:-none}"
+          if [ -n "$run" ]; then
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n lake-766 -D "$RUNNER_TEMP/kept"
+            tar -C proof -xf "$RUNNER_TEMP/kept/lake.tar"
+            rm -rf "$RUNNER_TEMP/kept"
+          fi
+      - name: build
+        working-directory: proof
+        run: |
+          # Without native code of every module, a proof module builds alone.
+          sed -i 's/precompileModules := true/precompileModules := false/' lakefile.lean
+          mapfile -t targets < <(grep -v '^#' ../.github/tmp-lean-766.txt | sed 's/.*/+&:olean/')
+          status=0
+          timeout 3300 lake build "${targets[@]}" > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
+          grep -c '^✔\|Built' "$RUNNER_TEMP/build.log" || true
+          grep -v '^✔\|^ℹ\|^trace:' "$RUNNER_TEMP/build.log" | tail -n 1500 || true
+          exit "$status"
+      - name: Pack the build
+        if: ${{ !cancelled() }}
+        run: tar -C proof -cf "$RUNNER_TEMP/lake.tar" .lake && ls -lh "$RUNNER_TEMP/lake.tar"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: lake-766
+          path: ${{ runner.temp }}/lake.tar
+          retention-days: 2
+          compression-level: 1
