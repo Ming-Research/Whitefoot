@@ -513,13 +513,15 @@ def ValuesForCovered : Prop :=
       ReadMapAgrees σ m s f g
 
 /-- The acts that make values keep a covered arrival covered: a literal, a
-read, a row's application, a measure's read, a constant's read, a value of
-its own, a reference's formation and a payload binder's referent, each
-formed in a well-formed state. Proved by piece 1 (#894). -/
+read, a read through a reference, a row's application, a measure's read, a
+constant's read, a value of its own, a reference's formation and a payload
+binder's referent, each formed in a well-formed state. Proved by piece 1
+(#894). -/
 def ValueActsCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v : SValuation) (act : Act σ),
     StateLaws σ → st.WellFormed = true → act.formedIn st = true → CoversUnder σ st a v →
     (∃ name w ty, act = .lit name w ty) ∨ (∃ name root path, act = .read name root path) ∨
+      (∃ name ref path, act = .readThrough name ref path) ∨
       (∃ name r args ty, act = .row name r args ty) ∨ (∃ name x m, act = .measure name x m) ∨
       (∃ name k, act = .constant name k) ∨ (∃ name ty, act = .own name ty) ∨
       (∃ name root path ty e, act = .form name root path ty e) ∨
