@@ -113,6 +113,18 @@ impl Types<'_> {
         )
     }
 
+    /// Whether one reference may name both: places of one type, or a run of
+    /// elements and an `Entries` parameter's storage of the same elements,
+    /// which is such a run [SHARE-2]. A step names the same below either.
+    pub(super) fn one_referent(&self, left: Named, right: Named) -> bool {
+        let run = |named: Named| match named {
+            Named::Run(element) => Some(element),
+            Named::Value(CheckedType::Entries { element }) => self.element_type(element),
+            Named::Value(_) | Named::Tag(_) => None,
+        };
+        left == right || run(left).is_some_and(|element| run(right) == Some(element))
+    }
+
     /// What `step` names below `at`, where `named` gives what a key, or the
     /// place a [`Step::Tail`] ends at, is read at. A step `at` has no such part for is a defect of the table or of
     /// the analysis phase.

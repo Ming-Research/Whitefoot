@@ -81,7 +81,7 @@ def RepeatedPartsAreNominal : Prop :=
     ∀ (T : base.Ty) (p : List (Nat × PartStep base.Ty)) (tys : List base.Ty) (U : base.Ty)
       (k : Nat) (s : PartStep base.Ty) (u : base.Ty),
       PathReaches base inp T p tys U → (inp.steps U)[k]? = some s → u ∈ tys →
-        base.sameTy s.ty u = true → ∃ d ts cs, ty s.ty = .named d ts cs
+        base.sameTy s.ty u = true → ∃ d ts cs fs, ty s.ty = .named d ts cs fs
 
 namespace CarryLimit
 

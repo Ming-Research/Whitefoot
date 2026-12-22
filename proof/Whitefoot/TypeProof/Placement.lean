@@ -11,7 +11,7 @@ of instantiated types is infinite.
 
 namespace Kernel.L3.Placement
 
-variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg}
+variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
   {t u v : Ty} {s p q : ValuePlace} {ctx : List Bound} {nc : Nat}
 
 private theorem trans (a : PlaceReach inv t s u p) (b : PlaceReach inv u p v q) :
@@ -28,23 +28,23 @@ private theorem domain (decls : Declarations inv) (ok : ArgumentType inv ctx nc 
 
 /-- The field steps use the same substitution as owned parts. The other
 nonempty steps select the first argument, wrapping a map entry in Option. -/
-private theorem steps (decls : Declarations inv) (ok : Applied inv (.named id ts cs))
-    (σ : List Ty) (ρ : List CArg) :
-    placeStepTys inv ((Ty.named id ts cs).subst σ ρ) =
-      (placeStepTys inv (.named id ts cs)).map (fun x => (x.1.subst σ ρ, x.2)) := by
-  have row := cellsCommuteWithSubstitution inv (.named id ts cs) σ ρ (by simp)
-  have owned := PartTypes.ownedStep_subst decls ok σ ρ
+private theorem steps (decls : Declarations inv) (ok : Applied inv (.named id ts cs fs))
+    (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
+    placeStepTys inv ((Ty.named id ts cs fs).subst σ ρ φ) =
+      (placeStepTys inv (.named id ts cs fs)).map (fun x => (x.1.subst σ ρ φ, x.2)) := by
+  have row := cellsCommuteWithSubstitution inv (.named id ts cs fs) σ ρ φ (by simp)
+  have owned := PartTypes.ownedStep_subst decls ok σ ρ φ
   simp only [Ty.subst, substList_eq_map] at row
   simp only [Ty.subst, substList_eq_map, ownedStepTys, placeStepTys, row] at owned ⊢
-  cases e : (rowOf inv (.named id ts cs)).parts
+  cases e : (rowOf inv (.named id ts cs fs)).parts
   case fieldsOwned | payloadFieldsOwned =>
     simp only [e, partsStepTys] at owned
     simp only [owned, List.map_map, Function.comp_def]
   all_goals cases ts <;> rfl
 
 private theorem replay (decls : Declarations inv) (ok : ArgumentType inv ctx nc t)
-    (σ : List Ty) (ρ : List CArg) (path : PlaceReach inv t s u p) :
-    PlaceReach inv (t.subst σ ρ) s (u.subst σ ρ) p := by
+    (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (path : PlaceReach inv t s u p) :
+    PlaceReach inv (t.subst σ ρ φ) s (u.subst σ ρ φ) p := by
   induction path with
   | refl => exact .refl _ _
   | step x a y b z c mem _ ih =>
@@ -66,10 +66,10 @@ private theorem variables_get (n j : Nat) :
 /-- With identity type arguments no path can continue inside a parameter.
 This recovers the path before specializing the const arguments. -/
 private theorem recover (decls : Declarations inv) (ok : ArgumentType inv ctx nc t)
-    (n : Nat) (ρ : List CArg) {j : Nat}
-    (path : PlaceReach inv (t.subst (variables n) ρ) s (.param j) p) :
+    (n : Nat) (ρ : List CArg) {φ : List FnTy} {j : Nat}
+    (path : PlaceReach inv (t.subst (variables n) ρ φ) s (.param j) p) :
     PlaceReach inv t s (.param j) p := by
-  generalize h : t.subst (variables n) ρ = x at path
+  generalize h : t.subst (variables n) ρ φ = x at path
   generalize hj : Ty.param j = y at path
   induction path generalizing t with
   | refl =>
@@ -99,9 +99,9 @@ private theorem mask_mem (xs : List Bool) : xs ∈ allMasks xs.length := by
     refine List.mem_flatMap.mpr ⟨xs, ih, ?_⟩
     cases b <;> simp
 
-private theorem key_mem (ok : Applied inv (.named id ts cs)) :
+private theorem key_mem (ok : Applied inv (.named id ts cs fs)) :
     (id, capOf cs) ∈ keys inv := by
-  obtain ⟨⟨d, found, _, count⟩, _⟩ := applied_named.mp ok
+  obtain ⟨⟨d, found, _, count, _⟩, _⟩ := applied_named.mp ok
   apply List.mem_flatMap.mpr
   refine ⟨(id, d), find_mem found, List.mem_map.mpr ⟨capOf cs, ?_, rfl⟩⟩
   cases cs with
@@ -143,37 +143,48 @@ private theorem cap_subst (cs : List CArg) :
     · simp only [CArg.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj,
         Option.getD_some]
 
-private theorem key_domain (ok : Applied inv (.named id ts cs)) :
+private theorem key_domain (ok : Applied inv (.named id ts cs fs)) :
     ArgumentType inv (List.replicate ts.length .none) cs.length (keyTy inv (id, capOf cs)) := by
-  obtain ⟨⟨d, hd, nt, count⟩, _⟩ := applied_named.mp ok
+  obtain ⟨⟨d, hd, nt, count, nf⟩, _⟩ := applied_named.mp ok
   simp only [keyTy, hd, Option.map_some, Option.getD_some, ← nt]
-  apply ArgumentType.named _ _ (cap_scope cs)
-  · refine ⟨d, hd, by simpa using nt, ?_⟩
+  refine ArgumentType.named ?_ ?_ (cap_scope cs) ?_
+  · refine ⟨d, hd, by simpa using nt, ?_, by simp⟩
     rcases count with hc | ⟨rfl, form⟩
     · exact .inl ((cap_length cs).trans hc)
     · exact .inr ⟨rfl, form⟩
   · intro a ha
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ha
     exact ArgumentType.param (by simpa using List.mem_range.mp hj)
+  · intro g hg
+    obtain ⟨j, _, rfl⟩ := List.mem_map.mp hg
+    exact ⟨trivial, trivial⟩
 
-private theorem key_subst (ok : Applied inv (.named id ts cs)) (us : List Ty)
+private theorem key_fns (ok : Applied inv (.named id ts cs fs)) :
+    ∀ k ∈ (keyTy inv (id, capOf cs)).fnParams, k < fs.length := by
+  obtain ⟨⟨d, hd, _, _, nf⟩, _⟩ := applied_named.mp ok
+  simp only [keyTy, hd, Option.map_some, Option.getD_some]
+  intro k hk
+  rcases mem_fnParams_named.mp hk with ⟨t, ht, hk⟩ | ⟨g, hg, hk⟩
+  · obtain ⟨j, _, rfl⟩ := List.mem_map.mp ht
+    simp [Ty.fnParams] at hk
+  · obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hg
+    have same : k = j := by simpa [FnTy.fnParams] using hk
+    rw [nf, same]
+    exact List.mem_range.mp hj
+
+private theorem key_subst (ok : Applied inv (.named id ts cs fs)) (us : List Ty)
     (len : us.length = ts.length) :
-    (keyTy inv (id, capOf cs)).subst us cs = .named id us cs := by
-  obtain ⟨⟨d, hd, nt, _⟩, _⟩ := applied_named.mp ok
-  simp only [keyTy, hd, Option.map_some, Option.getD_some, ← nt, ← len, Ty.subst,
-    cap_subst, substList_eq_map]
-  congr 1
-  apply List.ext_getElem
-  · simp
-  intro i _ hi
-  simp [Ty.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
+    (keyTy inv (id, capOf cs)).subst us cs fs = .named id us cs fs := by
+  obtain ⟨⟨d, hd, nt, _, nf⟩, _⟩ := applied_named.mp ok
+  simp only [keyTy, hd, Option.map_some, Option.getD_some, ← nt, ← len, ← nf, Ty.subst,
+    cap_subst, (PartTypes.vars_subst us cs fs).1, (PartTypes.vars_subst us cs fs).2.2]
 
 private theorem instances : PlacementHoldsInInstances := by
-  intro inv d σ cs s p k decls ok bound path
+  intro inv d σ cs fs s p k decls ok bound path
   have start := key_subst ok (variables σ.length) (by simp [variables])
-  change PlaceReach inv (.named d (variables σ.length) cs) s (.param k) p at path
+  change PlaceReach inv (.named d (variables σ.length) cs fs) s (.param k) p at path
   rw [← start] at path
-  have r := replay decls (key_domain ok) σ cs
+  have r := replay decls (key_domain ok) σ cs fs
     (recover decls (key_domain ok) σ.length cs path)
   rw [key_subst ok σ rfl, Ty.subst] at r
   simpa only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem bound, Option.getD_some] using r
@@ -217,16 +228,16 @@ private theorem arg_at (S : PlaceTable) (j : Nat) (s : ValuePlace) (hj : j < ts.
     List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hj,
     Option.map_some, Option.getD_some]
 
-private def specialize (a : PlaceSum) (ts : List Ty) (cs : List CArg) : PlaceSum :=
-  { refused := a.refused.map fun (u, p) => (u.subst ts cs, p) }
+private def specialize (a : PlaceSum) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : PlaceSum :=
+  { refused := a.refused.map fun (u, p) => (u.subst ts cs fs, p) }
 
 private def combine {α : Type} (f : α → PlaceSum) (start : PlaceSum) (xs : List α) :=
   xs.foldl (fun acc x => acc.join (f x)) start
 
 private theorem named (S : PlaceTable) (s : ValuePlace) :
-    atSite inv S (.named id ts cs) s =
-      (ownPlaceSum inv (.named id ts cs) s).join
-        (combine (argument inv S ts) (specialize (S.get (id, capOf cs)) ts cs)
+    atSite inv S (.named id ts cs fs) s =
+      (ownPlaceSum inv (.named id ts cs fs) s).join
+        (combine (argument inv S ts) (specialize (S.get (id, capOf cs)) ts cs fs)
           (S.get (id, capOf cs)).needs) := by
   simp only [atSite, placeSums, at_index]
   rfl
@@ -337,14 +348,14 @@ private theorem Sound.before (path : PlaceReach inv t s u p) (h : Sound inv u p 
     exact ⟨j, q, e, trans path r⟩
 
 private theorem demand (decls : Declarations inv) (table : TableSound inv S)
-    (ok : Applied inv (.named id ts cs)) (s : ValuePlace)
+    (ok : Applied inv (.named id ts cs fs)) (s : ValuePlace)
     {n : Nat} (hn : n ∈ (S.get (id, capOf cs)).needs) :
     ∃ j p, n = code j p ∧ j < ts.length ∧
-      PlaceReach inv (.named id ts cs) s (ts.getD j (.param j)) p := by
+      PlaceReach inv (.named id ts cs fs) s (ts.getD j (.param j)) p := by
   have key := key_domain ok
   obtain ⟨j, p, e, path⟩ := (table _ (key_mem ok) _ _ key s).need n hn
   have lt := (domain decls key path).2.1 j (by simp [Ty.paramsIn])
-  have r := replay decls key ts cs path
+  have r := replay decls key ts cs fs path
   rw [key_subst ok ts rfl, Ty.subst] at r
   exact ⟨j, p, e, by simpa using lt, r⟩
 
@@ -356,7 +367,7 @@ private theorem site_sound (decls : Declarations inv) (table : TableSound inv S)
     refine ⟨by intros; contradiction, ?_⟩
     intro n hn
     exact ⟨j, s, List.mem_singleton.mp hn, .refl _ _⟩
-  | named id ts cs ih =>
+  | named id ts cs fs ih =>
     rw [named]
     refine own_sound.join (Sound.fold ?_ ?_)
     · refine ⟨?_, by intros; contradiction⟩
@@ -365,19 +376,19 @@ private theorem site_sound (decls : Declarations inv) (table : TableSound inv S)
       have key := key_domain ok
       obtain ⟨path, no⟩ := (table _ (key_mem ok) _ _ key s).fault v q hv
       cases same
-      have r := replay decls key ts cs path
+      have r := replay decls key ts cs fs path
       rw [key_subst ok ts rfl] at r
       refine ⟨r, ?_⟩
       have nonparam : ∀ k, v ≠ .param k := by
         rintro k rfl
         contradiction
-      rw [cellsCommuteWithSubstitution inv v ts cs nonparam]
+      rw [cellsCommuteWithSubstitution inv v ts cs fs nonparam]
       exact no
     · intro n hn
       obtain ⟨j, p, rfl, lt, path⟩ := demand decls table ok s hn
       rw [arg_at S j p lt]
       have mem := getD_mem lt (.param j)
-      exact Sound.before path (ih _ mem ((applied_named.mp ok).2 _ mem) p)
+      exact Sound.before path (ih _ mem ((applied_named.mp ok).2.1 _ mem) p)
   | _ =>
     rw [atSite, placeSums, at_index]
     exact own_sound
@@ -457,8 +468,8 @@ private theorem own_clear (h : (ownPlaceSum inv t s).refused = none) :
   · contradiction
 
 private theorem named_clear (decls : Declarations inv) (table : TableSound inv S)
-    (ok : Applied inv (.named id ts cs)) (clear : Clear P (atSite inv S (.named id ts cs) s)) :
-    (rowOf inv (.named id ts cs)).placement.admits s = true ∧
+    (ok : Applied inv (.named id ts cs fs)) (clear : Clear P (atSite inv S (.named id ts cs fs) s)) :
+    (rowOf inv (.named id ts cs fs)).placement.admits s = true ∧
     (S.get (id, capOf cs)).refused = none ∧
     ∀ j p, code j p ∈ (S.get (id, capOf cs)).needs →
       j < ts.length ∧ Clear P (atSite inv S (ts.getD j (.param j)) p) := by
@@ -480,10 +491,10 @@ even an empty const substitution can fold a written operation. -/
 private inductive Good (inv : Inventory) (S : PlaceTable) : Ty → ValuePlace → Prop where
   | direct {t : Ty} {s : ValuePlace} (ok : Applied inv t)
       (pass : (atSite inv S t s).refused = none) : Good inv S t s
-  | inst {t : Ty} {s : ValuePlace} (σ : List Ty) (ρ : List CArg) (ok : Applied inv t)
+  | inst {t : Ty} {s : ValuePlace} (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (ok : Applied inv t)
       (pass : (atSite inv S t s).refused = none)
       (args : ∀ j p, code j p ∈ (atSite inv S t s).needs → Good inv S (σ.getD j (.param j)) p) :
-      Good inv S (t.subst σ ρ) s
+      Good inv S (t.subst σ ρ φ) s
 
 private def Children (inv : Inventory) (S : PlaceTable) (t : Ty) : Prop :=
   ∀ u p, (u, p) ∈ placeStepTys inv t → Good inv S u p
@@ -492,9 +503,9 @@ private def Children (inv : Inventory) (S : PlaceTable) (t : Ty) : Prop :=
 generic instance. Specialize those children with the actual arguments. -/
 private theorem children (decls : Declarations inv) (fixed : placeRound inv S = S)
     {k : Key} (hk : k ∈ keys inv) (ok : ArgumentType inv ctx nc (keyTy inv k))
-    (σ : List Ty) (ρ : List CArg) (pass : (S.get k).refused = none)
+    (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (pass : (S.get k).refused = none)
     (args : ∀ j p, code j p ∈ (S.get k).needs → Good inv S (σ.getD j (.param j)) p) :
-    Children inv S ((keyTy inv k).subst σ ρ) := by
+    Children inv S ((keyTy inv k).subst σ ρ φ) := by
   have eq := round_get S hk
   rw [fixed, pass] at eq
   have clear : Clear (fun j p => Good inv S (σ.getD j (.param j)) p) (found inv S k) := by
@@ -502,49 +513,49 @@ private theorem children (decls : Declarations inv) (fixed : placeRound inv S = 
     rw [← eq]
     exact ⟨pass, args⟩
   intro u p mem
-  have step : placeStepTys inv ((keyTy inv k).subst σ ρ) =
-      (placeStepTys inv (keyTy inv k)).map (fun x => (x.1.subst σ ρ, x.2)) :=
-    steps decls ok.1 σ ρ
+  have step : placeStepTys inv ((keyTy inv k).subst σ ρ φ) =
+      (placeStepTys inv (keyTy inv k)).map (fun x => (x.1.subst σ ρ φ, x.2)) :=
+    steps decls ok.1 σ ρ φ
   rw [step] at mem
   obtain ⟨⟨v, q⟩, edge, same⟩ := List.mem_map.mp mem
   cases same
   have h := (clear_combine clear).2 (v, q) edge
-  exact .inst σ ρ (Scope.part decls ok edge).1 h.1 h.2
+  exact .inst σ ρ φ (Scope.part decls ok edge).1 h.1 h.2
 
 private theorem direct_named (decls : Declarations inv) (table : TableSound inv S)
-    (fixed : placeRound inv S = S) (ok : Applied inv (.named id ts cs))
-    (pass : (atSite inv S (.named id ts cs) s).refused = none) :
-    (rowOf inv (.named id ts cs)).placement.admits s = true ∧
-      Children inv S (.named id ts cs) := by
+    (fixed : placeRound inv S = S) (ok : Applied inv (.named id ts cs fs))
+    (pass : (atSite inv S (.named id ts cs fs) s).refused = none) :
+    (rowOf inv (.named id ts cs fs)).placement.admits s = true ∧
+      Children inv S (.named id ts cs fs) := by
   obtain ⟨own, key, args⟩ := named_clear (P := fun _ _ => True) decls table ok
     (s := s) ⟨pass, by simp⟩
   refine ⟨own, ?_⟩
   rw [← key_subst ok ts rfl]
-  apply children decls fixed (key_mem ok) (key_domain ok) ts cs key
+  apply children decls fixed (key_mem ok) (key_domain ok) ts cs fs key
   intro j p mem
   obtain ⟨lt, h⟩ := args j p mem
-  exact .direct ((applied_named.mp ok).2 _ (getD_mem lt (.param j))) h.1
+  exact .direct ((applied_named.mp ok).2.1 _ (getD_mem lt (.param j))) h.1
 
 private theorem inst_named (decls : Declarations inv) (table : TableSound inv S)
-    (fixed : placeRound inv S = S) (σ : List Ty) (ρ : List CArg)
-    (ok : Applied inv (.named id ts cs))
+    (fixed : placeRound inv S = S) (σ : List Ty) (ρ : List CArg) (φ : List FnTy)
+    (ok : Applied inv (.named id ts cs fs))
     (clear : Clear (fun j p => Good inv S (σ.getD j (.param j)) p)
-      (atSite inv S (.named id ts cs) s)) :
-    (rowOf inv ((Ty.named id ts cs).subst σ ρ)).placement.admits s = true ∧
-      Children inv S ((Ty.named id ts cs).subst σ ρ) := by
+      (atSite inv S (.named id ts cs fs) s)) :
+    (rowOf inv ((Ty.named id ts cs fs).subst σ ρ φ)).placement.admits s = true ∧
+      Children inv S ((Ty.named id ts cs fs).subst σ ρ φ) := by
   obtain ⟨own, key, args⟩ := named_clear decls table ok clear
-  rw [cellsCommuteWithSubstitution inv (.named id ts cs) σ ρ (by simp)]
+  rw [cellsCommuteWithSubstitution inv (.named id ts cs fs) σ ρ φ (by simp)]
   refine ⟨own, ?_⟩
   have scope : Scoped ts.length cs.length (keyTy inv (id, capOf cs)) := by
     simpa only [List.length_replicate] using (key_domain ok).2
-  rw [← key_subst ok ts rfl, subst_comp σ ρ scope]
-  apply children decls fixed (key_mem ok) (key_domain ok) _ _ key
+  rw [← key_subst ok ts rfl, subst_comp σ ρ φ scope (key_fns ok)]
+  apply children decls fixed (key_mem ok) (key_domain ok) _ _ _ key
   intro j p mem
   obtain ⟨lt, h⟩ := args j p mem
-  have arg := (applied_named.mp ok).2 _ (getD_mem lt (.param j))
+  have arg := (applied_named.mp ok).2.1 _ (getD_mem lt (.param j))
   simpa only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem lt,
     Option.map_some, Option.getD_some] using
-    (Good.inst σ ρ arg h.1 h.2 : Good inv S ((ts.getD j (.param j)).subst σ ρ) p)
+    (Good.inst σ ρ φ arg h.1 h.2 : Good inv S ((ts.getD j (.param j)).subst σ ρ φ) p)
 
 private theorem preserved (decls : Declarations inv) (table : TableSound inv S)
     (fixed : placeRound inv S = S) (g : Good inv S t s) :
@@ -557,9 +568,9 @@ private theorem preserved (decls : Declarations inv) (table : TableSound inv S)
     | _ =>
       rw [atSite, placeSums, at_index] at pass
       exact ⟨own_clear pass, by intro _ _ h; cases h⟩
-  | @inst t s σ ρ ok pass args ih =>
+  | @inst t s σ ρ φ ok pass args ih =>
     cases t with
-    | named => exact inst_named decls table fixed σ ρ ok ⟨pass, args⟩
+    | named => exact inst_named decls table fixed σ ρ φ ok ⟨pass, args⟩
     | param j =>
       exact ih j s (by rw [param]; exact List.mem_cons_self)
     | _ =>

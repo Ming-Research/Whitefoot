@@ -14,9 +14,11 @@ def CArg.closed : CArg → Bool
   | _ => true
 
 mutual
-/-- A type and every type argument in it, at any depth. -/
+/-- A type and every type argument in it, at any depth. The types a function
+argument writes are no part of the type's layout or capabilities, and their
+own written uses judge them. -/
 def Ty.withArgs : Ty → List Ty
-  | .named d ts cs => .named d ts cs :: Ty.withArgsList ts
+  | .named d ts cs fs => .named d ts cs fs :: Ty.withArgsList ts
   | .run p e => .run p e :: Ty.withArgs e
   | t => [t]
 
@@ -25,13 +27,62 @@ def Ty.withArgsList : List Ty → List Ty
   | t :: ts => Ty.withArgs t ++ Ty.withArgsList ts
 end
 
+mutual
+/-- The function arguments of a type and of its type arguments, at any depth
+of type arguments. -/
+def Ty.fnArgs : Ty → List FnTy
+  | .named _ ts _ fs => fs ++ Ty.fnArgsList ts
+  | .run _ e => Ty.fnArgs e
+  | _ => []
+
+def Ty.fnArgsList : List Ty → List FnTy
+  | [] => []
+  | t :: ts => Ty.fnArgs t ++ Ty.fnArgsList ts
+end
+
+mutual
+/-- The function parameters a type names, at every depth of its function
+arguments too. -/
+def Ty.fnParams : Ty → List Nat
+  | .named _ ts _ fs => Ty.fnParamsList ts ++ FnTy.fnParamsList fs
+  | .run _ e => e.fnParams
+  | _ => []
+
+def Ty.fnParamsList : List Ty → List Nat
+  | [] => []
+  | t :: ts => t.fnParams ++ Ty.fnParamsList ts
+
+def FnTy.fnParams : FnTy → List Nat
+  | .param k => [k]
+  | .fn _ ts _ fs => Ty.fnParamsList ts ++ FnTy.fnParamsList fs
+
+def FnTy.fnParamsList : List FnTy → List Nat
+  | [] => []
+  | f :: fs => f.fnParams ++ FnTy.fnParamsList fs
+end
+
+mutual
 /-- FN-6 and layout traversal both need a type free of caller parameters,
-including const parameters in operations on nested nominal arguments. -/
-def Ty.closed (t : Ty) : Bool :=
-  t.withArgs.all fun
-    | .param _ => false
-    | .named _ _ cs => cs.all CArg.closed
-    | _ => true
+including const parameters in operations on nested nominal arguments and
+every parameter inside a function argument. -/
+def Ty.closed : Ty → Bool
+  | .param _ => false
+  | .named _ ts cs fs => Ty.closedList ts && cs.all CArg.closed && FnTy.closedList fs
+  | .run _ e => e.closed
+  | _ => true
+
+def Ty.closedList : List Ty → Bool
+  | [] => true
+  | t :: ts => t.closed && Ty.closedList ts
+
+def FnTy.closed : FnTy → Bool
+  | .param _ => false
+  | .fn _ ts cs fs => Ty.closedList ts && cs.all CArg.closed && FnTy.closedList fs
+
+def FnTy.closedList : List FnTy → Bool
+  | [] => true
+  | f :: fs => f.closed && FnTy.closedList fs
+end
 
 namespace L3
 

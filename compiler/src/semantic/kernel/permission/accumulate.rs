@@ -145,7 +145,7 @@ impl<'a, 'p> Summaries<'a, 'p> {
                 continue;
             }
             match (tags.get(&(met.point, met.index)), &met.access.place) {
-                (Some(Accumulation::Row(row)), Accessed::Path { .. }) => {
+                (Some(Accumulation::Row(row)), Accessed::Places { .. }) => {
                     rows.insert(*row);
                 }
                 _ => return Ok(None),
@@ -203,7 +203,7 @@ pub(crate) fn accumulating(
             };
             // A read accumulates only the cell it reads, by that cell's
             // accumulating writes [PAR-4].
-            if !matches!(met.access.place, Accessed::Path { .. }) {
+            if !matches!(met.access.place, Accessed::Places { .. }) {
                 continue;
             }
             let of_cell = foldings
@@ -236,8 +236,8 @@ fn folding(state: &mut State<'_>, met: &Met, place: IrPlaceId, written: ValueId)
     let Some(row) = identity_row(operation, state.type_of(written)) else {
         return Ok(None);
     };
-    // A place through a reference that names one of several has an access for
-    // each, and none of them is the one cell the row accumulates.
+    // A reference that names one of several places names no one cell for the
+    // row to accumulate.
     if !state.names_one_place(point, place)? {
         return Ok(None);
     }
