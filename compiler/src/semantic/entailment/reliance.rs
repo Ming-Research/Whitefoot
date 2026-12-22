@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::super::model::{CheckedExpression, CheckedFunction, CheckedLoopId, CheckedStatement};
 use super::super::obligations::{ObligationRecord, RecordAnswer};
+use super::super::range_facts::CheckedRangeLoop;
 use super::state::{DerivationId, DerivationLedger, DerivationNode, FlowEventId, FlowEventKind};
 use super::{
     CallGoalDisposition, FunctionEntailment, IterationReliance, Reliance, SourceAffineFactRef,
@@ -86,7 +87,10 @@ type Iterations = BTreeMap<NodePath, IterationReliance>;
 /// Records in `entailment`'s permission evidence what each member's
 /// obligations, each planned separation and each counted loop's body rest on.
 pub(super) fn record(function: &CheckedFunction, walk: &Walk, entailment: &mut FunctionEntailment) {
-    let body = Body::of(function.body.as_deref().unwrap_or_default());
+    let body = Body::of(
+        function.body.as_deref().unwrap_or_default(),
+        &function.range_facts.loops,
+    );
     let judged =
         Judgment::new(walk, entailment, &function.obligations, &body).map(|mut judgment| {
             let roots = judgment.roots(walk);
@@ -119,15 +123,27 @@ struct LoopEntry<'f> {
     path: &'f NodePath,
     /// A counted loop, whose iterations [PAR-2] judges.
     counted: bool,
-    /// The loop has a written invariant: the only fact the walk carries from
-    /// one iteration to the next, since it walks the body once and keeps at
-    /// its header only what holds before the loop, the binder's range and
-    /// the written invariants.
+    /// The loop has a written invariant, affine or range: the only fact
+    /// either judgment carries from one iteration to the next, since each
+    /// walks the body once and keeps at its header only what holds before
+    /// the loop, the binder's range and the written invariants.
     carries: bool,
+    /// The loop has a certificate [RANGE-5], a proof this walk cannot look
+    /// into.
+    certified: bool,
 }
 
 impl<'f> Body<'f> {
-    fn of(statements: &'f [CheckedStatement]) -> Self {
+    fn of(
+        statements: &'f [CheckedStatement],
+        ranges: &BTreeMap<CheckedLoopId, CheckedRangeLoop>,
+    ) -> Self {
+        let carries = |id: &CheckedLoopId, affine: bool| {
+            affine
+                || ranges
+                    .get(id)
+                    .is_some_and(|range| !range.invariants.is_empty())
+        };
         let mut body = Self {
             blocks: Vec::new(),
             index: HashMap::new(),
@@ -153,7 +169,8 @@ impl<'f> Body<'f> {
                         id: *id,
                         path: node_path,
                         counted: true,
-                        carries: !invariants.is_empty(),
+                        carries: carries(id, !invariants.is_empty()),
+                        certified: ranges.get(id).is_some_and(|range| range.apart.is_some()),
                     }),
                     CheckedStatement::Loop {
                         id,
@@ -164,7 +181,8 @@ impl<'f> Body<'f> {
                         id: *id,
                         path: node_path,
                         counted: false,
-                        carries: !invariants.is_empty(),
+                        carries: carries(id, !invariants.is_empty()),
+                        certified: false,
                     }),
                     _ => {}
                 }
@@ -646,7 +664,10 @@ impl<'a> Judgment<'a> {
     }
 
     /// [PAR-2] for each counted loop, the first body obligation whose proof
-    /// uses a fact another iteration establishes.
+    /// uses a fact another iteration establishes. The proofs that let
+    /// members of the body overlap one another are held to the same: a
+    /// separation of two of its statements [PAR-1] and the certificate of a
+    /// loop inside [RANGE-5].
     fn iterations(&mut self, roots: &[Root<'a>]) -> Iterations {
         let mut iterations = Iterations::new();
         let body = self.body;
@@ -668,6 +689,38 @@ impl<'a> Judgment<'a> {
                 .iter()
                 .filter(|root| root.site.components().starts_with(path.components()))
                 .collect::<Vec<_>>();
+            let separations = self
+                .entailment
+                .permission_separations
+                .iter()
+                .filter(|proof| {
+                    proof.discharged
+                        && proof
+                            .query
+                            .second
+                            .components()
+                            .starts_with(path.components())
+                })
+                .map(|proof| Root {
+                    site: &proof.query.second,
+                    proofs: (!proof.derivations.is_empty()).then(|| proof.derivations.clone()),
+                })
+                .collect::<Vec<_>>();
+            sorted.extend(&separations);
+            let certificates = body
+                .loops
+                .iter()
+                .filter(|inner| {
+                    inner.certified
+                        && inner.id != entry.id
+                        && inner.path.components().starts_with(path.components())
+                })
+                .map(|inner| Root {
+                    site: inner.path,
+                    proofs: None,
+                })
+                .collect::<Vec<_>>();
+            sorted.extend(&certificates);
             sorted.sort_by(|left, right| left.site.components().cmp(right.site.components()));
             for root in sorted {
                 let fact = match &root.proofs {

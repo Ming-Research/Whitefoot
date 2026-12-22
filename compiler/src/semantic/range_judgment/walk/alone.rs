@@ -125,11 +125,9 @@ impl Walker<'_> {
         let index = self.world.opaque(None);
         if let Some((binder, low, high)) = inner.counted {
             header.values.insert(binder, Value::Int(index.clone()));
-            header.conds.push(literal(
-                index.clone(),
-                Relation::GreaterEqual,
-                low.clone(),
-            ));
+            header
+                .conds
+                .push(literal(index.clone(), Relation::GreaterEqual, low.clone()));
             header
                 .conds
                 .push(literal(index.clone(), Relation::Less, high.clone()));

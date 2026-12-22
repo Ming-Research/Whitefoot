@@ -69,7 +69,7 @@ const OPERATION_INTERVAL: &str = r#"fn trail(count: u64, out: &[u64]) -> result:
     apart(i, j) {
     }
   ) {
-    let r = k *wrap 9223372036854775808_u64;
+    let r = k +wrap 18446744073709551614_u64;
     if r < k {
       if 7_u64 < out^.len {
         set out^[7_u64] = k;
@@ -95,7 +95,7 @@ const KEPT_INNER: &str = r#"fn trail(count: u64, out: &[u64]) -> result: u64 wri
     apart(i, j) {
     }
   ) {
-    let base = k * 4_u64;
+    let base = k *wrap 4_u64;
     let y = 0_u64;
     for (
       r in 0_u64..4_u64,
@@ -138,30 +138,56 @@ const RANGE_OBLIGATION: &str = r#"fn looked(count: u64, seen: &[u64], data: &[u6
 }
 "#;
 
-const NESTED_CERTIFICATE: &str = r#"fn nested(count: u64, order: &[u64]) -> result: u64 reads(order) contract {
-  requires count <= 1000_u64;
+const RANGE_KEPT: &str = r#"fn kept(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= seen^.len;
+  requires count <= out^.len;
 } {
-  let n = order^.len;
+  for (
+    k in 0_u64..count,
+    invariant forall low(x in 0_u64..k): seen^[x] < 9_u64
+  ) {
+    let here = seen^[k];
+    if here >= 9_u64 {
+      loop @spin {
+        let idle = 0_u64;
+      }
+    }
+    set out^[k] = here;
+  }
+  return 0_u64;
+}
+"#;
+
+const NESTED_CERTIFICATE: &str = r#"fn nested(count: u64, order: &[u64]) -> result: u64 reads(order) contract {
+  requires count <= order^.len;
+} {
   for (
     p in 0_u64..count,
-    invariant small: p <= 1_u64
+    invariant forall distinct(x in 0_u64..p, y in 0_u64..x): order^[x] != order^[y]
   ) {
     let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
     for (
-      k in 0_u64..n,
+      k in 0_u64..p,
       apart(i, j) {
+        use distinct(x: i, y: j);
+        use distinct(x: j, y: i);
       }
     ) {
-      if 1_u64 < p {
-        let at = order^[k];
-        if at < 16_u64 {
-          set own.inner[at] = k;
-        }
+      let at = order^[k];
+      if at < 16_u64 {
+        set own.inner[at] = k;
       }
     }
-    if p >= 1_u64 {
-      loop @spin {
-        let idle = 0_u64;
+    let here = order^[p];
+    for (
+      q in 0_u64..p,
+      invariant forall fresh(y in 0_u64..q): here != order^[y]
+    ) {
+      let other = order^[q];
+      if here == other {
+        loop @spin {
+          let idle = 0_u64;
+        }
       }
     }
   }
@@ -177,19 +203,22 @@ const NESTED_PAIR: &str = r#"fn stamp(part: &[u64], value: u64) -> result: unit 
   return unit;
 }
 
-fn nested(count: u64) -> result: u64 pure contract {
+fn nested(count: u64, a: u64, b: u64) -> result: u64 pure contract {
+  requires a <= 16_u64;
+  requires b <= 15_u64;
   requires count <= 1000_u64;
+  requires a <= b + 1_u64;
 } {
   for (
     p in 0_u64..count,
-    invariant small: p <= 1_u64
+    invariant near: p + a <= b + 1_u64
   ) {
     let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
-    if p <= 16_u64 {
-      stamp(part: &own.inner[0_u64..p], value: 1_u64);
-      stamp(part: &own.inner[1_u64..16_u64], value: 2_u64);
-    }
     if p >= 1_u64 {
+      stamp(part: &own.inner[0_u64..a], value: 1_u64);
+      stamp(part: &own.inner[b..16_u64], value: 2_u64);
+    }
+    if p + a > b {
       loop @spin {
         let idle = 0_u64;
       }
@@ -211,6 +240,7 @@ fn scratch_probe_of_facts_other_iterations_establish() {
         ("operation interval", "trail", OPERATION_INTERVAL),
         ("kept inner invariant", "trail", KEPT_INNER),
         ("range obligation", "looked", RANGE_OBLIGATION),
+        ("range invariant no obligation uses", "kept", RANGE_KEPT),
         ("nested certificate", "nested", NESTED_CERTIFICATE),
         ("nested pair", "nested", NESTED_PAIR),
     ] {

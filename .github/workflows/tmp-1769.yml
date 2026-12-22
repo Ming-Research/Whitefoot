@@ -42,6 +42,22 @@ jobs:
               head -30 "$plain.log"
             done
           done
+          # In order these programs never end: 124 is right, and a signal is not.
+          for source in research/investigations/apart-iteration-facts/probes/diverging/*.wf; do
+            name=$(basename "$source" .wf)
+            echo "=== $name"
+            "$compiler" --par --par-ledger "$source" -o "$RUNNER_TEMP/$name.ledger" 2>&1 | grep -v pair | head -20
+            for mode in order par; do
+              flag=
+              [ "$mode" = par ] && flag=--par
+              plain=$RUNNER_TEMP/$name.$mode
+              "$compiler" $flag -o "$plain" "$source" 2>&1 | head -20
+              for try in 1 2 3; do
+                WF_WORKERS=4 timeout 5 "$plain"
+                echo "$mode run $try: exit $?"
+              done
+            done
+          done
   downstream:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -63,7 +79,9 @@ jobs:
           tail -3 "$RUNNER_TEMP/ledger"
           sha256sum "$RUNNER_TEMP/ledger"
           wc -l "$RUNNER_TEMP/ledger"
-          grep -i 'loop' "$RUNNER_TEMP/ledger" | grep -iv 'denied\|not permitted' | cut -c1-200 | head -120
+          grep '^PAR loop' "$RUNNER_TEMP/ledger" | grep -c ' permitted '
+          grep '^PAR loop' "$RUNNER_TEMP/ledger" | grep ' permitted ' | cut -c17-90 | sha256sum
+          grep '^PAR loop' "$RUNNER_TEMP/ledger" | grep 'condition 6\|another iteration' | cut -c1-300
           exit $status
   wider:
     runs-on: ubuntu-24.04
