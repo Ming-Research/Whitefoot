@@ -390,10 +390,10 @@ theorem grown_measurePlace (j : String) (fork : State σ) (rem : List (Nat × St
   · exact (grown_readInto _ _ _ _).trans (grown_measureRead _ _ _ _)
   · exact Grown.refl _
 
-theorem grown_foldl {α : Type} {g : JoinPlaced σ → α → JoinPlaced σ} (hg : ∀ s a, Grown s.1 (g s a).1) :
+theorem grown_placed {α : Type} {g : JoinPlaced σ → α → JoinPlaced σ} (hg : ∀ s a, Grown s.1 (g s a).1) :
     ∀ (l : List α) (s : JoinPlaced σ), Grown s.1 (l.foldl g s).1
   | [], s => Grown.refl s.1
-  | a :: l, s => (hg s a).trans (grown_foldl hg l (g s a))
+  | a :: l, s => (hg s a).trans (grown_placed hg l (g s a))
 
 theorem grown_joinPlace (j : String) (fork : State σ) (rem : List (Nat × State σ)) (acc : JoinPlaced σ)
     (x : String × String) : Grown acc.1 (joinPlace j fork rem acc x).1 := by
@@ -403,8 +403,9 @@ theorem grown_joinPlace (j : String) (fork : State σ) (rem : List (Nat × State
   dsimp only
   cases st.tyOf ver with
   | none => exact Grown.refl _
-  | some ty => exact (grown_bindingPlace j fork rem r ty st bs barred).trans
-      (grown_foldl (grown_measurePlace j fork rem r) _ _)
+  | some ty =>
+    exact (grown_bindingPlace j fork rem r ty st bs barred).trans
+      (grown_placed (grown_measurePlace j fork rem r) _ _)
 
 /-- A root whose place every input kept has a value of is read by no
 capture. -/
@@ -519,7 +520,7 @@ theorem measurePlaces_recorded {j : String} {fork : State σ} {rem : List (Nat �
   | (p, m) :: ms, (st, bs, barred), D, hn, hms, hD, hg, hrec, hle => by
     rw [List.foldl_cons] at hle ⊢
     obtain ⟨hx, hn'⟩ := List.nodup_cons.1 hn
-    have hle1 := (grown_foldl (grown_measurePlace j fork rem r) ms
+    have hle1 := (grown_placed (grown_measurePlace j fork rem r) ms
       (measurePlace j fork rem r (st, bs, barred) (p, m))).below hle
     have h1 := measurePlace_recorded h hg hr barred (hms (p, m) List.mem_cons_self) laws
       (hD (p, m) List.mem_cons_self) hrec hle1
@@ -574,7 +575,7 @@ theorem places_fold {j : String} {fork : State σ} {rem : List (Nat × State σ)
     rw [List.foldl_cons] at hle ⊢
     rw [List.map_cons, List.nodup_cons] at hn
     have hr := hl (r, ver) List.mem_cons_self
-    have hle1 := (grown_foldl (grown_joinPlace j fork rem) l
+    have hle1 := (grown_placed (grown_joinPlace j fork rem) l
       (joinPlace j fork rem (st, bs, barred) (r, ver))).below hle
     have hstep : Recorded j fork rem roots (joinPlace j fork rem (st, bs, barred) (r, ver)).1
         (joinPlace j fork rem (st, bs, barred) (r, ver)).2.1 fun k => D k ∨ k.1 = r := by
@@ -585,7 +586,7 @@ theorem places_fold {j : String} {fork : State σ} {rem : List (Nat × State σ)
       | some ty =>
         rw [ht] at hle1
         dsimp only at hle1 ⊢
-        have hle2 := (grown_foldl (grown_measurePlace j fork rem r) (measuredPlaces rem r)
+        have hle2 := (grown_placed (grown_measurePlace j fork rem r) (measuredPlaces rem r)
           (bindingPlace j fork rem (st, bs, barred) r ty)).below hle1
         have h1 := bindingPlace_recorded h hg hr ty barred (hD (r, ver) List.mem_cons_self (r, none) rfl) hrec hle2
         have h2 := measurePlaces_recorded h laws hr (measuredPlaces rem r)

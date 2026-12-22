@@ -199,7 +199,7 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     rw [← hP, ← hT1, ← hR]; rfl
   have G : Grown T1 P.1 := by
     rw [← hPeq]
-    exact grown_foldl (grown_joinPlace j fork (joinRemaining σ inputs)) R (T1, [], [])
+    exact grown_placed (grown_joinPlace j fork (joinRemaining σ inputs)) R (T1, [], [])
   have hPJ : ∀ n ∈ P.1.nodes, n ∈ (join σ j fork inputs).nodes := by
     intro n hn
     rw [heq, joinBounds_nodes]
