@@ -204,7 +204,7 @@ theorem callTypeSites_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm
       s.1 = none ∧ SharedMemo pr l3 p m s.2.1 ∧ ∀ z ∈ s.2.2.2, Known (key p m) z.1)
     (J := fun s : Option (List (Ty × Site)) × BindingMemo × Nat × List (Ty × Site) =>
       ∀ z ∈ s.1.getD s.2.2.2, Known (key p m) z.1)
-    (Q := fun r => ∀ z ∈ r, Known (key p m) z.1) ?_ ?_ ?_ ?_
+    (Q := fun r : List (Ty × Site) => ∀ z ∈ r, Known (key p m) z.1) ?_ ?_ ?_ ?_
   · rintro ⟨ret, memo, tok, out⟩ ⟨open_, _, known⟩
     have e : ret = none := open_
     subst e
