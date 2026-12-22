@@ -550,6 +550,15 @@ def CallWritesCovered : Prop :=
     ∃ w, CoversUnder σ (callWritten σ st info) a' w ∧ KeepsInputs st v w ∧
       ∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
 
+/-- What the statement of a call's reads asks of one clause of its
+continuation, with the variant its route names: where the return frame's
+result holds that variant, the clause reads the same in the frame of the
+state's values as in the frame of the return. -/
+def ReturnClauseAgrees (σ : StateSetting) (m : ReadMap) (f g : RelFrame σ.toRelSetting)
+    (result : String) (c : Stated × Option String) : Prop :=
+  (∀ variant ∈ c.2, evalRel σ.toRelSetting f (.isV (.name result) false variant) = some true) →
+    ReadMapAgrees σ m c.1 f g
+
 /-- The reads of a call's continuation agree with the frame of its return:
 where the state after the writes covers the returned arrival, the state of
 the continuation's reads (`callReadMap`) covers it under a valuation that
@@ -575,9 +584,7 @@ def CallReadMapAgrees : Prop :=
       let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
       (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
       (∀ e ∈ info.contract.ensures,
-        (∀ variant ∈ (e.atResult info.contract.result).2,
-          evalRel σ.toRelSetting f (.isV (.name info.contract.result) false variant) = some true) →
-        ReadMapAgrees σ m (e.atResult info.contract.result).1 f g) ∧
+        ReturnClauseAgrees σ m f g info.contract.result (e.atResult info.contract.result)) ∧
       ∀ x c y, (x, c, PlaceKind.postcondition) ∈ invariantPositions σ.toRelSetting info.ctx →
         (if x == info.contract.result then some info.result else m.deref x) = some y →
         ∃ e ∈ f.roots, e.name = x ∧ ∃ h bty,

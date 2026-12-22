@@ -4589,7 +4589,8 @@ end OverlappingActuals
 
 Six instances against `CallReadMapAgrees` as item 902 stated it. In each the
 state before the call is well formed and covers its arrival, the call is
-formed, and the conclusion fails. -/
+formed, and the conclusion failed. Each section asserts what the correction
+gives there. -/
 
 namespace ReturnReads
 
@@ -4611,15 +4612,16 @@ def look (ref : String) (ty : T) (posts : List Ensures) (resultTy : T := u64) : 
 
 `r` names `s` or `t` by the arm taken, so the state has no one path for it and
 the map gives `q^` no value. The continuation adds no fact of the clause, and
-the statement asked agreement of its read all the same. -/
+the statement asked agreement of its read all the same. It now asks it only
+of a clause the map rewrites (`clauses_agree`). -/
 
 namespace JoinedReference
 
 def before : St := StateProbe.S2.joined.applyAll [.read "vr" "r" []]
+def clause : Stated := .rel (.cmp .eq (.field (deref "q") "lo") (lit 1))
 def info : CallInfo stSetting :=
   { callee := "look", values := [], refs := [("q", "vr")], ctx := { params := [("q", T.ref T.pair)] },
-    contract := { params := ["q"], result := "out", requires := [],
-                  ensures := [{ route := none, body := .rel (.cmp .eq (.field (deref "q") "lo") (lit 1)) }] },
+    contract := { params := ["q"], result := "out", requires := [], ensures := [{ route := none, body := clause }] },
     result := "answer", resultTy := u64, site := "look" }
 def a : ArrivalAt stSetting :=
   { arrive [("x", o 5), ("y", o 9), ("s", .owned (pairV 1 0 0)), ("t", .owned (pairV 1 0 0)), ("r", .ref (pl "s"))]
@@ -4636,6 +4638,17 @@ def frame : RelFrame stSetting.toRelSetting :=
   u.selection == some false && (u.mapped (callReadMap stSetting before info).2).isNone
 #guard covered (callContinuation stSetting before info) a (v [("answer", o 0)])
 
+/-- What the statement asks of the call's clauses holds here, whatever the
+frame of the state's values. -/
+theorem clauses_agree (g : RelFrame stSetting.toRelSetting) : ∀ c ∈ info.returnClauses,
+    ReturnClauseAgrees stSetting (callReadMap stSetting before info).2 frame g "out" c := by
+  intro c hc
+  have hc' : c ∈ [(clause, (none : Option String))] := hc
+  obtain rfl := List.mem_singleton.mp hc'
+  intro _ avoid body hb
+  have hn : clause.checkedValues stSetting (callReadMap stSetting before info).2 avoid = none := rfl
+  exact nomatch hn.symm.trans hb
+
 end JoinedReference
 
 /-! ### A route the result does not select
@@ -4643,28 +4656,101 @@ end JoinedReference
 The postcondition of `Branch` reads `q^`, and the call returns a `Jump`. The
 map reads `q^` for it, with its type's facts, while the statement's premises
 gave the read a source only where the route is selected: here `q^` holds
-nothing, and no valuation covers the arrival. -/
+nothing, and no valuation covers the arrival. The premise now asks of every
+clause that the referent it reads holds a value of its type
+(`not_sourced`). It asks nothing more of a clause the route leaves out: in
+`arrInfo` the clause reads the element of `q^` at the payload field, which a
+`Jump` does not have, and a real return gives the premise (`sourced`),
+although not all the clause reads is available (`not_available`). -/
 
 namespace UnselectedRoute
 
 def rt : Route := { result := none, variant := "Branch", binds := [{ field := "t", bound := "bt" }] }
-def info : CallInfo cx :=
-  look "rs" u64 [{ route := some rt, body := .rel (.cmp .le (deref "q") (n "bt")) }] T.insn
+def post : Ensures := { route := some rt, body := .rel (.cmp .le (deref "q") (n "bt")) }
+def info : CallInfo cx := look "rs" u64 [post] T.insn
 def held : Cx := ({} : Cx).applyAll
   [.lit "S" (u 3) u64, .declare "s" "s" "S" "s0", .form "rs" "s" [] (T.ref u64) none]
 def before : Cx := held.applyAll [.write "s" [] .consumed "s1"]
 def a : ArrivalAt cx := { arriveCx [("z", o 0)] with history := [rootOf "rs"] }
 def aHeld : ArrivalAt cx := { arriveCx [("s", o 3)] with history := [rootOf "rs"] }
 def after : Cx := callContinuation cx before info
+def frame : RelFrame cx.toRelSetting :=
+  returnFrame cx [{ entryOf "q" (T.ref u64) (.ref (pl "s")) with root := rootOf "rs" }]
+    (entryOf "out" T.insn (.owned (jump 4))) a.store a.store a.history
 
 #guard before.WellFormed && info.formedIn before && covers before a (val a [])
-#guard (evalRel cx.toRelSetting (returnFrame cx [entryOf "q" (T.ref u64) (.ref (pl "s"))]
-  (entryOf "out" T.insn (.owned (jump 4))) a.store a.store a.history) (.isV (n "out") false "Branch")) == some false
+#guard (evalRel cx.toRelSetting frame (.isV (n "out") false "Branch")) == some false
 #guard !contentBad after a (val a [] [("answer", .owned (jump 4))])
 #guard factBad after a (val a [] [("answer", .owned (jump 4))])
 -- The control: with `s` holding 3 the same return is covered.
 #guard covers held aHeld (val aHeld [])
 #guard covers (callContinuation cx held info) aHeld (val aHeld [] [("answer", .owned (jump 4))])
+
+/-- The read `q^` a clause makes, `whole` the term it stands in. -/
+def referentRead (whole : Term) : ReadUse := ⟨[], "q", whole, some false⟩
+
+theorem not_sourced : ¬ CallReadSources cx before info (val a []) frame := by
+  intro h
+  have hs : ((post.atResult "out").1, some "Branch") ∈ info.returnClauses := List.mem_cons_self
+  have hu : referentRead (deref "q") ∈ (post.atResult "out").1.readUses := List.mem_cons_self
+  obtain ⟨e, ty, w, he, _, _, hw, _⟩ := (h _ _ hs _ hu).1 false rfl "rs" rfl rfl
+  have he' : some { entryOf "q" (T.ref u64) (.ref (pl "s")) with root := rootOf "rs" } = some e := he
+  cases he'
+  have hw' : (none : Option Owned) = some w := hw
+  cases hw'
+
+def arrPost : Ensures :=
+  { route := some rt, body := .rel (.cmp .le (.index (deref "q") (n "bt")) (lit 9)) }
+def arrInfo : CallInfo cx := look "rs" (T.arr u64) [arrPost] T.insn
+def arrHeld : Cx := ({} : Cx).applyAll
+  [.lit "S" (arrV [3, 7]) (T.arr u64), .declare "s" "s" "S" "s0", .form "rs" "s" [] (T.ref (T.arr u64)) none]
+def arrA : ArrivalAt cx := { arriveCx [("s", .owned (arrV [3, 7]))] with history := [rootOf "rs"] }
+def arrArg : RootEntry cx.toRelSetting :=
+  { entryOf "q" (T.ref (T.arr u64)) (.ref (pl "s")) with root := rootOf "rs" }
+def arrFrame : RelFrame cx.toRelSetting :=
+  returnFrame cx [arrArg] (entryOf "out" T.insn (.owned (jump 4))) arrA.store arrA.store arrA.history
+def sTarget : RefTarget := { cond := [], root := "s", ver := "s0", path := [] }
+/-- The payload field the clause reads as its subscript. -/
+def subscript : Term := .payload (n "out") "Branch" "t"
+
+#guard arrHeld.WellFormed && arrInfo.formedIn arrHeld && covers arrHeld arrA (val arrA [])
+#guard covers (callContinuation cx arrHeld arrInfo) arrA (val arrA [] [("answer", .owned (jump 4))])
+
+private theorem not_branch :
+    evalRel cx.toRelSetting arrFrame (.isV (n "out") false "Branch") = some false := rfl
+
+theorem sourced : CallReadSources cx arrHeld arrInfo (val arrA []) arrFrame := by
+  intro s tag hm u hu
+  have hm' : (s, tag) ∈ [((arrPost.atResult "out").1, some "Branch")] := hm
+  cases List.mem_singleton.mp hm'
+  have hu' : u ∈ [referentRead (.index (deref "q") subscript), (⟨[], "out", subscript, none⟩ : ReadUse)] := hu
+  have unselected (hv : ∀ variant ∈ some "Branch",
+      evalRel cx.toRelSetting arrFrame (.isV (n "out") false variant) = some true) : False := by
+    have h := not_branch.symm.trans (hv "Branch" (Option.mem_def.mpr rfl))
+    cases h
+  rcases List.mem_cons.mp hu' with rfl | hu'
+  · refine ⟨?_, ?_, fun hv => (unselected hv).elim⟩
+    · intro atEntry hsel r hr _
+      cases hsel
+      exact ⟨arrArg, T.arr u64, arrV [3, 7], rfl, rfl, rfl, rfl, rfl⟩
+    · intro atEntry hsel r hr _
+      cases hsel
+      have hr' : some "rs" = some r := hr
+      cases hr'
+      exact ⟨arrArg, T.arr u64, rfl, rfl, sTarget, rfl, rfl⟩
+  · obtain rfl := List.mem_singleton.mp hu'
+    exact ⟨fun _ hsel => (nomatch hsel), fun _ hsel => (nomatch hsel), fun hv => (unselected hv).elim⟩
+
+theorem not_available : ¬ (referentRead (.index (deref "q") subscript)).available cx arrFrame := by
+  rintro ⟨e, ty, w, he, _, hty, hw, _, hread⟩
+  have he' : some arrArg = some e := he
+  cases he'
+  have hty' : some (T.arr u64) = some ty := hty
+  cases hty'
+  have hw' : some (arrV [3, 7]) = some w := hw
+  cases hw'
+  have hf : false = true := hread
+  cases hf
 
 end UnselectedRoute
 
@@ -4672,7 +4758,8 @@ end UnselectedRoute
 
 The return's frame reads the store before the call as its entry store, and
 the state's frame the activation's. A clause that reads a named constant
-needs the two to agree at it, which no premise gave. -/
+needs the two to agree at it, which no premise gave. A return's premises now
+do (`not_returned`). -/
 
 namespace ConstantAtEntry
 
@@ -4689,14 +4776,24 @@ def frame : RelFrame cx.toRelSetting := returnFrame cx [] (entryOf "out" u64 (o 
   u.root == "N" && u.selection == none && (u.mapped (callReadMap cx {} info).2).isNone
 #guard !sameHeld (frame.entry.get? ⟨.constant "N", []⟩) (a.entry.get? ⟨.constant "N", []⟩)
 
+theorem not_returned :
+    ¬ CallReturned cx ({} : Cx) info (val a []) a a [] (entryOf "out" u64 (o 0)) := by
+  intro h
+  have hk : ConstantsKept cx.toRelSetting a.entry a.store := h.2.2.2.2.2.2
+  have hn := hk "N" _ _ rfl
+  have hn' : (none : Option Held) = some (.owned (u 8)) := hn
+  cases hn'
+
 end ConstantAtEntry
 
 /-! ### A type invariant of what a written range selects
 
-`InvariantsAtReturn` binds the invariant's binder to the range itself, where
-the clause reads neither an element nor a length, so no return meets it. The
-map gives the binder the values of its elements, or, where the invariant
-reads only the length, the range's own name, whose type has no length. -/
+`InvariantsAtReturn` bound the invariant's binder to the range itself, where
+the clause reads neither an element nor a length, so no return met it, and
+the map gave the binder the values of its elements, or, where the invariant
+reads only the length, the range's own name, whose type has no length. The
+invariant is now read as a postcondition over the parameter's referent, in
+both places. -/
 
 namespace RangeInvariantAtReturn
 
@@ -4731,10 +4828,10 @@ def v (s : Stated) (own : List (String × Option Held) := []) : SValuation :=
 def frame (s : Stated) : RelFrame (settingOf s).toRelSetting :=
   returnFrame (settingOf s) [{ name := "q", root := rootOf "p", held := range, ty := T.ref (T.arr u64) }]
     { name := "out", root := rootOf "out", held := o 0, ty := u64 } (a s).store (a s).store (a s).history
-/-- What `InvariantsAtReturn` asks of the parameter `q`. -/
-def premise (s : Stated) : Bool :=
-  decideStated (settingOf s).toRelSetting
-    { frame s with roots := [{ name := "w", root := rootOf "p", held := range, ty := T.arr u64 }] } s
+/-- The invariant over what `q` refers to, which `InvariantsAtReturn` asks
+of the return's frame. -/
+def overReferent (s : Stated) : Stated := s.substMany [("w", deref "q")]
+def premise (s : Stated) : Bool := decideStated (settingOf s).toRelSetting (frame s) (overReferent s)
 def problemsAfter (s : Stated) : List String :=
   let batch := (callReadMap (settingOf s) (before s) (info s)).2.batch (settingOf s) (frame s)
   (checkCovers (settingOf s) (callContinuation (settingOf s) (before s) (info s)) (a s)
@@ -4744,31 +4841,32 @@ def problemsAfter (s : Stated) : List String :=
   (checkCovers (settingOf s) (before s) (a s) (v s) (fun _ => "")).problems.isEmpty
 #guard [element, extent].all fun s => (invariantPositions (settingOf s).toRelSetting (info s).ctx).any
   fun (x, _, k) => x == "q" && k == .postcondition
-#guard !premise element
-#guard !premise extent
--- The binder's value is a vector, and the premise's binder is the range.
-#guard
-  let s := element
-  let (t, m) := callReadMap (settingOf s) (before s) (info s)
-  let w := v s (("answer", some (o 0)) :: m.batch (settingOf s) (frame s))
-  (m.deref "q").any fun y =>
-    let h := contentIn (evalAll (settingOf s) w t) y
-    h.isSome && !sameHeld h (some range)
--- The binder's value is the range's own name, of the reference's type.
-#guard
-  let s := extent
-  let (t, m) := callReadMap (settingOf s) (before s) (info s)
-  m.deref "q" == some "&p" && (t.tyOf "&p").any fun (ty : T) => ty == T.ref (T.arr u64)
-#guard (problemsAfter element).isEmpty
-#guard (problemsAfter extent).any (·.startsWith "the fact touch invariant")
+#guard premise element && premise extent
+#guard [element, extent].all fun s =>
+  (callContinuation (settingOf s) (before s) (info s)).facts.any (·.id == "touch invariant 0")
+#guard (problemsAfter element).isEmpty && (problemsAfter extent).isEmpty
+
+theorem invariant_returned : InvariantsAtReturn (settingOf extent) (info extent) (frame extent) := by
+  intro s hs
+  have hs' : s ∈ [overReferent extent] := hs
+  obtain rfl := List.mem_singleton.mp hs'
+  have ht : premise extent = true := rfl
+  exact decideStated_holds ht
+
+-- The control: a range of one element does not meet the bound of two.
+#guard !decideStated (settingOf extent).toRelSetting
+  { frame extent with
+    roots := [{ name := "q", root := rootOf "p", held := .range (pl "xs") [slot 0], ty := T.ref (T.arr u64) }] }
+  (overReferent extent)
 
 end RangeInvariantAtReturn
 
 /-! ### A loop's paths of both kinds
 
 A header's summary lists a whole array and a range as the paths of one
-reference. The map takes its observation for a whole value, and gives no
-length, while the reference the frame holds is a range. -/
+reference. The map took its observation for a whole value, and gave no
+length, while the reference the frame holds is a range. It now gives such a
+reference no value, and the continuation adds no fact of the clause. -/
 
 namespace MixedPaths
 
@@ -4796,17 +4894,23 @@ def frame : RelFrame cx.toRelSetting :=
   == ["ys"]
 #guard targets.any fun t => targetAt cx before v a.store t range (T.arr u64)
 #guard info.contract.ensures.all fun e => decideStated cx.toRelSetting frame e.body
+#guard !before.readsTarget "r"
 #guard
   let m := (callReadMap cx before info).2
-  (usesOf info).any fun u => u.selection == some false && (u.mapped m).isSome && (m.length "q").isNone
+  (usesOf info).all fun u => u.selection == none || (u.mapped m).isNone
+#guard
+  let t := callContinuation cx before info
+  !t.facts.any (·.id == "look postcondition 0") && covers t a (val a [] [("r", range), ("c2", range), ("answer", o 0)])
 
 end MixedPaths
 
 /-! ### A position named as a constant
 
-`versionRead` takes the subscript `i` for the row's position `N`, whose
+`versionRead` took the subscript `i` for the row's position `N`, whose
 observation reads the constant 8. The element at `i` grew since the entry,
-which no observation sees, so the version's element is not the store's. -/
+which no observation sees, so the version's element is not the store's. A
+position a constant names no longer matches a subscript, and the read is an
+observation of its own. -/
 
 namespace ConstantPosition
 
@@ -4832,12 +4936,14 @@ def frame : RelFrame cx.toRelSetting :=
 
 #guard before.WellFormed && info.formedIn before && covers before a v
 #guard (before.singleTarget "r").any fun t => targetAt cx before v a.store t (.ref element) (T.arr u64)
-#guard before.versionRead "p^" [.index "i"]
+#guard !before.versionRead "p^" [.index "i"]
 #guard
   let (t, m) := callReadMap cx before info
-  let g := frameOf cx t (evalAll cx (v [("answer", o 0)]) t) a.entry a.store a.history
-  evalInt cx.toRelSetting frame (len (deref "q")) == some 2 &&
-    evalInt cx.toRelSetting g (Term.toValues m [] (len (deref "q"))) == some 1
+  let w := (v [("answer", o 0)]).supply (m.batch cx frame)
+  let g := frameOf cx t (evalAll cx w t) a.entry a.store a.history
+  covers (callContinuation cx before info) a w &&
+    evalInt cx.toRelSetting frame (len (deref "q")) == some 2 &&
+    evalInt cx.toRelSetting g (Term.toValues m [] (len (deref "q"))) == some 2
 
 end ConstantPosition
 
