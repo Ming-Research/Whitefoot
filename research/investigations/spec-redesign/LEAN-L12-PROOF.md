@@ -3157,9 +3157,9 @@ The paired release needs three facts that are not yet proved:
    holds is no object release, so `ahead` applies. `ChildSources.kept` of
    the open #1595 states this.
 3. A release under a child's copy keeps `PlaceProjects` beside the
-   release under its target. This needs store lemmas for a put inside a
-   projected subtree, which the access proof (#1615) needs for writes
-   through copies.
+   release under its target. The store lemmas for a put inside a projected
+   subtree are `StorePut.lean`'s `pairedPut` and `Compared.put`, which the
+   access proof (#1615) uses for writes through copies.
 
 **The position at the child's turn (#1166).** `memberReplayEntry` in
 `ConcurrencyProof/ReplayEntry.lean` proves `MemberReplayEntry` with no
@@ -3212,6 +3212,43 @@ included (`Control.waits`), so on that run the starter's mode stays
 `.run`, and by `ReplayRunning.stack` so does the child's. What remains is
 that the two rows take the same control and that the storage comparison
 survives the step.
+
+**What #1615 proves (`ConcurrencyProof/ReplayAccess.lean`).**
+`memberReplayAccess` proves `MemberReplayAccess` as stated, from
+`FrozenRootKept` (proof run RUNID). The starter's step exists by the
+paragraph above, and the storage relation goes through the step in three
+parts.
+* The two rows (`ReplayRows.lean`, `ReplayMatch.lean`). `rowPair` runs the
+  same row over the two reaches and takes from its caller that each read
+  finds one value and each write keeps the relation. `rowMatched` gives both:
+  a place under a copy reads as its target does, a compared place agrees by
+  `ReplayStorage.ahead`, a word the child reads was born in its subtree, and
+  no access of a row is an object's release, since the held object lives.
+* An older object's frozen value (`olderFrozen`). `ahead` compares it only
+  where the object lives in both runs, and the proof needs it as at the
+  launch on the child's side and as at `q` on the starter's. The read's
+  handle shows the object alive at `u` and at `w`. That it had a record at
+  both starts is counted by origins and not read from the handles (O5435): a
+  step alone creates objects of its own origin only
+  (`ObjectPlaces.bornAlong`, `ObjectPlaces.solo`), and this one's origin is
+  outside the child's subtree. `FrozenRootKept` then keeps its root on both
+  paths, and `JoinReplayInput.places` compares the two ends.
+* The control (`ReplayKeep.lean`, `ReplayTurn.lean`). A stage records the
+  events since the step began and keeps the relation of the two stores
+  (`Paired`) through each write, activation, creation, share and queue. A new
+  activation or object is new to the launch, to `q` and to each target by the
+  creation and activation counts (`youngAt`, `outAt`). The child's last
+  return writes nothing, since its bottom frame has no destination
+  (`destsAt`), and the starter's drop of `(z, 0)` there comes at the end of
+  the child's run, where `ahead` has no later access to compare.
+
+A write puts the same value at a copy and at its target. The lemmas for that
+(`deepEdit`, `pairedEdit`, `ownedInj`, `putOther`, `putPart`, `pairedPut`,
+`below`, `slotExists`, `pairedExists`, `Compared`, `Compared.put`,
+`Compared.observe`) are in `ConcurrencyProof/StorePut.lean`, which the launch
+proof (`JoinLaunch.lean`) also uses.
+`ObjectPlaces.noBirth` now follows from `noBirthValid`, which asks for
+`Valid` at the start of the path and not for a run from the program's start.
 
 **A transfer from a child's first activation, seen from the replay
 (#1167).** After a tail transfer from its first activation the child
