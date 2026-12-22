@@ -209,7 +209,7 @@ theorem write_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {roo
   have he := evalAll_supply (σ := σ) v st [(ver, c)] (supply_fresh hn.new c)
   have hcu := coversUnder_supply [(ver, c)] (supply_fresh hn.new c) hc
   have hp' : placeAtPath σ st (v.supply [(ver, c)]) root (place.canonical st.canon) = some p :=
-    (placeAtPath_val (v := v) rfl he root _).trans hp
+    (placeAtPath_val (u := v.supply [(ver, c)]) (v := v) rfl he root _).trans hp
   have hown := supply_own v ver c
   obtain ⟨u, hu⟩ : ∃ u, u = v.supply [(ver, c)] := ⟨_, rfl⟩
   rw [← hu] at he hcu hp' hown
