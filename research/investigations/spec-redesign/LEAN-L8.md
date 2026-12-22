@@ -160,6 +160,11 @@ read premise of `DerivesSound`.
     `InvariantAtExit` of `Fixtures/StateCounterexamples.lean`), so until
     part L7's owed lists hold REL-3's type invariant row these two premises
     have no provider;
+  - the reads of an entry's clauses, available in the entry frame
+    (`ReadUse.available`, in `EntryArrival`): no part of the model gives it
+    yet. It includes that a passed range has no more elements than its
+    length's type counts ("The reads of the entry's clauses"). The assembly
+    has to prove it or list it as an assumption;
   - the written postconditions at a return from a function whose body the
     program gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived
     at the exit in the exit's view (`exitView`: the result binder reads the
@@ -352,7 +357,8 @@ Their premises on the derivation, statement by statement:
 - `EntryCovered`, `CallContinuationCovered`: the requirements in the entry
   frame and the postconditions in the return frame, as holding, and the
   type invariants REL-3 gives as requirements and postconditions, apart from
-  them. Their obligations are derived in other states, the caller's at the
+  them; `EntryCovered` also that the reads of the entry's clauses are
+  available in the entry frame. The clauses' obligations are derived in other states, the caller's at the
   call and the callee's at its exits, and the hand-offs above name what
   gives each.
 
@@ -2243,7 +2249,7 @@ mapping cannot justify a goal.
 
 | Consumer | Source of selection and version | What gives agreement |
 | --- | --- | --- |
-| Entry requirements and carried invariants | `EntryArrival` at equal stores, the parameter capture and REL-3's binder frame | Restrict the entry snapshot to the normalized occurrence, with actual validity and held inputs for `ValuesForCovered`. |
+| Entry requirements and carried invariants | `EntryArrival` at equal stores and the parameter capture, in the entry frame; an invariant is its clause with the binder replaced by the parameter or its referent | Restrict the entry snapshot to the normalized occurrence, with actual validity and held inputs for `ValuesForCovered`. |
 | Local after its acts, header endpoints, base, next and publication | The corresponding point frame, `ReadsHeld` and `heldAt_of_readsHeld` with name separation | Apply `ValuesForCovered` at that point. Use the protected suffix or realize an independent read there. Keep base facts tied to their original inputs. |
 | Continuation, including a forwarded reference | Unique `ReturnArgs` and `ResultEntry`, actual selection in the return history, pre-call store for entry and returned store for current | Piece 9 uses the projection and fresh-input lemmas directly with `CoversUnder`, `CallReturned` and `StoreTyped`. Check the enclosing formal's paths separately. A nested contract grants it no additional path. |
 | Exit and selected payloads | `EntryKept`, typed `ExitReturnFrame` and the selected field extension | Use the activation snapshot for entry and the arrival for current, including independent index dependencies. Use the applicable comparison separately for each leg of `unchanged`. |
