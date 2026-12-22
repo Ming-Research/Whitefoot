@@ -2039,8 +2039,8 @@ installs a ring of the declared type and may advance its head. The second
 write uses either the slot read earlier or the slot selected by the changed
 head. A preceding read in the same node exercises the exchange's access
 offset. Neither write leaves the value the exchange read at the other operand,
-so no such step realizes its node (`writesMatchSources`), and the saved
-addresses are checked on their own (`eventSelectionsMatch`). -/
+so no such step realizes its node (`writesMatchSources`), and the two checks
+of its addresses are read on their own. -/
 
 private def exchangeSlot (head slot : Nat) (precedingRead : Bool := false) : Lowered :=
   let ring := "Ring<Slots<u64>>"
@@ -2066,29 +2066,34 @@ private def exchangeSlot (head slot : Nat) (precedingRead : Bool := false) : Low
         nd [retStatus 0] []] }],
     patch := [((0, 1), fun _ => if precedingRead then .read w (fun _ => exchange) else exchange)] }
 
-/-- Whether each write of the step at node 1 is at the place its event's read
-selected. -/
-private def savedAddresses (L : Lowered) : Option Bool := do
-  let (m, f, .ok _ events _) ← stepAt L (0, 1) | none
+/-- Of the step at node 1: whether each access is at the place its event
+selects in the store before it (`stepActs`), and whether each write is at the
+place its event's read selected (`eventSelectionsMatch`). -/
+private def exchangeAddresses (L : Lowered) : Option (Bool × Bool) := do
+  let (m, f, .ok store events ctl) ← stepAt L (0, 1) | none
+  let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
-  return eventSelectionsMatch c Sym.own f.act (stepStoreBefore L m) (RowEvent.accesses events) a 0 0 node.evs
+  return (stepActs c 0 L.prog (fun p => some p) st.frames Sym.own m.store f.act (stepStoreBefore L m) a node
+      store events ctl,
+    eventSelectionsMatch c Sym.own f.act (stepStoreBefore L m) (RowEvent.accesses events) a 0 0 node.evs)
 
-private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool) := do
+private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool × Bool) := do
   let (_, _, .ok _ events _) ← stepAt L (0, 1) | none
   let [p, q, w, x] := (RowEvent.accesses events).drop 2 | none
   guard (p.kind == .read && q.kind == .read && w.kind == .write && x.kind == .write && p.place == w.place)
-  return (missesOnly L ["callsTyped"], q.place == x.place, (← savedAddresses L))
+  return (missesOnly L ["callsTyped"], q.place == x.place, (← exchangeAddresses L))
 
-#eval expectEq "exchange: premises but the equal types, second operand at the same address, the saved-address check"
+#eval expectEq "exchange: premises but the equal types, second operand at the same address, selected addresses, saved addresses"
   ([exchangeSlot 0 0, exchangeSlot 1 0, exchangeSlot 1 1].map exchangeSlots)
-  [some (true, true, true), some (true, true, false), some (true, false, false)]
+  [some (true, true, true, true), some (true, true, false, true), some (true, false, true, false)]
 
 #eval expectEq "exchange: a redirected second write fails the saved-address check"
-  (savedAddresses (exchangeSlot 1 1), firstUnrealized (exchangeSlot 1 1))
-  (some false, some "function 0 node 1: what it writes")
+  (exchangeAddresses (exchangeSlot 1 1), firstUnrealized (exchangeSlot 1 1))
+  (some (true, false), some "function 0 node 1: what it writes")
 
 #eval expectEq "exchange after a read: the saved address passes, the redirected write fails"
-  ([exchangeSlot 0 0 true, exchangeSlot 1 1 true].map savedAddresses) [some true, some false]
+  ([exchangeSlot 0 0 true, exchangeSlot 1 1 true].map exchangeAddresses)
+  [some (true, true), some (true, false)]
 
 private def exchangeBindings (same : Bool) : Lowered :=
   let rhs := if same then "x" else "y"
