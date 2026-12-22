@@ -1,7 +1,7 @@
 import Whitefoot.TypeProof.ConstApplications
 import Whitefoot.TypeProof.ConstPaths
 import Whitefoot.TypeProof.ForwardedTokens
-import Whitefoot.TypeProof.ModuleReports
+import Whitefoot.TypeProof.ModuleInputCompose
 
 /-! # Sources and positions of constant arguments in accepted modules
 
