@@ -74,3 +74,24 @@ closing them costs, each adding to the one before:
 
 The criterion is the one above. A `struct-*` program and
 `relative-two-joined-inputs` are expected accepted in the arm that adds them.
+
+## The third runs: relative forms of parts alone
+
+Written after the second and third prototypes' runs and before the fourth's.
+Forms fails criterion 4: the literals of the chains over plain integers grow
+up to 13.4 times per doubling. The plain integers it bounds are not needed:
+the active checker also refuses the program that needs them
+(`relative-integers-two-joined-inputs`). Two narrower arms ask whether the
+relative forms of the parts alone, the integers of payloads and of struct
+fields, stay within the criterion:
+
+| Arm | Forms' relative forms, taken only |
+| --- | --- |
+| Parts | for the places Fields adds to the bounded bindings |
+| Fixed | for those places, and from comparisons whose other values are no joined values |
+
+Two more chains are read at 8, 16 and 32 joins: `q-enum-relative`, an enum
+whose payload stays below a parameter, and `q-ladder`, a struct whose field
+each join may replace by a greater one, so that each joined field is related
+to every older one. The criterion is the one above, and
+`relative-two-joined-inputs` is expected accepted in both.
