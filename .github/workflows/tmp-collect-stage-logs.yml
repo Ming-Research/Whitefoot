@@ -1,0 +1,40 @@
+name: tmp-collect-stage-logs
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage lines of the failed proof runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for run in 50843827823 51036353971; do
+            for job in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '.jobs[] | select(.name=="proof" or .name=="Lean model and proofs") | .id'); do
+              echo "### run $run job $job"
+              gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" |
+                grep -E '== (START|END)|✖|✔ \[|⚠ \[|ℹ \[|error:|Some required|proof check failed|modules to rebuild' |
+                grep -v '✔ \[' | cut -c30-230 | head -150
+            done
+          done
+      - name: Stage seconds of the fast tests job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B .github/recompute-time-budgets.py collect --repo "$GITHUB_REPOSITORY" \
+            --workflow fast.yml --since 2026-12-01 --job tests --jobs 320 --reserve 250 --samples "$RUNNER_TEMP/s.json"
+          python3 -B - "$RUNNER_TEMP/s.json" <<'EOF'
+          import json, sys
+          jobs = json.load(open(sys.argv[1]))["jobs"]
+          print("jobs", len(jobs))
+          for k, j in sorted(jobs.items()):
+              for r in j["rows"]:
+                  if r["label"].startswith("fast/"):
+                      print("S", j["run"], (j["cpu"] or "?").replace(" ", "_"), r["label"], r["cs"] / 100, r["exit"], r["ts"][:16])
+          EOF
