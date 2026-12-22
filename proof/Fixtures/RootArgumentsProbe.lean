@@ -422,7 +422,8 @@ result's type is a const root of the interface declaration alone, and at the
 literal vector `[0]` its `n - 1` leaves `u64`, against `BoundaryConstsQuiet`.
 GRAM-2 writes a `result_binding` with an IDENT, which excludes the fixed atom
 `pure` [FORM-3], and EFF-1 spells the empty row `pure` alone, so the spec
-excludes both records. MOD-15 now compares a function parameter's signature
+excludes both records; the source format refuses the first for the name
+`pure`. MOD-15 now compares a function parameter's signature
 by its parts, its results apart from its row, and refuses the definition. -/
 
 namespace ResultRow
@@ -480,10 +481,13 @@ private def typed := p.typed fixtureParams l3Fixture
   | some (sc, sb) => sc.d == implementation && sb.d == declaration && constQuestions sc [.lit 0] == [] &&
       constQuestions sb [.lit 0] == [condRej "CONST-1" 4 declaration.site ["n - 1", "-1", "u64"]]
   | none => false
-#guard SourceRecord.genericParam declared && SourceRecord.genericParam defined
+-- The source format refuses the declaration for its result's name alone.
 #guard !SourceRecord.token [.ident] "pure"
+#guard !SourceRecord.genericParam declared && SourceRecord.genericParam defined
+#guard SourceRecord.genericParam (formal [unitResult, { name := "q", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)] }]
+  [.lit "pure"])
 #guard p.records.all fun (f, r) => r.decls.all fun d =>
-  SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
+  SourceRecord.paths f r d && SourceRecord.shape d == (d == implementation) && SourceRecord.kindShape d
 #guard match boundUnit typed with
   | .ok u => u.modules.length == 1
   | _ => false

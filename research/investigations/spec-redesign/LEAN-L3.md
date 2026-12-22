@@ -4745,13 +4745,15 @@ report; the pair shows the guard separates the two programs.
 (`Fixtures/VerdictInputs.lean`). None of its 35 occurrences needed a repaired
 fixture: the proof check passed with the change.
 
-**Not done: IDENT names in a function parameter's signature (O5417).**
-`genericParam`'s `fn` branch could require the parameter and result names of
-a function parameter's signature to be IDENTs (GRAM-2, FORM-3). No proof
-here uses it: `normalize` keeps those names as written (`NParam.name`), and
-the reserved-word case (`ResultRow`, a result named `pure`) is already
-refused by the per-part comparison. Adding the check would only change which rule
-refuses that program, so it is left until a proof needs the name class.
+**The names of parts (#1675).** `signature` requires the name of each
+parameter and result to be an IDENT, in a header, in an interface member and
+in a function parameter's signature (GRAM-2, FORM-3), and `formParts`
+requires a field's and an interface member's name to be an IDENT and a
+variant's to be a TYPEID. No proof here uses these: `normalize` keeps the
+names as written (`NParam.name`). They narrow the theorems over
+`ModulesPass` to records a source can write. The source format therefore
+refuses the declaration of `ResultRow`, whose result is named `pure`, and
+MOD-15's per-part comparison refuses its pair without it.
 
 ### The slot cover of the interface pair: decoding and name classes (#1659)
 
