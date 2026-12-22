@@ -496,6 +496,7 @@ import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
 import Whitefoot.OwnProofs.FormedFit
+import Whitefoot.OwnProofs.RowWrites
 import Whitefoot.OwnProofs.RowFormed
 import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.OwnProofs.RowOuterEntry
@@ -505,6 +506,10 @@ import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.StatementBindingsTyped
 import Whitefoot.OwnProofs.OpenStateRootTyped
 import Whitefoot.OwnProofs.RowFormedStep
+import Whitefoot.OwnProofs.FitEdit
+import Whitefoot.OwnProofs.RowReads
+import Whitefoot.OwnProofs.RowKeeps
+import Whitefoot.OwnProofs.RowShape
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.WaitingCreate
 import Whitefoot.OwnProofs.CallCover
