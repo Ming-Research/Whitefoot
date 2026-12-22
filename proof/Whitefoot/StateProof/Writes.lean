@@ -335,7 +335,8 @@ structure ThroughFormed (st : State σ) (ref : String) (targets : List RefTarget
 structure Stage (st s : State σ) (ver : String) (k : Nat) : Prop where
   inv : ThroughInv st s
   facts : s.facts = st.facts
-  names : ∀ y, s.has y = true → st.has y = true ∨ ∃ j, j < k ∧ (y = State.writtenVersion ver j ∨ y = chosenVersion ver j)
+  names : ∀ y, s.has y = true → st.has y = true ∨
+    ∃ j, j < k ∧ (y = State.writtenVersion ver j ∨ y = chosenVersion ver j)
   rooted : ∀ r, (st.rootVer r).isSome = true → (s.rootVer r).isSome = true
 
 theorem Stage.start {st : State σ} (w : WF st) (ver : String) : Stage st st ver 0 :=
@@ -423,7 +424,8 @@ theorem step_spec {st s : State σ} {ref : String} {targets : List RefTarget} {p
       rw [hs, setRoot_rootVer_ne _ _ h]
       unfold State.rootVer
       rw [addNode_roots, addNode_roots]
-    refine ⟨⟨hinv, ?_, fun y hy => ?_, fun r h => ?_⟩, Or.inr ⟨old, ty, hr, hty, fun rv hrv => ?_, hself, hother, ?_, ?_⟩⟩
+    refine ⟨⟨hinv, ?_, fun y hy => ?_, fun r h => ?_⟩,
+      Or.inr ⟨old, ty, hr, hty, fun rv hrv => ?_, hself, hother, ?_, ?_⟩⟩
     · rw [hs, setRoot_facts, addNode_facts, addNode_facts]
       exact I.facts
     · by_cases h1 : y = chosenVersion ver k
@@ -431,8 +433,8 @@ theorem step_spec {st s : State σ} {ref : String} {targets : List RefTarget} {p
       by_cases h2 : y = State.writtenVersion ver k
       · exact Or.inr ⟨k, by omega, Or.inl h2⟩
       rw [hs] at hy
-      have hy' : ((s.addNode (State.writtenVersion ver k) (.ver (throughVersion ref place wk region s t old)) ty).addNode
-          (chosenVersion ver k) (.ver (.cond t.cond t.choice (State.writtenVersion ver k) old)) ty).has y = true := hy
+      have hy' : ((s.addNode (State.writtenVersion ver k) (.ver (throughVersion ref place wk region s t old))
+          ty).addNode (chosenVersion ver k) (.ver (.cond t.cond t.choice (State.writtenVersion ver k) old)) ty).has y = true := hy
       rw [has_addNode_ne _ _ h1, has_addNode_ne _ _ h2] at hy'
       exact (I.names y hy').imp id fun ⟨j, hj, h⟩ => ⟨j, by omega, h⟩
     · by_cases h1 : r = t.root
@@ -529,8 +531,8 @@ theorem fold_stage {st : State σ} {ref : String} {targets : List RefTarget} {pl
     exact ⟨h2.1, fun x n hx => h2.2 x n (throughStep_kept ref place wk ver region s (t, k) x n hx)⟩
 
 /-- Targets that are not selected leave each root its content. -/
-theorem fold_keep {st S : State σ} (hS : WF S) (u : SValuation) {ref : String} {targets : List RefTarget} {place : SPath}
-    {wk : WriteKind} {ver : String} {region : Option RowRegion} (F : ThroughFormed st ref targets place wk ver region) :
+theorem fold_keep {st S : State σ} (hS : WF S) (u : SValuation) {ref : String} {targets : List RefTarget}
+    {place : SPath} {wk : WriteKind} {ver : String} {region : Option RowRegion} (F : ThroughFormed st ref targets place wk ver region) :
     ∀ (l : List RefTarget) (k : Nat) (s : State σ), (∀ t ∈ l, t ∈ targets) → k + l.length ≤ targets.length →
       Stage st s ver k → (∀ t ∈ l, t.selected u (evalAll σ u S) = false) →
         NodesKept ((l.zipIdx k).foldl (throughStep ref place wk ver region) s) S →

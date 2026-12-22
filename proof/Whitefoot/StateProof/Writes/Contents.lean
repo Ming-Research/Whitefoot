@@ -270,8 +270,8 @@ def Leaves (u : SValuation) (memo : List (String × Option Held)) (name : String
   | .consumed => h = none
 
 theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {name old root ref : String}
-    {path : SPath} {wk : WriteKind} {ty : σ.Ty} {p : Place} {q : Path} {h : Option Held} (hr : st.rootVer root = some old)
-    (hold : st.has old = true)
+    {path : SPath} {wk : WriteKind} {ty : σ.Ty} {p : Place} {q : Path} {h : Option Held}
+    (hr : st.rootVer root = some old) (hold : st.has old = true)
     (href : ∀ y ∈ (st.rangeSource root ref).ref :: (st.rangeSource root ref).projection.toList, st.has y = true)
     (hpath : ∀ x ∈ path.subscripts, st.has x = true) (hh : Leaves u (evalAll σ u S) name h wk)
     (ha : rangeAddress σ st v (st.rangeSource root ref) path = some (p, q)) :
@@ -448,7 +448,7 @@ theorem region_unmeasured {r : RowRegion} (h : r.measured = false) (eval : Term 
       revert h h2
       cases r.selection <;> intro h h2 <;> first
         | exact absurd h2 List.not_mem_nil
-        | exact nomatch h
+        | (simp at h; done)
         | (simp at h2; done)
   · exact hsteps _ m h1
 
@@ -678,7 +678,7 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
           simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at h1
           exact h1.1.2
         subst hb
-        refine ⟨fun _ _ he => nomatch he, fun o ho => ?_⟩
+        refine ⟨fun _ _ he => (nomatch he), fun o ho => ?_⟩
         obtain ⟨r, hr, hreach, hval⟩ := observe_terminal _ o0 [] ty _ hno part hpart hsup
         have hpart' := hpart
         rw [hagree o0 ho0] at hpart'
@@ -790,7 +790,8 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
             put_child (t := [i]) (List.cons_ne_nil _ _) hset
           rw [hatA] at hch hval
           rw [hatA']
-          exact observe_set laws hreach' hpre (hval.symm.trans hval') (written_put (store_written hput)) p2 i' o' base' hch
+          exact observe_set laws hreach' hpre (hval.symm.trans hval') (written_put (store_written hput)) p2 i' o' base'
+            hch
   refine FormalParts.agreement laws (c := c) (ty := ty)
     ⟨?_, ?_, R.newTy, ?_, R.newVer, ?_, ?_, ?_, hcontents.1, ?_, ?_⟩
   · rw [R.same.content _ hcapH]
