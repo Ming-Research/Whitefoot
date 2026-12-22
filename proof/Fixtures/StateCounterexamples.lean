@@ -9280,11 +9280,11 @@ end LongInvariant
 
 /-! ## WriteKeepsCovered: a write the state's new version does not follow
 
-Four instances in which the state after a write would not cover the arrival
-after it. In each the version at entry is fixed by the entry store and the
+Instances in which the state after a write would not cover the arrival after
+it without one condition. In each the version at entry is fixed by the entry store and the
 written version by the act, so another valuation gives the roots nothing
-else. Each pairs the premise that leaves the instance out, which fails on
-it, with the nearest instance that keeps the premise and the cover. -/
+else. Each pairs the condition, which leaves the instance out or gives its
+version the store's content, with the nearest instance that keeps the cover. -/
 namespace WriteGaps
 
 /-- The place a write of a root names, and the arrival after it. -/
@@ -9507,6 +9507,56 @@ def v (second : Path) : SValuation :=
 #guard coversAfter st (a [1]) (v [1]) "p^" [.index "one"] "new" "w1"
 
 end Nested
+
+/-! A write through a range of a value that has no content at the arrival,
+as a value of a branch the arrival did not take has none. The write leaves
+its place with no value in the store, and so does the version. -/
+namespace Absent
+open Nested
+
+def st : State nest := Nested.st.addValue "gone" .own T.pair
+def v : SValuation := { Nested.v [1] with own := fun x => if x == "gone" then none else some (xs [1]) }
+
+#guard formed st "p^" [.index "one"] "gone" "w1" && coveredBy st (a [1]) v
+#guard (contentIn (evalAll nest v st) "gone").isNone && taken st (a [1]) v "p^" [.index "one"] "gone" "w1"
+#guard coversAfter st (a [1]) v "p^" [.index "one"] "gone" "w1"
+
+end Absent
+
+/-! The version of a referent has only the length word, and the store has a
+vacant element beside it, which no observation tells apart. A write through a
+range fills the element in the store, and the version has no part to fill.
+The path of a range write must name a part the version has
+(`RangeSource.address`), as a walked path must. -/
+namespace Vacant
+
+def layout : StateSetting := IndexSupport.layout
+def st : State layout :=
+  let st := (Length.st.addNode "p1" (.ver .base) (T.arr u64)).setRoot "p^" "p1"
+  let rows : List RowRegion := [{ path := [], selection := .all }]
+  { st with known := st.known.map fun (r, d) => (r, { d with reads := rows, writes := rows }) }
+def captured : Held := .range (pl "xs") [(pl "xs").below [1]]
+def vacant : Owned := .agg false 0 (.full (u 1) (.vacant .nil))
+def a : ArrivalAt layout :=
+  { Length.a 7 with store := storeOf [("xs", .owned vacant), ("p", .ref (pl "xs")), ("r", captured)] }
+def v (version : Owned) : SValuation :=
+  { Length.v 7 with
+    base := fun x => some (if x == "p1" then version else projV [1, 3, 7])
+    own := fun x => if x == "r" then some captured else none }
+def place (version : Owned) : Option Place :=
+  throughPlace layout st (v version) a.store "r" Length.target [.index "zero"]
+def after : ArrivalAt layout :=
+  { a with store := a.store.setRoot (rootOf "xs") (some (.owned (projV [1, 2]))) }
+
+#guard Length.act.formedIn st && referenceValid st a (v vacant) "r" && attributedWrite st a "p^" ((pl "xs").below [1]) true
+#guard st.WellFormed && coveredBy st a (v (projV [1])) && coveredBy st a (v vacant)
+#guard !coveredBy (st.perform Length.act) after (v (projV [1]))
+#guard (place (projV [1])).isNone
+-- Where the version has the vacant element, the write fills it there too.
+#guard place vacant == some ((pl "xs").below [1])
+#guard coveredBy (st.perform Length.act) after (v vacant)
+
+end Vacant
 
 end WriteGaps
 

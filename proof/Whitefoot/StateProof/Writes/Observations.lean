@@ -75,7 +75,7 @@ theorem part_apart (laws : StateLaws σ) {a : Owned} {ty el : σ.Ty} {s : Observ
       ((σ.element ty).isSome = true → ∃ z, s = .index z) := by
   have hall : ∀ s' q, (ObservationStep.part σ a ty s').all (fun e => (t == e.1 && σ.sameTy el e.2) || pathsApart t e.1) = true ∧
       (layoutPaths σ ty a q).all (pathsApart t) = true ∧
-      ((σ.element ty).isNone || match s with
+      ((σ.element ty).isNone || match (generalizing := false) s with
         | .index _ => true
         | _ => false) = true := by
     intro s' q
@@ -709,25 +709,23 @@ theorem blocks_of (laws : StateLaws σ) (i : String → Option Int) (o : Observa
     cases σ.slot ty a (Int.ofNat j) <;> rfl
   · exact fun j x hx => (layoutWords_descriptor base ty a _ x hx).1
   · intro j hj
-    dsimp only at hj ⊢
-    rw [hj]
+    rw [show σ.slot ty a (Int.ofNat j) = none from hj]
   · intro j n hj x hx
-    dsimp only at hj hx
-    rw [hj] at hx
+    rw [show σ.slot ty a (Int.ofNat j) = some n from hj] at hx
     exact observe_prefix i o _ _ _ x hx
   · intro j n hj j' x hx hpre
-    dsimp only at hj hx
+    have hj' : σ.slot ty a (Int.ofNat j) = some n := hj
     rcases List.mem_append.1 hx with h | h
     · obtain ⟨p, hp, hx'⟩ := List.mem_map.1 h
       have hpart : ObservationStep.part σ a ty (.index (Int.ofNat j)) = some (σ.toRelSetting.slotPath ty n, e) := by
-        simp only [ObservationStep.part, he, hj]
+        simp only [ObservationStep.part, he, hj']
       have h1 := (pathsApart_iff.1 ((part_apart laws hpart).2.1 _ p hp)).1
       rw [← hx'] at hpre
       exact h1 ((List.prefix_append_right_inj base).1 hpre)
     · rw [List.mem_singleton.1 h] at hpre
       have h1 : (base ++ σ.toRelSetting.slotPath ty n).length ≤ base.length := hpre.length_le
       rw [List.length_append] at h1
-      have h2 := List.length_pos_of_ne_nil (slotPath_ne_nil (σ := σ) ty n)
+      have h2 := List.length_pos_iff.2 (slotPath_ne_nil (σ := σ) ty n)
       omega
 
 theorem Both.flat (laws : StateLaws σ) (B : Both σ ty s t el a b a' b') (i : String → Option Int)
@@ -984,19 +982,19 @@ theorem range_blocks (i : String → Option Int) (o : ObservationPath) (base : P
   refine ⟨fun j => { absentPart base with number := (k j).map Int.ofNat },
     fun j => match k j with
       | some n => observePath σ i o (base ++ [n]) e (a.at? [n]) false
-      | none => [], k, ?_, fun _ _ h => nomatch h, fun _ => rfl, fun _ => rfl, ?_, ?_, ?_⟩
+      | none => [], k, ?_, fun _ _ h => (nomatch h), fun _ => rfl, fun _ => rfl, ?_, ?_, ?_⟩
   · intro j
-    dsimp only
+    try dsimp only
     rw [observe_slot i _ o base ty e a he]
-    change (match k j with
-      | some n => _
-      | none => _) = _
+    have hk : (if 0 ≤ Int.ofNat j ∧ (Int.ofNat j).toNat < a.partCount then
+        some (Int.ofNat j).toNat else none) = k j := rfl
+    rw [hk]
     cases k j <;> rfl
   · intro j hj
-    dsimp only
+    try dsimp only
     rw [hj]
   · intro j n hj x hx
-    dsimp only at hx
+    try dsimp only at hx
     rw [hj] at hx
     exact observe_prefix i o _ _ _ x hx
   · intro j n _ j' x hx hpre
@@ -1112,7 +1110,8 @@ theorem observe_range_set (laws : StateLaws σ) {ty e : σ.Ty} (he : σ.element 
     | index z => exact hat o z z h
     | every =>
       rw [observe_every_range, observe_every_range] at h ⊢
-      rw [hflat o _ _ (by rw [S.count, S'.count]; exact (List.cons.inj h).2), hc']
+      have h1 := hflat o _ _ (List.cons.inj h).2
+      rw [S.count, S'.count, h1, hc]
     | group sel =>
       by_cases hs : ∃ lo hi, sel = .interval lo hi
       · obtain ⟨lo, hi, rfl⟩ := hs
