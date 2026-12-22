@@ -42,8 +42,8 @@ const START: u64 = 5_000_000_000;
 /// driver parks for the time left on the frozen clock, so both stay short.
 const FIRST: u64 = START + 1_000_000;
 const SECOND: u64 = START + 2_000_000;
-/// Clock reads that show the runtime has looked at a new time more than once
-/// while it waits.
+/// Clock reads that show a read is parked on its deadline: starting one reads
+/// the clock only a few times, and a driver waiting for it keeps reading.
 const LOOKS: u64 = 8;
 
 #[test]
@@ -97,18 +97,26 @@ fn a_compiled_program_reads_before_a_deadline_and_times_out_at_it() {
         let reached = |child: &ProgramChild, step: usize| {
             child.stdout_reaches(step, PROGRAM_DEADLINE / 2).is_ok()
         };
-        if reached(&child, 1) {
-            // One nanosecond before the first deadline, seen by the runtime
-            // before the byte arrives.
-            set(FIRST - 1);
+        // Returns once the runtime has read the clock `LOOKS` more times, so
+        // the next change of the clock or of the input finds the read waiting.
+        let parked = |child: &mut ProgramChild| {
             let seen = reads() + LOOKS;
             while reads() < seen && child.try_wait().expect("the program runs").is_none() {
                 std::thread::sleep(Duration::from_millis(1));
             }
+        };
+        if reached(&child, 1) {
+            // One nanosecond before the first deadline, seen by the runtime
+            // before the byte arrives.
+            set(FIRST - 1);
+            parked(&mut child);
             // A program that already ended has closed its input.
             let _ = input.write_all(b"a");
             if reached(&child, 2) {
                 // The second deadline, with nothing to read until it passed.
+                // The read waits before the clock reaches it: one that starts
+                // at its deadline ends without the runtime expiring a wait.
+                parked(&mut child);
                 set(SECOND);
                 if reached(&child, 3) {
                     let _ = input.write_all(b"b");
