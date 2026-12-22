@@ -28,7 +28,7 @@
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::{assert_accepts, assert_rule_kind, with_semantics};
+use super::{assert_accepts, assert_rule_at, assert_rule_kind, with_semantics};
 
 /// Stored formal roots describe the incoming storage, even after the formal
 /// reference holder is rebound. The all-source inventory may widen an alias,
