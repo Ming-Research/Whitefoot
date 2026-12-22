@@ -783,7 +783,7 @@ theorem slot_read (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {v : 
     exact hp0
   have hof := versionOf_of_agreement hl hag
   obtain ⟨d, hf, hm, rfl⟩ := projection_formal hpr
-  obtain ⟨hhc, hrt⟩ := CallReads.formal_base hl hw hag hpr hty
+  obtain ⟨hhc, hrt⟩ := formal_base hl hw hag hpr hty
   obtain ⟨es, _, V, hh, _, _, hV, _⟩ := versionOf_projected hof hf hm hty
   have hsrc : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
     unfold State.rangeSource
