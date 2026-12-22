@@ -398,7 +398,7 @@ theorem elaborate_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
     | exact List.map_congr_left fun v _ => by
         congr 1
         exact List.map_congr_left fun x hx => by
-        rw [elabTy!_declared, elabTy!_declared, fe x (List.mem_filter.mp hx).1]
+          rw [elabTy!_declared, elabTy!_declared, fe x (List.mem_filter.mp hx).1]
 
 theorem input_decls (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     ((read p m).inventory pr l3).decls =
