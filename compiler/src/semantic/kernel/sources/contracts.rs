@@ -16,7 +16,7 @@ use super::{Claim, Goal, Unsupported, Walk};
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction};
 use crate::ir::IrValueId;
 use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
-use crate::semantic::kernel::certificate::recording::{Lookups, NotPosed, TypeInvariantName, WrittenCertificate};
+use crate::semantic::kernel::certificate::recording::{Lookups, NoFact, NotPosed, TypeInvariantName, WrittenCertificate};
 use crate::{DeclarationId, NodePath};
 use crate::semantic::kernel::relation::{
     Bound, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Sum, Version, Written,
@@ -46,6 +46,8 @@ pub(crate) struct Contract {
     pub(crate) spelling: String,
     /// The relation, or why it was not formed.
     pub(crate) formed: Result<FormedRelation<Read>, String>,
+    /// Why it was not formed, as a named step's lexical lookup reads it.
+    pub(crate) unformed: Option<NoFact>,
     pub(crate) type_bound: Option<Box<Bound<Read>>>,
     /// Each place the relation reads in the present state, with its text as
     /// written.
@@ -214,13 +216,18 @@ struct TableLookups<'t> {
 }
 
 impl Lookups for TableLookups<'_> {
-    fn range_fact(&self, node: &NodePath) -> Option<FormedRelation<Read>> {
+    fn range_fact(&self, node: &NodePath) -> Result<FormedRelation<Read>, NoFact> {
         self.table
             .requirements(self.function)
             .iter()
             .chain(self.table.headers.get(&self.function).into_iter().flatten())
             .find(|contract| contract.node == *node)
-            .and_then(|contract| contract.formed.clone().ok())
+            .map_or(Err(NoFact::Unformed), |contract| {
+                contract
+                    .formed
+                    .clone()
+                    .map_err(|_| contract.unformed.unwrap_or(NoFact::Unformed))
+            })
     }
 
     fn type_invariant(

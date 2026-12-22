@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::relation::recording::{FormationRecord, Site};
-use super::super::relation::{Arguments, FormationFailure, Formed, Read, WrittenComparison};
+use super::super::relation::{Arguments, FormationFailure, Formed, Operand, Read, WrittenComparison};
 use super::{Multiplicity, Named, Premise, Step, TypeInvariant};
 use crate::semantic::model::NominalId;
 use crate::{DeclarationId, NodePath};
@@ -31,6 +31,10 @@ pub(crate) struct WrittenCertificate {
     pub(crate) invariant: NodePath,
     /// The local invariant's name.
     pub(crate) name: String,
+    /// Whether the function is a concrete instance of its type parameters,
+    /// where a step whose form its values' types do not admit is inactive
+    /// [REL-3, PRF-1]; at the symbolic instance such a form is refused.
+    pub(crate) concrete: bool,
     pub(crate) steps: Vec<WrittenStep>,
 }
 
@@ -87,11 +91,32 @@ pub(crate) struct TypeInvariantName {
     pub(crate) node: NodePath,
 }
 
+/// Why a range fact the lexical lookup found has no relation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum NoFact {
+    /// Its form fails a condition of [REL-5]; at a concrete instance the
+    /// fact is inactive [REL-3].
+    Refused,
+    /// The formation stopped at a limit, or kept nothing: the compiler's
+    /// gap.
+    Unformed,
+}
+
+impl NoFact {
+    /// Why the formation gave no relation.
+    pub(crate) const fn of(failure: &FormationFailure) -> Self {
+        match failure {
+            FormationFailure::Refused { .. } => Self::Refused,
+            _ => Self::Unformed,
+        }
+    }
+}
+
 /// What a named step's lookups find of its name [PRF-2].
 pub(crate) trait Lookups {
     /// The relation formed at `node`, the node of a range fact the lexical
     /// lookup resolves the name to.
-    fn range_fact(&self, node: &NodePath) -> Option<Formed<Read>>;
+    fn range_fact(&self, node: &NodePath) -> Result<Formed<Read>, NoFact>;
 
     /// The invariant named `name` that the struct `declaration` declares,
     /// formed over its binder as the parameter 0, or why it is not formed;
@@ -106,7 +131,8 @@ pub(crate) trait Lookups {
 
 impl WrittenCertificate {
     /// The steps of the certificate, with each named step's lookups
-    /// [PRF-2] as `lookups` finds them.
+    /// [PRF-2] as `lookups` finds them, each step inactive at the instance
+    /// kept as [`Premise::Inactive`].
     pub(crate) fn steps(&self, lookups: &dyn Lookups) -> Result<Vec<Step>, NotPosed> {
         self.steps
             .iter()
@@ -114,6 +140,7 @@ impl WrittenCertificate {
                 let premise = match &step.premise {
                     WrittenPremise::Retired(retired) => return Err(NotPosed::Retired(*retired)),
                     WrittenPremise::Unread(why) => Premise::Unread(why.clone()),
+                    premise if self.concrete && inactive(premise, lookups) => Premise::Inactive,
                     WrittenPremise::Comparison { formed, shape } => Premise::Comparison {
                         relation: match formed {
                             Ok(Formed::Plain(relation)) => Ok(relation.clone()),
@@ -136,6 +163,7 @@ impl WrittenCertificate {
                         lexical: lexical.as_ref().map(|node| {
                             lookups
                                 .range_fact(node)
+                                .ok()
                                 .filter(|formed| matches!(formed, Formed::Forall(_)))
                                 .map(|formed| (node.clone(), formed))
                                 .ok_or_else(|| "the new formation formed no range fact for the name".to_owned())
@@ -155,6 +183,31 @@ impl WrittenCertificate {
     }
 }
 
+/// Whether a step's instance is inactive at a concrete instance, a value's
+/// type being one its use does not admit [REL-3]: a comparison or a written
+/// value refused there, a named range fact refused there, or a value that is
+/// no integer in the place of a range fact's bound variable. The symbolic
+/// instance formed the same step, so no other refusal reaches here; a limit
+/// or a read a spawn has not delivered is no inactivity.
+fn inactive(premise: &WrittenPremise, lookups: &dyn Lookups) -> bool {
+    match premise {
+        WrittenPremise::Comparison { formed, .. } => matches!(formed, Err(FormationFailure::Refused { .. })),
+        WrittenPremise::Named { arguments, lexical, .. } => {
+            let unfit = match arguments {
+                Ok(arguments) => {
+                    lexical.is_some() && arguments.values.iter().any(|value| matches!(value, Operand::Place(..)))
+                }
+                Err(failure) => matches!(failure, FormationFailure::Refused { .. }),
+            };
+            unfit
+                || lexical
+                    .as_ref()
+                    .is_some_and(|node| lookups.range_fact(node).err() == Some(NoFact::Refused))
+        }
+        WrittenPremise::Retired(_) | WrittenPremise::Unread(_) => false,
+    }
+}
+
 /// A recording's lookups: the relations the new formation formed, and the
 /// type invariants' names.
 struct Recorded<'r> {
@@ -163,7 +216,7 @@ struct Recorded<'r> {
 }
 
 impl Lookups for Recorded<'_> {
-    fn range_fact(&self, node: &NodePath) -> Option<Formed<Read>> {
+    fn range_fact(&self, node: &NodePath) -> Result<Formed<Read>, NoFact> {
         formed(self.relations, &[Site::Requires, Site::HeaderInvariant], node)
     }
 
@@ -309,10 +362,10 @@ impl Records {
 }
 
 /// What the new formation formed at one of `sites` at `node`.
-fn formed(relations: &[FormationRecord], sites: &[Site], node: &NodePath) -> Option<Formed<Read>> {
+fn formed(relations: &[FormationRecord], sites: &[Site], node: &NodePath) -> Result<Formed<Read>, NoFact> {
     relations
         .iter()
         .rev()
         .find(|record| sites.contains(&record.site) && record.node.as_ref() == Some(node))
-        .and_then(|record| record.new.clone().ok())
+        .map_or(Err(NoFact::Unformed), |record| record.new.clone().map_err(|failure| NoFact::of(&failure)))
 }

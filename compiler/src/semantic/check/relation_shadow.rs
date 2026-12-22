@@ -31,7 +31,7 @@ use crate::{
 use super::super::entailment::integer_value;
 use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
-use super::super::kernel::certificate::recording::{TypeInvariantName, WrittenCertificate};
+use super::super::kernel::certificate::recording::{NoFact, TypeInvariantName, WrittenCertificate};
 use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
@@ -280,6 +280,7 @@ impl Checker<'_, '_> {
             result_list,
             spelling: relation_spelling(tree, node),
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
+            unformed: new.as_ref().err().map(NoFact::of),
             type_bound: type_bound.cloned().map(Box::new),
             reads: reads.to_vec(),
         };
@@ -352,7 +353,7 @@ impl Checker<'_, '_> {
     /// each concrete instance, where a form its use does not admit makes that
     /// instance inactive, owed nowhere and holding nowhere [REL-3]: a refusal
     /// there is no rejection.
-    fn at_symbolic_instance(&self, site: &RelationSite<'_>) -> bool {
+    pub(super) fn at_symbolic_instance(&self, site: &RelationSite<'_>) -> bool {
         site.function.is_none_or(|function| {
             let Some(template) = self
                 .types

@@ -279,6 +279,7 @@ impl<'unit> Checker<'_, 'unit> {
         let certificate = WrittenCertificate {
             invariant: invariant.clone(),
             name: name.to_owned(),
+            concrete: !self.at_symbolic_instance(&site),
             steps,
         };
         if self.keeps_contracts() {
