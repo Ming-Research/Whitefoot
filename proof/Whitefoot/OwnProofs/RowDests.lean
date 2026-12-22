@@ -155,7 +155,7 @@ theorem above_agg (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : holds
     simp only [fitsF, noHole, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, el] at fits
     obtain ⟨_, _, slots⟩ := fits
     split at slots
-    · exact ⟨_, _, _, get_part value (by simp [Parts.get?, Layout.slots])⟩
+    · exact ⟨_, _, _, get_part value (i := Layout.slots) rfl⟩
     · contradiction
 
 end Above
@@ -175,7 +175,8 @@ theorem dest_origin (d : RowContext C P Ty) {q : Place} (hq : q ∈ d.ctl.pendin
   · exact .own y (by rw [eq]; rfl)
   obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
   obtain ⟨_, _, _, _, _, covered, _⟩ := d.reached.1
-  have all := atLastEvent (R := d.R) covered d.body d.atNode d.state last
+  have all := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
+    (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)
   have under : underRow d.context.tc d.context.proves d.context.body.row true l = true :=
     List.all_eq_true.mp (Bool.and_eq_true_iff.mp all).2 l hl
   have refs := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1
