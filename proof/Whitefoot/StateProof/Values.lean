@@ -1117,7 +1117,7 @@ theorem measure_content {T : State σ} (hw : T.WellFormed = true) {v : SValuatio
   · cases hcont
 
 /-- The facts a measure's read adds hold where the measure has a content. -/
-theorem measure_facts_true (hl : StateLaws σ) {st T : State σ} (hw : T.WellFormed = true) (a : ArrivalAt σ)
+theorem measure_facts_true (hl : StateLaws σ) {T : State σ} (hw : T.WellFormed = true) (a : ArrivalAt σ)
     {v : SValuation} {name m : String} {ty : σ.Ty} {n : SNode σ}
     (hn : n ∈ T.nodes) {sv : SVal} (hk : n.kind = .val sv) (hty : T.tyOf n.name = some ty)
     (hm : (⟨name, .val (.measure n.name m), σ.int 64 false⟩ : SNode σ) ∈ T.nodes)
@@ -1162,7 +1162,7 @@ theorem measure_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State �
     rw [tyOf_of_mem (wf_parts hw).1 hnm] at hty
     rw [tyOf_of_mem (wf_parts hw').1 (hsub n hnm)]
     exact hty
-  exact Or.inr (measure_facts_true (st := st) hl hw' a' (hsub n hnm) hk hty' hm
+  exact Or.inr (measure_facts_true hl hw' a' (hsub n hnm) hk hty' hm
     (hn _ hm (fresh_parts hfr).1).1 h)
 
 /-! ### Reads -/
@@ -1904,7 +1904,7 @@ theorem formed_covers (hl : StateLaws σ) {st w1 s1 M T : State σ} {a : Arrival
     · rw [htyx] at hty2
       cases hty2
       rw [← hname, ← termOf_of_nodes hTn hTa] at hf
-      exact Or.inr (measure_facts_true (st := st) hl hw' a hxT hkx htyT hm hlc hf)
+      exact Or.inr (measure_facts_true hl hw' a hxT hkx htyT hm hlc hf)
   · subst hf
     refine Or.inr (relFact_true rfl (by simp) (evalRel_eq (z := z) ?_ (he wx z hx hz)))
     exact evalVal_node hw' hm rfl hh a.entry a.store a.history
@@ -1988,11 +1988,11 @@ theorem form_some_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
         ((formalPlace σ st v a' root path).bind a'.store.get?)) = true := hread
   generalize st.perform (.form name root path ty (some e)) = T at hn hw' hsub hread' hperf ⊢
   generalize withRef st name root path ty ver = w1 at *
-  generalize hs1g : w1.readPlace (st.formationTarget name) root path = s1 at *
+  generalize w1.readPlace (st.formationTarget name) root path = s1 at *
   obtain ⟨_, hl2, _⟩ := unused_apart s1 ("length " ++ name) []
   have hspec2 := measureRead_spec s1 (s1.unused ("length " ++ name)) (st.formationTarget name) "len" hl2
     (length_ne_entry s1 name)
-  generalize hlen : s1.unused ("length " ++ name) = len at *
+  generalize s1.unused ("length " ++ name) = len at *
   generalize s1.measureRead len (st.formationTarget name) "len" = M at *
   have hTn : T.nodes = M.nodes := by rw [hperf, addFact_nodes]
   have hTa : T.aliases = M.aliases := by rw [hperf, addFact_aliases]
@@ -2252,8 +2252,8 @@ theorem constRoot_spec (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed =
     rcases hnode with ⟨_, h⟩ | ⟨nm, t, h1, h2⟩
     · rw [hv] at h
       cases h
-    · exact ⟨hold nm t h1 h2, fun _ hn => hn, fun n hn => Or.inl hn, (wf_parts hw).1, hv, fun q hq => Or.inl hq, rfl, rfl, rfl,
-        rfl, rfl⟩
+    · exact ⟨hold nm t h1 h2, fun _ hn => hn, fun n hn => Or.inl hn, (wf_parts hw).1, hv,
+        fun q hq => Or.inl hq, rfl, rfl, rfl, rfl, rfl⟩
   | none =>
     have he : st.constRoot k =
         (st.addNode (State.constVersion k) (.ver .base) ty).setRoot (State.constRootName k) (State.constVersion k) := by
@@ -2281,8 +2281,8 @@ theorem constRoot_spec (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed =
         rw [h]
         rfl
       have hnodes := addNode_nodes st (State.constVersion k) (.ver .base) ty hhas
-      refine ⟨?_, addNode_keeps _ _ _ _, fun n hn => ?_, ?_, setRoot_rootVer_self _ _ _, hroots, addNode_aliases _ _ _ _, hknown.1,
-        hknown.2, addNode_joins _ _ _ _, addNode_facts _ _ _ _⟩
+      refine ⟨?_, addNode_keeps _ _ _ _, fun n hn => ?_, ?_, setRoot_rootVer_self _ _ _, hroots,
+        addNode_aliases _ _ _ _, hknown.1, hknown.2, addNode_joins _ _ _ _, addNode_facts _ _ _ _⟩
       · rw [setRoot_nodes, hnodes]
         exact List.mem_cons_self
       · rw [setRoot_nodes, hnodes] at hn
@@ -2301,8 +2301,8 @@ theorem constRoot_spec (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed =
           cases h1
     · have hnodes : (st.addNode (State.constVersion k) (.ver .base) ty).nodes = st.nodes := by
         rw [addNode_of_has _ _ _ _ (has_of_node? h1)]
-      refine ⟨?_, addNode_keeps _ _ _ _, fun n hn => ?_, ?_, setRoot_rootVer_self _ _ _, hroots, addNode_aliases _ _ _ _, hknown.1,
-        hknown.2, addNode_joins _ _ _ _, addNode_facts _ _ _ _⟩
+      refine ⟨?_, addNode_keeps _ _ _ _, fun n hn => ?_, ?_, setRoot_rootVer_self _ _ _, hroots,
+        addNode_aliases _ _ _ _, hknown.1, hknown.2, addNode_joins _ _ _ _, addNode_facts _ _ _ _⟩
       · rw [setRoot_nodes, hnodes]
         exact hold nm t h1 h2
       · rw [setRoot_nodes, hnodes] at hn
