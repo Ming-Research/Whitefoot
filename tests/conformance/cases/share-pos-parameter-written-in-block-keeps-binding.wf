@@ -2,7 +2,7 @@ struct Holder {
   cell: Box<u8>;
 }
 
-fn write_and_read(out: &Holder, shared: &Shared<Box<u8>>) -> seen: u8 writes(out), reads(shared) waits {
+fn write_and_read(out: &Holder, shared: &Shared<Box<u8>>) -> seen: u8 reads(shared), writes(out) waits {
   let seen = 0_u8;
   atomic state = &shared^ {
     let inside = &state^.inner;
