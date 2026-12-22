@@ -9923,14 +9923,14 @@ consumes the object's root: it is outside these statements, and
   gives the binding is not live and no valid holder or reference selects it,
   but not that it holds an owned value. For a release of a part the premise
   follows from the put (it needs an owned value at the root); for a whole
-  binding it does not follow from any statement on main.
+  binding it is `WholeBindingReleaseHoldsNoRef`, proved by #1630.
 * `ReleaseOfObjectKeepsFrames` for the state of a shared object reads that no
   strand holds the object. That follows from `pendingObjectsEnded` and the
   realization's `StatementObjectsLive` (a strand holding it keeps it alive).
   For a frozen object's value and a one-word cell's word, no frame reads
   them: neither root is `accessible`.
 * The third case of `PendingHeadOrigin` (the discarded result) is not covered
-  by a corollary.
+  by a corollary; `OwedDiscardAgrees` (#1630) proves it.
 
 **Two counterexamples** (`Fixtures/OwnershipCounterexamples.lean`, end of
 the file). A reference to a place bound and the place then consumed is
