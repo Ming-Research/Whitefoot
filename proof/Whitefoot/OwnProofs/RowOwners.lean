@@ -995,7 +995,7 @@ theorem resolve_cases {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (hd : FirstEv
     · exact False.elim (other _ _ ‹p.root = _› ‹p.steps = _›)
     · rfl
 
-private theorem plain_of_under {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : List RowEntry} {w : Bool}
+theorem plain_of_under {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : List RowEntry} {w : Bool}
     {l : Loc Ty} (h : underRow tc pr row w l = true) : l.known.hasDeref = false := by
   unfold underRow at h
   simp only [Bool.and_eq_true] at h
@@ -2430,6 +2430,36 @@ private theorem owners_of {store : Store} {b : Body Ty} {act : ActId} {holes rel
       | some h => simp [hqr, hg, hholes q hq h hg]
     | _ => simp [hqr]
 
+/-- The analysis's state on entry to an ordinary node, and what the program's
+form says of each of the node's events. -/
+theorem row_facts {C P : Type} [Code C P] (d : RowContext C P Ty) :
+    RInv (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input ∧
+      ∀ e ∈ d.node.evs, EvOk (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.R.prog d.fn e := by
+  obtain ⟨hacc, hform, _, htyped, _, _, _, _, hnames, _⟩ := d.reached.1
+  have ins := Realized.ins_of_stateAt d.body d.state
+  obtain ⟨hj, -⟩ := List.getElem?_eq_some_iff.mp d.atNode
+  obtain ⟨ex, hp⟩ := Joins.final_pass hacc hform d.body
+  have eqi := Option.some.inj (Option.some.inj ((hp.atNode hj).before.symm.trans ins))
+  have hNF : LiveTargets.NodesFormed d.R.tc (d.R.pr d.fn) d.R.prog d.fn d.b := by
+    intro k hk e he
+    obtain ⟨nd, hnd⟩ : ∃ nd, d.b.nodes[k]? = some nd := ⟨_, List.getElem?_eq_getElem hk⟩
+    rw [hnd, Option.getD_some] at he
+    have hfk := Creation.formed_at hform d.body (hp.atNode hk).before hnd
+    have hty := callsTyped_at htyped d.body (List.mem_of_getElem? hnd) he
+    simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hfk
+    exact ⟨hfk.1.2 e he, hfk.1.1.1.1.1.2 e he, hty.1⟩
+  have htl := (LiveTargets.pass_live hp hform d.body hNF d.j hj).1
+  rw [eqi] at htl
+  have hf := Creation.formed_at hform d.body ins d.atNode
+  simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hproj⟩, -⟩, hvals⟩, -⟩, href⟩, hlive⟩ := hf
+  refine ⟨⟨htl, hlive, FirstEvent.declared_at hnames htyped d.body hj ins⟩, fun e he => ?_⟩
+  have hnt := d.ordinary
+  unfold Node.transfers at hnt
+  refine ⟨⟨href e he, hproj e he, (callsTyped_at htyped d.body (List.mem_of_getElem? d.atNode) he).1⟩,
+    hvals e he, ?_⟩
+  simpa using List.any_eq_false.mp hnt e he
+
 /-- Only live owners, argument temporaries and places owed release hold
 release work after an ordinary node's step, and its pending destination
 holds none. -/
@@ -2457,7 +2487,7 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
   have facts := stepLeaves_parts leaves
   have hbr := facts.boundRefsHeld
   have hfit := facts.pendingFit
-  obtain ⟨hacc, hform, _, htyped, _, hrows, _, _, hnames, _, _, _, _, _, _, law⟩ := d.reached.1
+  obtain ⟨hacc, hform, _, _, _, hrows, _, _, hnames, _, _, _, _, _, _, law⟩ := d.reached.1
   have hland : resultsLandDead d.R.tc d.R.pr d.R.prog = true := by
     have h := hform
     simp only [programFormed, Bool.and_eq_true] at h
@@ -2478,29 +2508,11 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
     rw [eqo]
     simp only [Joins.output, eqi, d.atNode, Option.getD_some]
     exact pass_after _ _ _
-  have hNF : LiveTargets.NodesFormed d.R.tc (d.R.pr d.fn) d.R.prog d.fn d.b := by
-    intro k hk e he
-    obtain ⟨nd, hnd⟩ : ∃ nd, d.b.nodes[k]? = some nd := ⟨_, List.getElem?_eq_getElem hk⟩
-    rw [hnd, Option.getD_some] at he
-    have hfk := Creation.formed_at hform d.body (hp.atNode hk).before hnd
-    have hty := callsTyped_at htyped d.body (List.mem_of_getElem? hnd) he
-    simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hfk
-    exact ⟨hfk.1.2 e he, hfk.1.1.1.1.1.2 e he, hty.1⟩
-  have htl := (LiveTargets.pass_live hp hform d.body hNF d.j hj).1
-  rw [eqi] at htl
   have hf := Creation.formed_at hform d.body ins d.atNode
   simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hmid, -⟩, -⟩, -⟩, htt⟩, hproj⟩, -⟩, hvals⟩, -⟩, href⟩, hlive⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hmid, -⟩, -⟩, -⟩, htt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hf
   -- The facts the walk over the node's events reads.
-  have hinv : RInv (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input :=
-    ⟨htl, hlive, FirstEvent.declared_at hnames htyped d.body hj ins⟩
-  have hok : ∀ e ∈ d.node.evs, EvOk (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.R.prog d.fn e := by
-    intro e he
-    have hnt := d.ordinary
-    unfold Node.transfers at hnt
-    refine ⟨⟨href e he, hproj e he, (callsTyped_at htyped d.body (List.mem_of_getElem? d.atNode) he).1⟩,
-      hvals e he, ?_⟩
-    simpa using List.any_eq_false.mp hnt e he
+  obtain ⟨hinv, hok⟩ := row_facts d
   have hunder := nodeAccessesUnderRow hnode hrows
   have F : Facts (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.R.prog d.fn (d.R.val d.m d.f) d.m.store d.f.act
       d.ctl.pendingDest d.node.evs d.input (RowEvent.accesses d.events) :=
