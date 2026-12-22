@@ -174,7 +174,7 @@ impl State<'_> {
             Node::Target { content, .. } => anchors.push(Anchor::Value(*content)),
             Node::Select { join, .. } => anchors.push(Anchor::Join(join.index())),
             Node::Offset { value, .. } => self.anchors(*value, anchors),
-            Node::Constant(_) | Node::Unspecified | Node::Iteration(_) => {}
+            Node::Constant(_) | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::Unspecified | Node::Iteration(_) => {}
             #[cfg(test)]
             Node::WaitParameter(_) => {}
         }

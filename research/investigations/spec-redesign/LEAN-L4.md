@@ -165,7 +165,7 @@ and takes a parallel part's statement as a premise.
 | 4c, written values and the boundary statements (item 1611) | `Ownership.lean`, `Realizes.lean`, `SecondCaseBodies.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowOccupied.lean`, `OwnProofs/RowFormed.lean`, `OwnProofs/RowLastBinding.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, the fixtures | Event typing types the values an initialization, an assignment and a creation write (`srcTyped`), and realization checks that the code writes the source's value (`writesMatchSources`), an operation chapter 7 does not model (`Src.op`) a value of its result type; `EntryInnerFilled` speaks of reached parameters; the open statements below and `RowFormed.rowFormedPlacesPresent_of_boundaries`; `RowLastBinding.rowLastBinding_at` per access, with `FramesDistinct` proved | 4c's merged proofs |
 | 4c, entry occupancy (item 1636) | `OwnProofs/EntryOccupancy.lean` | `entryOccupancyKept` proves `EntryOccupancyKept`; `entryInnerFilled` gives the narrowed `EntryInnerFilled` at every event boundary of a row, from the same equality and the entry's fits ("Entry occupancy: the proof (#1636)" below) | none; it uses `rowsApartHeld` on entry, 5c4d's access facts and 5c4e's witnesses, all merged |
 | 4c, the shape at each boundary (item 1637) | `OwnProofs/` | `RowShapeStart` and `RowShapeStep` (`BoundaryShaped`: live own-mode bindings, reached entry targets and the open state) | item 1611's statements, `BoundarySelected` at the boundary as a premise |
-| 4c, existence at a formation (item 1638) | `OwnProofs/` | `RowFormedStep` | item 1611's statements, `BoundaryShaped` and `BoundarySelected` at the event's start as premises |
+| 4c, existence at a formation (item 1638) | `OwnProofs/FormedFit.lean`, `OwnProofs/RowFormedStep.lean`, `OwnProofs/RowFormed.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipHeldFit.lean` | `rowFormedStep` proves `RowFormedStep`; the boundary clauses exempt the pending destination only after the node's last event ("Existence at a formation (#1638)" below) | item 1611's statements, `BoundaryShaped` and `BoundarySelected` at the event's start as premises, `openStateRootTyped` (#1620) |
 | 4d, shared corrections (item 1517) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEntries.lean`, affected proofs and fixtures | actual row selection, ancestor protection, atomic sources, `FramesDistinct`, the boundary projection and both uses of the new argument statement | `RowSharingInduction` and `RowPopShares` for the boundary, `RowTailSelections` in the two applications |
 | 4d, arguments (item 1572) | `OwnProofs/RowTailSelections.lean`, `Fixtures/TailSelections.lean`, `Fixtures/Lowering.lean` | `rowTailSelections` proves `RowTailSelections`, and the harness checks the statement at every self-tail call it reaches | 4d's corrections and merged prefix proofs |
 | 4d, typed positions (item 1573) | `OwnProofs/RowEntriesTyped.lean`, `OwnProofs/Cover.lean` | `rowEntriesTyped_of_tails` derives `RowEntriesTyped` from `RowTailSelections` | 4d's corrections, 4a and `RowTailSelections` |
@@ -4027,6 +4027,74 @@ after the take.
 
 **What stays open.** `RowBindingOccupied` lacks only `BoundaryOccupied`, the
 clause on valid holders (#1575), and the composition (#1577).
+
+### Existence at a formation (#1638)
+
+**What is proved.** `RowFormedStep.rowFormedStep`, in
+`OwnProofs/RowFormedStep.lean`, has the type `RowFormedStep` and takes no
+premise: `OpenStateRootTyped`, the one open statement its plan expected to
+take, is proved by #1620. `RowFormedPlacesPresent` stays open. It follows
+once every event boundary is shaped and selected
+(`rowFormedPlacesPresent_of_boundaries`), which #1637 and #1575 prove.
+
+**The pending destination is exempt only after the node's last event.** At
+#1611 `BoundaryShaped` exempted the row's pending destination at every
+boundary. A node may form a reference to a part of the place its last event
+updates (`r = &x.0`, then `x = f(move x)`, `formedInUpdateTarget` in
+`Fixtures/OwnershipHeldFit.lean`). With `x` exempt before the update, the
+premises admitted a store in which `x.0` does not exist where `r` is formed. A call and an update are their node's last
+event, and they read their operands before the destination is emptied, so
+before that event the destination holds its value. `boundaryHoles` is the
+pending destination after the last event and nothing before it, and
+`BoundaryShaped` uses it. `boundaryFindings` checks the same rule: it reports no
+boundary of the accepted run, and over a code that writes `x` a record of no
+parts it reports both boundaries before the update, where the old exemption
+passes `x`.
+
+**The same rule for a valid reference's selection.** `RowSelected` gives the
+fit of a valid reference's places outside the activation but at
+`selectionHoles`, the pending destination among them. A formation through a
+reference reads there, and if the pending destination covers the place, the
+clause says nothing of its value. Where the destination is itself reached
+through a parameter or lies in the open statement's state, the entry target's
+or the state's own fit answers. Where it lies in an object's state that a
+binding of a closed statement still names, an answer needs a run invariant
+that relates saved bindings to closed statements, which no merged result
+gives. `BoundarySelected` therefore also states the fit with the boundary's
+own holes (`boundarySelectionHoles`). The addition holds something only
+before the last event: after it the two lists are the same, and
+`RowSelected` gives it. #1575 proves it with the rest of the clause.
+`boundaryFindings` checks it at every boundary of the fixtures' runs. No
+expectation of an earlier fixture changed, and a reference to a constant that
+is short of one of its type's parts is reported at both boundaries of the row
+that reads it.
+
+**The proof.** A formation's written steps start from one of four selections
+(`start`): an own-mode binding, a constant, a reference parameter's entry
+target, or the selection of a valid reference. `FormedFit.walk` carries
+existence and fit over the steps, for the places of one root at a time, since
+each step keeps the root. A field exists because the value the step reads
+fits its type and so has a part for each field; a slot exists because the
+storage's fit gives its slots component the descriptor's `cap` parts. At or
+under an exempt place a step still reads the store, and there the fit
+restarts from the exempt place's own (`Restart`):
+
+- In the activation the root is an own-mode binding. It is live, from the
+  formation's own check or, through a reference, from
+  `validRootsLiveAfterPrefix`, and `liveFit` gives its whole value's fit.
+- Outside, the exempt places are the reached entry targets and the open
+  state. `entryTargetsFit` and the open clause of `BoundaryShaped` give their
+  fits. Their typed positions come from the entry's by the row's writes never
+  replacing an ancestor of a reached target (`EntriesTyped.protected_write`),
+  and from `openStateRootTyped`, carried between the row's end and the boundary
+  by `RowShares.boundary_types`.
+- A named constant keeps the fit it had when the run started.
+
+The event's accesses before the record write only the event's binders, whose
+roots have no declared type, so the boundary's facts hold in the store before
+the record. `formed_present` states the fit outside the activation without the
+pending destination, which is what `BoundarySelected` asks of the new
+reference at the next boundary.
 
 ### Covered field types and reference-arm variants (#1523)
 
@@ -12540,8 +12608,8 @@ lines 681 (`rangeCall`), 695 (`changedRanges`), 2038, 2041
 - `Sym` is a source occurrence or a header identity keyed by loop, holder,
   root, the kinds of the steps down to the selector, and endpoint
   (`proof/Whitefoot/Places.lean`), the reading of the key the owner took
-  (`identity_reading`); the compiler's key differs where a variable has
-  several alternatives.
+  (`identity_reading`). The compiler's key differed then where a variable has
+  several alternatives; #1253 gave it this key ("The compiler's headers" below).
 - `passInput` and `nextSummaries` convert, before the join, the entering
   holders and each backedge's state of every variable `reboundAt` names
   (`Holder.atHeader`, `AState.atHeader`); the join's functions and their
@@ -12609,6 +12677,84 @@ lines 681 (`rangeCall`), 695 (`changedRanges`), 2038, 2041
   excludes this change and that the same edge with its original valuation
   keeps sharing. The accompanying Lean example derives equality of the
   subscript's values directly from `CapturesCarried` for this cover.
+
+### The compiler's headers (#1253)
+
+Question: does the compiler give the verdicts REF-1 and this model give where
+a loop header describes a holder with several alternatives? The programs below
+are tests of `compiler/src/semantic/tests/references.rs` and
+`compiler/src/driver/draft_rules/tests.rs`, first run on the compiler before
+the change (runs 51046857547 and 51051406630), and four of them are cases of the draft's
+ledger (`tests/conformance/next/ledger/t6.jsonl`, `ref2-*-loop-*`). Three
+differences were found and are gone from the compiler.
+
+- The key. The compiler numbered a holder's alternatives, so `xs[1].b` and
+  `xs[2].b` had two identities, and `xs[1].b` had another identity after an
+  alternative of `ys` than before it. Joined with `xs[k].a`, the cover was
+  `xs.**` in place of `xs[_].**`, and a write through the holder ended a
+  reference to `xs`'s measure in one order of an `if`'s arms and not in the
+  other. The key is now the model's. The draft's REF-1 states it, where
+  "distinguished by loop, holder, path and endpoint" left "path" open. This
+  model needed no change (`sharedEntry` in
+  `proof/Fixtures/OwnershipHeaderTesting.lean`).
+- The entry. What entered a header was seeded as it came: an entering cover
+  kept its sender's target and suffix, and two covers of one root stood side
+  by side, until some rebinding changed the description. The compiler accepted
+  a program in which the write through `x` may replace what `q` names
+  (`enteringProjection`). A header now forms one description per root from
+  what enters it in each visit, and joins what its rebindings added.
+- The contributions. The compiler joined every rebinding on a continuing path,
+  also one that a later rebinding of the same holder replaces before the
+  backedge. `set x = &y; set x = &e^;` with `y` local to the body then made
+  the header name `y`, and a write through `x` was refused with SET-1. The
+  model reads what the backedges deliver (`replacedRebinding`), and the
+  compiler now joins only a rebinding with a path to the header on which the
+  holder is not rebound again.
+
+One difference is left, in the model: it keeps several entering covers of one
+root apart, where REF-1 gives a root one description and the compiler joins
+them (`entering_covers_of_one_root_join_whether_or_not_the_walk_restarts`).
+
+### What a header's cover forgets (#1253)
+
+A cover at a header belongs to the receiving holder and has no suffix [REF-1].
+So a holder that enters an inner loop below another holder's target loses its
+relation to that target, although each iteration keeps it:
+
+```wf
+fn probe(e: &Pair, z: &Part) -> result: u64 writes(e), writes(z) {
+  let total = 0_u64;
+  let q = &e^.left;
+  for (i in 0_u64..2_u64) {
+    if i == 0_u64 {
+      set q = &e^.right;
+      continue;
+    }
+    let x = &q^.inner;
+    for (j in 0_u64..2_u64) {
+      set x^ = box_new::<u64>(value: 5_u64);
+      set total = q^.tag;
+      set x = &z^.inner;
+    }
+  }
+  return total;
+}
+```
+
+`Part` is a struct of `inner: Box<u64>` and `tag: u64`, and `Pair` one of
+`left: Part` and `right: Part`. The outer header describes `q` as `e^.**`. The
+write through `x` reaches `q^.inner` or `z^.inner`, never a proper prefix of
+the place `q` names, but the inner header describes `x` as `e^.**` with `x`'s
+own target, so the write ends `q` and the read of `q^.tag` is refused with
+REF-2. The draft refuses it by the sentence above. The compiler and the model
+refuse it as well
+(`a_projection_rebound_in_an_inner_loop_ends_the_outer_reference`, and
+`enteringProjection` entered below `q`'s target alone).
+
+On 2026-12-22 the owner chose to leave REF-1 as it is and to record the loss
+here. The other option let a projection keep its suffix below an outer
+holder's target. It accepts such programs, and changes how the draft, the
+compiler and the model pass a holder's identity.
 
 ## Realization for several strands (#1221): what the reading found
 

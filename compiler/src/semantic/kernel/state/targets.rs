@@ -888,7 +888,13 @@ impl State<'_> {
             let mut places = Vec::with_capacity(shapes.len());
             for (kinds, slots) in shapes {
                 let mut offsets = Vec::with_capacity(slots.len());
-                for (endpoint, slot) in slots.iter().enumerate() {
+                // Where each subscript stands: the step that holds it, and
+                // which of that step's it is.
+                let held = kinds
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(step, kind)| (0..endpoints(*kind)).map(move |endpoint| (step, endpoint)));
+                for ((step, endpoint), slot) in held.zip(&slots) {
                     offsets.push(match slot.offset {
                         Some(offset) => offset,
                         None => {
@@ -896,7 +902,7 @@ impl State<'_> {
                                 content,
                                 part: TargetPart::Offset {
                                     root,
-                                    kinds: kinds.clone(),
+                                    kinds: kinds[..=step].to_vec(),
                                     endpoint,
                                 },
                             });
