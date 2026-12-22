@@ -1,5 +1,4 @@
-import Whitefoot.OwnProofs.RowEntriesTyped
-import Whitefoot.OwnProofs.RowOccupied
+import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.OwnProofs.RowEntryHolder
 import Whitefoot.OwnProofs.RowLastBinding
 
@@ -27,454 +26,18 @@ The proof has two halves.
   with no exempt place on entry (`frameAgrees`), so the window at `p`, which
   lies under it, has the shape of [WIN-1], and `e`, present on entry as an
   entry target, is among its filled slots (`counted`).
-* Kept to the end. Every write of the row at `e`'s root lies under a reached
-  entry target typed on entry (`write_source`). An entry target covering `p`
-  would strictly cover `e`, which is outermost; one at a descriptor word of
-  `p` has no typed position (`word_untyped`). So no write replaces `p` or a
-  word of its descriptor, and `e`'s root keeps its declared type
-  (`EntriesTyped.rootTy_kept`): the storage and its descriptor at `p` are
-  those of the store the row started from (`occupancy_kept`).
+* Kept to the end. The row's end is an event boundary, at which a reached
+  entry target is counted as filled exactly where it was on entry
+  (`EntryOccupancy.occupancy_kept`).
 
-No premise is added; the pending destinations and the output fit are not
-needed.
+No premise is added; the pending destinations, the output fit and the premise
+that `e` is outermost are not needed.
 -/
 
 namespace Kernel
 namespace OuterEntry
 
-section Places
-variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty}
-
-theorem place_below {t p : Place} {l : Path} (hr : t.root = p.root) (hp : t.path = p.path ++ l) :
-    t = p.below l := by
-  cases t
-  cases p
-  simp only [Place.below, Place.mk.injEq]
-  exact ⟨hr, hp⟩
-
-/-- Two places that cover each other are the same place. -/
-theorem covers_antisymm {a b : Place} (hab : a.covers b = true) (hba : b.covers a = true) : a = b := by
-  obtain ⟨r1, p1⟩ := ov_covers_iff.mp hab
-  have p2 := (ov_covers_iff.mp hba).2
-  have eq : a.path = b.path := p1.eq_of_length (Nat.le_antisymm p1.length_le p2.length_le)
-  cases a
-  cases b
-  simp only at r1 eq
-  subst r1
-  subst eq
-  rfl
-
-/-- A place covering a child of `p` covers `p` or is that child. -/
-theorem cover_one {t p : Place} {a : Nat} (h : t.covers (p.below [a]) = true) :
-    t.covers p = true ∨ t = p.below [a] := by
-  obtain ⟨hr, r, hl⟩ := ov_covers_iff.mp h
-  have hr' : t.root = p.root := hr.symm
-  change t.path ++ r = p.path ++ [a] at hl
-  rcases List.append_eq_append_iff.mp hl with ⟨a', h1, _⟩ | ⟨c', h1, h2⟩
-  · exact .inl (ov_covers_iff.mpr ⟨hr'.symm, a', h1.symm⟩)
-  · rcases c' with _ | ⟨x, _ | ⟨y, ys⟩⟩
-    · exact .inl (ov_covers_iff.mpr ⟨hr'.symm, [], by simp [h1]⟩)
-    · obtain ⟨hx, _⟩ := List.cons.inj h2
-      exact .inr (place_below hr' (by rw [h1, ← hx]))
-    · simp at h2
-
-/-- A place covering a grandchild of `p` covers `p`, or is the child or the
-grandchild on the way. -/
-theorem cover_two {t p : Place} {a b : Nat} (h : t.covers (p.below [a, b]) = true) :
-    t.covers p = true ∨ t = p.below [a] ∨ t = p.below [a, b] := by
-  obtain ⟨hr, r, hl⟩ := ov_covers_iff.mp h
-  have hr' : t.root = p.root := hr.symm
-  change t.path ++ r = p.path ++ [a, b] at hl
-  rcases List.append_eq_append_iff.mp hl with ⟨a', h1, _⟩ | ⟨c', h1, h2⟩
-  · exact .inl (ov_covers_iff.mpr ⟨hr'.symm, a', h1.symm⟩)
-  · rcases c' with _ | ⟨x, _ | ⟨y, _ | ⟨z, zs⟩⟩⟩
-    · exact .inl (ov_covers_iff.mpr ⟨hr'.symm, [], by simp [h1]⟩)
-    · obtain ⟨hx, _⟩ := List.cons.inj h2
-      exact .inr (.inl (place_below hr' (by rw [h1, ← hx])))
-    · obtain ⟨hx, h3⟩ := List.cons.inj h2
-      obtain ⟨hy, _⟩ := List.cons.inj h3
-      exact .inr (.inr (place_below hr' (by rw [h1, ← hx, ← hy])))
-    · simp at h2
-
-/-- The value below a place holding a value is read from that value. -/
-theorem get_below {s : Store} {q : Place} {v : Owned} (hv : s.get? q = some (.owned v)) :
-    ∀ l, s.get? (q.below l) = (v.at? l).map Held.owned
-  | [] => by
-    obtain ⟨r, path⟩ := q
-    simpa [Place.below, Owned.at?] using hv
-  | i :: l => by
-    obtain ⟨r, path⟩ := q
-    cases path with
-    | nil =>
-      have hr : s.root? r = some (.owned v) := hv
-      simp [Store.get?, Place.below, hr]
-    | cons k ks =>
-      cases hh : s.root? r with
-      | none => simp [Store.get?, hh] at hv
-      | some z =>
-        cases z with
-        | owned z =>
-          have hz : z.at? (k :: ks) = some v := by simpa [Store.get?, hh] using hv
-          unfold Store.get?
-          simp only [Place.below, hh]
-          change (z.at? ((k :: ks) ++ i :: l)).map Held.owned = _
-          rw [ov_at?_append, hz]
-          rfl
-        | ref _ => simp [Store.get?, hh] at hv
-        | range _ _ => simp [Store.get?, hh] at hv
-
-theorem at_of_get {s : Store} {q : Place} {v w : Owned} {l : Path} (hv : s.get? q = some (.owned v))
-    (hw : s.get? (q.below l) = some (.owned w)) : v.at? l = some w := by
-  rw [get_below hv l] at hw
-  cases ha : v.at? l with
-  | none => rw [ha] at hw; cases hw
-  | some u => rw [ha] at hw; cases hw; rfl
-
-theorem agg_get {hp : Bool} {tag : Nat} {ps : Parts} {i : Nat} {w : Owned}
-    (h : (Owned.agg hp tag ps).at? [i] = some w) : ps.get? i = some (some w) := by
-  cases hg : ps.get? i with
-  | none => simp [Owned.at?, hg] at h
-  | some o =>
-    cases o with
-    | none => simp [Owned.at?, hg] at h
-    | some w' =>
-      simp [Owned.at?, hg] at h
-      rw [h]
-
-/-- A value at a two-step path lies in an aggregate's part. -/
-theorem at_two {v w : Owned} {k j : Nat} (h : v.at? [k, j] = some w) :
-    ∃ hp tag ps hp' tag' qs, v = .agg hp tag ps ∧ ps.get? k = some (some (.agg hp' tag' qs)) ∧
-      qs.get? j = some (some w) := by
-  have hs := ov_at?_append v [k] [j]
-  rw [show [k] ++ [j] = [k, j] from rfl, h] at hs
-  cases h1 : v.at? [k] with
-  | none => rw [h1] at hs; cases hs
-  | some u =>
-    rw [h1] at hs
-    have h2 : u.at? [j] = some w := hs.symm
-    cases v with
-    | agg hp tag ps =>
-      cases u with
-      | agg hp' tag' qs => exact ⟨hp, tag, ps, hp', tag', qs, rfl, agg_get h1, agg_get h2⟩
-      | _ => simp [Owned.at?] at h2
-    | _ => simp [Owned.at?] at h1
-
-theorem get_lt : ∀ {ps : Parts} {j : Nat} {x : Option Owned}, ps.get? j = some x → j < ps.length
-  | .nil, _, _, h => by simp [Parts.get?] at h
-  | .vacant _, 0, _, _ => by simp [Parts.length]
-  | .full _ _, 0, _, _ => by simp [Parts.length]
-  | .vacant r, j + 1, x, h => by
-    have := get_lt (ps := r) (j := j) (x := x) h
-    simp only [Parts.length]
-    omega
-  | .full _ r, j + 1, x, h => by
-    have := get_lt (ps := r) (j := j) (x := x) h
-    simp only [Parts.length]
-    omega
-
-omit [DecidableEq Ty] in
-/-- A fit with no exempt place needs a value at the place, whose fit it
-gives. -/
-theorem fits_no_holes {s : Store} {t : Ty} {q : Place} (h : holdsFitExcept tc s t q [] = true) :
-    ∃ v n, s.get? q = some (.owned v) ∧ fitsF tc n t v [] = true := by
-  simp only [holdsFitExcept, exemptUnder, List.filterMap_nil,
-    show ([] : List Path).contains [] = false from rfl, Bool.false_or] at h
-  cases hg : s.get? q with
-  | none => simp [hg] at h
-  | some a =>
-    cases a with
-    | owned v => exact ⟨v, v.size + 1, rfl, by simpa [hg, fitsTyExcept] using h⟩
-    | _ => simp [hg] at h
-
-omit [DecidableEq Ty] in
-/-- A field or payload field of a fitting value fits its type. -/
-theorem part_of_fit {n : Nat} {t u : Ty} {hp : Bool} {tag : Nat} {ps : Parts} {i : Nat} {w : Owned}
-    (fit : fitsF tc (n + 1) t (.agg hp tag ps) [] = true) (he : tc.elem t = none)
-    (ty : partTy tc t (.agg hp tag ps) i = some u) (hg : ps.get? i = some (some w)) :
-    fitsF tc n u w [] = true := by
-  simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-    Bool.and_eq_true, he] at fit
-  have shape := fit.2
-  simp only [partTy] at ty
-  cases hv : tc.variants t with
-  | nil =>
-    simp only [hv] at shape ty
-    obtain ⟨a, ha, hfit⟩ := part_fit shape hg
-    rw [ty] at ha
-    cases ha
-    exact hfit
-  | cons f fs =>
-    simp only [hv] at shape ty
-    cases hh : (f :: fs)[tag]? with
-    | none => simp [hh] at shape
-    | some ts =>
-      simp only [hh, Option.getD_some] at shape ty
-      obtain ⟨a, ha, hfit⟩ := part_fit shape hg
-      rw [ty] at ha
-      cases ha
-      exact hfit
-
-omit [DecidableEq Ty] in
-/-- An element of a fitting storage fits the element type. -/
-theorem slot_child {n : Nat} {T e : Ty} {v w : Owned} {j : Nat}
-    (fit : fitsF tc (n + 1) T v [] = true) (he : tc.elem T = some e)
-    (hw : v.at? [Layout.slots, j] = some w) : fitsF tc n e w [] = true := by
-  obtain ⟨hp, tag, ps, hp', tag', qs, rfl, hk, hj⟩ := at_two hw
-  simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-    Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at fit
-  obtain ⟨_, slots⟩ := fit.2
-  rcases ps with _ | ps1 | ⟨a1, ps1⟩
-  · simp [Parts.get?] at hk
-  · simp at slots
-  · rcases ps1 with _ | ps2 | ⟨a2, ps2⟩
-    · simp [Parts.get?, Layout.slots] at hk
-    · simp at slots
-    · rcases ps2 with _ | ps3 | ⟨a3, ps3⟩
-      · simp [Parts.get?, Layout.slots] at hk
-      · simp at slots
-      · rcases ps3 with _ | ps4 | ⟨a4, ps4⟩
-        · simp [Parts.get?, Layout.slots] at hk
-        · simp [Parts.get?, Layout.slots] at hk
-        · simp only [Layout.slots, Parts.get?] at hk
-          cases hk
-          exact slot_fit slots hj
-
-omit [DecidableEq Ty] in
-/-- A fitting value's part at a typed path fits the path's type. -/
-theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
-    fitsF tc n T v [] = true → typeAtPath tc T v l = some T' → v.at? l = some w →
-    ∃ m, fitsF tc m T' w [] = true
-  | [], n, T, T', v, w, fit, ty, hat => by
-    simp only [typeAtPath, Option.some.injEq] at ty
-    simp only [Owned.at?, Option.some.injEq] at hat
-    subst ty
-    subst hat
-    exact ⟨n, fit⟩
-  | [i], n, T, T', v, w, fit, ty, hat => by
-    cases n with
-    | zero => simp [fitsF] at fit
-    | succ n =>
-      cases he : tc.elem T with
-      | some e => simp [typeAtPath, he] at ty
-      | none =>
-        simp only [typeAtPath, he] at ty
-        cases v with
-        | agg hp tag ps => exact ⟨n, part_of_fit fit he ty (agg_get hat)⟩
-        | _ => simp [Owned.at?] at hat
-  | i :: j :: rest, n, T, T', v, w, fit, ty, hat => by
-    cases n with
-    | zero => simp [fitsF] at fit
-    | succ n =>
-      have hs := ov_at?_append v [i, j] rest
-      rw [show [i, j] ++ rest = i :: j :: rest from rfl, hat] at hs
-      cases h1 : v.at? [i, j] with
-      | none => rw [h1] at hs; cases hs
-      | some w1 =>
-        rw [h1] at hs
-        have h2 : w1.at? rest = some w := hs.symm
-        cases he : tc.elem T with
-        | some e =>
-          simp only [typeAtPath, he] at ty
-          by_cases hi : i = Layout.slots
-          · subst hi
-            have f1 := slot_child fit he h1
-            cases rest with
-            | nil =>
-              simp at ty
-              simp only [Owned.at?, Option.some.injEq] at h2
-              subst ty
-              subst h2
-              exact ⟨n, f1⟩
-            | cons k ks =>
-              have ty2 : typeAtPath tc e w1 (k :: ks) = some T' := by simpa [h1] using ty
-              exact fit_project (k :: ks) f1 ty2 h2
-          · simp [hi] at ty
-        | none =>
-          simp only [typeAtPath, he] at ty
-          obtain ⟨ft, hft, ty'⟩ := Option.bind_eq_some_iff.mp ty
-          obtain ⟨w0, hw0, ty''⟩ := Option.bind_eq_some_iff.mp ty'
-          cases v with
-          | agg hp tag ps =>
-            have f0 := part_of_fit fit he hft (agg_get hw0)
-            have h3 : w0.at? (j :: rest) = some w := by
-              have h4 := ov_at?_append (Owned.agg hp tag ps) [i] (j :: rest)
-              rw [show [i] ++ j :: rest = i :: j :: rest from rfl, hat, hw0] at h4
-              exact h4.symm
-            exact fit_project (j :: rest) f0 ty'' h3
-          | _ => simp [Owned.at?] at hw0
-termination_by l => l.length
-
-omit [DecidableEq Ty] in
-/-- The slot `j` of the storage at `p` counts as filled where its offset is
-among the filled offsets of the descriptor. -/
-theorem slotFilled_at {s : Store} {rt : Root → Option Ty} {p : Place} {T : Ty} {n h c j : Nat}
-    (base : RowEdit.storageAt tc s rt p = some T) (desc : descriptor s p = some (n, h, c))
-    (mem : ((offsets 0 (filledEnd tc T n c)).map ((tc.subscript T).slot h c)).contains j = true) :
-    slotFilled tc s rt (p.below [Layout.slots, j]) = true := by
-  have self : (⟨p.root, p.path⟩ : Place) = p := by cases p; rfl
-  simp only [slotFilled, Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
-    List.nil_append, List.cons_append, List.reverse_reverse,
-    show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true, ↓reduceIte, self, base, desc]
-  exact mem
-
-omit [DecidableEq Ty] in
-theorem slotFilled_none {s : Store} {rt : Root → Option Ty} {p : Place} {j : Nat}
-    (base : RowEdit.storageAt tc s rt p = none) :
-    slotFilled tc s rt (p.below [Layout.slots, j]) = true := by
-  have self : (⟨p.root, p.path⟩ : Place) = p := by cases p; rfl
-  simp only [slotFilled, Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
-    List.nil_append, List.cons_append, List.reverse_reverse,
-    show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true, ↓reduceIte, self, base]
-
-omit [DecidableEq Ty] in
-/-- Two stores with the same storage at `p` and, where there is one, the
-same descriptor count the same slots of `p` as filled. -/
-theorem slotFilled_same {s u : Store} {rt rt' : Root → Option Ty} {p : Place} {j : Nat}
-    (hs : RowEdit.storageAt tc u rt' p = RowEdit.storageAt tc s rt p)
-    (hd : ∀ T, RowEdit.storageAt tc s rt p = some T → descriptor u p = descriptor s p) :
-    slotFilled tc u rt' (p.below [Layout.slots, j]) = slotFilled tc s rt (p.below [Layout.slots, j]) := by
-  have self : (⟨p.root, p.path⟩ : Place) = p := by cases p; rfl
-  simp only [slotFilled, Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
-    List.nil_append, List.cons_append, List.reverse_reverse,
-    show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true, ↓reduceIte, self, hs]
-  cases h : RowEdit.storageAt tc s rt p with
-  | none => rfl
-  | some T => rw [hd T h]
-
-omit [DecidableEq Ty] in
-/-- A place that is no slot of a storage counts as filled in every store. -/
-theorem slot_cases (e : Place) :
-    (∀ (s : Store) (rt : Root → Option Ty), slotFilled tc s rt e = true) ∨
-      ∃ (p : Place) (j : Nat), e = p.below [Layout.slots, j] := by
-  cases path : e.path.reverse with
-  | nil => exact .inl fun s rt => by simp [slotFilled, path]
-  | cons j rest =>
-    cases rest with
-    | nil => exact .inl fun s rt => by simp [slotFilled, path]
-    | cons k tail =>
-      by_cases eq : k = Layout.slots
-      · subst eq
-        refine .inr ⟨⟨e.root, tail.reverse⟩, j, place_below rfl ?_⟩
-        have rev := congrArg List.reverse path
-        rw [List.reverse_reverse] at rev
-        rw [rev]
-        simp
-      · exact .inl fun s rt => by simp [slotFilled, path, eq]
-
-omit [DecidableEq Ty] in
-/-- A fitting window counts each slot holding a value as filled [WIN-1]. -/
-theorem filled_of_fit {s : Store} {rt : Root → Option Ty} {p : Place} {T el : Ty} {m j : Nat}
-    {heap : Bool} {tag : Nat} {ps : Parts} {w : Owned}
-    (base : RowEdit.storageAt tc s rt p = some T) (he : tc.elem T = some el)
-    (hv : s.get? p = some (.owned (.agg heap tag ps)))
-    (fit : fitsF tc m T (.agg heap tag ps) [] = true)
-    (hw : s.get? (p.below [Layout.slots, j]) = some (.owned w)) :
-    slotFilled tc s rt (p.below [Layout.slots, j]) = true := by
-  obtain ⟨_, _, _, hp', tag', qs, veq, hk, hj⟩ := at_two (at_of_get hv hw)
-  cases veq
-  cases m with
-  | zero => simp [fitsF] at fit
-  | succ m =>
-    simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-      Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at fit
-    have shape := fit.2.1
-    unfold windowShapedExcept at shape
-    split at shape
-    · rename_i eq
-      cases eq
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at shape
-      simp only [Layout.slots, Parts.get?] at hk
-      cases hk
-      cases hd : descriptor s p with
-      | none =>
-        unfold descriptor wordAt at hd
-        rw [ov_get_below hv, ov_get_below hv, ov_get_below hv] at hd
-        simp [Owned.at?, Parts.get?, Layout.len, Layout.head, Layout.cap] at hd
-      | some triple =>
-        obtain ⟨n, h, c⟩ := triple
-        have desc := hd
-        unfold descriptor wordAt at hd
-        rw [ov_get_below hv, ov_get_below hv, ov_get_below hv] at hd
-        simp [Owned.at?, Parts.get?, Layout.len, Layout.head, Layout.cap] at hd
-        rw [hd.1, hd.2.1, hd.2.2] at shape
-        simp only [Bool.false_or] at shape
-        have hlen := shape.1.1.1
-        have lt : j < c := by
-          have := get_lt hj
-          omega
-        have mem := List.all_eq_true.mp shape.2 j (List.mem_range.mpr lt)
-        simp only [hj] at mem
-        exact slotFilled_at base desc mem
-    · cases shape
-
-omit [DecidableEq Ty] in
-/-- The address type at a storage holding a value is the type its walk
-gives. -/
-theorem storage_walk {s : Store} {rt : Root → Option Ty} {p : Place} {T : Ty}
-    (base : RowEdit.storageAt tc s rt p = some T) (occ : ∃ v, s.get? p = some (.owned v)) :
-    ∃ u, rt p.root = some u ∧ RowKept.walk tc s ⟨p.root, []⟩ u p.path = some T ∧
-      ∃ e, tc.elem T = some e := by
-  obtain ⟨addr, _, e, he⟩ := RowEdit.storage_facts base
-  unfold RowEdit.addressTy at addr
-  cases hr : rt p.root with
-  | none => simp [hr] at addr
-  | some u =>
-    simp only [hr, Option.bind_some] at addr
-    have eq : (⟨p.root, []⟩ : Place).below p.path = p := by cases p; simp [Place.below]
-    exact ⟨u, rfl, EntriesTyped.route_walk p.path ⟨p.root, []⟩ u T addr (by rw [eq]; exact occ), e, he⟩
-
-private theorem typed_root {s : Store} {rt : Root → Option Ty} {ty : Ty} {q : Place} {r : Root}
-    (ht : (match rt r with
-      | some t => typeUnder tc s t ⟨r, []⟩ q == some ty
-      | none => false) = true) :
-    ∃ u, rt r = some u ∧ typeUnder tc s u ⟨r, []⟩ q = some ty := by
-  cases hu : rt r with
-  | none => simp [hu] at ht
-  | some u => exact ⟨u, rfl, by simpa [hu] using ht⟩
-
-/-- A typed position at a root that is no constant is the type its walk
-from the root's declared type gives. -/
-theorem typed_walk {s : Store} {rt : Root → Option Ty} {ty : Ty} {q : Place}
-    (ht : typedAt tc s rt ty q = true) (nc : ∀ c, q.root ≠ .constant c) :
-    ∃ u, rt q.root = some u ∧ RowKept.walk tc s ⟨q.root, []⟩ u q.path = some ty := by
-  have under : ∃ u, rt q.root = some u ∧ typeUnder tc s u ⟨q.root, []⟩ q = some ty := by
-    unfold typedAt at ht
-    revert ht nc
-    cases q.root <;> intro ht nc
-    case constant c => exact absurd rfl (nc c)
-    all_goals exact typed_root ht
-  obtain ⟨u, hu, tu⟩ := under
-  exact ⟨u, hu, (RowKept.walk_root tc s q u).symm.trans tu⟩
-
-/-- A descriptor word of a storage holding a value has no typed position
-(`lean-model-leaves-references-to-descriptor-words-out`). -/
-theorem word_untyped {s : Store} {rt : Root → Option Ty} {p : Place} {T : Ty} {i : Nat} {ty : Ty}
-    (base : RowEdit.storageAt tc s rt p = some T) (occ : ∃ v, s.get? p = some (.owned v))
-    (nc : ∀ c, p.root ≠ .constant c) (typed : typedAt tc s rt ty (p.below [i]) = true) : False := by
-  obtain ⟨u, hu, walkP, el, hel⟩ := storage_walk base occ
-  obtain ⟨u', hu', walkW⟩ := typed_walk typed nc
-  have same : u' = u := Option.some.inj (hu'.symm.trans hu)
-  subst same
-  have step := RowKept.walk_suffix [i] p.path walkP
-  change RowKept.walk tc s ⟨p.root, []⟩ u' (p.path ++ [i]) = some ty at walkW
-  rw [step, RowKept.walk_short hel i] at walkW
-  cases walkW
-
-theorem word_head {s t : Store} {p : Place} {i : Nat}
-    (h : RowKept.SameHead (s.get? (p.below [i])) (t.get? (p.below [i]))) :
-    wordAt s p i = wordAt t p i := by
-  unfold wordAt
-  generalize s.get? (p.below [i]) = x at h ⊢
-  generalize t.get? (p.below [i]) = y at h ⊢
-  cases h <;> rfl
-
-omit [DecidableEq Ty] in
-theorem storageAt_root {s : Store} {rt rt' : Root → Option Ty} {q : Place} (h : rt' q.root = rt q.root) :
-    RowEdit.storageAt tc s rt' q = RowEdit.storageAt tc s rt q := by
-  unfold RowEdit.storageAt RowEdit.addressTy
-  rw [h]
-
-end Places
+open EntryOccupancy
 
 section Records
 
@@ -817,205 +380,6 @@ def RecordsTraced (d : RowContext C P Ty) (acc : List RowEvent) : Prop :=
   ∀ r ts base, RowEvent.refBind (.binding d.f.act r) ts base ∈ acc → machineName r = false →
     ∀ q ∈ ts, Traced d q
 
-/-- A place an entry target of this activation's reached parameters names. -/
-theorem entry_parts (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
-    ∃ x u v, (x, u, BindMode.ref) ∈ d.b.params ∧ d.b.inRow x = true ∧
-      d.m.store.root? (.binding d.f.act (entryName x)) = some v ∧ e ∈ v.targets.getD [] := by
-  simp only [rowHoles, List.nil_append, List.mem_flatMap] at he
-  obtain ⟨⟨x, t, mode⟩, hp, target⟩ := he
-  change e ∈ (if mode == .ref && d.b.inRow x then
-    heldTargets d.m.store (.binding d.f.act (entryName x)) else []) at target
-  split at target
-  · rename_i reached
-    obtain ⟨hm, row⟩ := Bool.and_eq_true_iff.mp reached
-    have hmode : mode = .ref := by simpa using hm
-    subst hmode
-    cases saved : d.m.store.root? (.binding d.f.act (entryName x)) with
-    | none => simp [heldTargets, saved] at target
-    | some v => exact ⟨x, t, v, hp, row, saved, by simpa [heldTargets, saved] using target⟩
-  · simp at target
-
-theorem entry_typed (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
-    ∃ ty, typedAt d.R.tc d.m.store (RowKept.startTy d) ty e = true := by
-  obtain ⟨x, u, v, hp, row, saved, hz⟩ := entry_parts d he
-  exact RowKept.entry_typed (EntriesTyped.inputFacts d).2.1 hp row (by simp [heldTargets, saved, hz])
-
-/-- An entry target holds a value on entry: its fit has no exempt place. -/
-theorem entry_present (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
-    ∃ w, d.m.store.get? e = some (.owned w) := by
-  obtain ⟨x, u, v, hp, row, saved, hz⟩ := entry_parts d he
-  have agree := d.agrees
-  simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agree
-  have fit : selFitsExcept d.R.tc d.m.store [] u (rootSel d.m.store d.f.act (.refParam x)) = true := by
-    have h := List.all_eq_true.mp agree.1.1.1.1.2 _ hp
-    simpa [row] using h
-  simp only [rootSel] at fit
-  rw [saved] at fit
-  cases v with
-  | owned _ => simp [Held.targets] at hz
-  | ref q =>
-    simp only [Held.targets, Option.getD_some, List.mem_singleton] at hz
-    subst hz
-    simp only [selFitsExcept] at fit
-    exact EntriesTyped.occupied fit
-  | range b es =>
-    simp only [Held.targets, Option.getD_some] at hz
-    simp only [selFitsExcept] at fit
-    cases hre : d.R.tc.rangeElem? u with
-    | none => simp [hre] at fit
-    | some el =>
-      simp only [hre, List.all_eq_true] at fit
-      exact EntriesTyped.occupied (fit e hz)
-
-/-- A write the row check places under a `writes` entry lies under a reached
-entry target, typed on entry. -/
-theorem entry_cover (d : RowContext C P Ty) {e' : RowEntry} (he' : e' ∈ d.b.row) {r a : Place}
-    (hr : r ∈ heldRowPlaces e'.path (d.m.store.root? (.binding d.f.act (entryName e'.path.param))))
-    (cover : r.covers a = true) :
-    ∃ z ∈ rowHoles d.m.store d.b d.f.act [], z.covers a = true ∧
-      ∃ ty, typedAt d.R.tc d.m.store (RowKept.startTy d) ty z = true := by
-  obtain ⟨q, hq, eqr⟩ : ∃ q ∈ heldTargets d.m.store (.binding d.f.act (entryName e'.path.param)),
-      r = q.below e'.path.below := by
-    unfold heldTargets
-    cases root : d.m.store.root? (.binding d.f.act (entryName e'.path.param)) with
-    | none => simp [root] at hr
-    | some v =>
-      rw [root] at hr
-      exact heldRowPlaces_target hr
-  subst r
-  have rows : rowsOnRefParams d.R.prog = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).1
-  have inBody := List.mem_of_getElem? d.body
-  have param := List.all_eq_true.mp (List.all_eq_true.mp rows d.b inBody) e' he'
-  obtain ⟨⟨name, u, m⟩, hm, eq⟩ := List.any_eq_true.mp param
-  simp only [Bool.and_eq_true, beq_iff_eq] at eq
-  obtain ⟨rfl, rfl⟩ := eq
-  have inRow : d.b.inRow e'.path.param = true := List.any_eq_true.mpr ⟨e', he', by simp⟩
-  refine ⟨q, ?_, ov_covers_trans (ov_covers_below _ _) cover,
-    RowKept.entry_typed (EntriesTyped.inputFacts d).2.1 hm inRow hq⟩
-  apply List.mem_append_right
-  exact List.mem_flatMap.mpr ⟨_, hm, by simpa [inRow] using hq⟩
-
-/-- A write of the row at an entry target's root lies under a reached entry
-target typed on entry: one of another activation under a `writes` entry
-(`writesUnderRow`), one at a state reaching it through a parameter, since
-no statement of this node touches an entry target's state
-(`atomicSources`); the target's root is no binding of this activation and no
-constant is written. -/
-theorem write_source (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act [])
-    (w : RowAccess d.toRowRun) (wr : w.access.writes = true) (nc : ∀ c, w.access.place.root ≠ .constant c)
-    (same : w.access.place.root = e.root) :
-    ∃ z ∈ rowHoles d.m.store d.b d.f.act [], z.covers w.access.place = true ∧
-      ∃ ty, typedAt d.R.tc d.m.store (RowKept.startTy d) ty z = true := by
-  obtain ⟨x, u, v, _, row, saved, hz⟩ := entry_parts d he
-  obtain ⟨ty, typed⟩ := entry_typed d he
-  have mem := (RowKept.covered_here w).2
-  have wf := (EntriesTyped.inputFacts d).2.2
-  simp only [heldWellFormed, Bool.and_eq_true] at wf
-  cases hr : e.root with
-  | binding a n =>
-    by_cases ha : a = d.f.act
-    · subst ha
-      exact absurd hr (ov_entry_outside wf.1 x saved e hz n)
-    · obtain ⟨e', he', _, r, hrr, cover⟩ :=
-        writesUnderRow C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.input d.store d.events d.ctl
-          d.reached d.running d.point d.body d.state d.agrees d.result w.access mem wr
-          ⟨a, n, same.trans hr, ha⟩
-      exact entry_cover d he' hrr cover
-  | state o =>
-    rcases stateWriteSource d.reached.1 d.running d.point d.body d.result mem wr (same.trans hr) with
-      ⟨e', he', _, r, hrr, cover⟩ | ⟨c, st0, node, hat, sa, hsa, l, hl, y, hy⟩
-    · exact entry_cover d he' hrr cover
-    · rw [RowEditEvents.node_at d.toRowRun] at hat
-      simp only [Option.some.injEq, Prod.mk.injEq] at hat
-      obtain ⟨rfl, rfl, rfl⟩ := hat
-      obtain ⟨e'', he'', hx'⟩ := List.any_eq_true.mp row
-      have hx : e''.path.param = x := beq_iff_eq.mp hx'
-      exact absurd hy ((atomicSources_noLocalState d.toRowRun.atomic_sources he''
-        (by rw [hx]; exact saved) (.inl hz) hr).2 sa hsa l hl y)
-  | constant c => exact absurd (same.trans hr) (nc c)
-  | frozen o => simp [typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
-  | word o => simp [typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
-
-/-- A place covering the storage of an outermost entry slot is no entry
-target. -/
-theorem entry_not_above {E : List Place} {p z : Place} {j : Nat}
-    (outer : ∀ z ∈ E, z.covers (p.below [Layout.slots, j]) = true → z = p.below [Layout.slots, j])
-    (hz : z ∈ E) (zp : z.covers p = true) : False := by
-  have ze := outer z hz (ov_covers_trans zp (ov_covers_below p _))
-  subst ze
-  have len := (ov_covers_iff.mp zp).2.length_le
-  simp only [Place.below, List.length_append, List.length_cons, List.length_nil] at len
-  omega
-
-theorem storage_kept (d : RowContext C P Ty) {p : Place}
-    (safe : ∀ w : RowAccess d.toRowRun, w.access.writes = true →
-      (∀ c, w.access.place.root ≠ .constant c) → w.access.place.covers p ≠ true) :
-    RowEdit.storageAt d.R.tc d.store (RowKept.startTy d) p =
-      RowEdit.storageAt d.R.tc d.m.store (RowKept.startTy d) p := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
-    d.store d.events d.ctl d.result
-    (fun s _ => RowEdit.storageAt d.R.tc s (RowKept.startTy d) p =
-      RowEdit.storageAt d.R.tc d.m.store (RowKept.startTy d) p) rfl ?_
-  intro row s acc a added next t path step rest ih
-  rcases RowKept.edit_of_advance step with eq | ⟨wr, edit, nc⟩
-  · rw [← eq]; exact ih
-  · have notP := safe ⟨row, s, acc, a, added, next, t, path, step, rest⟩ wr nc
-    rcases edit with rfl | ⟨v, put⟩
-    · exact ih
-    · rw [RowEdit.storageAt_put put (fun c => absurd c notP)]
-      exact ih
-
-theorem words_kept (d : RowContext C P Ty) {p : Place}
-    (safe : ∀ (w : RowAccess d.toRowRun) (i : Nat), w.access.writes = true →
-      (∀ c, w.access.place.root ≠ .constant c) → w.access.place.covers (p.below [i]) ≠ true) (i : Nat) :
-    wordAt d.store p i = wordAt d.m.store p i := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
-    d.store d.events d.ctl d.result (fun s _ => wordAt s p i = wordAt d.m.store p i) rfl ?_
-  intro row s acc a added next t path step rest ih
-  rcases RowKept.edit_of_advance step with eq | ⟨wr, edit, nc⟩
-  · rw [← eq]; exact ih
-  · exact (word_head (edit.head (safe ⟨row, s, acc, a, added, next, t, path, step, rest⟩ i wr nc))).symm.trans ih
-
-/-- An outermost entry slot is counted as filled after the row exactly as
-on entry: no write replaces its storage or a word of the storage's
-descriptor, and its root keeps its declared type. -/
-theorem occupancy_kept (d : RowContext C P Ty) {p : Place} {j : Nat}
-    (he : p.below [Layout.slots, j] ∈ rowHoles d.m.store d.b d.f.act [])
-    (outer : ∀ z ∈ rowHoles d.m.store d.b d.f.act [], z.covers (p.below [Layout.slots, j]) = true →
-      z = p.below [Layout.slots, j]) :
-    slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) (p.below [Layout.slots, j]) =
-      slotFilled d.R.tc d.m.store (RowKept.startTy d) (p.below [Layout.slots, j]) := by
-  obtain ⟨x, u, v, _, row, saved, hz⟩ := entry_parts d he
-  have rootEq : d.R.rootTy d.st.frames d.store p.root = RowKept.startTy d p.root :=
-    EntriesTyped.rootTy_kept (z := p.below [Layout.slots, j]) d row saved hz
-  have notP : ∀ z ∈ rowHoles d.m.store d.b d.f.act [], z.covers p = true → False :=
-    fun z hz zp => entry_not_above outer hz zp
-  have safeP : ∀ w : RowAccess d.toRowRun, w.access.writes = true →
-      (∀ c, w.access.place.root ≠ .constant c) → w.access.place.covers p ≠ true := by
-    intro w wr nc cov
-    obtain ⟨z, hz', zc, _⟩ := write_source d he w wr nc (ov_covers_iff.mp cov).1.symm
-    exact notP z hz' (ov_covers_trans zc cov)
-  apply slotFilled_same
-  · rw [storageAt_root rootEq]
-    exact storage_kept d safeP
-  · intro T hT
-    obtain ⟨we, hwe⟩ := entry_present d he
-    have occ := EntriesTyped.get_owned_of_below (by simp) hwe
-    have safeW : ∀ (w : RowAccess d.toRowRun) (i : Nat), w.access.writes = true →
-        (∀ c, w.access.place.root ≠ .constant c) → w.access.place.covers (p.below [i]) ≠ true := by
-      intro w i wr nc cov
-      rcases cover_one cov with cp | eqw
-      · exact safeP w wr nc cp
-      · have er := congrArg Place.root eqw
-        obtain ⟨z, hz', zc, ty, typed⟩ := write_source d he w wr nc er
-        rw [eqw] at zc
-        rcases cover_one zc with zp | zeq
-        · exact notP z hz' zp
-        · subst zeq
-          exact word_untyped hT occ (fun c h => nc c (er.trans h)) typed
-    simp only [descriptor, words_kept d safeW]
-
 /-- The target of a reference variable valid on entry is typed and fits
 with no exempt place. -/
 theorem held_fit_typed (d : RowContext C P Ty) {g : Holder Ty} (gm : g ∈ d.input.holders)
@@ -1034,21 +398,8 @@ theorem held_fit_typed (d : RowContext C P Ty) {g : Holder Ty} (gm : g ∈ d.inp
   unfold holderTyped at typed
   split at fits
   · rename_i u decl
-    simp only [decl, bindingTyped, hr] at typed
-    cases held with
-    | owned => simp [Held.targets] at ht
-    | ref q =>
-      simp only [Held.targets, Option.getD_some, List.mem_singleton] at ht
-      subst ht
-      exact ⟨u, typed, by simpa [Held.sel?, selFitsExcept] using fits⟩
-    | range b es =>
-      simp only [Held.targets, Option.getD_some] at ht
-      cases hre : d.R.tc.rangeElem? u with
-      | none => simp [Held.sel?, selFitsExcept, hre] at fits
-      | some el =>
-        have elem := EntriesTyped.elem_of_rangeElem hre
-        simp only [Held.sel?, selFitsExcept, hre, elem, List.all_eq_true] at typed fits
-        exact ⟨el, typed t ht, fits t ht⟩
+    simp only [decl] at typed
+    exact target_fit hr typed fits ht
   · contradiction
 
 /-- An outermost entry slot under the target of a reference variable valid
@@ -1063,39 +414,12 @@ theorem counted (d : RowContext C P Ty) {p q : Place} {j : Nat}
     (nonconst : ∀ x, q.root ≠ .constant x) :
     slotFilled d.R.tc d.m.store (RowKept.startTy d) (p.below [Layout.slots, j]) = true := by
   obtain ⟨g, gm, gv, held, hr, t, ht, tq⟩ := src
-  cases hT : RowEdit.storageAt d.R.tc d.m.store (RowKept.startTy d) p with
-  | none => exact slotFilled_none hT
-  | some T =>
-    obtain ⟨we, hwe⟩ := entry_present d he
-    obtain ⟨vp, hvp⟩ := EntriesTyped.get_owned_of_below (by simp) hwe
-    obtain ⟨U, typedT, fitT⟩ := held_fit_typed d gm gv hr ht
-    have te : t.covers (p.below [Layout.slots, j]) = true := ov_covers_trans tq qe
-    have qroot : q.root = t.root := (ov_covers_iff.mp tq).1
-    have proot : p.root = t.root := (ov_covers_iff.mp te).1
-    have tnc : ∀ c, t.root ≠ .constant c := fun c h => nonconst c (qroot.trans h)
-    have pnc : ∀ c, p.root ≠ .constant c := fun c h => tnc c (proot.symm.trans h)
-    rcases cover_two te with tp | t1 | t2
-    · obtain ⟨vt, nt, hvt, fitvt⟩ := fits_no_holes fitT
-      obtain ⟨u0, hu0, walkT⟩ := typed_walk typedT tnc
-      obtain ⟨u1, hu1, walkP, el, hel⟩ := storage_walk hT ⟨vp, hvp⟩
-      rw [← proot] at hu0 walkT
-      have same : u0 = u1 := Option.some.inj (hu0.symm.trans hu1)
-      subst same
-      obtain ⟨_, l, hl⟩ := ov_covers_iff.mp tp
-      have step := RowKept.walk_suffix l t.path walkT
-      have tEq : (⟨p.root, []⟩ : Place).below t.path = t :=
-        (place_below (p := ⟨p.root, []⟩) (l := t.path) proot.symm (List.nil_append _).symm).symm
-      rw [hl, walkP, tEq, RowKept.walk_owned hvt] at step
-      have hat : vt.at? l = some vp := at_of_get hvt (by rw [← place_below proot hl.symm]; exact hvp)
-      obtain ⟨m, fitP⟩ := fit_project l fitvt step.symm hat
-      obtain ⟨_, _, _, _, _, _, rfl, _, _⟩ := at_two (at_of_get hvp hwe)
-      exact filled_of_fit hT hel hvp fitP hwe
-    · exfalso
-      rw [t1] at typedT
-      exact word_untyped hT ⟨vp, hvp⟩ pnc typedT
-    · exfalso
-      rw [t2] at tq
-      exact ne (covers_antisymm qe tq)
+  obtain ⟨U, typed, fit⟩ := held_fit_typed d gm gv hr ht
+  have troot : q.root = t.root := (ov_covers_iff.mp tq).1
+  obtain ⟨u, root, walk⟩ := typed_walk typed (fun c h => nonconst c (troot.trans h))
+  refine filled_under d he root walk fit (ov_covers_trans tq qe) ?_
+  rintro rfl
+  exact ne (covers_antisymm qe tq)
 
 /-- The root of a formed place is a slot path's (`slotRootTyped`). -/
 theorem formed_root (d : RowContext C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {name : String}
@@ -1135,27 +459,6 @@ theorem formed_root (d : RowContext C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) 
       exact ⟨q, checks.1, rfl⟩
     · contradiction
   | _ => simp [Ev.boundRefs] at bound
-
-theorem rootSel_targets {st : Store} {act : ActId} {y : String} {x : Sel}
-    (h : rootSel st act (.refParam y) = some x) :
-    ∀ q ∈ x.places, q ∈ heldTargets st (.binding act (entryName y)) := by
-  intro q hq
-  simp only [rootSel] at h
-  unfold heldTargets
-  cases hr : st.root? (.binding act (entryName y)) with
-  | none => simp [hr] at h
-  | some v =>
-    rw [hr] at h
-    cases v with
-    | owned _ => simp at h
-    | ref q' =>
-      simp only [Option.some.injEq] at h
-      subst h
-      simpa [Held.targets, Sel.places] using hq
-    | range b es =>
-      simp only [Option.some.injEq] at h
-      subst h
-      simpa [Held.targets, Sel.places] using hq
 
 /-- A name an earlier event of the node binds has a capture. -/
 theorem captures_isSome (d : RowContext C P Ty) {pre : List (Ev Ty)} {name : String}
@@ -1377,14 +680,14 @@ theorem target_traced (d : RowContext C P Ty) {h : Holder Ty} {w : RowSelection 
 end Run
 end OuterEntry
 
-open OuterEntry in
+open EntryOccupancy OuterEntry in
 /-- Part 6c2c (#1576): an outermost entry slot under a larger selection
 outside the activation that no pending destination covers counts as filled
 after the row. -/
 theorem rowOuterEntryOccupied : RowOuterEntryOccupied := by
   intro C P Ty instCode instEq d h w mem valid selected _
   dsimp only
-  intro q hq outside nonconst notUnder e he qe ne _ outer
+  intro q hq outside nonconst notUnder e he qe ne _ _
   rcases target_traced d mem valid selected q hq with h1 | ⟨c, hc⟩ | ⟨z, hz, zc⟩ | ⟨⟨o, ho⟩, hb⟩ | src
   · rw [outside] at h1
     cases h1
@@ -1397,7 +700,7 @@ theorem rowOuterEntryOccupied : RowOuterEntryOccupied := by
     cases hb'
   · rcases slot_cases (tc := d.R.tc) e with filled | ⟨p, j, rfl⟩
     · exact filled _ _
-    · rw [occupancy_kept d he outer]
+    · rw [occupancy_kept d d.finalBoundary he]
       exact counted d he src qe ne nonconst
 
 end Kernel

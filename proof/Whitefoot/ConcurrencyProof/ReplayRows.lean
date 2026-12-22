@@ -27,7 +27,8 @@ machinery over part L1's machine for part L12's replay.
 namespace Kernel
 namespace ReplayRows
 
-open ChildWrites (accesses_append accesses_single accesses_ofWrite)
+open ChildEvents (accesses_append)
+open ChildWrites (accesses_single accesses_ofWrite)
 
 variable {P : Type}
 

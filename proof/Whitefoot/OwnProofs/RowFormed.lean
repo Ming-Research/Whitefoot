@@ -13,10 +13,10 @@ shapes (`BoundaryShaped`), which event typing keeps from event to event
 (`srcTyped`), and every valid reference of the event's state has a selection
 (`BoundarySelected`, the holder clause of `RowBoundarySelected`).
 
-The statements here are open, one per item, each stated as a step from one
-event boundary so that the boundary induction can use them at every binding:
-`RowShapeStart` and `RowShapeStep` (#1637), `RowFormedStep` (#1638) and
-`EntryOccupancyKept` (#1636). `rowFormedPlacesPresent_of_boundaries` checks
+The statements here speak of one event boundary, so that the boundary
+induction can use them at every binding. `RowShapeStart` and `RowShapeStep`
+(#1637) and `RowFormedStep` (#1638) are open; `EntryOccupancyKept` (#1636) is
+proved in `EntryOccupancy.lean`. `rowFormedPlacesPresent_of_boundaries` checks
 that `RowFormedStep` and the boundary clauses give `RowFormedPlacesPresent`.
 -/
 
@@ -87,8 +87,8 @@ activation that is among its storage's filled slots in the store the row
 starts from still is [WIN-1, EFF-5]: the entry-window clause of
 `RowBoundarySelected`. A slot strictly under a reached entry target need not
 stay filled: a row that writes a window's parameter may take its last
-element. Item 1636 proves it, and from it and the entry's fits the narrowed
-`RowOccupied.EntryInnerFilled`. -/
+element. `entryOccupancyKept` proves it, and `entryInnerFilled`, from the same
+equality and the entry's fits, `RowOccupied.EntryInnerFilled`. -/
 def EntryOccupancyKept : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent), d.boundary pre s prior →
