@@ -120,8 +120,8 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
       (resolveAccesses c a p).filter (fun a => a.kind == .write) = [] :=
     fun a p => filter_none (noWrites_resolve c a p)
   have args : ∀ as : List (Arg Ty), (as.flatMap fun
-      | .own l => leafAccesses c st l
-      | .ref p => resolveAccesses c st p).filter (fun a => a.kind == .write) = [] :=
+      | Arg.own l => leafAccesses c st l
+      | Arg.ref p => resolveAccesses c st p).filter (fun a : SAccess Ty => a.kind == .write) = [] :=
     fun as => filter_none (noWrites_args c st as)
   have binds : ∀ (α : Type) (f : α → String) (xs : List α),
       ((xs.map fun x => (⟨.write, [bindingLoc (f x)], false, none⟩ : SAccess Ty)).filter

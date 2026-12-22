@@ -11136,6 +11136,8 @@ and fit, and the fifth no longer fits. `fitsAfter` reads the entry
 binding *after* the transfer, by then the first page only. This is an
 artificial graph and row admitted by the model. An exchange with itself
 keeps the value [OP-11] and the handoff follows cleanup [FN-10].
+Since #1637 `writesMatchSources` compares what an exchange writes, and the
+step of `transferMisfit` no longer realizes its node.
 
 The guards at `ffca69e28` (run 48966436424, proof and static) and
 `3298bd615` (run 48966688536, proof) reproduce the failures and check

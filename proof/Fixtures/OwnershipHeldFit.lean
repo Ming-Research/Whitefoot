@@ -1191,7 +1191,8 @@ def rangeRead (element : Bool) : Lowered :=
         nd [.formRange "r" (B "w") 0 1] [2],
         nd [.init "x" (.leaf (bare (via "r" (if element then [.index "Range<u64>" 0] else []))))] [3],
         nd [.scopeExit [["w", "r", "x"]]] [4],
-        nd [retStatus 0] []] }] }
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 0 1), (0, .leLen 1 (B "w")), (0, .ltLen 0 (via "r"))] }
 
 -- The event types a use of the whole range; its step does not realize it.
 #eval expectEq "a bare use of a range's element, and of the range: typed, first unrealized step"
