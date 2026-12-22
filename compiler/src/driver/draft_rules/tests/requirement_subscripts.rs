@@ -7,8 +7,8 @@
 //! derivation with the new one, is the second reference: it must accept and
 //! reject the same contracts, at the same bytes, citing OP-4.
 
-use super::{MAIN, cited_span, judge, rejected};
-use crate::RuleSet;
+use super::{MAIN, cited_span, judge, rejected, span};
+use crate::{CompilationFailure, RuleSet};
 use crate::semantic::draft_decisions::{Decision, decisions};
 
 const TYPES: &str = "const second: u64 = 2_u64;
@@ -32,9 +32,9 @@ fn probe(head: &str, row: &str, contract: &str, body: &str) -> String {
     format!("{TYPES}fn probe{head} -> result: u64 {row} contract {{\n{contract}}} {{\n{body}  return 0_u64;\n}}\n{MAIN}")
 }
 
-/// Whether the draft accepts `source`, the new checker having decided every
+/// The draft's verdict on `source`, the new checker having decided every
 /// instance of `probe`.
-fn accepts(source: &str) -> bool {
+fn decided(source: &str) -> Result<(), CompilationFailure> {
     let (verdict, made) = decisions(|| judge(source, RuleSet::Draft));
     let made = made
         .iter()
@@ -46,9 +46,9 @@ fn accepts(source: &str) -> bool {
     assert!(
         made.iter().all(|decision| **decision == Decision::Decided { accepted }),
         "{source}\n{made:?}\n{}",
-        verdict.map_or_else(|failure| failure.to_string(), |()| String::new())
+        verdict.as_ref().map_or_else(ToString::to_string, |()| String::new())
     );
-    accepted
+    verdict
 }
 
 /// The value of `field` in a printed rejection.
@@ -86,7 +86,7 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length_under_the_draft
         ),
     ] {
         let source = probe(head, "pure", contract, "");
-        assert!(accepts(&source), "{head}\n{contract}");
+        assert!(decided(&source).is_ok(), "{head}\n{contract}");
         assert!(judge(&source, RuleSet::Active).is_ok(), "{head}\n{contract}");
     }
     for (head, contract, subscript, clause) in [
@@ -151,15 +151,16 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length_under_the_draft
         ),
     ] {
         let source = probe(head, "pure", contract, "");
-        assert!(!accepts(&source), "{head}\n{contract}");
-        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        let Err(failure) = decided(&source) else {
+            panic!("accepted: {head}\n{contract}");
+        };
         let text = failure.to_string();
+        let cited = span(&failure);
         assert_eq!(failure.rule_id(), Some("REL-6"), "{text}");
-        assert_eq!(cited, subscript, "{text}");
+        assert_eq!(&source[cited.clone()], subscript, "{text}");
         assert_eq!(field(&text, "place"), "Requirement", "{text}");
         assert!(field(&text, "clause").ends_with(&format!(" \"{clause}\"")), "{text}");
-        let (rule, span) = cited_span(&source, RuleSet::Active);
-        assert_eq!((rule, span), (Some("OP-4"), cited_span(&source, RuleSet::Draft).1), "{text}");
+        assert_eq!(cited_span(&source, RuleSet::Active), (Some("OP-4"), cited), "{text}");
     }
 }
 
@@ -229,7 +230,7 @@ fn a_requirement_s_subscript_is_accepted_once_its_repairs_are_carried_out_under_
             contract = repaired(&contract, &text);
         }
         let source = probe(head, "pure", &contract, "");
-        assert!(accepts(&source), "{contract}");
+        assert!(decided(&source).is_ok(), "{contract}");
         assert!(judge(&source, RuleSet::Active).is_ok(), "{contract}");
     }
 }
@@ -252,10 +253,10 @@ fn a_requirement_over_an_element_reaches_only_that_element_in_the_body_under_the
         ("writes(rows)", "  set rows^[at] = slots_new::<u8, 8>();\n  let x = rows^[at][0_u64];\n", false),
     ] {
         let source = probe(ROWS, row, &bounded, body);
-        assert_eq!(accepts(&source), accepted, "{body}");
+        let verdict = decided(&source);
+        assert_eq!(verdict.is_ok(), accepted, "{body}");
         assert_eq!(judge(&source, RuleSet::Active).is_ok(), accepted, "{body}");
-        if !accepted {
-            let (failure, _) = rejected(&source, RuleSet::Draft);
+        if let Err(failure) = verdict {
             assert_eq!(failure.rule_id(), Some("OP-4"), "{body}{failure}");
         }
     }
@@ -289,8 +290,7 @@ fn a_kept_function_s_unbounded_subscript_names_the_relation_that_reads_it_under_
         assert_eq!(cited, "[at]", "{text}");
         assert_eq!(field(&text, "place"), place, "{text}");
         assert!(field(&text, "clause").ends_with(&format!(" \"{clause}\"")), "{text}");
-        let (rule, span) = cited_span(&source, RuleSet::Active);
-        assert_eq!((rule, span), (Some("OP-4"), cited_span(&source, RuleSet::Draft).1), "{text}");
+        assert_eq!(cited_span(&source, RuleSet::Active), (Some("OP-4"), span(&failure)), "{text}");
         let bounded = probe(head, "pure", &contract.replacen("  requires width", "  requires at < rows^.len;\n  requires width", 1), "");
         if contract.contains("requires width") {
             assert!(judge(&bounded, RuleSet::Draft).is_ok(), "{bounded}");

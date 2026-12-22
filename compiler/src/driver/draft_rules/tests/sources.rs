@@ -6,7 +6,7 @@
 //! even when the walk answers them, unless no exit selects a postcondition
 //! [REL-5], which `variants` judges.
 
-use super::{MAIN, assert_accepted, cited_span, judge, rejected};
+use super::{MAIN, assert_accepted, cited_span, judge, rejected, span};
 use crate::RuleSet;
 use crate::semantic::DraftKept as Kept;
 use crate::semantic::draft_decisions::{Decision, decisions};
@@ -691,8 +691,7 @@ fn the_new_checker_answers_a_requirement_s_subscript_under_the_draft_rules() {
         assert!(text.contains(&clause), "{text}");
         assert!(text.contains(&format!("\n  disposition: {disposition}\n")), "{text}");
         assert!(text.contains(&format!("\n  mechanical_fix: {repair}")) && !text.contains("if at"), "{text}");
-        let (_, span) = cited_span(&source, RuleSet::Draft);
-        assert_eq!(&source[span], "[at]", "{text}");
+        assert_eq!(&source[span(&failure)], "[at]", "{text}");
     }
 }
 
