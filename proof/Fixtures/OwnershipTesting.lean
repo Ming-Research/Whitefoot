@@ -122,6 +122,23 @@ anything, and its siblings are still judged. -/
 #guard fitsTyExcept cells "Outer" (strct [u 7, u 2]) [[0]]
 #guard !fitsTyExcept cells "Outer" (strct [u 7, strct [u 2]]) [[0]]
 
+/- Within a storage a value's fit exempts a slot, or a path under one, and
+nothing at the slots component itself, while a place's fit (`exemptUnder`)
+exempts every place under a hole. With a hole at the slots component, slot 1
+below, which holds no `u64`, fits as a place and is still judged in the
+storage's fit. No pending destination holds a slots component's aggregate
+(`RowOwners.dest_holds`), so restoring a fit (`RowHeldFit.restore`) never
+meets such a hole. -/
+def holeSlotsValue : Owned := storage 2 2 0 [some (u 1), some (strct [u 1])]
+def holeSlotsOwner : Place := Place.binding ([], 0) "s"
+def holeSlotsStore : Store := { roots := [(.binding ([], 0) "s", .owned holeSlotsValue)] }
+
+#guard !fitsTyExcept cells "Slots<u64>" holeSlotsValue [[Layout.slots]]
+#guard fitsTyExcept cells "Slots<u64>" holeSlotsValue [[Layout.slots, 1]]
+#guard holdsFitExcept cells holeSlotsStore "u64" (holeSlotsOwner.below [Layout.slots, 1])
+  [holeSlotsOwner.below [Layout.slots]]
+#guard !holdsFitExcept cells holeSlotsStore "Slots<u64>" holeSlotsOwner [holeSlotsOwner.below [Layout.slots]]
+
 #guard typeAtPath cells "Outer" (strct [strct [u 1], u 2]) [0] == some "Inner"
 #guard typeAtPath cells "Outer" (strct [strct [u 1], u 2]) [0, 0] == some "u64"
 #guard typeAtPath cells "Outer" (strct [strct [u 1], u 2]) [2] == none

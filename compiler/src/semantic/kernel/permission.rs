@@ -35,6 +35,9 @@ pub(crate) mod report;
 
 use std::collections::BTreeMap;
 
+use super::certificate::rejection::Rejection;
+use super::sources::Names;
+use super::sources::contracts::ContractTable;
 use super::state::Types;
 use super::state::accesses::AccessKind;
 use crate::NodePath;
@@ -60,6 +63,20 @@ pub(crate) struct Program<'p> {
 pub(crate) struct Body {
     pub(crate) function: CheckedFunction,
     pub(crate) form: IrFunction,
+    /// What the fact sources of the function read, where it has a counted
+    /// loop with a separation certificate: one with steps is judged in a
+    /// state the sources have been run over [PRF-1].
+    pub(crate) sourced: Option<Sourced>,
+}
+
+/// What the fact sources of one function read beside its analysis phase.
+#[derive(Clone, Debug)]
+pub(crate) struct Sourced {
+    /// The unit's contract table: the relations and certificates written in
+    /// the function, and those of the types it uses.
+    pub(crate) contracts: ContractTable,
+    /// The source text the sources' keys and payloads name things by.
+    pub(crate) names: Names,
 }
 
 /// What one function's declared boundary gives a call of it.
@@ -198,7 +215,16 @@ pub(crate) enum Apart {
     /// entry, a postcondition of a call or an invariant of the loop or one
     /// around it.
     NotPosed,
-    /// The certificate has proof steps, which this block does not check
-    /// [PRF-1], so no verdict is given.
-    NotYetJudgeable,
+    /// The certificate has steps and one of them, or the certificate as a
+    /// whole, fails before its target is judged [PRF-1, PRF-2]: the
+    /// certificate is rejected.
+    Rejected(Rejection),
+    /// The certificate has steps, and a fact source of the function could
+    /// not be formed, so the facts the judgment read are fewer than the
+    /// function's: what depends on them is neither refuted nor proved. The
+    /// text names the first fact not formed.
+    Unproved(String),
+    /// The certificate is not judged, for a form the new checker cannot
+    /// judge yet: a compiler capability gap, never a source verdict.
+    Gap(String),
 }
