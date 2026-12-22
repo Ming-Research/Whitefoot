@@ -89,6 +89,10 @@ L8's `UnwrittenKept` compares each iteration with the one before, keeps agreemen
 L8's piece 9 has three parts joined by statements: the call's writes (`CallWritesCovered`), its continuation's reads (`CallReadMapAgrees`), and their assembly with `ReadMapMeans`.
 - replaced: piece 9 as one item was on main; the architect changed it for the owner, because an estimated three to five thousand lines would be written in sequence on one account, the longest L8 item, holding up the composition.
 
+### decision l8-entry-takes-its-reads-as-a-premise
+Part L8's entry arrival takes as a premise that the reads of the entry's clauses are available in the entry frame, as local invariants and call returns do.
+- rejected: an agent proposed bounding a passed range's element count in the shared definition of a typed capture; the architect rejected it for the owner, because every L8 piece reads it, so merged and running proofs could change, and the entry's other reads would still need a proof.
+
 ### decision l8-exit-takes-typed-parameter-contents-as-a-premise
 Part L8's `ExitDerivedGivesReturn` takes as a premise that each parameter's content at entry is a value of the parameter's type.
 - rejected: an agent proposed that `CoversUnder`, the shared coverage of an arrival, guarantee it; the architect rejected it for the owner, because every block uses that definition and merged proofs would have to change with it.
@@ -340,6 +344,7 @@ Part L4's block D has forty-three parts using merged lemmas directly and paralle
 - rejected: an agent proposed three items for block D: its corrections, `RowEventsAgree` whole and the two step theorems; the owner rejected it, because the item proving the whole statement, about three thousand lines, would be the chapter's longest and set its time.
 - rejected: an agent proposed proving block D in one item; the owner rejected it, because it is the slowest way, and the corrections the other blocks wait for would reach main only with all of its proofs.
 - rejected: an agent proposed part 5c3's three corrections as one item and its proof as another; the architect rejected it for the owner, because parts 5c2, 5c4 and 5c5 had not begun, so the corrections reaching main early would spare no part any rework.
+- rejected: a reviewer agent proposed merging the correction of the boundary premise's exempt destination as an item of its own first; the architect rejected it for the owner, because one reader already used the corrected rule and the other had not begun, so it would spare little rework.
 
 ### decision l4-exit-proofs-have-eight-parts
 L4's eight exit parts cover definitions, history, pending work, the scope exit interfaces and parallel proofs of holding, state origins, other stacks and the full exit step.
