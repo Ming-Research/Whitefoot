@@ -1049,7 +1049,7 @@ class Tests(unittest.TestCase):
 
             with open(os.path.join(directory, ".github", "run-check.pl"), "w", encoding="utf-8") as handle:
                 handle.write("print \"@ARGV\\n\";\n")
-            script = os.path.join(directory, "fast-state.sh")
+            script = os.path.join(directory, "selector.sh")
             with open(script, "w", encoding="utf-8") as handle:
                 handle.write('case $1 in\n'
                              '    select) [ "$SELECTION" != broken ] || exit 1; printf "%b" "$SELECTION" ;;\n'
