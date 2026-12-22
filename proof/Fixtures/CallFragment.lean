@@ -207,6 +207,7 @@ def noResolution : OverlapAt Whitefoot.Ty where
       word := .int .u64 }
   pr _ := false
   resolve _ := none
+  opened := []
 
 /-- A program of the fragment as a program of part L6: its own functions.
 A call reaches chapter 9 only as a call node, and this reading gives none

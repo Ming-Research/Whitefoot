@@ -33,8 +33,10 @@ use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
 use super::super::kernel::certificate::recording::{TypeInvariantName, WrittenCertificate};
 use super::super::kernel::sources::contracts::{ClauseKind, Contract};
+use super::super::kernel::state::truth_tag;
+use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
-    Bound, CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
+    Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Limit, Literal, Name,
     Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
     WrittenComparison, form, form_atoms, form_with_text, written_comparison,
 };
@@ -853,7 +855,7 @@ impl Environment<'_, '_> {
     /// written relation names a const generic [REL-2].
     fn const_value(&self, value: CheckedConst, ty: IntegerType) -> Result<Sum<Root>, Unanswered> {
         Ok(match value {
-            CheckedConst::Value(value) => Sum::constant(Exact::from(integer_value(ty, value))),
+            CheckedConst::Value(value) => Sum::constant(Num::from(integer_value(ty, value))),
             CheckedConst::Parameter(declaration) => Sum::term(Root::ConstGeneric(
                 declaration,
                 self.types
@@ -870,9 +872,9 @@ impl Environment<'_, '_> {
                 match derived.operation {
                     ConstOperation::Add | ConstOperation::Subtract => {
                         let sign = if derived.operation == ConstOperation::Add {
-                            Exact::one()
+                            Num::ONE
                         } else {
-                            Exact::from(-1_i128)
+                            Num::from(-1_i128)
                         };
                         let mut sum = left;
                         sum.add_scaled(&right, &sign);
@@ -1073,7 +1075,7 @@ impl Env for Environment<'_, '_> {
                     .map_err(|_| Unanswered::Malformed)?;
                 match &constant.value {
                     CheckedValue::Integer { ty, bits } => Ok(Name::Integer {
-                        value: Sum::constant(Exact::from(integer_value(*ty, *bits))),
+                        value: Sum::constant(Num::from(integer_value(*ty, *bits))),
                         ty: *ty,
                     }),
                     value => Ok(Name::Value {
@@ -1105,7 +1107,7 @@ impl Env for Environment<'_, '_> {
         }
     }
 
-    fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Exact> {
+    fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Num> {
         let constant = self.types.constants.get(&declaration).copied()?;
         let mut held = &self.types.constant(constant).ok()?.value;
         for field in fields {
@@ -1115,7 +1117,7 @@ impl Env for Environment<'_, '_> {
             held = fields.get(*field as usize)?;
         }
         match held {
-            CheckedValue::Integer { ty, bits } => Some(Exact::from(integer_value(*ty, *bits))),
+            CheckedValue::Integer { ty, bits } => Some(Num::from(integer_value(*ty, *bits))),
             _ => None,
         }
     }
@@ -1264,59 +1266,24 @@ impl Env for Environment<'_, '_> {
 
     fn parts(&self, ty: CheckedType) -> Parts {
         match ty {
-            CheckedType::Integer(_) | CheckedType::GenericInt(_) => Parts::Integer,
-            // [REL-3] a value of a type parameter is taken as an integer.
-            CheckedType::Generic(_) => Parts::Integer,
             // [OP-16] the draft's table decides whether a type is an equality
             // type: `Box<T>` is none whatever `T` is, and neither is a type
             // whose declaration removes a capability. Where the table cannot
             // read a part, a type parameter's or a symbolic constant's, the
             // parts below decide at this instance.
             _ if self.types.draft_equality_type(ty) == Some(false) => Parts::Opaque,
-            CheckedType::Unit => Parts::Struct(Vec::new()),
-            // [PRE-1] Bool is True first, False second.
-            CheckedType::Bool => Parts::Enum(vec![(0, Vec::new()), (1, Vec::new())]),
-            CheckedType::Array { element, length } => {
-                match (self.types.element_type(element), length) {
-                    (Ok(element), CheckedConst::Value(length)) => Parts::Array(length, element),
-                    (Ok(element), _) if !matches!(self.parts(element), Parts::Opaque) => {
-                        Parts::Unlisted
-                    }
+            CheckedType::Array { element, length } if !matches!(length, CheckedConst::Value(_)) => {
+                match self.types.element_type(element) {
+                    Ok(element) if !matches!(self.parts(element), Parts::Opaque) => Parts::Unlisted,
                     _ => Parts::Opaque,
                 }
             }
-            CheckedType::Nominal(nominal) => match self.types.nominal(nominal).map(|n| &n.kind) {
-                Ok(CheckedNominalKind::Struct { fields }) => Parts::Struct(
-                    fields
-                        .iter()
-                        .enumerate()
-                        .map(|(ordinal, field)| (u32::try_from(ordinal).unwrap_or(u32::MAX), field.ty))
-                        .collect(),
-                ),
-                Ok(CheckedNominalKind::Enum { variants }) => Parts::Enum(
-                    variants
-                        .iter()
-                        .map(|variant| {
-                            (
-                                variant.tag,
-                                variant
-                                    .fields
-                                    .iter()
-                                    .enumerate()
-                                    .map(|(ordinal, field)| {
-                                        (u32::try_from(ordinal).unwrap_or(u32::MAX), field.ty)
-                                    })
-                                    .collect(),
-                            )
-                        })
-                        .collect(),
-                ),
-                Ok(CheckedNominalKind::Box { content, .. }) => {
-                    Parts::Struct(vec![(0, content.read())])
-                }
-                _ => Parts::Opaque,
-            },
-            _ => Parts::Opaque,
+            _ => super::super::kernel::state::Types {
+                nominals: &self.types.nominals,
+                elements: &self.types.elements,
+                derived_consts: &self.types.derived_consts,
+            }
+            .parts(ty),
         }
     }
 
@@ -1333,8 +1300,8 @@ impl Env for Environment<'_, '_> {
             .to_owned();
         match ty {
             CheckedType::Bool => match name.as_str() {
-                "True" => Ok(0),
-                "False" => Ok(1),
+                "True" => Ok(truth_tag(true)),
+                "False" => Ok(truth_tag(false)),
                 _ => Err(no_variant),
             },
             CheckedType::Nominal(nominal) => match &self
