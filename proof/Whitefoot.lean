@@ -115,7 +115,9 @@ import Whitefoot.StateProof.Extend.Reads
 import Whitefoot.StateProof.Extend.Writes
 import Whitefoot.StateProof.Extend.ValuesFor
 import Whitefoot.StateProof.Extend.Entry
-import Whitefoot.StateProof.ReadMap
+import Whitefoot.StateProof.ReadMap.Steps
+import Whitefoot.StateProof.ReadMap.Source
+import Whitefoot.StateProof.ReadMap.Norm
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.Join
 import Whitefoot.StateProof.Bounds.Lin
