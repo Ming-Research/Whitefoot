@@ -916,7 +916,7 @@ private def program (dcl dfn : Sig) (extra : List DeclView) : Program :=
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
     graphs := [([], { rows := [row [] []] })], main := .graph [],
     records := [(rootIface, { items := ([holder, member, bound "B" "h" 20, bound "C" "k" 30, helper "h" 40, helper "k" 50] ++
-        extra ++ [d]).map .decl }), (rootMain, { items := [.decl i] })] }
+        extra ++ [d]).map ItemView.decl }), (rootMain, { items := [.decl i] })] }
 
 private def taking (gs : List Generic) (q : Path) : Sig :=
   { u8Sig with params := [{ name := "x", ty := [.name (here "S") 1, .fnArg q 0] }], generics := gs }
