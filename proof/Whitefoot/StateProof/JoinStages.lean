@@ -615,6 +615,26 @@ theorem joinVersions_roots (j : String) (inputs : List (State σ)) :
           simp [he] at hne
         · exact hno q hq
 
+/-- A root of a state is still one once the joined versions are made. -/
+theorem joinVersions_keeps (j : String) (inputs : List (State σ)) (r : String) :
+    ∀ (l : List (String × String)) (st : State σ), st.rootVer r ≠ none →
+      (joinVersions j inputs l st).rootVer r ≠ none
+  | [], _, h => h
+  | p :: l, st, h => by
+    refine joinVersions_keeps j inputs r l (joinVersion j inputs st p) ?_
+    cases ht : st.tyOf p.2 with
+    | none =>
+      unfold joinVersion
+      rw [ht]
+      exact h
+    | some ty =>
+      rw [joinVersion_some ht]
+      by_cases he : r = p.1
+      · rw [he, setRoot_rootVer_self]
+        exact fun h' => by cases h'
+      · rw [setRoot_rootVer_ne _ _ he, addNode_rootVer]
+        exact h
+
 /-- The node of each joined version, at the type the root's version has. -/
 theorem joinVersions_nodes (j : String) (inputs : List (State σ)) :
     ∀ (l : List (String × String)) (st : State σ), (∀ q ∈ l, st.has q.2 = true) →
@@ -825,6 +845,7 @@ structure Formed (j : String) (fork : State σ) (inputs : List (State σ)) : Pro
   made : State.madeByTransfer (j ++ " ") = false
   known : ∀ s ∈ inputs, s.known = fork.known
   rootsOnce : ∀ s ∈ inputs, noRepeat (s.roots.map (·.1)) = true
+  forkNodes : ∀ s ∈ inputs, ∀ m ∈ fork.nodes, s.has m.name = true
   entry : ∀ s ∈ inputs, ∀ x,
     (∃ n, (n ∈ fork.nodes ∨ ∃ t ∈ inputs, n ∈ t.nodes) ∧ n.name = entryVerName x) →
       s.has (entryVerName x) = true
@@ -855,7 +876,14 @@ theorem joinFormed_parts {j : String} {fork : State σ} {inputs : List (State σ
   unfold joinFormed at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := h
-  refine ⟨?_, by simpa using h2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  have hfork : ∀ s ∈ inputs, ∀ m ∈ fork.nodes, s.has m.name = true := by
+    intro s hs m hm
+    obtain ⟨n, hn, he⟩ := listSame_right _ _ (List.all_eq_true.1 h5 s hs) m hm
+    unfold SNode.same at he
+    simp only [Bool.and_eq_true, beq_iff_eq] at he
+    rw [← he.1.1]
+    exact has_of_mem (List.mem_of_mem_drop hn)
+  refine ⟨?_, by simpa using h2, ?_, ?_, hfork, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro he
     simp [he] at h1
   · intro s hs
@@ -867,13 +895,6 @@ theorem joinFormed_parts {j : String} {fork : State σ} {inputs : List (State σ
     simp only [Bool.and_eq_true] at h
     exact h.1.2
   · -- An entry version of any input is the fork's, which every input has.
-    have hfork : ∀ s ∈ inputs, ∀ m ∈ fork.nodes, s.has m.name = true := by
-      intro s hs m hm
-      obtain ⟨n, hn, he⟩ := listSame_right _ _ (List.all_eq_true.1 h5 s hs) m hm
-      unfold SNode.same at he
-      simp only [Bool.and_eq_true, beq_iff_eq] at he
-      rw [← he.1.1]
-      exact has_of_mem (List.mem_of_mem_drop hn)
     intro s hs x hx
     obtain ⟨n, hn, hname⟩ := hx
     rw [← hname]
