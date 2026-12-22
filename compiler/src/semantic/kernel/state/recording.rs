@@ -777,10 +777,7 @@ fn check_read(
                 if state.value_of(point, &index)? != Some(state.class(offset)?) {
                     return Ok(());
                 }
-                ReadStep::Index(Linear {
-                    terms: vec![(index, 1)],
-                    constant: 0,
-                })
+                ReadStep::Index(Linear::term(index))
             }
             IrStep::Page(_) | IrStep::Range { .. } | IrStep::All => return Ok(()),
         });

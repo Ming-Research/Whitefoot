@@ -1,0 +1,182 @@
+# research-boundary: manual-only
+# The measurement `handoff-latency`: how long a context waits beside long
+# computations and atomic loops (item #159). Each side builds the witness
+# programs of its own commit with its own compiler; the pieces and what each
+# reports are in research/experiments/handoff-yield-check/README.md, whose
+# latency.py, the candidate's, runs every piece but `firn-counts`. The metrics
+# are reported, not judged, so the harness runs one slice.
+#
+# The CPUs are fixed: the latency pieces on 0-3, the fixed-cost pieces on 2 (one
+# context) or 2,3, and Firn's server on 0,1 beside redis-benchmark on 2,3. The
+# NUC's CPUs 0-3 are taken to be four physical cores; `prepare` prints the
+# machine's `lscpu -e`. The request may say nothing (`arguments`).
+set -euo pipefail
+export PATH="$HOME/.cargo/bin:$PATH"
+
+if [ -n "${MEASURE_ARGUMENTS:-}" ]; then
+  echo "handoff-latency: the request may say nothing, not '$MEASURE_ARGUMENTS'" >&2
+  exit 1
+fi
+
+pieces="ready-1 ready-2 poll-ring-1 poll-noring-1 poll-ring-2 turn-1 own-c1 own-c2 take-c1 take-c2 firn-counts"
+experiment=research/experiments/handoff-yield-check
+details=$MEASURE_SCRATCH/../details
+images=$MEASURE_SCRATCH/images
+
+# The program of a piece, by the name of its image.
+program_of() {
+  case "$1" in
+    ready-*) echo ready ;;
+    poll-*) echo poll ;;
+    turn-*) echo turn ;;
+    own-*) echo own ;;
+    take-*) echo take ;;
+    firn-counts) echo firn ;;
+  esac
+}
+
+needs() {
+  local piece
+  for piece in $MEASURE_PIECES; do
+    if [ "$(program_of "$piece")" = "$1" ]; then return 0; fi
+  done
+  return 1
+}
+
+need_source() {
+  [ -f "$1" ] || {
+    echo "handoff-latency: the $MEASURE_SIDE side has no $1" >&2
+    exit 1
+  }
+}
+
+case "$MEASURE_PHASE" in
+  pieces)
+    : > "$MEASURE_ROWS"
+    for piece in $pieces; do
+      echo "$piece" >> "$MEASURE_ROWS"
+    done
+    ;;
+
+  prepare)
+    # shellcheck disable=SC1091
+    . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
+    export MEASURE_REPO=$MEASURE_CANDIDATE
+    mkdir -p "$images" "$details"
+    lscpu -e | tee "$details/$MEASURE_SIDE-lscpu.txt"
+    tree=$(measure_tree "$(git rev-parse HEAD)")
+    measure_log_compiler "$MEASURE_SIDE" "$tree"
+    wfc=$tree/compiler/target/gate/whitefootc
+    for pair in ready:ready_beside_computations poll:lone_timer_writer turn:poll_contexts; do
+      name=${pair%%:*}
+      needs "$name" || continue
+      source=tests/programs/${pair#*:}.wf
+      need_source "$source"
+      "$wfc" -o "$images/$name" "$source"
+    done
+    for name in own take; do
+      needs "$name" || continue
+      graph=research/experiments/shared-take-overhead/modules.wfg
+      need_source "$graph"
+      "$wfc" --full-lto --graph "$graph" --entry "w_$name" -o "$images/$name"
+    done
+    if needs firn; then
+      for tool in redis-benchmark redis-cli; do
+        command -v "$tool" > /dev/null || {
+          echo "handoff-latency: the machine has no $tool" >&2
+          exit 1
+        }
+      done
+      src=$(python3 "$MEASURE_CANDIDATE/.github/measure-firn.py" source firn-test)
+      "$wfc" --full-lto --graph "$src/firn/modules.wfg" --entry firn -o "$images/firn"
+    fi
+    for image in "$images"/*; do
+      echo "measure-image side=$MEASURE_SIDE ${image##*/}=$(measure_image_digest "$image")"
+    done
+    # The reference does not depend on the side, so only the candidate records it.
+    if [ "$MEASURE_SIDE" = candidate ] && { needs own || needs take; }; then
+      ${CC:-cc} -std=c11 -O2 -o "$MEASURE_SCRATCH/c_reference" "$MEASURE_CANDIDATE/$experiment/c_reference.c"
+      for run in 1 2 3 4 5 6; do
+        for way in plain locked; do
+          echo "run=$run $(taskset -c 2 "$MEASURE_SCRATCH/c_reference" "$way" 3000)"
+        done
+      done | tee "$details/candidate-c_reference.txt"
+    fi
+    ;;
+
+  time)
+    mkdir -p "$details"
+    piece=$MEASURE_PIECE
+    record=$details/$MEASURE_SIDE-r$MEASURE_ROUND-$piece.tsv
+    if [ "$piece" != firn-counts ]; then
+      python3 -I "$MEASURE_CANDIDATE/$experiment/latency.py" "$piece" "$images/$(program_of "$piece")" \
+        "$MEASURE_ROWS" "$record"
+      exit 0
+    fi
+    # Firn serves until it has accepted its client limit, then exits once its
+    # clients have gone, printing the scheduler's counters.
+    port=$((20000 + $$ % 3000))
+    log=$MEASURE_SCRATCH/server.log
+    cd "$MEASURE_SCRATCH"
+    WF_SCHED_REPORT=2 WF_DRIVERS=2 taskset -c 0,1 "$images/firn" --port "$port" --firn-clients 1000 > "$log" 2>&1 &
+    server=$!
+    trap 'kill "$server" 2> /dev/null || true' EXIT
+    tries=0
+    until redis-cli -p "$port" PING 2> /dev/null | grep -q PONG; do
+      tries=$((tries + 1))
+      if [ "$tries" -gt 400 ]; then
+        echo "handoff-latency: the server never answered on $port; the end of its log:" >&2
+        tail -n 8 "$log" >&2
+        exit 1
+      fi
+      sleep 0.05
+    done
+    taskset -c 2,3 redis-benchmark -p "$port" -c 6 -n 3000000 -r 100000 -d 3 -P 16 -t set --csv > /dev/null
+    # Connect until the server has accepted its limit and refuses, or has gone.
+    python3 -I - "$port" "$server" <<'FILL'
+import socket
+import sys
+
+port, server = int(sys.argv[1]), sys.argv[2]
+for _ in range(1000):
+    try:
+        with open(f"/proc/{server}/stat", encoding="utf-8") as stat:
+            if stat.read().rsplit(")", 1)[1].split()[0] == "Z":
+                break
+        socket.create_connection(("127.0.0.1", port), timeout=2).close()
+    except (FileNotFoundError, ConnectionRefusedError):
+        break
+    except OSError:
+        continue
+FILL
+    tries=0
+    while state=$(sed 's/^.*) //' "/proc/$server/stat" 2> /dev/null | cut -d' ' -f1) && [ -n "$state" ] && [ "$state" != Z ]; do
+      tries=$((tries + 1))
+      if [ "$tries" -gt 600 ]; then
+        echo "handoff-latency: the server did not exit after its client limit; the end of its log:" >&2
+        tail -n 8 "$log" >&2
+        exit 1
+      fi
+      sleep 0.05
+    done
+    trap - EXIT
+    status=0
+    wait "$server" || status=$?
+    cp "$log" "$record"
+    if [ "$status" -ne 0 ] || ! grep -q '^compute:' "$log"; then
+      echo "handoff-latency: the server ended with $status without its scheduler report; the end of its log:" >&2
+      tail -n 8 "$log" >&2
+      exit 1
+    fi
+    sum() {
+      grep -o "\\b$1=[0-9]*" "$log" | awk -F= '{ s += $2 } END { print s + 0 }' || true
+    }
+    printf 'attempts,0\nover3,0\nmax_ms,0\nmedian_ms,0\nreassigned,0\nns,0\nyields,%s\nreassignments,%s\n' \
+      "$(sum yield_requests)" "$(sum reassignments)" > "$MEASURE_ROWS"
+    ;;
+
+  *)
+    echo "handoff-latency: no phase $MEASURE_PHASE" >&2
+    exit 1
+    ;;
+esac
