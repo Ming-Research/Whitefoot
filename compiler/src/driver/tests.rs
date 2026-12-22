@@ -137,11 +137,11 @@ fn shared_declaration_reads_preserve_each_modules_reached_items() {
         ),
         (
             "user/module.wfm",
-            b"alias limit = pkg::base::limit;\n\npublic fn tone() -> result: u8 pure doc \"Tells the picked shade apart.\";\n\npublic fn checked() -> result: Result<u8, u8> pure contract {\n  ensures when Ok(value: seven): seven <= limit;\n} doc \"Answers a value within the base limit.\";\n",
+            b"alias limit = pkg::base::limit;\n\npublic fn tone() -> result: u8 pure doc \"Tells the picked shade apart.\";\n\npublic fn bounded() -> result: Result<u8, u8> pure contract {\n  ensures when Ok(value: seven): seven <= limit;\n} doc \"Answers a value within the base limit.\";\n",
         ),
         (
-            "user/checked.wf",
-            b"alias limit = pkg::base::limit;\n\nfn checked() -> result: Result<u8, u8> pure contract {\n  ensures when Ok(value: seven): seven <= limit;\n} {\n  return Ok<u8, u8>(value: 7_u8);\n}\n",
+            "user/bounded.wf",
+            b"alias limit = pkg::base::limit;\n\nfn bounded() -> result: Result<u8, u8> pure contract {\n  ensures when Ok(value: seven): seven <= limit;\n} {\n  return Ok<u8, u8>(value: 7_u8);\n}\n",
         ),
         (
             "user/tone.wf",
