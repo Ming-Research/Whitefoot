@@ -202,7 +202,11 @@ does, then the other arguments are evaluated; the callee's return writes its
 result to the target [OP-12]. A self transfer moves each argument temporary
 into its parameter, and a reference also into the binding that keeps the
 target the next activation is passed (`entryName`). A further handle reads
-the handle it shares, and its control writes the binding [EXEC-2]. An atomic
+the handle it shares, and its control writes the binding [EXEC-2]. An end take
+reads the window's length, head and capacity, consumes the last slot and writes
+the length, and only then writes the result binding, as an assignment
+evaluates its right side before its target [OP-10, SET-1]; the binding can lie
+over the window. An atomic
 statement reads its handle once and writes its binding the reference to the
 object's state before it begins; its guard's reads, and its completion, are
 steps of the statement and not of the node's row [SHARE-2, SHARE-3]. The event
@@ -258,8 +262,8 @@ def evAccesses (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (SAccess
        ⟨.consume, (match t with
          | some t => ls.map (·.extend [.part t .last])
          | none => []), false, t.map fun t => b.extend [.part t .last]⟩,
-       ⟨.write, [bindingLoc x], false, none⟩,
-       ⟨.write, ls.map (·.extend [.measure Layout.len]), false, some (b.extend [.measure Layout.len])⟩]
+       ⟨.write, ls.map (·.extend [.measure Layout.len]), false, some (b.extend [.measure Layout.len])⟩,
+       ⟨.write, [bindingLoc x], false, none⟩]
   | .share _ s _ => s.leaves.flatMap (leafAccesses c st)
   | .scopeExit _ => []
   | .transfer _ n =>
@@ -2284,7 +2288,8 @@ def sameAccessPlace (accs : List Access) (i j : Nat) : Bool :=
   | some first, some later => first.place == later.place
   | _, _ => false
 
-/-- The two length accesses of a take use one window [OP-10]. An
+/-- The two length accesses of a take use one window, the first read
+and the write that follows the consumption [OP-10]. An
 exchange writes the places its two operands read [OP-11]. Each
 self-tail call ends with one temporary write per argument. Resolve its
 references just before these writes and check what they leave [FN-10],
@@ -2297,7 +2302,7 @@ def eventSelectionsMatch (c : Ctx Ty) (val : Valuation) (act : ActId)
     let ok := match e with
       | .pop base _ =>
         let first := n + (resolveAccesses c a base).length
-        sameAccessPlace accs first (first + 5)
+        sameAccessPlace accs first (first + 4)
       | .swap p q =>
         let first := n + (resolveAccesses c a p).length + (resolveAccesses c a q).length
         sameAccessPlace accs first (first + 2) && sameAccessPlace accs (first + 1) (first + 3)
