@@ -4678,6 +4678,7 @@ namespace ConstantAtEntry
 
 def info : CallInfo cx :=
   { callee := "k", values := [], result := "answer", resultTy := u64, site := "call k",
+    ctx := { consts := ["N"] },
     contract := { params := [], result := "out", requires := [],
                   ensures := [{ route := none, body := .rel (.cmp .le (n "out") (n "N")) }] } }
 def a : ArrivalAt cx := { arriveCx [] with store := { roots := [(.constant "N", .owned (u 8))] } }
@@ -4692,8 +4693,9 @@ end ConstantAtEntry
 
 /-! ### A type invariant of what a written range selects
 
-`InvariantsAtReturn` binds the invariant's binder to the range itself, while
-the map gives the binder the values of its elements, or, where the invariant
+`InvariantsAtReturn` binds the invariant's binder to the range itself, where
+the clause reads neither an element nor a length, so no return meets it. The
+map gives the binder the values of its elements, or, where the invariant
 reads only the length, the range's own name, whose type has no length. -/
 
 namespace RangeInvariantAtReturn
@@ -4742,7 +4744,8 @@ def problemsAfter (s : Stated) : List String :=
   (checkCovers (settingOf s) (before s) (a s) (v s) (fun _ => "")).problems.isEmpty
 #guard [element, extent].all fun s => (invariantPositions (settingOf s).toRelSetting (info s).ctx).any
   fun (x, _, k) => x == "q" && k == .postcondition
-#guard premise element && premise extent
+#guard !premise element
+#guard !premise extent
 -- The binder's value is a vector, and the premise's binder is the range.
 #guard
   let s := element
@@ -4786,7 +4789,7 @@ def a : ArrivalAt cx :=
   { arriveCx [("xs", .owned (arrV [3, 7])), ("ys", .owned (arrV [3, 7]))] with history := [rootOf "r"] }
 def v : SValuation := val a [] [("r", range), ("c2", range)]
 def frame : RelFrame cx.toRelSetting :=
-  returnFrame cx [entryOf "q" (T.ref (T.arr u64)) range] (entryOf "out" u64 (o 0)) a.store a.store a.history
+  returnFrame cx [{ entryOf "q" (T.ref (T.arr u64)) range with root := rootOf "r" }] (entryOf "out" u64 (o 0)) a.store a.store a.history
 
 #guard before.WellFormed && info.formedIn before && covers before a v
 #guard ((before.targetsOf before.nodes.length "r").filter (RefTarget.selected v (evalAll cx v before))).map (·.root)
@@ -4824,7 +4827,7 @@ def v (own : List (String × Held) := []) : SValuation :=
 def info : CallInfo cx :=
   look "r" (T.arr u64) [{ route := none, body := .rel (.cmp .le (len (deref "q")) (lit 5)) }]
 def frame : RelFrame cx.toRelSetting :=
-  returnFrame cx [entryOf "q" (T.ref (T.arr u64)) (.ref element)] (entryOf "out" u64 (o 0))
+  returnFrame cx [{ entryOf "q" (T.ref (T.arr u64)) (.ref element) with root := rootOf "p" }] (entryOf "out" u64 (o 0))
     a.store a.store a.history
 
 #guard before.WellFormed && info.formedIn before && covers before a v
