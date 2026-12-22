@@ -965,47 +965,6 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
 
 /-! ## Every event -/
 
-/-- The references a cut's store holds are as the row's entry and form
-require. -/
-theorem held_cut {cut : List (Ev Ty)} {u : Store} {prior' : List RowEvent} (at' : d.boundary cut u prior') :
-    heldWellFormed u d.f.act = true := by
-  have snap : d.snapshot (d.captures cut).accesses = some u :=
-    (d.toRowRun.position_of_boundary _ _ _ at').2.2.2.1
-  have refs := rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1
-  have le : (d.captures cut).accesses ≤ (RowEvent.accesses d.events).length := by
-    obtain ⟨tail, ht⟩ := at'.1
-    have h := RowShares.accesses_le d.toRowRun cut tail
-    rw [ht, captures_total] at h
-    exact h
-  rcases Nat.lt_or_eq_of_le le with lt | eq
-  · obtain ⟨y, hy⟩ := d.toRowRun.access_at _ lt
-    have same := before_eq hy snap
-    have held := (refs.1 y).2
-    rw [same] at held
-    exact held
-  · have last : d.snapshot (d.captures d.node.evs).accesses = some d.store :=
-      (d.toRowRun.position_of_boundary _ _ _ d.finalBoundary).2.2.2.1
-    rw [captures_total, ← eq, snap] at last
-    obtain rfl := Option.some.inj last
-    exact refs.2.2
-
-theorem before_any (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
-    (noBegin : d.node.beginsAtomic = false) (shaped : BoundaryShaped d pre s) : RowFormedStep.Before d pre s := by
-  obtain ⟨_, roots, _⟩ := PlaceFrame.reached d.reached.2.2.1
-  obtain ⟨live, entries, opened⟩ := shaped
-  rw [RowFormedStep.boundaryHoles_nil d split] at live entries opened
-  exact {
-    cut := ⟨prior, cut⟩
-    noBegin
-    types := RowShares.boundary_types d noBegin cut
-    params := params_cut cut
-    outside := (Bool.and_eq_true_iff.mp (held_cut cut)).1
-    roots := d.toRowRun.boundary_invariant (Q := RootsExist) roots
-      (fun x h => RowFormedStep.advance_roots x.advance h) cut
-    consts := d.toRowRun.boundary_invariant (Q := ConstantsKept.ConstsSame d.m.store) (ConstantsKept.ConstsSame.refl _)
-      (fun x h => h.trans (RowFormedStep.advance_consts x.advance)) cut
-    live, entries, opened }
-
 /-- An event that another follows does not end its step. -/
 theorem goes_on (split : d.node.evs = pre ++ e :: post) (next : post ≠ []) : e.endsStep = false := by
   obtain ⟨_, hform, _⟩ := d.reached.1
@@ -1139,6 +1098,6 @@ theorem rowShapeStep : RowShapeStep := by
   · subst next
     exact shaped_end split cut'
   · have noBegin := no_begin split next
-    exact Here.step ⟨split, cut, before_any split cut noBegin shaped, selected, occupied⟩ next cut'
+    exact Here.step ⟨split, cut, RowFormedStep.before_at split cut noBegin shaped, selected, occupied⟩ next cut'
 
 end Kernel.RowShape

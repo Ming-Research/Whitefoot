@@ -49,30 +49,6 @@ theorem held_skip {tc : TypeCells Ty} {before : Nat → Option Store} {accs : Li
     congr 1
     omega
 
-/-- Two runs of accesses take the entries in turn. -/
-theorem held_append {tc : TypeCells Ty} {before : Nat → Option Store} {accs : List Access} :
-    ∀ (xs : List (SAccess Ty)) (n : Nat) (ys : List (SAccess Ty)) (vs ws : List (Written Ty)),
-      vs.length = (xs.filter fun a => a.kind == .write).length →
-      writesHeld tc before accs n (xs ++ ys) (vs ++ ws) =
-        (writesHeld tc before accs n xs vs && writesHeld tc before accs (n + xs.length) ys ws)
-  | [], n, ys, vs, ws, h => by
-    obtain rfl := List.length_eq_zero_iff.mp h
-    simp [writesHeld]
-  | x :: xs, n, ys, vs, ws, h => by
-    have e : n + (x :: xs).length = n + 1 + xs.length := by simp only [List.length_cons]; omega
-    rw [List.cons_append, held_cons, held_cons, e]
-    cases hx : x.kind == .write with
-    | false =>
-      simp only [List.filter_cons, hx, Bool.false_eq_true, ↓reduceIte] at h ⊢
-      exact held_append xs (n + 1) ys vs ws h
-    | true =>
-      cases vs with
-      | nil => simp [List.filter_cons, hx] at h
-      | cons v vs =>
-        simp only [List.filter_cons, hx, ↓reduceIte, List.length_cons, Nat.succ.injEq] at h
-        simp only [↓reduceIte, List.cons_append]
-        rw [held_append xs (n + 1) ys vs ws h, Bool.and_assoc]
-
 variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in

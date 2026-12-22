@@ -238,33 +238,6 @@ theorem Here.binds (H : Here d pre e post s prior) :
 
 /-! ## The boundary after the event -/
 
-theorem captures_total (d : RowContext C P Ty) :
-    (d.captures d.node.evs).accesses = (RowEvent.accesses d.events).length :=
-  (d.capturePositions d.node.evs).2.1.trans d.access_count.symm
-
-/-- A cut's entry targets are those the row began with. -/
-theorem params_cut {cut : List (Ev Ty)} {u : Store} {prior' : List RowEvent} (at' : d.boundary cut u prior') :
-    ∀ n, rootSel u d.f.act (.refParam n) = rootSel d.m.store d.f.act (.refParam n) := by
-  have snap : d.snapshot (d.captures cut).accesses = some u :=
-    (d.toRowRun.position_of_boundary _ _ _ at').2.2.2.1
-  have refs := rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1
-  have le : (d.captures cut).accesses ≤ (RowEvent.accesses d.events).length := by
-    obtain ⟨tail, ht⟩ := at'.1
-    have h := RowShares.accesses_le d.toRowRun cut tail
-    rw [ht, captures_total] at h
-    exact h
-  rcases Nat.lt_or_eq_of_le le with lt | eq
-  · obtain ⟨y, hy⟩ := d.toRowRun.access_at _ lt
-    have same := before_eq hy snap
-    have params := (refs.1 y).1
-    rw [same] at params
-    exact params
-  · have last : d.snapshot (d.captures d.node.evs).accesses = some d.store :=
-      (d.toRowRun.position_of_boundary _ _ _ d.finalBoundary).2.2.2.1
-    rw [captures_total, ← eq, snap] at last
-    obtain rfl := Option.some.inj last
-    exact refs.2.1
-
 theorem Here.whole_own (H : Here d pre e post s prior) {n : String} {t : Ty} (hn : n ∈ (d.captures pre).input.live)
     (hd : d.b.decl? n = some (t, .own)) : Whole d s t (Place.binding d.f.act n) := by
   refine ⟨?_, .inl ?_⟩
@@ -349,7 +322,7 @@ theorem Here.shaped_of (H : Here d pre e post s prior) (next : post ≠ []) {u :
     cases post with
     | nil => exact absurd rfl next
     | cons e' post' => exact RowFormedStep.boundaryHoles_nil d (post := post') (e := e') (by simp [H.split])
-  have params := params_cut cut'
+  have params := (RowFormedStep.refs_at cut').1
   have consts : ConstantsKept.ConstsSame d.m.store u :=
     d.toRowRun.boundary_invariant (Q := ConstantsKept.ConstsSame d.m.store) (ConstantsKept.ConstsSame.refl _)
       (fun x h => h.trans (RowFormedStep.advance_consts x.advance)) cut'
@@ -464,16 +437,6 @@ theorem machine_none {n : String} (h : machineName n = true) {t : Ty} {m : BindM
   intro hd
   rw [RowTail.decl_not_machine d.toRowRun hd] at h
   cases h
-
-theorem own_decl {n : String} (h : d.b.isOwn n = true) : ∃ t, d.b.decl? n = some (t, .own) := by
-  unfold Body.isOwn at h
-  cases hd : d.b.decl? n with
-  | none => simp [hd] at h
-  | some tm =>
-    obtain ⟨t, m⟩ := tm
-    cases m with
-    | own => exact ⟨t, rfl⟩
-    | ref => simp [hd] at h
 
 /-! ## Events that write only whole bindings -/
 

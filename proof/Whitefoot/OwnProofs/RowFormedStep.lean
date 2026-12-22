@@ -249,20 +249,44 @@ theorem boundaryHoles_nil (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e :
   unfold boundaryHoles
   rw [if_pos (by simp [split])]
 
-/-- The boundary before an event at which the row accesses something, in a
-node that begins no statement. -/
-theorem before_at (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+/-- The accesses before the node's end are the row's. -/
+private theorem captures_total (d : RowContext C P Ty) :
+    (d.captures d.node.evs).accesses = (RowEvent.accesses d.events).length :=
+  (d.capturePositions d.node.evs).2.1.trans d.access_count.symm
+
+/-- At every event boundary the entry targets are those the row began with,
+and the references the store holds are well formed. -/
+theorem refs_at {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+    (cut : d.boundary pre s prior) :
+    (∀ n, rootSel s d.f.act (.refParam n) = rootSel d.m.store d.f.act (.refParam n)) ∧
+      heldWellFormed s d.f.act = true := by
+  have snap : d.snapshot (d.captures pre).accesses = some s :=
+    (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
+  have refs := rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1
+  have le : (d.captures pre).accesses ≤ (RowEvent.accesses d.events).length := by
+    obtain ⟨tail, ht⟩ := cut.1
+    have h := RowShares.accesses_le d.toRowRun pre tail
+    rw [ht, captures_total] at h
+    exact h
+  rcases Nat.lt_or_eq_of_le le with lt | eq
+  · obtain ⟨y, hy⟩ := d.toRowRun.access_at _ lt
+    have here : d.snapshot (RowEvent.accesses y.prior).length = some y.before := y.path.storeBefore
+    rw [hy, snap] at here
+    have same : s = y.before := Option.some.inj here
+    rw [same]
+    exact refs.1 y
+  · have last : d.snapshot (d.captures d.node.evs).accesses = some d.store :=
+      (d.toRowRun.position_of_boundary _ _ _ d.finalBoundary).2.2.2.1
+    rw [captures_total, ← eq, snap] at last
+    obtain rfl := Option.some.inj last
+    exact refs.2
+
+/-- The boundary before an event of a node that begins no statement. -/
+theorem before_at {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} (split : d.node.evs = pre ++ e :: post)
-    (cut : d.boundary pre s prior) (noBegin : d.node.beginsAtomic = false) (shaped : BoundaryShaped d pre s)
-    (index : (d.captures pre).accesses < (RowEvent.accesses d.events).length) : Before d pre s := by
-  obtain ⟨y, hy⟩ := d.toRowRun.access_at _ index
-  have at0 : d.snapshot (d.captures pre).accesses = some s :=
-    (d.toRowRun.position_of_boundary pre s prior cut).2.2.2.1
-  have at1 : d.snapshot (RowEvent.accesses y.prior).length = some y.before := y.path.storeBefore
-  rw [hy, at0] at at1
-  have eq : s = y.before := Option.some.inj at1
-  obtain ⟨params, held⟩ := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 y
-  rw [← eq] at params held
+    (cut : d.boundary pre s prior) (noBegin : d.node.beginsAtomic = false) (shaped : BoundaryShaped d pre s) :
+    Before d pre s := by
+  obtain ⟨params, held⟩ := refs_at cut
   obtain ⟨_, roots, _⟩ := PlaceFrame.reached d.reached.2.2.1
   obtain ⟨live, entries, opened⟩ := shaped
   rw [boundaryHoles_nil d split] at live entries opened
@@ -279,9 +303,9 @@ theorem before_at (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} 
 
 theorem before_of (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} {name : String} (split : d.node.evs = pre ++ e :: post)
-    (cut : d.boundary pre s prior) (bound : name ∈ e.boundRefs) (shaped : BoundaryShaped d pre s)
-    (index : (d.captures pre).accesses < (RowEvent.accesses d.events).length) : Before d pre s :=
-  before_at d split cut (begins_none d.toRowRun (by simp [split]) bound) shaped index
+    (cut : d.boundary pre s prior) (bound : name ∈ e.boundRefs) (shaped : BoundaryShaped d pre s) :
+    Before d pre s :=
+  before_at split cut (begins_none d.toRowRun (by simp [split]) bound) shaped
 
 section Before
 
@@ -727,7 +751,7 @@ theorem formed_present (d : RowContext C P Ty)
   have at0 : d.snapshot (d.captures pre').accesses = some s :=
     (d.toRowRun.position_of_boundary pre' s prior cut).2.2.2.1
   obtain rfl : s' = s := Option.some.inj (snap.symm.trans at0)
-  have F := before_of d split cut bound shaped (Nat.lt_of_le_of_lt lo (access_index d.toRowRun x))
+  have F := before_of d split cut bound shaped
   obtain ⟨p, sel', reads', place, capture', _, _, ⟨t, decl, ty⟩, _, fresh⟩ :=
     (((rowPrefixBindings C P Ty d).2 pre' s' prior cut).2 e' post split) name' bound
   obtain rfl : sel' = sel := congrArg (fun y : Store × Sel × List (Nat × Place) => y.2.1)

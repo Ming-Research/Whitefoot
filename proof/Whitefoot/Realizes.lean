@@ -2074,8 +2074,8 @@ subscript past its length to the slot of one below it.
 A location of the access may be a loop head's cover, which selects every
 place under its anchor, a storage's descriptor words included; this asks for
 the place the variable's reference selects. The fresh steps check the physical
-parents and current variants, and each ordinary edit checks its destination
-type. A whole binding has no written place, and its locations give its place. -/
+parents and current variants, and the address of each edit and of each read
+but a descriptor word's has the written place's type (`editTyped`). A whole binding has no written place, and its locations give its place. -/
 def accessHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId) (prior : List RowEvent)
     (a : Access) (s : SAccess Ty) : Bool :=
   match s.place with
