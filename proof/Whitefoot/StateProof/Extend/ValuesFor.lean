@@ -607,6 +607,11 @@ theorem valuesFor_inv (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : List
   rw [valuesFor_eq]
   exact foldl_inv (MapInv st) _ (fun r x _ hr => nameStep_inv hl entryVers hr x) _ (MapInv.start w rfl)
 
+end Extend
+end StateProof
+
+open StateProof StateProof.Extend
+
 theorem valuesForExtends : ValuesForExtends := by
   intro σ hl st xs ev us hw _
   have h := valuesFor_inv hl (wellFormed_iff.1 hw) xs ev us
@@ -628,6 +633,4 @@ theorem localInvariantExtends : LocalInvariantExtends := by
     exact ⟨(h.quiet.trans h2.1.quiet).adds.extends, h2.2.wellFormed⟩
   · exact ⟨extends_refl st, hw⟩
 
-end Extend
-end StateProof
 end Kernel

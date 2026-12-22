@@ -385,6 +385,11 @@ theorem wf_foldl {α : Type} {g : State σ → α → State σ} {l : List α} {s
     (hg : ∀ s, WF s → ∀ a ∈ l, WF (g s a)) : WF (l.foldl g st) :=
   foldl_inv WF l (fun s a ha h => hg s h a ha) st w
 
+end Extend
+end StateProof
+
+open StateProof StateProof.Extend
+
 theorem entryWellFormed : EntryWellFormed := by
   intro σ hl sig hf
   have w0 := entryRoots_wf hl hf
@@ -402,6 +407,4 @@ theorem entryWellFormed : EntryWellFormed := by
     · exact (addMapped_wf ws _ _ _ _ none (Or.inl rfl)).2
     · exact ws
 
-end Extend
-end StateProof
 end Kernel

@@ -230,14 +230,16 @@ def EntryKept (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (a : Arriv
 
 /-- The frame a call's return reads at an exit: its parameters are the
 function's, in order, each of the parameter's type and holding what the
-activation's entry store holds at the parameter's place, and its result
-binder is the contract's, holding the content of the returned value `r`, of
-the type `r` has in the state and a value of it. The parameter types here
-and the types of their entry versions agree by way of the signature. -/
+activation's entry store holds at the parameter's place, a value of that
+type, and its result binder is the contract's, holding the content of the
+returned value `r`, of the type `r` has in the state and a value of it. The
+parameter types here and the types of their entry versions agree by way of
+the signature. -/
 def ExitReturnFrame (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : String) (a : ArrivalAt σ)
     (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
   params.map (fun e => (e.name, e.ty)) = sig.params.map (fun p => (p.1, p.2.1)) ∧
   (∀ e ∈ params, ∃ p, a.place e.name = some p ∧ a.entry.get? p = some e.held) ∧
+  (∀ e ∈ params, typedHeld σ e.held e.ty = true) ∧
   result.name = sig.contract.result ∧ contentIn (evalAll σ v st) (st.canon r) = some result.held ∧
   st.tyOf (st.canon r) = some result.ty ∧ typedHeld σ result.held result.ty = true
 
