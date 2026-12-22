@@ -48,7 +48,7 @@ target. The misses have eight causes.
 | D. A key-set selection's length: the entries view `&m^[ks^]` is not given `len == ks^.len`, and the loop header renews it (inferred from the payload and `sources/measures.rs` `borrow`, which gives only range formations a length) | TYPE-12 `Entries<V>`, `len exact`; the appendix's map paragraph: a reference formed by subscripting a map with a `KeySet` place `ks` "names at each index the entry under `ks`'s key at that index, and its `len` is `ks`'s" | payload `i < the value a loop iteration starts with` | `share-pos-map-callee-key-and-set-one-object` (1) |
 | E. Operation rows at constant operands: no row publishes its value where every operand's interval is one value, so `2147483647_i32 +wrap 1_i32`, shifts and rotations have no exact result; a conversion's domain atom over constants and a conversion between type parameters are not judged | OP-17: "When every operand's interval is one value, the hull of an integer result is the row's value at those values"; "When every operand is constant, a domain atom has its predicate's value"; a conversion with type-parameter endpoints is judged at every admitted pair | code (`sources/operations.rs` `integer_facts` has no such case; `operations.rs` conversion cells give `None` for generic endpoints) | the five wrap, shift and rotate lines, `op1-pos-integer-width-sign-run`, `op6-pos-exact-domain-proofs`, `op6-pos-nearest-rounding`, `op6-pos-generic-conversions` (9) |
 | F. A shift's quotient: the unsigned right shift publishes its `/` facts on a value of its own, `quotient`, not on its result, and `*(r, P)` is not `*(quotient, P)` (inferred from `operations.rs` `right_shift_facts`) | OP-17: the shift's result is the value of `/` at the operand and the power, with that row's facts | payload `product <= total` | `msr4-pos-narrow-shift-quotient-product-bound`, `msr4-pos-shift-quotient-product-bound`, `op17-pos-power-of-two-shift` (3) |
-| G. Truth values: a Bool a comparison, a truth row or a value equality computed is not opened by its combination where a requirement names it, and the relation formation numbers `True` 0 (the draft's declaration order) while the IR, the state and the derivation number it 1 (`relation/form.rs` `true_tag`, `sources/branches.rs` line 50, `derive/problem.rs` `constant_of`) | DER-1 step 4, "a truth row's combination" is an open item; REL-1's value equality | `bool-requirement-true-literal` rejected (both literals reject today: the goal's tag atom is not the literal's) | the three `ent4-pos-origin-*`, `fn8-pos-disjunctive-guard-through-exact-alias`, `fn8-pos-opaque-guard-survives-holder-rebinding`, `op16-pos-requires-struct` (6) |
+| G (fixed, see below). Truth values: a Bool a comparison, a truth row or a value equality computed is not opened by its combination where a requirement names it, and the relation formation numbers `True` 0 (the draft's declaration order) while the IR, the state and the derivation number it 1 (`relation/form.rs` `true_tag`, `sources/branches.rs` line 50, `derive/problem.rs` `constant_of`) | DER-1 step 4, "a truth row's combination" is an open item; REL-1's value equality | `bool-requirement-true-literal` rejected (both literals reject today: the goal's tag atom is not the literal's) | the three `ent4-pos-origin-*`, `fn8-pos-disjunctive-guard-through-exact-alias`, `fn8-pos-opaque-guard-survives-holder-rebinding`, `op16-pos-requires-struct` (6) |
 | H. Variants across joins and routed results: a constructed variant's tag is no fact, a join whose remaining inputs each hold another variant still selects an exit (`sources/contracts.rs` `may_hold` reads only a construction), a checked integer conversion's `Ok` edge does not publish `z == a`, and a payload bound a routed postcondition gives does not reach an operation's interval (each inferred from code) | STATE-3, STATE-4, REL-5, OP-17's `cvt.checked` row | payloads of the record | `ent5-pos-enum-copy-value-delivery`, `ent5-pos-enum-move-value-delivery`, `fn9-neg-result-empty-forward`, `fn9-pos-result-conditional-joins`, `fn9-pos-result-value-transport`, `fn9-pos-routed-ok-struct-payload-match`, `fn9-pos-routed-ok-struct-payload-propagate`, `op6-pos-checked-integer-evidence` (8) |
 
 The two lines `op14-neg-free-empty-nonempty-window` and
@@ -65,7 +65,7 @@ rule cites it is the draft's choice.
 | Report | Under the draft's rules | Probes |
 | --- | --- | --- |
 | O367, a write through a descending cursor | Reproduced: a range cursor narrowed in a loop loses its length at a write of an element's field (OP-4 at the read back), while the same write through a cursor formed without a loop, and two reads through the loop's cursor with no write, are accepted. Cause A. The second point, two cursors in two subtrees, was not probed. It needs what the new checker lacks: a place for a cursor a loop rebinds through itself. Such a holder names no place (`state/table.rs` `holder_targets` on a cycle), so a write through it is unresolved and the loop's writes are unknown (`find_loop_writes`); the active checker's loop summaries (a containing prefix with an unknown tail) have no counterpart in the new state. It belongs with O371, references whose targets the state does not know as one place | `cursor-field-write-keeps-length` rejected; `cursor-straight-field-write`, `cursor-read-twice-no-write` accepted |
-| O370, a rebound reference and its target | Not reproduced: the guard through the rebound holder proves the call through the target, and the reverse; the ready lines `fn8-neg-guard-through-rebound-local-holder` and `fn8-neg-old-holder-guard-through-original-target` reach their accept targets; `fn8-neg-guard-before-holder-rebinding`, `fn8-neg-guard-on-one-target-of-joined-holder` and `inv1-pos-header-invariant-through-rebound-reference` (the `walk` the report names) keep theirs. The disjunctive form, ready line `fn8-neg-disjunctive-guard-through-rebound-alias`, is rejected: cause G | `rebind-guard-target-call-holder` accepted |
+| O370, a rebound reference and its target | Not reproduced: the guard through the rebound holder proves the call through the target, and the reverse; the ready lines `fn8-neg-guard-through-rebound-local-holder` and `fn8-neg-old-holder-guard-through-original-target` reach their accept targets; `fn8-neg-guard-before-holder-rebinding`, `fn8-neg-guard-on-one-target-of-joined-holder` and `inv1-pos-header-invariant-through-rebound-reference` (the `walk` the report names) keep theirs. The disjunctive form, ready line `fn8-neg-disjunctive-guard-through-rebound-alias`, was rejected by cause G and reaches its target since that is fixed | `rebind-guard-target-call-holder` accepted |
 | O371, a reference that names one of two windows | Reproduced: the new checker resolves a call's reference argument only when it names one place (`state/table.rs` `window` returns none for two), so the record is unanswered and the active rejection (`FN-8`) stands; one full window is still refused | `joined-slots-place-back` rejected at FN-8; `joined-slots-one-full` rejected |
 | O381, a ring moved into a box | The draft gives no fact through `box_new`, which has no postcondition [STATE-3: a call's result is a value of its own], so the rejection is the draft's; `box_ring_new` publishes the boxed ring's empty length | `boxed-ring-length-zero` rejected; `box-ring-new-length-zero`, `unboxed-ring-length-zero` accepted |
 | O385, call arguments resolved by a function-wide inventory | The new checker reads each argument's paths at the call (`state/accesses.rs` `argument_rows` and `state/table.rs` `window` follow `path_targets`, the holder's content at that point), and its parallel permission reads the same state's accesses; only the IR's list of roots a call may write falls back to every published origin where the flow shows none (`analysis_form/roots.rs` `current_roots`). What remains is O371's: a reference with several targets is renewed with no condition at a write and gives no value at a read | code |
@@ -101,10 +101,20 @@ and the constant 1 has the one value 1.
 
 ## Truth values and exact coefficients (item 1653)
 
-The probes `truth-*` ask what the six lines of a truth value's origin and of a
-value equality over a struct ask, one reason at a time, and `truth-wide*` ask
-for a merged coefficient beyond `i128`. The targets are our reading of the
-draft's rules; the names ending in `-neg` or `-false` are controls.
+The six lines of cause G and `fn8-neg-disjunctive-guard-through-rebound-alias`
+are back in the ledger, and `Limit::BeyondI128` is gone. A computed truth value
+is defined by what it states (`compiler/src/semantic/kernel/truth.rs`), `True`
+is variant 0 in the formation, the state and the derivation alike, a value
+equality over a struct, an enum or an array is its parts, and a relation's
+numbers are exact (`compiler/src/semantic/kernel/number.rs`).
+
+The probes asked what the six lines ask, one reason at a time, and for a merged
+coefficient beyond `i128`. The targets were our reading of the draft's rules;
+the names ending in `-neg` or `-false` were controls. The equality and the
+coefficient probes are now cases, `op16-pos-` and
+`op16-neg-requires-a-nested-struct-equality`, and `rel2-pos-` and
+`rel2-neg-a-merged-coefficient-beyond-i128-is-exact`; the others are the tests
+of `compiler/src/semantic/tests/kernel_derive/truths.rs`.
 
 Measured on 2026-12-22 as `ledger/<id>` on scratch commits that are on no
 branch, each the branch at 323e37cb2 or 377ccdce7 with the probes as ledger
@@ -116,11 +126,11 @@ entries.
 | `e228ee328` | an edge's variant fact names the tag value a relation reads, the numbers left as they are | 51049088087 | `False()` and `guard-false` are accepted, `True()` and `guard-true` rejected: the two numberings are opposite |
 | `51fd2aaef` | the same with `True` numbered 0 on both sides, and a tag of a comparison, domain query or truth row defined by its relation | 51049095862 | every truth value probe, five of the six lines and the three `ent4-neg-origin-*` controls reach their targets; `eq-nested` and `op16-pos-requires-struct` do not |
 
-So the cause of the five lines is that the problem of an obligation names one
-tag by two atoms with no relation between them, and that no definition relates
-a tag to the comparison it holds; the opposite numbering is harmless only while
-the atoms stay apart. The `wide` pair passes on `e228ee328`, where the formation
-stops at `Limit::BeyondI128` and the function keeps the active verdict; the
-stop itself is the failure of
+So the cause of the five lines was that the problem of an obligation named one
+tag by two atoms with no relation between them, and that no definition related
+a tag to the comparison it holds; the opposite numbering was harmless only while
+the atoms stayed apart. The `wide` pair passed on `e228ee328`, where the formation
+stopped at `Limit::BeyondI128` and the function kept the active verdict; the
+stop itself was the failure of
 `driver::tests::relation_formation::a_merged_coefficient_beyond_i128_is_formed`
 (run 51049084917).

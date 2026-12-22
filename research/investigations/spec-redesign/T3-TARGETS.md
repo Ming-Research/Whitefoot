@@ -103,17 +103,17 @@ lines of section 4.2, which moved into `t3.jsonl`: `ent2-pos-indexed-writable-go
 `ent5-pos-element-reference-selector-alias` and `ent5-pos-element-set-rhs-selector-write`. For every other line that
 named C2, C3 and C4, the last column now gives the verdict the draft's rules give on that commit and what the line
 waits for. Twelve entries of `t3.jsonl` that the new checker did not reach moved out of the ledger, with every
-other family's, to `NEW-CHECKER-PENDING.md`; ten are there still, and `type11-neg-received-value-keeps-debt` and
+other family's, to `NEW-CHECKER-PENDING.md`; seven are there still, and `type11-neg-received-value-keeps-debt` and
 `type11-pos-call-result-sealed-at-receiver` reached their targets in #796's fourth judgment of them (fast run
-48118630365) and are back in `t3.jsonl`.
+48118630365) and are back in `t3.jsonl`. The line of section 4.1 `fn8-neg-disjunctive-guard-through-rebound-alias`
+moved into `t3.jsonl` once a computed truth value was what it states.
 
-### 4.1 Cases of the manifest (59)
+### 4.1 Cases of the manifest (58)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
 | `fn10-neg-reference-requires` | `renumbered` | reject FN-10 | C5 and C12 (the checker that reports the new rule id) |
 | `fn10-neg-release-requires` | `renumbered` | reject FN-10 | C5 and C12 (the checker that reports the new rule id) |
-| `fn8-neg-disjunctive-guard-through-rebound-alias` | `derivation-stronger` | accept | C2 state and C3 derivation |
 | `fn8-neg-formal-requirement-place-unbounded-subscript` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn8-neg-guard-through-rebound-local-holder` | `derivation-stronger` | accept | C2 state and C3 derivation |
 | `fn8-neg-old-holder-guard-through-original-target` | `derivation-stronger` | accept | C2 state and C3 derivation |

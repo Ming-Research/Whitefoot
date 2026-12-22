@@ -3,10 +3,10 @@
 Item 796 put the new checker's answers behind the draft's rules: under
 `RuleSet::Draft` a function whose records the new checker answers takes its
 verdict from them (`compiler/src/semantic/check/draft_acceptance.rs`). The
-ledger entries below, 84 at first and 22 now, then missed their target in the ledger test
+ledger entries below, 84 at first and 21 now, then missed their target in the ledger test
 (`conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules`),
 each because the new checker does not derive a fact the active checker gives;
-none because it accepts what its target rejects. The owner chose to merge #796
+none then because it accepts what its target rejects. The owner chose to merge #796
 with these lines moved here, each with what the new checker gives and the fact
 it does not derive, and to bring them back in a work of their own
 (`i1_questions` of #796, question `ledger-misses-from-the-new-checker`,
@@ -77,7 +77,12 @@ into their ledger files, each reaching its target as `ledger/<id>` (fast runs
 50802788599 and 50803552253). The two `free_empty` lines of "A window's length
 after a library call" stay: the new checker rejects them at the right site
 and cites REL-6, while their target cites OP-14, a choice of the draft's that
-the item on operation rows takes up.
+the item on operation rows takes up. The 22 lines left were judged again on
+commit 5f7a5f701, which is c435da87a with those lines back, after a computed
+truth value got what it states as its definition and a variant's number became
+one value of its own (fast run 51058448493): `fn9-pos-result-conditional-joins`
+reached its target and is back in `t3.jsonl`; the others missed with the rule
+their row gives, but `fn9-neg-result-empty-forward`, which is now accepted.
 
 ## What the new checker does not derive
 
@@ -90,7 +95,7 @@ Releasing a window with `free_empty` whose length is not proved zero: the new ch
 | `op14-neg-free-empty-nonempty-window` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a call or a write left in storage == 0_u64` |
 | `prov6-neg-an-empty-run-release-needs-a-proof` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a parameter held at entry == 0_u64` |
 
-### A variant or payload fact across a join or a routed result (8)
+### A variant or payload fact across a join or a routed result (7)
 
 A variant or payload fact of a value joined from branches or taken from a callee's routed result: the join gives the value the branch takes with no variant fact, or the payload's bound from the callee's routed `ensures` is not carried, so a routed postcondition, a payload's requirement, an operation on a payload field, or REL-5's selection of no exit is not derived.
 
@@ -98,8 +103,7 @@ A variant or payload fact of a value joined from branches or taken from a callee
 | --- | --- | --- | --- |
 | `ent5-pos-enum-copy-value-delivery` | `t3.jsonl` | Run(6) | reject [REL-6] UndischargedRelation: `the value the branch taken gives <= 7_u64` |
 | `ent5-pos-enum-move-value-delivery` | `t3.jsonl` | Run(7) | reject [OP-17] UnprovedObligation: `cvt.defined::<u64, u8>(value)` |
-| `fn9-neg-result-empty-forward` | `t3.jsonl` | Reject("REL-5") | reject [REL-6] UndischargedRelation: `the value the branch taken gives == 0_i32` |
-| `fn9-pos-result-conditional-joins` | `t3.jsonl` | Accept | reject [REL-6] UndischargedRelation: `payload <= 9_i32` |
+| `fn9-neg-result-empty-forward` | `t3.jsonl` | Reject("REL-5") | accept: every input of the join is an `Err`, so the postcondition's `Ok` route is contradictory and its goal is derived; REL-5's question, whether the route selects an exit, reads only a construction or a selection of the returned value itself (`may_hold` in `compiler/src/semantic/kernel/sources/contracts.rs`) |
 | `fn9-pos-result-value-transport` | `t3.jsonl` | Run(27) | reject [OP-17] UnprovedObligation: `shifted *defined 10_i32` |
 | `fn9-pos-routed-ok-struct-payload-match` | `t3.jsonl` | Run(24) | reject [OP-17] UnprovedObligation: `width *defined 4_u32` |
 | `fn9-pos-routed-ok-struct-payload-propagate` | `t3.jsonl` | Run(24) | reject [OP-17] UnprovedObligation: `columns *defined 4_u32` |
