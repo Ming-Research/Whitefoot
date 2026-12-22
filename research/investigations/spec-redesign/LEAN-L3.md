@@ -329,12 +329,12 @@ supply, so its row names piece 11 as a whole.
 | 8 #1056 | `Constants.lean` | `constEvalTyped` proves `ConstEvalTyped`. `interfaceConstantsTyped_of` gives `InterfaceConstantsTyped` for the initial environment and local declaration types. | None for evaluation. For the interface, 2 (`ExpandedArguments`), 10 (`LookupUnique`, `LookupByRoleOnly`) and 11 (`ModuleVerdictSources`) supply declaration typing through `Scope.constantApplied`. |
 | 9a #1057 | `ConstArgs.lean` | `ConstArgInRange`, `ConstArgSymbolicIdentity`, `ConstReadback` and the instance reader repair | None |
 | 9b #1261 | `ConstSources.lean` | `constArgumentSources` proves `ConstArgumentSources` for written arguments, expanded sources and receivers | No open premise. Uses 13e's merged lemma `PartTypes.type_site` for successful type readings at different sites. |
-| 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup | 2 |
+| 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup, by `inventorySources_of` | 2, and `ModuleReportSources` (15) for `InventorySources` |
 | 11 #1059 | `Typing.lean` | Part 1: the repairs of [Typing's statements](#typings-statements-1059), `AssignStoresOnce`, `TypingFillsView`, `L3.valueType_iff`, and `typedViewSources_of_parts`, which gives `TypedViewSources` from the statements of parts 3 to 7 | None |
 | 11 #1267 | `TypingState.lean` | Part 2 proves `NoReferenceStored` (`noReferenceStored`) and `BinderTypeFunctional` (`binderTypeFunctional`) | None |
 | 11 #1268 | `EntryViews.lean`, `EntryCongruence.lean` | Part 3: `typedViewsEntryFree` proves `TypedViewsEntryFree`, typing's view, inventory and bound unit under a changed entry list | None |
 | 11 #1269 | `ModuleVerdicts.lean` | Part 4a, `L3.SourceFormat`, `L3.RawModulesPass`, prelude and qualified lookup corrections, `L3.selectedEntryHeader` and `moduleVerdictSources_of_parts` | `InventorySources` (10) and the statements of 4b–4d |
-| 11 #1327 | `ModuleReports.lean`, `ReportModules.lean`, `ReportStages.lean` | Part 4b, `moduleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
+| 11 #1327 | `ModuleReports.lean`, `ReportModules.lean`, `ReportStages.lean` | Part 4b, the reports a passing verdict clears and the source records recovered from the typed ones. 15 composes them into `ModuleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
 | 11 #1328 | `InitializerValues.lean`, `ModuleResolution.lean` | Part 4c, `moduleResolutionSources_of_inventory` gives `ModuleResolutionSources` | `InventoryConditionsGiveOnce` of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
 | 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources` |
@@ -348,12 +348,12 @@ supply, so its row names piece 11 as a whole.
 | 14.2 #1263 | `ClosureWalk.lean` | `closureWalkExact` proves `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
 | 14.3 #1264 | `PartsWalk.lean` | `heapWalkDecides_of` and `rootWalksDecide_of` prove `HeapWalkDecides` and `RootWalksDecide` respectively | Both take 3 (`HeapProjection`), 11.4 (`ModuleVerdictSources`) and 13f (`PartTypesFinite`). The first also takes 11.7 (`SuccessfulRootsHold`), the second 11.5 (`ScopeTypeSources`). |
 | 14.4, first part #1265 | `InstanceChecks.lean` | [Instance checks](#checking-the-instances-of-one-entry-1265) in nine parts. The first corrects const checks, states the eight remaining obligations and proves their implication to `EntryChecksExact`. | 14.4 parts 2 to 9, with the view from piece 11 |
-| 14.4, part 2 #1384 | `ConstPositions.lean`, `ConstPaths.lean`, `ForwardedTokens.lean`, `ConstSources.lean` | `constApplicationPositions` proves `ConstApplicationPositions` for any complete expansion. | No open premise. Uses 9b (`constArgumentSources`) and 11.4b (`moduleReportSources`). |
+| 14.4, part 2 #1384 | `ConstPositions.lean`, `ConstPaths.lean`, `ForwardedTokens.lean`, `ConstSources.lean` | `constApplicationPositions` proves `ConstApplicationPositions` for any complete expansion. | No open premise. Uses 9b (`constArgumentSources`) and 15 (`moduleReportSources`). |
 | 14.4, part 4 #1344 | `FullArguments.lean` | `fullArgumentsRead` proves the ordered reader exact on all written lists. | 13b (`expands_functional`) |
 | 14.4, part 5 #1345 | `EntryRequests.lean`, `EntryRequestTransport.lean` | `entryRequestsEnumerated` proves exact membership of the three lists and preservation of requests across entry clearing and restoration. | Any reader satisfying `ReadsArguments` |
 | 14.4, part 6 #1346 | `EntryRows.lean` | `entryRowsRecovered_of_viewSources` supplies `EntryRowsRecovered` for any enumerators satisfying part 5's contract | `ViewSources` (11) |
 | 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
-| 15 #1063 | `Interfaces.lean` | [Module inputs](#module-inputs-1063), `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
+| 15 #1063 | `Interfaces.lean`, `ModuleInputCompose.lean` | [Module inputs](#module-inputs-1063) and [restricted module checks](#restricted-module-checks-1555): `chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent`, `moduleReportSources` and `inventorySources` | No open premise. Uses the parts listed under restricted module checks and 11.4b |
 | 16.1 #1064 | `Cycles.lean` | [Layout cycles](#layout-cycles-1064), executable correction, termination, shared statements and composition | #1562 and #1563 for `LayoutCycleDecides`, all three for `LayoutCyclesBelow`, #1563 and #1564 for agreement used by #1558 |
 | 16.2 #1562 | `CycleFields.lean`, `CycleRoutes.lean` | `layoutFieldsRetained_of` proves `LayoutFieldsRetained` for regular inventories; `route_dependencyBack` proves that a recorded route is a dependency path | `ExpandedArguments`, `WrittenEdges` (#1060) and `Modules.AcceptedGraphAcyclic`; merged lemmas of 13a, 13c, 13e and #1321 |
 | 16.3 #1563 | `CycleSearch.lean` | `layoutSearchExact` proves [`LayoutSearchExact`](#layout-search-1563) for both queries on every inventory: replay, the exact path in `layoutCycles`, completeness, excluded fields, and agreement of field decisions and traversals (`layoutSearchAgreement`) | No open premise. Uses the indexed steps and search of 16.1, `route_dependencyBack` of 16.2 and the cycle lemmas in `RootCycles.lean` (#1322) |
@@ -2802,9 +2802,11 @@ congruence lemma for each typing operation.
 **The four items.** `TypeProof/ModuleVerdicts.lean` joins the
 `InventorySources`, `ModuleReportSources`, `ModuleResolutionSources`
 and `ModuleFieldSources` statements in `moduleVerdictSources_of_parts`.
-Part 4b proves `ModuleReportSources` by transferring the verdicts of
+Part 4b proved `ModuleReportSources` by transferring the verdicts of
 any checked program to its erased records, then recovering the original
-program from the typed records by `SourceFormat.unfilled`. Parts 4c and
+program from the typed records by `SourceFormat.unfilled`. Since #1063
+the proof goes through each module's restricted input
+([Restricted module checks](#restricted-module-checks-1555)). Parts 4c and
 4d and the unconditional `ModuleVerdictSources` stay open. The syntax
 projection must separately establish `L3.SourceFormat`.
 
@@ -2909,10 +2911,12 @@ all reports at the use before the selector runs.
 Piece 15 has ten parts. This part shares the computation and states
 the obligations in `TypeProof/Interfaces.lean`. Six parts supply the
 proofs below, two more prove the module tables' source facts and
-typing's declaration reports and CONST-2, and the last (#1063) switches
-the judgments and discharges the premises. The existing `ModuleReportSources` proof and the open
-`Chapter6ReadsOnlyInterfaces` statement still concern the original
-judgments.
+typing's declaration reports and CONST-2, and the last (#1063) switched
+the judgments and discharged the premises. `chapter6Judgments` in
+`ModuleInputs.lean` is these checks at the three stages, so
+`ModuleReportSources` and `Chapter6ReadsOnlyInterfaces` concern them.
+`TypeProof/ModuleInputCompose.lean` proves both. `moduleStaged` stays as
+the whole program's reports, which `OriginalReports` states.
 
 `ModuleInputs.lean` takes the first lookup for each file in
 `recordsOf` order, erases the result fields of those hits and keeps
@@ -2934,14 +2938,14 @@ Three conclusions have different domains.
 - For arbitrary records, `ModuleInput.readsOnly_of` needs just
   `ModuleInputDetermined`, which #1556 proves, so `moduleInputReadsOnly`
   holds with no success condition on a graph, supplier or program.
-- For two formed graphs, `moduleInputEntries` gives exact equality of
-  the three typed judgments. Erasing after a first lookup agrees with
+- For two formed graphs, `entryJudgmentsIndependent` gives exact equality
+  of the three typed judgments. Erasing after a first lookup agrees with
   looking up the erased record. Clearing entries twice removes the
   change even before imposing formation.
-- For source records, `Passed.checked` extracts the selected modules,
-  chapter 5 checks and empty candidate components from a content-based
-  selection, successful binding and successful candidate unit verdict.
-  `moduleInputReportSources_of` then recovers `OriginalReports` by
+- For source records, `ModuleInput.checked` extracts from `ModulesPass`,
+  a content-based selection, successful binding and a passing unit
+  verdict, the selected modules, chapter 5 checks and empty components
+  of each module's checks. `moduleReportSources_of` then recovers `OriginalReports` by
   joining the original components and applying `L3.details`. It needs
   the following statements, all proved, in addition to the merged lemmas.
 
@@ -2970,7 +2974,7 @@ cycle with and without selection. Of the four failing guards from
 the invalid operation supplier's is pair 4 of that fixture and passes
 since #1559. The misplaced FN-6 site and the long layout cycle, pairs 5
 and 3, pass since #1060 and #1064. Pair 6, a library module the bundle
-does not select, [remains with #1063](#what-remains-after-the-parts-merged).
+does not select, passes since [the switch](#switching-the-judgments).
 
 #### The module input view and its lookups (#1556)
 
@@ -3124,8 +3128,8 @@ Every scalar row's Result type is a type argument, an operand type,
 keeps, and `ModuleOperations.originFixed` shows that "names only the
 program nominals of a list" is one. `moduleOperationSources` in
 `TypeProof/ModuleOperations.lean` then proves `ModuleOperationSources`
-with no premise, which #1063 passes as `operationSources` to
-`moduleInputReportSources_of`. The fixture adds two controls: a `Result`
+with no premise, which `moduleReportSources` passes as
+`operationSources` to `moduleReportSources_of`. The fixture adds two controls: a `Result`
 around an operand's program type is kept, and the table itself as the
 supplier gives `==` on two `data::Hidden` operands `Bool` unchanged.
 The proof check at `23d94a3bc`
@@ -5557,20 +5561,18 @@ statements, and `layoutReportsExact` proves #1564's.
   `FieldParams` of both inventories, the interfaces' const item types,
   equal starts and `CorrespondOn`. `tables_of` derives `Tables` from it.
 
-#### Every module's lookups
+#### The supplier's TYPE-6 check
 
 `agree` needs each field type of a `key` row to name only `key`
 identities. `key` admits a foreign identity only when no implementation
 record of its module declares a struct or enum of that name
 (`Interfaces.lean`, `key`). That fact is the module's own TYPE-6 check,
-`LocalChecks.inventory` on its own input. #1558 read it as carried to the
-whole program only by that module's own `Lookups` (`.inventory`, `.own`),
-so `ModuleTableSources` and `ModuleTableInputs` take the lookups of every
-unit module, and `moduleInputReportSources_of` passes them. The proof
-(#1619) uses only the module's own lookups: `Checked.modules` gives every unit module's
-`LocalChecks`, so `type6Clean` already holds of each supplier, and
+`LocalChecks.inventory` on its own input. `Checked.modules` gives every
+unit module's `LocalChecks`, so `type6Clean` holds of each supplier, and
 `named_unique` and `iface_block` in `TypeProof/InputNominals.lean` read
-it from there.
+it from there. `ModuleTableSources` and `ModuleTableInputs` therefore take
+only the judged module's own `Lookups`. #1558 had stated them with the
+lookups of every unit module, and #1063 narrowed them.
 
 The control in `Fixtures/ModuleLocality.lean` redeclares x's interface
 struct `W` in x's implementation record with one more const parameter.
@@ -7305,7 +7307,7 @@ also gave empty combined chapter 5 and 6 lists at both modules, while
 the original restricted input still gave OP-7. This experiment did
 not prove `ModulesPass` for the projected programs.
 
-The proof in `TypeProof/ModuleReports.lean` currently recovers
+At that revision the proof in `TypeProof/ModuleReports.lean` recovered
 `moduleStaged` on the erased program directly from the two filters.
 The projection breaks that inference. Its public result requires the
 original program's reports, including the exact TYPE-9 questions
@@ -7315,65 +7317,46 @@ original program's reports, including the exact TYPE-9 questions
 be circular. `WrittenEdges` only supplies `GraphDecides` under `Formed`
 for unit members. It cannot establish the comparison on arbitrary inputs.
 
-#### What remains after the parts merged
+#### Switching the judgments
 
 The input, its judgments and the transfer of a passing verdict back to
 the original reports are in
-[Restricted module checks](#restricted-module-checks-1555), and every
-statement the composition takes is proved. At `f45aee9b8` the judgments
-in use still read the whole program. One guard failed there, the library
-module asked about while the bundle does not select it, with no TYPE-2
-report ([run 51069079008](https://github.com/Ming-Research/Whitefoot/actions/runs/51069079008/job/157684710071)).
-The other three pairs pass on main. The misplaced FN-6 site passes since
+[Restricted module checks](#restricted-module-checks-1555). Until #1063
+the judgments in use read the whole program. At `f45aee9b8` one guard
+failed, the library module asked about while the bundle does not select
+it, with no TYPE-2 report
+([run 51069079008](https://github.com/Ming-Research/Whitefoot/actions/runs/51069079008/job/157684710071)).
+The other three pairs already passed. The misplaced FN-6 site passes since
 the written graph of #1060, the long layout cycle since the search of
 #1064 and the supplied private type since the operation reads of #1559.
 
-A trial switched the judgments, composed the theorem and passed the whole
-`proof` check at `92518e06f`, conformance and the axiom check included
-([run 51069078219](https://github.com/Ming-Research/Whitefoot/actions/runs/51069078219/job/157684698958)).
-That commit is on no branch. It showed the following.
+* `chapter6Judgments` is defined in `ModuleInputs.lean` from
+  `ModuleInput.judgment`. No statement changed its text, and the
+  composition starts from `ModulesPass`.
+* `moduleReportSources` follows from the composition, no longer directly
+  from the two filters. `inventorySources_of` in `Names.lean` and
+  `rootCycleTransfer_of` in `RootCycles.lean` need it, and the
+  composition imports both files, so they take `ModuleReportSources` as a
+  premise. No proof in the composition uses either result.
+* The guards that compare the judgments with the whole program read the
+  latter from `type6Inventory` and `moduleStaged`, since comparing with
+  `chapter6Judgments` would compare a list with itself.
+* No conformance verdict and no fixture's expected report changed.
 
-* `chapter6Judgments` has to move from `Chapter6.lean` to
-  `ModuleInputs.lean`, which `TypeProof/Domains.lean` then imports,
-  since `RawModulesPass` names it. No statement changes its text, and
-  `ModuleInput.Passed` becomes `ModulesPass`.
-* `moduleReportSources` then follows from the composition instead of
-  directly from the two filters. `inventorySources` in `Names.lean` and
-  `rootCycleTransfer_of` in `RootCycles.lean` used it, and the
-  composition imports both files. They have to take `ModuleReportSources`
-  as a premise. No proof in the composition uses either result.
-* The table statements need only the module's own `Lookups`.
-* The guards that compared the restricted judgments with
-  `chapter6Judgments` would compare a list with itself. They have to
-  compare with `type6Inventory` and `moduleStaged` on the whole program.
-* No conformance verdict and no other fixture changed its result.
-
-That trial left 58 lines in 15 other fixtures reading `moduleStaged`,
-most of them to state what a rule reports. Before the switch that list
-was what `chapter6Judgments` filtered. After it no verdict reads the
-list, and `ModuleReportSources` transfers only a passing verdict, so
-nothing tied those guards to the judgments on a rejected program. A
-second trial, `3baf03783`, read them, and three guards on TYPE-6's
-reports, from the judgments in use. The whole `proof` check passed with
-every expected report unchanged
-([run 51072420306](https://github.com/Ming-Research/Whitefoot/actions/runs/51072420306/job/157696179635)).
-A control on top of it, `b52df1ddc`, cut each judgment's list to its
-first report. Every module under `proof/Whitefoot` still built,
-`ModuleInputCompose.lean` included, so the theorems do not see the
-loss. Of the 22 failing checks, 13 are ones the second trial moved: 6 in
-`BindingApplicationProbes.lean`, 5 in `Chapter6Testing.lean` and 2 in
-`ConstSources.lean`. The other 9 already read the judgments in use
+`ModuleReportSources` transfers only a passing verdict, so no theorem
+ties the whole program's reports to the judgments on a rejected program.
+The guards that state what a module's check reports therefore read
+`moduleReports` or `bindingCycleReports` in `Fixtures/Modules.lean`,
+which tag the reports of `chapter6Judgments`. A control, `b52df1ddc`,
+cut each judgment's list to its first report. Every module under
+`proof/Whitefoot` still built, `ModuleInputCompose.lean` included, so the
+theorems do not see the loss, while 22 fixture checks failed. Of these,
+13 had read `moduleStaged` before: 6 in `BindingApplicationProbes.lean`,
+5 in `Chapter6Testing.lean` and 2 in `ConstSources.lean`
 ([run 51072417738](https://github.com/Ming-Research/Whitefoot/actions/runs/51072417738/job/157696150937)).
-
-Nine more guards read FN-3 condition 7 from `bindingCycleFaults` on the
-whole program, in `TypeInterface.lean`, `BindingMemberCycle.lean` and
-`ConstSources.lean`. A third trial, `0651e9bbe`, read them from the
-judgments in use as well, and the whole `proof` check passed with the
-expected reports unchanged
-([run 51074872380](https://github.com/Ming-Research/Whitefoot/actions/runs/51074872380/job/157704602411)).
-Two uses stay on the original program: `argumentsPass` in
-`ConstSources.lean` and `ready` in `TypeInterface.lean`, which test the
-premises of `ArgumentsPass`. These commits are on no branch.
+That commit is on no branch. Two uses of `bindingCycleFaults` stay on the
+original program, `argumentsPass` in `ConstSources.lean` and `ready` in
+`TypeInterface.lean`, which test the premises of `ArgumentsPass`.
 
 #### One record in two module scopes (#1384)
 

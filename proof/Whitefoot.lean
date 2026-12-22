@@ -701,6 +701,7 @@ import Whitefoot.TypeProof.InputQuestionReads
 import Whitefoot.TypeProof.InputQuestionScope
 import Whitefoot.TypeProof.InputPlacement
 import Whitefoot.TypeProof.InputDeclCompose
+import Whitefoot.TypeProof.ModuleInputCompose
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView

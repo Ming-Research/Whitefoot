@@ -2,7 +2,7 @@ import Whitefoot.TypeProof.TypingState
 
 /-! # The stage filters of chapter 6
 
-Inventory is a separate judgment. Every report of moduleStaged must reach
+Inventory is a separate judgment. Every report of moduleChecks must reach
 one of the other two judgments, including reports from nested checks. -/
 
 namespace Kernel.ReportStages
@@ -240,9 +240,5 @@ theorem checks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : 
     · rename_i h
       exact cons (const2Stage _ _ h) empty
     · exact empty
-
-theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
-    Stages (moduleStaged pr l3 p m) :=
-  checks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal
 
 end Kernel.ReportStages

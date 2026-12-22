@@ -182,7 +182,7 @@ They are outside `SourceFormat`: GRAM-2's `fn_decl` has no members, and
 `SourceRecord.kindShape` gives each declaration form only its own parts. -/
 
 #guard mod15 fixtureParams p rootMod == []
-#guard (moduleStaged fixtureParams l3Fixture (p.typed fixtureParams l3Fixture).untyped rootMod).isEmpty
+#guard (moduleReports fixtureParams l3Fixture (p.typed fixtureParams l3Fixture).untyped rootMod).isEmpty
 -- The per-declaration shape admits the record; the per-kind shape does not.
 #guard SourceRecord.shape (declaration [member])
 #guard !SourceRecord.kindShape (declaration [member])
@@ -301,10 +301,10 @@ private def typed := p.typed fixtureParams l3Fixture
 -- FN-3 condition 3 refuses each of the two introductions of the binding
 -- `B`, at the declaration that writes it; the interface and the binding
 -- have no FN-3 report.
-#guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).any fun (stage, r) =>
+#guard (moduleReports fixtureParams l3Fixture typed.untyped rootMod).any fun (stage, r) =>
   stage == .semantic && r.rule == "FN-3" && r.payload.take 2 == ["condition 3", "B"] &&
     r.site == declaration.site
-#guard ((moduleStaged fixtureParams l3Fixture typed.untyped rootMod).filter (·.2.rule == "FN-3")).map
+#guard ((moduleReports fixtureParams l3Fixture typed.untyped rootMod).filter (·.2.rule == "FN-3")).map
     (fun x => (x.1 == .semantic, x.2.site, x.2.payload.take 2)) ==
   [(true, declaration.site, ["condition 3", "B"]), (true, implementation.site, ["condition 3", "B"])]
 
@@ -460,7 +460,7 @@ private def typed := p.typed fixtureParams l3Fixture
 -- MOD-15 is the one report of the module's chapter 5 judgments.
 #guard ((tagged (chapter5Judgments fixtureParams) typed rootMod).map (·.2.rule)) == ["MOD-15"]
 #guard (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty
-#guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
+#guard (moduleReports fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 
 end ResultRow
 
@@ -547,7 +547,7 @@ private def typed := p.typed fixtureParams l3Fixture
    ("MOD-15", implementation.site, ["parameter 1"])]
 #guard (tagged (chapter5Judgments fixtureParams) typed dataMod).isEmpty
 #guard p.unitModules.all fun m => (type6Inventory fixtureParams l3Fixture typed.untyped m).isEmpty
-#guard p.unitModules.all fun m => (moduleStaged fixtureParams l3Fixture typed.untyped m).isEmpty
+#guard p.unitModules.all fun m => (moduleReports fixtureParams l3Fixture typed.untyped m).isEmpty
 
 end AtomDefine
 
@@ -631,7 +631,7 @@ private def typed := p.typed fixtureParams l3Fixture
 -- MOD-15 is the one report of the module's chapter 5 judgments.
 #guard ((tagged (chapter5Judgments fixtureParams) typed rootMod).map (·.2.rule)) == ["MOD-15"]
 #guard (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty
-#guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
+#guard (moduleReports fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 
 end FnParamConst
 
@@ -692,7 +692,7 @@ private def typed := p.typed fixtureParams l3Fixture
 -- MOD-15 is the one report of the module's chapter 5 judgments.
 #guard ((tagged (chapter5Judgments fixtureParams) typed rootMod).map (·.2.rule)) == ["MOD-15"]
 #guard (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty
-#guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
+#guard (moduleReports fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 
 end FnParamBinder
 
@@ -952,8 +952,7 @@ private def pair (p : Program) : NameScope × NameScope :=
 private def reports (p : Program) : List (String × List String) :=
   let t := p.typed fixtureParams l3Fixture
   ((tagged (chapter5Judgments fixtureParams) t rootMod).map fun x => (x.2.rule, x.2.payload)) ++
-    ((type6Inventory fixtureParams l3Fixture t.untyped rootMod).map fun r => (r.rule, r.payload)) ++
-    (moduleStaged fixtureParams l3Fixture t.untyped rootMod).map fun x => (x.2.rule, x.2.payload)
+    (moduleReports fixtureParams l3Fixture t rootMod).map fun x => (x.2.rule, x.2.payload)
 
 private def source (p : Program) : Bool :=
   p.records.all fun (f, r) => r.aliases.all SourceRecord.aliasClass && r.decls.all fun d =>
@@ -1027,7 +1026,8 @@ private def shadowed' : Program :=
   { program "base" with
     records := [(rootIface, { items := [.decl iface] }), (rootMain, { items := [.decl shadowing] })] }
 
-#guard (type6Inventory fixtureParams l3Fixture shadowed' rootMod).map (fun r => (r.rule, r.payload.take 2)) ==
+#guard ((moduleReports fixtureParams l3Fixture shadowed' rootMod).filter (·.1 == .inventory)).map
+    (fun x => (x.2.rule, x.2.payload.take 2)) ==
   [("TYPE-6", ["condition 5", "I"])]
 #guard group (NameScope.of fixtureParams l3Fixture shadowed' rootMod rootMain shadowing) "I" ==
   some (true, .decl rootMod "I", "I")

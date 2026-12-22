@@ -1,6 +1,6 @@
 import Whitefoot.TypeProof.BoundaryConsts
 import Whitefoot.TypeProof.ArgumentHeads
-import Whitefoot.TypeProof.ModuleReports
+import Whitefoot.TypeProof.ModuleInputCompose
 
 /-! # The group introductions of an interface declaration and its definition (#1607)
 

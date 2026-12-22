@@ -76,7 +76,11 @@ private def input (p : Program) (m : ModId) := (L3.ModuleInput.read p m).program
 private def invOf (p : Program) (m : ModId) :=
   (L3.ModuleInput.read p m).inventory fixtureParams l3Fixture
 
-private def judgments := L3.ModuleInput.judgments fixtureParams l3Fixture
+private def judgments := chapter6Judgments fixtureParams l3Fixture
+
+/-- The whole program's reports, read from every record. -/
+private def wholeReports (p : Program) (m : ModId) : List Kernel.Staged :=
+  (type6Inventory fixtureParams l3Fixture p m).map (Stage.inventory, ·) ++ moduleStaged fixtureParams l3Fixture p m
 
 #guard
   let p := lookupPair false
@@ -239,7 +243,7 @@ private def type2Sites (js : List ModuleJudgment) (p : Program) : List Site :=
   p.recordsOf x == [x.interfaceFile, xImpl] && p.unitModules == BundleSelection.expected &&
     ordinalsOf p x.interfaceFile < ordinalsOf p xImpl &&
     !((input p x).unitModules.contains x) &&
-    type2Sites (chapter6Judgments fixtureParams l3Fixture) p == [wrapValue]
+    (wholeReports p x).filterMap (fun (_, r) => if r.rule == "TYPE-2" then some r.site else none) == [wrapValue]
 #guard type2Sites judgments (acrossRecords BundleSelection.direct) == [wrapValue]
 #guard type2Sites judgments (acrossRecords (bundle [])) == [wrapValue]
 
@@ -319,21 +323,22 @@ private def sameDirectory : Program :=
     (inv.decls.map Prod.fst).filter (fun | .program .. => true | _ => false) ==
       [.program dataMod "Loop", .program dataMod "Tail", .program lib "Loop"]
 
-private def cycleSites (js : List ModuleJudgment) (p : Program) :=
-  (tagged js p dataMod).filterMap fun (s, r) =>
-    if r.rule == "TYPE-2" then some (s, r.site) else none
+private def cycleSites (reports : List Kernel.Staged) :=
+  reports.filterMap fun (s, r) => if r.rule == "TYPE-2" then some (s, r.site) else none
+
+private def inputSites (p : Program) := cycleSites (tagged judgments p dataMod)
+private def wholeSites (p : Program) := cycleSites (wholeReports p dataMod)
 
 -- Interface before implementation, even when the store and offsets
--- give the reverse order. The full judgment still needs a formed unit.
+-- give the reverse order. The whole program's reports need a formed unit.
 #guard
   let p := moduleProgram signFiles.1 signFiles.2 (dataGraph []) sameDirectory.records
-  let full := chapter6Judgments fixtureParams l3Fixture
   let q := withEntries p [callerEntry]
-  cycleSites full sameDirectory == [] &&
-    cycleSites full p == [(.semantic, ⟨dataIface, 24, 34⟩), (.semantic, ⟨dataSign, 12, 22⟩)] &&
-    cycleSites judgments q == cycleSites full p &&
+  wholeSites sameDirectory == [] &&
+    wholeSites p == [(.semantic, ⟨dataIface, 24, 34⟩), (.semantic, ⟨dataSign, 12, 22⟩)] &&
+    inputSites q == wholeSites p &&
     tagged judgments (p.typed fixtureParams l3Fixture) dataMod == tagged judgments (q.typed fixtureParams l3Fixture) dataMod
-#guard cycleSites judgments sameDirectory ==
+#guard inputSites sameDirectory ==
   [(.semantic, ⟨dataIface, 24, 34⟩), (.semantic, ⟨dataSign, 12, 22⟩)]
 
 -- CONST-2 must substitute the argument of Cell before evaluating the
@@ -913,9 +918,9 @@ private def expectedOwners : List String :=
     let faults := layoutCycleFaults fixtureParams l3Fixture i.program own i.nominals i.order rootMod
     steps && faults.length == 1 &&
       faults == layoutCycleFaults fixtureParams l3Fixture p whole p.nominals p.unitOrdinal rootMod &&
-      (tagged (L3.ModuleInput.judgments fixtureParams l3Fixture) p rootMod).filter
+      (tagged (chapter6Judgments fixtureParams l3Fixture) p rootMod).filter
           (fun (_, r) => r.rule == "TYPE-2") ==
-        (tagged (chapter6Judgments fixtureParams l3Fixture) p rootMod).filter
+        (moduleStaged fixtureParams l3Fixture p rootMod).filter
           (fun (_, r) => r.rule == "TYPE-2")
 
 
@@ -966,7 +971,7 @@ private def compareResult (restricted : Bool) : Program :=
     [(dataIface, {}), (dataSign, { items := [.decl other] }), (rootIface, {}),
      (rootMain, { items := [.decl caller] })]
 
-/-- The caller's reports in the active judgments. -/
+/-- The caller's reports. -/
 private def callerReports (l3 : L3Params) (p : Program) :=
   tagged (chapter6Judgments fixtureParams l3) p rootMod
 
@@ -978,10 +983,10 @@ private def callerReports (l3 : L3Params) (p : Program) :=
 #guard [false, true].all fun b => !(L3.externalResults fixtureParams (supplying hidden) (compareResult b))
 #guard callerReports (supplying hidden) (compareResult false) ==
   callerReports (supplying hidden) (compareResult true)
--- The restricted input of #1555 gives the same reports as the whole program.
+-- The judgments give the same reports as the whole program.
 #guard [false, true].all fun b =>
-  tagged (L3.ModuleInput.judgments fixtureParams (supplying hidden)) (compareResult b) rootMod ==
-    callerReports (supplying hidden) (compareResult b)
+  callerReports (supplying hidden) (compareResult b) ==
+    moduleStaged fixtureParams (supplying hidden) (compareResult b) rootMod
 
 /-! The read both typing rules use. It keeps a result whose program types
 come from the operands or the type arguments, at any depth, and withholds

@@ -4,7 +4,7 @@ import Whitefoot.TypeProof.ArgumentWitnesses
 import Whitefoot.TypeProof.ApplicationItems
 import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.ModuleReports
+import Whitefoot.TypeProof.ModuleInputCompose
 import Whitefoot.TypeProof.ModuleVerdicts
 import Whitefoot.TypeProof.ConstSources
 import Whitefoot.TypeProof.Names
