@@ -70,6 +70,8 @@ impl RecordKind {
         match self {
             Self::CarriedRequirement | Self::CarriedPostcondition | Self::Construction | Self::AtomicExit => true,
             Self::Bounds
+            | Self::RequirementBounds
+            | Self::RelationBounds
             | Self::IntegerDomain
             | Self::ConversionDomain
             | Self::RangeFormation(_)

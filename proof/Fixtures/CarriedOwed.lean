@@ -103,10 +103,10 @@ def info : CallInfo σ :=
     ctx := { params := [("p", arr)], results := [("out", arr)] },
     contract := sig.contract, result := "answer", resultTy := arr, site := "f" }
 
-def st : State σ := stateAtEntry σ sig
+/-- The state at the exit, whose returned value `got` is the parameter's. -/
+def st : State σ := (stateAtEntry σ sig).applyAll [.read "got" "p" []]
 
-/-- The returned value is the parameter's version at entry. -/
-def r : String := entryVerName "p"
+def r : String := "got"
 
 def params (xs : List Int) : List (RootEntry σ.toRelSetting) :=
   [{ name := "p", root := rootOf "p", held := .owned (arrV xs), ty := arr }]
@@ -119,7 +119,7 @@ def returned (xs : List Int) : RelFrame σ.toRelSetting :=
   returnFrame σ (params xs) (result xs) a.entry a.store a.history
 
 def v (xs : List Int) : SValuation :=
-  { base := fun x => if x == r then some (arrV xs) else none, own := fun _ => none,
+  { base := fun x => if x == entryVerName "p" then some (arrV xs) else none, own := fun _ => none,
     took := (arrival xs).took, place := (arrival xs).place }
 
 def owedOut : List Obligation := invariantsOwedAtExit info
