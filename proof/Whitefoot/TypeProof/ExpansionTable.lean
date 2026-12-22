@@ -37,7 +37,7 @@ structure Sound (rows : List Row) : Prop where
   once : ∀ i j a, termAt rows i = some a → termAt rows j = some a → i = j
 
 theorem sound_nil : Sound ({} : Table).rows :=
-  ⟨fun _ h => by cases h, fun _ _ _ h => by simp [termAt] at h⟩
+  ⟨fun _ h => (by cases h), fun _ _ _ h => (by simp [termAt] at h)⟩
 
 theorem Named.unique (hi : Named rows is xs) (sound : Sound rows) (hj : Named rows js xs) : is = js := by
   unfold Named at hi hj
@@ -504,7 +504,7 @@ private theorem value_constant {c : CArg} (h : Value subst env (.constant c) b) 
   | true =>
     have h : substitute _ _ = _ := h
     rw [substitute, constants_fst] at h
-    exact ⟨fun e => by cases e, (Option.some.inj h).symm⟩
+    exact ⟨fun e => (by cases e), (Option.some.inj h).symm⟩
   | false => exact ⟨fun _ => h.1, h.2⟩
 
 private theorem value_plain {p : Argument} (reads : ∀ xs, substitute xs p = some p)
