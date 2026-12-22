@@ -82,7 +82,7 @@ needs one takes `StateLaws` whole.
 | `variants` | a value of a type with variants holds one of them | L3 |
 | `variants_distinct` | each variant name occurs once in the type's list, by TYPE-6 | L3, from L13's inventory |
 | `layout_stable` | Preserving the tag, part count and each descriptor at its old path preserves the support paths and lookup result, including failure, for a slot, group or measure. | L3, with L6's selector interpretation |
-| `layout_apart` | In one value, two parts that single steps select are one part of one type or lie apart, and neither holds a word a slot, group or measure lookup reads (`layoutApart`). | L3 |
+| `layout_apart` | In one value, two parts that single steps select are one part of one type or lie apart, and neither holds a word a slot, group or measure lookup reads; and a type with elements has neither fields nor payload fields (`layoutApart`). | L3 |
 | `projection_offsets` | Group offsets on the private projection depend only on its length and supplied arguments. | L3 and L6 |
 | `projection_slots` | The private type keeps the element type, has no range or variants and uses logical offsets within the projection. | L3 |
 | `row_facts_stable`, `measure_facts_stable` | Stable operands and results give stable facts. | L5 for rows, L3 for measures |
@@ -3088,7 +3088,10 @@ formals' observations read, what those parameters' versions at entry have
 is a root of the state. `ActTaken` finds a formal's capture and arguments
 by the parameters' places, and a place of a name that is no root of the
 state is unconstrained, so the formation of a write asks that they are
-still roots (`State.formalsRooted`). Both parts are proved.
+still roots (`State.formalsRooted`). `StoreChangeKeepsCovered` and
+`WriteKeepsCovered` are proved. `EdgeActsCovered` is proved from the
+statements it takes (`edgeActsCovered_of`) and stays open until they are
+composed.
 
 Piece 2b is in three files. `Writes/Observations.lean` is about two trees
 alone: where two contents agree at an observation and a part above which
