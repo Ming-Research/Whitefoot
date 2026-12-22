@@ -21,6 +21,16 @@ def tid : Nat × String := (3, "cur")
 #guard !mayProperPrefix cells noAnswer (.cover (B "x") tid []) (.path (B "x"))
 #guard !mayProperPrefix cells noAnswer (.cover ⟨.state "s", []⟩ tid []) (.path ⟨.state "s", []⟩)
 #guard !mayProperPrefix cells noAnswer (.cover (at_ "x" [.field 0]) tid []) (.path (B "x"))
+-- A consumption is also none of the paths at the anchor, and one strictly
+-- below it is none at a place above.
+#guard !mayPrefixOrSelf cells noAnswer (.cover (at_ "x" [.field 0]) tid []) (.path (B "x"))
+-- Controls: the anchor itself may be the consumed place, an element of a range
+-- is at the level of the range's elements, and a parameter may start at them.
+#guard mayPrefixOrSelf cells noAnswer (.cover (B "x") tid []) (.path (B "x"))
+#guard mayPrefixOrSelf cells noAnswer
+  (.cover (at_ "x" [.range "Range<u64>" 0 1, .index "Range<u64>" 0]) tid []) (.path (at_ "x" [.range "Range<u64>" 0 1]))
+#guard mayPrefixOrSelf cells noAnswer
+  (.cover ⟨.refParam "p", [.index "Range<u64>" 0]⟩ tid []) (.path ⟨.refParam "p", []⟩)
 -- Controls: a sibling below the anchor may lie below the written place.
 #guard mayProperPrefix cells noAnswer (.cover (B "x") tid []) (.path (at_ "x" [.field 0]))
 #guard mayProperPrefix cells noAnswer (.cover (B "x") tid []) (.cover (B "x") (3, "other") [])
@@ -52,7 +62,8 @@ def entered : Holder T := { name := "cur", targets :=
   [.cover (at_ "e" [.field 0]) (1, "cur") [], .cover (at_ "e" [.field 1]) (2, "cur") []] }
 
 /-- What a loop header takes of a variable its loop may rebind. -/
-def seeded (ls : List (Loc T)) : List (Loc T) := (({ entered with targets := ls } : Holder T).atHeader 3 ["cur"]).targets
+def seeded (ls : List (Loc T)) : List (Loc T) :=
+  (({ entered with targets := ls } : Holder T).atHeader 3 ["cur"]).targets
 
 #guard seeded entered.targets == [.cover (B "e") tid []]
 #guard seeded [.cover (at_ "e" [.field 0]) (1, "cur") [], .path (at_ "e" [.field 1])] == [.cover (B "e") tid []]
@@ -62,6 +73,16 @@ def seeded (ls : List (Loc T)) : List (Loc T) := (({ entered with targets := ls 
 #guard (seeded [.cover (at_ "e" [.field 0]) (1, "cur") [], .cover (B "f") (2, "cur") []]).length == 2
 -- So a write through the variable ends a reference into `e.2` [REF-2].
 #guard (seeded entered.targets).any fun w => mayProperPrefix cells noAnswer w (.path (at_ "e" [.field 2]))
+
+/-- What the loop header of `cursorWrite`'s body holds of `cur` where each of
+two entering edges delivers one of `entered`'s covers. -/
+def enteredByTwo : Option (List (List (Loc T))) :=
+  (cursorWrite (B "x") "Top" (via "keep")).prog.head?.map fun b =>
+    let c : Ctx T := { tc := cells, pr := fun _ => noAnswer, body := b, node := 3, counted := countedAt b 3 }
+    let edge := fun l => ({ holders := [{ entered with targets := [l] }] } : AState T)
+    (passInput c (entered.targets.map edge) []).1.holders.map (·.targets)
+
+#guard enteredByTwo == some [[.cover (B "e") tid []]]
 
 /-! ## A statement binding rebound in its block [REF-1, SHARE-2] -/
 
@@ -104,11 +125,13 @@ def reboundAlias : Lowered := { prog := [
 /-! ## A row at operands of one value gives its value [OP-17] -/
 
 /-- Whether the facts a row publishes at operands of one value each hold of
-the result `z` and of neither neighbour of it. -/
-def exactAt (o : Op) (row : ScalarRow) (vs : List (IntTy × Int)) (z : Int) : Bool :=
-  let t := (vs.head?.map (·.1)).getD .i32
+the result `z`, of the first operand's type or of `res`, and of neither
+neighbour of it. -/
+def exactAt (o : Op) (row : ScalarRow) (vs : List (IntTy × Int)) (z : Int) (targs : List Ty := [])
+    (res : Option IntTy := none) : Bool :=
+  let t := (res <|> vs.head?.map (·.1)).getD .i32
   let tys := vs.map (·.1.ty)
-  let facts := row.facts o { tys := tys, itvs := vs.map fun v => some (Itv.single v.2) }
+  let facts := row.facts o { tys := tys, targs := targs, itvs := vs.map fun v => some (Itv.single v.2) }
   let hold := fun r => facts.all fun f =>
     OpFactTesting.holds 33 f (appEnv tys (vs.map fun v => v.1.val v.2) t.ty (t.val r))
   hold z && !hold (z - 1) && !hold (z + 1)
@@ -117,6 +140,8 @@ def exactAt (o : Op) (row : ScalarRow) (vs : List (IntTy × Int)) (z : Int) : Bo
 #eval expectEq "+wrap at an overflow" (exactAt .addWrap rowAddWrap [(.i32, 2147483647), (.i32, 1)] (-2147483648)) true
 #eval expectEq "ishl.wrap at an overflow" (exactAt .ishlWrap rowIshlWrap [(.i32, 1073741824), (.u32, 1)] (-2147483648)) true
 #eval expectEq "irotl" (exactAt .irotl rowIrot [(.i32, 1), (.u32, 1)] 2) true
+#eval expectEq "irotr" (exactAt .irotr rowIrot [(.i32, 1), (.u32, 1)] (-2147483648)) true
+#eval expectEq "cvt.wrap" (exactAt .cvtWrap rowCvtWrap [(.i32, 200)] (-56) [IntTy.i32.ty, IntTy.i8.ty] (some .i8)) true
 #eval expectEq "ibswap" (exactAt .ibswap rowIbswap [(.i32, 1)] 16777216) true
 #eval expectEq "ixor" (exactAt .ixor rowIxor [(.i32, 5), (.i32, 1)] 4) true
 #eval expectEq "%" (exactAt .rem rowRem [(.i32, 7), (.i32, 4)] 3) true
