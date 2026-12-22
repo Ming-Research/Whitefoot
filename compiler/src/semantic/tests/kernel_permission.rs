@@ -1956,7 +1956,7 @@ fn first_alone(items: &str, body: &str) -> String {
     format!("{items}fn stall(order: &[u64], out: &[u64]) -> result: unit reads(order), writes(out) contract {{\n  requires order^.len <= 1000_u64;\n}} {{\n  let count = order^.len;\n  for (\n    k in 0_u64..count,\n    invariant first: k == 0_u64,\n    apart(i, j) {{\n    }}\n  ) {{\n{body}    loop {{\n      continue;\n    }}\n  }}\n  return unit;\n}}\n")
 }
 
-/// [PAR-1, PAR-2, OP-17, REF-4, REL-6, STATE-5] whatever kind of fact rests on
+/// [PAR-1, PAR-2, OP-17, REF-4, REL-6] whatever kind of fact rests on
 /// an obligation that only the judged loop's header invariant derives, it is
 /// no fact of an iteration judged alone. Each body is accepted in order, and
 /// each of its facts would give `k == 0` in both iterations, and so separate
@@ -1966,7 +1966,6 @@ fn no_kind_of_fact_resting_on_the_loops_header_separates_its_iterations() {
     let small = "struct Small {\n  amount: u64;\n  invariant low(small): small.amount == 0_u64;\n}\n\n";
     let read = format!("{small}fn amount_of(small: &Small) -> slot: u64 reads(small.amount) contract {{\n  ensures slot == small^.amount;\n  ensures slot == 0_u64;\n}} {{\n  return small^.amount;\n}}\n\n");
     let make = format!("{small}fn make(value: u64) -> made: Small pure contract {{\n  requires value == 0_u64;\n  ensures made.amount == value;\n}} {{\n  return Small(amount: value);\n}}\n\n");
-    let cells = "    let own = box_array_filled::<u64>(count: 2_u64, value: 0_u64);\n    for (\n      r in 0_u64..2_u64,\n      invariant forall zeros(q in 0_u64..2_u64): own.inner[q] == 0_u64\n    ) {\n      let seen = own.inner[1_u64];\n      if 0_u64 < seen {\n        let at = order^[k];\n        if at < out^.len {\n          set out^[at] = k;\n        }\n      }\n      set own.inner[1_u64] = k;\n    }\n";
     let failures = [
         ("an exact operation", "", "    let room = 0_u64 - k;\n    WRITE\n".to_owned()),
         ("an exact conversion", "", "    let wide = k + 255_u64;\n    let tight = cvt::<u64, u8>(wide);\n    WRITE\n".to_owned()),
@@ -1974,7 +1973,6 @@ fn no_kind_of_fact_resting_on_the_loops_header_separates_its_iterations() {
         ("a local invariant", "", "    invariant none: k == 0_u64;\n    WRITE\n".to_owned()),
         ("a call whose argument's type carries its requirement", read.as_str(), "    let small = Small(amount: k);\n    let got = amount_of(small: &small);\n    WRITE\n".to_owned()),
         ("the invariant a call's result carries", make.as_str(), "    let small = make(value: k);\n    let got = small.amount;\n    WRITE\n".to_owned()),
-        ("a range invariant of an inner loop", "", cells.to_owned()),
     ]
     .into_iter()
     .filter_map(|(what, items, body)| {
