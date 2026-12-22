@@ -493,6 +493,11 @@ Part L4's `RowHeldFit` proof takes `OpenStateRootTyped`, the stack's type of the
 - rejected: an agent proposed changing the checker so that a statement's binding stays valid under writes through other parameters, then proving the validity; the architect rejected it for the owner, because it changes REF-2's judgment, a specification change, and is no work of this proof.
 - rejected: an agent proposed proving the type in the same item by adding the statement bindings' types to the shared frame invariant; the architect rejected it for the owner, because it is large, changes several merged blocks, and was not researched.
 
+### decision l4-open-state-shape-on-entry-is-a-statement
+Part L4's proof that a row's first boundary is shaped takes `OpenStateShapedOnEntry`, that an open atomic statement's state fits its type on entry, as an open statement for a proof over the whole run.
+- rejected: an agent proposed that realization also check that state's shape when each node starts, as it does when one ends; the architect rejected it for the owner, because it is one more trusted assumption about the implementation, to be proved of compiled code later.
+- rejected: an agent proposed the induction over the whole run in the same item; the architect rejected it for the owner, because it must cover calls, returns and waiting callers, about doubles the item by a guess, and delays the proof that waits for it.
+
 ### decision l4-header-summaries-keep-what-backedges-add
 The Lean model's loop-header summary of part L4 holds only what the header's backedges add and only grows; a head reads what enters it anew in each round of the summaries.
 - rejected: an agent proposed settling a loop anew from its seed when an earlier or enclosing loop's summary changes; the architect rejected it for the owner, because round counts multiply and grow exponentially with nesting depth, against decision checking-work-never-grows-exponentially.
@@ -755,10 +760,12 @@ Part L4's program form checks the type of an old value displaced after the right
 - rejected: an agent proposed checking only temporary writes that actually carry release work during execution; the architect rejected it for the owner, because this would track each write and could leave the graph without the type needed to derive its release.
 
 ### decision l4-event-typing-types-written-values
-L4's event typing types what an initialization, assignment or share writes; realization checks the code writes its source's value, an operation's of its result type.
+L4's event typing types what an initialization, assignment or share writes; realization checks that every write leaves the value its event gives it, by one table that lists every event.
 - rejected: an agent proposed that realization check live bindings' and reached entry targets' fit at each event boundary, as at the row's end; the architect rejected it for the owner, because the fact would await the derivation from translation, and merged instances would face a new check.
 - rejected: an agent proposed dropping the event typing and having realization check that each such write fits its destination's declared type; the architect rejected it for the owner, because the fact would await the derivation from translation and merged instances would face a new check.
 - rejected: an agent proposed dropping the event typing and taking as a premise that the code writes values of the declared types, for translation to prove; the architect rejected it for the owner, because every ownership theorem would carry one more trusted assumption until then.
+- rejected: an agent proposed leaving values other events write unchecked and taking as a premise of the event-by-event shape that each write fits its destination; the architect rejected it for the owner, because every theorem using it would carry a premise someone still has to prove.
+- rejected: an agent proposed realization check the shape at every event boundary once exchanges, takes and destructurings were found unchecked; the architect rejected it for the owner, because the conclusion would become an assumption and the evidence weaker.
 
 ### decision l4-checks-primitive-destinations-before-overwrite
 Where the graph relies on a primitive type to allow overwriting a pending destination, L4 checks that any value still present there at the end of the row fits that type.
@@ -780,7 +787,7 @@ Part L4's frame invariant says what entry bindings and argument temporaries pass
 - rejected: an agent proposed leaving temporaries and bases out of this, and rows on other parameters out of the program form, for the step item's own induction over each step kind; the architect rejected it for the owner, because it repeats the joining item's reasoning, an estimated 500 more lines.
 
 ### decision l4-cell-lawfulness-is-a-realization-premise
-L4 requires distinct parameter bindings and L3's `LawfulCells` for slot bounds, injective range, page and segment maps, ordered segment extents kept by slot edits, and no primitive handle type.
+L4 requires distinct parameter bindings and L3's `LawfulCells`: slot bounds, injective maps, ordered segment extents slot edits keep, no segments in windows, primitive words and no primitive handle.
 - rejected: an agent proposed excluding segment steps in cover suffixes; the architect rejected it for the owner, because this also excludes a call whose segment stays fixed across both writes (data: `research/investigations/spec-redesign/LEAN-L4.md`).
 - rejected: an agent proposed checking the slot bound in the fit of each stored value; the architect rejected it for the owner, because that traverses the logical offsets of every window again and changes every proof of fit.
 - rejected: an agent proposed keeping both the type table's proof and the check on each value; the architect rejected it for the owner, because the extra traversal repeats the bound that calls and reads already share.
