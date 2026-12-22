@@ -478,6 +478,7 @@ import Whitefoot.OwnProofs.RowOuterEntry
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowInvalidation
 import Whitefoot.OwnProofs.RowHeldFit
+import Whitefoot.OwnProofs.RowFits
 import Whitefoot.OwnProofs.StatementBindingsTyped
 import Whitefoot.OwnProofs.OpenStateRootTyped
 import Whitefoot.OwnProofs.RowFormedStep

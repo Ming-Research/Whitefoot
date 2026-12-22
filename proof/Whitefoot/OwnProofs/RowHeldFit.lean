@@ -618,12 +618,13 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
           · contradiction
         · simp [hi] at hr
 
-/-- The fit of a typed place projected to a typed place under it. -/
+/-- The fit of a typed place projected to a typed place under it whose proper
+ancestors hold values. -/
 theorem project (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} {L : List Place}
     {a q : Place} {T u : Ty}
     (fit : holdsFitExcept tc s T a L = true) (ta : RowEdit.addressTy tc s rt a = some T)
     (tq : RowEdit.addressTy tc s rt q = some u) (cov : a.covers q = true)
-    (pre : s.placeExists q = true)
+    (pre : ∀ n, n < q.path.length → s.holds ⟨q.root, q.path.take n⟩ = true)
     (occ : s.holds q = true ∨ slotFilled tc s rt q = true) :
     holdsFitExcept tc s u q L = true := by
   obtain ⟨hr, ⟨p, hp⟩⟩ := ov_covers_iff.mp cov
@@ -650,13 +651,11 @@ theorem project (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} {L 
         rwa [root_path] at this
     refine project_core law (p.length + 1) p a T u v (v.size + 1) (Nat.lt_succ_self _) hg ta route hf ?_ occ
     intro r rest hpr hne
-    unfold Store.placeExists at pre
-    simp only [Bool.and_eq_true, List.all_eq_true, List.mem_range] at pre
     have hlen : a.path.length + r.length < (a.below p).path.length := by
       have : rest.length ≠ 0 := by simpa [List.length_eq_zero_iff] using hne
       simp only [Place.below, List.length_append, hpr]
       omega
-    have := pre.1.2 _ hlen
+    have := pre _ hlen
     have htake : (a.below p).path.take (a.path.length + r.length) = a.path ++ r := by
       simp only [Place.below, hpr, ← List.append_assoc]
       exact List.take_left' (by simp)
@@ -673,14 +672,16 @@ variable {s : Store} {rt : Root → Option Ty} {H X : List Place} {q : Place}
 the fit of each outermost one, which holds a value counted filled where it is
 a slot. A hole at a storage's slots component would exempt each slot from the
 children's fits but no slot from the storage's own (`fitsF`), so `slotsH` asks
-that no hole under the place holds the aggregate such a component holds. -/
+that no hole at the slots component of a storage under the place holds the
+aggregate such a component holds. -/
 theorem restore_core (law : LawfulCells tc)
     (each : ∀ x ∈ X, q.covers x = true → (∀ z ∈ X, z.covers x = true → z = x) →
       (∀ d ∈ H, d.covers x = false) → ∀ t, RowEdit.addressTy tc s rt x = some t →
         holdsFitExcept tc s t x H = true ∧ slotFilled tc s rt x = true)
     (slotsX : ∀ x ∈ X, ∀ c t, q.covers c = true → x = c.below [Layout.slots] →
       RowEdit.addressTy tc s rt c = some t → (tc.primitive t || tc.handle t) = false → tc.elem t = none)
-    (slotsH : ∀ d ∈ H, ∀ c, q.covers c = true → d = c.below [Layout.slots] →
+    (slotsH : ∀ d ∈ H, ∀ c t e, q.covers c = true → d = c.below [Layout.slots] →
+      RowEdit.addressTy tc s rt c = some t → tc.elem t = some e →
       ∀ hp tag ps, s.get? d ≠ some (.owned (.agg hp tag ps))) :
     ∀ (n : Nat) (c : Place) (t : Ty) (v : Owned) (m : Nat), v.size < n →
     q.covers c = true → (∀ x ∈ X, x.covers c = true → x = c) →
@@ -836,7 +837,7 @@ theorem restore_core (law : LawfulCells tc)
             rcases covers_snoc hdc with h | h
             · rw [freeH d hd] at h; contradiction
             · obtain ⟨hp', tag', ps', hsl⟩ := slotsHeld
-              exact (slotsH d hd c hq h hp' tag' ps' (by rw [h]; exact hsl)).elim
+              exact (slotsH d hd c t e hq h ht el hp' tag' ps' (by rw [h]; exact hsl)).elim
         have slotChild : ∀ j, (∀ x ∈ X, x.covers (c.below [Layout.slots, j]) = true →
             x = c.below [Layout.slots, j]) := by
           intro j x hx hc
@@ -851,7 +852,7 @@ theorem restore_core (law : LawfulCells tc)
           rcases covers_pair hc with h | h | h
           · rw [freeH d hd] at h; contradiction
           · obtain ⟨hp', tag', ps', hsl⟩ := slotsHeld
-            exact (slotsH d hd c hq h hp' tag' ps' (by rw [h]; exact hsl)).elim
+            exact (slotsH d hd c t e hq h ht el hp' tag' ps' (by rw [h]; exact hsl)).elim
           · subst h
             exact List.contains_iff_mem.mpr (mem_pathsUnder.mpr (mem_pathsUnder.mpr (child_hole2 hd)))
         have freeSlot : ∀ j, (pathsUnder (pathsUnder (exemptUnder c H) Layout.slots) j).contains [] = false →
@@ -939,7 +940,8 @@ theorem restore (law : LawfulCells tc) {u : Ty} {K : List Place}
         holdsFitExcept tc s t x H = true ∧ slotFilled tc s rt x = true)
     (slotsX : ∀ x ∈ X, ∀ c t, q.covers c = true → x = c.below [Layout.slots] →
       RowEdit.addressTy tc s rt c = some t → (tc.primitive t || tc.handle t) = false → tc.elem t = none)
-    (slotsH : ∀ d ∈ H, ∀ c, q.covers c = true → d = c.below [Layout.slots] →
+    (slotsH : ∀ d ∈ H, ∀ c t e, q.covers c = true → d = c.below [Layout.slots] →
+      RowEdit.addressTy tc s rt c = some t → tc.elem t = some e →
       ∀ hp tag ps, s.get? d ≠ some (.owned (.agg hp tag ps)))
     (hK : ∀ d ∈ K, d ∈ H ++ X) (above : ∀ x ∈ X, x.covers q = false)
     (fit : holdsFitExcept tc s u q K = true) (tq : RowEdit.addressTy tc s rt q = some u) :
@@ -1349,7 +1351,10 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
   have toH : ∀ {t : Ty} {z : Place}, holdsFitExcept d.R.tc d.store t z d.ctl.pendingDest = true →
       holdsFitExcept d.R.tc d.store t z (endHoles d h.name) = true :=
     fun f => holdsFit_mono (fun _ hz => dest_hole d h.name hz) f
-  have pre : d.store.placeExists q = true := List.all_eq_true.mp hs.existsAt q hq
+  have pre : ∀ n, n < q.path.length → d.store.holds ⟨q.root, q.path.take n⟩ = true := by
+    have there := List.all_eq_true.mp hs.existsAt q hq
+    simp only [Store.placeExists, Bool.and_eq_true, List.all_eq_true, List.mem_range] at there
+    exact there.1.2
   cases hout : outsideAct d.f.act q with
   | false =>
     -- a place of this activation: a part of a live own-mode binding
@@ -1529,7 +1534,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
             simp [Place.below] at this
       · -- a hole is a binding, holds nothing, or holds a primitive's value
         -- (`RowOwners.dest_holds`), never the aggregate of a slots component
-        intro z hz c qc hzc hp' tag' ps' hget
+        intro z hz c _ _ qc hzc _ _ hp' tag' ps' hget
         rcases end_hole d h.name hz with hD | ⟨o, ho⟩
         · rcases RowOwners.dest_holds d hD with ⟨y, hy⟩ | hnone | ⟨t, hpr, hfv⟩
           · rw [hy] at hzc

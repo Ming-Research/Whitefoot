@@ -276,16 +276,21 @@ theorem walk_route : ∀ (l : Path) {a : Place} {ty e : Ty},
         exact walk_route rest h
       · contradiction
 
-/-- A typed position under a binding has its physical address, of the type
-the position test gives it: the walk and the route step from the same types
-through the same parents. -/
-theorem typed_address [DecidableEq Ty] {act : ActId} {name : String}
-    (root : q.root = .binding act name) (here : typedAt tc s rt t q = true) :
-    RowEdit.addressTy tc s rt q = some t := by
-  obtain ⟨a, decl, short⟩ := typed_binding root here
+/-- A typed position at a root that is no constant has its physical address,
+of the type the position test gives it: the walk and the route step from the
+same types through the same parents. -/
+theorem address_of_typed [DecidableEq Ty] (nc : ∀ c, q.root ≠ .constant c)
+    (here : typedAt tc s rt t q = true) : RowEdit.addressTy tc s rt q = some t := by
+  obtain ⟨a, decl, short⟩ := typed_walk here nc
   unfold RowEdit.addressTy
   rw [decl, Option.bind_some]
   exact walk_route q.path short
+
+/-- The same of a position under a binding. -/
+theorem typed_address [DecidableEq Ty] {act : ActId} {name : String}
+    (root : q.root = .binding act name) (here : typedAt tc s rt t q = true) :
+    RowEdit.addressTy tc s rt q = some t :=
+  address_of_typed (fun c eq => by rw [root] at eq; cases eq) here
 
 /-- A projection of a typed position has its relative type also when
 read from the declaration. Only the parent needs to be present. -/

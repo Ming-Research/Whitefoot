@@ -1,0 +1,171 @@
+import Whitefoot.OwnProofs.RowEdits
+import Whitefoot.OwnProofs.RowHeldFit
+import Whitefoot.OwnProofs.RowTailSelections
+
+/-!
+# A place a row's edits keep fits its type when the row ends
+
+A place the edits of a row keep (`RowEdits.row_chain`) held, when the row
+started, a value of its type's shape but at some holes. The row leaves it such
+a value but at those holes and the places its control writes later
+(`kept_fit`). Under an entry target of the row the fit is that of the target,
+which the row's end check gives. Elsewhere the chain keeps the fit but at the
+entry targets, and the end check fills those in again.
+-/
+
+namespace Kernel
+namespace RowEdits
+
+open RowKept StoreEdits RowHeldFit
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty} {k : Limits} {z x : Place}
+  {U : Ty} {L : List Place}
+
+theorem lawful (d : RowRun C P Ty) : LawfulCells d.R.tc := by
+  have all := d.reached.1
+  unfold RealizesProgram at all
+  exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+
+/-- A named constant's value is the one it had. -/
+theorem constant_value (d : RowRun C P Ty) {c : String} (root : z.root = .constant c) :
+    d.store.get? z = d.m.store.get? z := by
+  have same := ConstantsKept.execRow_consts d.st.reach _ d.result c
+  obtain ⟨r, path⟩ := z
+  have root : r = .constant c := root
+  subst root
+  simp only [Store.get?, same]
+
+/-- The entry target `x` has when the row ends the type it had when it
+started, and a value of it but at the pending destinations. -/
+theorem entry_end (d : RowContext C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
+    ∃ t, holdsFitExcept d.R.tc d.store t x d.ctl.pendingDest = true ∧
+      typedAt d.R.tc d.store (startTy d) t x = true := by
+  obtain ⟨t, fit, typed⟩ := entry_target d (rowEntriesTyped_of_tails rowTailSelections) hx
+  obtain ⟨_, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d hx
+  refine ⟨t, fit, ?_⟩
+  rw [EntriesTyped.typedAt_root (EntriesTyped.rootTy_kept d d.finalBoundary row saved hz)] at typed
+  exact typed
+
+/-- An entry target counted as a filled slot when the row starts is one when
+it ends. -/
+theorem entry_filled (d : RowContext C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
+    slotFilled d.R.tc d.store (startTy d) x = slotFilled d.R.tc d.m.store (startTy d) x := by
+  rw [← EntryOccupancy.occupancy_kept d d.finalBoundary hx]
+  obtain ⟨_, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d hx
+  have root := EntriesTyped.rootTy_kept d d.finalBoundary row saved hz
+  rcases EntryOccupancy.slot_cases (tc := d.R.tc) x with always | ⟨p, j, rfl⟩
+  · rw [always, always]
+  · exact EntryOccupancy.slotFilled_same (EntryOccupancy.storageAt_root (q := p) root.symm) fun _ _ => rfl
+
+private theorem no_slots {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {c : Place} {t e u : Ty}
+    (eq : x = c.below [Layout.slots]) (address : RowEdit.addressTy tc s rt c = some t) (el : tc.elem t = some e)
+    (typed : RowEdit.addressTy tc s rt x = some u) : False := by
+  rw [eq, slots_untyped address el] at typed
+  cases typed
+
+/-- A kept place that held a value of its type's shape but at the holes `L`,
+each of which has a typed position when the row ends, holds one then but at
+`L` and the places the row's control writes. -/
+theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ rowHoles d.m.store d.b d.f.act [])
+    (kept : k.kept z) (typed : typedAt d.R.tc d.m.store (startTy d) U z = true)
+    (fit : holdsFitExcept d.R.tc d.m.store U z L = true)
+    (holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d) t q = true) :
+    holdsFitExcept d.R.tc d.store U z (d.ctl.pendingDest ++ L) = true := by
+  have law := lawful d.toRowRun
+  by_cases exempt : (exemptUnder z (d.ctl.pendingDest ++ L)).contains [] = true
+  · exact holdsFit_of_exempt exempt
+  have free : ∀ h ∈ d.ctl.pendingDest ++ L, h.covers z = false := fun h mem =>
+    Bool.eq_false_iff.mpr fun cover => exempt (RowKept.exempt mem cover)
+  have open' : (exemptUnder z L).contains [] = false := by
+    refine Bool.eq_false_iff.mpr fun bad => ?_
+    obtain ⟨l, mem, cover⟩ := covers_of_exempt bad
+    rw [free l (List.mem_append_right _ mem)] at cover
+    cases cover
+  obtain ⟨v, value, _⟩ := holdsFit_get fit open'
+  by_cases const : ∃ c, z.root = .constant c
+  · obtain ⟨c, root⟩ := const
+    refine holdsFit_mono (L := L) (fun h mem => List.mem_append_right _ mem) ?_
+    unfold holdsFitExcept at fit ⊢
+    rw [constant_value d.toRowRun root]
+    exact fit
+  have nc : ∀ c, z.root ≠ .constant c := fun c root => const ⟨c, root⟩
+  have chain := final_chain respects
+  have startTyped := CallFill.address_of_typed nc typed
+  have endTyped := (chain.address kept).trans startTyped
+  have toEnd : ∀ {t : Ty} {q : Place}, holdsFitExcept d.R.tc d.store t q d.ctl.pendingDest = true →
+      holdsFitExcept d.R.tc d.store t q (d.ctl.pendingDest ++ L) = true := fun f =>
+    holdsFit_mono (fun h mem => List.mem_append_left _ mem) f
+  by_cases above : ∃ e ∈ rowHoles d.m.store d.b d.f.act [], e.covers z = true
+  · obtain ⟨e, mem, cover⟩ := above
+    obtain ⟨t, fitE, typedE⟩ := entry_end d mem
+    have ncE : ∀ c, e.root ≠ .constant c := fun c root => nc c ((ov_covers_iff.mp cover).1.trans root)
+    have addressE := CallFill.address_of_typed ncE typedE
+    by_cases same : e = z
+    · subst same
+      obtain rfl := Option.some.inj (endTyped.symm.trans addressE)
+      exact toEnd fitE
+    · obtain ⟨T, typedS, fitS⟩ := EntryOccupancy.entry_fit d mem
+      have filled := EntryOccupancy.filled_of_fit (CallFill.address_of_typed ncE typedS) fitS (by simp) cover same
+        ⟨v, value⟩
+      refine toEnd (project law fitE addressE endTyped cover (fun n lt => ?_)
+        (.inr ((chain.filled kept).trans filled)))
+      have up : (⟨z.root, z.path.take n⟩ : Place).covers z = true :=
+        ov_covers_iff.mpr ⟨rfl, List.take_prefix _ _⟩
+      rw [chain.above kept up (by simp; omega)]
+      apply holds_of_below (r := z.path.drop n)
+      have whole : (⟨z.root, z.path.take n⟩ : Place).below (z.path.drop n) = z := by
+        obtain ⟨r, path⟩ := z
+        simp [Place.below]
+      rw [whole]
+      simp [Store.holds, value]
+  · have none_ : ∀ e ∈ rowHoles d.m.store d.b d.f.act [], e.covers z = false := fun e mem =>
+      Bool.eq_false_iff.mpr fun cover => above ⟨e, mem, cover⟩
+    have old := chain.fit kept typed (holes := rowHoles d.m.store d.b d.f.act [] ++ L)
+      (fun a mem => List.mem_append_left _ (under a mem)) (holdsFit_mono (fun h mem => List.mem_append_right _ mem) fit)
+    have sameRoot : ∀ {q : Place}, z.covers q = true → ∀ c, q.root ≠ .constant c := fun cover c root =>
+      nc c ((ov_covers_iff.mp cover).1.symm.trans root)
+    refine restore (X := rowHoles d.m.store d.b d.f.act []) (K := rowHoles d.m.store d.b d.f.act [] ++ L) law
+      ?_ ?_ ?_ ?_ none_ old endTyped
+    · intro x hx cover _ freeX t address
+      obtain ⟨t', fitX, typedX⟩ := entry_end d hx
+      obtain rfl := Option.some.inj
+        (address.symm.trans (CallFill.address_of_typed (sameRoot cover) typedX))
+      refine ⟨toEnd fitX, ?_⟩
+      rw [entry_filled d hx]
+      refine EntryOccupancy.filled_of_fit startTyped fit (fun h mem => freeX h (List.mem_append_right _ mem)) cover ?_
+        (EntryOccupancy.entry_present d hx)
+      rintro rfl
+      have no := none_ _ hx
+      rw [ov_covers_refl] at no
+      cases no
+    · intro x hx c t cover eq address _
+      cases el : d.R.tc.elem t with
+      | none => rfl
+      | some e =>
+        obtain ⟨_, _, typedX⟩ := entry_end d hx
+        have fixed : ∀ k, x.root ≠ .constant k := by
+          rw [eq]
+          exact sameRoot cover
+        exact (no_slots eq address el (CallFill.address_of_typed fixed typedX)).elim
+    · intro h mem c t e cover eq address el hp tag ps held
+      rcases List.mem_append.mp mem with pending | old
+      · rcases RowOwners.dest_holds d pending with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
+        · have len := congrArg (fun q : Place => q.path.length) (own.symm.trans eq)
+          simp [Place.binding, Place.below] at len
+        · rw [empty] at held
+          cases held
+        · have agg := primitive_of_agg (shape _ held)
+          rw [prim] at agg
+          cases agg
+      · obtain ⟨_, typedH⟩ := holes h old
+        have fixed : ∀ k, h.root ≠ .constant k := by
+          rw [eq]
+          exact sameRoot cover
+        exact no_slots eq address el (CallFill.address_of_typed fixed typedH)
+    · intro h mem
+      rcases List.mem_append.mp mem with entry | old
+      · exact List.mem_append_right _ entry
+      · exact List.mem_append_left _ (List.mem_append_right _ old)
+
+end RowEdits
+end Kernel

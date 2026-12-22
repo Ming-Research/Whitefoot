@@ -342,16 +342,16 @@ private theorem bind_root {reach : StrandReach} {row next : Row P} {s t : Store}
     · simp at mem
   | _ => simp at mem
 
-/-- The row writes no kept root that holds no listed place. -/
+/-- The row binds no reference into a root its limits keep still. -/
 private theorem unbound (respects : Respects d k) (x : RowAccess d.toRowRun) {r : Root} (reach : Reach d k x.before)
-    (kept : k.kept ⟨r, []⟩) (free : ∀ a ∈ k.under, a.root ≠ r) : ¬ BindsRoot r x.added := by
+    (still : k.still r) : ¬ BindsRoot r x.added := by
   rintro ⟨ts, base, mem⟩
   have at' := bind_root x.advance mem
-  exact (step_at respects x at'.1 reach).root kept free at'.2
+  exact (step_at respects x at'.1 reach).root still at'.2
 
-/-- A valid reference in a kept root that holds no listed place, to kept
-places, is valid after the row. -/
-theorem row_valid (respects : Respects d k) {r : Root} (kept : k.kept ⟨r, []⟩) (free : ∀ a ∈ k.under, a.root ≠ r)
+/-- A valid reference in a root the limits keep still, to kept places, is
+valid after the row. -/
+theorem row_valid (respects : Respects d k) {r : Root} (still : k.still r)
     {w : RowSelection Ty} (targets : ∀ q ∈ w.targets, k.kept q)
     (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots])) {i : Nat}
     (last : lastBind d.m.trace r = some (i, w.targets, w.held.base)) (valid : refValid d.m.trace r = true) :
@@ -366,7 +366,7 @@ theorem row_valid (respects : Respects d k) {r : Root} (kept : k.kept ⟨r, []�
   intro row s acc a added next t path adv rest ih
   let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, path, adv, rest⟩
   obtain ⟨reach, last, valid⟩ := ih
-  have no : ¬ BindsRoot r added := unbound respects x reach kept free
+  have no : ¬ BindsRoot r added := unbound respects x reach still
   have more : trace (acc ++ added) =
       appendEvents (trace acc) d.strand (d.m.originOf d.strand) (added.map RowEvent.toEvKind) := by
     simp only [trace, List.map_append, append_more]

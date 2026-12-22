@@ -4021,7 +4021,7 @@ last slot with `t`, for every take of the row and not only the first.
 **On entry.** For `EntryInnerFilled`, the entry target `z` strictly above `t`
 fits its type with no exempt place when the row starts (`fitsIn`), so the
 window at `p` below it has the shape of [WIN-1] and counts each slot that
-holds a value (`filled_under`), which `t` does. Under a named constant the fit
+holds a value (`filled_of_fit`), which `t` does. Under a named constant the fit
 is the constant's own (`constantsHeld_fit`). A state open in this activation
 is above no entry target (`RowRun.entry_state`).
 

@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.ExitTrace
 import Whitefoot.OwnProofs.OpenBelow
+import Whitefoot.OwnProofs.RowEdits
 import Whitefoot.OwnProofs.StackLocal
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.Waiting
@@ -10,8 +11,8 @@ import Whitefoot.OwnProofs.WriteSource
 
 A write of the running row lies, at each frame that waits, under a place the
 frame above it may write, or in a root no frame from there down names
-(`Apart`). It holds below the running frame by the origin of the write
-(`row_apart`), and passes down one frame by the waiting condition
+(`Apart`). It holds below the running frame of a place its row's entries
+select (`entry_writes`), and passes down one frame by the waiting condition
 (`Apart.down`): what the frame above writes lies in the waiting frame's own
 activation, in the state of a statement the frame has open, or under a place
 the frame may write itself. No frame below names a binding of its activation,
@@ -193,26 +194,28 @@ theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : Waits R m
       exact .inl ⟨q, ⟨fn, r, b, waits.point, waits.body, hq⟩, ov_covers_trans hc cover⟩
   · exact .inr fun foot => off foot.up
 
-/-- A place the running row writes is under one its function's row selects,
-or in a root no caller names. -/
-theorem row_apart (d : RowContext C P Ty) (stack : d.st.frames = d.f :: callers)
-    (origin : WriteSource.Origin d.toRowRun p) : Apart d.R d.m d.f callers p := by
-  cases origin with
-  | entry e mem writes q selected cover =>
-    exact .inl ⟨q, ⟨d.fn, d.j, d.b, d.point, d.body, WriteSource.entry_place mem writes selected⟩, cover⟩
-  | own y root =>
-    right
-    rw [root]
-    rintro ⟨x, hx, _, le⟩
+/-- A root the callers name is no binding of the running activation and the
+state of no statement it holds a binding of. -/
+theorem foot_outside (d : RowContext C P Ty) (stack : d.st.frames = d.f :: callers) {r : Root}
+    (foot : Foot d.R callers r) : RowEdits.Outside d r where
+  own y root := by
+    rw [root] at foot
+    obtain ⟨x, hx, _, le⟩ := foot
     have order := StackOrder.activationOrder d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
     rw [stack] at order
     exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt le ((List.pairwise_cons.mp order).1 x hx).2)
-  | statement y binder o root bound =>
-    right
-    rw [root]
-    rintro ⟨x, hx, opened⟩
+  statement y binder o bound root := by
+    rw [root] at foot
+    obtain ⟨x, hx, opened⟩ := foot
     exact OpenBelow.callers_closed d.reached d.running stack d.point d.body binder
       ⟨_, [⟨.state o, []⟩], bound, rfl, .inl ⟨_, List.mem_singleton_self _, rfl⟩⟩ x hx opened
+
+/-- A place under one the running row's entries select is under one the
+running frame may write. -/
+theorem entry_writes {d : RowContext C P Ty} (entry : RowEdits.Entry d p) :
+    ∃ w, Writes d.R d.m d.f w ∧ w.covers p = true := by
+  obtain ⟨e, mem, writes, q, selected, cover⟩ := entry
+  exact ⟨q, ⟨d.fn, d.j, d.b, d.point, d.body, WriteSource.entry_place mem writes selected⟩, cover⟩
 
 /-! ## What a frame that waits names -/
 

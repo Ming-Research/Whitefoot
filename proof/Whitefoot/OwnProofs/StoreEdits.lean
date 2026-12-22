@@ -12,8 +12,8 @@ were: that it exists, its typed position, whether its storage counts it
 filled, the selection a reference to it was formed by, and the shape of its
 value but at the listed places (`Chain.existsAt`, `Chain.typed`,
 `Chain.filled`, `Chain.known`, `Chain.fit`). A place apart from every edit
-keeps its value (`Chain.value`), and so does the root of a kept place that
-holds no listed place (`Chain.root`).
+keeps its value (`Chain.value`), and so does a root that is apart, or kept
+and holds no listed place (`Limits.still`, `Chain.root`).
 
 The comparison reads two stores only. Who made the edits, and why each one
 meets the conditions, is for its user to show.
@@ -33,6 +33,11 @@ structure Limits where
   kept : Place → Prop
   apart : Place → Prop
   under : List Place
+
+/-- No edit within the limits is in root `r`: they stay apart from it, or
+they keep it and list no place in it. -/
+def Limits.still (k : Limits) (r : Root) : Prop :=
+  k.apart ⟨r, []⟩ ∨ k.kept ⟨r, []⟩ ∧ ∀ a ∈ k.under, a.root ≠ r
 
 /-- One edit at `p` within the limits, from the store `s` to `t`. -/
 structure Step (k : Limits) (tc : TypeCells Ty) (rt : Root → Option Ty) (s : Store) (p : Place)
@@ -72,10 +77,14 @@ theorem edit_root {r : Root} (h : Edit s t p) (hr : p.root ≠ r) : t.root? r = 
 
 /-! ## One edit -/
 
-/-- An edit writes no kept root that holds no listed place. -/
-theorem Step.root {r : Root} (h : Step k tc rt s p t) (kept : k.kept ⟨r, []⟩)
-    (free : ∀ a ∈ k.under, a.root ≠ r) : p.root ≠ r := by
+theorem Step.root {r : Root} (h : Step k tc rt s p t) (still : k.still r) : p.root ≠ r := by
   intro eq
+  rcases still with away | ⟨kept, free⟩
+  · have no := h.clear _ away
+    simp only [Place.overlaps, Bool.or_eq_false_iff] at no
+    have cover : (⟨r, []⟩ : Place).covers p = true := ov_covers_iff.mpr ⟨eq, List.nil_prefix⟩
+    rw [cover] at no
+    cases no.2
   obtain ⟨a, mem, cover, _⟩ := h.under _ kept eq
   exact free a mem ((ov_covers_iff.mp cover).1.symm.trans eq)
 
@@ -138,6 +147,11 @@ theorem Step.filled (h : Step k tc rt s p t) (kept : k.kept z) :
     simp only [descriptor, words _ RowEditClass.len_ne_slots, words _ RowEditClass.head_ne_slots,
       words _ RowEditClass.cap_ne_slots]
 
+/-- An edit leaves each proper ancestor of a kept place as present as it was. -/
+theorem Step.above (h : Step k tc rt s p t) (kept : k.kept z) {q : Place} (above : q.covers z = true)
+    (lt : q.path.length < z.path.length) : t.holds q = s.holds q :=
+  (h.edit.head (h.protect z kept q above lt)).present.symm
+
 /-- An edit is none the selection's own storages are read through. -/
 private theorem Step.known {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation} {w : RowSelection Ty}
     (law : LawfulCells tc) (st : Step k tc rt s p t) (hd : .deref ∉ w.loc.known.steps)
@@ -193,12 +207,10 @@ theorem Chain.acts (h : Chain k tc rt s t) : t.acts = s.acts := by
   | refl => rfl
   | step _ st ih => exact st.edit.acts.symm.trans ih
 
-/-- A kept root that holds no listed place keeps its value. -/
-theorem Chain.root (h : Chain k tc rt s t) {r : Root} (kept : k.kept ⟨r, []⟩)
-    (free : ∀ a ∈ k.under, a.root ≠ r) : t.root? r = s.root? r := by
+theorem Chain.root (h : Chain k tc rt s t) {r : Root} (still : k.still r) : t.root? r = s.root? r := by
   induction h with
   | refl => rfl
-  | step _ st ih => exact (edit_root st.edit (st.root kept free)).trans ih
+  | step _ st ih => exact (edit_root st.edit (st.root still)).trans ih
 
 /-- A place apart from every edit keeps its value. -/
 theorem Chain.value (h : Chain k tc rt s t) (away : k.apart z) : t.get? z = s.get? z := by
@@ -214,6 +226,12 @@ theorem Chain.existsAt (h : Chain k tc rt s t) (kept : k.kept z) (old : s.placeE
   induction h with
   | refl => exact old
   | step _ st ih => exact st.edit.existsAt (st.protect z kept) ih
+
+theorem Chain.above (h : Chain k tc rt s t) (kept : k.kept z) {q : Place} (above : q.covers z = true)
+    (lt : q.path.length < z.path.length) : t.holds q = s.holds q := by
+  induction h with
+  | refl => rfl
+  | step _ st ih => exact (st.above kept above lt).trans ih
 
 /-- A kept place has its typed position under any declared types of the
 roots. -/
@@ -260,12 +278,11 @@ def readThrough (name : String) : SRoot → List String
   | .state x => [name, x]
   | _ => [name]
 
-/-- A reference read through bindings that hold no listed place still selects
-its targets, where the edits keep them and its base. -/
+/-- A reference read through bindings no edit is in still selects its
+targets, where the edits keep them and its base. -/
 theorem Chain.known {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation} {w : RowSelection Ty}
     (law : LawfulCells tc) (ch : Chain k tc rt s t) (hd : .deref ∉ w.loc.known.steps)
-    (kept : ∀ n ∈ readThrough h.name w.loc.root, k.kept ⟨.binding act n, []⟩)
-    (free : ∀ n ∈ readThrough h.name w.loc.root, ∀ a ∈ k.under, a.root ≠ .binding act n)
+    (still : ∀ n ∈ readThrough h.name w.loc.root, k.still (.binding act n))
     (targets : ∀ q ∈ w.targets, k.kept q) (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots]))
     (old : w.Known tc val act s rt b h) : w.Known tc val act t rt b h := by
   induction ch with
@@ -273,7 +290,7 @@ theorem Chain.known {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation
   | @step _ _ p _ st ih =>
     refine st.known law hd ?_ targets base ih
     have off : ∀ n ∈ readThrough h.name w.loc.root, p.root ≠ .binding act n := fun n mem =>
-      st.root (kept n mem) (free n mem)
+      st.root (still n mem)
     right
     cases hr : w.loc.root with
     | binding x => exact ⟨off _ (by simp [hr, readThrough]), trivial⟩
