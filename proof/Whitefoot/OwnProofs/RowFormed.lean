@@ -11,7 +11,8 @@ selects exist where, at the start of its event, the live own-mode bindings,
 the reached entry targets and the open statement's state have their declared
 shapes (`BoundaryShaped`), which event typing keeps from event to event
 (`srcTyped`), and every valid reference of the event's state has a selection
-(`BoundarySelected`, the holder clause of `RowBoundarySelected`).
+(`BoundarySelected`, the holder clause of `RowBoundarySelected` with the
+boundary's own holes).
 
 The statements here are open, one per item, each stated as a step from one
 event boundary so that the boundary induction can use them at every binding:
@@ -49,12 +50,27 @@ def BoundaryShaped (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : Pr
     d.b.openState d.j d.m.store d.f.act = some q →
     holdsFitExcept d.R.tc s t q (boundaryHoles d pre) = true
 
+/-- What the fit of a selection outside the activation leaves alone at the
+event boundary `pre`: the places `selectionHoles` exempts, the row's pending
+destination among them only once the node's events have ended
+(`boundaryHoles`). Until then no access empties the destination, and a write
+outside the activation lies under a reached entry target or in the open
+statement's state. -/
+def boundarySelectionHoles (d : RowContext C P Ty) (pre : List (Ev Ty)) (name : String) : List Place :=
+  rowHoles d.m.store d.b d.f.act (boundaryHoles d pre) ++
+    referentHoles (d.ctl.waitingBinder d.node) name (d.b.openState d.j d.m.store d.f.act).toList
+
 /-- At the event boundary `pre`, in store `s` after the records `prior`, each
-reference variable the state there holds valid has a selection (`RowSelected`)
-[REF-1, REF-2]: the holder clause of `RowBoundarySelected`. -/
+reference variable the state there holds valid has a selection (`RowSelected`),
+which fits outside the activation but at the holes of the boundary
+(`boundarySelectionHoles`) [REF-1, REF-2]. The first part is the holder clause
+of `RowBoundarySelected`; after the node's last event it gives the second. -/
 def BoundarySelected (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent) :
     Prop :=
-  ∀ h ∈ (d.captures pre).input.holders, h.invalid = none → ∃ w, RowSelected d.toRowRun h s prior w
+  ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
+    ∃ w, RowSelected d.toRowRun h s prior w ∧
+      ((w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
+        heldFits d.R.tc s (boundarySelectionHoles d pre h.name) d.b h.name w.held = true)
 
 end Boundaries
 

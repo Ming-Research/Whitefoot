@@ -976,8 +976,10 @@ def rowFormedJudged (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : S
 block D's part 4c: `BoundaryShaped` where a live own-mode binding of the
 analysis's state there, an entry target the row reaches or the state of the
 statement open on entry does not have its declared shape but, after the
-node's last event, at the row's pending destination (`boundaryHoles`), and
-`EntryInnerFilled` where a place
+node's last event, at the row's pending destination (`boundaryHoles`),
+`BoundarySelected` where the reference a valid reference variable of that state
+holds does not fit outside the activation but at the same boundary's holes
+(`boundarySelectionHoles`), and `EntryInnerFilled` where a place
 of the entry target of a parameter the row reaches, strictly under a reached
 entry target or in the activation, is not a filled slot
 (`RowOccupied.EntryInnerFilled`). The store at the boundary after `n` events
@@ -1022,7 +1024,15 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
               x.places.all fun q =>
                 !(!outsideAct f.act q || entered.any fun t => t.covers q && t != q) || slotFilled cells s rt q
             | none => true
+          let selectedFits := a.holders.all fun h => h.invalid.isSome ||
+            match s.root? (.binding f.act h.name) with
+            | some v =>
+              !((v.targets.getD []).all (outsideAct f.act) && v.base.all (outsideAct f.act)) ||
+                heldFits cells s (rowHoles m.store b f.act holes ++
+                  referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act).toList) b h.name v
+            | none => false
           (if shaped then [] else [("BoundaryShaped", s!"{here}: boundary {n}")]) ++
+            (if selectedFits then [] else [("BoundarySelected", s!"{here}: boundary {n}")]) ++
             (if inner then [] else [("EntryInnerFilled", s!"{here}: boundary {n}")])
     | _, _ => []
 
