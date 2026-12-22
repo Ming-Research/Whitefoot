@@ -33,6 +33,7 @@ use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
 use super::super::kernel::certificate::recording::{TypeInvariantName, WrittenCertificate};
 use super::super::kernel::sources::contracts::{ClauseKind, Contract};
+use super::super::kernel::state::truth_tag;
 use super::super::kernel::relation::{
     Bound, CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
     Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
@@ -1252,8 +1253,7 @@ impl Env for Environment<'_, '_> {
             // parts below decide at this instance.
             _ if self.types.draft_equality_type(ty) == Some(false) => Parts::Opaque,
             CheckedType::Unit => Parts::Struct(Vec::new()),
-            // [PRE-1] Bool is True first, False second.
-            CheckedType::Bool => Parts::Enum(vec![(0, Vec::new()), (1, Vec::new())]),
+            CheckedType::Bool => Parts::Enum([true, false].map(|truth| (truth_tag(truth), Vec::new())).to_vec()),
             CheckedType::Array { element, length } => {
                 match (self.types.element_type(element), length) {
                     (Ok(element), CheckedConst::Value(length)) => Parts::Array(length, element),
@@ -1311,8 +1311,8 @@ impl Env for Environment<'_, '_> {
             .to_owned();
         match ty {
             CheckedType::Bool => match name.as_str() {
-                "True" => Ok(0),
-                "False" => Ok(1),
+                "True" => Ok(truth_tag(true)),
+                "False" => Ok(truth_tag(false)),
                 _ => Err(no_variant),
             },
             CheckedType::Nominal(nominal) => match &self

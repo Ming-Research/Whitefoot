@@ -94,6 +94,8 @@ pub(crate) struct State<'f> {
     values: values::Values,
     classes: HashMap<IrValueId, ValueId>,
     leaves: HashMap<(IrValueId, Path), ValueId>,
+    /// The values below each joined value, by path.
+    below: HashMap<(ValueId, Path), ValueId>,
     /// The paths each loop header's loop writes of a root.
     loop_written: HashMap<(usize, IrRootId), Option<Vec<Path>>>,
     /// Classes and lookups under way, to stop a cycle.
@@ -137,6 +139,7 @@ impl<'f> State<'f> {
             values: values::Values::default(),
             classes: HashMap::new(),
             leaves: HashMap::new(),
+            below: HashMap::new(),
             loop_written: HashMap::new(),
             classing: HashSet::new(),
             looking: HashSet::new(),
@@ -298,16 +301,14 @@ impl<'f> State<'f> {
         self.values.row_at(row)
     }
 
-    /// How many variants a value of `ty` may hold: two for `Bool`, an
-    /// enum's variants; none for any other type.
-    pub(crate) fn variants(&self, ty: CheckedType) -> Option<u32> {
-        match ty {
-            CheckedType::Bool => Some(2),
-            CheckedType::Nominal(nominal) => match &self.types.nominals.get(nominal.0 as usize)?.kind {
-                CheckedNominalKind::Enum { variants } => u32::try_from(variants.len()).ok(),
-                _ => None,
-            },
-            _ => None,
+    /// The least and greatest integer `value` may be by what it is read as:
+    /// its integer type's range [TYPE-12], or the numbers of the variants its
+    /// type has where it is a value's tag; none for any other value.
+    pub(crate) fn range_of(&self, value: ValueId) -> Option<(i128, i128)> {
+        match self.values.named(value)? {
+            types::Named::Value(CheckedType::Integer(ty)) => Some(integer_range(ty)),
+            types::Named::Tag(count) => Some((0, i128::from(count) - 1)),
+            types::Named::Value(_) | types::Named::Run(_) => None,
         }
     }
 
@@ -317,7 +318,7 @@ impl<'f> State<'f> {
     #[cfg_attr(not(test), expect(dead_code, reason = "only the redundancy judgments spell a selected variant, and only the compiler's tests reach them"))]
     pub(crate) fn variant(&self, ty: CheckedType, tag: u32) -> Option<(String, bool)> {
         match ty {
-            CheckedType::Bool => Some(((if tag == 1 { "True" } else { "False" }).to_owned(), true)),
+            CheckedType::Bool => Some(((if tag == truth_tag(true) { "True" } else { "False" }).to_owned(), true)),
             CheckedType::Nominal(nominal) => match &self.types.nominals.get(nominal.0 as usize)?.kind {
                 CheckedNominalKind::Enum { variants } => variants
                     .iter()
@@ -443,6 +444,13 @@ impl<'f> State<'f> {
             .idom_of(block.index())
             .and_then(|parent| u32::try_from(parent).ok().map(IrBlockId))
     }
+}
+
+/// The number of `Bool`'s variant `truth`: `True` is its first variant and
+/// `False` its second [PRE-1]. The IR numbers them the other way round, and
+/// a match edge's selection of a `Bool` is stated in these numbers.
+pub(crate) const fn truth_tag(truth: bool) -> u32 {
+    if truth { 0 } else { 1 }
 }
 
 /// The least and greatest value of an integer type [TYPE-12].

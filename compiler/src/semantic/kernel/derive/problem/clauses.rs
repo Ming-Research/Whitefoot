@@ -461,15 +461,12 @@ impl Former<'_, '_> {
         {
             return Ok(None);
         }
-        // A payload's definedness and a selection of its variant must
-        // compare the very same tag, including below a bound subscript.
-        let mut untagged;
-        let tag = read.steps.last() == Some(&ReadStep::Tag);
+        let mut selection;
         let whole = read.steps.last() == Some(&ReadStep::WholeSelection);
-        let read = if tag || whole {
-            untagged = read.clone();
-            untagged.steps.pop();
-            &untagged
+        let read = if whole {
+            selection = read.clone();
+            selection.steps.pop();
+            &selection
         } else {
             read
         };
@@ -489,13 +486,13 @@ impl Former<'_, '_> {
         if whole && !matches!(self.state.type_of(value), Some(CheckedType::Integer(_))) {
             return Ok(None);
         }
-        let key = if tag { AtomKey::Tag(value) } else { AtomKey::Value(value) };
+        let key = AtomKey::Value(value);
         // A fixed measure below a subscript can already be a constant
         // [MSR-1]. Its selection still owes the subscript's bounds.
         if indexes.is_empty() || self.constant_of(key).is_some() {
             return Ok(Some(lin_template(&self.lin(key)?)));
         }
-        let Some((base, path)) = self.read_base(0, tag, value) else {
+        let Some((base, path)) = self.read_base(0, value) else {
             return Ok(None);
         };
         // The read's own subscripts are the last of its path's; those before

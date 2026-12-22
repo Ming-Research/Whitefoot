@@ -3,7 +3,7 @@
 //! each value's type, and step 2's definitions of every value the problem
 //! reaches.
 //!
-//! An atom is a value, the variant tag of a value, or a join's selector,
+//! An atom is a value, a variant's number among them, or a join's selector,
 //! the number of the input the join took. A fact guarded at a join holds
 //! where the join's selector is one of the arms that have it; a joined value
 //! is the join's choice, one case per arm and one where the join was
@@ -34,8 +34,6 @@ mod clauses;
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum AtomKey {
     Value(ValueId),
-    /// The number of the variant a value holds [REL-1].
-    Tag(ValueId),
     /// The number of the arm the join at a block took; one past its last
     /// arm where it was bypassed.
     Selector(IrBlockId),
@@ -51,7 +49,6 @@ type Key = (u8, AtomKey);
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct Base {
     copy: u8,
-    tag: bool,
     version: Version,
     path: Vec<Step>,
 }
@@ -70,6 +67,12 @@ const HOLE: ValueId = ValueId(u32::MAX);
 pub(crate) fn integer_range(ty: IntegerType) -> (Num, Num) {
     let (least, greatest) = super::super::state::integer_range(ty);
     (Num::from(least), Num::from(greatest))
+}
+
+/// The range of what `value` is read as, by [`State::range_of`].
+pub(crate) fn range_of(state: &State<'_>, value: ValueId) -> Option<(Num, Num)> {
+    let (least, greatest) = state.range_of(value)?;
+    Some((Num::from(least), Num::from(greatest)))
 }
 
 /// The integer an integer constant's bits denote at its type: the low
@@ -271,7 +274,7 @@ impl<'s, 'f> Former<'s, 'f> {
             return 0;
         }
         let varies = match key {
-            AtomKey::Value(value) | AtomKey::Tag(value) => self.varies(value),
+            AtomKey::Value(value) => self.varies(value),
             AtomKey::Selector(join) => self.in_loop(join),
         };
         if varies { copy } else { 0 }
@@ -311,12 +314,10 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 
     fn kind(&mut self, (copy, key): Key) -> Result<AtomKind, StateFailure> {
-        let (tag, value) = match key {
-            AtomKey::Value(value) => (false, value),
-            AtomKey::Tag(value) => (true, value),
-            AtomKey::Selector(_) => return Ok(AtomKind::Plain),
+        let AtomKey::Value(value) = key else {
+            return Ok(AtomKind::Plain);
         };
-        let Some((base, indexes)) = self.read_base(copy, tag, value) else {
+        let Some((base, indexes)) = self.read_base(copy, value) else {
             return Ok(AtomKind::Plain);
         };
         let mut subscripts = Vec::with_capacity(indexes.len());
@@ -338,7 +339,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// Where `value` is a read of a version along a path with integer
     /// subscripts, its base, the subscripts left out, and the value of each
     /// subscript in path order; `None` for any other value.
-    fn read_base(&mut self, copy: u8, tag: bool, value: ValueId) -> Option<(Base, Vec<ValueId>)> {
+    fn read_base(&mut self, copy: u8, value: ValueId) -> Option<(Base, Vec<ValueId>)> {
         let (version, path) = match self.state.node(value).clone() {
             Node::Leaf { content, path } => (Version::Content(0, content), path),
             Node::Header { content, path } => (Version::Content(1, content), path),
@@ -376,7 +377,6 @@ impl<'s, 'f> Former<'s, 'f> {
         Some((
             Base {
                 copy: if varies { copy } else { 0 },
-                tag,
                 version,
                 path: holed,
             },
@@ -385,7 +385,7 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 
     /// The integer a constant key stands for: an integer literal's value at
-    /// its type, a storage row's constant, or a truth literal's tag.
+    /// its type, a storage row's constant, or a variant's number.
     fn constant_of(&self, key: AtomKey) -> Option<Num> {
         constant_of(&*self.state, key)
     }
@@ -596,10 +596,13 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(Some(match fact {
             Fact::Selection { value, selected } => {
                 let literal = match selected {
-                    Selected::Tag(tag) => Literal::equal(
-                        &self.lin(AtomKey::Tag(*value))?,
-                        &Lin::constant(Num::from(i128::from(*tag))),
-                    ),
+                    Selected::Tag(tag) => {
+                        let held = self.state.tag(*value)?;
+                        Literal::equal(
+                            &self.lin(AtomKey::Value(held))?,
+                            &Lin::constant(Num::from(i128::from(*tag))),
+                        )
+                    }
                     Selected::Integer(integer) => Literal::equal(
                         &self.lin(AtomKey::Value(*value))?,
                         &Lin::constant(Num::from(*integer)),
@@ -847,12 +850,8 @@ impl<'s, 'f> Former<'s, 'f> {
 
     fn range(&mut self, atom: AtomId, (_, key): Key) -> Result<(), StateFailure> {
         let (low, high) = match key {
-            AtomKey::Value(value) => match self.state.type_of(value) {
-                Some(CheckedType::Integer(ty)) => integer_range(ty),
-                _ => return Ok(()),
-            },
-            AtomKey::Tag(value) => match self.state.type_of(value).and_then(|ty| self.state.variants(ty)) {
-                Some(count) => (Num::ZERO, Num::from(i128::from(count) - 1)),
+            AtomKey::Value(value) => match range_of(self.state, value) {
+                Some(range) => range,
                 None => return Ok(()),
             },
             AtomKey::Selector(join) => {
@@ -881,13 +880,6 @@ impl<'s, 'f> Former<'s, 'f> {
         let capacity = self.lin_at(copy, AtomKey::Value(capacity))?;
         self.give(Literal::at_most(&Lin::atom(atom), &capacity), false);
         Ok(())
-    }
-
-    fn sub_key(key: AtomKey, value: ValueId) -> AtomKey {
-        match key {
-            AtomKey::Tag(_) => AtomKey::Tag(value),
-            _ => AtomKey::Value(value),
-        }
     }
 
     /// A condition's alternatives where it holds, or where it fails: its
@@ -967,9 +959,8 @@ impl<'s, 'f> Former<'s, 'f> {
     /// Step 2 for one atom: the definition of the value it stands for; a
     /// definition by cases only where `cases`.
     fn define(&mut self, atom: AtomId, (copy, key): Key, cases: bool) -> Result<(), StateFailure> {
-        let value = match key {
-            AtomKey::Value(value) | AtomKey::Tag(value) => value,
-            AtomKey::Selector(_) => return Ok(()),
+        let AtomKey::Value(value) = key else {
+            return Ok(());
         };
         let this = Lin::atom(atom);
         match self.state.node(value).clone() {
@@ -978,8 +969,8 @@ impl<'s, 'f> Former<'s, 'f> {
                 then,
                 otherwise,
             } if cases => {
-                let then = self.lin_at(copy, Self::sub_key(key, then))?;
-                let otherwise = self.lin_at(copy, Self::sub_key(key, otherwise))?;
+                let then = self.lin_at(copy, AtomKey::Value(then))?;
+                let otherwise = self.lin_at(copy, AtomKey::Value(otherwise))?;
                 let mut held = vec![vec![Literal::equal(&this, &then)]];
                 let mut alternatives = Vec::new();
                 for condition in &conditions {
@@ -1009,7 +1000,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.atom_at(copy, AtomKey::Selector(join))?;
                 let mut inputs = Vec::with_capacity(arms.len());
                 for input in &arms {
-                    inputs.push(self.lin_at(copy, Self::sub_key(key, *input))?);
+                    inputs.push(self.lin_at(copy, AtomKey::Value(*input))?);
                 }
                 let selected = self.copy_of(copy, AtomKey::Selector(join));
                 self.join_names.entry((selected, join)).or_default().push(atom);
@@ -1024,20 +1015,16 @@ impl<'s, 'f> Former<'s, 'f> {
                     .and_then(|iterations| iterations.entered.get(&content).copied());
                 if let Some(entered) = entered {
                     let before = self.state.leaf(entered, path)?;
-                    let before = self.lin_at(copy, Self::sub_key(key, before))?;
+                    let before = self.lin_at(copy, AtomKey::Value(before))?;
                     self.give(Literal::equal(&this, &before), true);
                 }
             }
             Node::Offset { value: base, by } => {
-                if matches!(key, AtomKey::Value(_)) {
-                    let base = self.lin_at(copy, AtomKey::Value(base))?;
-                    self.give(Literal::equal(&this, &base.plus_constant(&Num::from(i128::from(by)))), true);
-                }
+                let base = self.lin_at(copy, AtomKey::Value(base))?;
+                self.give(Literal::equal(&this, &base.plus_constant(&Num::from(i128::from(by)))), true);
             }
             Node::Constant(constant) => {
-                if matches!(key, AtomKey::Value(_)) {
-                    self.give(Literal::equal(&this, &Lin::constant(Num::from(constant))), true);
-                }
+                self.give(Literal::equal(&this, &Lin::constant(Num::from(constant))), true);
             }
             Node::Operation { .. } => {
                 if let Some(constant) = self.constant_of(key) {
@@ -1131,17 +1118,10 @@ impl<'s, 'f> Former<'s, 'f> {
 }
 
 /// The integer a constant key stands for in `state`: an integer literal's
-/// value at its type, a storage row's constant, or a truth literal's tag.
+/// value at its type, a storage row's constant, or a variant's number.
 pub(crate) fn constant_of(state: &State<'_>, key: AtomKey) -> Option<Num> {
     match key {
         AtomKey::Value(value) => integer_constant(state, value),
-        AtomKey::Tag(value) => match state.node(value) {
-            Node::Operation { row, operands } if operands.is_empty() => match state.operation_row(*row) {
-                Some(IrOperation::Constant(IrConstant::Bool(truth))) => Some(Num::from(i128::from(*truth))),
-                _ => None,
-            },
-            _ => None,
-        },
         AtomKey::Selector(_) => None,
     }
 }

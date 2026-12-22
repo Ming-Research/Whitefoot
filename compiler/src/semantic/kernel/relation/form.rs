@@ -17,6 +17,7 @@ use crate::syntax::views::{PlaceSuffix, SyntaxView, SyntaxViewFailure};
 use crate::{DeclarationId, NodePath, Production};
 
 use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, IntegerType};
+use super::super::state::truth_tag;
 use super::{
     Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Exact, Formed, FormationFailure, Limit, Linear,
     RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version,
@@ -1655,9 +1656,9 @@ impl Sum<Read> {
     }
 }
 
-/// The number of Bool's `True`, its first variant [PRE-1].
+/// The number of Bool's `True` [PRE-1].
 fn true_tag() -> Sum<Read> {
-    Sum::constant(Exact::default())
+    Sum::constant(Exact::from(i128::from(truth_tag(true))))
 }
 
 /// The read of a computed value: it names no state, so it is read at the

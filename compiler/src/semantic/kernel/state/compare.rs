@@ -209,6 +209,8 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
             }
         }
         (Step::Deref, Step::Deref) | (Step::All, Step::All) | (Step::Tag, Step::Tag) => Pair::Same,
+        // A write of a payload field leaves the variant its value holds.
+        (Step::Tag, Step::Payload { .. }) | (Step::Payload { .. }, Step::Tag) => Pair::Disjoint,
         (Step::Index(left), Step::Index(right)) => {
             if left == right && same(left) {
                 Pair::Same

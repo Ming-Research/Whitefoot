@@ -9,21 +9,25 @@ use crate::semantic::model::{
     MeasureCell, MeasuredKind,
 };
 
-/// What a path names: a value of one checked type, or a run of elements of
+/// What a path names: a value of one checked type; the number of the variant
+/// a value holds, of how many the value's type has; or a run of elements of
 /// one type (a range, a page, a window part, one `Segments` segment, or the
 /// storage a range-reference parameter names), which has no checked type of
 /// its own and whose element a subscript selects.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Named {
     Value(CheckedType),
+    Tag(u32),
     Run(CheckedType),
 }
 
 impl Named {
-    /// The checked type of the value named, where it is a value.
+    /// The checked type of the value named, where it is a value: a variant's
+    /// number is read as a `u32`.
     pub(super) const fn ty(self) -> Option<CheckedType> {
         match self {
             Self::Value(ty) => Some(ty),
+            Self::Tag(_) => Some(CheckedType::Integer(IntegerType::U32)),
             Self::Run(_) => None,
         }
     }
@@ -43,6 +47,18 @@ impl Types<'_> {
             return None;
         };
         self.nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind)
+    }
+
+    /// How many variants a value of `ty` may hold: two for `Bool`, an
+    /// enum's variants; none for any other type.
+    fn variants(&self, ty: CheckedType) -> Option<u32> {
+        match ty {
+            CheckedType::Bool => Some(2),
+            _ => match self.nominal(ty)? {
+                CheckedNominalKind::Enum { variants } => u32::try_from(variants.len()).ok(),
+                _ => None,
+            },
+        }
     }
 
     /// Whether `ty` is a `Box` [TYPE-9], whose content a path reaches by
@@ -141,8 +157,9 @@ impl Types<'_> {
                 Named::Value(CheckedType::Integer(IntegerType::U64))
             }
             // [REL-1] a variant's number, read as an integer.
-            (Named::Value(_), Step::Tag) => Named::Value(CheckedType::Integer(IntegerType::U32)),
+            (Named::Value(ty), Step::Tag) => Named::Tag(self.variants(ty).ok_or_else(none)?),
             (Named::Value(_), Step::All)
+            | (Named::Tag(_), _)
             | (
                 Named::Run(_),
                 Step::Field(_)

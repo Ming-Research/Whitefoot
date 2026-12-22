@@ -20,7 +20,6 @@ use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
 use super::operations::{DomainCell, domain_cell};
 use super::{Claim, Goal};
-use crate::semantic::model::CheckedType;
 
 /// One goal judged: its outcome and what remains of it [DIAG-1], as the one
 /// derivation's judgment holds them.
@@ -169,17 +168,16 @@ impl One {
 
 impl Derivation for One {
     /// The interval [OP-18] the one derivation gives the value, each side
-    /// within the range of its integer type.
+    /// within the range of what the value is read as.
     fn interval(
         &mut self,
         state: &mut State<'_>,
         point: Point,
         value: ValueId,
     ) -> Result<Option<(i128, i128)>, StateFailure> {
-        let Some(CheckedType::Integer(ty)) = state.type_of(value) else {
+        let Some((least, greatest)) = state.range_of(value) else {
             return Ok(None);
         };
-        let (least, greatest) = super::super::state::integer_range(ty);
         let Some((low, high)) = derive::interval(state, point, value)? else {
             return Ok(None);
         };

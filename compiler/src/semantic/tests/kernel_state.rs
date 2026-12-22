@@ -23,7 +23,7 @@ use crate::semantic::kernel::state::compare::{Meet, Overlap, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
 use crate::semantic::kernel::state::values::{Condition, Node, Step, ValueId};
-use crate::semantic::kernel::state::{Point, State};
+use crate::semantic::kernel::state::{Point, State, truth_tag};
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedStatement, CheckedType};
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
@@ -270,8 +270,8 @@ fn an_instruction_in_a_loop_is_not_its_previous_iteration() {
             .find_map(|fact| match fact {
                 Fact::Selection {
                     value,
-                    selected: Selected::Tag(0),
-                } => Some(*value),
+                    selected: Selected::Tag(tag),
+                } if *tag == truth_tag(false) => Some(*value),
                 _ => None,
             })
             .expect("the body continues where step != limit");
@@ -1082,7 +1082,7 @@ fn an_arms_fact_holds_after_the_join_once_guarded_by_the_arms_that_lack_it() {
                 on_c.as_slice(),
                 [Fact::Guarded { excluded, fact, .. }]
                     if excluded.len() == 1
-                        && **fact == Fact::Selection { value: c, selected: Selected::Tag(1) }
+                        && **fact == Fact::Selection { value: c, selected: Selected::Tag(truth_tag(true)) }
             ),
             "the two arms that test c leave one fact, guarded by the third: {facts:?}"
         );

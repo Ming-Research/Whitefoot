@@ -184,7 +184,7 @@ impl Predicate {
         holds: bool,
     ) -> Result<Fact, StateFailure> {
         match self {
-            Self::True(path) => Ok(Fact::Selection { value: read(state, path)?, selected: Selected::Tag(u32::from(holds)) }),
+            Self::True(path) => Ok(Fact::Selection { value: read(state, path)?, selected: Selected::Tag(super::super::state::truth_tag(holds)) }),
             Self::Compare { left, op, right } => {
                 let mut sum = |operand: &Operand| Ok(match operand {
                     Operand::State(path) => Sum::term(read(state, path)?),
