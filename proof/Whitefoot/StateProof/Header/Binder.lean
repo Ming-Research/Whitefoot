@@ -1,5 +1,5 @@
-import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Extend.Header
+import Whitefoot.StateProof.Header.Iterations
 
 /-!
 # A loop's counted binder at its header: `HeaderBinderCovered` (#1745)
@@ -28,6 +28,8 @@ namespace StateProof
 namespace HeaderBinder
 
 open Growing ValueActs Extend
+open HeaderSummary (version_of_type)
+open Iterations (formal?_known)
 
 variable {σ : StateSetting}
 
@@ -477,21 +479,6 @@ theorem ends_ordered {derives : State σ → Obligation → Bool} (hd : DerivesS
 
 /-! ## The endpoints of a formed header -/
 
-theorem versionType_parts {st : State σ} {r : String} {ty : σ.Ty} (h : st.versionType r [] = some ty) :
-    ∃ ver, st.rootVer r = some ver ∧ st.tyOf ver = some ty := by
-  cases h1 : st.rootVer r with
-  | none => simp [State.versionType, h1] at h
-  | some ver =>
-    cases h2 : st.node? ver with
-    | none => simp [State.versionType, h1, h2] at h
-    | some n =>
-      obtain ⟨nm, k, t⟩ := n
-      cases k with
-      | val _ => simp [State.versionType, h1, h2] at h
-      | ver v =>
-        have h' : some t = some ty := by simpa [State.versionType, h1, h2, pathTy] using h
-        exact ⟨ver, rfl, by rw [tyOf_of_node? h2]; exact h'⟩
-
 /-- What `HeaderInfo.formedIn` gives of a counted binder: its endpoints'
 roots `rl` and `ru` hold versions of one type `tl` that has a range, the root
 of its next value holds that type in each next-header input, and an entry
@@ -538,8 +525,8 @@ theorem countedOk_of (hl : StateLaws σ) {entering : State σ} {nexts : List (St
           obtain ⟨⟨r1, r2⟩, r3⟩ := e2
           have htt := hl.same_ty _ _ r2
           subst htt
-          obtain ⟨vl, a1, a2⟩ := versionType_parts htl
-          obtain ⟨vu, a3, a4⟩ := versionType_parts htu
+          obtain ⟨vl, a1, a2⟩ := version_of_type htl
+          obtain ⟨vu, a3, a4⟩ := version_of_type htu
           refine ⟨rl, ru, vl, vu, tl, ⟨hnl, hnu, a1, a3, a2, a4, r1, fun he => ?_, fun s hs => ?_, c4⟩⟩
           · rw [Bool.or_eq_true] at e1
             rcases e1 with e | e
@@ -557,7 +544,7 @@ theorem countedOk_of (hl : StateLaws σ) {entering : State σ} {nexts : List (St
               have ht : σ.sameTy tl t = true := r4.2
               have htt := hl.same_ty _ _ ht
               subst htt
-              exact ⟨Option.isNone_iff_eq_none.1 r4.1, versionType_parts hv⟩
+              exact ⟨Option.isNone_iff_eq_none.1 r4.1, version_of_type hv⟩
 
 /-! ## The binder and its endpoints at every arrival -/
 
@@ -870,23 +857,6 @@ theorem binderValue_added {s : State σ} {b : Counted} {ty : σ.Ty} (h1 : s.has 
     · exact Or.inl h3
     · exact Or.inr (Or.inl h3.2.2.2)
 
-/-- A well-formed state's known referents are its formals, whatever names it
-binds: none of them names one. -/
-theorem formal?_eq {st : State σ} (w : WF st) (r : String) : st.formal? r = st.known.lookup r := by
-  unfold State.formal?
-  cases hk : st.known.lookup r with
-  | none => split <;> rfl
-  | some d =>
-    have hm := mem_of_lookup _ hk
-    have hu : st.names.any (·.2 == r) = false := (w.known _ hm).unnamed
-    have he : st.known.isEmpty = false := by
-      cases hs : st.known with
-      | nil =>
-        rw [hs] at hm
-        cases hm
-      | cons _ _ => rfl
-    simp [he, hu]
-
 theorem evalRel_le {f : RelFrame σ.toRelSetting} {s t : Term} {x y : Int}
     (hs : evalVal σ.toRelSetting f s = some (.int x)) (ht : evalVal σ.toRelSetting f t = some (.int y))
     (h : x ≤ y) : evalRel σ.toRelSetting f (.cmp .le s t) = some true := by
@@ -953,7 +923,7 @@ theorem binder_covers (hl : StateLaws σ) {s T : State σ} {a : ArrivalAt σ} {w
     · rw [← he]
       exact has_of_mem hn
   have hformal : ∀ r, T.formal? r = s.formal? r := fun r => by
-    rw [formal?_eq (wellFormed_iff.1 hw') r, formal?_eq (wellFormed_iff.1 hw) r, hA.known]
+    rw [formal?_known hw' r, formal?_known hw r, hA.known]
   have hbroot : s.formal? b.root = none := by
     cases hf : s.formal? b.root with
     | none => rfl
