@@ -262,13 +262,15 @@ pub(crate) fn facts(state: &mut State<'_>, value: ValueId, holds: bool) -> Resul
             },
             Stated::Unlisted | Stated::Nothing => false,
         };
-        // A truth literal's truth is a constant.
+        // A truth literal's truth is a constant: where it is `holds` the
+        // selection states nothing, and where it is not, a contradiction.
         if !gives {
             let tag = state.tag(at)?;
-            if !matches!(state.node(tag), Node::Constant(_)) {
+            let selected = truth_tag(holds);
+            if *state.node(tag) != Node::Constant(i128::from(selected)) {
                 facts.push(Fact::Selection {
                     value: at,
-                    selected: Selected::Tag(truth_tag(holds)),
+                    selected: Selected::Tag(selected),
                 });
             }
         }
