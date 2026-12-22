@@ -158,8 +158,9 @@ no place STATE-4 bounds. The verdicts, on the prototype for the draft's rules:
 
 The product is rejected because an operation's domain by intervals reads facts
 "with no branch split" [OP-18], and no join bound of the payload is recorded.
-On these commits `join-inner-join-checked` also lacks cause F's facts of a
-checked conversion; item 1652's run 51051664706 rejects it with them.
+On these commits `join-inner-join-checked` also lacks the `z == a` that
+a checked integer conversion's `Ok` edge does not publish yet, the part of row
+H left to item 1652; that item's run 51051664706 rejects it with that fact.
 
 Three lookups walked every path through a chain of joins that each take the
 two values before. The counts at 12 and 24 joins, by the tests in
