@@ -384,6 +384,29 @@ private def heldKinds (text x : String) (pos : SPos) : List String :=
         | .ref _ => "a reference"
         | .range .. => "a range").eraseDups
 
+/-- Whether a binding of `main`'s activation ever holds the reference to the
+place at `path` below another binding. -/
+private def refersTo (text x : String) (pos : SPos) (root : String) (at_ : SPos) (path : List Nat) : Bool :=
+  (treeOf text).any fun tree => (machines (codeOf (readSource tree))).any fun m =>
+    match m.store.get? (Place.binding ([], 0) (binderName x pos)) with
+    | some (.ref p) => p == { Place.binding ([], 0) (binderName root at_) with path }
+    | _ => false
+
+/-- The consumptions of the bindings `xs` in a run, in order, each with the
+length of the path below the binding: 0 for the whole binding. -/
+private def consumed (text : String) (xs : List String) : List (String × Nat) :=
+  match (treeOf text).bind fun tree => (machines (codeOf (readSource tree))).getLast? with
+  | none => []
+  | some m => m.trace.toList.filterMap fun e =>
+      match e.kind with
+      | .access a =>
+        match a.kind, a.place.root with
+        | .consume, .binding _ r =>
+          let x := (r.takeWhile (· != '@')).toString
+          if xs.contains x then some (x, a.place.path.length) else none
+        | _, _ => none
+      | _ => none
+
 private def constructed := program pairDecl ["  let p = Pair(left: 1_u64, right: 2_u64);", "  let x = p.right;"]
 
 /-- A construction whose fields' values are constructions, one of them a
@@ -438,6 +461,9 @@ private def referentDelivers := program choiceDecl ["  let m = choose(count: 6_u
   "  let x = match r^ {", "    Missing() => {", "      give 1_u64;", "    }", "    Taken(amount: a, spare: b) => {",
   "      give a^;", "    }", "  }", "  let y = x;"]
 #guard heldKinds referentDelivers "a" [2, 1] == ["a reference"]
+#guard refersTo referentDelivers "a" [2, 1] "m" [0] [0]
+#guard refersTo referentMatch "a" [3, 1] "m" [0] [0]
+#guard refersTo referentFieldMatch "b" [3, 1] "d" [0] [0, 1]
 #guard endHolds referentDelivers "y" [3] 6
 
 /-! ### Moves of a part [WIN-3] -/
@@ -449,6 +475,11 @@ private def movedBinding := program purseDecl ["  let s = make_purse(first: 6_u6
 private def movedArgument := program (purseDecl ++
     "fn renew(old: Token) -> made: Token pure {\n  return move old;\n}\n\n")
   ["  let s = make_purse(first: 6_u64);", "  let t = renew(old: move s.token);", "  let n = t.number;"]
+
+-- What is left of the owner is released before the callee, the arm or the
+-- return uses the part [WIN-3].
+#guard consumed movedArgument ["s", "old"] == [("s", 1), ("s", 0), ("old", 0)]
+#guard consumed (matchMoved "make_folder" "o.ticket") ["o", "%held0"] == [("o", 1), ("o", 0), ("%held0", 0)]
 
 private def payDecl := purseDecl ++ "fn pay(count: u64, token: Token) -> made: u64 pure {\n" ++
   "  return count +wrap token.number;\n}\n\n"
@@ -494,6 +525,7 @@ private def movedResult := program (purseDecl ++ "fn token_of(first: u64) -> mad
     "  let s = make_purse(first: first);\n  return move s.token;\n}\n\n")
   ["  let t = token_of(first: 6_u64);", "  let n = t.number;"]
 #guard endHolds movedResult "n" [1] 6
+#guard consumed movedResult ["s", "%held0"] == [("s", 1), ("s", 0), ("%held0", 0)]
 
 /-- A payload field moved out of the value that holds it. -/
 private def movedPayload := program (folderDecl ++ "nocopy enum Pouch {\n  Empty();\n  Full(pass: Ticket, rank: u64);\n}\n\n" ++
@@ -582,6 +614,8 @@ private def updateKeepsFields := program renewDecl ["  let s = make_purse(first:
   "  set s.token = renew(old: move s.token);", "  let c = s.count;", "  let n = s.token.number;"]
 #guard endHolds updateKeepsFields "n" [3] 5
 #guard endHolds updateKeepsFields "c" [2] 8
+-- The update takes the part alone: its owner is never released [OP-12].
+#guard consumed updateKeepsFields ["s"] == [("s", 1)]
 
 /-- `op12-pos-atomic-update-of-an-indexed-slot`: the slot is located once, by
 the subscript the first argument evaluates. The setting's arrays hold
