@@ -19,6 +19,8 @@ jobs:
       - name: Arms
         run: |
           export MEASURE_CANDIDATE=$PWD MEASURE_ARGUMENTS="arms=B,C,D,M cpus=1" SHOW=1 REQUESTS=4000000 CLIENTS=2
+          # Two physical cores: the server takes the second, the clients the first.
+          export SERVER_CPU_LIST=2 CLIENT_CPU_LIST=0,1
           s=research/experiments/firn-hash-release/measure.sh
           MEASURE_PHASE=pieces MEASURE_ROWS=/tmp/pieces bash $s; wc -l /tmp/pieces
           for side in base candidate; do
@@ -31,6 +33,16 @@ jobs:
             echo "== round $r $side $t-$a"
             MEASURE_PHASE=time MEASURE_ROUND=$r MEASURE_PIECE=$t-$a-c1 MEASURE_ROWS=/tmp/rows MEASURE_SIDE=$side MEASURE_SCRATCH=/tmp/s/$side bash $s
           done; done; done; done
+      - name: Firn sources
+        if: ${{ !cancelled() }}
+        run: |
+          cd /tmp/s/base/src-A
+          echo "=== hash functions"; grep -rnE 'fn [a-z_]*hash|HashMap<' firn --include='*.wf' --include='*.wfm' | cut -c1-220 | head -60
+          for f in $(grep -rlE '^(public )?fn [a-z_]*hash' firn --include='*.wf'); do
+            echo "=== $f"; awk '/^(public )?fn [a-z_]*hash/ {on=1} on {print} /^}/ {on=0}' "$f" | head -90
+          done
+          git fetch -q --depth 1 origin HEAD 2> /dev/null || git fetch -q --depth 1 https://github.com/Ming-Research/Firn-wf HEAD
+          for f in $(git ls-tree -r --name-only FETCH_HEAD research/experiments/hash-map-release); do echo "=== $f"; git show "FETCH_HEAD:$f" | head -150; done
       - name: Listings
         if: ${{ !cancelled() }}
         run: |
