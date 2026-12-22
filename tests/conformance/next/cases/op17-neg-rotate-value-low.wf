@@ -1,0 +1,15 @@
+fn bounded(value: u8, limit: u8) -> result: unit pure contract {
+  requires value <= limit;
+} {
+  return unit;
+}
+
+fn probe() -> result: unit pure {
+  let r = irotl(129_u8, 1_u32);
+  bounded(value: r, limit: 2_u8);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
