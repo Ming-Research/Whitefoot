@@ -1,0 +1,38 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn read(entries: &Entries<u8>) -> result: u8 reads(entries) {
+  if 0_u64 < entries^.len {
+    match entries^[0_u64] {
+      Some(value: byte) => {
+        return byte^;
+      }
+      None() => {
+        return 0_u8;
+      }
+    }
+  }
+  return 1_u8;
+}
+
+fn walk(m: &ConcurrentHashMap<u8>) -> result: u8 reads(m) {
+  let local = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &local, key: &names[1_u64..2_u64]);
+  let previous = &m^[local];
+  let moved = move local;
+  return read(entries: previous);
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
+  let other = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &other, key: &names[1_u64..2_u64]);
+  let seen = 0_u8;
+  atomic t = &store {
+    set t^[&names[0_u64..1_u64]] = Some<u8>(value: 7_u8);
+    set t^[&names[1_u64..2_u64]] = Some<u8>(value: 9_u8);
+    set seen = walk(m: t);
+  }
+  return std::process::exit_status(code: seen);
+}
