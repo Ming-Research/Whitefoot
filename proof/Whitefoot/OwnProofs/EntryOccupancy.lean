@@ -398,29 +398,6 @@ theorem storage_walk {s : Store} {rt : Root → Option Ty} {p : Place} {T : Ty}
     have eq : (⟨p.root, []⟩ : Place).below p.path = p := by cases p; simp [Place.below]
     exact ⟨u, rfl, EntriesTyped.route_walk p.path ⟨p.root, []⟩ u T addr (by rw [eq]; exact occ), e, he⟩
 
-private theorem typed_root {s : Store} {rt : Root → Option Ty} {ty : Ty} {q : Place} {r : Root}
-    (ht : (match rt r with
-      | some t => typeUnder tc s t ⟨r, []⟩ q == some ty
-      | none => false) = true) :
-    ∃ u, rt r = some u ∧ typeUnder tc s u ⟨r, []⟩ q = some ty := by
-  cases hu : rt r with
-  | none => simp [hu] at ht
-  | some u => exact ⟨u, rfl, by simpa [hu] using ht⟩
-
-/-- A typed position at a root that is no constant is the type its walk
-from the root's declared type gives. -/
-theorem typed_walk {s : Store} {rt : Root → Option Ty} {ty : Ty} {q : Place}
-    (ht : typedAt tc s rt ty q = true) (nc : ∀ c, q.root ≠ .constant c) :
-    ∃ u, rt q.root = some u ∧ RowKept.walk tc s ⟨q.root, []⟩ u q.path = some ty := by
-  have under : ∃ u, rt q.root = some u ∧ typeUnder tc s u ⟨q.root, []⟩ q = some ty := by
-    unfold typedAt at ht
-    revert ht nc
-    cases q.root <;> intro ht nc
-    case constant c => exact absurd rfl (nc c)
-    all_goals exact typed_root ht
-  obtain ⟨u, hu, tu⟩ := under
-  exact ⟨u, hu, (RowKept.walk_root tc s q u).symm.trans tu⟩
-
 /-- A descriptor word of a storage holding a value is no part a walk from its
 root types (`lean-model-leaves-references-to-descriptor-words-out`). -/
 theorem word_untyped {s : Store} {rt : Root → Option Ty} {p : Place} {T : Ty} {i : Nat} {u ty : Ty}
@@ -638,13 +615,15 @@ theorem no_take (d : RowContext C P Ty) {p : Place} {l : Path} (below : l ≠ []
 
 /-- A word of a storage that is not its slots is written by nothing but the
 length write of an end take whose window is the storage: every other access
-that is no read is at a typed address or a whole binding. -/
+that is no read is at a typed address or a whole binding. The access is one
+of that take's event. -/
 theorem word_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
     {p : Place} {T : Ty} {i : Nat}
     (storage : RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) p = some T)
     (word : i ≠ Layout.slots) (place : x.access.place = p.below [i]) :
     ∃ pre op dest post s prior, d.node.evs = pre ++ .pop op dest :: post ∧ d.boundary pre s prior ∧
-      ∃ k : d.toRowRun.TakeAccesses pre op dest s prior, k.window = p := by
+      (∃ k : d.toRowRun.TakeAccesses pre op dest s prior, k.window = p) ∧
+      ∃ sa, x.atEvent pre (.pop op dest) sa ∧ sa.kind ≠ .read ∧ sa.place ≠ none := by
   have untyped : ∀ {t : Ty},
       RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = some t → False := by
     intro t typed
@@ -658,7 +637,7 @@ theorem word_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (nr : x.ac
     simp [Place.below, Place.binding] at path
   · obtain ⟨s, prior, boundary⟩ := d.toRowRun.boundary_exists pre ⟨_, events.symm⟩
     obtain ⟨k⟩ := d.toRowRun.take_accesses pre op dest post events s prior boundary
-    refine ⟨pre, op, dest, post, s, prior, events, boundary, k, ?_⟩
+    refine ⟨pre, op, dest, post, s, prior, events, boundary, ⟨k, ?_⟩, sa, atEvent, nonread, written⟩
     rcases k.accesses x sa atEvent nonread written with take | shorten
     · obtain ⟨before, access⟩ := RowPop.matching_access (take.trans k.takeIndex.symm)
       obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (op.extend [.part k.windowTy .last]) rfl
@@ -715,7 +694,7 @@ private theorem window_step (d : RowContext C P Ty) {p : Place} {j : Nat}
       have nr : x.access.kind ≠ .read := by
         intro read
         simp [Access.writes, read] at wr
-      obtain ⟨pre, op, dest, post, s, prior, events, boundary, k, window⟩ :=
+      obtain ⟨pre, op, dest, post, s, prior, events, boundary, ⟨k, window⟩, _⟩ :=
         word_write d x nr (by rw [storageAt_root rootEq, storage]; exact hT) word place
       exact no_take d (by simp) he (fun c h => nc c (by rw [place]; exact h)) events boundary k window
     exact (word_head (edit.head notWord)).symm.trans (words T hT i word)
@@ -738,10 +717,10 @@ theorem occupancy_kept (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} 
 
 /-! ## Entry targets under a value that fits -/
 
-/-- An entry target that is a slot strictly under a place typed at a type it
+/-- A slot that holds a value strictly under a place typed at a type it
 fits with no exempt place is a filled slot when the row starts. -/
 theorem filled_under (d : RowContext C P Ty) {p z : Place} {j : Nat} {u U : Ty}
-    (he : p.below [Layout.slots, j] ∈ rowHoles d.m.store d.b d.f.act [])
+    (occ : ∃ w, d.m.store.get? (p.below [Layout.slots, j]) = some (.owned w))
     (root : RowKept.startTy d z.root = some u)
     (walk : RowKept.walk d.R.tc d.m.store ⟨z.root, []⟩ u z.path = some U)
     (fit : holdsFitExcept d.R.tc d.m.store U z [] = true)
@@ -750,7 +729,7 @@ theorem filled_under (d : RowContext C P Ty) {p z : Place} {j : Nat} {u U : Ty}
   cases hT : RowEdit.storageAt d.R.tc d.m.store (RowKept.startTy d) p with
   | none => exact slotFilled_none hT
   | some T =>
-    obtain ⟨we, hwe⟩ := entry_present d he
+    obtain ⟨we, hwe⟩ := occ
     obtain ⟨vp, hvp⟩ := EntriesTyped.get_owned_of_below (by simp) hwe
     have proot : p.root = z.root := (ov_covers_iff.mp cover).1
     rw [← proot] at root walk
@@ -773,6 +752,27 @@ theorem filled_under (d : RowContext C P Ty) {p z : Place} {j : Nat} {u U : Ty}
       exact word_untyped hT ⟨vp, hvp⟩ root walk
     · exact absurd z2 ne
 
+/-- A slot of a constant that holds a value is a filled slot when the row
+starts: a constant fits its type. -/
+theorem filled_constant (d : RowContext C P Ty) {q : Place} {c : String} (root : q.root = .constant c)
+    (occ : ∃ w, d.m.store.get? q = some (.owned w)) :
+    slotFilled d.R.tc d.m.store (RowKept.startTy d) q = true := by
+  rcases slot_cases (tc := d.R.tc) q with filled | ⟨p, j, rfl⟩
+  · exact filled _ _
+  have proot : p.root = .constant c := root
+  cases hT : RowEdit.storageAt d.R.tc d.m.store (RowKept.startTy d) p with
+  | none => exact slotFilled_none hT
+  | some T =>
+    obtain ⟨we, hwe⟩ := id occ
+    obtain ⟨u, hu, _⟩ := storage_walk hT (EntriesTyped.get_owned_of_below (by simp) hwe)
+    rw [proot] at hu
+    refine filled_under d (z := ⟨.constant c, []⟩) (U := u) occ hu (by simp [RowKept.walk])
+      (constantsHeld_fit (constantsHeld_reached d.reached.2.2.2 d.reached.2.2.1) hu) ?_ ?_
+    · exact ov_covers_iff.mpr ⟨proot, _, List.nil_append _⟩
+    · intro eq
+      have path := congrArg Place.path eq
+      simp [Place.below] at path
+
 /-- A reached entry target strictly under another is a filled slot when the
 row starts. -/
 theorem inner_filled (d : RowContext C P Ty) {q z : Place} (hq : q ∈ rowHoles d.m.store d.b d.f.act [])
@@ -783,21 +783,9 @@ theorem inner_filled (d : RowContext C P Ty) {q z : Place} (hq : q ∈ rowHoles 
   obtain ⟨U, typed, fit⟩ := entry_fit d hz
   by_cases const : ∃ c, z.root = .constant c
   · obtain ⟨c, hc⟩ := const
-    cases hT : RowEdit.storageAt d.R.tc d.m.store (RowKept.startTy d) p with
-    | none => exact slotFilled_none hT
-    | some T =>
-      obtain ⟨we, hwe⟩ := entry_present d hq
-      obtain ⟨u, hu, _⟩ := storage_walk hT (EntriesTyped.get_owned_of_below (by simp) hwe)
-      have proot : p.root = .constant c := (ov_covers_iff.mp cover).1.trans hc
-      rw [proot] at hu
-      refine filled_under d (z := ⟨.constant c, []⟩) (U := u) hq hu (by simp [RowKept.walk])
-        (constantsHeld_fit (constantsHeld_reached d.reached.2.2.2 d.reached.2.2.1) hu) ?_ ?_
-      · exact ov_covers_iff.mpr ⟨proot, _, List.nil_append _⟩
-      · intro eq
-        have path := congrArg Place.path eq
-        simp [Place.below] at path
-  · obtain ⟨u, hu, walk⟩ := typed_walk typed (fun c h => const ⟨c, h⟩)
-    exact filled_under d hq hu walk fit cover ne
+    exact filled_constant d ((ov_covers_iff.mp cover).1.trans hc) (entry_present d hq)
+  · obtain ⟨u, hu, walk⟩ := RowKept.typed_walk typed (fun c h => const ⟨c, h⟩)
+    exact filled_under d (entry_present d hq) hu walk fit cover ne
 
 end Run
 end EntryOccupancy

@@ -344,7 +344,7 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
     (w : RowAccess d.toRowRun) (wr : w.access.writes = true) (nc : ∀ c, w.access.place.root ≠ .constant c) :
     RowKept.Protected w.access.place z := by
   by_cases same : w.access.place.root = z.root
-  · have mem := (RowKept.covered_here w).2
+  · have mem := RowKept.access_mem w
     have wf := (inputFacts d).2.2
     simp only [heldWellFormed, Bool.and_eq_true] at wf
     cases hr : z.root with

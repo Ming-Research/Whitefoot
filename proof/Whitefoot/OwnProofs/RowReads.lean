@@ -297,7 +297,7 @@ theorem Whole.over_word {u : Store} {T S : Ty} {Z q : Place} {i : Nat} (h : Whol
   · have apart := RowEditAccess.word_apart st (Nat.ne_of_lt hi) ty
     rw [ov_covers_refl] at apart
     cases apart
-  · obtain ⟨U, hU, walk⟩ := EntryOccupancy.typed_walk ty nc
+  · obtain ⟨U, hU, walk⟩ := RowKept.typed_walk ty nc
     exact EntryOccupancy.word_untyped st (EntriesTyped.get_owned_of_below (by simp) ho) hU walk
 
 /-- A write of a fitting value over a value keeps a whole place that it is

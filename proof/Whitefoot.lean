@@ -504,6 +504,7 @@ import Whitefoot.OwnProofs.RowInvalidation
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.StatementBindingsTyped
 import Whitefoot.OwnProofs.OpenStateRootTyped
+import Whitefoot.OwnProofs.BinderStates
 import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.OwnProofs.FitEdit
 import Whitefoot.OwnProofs.RowReads
