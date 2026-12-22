@@ -371,7 +371,6 @@ theorem named_const_type (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : E
         (fun source => elabTy! source none source.d.constTy) := by
   rcases const_scope C L hm h cov hl with ⟨a, b⟩ | ⟨g, d', hret, a, b⟩
   · rw [a, b]
-    rfl
   · rw [a, b]
     refine congrArg some ?_
     show elabTy! (NameScope.of pr l3 (read p m).program mm g d') none d'.constTy =
