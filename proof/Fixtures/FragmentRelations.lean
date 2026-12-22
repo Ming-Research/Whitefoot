@@ -337,11 +337,11 @@ def fnInfos (tree : Tree) (src : Source) (d : TypeDecls := {}) : List FnInfo :=
           | _ => acc
         else if s.prod == "match_stmt" then
           -- An arm's binder has its payload field's type, or is a reference
-          -- to it where the scrutinee is read through one [OWN-13].
+          -- to it where the scrutinee is one or is read through one [OWN-13].
           let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
           let e? := s.kids.find? (·.prod == "expr")
           let through := (e?.bind scrutineeThrough?).isSome
-          match e?.bind (exprTy src results env · d) with
+          match e?.bind fun e => exprTy src results env (dispatchedExpr e) d with
           | some ty =>
             ((armsOf s).zipIdx.flatMap fun (a, k) =>
               (armBinders a).filterMap fun (fld, b) =>

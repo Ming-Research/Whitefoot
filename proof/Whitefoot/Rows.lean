@@ -927,9 +927,13 @@ def withOperands (e : Tree) (ops : List Tree) : Tree :=
 /-- The right sides of a `let` that hold its expression. -/
 def letRights : List String := ["ordinary_let_rhs", "propagate_let_rhs", "value_match", "value_if"]
 
+/-- The word `w` as a leaf of a tree that no source text holds. -/
+def wordLeaf (w : String) : Tree := .leaf { shape := .lower, text := w, start := 0, stop := 0 }
+
 /-- The expressions the row of a statement evaluates at phase 0, a call that
-stands alone as an expression of its own. A statement whose row evaluates no
-operand that can move a value has none. -/
+stands alone as an expression of its own, and so the `move` of the place a
+destructuring takes apart, which it writes with no expression [GRAM-4]. A
+statement whose row evaluates no operand that can move a value has none. -/
 def rowExprs (s : Tree) : List Tree :=
   match s.prod with
   | "return_stmt" => s.kids.filter (·.prod == "expr")
@@ -939,6 +943,7 @@ def rowExprs (s : Tree) : List Tree :=
     (s.kids.findSome? fun k =>
       if k.prod == "call" then some (.node "expr" [k])
       else if letRights.contains k.prod then k.kids.find? (·.prod == "expr")
+      else if k.prod == "place" && hasLeaf s.kids "move" then some (.node "expr" [.node "atom" [wordLeaf "move", k]])
       else none).toList
   | _ => []
 
@@ -949,6 +954,7 @@ def withRowExprs (s : Tree) (es : List Tree) : Tree :=
     | "let_stmt" => s.kids.map fun k =>
         if k.prod == "call" then (es.flatMap Tree.kids).headD k
         else if letRights.contains k.prod then .node k.prod (refill (·.prod == "expr") k.kids es)
+        else if k.prod == "place" then (((es.flatMap Tree.kids).flatMap Tree.kids).find? (·.prod == "place")).getD k
         else k
     | _ => refill (·.prod == "expr") s.kids es
 
@@ -964,8 +970,7 @@ def endedOwners (scope : List (String × String)) (s : Tree) : List String :=
 
 /-- A `move` of the binding `x` as an atom. -/
 def moveOf (x : String) : Tree :=
-  let word := fun (w : String) => Tree.leaf { shape := .lower, text := w, start := 0, stop := 0 }
-  .node "atom" [word "move", .node "place" [.node "pbase" [word x]]]
+  .node "atom" [wordLeaf "move", .node "place" [.node "pbase" [wordLeaf x]]]
 
 /-- Whether an operand's value is the same after the owners `ended` are
 released: a literal, or a whole binding that is none of them. -/
@@ -1309,12 +1314,21 @@ def callRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
       .finish (.call (mk e passed) args dest.toList r)
     | none => .outside whyNormalExit
 
-/-- The place a scrutinee selects through a reference: a match on it binds
-references to the payloads and leaves the value where it is [OWN-13]. -/
+/-- The place a scrutinee selects through a reference, one the scrutinee
+forms or one its place steps through: a match on it binds references to the
+payloads and leaves the value where it is [OWN-13]. -/
 def scrutineeThrough? (e : Tree) : Option Tree :=
   match e.kids with
+  | [.node "atom" [.node "borrow_expr" [_, p]]] => some p
   | [.node "atom" [p]] => if p.prod == "place" && p.kids.tail.any isReferentStep then some p else none
   | _ => none
+
+/-- The expression whose value a match dispatches on: for a scrutinee that is
+a reference, the place it names, whose storage holds the tag [OWN-13]. -/
+def dispatchedExpr (e : Tree) : Tree :=
+  match scrutineeThrough? e with
+  | some p => .node "expr" [.node "atom" [p]]
+  | none => e
 
 /-- An in-place update by a function of the source [OP-12]: the function, its
 first parameter, the updated place, whether the first argument moves the
@@ -1574,7 +1588,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
           | _, _ => []
         writeAll binders (edge mk prm info f act pt.pos pt.phase ((boundIn s k (pt.pos ++ [k])).map (·.2))
           (enterWith f.body pt.pos k))
-    | _ => .outside "a scrutinee that is a reference waits for part L4"
+    | _ => .outside "a scrutinee that is a reference its expression does not form"
   let matchOn : Tree → Row Q := fun e =>
     match scrutineeThrough? e with
     | some p => withPlace prm src act scope fuel p fun q => .read q (dispatch (some q))

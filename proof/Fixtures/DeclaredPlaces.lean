@@ -466,6 +466,35 @@ private def referentDelivers := program choiceDecl ["  let m = choose(count: 6_u
 #guard refersTo referentFieldMatch "b" [3, 1] "d" [0] [0, 1]
 #guard endHolds referentDelivers "y" [3] 6
 
+/-- A scrutinee that forms its reference: to a binding, and to a field of
+one, itself a payload. -/
+private def borrowMatch := program choiceDecl ["  let m = choose(count: 6_u64);", "  let k = 0_u64;", "  match &m {",
+  "    Missing() => {", "    }", "    Taken(amount: a, spare: b) => {", "      set k = b^;", "    }", "  }",
+  "  let e = m.Taken.amount;"]
+private def borrowFieldMatch := program (choiceDecl ++ pairDecl ++ deepDecl) ["  let d = deepen(count: 6_u64);",
+  "  let k = 0_u64;", "  match &d.Nested.inner {", "    Missing() => {", "    }",
+  "    Taken(amount: a, spare: b) => {", "      set k = a^;", "    }", "  }", "  let e = k;"]
+
+/-- A scrutinee that forms its reference through another. -/
+private def borrowReferentMatch := program choiceDecl ["  let m = choose(count: 6_u64);", "  let r = &m;",
+  "  let k = 0_u64;", "  match &r^ {", "    Missing() => {", "    }", "    Taken(amount: a, spare: b) => {",
+  "      set k = a^;", "    }", "  }", "  let e = k;"]
+#guard refersTo borrowMatch "b" [2, 1] "m" [0] [1]
+#guard refersTo borrowFieldMatch "a" [2, 1] "d" [0] [0, 0]
+#guard refersTo borrowReferentMatch "a" [3, 1] "m" [0] [0]
+#guard endHolds borrowFieldMatch "e" [3] 6
+#guard endHolds borrowReferentMatch "e" [4] 6
+#guard edgesAt borrowMatch [2] == some 2
+#guard edgesAt borrowFieldMatch [2] == some 2
+#guard edgesAt borrowReferentMatch [3] == some 2
+
+/-- A value selected by such a scrutinee. -/
+private def borrowDelivers := program choiceDecl ["  let m = choose(count: 6_u64);", "  let x = match &m {",
+  "    Missing() => {", "      give 1_u64;", "    }", "    Taken(amount: a, spare: b) => {", "      give a^;", "    }",
+  "  }", "  let y = x;"]
+#guard refersTo borrowDelivers "a" [1, 1] "m" [0] [0]
+#guard endHolds borrowDelivers "y" [2] 6
+
 /-! ### Moves of a part [WIN-3] -/
 
 private def movedBinding := program purseDecl ["  let s = make_purse(first: 6_u64);", "  let t = move s.token;",
@@ -533,6 +562,20 @@ private def movedPayload := program (folderDecl ++ "nocopy enum Pouch {\n  Empty
     "  return Full(pass: move some, rank: 3_u64);\n}\n\n")
   ["  let u = fill(first: 6_u64);", "  let c = move u.Full.pass;", "  let n = c.Issued.serial;"]
 #guard endHolds movedPayload "n" [2] 6
+
+/-- A part taken apart by a destructuring, a field and a payload field. The
+setting gives a destructuring no edge, so these runs are the machine's alone. -/
+private def takenApart := program purseDecl ["  let s = make_purse(first: 6_u64);",
+  "  let Token(number: n, mark: m) = move s.token;", "  let x = n;"]
+private def payloadTakenApart := program (purseDecl ++
+    "nocopy enum Pouch {\n  Empty();\n  Full(pass: Token, rank: u64);\n}\n\n" ++
+    "fn fill(first: u64) -> made: Pouch pure {\n  let some = Token(number: first, mark: 2_u64);\n" ++
+    "  return Full(pass: move some, rank: 3_u64);\n}\n\n")
+  ["  let u = fill(first: 6_u64);", "  let Token(number: n, ..) = move u.Full.pass;", "  let x = n;"]
+#guard endHolds takenApart "x" [2] 6
+#guard endHolds payloadTakenApart "x" [2] 6
+#guard consumed takenApart ["s", "%held0"] == [("s", 1), ("s", 0), ("%held0", 0)]
+#guard consumed payloadTakenApart ["u", "%held0"] == [("u", 1), ("u", 0), ("%held0", 0)]
 
 /-- The owner is built again from the part it lost [SET-1]. -/
 private def movedAndRebuilt := program purseDecl ["  let s = make_purse(first: 6_u64);",
@@ -683,6 +726,9 @@ private def partProblems : List String :=
   updates.flatMap (fun (what, text) => problems what text) ++
   problems "match through a reference" referentMatch ++
   problems "match on a referent's field" referentFieldMatch ++
+  problems "match on a reference it forms" borrowMatch ++
+  problems "match on a reference to a field it forms" borrowFieldMatch ++
+  problems "match on a reference formed through another" borrowReferentMatch ++
   (let kinds := heldKinds referentMatch "a" [3, 1]
    if kinds == ["a reference"] then []
    else [s!"match through a reference: the binder holds {kinds}, not a reference [OWN-13]"])

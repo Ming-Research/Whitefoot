@@ -150,20 +150,21 @@ def Matched.value {σ : StateSetting} (root v : String) : Matched σ :=
   { root := some root, path := [], hold := [.declare root root v s!"{v} held"], drop := [.leave root] }
 
 /-- What an arm binds its payloads from, for a scrutinee that enters no
-function and whose value is named `v`: its place where it is one, else its
-value. -/
+function, `v` naming the value `dispatchedExpr` reads: its place where it is
+one or is a reference to one, else its value. -/
 def matchedOf {σ : StateSetting} (rd : ActReads σ) (refOf : σ.Ty → Option σ.Ty) (fuel : Nat) (tmp v : String)
     (e : Tree) : Option (Matched σ) :=
+  let byRef := (scrutineeThrough? e).isSome
   let place := fun (p : Tree) =>
     (placeActs rd v fuel p).bind fun (_, q) =>
-      match q.root, q.through with
+      match q.root, q.through.or (if byRef then some v else none) with
       | some root, none => some { root := some root, path := q.path }
       | root, some ref => some
         { root, path := q.path, through := some ref,
           refTy := fun variant field =>
-            ((rd.exprTy e).bind (σ.payloadField · variant field)).bind fun (_, ty) => refOf ty }
+            ((rd.exprTy (dispatchedExpr e)).bind (σ.payloadField · variant field)).bind fun (_, ty) => refOf ty }
       | none, none => none
-  match e.kids with
+  match (dispatchedExpr e).kids with
   | [.node "atom" [.leaf _, p]] => place p
   | [.node "atom" [p]] => if p.prod == "place" then place p else some (.value tmp v)
   | _ => some (.value tmp v)
@@ -418,7 +419,7 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
             fun ((steps, established), k) =>
               callEdgeWith established k (enterWith f.body pt.pos k) dc steps none
       | none =>
-        match exprActs prm sp src rd σ.truth fuel (nm "scrutinee") c with
+        match exprActs prm sp src rd σ.truth fuel (nm "scrutinee") (dispatchedExpr c) with
         | some (acts, v) =>
           -- A `move` ends with its place's consumption, which follows the
           -- payloads' reads.
