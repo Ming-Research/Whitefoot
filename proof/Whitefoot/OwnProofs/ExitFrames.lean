@@ -52,19 +52,19 @@ def rootTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial
-  reheld _ _ k := k
+  reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial _ := by
     intro fn j b a pt hb ha g hg valid name p
     obtain ⟨held, ts, get, ht, _⟩ := p
     obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
     cases ht
-  landing reach run _ res input := lands (row_landing reach run res input).1
-  call reach run _ res input _ hN := by
+  landing reach run _ res _ input := lands (row_landing reach run res input).1
+  call reach run _ res input _ hN _ := by
     rw [hN]
     obtain ⟨land, passed⟩ := row_landing reach run res input
     exact Entry.aligned land.2 reach passed
-  start reach run _ res input _ hN := by
+  start reach run _ res input _ hN _ := by
     rw [hN]
     obtain ⟨land, passed⟩ := row_landing reach run res input
     exact Entry.aligned land.2 reach (fun z hz ts ht => by rw [passed z hz] at ht; cases ht)
