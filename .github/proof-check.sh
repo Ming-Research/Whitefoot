@@ -477,8 +477,12 @@ for stage in "${stages[@]}"; do
     fi
     if [ "$status" -eq 0 ]; then
         (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[1]}" ${no_build:+"$no_build"} "${words[@]:2}") 2>&1 | tee "$logs/$label.log" || status=$?
-        # Lake exits 1 when it has tried every target and some failed.
-        [ "$label" != "$build_label" ] || [ "$status" -ne 1 ] || no_build=--no-build
+        # Lake exits 1 when it has tried every target and some failed. The status
+        # run-check.pl prints for it says Lake ran: a stage that could not enter
+        # its memory limit also ends with 1.
+        if [ "$label" = "$build_label" ] && grep -q "^== END $label: .*, exit 1 ==\$" "$logs/$label.log"; then
+            no_build=--no-build
+        fi
     fi
     if [ -n "$cg" ]; then
         limit_mib=$(( memory_limit / 1048576 ))
