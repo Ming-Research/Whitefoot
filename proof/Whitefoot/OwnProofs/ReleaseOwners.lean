@@ -747,7 +747,7 @@ private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
   have hp : Joins.Allowed Written p.root := fun x hx => hnames x (by simp [Ev.names, hx, SRoot.name?])
   have hg := good_before hr hb hj ha he
   unfold rowsCover at cover
-  have hu := check_at (R := R) _ cover hb hj ha (pre := pre) (e := .update p callee args ws)
+  have hu := check_at (R := R) _ (Bool.and_eq_true_iff.mp cover).2 hb hj ha (pre := pre) (e := .update p callee args ws)
     (post := []) he
   obtain ⟨l, hl, hs⟩ := List.any_eq_true.mp hd
   unfold stateBeforeLast at hl
