@@ -330,9 +330,15 @@ once and all five required:
 | --- | --- |
 | `module` | the module source of the function |
 | `fn` | the function instance |
-| `node` | the operation's or the call's NodePath, the postcondition block, or for a permission the pair's first statement or the counted loop |
-| `role` | the operation's rule family; `requires:<callee>:<requirement NodePath>`; or `ensures`, through the rule map |
-| `n` | the conjunct, the relation ordinal, or 0 for a call requirement, numbered by the source's structure |
+| `node` | the operation's or the call's NodePath, the postcondition block, the parameter or result in the function's signature for an invariant carried at its exits, the forming construct or the atomic statement for one owed there, or for a permission the pair's first statement or the counted loop |
+| `role` | the operation's rule family; `requires:<callee>:<requirement NodePath>`; `ensures`; or a carried invariant's position and path, `carried-requires:<callee>:<parameter>:<path>`, `carried-ensures:parameter:<parameter>:<path>`, `carried-ensures:result:<result>:<path>`, `carried-formation:<path>` or `carried-atomic:<target>:<path>`, through the rule map |
+| `n` | the conjunct, the relation ordinal, a carried invariant's declaration ordinal, or 0 for a written call requirement, numbered by the source's structure |
+
+A carried invariant's `<path>` is `-` where the type at the position declares
+it, and otherwise its steps joined by `/`: `f0` for the first field or a box's
+content, `v1.0` for the first payload field of the variant whose tag is 1, and
+`i` for an index step. An answer at an exit names the return or propagation
+beside the KEY, never in it.
 
 A removed entry with an empty `replaced_by` is legal exactly when its class is
 `capability-retired` and the case cites at least one id whose rows all retire:

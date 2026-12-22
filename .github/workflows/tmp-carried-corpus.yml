@@ -1,0 +1,25 @@
+# The whole walks the fast check refuses, over the corpus and the repair pairs.
+name: tmp-carried-corpus
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up GitHub's machine
+        run: |
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Run the walks
+        run: |
+          perl .github/run-check.pl tmp/walks cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib -- \
+            kernel_corpus every_rejection_kind_has_a_repair_pair every_relation_the_active_checker_forms

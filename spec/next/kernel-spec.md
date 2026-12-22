@@ -760,7 +760,7 @@ A type's element type is the type its Parts cell names as elements, and a cell i
 | Parts | `none` | No step is below a place of the type, so the type is its one owned part [OWN-15]. |
 | Parts | `fields owned` | Each field step selects that field's type, an owned part [OWN-15]. |
 | Parts | `payload fields owned` | Each payload step selects the type of that payload field of its variant, an owned part [OWN-15]. |
-| Parts | `elements owned` | Each index step selects its element type `T`, an owned part [OWN-15]. |
+| Parts | `elements owned` | The index steps of its Subscript cell select its element type `T`, an owned part [OWN-15]. |
 | Parts | `content owned` | The field step `inner` selects its content type `T`, an owned part [OWN-15], held in its cell's storage. |
 | Parts | `entries owned` | Each index step selects the entry under one key, of type `Option<V>`, an owned part [OWN-15]. |
 | Parts | `state reached` | The handle names a shared object, whose state of type `T` is a root of its own [EXEC-2] and no owned part. |
@@ -799,7 +799,7 @@ A type's element type is the type its Parts cell names as elements, and a cell i
 | Subscript (slot map injective; contiguous) | `offset` | A subscript takes a `u64` offset i, owes that i is below the base's `len` [OP-4], and selects the element at logical offset i, a place of its element type: the element in slot (`head` + i) mod `cap` of a window [WIN-1], `head` being zero where the row gives no `head` measure; in slot i where the row gives no `cap`; and, in the run a reference names, the element i places after the run's start. |
 | Subscript (slot map injective; contiguous) | `entry offset` | A subscript takes a `u64` offset, owes that it is below the base's `len`, and selects the entry under the key at that offset of the key set its target names [SHARE-2], a place of type `Option<V>`. |
 | Subscript (slot map injective; contiguous) | `key` | The type holds an entry under every key: a subscript takes as its offset a byte-run reference `&[u8]` or a key-set place [SHARE-2], owes nothing, and selects the entry under that key, a place of type `Option<V>`. |
-| Subscript (slot map injective; contiguous) | `segment offset` | A subscript takes a `u64` offset, owes that it is below the base's `len`, and selects one segment, a run of its elements [REF-4]. |
+| Subscript (slot map injective; contiguous) | `segment offset` | A subscript takes a `u64` offset, owes that it is below the base's `len`, and selects one segment, a run of its elements [REF-4]; a second index step, a subscript of that run, selects an element. |
 | Subscript (slot map injective; contiguous) | `page` | Its slots are kept in pages of B slots, B being the page length of [OP-13]: slot i is slot i mod B of page i div B. The selector `pages` and a `u64` offset, which owes that it is below the page count, select one page, a run of its elements [REF-4]. |
 | Subscript (slot map injective; contiguous) | `injective` | Distinct offsets below `len` select distinct slots: the slot map [WIN-1] is injective there, a definition proved from `len` being at most the capacity, which holds in every state [STATE-1], so disjoint ranges of offsets select disjoint storage and no occurrence owes it. |
 | Subscript (slot map injective; contiguous) | `contiguous` | Consecutive offsets select adjacent slots, so a range of offsets selects one contiguous extent of storage. |
@@ -2051,11 +2051,15 @@ Rejection: [PRF-2] at the step, payload the name, the lookups that found it and 
 
 [INV-2] The invariants a type carries are a finite set: each invariant the type declares [REL-3], and each invariant declared by the type of one of its owned parts [OWN-15], lifted to the path of steps that reaches that part.
 - Lifted to a path, an invariant reads its part through that path from the carrying value, holds where the value holds the variant of each payload selection on the path, and has one bound variable more for each subscript on the path, over the values of that subscript's type, holding where its reads are defined [REL-4].
-- A path stops before a part whose type is a nominal type already on the path, and an invariant is lifted to a path only where its own bound variables and the path's subscripts number at most two; a part beyond carries nothing, so no invariant of it is owed there or holds there.
+- A path has field steps, payload steps and those index steps whose subscript takes a `u64` offset [TYPE-12]. It stops before a part whose type is a nominal type already on the path, and an invariant is lifted to a path only where its own bound variables and the path's subscripts number at most two; a part beyond carries nothing, so no invariant of it is owed there or holds there.
 - A type with type parameters carries at each of its instances the invariants formed at that instance [REL-3].
 - The carried set is ordered by path, a shorter path first and paths of one length in the declaration order of their steps, and within one path in its declaring type's order.
 - REL-3's type invariant row owes and gives each carried invariant as it owes and gives one that the type declares.
-Rejection: none.
+- A type is within the carrying limit where it carries each declared invariant on at most 16 nonempty paths for each distinct step on a way to that invariant. A step on a way to it is a step, of the carrying type or of a type that a sequence of a path's steps reaches from it, whose selected part is of the declaring type or reaches it by such a sequence; two steps of one type are distinct, and a type reached in several places gives its steps once.
+- The type at each position of REL-3's type invariant row is within the carrying limit. Of a type over it the refused item is the first in the carried set's order that has a nonempty path and whose invariant is carried on more paths than the limit allows.
+- The failed condition's site is the `type` of the parameter or of the result where the build checks the function's body, the call where the build supplies the function's definition [SCOPE-3], the construct that forms the value, or the `place` of the atomic statement's target [SHARE-2].
+This rule is judged in the semantic stage [DIAG-4].
+Rejection: [INV-2] at the failed condition's site, payload the type at the position, the refused item's declaring type, invariant and path, the number of distinct steps on a way to it and the number of paths the limit allows, with a repair [DIAG-5].
 
 ## 12. Concurrency and overlap permission
 
@@ -2265,7 +2269,9 @@ The checked program represents every source operation and every operation the co
 Each operation it represents, a derived one included, is a checked operation with its facts, not a source desugaring or an optimizer reconstruction.
 It also retains each type's class [OWN-1], the release that each control-flow edge leaving an owner scope runs [STOR-3], the binders of each destructuring and each declaration bound that was checked.
 Its proof record holds, for every obligation, its terminal-root identity and the derivation that discharges it [DER-1].
-A terminal-root identity is the owning function instance together with the operation's `NodePath`, rule family and conjunct; the call's `NodePath`, callee and requirement `NodePath`; or the postcondition's `NodePath` and relation ordinal; display symbols are never identity.
+A terminal-root identity is the owning function instance together with the operation's `NodePath`, rule family and conjunct; the call's `NodePath`, callee and requirement `NodePath`; the postcondition's `NodePath` and relation ordinal; or a carried invariant's `NodePath`, position, path and declaration ordinal; display symbols are never identity.
+The `NodePath` and position of a carried invariant [INV-2] are the call with the callee and the ordinal of its parameter; the function's own parameter or result with its ordinal; the construct that forms the value; or the atomic statement with the ordinal of its target [SHARE-2]. Its path is the steps from the value at the position to the declaring type's value, and its declaration ordinal is the invariant's place among those the declaring type declares.
+A postcondition, and an invariant carried by a parameter's referent or a result at the function's exits, is one obligation of the function, whose record holds a derivation for each exit it is owed at, named by the return or the propagation that leaves there.
 The proof record also holds each permission to overlap that a derivation granted [PAR-1], whose absence grants nothing and changes no verdict, and one target-domain obligation at each runtime-sized allocation and element-address operation [STOR-6].
 No accepted operation carries an implicit runtime check or an elimination disposition: every obligation is discharged at its owning node before lowering or the source is rejected.
 A relation of a contract [REL-1] has no executable form: it is represented only by its derivations and is erased before lowering.
