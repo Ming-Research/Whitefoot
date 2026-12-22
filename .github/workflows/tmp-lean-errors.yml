@@ -94,11 +94,21 @@ jobs:
                   os.link(k + ".olean", dst)
                   return m, open(k + ".txt").read(), 0
               t = time.time()
-              try:
-                  r = subprocess.run(["prlimit", "--data=5000000000", "lean", "--run", drive, m, path, dst, out], capture_output=True, text=True, timeout=600)
-                  text = r.stdout + ("@@ CRASH " + path + "\n" + r.stderr[-3000:] if r.returncode else "")
-              except subprocess.TimeoutExpired:
-                  text = "@@ TIMEOUT " + path + "\n"
+              log = f"{out}/{m}.log"
+              why = ""
+              with open(log, "w") as f:
+                  r = subprocess.Popen(["lean", "--run", drive, m, path, dst, out], stdout=f, stderr=subprocess.STDOUT)
+                  while r.poll() is None:
+                      time.sleep(0.05 if time.time() - t < 2 else 0.5)
+                      try:
+                          st = open(f"/proc/{r.pid}/status").read()
+                          kb = int(re.search(r"RssAnon:\s+(\d+)", st).group(1))
+                      except (OSError, AttributeError): kb = 0
+                      if kb > 4500000: why = "MEMORY"
+                      if time.time() - t > 600: why = "TIMEOUT"
+                      if why: r.kill(); r.wait(); break
+              text = open(log).read()
+              if r.returncode: text = text[-3000:] + f"@@ {why or 'CRASH'} {path}\n"
               if os.path.exists(dst):
                   os.link(dst, k + ".olean")
                   open(k + ".txt", "w").write(text)
