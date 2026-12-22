@@ -79,7 +79,8 @@ The weekly removal never removes a bundled release of a main commit by age, and 
 - rejected: an agent proposed a separate, longer retention window for bundled releases; the owner rejected it, because it adds a number to choose and still ends in an expiry the external user meets.
 
 ### decision pinned-releases-are-kept-by-name
-A release named in the keep file, one a downstream still pins, is never removed by age and never takes the newest lightweight release's place; its line goes when the downstream upgrades.
+A release named in the keep file is never removed by age or takes the newest place; its line goes once no open pull request or downstream branch pins it, except engine trial branches (`wf-try/*`).
+- rejected: an agent proposed deleting the three old lines once the downstreams' main pins named the frozen release; the architect rejected it for the owner, because open pull requests and branches still pinning those releases would fail their checks when the releases were removed.
 - rejected: an agent proposed the cleanup reading each downstream's `whitefoot.pin` at run time; the owner rejected it, because the cleanup would depend on three other repositories' layout and network, and would need a change to a protected workflow.
 - rejected: an agent proposed deleting and making again the pinned releases before their cutoff; the owner rejected it, because it repeats by hand, each new release needs a macOS gate on an old commit, and a missed date loses a pin.
 - rejected: an agent proposed no change, with the downstreams upgrading before the cutoff; the owner rejected it, because a downstream pinned to a removed release fails its CI download at once.

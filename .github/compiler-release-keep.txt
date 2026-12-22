@@ -1,10 +1,16 @@
 # Compiler releases the weekly cleanup never removes by age while a downstream
 # still pins them (compiler-release-retention.sh): one release tag per line.
-# Delete a line once its downstream's whitefoot.pin names a newer release.
+# A line goes once no open pull request or branch of a downstream pins its
+# release, except the engine's trial branches (wf-try/*), which do not count
+# (design/decisions/development/releases.md, decision pinned-releases-are-kept-by-name).
 #
-# Firn-wf
+# Firn-wf, Halo-wf and Snowghost-wf main, checked 2026-12-22, all pin this one:
+wf-fdb30312b4ce
+#
+# Still pinned by open pull requests or branches of the downstreams:
+# wf-63b7cbb03820: Firn-wf
 wf-63b7cbb03820
-# Halo-wf
+# wf-af7665be672d: Firn-wf and Halo-wf
 wf-af7665be672d
-# Snowghost-wf
+# wf-d837678c6905: Halo-wf and Snowghost-wf
 wf-d837678c6905
