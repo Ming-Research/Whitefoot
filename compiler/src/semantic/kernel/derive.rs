@@ -555,8 +555,6 @@ pub(crate) fn meeting_with(
     extra: &[Fact],
     conditions: &[(Condition, (u8, u8))],
 ) -> Result<(Outcome, Work), StateFailure> {
-    #[cfg(test)]
-    crate::semantic::places::counts::add("k meeting", 1);
     let (point, mut former) = meeting_former(state, point, iterations, extra)?;
     let (all, failing) = meeting_sides(&mut former, conditions)?;
     let goal = || format!("the meeting of {conditions:?} at {point:?}");

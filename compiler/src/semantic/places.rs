@@ -1277,8 +1277,6 @@ pub(crate) fn places_overlap(
     left: &ResolvedPlace,
     right: &ResolvedPlace,
 ) -> bool {
-    #[cfg(test)]
-    counts::add("a place compare", 1);
     left.roots_overlap(right) && paths_overlap(oracle, left, &left.path, &right.path)
 }
 
@@ -2793,26 +2791,5 @@ mod tests {
             &[PlaceStep::Page(opaque(0)), PlaceStep::Index(literal(3, 1))],
         );
         assert!(!map.overlaps(&UnprovedSeparations, &left, &same));
-    }
-}
-
-#[cfg(test)]
-pub(crate) mod counts {
-    use std::collections::BTreeMap;
-    use std::sync::Mutex;
-    static COUNTS: Mutex<BTreeMap<&'static str, u64>> = Mutex::new(BTreeMap::new());
-    pub(crate) fn add(name: &'static str, by: u64) {
-        *COUNTS.lock().expect("counts").entry(name).or_default() += by;
-    }
-    pub(crate) fn most(name: &'static str, value: u64) {
-        let mut counts = COUNTS.lock().expect("counts");
-        let entry = counts.entry(name).or_default();
-        *entry = (*entry).max(value);
-    }
-    pub(crate) fn take() -> BTreeMap<&'static str, u64> {
-        std::mem::take(&mut *COUNTS.lock().expect("counts"))
-    }
-    pub(crate) fn per_position() -> bool {
-        std::env::var_os("PROBE_PER_POSITION").is_some()
     }
 }

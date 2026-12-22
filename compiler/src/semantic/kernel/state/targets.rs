@@ -421,8 +421,6 @@ impl State<'_> {
                 Some(Head::Split { arms, .. }) => pending.extend(arms.into_iter().rev()),
             }
         }
-        #[cfg(test)]
-        crate::semantic::places::counts::add("k targets listed", found.len() as u64);
         Ok(Some(found))
     }
 
@@ -472,8 +470,6 @@ impl State<'_> {
         if let Some(value) = known.get(&namings) {
             return Ok(*value);
         }
-        #[cfg(test)]
-        crate::semantic::places::counts::add(if matches!(folded, Folded::Read) { "k fold read" } else { "k fold write" }, 1);
         let mut heads = Vec::with_capacity(namings.len());
         for naming in &namings {
             match self.head(naming)? {

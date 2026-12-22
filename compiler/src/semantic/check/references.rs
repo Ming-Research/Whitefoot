@@ -548,8 +548,6 @@ impl ReferenceInfo {
         {
             self.selection = None;
         }
-        #[cfg(test)]
-        crate::semantic::places::counts::add("b join path pairs", (self.paths.len() * other.paths.len()) as u64);
         for path in &other.paths {
             if !self.paths.contains(path) {
                 self.paths.push(path.clone());
@@ -577,8 +575,6 @@ impl ReferenceInfo {
             }
             self.paths = joined;
         }
-        #[cfg(test)]
-        crate::semantic::places::counts::most("c most paths", self.paths.len() as u64);
         if let ReferenceValidity::Invalid(event) = &other.validity {
             self.invalidate(event.clone());
         }
