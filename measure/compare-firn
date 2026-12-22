@@ -94,9 +94,11 @@ case "$MEASURE_PHASE" in
     . "$MEASURE_CANDIDATE/research/experiments/io-completion-bench/placement.sh"
     image=$MEASURE_SCRATCH/images/firn
     piece=$MEASURE_PIECE
-    python3 "$MEASURE_CANDIDATE/research/experiments/compare-firn-nuc/probe.py" "$image" "$MEASURE_SCRATCH"
-    echo "compare-firn: probe finished, failing on purpose so the log is shown" >&2
-    exit 1
+    if [ -z "${PROBE_VARIANT:-}" ]; then
+      python3 "$MEASURE_CANDIDATE/research/experiments/compare-firn-nuc/probe.py" "$image" "$MEASURE_SCRATCH"
+      echo "compare-firn: probe finished, failing on purpose so the log is shown" >&2
+      exit 1
+    fi
     test=${piece%%-d*}
     rest=${piece#*-d}
     depth=${rest%%-c*}
@@ -112,8 +114,10 @@ case "$MEASURE_PHASE" in
     fi
 
     port=$((20000 + $$ % 3000))
+    PROBE_LOG=$MEASURE_SCRATCH/server.log
+    if [ "$PROBE_VARIANT" = bash-devnull ]; then PROBE_LOG=/dev/null; fi
     server_cpu_count=$(echo "$SERVER_CPUS" | tr ',' '\n' | wc -l)
-    WF_DRIVERS=$server_cpu_count taskset -c "$SERVER_CPUS" "$image" --port "$port" > "$MEASURE_SCRATCH/server.log" 2>&1 &
+    WF_DRIVERS=$server_cpu_count taskset -c "$SERVER_CPUS" "$image" --port "$port" > "$PROBE_LOG" 2>&1 &
     server=$!
     trap 'kill "$server" 2> /dev/null || true; wait "$server" 2> /dev/null || true' EXIT
     tries=0
@@ -127,8 +131,11 @@ case "$MEASURE_PHASE" in
       sleep 0.05
     done
     # A server that answers wrongly is no measurement.
-    replies=$(printf 'SET a 1\nGET a\nINCR a\n' | redis-cli -p "$port" | tr '\n' ' ')
-    if [ "$replies" != "OK 1 2 " ]; then
+    replies=
+    if [ "$PROBE_VARIANT" != bash-nocheck ]; then
+      replies=$(printf 'SET a 1\nGET a\nINCR a\n' | redis-cli -p "$port" | tr '\n' ' ')
+    fi
+    if [ "$PROBE_VARIANT" != bash-nocheck ] && [ "$replies" != "OK 1 2 " ]; then
       echo "compare-firn: the server's replies to a mixed run were '$replies'" >&2
       exit 1
     fi

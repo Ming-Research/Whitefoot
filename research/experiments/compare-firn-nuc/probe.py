@@ -75,8 +75,10 @@ def clients(cpus, test, depth, count, connections, poll):
     return time.monotonic() - began, done
 
 
-def run(server_cpus, client_cpus, test, depth, requests, connections=3, poll=False):
+def run(server_cpus, client_cpus, test, depth, requests, connections=3, poll=False, check=None):
     server = start(server_cpus)
+    if check:
+        check()
     subprocess.run(["taskset", "-c", str(client_cpus[0]), "redis-benchmark", "-p", str(port), "-c", "3", "-n", "300000",
                     "-r", "100000", "-d", "3", "-P", "16", "-t", "set", "--csv"], capture_output=True, check=True)
     clients(client_cpus, test, depth, requests // 5, connections, poll)
@@ -100,40 +102,36 @@ def mean(rows, key):
     return sum(r[key] for r in rows) / len(rows)
 
 
-tick = "import time\nwhile True: time.sleep(0.002)"
-spin = "while True: pass"
-# name: (the probe's CPUs, helper (cpu, code), whether the probe polls)
-variants = {"free": (None, None, False), "poll": (None, None, True), "core0": ({0, 4}, None, False),
-            "tick-cpu4": ({0, 4}, (4, tick), False), "tick-cpu5": ({0, 4}, (5, tick), False),
-            "spin-cpu5": ({0, 4}, (5, spin), False)}
-every = set(os.sched_getaffinity(0))
-results = {name: [] for name in variants}
-for round_index in range(10):
-    for name, (mine, helper, poll) in variants.items():
-        os.sched_setaffinity(0, mine or every)
-        other = pinned(*helper) if helper else None
-        results[name].append(run([1], [2, 6, 3, 7], "set", 16, 3000000, poll=poll))
-        if other:
-            other.kill()
-            other.wait()
-out("A set-d16-c1, 10 interleaved runs each; busy% and GHz are means")
-for name, rows in results.items():
-    out(f"A {name}: krps " + " ".join(f"{r['krps']:.0f}" for r in rows)
-        + f" | us {mean(rows, 'us'):.3f} ghz {mean(rows, 'ghz'):.2f} busy0..7 "
-        + " ".join(f"{100 * sum(r['busy'][c] for r in rows) / len(rows):.0f}" for c in range(CPUS)))
-for name in ("free", "core0"):
-    pairs = sorted(results[name], key=lambda r: r["krps"])
-    out(f"A {name} slowest/fastest: " + " ; ".join(
-        f"{r['krps']:.0f} ghz {r['ghz']:.2f} busy " + " ".join(f"{100 * b:.0f}" for b in r["busy"])
-        for r in (pairs[0], pairs[-1])))
 
-os.sched_setaffinity(0, {0, 4})
-out("B two server CPUs 1,2; clients 3,7,0,4: conns/process: krps, server util%, us/request, max client util%")
-for test, depth in (("set", 1), ("get", 1), ("mset", 1), ("set", 16), ("get", 16), ("mset", 16)):
-    cells = []
-    for connections in (3, 16, 50):
-        rows = [run([1, 2], [3, 7, 0, 4], test, depth, 3000000 if depth == 16 else 600000, connections)
-                for _ in range(2)]
-        cells.append(f"c{connections}: {mean(rows, 'krps'):.0f} {100 * mean(rows, 'srv'):.0f} "
-                     f"{mean(rows, 'us'):.2f} {100 * mean(rows, 'cli'):.0f}")
-    out(f"B {test}-d{depth}-c2 " + " | ".join(cells))
+
+def script(variant):
+    rows = os.path.join(sys.argv[2], "probe-rows.csv")
+    env = dict(os.environ, PROBE_VARIANT=variant, MEASURE_PHASE="time", MEASURE_PIECE="set-d16-c1", MEASURE_ROWS=rows)
+    path = os.path.join(os.environ["MEASURE_CANDIDATE"], "measure", "compare-firn")
+    done = subprocess.run(["bash", path], env=env, capture_output=True, text=True)
+    if done.returncode:
+        raise SystemExit("probe: the script failed: " + done.stderr[-600:])
+    values = dict(line.split(",") for line in read(rows).split())
+    return float(values["rps"]) / 1000, float(values["us_per_request"])
+
+
+def check():
+    subprocess.run(["redis-cli", "-p", str(port)], input="SET a 1\nGET a\nINCR a\n", text=True, capture_output=True,
+                   check=True)
+
+
+def python(checked):
+    row = run([1], [2, 6, 3, 7], "set", 16, 3000000, check=check if checked else None)
+    return row["krps"], row["us"]
+
+
+variants = {"bash": lambda: script("bash"), "bash-nocheck": lambda: script("bash-nocheck"),
+            "bash-devnull": lambda: script("bash-devnull"), "py": lambda: python(False),
+            "py-check": lambda: python(True)}
+results = {name: [] for name in variants}
+for round_index in range(20):
+    for name, one in variants.items():
+        results[name].append(one())
+out("set-d16-c1, 20 interleaved runs each: krps, then mean server us/request")
+for name, rows in results.items():
+    out(f"{name}: " + " ".join(f"{k:.0f}" for k, _ in rows) + f" | {sum(u for _, u in rows) / len(rows):.3f}")
