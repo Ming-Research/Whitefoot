@@ -1671,14 +1671,39 @@ def CoveringSelection (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : 
   (∀ q ∈ x.places, ∃ a ∈ outer.places, a.covers q = true) ∧
   (∀ b ∈ x.base?, outer.base? = some b ∨ ∃ a ∈ outer.places, a.covers b = true)
 
+/-- One of two roots is a reference parameter's referent and the other the
+state an atomic statement of the body opens. -/
+def ParameterBesideState (p q : SRoot) : Prop :=
+  (∃ name binder, p = .refParam name ∧ q = .state binder) ∨
+    ∃ name binder, p = .state binder ∧ q = .refParam name
+
+/-- What the roots of two paths select, each in the store its formation reads
+it from, lies in different storage, the base of a range included. -/
+def RootsBeside (entry now : Store) (act : ActId) (p q : SRoot) : Prop :=
+  ∀ u v, rootSel (formationStore entry now act p) act p = some u →
+    rootSel (formationStore entry now act q) act q = some v →
+    ∀ a, a ∈ u.places ∨ u.base? = some a → ∀ b, b ∈ v.places ∨ v.base? = some b → a.root ≠ b.root
+
+/-- No reference parameter of the body was passed a place in a state that a
+statement binding of the activation names in the store `now` [WAIT-1]. -/
+def StatesOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
+  ∀ name t binder o v z, (name, t, .ref) ∈ b.params → binder ∈ b.atomicBinders →
+    now.root? (.binding act binder) = some (.ref ⟨.state o, []⟩) →
+    entry.root? (.binding act (entryName name)) = some v →
+    (z ∈ v.targets.getD [] ∨ v.base = some z) → z.root ≠ .state o
+
 /-- Part 5c4c supplies the two entries for the actual question, in the
-order asked by `judge`, including `separatedBefore`'s cuts. -/
+order asked by `judge`, including `separatedBefore`'s cuts. A reference
+parameter beside the state a statement of the body opens is read from no
+entry: their roots select different storage. -/
 def RowComparisons (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId) : Prop :=
   ∀ p q x y, c.proves (.apart p q) = true →
     AtComparedCut c.tc val entry now act p x → AtComparedCut c.tc val entry now act q y →
-    p.root ≠ q.root ∧ ∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
-      CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
-      (Query.apart r s).holds c.tc val entry act = true
+    p.root ≠ q.root ∧
+      ((∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
+        CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
+        (Query.apart r s).holds c.tc val entry act = true) ∨
+      (ParameterBesideState p.root q.root ∧ RootsBeside entry now act p.root q.root))
 
 def Sel.missesBase (x y : Sel) : Prop :=
   ∀ w ∈ x.places, ∀ b ∈ y.base?, w.covers b = false
@@ -1734,7 +1759,7 @@ def SharedTargetsApart : Prop :=
     R.Reached m → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → R.stateAt fn j = some a →
     (∀ q, R.pr fn j q = true → q.holds R.tc (R.val m f) store f.act = true) →
     (∀ u v, R.pr fn j (.apart u v) = true →
-      apartGround R.tc (R.pr fn j) b.row (R.val m f) store f.act u v = true) →
+      apartGround R.tc (R.pr fn j) b (R.val m f) store f.act u v = true) →
     frameAgrees R.tc (R.val m f) store trace rootTy b f.act holes releasing a = true →
     targetsShared R.tc (R.val m f) store rootTy b f.act G a = true →
     stepsTyped R.tc b p = true → layoutTyped R.tc b p = true →
@@ -1997,6 +2022,21 @@ def RowPrefixReferences : Prop :=
       heldWellFormed x.before d.f.act = true) ∧
     (∀ name, rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) ∧
     heldWellFormed d.store d.f.act = true
+
+/-- At a defined step of a running frame, a path below a reference parameter
+and a path below the state an atomic statement of the function opens select
+storage apart, whether or not the row reaches the parameter [OWN-7]: nothing
+passed to the function names a state it opens [SHARE-2, WAIT-1]. The answer
+`Query.apart` gives of them is true in the store the step starts from, in
+either order. The reading of a step says so (`atomicSources`); no answer of
+the judgment is taken for it. -/
+def ParameterStateApart : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowRun C P Ty) (name : String) (t : Ty)
+    (binder : String) (p q : RPlace Ty),
+    (name, t, .ref) ∈ d.b.params → binder ∈ d.b.atomicBinders →
+    p.root = .refParam name → q.root = .state binder → p.hasDeref = false → q.hasDeref = false →
+    (Query.apart p q).holds d.R.tc (d.R.val d.m d.f) d.m.store d.f.act = true ∧
+      (Query.apart q p).holds d.R.tc (d.R.val d.m d.f) d.m.store d.f.act = true
 
 /-- Part 5c4c4. Compare in each intermediate store and after the row. -/
 def RowPrefixWindows : Prop :=
@@ -2558,7 +2598,7 @@ state root and the handle's binding `d` of the running frame's activation,
 which the agreement just after the row exempts (`SuspendedFramesAgree`, whose
 conclusion is the premise here). The frames are judged with the stack of the
 step's machine and valued as at it (`Realized.valuedAt`). `CreateStepAgrees`
-takes it for the frames that wait. -/
+takes it for the frames that wait. `createKeepsSuspended` proves it. -/
 def CreateKeepsSuspended : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
