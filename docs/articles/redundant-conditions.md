@@ -45,13 +45,21 @@ fn main() -> status: std::process::ExitStatus pure {
 ```
 
 ```text
-DIAGNOSTIC
+example.wf:4:6: error[OP-5]: RedundantCondition
+  source:   if i < b^.len {
+  marker:      ^^^^^^^^^^
+  residual: i < b^.len
+  decided: True
+  facts: ["Positive: i < b^.len", "i - b^.len <= -1_i64"]
+  mechanical_fix: the condition always holds here: delete the test and its else branch, keep the then branch's statements and delivery in place, and delete any statement that leaves unreachable; it is decided by Positive: i < b^.len; i - b^.len <= -1_i64
 ```
 
 The `requires` clause is a fact from the first line of the body, so the
 condition is true every time it is evaluated, and `return None<u8>();` can
-never run. The rejection says what to do: delete the test, keep the branch
-that is taken, and delete what that leaves unreachable.
+never run. The `facts` are what decides it: the condition itself, as the
+requirement supplies it, and the same bound written as a difference. The
+rejection also says what to do: delete the test, keep the branch that is
+taken, and delete what that leaves unreachable.
 
 ```whitefoot
 fn get(b: &[u8], i: u64) -> value: Option<u8> reads(b) contract {
