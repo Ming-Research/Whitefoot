@@ -764,10 +764,11 @@ the entry frame, as a caller whose call's obligations were derived gives
 them [REL-6], and so do the type invariants REL-3 gives as requirements,
 apart from them (`InvariantsAtEntry`). The reads of the clauses the entry
 state adds are available in that frame (`ReadUse.available`), as
-`ReadsAvailable` asks at a local invariant and `CallReadSources` at a return:
-parts L3 and L4 give that each selection follows a valid reference to values
-of their types, and that a passed range has no more elements than a `u64`
-counts, so that the value the state names for its length exists. -/
+`ReadsAvailable` asks at a local invariant and `CallReadSources` at a return.
+For a clause that selects an element of a passed range this asks that the
+range have no more elements than its length's type counts, so that the value
+the state names for the length exists. No part of the model gives this
+premise yet. -/
 def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
   sig.formed = true ∧ a.entry = a.store ∧
   comparedApart σ sig a.entry (entryFrame σ sig a).roots = true ∧

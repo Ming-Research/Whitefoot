@@ -1,11 +1,12 @@
-import Whitefoot.StateProof.Basics
+import Whitefoot.StateProof.Call
 
 /-!
 # Piece 5 of part L8's proofs: a function's entry (#898)
 
 `entryCovered_of` proves `EntryCovered` from `TransfersExtend`,
 `ReadMapMeans` and `ValuesForCovered`, as the premises of an implication.
-It reads the lemmas of `StateProof/Basics.lean` directly.
+It reads the lemmas of `StateProof/Basics.lean` and piece 9's merged lemmas
+for adding facts (`StateProof/Call.lean`) directly.
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs", says what it proves and what it may take.
 
@@ -18,7 +19,7 @@ proofs", says what it proves and what it may take.
   the roots, which has the same root at each name (`holds_point_of_entry`),
   and `ReadMapMeans` carries it to the rewritten clause under the agreement
   `ValuesForCovered` gives. Adding such a fact keeps the state covering
-  (`addMapped_covers`, `foldl_covers`).
+  (`addClauses_covers`).
 - The inputs `valuesFor` allocates are fresh (`TransfersExtend`), so the
   valuation can supply them (`prepare_inputs`).
 - The roots cover the arrival under the valuation that gives each parameter
@@ -54,15 +55,6 @@ theorem stateAtEntry_eq (sig : EntrySig σ) :
             (some (entryUses σ sig))).1) := rfl
 
 /-! ## Lists -/
-
-theorem fst_mem_of_zipIdx {α : Type} : ∀ (l : List α) (k : Nat) (x : α × Nat), x ∈ l.zipIdx k → x.1 ∈ l
-  | [], _, _, h => by simp at h
-  | a :: l, k, x, h => by
-    rw [List.zipIdx_cons] at h
-    rcases List.mem_cons.1 h with h | h
-    · subst h
-      exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (fst_mem_of_zipIdx l (k + 1) x h)
 
 /-- A parameter's flag is the one `any` finds by its name, where the names
 are distinct. -/
@@ -150,65 +142,27 @@ theorem scoped_of_checked {m : ReadMap} {s body : Stated} {avoid : List String}
     cases h
   · rfl
 
-/-- Adding a fact that holds in the frame of a state's values keeps the state
-covering the arrival; only its facts change. -/
-theorem addFact_covers {t : State σ} {a : ArrivalAt σ} {v : SValuation} (F : List Fact)
-    (id : String) (s : Stated) (src : FactSource) (hsrc : src ≠ .type)
-    (hs : Holds σ.toRelSetting (frameOf σ t (evalAll σ v t) a.entry a.store a.history) s)
-    (hc : CoversUnder σ { t with facts := F } a v) :
-    ∃ F', ({ t with facts := F } : State σ).addFact id [] s src = { t with facts := F' } ∧
-      CoversUnder σ { t with facts := F' } a v := by
-  unfold State.addFact
-  split
-  · exact ⟨F, rfl, hc⟩
-  · refine ⟨F ++ [{ id, cond := [], stated := s, source := src, route := none }], rfl, ?_⟩
-    obtain ⟨ht, hp, hch, hr, hf⟩ := hc
-    refine ⟨ht, hp, hch, hr, ?_⟩
-    intro fact hm hcond
-    rcases List.mem_append.1 hm with h | h
-    · exact hf fact h hcond
-    · rw [List.mem_singleton] at h
-      subst h
-      exact ⟨fun _ => hs, fun h => absurd h hsrc⟩
-
-/-- A clause added through the read map keeps the state covering where each
-rewriting of it holds in the frame of the state's values. -/
-theorem addMapped_covers {t : State σ} {a : ArrivalAt σ} {v : SValuation} {m : ReadMap}
-    (F : List Fact) (id : String) (s : Stated)
-    (hs : ∀ body, s.checkedValues σ m [] = some body →
+/-- Clauses added through one read map keep a state covering the arrival
+where each rewriting of each holds in the frame of the state's values: only
+the state's facts change. -/
+theorem addClauses_covers {t : State σ} {a : ArrivalAt σ} {v : SValuation} {m : ReadMap}
+    (name : Nat → String) (l : List Stated)
+    (hs : ∀ s ∈ l, ∀ body, s.checkedValues σ m [] = some body →
       Holds σ.toRelSetting (frameOf σ t (evalAll σ v t) a.entry a.store a.history) body)
-    (hc : CoversUnder σ { t with facts := F } a v) :
-    (∃ F', ({ t with facts := F } : State σ).addMapped id s m .entry = { t with facts := F' }) ∧
-      CoversUnder σ (({ t with facts := F } : State σ).addMapped id s m .entry) a v := by
-  have key : ∃ F', ({ t with facts := F } : State σ).addMapped id s m .entry = { t with facts := F' } ∧
-      CoversUnder σ { t with facts := F' } a v := by
-    unfold State.addMapped
-    split
-    · rename_i body hb
-      unfold State.addRead
-      split
-      · exact addFact_covers F id body .entry (fun h => by cases h) (hs body hb) hc
-      · exact ⟨F, rfl, hc⟩
-    · exact ⟨F, rfl, hc⟩
-  obtain ⟨F', he, hc'⟩ := key
-  refine ⟨⟨F', he⟩, ?_⟩
-  rw [he]
-  exact hc'
-
-/-- A fold of steps that each keep a state covering, changing only its
-facts, keeps it covering. -/
-theorem foldl_covers {t : State σ} {a : ArrivalAt σ} {v : SValuation} {α : Type}
-    (g : State σ → α → State σ) (P : α → Prop)
-    (hg : ∀ st x, P x → (∃ F, st = { t with facts := F }) → CoversUnder σ st a v →
-      (∃ F, g st x = { t with facts := F }) ∧ CoversUnder σ (g st x) a v) :
-    ∀ (l : List α) (st : State σ), (∀ x ∈ l, P x) → (∃ F, st = { t with facts := F }) →
-      CoversUnder σ st a v →
-      (∃ F, l.foldl g st = { t with facts := F }) ∧ CoversUnder σ (l.foldl g st) a v
-  | [], _, _, hF, hc => ⟨hF, hc⟩
-  | x :: l, st, hP, hF, hc => by
-    obtain ⟨hF', hc'⟩ := hg st x (hP x List.mem_cons_self) hF hc
-    rw [List.foldl_cons]
-    exact foldl_covers g P hg l (g st x) (fun y hy => hP y (List.mem_cons_of_mem _ hy)) hF' hc'
+    (st : State σ) (h : st.nodes = t.nodes ∧ CoversUnder σ st a v) :
+    (l.zipIdx.foldl (fun (st : State σ) ((s, i) : Stated × Nat) => st.addMapped (name i) s m .entry) st).nodes =
+        t.nodes ∧
+      CoversUnder σ
+        (l.zipIdx.foldl (fun (st : State σ) ((s, i) : Stated × Nat) => st.addMapped (name i) s m .entry) st) a v := by
+  refine coversUnder_foldl t _ _ ?_ st h
+  intro st x hx h
+  obtain ⟨s, i⟩ := x
+  obtain ⟨hn, hc⟩ := h
+  dsimp only
+  refine ⟨(addMapped_nodes_eq _ _ _ _ _ _).trans hn, coversUnder_addMapped hc ?_⟩
+  intro body hb _
+  rw [frameOf_of_nodes v hn a.entry a.store a.history]
+  exact ⟨fun _ => hs s (mem_of_mem_zipIdx hx) body hb, fun h => by cases h⟩
 
 /-- The inputs `valuesFor` allocates name no node of the state they are
 allocated in. -/
@@ -323,25 +277,10 @@ theorem entryCovered_of_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : V
     have hsub : s.readUses ⊆ entryUses σ sig := fun u hu => List.mem_flatMap.2 ⟨s, hs, hu⟩
     exact (hR σ ctx .requirement m s body [] _ _ hl hms hb (hagree s body [] hsub hb)).1
       (holds_point_of_entry (hfr _ hc1) s (scoped_of_checked hb) hhold)
-  have hreq := foldl_covers (t := t) (a := a)
-    (fun (st : State σ) ((s, i) : Stated × Nat) => st.addMapped s!"entry requirement {i}" s m .entry)
-    (fun p : Stated × Nat => p.1 ∈ entryClauses σ sig)
-    (fun st x hx hF hc => by
-      obtain ⟨s, i⟩ := x
-      obtain ⟨F, rfl⟩ := hF
-      exact addMapped_covers F _ s (hstep s hx) hc)
-    sig.contract.requires.zipIdx t
-    (fun x hx => List.mem_append_left _ (fst_mem_of_zipIdx _ _ x hx)) ⟨t.facts, rfl⟩ hct
-  obtain ⟨hF, hc2⟩ := hreq
-  refine ⟨_, (foldl_covers (t := t) (a := a)
-    (fun (st : State σ) ((s, i) : Stated × Nat) => st.addMapped s!"entry invariant {i}" s m .entry)
-    (fun p : Stated × Nat => p.1 ∈ entryClauses σ sig)
-    (fun st x hx hF hc => by
-      obtain ⟨s, i⟩ := x
-      obtain ⟨F, rfl⟩ := hF
-      exact addMapped_covers F _ s (hstep s hx) hc)
-    (entryInvariants σ sig).zipIdx _
-    (fun x hx => List.mem_append_right _ (fst_mem_of_zipIdx _ _ x hx)) hF hc2).2⟩
+  have hreq := addClauses_covers (fun i => s!"entry requirement {i}") sig.contract.requires
+    (fun s hs => hstep s (List.mem_append_left _ hs)) t ⟨rfl, hct⟩
+  exact ⟨_, (addClauses_covers (fun i => s!"entry invariant {i}") (entryInvariants σ sig)
+    (fun s hs => hstep s (List.mem_append_right _ hs)) _ hreq).2⟩
 
 /-! ## Names of the entry's nodes -/
 
@@ -469,7 +408,7 @@ theorem addTypeFacts_shape (st : State σ) (site value : String) (ty : σ.Ty) :
           · subst h
             exact Or.inr ⟨rfl, rfl, rfl, hl _ List.mem_cons_self⟩
         · exact Or.inr h
-  exact key _ (fun p hp => fst_mem_of_zipIdx _ _ p hp) st
+  exact key _ (fun (_, _) hp => mem_of_mem_zipIdx hp) st
 
 theorem addValue_shape (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) (h : st.has name = false) :
     ∃ F, st.addValue name v ty = { st with nodes := ⟨name, .val v, ty⟩ :: st.nodes, facts := F } ∧

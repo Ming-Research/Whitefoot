@@ -2091,8 +2091,10 @@ premise, and the one passing both is covered (run 50836246383, commit
 recorded totals unchanged). No part of the model provides `InvariantsAtEntry`, so
 no proof changes. Block 3's `TransfersExtend` (the entry state well formed)
 and block 11's `UninhabitedBodyDerivesAll` read `stateAtEntry` and now read
-this form. `callContinuation` maps a postcondition invariant's binder in the
-same way, which is block 9's to judge.
+this form. `callContinuation` still maps a postcondition invariant's binder
+to the value read; `InvariantsAtReturn` keeps a passed range as the binder's
+value, so the false fact does not arise there, and piece 9b's
+`CallReadMapAgrees` has to show that the two agree.
 
 `ReadMapMeans` asks the clause it rewrites to be formed at some place
 (`MapSource`). `EntrySig.formed` checks each invariant in its binder's frame
@@ -2113,9 +2115,9 @@ those roots; before, an invariant's constants were requested and not named.
 `EntryArrival` named no premise for the reads of the clauses the entry adds,
 while a local invariant takes `ReadsAvailable` and a return `CallReadSources`,
 and `ValuesForCovered` asks `ReadSources` of the entry too. One part of it
-does not follow from the other premises, the length of a passed range. A clause that reads an element of a range parameter makes the
-state name the range's length, a `u64`, with its type's facts
-(`mapSelections`). Where the range has more elements than the type counts, the
+does not follow from the other premises, the length of a passed range. A
+clause that reads an element of a range parameter makes the state name the
+range's length, a `u64`, with its type's facts (`mapSelections`). Where the range has more elements than the type counts, the
 length lies outside its type's range, so it has no value (`evalNode`) and its
 type facts hold under no valuation. `EntryCovered` was false there. The
 section `LongRange` of `proof/Fixtures/StateCounterexamples.lean` shows it in
