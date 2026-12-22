@@ -31,7 +31,7 @@ every depth. -/
 def ScopedIn (nt nc : Nat) : Ty → Prop
   | .param k => k < nt
   | .run _ e => ScopedIn nt nc e
-  | .named _ ts cs fgs fs => ScopedTys nt nc ts ∧ (∀ c ∈ cs, ConstScoped nc c) ∧ ScopedFns nt nc fs
+  | .named _ ts cs fs => ScopedTys nt nc ts ∧ (∀ c ∈ cs, ConstScoped nc c) ∧ ScopedFns nt nc fs
   | _ => True
 
 def ScopedTys (nt nc : Nat) : List Ty → Prop
@@ -42,7 +42,7 @@ def ScopedTys (nt nc : Nat) : List Ty → Prop
 `Ty.fnParams` lists. -/
 def ScopedFn (nt nc : Nat) : FnTy → Prop
   | .param _ => True
-  | .fn _ ts cs fgs fs => ScopedTys nt nc ts ∧ (∀ c ∈ cs, ConstScoped nc c) ∧ ScopedFns nt nc fs
+  | .fn _ ts cs fs => ScopedTys nt nc ts ∧ (∀ c ∈ cs, ConstScoped nc c) ∧ ScopedFns nt nc fs
 
 def ScopedFns (nt nc : Nat) : List FnTy → Prop
   | [] => True
@@ -54,11 +54,11 @@ arguments, which a property query reads, and the last over its function
 arguments, which its key also holds. -/
 def Scoped (nt nc : Nat) (t : Ty) : Prop :=
   (∀ k ∈ t.paramsIn, k < nt) ∧
-  (∀ id ts cs fgs fas, Ty.named id ts cs fgs fas ∈ t.withArgs → ∀ a ∈ cs, ConstScoped nc a) ∧
+  (∀ id ts cs fas, Ty.named id ts cs fas ∈ t.withArgs → ∀ a ∈ cs, ConstScoped nc a) ∧
   ∀ g ∈ t.fnArgs, ScopedFn nt nc g
 
 /-- As many arguments of each kind as the declaration has parameters. -/
-def Arity (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) (fgs : List FnTy) (fs : List FnTy) : Prop :=
+def Arity (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : Prop :=
   ∃ d, inv.find? id = some d ∧ ts.length = d.tparams.length ∧
     (cs.length = d.cparams ∨ (cs = [] ∧ RuntimeForm id)) ∧ fs.length = d.fparams
 
@@ -69,7 +69,7 @@ def AppliedIn (inv : Inventory) : Ty → Prop
   | .int b s => primTy (Ty.int b s).text = some (.int b s)
   | .float b => primTy (Ty.float b).text = some (.float b)
   | .run _ e => AppliedIn inv e
-  | .named id ts cs fgs fs => Arity inv id ts cs fgs fs ∧ AppliedTys inv ts ∧ AppliedFns inv fs
+  | .named id ts cs fs => Arity inv id ts cs fs ∧ AppliedTys inv ts ∧ AppliedFns inv fs
   | _ => True
 
 def AppliedTys (inv : Inventory) : List Ty → Prop
@@ -95,7 +95,7 @@ def Applied (inv : Inventory) (t : Ty) : Prop :=
   (∀ x ∈ t.withArgs, match x with
     | .int .. | .float _ => primTy x.text = some x
     | _ => True) ∧
-  (∀ id ts cs fgs fas, Ty.named id ts cs fgs fas ∈ t.withArgs → Arity inv id ts cs fgs fas) ∧
+  (∀ id ts cs fas, Ty.named id ts cs fas ∈ t.withArgs → Arity inv id ts cs fas) ∧
   ∀ g ∈ t.fnArgs, AppliedFn inv g
 
 def Declarations (inv : Inventory) : Prop :=
@@ -110,7 +110,7 @@ def ArgumentType (inv : Inventory) (ctx : List Bound) (nc : Nat) (t : Ty) : Prop
 def Concrete (inv : Inventory) (t : Ty) : Prop :=
   Applied inv t ∧ Scoped 0 0 t ∧
     (∀ paged elem, Ty.run paged elem ∉ t.withArgs) ∧
-    ∀ id ts cs fgs fas, Ty.named id ts cs fgs fas ∈ t.withArgs → ∀ c ∈ cs, ∃ n, c = .lit n
+    ∀ id ts cs fas, Ty.named id ts cs fas ∈ t.withArgs → ∀ c ∈ cs, ∃ n, c = .lit n
 
 def CyclicBelow (inv : Inventory) (t : Ty) : Prop :=
   ∃ u, Reach (layoutStepTys inv) t u ∧ LayoutCycle inv u
@@ -530,8 +530,8 @@ def CycleField (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
   ∃ d, (m, file, d) ∈ p.nominals ∧
     let fs := d.fields.filter (!·.payload) ++
       d.variants.flatMap fun v => d.fields.filter (·.variant == some v)
-    (∃ s ∈ steps, ∃ ts cs fgs fas, s.owner = .named (.program m d.name) ts cs fgs fas ∧ fs[s.index]? = some f) ∧
-    ∃ s ∈ steps, ∃ id ts cs fgs fas, s.owner = .named id ts cs fgs fas ∧
+    (∃ s ∈ steps, ∃ ts cs fas, s.owner = .named (.program m d.name) ts cs fas ∧ fs[s.index]? = some f) ∧
+    ∃ s ∈ steps, ∃ id ts cs fas, s.owner = .named id ts cs fas ∧
       NamesNominal (NameScope.of pr l3 p m file d) f id
 
 /-- The field and payload refer to the same returning segment. -/
@@ -560,11 +560,11 @@ def DependencyBack (inv : Inventory) (x : DeclId) : List DeclId → DeclId → P
 on an application whose written dependencies return to its owner. -/
 def LayoutObstruction (inv : Inventory) (t : Ty) (b : LayoutSearch.Obstruction) : Prop :=
   Reach (layoutStepTys inv) t b.owner ∧
-  ∃ id ts cs fgs fas d f x us ds gas gs,
-    b.owner = .named id ts cs fgs fas ∧ inv.find? id = some d ∧ d.allFields[b.index]? = some f ∧
+  ∃ id ts cs fas d f x us ds gs,
+    b.owner = .named id ts cs fas ∧ inv.find? id = some d ∧ d.allFields[b.index]? = some f ∧
     LayoutSearch.fieldBlock inv id f = some b.reason ∧
-    b.reason.application = .named x us ds gas gs ∧ b.reason.application ∈ f.ty.withArgs ∧
-    b.reason.arg ∈ LayoutSearch.badArgs us ds gas gs ∧ DependencyBack inv x b.reason.back id
+    b.reason.application = .named x us ds gs ∧ b.reason.application ∈ f.ty.withArgs ∧
+    b.reason.arg ∈ LayoutSearch.badArgs us ds gs ∧ DependencyBack inv x b.reason.back id
 
 def ReportedBelow (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     (unit : Modules.BoundUnit) (checking : Modules.ModId) (t : Ty) : Prop :=

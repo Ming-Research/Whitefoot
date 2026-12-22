@@ -257,7 +257,7 @@ theorem Head.atomic {root : Nat} {pre rest tail : TyW} {q : Modules.Path} {t : T
     (take : takeItems (rest.length + 1) ws.length rest = some (ws, tail))
     (children : Children sc pt s ws)
     (elaborated : elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok t)
-    (atom : ∀ d ts cs fas fs, t ≠ .named d ts cs fas fs) (part : typePart a = some t) :
+    (atom : ∀ d ts cs fs, t ≠ .named d ts cs fs) (part : typePart a = some t) :
     Tracked sc pt s ws [] := by
   obtain ⟨found, args, lookupOk, rfl⟩ := elabTy_name elaborated
   obtain ⟨_, noFault⟩ := o.ordinary h names plain take

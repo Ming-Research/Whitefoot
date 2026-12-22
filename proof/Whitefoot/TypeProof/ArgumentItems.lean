@@ -37,7 +37,7 @@ theorem TypeInputs.named {ts : List Ty} {found : Found} (inputs : TypeInputs sc 
 private theorem Children.named (children : Children sc pt s ws) (encoding : ArgumentEncoding)
     (resolved : ∃ found, lookup sc (typeNameUse q pt s) = .ok found) :
     ∃ t, elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok t ∧
-      ∀ d ts cs fas fs, t = .named d ts cs fas fs → ContainsTypes sc pt s ws ts := by
+      ∀ d ts cs fs, t = .named d ts cs fs → ContainsTypes sc pt s ws ts := by
   obtain ⟨found, hit⟩ := resolved
   obtain ⟨_, ts, _, inputs, contains, _⟩ := children.project encoding s
   obtain ⟨args, ok, rfl⟩ := inputs.named hit
@@ -63,7 +63,7 @@ private theorem placed_child {inv : Inventory} {ts : List Ty} {t : Ty}
 private theorem primitive {kw : String} (known : (primTy kw).isSome = true) :
     ItemResult sc pt s [.prim kw] := by
   obtain ⟨t, hit⟩ := Option.isSome_iff_exists.mp known
-  have part : ∃ a, (∀ d ts cs fas fs, t ≠ .named d ts cs fas fs) ∧ typePart a = some t := by
+  have part : ∃ a, (∀ d ts cs fs, t ≠ .named d ts cs fs) ∧ typePart a = some t := by
     have table := hit
     unfold primTy at table
     obtain ⟨entry, _, eq⟩ := Option.bind_eq_some_iff.mp table
@@ -79,10 +79,10 @@ private theorem primitive {kw : String} (known : (primTy kw).isSome = true) :
   exact .inl ⟨[a], .noCallbacks (.atom _ _ _ _ _ _ (by simp) ok atom part) (by simp)⟩
 
 private theorem type_cases (t : Ty) :
-    (∃ d ts cs fas fs, t = .named d ts cs fas fs) ∨ (∃ b e, t = .run b e) ∨
-      ∃ a, (∀ d ts cs fas fs, t ≠ .named d ts cs fas fs) ∧ typePart a = some t := by
+    (∃ d ts cs fs, t = .named d ts cs fs) ∨ (∃ b e, t = .run b e) ∨
+      ∃ a, (∀ d ts cs fs, t ≠ .named d ts cs fs) ∧ typePart a = some t := by
   cases t with
-  | named d ts cs fas fs => exact .inl ⟨d, ts, cs, fas, fs, rfl⟩
+  | named d ts cs fs => exact .inl ⟨d, ts, cs, fs, rfl⟩
   | run b e => exact .inr (.inl ⟨b, e, rfl⟩)
   | int b sign => exact .inr (.inr ⟨.int b sign, by simp, rfl⟩)
   | float b => exact .inr (.inr ⟨.float b, by simp, rfl⟩)
@@ -100,10 +100,10 @@ private theorem nullary {found : Found} {site : Site}
     simp only [elabTy, shapeArgs, List.length_cons, List.length_nil, shapeItems,
       Bool.false_eq_true, ↓reduceIte, hit]
     all_goals rfl
-  rcases type_cases (namedTy found [] sc) with ⟨d, ts, cs, fas, fs, eq⟩ | ⟨b, e, eq⟩ | ⟨a, atom, part⟩
+  rcases type_cases (namedTy found [] sc) with ⟨d, ts, cs, fs, eq⟩ | ⟨b, e, eq⟩ | ⟨a, atom, part⟩
   · rw [eq] at read
     exact ⟨[.nominal d []], .noCallbacks
-      (.nominal sc pt s q 0 [] [] d ts cs fas fs [] plain rfl read (.nil ..)) (by simp)⟩
+      (.nominal sc pt s q 0 [] [] d ts cs fs [] plain rfl read (.nil ..)) (by simp)⟩
   · have lookupOk : lookup sc (typeNameUse q pt site) = .ok found := hit
     have empty : (expandArgs sc pt site []).1 = some [] :=
       Scope.fromNil (sc := sc) (pt := pt) (s := site) []
@@ -139,7 +139,7 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding)
       obtain ⟨found, hit⟩ := resolved
       exact .inl (nullary group hit noFault)
     obtain ⟨ty, read, types⟩ := children.named encoding resolved
-    rcases type_cases ty with ⟨d, ts, cs, fas, fs, rfl⟩ | ⟨b, e, rfl⟩ | ⟨a, atom, part⟩
+    rcases type_cases ty with ⟨d, ts, cs, fs, rfl⟩ | ⟨b, e, rfl⟩ | ⟨a, atom, part⟩
     · rcases children.inspect with ⟨args, inner⟩ | ⟨p, k, more, t, mem, plain, okTy, path, bad⟩
       · have node : Expands sc pt s [.name q ws.length :: ws.flatten] [.nominal d args] :=
           .nominal _ _ _ _ _ _ _ _ _ _ _ group (Prefix.whole ok) read inner.read
@@ -147,7 +147,7 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding)
       · refine .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read,
           .child ok mem path, .inr ?_⟩
         intro empty
-        exact bad (placed_child empty (types d ts cs fas fs rfl p k more mem plain t okTy))
+        exact bad (placed_child empty (types d ts cs fs rfl p k more mem plain t okTy))
     · exact .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read,
         .here (elabTy_at_site read), .inl ⟨b, e, rfl⟩⟩
     · have inner := pos.atomic checks h.names encoding group cut children read atom part

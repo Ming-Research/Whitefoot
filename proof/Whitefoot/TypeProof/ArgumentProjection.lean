@@ -232,7 +232,7 @@ private theorem complete (h : Avoids stack sc pt s items xs) : Complete stack sc
     obtain rfl := (List.cons.inj eq).1
     rw [plain q 0 [] rfl] at group
     cases group
-  | nominal S sc pt s q n rest items d ts cs fas fs xs plain take read sub =>
+  | nominal S sc pt s q n rest items d ts cs fs xs plain take read sub =>
     intro depth _
     obtain ⟨rfl, rfl⟩ := BindingProjection.nominal_type plain take read (BindingProjection.parsed sub s)
     have isType : typePart (.nominal d xs) = some (.named d (typeParts xs) (constants xs) (fnParts xs)) := rfl

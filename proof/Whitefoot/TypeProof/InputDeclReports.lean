@@ -175,8 +175,8 @@ theorem moduleTypingSources_of (reports : ModuleDeclarationReports) : ModuleTypi
   refine ⟨?_, ?_, L3.ModuleInput.perDecl_of L R, R.constants⟩
   · intro n f d h _
     dsimp only
-    intro σ ρ φ φ
-    exact L3.ModuleInput.signatures_eq E h _ _ σ ρ φ φ
+    intro σ ρ φ
+    exact L3.ModuleInput.signatures_eq E h _ _ σ ρ φ
   · intro f d hd
     obtain ⟨s1, s2, s3⟩ := L3.ModuleInput.state_eq C L E T O hm hd
     exact ⟨s1, s2, s3, R.declarations f d hd⟩

@@ -288,13 +288,13 @@ tracks the count of values still to read as well as the fuel. -/
 function has a target and a complete expansion of its children, including
 those erased from the instance that CONST-2 evaluated. -/
 def Head (sc : NameScope) (q : Modules.Path) (args : List Modules.TyW) (member : Option String) : Prop :=
-  ∃ id v xs, typeCallee sc none q member sc.d.site = .ok (some (.construct id v)) ∧
+  ∃ id v xs φ, typeCallee sc none q member sc.d.site = .ok (some (.construct id v)) ∧
     (expandArgs sc none sc.d.site args).1 = some xs ∧
     (∀ pt s f n a rest, (pt, s, f, n, a, rest) ∈ rawIn none sc.d.site args.flatten →
       ∃ ref qualifier items tail ys, fnTarget sc f pt s = some ref ∧
         fnArgumentItems n a rest = some (qualifier, items, tail) ∧
         (expandArgs sc pt s items).1 = some ys) ∧
-    initializerHead sc q args member = some (.named id (XArg.types xs) (XArg.consts xs), v)
+    initializerHead sc q args member = some (.named id (XArg.types xs) (XArg.consts xs) φ, v)
 
 private theorem construction_values {q : Modules.Path} {args : List Modules.TyW}
     {member : Option String} {fields : List String}
@@ -316,9 +316,11 @@ private theorem construction_values {q : Modules.Path} {args : List Modules.TyW}
     · rename_i id variant found
       split at he
       · rename_i resolved
-        obtain ⟨xs, hex, _⟩ := Option.map_eq_some_iff.mp he
-        refine ⟨id, variant, xs, found, hex, ?_, by
-          simp only [initializerHead, found, resolved, ↓reduceIte, hex, Option.map_some]⟩
+        obtain ⟨xs, hex, more⟩ := Option.bind_eq_some_iff.mp he
+        obtain ⟨φ, fns, _⟩ := Option.map_eq_some_iff.mp more
+        refine ⟨id, variant, xs, φ, found, hex, ?_, by
+          simp only [initializerHead, found, resolved, ↓reduceIte, hex, fns, Option.bind_some,
+            Option.map_some]⟩
         intro pt s f n a rest mem
         unfold initializerFunctionsResolved at resolved
         obtain ⟨target, children⟩ := Bool.and_eq_true_iff.mp

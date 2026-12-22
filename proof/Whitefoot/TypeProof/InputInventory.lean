@@ -44,8 +44,8 @@ structure Agree (key : DeclId → Prop) (ia ib : Inventory) : Prop where
     PlaceTable.get (placeSummaries ia) (id, cap) = PlaceTable.get (placeSummaries ib) (id, cap)
   prelude : ∀ n, key (.prelude n)
   host : ∀ n, key (.host n)
-  fields : ∀ id ts cs fas fs, Known key (.named id ts cs fas fs) → ∀ d, ib.find? id = some d →
-    ∀ f ∈ d.allFields, Known key (f.ty.subst ts cs fas fs)
+  fields : ∀ id ts cs fs, Known key (.named id ts cs fs) → ∀ d, ib.find? id = some d →
+    ∀ f ∈ d.allFields, Known key (f.ty.subst ts cs fs)
 
 theorem element_known {ib : Inventory} {t : Ty} (h : Known key t) :
     Known key ((elementType ib t).getD .unit) := by
@@ -57,7 +57,7 @@ variable {ia ib : Inventory} (A : Agree key ia ib)
 include A
 
 theorem Agree.head {t : Ty} (h : Known key t) : Head ia ib t := by
-  rintro d ts cs fas fs rfl
+  rintro d ts cs fs rfl
   exact A.find d (known_named.mp h).1
 
 theorem Agree.row (t : Ty) (h : Known key t) : rowOf ia t = rowOf ib t :=
@@ -84,14 +84,14 @@ theorem isWindow_eq {t : Ty} (h : Known key t) : isWindow ia t = isWindow ib t :
 theorem fieldOf_eq {t : Ty} (h : Known key t) (name : String) (v : Option String) :
     fieldOf ia t name v = fieldOf ib t name v := by
   cases t with
-  | named d ts cs fas fs => simp only [fieldOf, A.find d (known_named.mp h).1]
+  | named d ts cs fs => simp only [fieldOf, A.find d (known_named.mp h).1]
   | _ => rfl
 
 theorem fieldOf_known {t : Ty} (h : Known key t) {name : String} {v : Option String}
     {ft : Ty} {ro : Bool} {owner : DeclId} (hf : fieldOf ib t name v = some (ft, ro, owner)) :
     Known key ft := by
   cases t with
-  | named d ts cs fas fs =>
+  | named d ts cs fs =>
     simp only [fieldOf] at hf
     cases hd : ib.find? d with
     | none => rw [hd] at hf; simp at hf
@@ -112,7 +112,7 @@ theorem fieldOf_known {t : Ty} (h : Known key t) {name : String} {v : Option Str
           | some var =>
             rw [hvar] at hm
             exact List.mem_flatMap.mpr ⟨var, List.mem_of_find?_eq_some hvar, hm⟩
-      exact A.fields d ts cs fas fs h decl hd f mem
+      exact A.fields d ts cs fs h decl hd f mem
   | _ => simp [fieldOf] at hf
 
 theorem judgeMsr1Borrow_eq {t : Ty} (h : Known key t) (name : String) :
@@ -165,8 +165,8 @@ theorem admits_eq {t : Ty} (h : Known key t) (ctx : List Bound) (b : Bound) :
 theorem ownedStepTys_eq {t : Ty} (h : Known key t) : ownedStepTys ia t = ownedStepTys ib t :=
   ModuleTables.ownedStepTys_eq (A.head h)
 
-theorem declField_known {d : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy} {u : Ty}
-    (h : Known key (.named d ts cs fas fs)) (hu : u ∈ declFieldTys ib (.named d ts cs fas fs) ts cs fas fs) :
+theorem declField_known {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {u : Ty}
+    (h : Known key (.named d ts cs fs)) (hu : u ∈ declFieldTys ib (.named d ts cs fs) ts cs fs) :
     Known key u := by
   simp only [declFieldTys, Inventory.declOf] at hu
   cases hd : ib.find? d with
@@ -175,14 +175,14 @@ theorem declField_known {d : DeclId} {ts : List Ty} {cs : List CArg} {fas : List
     rw [hd] at hu
     simp only [List.mem_map] at hu
     obtain ⟨f, hf, rfl⟩ := hu
-    exact A.fields d ts cs fas fs h decl hd f hf
+    exact A.fields d ts cs fs h decl hd f hf
 
 theorem ownedStep_known {t u : Ty} (h : Known key t) (hu : u ∈ ownedStepTys ib t) : Known key u := by
   cases t with
-  | named d ts cs fas fs =>
+  | named d ts cs fs =>
     have args := (known_named.mp h).2
     simp only [ownedStepTys] at hu
-    generalize (rowOf ib (.named d ts cs fas fs)).parts = parts at hu
+    generalize (rowOf ib (.named d ts cs fs)).parts = parts at hu
     cases parts with
     | fieldsOwned | payloadFieldsOwned => exact declField_known A h hu
     | elementsOwned | contentOwned => exact args u (List.mem_of_mem_take hu)
@@ -230,7 +230,7 @@ theorem placeSums_eq {t : Ty} (h : Known key t) :
   | unit => simp only [placeSums, ownPlaceSum_eq A h]
   | param j => rfl
   | run b e _ => simp only [placeSums, ownPlaceSum_eq A h]
-  | named d ts cs fas fs ih =>
+  | named d ts cs fs ih =>
     obtain ⟨hd, args⟩ := known_named.mp h
     have hl : placeSumsList ia (placeSummaries ia) ts = placeSumsList ib (placeSummaries ib) ts := by
       rw [placeSumsList_eq_map, placeSumsList_eq_map]
@@ -259,7 +259,7 @@ theorem noPlaceForms_eq {t : Ty} (h : Known key t) : noPlaceForms ia t = noPlace
   induction t using tyInduction with
   | int | float | unit | param => rfl
   | run b e ih => simp only [noPlaceForms, ih (known_run.mp h)]
-  | named d ts cs fas fs ih =>
+  | named d ts cs fs ih =>
     obtain ⟨_, args⟩ := known_named.mp h
     simp only [noPlaceForms, noPlaceFormsList_eq, A.row _ h]
     congr 1
@@ -267,7 +267,7 @@ theorem noPlaceForms_eq {t : Ty} (h : Known key t) : noPlaceForms ia t = noPlace
 
 theorem argumentForms_eq {t : Ty} (h : Known key t) : argumentForms ia t = argumentForms ib t := by
   cases t with
-  | named d ts cs fas fs =>
+  | named d ts cs fs =>
     obtain ⟨_, args⟩ := known_named.mp h
     simp only [argumentForms, noPlaceFormsList_eq]
     exact flatMap_congr' fun u hu => noPlaceForms_eq A (args u hu)

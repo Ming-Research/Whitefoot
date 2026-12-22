@@ -148,8 +148,8 @@ theorem retake {fuel n : Nat} {ts rest : TyW} {ws : List TyW}
 private theorem nominalInput {sc pt site ws ys} (e : Expands sc pt site ws ys) :
     ∀ q n (rest : TyW) id xs, ws = [WTok.name q n :: rest] → ys = [.nominal id xs] →
       groupTarget sc pt site q = none →
-      ∃ items ts cs fas fs, takeItems (rest.length + 1) n rest = some (items, []) ∧
-        elabTy sc pt site (.name q n :: rest) = .ok (.named id ts cs fas fs) ∧
+      ∃ items ts cs fs, takeItems (rest.length + 1) n rest = some (items, []) ∧
+        elabTy sc pt site (.name q n :: rest) = .ok (.named id ts cs fs) ∧
         Expands sc pt site items xs := by
   induction e with
   | append _ _ _ _ _ _ _ _ tail ih _ =>
@@ -190,7 +190,7 @@ theorem nominalChildren {o : ArgumentPosition} {q items id xs}
         namedTy found [] o.sc = .named id [] [] [] := by
   obtain ⟨_, _, _, _, _, _, plain, splitItems, read⟩ := token
   rw [group_site] at plain
-  obtain ⟨children, ts, cs, fas, fs, take, ty, expanded⟩ :=
+  obtain ⟨children, ts, cs, fs, take, ty, expanded⟩ :=
     nominalInput read q items.length items.flatten id xs rfl rfl
       ((group_site _ _ _ _).trans plain)
   have alone := (retake splitItems).2 [] (items.flatten.length + 1) (by omega)

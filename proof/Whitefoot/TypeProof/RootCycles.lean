@@ -65,9 +65,9 @@ cell reads none. -/
 theorem layout_cases (inv : Inventory) (t : Ty) :
     layoutStepTys inv t = ownedStepTys inv t ∨ layoutStepTys inv t = [] := by
   cases t with
-  | named d ts cs fas fs =>
+  | named d ts cs fs =>
     unfold layoutStepTys
-    cases e : (rowOf inv (.named d ts cs fas fs)).layout
+    cases e : (rowOf inv (.named d ts cs fs)).layout
     case fieldsInSequence => exact .inl rfl
     case tagThenPayloads => exact .inl rfl
     case elementsRepeated =>
@@ -120,10 +120,10 @@ theorem layoutStep_applied (decls : Declarations inv) (ok : Applied inv t ∧ Sc
   ownedPart_applied decls ok (Reach.step _ _ _ (layout_owned edge) (Reach.refl _))
 
 /-- The fields of a layout cell are the owned parts of its fields cell. -/
-private theorem fields_layout {d : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
-    (cell : (rowOf inv (.named d ts cs fas fs)).layout = .fieldsInSequence ∨
-      (rowOf inv (.named d ts cs fas fs)).layout = .tagThenPayloads) :
-    layoutStepTys inv (.named d ts cs fas fs) = declFieldTys inv (.named d ts cs fas fs) ts cs := by
+private theorem fields_layout {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (cell : (rowOf inv (.named d ts cs fs)).layout = .fieldsInSequence ∨
+      (rowOf inv (.named d ts cs fs)).layout = .tagThenPayloads) :
+    layoutStepTys inv (.named d ts cs fs) = declFieldTys inv (.named d ts cs fs) ts cs := by
   have parts := field_parts inv _ cell
   rcases cell with e | e <;> simp only [layoutStepTys, e] <;>
     rcases parts with q | q <;> simp only [ownedStepTys, q, partsStepTys]
@@ -140,45 +140,45 @@ theorem fieldSteps_fst (inv : Inventory) (t : Ty) :
   cases e : (rowOf inv t).layout
   case fieldsInSequence =>
     cases t with
-    | named d ts cs fas fs =>
+    | named d ts cs fs =>
       simp only []
       rw [fields_layout (.inl e), declFieldTys]
-      cases inv.declOf (.named d ts cs fas fs) <;> simp [List.map_map]
+      cases inv.declOf (.named d ts cs fs) <;> simp [List.map_map]
     | _ => exact fallback
   case tagThenPayloads =>
     cases t with
-    | named d ts cs fas fs =>
+    | named d ts cs fs =>
       simp only []
       rw [fields_layout (.inr e), declFieldTys]
-      cases inv.declOf (.named d ts cs fas fs) <;> simp [List.map_map]
+      cases inv.declOf (.named d ts cs fs) <;> simp [List.map_map]
     | _ => exact fallback
   all_goals exact fallback
 
 /-! ## Substitution -/
 
-theorem layoutStep_subst {id : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy} (decls : Declarations inv)
-    (ok : Applied inv (.named id ts cs fas fs)) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (φ : List FnTy) :
-    layoutStepTys inv ((Ty.named id ts cs fas fs).subst σ ρ φ φ) =
-      (layoutStepTys inv (.named id ts cs fas fs)).map (Ty.subst σ ρ φ φ) := by
-  have shape : (Ty.named id ts cs fas fs).subst σ ρ φ φ =
-      .named id (ts.map (Ty.subst σ ρ φ φ)) (cs.map (CArg.subst ρ)) (FnTy.substList σ ρ φ φ fs) := by
+theorem layoutStep_subst {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} (decls : Declarations inv)
+    (ok : Applied inv (.named id ts cs fs)) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
+    layoutStepTys inv ((Ty.named id ts cs fs).subst σ ρ φ) =
+      (layoutStepTys inv (.named id ts cs fs)).map (Ty.subst σ ρ φ) := by
+  have shape : (Ty.named id ts cs fs).subst σ ρ φ =
+      .named id (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ)) (FnTy.substList σ ρ φ fs) := by
     simp only [Ty.subst, substList_eq_map]
-  have row : rowOf inv (.named id (ts.map (Ty.subst σ ρ φ φ)) (cs.map (CArg.subst ρ)) (FnTy.substList σ ρ φ φ fs)) =
-      rowOf inv (.named id ts cs fas fs) := by simp only [rowOf, namedRow_map]
-  have owned := ownedStep_subst decls ok σ ρ φ φ
+  have row : rowOf inv (.named id (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ)) (FnTy.substList σ ρ φ fs)) =
+      rowOf inv (.named id ts cs fs) := by simp only [rowOf, namedRow_map]
+  have owned := ownedStep_subst decls ok σ ρ φ
   rw [shape] at owned ⊢
   unfold layoutStepTys
   rw [row]
-  cases (rowOf inv (.named id ts cs fas fs)).layout
+  cases (rowOf inv (.named id ts cs fs)).layout
   all_goals first | exact owned | rfl | simp [List.map_take]
 
 /-- A path from a substituted type is a substituted path from the open
 type, or it enters an actual argument at a type parameter. -/
 theorem layoutReach_subst (decls : Declarations inv) (ok : Applied inv t ∧ Scoped n c t)
-    (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (φ : List FnTy) (path : Reach (layoutStepTys inv) (t.subst σ ρ φ φ) u) :
-    ∃ v, Reach (layoutStepTys inv) t v ∧ (u = v.subst σ ρ φ φ ∨
+    (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (path : Reach (layoutStepTys inv) (t.subst σ ρ φ) u) :
+    ∃ v, Reach (layoutStepTys inv) t v ∧ (u = v.subst σ ρ φ ∨
       ∃ j, v = .param j ∧ Reach (layoutStepTys inv) (σ.getD j (.param j)) u) := by
-  generalize eq : Ty.subst σ ρ φ φ t = start at path
+  generalize eq : Ty.subst σ ρ φ t = start at path
   induction path generalizing t with
   | refl => exact ⟨t, Reach.refl _, .inl eq.symm⟩
   | step x y z edge rest ih =>
@@ -186,7 +186,7 @@ theorem layoutReach_subst (decls : Declarations inv) (ok : Applied inv t ∧ Sco
     cases t with
     | param j =>
       exact ⟨_, Reach.refl _, .inr ⟨j, rfl, Reach.step _ _ _ edge rest⟩⟩
-    | named i us ds gas gs =>
+    | named i us ds gs =>
       rw [layoutStep_subst decls ok.1] at edge
       obtain ⟨v, hv, ev⟩ := List.mem_map.mp edge
       obtain ⟨w, hw, choice⟩ := ih (layoutStep_applied decls ok hv) ev
@@ -423,24 +423,24 @@ theorem cycle_of_cover {P : Ty → Prop} {F : List Ty} (cover : ∀ x, P x → x
 
 /-- One return of a substituted type is a strict descent of the open type
 to a type with the same substitution, or a cycle inside an argument. -/
-theorem descends_lift (decls : Declarations inv) {x : Ty} {σ : List Ty} {ρ : List CArg} {φ : List FnTy} {φ : List FnTy}
+theorem descends_lift (decls : Declarations inv) {x : Ty} {σ : List Ty} {ρ : List CArg} {φ : List FnTy}
     (ok : Applied inv x ∧ Scoped σ.length ρ.length x)
-    (loop : Descends inv (x.subst σ ρ φ φ) (x.subst σ ρ φ φ)) :
-    (∃ y, Descends inv x y ∧ y.subst σ ρ φ φ = x.subst σ ρ φ φ) ∨
+    (loop : Descends inv (x.subst σ ρ φ) (x.subst σ ρ φ)) :
+    (∃ y, Descends inv x y ∧ y.subst σ ρ φ = x.subst σ ρ φ) ∨
       ∃ j < σ.length, Recurs inv (σ.getD j (.param j)) := by
   cases x with
   | param j =>
     exact .inr ⟨j, ok.2.1 j (by simp [Ty.paramsIn]), _, Reach.refl _, loop⟩
-  | named i us ds gas gs =>
+  | named i us ds gs =>
     obtain ⟨w, hw, back⟩ := loop
     have hw' := hw
     rw [layoutStep_subst decls ok.1] at hw
     obtain ⟨w0, hw0, rfl⟩ := List.mem_map.mp hw
     have ok0 := layoutStep_applied decls ok hw0
-    obtain ⟨y, hy, same | ⟨j, rfl, rest⟩⟩ := layoutReach_subst decls ok0 σ ρ φ φ back
+    obtain ⟨y, hy, same | ⟨j, rfl, rest⟩⟩ := layoutReach_subst decls ok0 σ ρ φ back
     · exact .inl ⟨y, ⟨w0, hw0, hy⟩, same.symm⟩
     · have bound := (ownedPart_applied decls ok0 (layoutReach_owned hy)).2.1 j (by simp [Ty.paramsIn])
-      exact .inr ⟨j, bound, _, rest, w0.subst σ ρ φ φ, hw', back⟩
+      exact .inr ⟨j, bound, _, rest, w0.subst σ ρ φ, hw', back⟩
   | _ =>
     obtain ⟨w, hw, -⟩ := loop
     have h := layout_owned hw
@@ -450,10 +450,10 @@ theorem descends_lift (decls : Declarations inv) {x : Ty} {σ : List Ty} {ρ : L
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
 
-theorem formal_root {id : DeclId} {d : Decl} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
+theorem formal_root {id : DeclId} {d : Decl} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
     (found : inv.find? id = some d) (ht : ts.length = d.tparams.length) (hc : cs.length = d.cparams) :
     (Applied inv (ownInstance id d) ∧ Scoped ts.length cs.length (ownInstance id d)) ∧
-      (ownInstance id d).subst ts cs fas fs = .named id ts cs fas fs := by
+      (ownInstance id d).subst ts cs fs = .named id ts cs fs := by
   unfold ownInstance
   rw [← ht, ← hc]
   refine ⟨⟨?_, ?_⟩, ?_⟩
@@ -461,16 +461,16 @@ theorem formal_root {id : DeclId} {d : Decl} {ts : List Ty} {cs : List CArg} {fa
     refine ⟨⟨d, found, by simpa using ht, .inl (by simpa using hc)⟩, ?_⟩
     intro x hx
     obtain ⟨j, _, rfl⟩ := List.mem_map.mp hx
-    simp [Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs]
+    simp [Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs, Ty.fnArgs]
   · rw [scoped_named]
     constructor
     · intro x hx
       obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hx
-      simpa [Scoped, Ty.paramsIn, Ty.withArgs] using List.mem_range.mp hj
+      simpa [Scoped, Ty.paramsIn, Ty.withArgs, Ty.fnArgs] using List.mem_range.mp hj
     · intro x hx
       obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hx
       exact List.mem_range.mp hj
-  · rw [Ty.subst, (vars_subst ts cs fas fs).1, (vars_subst ts cs fas fs).2]
+  · rw [Ty.subst, (vars_subst ts cs fs).1, (vars_subst ts cs fs).2]
 
 /-- A program declaration of the inventory is one of the program's
 nominals. -/
@@ -484,10 +484,10 @@ theorem nominal_of_find {m : Modules.ModId} {name : String} {d : Decl}
 its actual arguments or repeats a type below its open instance. -/
 theorem program_case (decls : Declarations (Inventory.ofProgram pr l3 p))
     (finite : ∀ t, Applied (Inventory.ofProgram pr l3 p) t → Cover (OwnedPart (Inventory.ofProgram pr l3 p) t))
-    {m : Modules.ModId} {name : String} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
-    (arity : Arity (Inventory.ofProgram pr l3 p) (.program m name) ts cs fas fs)
+    {m : Modules.ModId} {name : String} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (arity : Arity (Inventory.ofProgram pr l3 p) (.program m name) ts cs fs)
     (below : ∀ x ∈ ts, Recurs (Inventory.ofProgram pr l3 p) x → OpenLayoutCycle pr l3 p)
-    (cyc : Recurs (Inventory.ofProgram pr l3 p) (.named (.program m name) ts cs fas fs)) :
+    (cyc : Recurs (Inventory.ofProgram pr l3 p) (.named (.program m name) ts cs fs)) :
     OpenLayoutCycle pr l3 p := by
   obtain ⟨d, found, ht, hc⟩ := arity
   have consts : cs.length = d.cparams := by
@@ -497,17 +497,17 @@ theorem program_case (decls : Declarations (Inventory.ofProgram pr l3 p))
   obtain ⟨okO, back⟩ := formal_root found ht consts
   obtain ⟨u, path, loop⟩ := cyc
   rw [← back] at path
-  obtain ⟨v, hv, same | ⟨j, rfl, rest⟩⟩ := layoutReach_subst decls okO ts cs fas fs path
+  obtain ⟨v, hv, same | ⟨j, rfl, rest⟩⟩ := layoutReach_subst decls okO ts cs fs path
   · by_cases escape : ∃ j < ts.length, Recurs (Inventory.ofProgram pr l3 p) (ts.getD j (.param j))
     · obtain ⟨j, hj, c⟩ := escape
       exact below _ (getD_mem hj _) c
     · have cover : Cover (fun x => Reach (layoutStepTys (Inventory.ofProgram pr l3 p))
-          (ownInstance (.program m name) d) x ∧ x.subst ts cs fas fs = u) :=
+          (ownInstance (.program m name) d) x ∧ x.subst ts cs fs = u) :=
         (finite _ okO.1).mono fun x hx => layoutReach_owned hx.1
       have next : ∀ x, (Reach (layoutStepTys (Inventory.ofProgram pr l3 p))
-          (ownInstance (.program m name) d) x ∧ x.subst ts cs fas fs = u) →
+          (ownInstance (.program m name) d) x ∧ x.subst ts cs fs = u) →
           ∃ y, (Reach (layoutStepTys (Inventory.ofProgram pr l3 p))
-            (ownInstance (.program m name) d) y ∧ y.subst ts cs fas fs = u) ∧
+            (ownInstance (.program m name) d) y ∧ y.subst ts cs fs = u) ∧
             Descends (Inventory.ofProgram pr l3 p) x y := by
         rintro x ⟨hx, ex⟩
         have okX := ownedPart_applied decls okO (layoutReach_owned hx)
@@ -530,7 +530,7 @@ theorem open_of_recurs (decls : Declarations (Inventory.ofProgram pr l3 p))
     (t : Ty) : Applied (Inventory.ofProgram pr l3 p) t → Recurs (Inventory.ofProgram pr l3 p) t →
       OpenLayoutCycle pr l3 p := by
   induction t using tyInduction with
-  | named i ts cs fas fs ih =>
+  | named i ts cs fs ih =>
     intro ok cyc
     obtain ⟨arity, args⟩ := applied_named.mp ok
     by_cases own : ∃ m name, i = .program m name

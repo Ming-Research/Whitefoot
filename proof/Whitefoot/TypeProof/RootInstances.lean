@@ -115,7 +115,7 @@ theorem contentAdmitted (inv : Inventory) (t : Ty) (h : ∀ p e, t ≠ .run p e)
     (rowOf inv t).placement.admits .cellContent = true := by
   cases t with
   | run p e => exact absurd rfl (h p e)
-  | named d ts cs fas fs =>
+  | named d ts cs fs =>
     simp only [rowOf]
     split
     · rename_i r hr
@@ -334,7 +334,7 @@ theorem memberEq (pt c r iface name) :
 theorem formalEq (g) : formalSig (withLocals cx L) g = formalSig cx g := by
   simp only [formalSig, wSc]
 
-theorem sourceSigEq (m f d σ ρ φ φ) : sourceSig (withLocals cx L) m f d σ ρ φ φ = sourceSig cx m f d σ ρ := by
+theorem sourceSigEq (m f d σ ρ φ) : sourceSig (withLocals cx L) m f d σ ρ φ = sourceSig cx m f d σ ρ := by
   simp only [sourceSig, wSc]
 
 theorem boundFaultsEq (site ps xs) : boundFaults (withLocals cx L) site ps xs = boundFaults cx site ps xs := by
@@ -1139,18 +1139,18 @@ end
 /-! ### The questions of a function at an instance -/
 
 section
-variable {cx : TCtx} {σ : List Ty} {ρ : List CArg} {φ : List FnTy} {φ : List FnTy} {w : Ty}
+variable {cx : TCtx} {σ : List Ty} {ρ : List CArg} {φ : List FnTy} {w : Ty}
 
 theorem stmtInter {i : Nat} {stmt : StmtW} {t : Ty} (get : cx.sc.d.stmts[i]? = some stmt)
-    (h : Covered cx.inv (intermediateQuestions cx i stmt (Ty.subst σ ρ φ φ)) t) :
-    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ, φ))) t := by
+    (h : Covered cx.inv (intermediateQuestions cx i stmt (Ty.subst σ ρ φ)) t) :
+    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ))) t := by
   unfold functionQuestions declarationQuestions
   exact covR (covFlat (indexed_iff.mpr get) (covSort (covR h)))
 
 theorem headerAsked {j : Nat} {x : Modules.Param}
     (mem : (j, x) ∈ indexed (cx.sc.d.header.params ++ cx.sc.d.header.results))
     (hm : paramMT cx.sc x = .owned w) (nr : ∀ p e, w ≠ .run p e) :
-    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ, φ))) (Ty.subst σ ρ φ φ w) := by
+    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ))) (Ty.subst σ ρ φ w) := by
   unfold functionQuestions declarationQuestions
   refine covL (covHeader (covR (covFlat mem (Or.inl ?_))))
   dsimp only
@@ -1166,7 +1166,7 @@ theorem localBinding {i : Nat} {stmt : StmtW} {n : String} {sk : ScopeKey} {lt :
     (hmt : lt.mt = .owned w) (nr : ∀ p e, w ≠ .run p e)
     (nv : ∀ x inner, stmt.kind ≠ .letValue x inner) (nm : ∀ x p, stmt.kind ≠ .letE x (.atom (.move p)))
     (ng : ∀ e, stmt.kind ≠ .give e) :
-    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ, φ))) (Ty.subst σ ρ φ φ w) := by
+    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ))) (Ty.subst σ ρ φ w) := by
   unfold functionQuestions declarationQuestions
   refine covR (covFlat (indexed_iff.mpr get) (covSort (covL (covL (covBind ?_)))))
   split
@@ -1188,7 +1188,7 @@ theorem localBinding {i : Nat} {stmt : StmtW} {n : String} {sk : ScopeKey} {lt :
 theorem giveBinding {j : Nat} {g : StmtW} {e : ExprW} (get : cx.sc.d.stmts[j]? = some g)
     (kind : g.kind = .give e) (nm : ∀ p, e ≠ .atom (.move p))
     (hw : (Id.run ((exprTy cx (some j) e).run {})).1 = some (.owned w)) (nr : ∀ p e, w ≠ .run p e) :
-    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ, φ))) (Ty.subst σ ρ φ φ w) := by
+    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ))) (Ty.subst σ ρ φ w) := by
   unfold functionQuestions declarationQuestions
   refine covR (covFlat (indexed_iff.mpr get) (covSort (covL (covL (covBind ?_)))))
   rw [kind]
@@ -1211,7 +1211,7 @@ theorem giveBinding {j : Nat} {g : StmtW} {e : ExprW} (get : cx.sc.d.stmts[j]? =
 
 theorem localCovered {n : String} {i : Nat} {sk : ScopeKey} {lt : LocalTy}
     (hl : ((n, some i, sk), lt) ∈ cx.locals) (hmt : lt.mt = .owned w) (nr : ∀ p e, w ≠ .run p e)
-    (fin : Final cx i lt) : Covered cx.inv (functionQuestions cx (some (σ, ρ, φ, φ))) (Ty.subst σ ρ φ φ w) := by
+    (fin : Final cx i lt) : Covered cx.inv (functionQuestions cx (some (σ, ρ, φ))) (Ty.subst σ ρ φ w) := by
   obtain ⟨s, get, move, value, nogive⟩ := fin
   cases kind : s.kind
   case letE x e =>
@@ -1239,7 +1239,7 @@ theorem covered
     (hdr : ∀ x ∈ cx.locals, x.1.2.1 = none → ∃ prm ∈ cx.sc.d.header.params, x.2.mt = paramMT cx.sc prm)
     (rec : ∀ x ∈ cx.locals, ∀ i, x.1.2.1 = some i → Final cx i x.2)
     (nr : ∀ p e, w ≠ .run p e) (value : ValueType cx w) :
-    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ, φ))) (Ty.subst σ ρ φ φ w) := by
+    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ))) (Ty.subst σ ρ φ w) := by
   rcases value with ⟨place, hp⟩ | ⟨i, stmt, get, what⟩
   · rw [fnPlaces, List.mem_append] at hp
     rcases hp with res | loc
@@ -1306,7 +1306,7 @@ theorem rootInstanceChecks_of (verdicts : ModuleVerdictSources) : RootInstanceCh
   obtain ⟨_, _, acc⟩ := (rootChecks verdicts e i reach).1 _ scope
   have nr : ∀ p e', w ≠ .run p e' := by
     rintro p e' rfl
-    exact notRun concrete p (Ty.subst (typeParts i.args) (constants i.args) e')
+    exact notRun concrete p (Ty.subst (typeParts i.args) (constants i.args) (fnParts i.args) e')
       (by simp only [AtInstance, Ty.subst])
   have fin : ∃ L p, (typeDecl (NameScope.of e.pr e.l3 e.p m f d) e.inv).2 =
       withLocals (TCtx.of (NameScope.of e.pr e.l3 e.p m f d) e.inv) L ∧

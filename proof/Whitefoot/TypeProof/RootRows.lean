@@ -20,8 +20,8 @@ structure Builders (inv : Inventory) (P : Ty → Prop) (C : CArg → Prop) : Pro
   int : ∀ b s, primTy (Ty.int b s).text = some (.int b s) → P (.int b s)
   float : ∀ b, primTy (Ty.float b).text = some (.float b) → P (.float b)
   lit : ∀ n, C (.lit n)
-  named : ∀ id ts cs fas fs, (∀ m n, id ≠ .program m n) → Arity inv id ts cs fas fs →
-    (∀ t ∈ ts, P t) → (∀ a ∈ cs, C a) → P (.named id ts cs fas fs)
+  named : ∀ id ts cs fs, (∀ m n, id ≠ .program m n) → Arity inv id ts cs fs →
+    (∀ t ∈ ts, P t) → (∀ a ∈ cs, C a) → P (.named id ts cs fs)
 
 private theorem agrees {t : Ty} {x : Option Ty} (h : (some t == x) = true) :
     x = some t := by
@@ -48,7 +48,7 @@ private theorem runtime {id : DeclId} (h : hasRuntimeCapacity id = true) : Runti
       simp only [hr, hs, Option.any_some, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at h
       exact ⟨r, s, hr, hs, h⟩
 
-private theorem head {id : DeclId} {ts : List Ty} {cs ρ : List CArg} {fas φ : List FnTy} {fs φ : List FnTy}
+private theorem head {id : DeclId} {ts : List Ty} {cs ρ : List CArg} {fs φ : List FnTy}
     (lits : ∀ n, C (.lit n)) (args : ∀ a ∈ ρ, C a)
     (test : ((inv.find? id).any fun d =>
       ts.length == d.tparams.length &&
@@ -57,7 +57,7 @@ private theorem head {id : DeclId} {ts : List Ty} {cs ρ : List CArg} {fas φ : 
         | .param k => decide (k < ρ.length)
         | .lit n => decide (n < 2 ^ 64)
         | _ => false) = true) (σ : List Ty) :
-    Arity inv id (ts.map (Ty.subst σ ρ φ φ)) (cs.map (CArg.subst ρ)) ∧
+    Arity inv id (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ)) ∧
       ∀ a ∈ cs.map (CArg.subst ρ), C a := by
   cases found : inv.find? id with
   | none => simp [found] at test
@@ -75,10 +75,10 @@ private theorem head {id : DeclId} {ts : List Ty} {cs ρ : List CArg} {fas φ : 
       | param k => exact args _ (getD_mem (of_decide_eq_true ok) (.param k))
       | named | op => cases ok
 
-theorem template (build : Builders inv P C) {σ : List Ty} {ρ : List CArg} {φ : List FnTy} {φ : List FnTy}
+theorem template (build : Builders inv P C) {σ : List Ty} {ρ : List CArg} {φ : List FnTy}
     (tys : ∀ t ∈ σ, P t) (args : ∀ a ∈ ρ, C a)
     {nt : Nat} (len : nt ≤ σ.length) {t : Ty}
-    (test : resultTemplate inv nt ρ.length t = true) : P (t.subst σ ρ φ φ) := by
+    (test : resultTemplate inv nt ρ.length t = true) : P (t.subst σ ρ φ) := by
   induction t using tyInduction with
   | unit => exact build.unit
   | int b s =>
@@ -93,9 +93,9 @@ theorem template (build : Builders inv P C) {σ : List Ty} {ρ : List CArg} {φ 
   | run b e _ =>
     have ok : false = true := List.all_eq_true.mp test (.run b e) List.mem_cons_self
     cases ok
-  | named id ts cs fas fs ih =>
-    have ok := List.all_eq_true.mp test (.named id ts cs fas fs) List.mem_cons_self
-    have children : ∀ u ∈ ts.map (Ty.subst σ ρ φ φ), P u := by
+  | named id ts cs fs ih =>
+    have ok := List.all_eq_true.mp test (.named id ts cs fs) List.mem_cons_self
+    have children : ∀ u ∈ ts.map (Ty.subst σ ρ φ), P u := by
       intro u hu
       obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
       apply ih v hv

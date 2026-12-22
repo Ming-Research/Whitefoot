@@ -95,8 +95,8 @@ theorem paramKnown {sc : NameScope} {x : Param} (h : Known key (elabTy! sc none 
   · cases u <;> first | exact h | exact known_run.mp h
   · exact h
 
-theorem KnownMT.subst {m : MT} {σ : List Ty} {ρ : List CArg} {φ : List FnTy} {φ : List FnTy} (h : KnownMT key m)
-    (args : ∀ u ∈ σ, Known key u) : KnownMT key (m.subst σ ρ φ φ) := by
+theorem KnownMT.subst {m : MT} {σ : List Ty} {ρ : List CArg} {φ : List FnTy} (h : KnownMT key m)
+    (args : ∀ u ∈ σ, Known key u) : KnownMT key (m.subst σ ρ φ) := by
   cases m with
   | owned t => exact ModuleTables.known_subst args _ h
   | ref k => cases k <;> exact ModuleTables.known_subst args _ h
@@ -537,12 +537,12 @@ theorem boundFaultsEq (A : Agree key ia cx.inv) {xs : List XArg}
 /-! ## Signatures -/
 
 theorem sigMaps {sa sb : NameScope} {ps rs : List Param}
-    (h : ∀ x ∈ ps ++ rs, paramMT sa x = paramMT sb x) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (φ : List FnTy)
+    (h : ∀ x ∈ ps ++ rs, paramMT sa x = paramMT sb x) (σ : List Ty) (ρ : List CArg) (φ : List FnTy)
     (row : List Modules.STok) :
-    ({ params := ps.map fun x => (x.name, (paramMT sa x).subst σ ρ φ φ),
-       results := rs.map fun x => (paramMT sa x).subst σ ρ φ φ, row := row } : CallSig) =
-    { params := ps.map fun x => (x.name, (paramMT sb x).subst σ ρ φ φ),
-      results := rs.map fun x => (paramMT sb x).subst σ ρ φ φ, row := row } := by
+    ({ params := ps.map fun x => (x.name, (paramMT sa x).subst σ ρ φ),
+       results := rs.map fun x => (paramMT sa x).subst σ ρ φ, row := row } : CallSig) =
+    { params := ps.map fun x => (x.name, (paramMT sb x).subst σ ρ φ),
+      results := rs.map fun x => (paramMT sb x).subst σ ρ φ, row := row } := by
   congr 1
   · exact List.map_congr_left fun x hx => by simp only [h x (List.mem_append_left _ hx)]
   · exact List.map_congr_left fun x hx => by simp only [h x (List.mem_append_right _ hx)]
@@ -554,9 +554,9 @@ theorem resultOne {m : MT} (h : KnownMT key m) : Results key [m] := by
   obtain rfl := List.mem_singleton.mp hy
   exact h
 
-theorem substResults {sc : NameScope} {rs : List Param} {σ : List Ty} {ρ : List CArg} {φ : List FnTy} {φ : List FnTy}
+theorem substResults {sc : NameScope} {rs : List Param} {σ : List Ty} {ρ : List CArg} {φ : List FnTy}
     (sig : ∀ x ∈ rs, KnownMT key (paramMT sc x)) (args : ∀ u ∈ σ, Known key u) :
-    Results key (rs.map fun x => (paramMT sc x).subst σ ρ φ φ) := by
+    Results key (rs.map fun x => (paramMT sc x).subst σ ρ φ) := by
   intro m hm
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hm
   exact KnownMT.subst (sig x hx) args
@@ -564,10 +564,10 @@ theorem substResults {sc : NameScope} {rs : List Param} {σ : List Ty} {ρ : Lis
 theorem sourceSigEq (R : Reads key a cx.sc ia cx.inv) {m : Modules.ModId} {f : Modules.FileId}
     {d : Modules.DeclView}
     (S : SigReads key (NameScope.of cx.sc.pr cx.sc.l3 a.p m f d)
-      (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (φ : List FnTy) :
-    sourceSig (lift a ia cx) m f d σ ρ φ φ = sourceSig cx m f d σ ρ := by
+      (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
+    sourceSig (lift a ia cx) m f d σ ρ φ = sourceSig cx m f d σ ρ := by
   simp only [sourceSig, lift_sc, R.pr, R.l3]
-  exact sigMaps S.sig σ ρ φ φ d.header.row
+  exact sigMaps S.sig σ ρ φ d.header.row
 
 theorem formalEq (R : Reads key a cx.sc ia cx.inv) {g : Modules.Generic}
     (hg : g ∈ cx.sc.d.header.generics) : formalSig (lift a ia cx) g = formalSig cx g := by
@@ -976,7 +976,7 @@ theorem matchEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals
   · rfl
   · have kt : Known key t := kst
     cases t with
-    | named d ts cs fas fs =>
+    | named d ts cs fs =>
       simp only [lift_inv, lift_sc, fieldOf_eq A kt, R.singleMk, A.find d (known_named.mp kt).1]
     | _ => simp only [lift_sc, R.singleMk]
   · rfl

@@ -38,9 +38,9 @@ def RootChecks (e : SuccessfulEntry) : Prop :=
     (∀ sc, instanceScope e.pr e.l3 e.p i.fn = some sc →
       let σ := typeParts i.args
       let ρ := constants i.args
-      instanceArgs e.inv (typeBinders sc.d.header.generics).length (e.enc.pack i).tys = some (σ, ρ, φ, φ) ∧
+      instanceArgs e.inv (typeBinders sc.d.header.generics).length (e.enc.pack i).tys = some (σ, ρ, φ) ∧
       constQuestions sc ρ = [] ∧
-      ∀ q site, (q, site) ∈ functionQuestions (typeDecl sc e.inv).2 (some (σ, ρ, φ, φ)) →
+      ∀ q site, (q, site) ∈ functionQuestions (typeDecl sc e.inv).2 (some (σ, ρ, φ)) →
         judgeType9 e.inv [q] = .accept) ∧
     ∀ d, Requested e.pr e.l3 e.p i d →
       let ρ := constants d.args
@@ -89,7 +89,7 @@ def FieldProjection (pr : Params) (l3 : L3Params) (p : Modules.Program) : Prop :
       ∀ f ∈ (elaborate sc d).allFields,
         ∃ w ∈ d.fields, ∃ a b, f.ty = elabTy! sc none w.ty ∧
           ItemAt sc none w.site w.ty a ∧ Use sc w.site a ∧ typePart a = some f.ty ∧
-          substitute xs a = some b ∧ typePart b = some (f.ty.subst (typeParts xs) (constants xs))
+          substitute xs a = some b ∧ typePart b = some (f.ty.subst (typeParts xs) (constants xs) (fnParts xs))
 
 def LayoutDescendants (e : SuccessfulEntry) : Prop :=
   ∀ i, e.reaches i → ∀ t, e.rootAt i t → Concrete e.inv t →

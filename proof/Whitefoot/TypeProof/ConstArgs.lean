@@ -141,11 +141,11 @@ section Lists
 variable (nt nT nC fuel : Nat) (readTy : TyRef → Option (Ty × TyRef))
   (readFn : TyRef → Option (FnTy × TyRef))
 
-private theorem readFns (ts : List Ty) (cs : List CArg) (fas : List FnTy) (prev fs : List FnTy) (tail : TyRef) (j : Nat)
+private theorem readFns (ts : List Ty) (cs : List CArg) (prev fs : List FnTy) (tail : TyRef) (j : Nat)
     (past : nT + nC ≤ j)
     (reads : ∀ g ∈ fs, ∀ rest : TyRef, readFn (g.toTyRef nt ++ rest) = some (g, rest)) :
     (List.range' j fs.length).foldl (Ty.readArg nt nT nC fuel readTy readFn)
-      (some (ts, cs, fas, prev, FnTy.toTyRefList nt fs ++ tail)) = some (ts, cs, fas, prev ++ fs, tail) := by
+      (some (ts, cs, prev, FnTy.toTyRefList nt fs ++ tail)) = some (ts, cs, prev ++ fs, tail) := by
   induction fs generalizing j prev with
   | nil => simp [FnTy.toTyRefList]
   | cons g fs ih =>
@@ -172,11 +172,11 @@ private theorem readConsts (ts : List Ty) (prev cs : List CArg) (fs : List FnTy)
     simpa only [List.append_assoc, List.singleton_append] using
       ih (prev ++ [c]) (j + 1) (by omega) (by omega) (by omega)
 
-private theorem readTypes (prev ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy) (tail : TyRef)
+private theorem readTypes (prev ts : List Ty) (cs : List CArg) (fs : List FnTy) (tail : TyRef)
     (arity : prev.length + ts.length = nT)
     (reads : ∀ t ∈ ts, ∀ rest : TyRef, readTy (t.toTyRef nt ++ rest) = some (t, rest)) :
     (List.range' prev.length ts.length).foldl (Ty.readArg nt nT nC fuel readTy readFn)
-      (some (prev, cs, fs, Ty.toTyRefList nt ts ++ tail)) = some (prev ++ ts, cs, fas, fs, tail) := by
+      (some (prev, cs, fs, Ty.toTyRefList nt ts ++ tail)) = some (prev ++ ts, cs, fs, tail) := by
   induction ts generalizing prev with
   | nil => simp [Ty.toTyRefList]
   | cons t ts ih =>
@@ -187,7 +187,7 @@ private theorem readTypes (prev ts : List Ty) (cs : List CArg) (fas : List FnTy)
     simpa only [List.length_append, List.length_singleton, List.append_assoc, List.singleton_append] using
       ih (prev ++ [t]) (by simp; omega) (fun u hu => reads u (List.mem_cons_of_mem _ hu))
 
-private theorem readArgs (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy) (tail : TyRef)
+private theorem readArgs (ts : List Ty) (cs : List CArg) (fs : List FnTy) (tail : TyRef)
     (fits : (cs.flatMap (CArg.toTyRef nt)).length < fuel)
     (types : ∀ t ∈ ts, ∀ rest : TyRef, readTy (t.toTyRef nt ++ rest) = some (t, rest))
     (fns : ∀ g ∈ fs, ∀ rest : TyRef, readFn (g.toTyRef nt ++ rest) = some (g, rest)) :
@@ -195,12 +195,12 @@ private theorem readArgs (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs :
       (Ty.readArg nt ts.length cs.length fuel readTy readFn)
       (some ([], [], [], Ty.toTyRefList nt ts ++
         (cs.flatMap (CArg.toTyRef nt) ++ (FnTy.toTyRefList nt fs ++ tail)))) =
-        some (ts, cs, fas, fs, tail) := by
+        some (ts, cs, fs, tail) := by
   have one := readTypes nt ts.length cs.length fuel readTy readFn [] ts [] []
     (cs.flatMap (CArg.toTyRef nt) ++ (FnTy.toTyRefList nt fs ++ tail)) (by simp) types
   have two := readConsts nt ts.length cs.length fuel readTy readFn ts [] cs []
     (FnTy.toTyRefList nt fs ++ tail) ts.length (Nat.le_refl _) (Nat.le_refl _) fits
-  have three := readFns nt ts.length cs.length fuel readTy readFn ts cs fas [] fs tail
+  have three := readFns nt ts.length cs.length fuel readTy readFn ts cs [] fs tail
     (ts.length + cs.length) (Nat.le_refl _) fns
   simp only [List.length_nil, List.nil_append] at one two three
   have parts : List.range (ts.length + cs.length + fs.length) =
@@ -223,11 +223,11 @@ private theorem const_starts (c : CArg) (rest : TyRef) :
     ((c.toTyRef nt ++ rest).head?.map (constToken nt)).getD false = true := by
   cases c <;> simp [CArg.toTyRef, constToken]
 
-private theorem readFnTypes {nc : Nat} (prev ts : List Ty) (cs : List CArg) (fas : List FnTy) (tail : TyRef) (j : Nat)
+private theorem readFnTypes {nc : Nat} (prev ts : List Ty) (cs : List CArg) (tail : TyRef) (j : Nat)
     (scope : ∀ t ∈ ts, L3.Scoped nt nc t)
     (reads : ∀ t ∈ ts, ∀ rest : TyRef, readTy (t.toTyRef nt ++ rest) = some (t, rest)) :
     (List.range' j ts.length).foldl (FnTy.readArg nt fuel readTy)
-      (some (prev, cs, Ty.toTyRefList nt ts ++ tail)) = some (prev ++ ts, cs, fas, tail) := by
+      (some (prev, cs, Ty.toTyRefList nt ts ++ tail)) = some (prev ++ ts, cs, tail) := by
   induction ts generalizing prev j with
   | nil => simp [Ty.toTyRefList]
   | cons t ts ih =>
@@ -264,13 +264,13 @@ private theorem readFnNext (prev fs : List FnTy) (tail : TyRef) (j : Nat)
     simpa only [List.append_assoc, List.singleton_append] using
       ih (prev ++ [g]) (j + 1) (fun h hh => reads h (List.mem_cons_of_mem _ hh))
 
-private theorem readFnArgs {nc : Nat} (ts : List Ty) (cs : List CArg) (fas : List FnTy) (tail : TyRef)
+private theorem readFnArgs {nc : Nat} (ts : List Ty) (cs : List CArg) (tail : TyRef)
     (scope : ∀ t ∈ ts, L3.Scoped nt nc t)
     (fits : (cs.flatMap (CArg.toTyRef nt)).length < fuel)
     (types : ∀ t ∈ ts, ∀ rest : TyRef, readTy (t.toTyRef nt ++ rest) = some (t, rest)) :
     (List.range (ts.length + cs.length)).foldl (FnTy.readArg nt fuel readTy)
       (some ([], [], Ty.toTyRefList nt ts ++ (cs.flatMap (CArg.toTyRef nt) ++ tail))) =
-        some (ts, cs, fas, tail) := by
+        some (ts, cs, tail) := by
   have one := readFnTypes nt fuel readTy [] ts [] (cs.flatMap (CArg.toTyRef nt) ++ tail) 0 scope types
   have two := readFnConsts nt fuel readTy ts [] cs tail ts.length fits
   simp only [List.nil_append] at one two
@@ -326,7 +326,7 @@ private theorem readPrefixes {inv : Inventory} (decls : L3.Declarations inv) (nt
         have elem := ih.1 e tail (L3.applied_run.mp app) (L3.scoped_run.mp scope) (by omega)
         cases p <;> simp [Ty.toTyRef, Ty.ofTyRef, elem,
           show primTy "[]" = none by rfl, show primTy "Run" = none by rfl]
-      | named id ts cs fas fs =>
+      | named id ts cs fs =>
         obtain ⟨⟨d, found, arity, _, farity⟩, types, fns⟩ := L3.applied_named.mp app
         obtain ⟨stypes, _, sfns⟩ := L3.scoped_named.mp scope
         have mem := declarationMem found
@@ -334,7 +334,7 @@ private theorem readPrefixes {inv : Inventory} (decls : L3.Declarations inv) (nt
         have lookup := findByText inv.decls id d decls.2.2.1 mem
         simp only [Ty.toTyRef, List.cons_append, List.length_cons, List.length_append,
           List.append_assoc] at fits ⊢
-        have args := readArgs nt fuel (Ty.ofTyRef inv nt fuel) (FnTy.ofTyRef inv nt fuel) ts cs fas fs tail
+        have args := readArgs nt fuel (Ty.ofTyRef inv nt fuel) (FnTy.ofTyRef inv nt fuel) ts cs fs tail
           (by omega)
           (fun t ht rest => ih.1 t rest (types t ht) (stypes t ht)
             (by have := type_tokens nt ht; omega))
@@ -346,12 +346,12 @@ private theorem readPrefixes {inv : Inventory} (decls : L3.Declarations inv) (nt
     · intro g tail app scope fits
       cases g with
       | param k => rfl
-      | fn r ts cs fas fs =>
+      | fn r ts cs fs =>
         obtain ⟨types, fns⟩ := L3.applied_fn.mp app
         obtain ⟨stypes, _, sfns⟩ := L3.scoped_fn.mp scope
         simp only [FnTy.toTyRef, List.cons_append, List.length_cons, List.length_append,
           List.append_assoc] at fits ⊢
-        have args := readFnArgs nt fuel (Ty.ofTyRef inv nt fuel) ts cs fas (FnTy.toTyRefList nt fs ++ tail)
+        have args := readFnArgs nt fuel (Ty.ofTyRef inv nt fuel) ts cs (FnTy.toTyRefList nt fs ++ tail)
           stypes (by omega)
           (fun t ht rest => ih.1 t rest (types t ht) (stypes t ht)
             (by have := type_tokens nt ht; omega))

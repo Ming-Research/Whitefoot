@@ -1034,10 +1034,10 @@ arguments, the element, the content `inner`, and a map's entry `Option<V>`. -/
 theorem stepsOfAreOwnedParts : StepsOfAreOwnedParts := by
   intro inv t
   cases t
-  case named d ts cs fas fs =>
+  case named d ts cs fs =>
     simp only [stepsOf, ownedStepTys]
-    cases (rowOf inv (Ty.named d ts cs fas fs)).parts <;> simp only [partsStepTys, declFieldTys] <;>
-      (try cases inv.declOf (Ty.named d ts cs fas fs)) <;>
+    cases (rowOf inv (Ty.named d ts cs fs)).parts <;> simp only [partsStepTys, declFieldTys] <;>
+      (try cases inv.declOf (Ty.named d ts cs fs)) <;>
       simp [Decl.allFields, Carry.map_flatMap, PartStep.ty, Function.comp_def]
   all_goals rfl
 

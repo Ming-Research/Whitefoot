@@ -490,7 +490,7 @@ theorem expansion_facts {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
       simp only [typePart, Option.some.injEq] at part
       exact (plain _ _ _ part.symm).elim
     | function r ys => simp [typePart] at part
-  | nominal sc pt s q n rest items d ts cs fas fs args _ take read _ ih =>
+  | nominal sc pt s q n rest items d ts cs fs args _ take read _ ih =>
     intro v records src x hx
     rw [List.mem_singleton.mp hx]
     have here := src _ List.mem_cons_self
@@ -660,12 +660,12 @@ theorem argType_of {inv : Inventory} {ctx : List Bound} {nc : Nat} :
     simp only [typePart, Option.some.injEq] at part
     subst part
     have prim : primTy (Ty.int bits sg).text = some (.int bits sg) := ok _ (.self _)
-    simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, prim]
+    simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, Ty.fnArgs, prim]
   | .float bits, t, part, ok => by
     simp only [typePart, Option.some.injEq] at part
     subst part
     have prim : primTy (Ty.float bits).text = some (.float bits) := ok _ (.self _)
-    simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, prim]
+    simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, Ty.fnArgs, prim]
   | .unit, t, part, _ => by
     simp only [typePart, Option.some.injEq] at part
     subst part

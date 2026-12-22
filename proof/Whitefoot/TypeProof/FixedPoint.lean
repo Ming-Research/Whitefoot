@@ -474,8 +474,8 @@ private theorem leWidth {inv : Inventory} {id : DeclId} {d : Decl} (h : inv.find
 
 private def Fits (m : Nat) (t : Ty) := ∀ i ∈ t.paramsIn, i < m
 
-private theorem fitsNamed {d : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy} :
-    Fits m (.named d ts cs fas fs) ↔ ∀ u ∈ ts, Fits m u := by
+private theorem fitsNamed {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} :
+    Fits m (.named d ts cs fs) ↔ ∀ u ∈ ts, Fits m u := by
   have flat : Ty.paramsInList ts = ts.flatMap Ty.paramsIn := by
     induction ts <;> simp [Ty.paramsInList, *]
   unfold Fits
@@ -486,8 +486,8 @@ private theorem fitsNamed {d : DeclId} {ts : List Ty} {cs : List CArg} {fas : Li
     obtain ⟨u, hu, hi⟩ := List.mem_flatMap.mp hi
     exact h u hu i hi
 
-private theorem fitsSubst (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy) (args : ∀ u ∈ ts, Fits m u)
-    (t : Ty) (ok : Fits m t) : Fits m (t.subst ts cs fas fs) := by
+private theorem fitsSubst (ts : List Ty) (cs : List CArg) (fs : List FnTy) (args : ∀ u ∈ ts, Fits m u)
+    (t : Ty) (ok : Fits m t) : Fits m (t.subst ts cs fs) := by
   induction t using tyInduction with
   | int | float | unit => simp [Fits, Ty.subst, Ty.paramsIn]
   | param j =>
@@ -499,7 +499,7 @@ private theorem fitsSubst (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs 
   | run b t ih =>
     simp only [Fits, Ty.paramsIn, Ty.subst] at ok ⊢
     exact ih ok
-  | named d us ds gas gs ih =>
+  | named d us ds gs ih =>
     rw [Ty.subst, fitsNamed, substList_eq_map]
     intro v hv
     obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hv
@@ -522,9 +522,9 @@ private theorem keyFits (k : Key) : Fits (width inv) (keyTy inv k) := by
     simp only [h, Option.map_some, Option.getD_some] at lt
     simpa [Fits, Ty.paramsIn] using Nat.lt_of_lt_of_le lt (leWidth h).1
 
-private theorem fieldFits (params : FieldParams inv) {id : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
+private theorem fieldFits (params : FieldParams inv) {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
     (args : ∀ t ∈ ts, Fits (width inv) t) :
-    ∀ u ∈ declFieldTys inv (.named id ts cs fas fs) ts cs fas fs, Fits (width inv) u := by
+    ∀ u ∈ declFieldTys inv (.named id ts cs fs) ts cs fs, Fits (width inv) u := by
   simp only [declFieldTys, Inventory.declOf]
   cases h : inv.find? id with
   | none => simp
@@ -532,16 +532,16 @@ private theorem fieldFits (params : FieldParams inv) {id : DeclId} {ts : List Ty
     intro u hu
     obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hu
     obtain ⟨le, mem⟩ := leWidth h
-    exact fitsSubst ts cs fas fs args _ fun i hi =>
+    exact fitsSubst ts cs fs args _ fun i hi =>
       Nat.lt_of_lt_of_le (params id d mem f hf i hi) le
 
 private theorem ownedFits (params : FieldParams inv) {t : Ty} (ok : Fits (width inv) t) :
     ∀ u ∈ ownedStepTys inv t, Fits (width inv) u := by
   cases t with
-  | named d ts cs fas fs =>
+  | named d ts cs fs =>
     have args := fitsNamed.mp ok
     rw [ownedStepTys]
-    cases (rowOf inv (.named d ts cs fas fs)).parts <;> simp only [partsStepTys]
+    cases (rowOf inv (.named d ts cs fs)).parts <;> simp only [partsStepTys]
     all_goals first
       | exact fieldFits params args
       | exact fun u h => args u (List.mem_of_mem_take h)
@@ -613,7 +613,7 @@ private theorem sumGrows (f : Follow) (s t : Table)
   | param i =>
     rw [sumTy, sumTy]
     exact demand i (ok i (by simp [Ty.paramsIn]))
-  | named d ts cs fas fs ih =>
+  | named d ts cs fs ih =>
     have inner := inc (d, capOf cs)
     rw [sumTy, sumTy, sumMap, sumMap]
     refine growCollect (f := fun j => (ts.map (sumTy f inv s)).getD j {})
@@ -695,12 +695,12 @@ private theorem placesGrows (s t : PlaceTable)
     intro p _
     have lt : p.idx < siteCount := by cases p <;> decide
     exact demand (k * siteCount + p.idx) (by unfold siteCount at *; omega)
-  | named d ts cs fas fs ih =>
+  | named d ts cs fs ih =>
     let k := (d, capOf cs)
     let arg := fun (r : PlaceTable) (n : Nat) =>
       ((ts.map (placeSums inv r)).getD (n / siteCount) []).getD (n % siteCount) {}
     let initial := fun (r : PlaceTable) =>
-      ({ refused := (r.get k).refused.map fun (u, p) => (u.subst ts cs fas fs, p) } : PlaceSum)
+      ({ refused := (r.get k).refused.map fun (u, p) => (u.subst ts cs fs, p) } : PlaceSum)
     let below := fun r => (PlaceSum.needs (PlaceTable.get r k)).foldl
       (fun a n => a.join (arg r n)) (initial r)
     have inner := inc k

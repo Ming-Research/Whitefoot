@@ -282,25 +282,25 @@ structure InventoryAgreement (pr : Modules.Params) (l3 : L3Params)
     ∀ c ∈ (constProgramWith pr l3 p n (interfaceDecls p n) other).items, known p m c.ty
   arguments : ∀ t, known p m t → ∀ arg ∈ t.withArgs, known p m arg
   elements : ∀ t, known p m t → ∀ e, elementType (Inventory.ofProgram pr l3 p) t = some e → known p m e
-  fields : ∀ id ts cs fas fs, known p m (.named id ts cs fas fs) →
+  fields : ∀ id ts cs fs, known p m (.named id ts cs fs) →
     ∀ d, (Inventory.ofProgram pr l3 p).find? id = some d →
-    ∀ f ∈ d.allFields, known p m (f.ty.subst ts cs fas fs)
+    ∀ f ∈ d.allFields, known p m (f.ty.subst ts cs fs)
 
 /-- At a constructed value, a successful candidate lookup suffices for
 the recursive evaluation at each substituted field type. This covers
 both the struct and the selected enum payload in evalCV. -/
 theorem InventoryAgreement.fieldReads {pr : Modules.Params} {l3 : L3Params}
     {p : Modules.Program} {m : ModId} (h : InventoryAgreement pr l3 p m)
-    {id : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy} {d : Decl} {f : Field}
-    (root : known p m (.named id ts cs fas fs))
-    (hit : ((read p m).inventory pr l3).declOf (.named id ts cs fas fs) = some d)
+    {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {d : Decl} {f : Field}
+    (root : known p m (.named id ts cs fs))
+    (hit : ((read p m).inventory pr l3).declOf (.named id ts cs fs) = some d)
     (field : f ∈ d.allFields) :
-    let t := f.ty.subst ts cs fas fs
+    let t := f.ty.subst ts cs fs
     let a := (read p m).inventory pr l3
     let b := Inventory.ofProgram pr l3 p
     known p m t ∧ rowOf a t = rowOf b t ∧ a.declOf t = b.declOf t ∧ elementType a t = elementType b t := by
   have full := (h.rows _ root).2.1.symm.trans hit
-  have child := h.fields id ts cs fas fs root d full f field
+  have child := h.fields id ts cs fs root d full f field
   exact ⟨child, h.rows _ child⟩
 
 /-- Release work has no summary table: `releaseSearch` reads the types themselves. -/
@@ -351,8 +351,8 @@ structure Typing (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m 
     let i := read p m
     let a := NameScope.of pr l3 i.program n f d
     let b := NameScope.of pr l3 p n f d
-    ∀ σ ρ φ φ, sourceSig (TCtx.of a (i.inventory pr l3)) n f d σ ρ φ φ =
-      sourceSig (TCtx.of b (Inventory.ofProgram pr l3 p)) n f d σ ρ φ φ
+    ∀ σ ρ φ, sourceSig (TCtx.of a (i.inventory pr l3)) n f d σ ρ φ =
+      sourceSig (TCtx.of b (Inventory.ofProgram pr l3 p)) n f d σ ρ φ
   declarations : ∀ f d, (f, d) ∈ moduleDecls p m →
     let i := read p m
     declarationReads (NameScope.of pr l3 i.program m f d) (NameScope.of pr l3 p m f d)

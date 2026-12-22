@@ -86,7 +86,10 @@ jobs:
           import sys; sys.setrecursionlimit(10000)
           for m in mods: key(m)
           def build(m):
-              path, _, _ = mods[m]
+              path, _, imps = mods[m]
+              if any(i in unbuilt for i in imps):
+                  unbuilt.add(m)
+                  return m, "", 0
               dst = f"{out}/{m.replace('.', '/')}.olean"
               os.makedirs(os.path.dirname(dst), exist_ok=True)
               k = f"{store}/{keys[m]}"
@@ -109,22 +112,24 @@ jobs:
                       if why: r.kill(); r.wait(); break
               text = open(log).read()
               if r.returncode: text = text[-3000:] + f"@@ {why or 'CRASH'} {path}\n"
-              if os.path.exists(dst):
+              if not os.path.exists(dst): unbuilt.add(m)
+              else:
                   os.link(dst, k + ".olean")
                   open(k + ".txt", "w").write(text)
               return m, text, time.time() - t
+          unbuilt = set()
           t0, done, running, res = time.time(), set(), {}, {}
           def show(m, text):
               for e in text.split("@@ ")[1:]:
                   ls = e.split("\n")
-                  if len(ls) > 60: ls = ls[:25] + ["  ..."] + ls[-32:]
+                  if len(ls) > 40: ls = ls[:14] + ["  ..."] + ls[-24:]
                   print("@@ " + "\n".join(l[:600] for l in ls), flush=True)
           errors = 0
           with cf.ThreadPoolExecutor(3) as ex:
               left = set(mods)
               while left or running:
                   for m in sorted(left):
-                      if all(i in done for i in mods[m][2]) and time.time() - t0 < 3300 and errors < 300:
+                      if all(i in done for i in mods[m][2]) and time.time() - t0 < 3300 and errors < 1200:
                           left.discard(m); running[ex.submit(build, m)] = m
                   if not running: print("not reached", len(left), sorted(left)[:40]); break
                   for f in cf.wait(running, return_when=cf.FIRST_COMPLETED).done:
@@ -134,6 +139,7 @@ jobs:
           order = list(res)
           bad = [m for m in order if "@@" in res[m][0]]
           print(f"{len(mods)} modules, {sum(1 for m in order if res[m][1])} built, {time.time()-t0:.0f} s, {len(bad)} with errors")
+          print("UNBUILT", sorted(unbuilt))
           print("SLOW", sorted(((round(res[m][1]), m) for m in order), reverse=True)[:12])
           for m in bad: print("ERRORS", res[m][0].count("@@"), m)
           live = {keys[m] for m in mods}

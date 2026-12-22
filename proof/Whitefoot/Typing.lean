@@ -39,10 +39,10 @@ def MT.agrees : MT → MT → Bool
   | .ref a, .ref b => a.agrees b
   | _, _ => false
 
-def MT.subst (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (φ : List FnTy) : MT → MT
-  | .owned t => .owned (t.subst σ ρ φ φ)
-  | .ref (.one t) => .ref (.one (t.subst σ ρ φ φ))
-  | .ref (.run p e) => .ref (.run p (e.subst σ ρ φ φ))
+def MT.subst (σ : List Ty) (ρ : List CArg) (φ : List FnTy) : MT → MT
+  | .owned t => .owned (t.subst σ ρ φ)
+  | .ref (.one t) => .ref (.one (t.subst σ ρ φ))
+  | .ref (.run p e) => .ref (.run p (e.subst σ ρ φ))
 
 def RefKind.text : RefKind → String
   | .one t => s!"&{t.text}"
@@ -183,7 +183,7 @@ by its parameter's bound. A module reports both at the written application
 instead (`applicationFaults` and `applicationBoundFaults`), because an
 elaborated type keeps no site for its nested arguments. -/
 def instantiationFaults (inv : Inventory) (ctx : List Bound) (site : Site) : Ty → List Rejection
-  | .named d ts cs fgs _ =>
+  | .named d ts cs _ =>
     let own := match inv.find? d with
       | some decl =>
         if decl.tparams.length != ts.length ||
@@ -254,12 +254,12 @@ identity. -/
 def fieldOf (inv : Inventory) (t : Ty) (name : String) (variant : Option String := none) :
     Option (Ty × Bool × DeclId) :=
   match t with
-  | .named d ts cs fgs fas =>
+  | .named d ts cs fas =>
     (inv.find? d).bind fun decl =>
       let fs : List Field := match variant with
         | none => decl.fields
         | some v => ((decl.variants.find? fun (x : Variant) => x.name == v).map fun (x : Variant) => x.fields).getD []
-      (fs.find? fun (f : Field) => f.name == name).map fun (f : Field) => (f.ty.subst ts cs fgs fas, f.readonly, d)
+      (fs.find? fun (f : Field) => f.name == name).map fun (f : Field) => (f.ty.subst ts cs fas, f.readonly, d)
   | _ => none
 
 -- spec TYPE-2 264fe9b2a76659a7
@@ -611,10 +611,10 @@ def kindsAgree (ps : List XParam) (xs : List XArg) : Bool :=
 /-- A source callee's signature at a call: its boundary as its declaration
 writes it, read in the callee's own scope, at the call's written type, const
 and function arguments. -/
-def sourceSig (cx : TCtx) (m : ModId) (f : FileId) (d : DeclView) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (φ : List FnTy) : CallSig :=
+def sourceSig (cx : TCtx) (m : ModId) (f : FileId) (d : DeclView) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) : CallSig :=
   let sc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d
-  { params := d.header.params.map fun x => (x.name, (paramMT sc x).subst σ ρ φ φ),
-    results := d.header.results.map fun x => (paramMT sc x).subst σ ρ φ φ,
+  { params := d.header.params.map fun x => (x.name, (paramMT sc x).subst σ ρ φ),
+    results := d.header.results.map fun x => (paramMT sc x).subst σ ρ φ,
     row := d.header.row }
 
 /-- Whether a row writes a parameter: it names the parameter after `writes`.
@@ -708,11 +708,11 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
       let some fas := writtenFns cx.sc pt c.site c.bare | do
         checkOperands cx pt c.args
         return none
-      let t : Ty := .named id ts cs fgs fas
+      let t : Ty := .named id ts cs fas
       let fields : List Field := match variant with
         | some v => ((decl.variants.find? fun (x : Variant) => x.name == v).map fun (x : Variant) => x.fields).getD []
         | none => decl.fields
-      let formals := fields.map fun (f : Field) => (f.name, MT.owned (f.ty.subst ts cs fgs fas))
+      let formals := fields.map fun (f : Field) => (f.name, MT.owned (f.ty.subst ts cs fas))
       checkArgs cx pt formals [] c.args
       pure (some (.owned t))
 
@@ -774,7 +774,7 @@ def memberCall (cx : TCtx) (pt : Point) (c : CallW) (r : DeclRef) (iface : DeclV
     | .ok (_, g), some isc =>
       let σ := (g.binders.filter Modules.isTypeId).map fun b => Ty.param (typeParamIndex cx.sc.d b)
       let ρ := (g.binders.filter (!Modules.isTypeId ·)).map fun b => CArg.param (constParamIndex cx.sc.d b)
-      let mt (x : Param) : MT := (paramMT isc x).subst σ ρ φ []
+      let mt (x : Param) : MT := (paramMT isc x).subst σ ρ []
       pure (some { params := mem.sig.params.map fun x => (x.name, mt x), results := mem.sig.results.map mt,
                    row := mem.sig.row })
     | .ok _, none => pure none
@@ -950,9 +950,9 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
         let some φ := writtenFns cx.sc pt c.site c.targs | do
           checkOperands cx pt c.args
           return (none, false)
-        let (σ, ρ, φ) := (XArg.types xs, XArg.consts xs)
-        let s : CallSig := { params := sig.params.map fun x => (x.name, (paramMT psc x).subst σ ρ φ φ),
-                             results := sig.results.map fun x => (paramMT psc x).subst σ ρ φ φ, row := sig.row }
+        let (σ, ρ) := (XArg.types xs, XArg.consts xs)
+        let s : CallSig := { params := sig.params.map fun x => (x.name, (paramMT psc x).subst σ ρ φ),
+                             results := sig.results.map fun x => (paramMT psc x).subst σ ρ φ, row := sig.row }
         checkArgs cx pt s.params s.row c.args
         pure (some s.results, false)
     | none =>
@@ -1184,8 +1184,8 @@ def matchTy (cx : TCtx) (i : Nat) (scope : List Nat) (e : ExprW) (arms : List Ar
 The constructor name fixes only the nominal identity [TYPE-5, OWN-13]. -/
 def destructureOperand (id : DeclId) (site : Site) (actual : MT) : TM (Option Ty) := do
   match actual with
-  | .owned (.named d ts cs fgs fas) =>
-    if d = id then return some (.named d ts cs fgs fas)
+  | .owned (.named d ts cs fas) =>
+    if d = id then return some (.named d ts cs fas)
   | .ref (.one (.named d _ _ _)) =>
     if d = id then
       emit .semantic (condRej "TYPE-7" 1 site [actual.text])

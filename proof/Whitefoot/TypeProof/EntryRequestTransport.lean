@@ -60,7 +60,7 @@ private theorem expand {pt : Point} {s : Site} {ws : List TyW} {xs : List Argume
   | atom sc pt s w t a hn ht ha hp =>
     rw [h.keeps (fun z => elabTy z pt s w) (fun _ => tyEq ..)] at ht
     exact .atom _ _ _ _ _ _ (fun q n rest hw => (h.group ..).symm.trans (hn q n rest hw)) ht ha hp
-  | nominal sc pt s q n rest items d ts cs fas fs args hg hw ht _ ih =>
+  | nominal sc pt s q n rest items d ts cs fs args hg hw ht _ ih =>
     rw [h.group] at hg
     rw [h.keeps (fun z => elabTy z pt s (.name q n :: rest)) (fun _ => tyEq ..)] at ht
     exact .nominal _ _ _ _ _ _ _ _ _ _ _ hg hw ht (ih h)

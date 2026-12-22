@@ -60,18 +60,18 @@ theorem everyTypeOneRow : EveryTypeOneRow := by
     split <;> simp_all
 
 theorem cellsCommuteWithSubstitution : CellsCommuteWithSubstitution := by
-  intro inv t σ ρ φ φ ht
+  intro inv t σ ρ φ ht
   cases t with
   | param k => exact (ht k rfl).elim
-  | named id ts cs fas fs => simp only [Ty.subst, rowOf, L3.namedRow_map]
+  | named id ts cs fs => simp only [Ty.subst, rowOf, L3.namedRow_map]
   | run b e => cases b <;> rfl
   | _ => rfl
 
 /-! ## Copy, Drop and equality -/
 
 /-- Only Shared can make Drop follow an extra edge to the state. -/
-private theorem nominal_cells (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy) :
-    let r := rowOf inv (.named id ts cs fas fs)
+private theorem nominal_cells (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
+    let r := rowOf inv (.named id ts cs fs)
     r.copy = .byParts ∧ (r.eq = .byParts ∨ r.eq = .no) ∧
       (r.drop = .byParts ∨ id = .prelude "Shared") := by
   simp only [rowOf]
@@ -110,12 +110,12 @@ private theorem local_capabilities (inv : Inventory) (ctx : List Bound) (t : Ty)
         (b.grantsCopy = true → b.grantsDrop = true) := by cases b <;> decide
     have h := grants (boundOf ctx k)
     exact ⟨h.1, fun cp => ⟨h.2 cp, rfl⟩⟩
-  | named id ts cs fas fs =>
-    obtain ⟨copy, eq, drop⟩ := nominal_cells inv id ts cs fas fs
+  | named id ts cs fs =>
+    obtain ⟨copy, eq, drop⟩ := nominal_cells inv id ts cs fs
     constructor
     · rcases eq with eq | eq <;> simp [eqLocal, copyLocal, copy, eq]
     · intro cp
-      have plain : inv.modifierOf (.named id ts cs fas fs) = .none := by
+      have plain : inv.modifierOf (.named id ts cs fs) = .none := by
         simpa [copyLocal, copy] using cp
       rcases drop with drop | rfl
       · simp [dropLocal, stateStepTys, drop, plain]

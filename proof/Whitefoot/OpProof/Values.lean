@@ -173,9 +173,9 @@ theorem namedRow_none {d : DeclId} {cs : List CArg} (h : (namedRow d cs).isNone 
   | some r => rw [hr] at h; cases h
 
 /-- An enum no row of the property table names takes the enum row. -/
-theorem rowOf_enum {inv : Inventory} {d : DeclId} {ts : List Ty} {cs : List CArg} {fgs : List FnTy} {fas : List FnTy} {decl : Decl}
+theorem rowOf_enum {inv : Inventory} {d : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {decl : Decl}
     (hn : namedRow d cs = none) (hf : inv.find? d = some decl) (hk : decl.kind = .enum) :
-    (rowOf inv (.named d ts cs fgs fas)).parts = .payloadFieldsOwned := by
+    (rowOf inv (.named d ts cs fas)).parts = .payloadFieldsOwned := by
   simp only [rowOf, hn, hf, classRow, hk] <;> rfl
 
 /-- A prelude enum's variant with no payload field. -/

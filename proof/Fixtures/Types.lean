@@ -21,7 +21,9 @@ def u64 : Ty := .int 64 false
 def f64 : Ty := .float 64
 
 /-- A program's own nominal type. -/
-def prog (n : String) (ts : List Ty := []) (cs : List CArg := []) : Ty := .named (.program bundleModule n) ts cs fgs fas
+def prog (n : String) (ts : List Ty := []) (cs : List CArg := [])
+    (fs : List FnTy := []) : Ty :=
+  .named (.program bundleModule n) ts cs fs
 
 /-- A prelude type written with a constant capacity. -/
 def sized (n : String) (t : Ty) (k : Nat) : Ty := Ty.prelude n [t] [.lit k]

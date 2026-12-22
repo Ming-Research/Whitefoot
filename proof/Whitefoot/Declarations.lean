@@ -168,7 +168,8 @@ theorem fnBinders_eq (sc : NameScope) :
       | _ => none := by
   unfold fnBinders expandParams
   rw [List.filterMap_map]
-  refine List.filterMap_congr fun h _ => ?_
+  congr 1
+  funext h
   rcases h with _ | ⟨_, _ | _⟩ | _ <;> rfl
 
 /-- A binding member is fixed by its declaration and its ordinal. Two
@@ -450,9 +451,9 @@ sequence` or `tag then payloads` expands, each with its field's name; a
 part below a cell that is a pair is not expanded. -/
 def layoutFieldSteps (inv : Inventory) (t : Ty) : List (Ty × Option String) :=
   match (rowOf inv t).layout, t with
-  | .fieldsInSequence, .named _ ts cs fas fs | .tagThenPayloads, .named _ ts cs fas fs =>
+  | .fieldsInSequence, .named _ ts cs fs | .tagThenPayloads, .named _ ts cs fs =>
     match inv.declOf t with
-    | some decl => decl.allFields.map fun f => (f.ty.subst ts cs fas fs, some f.name)
+    | some decl => decl.allFields.map fun f => (f.ty.subst ts cs fs, some f.name)
     | none => []
   | _, _ => (layoutStepTys inv t).map fun u => (u, none)
 
@@ -521,8 +522,8 @@ parameter's kind, and nowhere else: not as a field's, a payload field's, a
 result's, a value parameter's or a type argument's type, so no aggregate
 holds a reference and none hides in a generic part. -/
 def noPlaceForms (inv : Inventory) : Ty → List Ty
-  | .named d ts cs fas fs =>
-    (if (rowOf inv (.named d ts cs fas fs)).placement == .noPlace then [Ty.named d ts cs fas fs] else []) ++
+  | .named d ts cs fs =>
+    (if (rowOf inv (.named d ts cs fs)).placement == .noPlace then [Ty.named d ts cs fs] else []) ++
       noPlaceFormsList inv ts
   | .run p e => .run p e :: noPlaceForms inv e
   | _ => []

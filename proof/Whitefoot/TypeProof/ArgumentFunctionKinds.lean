@@ -66,7 +66,7 @@ theorem const_shape {a b : Argument} (h : Subterm a b) :
   | right o x y a _ ih => intro c _; exact ih y rfl
 
 theorem atom_free {a : Argument} {t : Ty} (part : typePart a = some t)
-    (plain : ∀ d ts cs fas fs, t ≠ .named d ts cs fas fs) (r : Modules.DeclRef) (ys : List Argument) :
+    (plain : ∀ d ts cs fs, t ≠ .named d ts cs fs) (r : Modules.DeclRef) (ys : List Argument) :
     ¬ Subterm a (.function r ys) := by
   intro sub
   cases a with
@@ -294,7 +294,7 @@ theorem expansion_functions {sc : NameScope} {pt : Point} {s : Site} {ws : List 
     intro _ _ _ _ x hx r ys ks sub
     obtain rfl := List.mem_singleton.mp hx
     exact (atom_free part plain r ys sub).elim
-  | nominal sc pt s q n rest items d ts cs fas fs args _ take _ _ ih =>
+  | nominal sc pt s q n rest items d ts cs fs args _ take _ _ ih =>
     intro v pass records src x hx r ys ks sub
     obtain rfl := List.mem_singleton.mp hx
     cases sub with

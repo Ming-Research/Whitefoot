@@ -83,7 +83,7 @@ private theorem repeated (n size a : Nat) (ha : 0 < a) (hs : size % a = 0) :
       ((List.replicate (n+1) (size,a)).foldl addPair (0,1)).2) = _
     simp [fold, exactRound _ _ ha h]
 
-variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
+variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
   {t u : Ty} {p : Pair} {n : Nat}
 
 /-- The three kinds of nominal row that can give a pair. -/
@@ -96,8 +96,8 @@ private def RowOK (r : TypeRow) : Prop :=
     r.parts = .elementsOwned
   | _ => False
 
-private theorem named_ok (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy) :
-    RowOK (rowOf inv (.named id ts cs fas fs)) := by
+private theorem named_ok (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
+    RowOK (rowOf inv (.named id ts cs fs)) := by
   rw [rowOf]
   cases h : namedRow id cs with
   | some r =>
@@ -115,10 +115,10 @@ private theorem named_ok (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : Li
 private theorem leaf_ok (inv : Inventory) (t : Ty) {p : Pair}
     (h : (rowOf inv t).layout.pair? = some p) : Aligned p := by
   cases t with
-  | named d ts cs fas fs =>
-    have ok := named_ok inv d ts cs fas fs
+  | named d ts cs fs =>
+    have ok := named_ok inv d ts cs fs
     unfold RowOK at ok
-    generalize (rowOf inv (.named d ts cs fas fs)).layout = cell at ok h
+    generalize (rowOf inv (.named d ts cs fs)).layout = cell at ok h
     cases cell <;> cases h
     exact ok
   | int b s | float b =>
@@ -162,9 +162,9 @@ private theorem aligned_in (inv : Inventory) (R : Table) (n : Nat) (t : Ty) (p :
   | succ n =>
     cases t with
     | param j => simp [layoutIn, List.getD_eq_getElem?_getD] at h
-    | named d ts cs fas fs =>
+    | named d ts cs fs =>
       rw [layoutIn] at h
-      exact cell_ok (named_ok inv _ _ _) h
+      exact cell_ok (named_ok inv _ _ _ _) h
     | _ => exact leaf_ok inv _ h
 
 end LayoutProof
@@ -176,7 +176,7 @@ theorem ceilingWellFormed : CeilingWellFormed := by
 
 namespace LayoutProof
 
-variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
+variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
   {t u : Ty} {p : Pair} {n : Nat}
 
 private abbrev args (n : Nat) := (List.range n).map Ty.param
@@ -200,25 +200,25 @@ private def assemble (c : LayoutCell) (decl : Option Decl) (cs : List CArg)
       | _ => block)
   | _ => none
 
-private def node (inv : Inventory) (d : DeclId) (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy)
+private def node (inv : Inventory) (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy)
     (f : Ty → Option Pair) : Option Pair :=
-  let t := Ty.named d ts cs fas fs
+  let t := Ty.named d ts cs fs
   ((layoutStepTys inv t).mapM f).bind (assemble (rowOf inv t).layout (inv.find? d) cs)
 
-private theorem node_eq (inv : Inventory) (d : DeclId) (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy)
+private theorem node_eq (inv : Inventory) (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy)
     (f : Ty → Option Pair) :
-    node inv d ts cs fas fs f =
-      cellPair (rowOf inv (.named d ts cs fas fs)).layout (inv.find? d)
-        (ownedStepTys inv (.named d ts cs fas fs)) ts.head? cs f := by
+    node inv d ts cs fs f =
+      cellPair (rowOf inv (.named d ts cs fs)).layout (inv.find? d)
+        (ownedStepTys inv (.named d ts cs fs)) ts.head? cs f := by
   unfold node layoutStepTys
   dsimp only
-  cases (rowOf inv (.named d ts cs fas fs)).layout with
+  cases (rowOf inv (.named d ts cs fs)).layout with
   | fieldsInSequence =>
     rw [cellPair]
-    cases (ownedStepTys inv (.named d ts cs fas fs)).mapM f <;> rfl
+    cases (ownedStepTys inv (.named d ts cs fs)).mapM f <;> rfl
   | tagThenPayloads =>
     rw [cellPair, tagLayout.eq_def]
-    cases inv.find? d <;> cases ownedStepTys inv (.named d ts cs fas fs) with
+    cases inv.find? d <;> cases ownedStepTys inv (.named d ts cs fs) with
     | nil => rfl
     | cons x xs =>
       simp only [List.mapM_cons]
@@ -259,20 +259,20 @@ private theorem list_reads {f : Ty → Option Pair} {xs : List Ty} {ps : List Pa
     obtain ⟨a, ha, bs, hb, _⟩ := h
     exact List.forall_mem_cons.mpr ⟨⟨a,ha⟩, ih hb⟩
 
-private theorem node_agree {f g : Ty → Option Pair} (h : node inv id ts cs fas fs f = some p)
-    (agree : ∀ t ∈ layoutStepTys inv (.named id ts cs fas fs), ∀ q, f t = some q → g t = some q) :
-    node inv id ts cs fas fs g = some p := by
+private theorem node_agree {f g : Ty → Option Pair} (h : node inv id ts cs fs f = some p)
+    (agree : ∀ t ∈ layoutStepTys inv (.named id ts cs fs), ∀ q, f t = some q → g t = some q) :
+    node inv id ts cs fs g = some p := by
   obtain ⟨ps, hx, hp⟩ := Option.bind_eq_some_iff.mp h
   exact Option.bind_eq_some_iff.mpr ⟨ps, lists_agree hx agree, hp⟩
 
-private theorem node_reads {f : Ty → Option Pair} (h : node inv id ts cs fas fs f = some p) :
-    ∀ t ∈ layoutStepTys inv (.named id ts cs fas fs), ∃ q, f t = some q := by
+private theorem node_reads {f : Ty → Option Pair} (h : node inv id ts cs fs f = some p) :
+    ∀ t ∈ layoutStepTys inv (.named id ts cs fs), ∃ q, f t = some q := by
   obtain ⟨_, hx, _⟩ := Option.bind_eq_some_iff.mp h
   exact list_reads hx
 
 private theorem pair_named (inv : Inventory) (n : Nat) (id : DeclId) (ts : List Ty)
-    (cs : List CArg) (fas : List FnTy) (fs : List FnTy) :
-    layoutPair inv (n+1) (.named id ts cs fas fs) = node inv id ts cs fas fs (layoutPair inv n) := by
+    (cs : List CArg) (fs : List FnTy) :
+    layoutPair inv (n+1) (.named id ts cs fs) = node inv id ts cs fs (layoutPair inv n) := by
   rw [layoutPair, node_eq]
 
 private theorem more (h : layoutPair inv n t = some p) {m : Nat} (le : n ≤ m) :
@@ -284,7 +284,7 @@ private theorem more (h : layoutPair inv n t = some p) {m : Nat} (le : n ≤ m) 
     | zero => omega
     | succ m =>
       cases t with
-      | named d ts cs fas fs =>
+      | named d ts cs fs =>
         rw [pair_named] at h ⊢
         exact node_agree h fun _ _ _ hp => ih hp (by omega)
       | _ => exact h
@@ -325,7 +325,7 @@ private theorem common (xs : List Ty) :
       fun u hu p e => more (hm u hu p e) (Nat.le_max_left ..)⟩
 
 private theorem raw_node :
-    raw inv (.named id ts cs fas fs) = some p ↔ node inv id ts cs fas fs (raw inv) = some p := by
+    raw inv (.named id ts cs fs) = some p ↔ node inv id ts cs fs (raw inv) = some p := by
   rw [raw_iff]
   constructor
   · rintro ⟨_ | n, h⟩
@@ -333,7 +333,7 @@ private theorem raw_node :
     rw [pair_named] at h
     exact node_agree h fun _ _ _ e => raw_iff.mpr ⟨n,e⟩
   · intro h
-    obtain ⟨n, agree⟩ := common (inv := inv) (layoutStepTys inv (.named id ts cs fas fs))
+    obtain ⟨n, agree⟩ := common (inv := inv) (layoutStepTys inv (.named id ts cs fs))
     exact ⟨n+1, (pair_named ..).trans (node_agree h agree)⟩
 
 /-! ## Substituting only type arguments
@@ -342,24 +342,35 @@ Const arguments in a field have already been substituted. Repeating that
 substitution could fold a literal operation that was supplied as an argument.
 -/
 private def fill (σ : List Ty) : Ty → Ty
-  | .named d ts cs fas fs => .named d (ts.map (fill σ)) cs fs
+  | .named d ts cs fs => .named d (ts.map (fill σ)) cs fs
   | .param i => σ.getD i (.param i)
   | .run b t => .run b (fill σ t)
   | t => t
 
 private theorem fill_nil (t : Ty) : fill [] t = t := by
   induction t using tyInduction with
-  | named d ts cs fas fs ih =>
+  | named d ts cs fs ih =>
     rw [fill, List.map_congr_left (g := id) (fun x hx => ih x hx), List.map_id]
   | run b t ih => rw [fill, ih]
   | param => simp [fill, List.getD_eq_getElem?_getD]
   | _ => simp [fill]
 
-private theorem fill_subst (σ ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy) (t : Ty)
+/-- A type with every function argument left out. No layout cell reads one,
+so two types with one form have the same pairs, steps and depth of steps. -/
+private def strip : Ty → Ty
+  | .named d ts cs _ => .named d (ts.map strip) cs []
+  | .run b t => .run b (strip t)
+  | t => t
+
+private theorem strip_param {t : Ty} {j : Nat} (h : strip t = .param j) : t = .param j := by
+  cases t <;> simp only [strip, reduceCtorEq] at h
+  exact h
+
+private theorem strip_fill (σ ts : List Ty) (cs : List CArg) (fs gs : List FnTy) (t : Ty)
     (scope : ∀ j ∈ t.paramsIn, j < ts.length) :
-    fill σ (t.subst ts cs fas fs) = t.subst (ts.map (fill σ)) cs := by
+    strip (fill σ (t.subst ts cs fs)) = strip (t.subst (ts.map (fill σ)) cs gs) := by
   induction t using tyInduction with
-  | named d us ds gas gs ih =>
+  | named d us ds hs ih =>
     have sub : ∀ u ∈ us, ∀ j ∈ u.paramsIn, j < ts.length := by
       intro u hu j hj
       apply scope
@@ -368,14 +379,29 @@ private theorem fill_subst (σ ts : List Ty) (cs : List CArg) (fas : List FnTy) 
         induction us <;> simp [Ty.paramsInList, *]
       simp only [Ty.paramsIn, aux, List.mem_flatMap]
       exact ⟨u,hu,hj⟩
-    simp only [Ty.subst, substList_eq_map, fill, List.map_map]
-    exact congrArg (fun vs => Ty.named d vs (ds.map (CArg.subst cs)))
+    simp only [Ty.subst, substList_eq_map, fill, strip, List.map_map]
+    exact congrArg (fun vs => Ty.named d vs (ds.map (CArg.subst cs)) [])
       (List.map_congr_left fun u hu => ih u hu (sub u hu))
   | param j =>
     have b := scope j (by simp [Ty.paramsIn])
     simp [Ty.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem b]
-  | run b t ih => rw [Ty.subst, fill, Ty.subst, ih scope]
+  | run b t ih => rw [Ty.subst, fill, strip, Ty.subst, strip, ih scope]
   | _ => simp [Ty.subst, fill]
+
+private theorem strip_subst (ts us : List Ty) (cs : List CArg) (fs gs : List FnTy) (t : Ty)
+    (eq : ts.map strip = us.map strip) :
+    strip (t.subst ts cs fs) = strip (t.subst us cs gs) := by
+  induction t using tyInduction with
+  | named d vs es hs ih =>
+    simp only [Ty.subst, substList_eq_map, strip, List.map_map]
+    exact congrArg (fun xs => Ty.named d xs (es.map (CArg.subst cs)) [])
+      (List.map_congr_left fun v hv => ih v hv)
+  | param j =>
+    have h := congrArg (fun xs : List Ty => xs.getD j (.param j)) eq
+    simp only [Ty.subst, List.getD_eq_getElem?_getD, List.getElem?_map] at *
+    cases a : ts[j]? <;> cases b : us[j]? <;> simp [a,b,strip] at h ⊢ <;> exact h
+  | run b e ih => rw [Ty.subst, strip, Ty.subst, strip, ih]
+  | _ => rfl
 
 private def readsFields : LayoutCell → Bool
   | .fieldsInSequence | .tagThenPayloads => true
@@ -385,58 +411,147 @@ private def repeats : LayoutCell → Bool
   | .elementsRepeated | .elementsRepeatedThenWord | .elementsRepeatedThenTwoWords => true
   | _ => false
 
-private theorem steps (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy)
-    {d : Decl} (hd : inv.find? id = some d) :
-    layoutStepTys inv (.named id ts cs fas fs) =
-      if readsFields (rowOf inv (.named id ts cs fas fs)).layout then
-        d.allFields.map (fun f => f.ty.subst ts cs fas fs)
-      else if repeats (rowOf inv (.named id ts cs fas fs)).layout then ts.take 1 else [] := by
-  have ok := named_ok inv id ts cs fas fs
+private theorem steps_any (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg)
+    (fs : List FnTy) :
+    layoutStepTys inv (.named id ts cs fs) =
+      if readsFields (rowOf inv (.named id ts cs fs)).layout then
+        (((inv.find? id).map Decl.allFields).getD []).map (fun f => f.ty.subst ts cs fs)
+      else if repeats (rowOf inv (.named id ts cs fs)).layout then ts.take 1 else [] := by
+  have ok := named_ok inv id ts cs fs
   unfold RowOK at ok
   rw [layoutStepTys.eq_def]
   simp only [ownedStepTys]
-  cases e : (rowOf inv (.named id ts cs fas fs)).layout <;> rw [e] at ok <;> try rfl
+  cases e : (rowOf inv (.named id ts cs fs)).layout <;> rw [e] at ok <;> try rfl
   case fieldsInSequence =>
-    change (rowOf inv (.named id ts cs fas fs)).parts = .fieldsOwned at ok
+    change (rowOf inv (.named id ts cs fs)).parts = .fieldsOwned at ok
     rw [ok, partsStepTys]
-    simp [declFieldTys, Inventory.declOf, hd, readsFields]
+    cases hd : inv.find? id <;> simp [declFieldTys, Inventory.declOf, hd, readsFields]
   case tagThenPayloads =>
-    change (rowOf inv (.named id ts cs fas fs)).parts = .payloadFieldsOwned at ok
+    change (rowOf inv (.named id ts cs fs)).parts = .payloadFieldsOwned at ok
     rw [ok, partsStepTys]
-    simp [declFieldTys, Inventory.declOf, hd, readsFields]
+    cases hd : inv.find? id <;> simp [declFieldTys, Inventory.declOf, hd, readsFields]
+
+private theorem steps (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy)
+    {d : Decl} (hd : inv.find? id = some d) :
+    layoutStepTys inv (.named id ts cs fs) =
+      if readsFields (rowOf inv (.named id ts cs fs)).layout then
+        d.allFields.map (fun f => f.ty.subst ts cs fs)
+      else if repeats (rowOf inv (.named id ts cs fs)).layout then ts.take 1 else [] := by
+  rw [steps_any, hd]
+  rfl
+
+private theorem leaf_steps (inv : Inventory) (t : Ty) (h : ∀ d ts cs fs, t ≠ .named d ts cs fs) :
+    layoutStepTys inv t = [] := by
+  cases t with
+  | named => exact (h _ _ _ _ rfl).elim
+  | _ =>
+    unfold layoutStepTys
+    generalize (rowOf inv _).layout = c
+    cases c <;> rfl
+
+/-! ### Function arguments do not change a layout -/
+
+private theorem steps_alike {s t : Ty} (eq : strip s = strip t) :
+    (layoutStepTys inv s).map strip = (layoutStepTys inv t).map strip := by
+  cases t with
+  | named d us ds gs =>
+    cases s <;> simp only [strip, Ty.named.injEq, reduceCtorEq] at eq
+    rename_i i ts cs fs
+    obtain ⟨rfl, as, rfl, _⟩ := eq
+    rw [steps_any, steps_any, Capabilities.row_length inv i ts us (cs := cs) rfl]
+    split
+    · rw [List.map_map, List.map_map]
+      exact List.map_congr_left fun f _ => strip_subst ts us cs fs gs f.ty as
+    · split
+      · simpa using congrArg (List.take 1) as
+      · rfl
+  | _ =>
+    cases s <;> simp only [strip, reduceCtorEq] at eq <;>
+      rw [leaf_steps _ _ (by simp), leaf_steps _ _ (by simp)]
+
+private theorem mapM_alike {f : Ty → Option Pair} {xs ys : List Ty}
+    (eq : xs.map strip = ys.map strip) (same : ∀ x y, strip x = strip y → f x = f y) :
+    xs.mapM f = ys.mapM f := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ys with
+    | nil => rfl
+    | cons => cases eq
+  | cons x xs ih =>
+    cases ys with
+    | nil => cases eq
+    | cons y ys =>
+      rw [List.map_cons, List.map_cons, List.cons.injEq] at eq
+      rw [List.mapM_cons, List.mapM_cons, same x y eq.1, ih eq.2]
+
+private theorem pair_alike (n : Nat) {s t : Ty} (eq : strip s = strip t) :
+    layoutPair inv n s = layoutPair inv n t := by
+  induction n generalizing s t with
+  | zero => rfl
+  | succ n ih =>
+    have children := steps_alike (inv := inv) eq
+    cases t with
+    | named d us ds gs =>
+      cases s <;> simp only [strip, Ty.named.injEq, reduceCtorEq] at eq
+      rename_i i ts cs fs
+      obtain ⟨rfl, _, rfl, _⟩ := eq
+      rw [pair_named, pair_named]
+      unfold node
+      dsimp only
+      rw [Capabilities.row_length inv i ts us (cs := cs) (fs := fs) (gs := gs) rfl,
+        mapM_alike children fun _ _ => ih]
+    | run b e =>
+      cases s <;> simp only [strip, Ty.run.injEq, reduceCtorEq] at eq
+      obtain ⟨rfl, _⟩ := eq
+      rfl
+    | _ =>
+      cases s <;> simp only [strip, reduceCtorEq] at eq <;> cases eq <;> rfl
+
+private theorem raw_alike {s t : Ty} (eq : strip s = strip t) : raw inv s = raw inv t := by
+  apply Option.ext
+  intro p
+  rw [raw_iff, raw_iff]
+  exact exists_congr fun n => by rw [pair_alike n eq]
 
 private theorem args_applied (inv : Inventory) (n : Nat) :
     ∀ u ∈ args n, Applied inv u := by
-  simp [args, Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs]
+  simp [args, Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs, Ty.fnArgs]
 
-private theorem generic (ar : Arity inv id ts cs fas fs) :
+private theorem generic (app : Applied inv (.named id ts cs fs)) :
     Applied inv (.named id (args ts.length) cs fs) := by
-  obtain ⟨d,hd,ht,hc⟩ := ar
-  exact applied_named.mpr ⟨⟨d, hd, by simpa [args] using ht, hc⟩, args_applied _ _⟩
+  obtain ⟨⟨d,hd,ht,hc⟩,_,fns⟩ := applied_named.mp app
+  exact applied_named.mpr ⟨⟨d, hd, by simpa [args] using ht, hc⟩, args_applied _ _, fns⟩
 
-private theorem child_app (de : Declarations inv) (app : Applied inv (.named id ts cs fas fs))
-    (h : u ∈ layoutStepTys inv (.named id ts cs fas fs)) : Applied inv u := by
-  obtain ⟨⟨d,hd,_,_⟩,a⟩ := applied_named.mp app
-  rw [steps _ _ _ _ hd] at h
+private theorem child_app (de : Declarations inv) (app : Applied inv (.named id ts cs fs))
+    (h : u ∈ layoutStepTys inv (.named id ts cs fs)) : Applied inv u := by
+  obtain ⟨⟨d,hd,_⟩,a,fns⟩ := applied_named.mp app
+  rw [steps _ _ _ _ _ hd] at h
   split at h
   · obtain ⟨f,hf,rfl⟩ := List.mem_map.mp h
-    exact (de.2.2.2 id d (find_mem hd) f hf).1.subst a cs
+    exact (de.2.2.2 id d (find_mem hd) f hf).1.subst a cs fns
   · split at h
     · exact a u (List.mem_of_mem_take h)
     · contradiction
 
-private theorem fill_steps (de : Declarations inv) (σ : List Ty) (ar : Arity inv id ts cs fas fs) :
-    layoutStepTys inv (.named id (ts.map (fill σ)) cs fs) =
-      (layoutStepTys inv (.named id ts cs fas fs)).map (fill σ) := by
+/-- The steps at filled arguments are the filled steps, up to the function
+arguments, which can hold the types filled in. -/
+private theorem fill_steps (de : Declarations inv) (σ : List Ty) {gs : List FnTy}
+    (ar : Arity inv id ts cs fs) :
+    (layoutStepTys inv (.named id (ts.map (fill σ)) cs gs)).map strip =
+      (layoutStepTys inv (.named id ts cs fs)).map (fun t => strip (fill σ t)) := by
   obtain ⟨d,hd,n,_⟩ := ar
-  rw [steps _ _ _ _ hd, steps inv id ts cs fas fs hd,
-    Capabilities.row_length inv id _ ts (cs := cs) rfl]
+  rw [steps _ _ _ _ _ hd, steps inv id ts cs fs hd,
+    Capabilities.row_length inv id _ ts (cs := cs) (gs := fs) rfl]
   split
-  · rw [List.map_map]
+  · rw [List.map_map, List.map_map]
     apply List.map_congr_left
     intro f hf
-    exact (fill_subst σ ts cs fas fs f.ty (n.symm ▸ (de.2.2.2 id d (find_mem hd) f hf).2.1)).symm
-  · split <;> simp
+    exact (strip_fill σ ts cs fs gs f.ty
+      (n.symm ▸ (de.2.2.2 id d (find_mem hd) f hf).2.1.1)).symm
+  · split
+    · rw [← List.map_take, List.map_map]
+      rfl
+    · rfl
 
 private theorem fill_args (σ : List Ty) : (args σ.length).map (fill σ) = σ := by
   apply List.ext_getElem
@@ -444,41 +559,38 @@ private theorem fill_args (σ : List Ty) : (args σ.length).map (fill σ) = σ :
   · intro i _ hi
     simp [args, fill, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
 
-private theorem generic_steps (de : Declarations inv) (ar : Arity inv id ts cs fas fs) :
-    layoutStepTys inv (.named id ts cs fas fs) =
-      (layoutStepTys inv (.named id (args ts.length) cs fs)).map (fill ts) := by
-  have h := fill_steps de ts (applied_named.mp (generic ar)).1
-  rwa [fill_args] at h
-
-private theorem node_fill (de : Declarations inv) (ar : Arity inv id ts cs fas fs) (σ : List Ty) :
-    node inv id (ts.map (fill σ)) cs (raw inv) =
-      node inv id (args ts.length) cs (fun t => raw inv (fill (ts.map (fill σ)) t)) := by
-  have ar' : Arity inv id (ts.map (fill σ)) cs := by
+private theorem node_fill (de : Declarations inv) (ar : Arity inv id ts cs fs) (σ : List Ty) :
+    node inv id (ts.map (fill σ)) cs fs (raw inv) =
+      node inv id (args ts.length) cs fs (fun t => raw inv (fill (ts.map (fill σ)) t)) := by
+  have ar' : Arity inv id (args (ts.map (fill σ)).length) cs fs := by
     obtain ⟨d,hd,n,h⟩ := ar
-    exact ⟨d,hd,by simpa using n,h⟩
+    exact ⟨d,hd,by simpa [args] using n,h⟩
+  have children := fill_steps de (ts.map (fill σ)) (gs := fs) ar'
+  rw [fill_args, List.length_map] at children
   unfold node
   dsimp only
-  rw [generic_steps de ar', List.length_map, Capabilities.row_length inv id _ (args ts.length)
-    (cs := cs) rfl]
+  rw [Capabilities.row_length inv id (ts.map (fill σ)) (args ts.length) (cs := cs) (fs := fs)
+    (gs := fs) rfl]
   have map (xs : List Ty) : (xs.map (fill (ts.map (fill σ)))).mapM (raw inv) =
       xs.mapM (fun t => raw inv (fill (ts.map (fill σ)) t)) := by
     induction xs <;> simp only [List.map_nil, List.map_cons, List.mapM_nil, List.mapM_cons, *]
-  rw [map]
+  rw [← map, mapM_alike (ys := (layoutStepTys inv (.named id (args ts.length) cs fs)).map
+    (fill (ts.map (fill σ)))) (by rw [children, List.map_map]; rfl) fun _ _ => raw_alike]
 
 private abbrev R (inv : Inventory) := summaries layoutFollow inv
 
 private def actuals (inv : Inventory) (n : Nat) (env : List (Option Pair))
-    (id : DeclId) (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy) :=
+    (id : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :=
   (List.range ts.length).map fun j =>
     if ((R inv).get (id,capOf cs)).needs.contains j then
       layoutIn inv (R inv) n env (ts.getD j .unit)
     else none
 
 private theorem scoped_node (inv : Inventory) (n : Nat) (env : List (Option Pair))
-    (id : DeclId) (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy) :
-    layoutIn inv (R inv) (n+1) env (.named id ts cs fas fs) =
-      node inv id (args ts.length) cs
-        (layoutIn inv (R inv) n (actuals inv n env id ts cs fas fs)) := by
+    (id : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
+    layoutIn inv (R inv) (n+1) env (.named id ts cs fs) =
+      node inv id (args ts.length) cs fs
+        (layoutIn inv (R inv) n (actuals inv n env id ts cs fs)) := by
   rw [layoutIn, node_eq]
   have e : (args ts.length).head? = ts.head?.map (fun _ => Ty.param 0) := by
     cases ts <;> simp [args, List.range_succ_eq_map]
@@ -486,8 +598,8 @@ private theorem scoped_node (inv : Inventory) (n : Nat) (env : List (Option Pair
   rfl
 
 private theorem actual_get (inv : Inventory) (n : Nat) (env : List (Option Pair))
-    (d : DeclId) (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy) (i : Nat) (lt : i < ts.length) :
-    (actuals inv n env d ts cs fas fs).getD i none =
+    (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) (i : Nat) (lt : i < ts.length) :
+    (actuals inv n env d ts cs fs).getD i none =
       if i ∈ ((R inv).get (d,capOf cs)).needs then layoutIn inv (R inv) n env ts[i] else none := by
   have h : i < (List.range ts.length).length := by simpa using lt
   simp [actuals, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h,
@@ -503,13 +615,13 @@ private theorem sound (de : Declarations inv) (n : Nat) (σ : List Ty)
   | succ n ih =>
     cases t with
     | param j => rw [fill]; exact good j p h
-    | named d ts cs fas fs =>
-      obtain ⟨ar, a⟩ := applied_named.mp app
+    | named d ts cs fs =>
+      obtain ⟨ar, a, _⟩ := applied_named.mp app
       rw [scoped_node] at h
       rw [fill, raw_node, node_fill de ar]
       apply node_agree h
       intro u hu q e
-      refine ih _ _ ?_ (child_app de (generic ar) hu) e
+      refine ih _ _ ?_ (child_app de (generic app) hu) e
       intro i b hb
       by_cases lt : i < ts.length
       · rw [actual_get _ _ _ _ _ _ _ lt] at hb
@@ -518,7 +630,7 @@ private theorem sound (de : Declarations inv) (n : Nat) (σ : List Ty)
             Option.map_some, Option.getD_some]
           exact ih σ env good (a _ (List.getElem_mem lt)) hb
         · contradiction
-      · have le : (actuals inv n env d ts cs fas fs).length ≤ i := by simpa [actuals] using Nat.le_of_not_gt lt
+      · have le : (actuals inv n env d ts cs fs).length ≤ i := by simpa [actuals] using Nat.le_of_not_gt lt
         simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none le] at hb
     | run b t => cases b <;> cases h
     | _ => simp only [fill]; exact raw_iff.mpr ⟨1, h⟩
@@ -534,22 +646,13 @@ private def Short (inv : Inventory) : Nat → Ty → Prop
   | 0, _ => False
   | n + 1, t => ∀ u ∈ layoutStepTys inv t, Short inv n u
 
-private theorem leaf_steps (inv : Inventory) (t : Ty) (h : ∀ d ts cs fas fs, t ≠ .named d ts cs fas fs) :
-    layoutStepTys inv t = [] := by
-  cases t with
-  | named => exact (h _ _ _ rfl).elim
-  | _ =>
-    unfold layoutStepTys
-    generalize (rowOf inv _).layout = c
-    cases c <;> rfl
-
 private theorem short_pair (h : layoutPair inv n t = some p) : Short inv n t := by
   induction n generalizing t p with
   | zero => cases h
   | succ n ih =>
     rw [Short]
     cases t with
-    | named d ts cs fas fs =>
+    | named d ts cs fs =>
       rw [pair_named] at h
       intro u hu
       obtain ⟨q,hq⟩ := node_reads h u hu
@@ -564,6 +667,18 @@ private theorem longer (h : Short inv n t) {m : Nat} (le : n ≤ m) : Short inv 
     | zero => omega
     | succ m => exact fun u hu => ih (h u hu) (by omega)
 
+private theorem short_alike {s : Ty} (eq : strip s = strip t) (h : Short inv n s) :
+    Short inv n t := by
+  induction n generalizing s t with
+  | zero => exact False.elim h
+  | succ n ih =>
+    rw [Short] at h ⊢
+    intro u hu
+    have m := List.mem_map_of_mem (f := strip) hu
+    rw [← steps_alike eq] at m
+    obtain ⟨w,hw,e⟩ := List.mem_map.mp m
+    exact ih e (h w hw)
+
 private theorem short_fill (de : Declarations inv) (app : Applied inv t) (σ : List Ty)
     (h : Short inv n (fill σ t)) : Short inv n t := by
   induction n generalizing t with
@@ -571,22 +686,27 @@ private theorem short_fill (de : Declarations inv) (app : Applied inv t) (σ : L
   | succ n ih =>
     rw [Short] at h ⊢
     cases t with
-    | named d ts cs fas fs =>
-      rw [fill, fill_steps de σ (applied_named.mp app).1] at h
-      exact fun u hu => ih (child_app de app hu) (h _ (List.mem_map.mpr ⟨u,hu,rfl⟩))
+    | named d ts cs fs =>
+      rw [fill] at h
+      intro u hu
+      have m : strip (fill σ u) ∈ (layoutStepTys inv (.named d (ts.map (fill σ)) cs fs)).map strip := by
+        rw [fill_steps de σ (applied_named.mp app).1]
+        exact List.mem_map.mpr ⟨u,hu,rfl⟩
+      obtain ⟨w,hw,e⟩ := List.mem_map.mp m
+      exact ih (child_app de app hu) (short_alike e (h w hw))
     | _ => rw [leaf_steps _ _ (by simp)]; simp
 
 private def shape : Ty → Ty
-  | .named d ts cs fas fs => .named d (ts.map shape) (List.replicate cs.length (.lit 0))
+  | .named d ts cs fs => .named d (ts.map shape) (List.replicate cs.length (.lit 0)) []
   | .run b t => .run b (shape t)
   | t => t
 
-private theorem shape_subst (ts us : List Ty) (cs ds : List CArg) (fas gas : List FnTy) (fs gs : List FnTy) (t : Ty)
-    (eq : ts.map shape = us.map shape) : shape (t.subst ts cs fas fs) = shape (t.subst us ds gas gs) := by
+private theorem shape_subst (ts us : List Ty) (cs ds : List CArg) (fs gs : List FnTy) (t : Ty)
+    (eq : ts.map shape = us.map shape) : shape (t.subst ts cs fs) = shape (t.subst us ds gs) := by
   induction t using tyInduction with
-  | named d vs es ih =>
+  | named d vs es _ ih =>
     simp only [Ty.subst, substList_eq_map, shape, List.map_map, List.length_map]
-    exact congrArg (fun xs => Ty.named d xs (List.replicate es.length (.lit 0)))
+    exact congrArg (fun xs => Ty.named d xs (List.replicate es.length (.lit 0)) [])
       (List.map_congr_left fun v hv => ih v hv)
   | param j =>
     have h := congrArg (fun xs : List Ty => xs.getD j (.param j)) eq
@@ -598,14 +718,14 @@ private theorem shape_subst (ts us : List Ty) (cs ds : List CArg) (fas gas : Lis
   | _ => rfl
 
 private theorem shape_steps (inv : Inventory) {d : Decl} (hd : inv.find? id = some d)
-    {us : List Ty} {ds : List CArg} {gas : List FnTy} {gs : List FnTy} (eq : ts.map shape = us.map shape)
+    {us : List Ty} {ds : List CArg} {gs : List FnTy} (eq : ts.map shape = us.map shape)
     (len : cs.length = ds.length) :
-    (layoutStepTys inv (.named id ts cs fas fs)).map shape =
-      (layoutStepTys inv (.named id us ds gas gs)).map shape := by
-  rw [steps _ _ _ _ hd, steps _ _ _ _ hd, Capabilities.row_length inv id ts us len]
+    (layoutStepTys inv (.named id ts cs fs)).map shape =
+      (layoutStepTys inv (.named id us ds gs)).map shape := by
+  rw [steps _ _ _ _ _ hd, steps _ _ _ _ _ hd, Capabilities.row_length inv id ts us len]
   split
   · rw [List.map_map, List.map_map]
-    exact List.map_congr_left fun f _ => shape_subst ts us cs ds f.ty eq
+    exact List.map_congr_left fun f _ => shape_subst ts us cs ds fs gs f.ty eq
   · split
     · simpa using congrArg (List.take 1) eq
     · rfl
@@ -617,11 +737,11 @@ private theorem short_shape (de : Declarations inv) (app : Applied inv u)
   | succ n ih =>
     rw [Short] at h ⊢
     cases u with
-    | named d us ds gas gs =>
+    | named d us ds gs =>
       obtain ⟨decl, hd, _⟩ := (applied_named.mp app).1
       cases t <;> simp only [shape, Ty.named.injEq, reduceCtorEq] at eq <;> try contradiction
-      rename_i i ts cs fas fs
-      obtain ⟨rfl, argsEq, csEq⟩ := eq
+      rename_i i ts cs fs
+      obtain ⟨rfl, argsEq, csEq, _⟩ := eq
       have len : cs.length = ds.length := by simpa using congrArg List.length csEq
       intro v hv
       have m := List.mem_map_of_mem (f := shape) hv
@@ -680,23 +800,25 @@ private theorem least (h : Short inv n t) :
       exact ⟨m,by omega,b,c⟩
     · exact ⟨n, Nat.lt_succ_self _, h, a⟩
 
-private theorem body_short (de : Declarations inv) (ar : Arity inv id ts cs fas fs)
-    (h : Short inv n (.named id ts cs fas fs)) :
+private theorem body_short (de : Declarations inv) (app : Applied inv (.named id ts cs fs))
+    (h : Short inv n (.named id ts cs fs)) :
     ∃ m, count inv m (keys inv) < count inv n (keys inv) ∧
       Short inv (m+1) (.named id (args ts.length) cs fs) := by
   let k := (id,capOf cs)
-  have gen := generic ar
+  have gen := generic app
+  have ar := (applied_named.mp app).1
   have ge : Short inv n (.named id (args ts.length) cs fs) := by
     apply short_fill de gen ts
     rwa [fill, fill_args]
   have key := Capabilities.key_of_arity ar
-  obtain ⟨d,hd,ht,hc⟩ := ar
-  have eq : keyTy inv k = .named id (args ts.length) (capArgs (capOf cs)) := by
+  obtain ⟨d,hd,ht,hc,_⟩ := ar
+  have eq : keyTy inv k = .named id (args ts.length) (capArgs (capOf cs))
+      ((List.range d.fparams).map FnTy.param) := by
     simp [k, keyTy, args, hd, ht]
   have app : Applied inv (keyTy inv k) := by
     rw [eq]
     apply applied_named.mpr
-    refine ⟨⟨d,hd,by simpa [args] using ht,?_⟩,args_applied _ _⟩
+    refine ⟨⟨d,hd,by simpa [args] using ht,?_,by simp⟩,args_applied _ _,by simp [AppliedFn]⟩
     rcases hc with hc | ⟨rfl,r⟩
     · exact .inl ((Capabilities.rep_length cs).trans hc)
     · exact .inr ⟨rfl,r⟩
@@ -706,18 +828,33 @@ private theorem body_short (de : Declarations inv) (ar : Arity inv id ts cs fas 
   obtain ⟨m,lt,b,c⟩ := least big
   exact ⟨m, count_lt (Nat.le_of_lt lt) key c big, short_shape de gen sh b⟩
 
-private theorem exit_path (de : Declarations inv) (app : Applied inv t) (σ : List Ty)
-    (path : Reach (layoutStepTys inv) t u) :
-    Reach (layoutStepTys inv) (fill σ t) (fill σ u) := by
-  induction path with
-  | refl => exact .refl _
+private theorem exit_path (de : Declarations inv) (app : Applied inv t) (σ : List Ty) {s : Ty}
+    (eq : strip s = strip (fill σ t)) (path : Reach (layoutStepTys inv) t u) :
+    ∃ w, strip w = strip (fill σ u) ∧ Reach (layoutStepTys inv) s w := by
+  induction path generalizing s with
+  | refl => exact ⟨s, eq, .refl _⟩
   | step t v u edge _ ih =>
     cases t with
-    | named d ts cs fas fs =>
-      refine .step _ (fill σ v) _ ?_ (ih (child_app de app edge))
-      rw [fill, fill_steps de σ (applied_named.mp app).1]
-      exact List.mem_map.mpr ⟨v,edge,rfl⟩
+    | named d ts cs fs =>
+      have m : strip (fill σ v) ∈ (layoutStepTys inv s).map strip := by
+        rw [steps_alike eq, fill, fill_steps de σ (applied_named.mp app).1]
+        exact List.mem_map.mpr ⟨v,edge,rfl⟩
+      obtain ⟨w,hw,e⟩ := List.mem_map.mp m
+      obtain ⟨x,ex,path⟩ := ih (child_app de app edge) e
+      exact ⟨x,ex,.step _ w _ hw path⟩
     | _ => rw [leaf_steps _ _ (by simp)] at edge; contradiction
+
+private theorem reach_alike {s : Ty} (eq : strip s = strip t)
+    (path : Reach (layoutStepTys inv) t u) :
+    ∃ w, strip w = strip u ∧ Reach (layoutStepTys inv) s w := by
+  induction path generalizing s with
+  | refl => exact ⟨s, eq, .refl _⟩
+  | step t v u edge _ ih =>
+    have m := List.mem_map_of_mem (f := strip) edge
+    rw [← steps_alike eq] at m
+    obtain ⟨w,hw,e⟩ := List.mem_map.mp m
+    obtain ⟨x,ex,path⟩ := ih e
+    exact ⟨x,ex,.step _ w _ hw path⟩
 
 private theorem short_along (h : Short inv n t) (path : Reach (layoutStepTys inv) t u) :
     Short inv n u := by
@@ -738,10 +875,10 @@ private theorem arg_depth {xs : List Ty} (h : t ∈ xs) : t.depth ≤ Ty.depthLi
     · exact Nat.le_max_left ..
     · exact Nat.le_trans (ih h) (Nat.le_max_right ..)
 
-private theorem subst_depth (t : Ty) (k : Nat) (cs : List CArg) :
-    (t.subst (args k) cs).depth = t.depth := by
+private theorem subst_depth (t : Ty) (k : Nat) (cs : List CArg) (fs : List FnTy) :
+    (t.subst (args k) cs fs).depth = t.depth := by
   induction t using tyInduction with
-  | named d ts ds ih =>
+  | named d ts ds _ ih =>
     simp only [Ty.subst, substList_eq_map, Ty.depth]
     congr 1
     induction ts with
@@ -779,11 +916,11 @@ private theorem field_depth {d : Decl} {f : Field} (hd : inv.find? id = some d)
   obtain ⟨k,e⟩ := (fold_bound add inc d.allFields m).2 f hf
   exact Nat.le_trans (Nat.le_max_right k _) (Nat.le_trans e h)
 
-private theorem child_depth (ar : Arity inv id ts cs fas fs)
+private theorem child_depth (ar : Arity inv id ts cs fs)
     (h : u ∈ layoutStepTys inv (.named id (args ts.length) cs fs)) :
     u.depth ≤ max inv.fieldDepth 2 := by
   obtain ⟨d,hd,_⟩ := ar
-  rw [steps _ _ _ _ hd] at h
+  rw [steps _ _ _ _ _ hd] at h
   split at h
   · obtain ⟨f,hf,rfl⟩ := List.mem_map.mp h
     rw [subst_depth]
@@ -812,25 +949,31 @@ private theorem complete (de : Declarations inv) (D : Nat) (wide : max inv.field
     | param j =>
       rw [fill] at h
       exact good j (.refl _) p h
-    | named d ts cs fas fs =>
+    | named d ts cs fs =>
       have ar := (applied_named.mp app).1
-      obtain ⟨m,lt,body⟩ := body_short de ar short
+      obtain ⟨m,lt,body⟩ := body_short de app short
       rw [fill, raw_node, node_fill de ar] at h
       rw [scoped_node]
       apply node_agree h
       intro v hv q e
-      refine ih (n := m) _ _ ?_ (child_app de (generic ar) hv) (body v hv) ?_ e
+      refine ih (n := m) _ _ ?_ (child_app de (generic app) hv) (body v hv) ?_ e
       · intro j path a ha
         have fromHead := Reach.step _ v _ hv path
         obtain ⟨b,need⟩ := Capabilities.layout_needs summaryFixedPoint de app fromHead
-        have reach := exit_path de (generic ar) ts fromHead
-        rw [fill, fill_args, fill] at reach
-        simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem b, Option.getD_some] at reach
+        obtain ⟨w,alike,reach⟩ := exit_path de (generic app) ts (s := .named d ts cs fs)
+          (by rw [fill, fill_args]) fromHead
+        rw [fill] at alike
+        simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem b, Option.getD_some] at alike
         simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem b,
           Option.map_some, Option.getD_some] at ha
         rw [actual_get _ _ _ _ _ _ _ b, ite_eq_left need]
-        refine ih (n := n) σ env (fun i r => good i (RootCycles.reach_trans reach r))
-          ((applied_named.mp app).2 _ (List.getElem_mem b)) (short_along short reach) ?_ ha
+        refine ih (n := n) σ env (fun i r => ?_)
+          ((applied_named.mp app).2.1 _ (List.getElem_mem b))
+          (short_alike alike (short_along short reach)) ?_ ha
+        · obtain ⟨x,ex,path⟩ := reach_alike alike r
+          rw [show strip (.param i) = .param i by simp only [strip]] at ex
+          rw [strip_param ex] at path
+          exact good i (RootCycles.reach_trans reach path)
         have := arg_depth (List.getElem_mem b)
         rw [Ty.depth] at fits
         omega
@@ -880,13 +1023,13 @@ theorem layoutDecides : LayoutDecides :=
 
 namespace LayoutProof
 
-variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
+variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
   {t : Ty}
 
 /-! ## Existence on acyclic storage demands -/
 
 private theorem inline_form
-    (h : repeats (rowOf inv (.named id ts cs fas fs)).layout = true) :
+    (h : repeats (rowOf inv (.named id ts cs fs)).layout = true) :
     (id = .prelude "Array" ∨ id = .prelude "Slots" ∨ id = .prelude "Ring") ∧ cs ≠ [] := by
   rw [rowOf] at h
   cases hr : namedRow id cs with
@@ -906,11 +1049,11 @@ private theorem inline_form
     all_goals constructor
     all_goals first | assumption | simp
 
-private theorem inline_args (de : Declarations inv) (con : Concrete inv (.named id ts cs fas fs))
-    (h : repeats (rowOf inv (.named id ts cs fas fs)).layout = true) :
+private theorem inline_args (de : Declarations inv) (con : Concrete inv (.named id ts cs fs))
+    (h : repeats (rowOf inv (.named id ts cs fs)).layout = true) :
     ∃ x k, ts = [x] ∧ cs = [.lit k] := by
   obtain ⟨ids, ne⟩ := inline_form h
-  obtain ⟨d,hd,ht,hc⟩ := (applied_named.mp con.1).1
+  obtain ⟨d,hd,ht,hc,_⟩ := (applied_named.mp con.1).1
   have shape : (inv.find? id).map (fun d => (d.tparams.length, d.cparams)) = some (1,1) := by
     obtain ⟨_,e⟩ := de.1
     unfold Inventory.find?
@@ -922,7 +1065,7 @@ private theorem inline_args (de : Declarations inv) (con : Concrete inv (.named 
   have hc' := (hc.resolve_right (fun f => ne f.1)).trans b
   obtain ⟨x,rfl⟩ := List.length_eq_one_iff.mp ht'
   obtain ⟨c,rfl⟩ := List.length_eq_one_iff.mp hc'
-  obtain ⟨k,rfl⟩ := con.2.2.2 id [x] [c] (by simp [Ty.withArgs]) c (by simp)
+  obtain ⟨k,rfl⟩ := con.2.2.2 id [x] [c] fs (by simp [Ty.withArgs]) c (by simp)
   exact ⟨x,k,rfl,rfl⟩
 
 private theorem collect_pairs (xs : List Ty) (h : ∀ u ∈ xs, ∃ q, raw inv u = some q) :
@@ -934,22 +1077,22 @@ private theorem collect_pairs (xs : List Ty) (h : ∀ u ∈ xs, ∃ q, raw inv u
     obtain ⟨ps,hp,hl⟩ := ih hs
     exact ⟨q::ps, by rw [List.mapM_cons,hq,hp]; rfl, by simp [hl]⟩
 
-private theorem assemble_ok (de : Declarations inv) (con : Concrete inv (.named id ts cs fas fs))
-    {ps : List Pair} (len : ps.length = (layoutStepTys inv (.named id ts cs fas fs)).length) :
-    ∃ p, assemble (rowOf inv (.named id ts cs fas fs)).layout (inv.find? id) cs ps = some p := by
+private theorem assemble_ok (de : Declarations inv) (con : Concrete inv (.named id ts cs fs))
+    {ps : List Pair} (len : ps.length = (layoutStepTys inv (.named id ts cs fs)).length) :
+    ∃ p, assemble (rowOf inv (.named id ts cs fs)).layout (inv.find? id) cs ps = some p := by
   obtain ⟨d,hd,_⟩ := (applied_named.mp con.1).1
-  have ok := named_ok inv id ts cs fas fs
-  have rep (r : repeats (rowOf inv (.named id ts cs fas fs)).layout = true) :
+  have ok := named_ok inv id ts cs fs
+  have rep (r : repeats (rowOf inv (.named id ts cs fs)).layout = true) :
       ∃ k q, cs = [.lit k] ∧ ps = [q] := by
     obtain ⟨x,k,rfl,rfl⟩ := inline_args de con r
-    rw [steps _ _ _ _ hd, ite_eq_right (by
+    rw [steps _ _ _ _ _ hd, ite_eq_right (by
       generalize (rowOf inv _).layout = c at r ⊢
       cases c <;> first | contradiction | decide), ite_eq_left r] at len
     obtain ⟨q,hq⟩ := List.length_eq_one_iff.mp len
     exact ⟨k,q,rfl,hq⟩
   rw [hd]
   unfold RowOK at ok
-  cases e : (rowOf inv (.named id ts cs fas fs)).layout <;> rw [e] at ok rep
+  cases e : (rowOf inv (.named id ts cs fs)).layout <;> rw [e] at ok rep
   · exact ⟨_,rfl⟩
   · exact ⟨_,rfl⟩
   · exact ⟨_,rfl⟩
@@ -961,7 +1104,7 @@ private theorem exists_step (de : Declarations inv) (con : Concrete inv t)
     (child : ∀ u ∈ layoutStepTys inv t, ∃ q, raw inv u = some q) :
     ∃ p, raw inv t = some p := by
   cases t with
-  | named d ts cs fas fs =>
+  | named d ts cs fs =>
     obtain ⟨ps, hp, len⟩ := collect_pairs _ child
     obtain ⟨p,h⟩ := assemble_ok de con len
     exact ⟨p,raw_node.mpr (Option.bind_eq_some_iff.mpr ⟨ps,hp,h⟩)⟩

@@ -131,12 +131,14 @@ def Ty.beq : Ty → Ty → Bool
   | .param k, .param k' => k == k'
   | .run p e, .run p' e' => p == p' && Ty.beq e e'
   | _, _ => false
+termination_by structural t => t
 
 /-- `Ty.beq` over two lists, pairwise. -/
 def Ty.beqList : List Ty → List Ty → Bool
   | [], [] => true
   | t :: ts, u :: us => Ty.beq t u && Ty.beqList ts us
   | _, _ => false
+termination_by structural ts => ts
 
 /-- Whether two function arguments are the same function at the same
 arguments, or the same parameter. -/
@@ -145,11 +147,13 @@ def FnTy.beq : FnTy → FnTy → Bool
   | .fn r ts cs fs, .fn r' ts' cs' fs' =>
     r == r' && Ty.beqList ts ts' && cs == cs' && FnTy.beqList fs fs'
   | _, _ => false
+termination_by structural f => f
 
 def FnTy.beqList : List FnTy → List FnTy → Bool
   | [], [] => true
   | f :: fs, g :: gs => FnTy.beq f g && FnTy.beqList fs gs
   | _, _ => false
+termination_by structural fs => fs
 end
 
 instance : BEq Ty := ⟨Ty.beq⟩

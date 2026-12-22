@@ -33,7 +33,7 @@ against the same prefix, including those inside the host fields. -/
 private def fixedHead (n : Nat) : Ty → Bool
   | .param j => decide (j < n)
   | .int b s => b == 64 && !s
-  | .named id ts cs fas fs =>
+  | .named id ts cs fs =>
     cs.isEmpty && ((Inventory.of []).find? id).any fun d =>
       ts.length == d.tparams.length && d.cparams == 0
   | _ => false
@@ -45,14 +45,14 @@ private theorem fixed_type {n c : Nat} (t : Ty)
   | float | unit | run => exact (Bool.false_ne_true (ok _ List.mem_cons_self)).elim
   | param j =>
     have lt : j < n := of_decide_eq_true (ok _ List.mem_cons_self)
-    simp [Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, lt]
+    simp [Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, Ty.fnArgs, lt]
   | int b s =>
     have head := ok _ List.mem_cons_self
     simp [fixedHead] at head
     obtain ⟨rfl, rfl⟩ := head
     have prim : primTy (Ty.int 64 false).text = some (.int 64 false) := by rfl
-    simp [Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, prim]
-  | named id ts cs fas fs ih =>
+    simp [Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, Ty.fnArgs, prim]
+  | named id ts cs fs ih =>
     have head := ok _ List.mem_cons_self
     simp only [fixedHead, Bool.and_eq_true, List.isEmpty_iff] at head
     obtain ⟨rfl, h⟩ := head
@@ -265,7 +265,7 @@ private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : Encod
   unfold elabTy!
   cases e : elabTy sc none default x.ty with
   | error =>
-    simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs]
+    simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, Ty.fnArgs]
   | ok t =>
     have read : elabTy sc none x.site x.ty = .ok t := by
       have eq := type_site lr sc none default x.site x.ty
@@ -276,7 +276,7 @@ private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : Encod
       rintro b u rfl
       exact noReferenceStored sc _ typed.typing x hx _ read _ List.mem_cons_self b u (same_type _)
     rcases field_item locals valid shape read value with ⟨j, rfl, lt⟩ | ⟨body, single⟩
-    · simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, lt]
+    · simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, Ty.fnArgs, lt]
     obtain ⟨ys, exp, _⟩ := (checks.complete args source.shape).1 none x.site x.ty item
     have whole := exp
     rw [body] at whole

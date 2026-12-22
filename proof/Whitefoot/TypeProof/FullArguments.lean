@@ -74,7 +74,7 @@ private theorem many_valid {one : TyW → Answer}
       Expands.append _ _ _ _ _ _ _ left right
 
 private theorem atom_sound {ty : Ty} {a : Argument} (h : atomOf ty = some a) :
-    (∀ d ts cs fas fs, ty ≠ .named d ts cs fas fs) ∧ typePart a = some ty := by
+    (∀ d ts cs fs, ty ≠ .named d ts cs fs) ∧ typePart a = some ty := by
   cases ty <;> simp [atomOf] at h
   all_goals subst a; exact ⟨by simp, rfl⟩
 
@@ -89,7 +89,7 @@ private theorem typed_valid {w : TyW} {children : List TyW → Answer}
     split
     next a ha => exact Expands.atom _ _ _ _ _ _ hn ht (atom_sound ha).1 (atom_sound ha).2
     · split
-      next d ts cs fas fs q n rest =>
+      next d ts cs fs q n rest =>
         split
         next vs hv =>
           exact bind_valid (hc vs) fun _ he => Expands.nominal _ _ _ _ _ _ _ _ _ _ _
@@ -422,7 +422,7 @@ private theorem items_cons (t : Table) (sc : NameScope) (pt : Point) (s : Site) 
 
 private theorem decode_atom {w : TyW} {ty : Ty} {a : Argument}
     (hn : ∀ q n rest, w = .name q n :: rest → groupTarget sc pt s q = none)
-    (ht : elabTy sc pt s w = .ok ty) (ha : ∀ d ts cs fas fs, ty ≠ .named d ts cs fas fs)
+    (ht : elabTy sc pt s w = .ok ty) (ha : ∀ d ts cs fs, ty ≠ .named d ts cs fs)
     (hp : typePart a = some ty) : decode sc pt s w = .ready [a] := by
   have eq : typed sc pt s w = .ready [a] := by simp [typed, ht, atom_readback ha hp]
   cases w with
@@ -496,7 +496,7 @@ private theorem complete_items (ex : Expands sc pt s ws xs) (ok : Sound sc t)
       left
       rw [items_single, decode_atom hn ht ha hp]
       rfl
-  | nominal sc pt s q k rest vs d ts cs fas fs args hn hv ht _ ih =>
+  | nominal sc pt s q k rest vs d ts cs fs args hn hv ht _ ih =>
     cases depth with
     | zero => omega
     | succ n =>

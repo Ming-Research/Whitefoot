@@ -465,7 +465,7 @@ example : ¬ Scoped 0 0 (.named (.prelude "Box") [.param 0] [] []) := by
 
 example : Scoped 0 0 (.named (.prelude "Box") [.int 8 false] [] []) := by
   rw [scoped_named]
-  simp [Scoped, Ty.paramsIn, Ty.withArgs]
+  simp [Scoped, Ty.paramsIn, Ty.withArgs, Ty.fnArgs]
 
 private def boxDecl (generic : Bool) (i : Nat) : DeclView :=
   ((boxedBinding generic).view mvFile).decls.getD i default
@@ -2555,9 +2555,9 @@ example : ConstApplication parameterScope 0 0 none (cat 20 30) .typeName (here "
   ⟨_, [], symbolic, [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
 
 example : ∃ t a, Kernel.elabTy parameterScope none (cat 20 30) (tyN "T" [symbolic]) = .ok t ∧
-    (∀ id ts cs fas fs, t ≠ .named id ts cs fas fs) ∧ typePart a = some t := by
+    (∀ id ts cs fs, t ≠ .named id ts cs fs) ∧ typePart a = some t := by
   refine ⟨.param 0, .typeParam 0, rfl, ⟨?_, rfl⟩⟩
-  intro id ts cs fas fs eq
+  intro id ts cs fs eq
   cases eq
 
 example : FullArguments.read parameterScope none (cat 20 30) [symbolic] = some [.constant (.param 0)] :=

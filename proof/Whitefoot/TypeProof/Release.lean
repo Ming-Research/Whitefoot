@@ -140,7 +140,7 @@ theorem releasePartsDecides_of (parts : PartTypesFinite) : ReleasePartsDecides :
   · intro ctx nc t ok
     obtain ⟨b, result, answer⟩ := ReleaseParts.search ctx (parts inv t reg ok.1)
     simpa [decideReleaseWorks, result] using answer
-  · intro t σ ρ φ φ u elems
+  · intro t σ ρ φ u elems
     constructor
     · simp [holdingStepTys, hasZeroElementCapacity, elems]
     · intro e edge

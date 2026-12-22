@@ -308,6 +308,56 @@ inductive DeclRef where
   | prel (name : String)
   deriving Repr, BEq, DecidableEq, Inhabited
 
+/-! Lean's derived `BEq` compares a constructor's fields as
+`a1 == b1 && (a2 == b2 && ...)`, one field as `a1 == b1`, and two different
+constructors as `false`. -/
+
+theorem modId_eq_of_beq {a b : ModId} (h : (a == b) = true) : a = b := by
+  rcases a with ⟨p1, q1⟩
+  rcases b with ⟨p2, q2⟩
+  have h2 : (p1 == p2 && q1 == q2) = true := h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h2
+  rw [h2.1, h2.2]
+
+theorem modId_beq_refl (a : ModId) : (a == a) = true := by
+  rcases a with ⟨p1, q1⟩
+  exact (show (p1 == p1 && q1 == q1) = true by simp)
+
+instance : LawfulBEq ModId where
+  eq_of_beq h := modId_eq_of_beq h
+  rfl := modId_beq_refl _
+
+theorem declRef_eq_of_beq {a b : DeclRef} (h : (a == b) = true) : a = b := by
+  cases a with
+  | decl m1 n1 =>
+    cases b with
+    | decl m2 n2 =>
+      have h2 : (m1 == m2 && n1 == n2) = true := h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h2
+      rw [h2.1, h2.2]
+    | prel n2 =>
+      have h2 : (DeclRef.decl m1 n1 == DeclRef.prel n2) = false := rfl
+      rw [h2] at h
+      cases h
+  | prel n1 =>
+    cases b with
+    | decl m2 n2 =>
+      have h2 : (DeclRef.prel n1 == DeclRef.decl m2 n2) = false := rfl
+      rw [h2] at h
+      cases h
+    | prel n2 =>
+      have h2 : (n1 == n2) = true := h
+      rw [eq_of_beq h2]
+
+theorem declRef_beq_refl (a : DeclRef) : (a == a) = true := by
+  cases a with
+  | decl m n => exact (show (m == m && n == n) = true by simp)
+  | prel n => exact (show (n == n) = true by simp)
+
+instance : LawfulBEq DeclRef where
+  eq_of_beq h := declRef_eq_of_beq h
+  rfl := declRef_beq_refl _
+
 /-- A part of a type as typing gives it: a type parameter of the enclosing
 function, by position, or a type former, named by its identity, with how many
 arguments follow it in prefix order. -/

@@ -14,17 +14,17 @@ namespace Kernel.L3
 variable {inv : Inventory} {ctx : List Bound} {nc : Nat} {t : Ty}
 
 theorem ArgumentType.unit : ArgumentType inv ctx nc .unit := by
-  simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs]
+  simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, Ty.fnArgs]
 
 theorem ArgumentType.u64 : ArgumentType inv ctx nc Ty.u64 := by
-  simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.u64, Ty.paramsIn, Ty.namedIn, Ty.withArgs] <;> rfl
+  simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.u64, Ty.paramsIn, Ty.namedIn, Ty.withArgs, Ty.fnArgs] <;> rfl
 
 theorem ArgumentType.param {k : Nat} (hk : k < ctx.length) : ArgumentType inv ctx nc (.param k) := by
-  simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, hk]
+  simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, Ty.fnArgs, hk]
 
-theorem ArgumentType.named {id : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
-    (arity : Arity inv id ts cs fas fs) (args : ∀ u ∈ ts, ArgumentType inv ctx nc u)
-    (consts : ∀ a ∈ cs, ConstScoped nc a) : ArgumentType inv ctx nc (.named id ts cs fas fs) :=
+theorem ArgumentType.named {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (arity : Arity inv id ts cs fs) (args : ∀ u ∈ ts, ArgumentType inv ctx nc u)
+    (consts : ∀ a ∈ cs, ConstScoped nc a) : ArgumentType inv ctx nc (.named id ts cs fs) :=
   ⟨applied_named.mpr ⟨arity, fun u hu => (args u hu).1⟩,
     scoped_named.mpr ⟨fun u hu => (args u hu).2, consts⟩⟩
 
@@ -106,11 +106,11 @@ private theorem runtimeField {id : DeclId} {d : Decl} {f : Field}
 
 /-- Both an ordinary selector and a payload selector find a field in
 the same declaration, before substitution of its actuals. -/
-theorem field_mem {id : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy} {d : Decl}
+theorem field_mem {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {d : Decl}
     {name : String} {variant : Option String} {u : Ty} {ro : Bool} {owner : DeclId}
     (hd : inv.find? id = some d)
-    (get : fieldOf inv (.named id ts cs fas fs) name variant = some (u, ro, owner)) :
-    ∃ f ∈ d.allFields, u = f.ty.subst ts cs := by
+    (get : fieldOf inv (.named id ts cs fs) name variant = some (u, ro, owner)) :
+    ∃ f ∈ d.allFields, u = f.ty.subst ts cs fs := by
   simp only [fieldOf, hd, Option.bind_some] at get
   obtain ⟨f, found, e⟩ := Option.map_eq_some_iff.mp get
   cases e
@@ -129,7 +129,7 @@ theorem field {name : String} {variant : Option String} {u : Ty} {ro : Bool} {ow
     (decls : Declarations inv) (h : ArgumentType inv ctx nc t)
     (get : fieldOf inv t name variant = some (u, ro, owner)) : ArgumentType inv ctx nc u := by
   cases t with
-  | named id ts cs fas fs =>
+  | named id ts cs fs =>
     obtain ⟨⟨d, hd, nt, hc⟩, args⟩ := applied_named.mp h.1
     obtain ⟨types, consts⟩ := scoped_named.mp h.2
     obtain ⟨f, hf, rfl⟩ := field_mem hd get
@@ -142,9 +142,9 @@ theorem field {name : String} {variant : Option String} {u : Ty} {ro : Bool} {ow
   | _ => cases get
 
 /-- A field of the declaration a nominal names, at the nominal's arguments. -/
-theorem declFields {id : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy} {u : Ty}
-    (decls : Declarations inv) (h : ArgumentType inv ctx nc (.named id ts cs fas fs))
-    (mem : u ∈ declFieldTys inv (.named id ts cs fas fs) ts cs fas fs) : ArgumentType inv ctx nc u := by
+theorem declFields {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {u : Ty}
+    (decls : Declarations inv) (h : ArgumentType inv ctx nc (.named id ts cs fs))
+    (mem : u ∈ declFieldTys inv (.named id ts cs fs) ts cs fs) : ArgumentType inv ctx nc u := by
   obtain ⟨⟨d, hd, nt, hc⟩, args⟩ := applied_named.mp h.1
   obtain ⟨types, consts⟩ := scoped_named.mp h.2
   simp only [declFieldTys, Inventory.declOf, hd, List.mem_map] at mem
@@ -160,7 +160,7 @@ theorem declFields {id : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnT
 theorem part (decls : Declarations inv) (h : ArgumentType inv ctx nc t)
     {u : Ty} {s : ValuePlace} (mem : (u, s) ∈ placeStepTys inv t) : ArgumentType inv ctx nc u := by
   cases t with
-  | named id ts cs fas fs =>
+  | named id ts cs fs =>
     have arg : ∀ v ∈ ts.take 1, ArgumentType inv ctx nc v := fun v hv =>
       ⟨(applied_named.mp h.1).2 v (List.mem_of_mem_take hv),
         (scoped_named.mp h.2).1 v (List.mem_of_mem_take hv)⟩
@@ -192,13 +192,13 @@ theorem paramMode {sc : NameScope} {x : Param}
   · cases u <;> first | exact h | exact ArgumentType.run.mp h
   · exact h
 
-variable {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
+variable {ts : List Ty} {cs : List CArg} {fs : List FnTy}
 
 theorem modeSubst {m : MT} {src : List Bound} {n : Nat} (h : Mode inv src n m)
     (nt : src.length = ts.length) (nconst : n = cs.length)
     (args : ∀ u ∈ ts, ArgumentType inv ctx nc u) (consts : ∀ a ∈ cs, ConstScoped nc a) :
-    Mode inv ctx nc (m.subst ts cs fas fs) := by
-  have sub (u : Ty) (hu : ArgumentType inv src n u) : ArgumentType inv ctx nc (u.subst ts cs fas fs) := by
+    Mode inv ctx nc (m.subst ts cs fs) := by
+  have sub (u : Ty) (hu : ArgumentType inv src n u) : ArgumentType inv ctx nc (u.subst ts cs fs) := by
     have scope := hu.2
     rw [nt, nconst] at scope
     exact ⟨hu.1.subst (fun x hx => (args x hx).1) cs, scope.subst (fun x hx => (args x hx).2) consts⟩
@@ -250,7 +250,7 @@ def Fits (sc : NameScope) (inv : Inventory) : XArg → Prop
   | .c a => ConstScoped (ncOf sc) a
   | _ => True
 
-structure Actuals (sc : NameScope) (inv : Inventory) (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy) : Prop where
+structure Actuals (sc : NameScope) (inv : Inventory) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : Prop where
   types : ∀ t ∈ ts, domain sc inv t
   consts : ∀ a ∈ cs, ConstScoped (ncOf sc) a
 
@@ -382,7 +382,7 @@ run can occur at the head of a place, even when it cannot be a value. -/
 structure Rules (inv : Inventory) (P : Ty → Prop) : Prop where
   unit : P .unit
   u64 : P Ty.u64
-  first : ∀ {id u ts cs fas fs}, P (.named id (u :: ts) cs fs) → P u
+  first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs) → P u
   run : ∀ {b t}, P (.run b t) → P t
   field : ∀ {t name variant u ro owner}, P t →
     fieldOf inv t name variant = some (u, ro, owner) → P u
@@ -391,7 +391,7 @@ private theorem domainRules (sc : NameScope) (decls : Declarations inv) :
     Rules inv (domain sc inv) := by
   refine ⟨ArgumentType.unit, ArgumentType.u64, ?_, fun h => ArgumentType.run.mp h,
     fun h get => field decls h get⟩
-  intro id u ts cs fas fs h
+  intro id u ts cs fs h
   exact ⟨(applied_named.mp h.1).2 _ List.mem_cons_self, (scoped_named.mp h.2).1 _ List.mem_cons_self⟩
 
 variable {P : Ty → Prop} {last : TCtx}
@@ -2363,7 +2363,7 @@ private theorem weaken {dst : NameScope}
     (types : (boundsOf dst dst.d).length ≤ (boundsOf sc sc.d).length)
     (consts : ncOf dst ≤ ncOf sc) (h : domain dst inv t) : domain sc inv t :=
   ⟨h.1, fun _ mem => Nat.lt_of_lt_of_le (h.2.1 _ mem) types,
-    fun d ts cs fas fs mem a ha => weakenConst consts (h.2.2 d ts cs fas fs mem a ha)⟩
+    fun d ts cs fs mem a ha => weakenConst consts (h.2.2 d ts cs fs mem a ha)⟩
 
 theorem emptyScope (none : sc.d.header.generics = []) (h : domain sc inv t) : Scoped 0 0 t := by
   have s := h.2

@@ -226,7 +226,7 @@ theorem same_type (t : Ty) : t.beq t = true := by
 
 theorem same_types (ts : List Ty) : Ty.beqList ts ts = true := by
   cases ts with
-  | nil => rfl
+  | nil => simp [Ty.beqList]
   | cons t ts => simp [Ty.beqList, same_type t, same_types ts]
 
 theorem same_function (f : FnTy) : f.beq f = true := by
@@ -236,7 +236,7 @@ theorem same_function (f : FnTy) : f.beq f = true := by
 
 theorem same_functions (fs : List FnTy) : FnTy.beqList fs fs = true := by
   cases fs with
-  | nil => rfl
+  | nil => simp [FnTy.beqList]
   | cons f fs => simp [FnTy.beqList, same_function f, same_functions fs]
 end
 
