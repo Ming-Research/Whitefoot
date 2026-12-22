@@ -186,8 +186,7 @@ theorem bind_passed {t : History} {x : Machine P} (base : x.trace = t) (sid : St
         exact ⟨v, hv, ht, rfl⟩
     · rw [new name] at old
       cases old
-  · rw [new name] at last
-    cases last
+  · cases (new name).symm.trans last
 
 /-! ## Steps that make no binding event -/
 
