@@ -42,8 +42,9 @@ example (cycles : BindingCycleChecks) (expand : ArgumentExpansionExists)
   expandedArguments_of cycles (applicationReportChecks_of subst encoding) expand kinds
     numbering sources subst arity encoding
 
--- With the proved laws and the expansion witnesses, only the cycle and
--- kind checks stay open for ExpandedArguments.
+-- With the proved laws and the expansion witnesses, ExpandedArguments
+-- needs only the cycle checks, which bindingCycleChecks proves, and the
+-- kind checks.
 example (cycles : BindingCycleChecks) (kinds : ArgumentKindsAndScope) : ExpandedArguments :=
   let reports := applicationReportChecks
   expandedArguments_of cycles reports (argumentExpansionExists_of cycles reports) kinds
