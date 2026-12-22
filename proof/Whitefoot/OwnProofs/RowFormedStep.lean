@@ -461,7 +461,7 @@ theorem start (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : 
       (boundSoFar d.f.act prior) p = some z) :
     ∃ (ss : List (StepR Ty)) (x : Sel), (∀ t w, StepR.part t w ∉ ss) ∧
       ss.foldl (fun o b => o.bind fun y =>
-        RowEdit.freshStep d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) y b) (some x) = some z ∧
+        RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) y b) (some x) = some z ∧
       Origin d s a p x := by
   have part : ∀ t w, StepR.part t w ∉ p.steps := by
     intro t w mem
@@ -599,7 +599,7 @@ theorem selected_good (openTyped : OpenStateRootTyped) (d : RowContext C P Ty) {
       fun live q' u' hr pq held tq' _ =>
         project law (whole live) ta tq' (ov_covers_iff.mpr ⟨hr, List.nil_prefix⟩) pq (.inl held)
     have begin0 : ∀ z ∈ x0.places, z.root = .binding d.f.act n → n ∈ (d.captures pre).input.live ∧
-        Good d.R.tc s (d.R.rootTy d.st.frames s) [⟨.binding d.f.act n, []⟩] z := by
+        FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) [⟨.binding d.f.act n, []⟩] z := by
       intro z hz hr
       have ex : ∀ v, holdsFitExcept d.R.tc s v z [⟨.binding d.f.act n, []⟩] = true := fun _ =>
         holdsFit_of_exempt (RowKept.exempt (List.mem_singleton_self _)
@@ -642,7 +642,7 @@ theorem selected_good (openTyped : OpenStateRootTyped) (d : RowContext C P Ty) {
     exact ⟨(fin.2 u tq).1, fun h => by cases h⟩
   | true =>
     have begin0 : ∀ z ∈ x0.places, z.root = q.root → True ∧
-        Good d.R.tc s (d.R.rootTy d.st.frames s) (rowEntryTargets d.m.store d.b d.f.act d.j) z := by
+        FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) (rowEntryTargets d.m.store d.b d.f.act d.j) z := by
       intro z hz hr
       refine ⟨trivial, ?_⟩
       have oz : outsideAct d.f.act z = true := by
