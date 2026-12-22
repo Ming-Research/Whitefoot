@@ -31,7 +31,7 @@ const SETTLE: &str = "fn settle(first: Shared<u64>, capped: Shared<Capped>, earl
 
 /// A function that breaks a part's invariant, leaves by a propagation and,
 /// once it has mended the part, by a return.
-const MEND_PART: &str = "struct Held {\n  leaf: Leaf;\n}\n\nfn mend(held: &Held, outcome: Result<u8, unit>) -> result: Result<u8, unit> writes(held.leaf.v) {\n  set held^.leaf.v = 99_u64;\n  let inner = propagate outcome;\n  set held^.leaf.v = 0_u64;\n  return Ok<u8, unit>(value: inner);\n}\n";
+const MEND_PART: &str = "struct Held {\n  leaf: Leaf;\n}\n\nfn mend(cell: &Held, outcome: Result<u8, unit>) -> result: Result<u8, unit> writes(cell.leaf.v) {\n  set cell^.leaf.v = 99_u64;\n  let inner = propagate outcome;\n  set cell^.leaf.v = 0_u64;\n  return Ok<u8, unit>(value: inner);\n}\n";
 
 fn drafts(sources: &Sources) -> Vec<&CarriedAt> {
     sources.draft_only.iter().filter_map(|goal| goal.carried.as_ref()).collect()
@@ -234,7 +234,7 @@ fn a_formations_carried_obligations_are_the_constructs() {
 /// has one key on the records of both edges.
 #[test]
 fn an_atomic_statements_carried_obligation_has_one_key_at_every_leaving_edge() {
-    let items = format!("{LEAVES}{PARTS}{SETTLE}");
+    let items = format!("{LEAVES}{PARTS}\n{SETTLE}");
     with_sources_of(&items, "settle", &mut Scripted::all(Outcome::Proved), |kept, _, sources| {
         let statement = kept
             .function
