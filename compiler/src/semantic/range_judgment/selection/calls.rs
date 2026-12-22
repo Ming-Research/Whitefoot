@@ -180,12 +180,12 @@ impl<'a> Terms<'a> {
                     let CheckedType::Nominal(nominal) = ty else {
                         return None;
                     };
-                    let CheckedNominalKind::Box { referent, .. } =
+                    let CheckedNominalKind::Box { content, .. } =
                         self.nominals.get(nominal.0 as usize)?.kind
                     else {
                         return None;
                     };
-                    referent
+                    content.read()
                 }
                 GoalProjection::Measure(_) => {
                     place.scalar = true;

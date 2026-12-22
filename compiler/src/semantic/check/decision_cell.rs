@@ -125,7 +125,7 @@ impl TypeContext<'_> {
                         CheckedNominalKind::Enum { variants } => {
                             pending.extend(variants.iter().flat_map(|v| &v.fields).map(|f| f.ty));
                         }
-                        CheckedNominalKind::Box { referent, .. } => pending.push(*referent),
+                        CheckedNominalKind::Box { content, .. } => pending.push(content.read()),
                         CheckedNominalKind::Shared { state, .. } => pending.push(*state),
                         CheckedNominalKind::Opaque => {}
                     }

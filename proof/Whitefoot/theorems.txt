@@ -151,6 +151,16 @@ EdgeActsCovered L8 open
 # arrival covered, but for the roots left out
 StoreChangeKeepsCovered L8 proved storeChangeKeepsCovered
 
+# #1685 StateProof/Header/: the parts of a loop's header.
+# `headerCoversEveryIteration_of` (StateProof/Header.lean) proves
+# HeaderCoversEveryIteration from HeaderExtends and the last four; the first
+# is what HeaderIterationsKept takes of the overlay
+HeaderOverlayObserved L8 open
+HeaderIterationsKept L8 open
+HeaderSummariesAgree L8 open
+HeaderBinderCovered L8 open
+HeaderInvariantsCovered L8 open
+
 # #1211 StateProof/Described.lean: a symbolic code that describes the machine covers
 # every ready strand of every execution, where a step stays covered
 DescribedRunsCovered L8 proved describedRunsCovered
@@ -409,7 +419,7 @@ RootInstanceChecks L3 open
 WrittenConstsEvaluate L3 open
 # #1319 TypeProof/RootArguments.lean proves rootArgumentsLiteral_of from
 # ConstsTraced, BoundaryConstsQuiet, ModuleVerdictSources and
-# InventoryConditionsGiveOnce.
+# InventoryConditionsGiveOnce; ConstsTraced and ModuleVerdictSources are open.
 RootArgumentsLiteral L3 open
 # #1552 TypeProof/RootValues.lean proves rootValuesConcrete_of from
 # ConstsTraced, BoundaryConstsQuiet, BoundaryConstTypes,
@@ -430,13 +440,13 @@ RootCycleTransfer L3 open
 ConstsTraced L3 open
 # A defined function's interface declaration under MOD-15 (#1319).
 # TypeProof/BoundaryConsts.lean: boundaryConstsQuiet_of derives it from the
-# two statements below (#1554), which are proved; #1658 composes them.
-BoundaryConstsQuiet L3 open
+# two statements below (#1554), which TypeProof/BoundaryTypes.lean composes
+# (#1658).
+BoundaryConstsQuiet L3 proved boundaryConstsQuiet
 # The slots of the local questions and the groups of a defined function's
 # interface declaration and its definition (#1554). #1607 proves the groups
 # (TypeProof/BoundaryGroups.lean); #1672 proved the cover of the slots
-# (TypeProof/BoundarySlots.lean). #1658 proves BoundaryConstsQuiet and
-# BoundaryConstTypes from them. #1659
+# (TypeProof/BoundarySlots.lean). #1659
 # proved the decoding of equal normal forms (TypeProof/BoundaryDecode.lean)
 # and added the name classes to the source format; #1670 proved the
 # correspondence of the roots and of the items taken from them
@@ -450,12 +460,11 @@ L3.InterfaceTermsApart L3 proved L3.interfaceTermsApart
 L3.InterfaceHeadsAgree L3 proved L3.interfaceHeadsAgree
 L3.InterfaceConstsAgree L3 proved L3.interfaceConstsAgree
 L3.InterfaceGroupsQuiet L3 proved L3.interfaceGroupsQuiet
-# The const parameter types of that interface declaration and of the
-# definition, position by position, under MOD-15 (#1552). Like
-# BoundaryConstsQuiet it failed on an introduction naming a binding, which
-# #1554's FN-3 correction refuses (`BindingGroup` in
-# Fixtures/RootValuesProbe.lean); #1658 proves it.
-BoundaryConstTypes L3 open
+# The integer const parameter types of that interface declaration and of the
+# definition, position by position, under MOD-15 (#1552). Types that are no
+# integer type can differ in the alias of a const below zero
+# (`NegativeConst` in Fixtures/RootArgumentsProbe.lean, #1658).
+BoundaryConstTypes L3 proved boundaryConstTypes
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
 ClosureWalkExact L3 proved closureWalkExact
