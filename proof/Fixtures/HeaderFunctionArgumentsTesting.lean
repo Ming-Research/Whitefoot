@@ -299,19 +299,19 @@ private def erasedBeside : Program :=
 #guard judged erasedBeside
 #guard difference erasedBeside == []
 
--- `f<fn k, const k: u64>(..) requires g::<fn k, k>(n) > m` against
+-- `f<fn i, const i: u64>(..) requires g::<fn i, i>(n) > m` against
 -- `f<fn a, const b: u64>(..) requires g::<fn a, b>(n) > m`, and against
--- `f<fn k, const k: u64, const j: u64>` that passes `j` for `k`.
+-- `f<fn i, const i: u64, const j: u64>` that passes `j` for `i`.
 private def picking : List DeclView := [helper "g" (at' 180 189) [fnP "w", constP "c"]]
 private def argued (gs : List Generic) (a b : String) : Sig :=
   contracted gs [.requires (over [.path (here "g"), .lit "::", .lit "<", .lit "fn", .binder a, .lit ",", .binder b,
     .lit ">", .lit "(", .binder "n", .lit ")"] "m")]
 private def arguedRenamed : Program :=
-  program (argued [fnP "k", constP "k"] "k" "k") (argued [fnP "a", constP "b"] "a" "b") picking
+  program (argued [fnP "i", constP "i"] "i" "i") (argued [fnP "a", constP "b"] "a" "b") picking
 #guard judged arguedRenamed
 #guard difference arguedRenamed == []
 private def arguedOther : Program :=
-  program (argued [fnP "k", constP "k", constP "j"] "k" "k") (argued [fnP "k", constP "k", constP "j"] "k" "j") picking
+  program (argued [fnP "i", constP "i", constP "j"] "i" "i") (argued [fnP "i", constP "i", constP "j"] "i" "j") picking
 #guard judged arguedOther
 #guard difference arguedOther == [["contract clause 1"]]
 
@@ -328,9 +328,10 @@ private def laterCallsSwapped : Program := program (laterCalls ["n", "a"] "n") (
 #guard difference laterCallsSwapped == [["generic 3"]]
 
 -- `requires B::run() > n` against a member of an alias of `B`, and against
--- the member of `C`, beside a function `run`.
+-- the member of `C`, beside a function `run`. The group is the path, and the
+-- member's name is no use of a lexical name.
 private def memberCall (g : String) : Sig :=
-  contracted [] [.requires (over [.path (member g), .lit "(", .lit ")"] "n")]
+  contracted [] [.requires (over [.path (here g), .lit "::", .lit "run", .lit "(", .lit ")"] "n")]
 private def memberCallAliased : Program :=
   program (memberCall "B") (memberCall "D") besideRun [] [pathAlias "D" true ["B"] rootMain 0 9]
 #guard judged memberCallAliased
