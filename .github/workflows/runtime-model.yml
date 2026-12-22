@@ -19,8 +19,6 @@
 #   that fault. Repair the client, never the expectation alone.
 # - not finished: the state space grew past the row's limit. The row proves
 #   nothing until it finishes.
-#
-# research-boundary: the record above is named for its reader; no step reads it.
 name: runtime-model
 
 on:
