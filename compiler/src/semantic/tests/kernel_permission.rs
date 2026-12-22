@@ -177,7 +177,7 @@ fn after_loop(functions: &[FunctionRecord], name: &str, second: &str) -> String 
     let pair = permissions
         .pairs
         .iter()
-        .find(|pair| record.spell(&pair.first).starts_with("for (") && record.spell(&pair.second).contains(second))
+        .find(|pair| record.spell(&pair.first).starts_with("`for (") && record.spell(&pair.second).contains(second))
         .unwrap_or_else(|| panic!("the loop and the statement after it are a pair: {}", report(functions, name)));
     kind(&pair.verdict)
 }
