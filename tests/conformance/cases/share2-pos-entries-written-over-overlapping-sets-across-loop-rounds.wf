@@ -30,15 +30,15 @@ fn main() -> status: std::process::ExitStatus pure waits {
     set t^[&names[0_u64..1_u64]] = Some<Box<u64>>(value: move made);
     walk(m: t, first: &keys, second: &other);
     match t^[&names[0_u64..1_u64]] {
-      Some(value: held) => {
-        set kept = held^.inner;
+      Some(value: content) => {
+        set kept = content^.inner;
       }
       None() => {
       }
     }
     match t^[&names[1_u64..2_u64]] {
-      Some(value: held) => {
-        set replaced = held^.inner;
+      Some(value: content) => {
+        set replaced = content^.inner;
       }
       None() => {
       }
