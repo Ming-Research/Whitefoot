@@ -1,4 +1,4 @@
-import Whitefoot.CarriedLimit
+import Whitefoot.DeclaredInvariants
 import Fixtures.Invariants
 
 /-!
@@ -8,10 +8,12 @@ import Fixtures.Invariants
 and refuses, the item, the ways and the paths a refusal reports, and that the
 pruned walk lists what `carried` does. The numbers expected are the closed
 forms of each graph: a chain of `n` structs with two boxed fields each
-carries `2 ^ n` paths over `3 * n` ways, and layers of `a`, `b` and `c`
+carries `2 ^ n` paths over `3 * n` ways, over `2 * n` where the fields hold
+the next level itself, and layers of `a`, `b` and `c`
 parallel fields carry `a * b * c` paths over `a + b + c`. The file reads
 `CarriedLimit` alone and none of its proofs, so a wrong procedure fails here
-by itself.
+by itself. `carryLimitRejection` of `DeclaredInvariants` is probed on the
+by-value fork.
 -/
 
 namespace CarryLimitProbe
@@ -139,6 +141,34 @@ def fork (n : Nat) (leaf : List TypeInvariant) : Shape :=
 -- With no invariant 40 levels are accepted and no path is begun.
 #guard accepts (fork 40 []) 80
 #guard ((decideCarryLimit (inputs (fork 40 [])) (80 : Nat)).cost.children) == 0
+
+/-! ## The by-value fork, and a program's positions
+
+Type `k` is the struct of level `k`, whose two fields hold the level below;
+the last type is the leaf's integer. -/
+
+def valueFork (n : Nat) : Shape :=
+  (List.range (n + 1)).map (fun i =>
+    if i == 0 then ([.field "value" (n + 1)], [small])
+    else ([.field "left" (i - 1), .field "right" (i - 1)], [])) ++ [([], [])]
+
+-- 8 levels: 256 paths over 16 ways, the allowance exactly.
+#guard (listed (valueFork 8) 8).length == 256
+#guard accepts (valueFork 8) 8 && same (valueFork 8) 8
+-- 9 levels: 512 paths over 18 ways, whose allowance is 288.
+#guard ((refusal (valueFork 9) 9).map fun r => (r.1, r.2.1, r.2.2.length)) ==
+  some ((List.replicate 9 0, 0, 0), 18, 289)
+
+/-- What the verdict over positions names: the position, the type there, the
+refused item, the ways and the allowance. -/
+def verdict (s : Shape) (at_ : List (String × Nat)) : Option (String × Nat × Item × Nat × Nat) :=
+  (carryLimitRejection (inputs s) at_).map fun r =>
+    (r.position, r.carrying, itemOf r.refusal.item, r.refusal.ways, r.allowance)
+
+-- The first position over the limit is the one named, whichever it is.
+#guard verdict (valueFork 9) [("parameter 0", 8), ("result 0", 0)] == none
+#guard verdict (valueFork 9) [("parameter 0", 8), ("formation", 9), ("atomic", 9)] ==
+  some ("formation", 9, (List.replicate 9 0, 0, 0), 18, 288)
 
 /-! ## Wide types -/
 

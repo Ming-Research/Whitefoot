@@ -53,10 +53,26 @@ def StoredPartKeepsCarried : Prop :=
       Lifted.holdsAt inp.setting f t c subs) →
     ∀ c ∈ carried base inp T, Lifted.holds inp.setting f t c
 
-/-- The steps `stepsOf` gives an L3 type reach the types its Parts cell
-gives, in order. -/
+/-- The types the steps of an L3 type reach, from those its Parts cell gives:
+the same in order, but a segment of the element type where the type's
+subscript takes a segment offset, and none where it takes a key. -/
+def followedStepTys (inv : Inventory) (t : Ty) : List Ty :=
+  match (rowOf inv t).parts with
+  | .elementsOwned =>
+    if (rowOf inv t).subscript.contains .segmentOffset then (ownedStepTys inv t).map (Ty.run false)
+    else ownedStepTys inv t
+  | .entriesOwned => []
+  | _ => ownedStepTys inv t
+
+/-- The steps `stepsOf` gives a nominal L3 type reach the types its Parts
+cell gives (`followedStepTys`), in order; a run's one step reaches its
+element; and no other type has a step. -/
 def StepsOfAreOwnedParts : Prop :=
-  ∀ (inv : Inventory) (t : Ty), (stepsOf inv t).map PartStep.ty = ownedStepTys inv t
+  ∀ (inv : Inventory) (t : Ty), (stepsOf inv t).map PartStep.ty =
+    match t with
+    | .named .. => followedStepTys inv t
+    | .run _ e => [e]
+    | _ => []
 
 /-! ## The limit on carried invariants
 
@@ -72,8 +88,11 @@ def SameTypes (base : RelSetting) : Prop := ∀ a b, base.sameTy a b = true → 
 
 /-- Where a setting's steps are those `stepsOf` gives part L3's types, a step
 INV-2 stops because its part's type is already on the path leads to a nominal
-type: every type a path leaves is one. So stopping at every repeated type is
-stopping at every repeated nominal type. -/
+type, or to a run whose element type is on the path too. Every type a path
+leaves is one of these. INV-2 stops at a repeated nominal type, and this
+model at every repeated type (`nextLevel`): below a run met twice the one
+step reaches that element type again, which is on the path, and a run
+declares nothing, so both stops carry the same invariants. -/
 def RepeatedPartsAreNominal : Prop :=
   ∀ (base : RelSetting) (inp : CarryInputs base) (inv : Inventory) (ty : base.Ty → Ty),
     SameTypes base →
@@ -81,7 +100,8 @@ def RepeatedPartsAreNominal : Prop :=
     ∀ (T : base.Ty) (p : List (Nat × PartStep base.Ty)) (tys : List base.Ty) (U : base.Ty)
       (k : Nat) (s : PartStep base.Ty) (u : base.Ty),
       PathReaches base inp T p tys U → (inp.steps U)[k]? = some s → u ∈ tys →
-        base.sameTy s.ty u = true → ∃ d ts cs, ty s.ty = .named d ts cs
+        base.sameTy s.ty u = true →
+          (∃ d ts cs, ty s.ty = .named d ts cs) ∨ ∃ b e, ty s.ty = .run b e ∧ ∃ w ∈ tys, ty w = e
 
 namespace CarryLimit
 

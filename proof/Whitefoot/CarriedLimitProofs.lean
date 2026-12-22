@@ -142,20 +142,24 @@ end CarryLimit
 
 open CarryLimit
 
-/-- Every type a path leaves has a step, and only a nominal type has one. -/
+/-- A repeated type is one the path leaves, so it has a step to a type on the
+path or to the step's own, which is the repeated type. -/
 theorem repeatedPartsAreNominal : RepeatedPartsAreNominal := by
   intro base inp inv ty hsame hsteps T p tys U k s u hp hk hu hs
-  have hne : inp.steps u ≠ [] := by
-    rcases path_steps hp u hu with h | h
-    · intro he
-      rw [← h, he] at hk
-      simp at hk
+  have hsu : s.ty = u := hsame _ _ hs
+  have hnext : ∃ v ∈ inp.steps u, v.ty ∈ tys := by
+    rcases path_next hp u hu with rfl | h
+    · exact ⟨s, List.mem_of_getElem? hk, by rw [hsu]; exact hu⟩
     · exact h
-  rw [hsame _ _ hs]
-  refine stepsOf_named (inv := inv) fun he => hne ?_
-  have := hsteps u
-  rw [he] at this
-  exact List.map_eq_nil_iff.1 this
+  obtain ⟨v, hv, hvt⟩ := hnext
+  have hm : ty v.ty ∈ (stepsOf inv (ty u)).map PartStep.ty := by
+    rw [← hsteps u]
+    exact List.mem_map.2 ⟨v, hv, rfl⟩
+  obtain ⟨w, hw, hwt⟩ := List.mem_map.1 hm
+  rw [hsu]
+  rcases stepsOf_shape hw with h | ⟨b, h⟩
+  · exact Or.inl h
+  · exact Or.inr ⟨b, w.ty, h, v.ty, hvt, hwt.symm⟩
 
 theorem carryGraphRepresents : CarryGraphRepresents := by
   intro base inp T hs hcl hT

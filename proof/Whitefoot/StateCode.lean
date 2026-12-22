@@ -732,8 +732,8 @@ def comparedApart (σ : StateSetting) (sig : EntrySig σ) (store : Store)
 /-- The type invariants REL-3 gives a function's entry as requirements hold
 there, each in the entry frame as a requirement does: its clause with its
 binder replaced by the parameter, or for a reference parameter by its
-referent. Part L7's `owedAtCall` owes the written requirements alone, so no
-part of the model owes these yet. -/
+referent. A call owes them (`invariantsOwedAtCall`), and
+`CallDerivedGivesInvariants` gives this from its derived obligations. -/
 def InvariantsAtEntry (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
   ∀ x c, (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting sig.ctx →
     ∀ ty isRef, (x, ty, isRef) ∈ sig.params →
@@ -956,8 +956,9 @@ def ResultEntry (σ : StateSetting) (info : CallInfo σ) (result : RootEntry σ.
 /-- The type invariants REL-3 gives as postconditions hold in the frame of a
 call's return, each as the continuation adds it: its clause with the binder
 replaced by the result, or by a written reference parameter's referent at
-the exit (`CallInfo.carriedPosts`). Part L7's `owedAtExit` owes the written
-postconditions alone, so no part of the model owes these yet. -/
+the exit (`CallInfo.carriedPosts`). Each exit of the callee owes them
+(`invariantsOwedAtExit`), and `ExitDerivedGivesInvariants` gives this from
+its derived obligations. -/
 def InvariantsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
   ∀ s ∈ info.carriedPosts, Holds σ.toRelSetting f s
 

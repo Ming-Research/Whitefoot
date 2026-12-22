@@ -28,8 +28,9 @@ namespace Kernel
 
 /-- One owned-part step below a place of a type [OWN-15]: a field owned, and
 the content `inner` of a cell; a payload field owned, of one variant; an
-element or an entry owned, selected by a subscript. Each carries the part's
-type. -/
+element owned, selected by an integer offset. A map's entry is an owned part
+too, but its subscript takes a key, so no path of an invariant follows it.
+Each step carries the part's type. -/
 inductive PartStep (Ty : Type) where
   | field (f : String) (ty : Ty)
   | payload (v f : String) (ty : Ty)
@@ -87,14 +88,15 @@ end TypeInvariant
 structure CarryInputs (base : RelSetting) where
   /-- The owned-part steps one step below a place of a type, in the
   declaration order of its fields, of its variants and then their payload
-  fields, or its one element, content or entry step, as TYPE-12's Parts cell
-  gives them [OWN-15]. Part L3 gives it as `stepsOf`. -/
+  fields, or its one element or content step, as TYPE-12's Parts cell gives
+  them [OWN-15], but no step to a map's entry, whose subscript takes a key.
+  Part L3 gives it as `stepsOf`. -/
   steps : base.Ty → List (PartStep base.Ty)
   /-- The invariants a type declares, in declaration order, each formed at
   the type's instance after substitution, so that a type with type
   parameters carries at each instance the invariants formed at it [REL-3,
-  FN-2]. No merged part gives it yet: part L3's `Decl` has no invariant
-  list. -/
+  FN-2]. `CarryInputs.ofDeclared` gives it from a program's declarations
+  (`DeclaredInvariants.lean`). -/
   declares : base.Ty → List TypeInvariant
   /-- The program's type instances, which are finite [FN-6] (part L3). -/
   instances : List base.Ty
@@ -273,7 +275,7 @@ def liftedAt (base : RelSetting) (inp : CarryInputs base) (r : CarryPath base.Ty
     else none
 
 -- spec INV-2 fb84de6fec053b40
--- spec INV-2 53a805b0ba719e88
+-- spec INV-2 b64b5f9acabd9a41
 -- spec INV-2 cb55fb86c960de60
 /-- The invariants a type carries, in the carried set's order: by path, a
 shorter path first and paths of one length in the declaration order of their
@@ -340,11 +342,15 @@ def pathNames {Ty : Type} (t : Term) (p : List (Nat × PartStep Ty)) : List Stri
 
 /-! ## The steps part L3's Parts cell gives -/
 
-/-- The owned-part steps of an L3 type, in declaration order, as its Parts
-cell gives them [OWN-15]: a struct's fields and an enum's payload fields
-read at the type's arguments, the element of a storage shape, the content
-`inner` of a cell, and the entry `Option<V>` of a map. `StepsOfAreOwnedParts`
-states that their types are `ownedStepTys`'s, so the cell is stated once. -/
+/-- The owned-part steps of an L3 type that a path of an invariant follows
+[INV-2], in declaration order, as its Parts cell gives them [OWN-15]: a
+struct's fields and an enum's payload fields read at the type's arguments,
+the element of a storage shape, and the content `inner` of a cell. Where the
+type's subscript takes a segment offset, the step selects a segment, the run
+of its elements, and that run's own step an element, so an element is two
+index steps below. A map's entry has no step: its subscript takes a key, no
+integer offset. `StepsOfAreOwnedParts` states how their types follow from
+`ownedStepTys`'s, so the cell is stated once. -/
 def stepsOf (inv : Inventory) (t : Ty) : List (PartStep Ty) :=
   match t with
   | .named _ ts cs =>
@@ -356,10 +362,12 @@ def stepsOf (inv : Inventory) (t : Ty) : List (PartStep Ty) :=
           decl.variants.flatMap fun v =>
             v.fields.map fun f => PartStep.payload v.name f.name (f.ty.subst ts cs)
       | none => []
-    | .elementsOwned => (ts.take 1).map PartStep.index
+    | .elementsOwned =>
+      (ts.take 1).map fun e =>
+        PartStep.index (if (rowOf inv t).subscript.contains .segmentOffset then Ty.run false e else e)
     | .contentOwned => (ts.take 1).map (PartStep.field "inner")
-    | .entriesOwned => (ts.take 1).map fun e => PartStep.index (Ty.option e)
     | _ => []
+  | .run _ e => [PartStep.index e]
   | _ => []
 
 end Kernel

@@ -4,8 +4,9 @@ import Whitefoot.CarriedProofs
 /-!
 # Repeated parts and the boxed fork
 
-The type of a step INV-2 stops, because that type is already on the path, is
-a nominal one in part L3's types (`repeated_named`). A chain of structs with
+A type on a path with a type after it leads to a type on the path
+(`path_next`), and in part L3's types it is a nominal one or a run
+(`stepsOf_shape`). A chain of structs with
 two boxed fields each doubles the paths of an invariant with each struct and
 adds three ways (`fork_paths`, `fork_ways`).
 -/
@@ -18,9 +19,9 @@ open Carry
 
 variable {base : RelSetting} {inp : CarryInputs base} {T : base.Ty}
 
-/-- Every type on a path but the last has a step. -/
-theorem path_steps {p : List (Nat × PartStep base.Ty)} {tys : List base.Ty} {U : base.Ty}
-    (h : PathReaches base inp T p tys U) : ∀ u ∈ tys, u = U ∨ inp.steps u ≠ [] := by
+/-- Every type on a path but the last has a step to a type on the path. -/
+theorem path_next {p : List (Nat × PartStep base.Ty)} {tys : List base.Ty} {U : base.Ty}
+    (h : PathReaches base inp T p tys U) : ∀ u ∈ tys, u = U ∨ ∃ s ∈ inp.steps u, s.ty ∈ tys := by
   induction h with
   | root =>
     intro u hu
@@ -28,18 +29,22 @@ theorem path_steps {p : List (Nat × PartStep base.Ty)} {tys : List base.Ty} {U 
   | @step p tys U k s hp hk hty ih =>
     intro u hu
     rcases List.mem_append.1 hu with hu | hu
-    · rcases ih u hu with rfl | h
-      · refine Or.inr fun he => ?_
-        rw [he] at hk
-        simp at hk
-      · exact Or.inr h
+    · refine Or.inr ?_
+      rcases ih u hu with rfl | ⟨w, hw, ht⟩
+      · exact ⟨s, List.mem_of_getElem? hk, List.mem_append.2 (Or.inr (List.mem_singleton.2 rfl))⟩
+      · exact ⟨w, hw, List.mem_append.2 (Or.inl ht)⟩
     · exact Or.inl (List.mem_singleton.1 hu)
 
-theorem stepsOf_named {inv : Inventory} {t : Ty} (h : stepsOf inv t ≠ []) :
-    ∃ d ts cs, t = .named d ts cs := by
+/-- A type with a step is a nominal one or a run, whose one step reaches its
+element. -/
+theorem stepsOf_shape {inv : Inventory} {t : Ty} {v : PartStep Ty} (h : v ∈ stepsOf inv t) :
+    (∃ d ts cs, t = .named d ts cs) ∨ ∃ b, t = .run b v.ty := by
   cases t with
-  | named d ts cs => exact ⟨d, ts, cs, rfl⟩
-  | _ => exact absurd rfl h
+  | named d ts cs => exact Or.inl ⟨d, ts, cs, rfl⟩
+  | run b e =>
+    have hv : v = PartStep.index e := List.mem_singleton.1 h
+    exact Or.inr ⟨b, by rw [hv]; rfl⟩
+  | _ => cases h
 
 /-! ## The fork -/
 

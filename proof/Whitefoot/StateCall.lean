@@ -86,6 +86,15 @@ def CallInfo.carriedPosts {σ : StateSetting} (info : CallInfo σ) : List Stated
     (σ.carriedClause c).2.substMany
       [((σ.carriedClause c).1, if x == info.contract.result then Term.name x else .deref (.name x))]
 
+-- spec REL-3 35503342afb4244a
+/-- What each exit of a function's body owes for the type invariants REL-3
+gives as postconditions: each clause a call's continuation adds
+(`CallInfo.carriedPosts`), which has no route, so every exit owes it. `info`
+is what a call of the function is given. A function whose definition the
+build supplies gives none (`invariantPositions`), so it owes none. -/
+def invariantsOwedAtExit {σ : StateSetting} (info : CallInfo σ) : List Obligation :=
+  info.carriedPosts.zipIdx.map fun (s, i) => Obligation.holds .typeInvariant i s none
+
 /-- The clauses the continuation adds as facts, each with the variant its
 route names: the written postconditions, then the type invariants. -/
 def CallInfo.returnClauses {σ : StateSetting} (info : CallInfo σ) : List (Stated × Option String) :=

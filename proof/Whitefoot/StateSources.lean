@@ -935,6 +935,16 @@ def entryInvariants (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
     (σ.carriedClause c).2.substMany [((σ.carriedClause c).1,
       if sig.params.any fun (y, _, r) => y == x && r then Term.deref (.name x) else .name x)]
 
+-- spec REL-3 35503342afb4244a
+/-- What a call of the function owes for the type invariants REL-3 gives its
+parameters as requirements: each clause the entry state adds
+(`entryInvariants`), with the arguments' values before the call for the
+parameters as in a written requirement's instance (`owedAtCall`), which these
+follow. -/
+def invariantsOwedAtCall (σ : StateSetting) (sig : EntrySig σ) (args : List Term) : List Obligation :=
+  (entryInvariants σ sig).zipIdx.map fun (s, i) =>
+    Obligation.holds .typeInvariant i (s.substMany (sig.contract.params.zip args)) none
+
 /-- The clauses the entry state adds as facts. -/
 def entryClauses (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
   sig.contract.requires ++ entryInvariants σ sig

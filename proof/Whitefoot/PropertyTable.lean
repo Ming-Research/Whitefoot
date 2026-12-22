@@ -474,7 +474,7 @@ def partsStepTys (inv : Inventory) (t : Ty) (ts : List Ty) (cs : List CArg) :
 -- spec TYPE-12 8695478ca400315f
 -- spec TYPE-12 227f863e7b4f6952
 -- spec TYPE-12 805dbdf74fd5adb6
--- spec TYPE-12 b33b5124ef454199
+-- spec TYPE-12 6119dc5f2febf8a1
 -- spec TYPE-12 479fa3fe3ca9291f
 -- spec TYPE-12 a40f904ce2adbba2
 -- spec TYPE-12 f2a728884bd98d68
@@ -639,7 +639,7 @@ def StorageCell.ownAllocations : StorageCell → Option Nat
 -- spec TYPE-12 f95f898a8c4805b4
 -- spec TYPE-12 ef1a974d549aa7b7
 -- spec TYPE-12 6d46eca21eb3bea9
--- spec TYPE-12 8a214ba0851c97b7
+-- spec TYPE-12 565263f63c747a84
 /-- The slot a subscript at logical offset `i` selects: slot (`head` + i) mod
 `cap` of a window, `head` being zero where the row gives no `head` measure;
 slot `i` where the row gives no `cap`. A subscript owes that `i` is below the

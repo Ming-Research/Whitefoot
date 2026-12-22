@@ -130,6 +130,11 @@ TransfersExtend L8 proved transfersExtend
 # #903 StateProof/Exit.lean
 ExitDerivedGivesReturn L8 proved exitDerivedGivesReturn
 
+# #1104 StateProof/CarriedOwed.lean: what a call and an exit derive for the type
+# invariants gives InvariantsAtEntry and InvariantsAtReturn
+CallDerivedGivesInvariants L8 proved callDerivedGivesInvariants
+ExitDerivedGivesInvariants L8 proved exitDerivedGivesInvariants
+
 # #893 StateProof/Compose.lean: each statement the pieces #894, #895, #898 to
 # #902, #904 and #1689 prove under another piece's statement, proved once the
 # implications compose (research/investigations/spec-redesign/LEAN-L8.md)
@@ -210,6 +215,11 @@ CarryLimitDecides L11 proved carryLimitDecides
 CarryWorkBounded L11 proved carryWorkBounded
 CarryLimitTotal L11 proved carryLimitTotal
 ForkCarries L11 proved forkCarries
+# #1104 DeclaredInvariantProofs.lean: the limit's verdict over positions, and the
+# identity of a carried obligation at a function's boundary
+CarryLimitRejectionDecides L11 proved carryLimitRejectionDecides
+BoundaryTypesCarry L11 proved boundaryTypesCarry
+CarriedPositionsDistinct L11 proved carriedPositionsDistinct
 TableNamesDistinct L3 proved tableNamesDistinct
 EveryTypeOneRow L3 proved everyTypeOneRow
 CellsCommuteWithSubstitution L3 proved cellsCommuteWithSubstitution

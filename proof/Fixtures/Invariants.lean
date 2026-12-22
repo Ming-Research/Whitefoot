@@ -298,6 +298,14 @@ def agrees (t : Kernel.Ty) : Bool := (stepsOf l3inv t).map PartStep.ty == ownedS
 #guard l3Steps (Ty.option Ty.u64) == ["payload Some.value"]
 #guard l3Steps (Ty.prelude "Box" [Ty.u64]) == ["field inner"]
 #guard l3Steps (Ty.prelude "Array" [Ty.u64]) == ["index"]
+-- A segment is one step and its element the next.
+#guard l3Steps (Ty.prelude "Segments" [pairTy]) == ["index"]
+#guard (stepsOf l3inv (Ty.prelude "Segments" [pairTy])).map PartStep.ty == [Ty.run false pairTy]
+#guard (stepsOf l3inv (Ty.run false pairTy)).map PartStep.ty == [pairTy]
+#guard l3Steps (Ty.run true pairTy) == ["index"]
+-- A map's entry is no step: its subscript takes a key.
+#guard l3Steps (Ty.prelude "ConcurrentHashMap" [pairTy]) == []
+#guard !(ownedStepTys l3inv (Ty.prelude "ConcurrentHashMap" [pairTy])).isEmpty
 #guard l3Steps pairTy == ["field lo", "field hi"]
 #guard l3Steps Ty.u64 == []
 #guard agrees (Ty.option Ty.u64)

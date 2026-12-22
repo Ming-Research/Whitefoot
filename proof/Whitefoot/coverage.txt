@@ -395,7 +395,7 @@ rule CALL-6
 rule PRF-1
 rule PRF-2
 rule INV-2
-outside INV-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside INV-2 8949c3f68b7b7906 a rejection's site in the source text; the model names the position by its parameter, result, formation or statement
 
 # Lines of chapter 11 that state nothing of the machine's behavior.
 outside STATE-1 53e87809fe712882 Rejection: none. states no behavior of the machine

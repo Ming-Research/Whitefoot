@@ -53,6 +53,8 @@ import Fixtures.Rows
 import Fixtures.RowsRealized
 import Fixtures.Invariants
 import Fixtures.CarriedLimit
+import Fixtures.DeclaredInvariants
+import Fixtures.CarriedOwed
 import Fixtures.Types
 import Fixtures.TypesTesting
 import Fixtures.Lowering
