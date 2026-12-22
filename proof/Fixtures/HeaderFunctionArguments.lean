@@ -216,11 +216,14 @@ private def rowValues : Program := program (rowSig "n") (rowSig "m") []
 #guard judged rowValues
 #guard differsAt "the effect row" rowValues
 
+/-- `f<fn n, fn c sig>() -> result: u8 pure`. -/
+private def withSignature (n : String) (sig : FnSigW) : Sig :=
+  { u8Sig with generics := [parameter n, { name := "c", kind := "fn", fnSig := some sig }] }
+
 -- `f<fn n, fn c(n: &u64, m: &u64) -> r: unit reads(n)>` against
 -- `f<fn m, fn c(n: &u64, m: &u64) -> r: unit reads(m)>`.
 private def nestedRow (n : String) : Sig :=
-  { u8Sig with generics := [parameter n, { name := "c", kind := "fn",
-      fnSig := some { callable with params := [countRef, totalRef], row := reading n } }] }
+  withSignature n { callable with params := [countRef, totalRef], row := reading n }
 private def nestedRowValues : Program := program (nestedRow "n") (nestedRow "m") []
 #guard judged nestedRowValues
 #guard differsAt "generic 2" nestedRowValues
@@ -228,8 +231,7 @@ private def nestedRowValues : Program := program (nestedRow "n") (nestedRow "m")
 -- `f<fn n, fn c(n: u64, m: u64) -> r: unit pure requires n > 0>` against
 -- `f<fn m, fn c(n: u64, m: u64) -> r: unit pure requires m > 0>`.
 private def nestedClause (n : String) : Sig :=
-  { u8Sig with generics := [parameter n, { name := "c", kind := "fn",
-      fnSig := some { callable with params := (counted [] []).params, clauses := [positive n] } }] }
+  withSignature n { callable with params := (counted [] []).params, clauses := [positive n] }
 private def nestedClauseValues : Program := program (nestedClause "n") (nestedClause "m") []
 #guard judged nestedClauseValues
 #guard differsAt "generic 2" nestedClauseValues
@@ -266,11 +268,11 @@ private def passedSwapped : Program := program (passing ["a", "b"] "a") (passing
 #guard judged passedSwapped
 #guard differsAt "contract clause 1" passedSwapped
 
--- `f<fn k>(..) define k = n + 1; requires k > k();` against
--- `f<fn a>(..) define k = n + 1; requires k > a();`.
+-- `f<fn v>(..) define v = n + 1; requires v > v();` against
+-- `f<fn a>(..) define v = n + 1; requires v > a();`.
 private def defining (a : String) : Sig :=
-  counted [parameter a] [.define "k" [.binder "n", .lit "+", .lit "1"], .requires ([.binder "k", .lit ">"] ++ call a)]
-private def definedBeside : Program := program (defining "k") (defining "a") []
+  counted [parameter a] [.define "v" [.binder "n", .lit "+", .lit "1"], .requires ([.binder "v", .lit ">"] ++ call a)]
+private def definedBeside : Program := program (defining "v") (defining "a") []
 #guard judged definedBeside
 #guard corresponds definedBeside
 
@@ -278,8 +280,8 @@ private def definedBeside : Program := program (defining "k") (defining "a") []
 -- `fn q`: the range clause's name before `(` is no call.
 private def ranged (p : String) : Sig :=
   counted [parameter p]
-    [.requires [.lit "forall", .binder "p", .lit "(", .binder "x", .lit "in", .lit "0", .lit "..", .binder "n", .lit ")",
-      .lit ":", .binder "x", .lit ">=", .lit "0"]]
+    [.requires [.lit "forall", .binder "p", .lit "(", .binder "x", .lit "in", .lit "0", .lit "..", .binder "n",
+      .lit ")", .lit ":", .binder "x", .lit ">=", .lit "0"]]
 private def rangeName : Program := program (ranged "p") (ranged "q") []
 #guard judged rangeName
 #guard corresponds rangeName
