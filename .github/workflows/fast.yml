@@ -49,8 +49,8 @@
 # test: the tests share process state as libtest runs them.
 #
 # Each job writes its results as JUnit XML with .github/junit.py, and the last
-# job puts them together, the latest by creation time of each job's, in the
-# artifact `test-results`, which the engine reads: each test with its name,
+# job puts them together, each job's latest made since the job's start in the
+# run's latest attempt, in the artifact `test-results`, which the engine reads: each test with its name,
 # its outcome and what a failed one printed; a test binary that was built and
 # did not run to its result as a testsuite with no testcase and an error; and
 # a step of a job's own that failed beside its tests as a testsuite of the
@@ -415,19 +415,48 @@ jobs:
       - name: Fetch locked compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
 
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
       - name: static
         id: stage
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
         run: make check-group GROUP=static
 
+      - name: Write the stage seconds
+        id: timing
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          # Read the result format from the workflow revision; a commit older
+          # than it, whose run-check.pl records no stages, is skipped.
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/workflow-junit.py"
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command static --job static --unit static \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
+
+      - name: Hold the static stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
       - name: Name the results
         if: ${{ !cancelled() }}
         env:
           STAGE: ${{ steps.stage.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job static --out "$RUNNER_TEMP/junit/static.xml" \
-            --tests-step static --step "$STAGE" static
+            --tests-step static --step "$STAGE" static \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the static stages to their budgets'
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -466,19 +495,48 @@ jobs:
           nproc
           grep -m 1 'model name' /proc/cpuinfo
 
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
       - name: runtime
         id: stage
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
         run: make check-group GROUP=runtime
 
+      - name: Write the stage seconds
+        id: timing
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          # Read the result format from the workflow revision; a commit older
+          # than it, whose run-check.pl records no stages, is skipped.
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/workflow-junit.py"
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command runtime --job runtime --unit runtime \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
+
+      - name: Hold the runtime stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
       - name: Name the results
         if: ${{ !cancelled() }}
         env:
           STAGE: ${{ steps.stage.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job runtime --out "$RUNNER_TEMP/junit/runtime.xml" \
-            --tests-step runtime --step "$STAGE" runtime
+            --tests-step runtime --step "$STAGE" runtime \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the runtime stages to their budgets'
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -624,25 +682,14 @@ jobs:
           path: proof/.lake
           key: ${{ steps.lake-keys.outputs.work_key }}
 
+      # The commit may be older than this workflow: `--when-supported` writes
+      # nothing for one whose run-check.pl records no stages.
       - name: Write the stage seconds
         id: timing
         if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
         env:
           STAGE: ${{ steps.stage.outcome }}
         run: |
-          record=$WHITEFOOT_TIME_BUDGET_RECORD
-          # The first recorders wrote .stages before they tracked pending writes.
-          # When both paths are absent, check what the tested wrapper can record.
-          if [[ ! -e "$record.stages" && ! -e "$record.pending" ]]; then
-            if [[ ! -f .github/run-check.pl ]]; then
-              exit 0
-            fi
-            wrapper=$(< .github/run-check.pl)
-            if [[ "$wrapper" != *'.stages'* ]]; then
-              exit 0
-            fi
-          fi
-          echo 'recorded=true' >> "$GITHUB_OUTPUT"
           # Read the result format from the workflow revision.
           git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/junit.py" > "$PROOF_CHECK/junit.py"
@@ -650,8 +697,8 @@ jobs:
           if [[ "$STAGE" == success ]]; then
             required=(--require-records)
           fi
-          python3 -B "$PROOF_CHECK/junit.py" stages --command proof --job proof --unit proof \
-            --out-dir "$RUNNER_TEMP/junit" --record "$record" "${required[@]}"
+          python3 -B "$PROOF_CHECK/junit.py" stages --when-supported --command proof --job proof --unit proof \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
 
       - name: Hold the proof stages to their budgets
         id: budget
@@ -689,61 +736,75 @@ jobs:
     permissions:
       actions: read
     steps:
-      # The collection takes the artifacts that the run lists when it starts,
-      # so a job's results that the list does not show yet must be waited for
-      # first. A job that succeeded has run its
-      # report and its upload, so its `junit-<job>` is there; the report of a
-      # failed job may not have run (setup failed, or the job was stopped for
-      # time), and its upload ignores an empty directory, so a failed job is
+      # The collection takes a job's artifact only if it was made since the
+      # job's start in the run's latest attempt, and waits for it when the job
+      # succeeded: its report and its upload ran, so its `junit-<job>` is
+      # there. The report of a failed job may not have run (setup failed, or
+      # the job was stopped for time), and its upload ignores an empty
+      # directory, so a failed job's results are taken if they are there and
       # not waited for.
-      - name: Wait for the results of every job that succeeded
+      - name: Name the jobs whose results are required
+        if: ${{ !cancelled() }}
         env:
           NEEDS: ${{ toJSON(needs) }}
-          GH_TOKEN: ${{ github.token }}
         run: |
-          expected=$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result == "success") | "junit-" + .key')
-          [ -n "$expected" ] || exit 0
-          for delay in 0 5 10 20 40; do
-            sleep "$delay"
-            listed=$({ gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name' || true; } | tr '\n' ' ')
-            missing=
-            for name in $expected; do
-              case " $listed " in
-                *" $name "*) ;;
-                *) missing="$missing $name" ;;
-              esac
-            done
-            [ -z "$missing" ] && exit 0
-            echo "Not listed yet after a wait of $delay s:$missing"
-          done
-          echo "::error::The results of these successful jobs are not listed:$missing"
-          exit 1
+          echo "REQUIRED_JOBS=$(printf '%s' "$NEEDS" | jq -c '[to_entries[] | select(.value.result == "success") | .key]')" >> "$GITHUB_ENV"
       - name: Collect the latest results of each job
         if: ${{ !cancelled() }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          JOB_SUFFIX: ""
         run: |
-          # The run's list orders artifacts by ID, not by creation, so a rerun's
-          # artifact is found by its creation time: the latest of each name wins.
-          # The listing is kept apart from jq, so that a failed listing is not
-          # read as an empty one.
+          # An artifact is its job's result of the run's latest attempt when it
+          # was made at or after that job's start: a job kept from an earlier
+          # attempt keeps its start, and a job run again starts after the
+          # artifact it replaces. The run's list orders artifacts by ID, not by
+          # creation, so of the artifacts that qualify the latest of each name
+          # wins. A job's result that is required and not yet there, or an
+          # artifact that matches no job (the job list can lag), is waited for.
+          # The listings are kept apart from jq, so that a failed listing is
+          # not read as an empty one.
+          missing=$(jq -rn --argjson required "$REQUIRED_JOBS" '$required[]')
+          unmatched=
           for delay in 0 5 10 20 40; do
             sleep "$delay"
             rm -rf "$RUNNER_TEMP/collected"
             mkdir -p "$RUNNER_TEMP/collected"
-            listing=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100") ||
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json" ||
               { echo "The run's artifacts could not be listed after a wait of $delay s."; continue; }
-            ids=$(printf '%s' "$listing" |
-              jq -r '[.[].artifacts[] | select(.expired | not) | select(.name | startswith("junit-"))] | group_by(.name)[] | max_by(.created_at) | .id') || continue
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" > "$RUNNER_TEMP/jobs.json" ||
+              { echo "The run's jobs could not be listed after a wait of $delay s."; continue; }
+            plan=$(jq -rn --slurpfile listing "$RUNNER_TEMP/artifacts.json" --slurpfile jobs "$RUNNER_TEMP/jobs.json" \
+              --argjson required "$REQUIRED_JOBS" --arg suffix "$JOB_SUFFIX" '
+              def artifact:
+                (if ($suffix != "") and endswith($suffix) then .[:-($suffix | length)] else . end)
+                | sub(" \\((?<os>[^()]*)\\)$"; "-" + .os)
+                | "junit-" + .;
+              ($jobs[0] | [.[].jobs[] | {key: (.name | artifact), value: (.started_at // "9999")}] | from_entries) as $started
+              | [$listing[0][].artifacts[] | select(.expired | not) | select(.name | startswith("junit-"))] as $all
+              | ([$all[] | select($started[.name] != null) | select(.created_at >= $started[.name])]
+                 | group_by(.name) | map(max_by(.created_at))) as $latest
+              | ($latest | map(.name)) as $have
+              | ($latest[] | "fresh \(.id)"),
+                ($required[] | select(artifact as $name | $have | any(. == $name) | not) | "missing \(.)"),
+                ($all | map(.name) | unique[] | select($started[.] == null) | "unmatched \(.)")') || continue
+            ids=$(printf '%s\n' "$plan" | sed -n 's/^fresh //p')
+            missing=$(printf '%s\n' "$plan" | sed -n 's/^missing //p')
+            unmatched=$(printf '%s\n' "$plan" | sed -n 's/^unmatched //p')
             failed=
             for id in $ids; do
               { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/junit-$id.zip" &&
                 unzip -q -o "$RUNNER_TEMP/junit-$id.zip" -d "$RUNNER_TEMP/collected"; } ||
                 { echo "Artifact $id could not be fetched yet."; failed=1; }
             done
-            [ -z "$failed" ] && exit 0
+            [ -z "$failed$missing$unmatched" ] && exit 0
+            [ -z "$missing" ] || printf 'Not made since the start of its job after a wait of %s s:\n%s\n' "$delay" "$missing"
+            [ -z "$unmatched" ] || printf 'Matches no job after a wait of %s s:\n%s\n' "$delay" "$unmatched"
           done
+          printf '%s\n' "$missing" | sed '/^$/d' > "$RUNNER_TEMP/results-missing"
+          [ -z "$missing" ] || echo "::error::No result made since the start of its job for: $(printf '%s\n' "$missing" | paste -sd, -)"
+          [ -z "$unmatched" ] || echo "::error::These artifacts match no job of the run: $(printf '%s\n' "$unmatched" | paste -sd, -)"
           exit 1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -752,3 +813,12 @@ jobs:
           name: test-results
           path: ${{ runner.temp }}/collected
           if-no-files-found: ignore
+      # The collection and the upload publish what there is. A successful job
+      # whose results are not in it fails the run here.
+      - name: Fail when the results of a successful job are missing
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -s "$RUNNER_TEMP/results-missing" ]; then
+            echo "::error::The results of these successful jobs are not in test-results: $(paste -sd, "$RUNNER_TEMP/results-missing")"
+            exit 1
+          fi

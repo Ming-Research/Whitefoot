@@ -131,6 +131,20 @@ ValuesForCovered L8 open
 ValueActsCovered L8 open
 EdgeActsCovered L8 open
 
+# #1211 StateProof/Described.lean: a symbolic code that describes the machine covers
+# every ready strand of every execution, where a step stays covered
+DescribedRunsCovered L8 proved describedRunsCovered
+
+# #1649 StateProof/Untouched.lean: another source's step that leaves what the state reads
+# untouched keeps a covered arrival covered
+UntouchedKeepsCovered L8 open
+
+# #902 StateProof/Call.lean proves CallContinuationCovered from these two and ReadMapMeans:
+# a call's writes keep the returned arrival covered (piece 9a), and the reads of its
+# continuation agree with the frame of the return (piece 9b)
+CallWritesCovered L8 open
+CallReadMapAgrees L8 open
+
 StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten
 StepsHoldInEnteringState L10 proved stepsHoldInEnteringState
 FoldKeepsMeaning L10 proved foldKeepsMeaning
@@ -207,19 +221,22 @@ ModuleInputDetermined L3 proved moduleInputDetermined
 ModuleInputEntries L3 proved moduleInputEntries
 # moduleInputReportSources_of takes the following reader statements.
 # Expansion precedes the tables, which supply the const environment. #1556
-# proves the lookups in TypeProof/ModuleLookups.lean.
+# proves the lookups in TypeProof/ModuleLookups.lean, and #1557 the
+# expansions in TypeProof/ExpansionRuns.lean.
 ModuleLookupSources L3 proved moduleLookupSources
-ModuleExpansionSources L3 open
-# TypeProof/ModuleTables.lean proves moduleTableSources_of from
-# LayoutSearchExact, LayoutReportsExact and ModuleTableInputs;
-# layoutSearchExact and layoutReportsExact prove the first two.
-ModuleTableSources L3 open
+ModuleExpansionSources L3 proved moduleExpansionSources
+# TypeProof/ModuleTableInputs.lean proves both from
+# moduleTableSources_of in TypeProof/ModuleTables.lean,
+# layoutSearchExact and layoutReportsExact.
+ModuleTableSources L3 proved moduleTableSources
 # The source facts of the module tables' agreement: equal rows on the
 # input's key identities closed under their fields, both inventories'
-# field parameter bound, the interfaces' const item types, and TYPE-2's
-# starts and site order.
-ModuleTableInputs L3 open
-ModuleEnvironmentSources L3 open
+# field parameter bound, the const item types of the interfaces and of
+# the module's own interface, and TYPE-2's starts and site order.
+ModuleTableInputs L3 proved moduleTableInputs
+# TypeProof/ModuleEnvironments.lean proves the interface const
+# environments (#1557).
+ModuleEnvironmentSources L3 proved moduleEnvironmentSources
 # TypeProof/ModuleOperations.lean proves the operation reads (#1559).
 ModuleOperationSources L3 proved moduleOperationSources
 # TypeProof/InputDeclReports.lean proves moduleTypingSources_of from
@@ -230,11 +247,15 @@ ModuleTypingSources L3 open
 ModuleDeclarationReports L3 open
 # #1660 the argument reports of each declaration, for every typed list.
 ModuleArgumentReports L3 open
-# #1661 the const slot reports and CONST-2.
-ModuleConstantReports L3 open
+# #1661 the const slot reports and CONST-2 (TypeProof/InputConstants.lean and
+# TypeProof/InputConstSlots.lean).
+ModuleConstantReports L3 proved moduleConstantReports
 # #1662 the TYPE-9 questions and their placement verdict.
 ModulePlacementReports L3 open
-ModuleRecursionSources L3 open
+# TypeProof/RecursionSources.lean proves the FN-6 reports (#1561) from
+# the readers of TypeProof/RecursionReads.lean and the graph transport of
+# TypeProof/RecursionGraph.lean.
+ModuleRecursionSources L3 proved moduleRecursionSources
 ModuleInputReportSources L3 open
 
 # L3 shared statements and their composition (TypeProof/Interface.lean)
@@ -251,12 +272,20 @@ ApplicationReportChecks L3 proved applicationReportChecks
 # from BindingCycleChecks and ApplicationReportChecks. The four witnesses
 # include both ordered lists at each written call.
 ArgumentExpansionExists L3 open
+# #1415 TypeProof/ArgumentComposition.lean gives argumentKindsAndScope_of
+# from ConstructionHeaders.
 ArgumentKindsAndScope L3 open
+# #1415 the draft states no rejection of a construction whose callee has no
+# inventory row: `let s = Run::v();` passes the argument checks with no
+# header for `Run` (Fixtures/ConstSources.lean, RunMember).
+ConstructionHeaders L3 open
 ArgumentNumbering L3 proved argumentNumbering
 ParameterOrigins L3 proved parameterOrigins
 ArgumentSubstitution L3 proved argumentSubstitution
 InstantiationArity L3 proved instantiationArity
 ArgumentEncoding L3 proved argumentEncoding
+# #1415 TypeProof/ArgumentComposition.lean gives expandedArguments_of_graph
+# from Modules.AcceptedGraphAcyclic and ConstructionHeaders.
 ExpandedArguments L3 open
 HeapProjection L3 proved heapProjection
 SummaryFixedPoint L3 proved summaryFixedPoint
@@ -374,8 +403,13 @@ ConstsTraced L3 open
 BoundaryConstsQuiet L3 open
 # The slots of the local questions and the groups of a defined function's
 # interface declaration and its definition (#1554). #1607 proves the groups
-# (TypeProof/BoundaryGroups.lean); #1659 proves the cover of the slots and
-# #1658 BoundaryConstsQuiet and BoundaryConstTypes, which need it.
+# (TypeProof/BoundaryGroups.lean); #1672 proves the cover of the slots and
+# #1658 BoundaryConstsQuiet and BoundaryConstTypes, which need it. #1659
+# proved the decoding of equal normal forms (TypeProof/BoundaryDecode.lean)
+# and added the name classes to the source format; #1670 proved the
+# correspondence of the roots and of the items taken from them
+# (TypeProof/BoundaryRoots.lean). The agreement of the two scopes (#1671)
+# and the walk over the slots (#1672) remain.
 L3.InterfaceSlotsCovered L3 open
 L3.InterfaceGroupsQuiet L3 proved L3.interfaceGroupsQuiet
 # The const parameter types of that interface declaration and of the
@@ -496,28 +530,45 @@ RowEntriesApart L4 open
 # SecondCaseRuns.LoweredWalk.realizes rules out creations and statements.
 # The general derivation from translation and execution remains open
 # (#1225, part 3). See LEAN-L4.md, "Evidence for the state obligations".
-# OwnProofs/RowLastBinding.lean proves RowLastBinding from FramesDistinct,
-# RowSharingInduction and RowFormedPlacesPresent (RowLastBinding.rowLastBinding_of).
-# The entry stays open while those premises are.
+# OwnProofs/RowLastBinding.lean proves RowLastBinding from RowSharingInduction
+# and RowFormedPlacesPresent (RowLastBinding.rowLastBinding_of), through
+# RowLastBinding.rowLastBinding_at, which takes the formed places' conclusion
+# at the one access (FormedPlacesPresentAt). The entry stays open while those
+# premises are.
 RowLastBinding L4 open
-# #1611 proves that the places a source binding records exist at its access
-# (RowFormedPlacesPresent), the third premise of RowLastBinding.rowLastBinding_of.
+# The places a source binding records exist at its access. #1611's
+# OwnProofs/RowFormed.lean derives it from RowFormedStep and every event
+# boundary shaped and selected (RowFormed.rowFormedPlacesPresent_of_boundaries).
 RowFormedPlacesPresent L4 open
+# #1611 OwnProofs/RowFormed.lean states the steps the boundary induction
+# (#1575) uses at each binding. #1637 proves the shape at each event boundary
+# (BoundaryShaped: live own-mode bindings, reached entry targets and the open
+# state), from the row's entry and from event to event.
+RowShapeStart L4 open
+RowShapeStep L4 open
+# #1638 proves the formed places' conclusion at each access of an event whose
+# boundary is shaped and whose valid references are selected.
+RowFormedStep L4 open
+# #1636 proves that a reached entry target that is a filled slot on entry stays
+# one at each boundary, and from it the narrowed RowOccupied.EntryInnerFilled.
+EntryOccupancyKept L4 open
 # #1580 shows occupancy for every qualifying target of any such selection
 # from the occupancy of each event boundary: RowOccupied.occupied_of_boundary,
 # and RowOccupied.rowBindingOccupied_of_boundaries as the hookup. Its premise is
 # RowOccupied.BoundaryOccupied (each valid holder's qualifying slots are filled
 # at the boundary, which #930's RowBoundarySelected states and #1575 proves) and
-# RowOccupied.EntryInnerFilled, not yet derived from anything. The statement
-# stays open until both are proved and composed.
+# RowOccupied.EntryInnerFilled over the parameters the row reaches, which #1636
+# derives from EntryOccupancyKept. The statement stays open until both are
+# proved and composed (#1577).
 RowBindingOccupied L4 open
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b
 RowOwnersLive L4 proved rowOwnersLive
 
-# #1139 OwnProofs/RowInvalidation.lean, block D, part 5b, with RowCoversApart
-# (part 5c4) as a premise
-RowInvalidationSound L4 open
+# #1139 OwnProofs/RowInvalidation.lean, block D, part 5b, from the node
+# induction's witnesses (RowShares), the end take's entry comparison (RowPop)
+# and the walk of a selection's known path (RowEdit.rowEditKnown)
+RowInvalidationSound L4 proved RowInvalidation.rowInvalidationSound
 
 # Block D, part 5c: what a target identity stands for in a frame. #1140 (part
 # 5c1) states it in OwnProofs/Interface.lean. #1236 (5c4a) supplies the
@@ -578,22 +629,28 @@ AtomicEndStepShares L4 open
 RowSelectionKept L4 open
 
 # Block D, part 6c2a (#1518), statements in OwnProofs/Interface.lean.
-# Parts 6c2b (#1575), 6c2c (#1576) and 6c2d (#1577), respectively.
+# Parts 6c2b (#1575) and 6c2d (#1577), respectively.
 RowSelectedOccupied L4 open
-RowOuterEntryOccupied L4 open
 # #1577 OwnProofs/RowHeldFit.lean: RowHeldFit.rowHeldFit_of_occupied gives it
-# from RowSelectedOccupied, RowOuterEntryOccupied, RowEntriesTyped and the two
-# statements below, and RowHeldFit.rowEventsAgreeShared_of_open passes it to
-# rowEventsAgree_of_obligations. It stays open while those premises are.
+# from RowSelectedOccupied, RowOuterEntryOccupied, RowEntriesTyped and the
+# statement below, and RowHeldFit.rowEventsAgreeShared_of_open passes it to
+# rowEventsAgree_of_obligations. It stays open while RowSelectedOccupied,
+# RowEntriesTyped and OpenStateRootTyped are. What a pending destination holds
+# (RowOwners.dest_holds, #1647) keeps it clear of a storage's slots component.
 RowHeldFit L4 open
-# The declared type of the open statement's state at a row's end. A row-local
-# proof needs two lemmas: the open binder is a valid holder on entry, so the
-# entry agreement types its state, and the activation's statement-binding
-# records are unchanged over the row (LEAN-L4.md, the result for obligation 3).
+# The declared type of the open statement's state at a row's end.
+# OpenStateRootTyped.open_state_type_of_valid_entry (#1648) proves it of a row
+# whose entry state holds the statement's binding valid. That holds not for
+# every accepted, formed body: Fixtures/OpenBinderDeadPredecessor.lean has a
+# forward predecessor no label reaches whose join makes the binding invalid
+# (LEAN-L4.md, the result for item #1648), and with every node forward
+# reachable Fixtures/OpenBinderWriteThroughParam.lean has a write through
+# another reference parameter that ends it (the result for item #1666), so the
+# route through validity does not prove this row.
 OpenStateRootTyped L4 open
-# No pending destination is a storage's slots component; an update's resolved
-# target is the only kind still to be shown no such component.
-RowDestsNoSlots L4 open
+
+# #1576 OwnProofs/RowOuterEntry.lean, block D, part 6c2c
+RowOuterEntryOccupied L4 proved rowOuterEntryOccupied
 
 # #1519 OwnProofs/ValidRootsLive.lean, block D, part 6c3
 ValidRootsLive L4 proved validRootsLive
@@ -622,8 +679,11 @@ ScopeExitRecords L4 proved scopeExitRecords
 TransferRecords L4 proved transferRecords
 PendingHeadOrigin L4 proved pendingHeadOrigin
 
-# #1071 OwnProofs/ExitStacks.lean and OwnProofs/Exits.lean
-AtomicStackHolds L4 open
+# #1071 OwnProofs/ExitStacks.lean and OwnProofs/Exits.lean; #1584 proves it in
+# OwnProofs/ExitHolding.lean from the invariant HoldInv (OwnProofs/ExitHoldBase.lean),
+# kept by each kind of step (ExitHoldPend, ExitHoldWait, ExitHoldHead, ExitHoldRow,
+# ExitHoldEnd, ExitHoldCall) and by the strands' exclusion (OwnProofs/ExitExclusive.lean).
+AtomicStackHolds L4 proved atomicStackHolds
 # #1585 Fixtures/StateRootsHeld.lean reads it over every interleaving of the
 # hand-written graphs. Its proof, from AtomicStackHolds as a premise, is four
 # parts (#1626, #1627, #1628, #1625) whose theorem has the type
@@ -644,12 +704,18 @@ HoldingChangesAreLabelled L4 proved holdingChangesAreLabelled
 # are not rows of this table.
 StateRootsHeld L4 open
 # #1628 OwnProofs/StateOrigins.lean states the origin of a frame's state
-# selections as two statements under the premise AtomicStackHolds, which its
-# two further items prove: FrameStateOrigins, which the third part gives of
-# every reached machine, and StateOriginsLanding, the one row's step that
-# keeps it.
-FrameStateOrigins L4 open
-StateOriginsLanding L4 open
+# selections as two statements under the premise AtomicStackHolds:
+# FrameStateOrigins, which the induction over the run gives of every reached
+# machine, and StateOriginsLanding, the one row's step that keeps it. #1641
+# proves the step in OwnProofs/StateLanding.lean, with trackedAt's statement
+# bindings carrying a target rooted at their state and entryRecords reading
+# the last record of any entry target. #1642 OwnProofs/StateRuns.lean proves
+# frameStateOrigins_of_landing : StateOriginsLanding -> FrameStateOrigins by
+# the induction over a run of OwnProofs/FrameSteps.lean, which reads a frame
+# with the frames below it so that #1625's chain is an instance too, and
+# frameStateOrigins from the two.
+FrameStateOrigins L4 proved frameStateOrigins
+StateOriginsLanding L4 proved stateOriginsLanding
 # #1586 otherExitStacksAgree_of_holding (OwnProofs/ExitOthers.lean) gives this
 # from AtomicStackHolds, StateRootsHeld and RowEventsAgreeShared, for every
 # program: exitStackOrigins, writesUnderRow, reachableWellFormed and the
@@ -682,6 +748,40 @@ ConsumeKeepsFrames L4 proved consumeKeepsFrames
 ReleaseOfBindingKeepsFrames L4 proved releaseOfBindingKeepsFrames
 ReleaseOfObjectKeepsFrames L4 proved releaseOfObjectKeepsFrames
 EndOfLifeKeepsFrames L4 proved endOfLifeKeepsFrames
+# #1634 OwnProofs/OwedBinding.lean: the step that releases a place under a binding
+# root, the case of OwedStepAgrees that PendingHeadOrigin's second alternative
+# names (the object's root and the discarded result are told apart by the root's
+# form). Proved from ReleaseOfBindingKeepsFrames, with the conclusion carried to
+# the machine after the step. The release of a part of a binding finds an owned
+# value there (put succeeds only on one), so it holds no reference; the release
+# of a whole binding is defined for a reference too, and no statement on main
+# says the binding a scope exit queued holds none (ExitFacts.bindingRelease
+# constrains the valid holders and the places references select, not the
+# binding's value), so that is the open statement below, a premise of
+# OwedBindingStepAgrees until a statement about the history of own-mode bindings
+# proves it.
+WholeBindingReleaseHoldsNoRef L4 open
+OwedBindingStepAgrees L4 proved owedBindingStepAgrees
+
+# #1632 OwnProofs/OwedNoStore.lean: OwedStepAgrees for a queue whose head is the end
+# of an object's life, the one owed step that changes no store (PendingHeadOrigin
+# gives it no receiver). Its conclusion is under each machine's own valuation:
+# allAgree_of_valuedAt_kept moves EndOfLifeKeepsFrames' conclusion there, and
+# serves any owed step, which leaves every strand's frame list as it was. A
+# release of a place, the discarded result and the drop of an activation change
+# the store and are not this head; OwedStepAgrees stays open.
+OwedEndOfLifeAgrees L4 proved owedEndOfLifeAgrees
+# #1633 OwnProofs/OwedRelease.lean and OwnProofs/OwedObject.lean: the release of
+# an object's root, the first origin PendingHeadOrigin gives a queued release,
+# keeps the frames in agreement under the next machine's valuation, which is
+# what OwedStepAgrees concludes. #1630 assembles it. Its premises are
+# ExitStackOrigins, StateRootsHeld (open) and, as its first premise, the
+# conversion #1632 proves as allAgree_of_valuedAt_kept (OwnProofs/OwedNoStore.lean,
+# not yet on main): for a step that leaves every strand's frames as they were,
+# agreement under the valuation of the machine before the step gives agreement
+# under the next machine's. The assembly instantiates that premise with #1632's
+# lemma.
+OwedObjectReleaseAgrees L4 proved owedObjectReleaseAgrees
 
 # #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
 # and joins no strand (otherStepsAgree_of_sequential); #1221 made it a
@@ -823,8 +923,9 @@ HolderPrefixesMembers L12 open
 ReferencesStayInContext L12 open
 HeldObjectsLive L12 open
 
-# #1629
-SoloHeldObjectsLive L12 open
+# #1629 ConcurrencyProof/SoloHeld.lean, from the ordinary run's invariant at
+# the member's launch (Ordinary.AtPoint) and the member's own steps.
+SoloHeldObjectsLive L12 proved soloHeldObjectsLive
 
 # #828 ConcurrencyProof/Guards.lean
 GuardHoldsAtEffect L12 open
@@ -897,10 +998,13 @@ FrozenNeverChanges L12 proved frozenNeverChanges
 # ReplayAccess.lean, ReplayAdvance.lean, ReplayCleanup.lean and
 # ReplayStorage.lean, over the position as #1169 corrects it (walks and older
 # roots in ReplayStorage).
-MemberReplayEntry L12 open
+MemberReplayEntry L12 proved memberReplayEntry
 MemberReplayAccess L12 open
 MemberReplayControl L12 proved memberReplayControl
+# #1614 ConcurrencyProof/ReplayCleanup.lean proves memberReplayCleanup_of from
+# the open MemberReplayRelease.
 MemberReplayCleanup L12 open
+MemberReplayRelease L12 open
 MemberReplayStorage L12 proved memberReplayStorage
 MemberJoinReplay L12 open
 # #1131 ConcurrencyProof/JoinOrder.lean composes it from the six statements
@@ -913,9 +1017,9 @@ MemberJoinPaths L12 proved memberJoinPaths
 # #1161 ConcurrencyProof/JoinInputs.lean composes it from the four statements
 # below (`memberJoinInputs_of`).
 MemberJoinInputs L12 open
-# #1595 ConcurrencyProof/JoinChildSources.lean proves members, targets, siblings and
-# origin; own, held, kept and cells go to the walk item.
-MemberChildSources L12 open
+# #1595 and #1644 ConcurrencyProof/JoinChildSources.lean, with the walk of
+# ConcurrencyProof/JoinChildWalk.lean
+MemberChildSources L12 proved memberChildSources
 # #1596 ConcurrencyProof/JoinChildLocal.lean
 MemberChildLocal L12 proved memberChildLocal
 # #1597 ConcurrencyProof/JoinLaunchInputs.lean
@@ -935,13 +1039,13 @@ AbsentStateRootsEmpty L12 proved absentStateRootsEmpty
 JoinObjectInputsHold L12 proved joinObjectInputsHold
 # #1601 ConcurrencyProof/JoinFrozen.lean
 JoinFrozenAgree L12 proved joinFrozenAgree
-# #1602 corrected the comparison of words; #1639 proves this in
+# #1602 corrected the comparison of words; #1639 proves it in
 # ConcurrencyProof/JoinWords.lean
-JoinWordsAgree L12 open
+JoinWordsAgree L12 proved joinWordsAgree
 # #1163 ConcurrencyProof/JoinSegments.lean
 MemberJoinSegments L12 proved memberJoinSegments
-# #1164 ConcurrencyProof/JoinStorage.lean, from the open MemberChildSources
-# (#1595), which the statement takes as a premise.
+# #1164 ConcurrencyProof/JoinStorage.lean, from MemberChildSources (#1595,
+# #1644), which the statement takes as a premise.
 MemberJoinStorage L12 proved memberJoinStorage
 # #1034 ConcurrencyProof/MemberJoin.lean composes the five statements.
 MemberJoinTransfers L12 open
@@ -949,7 +1053,11 @@ MemberJoinTransfers L12 open
 MemberFactsRestrict L12 proved memberFactsRestrict
 MemberBirths L12 proved memberBirths
 MemberOtherSteps L12 proved memberOtherSteps
-# #1132 proves the family. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
+# #1132 proves the family in ConcurrencyProof/MemberPrefixInduction.lean from
+# the open MemberStepTransfers and MemberJoinTransfers, which the statement
+# takes as premises. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
+MemberPrefixInduction L12 proved memberPrefixInduction
+# These two follow once MemberStepTransfers and MemberJoinTransfers are proved.
 MemberPrefixPositions L12 open
 MemberPrefixesMatch L12 open
 # #917 ConcurrencyProof/MemberDefined.lean composes the four statements.
@@ -1083,6 +1191,9 @@ GuardedDivisionDerived L14 proved guardedDivisionDerived
 # ready strand of every execution and at every arrival
 FirstCaseFacts L14 proved firstCaseFacts_hold
 FirstCaseArrivalsCovered L14 proved firstCaseArrivalsCovered
+
+# #1211 FirstCaseFacts.lean: part L8's general statements give the first case's facts
+FirstCaseFactsOfDescribed L14 proved firstCaseFactsOfDescribed
 
 # #1175 FirstCaseWhole.lean: what the model proves of the first case and its division
 # variants, conjoined

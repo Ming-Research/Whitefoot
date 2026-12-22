@@ -9,6 +9,7 @@ import Fixtures.Dedup
 import Fixtures.CallPlaces
 import Fixtures.Determinism
 import Fixtures.Concurrency
+import Fixtures.HostSteps
 import Fixtures.BoundContextSchedules
 import Fixtures.Starvation
 import Fixtures.Walk
@@ -72,6 +73,7 @@ import Fixtures.ConstSources
 import Fixtures.ConstNames
 import Fixtures.Chapter6Testing
 import Fixtures.LayoutCycles
+import Fixtures.RecursionInputs
 import Fixtures.ExtraGenericArguments
 import Fixtures.ExtraGenericArgumentsProbes
 import Fixtures.VerdictInputs
@@ -112,6 +114,8 @@ import Fixtures.OwnershipAtomicRealizesWalk5
 import Fixtures.OwnershipAtomicRealizesWalk6
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ScopeExitResearch
+import Fixtures.OpenBinderDeadPredecessor
+import Fixtures.OpenBinderWriteThroughParam
 import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution

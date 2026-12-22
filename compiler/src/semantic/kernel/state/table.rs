@@ -309,11 +309,11 @@ impl State<'_> {
     /// The value a content holds at a path: at a measure its type's cell
     /// fixes, that constant [MSR-1, TYPE-12].
     pub(crate) fn leaf(&mut self, content: IrValueId, path: Path) -> Result<ValueId, StateFailure> {
-        if let Some((Step::Measure(measure), prefix)) = path.split_last()
-            && let Some(Named::Value(ty)) = self.place_named(content, prefix)?
-            && let Some(fixed) = self.fixed_measure_value(ty, *measure)?
-        {
-            return Ok(fixed);
+        if let Some((step @ Step::Measure(_), prefix)) = path.split_last() {
+            let measured = self.place_named(content, prefix)?;
+            if let Some(constant) = self.fixed_constant(measured, step)? {
+                return Ok(constant);
+            }
         }
         let mut passed = Vec::new();
         let mut current = content;
@@ -1237,8 +1237,16 @@ impl State<'_> {
         }
     }
 
-    /// The value at `path` below `value`.
+    /// The value at `path` below `value`: at a measure its type's cell
+    /// fixes, that constant, as [`Self::leaf`] gives it below a root
+    /// [MSR-1, TYPE-12].
     pub(crate) fn sub(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
+        if let (Some(start), Some((step @ Step::Measure(_), prefix))) = (self.values.named(value), path.split_last()) {
+            let measured = self.types.walk(start, prefix, |key| self.values.ty(key))?;
+            if let Some(constant) = self.fixed_constant(Some(measured), step)? {
+                return Ok(constant);
+            }
+        }
         let named = match (self.values.named(value), path.last()) {
             (Some(start), _) => Some(self.types.walk(start, &path, |key| self.values.ty(key))?),
             (None, Some(Step::Measure(_))) => Some(Named::Value(CheckedType::Integer(IntegerType::U64))),
@@ -1249,6 +1257,15 @@ impl State<'_> {
             self.values.note_named(below, named)?;
         }
         Ok(below)
+    }
+
+    /// The constant the measure `step` is where the type of what it measures,
+    /// `measured`, fixes it [MSR-1, TYPE-12], below a root or a value alike.
+    fn fixed_constant(&mut self, measured: Option<Named>, step: &Step) -> Result<Option<ValueId>, StateFailure> {
+        let (Some(Named::Value(ty)), Step::Measure(measure)) = (measured, step) else {
+            return Ok(None);
+        };
+        self.fixed_measure_value(ty, *measure)
     }
 
     fn sub_of(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
@@ -1313,6 +1330,7 @@ impl State<'_> {
             | Node::Offset { .. }
             | Node::Constant(_)
             | Node::ConstGeneric(_)
+            | Node::Iteration(_)
             | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
             #[cfg(test)]
             Node::WaitParameter(_) => Ok(self.values.intern(Node::Sub { value, path })),

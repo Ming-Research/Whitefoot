@@ -549,6 +549,9 @@ pub(crate) enum Root {
     Local(BindingId),
     /// A range clause's bound variable, by position.
     Bound(u32),
+    /// A separation certificate's iteration name, by position: `i` is 0 and
+    /// `j` is 1 [PAR-3]. Only a read written in an `apart` clause names one.
+    Iteration(u8),
     /// A const generic whose value this instance does not fix, with its
     /// declared integer type.
     ConstGeneric(DeclarationId, IntegerType),

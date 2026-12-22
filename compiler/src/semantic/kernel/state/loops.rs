@@ -30,6 +30,10 @@ pub(crate) struct CountedLoop {
     pub(crate) counter_content: IrValueId,
     /// The binder's header value: one iteration's binder.
     pub(crate) counter: ValueId,
+    /// The binder in the first and in the second iteration, the values a
+    /// separation certificate's `i` and `j` name [PAR-3]: a problem over two
+    /// iterations reads each as `counter` in its iteration.
+    pub(crate) names: [ValueId; 2],
     /// Each other root's content at the header, with the content the loop's
     /// entry passes it.
     pub(crate) entered: HashMap<IrValueId, IrValueId>,
@@ -93,12 +97,14 @@ impl State<'_> {
             };
             let lower = self.bound(counter_content)?;
             let counter = self.leaf(counter_content, Vec::new())?;
+            let names = self.name_iterations(counter)?;
             return Ok(Iterations::Counted(CountedLoop {
                 region,
                 header: header_id,
                 binder,
                 counter_content,
                 counter,
+                names,
                 entered: HashMap::new(),
                 lower,
                 upper,
@@ -125,17 +131,37 @@ impl State<'_> {
             counter.ok_or_else(|| StateFailure(format!("the counted loop's header {header} carries no binder")))?;
         let lower = self.leaf(start, Vec::new())?;
         let counter = self.leaf(counter_content, Vec::new())?;
+        let names = self.name_iterations(counter)?;
         Ok(Iterations::Counted(CountedLoop {
             region,
             header: header_id,
             binder,
             counter_content,
             counter,
+            names,
             entered,
             lower,
             upper,
             entry,
         }))
+    }
+
+    /// The values `i` and `j` of a separation certificate name [PAR-3]: one
+    /// per iteration of the loop whose binder is `counter`, of its type. The
+    /// state reads a certificate's `Iteration` roots as the names of the
+    /// loop it last gave two iterations.
+    fn name_iterations(&mut self, counter: ValueId) -> Result<[ValueId; 2], StateFailure> {
+        let ty = self.values.ty(counter);
+        let mut names = [counter; 2];
+        for (position, name) in names.iter_mut().enumerate() {
+            let iteration = u8::try_from(position + 1).map_err(|_| StateFailure("too many iterations".to_owned()))?;
+            *name = self.values.intern(Node::Iteration(iteration));
+            if let Some(ty) = ty {
+                self.values.note_type(*name, ty)?;
+            }
+        }
+        self.iteration_names = Some(names);
+        Ok(names)
     }
 
     /// Frees the binder of `region`'s counted loop, which no backedge
@@ -283,6 +309,8 @@ impl State<'_> {
                 self.in_counted(counted, *join) || arms.iter().any(|arm| self.varies(counted, *arm, seen))
             }
             Node::Offset { value, .. } => self.varies(counted, *value, seen),
+            // The binder of one iteration is another value in the other.
+            Node::Iteration(_) => true,
             Node::Constant(_) | Node::ConstGeneric(_) | Node::Unspecified => false,
             #[cfg(test)]
             Node::WaitParameter(_) => false,

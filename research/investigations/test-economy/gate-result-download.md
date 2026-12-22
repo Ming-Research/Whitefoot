@@ -143,14 +143,101 @@ pipe takes the status of `jq` and would read it as an empty list); an
 ordinary `upload-artifact@v4` then publishes the directory as `test-results`, and the
 Gate's step that downloads it back and checks its digest is unchanged. A listing
 that succeeds and holds no `junit-*` is not retried, as the merge listed once.
-Not covered: after a rerun, a new attempt's `junit-<job>` that the listing does not
-show yet leaves the earlier attempt's artifact of that name as the latest, and
-fast.yml's wait, which looks only for a name, passes on it. Telling the attempts
-apart needs each job's start time against each artifact's creation time, and a rerun
-of failed jobs keeps the earlier attempt's artifacts of the jobs that passed, so the
-rule cannot be checked on the 4 readable reruns. The engine runs `gate.yml` and
-`fast.yml` from main's file, so the new steps first ran on GitHub's artifacts in a
-temporary workflow on a trial branch, which extracted the steps from `gate.yml` and
-ran them over two uploaded `junit-*` artifacts and a `stages-*` one. Which
-`test-results` artifact the engine reads after a rerun that left two is a question for
-the engine, not for these workflows.
+Not covered by that change: after a rerun, a new attempt's `junit-<job>` that the
+listing did not show yet left the earlier attempt's artifact of that name as the
+latest, and fast.yml's wait, which looked only for a name, passed on it.
+
+## The artifacts of a job's latest attempt (work 1663)
+
+**The rule.** A `junit-*` artifact is the result of its job in the run's latest
+attempt only if it was created at or after that job's `started_at`. Both
+workflows list the run's jobs with `jobs?filter=latest`, give each job its
+artifact name (the job name without the commit suffix the Gate's job names carry,
+and `<name> (<os>)` as `<name>-<os>`, the relation of the Gate's job-name and
+artifact-name templates), and of the artifacts that qualify take the latest of
+each name. A job whose result is required (the Gate with a green matrix: every
+group job; fast.yml: the jobs whose `needs` result is `success`; the jobs
+listing is not used for this, since it can show a finished job as not complete
+for minutes) and has no such artifact is waited for with the listing waits of
+5, 10, 20 and 40 s, and after the last one the step fails and names it. An
+artifact that matches no job is waited for in the same way, since the jobs
+listing can lag, and named after the last wait. A job that did not succeed has
+its artifact taken if it is made since its start and is not waited for.
+
+**What the jobs listing gives after a rerun.** For run 49792958523, attempt 2
+(rerun of the failed `Gate on both platforms` job only), `jobs?filter=latest`
+lists all 14 jobs with `run_attempt` 2 and new job IDs. The 13 jobs kept from
+attempt 1 carry attempt 1's `started_at` and `completed_at`, which are before the
+attempt's `created_at` of 12:15:34 (for example `unit 2 of 4`: started 12:09:57,
+completed 12:14:20), and the rerun job has `started_at` 12:15:37, after it. An
+artifact's `created_at` lies inside its job's window: in run 50809170818 the
+artifact `junit-static` was created at 13:18:32, in the window 13:17:12 to
+13:18:36 of the job `static`. So `created_at >= started_at` holds for the artifact
+of a kept job, which is a valid result of that run, and fails for an artifact an
+earlier attempt left under the name of a job that started again, with no
+need to tell which jobs were rerun. The mapping was run over the jobs of run
+49792958523 and a made-up artifact listing: the artifacts created before a
+job's start were refused and the ones inside its window kept.
+
+**Checked on GitHub.** On 2026-12-21 the artifacts of the three reruns of 2026-12-16
+(Gate runs 49792958523, 49806424723 and 49800054813) had not expired. A temporary
+workflow on a trial branch (run 50812245166, hosted jq 1.7, removed afterwards)
+ran the step extracted from `gate.yml` (byte-identical to the one of `fast.yml`)
+on the real listings:
+- Over run 49792958523, the 11 group jobs kept from attempt 1 required with the
+  commit suffix of the Gate's job names: exit 0, the artifact of every job
+  collected (each job's `.xml` and its two timing CSVs), nothing missing.
+- Over a run of its own where job `a` uploaded `junit-a` and `junit-b` and job
+  `b` (`needs: a`, uploading nothing) started after both: with `a` required,
+  exit 0 and only `junit-a` collected; with `a` and `b` required, five waits of
+  0 to 40 s listing `b` as not made since its start, `::error::` naming `b`,
+  exit 1 with `a` still collected and `b` in `results-missing`. `junit-b` is,
+  like an earlier attempt's artifact under the name of a job that started
+  again, older than the start of its job.
+
+**Not reproduced.** An engine rerun that runs a group job again, with the
+lag of its new artifact in the listing (no lag of a `stages-*` artifact was observed;
+the 4 to 7 s above are the margin between the last upload and the start of the
+results job), cannot be forced. `.github/junit.py` covers it with the jobs of run 49792958523's shape
+(a kept job and a job that started again), where the step before this change
+took the stale artifact of the job that started again at once and let fast.yml's
+wait pass on its name (the static check of the commit that added only the
+tests failed 13 test cases, among them the behavioural ones that find the stale
+artifact collected or the stale name satisfying the wait).
+
+## The stage artifacts of a job's latest attempt (work 1667)
+
+**What was and was not seen.** `io-hosts.yml`, `proof.yml`, `sanitizers.yml` and
+`map-sanitizers.yml` took, for each `stages-*` name, the non-expired artifact with
+the latest `created_at`, whatever its attempt and with no comparison to its job's
+`started_at` (read from the four workflows). The stage artifact is uploaded when
+the job is not cancelled, so a failed job leaves one too; after an engine rerun of
+that job, a new artifact that the run's list does not show yet leaves the earlier
+attempt's as the latest, and the stage check passes on its files. That is what
+`.github/junit.py` shows for the step before the change: with only the earlier
+attempt's artifact listed, the step took it at once and exited 0. A lagging
+listing of these four workflows was not observed on a real rerun (the 4 to 7 s
+of the first section are a margin, not a lag), and reruns are rare there: of the
+runs started by hand, `io-hosts.yml` had 5 of 807 with more than one attempt,
+`sanitizers.yml` 6 of 762, `proof.yml` and `map-sanitizers.yml` none (listing of
+work 1651). The cause is therefore established by reading the step and by the
+test, not by a real rerun.
+
+**The rule.** The same as the `junit-*` rule above: an artifact is its job's
+result of the latest attempt only if it was created at or after the job's
+`started_at` in `jobs?filter=latest`. A stage artifact holds one directory named
+by its job (`junit.py stages` writes `<job>/...`), which is the job's name in that
+listing, so the step reads each non-expired `stages-*` artifact in order of
+creation, takes a directory whose artifact qualifies and lets a later one replace
+an earlier one. It keeps no table from job names to artifact names, which differ
+(`asan conformance 1 of 3` is the job, `stages-sanitizers-asan-conformance-1-3` the
+artifact). A job without a start has no artifact that qualifies. The check of the
+files, its waits of 5, 10, 20 and 40 s and every verdict are as before; a failed
+listing of artifacts or jobs is waited out, not read as an empty one.
+
+**Checked.** The new cases of `.github/junit.py` fail on the step before the
+change (10 failures: a stale artifact taken at once, a late new one not awaited, a
+directory of no job taken, a missing start taken, the failed jobs listing not
+waited out) and pass after it. The names of the directories and of the jobs agree
+for all four workflows by reading their `--job` and job names; the real jobs
+confirm it in the full runs of the four workflows on the commit that merges.

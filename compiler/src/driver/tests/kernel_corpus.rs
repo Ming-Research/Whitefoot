@@ -217,8 +217,14 @@ struct RefutedRecord {
 /// refuted, of a kind the fact sources answer, with the new checker's
 /// answer to it through its one path (`sources::judged`).
 fn refuted_records(case: &CaseRecords) -> Vec<RefutedRecord> {
+    refuted_records_of(case_name(case), &case.states)
+}
+
+/// [`refuted_records`] over the records of any run, `label` naming it in
+/// each line.
+fn refuted_records_of(label: &str, states: &[StateRecord]) -> Vec<RefutedRecord> {
     let mut refuted = Vec::new();
-    for record in &case.states {
+    for record in states {
         let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
             continue;
         };
@@ -231,8 +237,7 @@ fn refuted_records(case: &CaseRecords) -> Vec<RefutedRecord> {
                 kind: *record_kind,
                 proved: proved_by_the_new(slot) == Some(true),
                 line: format!(
-                    "{}\t{}\t{:?}\t{kind}",
-                    case_name(case),
+                    "{label}\t{}\t{:?}\t{kind}",
                     record.function,
                     judged.sources.keys.get(*index)
                 ),
@@ -267,6 +272,72 @@ fn proved_by_the_new(slot: &Slot) -> Option<bool> {
         ),
         Slot::Unanswered | Slot::Other => None,
     }
+}
+
+/// How the new checker's answers to the records of one run compare with the
+/// active checker's, each record paired by its place in its function.
+#[derive(Default)]
+pub(super) struct OldNew {
+    /// The records the active checker discharged and the new checker does
+    /// not prove, by kind, a line for each.
+    pub(super) only_active: std::collections::BTreeMap<String, Vec<String>>,
+    /// The records the new checker proves and the active checker did not
+    /// discharge, by kind, a line for each.
+    pub(super) only_new: std::collections::BTreeMap<String, Vec<String>>,
+    /// The records the active checker rejects as refuted, by kind.
+    pub(super) refuted: std::collections::BTreeMap<String, usize>,
+    /// The refuted records the new checker proves in a state that is not
+    /// contradictory, a line for each: each is a defect.
+    pub(super) refuted_proved: Vec<String>,
+    /// The records both checkers answered.
+    pub(super) compared: usize,
+    /// The functions the new checker gave no judgment: its state did not
+    /// form, or the walk stopped.
+    pub(super) unsupported_functions: usize,
+    /// The records of a judged function whose kind the fact sources answer
+    /// and the new checker left unanswered.
+    pub(super) unanswered_records: usize,
+}
+
+/// Compares the new checker's judgment of each function of `states` with
+/// what the active checker answered, `label` naming the run in each line.
+pub(super) fn compare_old_new(label: &str, states: &[StateRecord]) -> OldNew {
+    let mut compared = OldNew::default();
+    for record in states {
+        let (Some(judged), Some(active)) = (&record.judged, &record.active) else {
+            continue;
+        };
+        let Ok(judged) = judged else {
+            compared.unsupported_functions += 1;
+            continue;
+        };
+        for (index, discharged) in active.discharged.iter().enumerate() {
+            let (Some(slot), Some(kind)) = (judged.sources.answers.get(index), judged.kinds.get(index)) else {
+                continue;
+            };
+            let Some(new) = proved_by_the_new(slot) else {
+                compared.unanswered_records += usize::from(*kind != RecordKind::Other);
+                continue;
+            };
+            let Some(discharged) = discharged else {
+                continue;
+            };
+            compared.compared += 1;
+            let line = || format!("{label}\t{}\t{:?}", record.function, judged.sources.keys.get(index));
+            match (discharged, new) {
+                (true, false) => compared.only_active.entry(kind_name(*kind)).or_default().push(line()),
+                (false, true) => compared.only_new.entry(kind_name(*kind)).or_default().push(line()),
+                _ => {}
+            }
+        }
+    }
+    for record in refuted_records_of(label, states) {
+        *compared.refuted.entry(kind_name(record.kind)).or_default() += 1;
+        if record.proved {
+            compared.refuted_proved.push(record.line);
+        }
+    }
+    compared
 }
 
 /// A kind's name, its conjunct apart.
@@ -308,34 +379,18 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
                     }
                 }
             }
-            let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
-                continue;
-            };
-            for (index, discharged) in active.discharged.iter().enumerate() {
-                let (Some(discharged), Some(slot), Some(kind)) =
-                    (discharged, judged.sources.answers.get(index), judged.kinds.get(index))
-                else {
-                    continue;
-                };
-                let Some(new) = proved_by_the_new(slot) else {
-                    continue;
-                };
-                let line = || format!("{}\t{}\t{:?}", case_name(case), record.function, judged.sources.keys.get(index));
-                match (discharged, new) {
-                    (true, false) => only_active.entry(kind_name(*kind)).or_default().push(line()),
-                    (false, true) => only_new.entry(kind_name(*kind)).or_default().push(line()),
-                    _ => {}
-                }
-            }
         }
-    }
-    for case in corpus() {
-        for record in refuted_records(case) {
-            *refuted.entry(kind_name(record.kind)).or_default() += 1;
-            if record.proved {
-                proved.push(record.line);
-            }
+        let compared = compare_old_new(case_name(case), &case.states);
+        for (kind, lines) in compared.only_active {
+            only_active.entry(kind).or_default().extend(lines);
         }
+        for (kind, lines) in compared.only_new {
+            only_new.entry(kind).or_default().extend(lines);
+        }
+        for (kind, count) in compared.refuted {
+            *refuted.entry(kind).or_default() += count;
+        }
+        proved.extend(compared.refuted_proved);
     }
     for (direction, differences) in [
         ("discharged by the active checker and not proved by the new", &only_active),
@@ -841,6 +896,7 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
     let mut pairs = std::collections::BTreeMap::<&str, usize>::new();
     let mut loops = std::collections::BTreeMap::<&str, usize>::new();
     let mut certificates = std::collections::BTreeMap::<&str, usize>::new();
+    let mut stepped = Vec::new();
     let (mut functions, mut cells) = (0_usize, 0_usize);
     for case in corpus() {
         for group in &case.permissions {
@@ -860,12 +916,23 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
                     *loops.entry(verdict_name(&counted.verdict)).or_default() += 1;
                     cells += counted.cells.len();
                     if let Some(apart) = &counted.apart {
+                        if matches!(apart, Apart::Rejected(_) | Apart::Unproved(_) | Apart::Gap(_)) {
+                            let shown = format!("{apart:?}");
+                            stepped.push(format!(
+                                "{}\t{}\t{}",
+                                case_name(case),
+                                function.function,
+                                shown.chars().take(400).collect::<String>()
+                            ));
+                        }
                         *certificates
                             .entry(match apart {
                                 Apart::Holds => "holds",
                                 Apart::Rejects { .. } => "rejects",
                                 Apart::NotPosed => "not posed",
-                                Apart::NotYetJudgeable => "not yet judgeable",
+                                Apart::Rejected(_) => "rejected, with steps",
+                                Apart::Unproved(_) => "not proved, with steps",
+                                Apart::Gap(_) => "not judged, with steps",
                             })
                             .or_default() += 1;
                     }
@@ -875,7 +942,8 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
     }
     failures.sort();
     eprintln!(
-        "permission over the corpus: {functions} functions, adjacent pairs {pairs:?}, counted loops {loops:?} with {cells} accumulated cells, separation certificates {certificates:?}"
+        "permission over the corpus: {functions} functions, adjacent pairs {pairs:?}, counted loops {loops:?} with {cells} accumulated cells, separation certificates {certificates:?}\ncertificates with steps not held or rejected at their target:\n{}",
+        stepped.join("\n")
     );
     assert!(
         failures.is_empty(),
@@ -1002,12 +1070,29 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
     assert!(!counts.is_empty(), "the corpus compares permissions");
 }
 
+/// Whether a certificate's rejection is the new checker's verdict: a rejection
+/// that is not a step or the target left unproved or over a ceiling [PRF-1].
+fn decided(rejection: &crate::semantic::kernel::certificate::rejection::Rejection) -> bool {
+    use crate::semantic::kernel::certificate::rejection::{Condition, Disposition as Left, Rejection};
+    match rejection {
+        Rejection::Prf2(_) => true,
+        Rejection::Prf1(prf1) => !(matches!(prf1.condition, Condition::Derivation)
+            && matches!(
+                prf1.derivation.as_ref().map(|derivation| derivation.disposition),
+                Some(Left::Unproved | Left::OverCeiling(_))
+            )),
+    }
+}
+
 /// [PAR-3] a posed separation certificate keeps its verdict: none holds under
 /// the new checker where the active one rejects it, and none is refuted
-/// where the active one holds it, unless the ledger pairs its KEY. One the
-/// active checker holds and the new one does not prove is counted as not
-/// yet judgeable, as are certificates with steps and those not posed; at
-/// least one certificate is posed.
+/// where the active one holds it, unless the ledger pairs its KEY. A
+/// certificate with steps is rejected where a step or the certificate fails
+/// [PRF-1, PRF-2], which counts as refuted. One the active checker holds and
+/// the new one leaves with a pair overlapping but not refuted is counted
+/// apart, as are certificates not posed, certificates whose facts are not all
+/// formed and certificates with a gap or a step left unproved; at least one
+/// certificate is posed.
 #[test]
 fn apart_certificates_keep_their_verdict() {
     let ledger = ledger_pairs();
@@ -1037,26 +1122,34 @@ fn apart_certificates_keep_their_verdict() {
                             *counts.entry("not posed").or_default() += 1;
                             continue;
                         }
-                        Apart::NotYetJudgeable => {
-                            *counts.entry("with steps, not yet judgeable").or_default() += 1;
+                        Apart::Unproved(_) => {
+                            *counts.entry("with steps, a fact is not formed: not proved").or_default() += 1;
+                            continue;
+                        }
+                        Apart::Gap(_) => {
+                            *counts.entry("with steps, a gap: not judged").or_default() += 1;
+                            continue;
+                        }
+                        Apart::Rejected(rejection) if !decided(rejection) => {
+                            *counts.entry("with steps, a step is not proved or over a ceiling").or_default() += 1;
                             continue;
                         }
                         Apart::Holds => true,
-                        Apart::Rejects { .. } => false,
+                        Apart::Rejects { .. } | Apart::Rejected(_) => false,
                     };
                     posed.push(format!("{}\t{}\t{apart:?}", case_name(case), function.function));
                     let Some(old_holds) = old.get(&key) else {
                         *counts.entry("posed, no old verdict").or_default() += 1;
                         continue;
                     };
-                    let refuted = matches!(apart, Apart::Rejects { refuted: true, .. });
+                    let refuted = matches!(apart, Apart::Rejects { refuted: true, .. } | Apart::Rejected(_));
                     let differs = (holds && !old_holds) || (*old_holds && refuted);
                     if differs && !ledger.contains(&key) {
                         differing.push(format!("{}\t{key:?}\told holds {old_holds}\t{apart:?}", case_name(case)));
                     } else if differs {
                         *counts.entry("differs, paired in the ledger").or_default() += 1;
                     } else if *old_holds && !holds {
-                        *counts.entry("old holds, new not proved: not yet judgeable").or_default() += 1;
+                        *counts.entry("old holds, new leaves a pair overlapping").or_default() += 1;
                     } else {
                         *counts.entry(if holds { "both hold" } else { "both reject" }).or_default() += 1;
                     }

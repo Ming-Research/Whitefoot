@@ -362,6 +362,13 @@ impl Binder<'_> {
                     return Ok(None);
                 };
                 if argument.reference.is_some() {
+                    // A run reference's `len` is the argument's own, before
+                    // and after the call alike [REF-4].
+                    if let [ReadStep::Referent, ReadStep::Measure(measure)] = read.steps.as_slice()
+                        && let Some(measure) = state.reference_measure(argument.value, *measure)?
+                    {
+                        return Ok(Some(measure));
+                    }
                     let Some((root, path)) = state.window(call, position)? else {
                         return Ok(None);
                     };
