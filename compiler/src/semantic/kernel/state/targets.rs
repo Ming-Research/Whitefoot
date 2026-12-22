@@ -632,23 +632,6 @@ impl State<'_> {
             .flatten())
     }
 
-    /// How many loop headers' references have no description.
-    #[cfg(test)]
-    pub(crate) fn undescribed(&mut self) -> Result<(usize, usize), StateFailure> {
-        if self.descriptions.is_none() {
-            self.describe_headers()?;
-        }
-        let descriptions = self.descriptions.as_ref();
-        let all = descriptions.map_or(0, HashMap::len);
-        let known = descriptions.map_or(0, |descriptions| {
-            descriptions
-                .values()
-                .filter(|described| described.as_ref().is_some_and(|places| !places.is_empty()))
-                .count()
-        });
-        Ok((all - known, all))
-    }
-
     /// Solves every loop header's description together [REF-1]: each round
     /// reads what the headers' backedges and entering edges give under the
     /// descriptions of the round before, until none changes. A header keeps

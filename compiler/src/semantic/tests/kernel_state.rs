@@ -260,7 +260,10 @@ fn a_write_through_a_joined_reference_writes_the_target_its_arm_names() {
         });
         written.sort_by_key(|(first, _)| *first != y);
         assert_eq!(written, [(y, t0), (s0, y)], "each arm writes its own target");
-        assert_eq!(back, y, "r^.count: {:?}", state.node(back));
+        for arm in [0, 1] {
+            let read = at_arms(state, back, &[(join, arm)]);
+            assert_eq!(read, y, "r^.count: {:?}", state.node(back));
+        }
         assert_eq!(o, before, "s.other keeps its value: {:?}", state.node(o));
         assert_eq!(state.validate(), Ok(()));
     });
@@ -279,7 +282,6 @@ fn a_reference_of_nested_joins_reads_its_target_at_the_use() {
         let mut joins = Vec::new();
         joins_of(state, first, &mut joins);
         assert_eq!(joins.len(), 2, "two joins decide the target: {:?}", state.node(first));
-        assert_eq!(second, y, "the write is read back: {:?}", state.node(second));
         let mut seen = std::collections::BTreeSet::new();
         let mut reads_z = 0;
         for outer in 0..2 {
@@ -290,6 +292,7 @@ fn a_reference_of_nested_joins_reads_its_target_at_the_use() {
                 assert_eq!(written, 1, "one target is written at {at:?}: {after:?}");
                 let target = after.iter().position(|value| *value == y).expect("a target");
                 seen.insert(target);
+                assert_eq!(at_arms(state, second, &at), y, "the write is read back at {at:?}");
                 let read = at_arms(state, first, &at);
                 assert_eq!(read == z, target == 2, "c is read as it stands at the read");
                 reads_z += usize::from(read == z);
@@ -311,7 +314,7 @@ fn last_write(form: &IrFunction, holder: IrRootId) -> (Point, crate::ir::IrPlace
             }
             _ => None,
         })
-        .last()
+        .next_back()
         .expect("a write through the reference")
 }
 
@@ -362,7 +365,7 @@ fn loop_headers_settle_on_every_place_their_references_may_name() {
             .enumerate()
             .filter(|(_, root)| matches!(root.key, IrRootKey::Holder(_)))
             .map(|(index, _)| IrRootId(u32::try_from(index).expect("a root id")))
-            .last()
+            .next_back()
             .expect("the cursor");
         let (point, place) = last_write(&kept.form, holder);
         let places = state.place_paths(point, place).expect("resolves").expect("known");
@@ -475,7 +478,7 @@ fn growth(items: &str, name: &str) -> (usize, usize, usize) {
                 }
                 _ => None,
             })
-            .last()
+            .next_back()
             .expect("a write through a reference");
         let places = state.place_paths(point, place).expect("resolves").expect("known").len();
         grown = (state.value_count(), places, state.description_rounds);

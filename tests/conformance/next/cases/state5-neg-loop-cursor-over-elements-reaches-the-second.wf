@@ -4,7 +4,7 @@ struct Entry {
 }
 
 fn follow(n: u64, items: &[Entry]) -> result: u64 writes(items) {
-  if items^.len > 0_u64 {
+  if items^.len > 1_u64 {
     let q = &items^[0_u64];
     for (i in 0_u64..n) {
       let at = q^.next;
@@ -12,9 +12,9 @@ fn follow(n: u64, items: &[Entry]) -> result: u64 writes(items) {
         set q = &items^[at];
       }
     }
-    if items^[0_u64].value != 0_u64 {
+    if items^[1_u64].value != 0_u64 {
       set q^.value = 0_u64;
-      return 10_u64 / items^[0_u64].value;
+      return 10_u64 / items^[1_u64].value;
     }
   }
   return 0_u64;
