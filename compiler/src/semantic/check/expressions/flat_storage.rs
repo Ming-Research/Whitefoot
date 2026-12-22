@@ -625,7 +625,7 @@ impl<'unit> Checker<'_, 'unit> {
             let mut accesses = range.offsets.accesses;
             let places = range.resolved.members;
             self.check_commit_places_live(&places, use_node)?;
-            for path in self.effect_paths_for_descriptor(use_node, &places, bindings, measure)? {
+            for path in self.effect_paths_for_descriptor(&places, bindings, measure) {
                 effects.add_read(path);
             }
             accesses.push(PlaceAccess {
@@ -722,11 +722,10 @@ impl<'unit> Checker<'_, 'unit> {
                 self.check_commit_places_live(&resolved.members, use_node)?;
                 let mut effects = range.offsets.effects.union(carried.effects);
                 for path in self.effect_paths_for_descriptor(
-                    use_node,
                     &resolved.members,
                     bindings,
                     measure,
-                )? {
+                ) {
                     effects.add_read(path);
                 }
                 let mut accesses = carried
@@ -839,7 +838,7 @@ impl<'unit> Checker<'_, 'unit> {
         let places = container.resolved.members;
         self.check_commit_places_live(&places, use_node)?;
         let mut effects = container.offsets.effects;
-        for path in self.effect_paths_for_descriptor(use_node, &places, bindings, measure)? {
+        for path in self.effect_paths_for_descriptor(&places, bindings, measure) {
             effects.add_read(path);
         }
         let mut accesses = container
@@ -1023,7 +1022,7 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         let mut effects = place.offsets.effects;
-        for path in self.effect_paths_for_place(node, &place.resolved.members, bindings)? {
+        for path in self.effect_paths_for_place(&place.resolved.members, bindings) {
             effects.add_read(path);
         }
         let mut accesses = place
@@ -1319,7 +1318,7 @@ impl<'unit> Checker<'_, 'unit> {
             },
             CheckedIndexedPlace::Buffer(buffer) => {
                 for path in
-                    self.effect_paths_for_place(use_node, &buffer.resolved.members, bindings)?
+                    self.effect_paths_for_place(&buffer.resolved.members, bindings)
                 {
                     effects.add_read(path);
                 }
@@ -1336,7 +1335,7 @@ impl<'unit> Checker<'_, 'unit> {
                     std::iter::once(PlaceStep::Index(captured))
                         .chain(range_path.iter().map(CheckedPlaceStep::place_step)),
                 );
-                for path in self.effect_paths_for_place(use_node, &elements, bindings)? {
+                for path in self.effect_paths_for_place(&elements, bindings) {
                     effects.add_read(path);
                 }
                 CheckedExpression::RangeIndex {
@@ -1430,7 +1429,7 @@ impl<'unit> Checker<'_, 'unit> {
             self.types
                 .check_mutation_target_class(check_context, node, container.root.ty)?;
             let mut effects = container.offsets.effects;
-            for path in self.effect_paths_for_place(node, places, bindings)? {
+            for path in self.effect_paths_for_place(places, bindings) {
                 effects.add_write(path, &admission);
             }
             let Some(declaration) = container.declaration else {
@@ -1544,7 +1543,7 @@ impl<'unit> Checker<'_, 'unit> {
             place.append_step(step);
         }
         let admission = self.admit_element_write(context, node, &place.members, bindings)?;
-        for path in self.effect_paths_for_place(node, &place.members, bindings)? {
+        for path in self.effect_paths_for_place(&place.members, bindings) {
             effects.add_write(path, &admission);
         }
         Ok(MutationTarget {
@@ -1585,7 +1584,7 @@ impl<'unit> Checker<'_, 'unit> {
         let admission = self
             .types
             .admit_write(check_context, node, places, bindings);
-        if admission.is_ok() && self.reference_row_writes(function, places, bindings)? {
+        if admission.is_ok() && self.reference_row_writes(function, places, bindings) {
             return admission;
         }
         // A rejection is of the first place either judgment refuses.
@@ -1597,7 +1596,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .values()
                     .any(|local| local.binding == binding && local.mode.is_reference()));
             if through_reference
-                && !self.reference_row_writes(function, &self.types.places.one(&place), bindings)?
+                && !self.reference_row_writes(function, &self.types.places.one(&place), bindings)
             {
                 return self.types.declarations.issue_node(
                     SemanticRule::Set1,
@@ -1829,7 +1828,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .as_ref()
                     .map(|reference| reference.paths.clone())
                     .unwrap_or_default();
-                for path in self.effect_paths_for_place(suffix, &keys, bindings)? {
+                for path in self.effect_paths_for_place(&keys, bindings) {
                     offset.effects.add_read(path);
                 }
             }

@@ -232,7 +232,7 @@ impl<'unit> Checker<'_, 'unit> {
         // has no separate tag step. Operand reads remain in scrutinee.effects.
         if let Some(reference) = &scrutinee.reference {
             for path in
-                self.effect_paths_for_place(expression_node, &reference.paths, &base_bindings)?
+                self.effect_paths_for_place(&reference.paths, &base_bindings)
             {
                 effects.add_read(path);
             }

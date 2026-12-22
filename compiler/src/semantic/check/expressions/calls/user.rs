@@ -1144,12 +1144,12 @@ impl<'unit> Checker<'_, 'unit> {
         let caller = context.function;
         for entry in entries {
             let mut noted = !entry.access.writes();
-            for path in self.effect_paths_for_place(node, &entry.place, bindings)? {
+            for path in self.effect_paths_for_place(&entry.place, bindings) {
                 if !caller
                     .parameters
                     .iter()
-                    .any(|parameter| parameter.declaration == path.path.root)
-                    && !self.is_atomic_binder(path.path.root)
+                    .any(|parameter| parameter.declaration == path.root)
+                    && !self.is_atomic_binder(path.root)
                 {
                     continue;
                 }

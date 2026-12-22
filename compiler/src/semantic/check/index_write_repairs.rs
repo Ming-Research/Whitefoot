@@ -75,7 +75,7 @@ impl Checker<'_, '_> {
         callee: Option<&FunctionSignature>,
     ) -> Result<Option<String>, CheckStop> {
         let places = self.types.places.one(place);
-        if self.reference_row_writes(context.function, &places, bindings)? {
+        if self.reference_row_writes(context.function, &places, bindings) {
             return Ok(None);
         }
         for step in &place.path {
@@ -89,7 +89,7 @@ impl Checker<'_, '_> {
             if let Some(local) = restored.get_mut(&local.declaration) {
                 local.call_value = true;
             }
-            if !self.reference_row_writes(context.function, &places, &restored)? {
+            if !self.reference_row_writes(context.function, &places, &restored) {
                 continue;
             }
             let Some(write) = self.preceding_parameter_write(

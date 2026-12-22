@@ -48,12 +48,6 @@ impl<'unit> DeclarationInventory<'unit> {
         found.sort_by_key(|declaration| declaration.origin().coordinate().start());
         Ok(found)
     }
-    /// Whether a declaration is an atomic statement's binding [SHARE-2].
-    pub(super) fn is_atomic_binder(&self, declaration: DeclarationId) -> bool {
-        self.resolved.declarations().iter().any(|record| {
-            record.id() == declaration && record.role() == DeclarationRole::AtomicBinder
-        })
-    }
     pub(super) fn optional_declaration_at(
         &self,
         node: NodeId,

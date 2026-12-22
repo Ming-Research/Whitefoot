@@ -86,7 +86,7 @@ fn grows_with_the_levels(name: &str, shape: impl Fn(usize) -> String) {
     for levels in [4, 6, 8] {
         let work = work(&shape(levels));
         eprintln!("{name}, {levels} levels: {work:?}");
-        assert_eq!(work.judged, 0, "{name}, {levels} levels: {work:?}");
+        assert_eq!(work.own, 0, "{name}, {levels} levels: {work:?}");
         assert!(work.pairs > 0, "{name}, {levels} levels: {work:?}");
         if let Some(before) = before {
             assert!(

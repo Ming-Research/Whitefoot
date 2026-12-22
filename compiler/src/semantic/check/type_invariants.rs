@@ -265,7 +265,7 @@ impl<'unit> Checker<'_, 'unit> {
             results: Vec::new(),
             result_list: None,
             effects_node: invariant,
-            declared_effects: EffectSet::default(),
+            declared_effects: EffectRow::default(),
             contract_reads: None,
             waits: false,
             held_parameters: Vec::new(),

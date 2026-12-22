@@ -783,13 +783,13 @@ impl<'unit> Checker<'_, 'unit> {
                 .reads
                 .iter()
                 .chain(&boundary.writes)
-                .any(|prefix| Checker::effect_path_covers(prefix, path))
+                .any(|prefix| super::effect_set::effect_path_covers(prefix, path))
         });
         let writes_covered = actual.declared_effects.writes.iter().all(|path| {
             boundary
                 .writes
                 .iter()
-                .any(|prefix| Checker::effect_path_covers(prefix, path))
+                .any(|prefix| super::effect_set::effect_path_covers(prefix, path))
         });
         if !reads_covered || !writes_covered {
             return self.types.declarations.behavior_mismatch(

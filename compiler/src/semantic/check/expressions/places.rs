@@ -315,11 +315,10 @@ impl<'unit> Checker<'_, 'unit> {
         if let Some(measure) = place.measure {
             let mut effects = EffectSet::NONE;
             for path in self.effect_paths_for_descriptor(
-                use_node,
                 &place.resolved.members,
                 bindings,
                 measure,
-            )? {
+            ) {
                 effects.add_read(path);
             }
             let (binding, path, proof_base) = self
@@ -469,7 +468,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
         }
         let mut effects = EffectSet::NONE;
-        for path in self.effect_paths_for_place(use_node, &place.resolved.members, bindings)? {
+        for path in self.effect_paths_for_place(&place.resolved.members, bindings) {
             effects.add_read(path);
         }
         let expression = if read_out {

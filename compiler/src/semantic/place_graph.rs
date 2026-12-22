@@ -17,6 +17,7 @@
 //! in, and gives the pairs that end in the ones a reader asks for, in the
 //! order the listed paths have, without listing any other.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::ops::ControlFlow;
@@ -333,6 +334,99 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
             .collect()
     }
 
+    /// What a reading of each path of the node from its root ends in, each
+    /// value once: `root` reads the root and `step` one step below a value.
+    pub(crate) fn ends<T: Copy + Eq + Hash>(
+        &self,
+        node: PlaceId,
+        root: &dyn Fn(R) -> T,
+        step: &dyn Fn(T, S) -> T,
+    ) -> Vec<T> {
+        fn read<R: Copy + Eq + Hash, S: Copy + Eq + Hash, T: Copy + Eq + Hash>(
+            graph: &PlaceGraph<R, S>,
+            node: PlaceId,
+            root: &dyn Fn(R) -> T,
+            step: &dyn Fn(T, S) -> T,
+            met: &mut HashMap<PlaceId, Rc<[T]>>,
+        ) -> Rc<[T]> {
+            if let Some(done) = met.get(&node) {
+                return Rc::clone(done);
+            }
+            let mut kept = HashSet::new();
+            let found = match &graph.nodes[node.index()] {
+                Node::Root(one) => vec![root(*one)],
+                Node::Step { parent, step: one } => read(graph, *parent, root, step, met)
+                    .iter()
+                    .map(|above| step(*above, *one))
+                    .filter(|value| kept.insert(*value))
+                    .collect(),
+                Node::Join(arms) => {
+                    let mut found = Vec::new();
+                    for arm in arms {
+                        found.extend(
+                            read(graph, *arm, root, step, met)
+                                .iter()
+                                .copied()
+                                .filter(|value| kept.insert(*value)),
+                        );
+                    }
+                    found
+                }
+            };
+            let found = Rc::<[T]>::from(found);
+            met.insert(node, Rc::clone(&found));
+            found
+        }
+        read(self, node, root, step, &mut HashMap::new()).to_vec()
+    }
+
+    /// Whether every path of `left` is a path of `right`, where a step
+    /// `known` does not hold of is no step of another path.
+    pub(crate) fn within(&self, left: PlaceId, right: PlaceId, known: &dyn Fn(S) -> bool) -> bool {
+        // A path of `left` is read beside the nodes of `right` the same path
+        // leads to; each set of them has a number.
+        let rights = self.along(right);
+        let sets = RefCell::new((Vec::<HashSet<PlaceId>>::new(), HashMap::new()));
+        let numbered = |nodes: Vec<PlaceId>| -> usize {
+            let (sets, numbers) = &mut *sets.borrow_mut();
+            *numbers.entry(nodes.clone()).or_insert_with(|| {
+                sets.push(nodes.into_iter().collect());
+                sets.len() - 1
+            })
+        };
+        let ends = self.arms(right);
+        self.ends(
+            left,
+            &|root| {
+                let is_root = |node: &PlaceId| self.nodes[node.index()] == Node::Root(root);
+                numbered(rights.iter().copied().filter(is_root).collect())
+            },
+            &|above, step| {
+                let below = if known(step) {
+                    let above = sets.borrow().0[above].clone();
+                    rights
+                        .iter()
+                        .copied()
+                        .filter(|node| {
+                            self.last(*node).is_some_and(|(parent, one)| {
+                                one == step
+                                    && self.arms(parent).iter().any(|arm| above.contains(arm))
+                            })
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                numbered(below)
+            },
+        )
+        .into_iter()
+        .all(|set| {
+            let sets = &sets.borrow().0;
+            ends.iter().any(|end| sets[set].contains(end))
+        })
+    }
+
     /// Whether a path of one node may be as long as a path of the other.
     fn aligned(&self, left: PlaceId, right: PlaceId) -> bool {
         let ((least, most), (low, high)) =
@@ -589,7 +683,6 @@ impl<'g, F: Fold> Pairing<'g, F> {
     }
 
     /// The pairs of nodes met so far.
-    #[cfg(test)]
     pub(crate) fn met(&self) -> usize {
         self.met.len()
     }

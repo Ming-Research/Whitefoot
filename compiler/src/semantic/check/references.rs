@@ -38,7 +38,7 @@ use crate::{
 use super::super::model::{
     BindingId, CheckedContainerRoot, CheckedEffectStep, CheckedExpression,
     CheckedLoopId, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep,
-    CheckedRangeRoot, CheckedRangeSource, CheckedStatePath, CheckedTargetDomainObligation,
+    CheckedRangeRoot, CheckedRangeSource, CheckedTargetDomainObligation,
     CheckedType, WindowShape,
 };
 use super::super::place_graph::Side;
@@ -48,8 +48,9 @@ use super::super::places::{
     Places, ResolvedPlace,
 };
 use super::separations::{EventNames, OpenPairs, OpenRule, Preservation, PreservationRule};
+use super::effect_set::{EffectPaths, EffectRow, EffectStep, effect_path_covers};
 use super::{
-    CheckStop, Checker, EffectPath, EffectSet, LocalBinding, PlaceAccess, TypedExpression,
+    CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression,
 };
 
 /// The member of a `Segments<T>` place that names the run of every element
@@ -622,9 +623,9 @@ impl ReferenceInfo {
     /// step for step, ignoring captured index and endpoint values.
     #[cfg(test)]
     pub(super) fn shape_agrees_with(&self, other: &Self) -> bool {
-        let others = other.paths.list(Listing::Judgment);
+        let others = other.paths.list(Listing::Rejection);
         self.paths
-            .list(Listing::Judgment)
+            .list(Listing::Rejection)
             .iter()
             .all(|left| others.iter().any(|right| path_shapes_agree(left, right)))
     }
@@ -717,103 +718,31 @@ impl<'unit> Checker<'_, 'unit> {
     /// parameter either overlap at every position, which [EFF-5] does not
     /// compare, or overlap only for some position values, which the call's
     /// own proof decides.
-    pub(super) fn suggested_effect_row(exhibited: &EffectSet) -> EffectSet {
-        let mut suggested = EffectSet::NONE;
+    pub(super) fn suggested_effect_row(exhibited: &EffectRow) -> EffectRow {
+        let mut suggested = EffectRow::PURE;
         for path in &exhibited.writes {
             let covered = exhibited
                 .writes
                 .iter()
-                .any(|entry| entry != path && Checker::effect_path_covers(entry, path));
+                .any(|entry| entry != path && effect_path_covers(entry, path));
             if !covered {
-                suggested.add_declared_write(path.clone());
+                suggested.add_write(path.clone());
             }
         }
         for path in &exhibited.reads {
             let covered_by_write = exhibited
                 .writes
                 .iter()
-                .any(|entry| Checker::effect_path_covers(entry, path));
+                .any(|entry| effect_path_covers(entry, path));
             let covered_by_read = exhibited
                 .reads
                 .iter()
-                .any(|entry| entry != path && Checker::effect_path_covers(entry, path));
+                .any(|entry| entry != path && effect_path_covers(entry, path));
             if !covered_by_write && !covered_by_read {
                 suggested.add_read(path.clone());
             }
         }
         suggested
-    }
-
-    /// Whether `entry` is `access` or a proper prefix of it [EFF-1].
-    ///
-    /// [EFF-2] exhibits a declared entry by "an access at or below its path"
-    /// of an admitted category, and an effect path is a root formal plus a
-    /// complete step list, so "below" is exactly the prefix order on those
-    /// steps.
-    pub(super) fn effect_path_covers(entry: &CheckedStatePath, access: &CheckedStatePath) -> bool {
-        if entry.root != access.root {
-            return false;
-        }
-        for (index, step) in entry.steps.iter().enumerate() {
-            let Some(access) = access.steps.get(index) else {
-                return false;
-            };
-            if matches!(
-                (step, access),
-                (
-                    CheckedEffectStep::Part(super::super::places::WindowPart::Filled),
-                    CheckedEffectStep::Page(_)
-                )
-            ) {
-                return index + 1 == entry.steps.len();
-            }
-            if step != access {
-                return false;
-            }
-        }
-        true
-    }
-
-    /// [EFF-2]'s two-way judgment over a complete row.
-    ///
-    /// "Rows are checked both ways against this complete exhibited set --
-    /// every declared entry is exhibited in that sense, and every exhibited
-    /// access lies under some declared entry." That is a covering relation
-    /// and not equality of path sets: a row declaring a whole reference
-    /// parameter covers the measure read `p^.len` below it [OP-15],
-    /// while a row declaring only a field is not covered by an access to the
-    /// whole.
-    ///
-    /// The two categories are not independent. [EFF-1] states that a
-    /// `writes` entry "states every access at that path and below it", so a
-    /// declared write covers an exhibited read at or below its path and an
-    /// exhibited write answers for a declared read. A declared write is
-    /// answered only by an exhibited write: nothing subsumes a write the body
-    /// never makes.
-    pub(super) fn effect_row_matches(declared: &EffectSet, exhibited: &EffectSet) -> bool {
-        exhibited.reads.iter().all(|access| {
-            declared
-                .reads
-                .iter()
-                .chain(&declared.writes)
-                .any(|entry| Checker::effect_path_covers(entry, access))
-        }) && exhibited.writes.iter().all(|access| {
-            declared
-                .writes
-                .iter()
-                .any(|entry| Checker::effect_path_covers(entry, access))
-        }) && declared.reads.iter().all(|entry| {
-            exhibited
-                .reads
-                .iter()
-                .chain(&exhibited.writes)
-                .any(|access| Checker::effect_path_covers(entry, access))
-        }) && declared.writes.iter().all(|entry| {
-            exhibited
-                .writes
-                .iter()
-                .any(|access| Checker::effect_path_covers(entry, access))
-        })
     }
 
     /// [REF-1, REF-2] forms the header's description of a rebound holder from
@@ -1616,7 +1545,7 @@ impl<'unit> Checker<'_, 'unit> {
         let kind = ReferenceKind::Single;
         // Retain the point-current ownership judgment, not the function-wide
         // union of a rebound holder's origins. Lowering refines captured places from their completed statements' write footprints.
-        let writable = self.reference_row_writes(context.function, &places, bindings)?;
+        let writable = self.reference_row_writes(context.function, &places, bindings);
         let expression = CheckedExpression::BorrowAddressed {
             carrier: self.types.declarations.tree.path(carrier)?.clone(),
             root: CheckedContainerRoot {
@@ -1860,7 +1789,7 @@ impl<'unit> Checker<'_, 'unit> {
             // [REF-4] a page's initialized extent is selected by the current
             // length word; forming the ordinary slice reads that word.
             for path in
-                self.effect_paths_for_descriptor(carrier, &run, bindings, CheckedMeasure::Length)?
+                self.effect_paths_for_descriptor(&run, bindings, CheckedMeasure::Length)
             {
                 carried.effects.add_read(path);
             }
@@ -2258,8 +2187,8 @@ impl<'unit> Checker<'_, 'unit> {
         })
     }
 
-    /// Converts a resolved runtime place into the static state path a
-    /// callable boundary declares [EFF-1, EFF-2].
+    /// The step of the static state path a callable boundary declares for one
+    /// step of a resolved runtime place [EFF-1, EFF-2].
     ///
     /// The path is complete wherever [EFF-1] can express it: field
     /// selections, Box-content steps, payload steps, window parts and measures map one
@@ -2268,62 +2197,37 @@ impl<'unit> Checker<'_, 'unit> {
     /// index spelling a signature admits. Anything else is a dynamic element
     /// and maps to its nearest statically nameable enclosing path, which is
     /// the prefix above the step [EFF-2].
-    pub(super) fn state_path(
+    fn effect_step(
         &self,
-        place: &ResolvedPlace,
+        step: PlaceStep,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<Option<CheckedStatePath>, CheckStop> {
-        let PlaceRoot::Binding(binding) = place.root else {
-            // A const root contributes no effect [EFF-2, CONST-2].
-            return Ok(None);
+    ) -> EffectStep {
+        let named = match step {
+            PlaceStep::Descendant(_) => None,
+            PlaceStep::Field(field) => Some(CheckedEffectStep::Field(field)),
+            PlaceStep::Deref => Some(CheckedEffectStep::Deref),
+            PlaceStep::Payload { variant, field } => {
+                Some(CheckedEffectStep::Payload { variant, field })
+            }
+            PlaceStep::Part(part) => Some(CheckedEffectStep::Part(part)),
+            PlaceStep::Measure(measure) => Some(CheckedEffectStep::Measure(measure)),
+            PlaceStep::Page(captured) => {
+                let Some(parameter) = self.captured_parameter(captured, bindings) else {
+                    return EffectStep::Unnamed(Some(CheckedEffectStep::Part(
+                        super::super::places::WindowPart::Filled,
+                    )));
+                };
+                Some(CheckedEffectStep::Page(parameter))
+            }
+            PlaceStep::Index(captured) => self
+                .captured_parameter(captured, bindings)
+                .map(CheckedEffectStep::Index),
+            PlaceStep::Range(range) => self
+                .captured_parameter(range.start, bindings)
+                .zip(self.captured_parameter(range.end, bindings))
+                .map(|(start, end)| CheckedEffectStep::Range { start, end }),
         };
-        let Some(local) = bindings.values().find(|local| local.binding == binding) else {
-            return Ok(None);
-        };
-        let mut steps = Vec::new();
-        for step in &place.path {
-            let mapped = match step {
-                PlaceStep::Descendant(_) => break,
-                PlaceStep::Field(field) => CheckedEffectStep::Field(*field),
-                PlaceStep::Deref => CheckedEffectStep::Deref,
-                PlaceStep::Payload { variant, field } => CheckedEffectStep::Payload {
-                    variant: *variant,
-                    field: *field,
-                },
-                PlaceStep::Part(part) => CheckedEffectStep::Part(*part),
-                PlaceStep::Measure(measure) => CheckedEffectStep::Measure(*measure),
-                PlaceStep::Page(captured) => {
-                    if let Some(parameter) = self.captured_parameter(*captured, bindings) {
-                        CheckedEffectStep::Page(parameter)
-                    } else {
-                        steps.push(CheckedEffectStep::Part(
-                            super::super::places::WindowPart::Filled,
-                        ));
-                        break;
-                    }
-                }
-                PlaceStep::Index(captured) => {
-                    let Some(parameter) = self.captured_parameter(*captured, bindings) else {
-                        break;
-                    };
-                    CheckedEffectStep::Index(parameter)
-                }
-                PlaceStep::Range(range) => {
-                    let (Some(start), Some(end)) = (
-                        self.captured_parameter(range.start, bindings),
-                        self.captured_parameter(range.end, bindings),
-                    ) else {
-                        break;
-                    };
-                    CheckedEffectStep::Range { start, end }
-                }
-            };
-            steps.push(mapped);
-        }
-        Ok(Some(CheckedStatePath {
-            root: local.declaration,
-            steps,
-        }))
+        named.map_or(EffectStep::Unnamed(None), EffectStep::Named)
     }
 
     /// The value parameter one captured index or endpoint read, when it read
@@ -2376,45 +2280,68 @@ impl<'unit> Checker<'_, 'unit> {
             .is_some_and(|candidate| candidate.role() == DeclarationRole::AtomicBinder)
     }
 
-    /// [EFF-2] the enclosing formal-rooted effect of one resolved access.
+    /// [EFF-2] the enclosing formal-rooted effects of one resolved access,
+    /// one for each formal its places are rooted at.
     ///
     /// An access rooted only in local storage contributes no enclosing path,
     /// including through a local reference; the checked access and its
     /// ordinary footprint remain. A const root contributes no read.
     pub(super) fn effect_paths_for_place(
         &self,
-        _node: NodeId,
         places: &Places,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<Vec<EffectPath>, CheckStop> {
-        let mut paths = Vec::new();
-        for place in places.list(Listing::Judgment) {
-            paths.extend(self.effect_paths_for_one(&place, bindings)?);
-        }
-        Ok(paths)
+    ) -> Vec<EffectPaths> {
+        let graph = &self.types.effect_graph;
+        places
+            .rebuilt(
+                &mut |root| {
+                    self.effect_root(root, bindings)
+                        .map(|root| graph.root(root))
+                        .into_iter()
+                        .collect::<Vec<_>>()
+                },
+                &mut |above, step| {
+                    if above.is_empty() {
+                        return above;
+                    }
+                    let named = self.effect_step(step, bindings);
+                    // A row's truncation of a dynamic selector does not hide
+                    // the payload below it. Descendant covers cannot
+                    // establish where a payload lies.
+                    let payload = matches!(step, PlaceStep::Payload { .. });
+                    let cover = matches!(step, PlaceStep::Descendant(_));
+                    above
+                        .into_iter()
+                        .map(|above| graph.below(above, named, payload, cover))
+                        .collect()
+                },
+                &mut |arms| graph.join(arms),
+            )
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|paths| graph.grown(paths))
+            .collect()
     }
 
-    pub(super) fn effect_paths_for_one(
+    /// The formal an access rooted at `root` has an effect path below.
+    pub(super) fn effect_root(
         &self,
-        place: &ResolvedPlace,
+        root: PlaceRoot,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<Vec<EffectPath>, CheckStop> {
-        let PlaceRoot::Binding(binding) = place.root else {
-            return Ok(Vec::new());
+    ) -> Option<DeclarationId> {
+        let PlaceRoot::Binding(binding) = root else {
+            return None;
         };
-        let Some(local) = bindings.values().find(|local| local.binding == binding) else {
-            return Ok(Vec::new());
-        };
+        let local = bindings.values().find(|local| local.binding == binding)?;
         // [EFF-1] every `effect_path` is rooted at one reference parameter of
         // the same callable; a by-value parameter has no effect entry at all.
         // An atomic statement's binder roots paths too, so the statement can
         // tell whether its block writes what it holds [SHARE-3]; the
         // statement removes them before its effects reach the row.
         if local.mode == CheckedMode::Own {
-            return Ok(Vec::new());
+            return None;
         }
-        let is_parameter = self
-            .types
+        self.types
             .declarations
             .resolved
             .declaration(local.declaration)
@@ -2423,37 +2350,20 @@ impl<'unit> Checker<'_, 'unit> {
                     declaration.role(),
                     DeclarationRole::Parameter | DeclarationRole::AtomicBinder
                 )
-            });
-        if !is_parameter {
-            return Ok(Vec::new());
-        }
-        Ok(self
-            .state_path(place, bindings)?
-            .into_iter()
-            .map(|path| EffectPath {
-                path,
-                // Keep this before state_path truncates a dynamic selector.
-                // Descendant covers cannot establish where a payload lies.
-                inside_payload: place
-                    .path
-                    .iter()
-                    .take_while(|step| !matches!(step, PlaceStep::Descendant(_)))
-                    .any(|step| matches!(step, PlaceStep::Payload { .. })),
             })
-            .collect())
+            .then_some(local.declaration)
     }
 
     /// A measure reads the selected run's descriptor storage and no slot
     /// [MSR-2, WIN-2].
     pub(super) fn effect_paths_for_descriptor(
         &self,
-        node: NodeId,
         places: &Places,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         measure: CheckedMeasure,
-    ) -> Result<Vec<EffectPath>, CheckStop> {
+    ) -> Vec<EffectPaths> {
         let descriptor = places.below([PlaceStep::Measure(measure.support_word())]);
-        self.effect_paths_for_place(node, &descriptor, bindings)
+        self.effect_paths_for_place(&descriptor, bindings)
     }
 
     /// [REF-2] the bindings one scope exit ends, which are the bindings of
@@ -3069,6 +2979,7 @@ impl<'unit> TypeContext<'unit> {
 mod tests {
     use super::super::{AnalysisState, TreeView};
     use super::*;
+    use crate::semantic::model::CheckedStatePath;
     use crate::semantic::places::{CaptureId, HeaderPositions, PlaceSets};
     use std::sync::Arc;
 
@@ -3150,13 +3061,16 @@ mod tests {
                 assert_eq!(checker.captured_parameter(capture, &bindings), None);
                 let paths = checker
                     .effect_paths_for_place(
-                        declarations.tree.root(),
                         &checker.types.places.one(&place),
                         &bindings,
                     )
-                    .unwrap_or_else(|_| panic!("the place projects without a stop"))
                     .into_iter()
-                    .map(|effect| effect.path)
+                    .flat_map(|access| {
+                        checker
+                            .types
+                            .effect_graph
+                            .access(access, Listing::Rejection)
+                    })
                     .collect::<Vec<_>>();
                 let expected_paths = if expected.2 {
                     vec![CheckedStatePath {
@@ -3171,11 +3085,9 @@ mod tests {
                 assert!(
                     checker
                         .effect_paths_for_place(
-                        declarations.tree.root(),
                         &checker.types.places.one(&place),
                         &bindings,
                     )
-                        .unwrap_or_else(|_| panic!("the place projects without a stop"))
                         .is_empty()
                 );
                 bindings.get_mut(&id).unwrap().call_value = false;
@@ -3201,11 +3113,9 @@ mod tests {
                 assert!(
                     checker
                         .effect_paths_for_place(
-                        declarations.tree.root(),
                         &checker.types.places.one(&place),
                         &bindings,
                     )
-                        .unwrap_or_else(|_| panic!("the place projects without a stop"))
                         .is_empty()
                 );
             }

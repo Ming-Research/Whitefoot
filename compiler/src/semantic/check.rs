@@ -83,12 +83,12 @@ use super::model::{
 };
 use super::permission::{PermissionSignature, analyze_permission, plan_permission_separations};
 use super::permission_ledger::{LedgerSource, prepare_storage_ledger, render_ledger};
-use super::places::{PlaceSets, Places, ResolvedPlace};
+use super::places::{Listing, PlaceSets, Places, ResolvedPlace};
 use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
 use super::{CheckStop, CheckedProgram};
 use control::{ControlCounters, ControlScope};
-use effect_set::{EffectPath, EffectSet};
+use effect_set::{EffectGraph, EffectRow, EffectSet, effect_path_covers};
 use generics::{GenericParameter, GenericSubstitution};
 use inventory::InventoryView;
 use references::{ReferenceInfo, ReferenceSelection};
@@ -170,7 +170,7 @@ struct FunctionSignature {
     /// the written result itself.
     result_list: Option<NominalId>,
     effects_node: NodeId,
-    declared_effects: EffectSet,
+    declared_effects: EffectRow,
     /// Proof-only reads compared with other arguments at calls [EFF-5].
     /// Kept outside the row, reference invalidation and fact-kill inputs.
     contract_reads: Option<Vec<contract_reads::ContractReadPath>>,
@@ -624,9 +624,11 @@ struct TypeContext<'unit> {
     /// narrow a row reads them to know what the narrowed row still covers
     /// [DIAG-1]. A body-less row has none and is not offered narrowing.
     exhibited_writes: HashMap<FunctionId, Vec<super::model::CheckedStatePath>>,
-    /// [EFF-2] the row each checked body exhibits, rendered as a writer
-    /// declares it, which such a repair offers word for word.
-    exhibited_rows: HashMap<FunctionId, String>,
+    /// [EFF-2] what each checked body exhibits, which such a repair offers as
+    /// the row a writer declares, and the function whose parameters root it.
+    exhibited_rows: HashMap<FunctionId, (EffectSet, FunctionId)>,
+    /// [EFF-2] the graph of the paths every body's effects name.
+    effect_graph: EffectGraph,
     /// Diagnostic replay is entered only after an ordinary EFF-2 rejection.
     effect_repairs: effect_repairs::RepairMode,
     /// The relations the new formation formed for each function's contract,
@@ -2138,7 +2140,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             || self.types.declarations.tree.is_body_less(signature.node)?;
         if declaration_only {
             checked.can_continue = false;
-            checked.effects = signature.declared_effects.clone();
+            checked.effects = self.types.effect_graph.of_row(&signature.declared_effects);
         }
         // [PRE-1] the build supplies release's ordinary `return unit`
         // definition. Derive its leaving-edge releases here, exactly as for
@@ -2183,25 +2185,24 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         if !declaration_only {
             self.types
                 .exhibited_writes
-                .insert(signature.id, exhibited.writes.clone());
+                .insert(
+                    signature.id,
+                    self.types
+                        .effect_graph
+                        .list(&exhibited.writes, Listing::WrittenPaths),
+                );
             if let effect_repairs::RepairMode::Capture(bodies) = &mut self.types.effect_repairs {
                 bodies.insert(
                     signature.id,
                     effect_repairs::RepairBody {
-                        direct: exhibited.clone(),
+                        direct: self.types.effect_graph.row(&exhibited, Listing::Rejection),
                         calls: self.body.repair_calls.take().unwrap_or_default(),
                     },
                 );
             }
-            // This optional diagnostic cache supplies KillingCall companions.
-            // Rendering cannot turn an accepted body into a compiler failure;
-            // EFF-2 mismatch reporting below renders its required payload strictly.
-            if let Ok(row) = self
-                .types
-                .render_effect_row(&Checker::suggested_effect_row(&exhibited), signature)
-            {
-                self.types.exhibited_rows.insert(signature.id, row);
-            }
+            self.types
+                .exhibited_rows
+                .insert(signature.id, (exhibited.clone(), signature.id));
         } else if let Some(source) = summary_source {
             // The renamed body writes what the canonical body writes: both
             // root their paths at the declaration's own parameters.
@@ -2228,8 +2229,12 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // Each category is judged by [EFF-2]'s own two-way covering relation
         // rather than by set equality.
         if self.types.effect_repairs.checks_row(signature.declaration)
-            && !Checker::effect_row_matches(&signature.declared_effects, &exhibited)
+            && !self
+                .types
+                .effect_graph
+                .matches(&signature.declared_effects, &exhibited)
         {
+            let exhibited = self.types.effect_graph.row(&exhibited, Listing::Rejection);
             let suggested = Checker::suggested_effect_row(&exhibited);
             let (missing, extra) = self.types.effect_row_difference(
                 &exhibited,
@@ -3169,7 +3174,7 @@ impl<'unit> TypeContext<'unit> {
     /// carry as written.
     fn render_effect_row(
         &self,
-        effects: &EffectSet,
+        effects: &EffectRow,
         signature: &FunctionSignature,
     ) -> Result<String, CheckStop> {
         let mut entries = Vec::with_capacity(effects.reads.len() + effects.writes.len());
@@ -3190,6 +3195,16 @@ impl<'unit> TypeContext<'unit> {
             entries.join(", ")
         })
     }
+    /// [EFF-2] the row the body of `function` exhibits, as a writer declares
+    /// it: the companion of a [DIAG-1] repair, so a row that cannot be
+    /// rendered is none and never a compiler failure.
+    pub(super) fn exhibited_row(&self, function: FunctionId) -> Option<String> {
+        let (exhibited, rooted) = self.exhibited_rows.get(&function)?;
+        let signature = self.signatures.get(rooted.0 as usize)?;
+        let row = self.effect_graph.row(exhibited, Listing::Rejection);
+        self.render_effect_row(&Checker::suggested_effect_row(&row), signature)
+            .ok()
+    }
     /// The declared row's two [EFF-2] failures, each named by the entry the
     /// writer adds or deletes.
     ///
@@ -3199,9 +3214,9 @@ impl<'unit> TypeContext<'unit> {
     /// `extra` names each declared entry the body never accesses at or below.
     fn effect_row_difference(
         &self,
-        exhibited: &EffectSet,
-        suggested: &EffectSet,
-        declared: &EffectSet,
+        exhibited: &EffectRow,
+        suggested: &EffectRow,
+        declared: &EffectRow,
         signature: &FunctionSignature,
     ) -> Result<(Vec<String>, Vec<String>), CheckStop> {
         let mut missing = Vec::new();
@@ -3211,13 +3226,13 @@ impl<'unit> TypeContext<'unit> {
                 .reads
                 .iter()
                 .chain(&declared.writes)
-                .any(|entry| Checker::effect_path_covers(entry, path))
+                .any(|entry| effect_path_covers(entry, path))
         });
         let uncovered_writes = exhibited.writes.iter().filter(|path| {
             !declared
                 .writes
                 .iter()
-                .any(|entry| Checker::effect_path_covers(entry, path))
+                .any(|entry| effect_path_covers(entry, path))
         });
         for (write, path) in uncovered_reads
             .map(|path| (false, path))
@@ -3226,7 +3241,7 @@ impl<'unit> TypeContext<'unit> {
             let covering = suggested
                 .writes
                 .iter()
-                .find(|entry| Checker::effect_path_covers(entry, path))
+                .find(|entry| effect_path_covers(entry, path))
                 .map(|entry| ("writes", entry))
                 .or_else(|| {
                     (!write)
@@ -3234,7 +3249,7 @@ impl<'unit> TypeContext<'unit> {
                             suggested
                                 .reads
                                 .iter()
-                                .find(|entry| Checker::effect_path_covers(entry, path))
+                                .find(|entry| effect_path_covers(entry, path))
                                 .map(|entry| ("reads", entry))
                         })
                         .flatten()
@@ -3254,7 +3269,7 @@ impl<'unit> TypeContext<'unit> {
                 .reads
                 .iter()
                 .chain(&exhibited.writes)
-                .any(|path| Checker::effect_path_covers(entry, path))
+                .any(|path| effect_path_covers(entry, path))
             {
                 extra.push(format!(
                     "reads({})",
@@ -3266,7 +3281,7 @@ impl<'unit> TypeContext<'unit> {
             if !exhibited
                 .writes
                 .iter()
-                .any(|path| Checker::effect_path_covers(entry, path))
+                .any(|path| effect_path_covers(entry, path))
             {
                 extra.push(format!(
                     "writes({})",
@@ -3641,6 +3656,7 @@ impl<'unit> TypeContext<'unit> {
             range_type_invariants: Default::default(),
             exhibited_writes: Default::default(),
             exhibited_rows: Default::default(),
+            effect_graph: Default::default(),
             effect_repairs: effect_repairs::RepairMode::Ordinary,
             contracts: Default::default(),
             draft_runs: Default::default(),

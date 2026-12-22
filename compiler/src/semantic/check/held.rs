@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::{DeclarationId, DeferredUseRole, Production, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 use crate::syntax::NodeId;
-use super::{CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature};
+use super::{CheckStop, Checker, EffectRow, FunctionSignature, LocalBinding, ParameterSignature};
 use super::super::model::{CheckedHeldProtectionUse, CheckedMode, CheckedNominalKind, CheckedShared, CheckedType};
 use super::generics::{GenericArgument, GenericSubstitution};
 use super::super::place_graph::Side;
@@ -111,7 +111,7 @@ impl Checker<'_, '_> {
         self.types.declarations.issue_node(SemanticRule::Hold1, node, SemanticIssueKind::InvalidHeldContract { reason, mechanical_fix: REPAIR.to_owned() })
     }
 
-    pub(super) fn form_held_parameters(&self, node: NodeId, parameters: &[ParameterSignature], waits: bool, effects: &EffectSet) -> Result<Vec<usize>, CheckStop> {
+    pub(super) fn form_held_parameters(&self, node: NodeId, parameters: &[ParameterSignature], waits: bool, effects: &EffectRow) -> Result<Vec<usize>, CheckStop> {
         let Some(block) = self.types.declarations.tree.first_child_with(node, Production::ContractBlock)? else { return Ok(Vec::new()); };
         let mut group = Vec::new();
         let mut found = false;

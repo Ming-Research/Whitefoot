@@ -23,7 +23,8 @@ use super::super::model::{
     CheckedProjectedDrop, CheckedSetTarget, CheckedType, CheckedValue, CheckedWritablePlace,
     FloatType, IntegerType,
 };
-use super::super::places::{Listing, PlaceSets, Places, ResolvedPlace};
+use super::super::places::{Listing, PlaceRoot, PlaceSets, Places, ResolvedPlace};
+use super::effect_set::PageBesideFilled;
 use super::write_admission::WriteAdmission;
 use super::{
     CheckStop, Checker, Constructor, EffectSet, FunctionSignature, LocalBinding, TypedExpression,
@@ -368,7 +369,7 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         let resolved = ResolvedPlace::spelled(
-            crate::semantic::places::PlaceRoot::Binding(local.binding),
+            PlaceRoot::Binding(local.binding),
             false,
             fields.clone(),
         );
@@ -384,7 +385,7 @@ impl<'unit> Checker<'_, 'unit> {
             .types
             .admit_write(check_context, node, &place.members, bindings)?;
         let mut effects = EffectSet::NONE;
-        for path in self.effect_paths_for_place(node, &place.members, bindings)? {
+        for path in self.effect_paths_for_place(&place.members, bindings) {
             effects.add_write(path, &admission);
         }
 
@@ -1193,7 +1194,7 @@ impl<'unit> Checker<'_, 'unit> {
                 // all; the copy spelling is what would otherwise have made
                 // `return value;` declare a read of storage it never touches.
                 if matches!(access_kind, AccessKind::Read) || read_out {
-                    for path in self.effect_paths_for_place(use_node, &access, bindings)? {
+                    for path in self.effect_paths_for_place(&access, bindings) {
                         effects.add_read(path);
                     }
                 }
@@ -1359,7 +1360,7 @@ impl<'unit> Checker<'_, 'unit> {
             .members
             .roots()
             .iter()
-            .any(|root| matches!(root, crate::semantic::places::PlaceRoot::Constant(_)))
+            .any(|root| matches!(root, PlaceRoot::Constant(_)))
         {
             return self.types.declarations.issue_node(
                 SemanticRule::Const2,
@@ -1375,7 +1376,7 @@ impl<'unit> Checker<'_, 'unit> {
             .get(&place.declaration)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         self.check_reference_valid(local, node)?;
-        if !self.reference_row_writes(function, places, bindings)? {
+        if !self.reference_row_writes(function, places, bindings) {
             let mechanical_fix = places.list(Listing::Rejection).iter().find_map(|member| {
                 self.rewritten_index_repair(context, node, member, bindings, None)
                     .ok()
@@ -1395,7 +1396,7 @@ impl<'unit> Checker<'_, 'unit> {
         self.types
             .check_mutation_target_class(check_context, node, place.ty)?;
         let mut effects = EffectSet::NONE;
-        for path in self.effect_paths_for_place(node, places, bindings)? {
+        for path in self.effect_paths_for_place(places, bindings) {
             effects.add_write(path, &admission);
         }
         let (binding, path, proof_base) = self
@@ -1409,7 +1410,7 @@ impl<'unit> Checker<'_, 'unit> {
             through_reference: Some(place.declaration),
             element: false,
             target: CheckedSetTarget::Storage(super::super::model::CheckedContainerRoot {
-                root: crate::semantic::places::PlaceRoot::Binding(binding),
+                root: PlaceRoot::Binding(binding),
                 path,
                 ty: place.ty,
                 proof_base,
@@ -1433,50 +1434,38 @@ impl<'unit> Checker<'_, 'unit> {
         function: &FunctionSignature,
         places: &Places,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<bool, CheckStop> {
-        for place in places.list(Listing::Judgment) {
-            if !self.place_row_writes(function, &place, bindings)? {
-                return Ok(false);
+    ) -> bool {
+        for root in places.roots() {
+            let PlaceRoot::Binding(binding) = root else {
+                // A named const is immutable static storage [CONST-2].
+                return false;
+            };
+            let Some(local) = bindings.values().find(|local| local.binding == binding) else {
+                return false;
+            };
+            let writable = if local.mode.is_reference() {
+                self.effect_root(root, bindings).is_some()
+            } else {
+                // [SET-1] a reference does not make a counted binder writable.
+                local.live && !local.compiler_updated
+            };
+            if !writable {
+                return false;
             }
-        }
-        Ok(true)
-    }
-
-    fn place_row_writes(
-        &self,
-        function: &FunctionSignature,
-        place: &ResolvedPlace,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<bool, CheckStop> {
-        let crate::semantic::places::PlaceRoot::Binding(binding) = place.root else {
-            // A named const is immutable static storage [CONST-2].
-            return Ok(false);
-        };
-        let Some(local) = bindings.values().find(|local| local.binding == binding) else {
-            return Ok(false);
-        };
-        if !local.mode.is_reference() {
-            // [SET-1] a reference does not make a counted binder writable.
-            return Ok(local.live && !local.compiler_updated);
         }
         // [SET-1, SHARE-2] an atomic statement's binding names the state of
         // a shared object, which is writable whatever row the callable
         // declares: the state belongs to no binding and no caller.
-        if self.types.declarations.is_atomic_binder(local.declaration) {
-            return Ok(true);
-        }
-        let Some(target) = self.state_path(place, bindings)? else {
-            return Ok(false);
-        };
-        Ok(function.declared_effects.writes.iter().any(|declared| {
-            declared.root == target.root
-                && declared.steps.len() <= target.steps.len()
-                && declared
-                    .steps
-                    .iter()
-                    .zip(&target.steps)
-                    .all(|(left, right)| left == right)
-        }))
+        self.effect_paths_for_place(places, bindings)
+            .into_iter()
+            .all(|access| {
+                self.is_atomic_binder(access.root)
+                    || self.types.effect_graph.covers(
+                        &function.declared_effects.writes,
+                        access,
+                        PageBesideFilled::Apart,
+                    )
+            })
     }
 
     pub(super) fn check_match_expression(

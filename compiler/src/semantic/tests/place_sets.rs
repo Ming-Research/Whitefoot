@@ -418,7 +418,7 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
     for case in 0..6000 {
         let sets = Arc::new(PlaceSets::default());
         let [(left, one), (right, other)] = references(&mut random, &sets);
-        assert_eq!(left.set.list(Listing::Judgment), left.list, "case {case}");
+        assert_eq!(left.set.list(Listing::Rejection), left.list, "case {case}");
         let any = |_: Meeting| true;
         let never = |_: Meeting| false;
         let admitted = Meeting::admitted;
@@ -590,7 +590,7 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
 #[test]
 fn every_change_of_a_set_is_that_of_its_places() {
     let mut random = Lcg(17);
-    let mut changed = 0;
+    let (mut changed, mut contained, mut missing) = (0, 0, 0);
     for case in 0..3000 {
         let sets = Arc::new(PlaceSets::default());
         let [(one, _), (other, _)] = references(&mut random, &sets);
@@ -610,7 +610,7 @@ fn every_change_of_a_set_is_that_of_its_places() {
             PlaceStep::Index(_) => PlaceStep::Index(CapturedValue::unknown()),
             other => other,
         };
-        let mapped = one.set.map(step).list(Listing::Judgment);
+        let mapped = one.set.map(step).list(Listing::Rejection);
         changed += usize::from(mapped != one.list);
         assert_eq!(
             mapped,
@@ -618,7 +618,7 @@ fn every_change_of_a_set_is_that_of_its_places() {
             "case {case}"
         );
         assert_eq!(
-            one.set.with_aliases(&[BindingId(5)]).list(Listing::Judgment),
+            one.set.with_aliases(&[BindingId(5)]).list(Listing::Rejection),
             each(&|place| place.atomic_aliases = vec![BindingId(5)]),
             "case {case}"
         );
@@ -626,7 +626,7 @@ fn every_change_of_a_set_is_that_of_its_places() {
         let cut = one
             .set
             .above(|step| matches!(step, PlaceStep::Index(_)))
-            .list(Listing::Judgment)
+            .list(Listing::Rejection)
             .into_iter()
             .collect::<HashSet<_>>();
         let expected = each(&|place| {
@@ -640,10 +640,31 @@ fn every_change_of_a_set_is_that_of_its_places() {
         });
         assert_eq!(cut, expected.into_iter().collect(), "case {case}");
         assert_eq!(
-            one.set.or(&other.set).list(Listing::Judgment),
+            one.set.or(&other.set).list(Listing::Rejection),
             unique(one.list.iter().chain(&other.list).cloned().collect()),
             "case {case}"
         );
+        let among = |places: &[ResolvedPlace], others: &[ResolvedPlace]| {
+            places.iter().all(|place| {
+                others.iter().any(|other| {
+                    other.root == place.root && other.contains(place) && place.contains(other)
+                })
+            })
+        };
+        let both = one.set.or(&other.set);
+        let halves = [
+            (&one, &one.set, &one.list[..]),
+            (&one, &both, &[&one.list[..], &other.list[..]].concat()[..]),
+            (&other, &one.set, &one.list[..]),
+            (&one, &one.lacking, &one.lacking.list(Listing::Rejection)[..]),
+        ]
+        .map(|(some, set, list)| {
+            let expected = among(&some.list, list);
+            assert_eq!(some.set.each_among(set), expected, "case {case}");
+            expected
+        });
+        contained += usize::from(halves[2]);
+        missing += usize::from(halves[0] && !halves[3]);
         let single = (one.list.len() == 1).then(|| one.list[0].clone());
         assert_eq!(one.set.single(), single, "case {case}");
         let edges = |places: &[ResolvedPlace]| {
@@ -663,4 +684,8 @@ fn every_change_of_a_set_is_that_of_its_places() {
         );
     }
     assert!(changed >= 100, "{changed} sets changed");
+    assert!(
+        contained >= 20 && missing >= 20,
+        "{contained} other sets within one, {missing} without a dropped arm"
+    );
 }

@@ -200,7 +200,7 @@ impl Checker<'_, '_> {
                 .as_ref()
                 .map(|r| r.paths.clone())
                 .unwrap_or_default();
-            if paths.roots().iter().any(|root| matches!(root, PlaceRoot::Binding(root) if targets.iter().any(|t| t.binding == *root))) || target.effects.reads.iter().any(|p| statement_roots.contains(&p.root)) {
+            if paths.roots().iter().any(|root| matches!(root, PlaceRoot::Binding(root) if targets.iter().any(|t| t.binding == *root))) || target.effects.reads.iter().any(|(root, _)| statement_roots.contains(root)) {
                 return self.types.declarations.issue_node(SemanticRule::Share2, *place, SemanticIssueKind::AtomicKeyReadsTheState { mechanical_fix: SHARE2_KEY_BEFORE_THE_STATEMENT });
             }
             let Some((state, read_only)) = self.shared_handle_state(&target)? else {
@@ -278,7 +278,7 @@ impl Checker<'_, '_> {
                 None
             };
             effects = effects.union(target.effects.clone());
-            for path in self.effect_paths_for_place(node, &paths, &block_bindings)? {
+            for path in self.effect_paths_for_place(&paths, &block_bindings) {
                 effects.add_read(path);
             }
             let map_entry = self.table_entry_type(state);
@@ -442,7 +442,7 @@ impl Checker<'_, '_> {
                 .writes
                 .iter()
                 .chain(guard.iter().flat_map(|g| g.1.writes.iter()))
-                .any(|p| aliases.contains(&p.root));
+                .any(|(root, _)| aliases.contains(root));
             // Resolved writes retain payload containment before effect rows
             // truncate dynamic selectors. Unknown/whole writes are variant writes.
             if matches!(target.kind, CheckedTargetKind::MapEntry(_)) {
@@ -464,10 +464,9 @@ impl Checker<'_, '_> {
                         .cloned();
             }
         }
-        let held = |path: &CheckedStatePath| statement_roots.contains(&path.root);
         for set in std::iter::once(&mut checked.effects).chain(guard.iter_mut().map(|g| &mut g.1)) {
-            set.reads.retain(|p| !held(p));
-            set.writes.retain(|p| !held(p));
+            set.reads.retain(|(root, _)| !statement_roots.contains(root));
+            set.writes.retain(|(root, _)| !statement_roots.contains(root));
             set.variant_writes
                 .retain(|root| !statement_roots.contains(root));
         }
@@ -633,7 +632,7 @@ impl Checker<'_, '_> {
                 .reads
                 .iter()
                 .chain(&effects.writes)
-                .any(|path| statement_roots.contains(&path.root))
+                .any(|(root, _)| statement_roots.contains(root))
         };
         let reads_the_state = |places: &Places| {
             places
@@ -708,7 +707,7 @@ impl Checker<'_, '_> {
                     },
                 );
             }
-            for path in self.effect_paths_for_place(node, &places, block_bindings)? {
+            for path in self.effect_paths_for_place(&places, block_bindings) {
                 effects.add_read(path);
             }
             *effects = effects.clone().union(set.effects.clone());
@@ -752,7 +751,7 @@ impl Checker<'_, '_> {
                 );
             }
             // [SHARE-2] the statement reads the bytes the key names.
-            for path in self.effect_paths_for_place(node, &key_bytes, block_bindings)? {
+            for path in self.effect_paths_for_place(&key_bytes, block_bindings) {
                 effects.add_read(path);
             }
             *effects = effects.clone().union(key.effects.clone());

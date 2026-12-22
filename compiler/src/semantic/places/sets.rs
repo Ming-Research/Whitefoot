@@ -28,8 +28,8 @@ pub(crate) enum Listing {
     Questions,
     /// A reader outside the structural checker takes lists.
     HandOver,
-    /// The structural checker's own judgment, where the graph does not decide.
-    Judgment,
+    /// The active flow takes the paths each function writes [EFF-2].
+    WrittenPaths,
 }
 
 #[derive(Default)]
@@ -53,6 +53,41 @@ impl Kept {
                 self.aliases.len() - 1
             });
         u32::try_from(at).unwrap_or(u32::MAX)
+    }
+
+    /// The same paths with one step for all steps that provably select one
+    /// storage, whatever a later write did to their spelling, below roots
+    /// without aliases.
+    fn identified(&mut self, id: PlaceId) -> PlaceId {
+        let one_value = |value: CapturedValue| match value.term {
+            CapturedTerm::Literal(_) | CapturedTerm::Const(_) => CapturedValue {
+                capture: CaptureId::source(0),
+                ..value
+            },
+            CapturedTerm::Binding(binding) => CapturedValue {
+                term: CapturedTerm::Superseded(binding),
+                ..value
+            },
+            CapturedTerm::Place(place) => CapturedValue {
+                term: CapturedTerm::SupersededPlace(place),
+                ..value
+            },
+            _ => value,
+        };
+        let aliases = self.aliases(&[]);
+        self.graph
+            .map(id, &|root| KeptRoot { aliases, ..root }, &|kept| KeptStep {
+                step: match kept.step {
+                    PlaceStep::Index(value) => PlaceStep::Index(one_value(value)),
+                    PlaceStep::Page(value) => PlaceStep::Page(one_value(value)),
+                    PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
+                        start: one_value(range.start),
+                        end: one_value(range.end),
+                    }),
+                    step => step,
+                },
+                supplied: false,
+            })
     }
 
     fn place(&self, root: KeptRoot, path: &[KeptStep]) -> KeptPath {
@@ -361,42 +396,16 @@ impl Places {
 
     /// Whether each place provably is some place of `other`.
     pub(crate) fn each_among(&self, other: &Self) -> bool {
-        // One node for the values that provably are one, whatever a later
-        // write did to their spelling.
-        let one_value = |value: CapturedValue| CapturedValue {
-            term: match value.term {
-                CapturedTerm::Binding(binding) => CapturedTerm::Superseded(binding),
-                CapturedTerm::Place(place) => CapturedTerm::SupersededPlace(place),
-                term => term,
-            },
-            ..value
+        let (Some((sets, _)), Some((_, right))) =
+            (&self.0, &other.made(Kept::identified).0)
+        else {
+            return self.is_empty();
         };
-        let identified = |places: &Self| {
-            places.map(|step| match step {
-                PlaceStep::Index(value) => PlaceStep::Index(one_value(value)),
-                PlaceStep::Page(value) => PlaceStep::Page(one_value(value)),
-                PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
-                    start: one_value(range.start),
-                    end: one_value(range.end),
-                }),
-                step => step,
-            })
-        };
-        let known = |places: &Self| {
-            places
-                .steps()
-                .into_iter()
-                .flat_map(PlaceStep::captured)
-                .all(|value| value.provably_same(value))
-        };
-        if identified(self) == identified(other) && known(self) {
+        let Some((_, left)) = self.made(Kept::identified).0 else {
             return true;
-        }
-        let others = other.list(Listing::Judgment);
-        self.list(Listing::Judgment).iter().all(|place| {
-            others.iter().any(|other| {
-                other.root == place.root && other.contains(place) && place.contains(other)
-            })
+        };
+        sets.kept().graph.within(left, *right, &|kept: KeptStep| {
+            kept.step.captured().all(|value| value.provably_same(value))
         })
     }
 
@@ -495,7 +504,6 @@ impl Places {
         self.paired(other, comparison, Vec::new(), |kept, comparison, left, right| {
             let mut pairing = Pairing::new(&kept.graph, comparison, left, right);
             let ends = pairing.ends();
-            #[cfg(test)]
             counted::pairs(pairing.met());
             ends
         })
@@ -526,7 +534,8 @@ impl Places {
     ) -> Option<Vec<u32>> {
         self.paired(other, comparison, None, |kept, comparison, left, right| {
             let mut found = None;
-            let _ = Pairing::new(&kept.graph, comparison, left, right).chains(
+            let mut pairing = Pairing::new(&kept.graph, comparison, left, right);
+            let _ = pairing.chains(
                 outer,
                 None,
                 &asked,
@@ -535,6 +544,7 @@ impl Places {
                     ControlFlow::Break(())
                 },
             );
+            counted::pairs(pairing.met());
             found
         })
     }
@@ -644,10 +654,11 @@ pub(crate) mod counted {
     #[cfg(not(test))]
     pub(crate) const fn add(_why: Listing, _paths: usize) {}
 
+    #[cfg(not(test))]
+    pub(crate) const fn pairs(_pairs: usize) {}
+
     #[cfg(test)]
-    pub(super) use work::pairs;
-    #[cfg(test)]
-    pub(crate) use work::{Work, add, take};
+    pub(crate) use work::{Work, add, pairs, take};
 
     #[cfg(test)]
     mod work {
@@ -657,15 +668,16 @@ pub(crate) mod counted {
         #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
         pub(crate) struct Work {
             pub(crate) pairs: usize,
-            pub(crate) judged: usize,
             pub(crate) questions: usize,
             pub(crate) handed_over: usize,
-            pub(crate) other: usize,
+            pub(crate) written: usize,
+            /// Listed by the structural checker itself.
+            pub(crate) own: usize,
         }
 
         thread_local! {
             static WORK: Cell<Work> = const {
-                Cell::new(Work { pairs: 0, judged: 0, questions: 0, handed_over: 0, other: 0 })
+                Cell::new(Work { pairs: 0, questions: 0, handed_over: 0, written: 0, own: 0 })
             };
         }
 
@@ -679,10 +691,10 @@ pub(crate) mod counted {
 
         pub(crate) fn add(why: Listing, paths: usize) {
             change(|work| match why {
-                Listing::Judgment => work.judged += paths,
                 Listing::Questions => work.questions += paths,
                 Listing::HandOver => work.handed_over += paths,
-                Listing::LoopHeader | Listing::Rejection => work.other += paths,
+                Listing::WrittenPaths => work.written += paths,
+                Listing::LoopHeader | Listing::Rejection => work.own += paths,
             });
         }
 

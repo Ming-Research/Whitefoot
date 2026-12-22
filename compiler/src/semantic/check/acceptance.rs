@@ -677,7 +677,7 @@ impl<'unit> TypeContext<'unit> {
                 written: note.written.clone(),
                 exhibited_row: note
                     .narrowable
-                    .then(|| self.exhibited_rows.get(&callee_id).cloned())
+                    .then(|| self.exhibited_row(callee_id))
                     .flatten(),
             });
         }
