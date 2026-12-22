@@ -730,38 +730,16 @@ def comparedApart (σ : StateSetting) (sig : EntrySig σ) (store : Store)
 
 -- spec REL-3 35503342afb4244a
 /-- The type invariants REL-3 gives a function's entry as requirements hold
-there: each over its binder, which reads the parameter's value, or for a
-reference parameter its referent's. Part L7's `owedAtCall` owes the written
-requirements alone, so no part of the model owes these yet. -/
+there, each in the entry frame as a requirement does: its clause with its
+binder replaced by the parameter, or for a reference parameter by its
+referent. Part L7's `owedAtCall` owes the written requirements alone, so no
+part of the model owes these yet. -/
 def InvariantsAtEntry (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
   ∀ x c, (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting sig.ctx →
     ∀ ty isRef, (x, ty, isRef) ∈ sig.params →
-      ∀ p h bty, a.place (if isRef then referentName x else x) = some p → a.store.get? p = some h →
-        (if isRef then σ.referent ty else some ty) = some bty →
-        Holds σ.toRelSetting
-          { entry := a.entry, now := a.store, history := a.history,
-            roots := [{ name := (σ.carriedClause c).1, root := p.root, held := h, ty := bty }] }
-          (σ.carriedClause c).2
-
-/-- An arrival at a function's entry: each parameter's place holds a value of
-its type (`typedHeld`), each reference parameter's referent root is placed
-where the reference's path names and holds a value of the referent type, the store
-holds each named const as the setting folds it, and the requirements hold in
-the entry frame, as a caller whose call's obligations were derived gives
-them [REL-6], and so do the type invariants REL-3 gives as requirements,
-apart from them (`InvariantsAtEntry`). -/
-def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
-  sig.formed = true ∧ a.entry = a.store ∧
-  comparedApart σ sig a.entry (entryFrame σ sig a).roots = true ∧
-  (∀ x ty isRef, (x, ty, isRef) ∈ sig.params → ∃ p h, a.place x = some p ∧ a.store.get? p = some h ∧
-    typedHeld σ h ty = true ∧
-    (isRef = false → ∃ w, h = .owned w) ∧
-    (isRef = true → σ.refValid a.history p.root = true ∧
-      ∃ q rty, a.place (referentName x) = some q ∧ σ.referent ty = some rty ∧
-        captureTyped σ rty (sig.ranges.lookup x) a.entry q h = true)) ∧
-  ConstantsInStore σ.toRelSetting (entryFrame σ sig a) ∧
-  (∀ s ∈ sig.contract.requires, Holds σ.toRelSetting (entryFrame σ sig a) s) ∧
-  InvariantsAtEntry σ sig a
+      Holds σ.toRelSetting (entryFrame σ sig a)
+        ((σ.carriedClause c).2.substMany
+          [((σ.carriedClause c).1, if isRef then Term.deref (.name x) else .name x)])
 
 /-- A read under a binder prefix is used at the tuples selected by
 the prefix. Agreement for each endpoint is a separate, earlier use. -/
@@ -794,6 +772,33 @@ def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : Re
         (observePath σ (fun _ => none) path [] ty (some w)
           (match e.held with | .range .. => true | _ => false)).all
             (fun p => p.support || p.typed) = true) f u.scope
+
+/-- An arrival at a function's entry: each parameter's place holds a value of
+its type (`typedHeld`), each reference parameter's referent root is placed
+where the reference's path names and holds a value of the referent type, the store
+holds each named const as the setting folds it, and the requirements hold in
+the entry frame, as a caller whose call's obligations were derived gives
+them [REL-6], and so do the type invariants REL-3 gives as requirements,
+apart from them (`InvariantsAtEntry`). The reads of the clauses the entry
+state adds are available in that frame (`ReadUse.available`), as
+`ReadsAvailable` asks at a local invariant and `CallReadSources` at a return.
+For a clause that selects an element of a passed range this asks that the
+range have no more elements than its length's type counts, so that the value
+the state names for the length exists. No part of the model gives this
+premise yet. -/
+def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
+  sig.formed = true ∧ a.entry = a.store ∧
+  comparedApart σ sig a.entry (entryFrame σ sig a).roots = true ∧
+  (∀ x ty isRef, (x, ty, isRef) ∈ sig.params → ∃ p h, a.place x = some p ∧ a.store.get? p = some h ∧
+    typedHeld σ h ty = true ∧
+    (isRef = false → ∃ w, h = .owned w) ∧
+    (isRef = true → σ.refValid a.history p.root = true ∧
+      ∃ q rty, a.place (referentName x) = some q ∧ σ.referent ty = some rty ∧
+        captureTyped σ rty (sig.ranges.lookup x) a.entry q h = true)) ∧
+  ConstantsInStore σ.toRelSetting (entryFrame σ sig a) ∧
+  (∀ s ∈ sig.contract.requires, Holds σ.toRelSetting (entryFrame σ sig a) s) ∧
+  InvariantsAtEntry σ sig a ∧
+  ∀ u ∈ entryUses σ sig, u.available σ (entryFrame σ sig a)
 
 /-- Resolve the captured path to physical storage. For a range,
 each logical slot must be in the backing root or parent capture.
