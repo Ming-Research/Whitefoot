@@ -150,7 +150,9 @@ EdgeActsCovered L8 open
 # #1685 StateProof/Header/: the parts of a loop's header.
 # `headerCoversEveryIteration_of` (StateProof/Header.lean) proves
 # HeaderCoversEveryIteration from HeaderExtends and the last four; the first
-# is what HeaderIterationsKept takes of the overlay
+# is what HeaderIterationsKept takes of the overlay.
+# `headerSummariesAgree_of` (StateProof/Header/Summaries.lean, #1744) proves
+# HeaderSummariesAgree from HeaderExtends, and it is proved once that is
 HeaderOverlayObserved L8 open
 HeaderIterationsKept L8 open
 HeaderSummariesAgree L8 open

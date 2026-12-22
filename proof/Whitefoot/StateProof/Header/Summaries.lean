@@ -644,7 +644,8 @@ theorem summariesShape {h : HeaderInfo} {st : State σ} {nexts : List (State σ)
     · obtain ⟨r', hr', he⟩ := List.mem_map.1 hx
       exact ap.version _ (List.mem_map.2 ⟨r', List.mem_append_left _ hr', he⟩) hs
     · obtain ⟨r', hr', he⟩ := List.mem_map.1 hx
-      exact ap.overlay r hr (versionName_inj h he ▸ hr'))
+      have e : r' = r := versionName_inj h he
+      exact ap.overlay r hr (e ▸ hr'))
   rw [← headerSummaries_eq] at f
   refine ⟨fun r ts hp key hk => ?_, fun x hx => ?_, fun r ts hp => (f.done r ts hp).2, fun g hg => ?_⟩
   · rcases List.mem_cons.1 hk with hk | hk
@@ -767,7 +768,8 @@ theorem atArrival_inputs {h : HeaderInfo} {st input : State σ} {nexts : List (S
       rw [hxr, hyr, versionName_inj h he]
     · obtain ⟨key, hk, hyk⟩ := List.mem_map.1 hy
       rw [← hyk, hxr] at he
-      exact absurd (hversion r hr) (he ▸ (ap.index key hk).1)
+      have e : key = versionName h r := he
+      exact absurd (by rw [e]; exact hversion r hr) (ap.index key hk).1
   · have hc := capture_mem hr hk
     have hnone : (h.rootValues st a ++ h.indices.map fun key => (key, indices key)).lookup key = none := by
       refine lookup_absent fun y hy he => ?_
@@ -919,8 +921,7 @@ theorem headerSummariesAgree_of (hextends : HeaderExtends) : HeaderSummariesAgre
     subst hver
     obtain ⟨p, x, hpl, hst, hcx⟩ := summary_stored hsum hq
     have hknown : (headerSummaries entering h).known = entering.known :=
-      headerSummaries_keeps State.known addNode_known (fun st id c s src => addFact_known st id c s src none)
-        (fun _ _ _ => rfl) entering h
+      headerSummaries_keeps State.known addNode_known addFact_known (fun _ _ _ => rfl) entering h
     have hnone := formal_none (wellFormed_iff.1 hw) hknown (ok.typed r' ts hq).2
     refine ⟨p, hpl, ?_⟩
     simp only [RootAgreement, hnone]
