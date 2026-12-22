@@ -375,7 +375,7 @@ impl At<'_, '_> {
                 let args = atom
                     .operands
                     .iter()
-                    .map(|operand| self.sum(&operand.terms, operand.constant)?.narrow())
+                    .map(|operand| self.sum(&operand.terms, &operand.constant)?.narrow())
                     .collect::<Result<Vec<_>, _>>()?;
                 match row_value(operation, *ty, &args) {
                     Some(Concrete::Bool(holds)) => holds == atom.positive,
@@ -392,9 +392,9 @@ impl At<'_, '_> {
         let terms = sum
             .terms
             .iter()
-            .map(|(value, c0, c1)| (*value, c0 + c1 * j))
+            .map(|(value, c0, c1)| (*value, Num::from(c0 + c1 * j)))
             .collect::<Vec<_>>();
-        self.sum(&terms, sum.constant.0 + sum.constant.1 * j)
+        self.sum(&terms, &Num::from(sum.constant.0 + sum.constant.1 * j))
     }
 
     /// Whether `fact` holds at these values: a "when G" clause where G

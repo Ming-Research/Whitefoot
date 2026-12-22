@@ -53,8 +53,8 @@ fn relations_equal_after_merging_dividing_and_moving_sides_are_one_atom() {
     assert_eq!(first, second);
     assert_eq!(second, third);
     let atom = atom(&third);
-    assert_eq!(atom.terms(), &[("x", -1), ("y", 1)]);
-    assert_eq!((atom.constant(), atom.op()), (2, CompareOp::Le));
+    assert_eq!(atom.terms(), &[("x", Num::from(-1_i128)), ("y", Num::ONE)]);
+    assert_eq!((atom.constant(), atom.op()), (&Num::from(2_i128), CompareOp::Le));
 }
 
 #[test]

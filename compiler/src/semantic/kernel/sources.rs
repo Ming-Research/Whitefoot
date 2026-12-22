@@ -958,7 +958,7 @@ impl<'c> Walk<'c> {
             IrOperation::ValueEquality { .. } => {
                 // What it states is read where its truth is.
                 let result = state.class(result)?;
-                if *super::truth::stated(state, result)? == Stated::Unlisted {
+                if *super::truth::stated(state, result)? == super::truth::Stated::Unlisted {
                     self.sources.unformed.push(Unsupported::EqualityParts);
                 }
                 return Ok(());

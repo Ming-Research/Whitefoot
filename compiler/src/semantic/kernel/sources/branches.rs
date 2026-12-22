@@ -6,7 +6,7 @@
 //! already holds of the edge.
 
 use super::Walk;
-use super::operations::{self, Family, IntegerStep, Mode, domain_atom, relation, sum, with_mode};
+use super::operations::{self, IntegerStep, Mode, domain_atom, relation, sum, with_mode};
 use crate::ir::{IrEnumType, IrOperation, IrTerminator};
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::facts::Fact;
