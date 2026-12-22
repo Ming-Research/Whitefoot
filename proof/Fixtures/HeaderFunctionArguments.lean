@@ -157,4 +157,22 @@ private def qualified (g : String) (extra : List DeclView) : Program :=
 #guard rules (qualified "N" []) == ["FN-3", "FN-3"]
 #guard rules (qualified "N" [helper "run" 60]) == ["FN-3", "FN-3"]
 
+/-! ## A member in a constant's initializer
+
+`const item: S<fn B::run> = S::<fn B::run>(x: 1_u8);` is well formed whether
+or not the module has a function `run`. -/
+
+private def constant (g : String) : DeclView :=
+  let arg : TyW := [.fnArg (run g) 0]
+  { constItem "item" (.name (here "S") 1 :: arg) [.construct (here "S") [arg] none ["x"], .num 1 "u8"]
+      (at' 100 140) with isPublic := true }
+
+private def withConstant (g : String) (extra : List DeclView) : List String :=
+  rules (program (taking [] (run "B")) (taking [] (run "B")) (extra ++ [constant g]))
+
+#guard withConstant "B" [] == []
+#guard withConstant "B" [helper "run" 60] == []
+#guard withConstant "N" [] != rules (qualified "B" [])
+#guard withConstant "N" [helper "run" 60] != rules (qualified "B" [])
+
 end Kernel.Modules.Fixtures.HeaderFunctionArguments
