@@ -76,16 +76,15 @@ def CallInfo.returnCtx {σ : StateSetting} (info : CallInfo σ) : PlaceCtx σ.to
 
 /-- The type invariants the continuation adds: for each REL-3 gives as a
 postcondition, its clause with the binder replaced by the result, or by the
-referent of a written reference parameter, where that clause is formed as a
-postcondition of the callee. A range parameter's referent is the vector of
-its elements, so the clause reads them and its length as a written
-postcondition does. -/
+referent of a written reference parameter. The clause is formed where its
+type declares it (`CallInfo.clausesFormed`), and replacing the binder can
+make it larger than a relation as written may be. A range parameter's
+referent is the vector of its elements, so the clause reads them and its
+length as a written postcondition does. -/
 def CallInfo.carriedPosts {σ : StateSetting} (info : CallInfo σ) : List Stated :=
-  (invariantPositions σ.toRelSetting info.ctx).filterMap fun (x, c, k) =>
-    let (binder, s) := σ.carriedClause c
-    let s := s.substMany [(binder, if x == info.contract.result then Term.name x else .deref (.name x))]
-    if k == .postcondition && (statedFailure σ.toRelSetting info.returnCtx .postcondition s).isNone then some s
-    else none
+  ((invariantPositions σ.toRelSetting info.ctx).filter (·.2.2 == .postcondition)).map fun (x, c, _) =>
+    (σ.carriedClause c).2.substMany
+      [((σ.carriedClause c).1, if x == info.contract.result then Term.name x else .deref (.name x))]
 
 /-- The clauses the continuation adds as facts, each with the variant its
 route names: the written postconditions, then the type invariants. -/

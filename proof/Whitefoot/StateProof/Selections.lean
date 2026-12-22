@@ -8,8 +8,9 @@ value: a read of the version of the root its reference's path names, a
 projection of it, or an input of its own. Piece 4 (#897) uses them for the
 names a point reads, and piece 9b for the arguments of a call. This file
 proves once what the value holds: the content the reference selects in the
-store the read asks for. The lemmas are over any entry and current stores and
-name no frame.
+store the read asks for. The lemmas hold for any entry and current stores and
+name no call. Those that say what a map holds take any frame, which only gives
+the independent inputs their contents.
 
 ## Following an observation
 

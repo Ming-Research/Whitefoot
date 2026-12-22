@@ -239,16 +239,51 @@ theorem returnFrame_lookup_result (σ : StateSetting) (params : List (RootEntry 
   show (result :: params).find? (·.name == result.name) = some result
   simp
 
-/-- Each type invariant the continuation adds is formed as a postcondition. -/
-theorem formed_of_mem_carriedPosts {info : CallInfo σ} {s : Stated} (h : s ∈ info.carriedPosts) :
-    statedFailure σ.toRelSetting info.returnCtx .postcondition s = none := by
+/-- Each type invariant the continuation adds comes from a clause formed
+where its type declares it. -/
+theorem mapSource_of_mem_carriedPosts {info : CallInfo σ} (hf : info.clausesFormed = true) {s : Stated}
+    (h : s ∈ info.carriedPosts) : MapSource σ.toRelSetting info.returnCtx .postcondition s := by
+  simp only [CallInfo.clausesFormed, Bool.and_eq_true, List.all_eq_true] at hf
   unfold CallInfo.carriedPosts at h
-  obtain ⟨⟨x, c, k⟩, _, hk⟩ := List.mem_filterMap.1 h
-  dsimp only at hk
-  rw [Option.ite_none_right_eq_some] at hk
-  obtain ⟨hc, he⟩ := hk
-  cases he
-  exact Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp hc).2
+  obtain ⟨⟨x, c, k⟩, hm, rfl⟩ := List.mem_map.1 h
+  obtain ⟨hm, hk⟩ := List.mem_filter.1 hm
+  have hk' : k = .postcondition := beq_iff_eq.1 hk
+  subst hk'
+  have hx : (PlaceKind.postcondition != PlaceKind.postcondition ||
+      (if x == info.contract.result then some info.resultTy
+        else (info.returnCtx.params.lookup x).bind σ.referent).any
+        fun bt => carriedFormed σ info.returnCtx bt c) = true := hf.2 (x, c, .postcondition) hm
+  have hpk : (PlaceKind.postcondition != PlaceKind.postcondition) = false := rfl
+  rw [hpk, Bool.false_or] at hx
+  refine Or.inr (Or.inr ?_)
+  dsimp only
+  cases hr : x == info.contract.result with
+  | true =>
+    rw [hr] at hx
+    have hform : carriedFormed σ info.returnCtx info.resultTy c = true := hx
+    exact ⟨(σ.carriedClause c).1, info.resultTy, (σ.carriedClause c).2, .name x,
+      Option.isNone_iff_eq_none.mp hform,
+      Or.inl ⟨x, rfl, Or.inr (congrArg (fun y => [(y, info.resultTy)]) (beq_iff_eq.1 hr).symm)⟩, rfl⟩
+  | false =>
+    rw [hr] at hx
+    have hx' : ((info.returnCtx.params.lookup x).bind σ.referent).any
+        (fun bt => carriedFormed σ info.returnCtx bt c) = true := hx
+    cases hp : info.returnCtx.params.lookup x with
+    | none =>
+      rw [hp] at hx'
+      cases hx'
+    | some rty =>
+      rw [hp] at hx'
+      have hx'' : (σ.referent rty).any (fun bt => carriedFormed σ info.returnCtx bt c) = true := hx'
+      cases ht : σ.referent rty with
+      | none =>
+        rw [ht] at hx''
+        cases hx''
+      | some ty =>
+        rw [ht] at hx''
+        have hform : carriedFormed σ info.returnCtx ty c = true := hx''
+        exact ⟨(σ.carriedClause c).1, ty, (σ.carriedClause c).2, .deref (.name x),
+          Option.isNone_iff_eq_none.mp hform, Or.inr ⟨x, rty, rfl, hp, ht⟩, rfl⟩
 
 theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCovered)
     (hreads : CallReadMapAgrees) : CallContinuationCovered := by
@@ -264,6 +299,7 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
   have hformed : info.clausesFormed = true := by
     simp only [CallInfo.formedIn, Bool.and_eq_true] at hf
     exact hf.2
+  have hclauses := hformed
   simp only [CallInfo.clausesFormed, Bool.and_eq_true, List.all_eq_true] at hformed
   have hP : ∀ e ∈ info.contract.ensures, ∀ body,
       (e.atResult info.contract.result).1.checkedValues σ (callReadMap σ st info).2
@@ -283,7 +319,7 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
     | mk s tag =>
       intro hb hsel hexit hag
       have hms : MapSource σ.toRelSetting info.returnCtx .postcondition s :=
-        Or.inr ⟨rfl, e, info.contract.result, info.resultTy, rfl, hfe, by rw [hat]⟩
+        Or.inr (Or.inl ⟨rfl, e, info.contract.result, info.resultTy, rfl, hfe, by rw [hat]⟩)
       cases tag with
       | none =>
         exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl hms hb
@@ -303,7 +339,7 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
       Holds σ.toRelSetting (frameOf σ (callReadMap σ st info).1 (evalAll σ w' (callReadMap σ st info).1)
         a'.entry a'.store a'.history) body := by
     intro s hs body hb
-    exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl (Or.inl (formed_of_mem_carriedPosts hs)) hb
+    exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl (mapSource_of_mem_carriedPosts hclauses hs) hb
       (hag _ (List.mem_append_right _ (List.mem_map_of_mem (f := fun s => (s, none)) hs))
         (fun _ hv => by cases hv) _ body hb)).1 (hinv s hs)
   obtain ⟨hcont, hcov⟩ := coversUnder_callContinuation hc' hP hI

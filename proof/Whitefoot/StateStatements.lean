@@ -458,11 +458,19 @@ def Stated.hasUnchanged : Stated → Bool
 
 /-- Formation evidence for the clause fed to the checked rewrite.
 A selected postcondition has already undergone L7's simultaneous
-substitution. Its source is the formed clause under the route binders. -/
+substitution. Its source is the formed clause under the route binders. A type
+invariant read over a value has its binder replaced by the parameter or
+result that holds the value, or by a reference parameter's referent. Its
+source is the clause formed under a binder of that value's type. -/
 def MapSource (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (s : Stated) : Prop :=
   statedFailure σ ctx k s = none ∨
     (k = .postcondition ∧ ∃ (e : Ensures) (result : String) (ty : σ.Ty),
-      ctx.results = [(result, ty)] ∧ e.formedForMap σ ctx = true ∧ (e.atResult result).1 = s)
+      ctx.results = [(result, ty)] ∧ e.formedForMap σ ctx = true ∧ (e.atResult result).1 = s) ∨
+    ∃ (binder : String) (ty : σ.Ty) (clause : Stated) (value : Term),
+      statedFailure σ { ctx with binder := some (binder, ty) } .typeInvariant clause = none ∧
+      ((∃ x, value = .name x ∧ (ctx.params.lookup x = some ty ∨ ctx.results = [(x, ty)])) ∨
+        ∃ x rty, value = .deref (.name x) ∧ ctx.params.lookup x = some rty ∧ σ.referent rty = some ty) ∧
+      clause.substMany [(binder, value)] = s
 
 /-- A successful, capture-avoiding rewrite has the source meaning.
 The frames need agree only on the reads being replaced. A paired

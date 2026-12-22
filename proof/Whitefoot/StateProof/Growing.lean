@@ -570,9 +570,6 @@ theorem wf_value {st : State σ} (hw : st.WellFormed = true) {nm y : String} {t 
   simp only [Bool.and_eq_true] at h1
   exact isVal_mem h1.1
 
-theorem fresh_ne_entry {st : State σ} {x : String} (h : st.fresh x = true) (y : String) :
-    x ≠ entryVerName y := ne_entry_of_made (fresh_parts h).2.2.1 y
-
 theorem lookup_none_of_isNone {o : Option String} (h : o.isNone = true) : o = none := by
   cases o with
   | none => rfl
@@ -794,9 +791,6 @@ structure Readable (st : State σ) : Prop where
     ∃ n ∈ st.nodes, n.name = y ∧ ∃ sv, n.kind = .val sv
   distinct : noRepeat (st.nodes.map (·.name)) = true
 
-theorem readable_of_wf {st : State σ} (hw : st.WellFormed = true) : Readable st :=
-  ⟨wf_canon hw, fun _ _ _ _ h => wf_value hw (List.mem_of_find?_eq_some h), (wf_parts hw).1⟩
-
 theorem orElse_cases {α : Type} {o p : Option α} {x : α} (h : (o <|> p) = some x) : o = some x ∨ p = some x := by
   cases o with
   | none => exact Or.inr (by simpa using h)
@@ -897,15 +891,6 @@ theorem holdsRead_content {T : State σ} (hw : T.WellFormed = true) {v : SValuat
     obtain ⟨nm, kind, ty⟩ := m
     cases hk
     exact hc
-
-theorem readContent_sub (v : SValuation) {st T : State σ} (hw : st.WellFormed = true) (hw' : T.WellFormed = true)
-    (hsub : ∀ n ∈ st.nodes, n ∈ T.nodes) {ver : String} {p : SPath} (hver : st.has ver = true)
-    (hp : ∀ x ∈ p.subscripts, st.has x = true) :
-    readContent σ (evalAll σ v T) T.tyOf ver p = readContent σ (evalAll σ v st) st.tyOf ver p := by
-  refine readContent_congr ver p (fun x hx => ?_) (tyOf_cases hw hw' hsub (Or.inl hver))
-  rcases List.mem_cons.1 hx with rfl | hx
-  · exact content_cases v hw hw' hsub (Or.inl hver)
-  · exact content_cases v hw hw' hsub (Or.inl (hp x hx))
 
 end Growing
 end StateProof
