@@ -217,35 +217,36 @@ fn a_loop_and_a_write_at_the_subscript_it_moved_are_not_apart() {
     }
 }
 
-/// [PAR-1, OWN-7] a loop writes at an index it moves and the statement after
-/// it at the index before the last one. In each program the loop writes the
-/// element at 0 and leaves the index at 1, so the statement writes the element
-/// at 0 again, whether the loop stands alone, in a branch or around another
-/// loop. Another field of the elements is apart.
+/// [PAR-1, REF-1, REF-4, OWN-7] a loop writes the first element of the range it
+/// moves, and the statement after it finds an index from the last range's
+/// length. In each program the loop writes the element at 0 and leaves the
+/// range from 1 to 4, so the statement writes the element at 3 - 3, the same
+/// one, whether the loop stands alone, in a branch or in another loop. An
+/// element of another parameter's storage at that index is apart.
 #[test]
-fn a_loop_and_a_write_beside_the_index_it_moved_are_not_apart() {
-    let counted = "for (i in 0_u64..2_u64) {\n  if at < items^.len {\n    set items^[at].first = 7_u64;\n  }\n  set at = i;\n}\n";
+fn a_loop_and_a_write_at_an_index_the_moved_range_gives_are_not_apart() {
+    let counted = "for (i in 0_u64..2_u64) {\n  if 0_u64 < r^.len {\n    set r^[0_u64] = 7_u64;\n  }\n  set r = &items^[i..4_u64];\n}\n";
     let indented = |text: &str| text.lines().map(|line| format!("  {line}\n")).collect::<String>();
-    let program = |around: Option<&str>, field: &str| {
+    let program = |around: Option<&str>, written: &str| {
         let looped = around.map_or_else(|| counted.to_owned(), |head| format!("{head} {{\n{}}}\n", indented(counted)));
         format!(
-            "struct Row {{\n  first: u64;\n  second: u64;\n}}\n\nfn moved(flag: Bool, items: &[Row]) -> result: unit writes(items) {{\n  let at = 0_u64;\n{}  if at < items^.len {{\n    if at > 0_u64 {{\n      let before = at - 1_u64;\n      set items^[before].{field} = 1_u64;\n    }}\n  }}\n  return unit;\n}}\n",
-            indented(&looped)
+            "fn moved(flag: Bool, items: &[u64], others: &[u64]) -> result: unit writes(items), writes(others) {{\n  if 4_u64 <= items^.len {{\n    let r = &items^[0_u64..4_u64];\n{}    if r^.len < 4_u64 {{\n      let gone = 3_u64 - r^.len;\n      if gone < {written}^.len {{\n        set {written}^[gone] = 1_u64;\n      }}\n    }}\n  }}\n  return unit;\n}}\n",
+            indented(&indented(&looped))
         )
     };
     for around in [None, Some("if flag"), Some("for (k in 0_u64..1_u64)")] {
-        for (field, expected) in [("first", false), ("second", true)] {
-            let functions = concrete(&program(around, field));
+        for (written, expected) in [("items", false), ("others", true)] {
+            let functions = concrete(&program(around, written));
             let (record, permissions) = function(&functions, "moved");
             let pair = permissions
                 .pairs
                 .iter()
                 .find(|pair| {
-                    record.spell(&pair.first).contains("set at = i") && record.spell(&pair.second).contains("let before")
+                    record.spell(&pair.first).contains("set r = &") && record.spell(&pair.second).contains("let gone")
                 })
                 .unwrap_or_else(|| panic!("the loop and the write are a pair: {}", report(&functions, "moved")));
             let granted = kind(&pair.verdict) == "granted";
-            assert_eq!(granted, expected, "{around:?} {field}: {}", report(&functions, "moved"));
+            assert_eq!(granted, expected, "{around:?} {written}: {}", report(&functions, "moved"));
         }
     }
 }
