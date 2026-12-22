@@ -19,6 +19,7 @@
 
 use crate::ir::analysis::LoopInputs;
 use crate::semantic::model::BindingId;
+use super::super::number::Num;
 use super::super::sources::operations::{relation, sum};
 use super::super::sources::contracts::clause_roots;
 use super::super::relation::{DomainSide, Root, Version, Written};
@@ -162,9 +163,8 @@ fn judge_input(
             domain: DomainSide::ProvedBefore,
         };
         let current = state.value_of(point, &read)?.ok_or_else(|| StateFailure("missing loop binder".to_owned()))?;
-        let value = state.affine(&[(current, 1)], 1)?.ok_or_else(|| StateFailure("missing successor".to_owned()))?;
-        let equality = relation(&sum(&[(value, 1)], 0), Written::Equal, &sum(&[(current, 1)], 1))
-            .ok_or_else(|| StateFailure("missing binder equation".to_owned()))?;
+        let value = state.affine(&[(current, Num::ONE)], &Num::ONE)?.ok_or_else(|| StateFailure("missing successor".to_owned()))?;
+        let equality = relation(&sum(&[(value, 1)], 0), Written::Equal, &sum(&[(current, 1)], 1));
         assuming.push(Fact::Relation(equality));
         Binder::Next { at: point, binder: id, value }
     } else {

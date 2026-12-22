@@ -463,9 +463,7 @@ fn bounds_goal(
         return Ok(Err(Unsupported::NoValue(described("the length of the subscripted place"))));
     };
     let offset = state.class(offset)?;
-    let Some(goal) = relation(&sum(&[(offset, 1)], 0), Written::Less, &sum(&[(length, 1)], 0)) else {
-        return Ok(Err(Unsupported::OverI128));
-    };
+    let goal = relation(&sum(&[(offset, 1)], 0), Written::Less, &sum(&[(length, 1)], 0));
     let site = match subscripted_read(walk, state, point, index, &site) {
         Some((read, base)) => {
             if measure == CheckedMeasure::Length {
@@ -551,9 +549,6 @@ fn range_goal(
             return Ok(Err(Unsupported::NoValue(described("the length of the place the range selects from"))));
         };
         relation(&sum(&[(end, 1)], 0), Written::LessEqual, &sum(&[(length, 1)], 0))
-    };
-    let Some(goal) = goal else {
-        return Ok(Err(Unsupported::OverI128));
     };
     Ok(Ok(Formed {
         kind: RecordKind::RangeFormation(conjunct),
