@@ -423,6 +423,7 @@ private theorem wait_of {u : Store} {t : History} {h : List ObjId} {f : Frame P}
   cases ha'
   exact o
 
+omit [Code C P] in
 private theorem lands_of {u : Store} {t : History} {h : List ObjId} {f : Frame P} {callers : List (Frame P)}
     {fn j : Nat} {b : Body Ty} {a : AState Ty} {ctl : Control P}
     (pt : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a)

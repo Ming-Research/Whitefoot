@@ -203,8 +203,8 @@ theorem tails_inj {a k b j : Nat} (h : qualifierTail a ++ countTail k = qualifie
     a = b ∧ k = j := by
   unfold qualifierTail countTail at h
   by_cases ha : a = 0 <;> by_cases hk : k = 0 <;> by_cases hb : b = 0 <;> by_cases hj : j = 0 <;>
-    simp only [ha, hk, hb, hj, if_true, if_false, List.nil_append, List.cons_append, List.cons.injEq,
-      reduceCtorEq, and_true, and_false, true_and] at h
+    simp only [ha, hk, hb, hj, ite_true, ite_false, List.nil_append, List.cons_append, List.cons.injEq,
+      reduceCtorEq, and_true, and_false] at h
   all_goals first
     | contradiction
     | exact ⟨ha.trans hb.symm, hk.trans hj.symm⟩
