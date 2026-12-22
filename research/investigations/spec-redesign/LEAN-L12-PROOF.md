@@ -3006,8 +3006,8 @@ prefixes from actual births (`MemberFacts.soloHandles`), proves
 those five statements. The implication is checked; the five
 statements and `MemberJoinReplay` stay open in `theorems.txt` until
 #1166, #1167, #1168, #1614 and #1170 prove them, on #1130 and on the
-position as #1169 corrects it. #1166's statement is proved
-(`memberReplayEntry`).
+position as #1169 corrects it. The five are proved but #1614's
+`MemberReplayCleanup`, which waits for `MemberReplayRelease` (below).
 
 `ReplayGiven` fixes all the inputs of one application, including the
 supplied `JoinLaunch`, the varied child return, the starter's current
@@ -3215,18 +3215,19 @@ survives the step.
 
 **What #1615 proves (`ConcurrencyProof/ReplayAccess.lean`).**
 `memberReplayAccess` proves `MemberReplayAccess` as stated, from
-`FrozenRootKept` (proof run RUNID). The starter's step exists by the
-paragraph above, and the storage relation goes through the step in three
-parts.
+`FrozenRootKept` (proof run
+[51048065206](https://github.com/Ming-Research/Whitefoot/actions/runs/51048065206)).
+The starter's step exists by the paragraph above, and the storage relation
+goes through the step in three parts.
 * The two rows (`ReplayRows.lean`, `ReplayMatch.lean`). `rowPair` runs the
   same row over the two reaches and takes from its caller that each read
   finds one value and each write keeps the relation. `rowMatched` gives both:
   a place under a copy reads as its target does, a compared place agrees by
   `ReplayStorage.ahead`, a word the child reads was born in its subtree, and
   no access of a row is an object's release, since the held object lives.
-* An older object's frozen value (`olderFrozen`). `ahead` compares it only
-  where the object lives in both runs, and the proof needs it as at the
-  launch on the child's side and as at `q` on the starter's. The read's
+* An older object's frozen value (`olderFrozen`). `ahead` leaves it out, so
+  the proof takes it back to the launch on the child's side and to `q` on
+  the starter's. The read's
   handle shows the object alive at `u` and at `w`. That it had a record at
   both starts is counted by origins and not read from the handles (O5435): a
   step alone creates objects of its own origin only
@@ -3247,8 +3248,8 @@ A write puts the same value at a copy and at its target. The lemmas for that
 `below`, `slotExists`, `pairedExists`, `Compared`, `Compared.put`,
 `Compared.observe`) are in `ConcurrencyProof/StorePut.lean`, which the launch
 proof (`JoinLaunch.lean`) also uses.
-`ObjectPlaces.noBirth` now follows from `noBirthValid`, which asks for
-`Valid` at the start of the path and not for a run from the program's start.
+`ObjectPlaces.noBirth` now follows from `noBirthValid`, which takes the object
+invariant `Valid` at both machines and no path between them.
 
 **A transfer from a child's first activation, seen from the replay
 (#1167).** After a tail transfer from its first activation the child
