@@ -434,6 +434,81 @@ fn run(left: u64, entries: &Entries<u8>) -> result: u64 reads(entries) {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
+/// [SHARE-2, REF-1] a match loop that forms an entries reference in every
+/// round and reads through the one kept from the round before is split, and
+/// each round's reference keeps the entries it was formed with.
+#[test]
+fn dispatch_parts_carry_the_entries_reference_formed_in_the_round_before() {
+    let source = r#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+enum Step {
+  Again(left: u64);
+  Done();
+}
+
+fn run(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet, left: u64) -> result: u8 reads(m), reads(first), reads(second) {
+  let step = Step::Again(left: left);
+  let chosen = first;
+  let previous = &m^[first^];
+  let seen = 0_u8;
+  loop @steps {
+    match step {
+      Again(left: n) => {
+        let now = n;
+        if now == 0_u64 {
+          return seen;
+        }
+        let fresh = &m^[chosen^];
+        if 0_u64 < previous^.len {
+          match previous^[0_u64] {
+            Some(value: byte) => {
+              set seen = byte^;
+            }
+            None() => {
+            }
+          }
+        }
+        set previous = fresh;
+        set chosen = second;
+        let next = now -wrap 1_u64;
+        set step = Step::Again(left: next);
+        continue;
+      }
+      Done() => {
+        break @steps;
+      }
+    }
+  }
+  return 0_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
+  let other = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &other, key: &names[1_u64..2_u64]);
+  let seen = 0_u8;
+  atomic t = &store {
+    set t^[&names[0_u64..1_u64]] = Some<u8>(value: 7_u8);
+    set t^[&names[1_u64..2_u64]] = Some<u8>(value: 9_u8);
+    set seen = run(m: t, first: &keys, second: &other, left: 2_u64);
+  }
+  return std::process::exit_status(code: seen);
+}
+"#;
+    let module = compile(source.as_bytes());
+    let output = compile_and_run(&module);
+    assert_eq!(output.status.code(), Some(7), "{output:?}");
+    let verdict = verdict(&module, "wf_run");
+    assert!(verdict.starts_with("split"), "{verdict}");
+    let again = definition(&module, "wf_run.arm.0");
+    assert!(
+        again.contains("insertvalue { ptr, i64, i64, ptr }"),
+        "the arm forms the reference the next round reads: {again}"
+    );
+}
+
 #[test]
 fn a_result_returned_through_its_destination_threads_the_destination_through_every_part() {
     let module = emit(enum_interpreter().as_bytes());
