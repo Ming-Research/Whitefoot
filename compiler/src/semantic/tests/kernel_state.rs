@@ -1740,7 +1740,7 @@ fn a_part_of_a_chain_of_joins_resolves_each_joined_value_once() {
             ));
         }
         text.push_str(&format!(
-            "  match r{length} {{\n    Empty() => {{\n      return 0_u64;\n    }}\n    Full(value: held) => {{\n      return held;\n    }}\n  }}\n}}\n"
+            "  match r{length} {{\n    Empty() => {{\n      return 0_u64;\n    }}\n    Full(value: got) => {{\n      return got;\n    }}\n  }}\n}}\n"
         ));
         text
     };
@@ -1754,7 +1754,7 @@ fn a_part_of_a_chain_of_joins_resolves_each_joined_value_once() {
 fn a_measure_of_a_chain_of_joined_references_resolves_each_reference_once() {
     let chain = |length: usize| {
         let mut text =
-            "fn chain(flag: Bool, a: &[u64], b: &[u64]) -> result: u64 reads(a, b) {\n  let r0 = a;\n  let r1 = b;\n".to_owned();
+            "fn chain(flag: Bool, a: &[u64], b: &[u64]) -> result: u64 reads(a), reads(b) {\n  let r0 = a;\n  let r1 = b;\n".to_owned();
         for join in 2..=length {
             text.push_str(&format!(
                 "  let r{join} = r{};\n  if flag {{\n    set r{join} = r{};\n  }}\n",
