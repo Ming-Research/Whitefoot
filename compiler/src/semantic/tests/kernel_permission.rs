@@ -29,6 +29,8 @@ use crate::semantic::kernel::state::recording::Recording as States;
 
 use super::with_semantics;
 
+mod shared;
+
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
 /// The checker's outcome on `source`, and every inventory's judged functions.

@@ -20,7 +20,7 @@ use crate::semantic::kernel::relation::{
     DomainSide, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
 };
 use crate::semantic::kernel::state::accesses::{Access, AccessKind, Accessed};
-use crate::semantic::kernel::state::compare::{Meet, Overlap, SidedOverlap, compare, compare_sides};
+use crate::semantic::kernel::state::compare::{Meet, Overlap, SidedOverlap, compare, compare_sides, counted};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
 use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
@@ -541,6 +541,48 @@ fn a_descent_through_joins_grows_with_its_places() {
     let [few, many] = [6, 9].map(|count| growth(&descents(count), "descents"));
     assert_eq!((few.1, many.1), (64, 512), "two places at each level");
     assert!(many.0 <= 10 * few.0, "values: {} at 6 levels, {} at 9", few.0, many.0);
+}
+
+/// A loop that writes through a reference that took one of two fields at each
+/// of `levels` levels before it.
+fn written_descent(levels: usize) -> String {
+    let (types, rest) = descents(levels)
+        .split_once("fn descents")
+        .map(|(types, rest)| (types.to_owned(), rest.to_owned()))
+        .expect("the types come first");
+    let body = rest
+        .split_once(&format!("let q{levels} = root;"))
+        .map(|(_, body)| body.replace("  set q0^ = 5_u64;\n", "  for (i in 0_u64..n) {\n    set q0^ = i;\n  }\n"))
+        .expect("the descent starts at the root");
+    format!("{types}struct Top {{\n  below: T{levels};\n  other: u64;\n}}\n\nfn written_descent(root: &Top, n: u64) -> result: unit writes(root.below) {{\n  let q{levels} = &root^.below;{body}")
+}
+
+/// [STATE-5] finding what a loop writes through a descent formed before it,
+/// and that it leaves a field beside the descent alone, grows with the
+/// descent's levels and not with its paths.
+#[test]
+fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
+    let mut before = None;
+    for levels in [4, 6, 8] {
+        let mut work = 0;
+        with_state_of(&written_descent(levels), "written_descent", |kept, state| {
+            let top = root(&kept.form, storage(parameter(&kept.function, "root")));
+            let at = return_point(&kept.form);
+            counted::take();
+            let resolved = state.parts_resolved();
+            let other = state.value_at(at, top, &[Step::Field(1)]).expect("a value");
+            work = state.parts_resolved() - resolved + counted::take().pairs;
+            assert_eq!(other, state.entry_value(top, &[Step::Field(1)]).expect("a value"), "the loop keeps it");
+            let below = state.value_at(at, top, &vec![Step::Field(0); levels + 1]).expect("a value").expect("held");
+            assert!(matches!(state.node(below), Node::Header { .. }), "the loop writes it: {:?}", state.node(below));
+        });
+        eprintln!("{levels} levels: {work}");
+        assert!(work > 0, "the loop's writes are found at {levels} levels");
+        if let Some(before) = before {
+            assert!(2 * work <= 5 * before, "{work} at {levels} levels, {before} at two fewer");
+        }
+        before = Some(work);
+    }
 }
 
 /// Loops nested deeper settle in rounds that grow with the depth, since an

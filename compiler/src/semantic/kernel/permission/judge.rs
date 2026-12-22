@@ -352,6 +352,8 @@ fn disposition(
             None
         }
     };
+    #[cfg(test)]
+    super::super::state::compare::counted::add(1, 0);
     let overlap = compare_sides(left, right, &|value| !varying.contains(&value));
     let (mut conditions, mut certain) = match overlap {
         SidedOverlap::Disjoint => return Ok(None),
@@ -380,6 +382,8 @@ fn disposition(
             (sided.condition, copies)
         })
         .collect::<Vec<_>>();
+    #[cfg(test)]
+    super::super::state::compare::counted::add(0, 1);
     let (outcome, _) = match decide {
         Decide::Standard => derive::meeting(state, at, counted, &sided)?,
         Decide::WithSteps(steps) => derive::meeting_with(state, at, counted, steps, &sided)?,

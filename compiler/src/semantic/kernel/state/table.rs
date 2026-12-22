@@ -1009,7 +1009,11 @@ impl State<'_> {
         let untouched = match self.loop_writes(block, root)? {
             Some(writes) => writes
                 .iter()
-                .all(|written| compare(path, written) == Overlap::Disjoint),
+                .all(|written| {
+                    #[cfg(test)]
+                    super::compare::counted::add(1, 0);
+                    compare(path, written) == Overlap::Disjoint
+                }),
             None => false,
         };
         if untouched {

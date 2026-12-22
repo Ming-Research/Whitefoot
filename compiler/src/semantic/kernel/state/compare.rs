@@ -19,6 +19,40 @@ use super::values::{Condition, Step, ValueId};
 use crate::semantic::model::CheckedMeasure;
 use crate::semantic::places::{WindowPart, parts_overlap};
 
+/// How much this thread compared, which tests hold to the size of the places
+/// they compare.
+#[cfg(test)]
+pub(crate) mod counted {
+    use std::cell::Cell;
+
+    /// The pairs of places compared, and the problems the derivation was
+    /// posed on whether two places meet.
+    #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+    pub(crate) struct Work {
+        pub(crate) pairs: usize,
+        pub(crate) problems: usize,
+    }
+
+    thread_local! {
+        static WORK: Cell<Work> = const { Cell::new(Work { pairs: 0, problems: 0 }) };
+    }
+
+    pub(crate) fn add(pairs: usize, problems: usize) {
+        WORK.with(|work| {
+            let Work { pairs: one, problems: other } = work.get();
+            work.set(Work {
+                pairs: one + pairs,
+                problems: other + problems,
+            });
+        });
+    }
+
+    /// The work since it was last taken.
+    pub(crate) fn take() -> Work {
+        WORK.with(Cell::take)
+    }
+}
+
 /// How a read path stands to a written path.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Overlap {
