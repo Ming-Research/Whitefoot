@@ -309,7 +309,8 @@ section Transfer
 private theorem entry_param (d : SelfTransfer.TransferRow P Ty) {y : String} {ts : List Place}
     {base : Option Place}
     (mem : RowEvent.refBind (.binding d.act (entryName y)) ts base ∈ d.es) :
-    ∃ (i : Nat) (x : String) (t : Ty), d.c.body.params[i]? = some (x, t, BindMode.ref) ∧ entryName x = entryName y := by
+    ∃ (i : Nat) (x : String) (t : Ty), d.c.body.params[i]? = some (x, t, BindMode.ref) ∧
+      entryName x = entryName y := by
   have bound : entryName y ∈ d.c.body.boundNames := by
     apply Classical.byContradiction
     intro free
@@ -545,7 +546,8 @@ theorem stateRootsHeld_of_holding : AtomicStackHolds → StateRootsHeld := by
     · exact held
     · exact named o (.inl records)
   have roots : ∀ (ts : List Place) (base : Option Place),
-      (∀ o, ExitHistory.Selects ts base (.state o) → o ∈ st.holding) → rootsOf ts base (stateHeld st.holding) := by
+      (∀ o, ExitHistory.Selects ts base (.state o) → o ∈ st.holding) →
+        rootsOf ts base (stateHeld st.holding) := by
     intro ts base sel
     refine ⟨fun q hq => ?_, fun q hq => ?_⟩
     · cases root : q.root with

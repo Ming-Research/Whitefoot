@@ -9586,9 +9586,9 @@ those runs.
    check excludes the unmatched end. `Fixtures/ScopeExitResearch.lean`
    keeps the raw executions and controls, including the ill-shaped write
    that #1516's exit check refuses. The kernel negations at
-   `11565bdc0` depend on the old realization premises. The theorem table
-   leaves the three statements in `OwnProofs/ExitStacks.lean` and the
-   unchanged `ScopeExitStepAgrees` open.
+   `11565bdc0` depend on the old realization premises. This part left
+   the three statements in `OwnProofs/ExitStacks.lean` and the unchanged
+   `ScopeExitStepAgrees` open; parts 2 and 3 have since proved the first two.
 2. **Holding (`AtomicStackHolds`).** From `Reached` relate open
    statements on each stack to `holding` and show two distinct strands
    cannot hold the same object.
@@ -9663,19 +9663,18 @@ premises are `RowEventsAgreeShared`, `SuspendedFramesAgree` and
    exit's node does not transfer, as `scopeExitRecords` already uses.
 
 The theorem table keeps `ScopeExitStepAgrees` open. What #814 still has to
-supply is `RowEventsAgreeShared`, `SuspendedFramesAgree` and
-`OtherExitStacksAgree`; the last needs `AtomicStackHolds` and
-`StateRootsHeld`, none of which is proved on main
-(`otherExitStacksAgree_of_holding` of #1586 gives it from those two and
-`RowEventsAgreeShared`).
+supply is `RowEventsAgreeShared` and `SuspendedFramesAgree`.
+`OtherExitStacksAgree` then follows by `otherExitStacksAgree_of_holding` of
+#1586, whose other two premises, `AtomicStackHolds` (#1584) and
+`StateRootsHeld` (#1625), are proved.
 
 ### Part 2 (#1584): holding
 
 `atomicStackHolds` in `OwnProofs/ExitHolding.lean` has the type
 `AtomicStackHolds`, whose statement in `OwnProofs/ExitStacks.lean` is
 unchanged. It is proved for every program and uses Lean's three standard
-axioms only (`StandardAxioms` builds with the model). It takes no premise
-that `theorems.txt` lists as open: it does not read `StateRootsHeld`,
+axioms only (`StandardAxioms` builds with the model). It takes no other
+statement of these parts as a premise: it does not read `StateRootsHeld`,
 `OtherExitStacksAgree`, `ScopeExitStepAgrees`, `AllAgree`, `StepFrom`,
 `SuspendedFramesAgree`, `RowEventsAgree`, `ReachableFrames` or
 `ExitsWalkTheirType`. Nothing was found false, so there is no
@@ -10098,7 +10097,7 @@ alternative where the strand holds nothing.
 **Premise borrowed.** The reading, and the proof that follows it, take
 `AtomicStackHolds` of part 2 as given: each stack's labels account for the
 strand's holding, and no two strands hold one object. It is stated in
-`OwnProofs/ExitStacks.lean` and still open.
+`OwnProofs/ExitStacks.lean` and proved by #1584.
 
 **The proof is four further items**, joined by their statements
 (decision l4-state-origins-are-proved-in-four-parts), because the whole is
@@ -10112,7 +10111,7 @@ eight `Exit*` files, 2592 lines, and `StackOrder.lean`, 1805 lines (`wc
    a guard takes effect sets it to the object (`Interpreter.lean`).
    Proved in `OwnProofs/HoldingChanges.lean` as two statements, so that the
    other three items read the step's own facts without waiting for
-   `AtomicStackHolds` (still open, #1584):
+   `AtomicStackHolds`, which #1584 proves:
    - `HoldingChangePoints` is of the machine's step alone, with the
      premises `R.Reached m`, `m.strand? s = some st` and
      `stepBy R.code R.env m s = some m'`, and none of `AllAgree`, `AllShare`
@@ -10152,8 +10151,7 @@ eight `Exit*` files, 2592 lines, and `StackOrder.lean`, 1805 lines (`wc
    `Fixtures/ScopeExitResearch.lean`. `proof` ran green on the file (GitHub
    Actions run 50744999853 at `36714a65d`, whose `lake exe theorems` lists
    both rows `proved`, and whose build of `StandardAxioms` allows only
-   Lean's three standard axioms); `AtomicStackHolds` and `StateRootsHeld`
-   stay `open`.
+   Lean's three standard axioms).
 2. #1627: the tracking of `OwnProofs/ExitRoots.lean` for every kind of
    root, with the types of the merged theorems unchanged (section "Roots
    of every kind (#1627)" below).
@@ -10162,11 +10160,12 @@ eight `Exit*` files, 2592 lines, and `StackOrder.lean`, 1805 lines (`wc
    end and a join.
 4. #1625: the preservation of entry copies, prepared arguments and saved
    destinations over calls, returns, self transfers and pending steps, and
-   the assembly of `AtomicStackHolds → StateRootsHeld`.
+   the assembly of `AtomicStackHolds → StateRootsHeld` (section "The states
+   a frame names, and the assembly (#1625)" below).
 
-The table of statements keeps `StateRootsHeld` open: its theorem must have
-exactly the statement's type, and the assembly has `AtomicStackHolds` as a
-premise.
+The table of statements lists `StateRootsHeld` as proved: `stateRootsHeld`
+has exactly the statement's type, by the assembly applied to #1584's
+`atomicStackHolds`.
 
 **Relation to the decision on the exit history's roots.** The decision
 l4-exit-history-bounds-reference-roots rejected relating every valid state
@@ -10211,8 +10210,8 @@ hypothesis, the agreement under the earlier valuation); `allAgree_release_now`
 takes the instance at the step. The assembly (#1630) instantiates the premise
 with #1632's lemma. No conversion is proved here.
 
-**Premises of the statement:** the conversion, `ExitStackOrigins` (proved) and
-`StateRootsHeld` (open).
+**Premises of the statement:** the conversion, `ExitStackOrigins` and
+`StateRootsHeld`, both proved.
 
 **Not covered.** The release of a binding and its `NoRef` (#1634), the end of
 life, whose queue has no store change (#1632), the discarded result's release
@@ -10554,8 +10553,7 @@ which is at its actual point, and `rootTracked_row` is the row's version, at
 the state the row leaves. Each says of every root a valid holder's actual
 selection reaches (a range's base included) that the holder keeps a
 compatible target. `tracked_row` and `aligned_pending` are their local-root
-consequences, with the types they had. The tracking does not change
-`StateRootsHeld`'s row, which stays open. The step-by-step induction of
+consequences, with the types they had. The step-by-step induction of
 `ExitFrames.lean` is now the root instance of the induction over a run in
 `FrameSteps.lean` (#1642, below); the theorems above keep their types.
 
@@ -10585,7 +10583,7 @@ structure `Tracking R` of a fact and its obligations:
   and `call` and `start`, the fact at the frame a call or a start begins.
 
 The stack fact `Stack` reads each frame with the frames below it, so #1625's
-chain from a callee's entry records to its caller's origins can be another
+chain from a callee's entry records to its caller's origins is another
 instance; neither instance here reads `rest`. The trace enters the fact
 because the entry records are last bindings: every step but a row, a call and
 a start emits no binding event (`Silent`, one lemma per machine operation),
@@ -10636,6 +10634,99 @@ fda0008ae (https://github.com/Ming-Research/Whitefoot/actions/runs/50815139918)
 and after it on 212a35416
 (https://github.com/Ming-Research/Whitefoot/actions/runs/50832435587), with `FrameSteps.lean` at 1,097 lines,
 `StateRuns.lean` at 521 and `ExitFrames.lean` down to 135.
+
+### The states a frame names, and the assembly (#1625)
+
+**Question.** `FrameStateOrigins` says that each state a frame's valid
+holder or argument temporary selects is held by the strand, where the
+frame's own statement is open, or is selected by the last binding recorded
+of one of the frame's entry targets. What shows that the states the entry
+records select, and those the frame's saved destinations are in, are held
+too, so that `StateRootsHeld` follows for every reached machine?
+
+**The relation.** Frame `g` *names* the state of `o` (`Names`,
+`OwnProofs/StateHeld.lean`) where the last recorded binding of an entry
+target of its activation selects it, or a destination it saves for its
+return is in it. The fact kept along the run is `NamesHeld`: each object a
+frame names is in the strand's holding, and a frame below it has an open
+statement at its point. It reads the machine's own records only: actual
+last bindings, saved destinations, the labels of the frames below and the
+holding. It reads no target of the analysis and does not assume `AllAgree`.
+
+**Why both halves.** The holding alone does not carry over the end of a
+statement: the strand then holds nothing, and nothing would say that no
+remaining frame names the object given up. With the open frame below, the
+end is direct: `AtomicStackHolds` at the machine before it accounts for the
+one object by the ending frame, so no frame below that one is open, and the
+ending frame names no state. No frame above it exists, since the row that
+ends the statement is the top frame's. A begin needs the holding half: the
+strand holds nothing before it, so its frame names nothing. A frame's own
+open statement never counts for the states it names, because the call that
+made them came before that statement.
+
+**The instance.** `heldTracking` is the third instance of `Tracking` in
+`FrameSteps.lean` and adds no case split over the machine's steps. Its
+obligations are discharged from these facts:
+
+- the start's activation has no record;
+- an ordinary row records no entry target and changes no saved destination,
+  so its frame names what it named (`row_leaves`);
+- a self transfer binds an entry target only from the argument temporary of
+  the same parameter (`entry_param`, `TransferRow.reference`), and a
+  temporary's state has an entry origin there, because no statement is open
+  at a node that transfers;
+- a call's new frame names what an argument or the target of its in-place
+  update selects (`ordinary_calls`). Each has an origin in the caller by
+  `call_args_origin` and, for the update's target, `place_origin` over the
+  machine's own place resolution. The caller's open statement is the open
+  frame below, and an entry origin is a name of the caller, whose own open
+  frame is below the new frame too;
+- a start passes owned values only and saves no destination in the new frame;
+- a return, a join, a wait, its resumption and the pending steps change no
+  record and no saved destination of the frames that remain.
+
+The skeleton gained what this instance needs and the other two ignore. The
+records of an activation that a call or a start begins are those of its
+arguments (`Passed`), since no earlier record names an activation the counts
+have not numbered (`unrecorded`). At a begin the strand holds nothing. A
+frame is read with another holding (`reheld`) only where the frames below it
+are closed too.
+
+**The four parts together.** `stateRootsHeld_of_holding` has the type
+`AtomicStackHolds → StateRootsHeld`. A saved destination and an entry copy
+are names of the frame. A valid holder or an argument temporary has an
+origin by `frameStateOrigins` (#1628), which is the held state itself or a
+name of the frame. In atomic mode the strand still holds nothing while the
+induction reads its frames with the object to come; the frames below the top
+are closed, so they are read with the empty holding (`reheld`), and the top
+one is read at its own point. `stateRootsHeld` applies it to
+`atomicStackHolds` (#1584) and is the row of `theorems.txt`. Of the other
+parts, #1627's root tracking is used through the skeleton, which was written
+as its induction. #1626's `HoldingChangePoints` and
+`HoldingChangesAreLabelled` are not premises: an induction by kind of step
+meets the two changes of the holding in its own cases.
+
+**Checks.** `updateState` in `proof/Fixtures/StateRootsHeld.lean` updates a
+field of the state in place through a callee with no reference parameter, so
+the callee's frame names the state by its saved destination alone. The
+reading of `StateRootsHeld` at that frame alone holds, and fails with an
+empty holding. `namesHeldEverywhere` reads `NamesHeld` at every machine of
+every interleaving of #1585's programs, `twoStatements`, `joinInCallee` and
+`updateState`. At the callee's frame of `updateState` and `passState` the
+reading fails with the holding emptied, and with the caller moved past its
+statement's end while the holding stays.
+
+With the row claimed and no theorem, `proof` fails with `the draft model has
+no theorem Kernel.stateRootsHeld` (GitHub Actions run 51045818781 at
+`9a2230a44`). It passes with the proof (run 51048076274 at `af2ca141a`),
+whose build of `StandardAxioms` allows only Lean's three standard axioms.
+
+**Limits.** The theorem is of the draft model: of runs that realize an
+accepted program (`Reached`), at machines that have not ended. It says which
+states a frame's selections use, not that the frame agrees with the
+analysis. `OtherExitStacksAgree` and `ScopeExitStepAgrees` still need
+`RowEventsAgreeShared`, and the second `SuspendedFramesAgree`. `OwedStepAgrees`
+still needs its assembly (#1630).
 
 ## Instances found before block F's proofs
 

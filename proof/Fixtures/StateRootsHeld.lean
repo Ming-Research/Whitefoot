@@ -14,11 +14,14 @@ statement reads it.
 
 The reading is checked on the programs of #1071 and on programs that pass a
 state reference down a call and through a self transfer, that begin a
-statement again and that select the base of an empty range. The reading
+statement again, that select the base of an empty range and that update the
+state in place through a call. The reading
 skips a holder the analysis has invalidated, since the store keeps such a
 holder's old selection until its scope exits: the first control below reads
 that selection and finds it unheld, and the others change the strand's
-holding or an actual selection and find the reading refuse.
+holding or an actual selection and find the reading refuse. The later
+sections read the facts the proof of `StateRootsHeld` keeps along a run: the
+origins of state selections and the states a frame names.
 -/
 
 namespace OwnFixture.StateRootsHeld

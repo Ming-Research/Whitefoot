@@ -18,9 +18,9 @@ statement bindings, since the binding of a statement that has ended stays in
 the store until its scope exits.
 
 `StateOriginsLanding` is what one row must leave for that to hold at the next
-point of each control. Both are premised only on `AtomicStackHolds`, which is
-already the premise of the whole of `StateRootsHeld`. The proofs of the two
-statements are the work that follows this file. Here are the statements, the
+point of each control. Both are premised only on `AtomicStackHolds`. They are
+proved in `StateRuns.lean` and `StateLanding.lean`, and `StateHeld.lean` reads
+the first to prove `StateRootsHeld`. Here are the statements, the
 fact their proofs share about where a resolved selection's states come from,
 and the check that a call's reference arguments have no referent step left to
 resolve.
