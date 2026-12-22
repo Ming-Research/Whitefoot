@@ -299,7 +299,8 @@ pub(super) struct ReferenceInfo {
     /// Places a write or move of which invalidates the reference as one of
     /// its paths would, though the reference names nothing of them: the key
     /// set an entry binder's entries follow [SHARE-2], whose elements a write
-    /// through the binder does not write.
+    /// through the binder does not write, and under the draft's rules every
+    /// key set the reference's selection depends on [PRE-1].
     pub(super) anchors: Vec<ResolvedPlace>,
     /// The current validity of the paths and anchors.
     pub(super) validity: ReferenceValidity,
@@ -533,6 +534,15 @@ impl ReferenceInfo {
         }
     }
 
+    /// Follow these places too: a write of any of them ends the reference.
+    fn follow(&mut self, anchors: &[ResolvedPlace]) {
+        for anchor in anchors {
+            if !self.anchors.contains(anchor) {
+                self.anchors.push(anchor.clone());
+            }
+        }
+    }
+
     /// [REF-1] the join of two incoming edges: the union of the path sets,
     /// and the meet of the validity facts, because a check must hold on every
     /// incoming edge.
@@ -553,11 +563,7 @@ impl ReferenceInfo {
                 self.paths.push(path.clone());
             }
         }
-        for anchor in &other.anchors {
-            if !self.anchors.contains(anchor) {
-                self.anchors.push(anchor.clone());
-            }
-        }
+        self.follow(&other.anchors);
         let superseded = self
             .paths
             .iter()
@@ -1184,6 +1190,73 @@ impl<'unit> Checker<'_, 'unit> {
         supplied_suffixes: Option<&[NodeId]>,
         root_role: LexicalUseRole,
     ) -> Result<TypedExpression, CheckStop> {
+        let mut borrow = self.form_place_borrow(
+            context,
+            carrier,
+            site,
+            place_node,
+            bindings,
+            loop_depth,
+            without_last,
+            supplied_suffixes,
+            root_role,
+        )?;
+        if let Some(reference) = &mut borrow.reference {
+            self.inherit_key_sets(context, place_node, root_role, bindings, reference)?;
+        }
+        Ok(borrow)
+    }
+
+    /// [PRE-1] under the draft's rules a reference formed through another one,
+    /// at whatever projection of it, retains the key sets that one depends on.
+    /// The active rules give them to the entries reference alone [SHARE-2].
+    pub(super) fn inherit_key_sets(
+        &self,
+        context: FunctionContext<'_, '_>,
+        place_node: NodeId,
+        root_role: LexicalUseRole,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        reference: &mut ReferenceInfo,
+    ) -> Result<(), CheckStop> {
+        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
+            return Ok(());
+        }
+        let pbase = self
+            .types
+            .declarations
+            .tree
+            .first_child_with(place_node, Production::Pbase)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        let root = self
+            .types
+            .declarations
+            .use_at(context.check_context, pbase, root_role)?;
+        if let ResolvedTarget::Source {
+            declaration,
+            class: DeclarationClass::Value,
+        } = root.target()
+            && let Some(source) = bindings
+                .get(&declaration)
+                .and_then(|local| local.reference.as_ref())
+        {
+            reference.follow(&source.anchors);
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn form_place_borrow(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        carrier: NodeId,
+        site: NodeId,
+        place_node: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        loop_depth: usize,
+        without_last: bool,
+        supplied_suffixes: Option<&[NodeId]>,
+        root_role: LexicalUseRole,
+    ) -> Result<TypedExpression, CheckStop> {
         let FunctionContext { check_context, .. } = context;
         let pbase = self
             .types
@@ -1643,6 +1716,17 @@ impl<'unit> Checker<'_, 'unit> {
                     anchor.path.push(PlaceStep::Index(CapturedValue::unknown()));
                     anchor
                 }));
+            // [PRE-1] the selection inherits what its set operand depends on;
+            // `inherit_key_sets` gives it what its map operand does.
+            if self.types.declarations.rule_set() == crate::RuleSet::Draft
+                && let PlaceRoot::Binding(root) = keys.root
+                && let Some(source) = bindings
+                    .values()
+                    .find(|local| local.binding == root)
+                    .and_then(|local| local.reference.as_ref())
+            {
+                reference.follow(&source.anchors);
+            }
         }
         // [REF-1, SHARE-2, REF-2] a borrow of all a reference names follows
         // what that reference follows. So does one of the length of the

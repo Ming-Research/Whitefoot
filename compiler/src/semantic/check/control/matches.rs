@@ -168,6 +168,29 @@ impl<'unit> Checker<'_, 'unit> {
                 expression_node,
                 bindings,
             )?);
+            // [PRE-1] the payload references keep the key sets the matched
+            // place's own reference depends on.
+            let place_node = self
+                .types
+                .declarations
+                .tree
+                .first_child_with(expression_node, Production::Atom)?
+                .map(|atom| {
+                    self.types
+                        .declarations
+                        .tree
+                        .first_child_with(atom, Production::Place)
+                })
+                .transpose()?
+                .flatten()
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            self.inherit_key_sets(
+                context,
+                place_node,
+                LexicalUseRole::PlaceBase,
+                bindings,
+                &mut reference,
+            )?;
             scrutinee.mode = CheckedMode::Reference;
             scrutinee.reference = Some(reference);
         }
