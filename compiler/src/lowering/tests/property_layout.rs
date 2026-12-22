@@ -154,6 +154,7 @@ impl Types for IrView<'_> {
             IrType::Address(_)
             | IrType::Run { .. }
             | IrType::Range { .. }
+            | IrType::EntriesReference { .. }
             | IrType::RuntimeBoxPayload { .. }
             | IrType::Checked(_) => return None,
         })
