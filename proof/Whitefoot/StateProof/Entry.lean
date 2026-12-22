@@ -167,28 +167,6 @@ theorem addClauses_covers {t : State σ} {a : ArrivalAt σ} {v : SValuation} {m 
   rw [frameOf_of_nodes v hn a.entry a.store a.history]
   exact ⟨fun _ => hs s (mem_of_mem_zipIdx hx) body hb, fun h => by cases h⟩
 
-/-- The inputs `valuesFor` allocates name no node of the state they are
-allocated in. -/
-theorem batch_fresh {st : State σ} {m : ReadMap} (f : RelFrame σ.toRelSetting)
-    (h : ∀ i ∈ m.inputs, st.has i.name = false) :
-    ∀ n ∈ st.nodes, (m.batch σ f).lookup n.name = none := by
-  intro n hn
-  cases hl : (m.batch σ f).lookup n.name with
-  | none => rfl
-  | some b =>
-    obtain ⟨i, hi, he⟩ := List.mem_map.1 (mem_of_lookup _ hl)
-    have hname : i.name = n.name := (Prod.mk.inj he).1
-    have hhas : st.has n.name = true := by
-      unfold State.has State.node?
-      cases hf : st.nodes.find? (·.name == n.name) with
-      | none =>
-        have hno := List.find?_eq_none.1 hf n hn
-        simp at hno
-      | some _ => rfl
-    have hi' := h i hi
-    rw [hname, hhas] at hi'
-    cases hi'
-
 /-! ## The clauses -/
 
 /-- A clause that holds in the entry frame holds in the point frame of a
@@ -288,7 +266,8 @@ theorem entryCovered_of_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : V
   obtain ⟨t, m⟩ := p
   dsimp only at hTv hVc ⊢
   obtain ⟨-, -, -, -, hin⟩ := hTv
-  have hfresh := batch_fresh (st := entryRoots σ sig) (pointFrame σ (entryRoots σ sig) v a) hin
+  have hfresh := fun n (hn : n ∈ (entryRoots σ sig).nodes) =>
+    batch_fresh (pointFrame σ (entryRoots σ sig) v a) hin (has_of_mem hn)
   obtain ⟨hc1, hown⟩ := prepare_inputs (st := entryRoots σ sig) m hc hfresh
   have hroots : ∀ u ∈ entryUses σ sig, u.root ∈ entryNames σ sig := fun u hu =>
     List.mem_eraseDups.2 (List.mem_append_right _ (List.mem_map.2 ⟨u, hu, rfl⟩))

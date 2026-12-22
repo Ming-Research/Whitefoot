@@ -34,7 +34,7 @@ proofs", says what each piece proves and what it may take.
 namespace Kernel
 namespace StateProof
 
-open Growing (val_content fresh_parts wf_canon contentValue_some FactTrue rootAgreement_grow coversUnder_grow)
+open Growing (val_content fresh_parts wf_canon canon_of_has contentValue_some FactTrue rootAgreement_grow coversUnder_grow)
 open ValueActs (fresh_ne_entry evalVal_termOf)
 open Extend (foldl_inv addNode_known addNode_names)
 
@@ -1211,12 +1211,6 @@ theorem arm_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {s : S
   exact fun _ => ⟨fun _ => hf f hm hall, fun ht => by rw [hsrc] at ht; cases ht⟩
 
 /-! ## A branch's edge -/
-
-/-- A name a well-formed state has stands for itself. -/
-theorem canon_of_has {st : State σ} (hw : st.WellFormed = true) {x : String} (h : st.has x = true) :
-    st.canon x = x := by
-  obtain ⟨n, hn, rfl⟩ := node_of_has h
-  exact wf_canon hw n hn
 
 /-- The root of the frame of a state's values a value with a content gives. -/
 theorem value_entry {st : State σ} (hw : st.WellFormed = true) (v : SValuation) (entry now : Store)

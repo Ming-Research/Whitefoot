@@ -6534,15 +6534,17 @@ through 7 below describe the remaining proof obligations.
    whole list at the prior access count. Project `accessHeld` for the
    actual operand. `RowAccess.operandAt` retains the checked selection
    and edit type at that snapshot. `RowEdit.fresh_resolves` gives the
-   same selection for comparison. Keep all candidate locations. For a specified take
-   or preparation in the list, membership enables the guarded check in
-   `stepLeaves`. Peel the preceding events with the same three fold
+   same selection for comparison. Keep all candidate locations. For a
+   specified preparation in the list, membership enables the guarded
+   check in `stepLeaves`. Peel the preceding events with the same three fold
    equations, including the case where the specified event is last.
    The final argument writes form a suffix of length `args.length`, so
    subtracting that length from the stop count gives the cut after
-   operand evaluation. For a pop the two addresses are at offsets 0 and
-   5 after `resolveAccesses`. These projections give the stores and
-   address equality. Steps 5 and 6 supply their semantic consequences.
+   operand evaluation. These projections give the stores. `stepLeaves`
+   has no such check for a take: `RowRun.take_accesses` in
+   `OwnProofs/RowPrefixWindows.lean` proves that its length read and
+   length write have one address (#1675). Steps 5 and 6 supply their
+   semantic consequences.
 2. Prove where each source record occurs. `matchRefRecords` alone gives
    order, with no access numbers. Label the source writes in
    `evAccesses` by the names in `Ev.boundRefs`. Use `RowEvent.ofWrite`
@@ -7082,10 +7084,12 @@ probe uses the actual row interpreter and realization checks. Its exchange
 operands are a ring and its descendant slot, which [OP-11] rules out.
 
 `evAccesses` lists the two operand reads before the two writes.
-`accessesHeldFrom` resolves each in its own snapshot. `eventSelectionsMatch`
-checks the saved selection for a take and a self-tail call, and leaves an
-exchange's two pairs of access records unconnected. Check the address of
-each exchange write against its operand read at that event's positions.
+`accessesHeldFrom` resolves each in its own snapshot. When the probe ran,
+`eventSelectionsMatch` checked the saved selection for a take and a
+self-tail call, and left an exchange's two pairs of access records
+unconnected. It now checks the address of each exchange write against its
+operand read at that event's positions, and each self-tail call. #1675
+removed its check of a take, whose one address `RowRun.take_accesses` proves.
 The corrected proof can use both the address selected before the writes
 and the checked destination type at each write.
 

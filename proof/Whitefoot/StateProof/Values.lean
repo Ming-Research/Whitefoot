@@ -775,10 +775,6 @@ theorem slot_read (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {v : 
     (hpr : st.projectionOf root = some ref) (hp : placeUnder σ st v root path = some q) {n : SNode σ}
     (hn : n ∈ T.nodes) (hk : n.kind = .val (.slot ver (st.rangeSource root ref) (path.canonical st.canon)))
     (hu : contentIn (evalAll σ v T) n.name = some (.owned u)) : ownedAt a.store q = some u := by
-  have hself : ∀ y, st.has y = true → st.canon y = y := by
-    intro y hy
-    obtain ⟨m, hm, rfl⟩ := node_of_has hy
-    exact wf_canon hw m hm
   obtain ⟨_, hpl, _, hroots, _⟩ := hc
   obtain ⟨p0, hp0, hag⟩ := hroots (root, ver) (mem_of_lookup _ hv)
   dsimp only at hp0 hag
@@ -791,7 +787,7 @@ theorem slot_read (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {v : 
   obtain ⟨es, _, V, hh, _, _, hV, _⟩ := versionOf_projected hof hf hm hty
   have hsrc : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
     unfold State.rangeSource
-    rw [hpr, hself _ hhc]
+    rw [hpr, canon_of_has hw hhc]
   rw [placeUnder_eq, hpv, hv] at hp
   dsimp only at hp
   rw [hpr] at hp
@@ -820,7 +816,7 @@ theorem slot_read (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {v : 
   simp only [nodeContent, Option.bind_eq_bind, Option.bind_some, hh, hV, ha] at hnc
   obtain ⟨u', hat, he⟩ := Option.map_eq_some_iff.1 hnc
   cases he
-  exact slot_held hw hof hty hf hm hread (fun y hy => hself y (hsubs y hy)) hrt hh hV ha hat
+  exact slot_held hw hof hty hf hm hread (fun y hy => canon_of_has hw (hsubs y hy)) hrt hh hV ha hat
 
 /-- A direct read outside a formal's known paths has the store's content. -/
 theorem independentRead_own {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name root : String} {path : SPath}
@@ -1144,17 +1140,13 @@ theorem form_some_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     rw [subscripts_canonical] at hy
     obtain ⟨z, hz, rfl⟩ := List.mem_map.1 hy
     exact hsubs z hz
-  have hself : ∀ y, st.has y = true → st.canon y = y := by
-    intro y hy
-    obtain ⟨m, hm, rfl⟩ := node_of_has hy
-    exact wf_canon hw m hm
   have hvrc : st.versionRead root (path.canonical st.canon) = st.versionRead root path :=
-    versionRead_congr rfl fun y hy => positionMatches_congr (by rw [hself _ (hsubs y hy)])
+    versionRead_congr rfl fun y hy => positionMatches_congr (by rw [canon_of_has hw (hsubs y hy)])
   have hvr1 : (withRef st name root path ty ver).versionRead root path = st.versionRead root path := by
     rw [← hvrc]
     refine (versionRead_congr (hk1.formal? root).symm fun y hy => positionMatches_congr ?_).symm
     obtain ⟨m, hm, hmn⟩ := node_of_has (hsubs y hy)
-    rw [hself _ (hsubs y hy), hcan, ← hmn, node?_of_mem (wf_parts hw).1 hm,
+    rw [canon_of_has hw (hsubs y hy), hcan, ← hmn, node?_of_mem (wf_parts hw).1 hm,
       node?_of_mem (wf_parts hw1).1 (hsub1 m hm)]
   have hpr1 : (withRef st name root path ty ver).projectionOf root = st.projectionOf root := by
     unfold State.projectionOf
@@ -1239,7 +1231,7 @@ theorem form_some_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
       rw [hcan] at hread
       have h1 := holdsRead_content hw' (hsT nx hnx) (holdsRead_sub hsT hread) hx
       rw [readContent_sub v hw hw' hsub hverH hsubs'] at h1
-      exact version_read hl hw hc hv hty0 (hvrc.trans (hvr1.symm.trans hr)) (fun y hy => hself y (hsubs' y hy)) hpr
+      exact version_read hl hw hc hv hty0 (hvrc.trans (hvr1.symm.trans hr)) (fun y hy => canon_of_has hw (hsubs' y hy)) hpr
         hplace h1
     · rw [hpr1] at hpr
       rw [hcan, hsrc1] at hxk

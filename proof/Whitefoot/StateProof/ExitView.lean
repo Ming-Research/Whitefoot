@@ -32,11 +32,6 @@ variable {σ : StateSetting}
 
 /-! ## Names the views make -/
 
-theorem unused_prefix (st : State σ) (base : String) (extra : List String) :
-    ∃ s, (st.unused base extra).toList = base.toList ++ s := by
-  unfold State.unused freshName
-  exact go_prefix _ _ base
-
 /-- A name `State.unused` gives is none of the names it is chosen apart
 from. -/
 theorem unused_fresh (st : State σ) (base : String) (extra : List String) :
@@ -59,7 +54,7 @@ theorem exitName_append {s : String} (h : ExitName s) (t : String) : ExitName (s
 theorem exitName_unused (st : State σ) {base : String} (h : ExitName base) (extra : List String) :
     ExitName (st.unused base extra) := by
   obtain ⟨u, hu⟩ := h
-  obtain ⟨s, hs⟩ := unused_prefix st base extra
+  obtain ⟨s, hs⟩ := unused_begins st base extra
   exact ⟨u ++ s, by rw [hs, hu] <;> rfl⟩
 
 theorem exitName_resultVersion : ExitName "exit result version" :=
@@ -128,17 +123,6 @@ theorem has_false {st : State σ} {y : String} (h : y ∉ st.nodes.map (·.name)
   · rfl
   · obtain ⟨n, hn, hne⟩ := node_of_has hh
     exact absurd (List.mem_map.2 ⟨n, hn, hne⟩) h
-
-/-- A name no node of a state has has no content. -/
-theorem content_none {st : State σ} {v : SValuation} {y : String} (h : st.has y = false) :
-    contentIn (evalAll σ v st) y = none := by
-  cases hc : contentIn (evalAll σ v st) y with
-  | none => rfl
-  | some hd =>
-    obtain ⟨n, hn, hne⟩ := node_of_content hc
-    have h2 := has_of_mem hn
-    rw [hne, h] at h2
-    cases h2
 
 /-! ## The valuation of a view -/
 
@@ -259,7 +243,7 @@ theorem view_old (v : SValuation) (hN : T.nodes = N ++ st.nodes)
       unfold State.has
       rw [hnode]
       exact hs
-    rw [content_none hT, content_none hs]
+    rw [contentIn_of_not_has hT, contentIn_of_not_has hs]
   · obtain ⟨n, hn, hne⟩ := node_of_has hs
     rw [← hne]
     exact hc n hn

@@ -400,10 +400,8 @@ theorem WF.isVal_of_kind {st : State σ} (w : WF st) {n : SNode σ} (hn : n ∈ 
   isVal_of_node w.nodup hn hk
 
 /-- A name that is a node stands for itself. -/
-theorem WF.canon {st : State σ} (w : WF st) {x : String} (h : st.has x = true) : st.canon x = x := by
-  obtain ⟨n, hn, he⟩ := has_iff.1 h
-  rw [← he]
-  exact wf_canon w.wellFormed n hn
+theorem WF.canon {st : State σ} (w : WF st) {x : String} (h : st.has x = true) : st.canon x = x :=
+  canon_of_has w.wellFormed h
 
 /-- A state that differs from a well-formed one in no node is well formed
 where the parts that differ meet their conditions there. -/

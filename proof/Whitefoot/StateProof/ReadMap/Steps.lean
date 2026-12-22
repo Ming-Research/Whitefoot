@@ -559,10 +559,6 @@ def RangeRel (L : ObservationPath) (ty : σ.Ty) (o1 o2 : Option (ReadSoFar σ.to
     observePath σ (fun _ => none) L [] ty (some (projectRange s es)) true =
       observePath σ (fun _ => none) L [] ty (some (.agg false 0 ps)) true
 
-theorem partCount_projectRange (s : Store) (es : List Place) :
-    (projectRange s es).partCount = es.length := by
-  simp only [projectRange, Owned.partCount, StateProof.projectSlots_length]
-
 /-- A subscript of a range's referent reads, at the source, the element the
 store holds at the range's place, and at the rewrite the same element of the
 private vector. -/
@@ -643,9 +639,9 @@ theorem range_index (hL : StateLaws σ) {z : Int} {rest : ObservationPath} {ty :
   · rw [if_pos hz, if_pos hz]
     have hget : es[z.toNat]? = some es[z.toNat] := List.getElem?_eq_getElem hz.2
     have hcount : (projectRange s es).partCount = (Owned.agg false 0 ps).partCount := by
-      rw [partCount_projectRange]
+      rw [StateProof.projectRange_count]
       simp only [Owned.partCount, hlen]
-    have hobs' := op_index_proj he (by rw [partCount_projectRange]; exact hz) hcount hobs
+    have hobs' := op_index_proj he (by rw [StateProof.projectRange_count]; exact hz) hcount hobs
     have hpr : (projectRange s es).at? [z.toNat] = ownedAt s es[z.toNat] := by
       rw [StateProof.projectRange_at, hget]
       simp

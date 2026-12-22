@@ -90,7 +90,7 @@ A loop header whose counted binder has a known formal's referent root is refused
 - rejected: an agent proposed taking the condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and the header's statement would be reopened.
 
 ### decision lean-join-premises-are-asked-at-the-join
-The Lean model's join formation asks more than well-formed inputs: no bound's id taken, `u64` measures, no whole content of a projected root, and no alias among the fork's nodes.
+The Lean model's join formation asks more than well-formed inputs: no bound's id or entry version's name taken, `u64` measures, no whole content of a projected root, no alias among the fork's nodes.
 - rejected: an agent proposed putting the conditions on inputs in the state's well-formedness, which every transfer must keep; the architect rejected it for the owner, because asked at the join they leave the other pieces nothing to prove again.
 - rejected: an agent proposed taking the fork's condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and a merged piece's statement and proof would be reopened.
 

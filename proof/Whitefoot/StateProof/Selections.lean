@@ -1176,10 +1176,6 @@ theorem versionOf_projected {s : State σ} {memo : List (String × Option Held)}
         rw [hm] at h2
         exact ⟨h1, h2⟩
 
-theorem projectRange_count (S : Store) (es : List Place) : (projectRange S es).partCount = es.length := by
-  unfold projectRange Owned.partCount
-  exact projectSlots_length S es
-
 theorem projectRange_get (S : Store) (es : List Place) (i : Nat) :
     (projectRange S es).at? [i] = es[i]?.bind (ownedAt S) := by
   rw [projectRange_at]
@@ -1516,10 +1512,6 @@ theorem Grow.trans {a b c : State σ} (h1 : Grow a b) (h2 : Grow b c) : Grow a c
       exact (Option.or_eq_none_iff.1 g4).2
   · exact g1 x hx
 
-theorem noRepeat_suffix : ∀ (a : List String) {b : List String}, noRepeat (a ++ b) = true → noRepeat b = true
-  | [], _, h => h
-  | _ :: a, _, h => noRepeat_suffix a (noRepeat_cons h).2
-
 theorem Grow.distinct {t s : State σ} (h : Grow t s) (hs : noRepeat (s.nodes.map (·.name)) = true) :
     noRepeat (t.nodes.map (·.name)) = true := by
   obtain ⟨new, hn⟩ := h.nodes
@@ -1555,8 +1547,7 @@ well-formed one. -/
 theorem Grow.canon_self {t s : State σ} (h : Grow t s) (hw : s.WellFormed = true) {y : String}
     (hy : t.has y = true) : t.canon y = y := by
   rw [← h.canon (Or.inl hy)]
-  obtain ⟨n, hn, rfl⟩ := node_of_has (h.has hy)
-  exact wf_canon hw n hn
+  exact canon_of_has hw (h.has hy)
 
 theorem Grow.readable {t s : State σ} (h : Grow t s) (hw : s.WellFormed = true) : Readable t := by
   refine ⟨fun n hn => h.canon_self hw (has_of_mem hn), fun ver nm y ty hv => ?_, h.distinct (wf_parts hw).1⟩
@@ -1680,17 +1671,6 @@ theorem addNode_mem {t s : State σ} {name : String} {k : NodeKind} {ty : σ.Ty}
   unfold State.addNode
   rw [ite_eq_right (by rw [hh]; exact Bool.false_ne_true)]
   exact List.mem_cons_self
-
-theorem canonical_self {f : String → String} : ∀ (path : SPath), (∀ y ∈ path.subscripts, f y = y) →
-    path.canonical f = path
-  | [], _ => rfl
-  | .field g :: rest, h => congrArg (SStep.field g :: ·) (canonical_self rest h)
-  | .payload u g :: rest, h => congrArg (SStep.payload u g :: ·) (canonical_self rest h)
-  | .index y :: rest, h => by
-    have h1 : f y = y := h y List.mem_cons_self
-    have h2 := canonical_self (f := f) rest fun z hz => h z (List.mem_cons_of_mem _ hz)
-    show SStep.index (f y) :: SPath.canonical rest f = _
-    rw [h1, h2]
 
 /-- A read of a version along a walked path. -/
 theorem readContent_of {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty} {ver : String}
@@ -2020,10 +2000,6 @@ theorem inRange_projection (hl : StateLaws σ) {ty : σ.Ty} (h : (σ.element ty)
   unfold inTypeRange
   rw [h1, h2]
 
-theorem inRange_of_typed {h : Held} {ty : σ.Ty} (ht : typedHeld σ h ty = true) : inTypeRange σ h ty = true := by
-  unfold typedHeld at ht
-  exact (Bool.and_eq_true_iff.1 ht).1
-
 theorem projection_formal {s : State σ} {root c : String} (h : s.projectionOf root = some c) :
     ∃ d, s.formal? root = some d ∧ d.mode.isSome = true ∧ c = d.capture := by
   cases hf : s.formal? root with
@@ -2223,7 +2199,7 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
       have hsrc := hs.source
       cases h with
       | owned _ => exact hsrc.elim
-      | ref q => exact inRange_of_typed (hs.typed q rfl)
+      | ref q => exact inTypeRange_of_typedHeld (hs.typed q rfl)
       | range _ _ => exact absurd (by simpa using hc) hsrc.1
   next c3 =>
   rw [ite_eq_right c3] at hown ⊢
@@ -2265,7 +2241,7 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
   | ref q =>
   obtain ⟨_, ⟨ty', hpt, hsame⟩, parent, hpar, hsel⟩ := hsrc
   have hu : ownedAt S q = some W := hs.content
-  have hrange : inTypeRange σ (.owned W) target = true := inRange_of_typed (hs.typed q rfl)
+  have hrange : inTypeRange σ (.owned W) target = true := inTypeRange_of_typedHeld (hs.typed q rfl)
   have hcan : ∀ y ∈ tg.path.subscripts, t.canon y = y ∧ t.node? y = s.node? y :=
     fun y hy => ⟨h0.canon_self hw (hs.reads y hy), (h0.node? hw (hs.reads y hy)).symm⟩
   have ht' : ty' = target := (hl.same_ty _ _ hsame).symm
@@ -3562,15 +3538,8 @@ theorem batch_lookup {t0 t : State σ} {m : ReadMap} (h : InputsOf t0 t m.inputs
 
 /-- The batch of a map gives no node of the state the reads began from. -/
 theorem batch_lookup_none {t0 t : State σ} {m : ReadMap} (h : InputsOf t0 t m.inputs)
-    (f : RelFrame σ.toRelSetting) {y : String} (hy : t0.has y = true) : (m.batch σ f).lookup y = none := by
-  cases hl : (m.batch σ f).lookup y with
-  | none => rfl
-  | some o =>
-    obtain ⟨i, hi, he⟩ := List.mem_map.1 (mem_of_lookup _ hl)
-    have he' : i.name = y := congrArg Prod.fst he
-    have hh := (h.new i hi).2
-    rw [he', hy] at hh
-    cases hh
+    (f : RelFrame σ.toRelSetting) {y : String} (hy : t0.has y = true) : (m.batch σ f).lookup y = none :=
+  batch_fresh f (fun i hi => (h.new i hi).2) hy
 
 end StateProof
 end Kernel

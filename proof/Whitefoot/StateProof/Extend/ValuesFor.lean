@@ -632,26 +632,6 @@ theorem nameStep_inv (hl : StateLaws σ) {st0 : State σ} (entryVers : String �
 
 /-! ## The statements -/
 
-mutual
-theorem term_beq_refl : ∀ t : Term, Term.beq t t = true
-  | .lit .. => by simp [Term.beq]
-  | .name _ => by simp [Term.beq]
-  | .entry t => by simp [Term.beq, term_beq_refl t]
-  | .field t _ => by simp [Term.beq, term_beq_refl t]
-  | .payload t _ _ => by simp [Term.beq, term_beq_refl t]
-  | .deref t => by simp [Term.beq, term_beq_refl t]
-  | .index t i => by simp [Term.beq, term_beq_refl t, term_beq_refl i]
-  | .measure t _ => by simp [Term.beq, term_beq_refl t]
-  | .row _ _ args => by simp [Term.beq, terms_beq_refl args]
-  | .add a b => by simp [Term.beq, term_beq_refl a, term_beq_refl b]
-  | .sub a b => by simp [Term.beq, term_beq_refl a, term_beq_refl b]
-  | .mul a b => by simp [Term.beq, term_beq_refl a, term_beq_refl b]
-
-theorem terms_beq_refl : ∀ ts : Terms, Terms.beq ts ts = true
-  | .nil => rfl
-  | .cons t r => by simp [Terms.beq, term_beq_refl t, terms_beq_refl r]
-end
-
 theorem listSame_refl {α : Type} {eq : α → α → Bool} (h : ∀ a, eq a a = true) :
     ∀ l : List α, State.listSame eq l l = true
   | [] => rfl
@@ -754,12 +734,6 @@ theorem made_of_alternate {x : String} (h : x.startsWith (State.alternateReadNam
     State.madeByTransfer x = true := by
   unfold State.madeByTransfer
   simp [h]
-
-theorem unused_begins (st : State σ) (base : String) (extra : List String) :
-    ∃ s, (st.unused base extra).toList = base.toList ++ s :=
-  go_prefix (extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
-    st.roots.map (·.1) ++ st.facts.map (·.id)) ((extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
-    st.roots.map (·.1) ++ st.facts.map (·.id)).length + 1) base
 
 /-- The name a read of a version is given has a form a transfer makes. -/
 theorem readKey_made (st : State σ) (ver : String) (p : SPath) : State.madeByTransfer (st.readKey ver p) = true := by

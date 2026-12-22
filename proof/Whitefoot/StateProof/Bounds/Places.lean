@@ -1,11 +1,11 @@
-import Whitefoot.StateProof.Basics
+import Whitefoot.StateProof.JoinStages
 
 /-!
 # What the bounds need of the states a join is made from (piece 7 of part L8's proofs)
 
 `formed_of` reads from `joinFormed` what this piece uses of a join's fork and
 inputs (`Formed`). It rests on relations and nodes written identically being
-one (`rel_same_eq`, `node_same_eq`).
+one (`JoinStages.rel_same_eq`, `node_same_eq`).
 
 The states between a join's inputs and its result are parts of the result
 (`Below`), whose formation `TransfersExtend` gives, so a node of one has
@@ -82,56 +82,6 @@ theorem lookup_ends {α : Type} (g : Nat × α → Option (Nat × String)) (hg :
 
 /-! ## The relations and nodes written identically -/
 
-theorem rel_same_eq : ∀ (a b : Rel), Rel.same a b = true → a = b
-  | .truth1 k a, b, h => by
-    cases b with
-    | truth1 k' a' =>
-      simp only [Rel.same, Bool.and_eq_true, beq_iff_eq] at h
-      rw [h.1, rel_same_eq a a' h.2]
-    | _ => simp [Rel.same] at h
-  | .truth2 k a c, b, h => by
-    cases b with
-    | truth2 k' a' c' =>
-      simp only [Rel.same, Bool.and_eq_true, beq_iff_eq] at h
-      rw [h.1.1, rel_same_eq a a' h.1.2, rel_same_eq c c' h.2]
-    | _ => simp [Rel.same] at h
-  | .cmp op a c, b, h => by
-    cases b with
-    | cmp op' a' c' =>
-      simp only [Rel.same, Bool.and_eq_true, beq_iff_eq] at h
-      rw [h.1.1, rel_term_beq_eq a a' h.1.2, rel_term_beq_eq c c' h.2]
-    | _ => simp [Rel.same] at h
-  | .defined q a c, b, h => by
-    cases b with
-    | defined q' a' c' =>
-      simp only [Rel.same, Bool.and_eq_true, beq_iff_eq] at h
-      rw [h.1.1, rel_term_beq_eq a a' h.1.2, rel_term_beq_eq c c' h.2]
-    | _ => simp [Rel.same] at h
-  | .isV t n v, b, h => by
-    cases b with
-    | isV t' n' v' =>
-      simp only [Rel.same, Bool.and_eq_true, beq_iff_eq] at h
-      rw [rel_term_beq_eq t t' h.1.1, h.1.2, h.2]
-    | _ => simp [Rel.same] at h
-  | .paired a c, b, h => by
-    cases b with
-    | paired a' c' =>
-      simp only [Rel.same, Bool.and_eq_true] at h
-      rw [rel_term_beq_eq a a' h.1, rel_term_beq_eq c c' h.2]
-    | _ => simp [Rel.same] at h
-  | .unchanged t, b, h => by
-    cases b with
-    | unchanged t' =>
-      simp only [Rel.same] at h
-      rw [rel_term_beq_eq t t' h]
-    | _ => simp [Rel.same] at h
-  | .bare t, b, h => by
-    cases b with
-    | bare t' =>
-      simp only [Rel.same] at h
-      rw [rel_term_beq_eq t t' h]
-    | _ => simp [Rel.same] at h
-
 theorem node_same_eq (laws : StateLaws σ) {n m : SNode σ} (h : SNode.same n m = true) : n = m := by
   obtain ⟨a, b, c⟩ := n
   obtain ⟨a', b', c'⟩ := m
@@ -168,7 +118,7 @@ structure Formed (j : String) (fork : State σ) (inputs : List (State σ)) : Pro
 theorem formed_of (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
     (h : joinFormed j fork inputs = true) : Formed j fork inputs := by
   simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, _⟩, hfa⟩, h2⟩, _⟩, h4⟩, h5⟩, h6⟩, _⟩, h8⟩, h9⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, _⟩, hfa⟩, h2⟩, _⟩, h4⟩, h5⟩, h6⟩, _⟩, _⟩, h8⟩, h9⟩ := h
   refine
     { nonempty := fun e => by subst e; simp at h1
       forkAlias := fun a ha => by simpa using hfa a ha
@@ -180,7 +130,7 @@ theorem formed_of (laws : StateLaws σ) {j : String} {fork : State σ} {inputs :
       carried := fun s hs t ht c hc d hd => by
         have h := (h5 s hs t ht).1.2 c hc
         rw [hd] at h
-        exact rel_same_eq _ _ h
+        exact JoinStages.rel_same_eq _ _ h
       types := fun s hs t ht p hp u hu => by
         have h := (h5 s hs t ht).2 p hp
         rw [hu] at h
@@ -211,11 +161,6 @@ theorem formed_of (laws : StateLaws σ) {j : String} {fork : State σ} {inputs :
 theorem jv_starts (j r : String) : (j ++ " " ++ r).startsWith (j ++ " ") = true := by
   rw [String.startsWith_string_iff, String.toList_append (s := j ++ " ")]
   exact ⟨r.toList, rfl⟩
-
-theorem jv_inj {j r r' : String} (h : j ++ " " ++ r = j ++ " " ++ r') : r = r' := by
-  have h1 := congrArg String.toList h
-  rw [String.toList_append, String.toList_append (s := j ++ " ") (t := r')] at h1
-  exact String.toList_injective (List.append_cancel_left h1)
 
 /-! ## A state inside a well-formed one -/
 
@@ -262,10 +207,6 @@ theorem canon_below {s t : State σ} (h : Below s t) (ht : t.WellFormed = true) 
   rw [e, hx] at this
   cases this
 
-theorem canon_wf {t : State σ} (ht : t.WellFormed = true) {x : String} (hx : t.has x = true) :
-    t.canon x = x :=
-  canon_below ⟨fun _ h => h, fun _ h => h⟩ ht hx
-
 theorem node?_below {s t : State σ} (h : Below s t) (ht : t.WellFormed = true) {n : SNode σ}
     (hn : n ∈ s.nodes) : s.node? n.name = some n := by
   have hh := has_of_mem hn
@@ -281,19 +222,6 @@ theorem tyOf_below {s t : State σ} (h : Below s t) (ht : t.WellFormed = true) {
   unfold State.tyOf
   rw [node?_below h ht hn]
   rfl
-
-theorem canonical_id {f : String → String} : ∀ (p : SPath), (∀ x ∈ p.subscripts, f x = x) → p.canonical f = p
-  | [], _ => rfl
-  | .field a :: p, h => by
-    show SStep.field a :: SPath.canonical p f = _
-    rw [canonical_id p h]
-  | .payload a b :: p, h => by
-    show SStep.payload a b :: SPath.canonical p f = _
-    rw [canonical_id p h]
-  | .index a :: p, h => by
-    have h' : ∀ x ∈ a :: SPath.subscripts p, f x = x := h
-    show SStep.index (f a) :: SPath.canonical p f = _
-    rw [canonical_id p fun x hx => h' x (List.mem_cons_of_mem _ hx), h' a List.mem_cons_self]
 
 /-! ## What the reads of a join add -/
 
@@ -441,7 +369,7 @@ theorem readInto_node {cur J : State σ} {name r jv j : String} {ins : List Stri
     ∃ n ∈ (cur.readInto name r p).nodes, n.name = (cur.readInto name r p).canon name ∧
       n.kind = .val (.read jv p) := by
   have hc : Below cur J := (grown_readInto cur name r p).below hle
-  have hcan : p.canonical cur.canon = p := canonical_id p fun x hx => canon_below hc hJ (hsub x hx)
+  have hcan : p.canonical cur.canon = p := canonical_self p fun x hx => canon_below hc hJ (hsub x hx)
   have hnode : cur.node? jv = some ⟨jv, .ver (.joined j ins), ty⟩ := node?_below hc hJ hjv
   have htyv : cur.tyOf jv = some ty := tyOf_below hc hJ hjv
   have hri : cur.readInto name r p = cur.readVer name jv p := by

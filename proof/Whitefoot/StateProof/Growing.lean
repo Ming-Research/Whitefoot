@@ -26,15 +26,6 @@ theorem has_of_sub {st st' : State σ} (hsub : ∀ n ∈ st.nodes, n ∈ st'.nod
   obtain ⟨n, hn, rfl⟩ := node_of_has h
   exact has_of_mem (hsub n hn)
 
-theorem contentIn_of_not_has {v : SValuation} {st : State σ} {y : String} (h : st.has y = false) :
-    contentIn (evalAll σ v st) y = none := by
-  cases hc : contentIn (evalAll σ v st) y with
-  | none => rfl
-  | some e =>
-    obtain ⟨n, hn, rfl⟩ := node_of_content hc
-    rw [has_of_mem hn] at h
-    cases h
-
 /-- A name a state has, or one neither state has, keeps its node. -/
 theorem node?_cases {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'.WellFormed = true)
     (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) {y : String} (hy : st.has y = true ∨ st'.has y = false) :
@@ -148,36 +139,30 @@ theorem formal?_of_eq {st st' : State σ} (hknown : st'.known = st.known) (hname
   unfold State.formal?
   rw [hknown, hnames]
 
-/-- An old root keeps its agreement in a larger state where it is the same
-formal referent or none in both, and where every entry version of the larger
-state is one of the smaller. -/
-theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
+/-- Where a larger state has a root at a version of the content and type of
+the smaller state's, the root agrees with the stores as it did: the content
+of each node a comparison reads is the smaller state's, and an entry version
+starts no comparison the smaller state did not make. -/
+theorem rootAgreement_moved (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
     (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes)
+    {root ver ver' : String} (hformal : st'.formal? root = st.formal? root)
     (hentry : ∀ x, st'.has (entryVerName x) = true → st.has (entryVerName x) = true)
-    {entry now : Store} {root ver : String} {p : Place} (hformal : st'.formal? root = st.formal? root)
-    (hmem : (root, ver) ∈ st.roots)
+    (hver' : st'.isVer ver' = true)
+    (hc : contentIn (evalAll σ v st') ver' = contentIn (evalAll σ v st) ver) (ht : st'.tyOf ver' = st.tyOf ver)
+    {entry now : Store} {p : Place}
     (h : RootAgreement st (evalAll σ v st) entry now root ver p) :
-    RootAgreement st' (evalAll σ v st') entry now root ver p := by
+    RootAgreement st' (evalAll σ v st') entry now root ver' p := by
   have hent : ∀ x, st.has (entryVerName x) = true ∨ st'.has (entryVerName x) = false := by
     intro x
     cases hx : st'.has (entryVerName x)
     · exact Or.inr rfl
     · exact Or.inl (hentry x hx)
-  have hverV : st.isVer ver = true := wf_rootVer hw (root, ver) hmem
-  have hver : st.has ver = true := by
-    unfold State.isVer at hverV
-    unfold State.has
-    cases hn : st.node? ver with
-    | none => rw [hn] at hverV; cases hverV
-    | some _ => rfl
   unfold RootAgreement at h ⊢
   rw [hformal]
   cases hf : st.formal? root with
   | none =>
     rw [hf] at h
     obtain ⟨h1, h2, h3⟩ := h
-    have hc := content_cases v hw hw' hsub (Or.inl hver)
-    have ht := tyOf_cases hw hw' hsub (Or.inl hver)
     refine ⟨by rw [hc]; exact h1, fun h' ty hg hty => h2 h' ty hg (by rw [← ht]; exact hty), fun hh => ?_⟩
     have hh0 := hentry root hh
     obtain ⟨h4, h5⟩ := h3 hh0
@@ -194,24 +179,82 @@ theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFor
       cases hn : st.node? (entryVerName root) with
       | none => rw [hn] at he; cases he
       | some _ => rfl
+    have hcv : contentValue (evalAll σ v st') ver' = contentValue (evalAll σ v st) ver := by
+      unfold contentValue
+      rw [hc]
     refine formalAgreement_of_lookups (st := st) (st' := st') ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
     · intro x _
       exact ⟨(tyOf_cases hw hw' hsub (hent x)).symm, (content_cases v hw hw' hsub (hent x)).symm⟩
     · exact (content_cases v hw hw' hsub (Or.inl hcapH)).symm
     · exact (content_cases v hw hw' hsub (hent d.parameter)).symm
     · exact (contentValue_cases v hw hw' hsub (Or.inl heH)).symm
-    · exact (contentValue_cases v hw hw' hsub (Or.inl hver)).symm
+    · exact hcv.symm
     · exact (tyOf_cases hw hw' hsub (Or.inl heH)).symm
-    · exact (tyOf_cases hw hw' hsub (Or.inl hver)).symm
+    · exact ht.symm
     · rw [isVer_cases hw hw' hsub (Or.inl heH)]
       exact he
-    · rw [isVer_cases hw hw' hsub (Or.inl hver)]
-      exact hverV
+    · exact hver'
+
+/-- An old root keeps its agreement in a larger state where it is the same
+formal referent or none in both, and where every entry version of the larger
+state is one of the smaller. -/
+theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
+    (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes)
+    (hentry : ∀ x, st'.has (entryVerName x) = true → st.has (entryVerName x) = true)
+    {entry now : Store} {root ver : String} {p : Place} (hformal : st'.formal? root = st.formal? root)
+    (hmem : (root, ver) ∈ st.roots)
+    (h : RootAgreement st (evalAll σ v st) entry now root ver p) :
+    RootAgreement st' (evalAll σ v st') entry now root ver p := by
+  have hverV : st.isVer ver = true := wf_rootVer hw (root, ver) hmem
+  have hver : st.has ver = true := by
+    unfold State.isVer at hverV
+    unfold State.has
+    cases hn : st.node? ver with
+    | none => rw [hn] at hverV; cases hverV
+    | some _ => rfl
+  exact rootAgreement_moved v hw hw' hsub hformal hentry
+    (by rw [isVer_cases hw hw' hsub (Or.inl hver)]; exact hverV)
+    (content_cases v hw hw' hsub (Or.inl hver)) (tyOf_cases hw hw' hsub (Or.inl hver)) h
 
 /-- What a fact of a state needs to hold there under a valuation:
 `NewFactHolds` of its parts. -/
 def FactTrue (st : State σ) (a : ArrivalAt σ) (v : SValuation) (fact : Fact) : Prop :=
   NewFactHolds σ st a v fact.id fact.cond fact.stated fact.source fact.route
+
+/-- A fact of the smaller state whose condition holds is true in the larger
+one: it reads the same contents there. -/
+theorem fact_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
+    (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes)
+    {a : ArrivalAt σ} (hf : FactsHold σ st v a.entry a.store a.history) {fact : Fact} (hold : fact ∈ st.facts)
+    (hc : v.holds fact.cond = true) :
+    (fact.Selected (frameOf σ st' (evalAll σ v st') a.entry a.store a.history) →
+      Holds σ.toRelSetting (frameOf σ st' (evalAll σ v st') a.entry a.store a.history) fact.stated) ∧
+    (fact.source = .type → ∀ x ∈ fact.stated.names, st'.isVal x = true →
+      (contentIn (evalAll σ v st') x).isSome = true) := by
+  obtain ⟨h1, h2⟩ := hf fact hold hc
+  have hfs := (wf_parts hw).2.2.2 fact hold
+  refine ⟨fun hsel => (holds_sub v hw hw' hsub a.entry a.store a.history fact.stated hfs.1 hfs.2).1 (h1 ?_), ?_⟩
+  · have hr : st.routeReads fact.route = true := by
+      simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at hw
+      exact (hw.2.1.2 fact hold).1
+    unfold Fact.Selected at hsel ⊢
+    cases he : fact.route with
+    | none => trivial
+    | some p =>
+      obtain ⟨x, tag⟩ := p
+      rw [he] at hsel hr
+      simp only [State.routeReads, Bool.and_eq_true] at hr
+      exact (holds_sub v hw hw' hsub a.entry a.store a.history (routeTest x tag) hr.2 rfl).2 hsel
+  · intro hty x hxn hval
+    have hhas : st.has x = true := by
+      rcases fact_name_cases hw' hfs.1 x hxn with h | h
+      · exact h
+      · rw [has_of_isVal hval] at h
+        cases h
+    rw [content_cases v hw hw' hsub (Or.inl hhas)]
+    apply h2 hty x hxn
+    rw [← isVal_cases hw hw' hsub (Or.inl hhas)]
+    exact hval
 
 /-- The facts of a larger state hold where the smaller state's held and
 each fact the larger adds holds. -/
@@ -222,30 +265,7 @@ theorem factsHold_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed 
     FactsHold σ st' v a.entry a.store a.history := by
   intro fact hm hc
   rcases hnew fact hm with hold | hnw
-  · obtain ⟨h1, h2⟩ := hf fact hold hc
-    have hfs := (wf_parts hw).2.2.2 fact hold
-    refine ⟨fun hsel => (holds_sub v hw hw' hsub a.entry a.store a.history fact.stated hfs.1 hfs.2).1 (h1 ?_), ?_⟩
-    · have hr : st.routeReads fact.route = true := by
-        simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at hw
-        exact (hw.2.1.2 fact hold).1
-      unfold Fact.Selected at hsel ⊢
-      cases he : fact.route with
-      | none => trivial
-      | some p =>
-        obtain ⟨x, tag⟩ := p
-        rw [he] at hsel hr
-        simp only [State.routeReads, Bool.and_eq_true] at hr
-        exact (holds_sub v hw hw' hsub a.entry a.store a.history (routeTest x tag) hr.2 rfl).2 hsel
-    · intro hty x hxn hval
-      have hhas : st.has x = true := by
-        rcases fact_name_cases hw' hfs.1 x hxn with h | h
-        · exact h
-        · rw [has_of_isVal hval] at h
-          cases h
-      rw [content_cases v hw hw' hsub (Or.inl hhas)]
-      apply h2 hty x hxn
-      rw [← isVal_cases hw hw' hsub (Or.inl hhas)]
-      exact hval
+  · exact fact_grow v hw hw' hsub hf hold hc
   · exact hnw hc
 
 /-- STATE-1's covering carried to a larger state with the same joins, whose
@@ -350,6 +370,11 @@ theorem addValue_has {st : State σ} {name : String} {sv : SVal} {ty : σ.Ty} {y
     rw [addValue_node?_ne st name sv ty hy] at h
     exact h
 
+theorem reads_name (x : String) : (Term.name x).reads = [.name x] := by
+  first
+    | rfl
+    | simp [Term.reads, Term.norm, Term.normAt, Term.formedReads]
+
 theorem reads_lit (b : Nat) (s : Bool) (z : Int) : (Term.lit b s z).reads = [] := by
   first
     | rfl
@@ -445,6 +470,12 @@ theorem wf_canon {st : State σ} (hw : st.WellFormed = true) :
     have h1 := List.all_eq_true.1 ha _ (mem_of_lookup _ h)
     simp only [has_of_mem hn, Bool.not_true] at h1
     cases h1
+
+/-- A name a well-formed state has stands for itself. -/
+theorem canon_of_has {st : State σ} (hw : st.WellFormed = true) {x : String} (h : st.has x = true) :
+    st.canon x = x := by
+  obtain ⟨n, hn, rfl⟩ := node_of_has h
+  exact wf_canon hw n hn
 
 /-- The operand of a `.value` version is a value node. -/
 theorem wf_value {st : State σ} (hw : st.WellFormed = true) {nm y : String} {t : σ.Ty}

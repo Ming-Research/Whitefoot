@@ -145,11 +145,6 @@ theorem setRoot_mem {st : State σ} {r ver : String} {rv : String × String} (h 
   · obtain ⟨h2, h3⟩ := List.mem_filter.1 h1
     exact Or.inr ⟨h2, bne_iff_ne.1 h3⟩
 
-theorem tyOf_of_has {st : State σ} {x : String} (h : st.has x = true) : ∃ ty, st.tyOf x = some ty := by
-  unfold State.has at h
-  obtain ⟨n, hn⟩ := Option.isSome_iff_exists.1 h
-  exact ⟨n.ty, by unfold State.tyOf; rw [hn]; rfl⟩
-
 /-- Each root after the versions are given: one not in the list keeps its
 version, and one in it has the header's version of its entering one. -/
 theorem versions_roots (entering : State σ) (h : HeaderInfo) : ∀ (l : List String) (st : State σ), l.Nodup →
@@ -336,7 +331,7 @@ theorem headerParts_of (hl : StateLaws σ) {entering : State σ} {h : HeaderInfo
       (List.mem_map.2 ⟨(r, ts), hm, rfl⟩)))
   · have h1 := List.all_eq_true.1 c6 s hs
     simp only [Bool.and_eq_true] at h1
-    exact Extend.sameFormals_eq h1.1.1
+    exact JoinStages.sameFormals_eq h1.1.1
   · have h1 := List.all_eq_true.1 (List.all_eq_true.1 c12 s hs) rv hrv
     obtain ⟨r, ver⟩ := rv
     dsimp only at h1 ⊢

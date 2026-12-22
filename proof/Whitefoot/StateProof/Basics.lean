@@ -147,6 +147,10 @@ theorem noRepeat_cons {x : String} {xs : List String} (h : noRepeat (x :: xs) = 
   · rw [hc] at h'
     simp at h'
 
+theorem noRepeat_suffix : ∀ (a : List String) {b : List String}, noRepeat (a ++ b) = true → noRepeat b = true
+  | [], _, h => h
+  | _ :: a, _, h => noRepeat_suffix a (noRepeat_cons h).2
+
 /-! ## Contents -/
 
 variable {σ : StateSetting}
@@ -171,6 +175,11 @@ theorem readsOlder_cons {n : SNode σ} {older : List (SNode σ)} (h : readsOlder
   have hy' := List.all_eq_true.1 h'.1 y hy
   obtain ⟨m, hm, he⟩ := List.any_eq_true.1 hy'
   exact ⟨m, hm, beq_iff_eq.1 he⟩
+
+theorem readsOlder_suffix : ∀ (new : List (SNode σ)) {ns : List (SNode σ)}, readsOlder (new ++ ns) = true →
+    readsOlder ns = true
+  | [], _, h => h
+  | _ :: new, _, h => readsOlder_suffix new (readsOlder_cons h).2
 
 theorem readsOlder_mem : ∀ (ns : List (SNode σ)), readsOlder ns = true →
     ∀ n ∈ ns, ∀ y ∈ n.reads, ∃ m ∈ ns, m.name = y
@@ -1712,6 +1721,10 @@ theorem projectSlots_length (s : Store) (es : List Place) :
     (projectSlots s es).length = es.length := by
   rw [projectSlots, ofList_length, List.length_map]
 
+theorem projectRange_count (S : Store) (es : List Place) : (projectRange S es).partCount = es.length := by
+  unfold projectRange Owned.partCount
+  exact projectSlots_length S es
+
 /-- An absent offset differs from a selected but vacant slot. -/
 theorem projectSlots_get (s : Store) (es : List Place) (i : Nat) :
     (projectSlots s es).get? i = es[i]?.map (ownedAt s) := by
@@ -2146,6 +2159,10 @@ theorem node_of_has {st : State σ} {x : String} (h : st.has x = true) : ∃ n �
   cases hf : st.nodes.find? (·.name == x) with
   | none => rw [hf] at h; simp at h
   | some n => exact ⟨n, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf⟩
+
+/-- A name a state has has a type. -/
+theorem tyOf_of_has {st : State σ} {x : String} (h : st.has x = true) : ∃ ty, st.tyOf x = some ty :=
+  tyOf_of_node (node_of_has h)
 
 theorem node?_none_of_has {st : State σ} {x : String} (h : st.has x = false) : st.node? x = none := by
   unfold State.has at h
@@ -3459,11 +3476,41 @@ theorem go_prefix (U : List String) : ∀ (n : Nat) (x : String),
       exact ⟨"'".toList ++ s, by rw [hs, String.toList_append, List.append_assoc]⟩
     · exact ⟨[], (List.append_nil _).symm⟩
 
+/-- A name `State.unused` gives begins with the name asked for. -/
+theorem unused_begins (st : State σ) (base : String) (extra : List String) :
+    ∃ s, (st.unused base extra).toList = base.toList ++ s := by
+  unfold State.unused freshName
+  exact go_prefix _ _ base
+
 /-! ## The names of a state -/
 
 theorem has_of_mem {st : State σ} {n : SNode σ} (hn : n ∈ st.nodes) : st.has n.name = true := by
   unfold State.has State.node?
   exact List.find?_isSome.2 ⟨n, hn, by simp⟩
+
+/-- A name no node of a state has has no content. -/
+theorem contentIn_of_not_has {v : SValuation} {st : State σ} {y : String} (h : st.has y = false) :
+    contentIn (evalAll σ v st) y = none := by
+  cases hc : contentIn (evalAll σ v st) y with
+  | none => rfl
+  | some e =>
+    obtain ⟨n, hn, rfl⟩ := node_of_content hc
+    rw [has_of_mem hn] at h
+    cases h
+
+/-- The inputs a read map supplies under names a state does not have give
+nothing for a name it has. -/
+theorem batch_fresh {st : State σ} {m : ReadMap} (f : RelFrame σ.toRelSetting)
+    (h : ∀ i ∈ m.inputs, st.has i.name = false) {y : String} (hy : st.has y = true) :
+    (m.batch σ f).lookup y = none := by
+  cases hl : (m.batch σ f).lookup y with
+  | none => rfl
+  | some o =>
+    obtain ⟨i, hi, he⟩ := List.mem_map.1 (mem_of_lookup _ hl)
+    have he' : i.name = y := congrArg Prod.fst he
+    have hh := h i hi
+    rw [he', hy] at hh
+    cases hh
 
 theorem has_of_isVer {st : State σ} {x : String} (h : st.isVer x = true) : st.has x = true := by
   unfold State.isVer at h
@@ -3478,6 +3525,38 @@ theorem has_of_tyOf {st : State σ} {x : String} {ty : σ.Ty} (h : st.tyOf x = s
   cases hn : st.node? x with
   | none => rw [hn] at h; cases h
   | some _ => rfl
+
+/-- A path whose subscripts stand for themselves is as it is written. -/
+theorem canonical_self {f : String → String} : ∀ (path : SPath), (∀ y ∈ path.subscripts, f y = y) →
+    path.canonical f = path
+  | [], _ => rfl
+  | .field g :: rest, h => congrArg (SStep.field g :: ·) (canonical_self rest h)
+  | .payload u g :: rest, h => congrArg (SStep.payload u g :: ·) (canonical_self rest h)
+  | .index y :: rest, h => by
+    have h1 : f y = y := h y List.mem_cons_self
+    have h2 := canonical_self (f := f) rest fun z hz => h z (List.mem_cons_of_mem _ hz)
+    show SStep.index (f y) :: SPath.canonical rest f = _
+    rw [h1, h2]
+
+mutual
+theorem term_beq_refl : ∀ t : Term, Term.beq t t = true
+  | .lit .. => by simp [Term.beq]
+  | .name _ => by simp [Term.beq]
+  | .entry t => by simp [Term.beq, term_beq_refl t]
+  | .field t _ => by simp [Term.beq, term_beq_refl t]
+  | .payload t _ _ => by simp [Term.beq, term_beq_refl t]
+  | .deref t => by simp [Term.beq, term_beq_refl t]
+  | .index t i => by simp [Term.beq, term_beq_refl t, term_beq_refl i]
+  | .measure t _ => by simp [Term.beq, term_beq_refl t]
+  | .row _ _ args => by simp [Term.beq, terms_beq_refl args]
+  | .add a b => by simp [Term.beq, term_beq_refl a, term_beq_refl b]
+  | .sub a b => by simp [Term.beq, term_beq_refl a, term_beq_refl b]
+  | .mul a b => by simp [Term.beq, term_beq_refl a, term_beq_refl b]
+
+theorem terms_beq_refl : ∀ ts : Terms, Terms.beq ts ts = true
+  | .nil => rfl
+  | .cons t r => by simp [Terms.beq, term_beq_refl t, terms_beq_refl r]
+end
 
 theorem node?_mem {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) :
     n ∈ st.nodes ∧ n.name = x :=

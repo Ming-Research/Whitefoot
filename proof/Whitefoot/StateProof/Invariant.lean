@@ -1,4 +1,4 @@
-import Whitefoot.StateProof.Call
+import Whitefoot.StateProof.JoinStages
 
 /-!
 # Piece 11 of part L8's proofs: local invariants, and the states that have no arrival (#904)
@@ -18,13 +18,14 @@ reads' fresh inputs, the read map carries it to the frame of the state's
 values, and the state with that fact covers the arrival under the same
 valuation, which keeps every node of the state before it.
 
-Each reads the lemmas of `StateProof/Basics.lean`, those on adding a fact
-among them, directly, and the other pieces'
-statements only as premises
-(`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
-proofs"). Only the accessor lemmas below read the conjuncts of
-`TransfersExtend`, and the conclusions of `ValuesForCovered` are used only
-as coverage and `ReadMapAgrees`.
+Each reads directly the lemmas of `StateProof/Basics.lean`, those on adding a
+fact among them, and the join's first recorded join from
+`StateProof/JoinStages.lean`, and the other pieces' statements only as
+premises (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of
+the proofs"). Only the accessor lemmas below and `ValueActs.perform_wf`
+(`StateProof/Values.lean`) read the conjuncts of `TransfersExtend`, and the
+conclusions of `ValuesForCovered` are used only as coverage and
+`ReadMapAgrees`.
 -/
 
 namespace Kernel
@@ -34,11 +35,6 @@ namespace Piece11
 variable {σ : StateSetting}
 
 /-! ## What `TransfersExtend` gives this piece -/
-
-private theorem te_perform (hT : TransfersExtend) (laws : StateLaws σ) {st : State σ} {act : Act σ}
-    (hw : st.WellFormed = true) (hf : act.formedIn st = true) :
-    st.Extends (st.perform act) ∧ (st.perform act).WellFormed = true :=
-  (hT σ (fun _ _ => false) laws).2.1 st act hw hf
 
 private theorem te_header (hT : TransfersExtend) (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
     {st : State σ} {h : HeaderInfo} {nexts : List (State σ)} (hw : st.WellFormed = true)
@@ -85,161 +81,20 @@ private theorem acts_contradictory (hT : TransfersExtend) (laws : StateLaws σ) 
   | [], _, _, hc, _ => hc
   | a :: as, st, hw, hc, hf => by
     simp only [State.actsFormed, Bool.and_eq_true] at hf
-    obtain ⟨hx, hw'⟩ := te_perform hT laws hw hf.1
+    obtain ⟨hx, hw'⟩ := ValueActs.perform_wf hT laws hw hf.1
     show Contradictory σ ((st.perform a).applyAll as)
     exact acts_contradictory hT laws as (st.perform a) hw' (contradictory_of_extends hw hw' hx hc) hf.2
-
-/-- A fold whose step keeps the joins of the state its accumulator holds
-keeps them. -/
-private theorem foldl_fst_joins {α β : Type} (g : State σ × β → α → State σ × β)
-    (hg : ∀ b a, (g b a).1.joins = b.1.joins) :
-    ∀ (l : List α) (b : State σ × β), (l.foldl g b).1.joins = b.1.joins
-  | [], _ => rfl
-  | a :: l, b => by rw [List.foldl_cons, foldl_fst_joins g hg l (g b a), hg]
-
-private theorem alias_joins' (st : State σ) (name x : String) : (st.alias name x).joins = st.joins := by
-  unfold State.alias
-  split <;> rfl
-
-private theorem addTypeFacts_joins (st : State σ) (site value : String) (ty : σ.Ty) :
-    (st.addTypeFacts site value ty).joins = st.joins := by
-  unfold State.addTypeFacts
-  rw [foldl_preserves State.joins]
-  intro st' a
-  obtain ⟨s, i⟩ := a
-  exact addFact_joins _ _ _ _ _
-
-private theorem addValue_joins' (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) :
-    (st.addValue name v ty).joins = st.joins := by
-  unfold State.addValue
-  split
-  · rfl
-  · rw [addTypeFacts_joins, addNode_joins]
-
-private theorem readVer_joins (st : State σ) (name ver : String) (path : SPath) :
-    (st.readVer name ver path).joins = st.joins := by
-  unfold State.readVer
-  try dsimp only
-  split
-  all_goals (try split)
-  all_goals (first
-    | (rw [addTypeFacts_joins, alias_joins'])
-    | exact addValue_joins' _ _ _ _
-    | rfl)
-
-private theorem readInto_joins (st : State σ) (name root : String) (path : SPath) :
-    (st.readInto name root path).joins = st.joins := by
-  unfold State.readInto
-  repeat' split
-  all_goals (first | exact readVer_joins _ _ _ _ | exact addValue_joins' _ _ _ _ | rfl)
-
-private theorem measureRead_joins (st : State σ) (name x m : String) :
-    (st.measureRead name x m).joins = st.joins := by
-  unfold State.measureRead
-  try dsimp only
-  split
-  · rw [foldl_preserves State.joins, addValue_joins']
-    intro st' a
-    obtain ⟨f, i⟩ := a
-    exact addFact_joins _ _ _ _ _
-  · rfl
-
-private theorem carry_joins (st : State σ) (id : String) (r : Rel) : (st.carry id r).joins = st.joins := by
-  unfold State.carry
-  split <;> rfl
-
-private theorem joinBounds_joins (j : String) (fork : State σ) (inputs : List (Nat × State σ))
-    (bs : List Bounded) (barred : List String) (st : State σ) :
-    (joinBounds σ j fork inputs bs barred st).joins = st.joins := by
-  unfold Kernel.joinBounds
-  try dsimp only
-  rw [foldl_preserves State.joins]
-  intro st' a
-  obtain ⟨⟨f, c, k⟩, n⟩ := a
-  try dsimp only
-  repeat' split
-  all_goals (first | simp only [carry_joins, addFact_joins] | rfl)
-
-private theorem ite_joins {c : Prop} [Decidable c] {st st' : State σ} (h : st'.joins = st.joins) :
-    (if c then st else st').joins = st.joins := by
-  split
-  · rfl
-  · exact h
-
-private theorem mem_joins_of {S T : State σ} {x : Cond × String × List Nat} (h : S.joins = T.joins)
-    (hT : x ∈ T.joins) : x ∈ S.joins := by
-  rw [h]
-  exact hT
-
-/-- The positions of the inputs the basis did not leave out. -/
-private def kept (inputs : List (State σ)) : List Nat :=
-  ((inputs.zipIdx.map fun p => (p.2, p.1)).filter fun p => !basisContradictory σ p.2).map (·.1)
-
-private theorem kept_mem {inputs : List (State σ)} {i : Nat} (h : i ∈ kept inputs) :
-    ∃ s, inputs[i]? = some s ∧ basisContradictory σ s = false := by
-  obtain ⟨⟨k, s⟩, hm, hki⟩ := List.mem_map.1 h
-  obtain ⟨hm1, hm2⟩ := List.mem_filter.1 hm
-  obtain ⟨⟨s', k'⟩, hz, hfe⟩ := List.mem_map.1 hm1
-  simp only [Prod.mk.injEq] at hfe
-  obtain ⟨hk, hs⟩ := hfe
-  have hki' : k = i := hki
-  refine ⟨s, ?_, by simpa using hm2⟩
-  rw [← hki', ← hk, ← hs]
-  exact List.mk_mem_zipIdx_iff_getElem?.1 hz
-
-/-- The join a join's state records first is the join itself, over the
-inputs the basis did not leave out. -/
-private theorem join_head {j : String} {fork : State σ} {inputs : List (State σ)} (hne : inputs ≠ []) :
-    ([], j, kept inputs) ∈ (join σ j fork inputs).joins := by
-  unfold Kernel.join
-  dsimp only
-  split
-  · rename_i hlive
-    exfalso
-    split at hlive
-    · cases inputs with
-      | nil => exact hne rfl
-      | cons x xs => simp [List.zipIdx_cons] at hlive
-    · rename_i hrem
-      rw [hlive] at hrem
-      exact hrem rfl
-  · refine mem_joins_of (Eq.trans (ite_joins (joinBounds_joins _ _ _ _ _ _))
-      (Eq.trans (foldl_fst_joins _ ?_ _ _) (foldl_preserves State.joins ?_ _ _))) ?_
-    · -- The step that reads the places the join bounds.
-      intro b x
-      obtain ⟨st', bs', barred'⟩ := b
-      obtain ⟨r, ver⟩ := x
-      dsimp only
-      cases st'.tyOf ver with
-      | none => rfl
-      | some ty =>
-        dsimp only
-        refine Eq.trans (foldl_fst_joins _ ?_ _ _) ?_
-        · intro b' y
-          obtain ⟨st3, bs3, barred3⟩ := b'
-          obtain ⟨p, m⟩ := y
-          dsimp only
-          split
-          · exact (measureRead_joins _ _ _ _).trans (readInto_joins _ _ _ _)
-          · rfl
-        · repeat' split
-          all_goals first | rfl | exact readInto_joins _ _ _ _
-    · -- The step that makes a joined version.
-      intro st' x
-      obtain ⟨r, ver⟩ := x
-      dsimp only
-      split
-      · rw [setRoot_joins, addNode_joins]
-      · rfl
-    · exact List.mem_append.2 (Or.inl (List.mem_cons.2 (Or.inl rfl)))
 
 /-- A valuation that chooses among a join's joins takes an input the basis
 did not leave out. -/
 private theorem join_took {j : String} {fork : State σ} {inputs : List (State σ)} (hne : inputs ≠ [])
     {v : SValuation} (hch : v.choosesIn (join σ j fork inputs)) :
     ∃ i s, v.took j = some i ∧ inputs[i]? = some s ∧ basisContradictory σ s = false := by
-  obtain ⟨i, hi, ht⟩ := hch _ (join_head (j := j) (fork := fork) hne) rfl
-  obtain ⟨s, hs, hb⟩ := kept_mem hi
+  obtain ⟨i, hi, ht⟩ := hch _ (JoinStages.join_head (j := j) (fork := fork) hne) rfl
+  obtain ⟨⟨k, s⟩, hm, hki⟩ := List.mem_map.1 hi
+  obtain ⟨hs, hb⟩ := JoinStages.mem_joinRemaining.1 hm
+  have hk : k = i := hki
+  rw [hk] at hs
   exact ⟨i, s, ht, hs, hb⟩
 
 private theorem join_contradictory (hT : TransfersExtend) (laws : StateLaws σ) {j : String}
@@ -259,32 +114,6 @@ private theorem join_contradictory (hT : TransfersExtend) (laws : StateLaws σ) 
     (factsHold_of_extends hws hjw hx hti hfacts)
 
 /-! ## The reads of a local invariant -/
-
-private theorem lookup_map_none {st : State σ} (f : RelFrame σ.toRelSetting) {x : String}
-    (hx : st.has x = true) :
-    ∀ (l : List ReadInput), (∀ i ∈ l, st.has i.name = false) →
-      (l.map fun i => (i.name, i.content σ f)).lookup x = none
-  | [], _ => rfl
-  | i :: l, h => by
-    have hi := h i (List.mem_cons.2 (Or.inl rfl))
-    have hne : (x == i.name) = false := by
-      cases hb : x == i.name
-      · rfl
-      · have hxi : x = i.name := beq_iff_eq.1 hb
-        rw [hxi] at hx
-        rw [hx] at hi
-        cases hi
-    have ih := lookup_map_none f hx l (fun k hk => h k (List.mem_cons_of_mem _ hk))
-    rw [List.map_cons]
-    simp only [List.lookup, hne]
-    exact ih
-
-/-- The fresh inputs a read map supplies are of names no node of the state
-has. -/
-private theorem batch_lookup_none {st : State σ} {m : ReadMap} (f : RelFrame σ.toRelSetting)
-    (hin : ∀ i ∈ m.inputs, st.has i.name = false) :
-    ∀ n ∈ st.nodes, (m.batch σ f).lookup n.name = none := fun _ hn =>
-  lookup_map_none f (has_of_mem hn) m.inputs hin
 
 /-- A valuation supplied with fresh inputs finds the same read sources. -/
 private theorem readSources_supply {st : State σ} {v : SValuation} {a : ArrivalAt σ}
@@ -496,7 +325,8 @@ theorem localInvariantHolds_of (hT : TransfersExtend) (hV : ValuesForCovered) (h
     try dsimp only
     have hin := StateProof.Piece11.te_valuesFor hT laws hw
       (fun r ver (h : (fun _ => (none : Option String)) r = some ver) => by cases h) hp
-    have hfresh := StateProof.Piece11.batch_lookup_none (pointFrame σ st v a) hin
+    have hfresh := fun n (hn : n ∈ st.nodes) =>
+      StateProof.batch_fresh (pointFrame σ st v a) hin (StateProof.has_of_mem hn)
     obtain ⟨hcw, hown⟩ := StateProof.prepare_inputs m hcov hfresh
     have hkeep : KeepsInputs st v (v.supply (m.batch σ (pointFrame σ st v a))) := by
       intro n _
