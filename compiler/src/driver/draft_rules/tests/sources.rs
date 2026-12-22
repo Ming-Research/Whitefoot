@@ -1,9 +1,9 @@
 //! [OP-17, REL-6, PRF-1] The draft front end can use the new checker's
 //! answers for operation domains, subscript bounds, range formations,
 //! written call requirements and postconditions, loop header and local
-//! invariants and local certificates. Functions with a type invariant's
-//! requirement, a carried record or a range clause keep the active verdict
-//! even when the walk answers them, unless no exit selects a postcondition
+//! invariants, range clauses and local certificates. Functions with a type
+//! invariant's requirement or a carried record keep the active verdict even
+//! when the walk answers them, unless no exit selects a postcondition
 //! [REL-5], which `variants` judges.
 
 use super::{MAIN, assert_accepted, cited_span, judge, rejected};
@@ -526,6 +526,33 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
         matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::TypeInvariant(_), .. }]),
         "{decisions:?}"
     );
+}
+
+/// [REL-3, REL-6] A range clause of the function's own contract that the
+/// new formation cannot form, an equality of more parts than it lists,
+/// leaves the function the active verdict: a false postcondition is
+/// rejected, and a requirement is no fact the walk silently lacks.
+#[test]
+fn a_range_clause_of_the_contract_that_is_not_formed_keeps_the_active_verdict() {
+    let guarded = |clause: &str| {
+        format!(
+            "fn probe(rows: &[Array<u32, 5000>], marks: &[u64], row: Array<u32, 5000>) -> result: unit pure contract {{
+  requires rows^.len == marks^.len;
+  {clause} forall wrong(k in 0_u64..marks^.len) when rows^[k] == row: marks^[k] == 0_u64;
+}} {{
+  return unit;
+}}
+{MAIN}"
+        )
+    };
+    for (clause, accepted) in [("ensures", false), ("requires", true)] {
+        let (verdict, decisions) = decided(&guarded(clause));
+        assert!(
+            matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
+            "{clause}: {decisions:?}"
+        );
+        assert_eq!(verdict.is_ok(), accepted, "{clause}: {verdict:?}");
+    }
 }
 
 /// A generic function instantiated twice has one verdict under the draft's

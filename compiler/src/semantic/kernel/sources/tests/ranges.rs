@@ -179,6 +179,39 @@ fn a_range_requirement_that_is_not_formed_is_reported() {
     assert!(required(&sources).is_empty(), "{:?}", sources.draft_only);
 }
 
+/// [REL-3, REL-6] A range clause of the function's own contract whose
+/// relation is not formed is listed as unformed, a postcondition at the exit
+/// that owes it and a requirement at the entry, and neither is dropped.
+#[test]
+fn an_own_range_clause_that_is_not_formed_is_reported() {
+    let items = "fn kept(a: &Array<u64, 4>) -> r: unit pure contract {
+  requires forall low(k in 0_u64..4_u64): a^[k] < 3_u64;
+  ensures forall small(k in 0_u64..4_u64): a^[k] < 4_u64;
+} {
+  return unit;
+}
+";
+    for unformed in [ClauseKind::Requires, ClauseKind::Ensures] {
+        let forms = forms_of(items, &["kept"]);
+        let mut form = kept(&forms, "kept").clone();
+        let id = form.function.id;
+        let mut contracts = ContractTable::default();
+        for (kind, written) in [
+            (ClauseKind::Requires, form.contracts.requirements(id)),
+            (ClauseKind::Ensures, form.contracts.postconditions(id)),
+        ] {
+            let [contract] = written else { panic!("one clause: {written:?}") };
+            let formed = if kind == unformed { Err("over a limit".to_owned()) } else { contract.formed.clone() };
+            contracts.add(id, kind, Contract { formed, ..contract.clone() });
+        }
+        form.contracts = contracts;
+        let mut state = form.state().expect("the state forms");
+        let sources = form.sources(&mut state, &mut one()).expect("the sources form");
+        assert_eq!(sources.unformed, [Unsupported::Unformed("over a limit".to_owned())], "{unformed:?}");
+        assert!(sources.unselected_ranges.is_empty(), "{unformed:?}: {:?}", sources.unselected_ranges);
+    }
+}
+
 const GROWN: &str = "fn roomy(n: u64) -> r: unit pure contract {
   requires n >= 8_u64;
 } {
