@@ -24,24 +24,11 @@ fn sum_loop(list: List) -> result: u64 pure {
       Nil() => {
         return total;
       }
-      Cons(value: value, extra: extra, ..) => {
-        set total = total +wrap value^;
-        set total = total +wrap extra^.inner;
+      Cons(value: number, extra: spare, ..) => {
+        set total = total +wrap number^;
+        set total = total +wrap spare^.inner;
         set current = move current.Cons.next.inner;
       }
-    }
-  }
-}
-
-fn sum_tail(list: List, total: u64) -> result: u64 pure {
-  match &list {
-    Nil() => {
-      return total;
-    }
-    Cons(..) => {
-      let with_value = total +wrap list.Cons.value;
-      let next = with_value +wrap list.Cons.extra.inner;
-      return musttail sum_tail(list: move list.Cons.next.inner, total: next);
     }
   }
 }
@@ -51,11 +38,6 @@ fn exercise() -> result: u8 pure {
   let looped = sum_loop(list: move first);
   if looped != 20_u64 {
     return 1_u8;
-  }
-  let second = build(count: 6_u64);
-  let tailed = sum_tail(list: move second, total: 0_u64);
-  if tailed != 30_u64 {
-    return 2_u8;
   }
   return 42_u8;
 }

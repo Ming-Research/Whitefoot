@@ -18,7 +18,9 @@ fn exercise() -> result: u8 pure {
   for @steps (round in 0_u64..3_u64) {
     match &slot {
       Held(..) => {
-        set slot = remake(first: move slot.Held.second);
+        let raised = slot.Held.second.inner +wrap 1_u64;
+        let second = box_new::<u64>(value: raised);
+        set slot = Slot::Held(first: move slot.Held.second, second: move second);
       }
       Empty() => {
         return 1_u8;

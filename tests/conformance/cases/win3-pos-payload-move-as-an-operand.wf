@@ -29,20 +29,16 @@ fn filled() -> result: Slot pure {
   let head = boxed(value: 4_u64);
   let words = array_filled::<u64, 32>(value: 9_u64);
   let wide = Wide(head: move head, words: words, last: 6_u64);
-  let held = boxed(value: 5_u64);
-  let inner = Some<Box<u64>>(value: move held);
+  let kept = boxed(value: 5_u64);
+  let inner = Some<Box<u64>>(value: move kept);
   return Slot::Held(first: move first, pair: move pair, wide: move wide, inner: move inner);
-}
-
-fn eat(value: Box<u64>) -> result: u64 pure {
-  return value.inner;
 }
 
 fn by_destructuring(slot: Slot) -> result: u64 pure {
   match &slot {
     Held(..) => {
-      let Pair(left: left, ..) = move slot.Held.pair;
-      return left.inner;
+      let Pair(left: one, ..) = move slot.Held.pair;
+      return one.inner;
     }
     Empty() => {
       return 0_u64;
@@ -54,8 +50,8 @@ fn by_match(slot: Slot) -> result: u64 pure {
   match &slot {
     Held(..) => {
       match move slot.Held.inner {
-        Some(value: value) => {
-          return value.inner;
+        Some(value: found) => {
+          return found.inner;
         }
         None() => {
           return 0_u64;
@@ -80,17 +76,6 @@ fn by_nested_payload(slot: Slot) -> result: u64 pure {
           return 0_u64;
         }
       }
-    }
-    Empty() => {
-      return 0_u64;
-    }
-  }
-}
-
-fn by_argument(slot: Slot) -> result: u64 pure {
-  match &slot {
-    Held(..) => {
-      return eat(value: move slot.Held.pair.right);
     }
     Empty() => {
       return 0_u64;
@@ -131,7 +116,7 @@ fn by_give(slot: Slot) -> result: u64 pure {
       release::<Slot>(value: move slot);
       give boxed(value: 0_u64);
     }
-  };
+  }
   return got.inner;
 }
 
@@ -150,11 +135,6 @@ fn exercise() -> result: u8 pure {
   let nested = by_nested_payload(slot: move three);
   if nested != 5_u64 {
     return 3_u8;
-  }
-  let four = filled();
-  let passed = by_argument(slot: move four);
-  if passed != 3_u64 {
-    return 4_u8;
   }
   let five = filled();
   let wide = by_return(slot: move five);

@@ -1,0 +1,42 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+enum Slot {
+  Empty();
+  Held(first: Box<u64>, count: u8);
+}
+
+fn same(value: u8) -> result: u8 pure {
+  return value;
+}
+
+fn count_of(slot: &Slot) -> result: u8 reads(slot) {
+  match slot {
+    Held(..) => {
+      return same(value: slot^.Held.count);
+    }
+    Empty() => {
+      return 0_u8;
+    }
+  }
+}
+
+fn owned_count(slot: Slot) -> result: u8 pure {
+  match &slot {
+    Held(..) => {
+      return same(value: slot.Held.count);
+    }
+    Empty() => {
+      return 0_u8;
+    }
+  }
+}
+
+fn main() -> status: ExitStatus pure {
+  let first = box_new::<u64>(value: 1_u64);
+  let slot = Slot::Held(first: move first, count: 21_u8);
+  let seen = count_of(slot: &slot);
+  let owned = owned_count(slot: move slot);
+  let sum = seen +wrap owned;
+  return exit_status(code: sum);
+}

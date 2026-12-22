@@ -8,9 +8,9 @@ enum Slot {
 
 fn take(slot: Slot) -> result: u64 pure {
   match &slot {
-    Held(first: first, second: second) => {
+    Held(first: one, second: two) => {
       let taken = move slot.Held.first;
-      return second^.inner;
+      return two^.inner;
     }
     Empty() => {
       return 0_u64;
