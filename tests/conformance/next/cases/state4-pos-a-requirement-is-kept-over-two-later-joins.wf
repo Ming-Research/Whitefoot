@@ -3,12 +3,12 @@ fn gap(first: u8, second: u8, moved: u8) -> d: u8 pure contract {
   requires second <= 9_u8;
   requires first <= second;
 } {
-  doc "x <= y holds on every edge; the first if lowers x and raises y, and the second steps them together, so only the form the first join carries to the second proves y - x.";
+  doc "x <= y holds on every edge; each later if steps x and y together, so y - x needs the x <= y that the first later join keeps.";
   let x = first;
   let y = second;
   if moved >= 1_u8 {
-    set x = 1_u8;
-    set y = 9_u8;
+    set x = x + 1_u8;
+    set y = y + 1_u8;
   }
   if moved == 2_u8 {
     set x = x + 1_u8;
@@ -25,10 +25,10 @@ fn main() -> status: std::process::ExitStatus pure {
   if still != 1_u8 {
     return std::process::exit_status(code: 1_u8);
   }
-  if once != 8_u8 {
+  if once != 1_u8 {
     return std::process::exit_status(code: 2_u8);
   }
-  if twice != 8_u8 {
+  if twice != 0_u8 {
     return std::process::exit_status(code: 3_u8);
   }
   return std::process::exit_status(code: 0_u8);
