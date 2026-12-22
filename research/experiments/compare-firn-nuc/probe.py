@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Hardware counts of the Firn server's threads on the two levels of compare-firn's depth-16 pieces (item 1747).
+"""Whether keeping the other cores awake removes the two levels of compare-firn's depth-16 pieces (item 1747), with
+the server's clock rate on each run.
 
 Usage: probe.py IMAGE SCRATCH. Prints a short report to stderr. It runs inside a compare-firn request on a probe
 commit, on the machine the engine has emptied.
@@ -119,19 +120,52 @@ def run(test, requests):
     return row
 
 
+def per_cpu():
+    """Unhalted cycles and reference cycles of each CPU, whatever runs on it."""
+    opened = []
+    for cpu in range(CPUS):
+        for name, config in (("cyc", 0), ("ref", 9)):
+            attr = ctypes.create_string_buffer(struct.pack("IIQQQQQ", 0, 64, config, 0, 0, 3, 0), 64)
+            fd = libc.syscall(298, attr, -1, cpu, -1, 0)
+            if fd < 0:
+                raise SystemExit(f"probe: perf_event_open on CPU {cpu}: {os.strerror(ctypes.get_errno())}")
+            opened.append(fd)
+    return opened
+
+
+def measured(test, spinning):
+    spinners = []
+    if spinning:
+        for cpu in (0, 4, 2, 6, 3, 7):
+            spinners.append(subprocess.Popen(["chrt", "-i", "0", "taskset", "-c", str(cpu), "sh", "-c",
+                                              "while :; do :; done"]))
+    opened = per_cpu()
+    before, began = sample([(None, fd) for fd in opened]), time.monotonic()
+    row = run(test, 3000000)
+    wall, after = time.monotonic() - began, sample([(None, fd) for fd in opened])
+    for spinner in spinners:
+        spinner.kill()
+        spinner.wait()
+    for fd in opened:
+        os.close(fd)
+    cyc_ref = [(a[0] - b[0], c[0] - d[0]) for a, b, c, d in zip(after[::2], before[::2], after[1::2], before[1::2])]
+    row["awake"] = sum(ref for _, ref in cyc_ref) / (2.6e9 * wall)
+    return row
+
+
 def brief(rows):
-    if not rows:
-        return "-"
     means = {key: sum(r[key] for r in rows) / len(rows) for key in rows[0]}
-    return f"n{len(rows)} " + " ".join(
-        f"{key} {means[key]:.3f}" if key in ("ghz", "srv", "llc", "br", "l2", "l1i") else f"{key} {means[key]:.0f}"
-        for key in ("krps", "srv", "ghz", "clock", "cyc_u", "cyc_k", "ins_u", "ins_k", "l1i", "l2", "llc", "br"))
+    return (f"krps {means['krps']:.0f} ghz {means['ghz']:.3f} clock_ns {means['clock']:.0f} "
+            f"cycles {means['cyc_u'] + means['cyc_k']:.0f} awake_cpus {means['awake']:.2f}")
 
 
-for test, runs in (("set", 60), ("get", 40)):
-    rows = [run(test, 3000000) for _ in range(runs)]
-    out(f"{test}: " + " ".join(f"{r['krps']:.0f}" for r in rows))
-    lowest, highest = min(r["krps"] for r in rows), max(r["krps"] for r in rows)
-    middle = (lowest + highest) / 2
-    out(f"{test} low: " + brief([r for r in rows if r["krps"] < middle]))
-    out(f"{test} high: " + brief([r for r in rows if r["krps"] >= middle]))
+for test, count in (("set", 36), ("get", 20)):
+    results = {False: [], True: []}
+    for _ in range(count):
+        for spinning in results:
+            results[spinning].append(measured(test, spinning))
+    for spinning, rows in results.items():
+        label = f"{test} {'spin' if spinning else 'plain'}"
+        out(f"{label}: " + " ".join(f"{r['krps']:.0f}" for r in rows))
+        out(f"{label} ghz: " + " ".join(f"{r['ghz']:.2f}" for r in rows))
+        out(f"{label} mean: " + brief(rows))
