@@ -146,7 +146,7 @@ def threeModules : Program :=
 
 #guard threeModules.unitModules == [outerB, innerB, leaf]
 #guard accepted threeModules
-#guard declCount threeModules == 3
+#guard (threeModules.records.map (·.2.decls.length)).sum == 3
 #guard [outerB, innerB].all fun m => (moduleEnv threeModules m).contains ("k1", Ty.u64, .int 64 false 7)
 
 -- The reader's chain from `k1` in the first module: five consts.

@@ -1,0 +1,28 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn stale_alias(cells: &Array<Box<u64>, 4>) -> result: unit writes(cells) {
+  doc "The alias q takes what r named at the previous iteration, and the index variables are rewritten at the end of each iteration. The read through q precedes the write at j, so the write cannot end q before the read.";
+  let i = 0_u64;
+  let j = 2_u64;
+  let r = &cells^[i].inner;
+  for (
+    round in 0_u64..2_u64,
+    invariant i_in: i < 4_u64,
+    invariant j_in: j < 4_u64
+  ) {
+    let q = r;
+    let seen = q^;
+    set r = &cells^[i].inner;
+    if i != j {
+      set cells^[j] = box_new::<u64>(value: 9_u64);
+    }
+    set i = 1_u64;
+    set j = 0_u64;
+  }
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}
