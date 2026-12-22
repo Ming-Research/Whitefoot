@@ -382,7 +382,7 @@ private def program (group : String) (declared defined : List String) : Program 
 private def p : Program := program "B" ["T"] ["t"]
 
 private def refusedByCondition3 (p : Program) : Bool :=
-  (moduleStaged fixtureParams l3Fixture p rootMod).any fun x =>
+  (moduleReports fixtureParams l3Fixture p rootMod).any fun x =>
     x.2.rule == "FN-3" && x.2.payload.head? == some "condition 3"
 
 #guard mod15 fixtureParams p rootMod == []

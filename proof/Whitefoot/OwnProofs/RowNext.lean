@@ -804,6 +804,26 @@ theorem waitsHeldAt_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} 
     exact h3
 
 omit [Code C P] in
+/-- A waiting frame keeps the places the frame above it writes alike when
+that frame moves to another node of its function: the clause reads only the
+frame above's function and saved destinations (`PendingHeld`). -/
+theorem pendingHeld_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} {rest : List (Frame P)}
+    {holes : List Place} {n : P} {fn j k : Nat}
+    (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
+    R.PendingHeld m g rest holes { f with point := n } ↔ R.PendingHeld m g rest holes f := by
+  unfold Realized.PendingHeld
+  refine and_congr Iff.rfl ⟨fun h d hd => ?_, fun h d hd => ?_⟩
+  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h d hd
+    have h1' : R.nodeOf n = some (fa, ja) := h1
+    rw [hk] at h1'
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
+    exact ⟨fn, j, b, t, hj, h2, h3, h4⟩
+  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h d hd
+    rw [hj] at h1
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1)
+    exact ⟨fn, k, b, t, hk, h2, h3, h4⟩
+
+omit [Code C P] in
 /-- The frames that wait agree alike when the running frame above them moves
 to another node of its function. -/
 theorem suspendedAgree_point {R : Realized C P Ty} {m : Machine P} {frames : List (Frame P)} {f : Frame P}
@@ -812,7 +832,7 @@ theorem suspendedAgree_point {R : Realized C P Ty} {m : Machine P} {frames : Lis
     R.SuspendedAgree m frames holes { f with point := n } callers ↔ R.SuspendedAgree m frames holes f callers := by
   cases callers with
   | nil => simp [Realized.SuspendedAgree]
-  | cons g rest => simp only [Realized.SuspendedAgree, waitsHeldAt_point hj hk]
+  | cons g rest => simp only [Realized.SuspendedAgree, waitsHeldAt_point hj hk, pendingHeld_point hj hk]
 
 /-! ## The valuations across a step -/
 
@@ -981,7 +1001,8 @@ private theorem live_bind (s : AState Ty) (x y : String) :
     exact ⟨Or.inl, fun h => h.elim id (fun he => he.symm ▸ hm)⟩
   · simp
 
-private theorem entry_live (b : Body Ty) (x : String) :
+/-- The bindings live at a body's entry are its value parameters. -/
+theorem entry_live (b : Body Ty) (x : String) :
     x ∈ (entryState b).live ↔ ∃ t, (x, t, BindMode.own) ∈ b.params := by
   suffices x ∈ (entryState b).live ↔
       x ∈ ({} : AState Ty).live ∨ ∃ t, (x, t, BindMode.own) ∈ b.params by simpa using this
@@ -1023,7 +1044,8 @@ theorem entry_holder (b : Body Ty) :
     · rw [List.mem_singleton.mp hm]
       exact ⟨t, hp, rfl⟩
 
-private theorem lookup_param (ps locals : List (String × Ty × BindMode))
+/-- A parameter's name is declared as the parameter. -/
+theorem lookup_param (ps locals : List (String × Ty × BindMode))
     (hd : (ps.map Prod.fst).Nodup) {x : String} {t : Ty} {mode : BindMode}
     (hp : (x, t, mode) ∈ ps) :
     (ps ++ locals).find? (·.1 == x) = some (x, t, mode) ∧
@@ -1162,7 +1184,9 @@ private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st now : Store
   exact ⟨beq_iff_eq.mp h.1.1.1,
     by simpa [bindingLoc, concretizesB, concretize, rootSel, Sel.places] using h.2.1⟩
 
-private theorem shape {u : Access} (hu : u ∈ RowEvent.accesses d.es) :
+/-- Every access of a transfer's row consumes an argument temporary or
+writes a binding of the body's names. -/
+theorem shape {u : Access} (hu : u ∈ RowEvent.accesses d.es) :
     (u.kind = .consume ∧ ∃ j, u.place = Place.binding d.act (tempName "arg" j)) ∨
     (u.kind = .write ∧ ∃ y ∈ d.c.body.boundNames, u.place = Place.binding d.act y) := by
   obtain ⟨v, hv, _, ok⟩ := (matched d.matchesRow).1 u hu
@@ -1410,6 +1434,35 @@ private theorem outside_root {q : Place} (ho : outsideAct d.act q = true) :
   · exact eq
   · simp [outsideAct, eq] at ho
   · simp [outsideAct, eq] at ho
+
+/-- A reference a binding of the activation holds after the row was there
+before it, or the binding is a reference parameter or an entry copy: the row
+passes a value parameter an owned value (`transferLeaves`). -/
+theorem refs {h : Held} (hh : d.store.root? (.binding d.act x) = some h) (ref : h.targets.isSome = true) :
+    d.m.store.root? (.binding d.act x) = some h ∨ (∃ t, d.c.body.decl? x = some (t, .ref)) ∨
+      ∃ y, x = entryName y := by
+  rcases (d.effects (.binding d.act x)).2 with ⟨same, _⟩ | ⟨empty, _⟩ | ⟨y, hy, eq, _⟩
+  · exact .inl (same.symm.trans hh)
+  · rw [hh] at empty
+    cases empty
+  · rw [← (Root.binding.inj eq).2] at hy
+    unfold Body.boundNames at hy
+    rcases List.mem_append.mp hy with param | entry
+    · obtain ⟨⟨y, ty, mode⟩, hp, he⟩ := List.mem_map.mp param
+      change y = x at he
+      subst y
+      obtain ⟨decl, j, _, hj⟩ := d.param hp
+      cases mode with
+      | ref => exact .inr (.inl ⟨ty, decl⟩)
+      | own =>
+        have pass := d.passed
+        unfold transferLeaves at pass
+        have fit := List.all_eq_true.mp pass j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1)
+        cases h with
+        | owned v => simp [Held.targets] at ref
+        | _ => simp [hj, holdsFitExcept, exemptUnder, Place.binding, Store.get?_root, hh] at fit
+    · obtain ⟨p, _, he⟩ := List.mem_map.mp entry
+      exact .inr (.inr ⟨p.1, he.symm⟩)
 
 end TransferRow
 
@@ -1905,7 +1958,7 @@ private theorem suspended_same_roots {R : Realized C P Ty} {m : Machine P}
   | nil => exact fun h => h
   | cons g rest ih =>
     simp only [Realized.SuspendedAgree, Realized.FrameAgreesAt, eq]
-    exact fun h => ⟨h.1, h.2.1, ih _ _ h.2.2⟩
+    exact fun h => ⟨h.1, h.2.1, h.2.2.1, ih _ _ h.2.2.2⟩
 
 /-- While a transfer binds the parameters, its old state has no live
 own-mode binding beyond primitives. This follows from scope closure

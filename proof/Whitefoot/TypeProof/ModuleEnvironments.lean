@@ -71,9 +71,9 @@ variable (h : InventoryAgreement pr l3 p m) (env : ConstEnv)
 include h
 
 mutual
-/-- `evalCV` reads the inventory only at a `known` type and at the types it
+/-- `evalCV` reads the inventory only at a `Known` type and at the types it
 descends to, where the two inventories agree. -/
-theorem evalCV_agree : ∀ (cv : CValue) (t : Ty), known p m t →
+theorem evalCV_agree : ∀ (cv : CValue) (t : Ty), ModuleTables.Known (key p m) t →
     evalCV ((read p m).inventory pr l3) env cv t = evalCV (Inventory.ofProgram pr l3 p) env cv t
   | .ident x, t, kt => by
     simp only [evalCV, (h.rows t kt).1]
@@ -114,13 +114,14 @@ theorem evalCV_agree : ∀ (cv : CValue) (t : Ty), known p m t →
   | .unitLit, t, _ => by cases t <;> simp [evalCV]
   | .unresolved _ _, t, _ => by cases t <;> simp [evalCV]
 
-theorem evalList_agree : ∀ (vs : List CValue) (e : Ty), known p m e →
+theorem evalList_agree : ∀ (vs : List CValue) (e : Ty), ModuleTables.Known (key p m) e →
     evalList ((read p m).inventory pr l3) env vs e = evalList (Inventory.ofProgram pr l3 p) env vs e
   | [], _, _ => by simp only [evalList]
   | c :: cs, e, ke => by
     simp only [evalList, evalCV_agree c e ke, evalList_agree cs e ke]
 
-theorem evalFields_agree : ∀ (vs : List CValue) (ts : List Ty) (fault : CFault), (∀ t ∈ ts, known p m t) →
+theorem evalFields_agree : ∀ (vs : List CValue) (ts : List Ty) (fault : CFault),
+    (∀ t ∈ ts, ModuleTables.Known (key p m) t) →
     evalFields ((read p m).inventory pr l3) env vs ts fault =
       evalFields (Inventory.ofProgram pr l3 p) env vs ts fault
   | [], [], _, _ => by simp only [evalFields]
@@ -146,9 +147,9 @@ private theorem consts_def (inv : Inventory) (seed : ConstEnv) (items : List Con
     evalConsts inv seed items =
       (List.range items.length).foldl (fun env _ => items.foldl (passStep inv) env) seed := rfl
 
-/-- CONST-2's evaluation of consts whose types are `known`. -/
+/-- CONST-2's evaluation of consts whose types are `Known`. -/
 theorem consts_eq (h : InventoryAgreement pr l3 p m) {seed : ConstEnv} {items : List ConstItem}
-    (k : ∀ c ∈ items, known p m c.ty) :
+    (k : ∀ c ∈ items, ModuleTables.Known (key p m) c.ty) :
     evalConsts ((read p m).inventory pr l3) seed items = evalConsts (Inventory.ofProgram pr l3 p) seed items := by
   rw [consts_def, consts_def]
   have inner : ∀ env : ConstEnv,
@@ -482,6 +483,23 @@ theorem const_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
         (List.mem_append_right _ hIF)))))))
   exact kept_items fmt h _ _ _ mem t ht
 
+/-- What the lookup of each IDENT of kept const declarations finds is the
+same in both programs. -/
+theorem found_agree (look : Lookups pr l3 p m) {n : ModId} {decls : List (FileId × DeclView)}
+    (ret : ∀ x ∈ decls, retained p m n x.1 x.2) :
+    identsFound pr l3 (read p m).program n (constsOf decls) = identsFound pr l3 p n (constsOf decls) := by
+  have kept : ∀ x ∈ constsOf decls, retained p m n x.1 x.2 := fun x hx => ret x (List.mem_filter.mp hx).1
+  unfold identsFound
+  apply flatMap_mem
+  intro x hx
+  obtain ⟨f, d⟩ := x
+  have hr := kept _ hx
+  dsimp only
+  apply List.map_congr_left
+  intro y _
+  try dsimp only
+  rw [(look.names n f d hr).2.2.2.2 _ (single_name_covered (u := cvalueIdentUse y d.site) rfl)]
+
 /-- A module's const program over kept declarations reads alike, its
 other modules' consts taken from environments that agree on the modules
 its lookups can find. -/
@@ -503,17 +521,7 @@ theorem program_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Su
     rw [scope_onto (p := p) (read p m).program n f d,
       cvalue_onto look fmt sp kb (d.cvalue.length + 1) d.cvalue (fun t ht => ht),
       tyOr_onto look fmt kb none (t := d.constTy) (const_cov fmt kb)]
-  have hF : identsFound pr l3 (read p m).program n (constsOf decls) = identsFound pr l3 p n (constsOf decls) := by
-    unfold identsFound
-    apply flatMap_mem
-    intro x hx
-    obtain ⟨f, d⟩ := x
-    have hr := kept _ hx
-    dsimp only
-    apply List.map_congr_left
-    intro y _
-    try dsimp only
-    rw [(look.names n f d hr).2.2.2.2 _ (single_name_covered (u := cvalueIdentUse y d.site) rfl)]
+  have hF := found_agree look ret
   refine ⟨?_, ?_⟩
   · rw [program_items, program_items, hI, hF]
   · rw [program_visible, program_visible, hF]

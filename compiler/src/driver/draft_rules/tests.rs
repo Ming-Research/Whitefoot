@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+mod joined_references;
 mod refusals;
 mod sources;
 
@@ -99,6 +100,69 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     for rules in [RuleSet::Active, RuleSet::Draft] {
         assert_accepted(source, rules);
+    }
+}
+
+/// [REF-1] The header's description of `x` holds what reaches the header: the
+/// backedge delivers `e`, and `y`, which the last rebinding replaces before
+/// the backedge, is no location of `x` there.
+#[test]
+fn a_rebinding_replaced_before_the_backedge_adds_nothing_to_the_header() {
+    for use_of_x in ["set total = x^;", "set x^ = 1_u64;"] {
+        let source = format!(
+            "fn probe(e: &u64) -> result: u64 writes(e) {{
+  let total = 0_u64;
+  let x = &e^;
+  for (j in 0_u64..2_u64) {{
+    {use_of_x}
+    let y = 5_u64;
+    set x = &y;
+    set x = &e^;
+  }}
+  set e^ = total;
+  return total;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+        );
+        for rules in [RuleSet::Active, RuleSet::Draft] {
+            assert_accepted(&source, rules);
+        }
+    }
+}
+
+/// [REF-1, REF-2] The same rebinding does reach the header along a `continue`
+/// before the next one. `y`'s scope ends on that edge, so `x` is not valid at
+/// the header.
+#[test]
+fn a_rebinding_that_a_continue_carries_reaches_the_header() {
+    let source = "fn probe(e: &u64) -> result: u64 writes(e) {
+  let total = 0_u64;
+  let x = &e^;
+  for (j in 0_u64..2_u64) {
+    set total = x^;
+    let y = 5_u64;
+    set x = &y;
+    if total == 0_u64 {
+      continue;
+    }
+    set x = &e^;
+  }
+  set e^ = total;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    for rules in [RuleSet::Active, RuleSet::Draft] {
+        let (failure, at) = rejected(source, rules);
+        assert_eq!(failure.rule_id(), Some("REF-2"), "{rules:?}: {failure}");
+        assert_eq!(at, "x^", "{rules:?}: {failure}");
     }
 }
 

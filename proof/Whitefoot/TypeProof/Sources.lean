@@ -557,7 +557,8 @@ def ConstsTraced : Prop :=
 callers and `Inferred.signature` read, has no failed const question at a
 literal vector at which its definition has none. `boundaryConstsQuiet_of`
 derives it from `L3.InterfaceSlotsCovered` and `L3.InterfaceGroupsQuiet`;
-`L3.interfaceGroupsQuiet` proves the second and the first is open. -/
+`L3.interfaceSlotsCovered` proves the first and `L3.interfaceGroupsQuiet`
+the second. -/
 def BoundaryConstsQuiet : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
     ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
@@ -570,7 +571,7 @@ parameter of the same type at each position as its definition does.
 Like `BoundaryConstsQuiet` it failed on an interface group introduction
 naming a binding, whose binders `expandParams` classes by spelling
 (`BindingGroup` in `Fixtures/RootValuesProbe.lean`), which FN-3's condition
-3 now refuses (#1554); both statements are open on the slot cover. -/
+3 now refuses (#1554). -/
 def BoundaryConstTypes : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
     ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
@@ -620,7 +621,7 @@ the inventory and the bound unit and commutes with typing. -/
 def TypedViewsEntryFree : Prop :=
   ∀ pr l3 p, L3.EntryViewsIndependent pr l3 p
 
-/-- Part 4b transfers the reports on the typed unit to the original
+/-- The verdict on the typed unit gives the reports of the original
 modules. This includes every TYPE-9 question needed by ScopeTypeSources. -/
 def ModuleReportSources : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.OriginalReports pr l3 p u

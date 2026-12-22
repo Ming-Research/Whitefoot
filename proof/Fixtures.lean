@@ -73,6 +73,7 @@ import Fixtures.ConstSources
 import Fixtures.ConstNames
 import Fixtures.Chapter6Testing
 import Fixtures.LayoutCycles
+import Fixtures.RecursionInputs
 import Fixtures.ExtraGenericArguments
 import Fixtures.ExtraGenericArgumentsProbes
 import Fixtures.VerdictInputs
@@ -88,6 +89,7 @@ import Fixtures.RootValuesProbe
 import Fixtures.ValueBinderScope
 import Fixtures.EntryChecks
 import Fixtures.Probes
+import Fixtures.ModuleVerdicts
 import Fixtures.FloatVectors
 import Fixtures.IntVectors
 import Fixtures.WindowVectors

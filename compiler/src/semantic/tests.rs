@@ -62,6 +62,7 @@ mod kernel_certificate;
 pub(crate) mod kernel_derive;
 mod kernel_permission;
 mod kernel_state;
+mod loop_headers;
 mod loop_invariants;
 mod loop_permission;
 mod match_sites;

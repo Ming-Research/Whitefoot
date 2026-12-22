@@ -1,4 +1,5 @@
 import Whitefoot.Chapter6
+import Whitefoot.ModuleInputs
 import Whitefoot.Modules.Statements
 import Whitefoot.Terminals
 

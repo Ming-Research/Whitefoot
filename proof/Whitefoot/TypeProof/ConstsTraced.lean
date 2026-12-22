@@ -1454,7 +1454,7 @@ theorem constsTraced_of (sources : ConstApplicationSources) : ConstsTraced := by
     exact op.closed (constant_traced good fmt home rfl hs item top)
 
 /-- `RootArgumentsLiteral` from the premises still open: the application
-sources (#1379), quiet boundary consts (#1658, after the slot cover of #1659) and the module verdicts. -/
+sources (#1379), quiet boundary consts (#1658) and the module verdicts. -/
 example (sources : ConstApplicationSources) (boundary : BoundaryConstsQuiet)
     (verdicts : ModuleVerdictSources) : RootArgumentsLiteral :=
   rootArgumentsLiteral_of (constsTraced_of sources) boundary verdicts inventoryConditionsGiveOnce

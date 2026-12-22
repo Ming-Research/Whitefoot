@@ -43,7 +43,10 @@ pub(crate) fn record(
     };
     let (claim, fact) = match relation {
         FormedRelation::Plain(relation) => match (Binder::Body { at: point, results: None }).instance(state, relation)? {
-            Ok(instance) => (Claim::Relation(instance.clone()), Fact::Relation(instance)),
+            Ok(instance) => {
+                payloads::name_reads(walk, state, point, &contract.reads)?;
+                (Claim::Relation(instance.clone()), Fact::Relation(instance))
+            }
             Err(unsupported) => {
                 walk.stop(record, unsupported);
                 return Ok(());
@@ -150,7 +153,7 @@ fn certified(
                 parts,
                 goal: goal.clone(),
             };
-            Ok(certificate::judge(state, derivation, point, &target, &steps)?)
+            Ok(certificate::judge(state, derivation, point, &target, &steps, walk.context.names.judged_at_template)?)
         }
         Err(not_posed) => Err(not_posed),
     };

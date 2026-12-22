@@ -233,6 +233,20 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .ver (.joined _ ins) => ins
   | .ver (.header entering _ _) => [entering]
 
+/-- The roots whose places a node's content reads: each target's root of a
+reference or a summary, and a range source's root. -/
+def SNode.placeRoots {σ : StateSetting} (n : SNode σ) : List String :=
+  match n.kind with
+  | .val (.summary ts) | .val (.ref ts) => ts.map (·.root)
+  | .val (.slot _ src _) | .val (.projection _ src) => [src.root]
+  | .ver (.slots _ src _ _) | .ver (.region _ src _) => [src.root]
+  | _ => []
+
+/-- The roots whose places some node of a state reads, a root a scope end
+took out of `roots` among them. -/
+def State.nodeRoots {σ : StateSetting} (st : State σ) : List String :=
+  st.nodes.flatMap SNode.placeRoots
+
 /-- The name of a parameter's root at entry, and of its version there. -/
 def entryVerName (x : String) : String := "entry " ++ x
 
@@ -979,12 +993,20 @@ def captureTyped (σ : StateSetting) (ty : σ.Ty) (mode : Option RangeMode)
       es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)
   | _ => false
 
+/-- The observations of a formal's referent, one list for each region. Each is
+compared with its own: lists joined end to end can agree where the offsets of
+two selections differ. -/
+def observedEach {σ : StateSetting} (st : State σ) (d : FormalReads)
+    (memo : List (String × Option Held)) (entry : Store) (ty : σ.Ty)
+    (w : Option Owned) (includeEntry : Bool := false) : List (List ObservedPart) :=
+  let eval := frozenIndex st entry memo d
+  (d.regions σ eval includeEntry).map fun path =>
+    observePath σ (fun x => eval (.name x)) path [] ty w d.mode.isSome
+
 def observed {σ : StateSetting} (st : State σ) (d : FormalReads)
     (memo : List (String × Option Held)) (entry : Store) (ty : σ.Ty)
     (w : Option Owned) (includeEntry : Bool := false) : List ObservedPart :=
-  let eval := frozenIndex st entry memo d
-  (d.regions σ eval includeEntry).flatMap fun path =>
-    observePath σ (fun x => eval (.name x)) path [] ty w d.mode.isSome
+  (observedEach st d memo entry ty w includeEntry).flatten
 
 def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
     (memo : List (String × Option Held)) (entry now : Store) (root ver : String) (p : Place) : Bool :=
@@ -993,7 +1015,7 @@ def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
   | some h, some ty, some current =>
     let actual := captureContents now h
     let version := contentValue memo ver
-    let parts := observed st d memo entry ty actual
+    let parts := observedEach st d memo entry ty actual
     st.isVer e && st.isVer ver && σ.sameTy ty current &&
       sameHeld (some h) (contentIn memo (entryVerName d.parameter)) &&
       captureTyped σ ty d.mode entry p h &&
@@ -1001,7 +1023,7 @@ def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
       (match h with
        | .range _ es => version.any fun w => w.partCount == es.length
        | _ => true) &&
-      parts.all (·.typed) && decide (parts = observed st d memo entry ty version)
+      parts.all (·.all (·.typed)) && decide (parts = observedEach st d memo entry ty version)
   | _, _, _ => false
 
 /-- A synthetic formal root is never an ordinary source binding. -/
@@ -1205,6 +1227,16 @@ def checkCovers (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SVal
   st.facts.foldl (fun r fact =>
     { r with facts := r.facts ++ (if v.holds fact.cond then [fact.source] else []),
              problems := r.problems ++ factProblems σ st v memo fr fact }) r
+
+/-- Decide that each form a state carries is true in the frame of its values
+at an arrival under a valuation. A carried form is no fact, so STATE-1 does
+not say it, while a later join reads it as a fact of each input [STATE-4]. -/
+def checkCarried (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation) : List String :=
+  if st.carried.isEmpty then []
+  else
+    let fr := frameOf σ st (evalAll σ v st) a.entry a.store a.history
+    st.carried.flatMap fun c =>
+      problemUnless (decideStated σ.toRelSetting fr (.rel c.rel)) s!"the carried form {c.id} is not true"
 
 -- spec STATE-1 1bd97dd118f67560
 /-- A state is contradictory when no valuation that chooses among its joins'

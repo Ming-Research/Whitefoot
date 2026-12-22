@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.ObjectEvents
+import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # The frozen values after the last child (#1601)
 
@@ -33,19 +34,13 @@ namespace Kernel
 namespace JoinFrozen
 
 open ObjectPlaces
+open StorePut (agrees_symm agrees_trans)
 
 variable {C P Q : Type} [Code C P] {c : C}
 
-/-! ## Agreement is an equivalence, and a frozen root decides it -/
+/-! ## A frozen root decides agreement -/
 
 theorem agrees_refl (s : Store) (p : Place) : PlaceAgrees s s p := ⟨rfl, fun _ _ => rfl⟩
-
-theorem agrees_symm {s t : Store} {p : Place} (h : PlaceAgrees s t p) : PlaceAgrees t s p :=
-  ⟨h.1.symm, fun q hq => (h.2 q hq).symm⟩
-
-theorem agrees_trans {s t r : Store} {p : Place} (h : PlaceAgrees s t p)
-    (h' : PlaceAgrees t r p) : PlaceAgrees s r p :=
-  ⟨h.1.trans h'.1, fun q hq => (h.2 q hq).trans (h'.2 q hq)⟩
 
 /-- Equal contents at the root of a frozen value or a word give agreement under it. -/
 theorem agrees_of_root {s t : Store} {p : Place} {r : Root} {o : ObjId} (hp : p.root = r)
@@ -194,15 +189,6 @@ theorem outsideChain (roots : ObjectRootSteps) {st0 e : Machine P} {y : StrandId
     apply ih <;> assumption
 
 /-! ## Objects and creation counts -/
-
-theorem absentCounts {a b : Machine P} {o : ObjId} (oka : ObjectPlaces.Valid o (.frozen o) a)
-    (okb : ObjectPlaces.Valid o (.frozen o) b) (absent : a.obj? o = none)
-    (same : (b.counts o.1).creations = (a.counts o.1).creations) : b.obj? o = none := by
-  refine Classical.byContradiction fun h => ?_
-  have lt := okb.bound ((life_ne b o).mpr h)
-  have le := oka.unborn ((life_none a o).mpr absent)
-  rw [same] at lt
-  exact absurd lt (Nat.not_lt.mpr le)
 
 theorem presentCounts {a b : Machine P} {o : ObjId} (oka : ObjectPlaces.Valid o (.frozen o) a)
     (okb : ObjectPlaces.Valid o (.frozen o) b) (present : a.obj? o ≠ none)
@@ -551,11 +537,11 @@ theorem middleCase (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
     have absM : m.obj? o = none := noBirth reachBS rest o (cntM.trans cntAfter) absS
     have rM : m.store.root? (.frozen o) = none :=
       ((absent C P Q c env J V den T m facts o).1 m ⟨reachM, .refl m⟩ absM).1
-    have absN : n.obj? o = none := absentCounts okB okN hab (by rw [cntN])
+    have absN : n.obj? o = none := noBirthValid okB okN (by rw [cntN]) hab
     have okAfter : ObjectPlaces.Valid o (.frozen o) after :=
       validStep law okN (show stepAt c env.solo n (.strand y) = some after from inputs.launch)
     have absAfter : after.obj? o = none :=
-      absentCounts okN okAfter absN (by rw [cntAfter, cntStart, cntN])
+      noBirthValid okN okAfter (by rw [cntAfter, cntStart, cntN]) absN
     have absU : u.obj? o = none := (absentThrough law hnc okAfter absAfter pre).1
     have rU : u.store.root? (.frozen o) = none :=
       ((absent C P Q c env J V den T m facts o).2 y k start hms u soloU absU).1
@@ -638,11 +624,11 @@ theorem joinFrozenAgree : JoinFrozenAgree := by
       (fun cl hcl => JoinFrozen.apart_of hp (JoinFrozen.cellRoot inputs.available hcl).1)
   by_cases hchild : ∃ z ∈ ids, z <+: o.1
   · obtain ⟨z, hz, hzo⟩ := hchild
-    exact JoinFrozen.agrees_trans (JoinFrozen.agrees_symm unchanged)
+    exact StorePut.agrees_trans (StorePut.agrees_symm unchanged)
       (JoinFrozen.childBorn roots absent fresh inputs toStart toAfter hz hzo hp liveM pre liveU)
   · have hnc : ∀ z ∈ ids, ¬ z <+: o.1 := fun z hz h => hchild ⟨z, hz, h⟩
     by_cases hyo : y <+: o.1
-    · exact JoinFrozen.agrees_trans (JoinFrozen.agrees_symm unchanged)
+    · exact StorePut.agrees_trans (StorePut.agrees_symm unchanged)
         (JoinFrozen.middleCase roots absent started inputs toStart toAfter hyo hnc hp liveM
           liveN pre liveU hout)
     · exact JoinFrozen.outsideCase roots inputs toStart toAfter hyo hp liveN pre liveU hout
