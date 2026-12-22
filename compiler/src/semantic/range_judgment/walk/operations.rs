@@ -142,11 +142,35 @@ impl Walker<'_> {
             }
         };
         debug_assert_eq!(intervals.len(), values.len());
+        // [RANGE-5] a bound read where the loop's header invariants hold may
+        // rest on one, so an iteration by itself proves it again.
+        let mut intervals = intervals.clone();
+        if self.alone != Alone::No {
+            let own = Span::of(operand).interval();
+            for (interval, value) in intervals.iter_mut().zip(values) {
+                let low = literal(
+                    value.clone(),
+                    Relation::GreaterEqual,
+                    Linear::constant(interval.low),
+                );
+                let high = literal(
+                    value.clone(),
+                    Relation::LessEqual,
+                    Linear::constant(interval.high),
+                );
+                if self.alone == Alone::Nothing || !self.proves(state, &[low], &[]) {
+                    interval.low = own.low;
+                }
+                if self.alone == Alone::Nothing || !self.proves(state, &[high], &[]) {
+                    interval.high = own.high;
+                }
+            }
+        }
         let facts = operation_facts::facts(
             row,
             Span::of(operand),
             Span::of(result),
-            intervals,
+            &intervals,
             None,
         );
         for relation in facts.relations {

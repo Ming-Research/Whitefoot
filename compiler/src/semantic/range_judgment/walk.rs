@@ -17,6 +17,7 @@ use super::super::obligations::ObligationSubject;
 use crate::NodePath;
 
 mod aggregate;
+mod alone;
 mod atomic;
 mod calls;
 mod effects;
@@ -57,6 +58,7 @@ use super::world::{
     negated,
 };
 use super::{ApartFailure, CertifiedLoop, JudgmentScope, RangeIssue};
+use alone::{Alone, Inner};
 
 type RangeElement = (
     ContainerId,
@@ -133,6 +135,8 @@ pub(super) struct Walker<'program> {
     reachability: BTreeMap<NodePath, bool>,
     /// Nonzero while a loop body is walked only to learn what it writes.
     dry: usize,
+    /// Whether the walk runs one iteration of a certified loop by itself.
+    alone: Alone,
     recording: Option<Recording>,
     /// The state at each `break`, by the loop it leaves.
     breaks: BTreeMap<u32, Vec<State>>,
@@ -245,6 +249,7 @@ impl<'program> Walker<'program> {
             imprecise: None,
             certified: Vec::new(),
             dry: 0,
+            alone: Alone::No,
             recording: None,
             breaks: BTreeMap::new(),
             continues: BTreeMap::new(),
@@ -883,7 +888,15 @@ impl<'program> Walker<'program> {
                     written.as_deref(),
                     ordinary::GoalReads::Shared(&reads),
                 );
-                if let Ok(literals) = literals {
+                if let Ok(literals) = literals
+                    && match self.alone {
+                        Alone::No => true,
+                        Alone::Proved => {
+                            self.proves(&state, &literals, written.as_deref().unwrap_or_default())
+                        }
+                        Alone::Nothing => false,
+                    }
+                {
                     state.conds.extend(literals);
                 }
                 Some(state)
@@ -2726,6 +2739,10 @@ impl<'program> Walker<'program> {
         let saved_continues = std::mem::take(&mut self.continues);
         let mark = self.world.origin_mark();
         let looped = self.cite.clone();
+        let alone = self.alone;
+        if alone == Alone::Proved {
+            self.alone = Alone::Nothing;
+        }
         let mut total = Modified::default();
         let mut start = state.clone();
         let mut settled = false;
@@ -2784,6 +2801,7 @@ impl<'program> Walker<'program> {
         self.recording = saved_recording;
         self.breaks = saved_breaks;
         self.continues = saved_continues;
+        self.alone = alone;
         total
     }
 
@@ -2939,7 +2957,19 @@ impl<'program> Walker<'program> {
     ) -> Option<State> {
         self.ordinary_invariants(&mut entry.clone(), affine);
         let modified = self.modified(&entry, body, None);
-        let invariants = self.loop_invariants(id);
+        let mut invariants = self.loop_invariants(id);
+        let mut affine = affine.to_vec();
+        if self.alone != Alone::No {
+            let inner = Inner {
+                entry: &entry,
+                modified: &modified,
+                id,
+                counted: None,
+                body,
+            };
+            (affine, invariants) = self.alone_invariants(&inner, &affine, &invariants);
+        }
+        let affine = affine.as_slice();
         let node = self.cite.clone();
         for clause in &invariants {
             let mut scratch = entry.clone();
@@ -3011,11 +3041,29 @@ impl<'program> Walker<'program> {
                 .get(&id)
                 .and_then(|entry| entry.apart.clone())
         {
+            let saved = self.alone;
+            if !affine.is_empty() || !invariants.is_empty() {
+                self.alone = Alone::Proved;
+            }
             self.apart(&entry, id, node, binder, &low, &high, &apart, body);
+            self.alone = saved;
         }
         // The certificate's walks moved the cite into the body.
         self.cite = node.clone();
         let modified = self.modified(&entry, body, Some(binder));
+        let mut invariants = invariants;
+        let mut affine = affine.to_vec();
+        if self.alone != Alone::No {
+            let inner = Inner {
+                entry: &entry,
+                modified: &modified,
+                id,
+                counted: Some((binder, &low, &high)),
+                body,
+            };
+            (affine, invariants) = self.alone_invariants(&inner, &affine, &invariants);
+        }
+        let affine = affine.as_slice();
         let mut header = self.header(&entry, &modified);
         let index = self.world.opaque(None);
         header.values.insert(binder, Value::Int(index.clone()));

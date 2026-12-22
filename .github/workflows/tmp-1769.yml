@@ -42,6 +42,40 @@ jobs:
               head -30 "$plain.log"
             done
           done
+  downstream:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/host-toolchain.sh start
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - run: cargo build --manifest-path compiler/Cargo.toml --release --locked --offline
+      - run: sh .github/host-toolchain.sh wait
+      - name: Print the permission ledger of Snowghost's layout oracle
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
+        run: |
+          compiler=$PWD/compiler/target/release/whitefootc
+          root=$(python3 -B .github/measure-firn.py source snowghost)
+          cd "$root"
+          "$compiler" --par --par-ledger --graph renderer/modules.wfg --entry layout_oracle -o "$RUNNER_TEMP/oracle" > "$RUNNER_TEMP/ledger" 2>&1
+          status=$?
+          tail -3 "$RUNNER_TEMP/ledger"
+          sha256sum "$RUNNER_TEMP/ledger"
+          wc -l "$RUNNER_TEMP/ledger"
+          grep -i 'loop' "$RUNNER_TEMP/ledger" | grep -iv 'denied\|not permitted' | cut -c1-200 | head -120
+          exit $status
+  wider:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/host-toolchain.sh start
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - run: sh .github/host-toolchain.sh wait
+      - run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib semantic::
+      - run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus -- the_corpus_reaches_its_declared_verdict
   judgments:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
