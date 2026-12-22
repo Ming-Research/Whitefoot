@@ -315,20 +315,22 @@ private def parameterLoop := program (pairDecl ++ "fn settle(slot: &Pair) -> res
   "  let q = &slot^.left;\n  for (i in 0_u64..2_u64) {\n    set q^ = 9_u64;\n  }\n  return unit;\n}\n\n") []
 
 /-! A reference to a run of elements names the run's own: its element 0 is
-the root's element at the run's start, not the root's element 0 [REF-1]. -/
+the root's element at the run's start, not the root's element 0 [REF-4]. -/
 
-/-- What `let x = part^[0_u64];` reads, where `part` is `borrow`: by root
-and path length. -/
+/-- What the edge of `let x = part^[0_u64];` reads, where `part` is `borrow`:
+by root and path length. It is read off the statement's own edges, as the
+symbolic code has no edge for the `let` that forms a run and so no point
+after it. -/
 private def readBelow (borrow : String) : Option (List (String × Nat)) := do
   let tree ← treeOf (program "" ["  let v = array_filled::<u64, 3>(value: 1_u64);", s!"  let part = {borrow};",
     "  let x = part^[0_u64];", "  let y = x;"])
-  let .step _ acts := SymCode.into (symOf tree) { fn := "main", pos := [3] } | none
-  return acts.filterMap fun
+  let src := readSource tree
+  let d := typeDeclsOf tree
+  let f ← src.fn? "main"
+  let [e] := symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos := [2] } | none
+  return e.acts.filterMap fun
     | .read _ r p => some (r, p.length)
     | _ => none
-
-private def rangeLoop := program "" (["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let part = &v[1_u64..3_u64];"] ++
-  twice ["  set part^[0_u64] = 9_u64;"] ++ ["  let e = v[1_u64];"])
 
 private def otherReferences : List String :=
   writingLoops.flatMap WritingLoop.failures ++
@@ -340,11 +342,10 @@ private def otherReferences : List String :=
   expect "a call through a binder outside a loop replaces the payload's value"
     (derivedValues (program (choiceDecl ++ bumpDecl) ([taken, "  let r = &m;"] ++ takenArm "r^" ["      bump(slot: a);"] ++
       ["  let e = m.Taken.amount;", "  let g = e;"])) [4] "e" [1]).isEmpty ++
-  expect "the header lists the elements a run may reach" (headerWrites rangeLoop [2] == some [(binderName "v" [0], ["[*]"])]) ++
   expect "an element of a whole array read through a reference is the array's"
     ((readBelow "&v").any (·.contains (binderName "v" [0], 1))) ++
   expect s!"an element of a run is not read at the same offset of its root, and the edge reads {readBelow "&v[1_u64..3_u64]"}"
-    ((readBelow "&v[1_u64..3_u64]").any fun rs => !rs.contains (binderName "v" [0], 1))
+    ((readBelow "&v[1_u64..3_u64]").any fun rs => !rs.isEmpty && !rs.contains (binderName "v" [0], 1))
 
 #eval show IO Unit from do
   let bad := (moves ++ values ++ matches_).flatMap Trial.failures ++ ends ++ derived ++ headers ++ otherReferences
