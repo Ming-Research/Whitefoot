@@ -16,8 +16,8 @@ variable {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path} {ws : List 
 
 theorem Readers.parameter (r : Readers sc) {root head : Nat}
     (application : ConstApplication sc root head pt s .typeName q ws)
-    (guard : ∃ t a, elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok t ∧
-      (∀ id ts cs, t ≠ .named id ts cs) ∧ typePart a = some t) :
+    (guard : ∃ t a, shapeTy sc pt s (.name q ws.length :: ws.flatten) = .ok t ∧
+      (∀ id ts cs fs, t ≠ .named id ts cs fs) ∧ typePart a = some t) :
     ∃ xs, Expands sc pt s ws xs := by
   rcases locate_type_application r.shape application with rfl | role | ⟨src, each⟩
   · exact ⟨[], .nil ..⟩

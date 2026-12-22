@@ -690,12 +690,12 @@ fn check_accesses(
             .iter()
             .any(|step| matches!(step, IrStep::Index { offset, .. } if state.is_key(*offset)));
         let reads = accesses.iter().any(|access| match &access.place {
-            Accessed::Path { root, .. } => reaches(*root),
+            Accessed::Places { roots, .. } => roots.iter().copied().any(reaches),
             Accessed::Unresolved { .. } => true,
         }) && accesses.iter().all(|access| {
                 access.kind == AccessKind::Read
                     && match &access.place {
-                        Accessed::Path { root, .. } => keyed || reaches(*root),
+                        Accessed::Places { roots, .. } => keyed || roots.iter().copied().all(reaches),
                         Accessed::Unresolved { .. } => true,
                     }
             });

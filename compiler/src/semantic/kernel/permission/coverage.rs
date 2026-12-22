@@ -21,6 +21,7 @@ use crate::NodePath;
 use crate::ir::{IrBlockId, IrFunction, IrRootId, IrRootKey};
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::permission::own_footprints::{Held, OwnAccess, OwnFootprint};
+use crate::semantic::place_graph::{PlaceGraph, PlaceId};
 use crate::semantic::places::PlaceStep;
 
 /// What a function's access list covers of the active checker's footprints.
@@ -85,7 +86,7 @@ pub(crate) fn coverage(
         };
         let covered = owned
             .iter()
-            .map(|own| accesses[index].iter().any(|access| covers(form, access, own)))
+            .map(|own| accesses[index].iter().any(|access| covers(&state, access, own)))
             .collect::<Vec<_>>();
         for (own, by_itself) in owned.iter().zip(&covered) {
             // A reference names one of its places at a statement.
@@ -113,25 +114,66 @@ pub(crate) fn coverage(
     Ok(coverage)
 }
 
-fn covers(form: &IrFunction, access: &Access, own: &OwnAccess) -> bool {
+fn covers(state: &State<'_>, access: &Access, own: &OwnAccess) -> bool {
     if own.written && !access.kind.writes() {
         return false;
     }
+    let form = state.form();
     match &access.place {
         Accessed::Unresolved { within } => within
             .as_ref()
             .is_none_or(|roots| roots.iter().any(|root| names(form, *root, own))),
-        Accessed::Path { root, path } => {
-            names(form, *root, own)
-                && own
-                    .path
-                    .iter()
-                    .zip(path)
-                    .map(|(own, new)| meets(*own, *new))
-                    .take_while(|met| *met != Met::Below)
-                    .all(|met| met == Met::Same)
+        Accessed::Places { node, .. } => !matched(form, state.places(), *node, own, &mut HashMap::new()).is_empty(),
+    }
+}
+
+/// How far a path of the access list follows the active checker's.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum Follows {
+    /// Its steps so far are that many first steps of the other.
+    Steps(usize),
+    /// Whatever steps follow, one path may lie above the other.
+    Whole,
+}
+
+/// How far each path of `node` that meets `own`'s follows it; none where
+/// every one of them is apart from it.
+fn matched(
+    form: &IrFunction,
+    places: &PlaceGraph<IrRootId, Step>,
+    node: PlaceId,
+    own: &OwnAccess,
+    known: &mut HashMap<PlaceId, HashSet<Follows>>,
+) -> HashSet<Follows> {
+    if let Some(known) = known.get(&node) {
+        return known.clone();
+    }
+    let mut found = HashSet::new();
+    for one in places.arms(node) {
+        let Some((parent, step)) = places.last(one) else {
+            if places.roots(one).into_iter().any(|root| names(form, root, own)) {
+                found.insert(Follows::Steps(0));
+            }
+            continue;
+        };
+        for above in matched(form, places, parent, own, known) {
+            let Follows::Steps(steps) = above else {
+                found.insert(above);
+                continue;
+            };
+            match own.path.get(steps).map(|own| meets(*own, step)) {
+                None | Some(Met::Below) => {
+                    found.insert(Follows::Whole);
+                }
+                Some(Met::Same) => {
+                    found.insert(Follows::Steps(steps + 1));
+                }
+                Some(Met::Apart) => {}
+            }
         }
     }
+    known.insert(node, found.clone());
+    found
 }
 
 /// Whether the access's root is one the active checker's access names.

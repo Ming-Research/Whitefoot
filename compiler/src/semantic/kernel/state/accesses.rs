@@ -5,13 +5,16 @@
 //! through [REF-1], the length a page takes its extent from [REF-4] and what
 //! a shared map's key names [OP-4]. A loop's write set [STATE-5] and the
 //! overlap permission [PAR-1] read this one list.
+//! An access through a reference that may name several places is one access of
+//! all of them, a node of the state's graph of places.
 
 use super::table::Subscripts;
-use super::targets::{Offset, Raw, RawPath, Target};
-use super::values::Path;
+use super::targets::{Offset, Placed, Raw, RawPath, Target};
+use super::values::{Path, Step};
 use super::{Point, State, StateFailure};
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrStep, IrValueId};
 use crate::semantic::model::{CheckedEffectStep, CheckedMeasure, CheckedType, IntegerType};
+use crate::semantic::place_graph::PlaceId;
 
 /// What an access does to its place [GRAM-13].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -30,11 +33,11 @@ impl AccessKind {
     }
 }
 
-/// The place an access names.
+/// The place an access names, or the places one of which it names.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Accessed {
-    /// A path below a root.
-    Path { root: IrRootId, path: Path },
+    /// The paths of a node of the state's graph, and the roots they lie in.
+    Places { node: PlaceId, roots: Vec<IrRootId> },
     /// A place that is not resolved: within these roots, or anywhere where
     /// none are known. It overlaps every place of those roots [PAR-1].
     Unresolved { within: Option<Vec<IrRootId>> },
@@ -44,7 +47,7 @@ impl Accessed {
     /// Whether the place may lie in `root`.
     pub(crate) fn may_reach(&self, root: IrRootId) -> bool {
         match self {
-            Self::Path { root: at, .. } => *at == root,
+            Self::Places { roots, .. } => roots.contains(&root),
             Self::Unresolved { within } => within.as_ref().is_none_or(|roots| roots.contains(&root)),
         }
     }
@@ -58,11 +61,6 @@ pub(crate) struct Access {
     /// The reference argument of a call whose row entry the access is.
     pub(crate) argument: Option<u32>,
 }
-
-/// The paths one reference argument's row entries name at each place the
-/// argument may name, the actual paths substituted [EFF-5]; `None` at a place
-/// where one is not known.
-type ArgumentRows = Vec<(IrRootId, Option<Vec<Path>>)>;
 
 impl State<'_> {
     /// The accesses of the instruction at `point`, each subscript its value
@@ -105,10 +103,7 @@ impl State<'_> {
                 }
                 accesses.push(Access {
                     kind: AccessKind::Write,
-                    place: Accessed::Path {
-                        root: *root,
-                        path: Vec::new(),
-                    },
+                    place: self.accessed(*root, &[]),
                     argument: None,
                 });
             }
@@ -168,18 +163,15 @@ impl State<'_> {
             match *step {
                 IrStep::Referent => accesses.push(Access {
                     kind: AccessKind::Read,
-                    place: Accessed::Path {
-                        root: ir_place.base,
-                        path: Vec::new(),
-                    },
+                    place: self.accessed(ir_place.base, &[]),
                     argument: None,
                 }),
                 IrStep::Page(_) => {
                     let paged = match self.place_naming(place, point, position)? {
-                        Some(naming) => self.targets(&naming)?,
+                        Some(naming) => self.named_node(&naming, subscripts)?,
                         None => None,
                     };
-                    let Some(mut paged) = paged else {
+                    let Some(paged) = paged else {
                         accesses.push(Access {
                             kind: AccessKind::Read,
                             place: Accessed::Unresolved {
@@ -189,10 +181,8 @@ impl State<'_> {
                         });
                         continue;
                     };
-                    for (_, path) in &mut paged {
-                        path.push(Raw::Measure(CheckedMeasure::Length));
-                    }
-                    self.target_accesses(AccessKind::Read, &paged, subscripts, None, accesses)?;
+                    let length = self.below_node(paged, &[Raw::Measure(CheckedMeasure::Length)], subscripts)?;
+                    self.placed_accesses(AccessKind::Read, &length, None, accesses);
                 }
                 IrStep::Index { offset, .. } if self.is_key(offset) => {
                     self.key_accesses(offset, subscripts, accesses)?;
@@ -224,20 +214,20 @@ impl State<'_> {
         accesses: &mut Vec<Access>,
     ) -> Result<(), StateFailure> {
         let named = match self.naming_of(key)? {
-            Some(naming) => self.targets(&naming)?,
+            Some(naming) => self.named_node(&naming, subscripts)?,
             None => None,
         };
         match named {
-            Some(named) => self.target_accesses(AccessKind::Read, &named, subscripts, None, accesses),
-            None => {
-                accesses.push(Access {
-                    kind: AccessKind::Read,
-                    place: Accessed::Unresolved { within: None },
-                    argument: None,
-                });
-                Ok(())
+            Some(named) => {
+                self.placed_accesses(AccessKind::Read, &named, None, accesses);
             }
+            None => accesses.push(Access {
+                kind: AccessKind::Read,
+                place: Accessed::Unresolved { within: None },
+                argument: None,
+            }),
         }
+        Ok(())
     }
 
     /// Every root the place `place` may reach.
@@ -248,10 +238,17 @@ impl State<'_> {
         roots
     }
 
-    /// The accesses of one kind of each place `place` may name at `point`,
-    /// with the reads that select it;
-    /// a root of `reached` that no resolved place lies in is accessed
-    /// unresolved.
+    /// The one place at `path` below `root`.
+    pub(crate) fn accessed(&mut self, root: IrRootId, path: &[Step]) -> Accessed {
+        Accessed::Places {
+            node: self.places.path(root, path),
+            roots: vec![root],
+        }
+    }
+
+    /// The access of one kind of the places `place` may name at `point`, with
+    /// the reads that select it; a root of `reached` that no resolved place
+    /// lies in is accessed unresolved.
     fn place_accesses(
         &mut self,
         kind: AccessKind,
@@ -262,7 +259,7 @@ impl State<'_> {
         accesses: &mut Vec<Access>,
     ) -> Result<(), StateFailure> {
         self.selecting_accesses(place, point, subscripts, accesses)?;
-        let Some(targets) = self.resolve_place(place, point)? else {
+        let Some(placed) = self.resolve_place(place, point, subscripts)? else {
             let mut within = self.reachable_roots(place);
             within.extend(reached.iter().copied());
             within.sort_unstable_by_key(|root| root.0);
@@ -274,9 +271,9 @@ impl State<'_> {
             });
             return Ok(());
         };
-        self.target_accesses(kind, &targets, subscripts, None, accesses)?;
+        let named = self.placed_accesses(kind, &placed, None, accesses);
         for root in reached {
-            if !targets.iter().any(|(target, _)| target == root) {
+            if !named.contains(root) {
                 accesses.push(Access {
                     kind,
                     place: Accessed::Unresolved {
@@ -289,27 +286,39 @@ impl State<'_> {
         Ok(())
     }
 
-    /// One access of `kind` for each resolved target, of the call argument
-    /// `argument` where it is one.
-    fn target_accesses(
-        &mut self,
+    /// Adds the access of `kind` of the places `placed` holds, and the one of
+    /// those with no path within their roots, of the call argument `argument`
+    /// where it is one; the roots they lie in.
+    fn placed_accesses(
+        &self,
         kind: AccessKind,
-        targets: &[Target],
-        subscripts: Subscripts,
+        placed: &Placed,
         argument: Option<u32>,
         accesses: &mut Vec<Access>,
-    ) -> Result<(), StateFailure> {
-        for (root, raw) in targets {
-            let start = self.root_named(*root)?;
-            let place = match self.convert(start, raw, subscripts, None)? {
-                Some(path) => Accessed::Path { root: *root, path },
-                None => Accessed::Unresolved {
-                    within: Some(vec![*root]),
+    ) -> Vec<IrRootId> {
+        let mut named = Vec::new();
+        if let Some((node, _)) = placed.node {
+            named = self.places.roots(node);
+            accesses.push(Access {
+                kind,
+                place: Accessed::Places {
+                    node,
+                    roots: named.clone(),
                 },
-            };
-            accesses.push(Access { kind, place, argument });
+                argument,
+            });
         }
-        Ok(())
+        if !placed.unresolved.is_empty() {
+            named.extend(placed.unresolved.iter().copied());
+            accesses.push(Access {
+                kind,
+                place: Accessed::Unresolved {
+                    within: Some(placed.unresolved.clone()),
+                },
+                argument,
+            });
+        }
+        named
     }
 
     /// A call's accesses: each entry of its callee's declared row with the
@@ -375,8 +384,10 @@ impl State<'_> {
         Ok(())
     }
 
-    /// The accesses of one kind a reference argument's row entries give,
-    /// and the roots they reach.
+    /// The accesses of one kind a reference argument's row entries give, the
+    /// actual paths substituted [EFF-5]: one for each entry, below the places
+    /// the argument may name, or one of those whole where the row has no
+    /// entry; and the roots they lie in.
     fn row_accesses(
         &mut self,
         kind: AccessKind,
@@ -387,7 +398,11 @@ impl State<'_> {
         accesses: &mut Vec<Access>,
     ) -> Result<Vec<IrRootId>, StateFailure> {
         let argument = u32::try_from(position).ok();
-        let Some(rows) = self.argument_rows(call, position, entries, subscripts)? else {
+        let placed = match self.argument_naming(call, position)? {
+            Some(naming) => self.named_node(&naming, subscripts)?,
+            None => None,
+        };
+        let Some(placed) = placed else {
             let within = call
                 .arguments
                 .get(position)
@@ -400,49 +415,33 @@ impl State<'_> {
             });
             return Ok(Vec::new());
         };
-        let mut reached = Vec::new();
-        for (root, paths) in rows {
-            reached.push(root);
-            match paths {
-                Some(paths) => accesses.extend(paths.into_iter().map(|path| Access {
-                    kind,
-                    place: Accessed::Path { root, path },
-                    argument,
-                })),
-                None => accesses.push(Access {
-                    kind,
-                    place: Accessed::Unresolved {
-                        within: Some(vec![root]),
-                    },
-                    argument,
-                }),
-            }
+        if entries.is_empty() {
+            return Ok(self.placed_accesses(kind, &placed, argument, accesses));
         }
-        Ok(reached)
-    }
-
-    /// The paths a reference argument's row entries name at each place the
-    /// argument may name [EFF-5]; `None` where the argument's places are not
-    /// known.
-    fn argument_rows(
-        &mut self,
-        call: &IrAnalysisCall,
-        position: usize,
-        entries: &[Vec<CheckedEffectStep>],
-        subscripts: Subscripts,
-    ) -> Result<Option<ArgumentRows>, StateFailure> {
-        let targets = match self.argument_naming(call, position)? {
-            Some(naming) => self.targets(&naming)?,
-            None => None,
+        let callees = self.callees;
+        let callee = callees
+            .get(call.callee.0 as usize)
+            .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
+        let substituted = entries
+            .iter()
+            .map(|entry| substitute(call, &callee.parameter_declarations, entry))
+            .collect::<Option<Vec<_>>>();
+        let Some(substituted) = substituted else {
+            // An entry that is not known may be any place the argument names.
+            let mut roots = placed.node.map_or_else(Vec::new, |(node, _)| self.places.roots(node));
+            roots.extend(placed.unresolved);
+            let unknown = Placed {
+                node: None,
+                unresolved: roots,
+            };
+            return Ok(self.placed_accesses(kind, &unknown, argument, accesses));
         };
-        let Some(targets) = targets else {
-            return Ok(None);
-        };
-        let mut rows = Vec::with_capacity(targets.len());
-        for target in &targets {
-            rows.push((target.0, self.row_paths(call, entries, target, subscripts, None)?));
+        let mut named = Vec::new();
+        for below in &substituted {
+            let entry = self.below_node(placed.clone(), below, subscripts)?;
+            named = self.placed_accesses(kind, &entry, argument, accesses);
         }
-        Ok(Some(rows))
+        Ok(named)
     }
 
     /// The paths row entries name where their reference argument names
@@ -454,7 +453,6 @@ impl State<'_> {
         call: &IrAnalysisCall,
         entries: &[Vec<CheckedEffectStep>],
         (root, base): &Target,
-        subscripts: Subscripts,
         previous: Option<crate::ir::IrValueId>,
     ) -> Result<Option<Vec<Path>>, StateFailure> {
         let callees = self.callees;
@@ -462,7 +460,7 @@ impl State<'_> {
             .get(call.callee.0 as usize)
             .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
         if entries.is_empty() {
-            return self.converted(*root, std::slice::from_ref(base), subscripts, previous);
+            return self.converted(*root, std::slice::from_ref(base), previous);
         }
         let substituted = entries
             .iter()
@@ -475,7 +473,7 @@ impl State<'_> {
             })
             .collect::<Option<Vec<_>>>();
         match substituted {
-            Some(raws) => self.converted(*root, &raws, subscripts, previous),
+            Some(raws) => self.converted(*root, &raws, previous),
             None => Ok(None),
         }
     }
@@ -485,13 +483,12 @@ impl State<'_> {
         &mut self,
         root: IrRootId,
         raws: &[RawPath],
-        subscripts: Subscripts,
         previous: Option<crate::ir::IrValueId>,
     ) -> Result<Option<Vec<Path>>, StateFailure> {
         let start = self.root_named(root)?;
         let mut paths = Vec::with_capacity(raws.len());
         for raw in raws {
-            match self.convert(start, raw, subscripts, previous)? {
+            match self.convert(start, raw, previous)? {
                 Some(path) => paths.push(path),
                 None => return Ok(None),
             }
