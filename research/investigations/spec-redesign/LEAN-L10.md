@@ -53,6 +53,7 @@ What other rules define comes through `CertSetting`, over part L7's
 | `Scope.ctx` | the local invariant's place: parameters, live bindings, consts in scope, with their types | REL-3, LIV-1 | L6, L4 |
 | `Scope.requires` | the function's range requirements, with its block's definitions substituted | FN-1, REL-3 | L6 |
 | `Scope.headers` | the header invariants of each loop whose header encloses the step, innermost first | REL-3 | L6, L8 |
+| `Scope.concrete` | whether the function is judged at a concrete instance of a generic body, and which steps are inactive there; none for the body as written, where alone redundancy and a repeated step are judged | FN-2, PRF-1, REL-3 | L6 |
 | `RelSetting.unsigned` | whether a type is an unsigned integer type | TYPE-1 | L3 |
 
 `declared` is a field of `CertSetting`, not of `RelSetting`, because
