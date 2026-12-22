@@ -398,6 +398,7 @@ fn a_range_clause_goal_without_a_bound_is_open() {
         id,
         ClauseKind::Ensures,
         Contract {
+            range: true,
             formed: Ok(FormedRelation::Forall(clause)),
             ..written
         },

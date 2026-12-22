@@ -286,6 +286,7 @@ impl Checker<'_, '_> {
             result_list,
             spelling: relation_spelling(tree, node),
             definitions: definitions.clone(),
+            range: self.is_range(node),
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
             type_bound: type_bound.cloned().map(Box::new),
             reads: reads.to_vec(),

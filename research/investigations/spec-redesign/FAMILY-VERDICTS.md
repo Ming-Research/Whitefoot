@@ -59,9 +59,10 @@ as it stands on the work's last code (run 51061275623).
 
 Item 842 makes this stage. `decides` takes `HeaderInvariant` and `LocalInvariant`; a failed invariant instance rejects
 at REL-6 (`RelationPlace::LoopHeaderInvariant` or `LocalInvariant`), a certificate at its own PRF-1 or PRF-2 (cited
-as the active RANGE-4 until the switch). No function this stage decides reaches PRF-2: a named step takes a range fact or
-a type invariant, and either keeps the active verdict. A unit test holds the mapping, and items 1103 and 1664 add the
-end-to-end test. The first failure is the failing answer of least walk order, header inputs and certificates included.
+as the active RANGE-4 until the switch). A named step takes a range fact or a type invariant. Since item 1664 the new
+checker decides a function whose step names a range fact, but the active formation refuses a wrong name or number of
+values at RANGE-4 first, as `range4-neg-local-non-range-fact` and `range4-neg-local-wrong-arity` show. A type invariant
+keeps the active verdict (item 1103). So a unit test holds the mapping, and an end-to-end test waits for item 1103. The first failure is the failing answer of least walk order, header inputs and certificates included.
 
 A certificate's rejection names the disposition of its derivation, a redundant certificate's being redundant [DIAG-1].
 Whether a certificate is redundant and whether a step repeats another are judged of the written body [FN-2, PRF-1]: once

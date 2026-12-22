@@ -34,7 +34,7 @@ mod tests;
 use std::collections::{HashMap, HashSet};
 
 use super::certificate::{self, recording::NotPosed};
-use super::relation::{Formed, RangeClause, Read, ReadCheck, Relation};
+use super::relation::{RangeClause, Read, ReadCheck, Relation};
 use super::state::facts::{ClauseRoots, Fact, Instance};
 use super::state::values::ValueId;
 use super::state::{EdgeId, Point, State, StateFailure};
@@ -1186,9 +1186,7 @@ impl<'c> Walk<'c> {
             .contracts
             .postconditions(self.context.function.id)
             .iter()
-            .filter(|contract| {
-                matches!(contract.formed, Ok(Formed::Forall(_))) && !self.selected_ranges.contains(&contract.node)
-            })
+            .filter(|contract| contract.range && !self.selected_ranges.contains(&contract.node))
             .map(|contract| contract.node.clone())
             .collect();
         Ok(())

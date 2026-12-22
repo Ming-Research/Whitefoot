@@ -32,6 +32,7 @@ use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
+use crate::semantic::kernel::sources::contracts::Contract;
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
 use crate::semantic::kernel::sources::{Answer, Drafted, ExitAnswer, Slot, Sources};
@@ -85,7 +86,8 @@ pub(crate) enum Kept {
     /// A range postcondition no exit of the body selects, by its clause, and
     /// so rejected as the one before.
     UnselectedRange(NodePath),
-    /// Fewer range requirements posed than the function's calls owe.
+    /// Fewer range requirements posed than the function's calls owe, or a
+    /// range clause of its own contract the contract table does not hold.
     Unposed,
     /// The ordinal of a requirement from a parameter's type invariant [INV-2].
     TypeInvariant(usize),
@@ -292,6 +294,9 @@ impl TypeContext<'_> {
         {
             return Err(Kept::Range);
         }
+        if !self.holds_range_contract(function) {
+            return Err(Kept::Unposed);
+        }
         let mut owed = 0;
         for_each_call(function.body.as_deref().unwrap_or_default(), &mut |callee, _| {
             owed += functions
@@ -332,6 +337,18 @@ impl TypeContext<'_> {
             }
         }
         Ok(sources)
+    }
+
+    /// Whether the contract table holds each range clause the active checker
+    /// formed of `function`'s contract. The walk poses, selects or reports
+    /// only what the table holds, so a clause missing there would be owed by
+    /// nothing.
+    fn holds_range_contract(&self, function: &CheckedFunction) -> bool {
+        let contracts = self.contracts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ranges = |kept: &[Contract]| kept.iter().filter(|contract| contract.range).count();
+        let facts = &function.range_facts;
+        ranges(contracts.requirements(function.id)) >= facts.requirements.len()
+            && ranges(contracts.postconditions(function.id)) >= facts.postconditions.iter().filter(|post| post.owed).count()
     }
 
     /// The rejection of one goal the new checker does not prove, at the
@@ -709,9 +726,11 @@ mod tests {
     use crate::semantic::kernel::certificate::rejection::{Prf2, Rejection};
 
     /// [PRF-2] a named step's rejection cites the active RANGE-4 at the
-    /// step's own node, with no disposition, since a lookup derives nothing. No function the new checker decides reaches it yet:
-    /// a named step takes a range fact or a type invariant, and either keeps
-    /// the active verdict.
+    /// step's own node, with no disposition, since a lookup derives nothing.
+    /// A step of a function the new checker decides names a range fact, and
+    /// the active formation refuses one whose name or number of values is
+    /// wrong before the walk; a type invariant keeps the active verdict. So
+    /// only this test reads the mapping.
     #[test]
     fn a_prf_2_rejection_cites_the_active_range_4_at_its_step() {
         let node = NodePath { components: vec![3, 1] };

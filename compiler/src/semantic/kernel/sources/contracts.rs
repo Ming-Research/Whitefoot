@@ -47,6 +47,8 @@ pub(crate) struct Contract {
     /// Each name the contract defines, with the expression it abbreviates
     /// [REL-1].
     pub(crate) definitions: Vec<(String, String)>,
+    /// Whether the clause is a range clause, formed or not [REL-3].
+    pub(crate) range: bool,
     /// The relation, or why it was not formed.
     pub(crate) formed: Result<FormedRelation<Read>, String>,
     pub(crate) type_bound: Option<Box<Bound<Read>>>,
@@ -534,8 +536,14 @@ pub(crate) fn range_requirements(
     let contracts = walk.context.contracts;
     let mut earlier = Vec::new();
     for contract in contracts.requirements(walk.context.function.id) {
-        let Ok(FormedRelation::Forall(clause)) = &contract.formed else {
-            continue;
+        let clause = match &contract.formed {
+            Ok(FormedRelation::Forall(clause)) => clause,
+            // [`entry_requirement`] reports a written requirement.
+            Err(why) if contract.range => {
+                walk.sources.unformed.push(Unsupported::Unformed(why.clone()));
+                continue;
+            }
+            Ok(FormedRelation::Plain(_)) | Err(_) => continue,
         };
         if clause.endpoints.iter().any(|endpoint| !endpoint.checks.is_empty()) {
             let point = before_requirement(walk, state, contract, at);
@@ -1120,7 +1128,8 @@ fn exit_instance(
 
 /// [REL-3, REL-6] each range postcondition of the function whose route the
 /// exit `end`, which returns `value`, selects is a goal there; the active
-/// checker's range judgment judges them with no record.
+/// checker's range judgment judges them with no record. One that is not
+/// formed is reported where an exit selects it.
 pub(crate) fn range_exits(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -1132,7 +1141,7 @@ pub(crate) fn range_exits(
     let tables = &state.form().analysis;
     let exit = tables.returns.get(&end.block.0).and_then(|node| tables.nodes.get(node.index()));
     for contract in contracts.postconditions(walk.context.function.id) {
-        if !matches!(contract.formed, Ok(FormedRelation::Forall(_))) {
+        if !contract.range {
             continue;
         }
         let goal = match exit_instance(walk, state, end, contract, value)? {
