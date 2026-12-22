@@ -640,6 +640,8 @@ SharedTargetsApart L4 proved sharedTargetsApart
 RowPrefixPositions L4 proved rowPrefixPositions
 RowPrefixBindings L4 proved rowPrefixBindings
 RowPrefixReferences L4 proved rowPrefixReferences
+# OwnProofs/StatesApart.lean: a reference parameter beside a state the function opens
+ParameterStateApart L4 proved parameterStateApart
 RowPrefixWindows L4 proved rowPrefixWindows
 RowPrefixCorrespondence L4 proved rowPrefixCorrespondence
 # Part 5c4d: binding, walk and access proofs in OwnProofs/.
@@ -708,9 +710,7 @@ RowBoundarySelected L4 open
 # OwnProofs/StatementBindingsTyped.lean): every statement binding that names an
 # object is declared alike. The row's entry state need not hold the binding
 # valid: Fixtures/OpenBinderDeadPredecessor.lean has a forward predecessor no
-# label reaches whose join makes it invalid, and with every node forward
-# reachable Fixtures/OpenBinderWriteThroughParam.lean has a write through
-# another reference parameter that ends it (LEAN-L4.md, the results for items
+# label reaches whose join makes it invalid (LEAN-L4.md, the results for items
 # #1648, #1666 and #1620).
 OpenStateRootTyped L4 proved openStateRootTyped
 
