@@ -3,7 +3,7 @@ use crate::semantic::check::DeclarationInventory;
 use crate::syntax::NodeId;
 use crate::syntax::terminal::TerminalPredicate;
 use crate::{
-    DeclarationId, DeclarationRole, DeferredUseRole, DependentDeclarationRole, LexicalUseRole,
+    DeclarationRole, DeferredUseRole, DependentDeclarationRole, LexicalUseRole,
     SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticLocation, SemanticRule,
     SemanticUnsupported, UnsupportedSemanticFeature,
 };

@@ -129,7 +129,7 @@ fn joined_borrow(levels: usize, other: &str) -> String {
 /// and not with the paths.
 #[test]
 fn a_borrow_of_joined_places_is_keyed_by_the_places() {
-    use crate::semantic::places::sets::counted;
+    use crate::semantic::counted;
 
     let limits = CompilerLimits::default();
     let mut before = None;

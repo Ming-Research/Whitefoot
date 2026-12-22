@@ -284,7 +284,7 @@ impl Checker<'_, '_> {
             let map_entry = self.table_entry_type(state);
             let earlier = targets.iter().map(|t| t.binding).collect::<Vec<_>>();
             let (kind, referent, anchors) = match (map_entry, atom) {
-                (Some(entry), Some(_)) => self.check_target_index(context, node, &header, &earlier, &statement_roots, &mut block_bindings, scope.loops.len(), &mut effects, entry)?,
+                (Some(entry), Some(_)) => self.check_target_index(context, &header, &earlier, &statement_roots, &mut block_bindings, scope.loops.len(), &mut effects, entry)?,
                 (Some(_), None) => (CheckedTargetKind::MapWhole, state, Places::default()),
                 (None, None) => (CheckedTargetKind::Object, state, Places::default()),
                 (None, Some(_)) => return self.types.declarations.issue_node(SemanticRule::Share2, *place, SemanticIssueKind::AtomicTargetNotShared { found: "an indexed handle whose state is no concurrent hash map".to_owned(), mechanical_fix: "write the target as `name = &handle` and reach the state through `name^`; an index step names entries of a `ConcurrentHashMap<V>` state alone" }),
@@ -594,7 +594,6 @@ impl Checker<'_, '_> {
     fn check_target_index(
         &mut self,
         context: FunctionContext<'_, '_>,
-        node: NodeId,
         header: &IndexHeader,
         earlier: &[BindingId],
         statement_roots: &[DeclarationId],

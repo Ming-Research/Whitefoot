@@ -22,6 +22,8 @@ mod place_graph;
 mod place_render;
 mod places;
 #[cfg(test)]
+pub(crate) use places::sets::counted;
+#[cfg(test)]
 pub(crate) use places::UnprovedSeparations;
 pub(crate) use places::{
     Listing as CheckedPlaceListing, Places as CheckedPlaces, PlaceMap as CheckedPlaceMap, PlaceRoot as CheckedPlaceRoot, PlaceStep as CheckedResolvedStep,
