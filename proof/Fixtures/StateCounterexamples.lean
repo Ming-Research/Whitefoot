@@ -6970,4 +6970,52 @@ def probsM (st : CxM) : List String := (checkCovers cxM st a v (fun _ => "")).pr
 
 end WideMeasure
 
+/-! ## JoinKeepsCovered: a version of a range formal that a whole read reads
+
+The join reads a root of a range formal by its capture (`.slot`), which
+gives a content only at an index. An input that reads such a root's version
+whole, and a measure of that read, gave the join a measured place whose own
+read has no content. `readInto` makes no such read, and neither
+`State.WellFormed` nor `joinFormed` says so. The join now bounds no place of
+such a root. -/
+
+namespace WholeReadOfRange
+
+def cxP : StateSetting :=
+  { cx with toRelSetting := { RelProbe.setting with measure := fun _ _ _ => some 1 } }
+abbrev CxP := State cxP
+
+def sigP : EntrySig cxP :=
+  { fn := "f", params := ([("s", T.ref (T.arr u64), true)] : List (String × T × Bool)),
+    ranges := [("s", .contiguous)],
+    contract := { params := ["s"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def fork : CxP := stateAtEntry cxP sigP
+def input (x ver : String) : CxP :=
+  (((fork.addNode x (.val (.read "entry s^" [])) (T.arr u64)).addNode ver (.ver (.value x)) (T.arr u64)).setRoot
+    "s^" ver).addValue ("len" ++ x) (.measure x "len") u64
+def inputs : List CxP := [input "A" "s1", input "B" "s2"]
+def joined : CxP := join cxP "J" fork inputs
+
+def held : Held := .range (pl "xs") [EqualExtents.slot 0, EqualExtents.slot 1]
+def store : Store := storeOf [("xs", .owned (arrV [3, 7])), ("s", held)]
+def a : ArrivalAt cxP :=
+  { store, entry := store, history := ([rootOf "s"] : List Root),
+    place := fun r => some (pl (if r == "s^" then "xs" else r)), took := fun j => if j == "J" then some 0 else none }
+def v : SValuation :=
+  { base := fun x => [("entry s^", projV [3, 7])].lookup x, own := fun x => [("&s", held)].lookup x,
+    took := a.took, place := a.place }
+def probsP (st : CxP) : List String := (checkCovers cxP st a v (fun _ => "")).problems
+
+#guard sigP.formed && (fork.projectionOf "s^").isSome && (probsP fork).isEmpty
+#guard inputs.all (·.WellFormed) && joinFormed "J" fork inputs
+#guard (probsP (input "A" "s1")).isEmpty
+#guard !joined.has "J s^ value.len" && joined.WellFormed
+#guard (probsP joined).isEmpty
+-- The place as the join made it: its measure is a value with no content.
+def before : CxP := (joined.readInto "J s^ value" "s^" []).measureRead "J s^ value.len" "J s^ value" "len"
+#guard before.has "J s^ value.len" && (probsP before).any (·.startsWith "the fact")
+
+end WholeReadOfRange
+
 end StateCounter

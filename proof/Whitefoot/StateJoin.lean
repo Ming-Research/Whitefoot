@@ -440,7 +440,9 @@ so they dominate this join. The places the join bounds are each binding
 whose value is an integer or a truth value and whose remaining inputs pass
 different versions, and each measure that some remaining input reads of the
 read of a joined root's version along a path, the whole value among them,
-whatever the root's type. Where every remaining input has at its end a value
+whatever the root's type. A root that a range formal projects is none: its
+version is read only at an element, by the capture (`State.readInto`), so no
+input reads it or a measure of it. Where every remaining input has at its end a value
 of the place whose type's facts it holds with no condition (`readPlain`),
 the join makes the place's joined value, the read of the joined version or
 the measure of its read along the path; where some has none, it makes none,
@@ -486,7 +488,8 @@ def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (Stat
       | none => st) base
     -- The places the join bounds, with their values, and the values at the
     -- fork of the places no joined value is made for.
-    let bounded := joined.foldl (fun (acc : State σ × List Bounded × List String) (r, ver) =>
+    let places := joined.filter fun (r, _) => (base.projectionOf r).isNone
+    let bounded := places.foldl (fun (acc : State σ × List Bounded × List String) (r, ver) =>
       let (st, bs, barred) := acc
       match st.tyOf ver with
       | some ty =>
