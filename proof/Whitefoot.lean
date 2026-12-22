@@ -243,6 +243,7 @@ import Whitefoot.ConcurrencyProof.ReplayControl
 import Whitefoot.ConcurrencyProof.ReplayPlaces
 import Whitefoot.ConcurrencyProof.ReplayEdits
 import Whitefoot.ConcurrencyProof.ReplayOwed
+import Whitefoot.ConcurrencyProof.ObjectBirths
 import Whitefoot.ConcurrencyProof.ReplayAdvance
 import Whitefoot.ConcurrencyProof.SoloHeld
 import Whitefoot.ConcurrencyProof.ReplayCleanup
