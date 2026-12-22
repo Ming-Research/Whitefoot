@@ -50,7 +50,7 @@ private theorem bind {a b : ItemElab α} {f g : α → ItemElab β}
 
 theorem items {a b : Reader} (child : ∀ r d, Sim R (a r d) (b r d))
     (sc : NameScope) (pt : Point) (s : Site) (inside : Bool) (fuel n : Nat) (w : TyW) :
-    Sim R (elabItems a sc pt s inside fuel n w) (elabItems b sc pt s inside fuel n w) := by
+    Sim R (shapeItems a sc pt s inside fuel n w) (shapeItems b sc pt s inside fuel n w) := by
   induction fuel generalizing inside n w with
   | zero =>
     cases n
@@ -63,7 +63,7 @@ theorem items {a b : Reader} (child : ∀ r d, Sim R (a r d) (b r d))
       cases w with
       | nil => exact fail _
       | cons tok rest =>
-        rw [elabItems.eq_def a, elabItems.eq_def b]
+        rw [shapeItems.eq_def a, shapeItems.eq_def b]
         cases tok with
         | const c =>
           dsimp only
@@ -139,8 +139,8 @@ private theorem at_use {a b : ItemElab α} (h : Sim R a b) :
 
 theorem step_sim {a b : NameScope → Reader} {sc : NameScope} {r : DeclRef} {d : DeclView}
     (child : ∀ src, scopeOf sc r d = some src → ∀ u v, Sim R (a src u v) (b src u v)) :
-    Sim R (bindingStep a sc r d) (bindingStep b sc r d) := by
-  unfold bindingStep
+    Sim R (bindingShapeStep a sc r d) (bindingShapeStep b sc r d) := by
+  unfold bindingShapeStep
   cases loc : scopeOf sc r d with
   | none => exact fail _
   | some src =>
@@ -178,13 +178,13 @@ theorem read_ok {t : Table} {r : DeclRef} {b : DeclView} {xs : List TArg} {m m' 
     simp
 
 def step (sc : NameScope) (t : Table) (k : BindingKey) : Option (List TArg) :=
-  ((bindingStep (fun _ => read t) sc k.ref k.decl).run []).toOption.map Prod.fst
+  ((bindingShapeStep (fun _ => read t) sc k.ref k.decl).run []).toOption.map Prod.fst
 
 theorem step_ok {sc : NameScope} {t : Table} {k : BindingKey} {xs : List TArg} :
     step sc t k = some xs ↔
-    ∃ m, (bindingStep (fun _ => read t) sc k.ref k.decl).run [] = .ok (xs, m) := by
+    ∃ m, (bindingShapeStep (fun _ => read t) sc k.ref k.decl).run [] = .ok (xs, m) := by
   unfold step
-  cases (bindingStep (fun _ => read t) sc k.ref k.decl).run [] with
+  cases (bindingShapeStep (fun _ => read t) sc k.ref k.decl).run [] with
   | error => simp [Except.toOption]
   | ok pair => cases pair; simp [Except.toOption, eq_comm]
 
@@ -199,8 +199,8 @@ private theorem mono (sc : NameScope) {a b : Table} (sub : Extends a b) :
   intro k xs h
   obtain ⟨m, ok⟩ := step_ok.mp h
   have sim : Sim (fun _ _ => True)
-      (bindingStep (fun _ => read a) sc k.ref k.decl)
-      (bindingStep (fun _ => read b) sc k.ref k.decl) := by
+      (bindingShapeStep (fun _ => read a) sc k.ref k.decl)
+      (bindingShapeStep (fun _ => read b) sc k.ref k.decl) := by
     apply step_sim
     intro src loc u v l r _ ys l' get
     exact ⟨r, read_ok.mpr ⟨sub _ _ (read_ok.mp get).1, rfl⟩, trivial⟩
@@ -217,7 +217,7 @@ private theorem covered {sc : NameScope} {t : Table} {k : BindingKey} {xs : List
   cases loc : scopeOf sc k.ref k.decl with
   | none =>
     obtain ⟨m, ok⟩ := step_ok.mp h
-    rw [bindingStep, loc] at ok
+    rw [bindingShapeStep, loc] at ok
     cases ok
   | some src => exact FullArguments.bindingKeys_mem loc
 
@@ -332,19 +332,19 @@ private theorem publish {m : Memo} {k : BindingKey} {xs : List TArg}
     exact ok
 
 theorem execute (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) (m : Memo) :
-    (bindingItems (n + 1) sc u v).run m =
+    (bindingShapes (n + 1) sc u v).run m =
       match m.lookup (BindingKey.mk u v) with
       | some xs => .ok (xs, m)
-      | none => (bindingStep (bindingItems n) sc u v).run m >>= fun result =>
+      | none => (bindingShapeStep (bindingShapes n) sc u v).run m >>= fun result =>
         .ok (result.1, (⟨u, v⟩, result.1) :: result.2) := by
-  rw [bindingItems, StateT.run_bind]
+  rw [bindingShapes, StateT.run_bind]
   simp only [StateT.run_get, pure_bind]
   cases m.lookup (BindingKey.mk u v) <;> rfl
 
 /-- A hit can succeed at less depth than a fresh computation needs.
 Every such success belongs to the fixed point. -/
 theorem sound (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
-    Sim (fun m _ => Valid sc m) (bindingItems n sc u v) (read (stable sc) u v) := by
+    Sim (fun m _ => Valid sc m) (bindingShapes n sc u v) (read (stable sc) u v) := by
   induction n generalizing sc u v with
   | zero => intro _ _ _ _ _ h; cases h
   | succ n ih =>
@@ -358,13 +358,13 @@ theorem sound (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
     | none =>
       rw [hit] at ok
       have sim : Sim (fun m _ => Valid sc m)
-          (bindingStep (bindingItems n) sc u v)
-          (bindingStep (fun _ => read (stable sc)) sc u v) := by
+          (bindingShapeStep (bindingShapes n) sc u v)
+          (bindingShapeStep (fun _ => read (stable sc)) sc u v) := by
         apply step_sim
         intro src loc j d a b rel ys a' ok
         simp only [Valid, ← stable_scope loc] at rel ⊢
         exact ih src j d rel ok
-      cases run : (bindingStep (bindingItems n) sc u v).run l with
+      cases run : (bindingShapeStep (bindingShapes n) sc u v).run l with
       | error => rw [run] at ok; cases ok
       | ok pair =>
         obtain ⟨ys, l'⟩ := pair
@@ -379,7 +379,7 @@ theorem sound (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
 /-- Conversely, a result already computed in round n is available to
 the checker with depth n, from any memo consistent with the fixed point. -/
 theorem complete (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
-    Sim (fun _ m => Valid sc m) (read (table sc n) u v) (bindingItems n sc u v) := by
+    Sim (fun _ m => Valid sc m) (read (table sc n) u v) (bindingShapes n sc u v) := by
   induction n generalizing sc u v with
   | zero => intro _ _ _ _ _ h; cases h
   | succ n ih =>
@@ -395,8 +395,8 @@ theorem complete (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
     | none =>
       obtain ⟨m', done⟩ := step_ok.mp hit
       have sim : Sim (fun _ m => Valid sc m)
-          (bindingStep (fun _ => read (table sc n)) sc u v)
-          (bindingStep (bindingItems n) sc u v) := by
+          (bindingShapeStep (fun _ => read (table sc n)) sc u v)
+          (bindingShapeStep (bindingShapes n) sc u v) := by
         apply step_sim
         intro src loc j d a b rel ys a' ok
         simp only [Valid, ← stable_scope loc] at rel ⊢
@@ -406,7 +406,7 @@ theorem complete (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
       exact ⟨(⟨u, v⟩, xs) :: r', by rw [run]; rfl, publish next stored⟩
 
 theorem binding_ok {xs : List TArg} (hit : stable sc ⟨u, v⟩ = some xs) :
-    ∃ m, (bindingItems (FullArguments.bound sc.p) sc u v).run [] = .ok (xs, m) := by
+    ∃ m, (bindingShapes (FullArguments.bound sc.p) sc u v).run [] = .ok (xs, m) := by
   have ok : (read (stable sc) u v).run [] = .ok (xs, []) := read_ok.mpr ⟨hit, rfl⟩
   obtain ⟨m, done, _⟩ := complete (FullArguments.bound sc.p) sc u v (empty sc) ok
   exact ⟨m, done⟩

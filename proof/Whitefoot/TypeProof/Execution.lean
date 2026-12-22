@@ -79,7 +79,7 @@ def CheckedConsts (sc : NameScope) (ρ : List CArg) : Prop :=
 
 def questionsAt (sc : NameScope) (inv : Inventory) (i : Instance) : List Rejection :=
   let ρ := constants i.args
-  let places := functionQuestions (typeDecl sc inv).2 (some (typeParts i.args, ρ))
+  let places := functionQuestions (typeDecl sc inv).2 (some (typeParts i.args, ρ, fnParts i.args))
   constQuestions sc ρ ++ placementReports inv places
 
 def FunctionReadback (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop :=
@@ -90,6 +90,7 @@ def FunctionReadback (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program
   ∀ sc, instanceScope pr l3 p i.fn = some sc →
     instanceArgs inv (typeBinders sc.d.header.generics).length key.tys =
       some (typeParts i.args, constants i.args) ∧
+    instanceFns inv key.fns = some (fnParts i.args) ∧
     errors = questionsAt sc inv i
 
 def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop :=
@@ -151,14 +152,14 @@ def RequestAt (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
       Reachable pr l3 p r i ∧ Requested pr l3 p i d
 
 /-- Check coverage on the rows L13 inspected, independently of the
-encoding used to identify their callers. The keys are compared up to
-`Argument.erase`, as the instance key is: a nominal check reads the type
-and const arguments alone (`nominalFaults`). -/
+encoding used to identify their callers. A key is the nominal's complete
+argument list, so two applications that differ in a function argument are
+two visits. -/
 def CheckedNominals (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
     (run : Modules.EntryRun NominalDemand) : Prop :=
   let visits := inspectedNominals run
-  let keys := (visitKeys visits).map Argument.erase
-  keys.Nodup ∧ (∀ key, key ∈ keys ↔ ∃ needed, Needed pr l3 p r needed ∧ key = needed.erase) ∧
+  let keys := visitKeys visits
+  keys.Nodup ∧ (∀ key, key ∈ keys ↔ Needed pr l3 p r key) ∧
   ∀ k d, (k, d) ∈ visits →
     RequestAt pr l3 p r run.functions k d ∧
     fullArgument d.scope [] d.term = true ∧

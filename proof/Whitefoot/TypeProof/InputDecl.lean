@@ -82,17 +82,19 @@ theorem prelude_group {n : String} {sig : Modules.Sig} {pt : Point} {site : Site
 theorem prelude_known {n : String} {sig : Modules.Sig} (x : Param) :
     KnownMT (key p m) (paramMT (preludeScope pr l3 n sig) x) := by
   refine paramKnown (bang_known (key := key p m) (s := default) fun t ok => ?_)
-  unfold elabTy at ok
-  split at ok <;> try contradiction
+  rw [← known_strip]
+  have shape := elab_strip ok
+  unfold shapeTy at shape
+  split at shape <;> try contradiction
   rename_i ty he
-  cases ok
-  simp only [elabArgs] at he
+  rw [← Except.ok.inj shape]
+  simp only [shapeArgs] at he
   obtain ⟨⟨⟨xs, rest⟩, memo'⟩, hr, e⟩ := map_ok he
   cases e
   obtain ⟨ka, _, _⟩ := items_known (key := key p m) key_prelude (sc := preludeScope pr l3 n sig)
     (Cov := fun _ => True) (pt := none) (site := default)
     (binding := fun r b =>
-      bindingItems (FullArguments.bound (preludeScope pr l3 n sig).p) (preludeScope pr l3 n sig) r b)
+      bindingShapes (FullArguments.bound (preludeScope pr l3 n sig).p) (preludeScope pr l3 n sig) r b)
     (fun _ _ _ _ _ _ hl => (prelude_decl hl).elim)
     (fun _ _ _ _ _ hg _ _ _ _ _ => (prelude_group hg).elim)
     (x.ty.length + 1) false 1 x.ty (fun _ _ => trivial) [] (fun _ h => nomatch h) _ _ _ hr
@@ -123,6 +125,8 @@ theorem reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions p
   namedConst := fun u hu _ _ _ hl => named_const C L E hm h (single_covered f (p.view f) u hu) hl
   written := (E.scopes n f d h).2.2.1
   writtenKnown := fun _ _ _ hw _ ok => written_known C L h hw ok
+  shapes := E.shapes n f d h
+  shapesKnown := fun _ _ _ hw _ ok => shape_known C L h hw ok
   header := fun _ hx => paramAt E h (paramMem (List.mem_append_left _ hx))
   headerKnown := fun _ hx => header_known C L h (List.mem_append_left _ hx)
   intros := intros_eq C L h

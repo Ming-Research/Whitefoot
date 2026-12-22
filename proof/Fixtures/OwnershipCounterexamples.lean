@@ -143,8 +143,8 @@ private def leavesAt (L : Lowered) (pt : Pt) : Option Bool := do
   let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
   return stepLeaves c L.prog Sym.own m.store f.act (stepStoreBefore L m) a node store es ctl
 
-/-- At the first step at `pt`: whether each initialization, assignment and
-creation writes the value its source gives (`writesMatchSources`), and the
+/-- At the first step at `pt`: whether each write leaves the value its
+event gives it (`writesMatchSources`), and the
 value of each of realization's fit clauses, by name. -/
 def writesAndFits (L : Lowered) (pt : Pt) : Option (Bool × List (String × Bool)) := do
   let (m, f, .ok store es ctl) ← stepAt L pt | none
@@ -836,9 +836,11 @@ def retMisfit : Lowered :=
 #guard fitAloneRefuses retMisfit (1, 0) "retFits"
 
 /-- `x` and `y` exchanged, then `x = seven()` over the live word `x`, the
-exchange's row writing `x` a record of no parts: no initialization or
-assignment writes it, so only the clause on a pending destination's shape
-(`pendingFit`) refuses the step, `fitsAfter` exempting the destination. -/
+exchange's row writing `x` a record of no parts. The exchange owes `x` the
+value it read at `y` (`evWrites`), so `writesMatchSources` refuses the step;
+the clause on a pending destination's shape (`pendingFit`) refuses it too,
+and is the only fit clause that does, `fitsAfter` exempting the
+destination. -/
 def pendingMisfit : Lowered :=
   { prog := [{
       locals := [("x", "u64", .own), ("y", "u64", .own)],
@@ -855,8 +857,9 @@ def pendingMisfit : Lowered :=
 
 #guard premisesHold pendingMisfit
 #eval expectEq "pendingMisfit's first unrealized step" (firstUnrealized pendingMisfit)
-  (some "function 0 node 1: what it leaves")
-#guard fitAloneRefuses pendingMisfit (0, 1) "pendingFit"
+  (some "function 0 node 1: what it writes")
+#guard writesAndFits pendingMisfit (0, 1) ==
+  some (false, [("fitsAfter", true), ("pendingFit", false), ("retFits", true), ("openStateFit", true)])
 #guard realizedThroughout (checkRun { pendingMisfit with patch := [] })
 
 /-! ## An owned argument of another shape than its parameter's type
@@ -902,7 +905,9 @@ at the transfer's node, before that step, holds a temporary its parameter's
 type does not take, which the frame invariant does not admit (`fitsIn`), so a
 step that leaves it must not realize its node: an owned argument temporary is
 now of its parameter's type's shape where the tail call writes it
-(`fitsAfter`), and the tail call's step is the first not to realize its node. -/
+(`fitsAfter`), and holds the argument's value there (`evWrites`), which is
+checked first, and the tail call's step is the first not to realize its
+node. -/
 
 /-- `selfTransfer` with the tail call's row writing `5` to `$arg1`. -/
 def misfitTailArg : Lowered :=
@@ -914,8 +919,9 @@ def misfitTailArg : Lowered :=
 
 #guard premisesHold misfitTailArg
 #eval expectEq "misfitTailArg's first unrealized step" (firstUnrealized misfitTailArg)
-  (some "function 1 node 4: what it leaves")
-#guard fitAloneRefuses misfitTailArg (1, 4) "fitsAfter"
+  (some "function 1 node 4: what it writes")
+#guard writesAndFits misfitTailArg (1, 4) ==
+  some (false, [("fitsAfter", false), ("pendingFit", true), ("retFits", true), ("openStateFit", true)])
 #eval expectEq "misfitTailArg's first frames that do not agree" (((checkRun misfitTailArg).of "FrameAgrees").take 2)
   ["function 1 node 5", "function 1 node 0"]
 
@@ -2203,7 +2209,7 @@ def primitiveHandleCells : TypeCells T :=
 example : ¬ LawfulCells primitiveHandleCells := by
   intro h
   have disjoint : ∀ t, primitiveHandleCells.primitive t = true → primitiveHandleCells.handle t = false := by
-    exact h.2.2.2.2.2
+    exact h.2.2.2.2.2.1
   have impossible : true = false := disjoint "Shared" (by decide)
   contradiction
 
@@ -2972,8 +2978,10 @@ scope exit ended them, so no clause reads `left`. The entry's step releases
 the transfer, `left` is live and holds no `Box<u64>`: the frame does not
 agree. What a step leaves now includes that after a transfer each value
 parameter holds a value of its type and each reference parameter the
-reference its argument temporary held (`transferLeaves`), so the transfer's
-step is the first not to realize its node. -/
+reference its argument temporary held (`transferLeaves`), and what it writes
+that a value parameter receives what its temporary held (`evWrites`), which
+is checked first, so the transfer's step is the first not to realize its
+node. -/
 
 /-- `main` calls `f(true, box)`; `f` releases `left` and, while `more`
 holds, transfers to `f(false, box)`. -/
@@ -3006,7 +3014,7 @@ def misfitTransfer : Lowered :=
 #eval expectEq "releasingTransfer's run"
   ((checkRun releasingTransfer).findings, (checkRun releasingTransfer).exit) ([], some 0)
 #eval expectEq "misfitTransfer's first unrealized step" (firstUnrealized misfitTransfer)
-  (some "function 1 node 3: what it leaves")
+  (some "function 1 node 3: what it writes")
 #eval expectEq "misfitTransfer's frames that do not agree" ((checkRun misfitTransfer).of "FrameAgrees")
   ["function 1 node 0"]
 
@@ -3144,7 +3152,7 @@ example : ¬ LawfulCells handleWordCells := by
       | rfl
       | decide +kernel
       | simp [handleWordCells]
-  have hn := h.2.2.2.2.2 "Shared" hp
+  have hn := h.primitive_not_handle "Shared" hp
   rw [hh] at hn
   cases hn
 
@@ -3293,7 +3301,9 @@ makes `r` live, and a node entered with a live binding that is no own-mode
 binding is not formed (`nodeFormed`), so the three programs do not meet
 `programFormed`: the clause refuses the node after the write, not the write.
 A destructuring's binders are own-mode bindings of their fields' types
-(`evTyped`), so `destructureIntoRefVar`'s events are not typed either.
+(`evTyped`), so `destructureIntoRefVar`'s events are not typed either, and
+since item 1637 an end take's binding is an own-mode binding of the window's
+element type, so `popIntoRefVar`'s are not.
 `swapRefVars` exchanges `r` and `s`, written with no referent step, after
 `r = &x` and `s = &y`: each binding then holds the other's reference, written
 unchanged from what the step read, while the analysis keeps `r` at `x` and
@@ -3372,7 +3382,7 @@ def writeProbe (L : Lowered) : Bool × Bool × List String × List String :=
 #eval expectEq "initIntoRefVar: formed, typed, unrealized steps and frames that do not agree"
   (writeProbe initIntoRefVar) (false, true, [], ["function 0 node 3"])
 #eval expectEq "popIntoRefVar: formed, typed, unrealized steps and frames that do not agree"
-  (writeProbe popIntoRefVar) (false, true, [], ["function 0 node 3"])
+  (writeProbe popIntoRefVar) (false, false, [], ["function 0 node 3"])
 #eval expectEq "destructureIntoRefVar: formed, typed, unrealized steps and frames that do not agree"
   (writeProbe destructureIntoRefVar) (false, false, [], ["function 0 node 3"])
 #eval expectEq "swapRefVarsUnlowered's run: whether it stops at the exchange, and its findings"
@@ -6524,8 +6534,8 @@ private def displacedUndeclared : Lowered :=
   (true, [(0, 0)], true, true)
 
 -- The initialization writes a box where its source is the word 1, which
--- realization refuses at that step (`writesMatchSources`); `pendingMisfit`
--- is the instance only the pending destination's fit refuses.
+-- realization refuses at that step (`writesMatchSources`); in `pendingMisfit`
+-- an exchange writes the misfit instead.
 #eval expectEq "a box awaiting overwrite by a call" (firstUnrealized boxBeforeCall)
   (some "function 0 node 0: what it writes")
 
@@ -7499,7 +7509,7 @@ def selectionCells (shift : Nat) (words : Bool) : TypeCells T :=
     segmented := fun _ => false }
 
 private theorem selectionCellsLawful (words : Bool) : LawfulCells (selectionCells 0 words) := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7614,11 +7624,14 @@ def unusedSlotsArg : Lowered :=
 measuresKept excludes a reference to that word even for a reader. Main's
 check of each reference argument's fresh selection against its parameter's
 type where the call forms it (`rowSources`, `argumentSources`, 4e875a83a)
-refuses the call's step, and in each program below. -/
+refuses the call's step, and in each program below. The callee's read of the
+word through the parameter is refused too: a read's place has the type of the
+written place, and a stored length has no address type unless the place's last
+step names it (`RowEdit.editTyped`). -/
 #guard judgedPremisesHold ringLenArg
 #eval expectEq "ringLenArg's missing premises" (premisesMissed ringLenArg) ["measuresKept"]
 #eval expectEq "ringLenArg's unrealized steps" ((checkRun ringLenArg).of "realizes")
-  ["function 0 node 1: what it forms"]
+  ["function 0 node 1: what it forms", "function 1 node 0"]
 #eval expectEq "ringLenArg's frame disagreements" ((checkRun ringLenArg).of "FrameAgrees")
   ["function 1 node 0", "function 1 node 1"]
 #eval expectEq "ringLenArg's exit" (checkRun ringLenArg).exit (some 0)
@@ -7776,7 +7789,7 @@ def pairStorageCells : TypeCells T :=
     elem := fun t => if t == "Pair" then some "u64" else (selectionCells 0 false).elem t }
 
 example : LawfulCells pairStorageCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7812,7 +7825,7 @@ def primitivePartCells : TypeCells T :=
     fields := fun t => if t == "u64" then ["u64"] else (selectionCells 0 false).fields t }
 
 example : LawfulCells primitivePartCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7827,7 +7840,7 @@ def handleElementCells : TypeCells T :=
     handle := fun t => t == "Shared" }
 
 example : LawfulCells handleElementCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, ?_⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, ?_, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7866,7 +7879,7 @@ def primitivePayloadCells : TypeCells T :=
     variants := fun t => if t == "u64" then [["u64"]] else (selectionCells 0 false).variants t }
 
 example : LawfulCells primitivePayloadCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -9235,7 +9248,11 @@ def entryIndex (tag : T) : RPlace T := ⟨.refParam "r", [.index tag 0]⟩
 /-! ## A result destination on a self-tail transfer
 
 The call captures its arguments and never returns into x. Its successor
-is the transfer. The exit is in the row of the call. -/
+is the transfer. The exit is in the row of the call. Nothing writes x, so
+after the call x is live without a value, and typing refuses the call: a
+self-tail call returns to its function's caller and names no destination
+[FN-10]. Realization alone does not see it, and the exit releases an empty
+place. -/
 
 def tailDestination : Lowered :=
   { prog := [{
@@ -9244,7 +9261,8 @@ def tailDestination : Lowered :=
         nd [.call 0 [] [] (some "x") true, .scopeExit [["x"]]] [1],
         nd [.transfer 0 0] []] }] }
 
-#guard premisesHold tailDestination
+#guard !premisesHold tailDestination
+#guard !callsTyped cells tailDestination.prog
 #guard tailCallsTransfer tailDestination.prog
 #guard realizedThroughout (checkRun tailDestination)
 #guard releasedAt tailDestination (0, 0) == [Place.binding oneAct "x"]
@@ -10065,7 +10083,6 @@ def afterCleanup : Lowered :=
 #guard !releaseInputsFormed repeatedCover.prog
 #guard (repeatedCover.prog[0]?.bind (·.nodes[1]?)).any fun n => !releaseEventsFormed n.evs
 #guard !releaseInputsFormed reusedShell.prog
-#guard !releaseInputsFormed tailDestination.prog
 #guard releaseInputsFormed missingSibling.prog
 #guard releaseInputsFormed afterCleanup.prog
 #guard releaseInputsFormed twoCovers.prog && releaseInputsFormed twoDisplacements.prog

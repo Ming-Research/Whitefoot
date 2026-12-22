@@ -47,6 +47,15 @@ def takeTypes : Nat → Nat → List TyTok → List TyTok × List TyTok
     | .const c =>
       let r := takeTypes fuel n ts
       (.const c :: r.1, r.2)
+    | .constTerm s a =>
+      let r := takeTypes fuel (a + n) ts
+      (.constTerm s a :: r.1, r.2)
+    | .fnParam k =>
+      let r := takeTypes fuel n ts
+      (.fnParam k :: r.1, r.2)
+    | .fn d tys fns =>
+      let r := takeTypes fuel (tys + fns + n) ts
+      (.fn d tys fns :: r.1, r.2)
 
 def splitTypes : Nat → Nat → List TyTok → List TyRef
   | 0, _, _ => []
