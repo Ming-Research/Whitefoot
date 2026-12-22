@@ -33,7 +33,7 @@ one() {
     # GenMC's own compile flags, then only what main reaches: its passes do
     # not finish on the whole of bridge.c in minutes.
     clang-19 -fno-discard-value-names -Xclang -disable-O0-optnone -g -D_GNU_SOURCE \
-        -I/usr/local/include/genmc/runtime -I"$out/$variant" ${flags//,/ } -w \
+        -I/usr/local/include/genmc/runtime -I"$out/$variant" ${flags//,/ } -fno-builtin -w \
         -S -emit-llvm -o "$out/$name.raw.ll" "$here/$source.c" > "$out/$name.log" 2>&1 &&
     opt-19 -S -passes=internalize,globaldce -internalize-public-api-list=main \
         "$out/$name.raw.ll" -o "$out/$name.ll" >> "$out/$name.log" 2>&1 &&

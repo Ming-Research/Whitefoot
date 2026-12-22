@@ -18,6 +18,8 @@
 #define __builtin_ia32_pause() __VERIFIER_assume(0)
 
 /* A weak compare-and-swap's spurious failure only repeats its read. */
+#undef atomic_compare_exchange_weak
+#define atomic_compare_exchange_weak atomic_compare_exchange_strong
 #undef atomic_compare_exchange_weak_explicit
 #define atomic_compare_exchange_weak_explicit atomic_compare_exchange_strong_explicit
 

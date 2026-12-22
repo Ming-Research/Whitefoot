@@ -36,6 +36,12 @@ static int model_test_and_set(atomic_flag *flag) {
 #include <assert.h>
 #include <pthread.h>
 
+int memcmp(const void *a, const void *b, size_t bytes) {
+    const unsigned char *x = a, *y = b;
+    for (size_t i = 0; i < bytes; i++)
+        if (x[i] != y[i]) return x[i] < y[i] ? -1 : 1;
+    return 0;
+}
 /* The host functions the reached code calls. */
 void wf_completion_notify_target(wf_completion_runtime *runtime) { (void)runtime; }
 uint64_t wf_file_monotonic_ns(void) { return NOW; }
