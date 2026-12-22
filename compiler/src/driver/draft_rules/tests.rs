@@ -1006,7 +1006,7 @@ fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
         ("fn probe(flag: &Bool) -> result: unit reads(flag) contract {\n  requires flag^;\n} {\n  let seen = flag^;\n  return unit;\n}\n", "flag^"),
         ("struct Pair {\n  low: u64;\n  on: Bool;\n}\n\nfn probe(pair: Pair) -> result: unit pure contract {\n  requires pair.on;\n} {\n  return unit;\n}\n", "pair.on"),
         ("fn probe(flags: &Array<Bool, 4>) -> result: unit reads(flags) contract {\n  requires bnot(flags^[1_u64]);\n} {\n  let seen = flags^[1_u64];\n  return unit;\n}\n", "flags^[1_u64]"),
-        ("fn probe() -> result: Option<Bool> pure contract {\n  ensures when Some(value: held): held;\n} {\n  let yes = True();\n  return Some<Bool>(value: yes);\n}\n", "held"),
+        ("fn probe() -> result: Option<Bool> pure contract {\n  ensures when Some(value: got): got;\n} {\n  let yes = True();\n  return Some<Bool>(value: yes);\n}\n", "got"),
         ("struct Switch {\n  serial: u64;\n  on: Bool;\n  invariant set(switch): switch.on;\n}\n", "switch.on"),
     ] {
         let source = format!("{items}\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n");
@@ -1047,13 +1047,13 @@ fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
             "fn append_row(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.next), writes(rows.len) contract {{\n  requires rows^.len < rows^.cap;\n  ensures when Some(value: v): v <= entry(rows)^[i].len;\n}} {{\n{body}}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         )
     };
-    let append = "  let fresh = slots_new::<u8, 8>();\n  place_back(window: rows, value: move fresh);\n";
+    let append = "    let fresh = slots_new::<u8, 8>();\n    place_back(window: rows, value: move fresh);\n";
     let some = "return Some<u64>(value: 0_u64);\n";
     let none = "return None<u64>();\n";
-    let before = format!("  let inside = i < rows^.len;\n{append}  if inside {{\n    {some}  }}\n  {none}");
+    let before = format!("  if i < rows^.len {{\n{append}    {some}  }}\n  {none}");
     assert_accepted(&source(&before), RuleSet::Draft);
-    let after = format!("{append}  let inside = i < rows^.len;\n  if inside {{\n    {some}  }}\n  {none}");
-    let two = format!("  let inside = i < rows^.len;\n{append}  if inside {{\n    {some}  }}\n  {some}");
+    let after = format!("{}  if i < rows^.len {{\n    {some}  }}\n  {none}", append.replace("    ", "  "));
+    let two = format!("  if i < rows^.len {{\n{append}    {some}  }}\n  {some}");
     for body in [after, two] {
         let source = source(&body);
         let (failure, cited) = rejected(&source, RuleSet::Draft);
