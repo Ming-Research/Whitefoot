@@ -1281,8 +1281,28 @@ def rangeRead (element : Bool) : Lowered :=
       .read (Place.binding oneAct "r") fun h =>
         match h with
         | .range _ (q :: _) => .read q fun v =>
-          .write (Place.binding oneAct "x") v (.finish (.scopeExit [Root.binding oneAct "x"] [] (0, 3)))
+          .write (Place.binding oneAct "x") v (.finish (.scopeExit [Root.binding oneAct "x"]
+            [(Place.binding oneAct "x", releaseWalk cells "Range<u64>")] (0, 3)))
         | _ => .outside "an empty range")] }
+
+/-- Whether that step's accesses are at the written places' addresses and
+types (`accessesHeld`), are its node's (`accessesMatch`), and its control is
+its node's (`controlMatches`). -/
+def rangeReadActs (element : Bool) : Option (Bool × Bool × Bool) := do
+  let l := rangeRead element
+  let (m, f, res) ← stepAt l (0, 2)
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 0 2
+  let .ok s rows ctl := res | none
+  let val := valOf [] f.act
+  let before := stepStoreBefore l m
+  let ss := nodeAccesses c a node.evs
+  return (accessesHeld c val m.store before (stackRootTy l.prog some st.frames) f.act rows ss,
+    accessesMatch cells val m.store before f.act ctl.pendingDest (RowEvent.accesses rows) ss,
+    controlMatches c 0 l.prog some val a node.evs s f.act ctl)
+
+#eval expectEq "a bare use of a range's element, and of the range: addresses, accesses, control"
+  ([true, false].map rangeReadActs) [some (true, true, true), some (false, true, true)]
 
 -- The event types a use of the whole range; its step does not realize it.
 #eval expectEq "a bare use of a range's element, and of the range: premises, first unrealized step, exit, findings"
