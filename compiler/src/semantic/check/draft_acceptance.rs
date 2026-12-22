@@ -490,7 +490,7 @@ impl TypeContext<'_> {
             location,
             kind: SemanticIssueKind::UndischargedRelation {
                 place,
-                clause: self.declarations.node_location(clause)?,
+                clause: self.declarations.node_location(&clause)?,
                 instance: payload.obligation.clone(),
                 atom: payload
                     .first_not_derived
