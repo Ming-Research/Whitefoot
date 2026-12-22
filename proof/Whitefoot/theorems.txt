@@ -135,6 +135,10 @@ EdgeActsCovered L8 open
 # every ready strand of every execution, where a step stays covered
 DescribedRunsCovered L8 proved describedRunsCovered
 
+# #900 StateProof/Described.lean: at those arrivals each bound a join recorded and each
+# form the joins carry is true
+JoinBoundsAtArrivals L8 proved joinBoundsAtArrivals
+
 # #1649 StateProof/Untouched.lean: another source's step that leaves what the state reads
 # untouched keeps a covered arrival covered
 UntouchedKeepsCovered L8 open

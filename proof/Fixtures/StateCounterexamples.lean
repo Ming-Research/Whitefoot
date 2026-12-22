@@ -6945,6 +6945,28 @@ def carriedTrueP (k y : Int) : List Bool := joinedP.carried.map fun c =>
 
 end FoldedConst
 
+/-! ## The check of the forms a state carries
+
+A carried form is no fact, so `checkCovers` says nothing of it. The state here
+covers its arrival, `x` at 5, with every fact true, and carries one form
+written by hand: `checkCarried` reports a false one, by its name, and
+`checkCovers` finds nothing in either state. -/
+
+namespace CarriedChecked
+
+def carrying (k : Int) : Cx :=
+  { (({} : Cx).applyAll [.lit "five" (u 5) u64, .declare "x" "x" "five" "x0", .read "vx" "x" []]) with
+    carried := [{ id := "J carries 0", rel := .cmp .le (n "five") (.lit 128 true k) }] }
+def a : ArrivalAt cx := arriveCx [("x", o 5)] []
+def v : SValuation := val a [] []
+
+#guard (carrying 4).WellFormed && (carrying 5).WellFormed && !(carrying 4).facts.isEmpty
+#guard (checkCovers cx (carrying 4) a v (fun _ => "")).problems.isEmpty
+#guard checkCarried cx (carrying 4) a v == ["the carried form J carries 0 is not true"]
+#guard (checkCovers cx (carrying 5) a v (fun _ => "")).problems.isEmpty && (checkCarried cx (carrying 5) a v).isEmpty
+
+end CarriedChecked
+
 /-! ## JoinBoundsHold: a fork whose alias names a version of an input
 
 The value of `x` at the fork is `one`, which the fork reads through its

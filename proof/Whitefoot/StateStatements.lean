@@ -133,8 +133,8 @@ carries, under a valuation that covers the input taken, which the basis
 does not leave out, where that input's state holds the fork's facts and
 carried forms, its own carried forms hold and the stores hold each named
 const at its folded value, by which a form's coefficients are computed
-[REL-2]: the theory step's supremum of a bounded form bounds it in every remaining input, and a state form whose
-margin is at most 0 is bounded by the fact or carried form it comes from
+[REL-2]: the theory step's supremum of a bounded form bounds it in every
+remaining input, and a state form whose margin is at most 0 is bounded by the fact or carried form it comes from
 and the bounds the join records of its places' moves. The bounds this join
 records are its facts of the join's source that no input holds, since no
 input holds a fact of a name the join gives a bound (`joinFormed`). -/
@@ -320,6 +320,27 @@ def DescribedRunsCovered : Prop :=
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
     CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds referent pointOf →
     CoveredRuns σ sym code env derives hist joinOf preds referent pointOf
+
+/-- What a join says at an execution's arrivals: under the premises of
+`DescribedRunsCovered`, each ready strand of every execution is covered by
+the state at its point under a valuation that makes true each bound a join
+recorded there, where the bound's condition holds, and each form the joins
+carry to there. `JoinBoundsHold` is of one join, whose inputs it takes as
+covered; this is of every join an execution reaches, whose inputs' cover
+`StepStaysCovered` gives. Proved in `StateProof/Described.lean`. -/
+def JoinBoundsAtArrivals : Prop :=
+  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P']
+    (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
+    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')
+    (referent : String → Option String) (pointOf : P' → P),
+    StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
+    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds referent pointOf →
+    ∀ ms, Execution code env ms → ∀ x ∈ readyArrivals σ hist joinOf preds referent (fromStart ms),
+      ∃ st v, stateAt sym derives (pointOf x.1) = some st ∧ CoversUnder σ st x.2 v ∧
+        (∀ fact ∈ st.facts, fact.source = .join → v.holds fact.cond = true →
+          fact.Selected (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) →
+          Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) fact.stated) ∧
+        CarriedHold σ st v x.2.entry x.2.store x.2.history
 
 /-- CALL-6's rejection names a route whose postconditions, with the
 requirements, the derivation finds contradictory, in a contract whose

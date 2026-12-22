@@ -14,7 +14,7 @@ own facts, the carried forms the form comes from and the ranges of the types
 of its values, all true there, so it bounds the form with the input's values
 in place of the joined ones; each joined value has the content of the input's
 (`joinPlaces_of`), so it bounds the form in the join's frame too
-(`sup_transfer`). A state form whose margin is at most 0 is bounded by what it
+(`Arrived.sup`). A state form whose margin is at most 0 is bounded by what it
 comes from (`joinBounds_hold`).
 -/
 
