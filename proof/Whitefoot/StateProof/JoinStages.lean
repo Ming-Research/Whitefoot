@@ -182,21 +182,24 @@ def Named (j x : String) : Prop := (j ++ " ").toList <+: x.toList
 theorem named_iff {j x : String} : Named j x ↔ x.startsWith (j ++ " ") = true :=
   String.startsWith_string_iff.symm
 
+private theorem toList_app (a b : String) : (a ++ b).toList = a.toList ++ b.toList :=
+  String.toList_append
+
 theorem named_append {j x : String} (h : Named j x) (tail : String) : Named j (x ++ tail) := by
   unfold Named at h ⊢
-  rw [String.toList_append x tail]
+  rw [toList_app x tail]
   exact h.trans (List.prefix_append _ _)
 
 theorem named_joinedVer (j r : String) : Named j (joinedVer j r) := by
   unfold Named joinedVer
-  rw [String.toList_append (j ++ " ") r]
+  rw [toList_app (j ++ " ") r]
   exact List.prefix_append _ _
 
 theorem named_unused {j base : String} (st : State σ) (h : Named j base) : Named j (st.unused base) := by
-  obtain ⟨s, hs⟩ := go_prefix ([] ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
-    st.roots.map (·.1) ++ st.facts.map (·.id)) (([] ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
-    st.roots.map (·.1) ++ st.facts.map (·.id)).length + 1) base
-  have h1 : (st.unused base).toList = base.toList ++ s := hs
+  have h1 : ∃ s, (st.unused base).toList = base.toList ++ s := by
+    unfold State.unused freshName
+    exact go_prefix _ _ _
+  obtain ⟨s, h1⟩ := h1
   unfold Named at h ⊢
   rw [h1]
   exact h.trans (List.prefix_append _ _)
@@ -230,12 +233,13 @@ theorem named_ne_entry {j x : String} (hj : State.madeByTransfer (j ++ " ") = fa
     unfold State.madeByTransfer at hj
     simp [h1] at hj
   obtain ⟨t, ht⟩ := h
-  rw [he, entryVerName, String.toList_append "entry " y] at ht
+  rw [he, entryVerName, toList_app "entry " y] at ht
   rcases List.append_eq_append_iff.1 ht with ⟨u, hu, _⟩ | ⟨u, hu, _⟩
   · have h1 : "entry ".toList = ['e', 'n', 't', 'r', 'y', ' '] := by decide
     have h2 : " ".toList = [' '] := by decide
     have h3 : "entry ".toList = j.toList ++ (' ' :: u) := by
-      rw [hu, String.toList_append j " ", h2, List.append_assoc] <;> rfl
+      rw [hu, toList_app j " ", h2, List.append_assoc]
+      rfl
     have h4 : u = [] := space_last j.toList u (h1.symm.trans h3)
     rw [h4, List.append_nil] at hu
     exact hno ⟨[], by rw [List.append_nil]; exact hu⟩
@@ -398,7 +402,7 @@ theorem measureRead_newNamed {j : String} (st : State σ) {name : String} (h : N
   unfold State.measureRead
   dsimp only
   split
-  · refine (addValue_newNamed st h _ _).trans (newNamed_of_nodes ?_)
+  · refine (addValue_newNamed st h (.measure (st.canon x) m) (σ.int 64 false)).trans (newNamed_of_nodes ?_)
     rw [foldl_preserves State.nodes]
     intro s a
     obtain ⟨f, i⟩ := a

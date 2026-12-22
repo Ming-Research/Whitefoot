@@ -34,6 +34,18 @@ theorem life_iff_index (law : StepLaw c) (reach : Reaches c env (Machine.start c
     have le := ok.unborn h
     exact absurd lt (Nat.not_lt.mpr le)
 
+/-- #1615. Of two machines the object invariant holds at, an object that has
+no record at the first and whose origin's creation count is the same at both
+has none at the second. -/
+theorem noBirthValid {a b : Machine P} (oka : Valid o r a) (okb : Valid o r b)
+    (same : (b.counts o.1).creations = (a.counts o.1).creations)
+    (absent : a.obj? o = none) : b.obj? o = none := by
+  refine Classical.byContradiction fun h => ?_
+  have lt := okb.bound ((life_ne b o).mpr h)
+  have le := oka.unborn ((life_none a o).mpr absent)
+  rw [same] at lt
+  exact absurd lt (Nat.not_lt.mpr le)
+
 /-- #1640. An object that has no record when its origin's creation count is
 the same does not exist at the later machine. -/
 theorem noBirth (reach : Reaches c env (Machine.start c) a) (path : Reaches c env' a b)
@@ -41,12 +53,7 @@ theorem noBirth (reach : Reaches c env (Machine.start c) a) (path : Reaches c en
     (absent : a.obj? o = none) : b.obj? o = none := by
   have law : StepLaw (P := P) c := stepLaw c
   have oka := (along law (initial (P := P) c (o := o) (r := .frozen o) (Or.inl rfl)) reach).1
-  have okb := (along law oka path).1
-  refine Classical.byContradiction fun h => ?_
-  have lt := okb.bound ((life_ne b o).mpr h)
-  have le := oka.unborn ((life_none a o).mpr absent)
-  rw [same] at lt
-  exact absurd lt (Nat.not_lt.mpr le)
+  exact noBirthValid oka (along law oka path).1 same absent
 
 /-- #1640. The step that reaches an overlap site gives no object its record
 and changes no origin's creation count. -/
