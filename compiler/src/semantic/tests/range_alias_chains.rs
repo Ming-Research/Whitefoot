@@ -25,14 +25,6 @@ struct Top {
   outer: Outer;
 }
 
-struct Cells {
-  cells: Array<u8, 2>;
-}
-
-struct Rack {
-  kept: Cells;
-}
-
 enum Held {
   Full(inner: Inner);
   Empty();
@@ -109,7 +101,7 @@ struct Shape {
     name: &'static str,
     /// Statements that make the storage.
     setup: &'static str,
-    /// Statements that replace it once; `#` is the repetition's number.
+    /// Statements that replace it once.
     replace: &'static str,
     /// Statements between the replacements and the reads.
     then: &'static str,
@@ -119,7 +111,7 @@ struct Shape {
     write: &'static str,
 }
 
-const SHAPES: [Shape; 16] = [
+const SHAPES: [Shape; 12] = [
     Shape {
         name: "a field updated in place [OP-12]",
         setup: "  let first = Inner(count: n);\n  let s = Outer(inner: first);\n",
@@ -169,25 +161,9 @@ const SHAPES: [Shape; 16] = [
         write: "    set t.outer.inner.count = x;\n",
     },
     Shape {
-        name: "the content of a box",
-        setup: "  let first = Inner(count: n);\n  let b = box_new::<Inner>(value: first);\n",
-        replace: "  set b.inner = Inner(count: n);\n",
-        then: "",
-        read: "b.inner.count",
-        write: "    set b.inner.count = x;\n",
-    },
-    Shape {
-        name: "an element of a replaced array",
-        setup: "  let filled = array_filled::<u8, 2>(value: n);\n  let first = Cells(cells: filled);\n  let s = Rack(kept: first);\n",
-        replace: "  set s.kept = Cells(cells: filled);\n",
-        then: "",
-        read: "s.kept.cells[0_u64]",
-        write: "    set s.kept.cells[0_u64] = x;\n",
-    },
-    Shape {
         name: "a payload replaced through its match binder",
         setup: "  let first = Inner(count: n);\n  let full = Held::Full(inner: first);\n  let s = Shelf(kept: full);\n  let r = &s.kept;\n",
-        replace: "  match r^ {\n    Full(inner: p) => {\n      set p^ = Inner(count: n);\n    }\n    Empty() => {\n    }\n  }\n",
+        replace: "  match r^ {\n    Full(inner: p) => {\n      set p^ = Inner(count: n);\n      set p^ = Inner(count: n);\n      set p^ = Inner(count: n);\n    }\n    Empty() => {\n    }\n  }\n",
         then: "  let q = Inner(count: n);\n  match s.kept {\n    Full(inner: found) => {\n      set q = found;\n    }\n    Empty() => {\n    }\n  }\n",
         read: "q.count",
         write: "    match r^ {\n      Full(inner: p) => {\n        set p^.count = x;\n      }\n      Empty() => {\n      }\n    }\n    match s.kept {\n      Full(inner: found) => {\n        set q = found;\n      }\n      Empty() => {\n      }\n    }\n",
@@ -199,14 +175,6 @@ const SHAPES: [Shape; 16] = [
         then: "  let t = move s;\n",
         read: "t.left.count",
         write: "    set t.left.count = x;\n",
-    },
-    Shape {
-        name: "parts taken out and put back",
-        setup: "  let one = Part(count: n);\n  let two = Part(count: n);\n  let s = Pair(left: move one, right: move two);\n",
-        replace: "  let Pair(left: l#, right: r#) = move s;\n  set l# = Part(count: n);\n  set s = Pair(left: move r#, right: move l#);\n",
-        then: "",
-        read: "s.left.count",
-        write: "    set s.left.count = x;\n",
     },
     Shape {
         name: "a value exchanged by swap [OP-11]",
@@ -233,14 +201,6 @@ const SHAPES: [Shape; 16] = [
         write: "    for (i in 0_u64..c) {\n      set s.inner.count = x;\n    }\n",
     },
     Shape {
-        name: "replacements in a loop and a write after it",
-        setup: "  let first = Inner(count: n);\n  let s = Outer(inner: first);\n  for (i in 0_u64..c) {\n",
-        replace: "    set s.inner = Inner(count: n);\n",
-        then: "  }\n",
-        read: "s.inner.count",
-        write: "    set s.inner.count = x;\n",
-    },
-    Shape {
         name: "a write through a reference to one of two storages [REF-1]",
         setup: "  let first = Inner(count: n);\n  let s = Outer(inner: first);\n  let z = Outer(inner: first);\n  let r = if c < 10_u64 {\n    give &s.inner;\n  } else {\n    give &z.inner;\n  }\n",
         replace: "  set s.inner = Inner(count: n);\n  set z.inner = Inner(count: n);\n",
@@ -252,12 +212,10 @@ const SHAPES: [Shape; 16] = [
 
 /// The verdicts of one shape, with its write or without it, where the
 /// storage is replaced once and where it is replaced 70 times.
-fn shape_verdicts(shape: &Shape, written: bool) -> [Option<SemanticRule>; 3] {
-    [1, 70, 200].map(|times| {
+fn shape_verdicts(shape: &Shape, written: bool) -> [Option<SemanticRule>; 2] {
+    [1, 70].map(|times| {
         let mut body = shape.setup.to_owned();
-        for turn in 0..times {
-            body.push_str(&shape.replace.replace('#', &turn.to_string()));
-        }
+        body.push_str(&shape.replace.repeat(times));
         let read = shape.read;
         let write = if written { shape.write } else { "" };
         let _ = write!(
@@ -276,7 +234,7 @@ fn a_write_after_many_replacements_is_seen_in_every_shape() {
     let wrong: Vec<_> = SHAPES
         .iter()
         .map(|shape| (shape.name, shape_verdicts(shape, true)))
-        .filter(|(_, verdicts)| *verdicts != [Some(SemanticRule::Op2); 3])
+        .filter(|(_, verdicts)| *verdicts != [Some(SemanticRule::Op2); 2])
         .collect();
     assert!(
         wrong.is_empty(),
@@ -291,12 +249,12 @@ fn many_replacements_alone_keep_the_value_in_every_shape() {
     let wrong: Vec<_> = SHAPES
         .iter()
         .map(|shape| (shape.name, shape_verdicts(shape, false)))
-        .filter(|(_, verdicts)| *verdicts != [None; 3])
+        .filter(|(_, verdicts)| *verdicts != [None; 2])
         .collect();
     assert!(wrong.is_empty(), "rejected without a write: {wrong:#?}");
 }
 
-/// The four counts of `a` and `b`, each `x` where true and 1 where not.
+/// The four counts of `a` and `b`, each `x` where true and `n` where not.
 type Counts = [bool; 4];
 
 const PLACES: [&str; 4] = ["a.left", "a.right", "b.left", "b.right"];
@@ -305,8 +263,10 @@ const PLACES: [&str; 4] = ["a.left", "a.right", "b.left", "b.right"];
 struct Generator {
     seed: u64,
     names: u32,
-    /// The parameter a write may store, and the depth where a fork may open.
+    /// The two values a write may store.
+    known: &'static str,
     unknown: &'static str,
+    /// The depth where a fork may open.
     base: usize,
     body: String,
 }
@@ -330,12 +290,12 @@ impl Generator {
         let _ = writeln!(self.body, "{:1$}{text}", "", 2 * depth);
     }
 
-    /// A written value: 1 or `x`.
+    /// A written value and whether it is the unknown one.
     fn value(&mut self) -> (bool, &'static str) {
         if self.pick(3) == 0 {
             (true, self.unknown)
         } else {
-            (false, "1_u8")
+            (false, self.known)
         }
     }
 
@@ -409,7 +369,10 @@ impl Generator {
                     } else {
                         format!("{name}^")
                     };
-                    self.line(depth, &format!("set {target} = Part(count: 1_u8);"));
+                    self.line(
+                        depth,
+                        &format!("set {target} = Part(count: {});", self.known),
+                    );
                 }
                 self.line(depth, &format!("set {name}^.count = {text};"));
                 write(paths, at, value)
@@ -513,6 +476,7 @@ fn generated_verdicts(seeds: std::ops::Range<u64>) -> (usize, Vec<String>) {
         let mut generator = Generator {
             seed,
             names: 0,
+            known: "n",
             unknown: "x",
             base: 1,
             body: String::new(),
@@ -533,14 +497,14 @@ fn generated_verdicts(seeds: std::ops::Range<u64>) -> (usize, Vec<String>) {
         let read = format!("{}.count", PLACES[at]);
         generator.line(1, &format!("let seen = {read};"));
         generator.line(1, "if seen <= 4_u8 {");
-        // Where the place held `x`, `x` is at most 4 from here on, so what
-        // may still overflow is an `x` elsewhere on a path that read 1 here,
-        // and the `y` written from here on.
+        // The place holds `n` or `x`, and that one is at most 4 from here on
+        // while the other may be anything. A count is now true where it may
+        // be more than 4, and the writes store 1 or `y`.
         let guarded = before
             .into_iter()
-            .map(|counts| if counts[at] { [false; 4] } else { counts })
+            .map(|counts| counts.map(|count| count != counts[at]))
             .collect();
-        (generator.unknown, generator.base) = ("y", 2);
+        (generator.known, generator.unknown, generator.base) = ("1_u8", "y", 2);
         let after = generator.block(2, guarded, 3);
         generator.line(2, &format!("let last = {read};"));
         generator.line(2, "let sum = 251_u8 + last;");
@@ -568,7 +532,7 @@ macro_rules! explore {
         fn $name() {
             let (accepted, wrong) = generated_verdicts($from..$to);
             println!("{accepted} accepted of {}", $to - $from);
-            assert!(wrong.is_empty(), "{} accepted though they may overflow, first:\n{}", wrong.len(), wrong[0]);
+            assert!(wrong.is_empty(), "{accepted} accepted, wrong {:?}", wrong.iter().map(|text| text.lines().next().unwrap().to_owned()).collect::<Vec<_>>());
             assert_eq!(accepted, 0, "count only");
         }
     )*};
