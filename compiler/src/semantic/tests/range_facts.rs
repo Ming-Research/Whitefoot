@@ -3363,3 +3363,143 @@ fn unchanged_refusals_name_the_written_relation() {
         super::assert_rule_at(&source, SemanticRule::Range1, offending);
     }
 }
+
+/// The rule that rejects a function which replaces `s.inner` `sets` times,
+/// reads its count, runs `written`, and reads the count again into `last`
+/// before `251_u8 + last`; `None` where the program is accepted. `bound` says
+/// whether each new value is bound to a name before it is stored. The first
+/// read is at most 4 where the sum is made, and the last one is only where
+/// `written` leaves the count alone [RANGE-2, OP-2].
+fn replaced_field_verdict(sets: usize, bound: bool, written: &str) -> Option<SemanticRule> {
+    let mut body = String::new();
+    for index in 0..sets {
+        body.push_str(&if bound {
+            format!("  let next_{index} = Inner(count: n);\n  set s.inner = next_{index};\n")
+        } else {
+            "  set s.inner = Inner(count: n);\n".to_owned()
+        });
+    }
+    let source = format!(
+        "struct Inner {{
+  count: u8;
+}}
+
+struct Outer {{
+  inner: Inner;
+}}
+
+fn bump(marks: &[u64], n: u8, x: u8) -> result: u8 pure contract {{
+  requires forall small(k in 0_u64..marks^.len): marks^[k] < 8_u64;
+}} {{
+  let first = Inner(count: n);
+  let s = Outer(inner: first);
+{body}  let seen = s.inner.count;
+  if seen <= 4_u8 {{
+{written}    let last = s.inner.count;
+    let sum = 251_u8 + last;
+    return sum;
+  }}
+  return 0_u8;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+    );
+    verdict(source.as_bytes())
+}
+
+/// The rule a source is rejected under, or `None` where it is accepted.
+fn verdict(source: &[u8]) -> Option<SemanticRule> {
+    with_semantics(source, |outcome| match outcome {
+        SemanticOutcome::Complete(_) => None,
+        SemanticOutcome::SourceIssue { issue, .. } => Some(issue.rule()),
+        other => panic!("neither accepted nor rejected: {other:?}"),
+    })
+}
+
+/// [RANGE-2] A field is one storage however often its value was replaced
+/// before: a write of it is seen by the next read of it.
+#[test]
+fn a_field_replaced_many_times_forgets_its_written_value() {
+    let written = "    set s.inner.count = x;\n";
+    let verdicts = [1, 63, 64, 65, 129, 200].map(|sets| replaced_field_verdict(sets, true, written));
+    assert_eq!(verdicts, [Some(SemanticRule::Op2); 6]);
+}
+
+#[test]
+fn a_field_replaced_many_times_keeps_its_unwritten_value() {
+    let verdicts = [1, 63, 64, 65, 129, 200].map(|sets| replaced_field_verdict(sets, true, ""));
+    assert_eq!(verdicts, [None; 6]);
+}
+
+#[test]
+fn a_field_replaced_by_constructions_in_place_forgets_and_keeps_alike() {
+    let written = replaced_field_verdict(200, false, "    set s.inner.count = x;\n");
+    let kept = replaced_field_verdict(200, false, "");
+    assert_eq!((written, kept), (Some(SemanticRule::Op2), None));
+}
+
+/// The rule that rejects a caller which replaces a boxed array of zeros
+/// `through_name` times by its own name and then `through_reference` times
+/// through a reference to it, writes element 3 by name with `value`, and
+/// passes the array, through the reference, where every element must be 0.
+fn replaced_box_verdict(
+    through_name: usize,
+    through_reference: usize,
+    value: u64,
+) -> Option<SemanticRule> {
+    let filled = "box_array_filled::<u64>(count: 8_u64, value: 0_u64)";
+    let mut body = format!("  let first = {filled};\n  let h = Holder(cells: move first);\n");
+    for index in 0..through_name {
+        body.push_str(&format!(
+            "  let a_{index} = {filled};\n  set h.cells = move a_{index};\n"
+        ));
+    }
+    body.push_str("  let r = &h.cells;\n");
+    for index in 0..through_reference {
+        body.push_str(&format!(
+            "  let b_{index} = {filled};\n  set r^ = move b_{index};\n"
+        ));
+    }
+    let source = format!(
+        "struct Holder {{
+  cells: Box<Array<u64>>;
+}}
+
+fn zeros(cells: &[u64]) -> result: u64 pure contract {{
+  requires forall zero(k in 0_u64..cells^.len): cells^[k] == 0_u64;
+}} {{
+  return 0_u64;
+}}
+
+fn caller() -> result: u64 pure {{
+{body}  if 3_u64 < h.cells.inner.len {{
+    set h.cells.inner[3_u64] = {value}_u64;
+  }}
+  let count = r^.inner.len;
+  let seen = zeros(cells: &r^.inner[0_u64..count]);
+  return seen;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+    );
+    verdict(source.as_bytes())
+}
+
+/// [RANGE-2, REF-2] The name and a reference to it reach one storage however
+/// often the storage was replaced through either.
+#[test]
+fn a_box_replaced_many_times_is_one_storage_by_name_and_by_reference() {
+    let verdicts = [(1, 1), (70, 1), (70, 80)].map(|(name, reference)| {
+        (
+            replaced_box_verdict(name, reference, 7),
+            replaced_box_verdict(name, reference, 0),
+        )
+    });
+    assert_eq!(verdicts, [(Some(SemanticRule::Range3), None); 3]);
+}
