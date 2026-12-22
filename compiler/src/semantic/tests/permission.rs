@@ -2553,7 +2553,7 @@ fn entries(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: 
   return count +wrap beside^.len;
 }
 
-fn entry(m: &ConcurrentHashMap<u8>, bytes: &[u8]) -> result: unit writes(m), writes(bytes) contract {
+fn stamped(m: &ConcurrentHashMap<u8>, bytes: &[u8]) -> result: unit writes(m), writes(bytes) contract {
   requires 2_u64 <= bytes^.len;
 } {
   stamp(bytes: bytes);
@@ -2571,7 +2571,7 @@ fn entry(m: &ConcurrentHashMap<u8>, bytes: &[u8]) -> result: unit writes(m), wri
             .collect::<Vec<_>>()
     };
     assert_eq!(eligible("entries"), [false, true]);
-    assert_eq!(eligible("entry"), [false]);
+    assert_eq!(eligible("stamped"), [false]);
 }
 
 /// [PAR-1] a run means every source-ordered pair, including nonadjacent

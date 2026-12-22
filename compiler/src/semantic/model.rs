@@ -3367,16 +3367,22 @@ impl CheckedCallSeparationPositions {
     /// candidate's proof reads.
     ///
     /// The unknown marker stands for an offset no captured value names, such
-    /// as an atomic binder's own key subscript or an index actual read from
-    /// an element: it has no term, and no index or range image is ever filed
-    /// under it, so no fact separates it from anything. A range's endpoint
+    /// as an atomic binder's own key subscript, and an opaque value keeps only
+    /// the occurrence that evaluated it, as an index actual read from an
+    /// element does: neither has a term a fact could relate to another index. A range's endpoint
     /// images are found through both endpoints, so a range with either
     /// endpoint the marker is unnamed. A candidate reading an unnamed value
     /// is never proved, and a pair with no other candidate is one no named
     /// position separates [EFF-5, OWN-7].
     pub(crate) fn names_its_values(self) -> bool {
-        let named =
-            |value: super::places::CapturedValue| value != super::places::CapturedValue::unknown();
+        let named = |value: super::places::CapturedValue| {
+            use super::places::{CaptureId, CapturedTerm};
+            value != super::places::CapturedValue::unknown()
+                && !matches!(
+                    (value.capture, value.term),
+                    (CaptureId::Source(_), CapturedTerm::Opaque)
+                )
+        };
         let named_range =
             |range: super::places::CapturedRange| named(range.start) && named(range.end);
         match self {

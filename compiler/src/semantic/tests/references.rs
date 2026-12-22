@@ -176,7 +176,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// element read, and a write of the payload between them ends it.
 #[test]
 fn a_payload_offset_names_one_measure_term_until_the_payload_is_written() {
-    let source = |row: &str, between: &str| {
+    let source = |row: &str, body: &str| {
         format!(
             "fn select(table: &[Slots<u8, 8>], c: &Option<u64>, i: u64) -> result: u8 reads(table), {row} {{
   match &c^ {{
@@ -186,8 +186,7 @@ fn a_payload_offset_names_one_measure_term_until_the_payload_is_written() {
     Some(value: inner) => {{
       if c^.Some.value < table^.len {{
         if i < table^[c^.Some.value].len {{
-{between}          return table^[c^.Some.value][i];
-        }}
+{body}        }}
       }}
       return 0_u8;
     }}
@@ -200,10 +199,32 @@ fn main() -> status: std::process::ExitStatus pure {{
 "
         )
     };
-    super::assert_accepts(source("reads(c)", "").as_bytes());
+    super::assert_accepts(
+        source(
+            "reads(c)",
+            "          return table^[c^.Some.value][i];\n",
+        )
+        .as_bytes(),
+    );
+    // The second match establishes the payload again, so only the bound over
+    // the value the write replaced is missing.
     super::assert_rule_kind(
-        source("writes(c)", "          set c^.Some.value = 0_u64;\n").as_bytes(),
-        crate::SemanticRule::Op4, |_| true,
+        source(
+            "writes(c)",
+            "          set c^.Some.value = 5_u64;
+          match &c^ {
+            None() => {
+              return 0_u8;
+            }
+            Some(value: again) => {
+              return table^[c^.Some.value][i];
+            }
+          }
+",
+        )
+        .as_bytes(),
+        crate::SemanticRule::Op4,
+        |_| true,
     );
 }
 
@@ -246,14 +267,14 @@ fn main() -> status: std::process::ExitStatus pure {{
 /// binding was written since, in a loop's later rounds as in the first.
 #[test]
 fn a_payload_is_selected_again_through_an_unwritten_subscript() {
-    let source = |body: &str| {
+    let source = |row: &str, body: &str| {
         format!(
             "enum Maybe {{
   Held(value: u64);
   Empty();
 }}
 
-fn probe(values: &Slots<Maybe, 8>, at: u64, other: u64) -> result: u64 writes(values) contract {{
+fn probe(values: &Slots<Maybe, 8>, at: u64, other: u64) -> result: u64 {row} contract {{
   requires at < values^.len;
   requires other < values^.len;
 }} {{
@@ -272,7 +293,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 "
         )
     };
-    super::assert_accepts(source("      return values^[at].Held.value;\n").as_bytes());
+    super::assert_accepts(source("reads(values[at])", "      return values^[at].Held.value;\n").as_bytes());
     for body in [
         "      set at = other;\n      return values^[at].Held.value;\n",
         "      set values^[other] = Maybe::Empty();\n      return values^[at].Held.value;\n",
@@ -280,7 +301,7 @@ fn main() -> status: std::process::ExitStatus pure {{
         "      if other < at {\n        set at = other;\n      }\n      return values^[at].Held.value;\n",
         "      let total = 0_u64;\n      for @rounds (round in 0_u64..2_u64) {\n        set total = total +wrap values^[at].Held.value;\n        set at = other;\n      }\n      return total;\n",
     ] {
-        super::assert_rule_kind(source(body).as_bytes(), crate::SemanticRule::Ref1, |_| true);
+        super::assert_rule_kind(source("writes(values)", body).as_bytes(), crate::SemanticRule::Ref1, |_| true);
     }
 }
 

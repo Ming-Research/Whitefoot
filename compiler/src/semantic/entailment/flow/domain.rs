@@ -100,6 +100,11 @@ impl Input<'_, '_> {
             {
                 Some(place.proof_place())
             }
+            // [ENT-2] clause (a): an enum-payload read is a tracked place,
+            // checked as storage below its root.
+            CheckedExpression::ReadStorage { .. } => {
+                super::super::super::places::tracked_offset_place(expression)
+            }
             _ => None,
         }
     }

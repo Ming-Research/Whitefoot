@@ -9,7 +9,14 @@ fn probe(table: &Slots<Slots<u64, 4>, 4>, c: &Maybe) -> result: u64 reads(table)
       if c^.Held.value < table^.len {
         if 0_u64 < table^[c^.Held.value].len {
           set c^.Held.value = 3_u64;
-          return table^[c^.Held.value][0_u64];
+          match &c^ {
+            Held(value: again) => {
+              return table^[c^.Held.value][0_u64];
+            }
+            Empty() => {
+              return 0_u64;
+            }
+          }
         }
       }
       return 0_u64;
