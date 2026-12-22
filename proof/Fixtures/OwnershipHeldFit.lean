@@ -1252,10 +1252,12 @@ def binderByCode : Lowered :=
 
 A place that names a range is typed at the range's own type, and the elements
 it selects are not of that type. A step that read one of them for the range
-would give its destination a value of another shape. -/
+would give its destination a value of another shape. Here the destination
+leaves scope in the same step, so no check of what the step leaves reads it,
+and only the type of the address read refuses the step (`RowEdit.editTyped`). -/
 
 /-- `r = &w[0..1]`, then `x` takes a bare use of what `r` names, or of its
-first element. -/
+first element, and leaves scope in the same node. -/
 def rangeRead (element : Bool) : Lowered :=
   { prog := [{
       locals := [("w", "Slots<u64>", .own), ("r", "Range<u64>", .ref),
@@ -1263,21 +1265,25 @@ def rangeRead (element : Bool) : Lowered :=
       nodes := [
         nd [.init "w" (.leaf (lit (full [u 1, u 2])))] [1],
         nd [.formRange "r" (B "w") 0 1] [2],
-        nd [.init "x" (.leaf (bare (via "r" (if element then [.index "Range<u64>" 0] else []))))] [3],
-        nd [.scopeExit [["w", "r", "x"]]] [4],
+        nd [.init "x" (.leaf (bare (via "r" (if element then [.index "Range<u64>" 0] else [])))),
+            .scopeExit [["x"]]] [3],
+        nd [.scopeExit [["w", "r"]]] [4],
         nd [retStatus 0] []] }],
     facts := [(0, .le 0 1), (0, .leLen 1 (B "w")), (0, .ltLen 0 (via "r"))]
     -- The lowering has no code for one value read from a whole range.
     patch := if element then [] else [((0, 2), fun _ =>
       .read (Place.binding oneAct "r") fun h =>
         match h with
-        | .range _ (q :: _) => .read q fun v => .write (Place.binding oneAct "x") v (.finish (.goto (0, 3)))
+        | .range _ (q :: _) => .read q fun v =>
+          .write (Place.binding oneAct "x") v (.finish (.scopeExit [Root.binding oneAct "x"] [] (0, 3)))
         | _ => .outside "an empty range")] }
 
 -- The event types a use of the whole range; its step does not realize it.
-#eval expectEq "a bare use of a range's element, and of the range: typed, first unrealized step"
-  ([true, false].map fun k => (callsTyped cells (rangeRead k).prog, firstUnrealized (rangeRead k)))
-  [(true, none), (true, some "function 0 node 2")]
+#eval expectEq "a bare use of a range's element, and of the range: premises, first unrealized step, exit, findings"
+  ([true, false].map fun k =>
+    let r := checkRun (rangeRead k)
+    (premisesHold (rangeRead k), firstUnrealized (rangeRead k), r.exit, r.rowStatements))
+  [(true, none, some 0, []), (true, some "function 0 node 2", some 0, [])]
 
 /-- `v = [1, 2]`, then an assignment to its last element, as the slot at
 offset 1 or as the window's part. -/
