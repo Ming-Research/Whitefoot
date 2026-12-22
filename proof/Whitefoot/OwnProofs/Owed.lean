@@ -16,4 +16,7 @@ which no strand holds or has begun on (`StatementObjectsLive`). A release of
 a part leaves another release under the same root in the tail. New work from
 handle ends precedes that tail. The release of an unreceived spawn result and
 the retirement of the strand's own activation run with no frame.
+
+The step that releases a place under a binding root is proved in
+`OwnProofs/OwedBinding.lean` (`OwedBindingStepAgrees`).
 -/

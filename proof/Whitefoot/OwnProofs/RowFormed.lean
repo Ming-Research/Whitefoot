@@ -1,0 +1,159 @@
+import Whitefoot.OwnProofs.RowOccupied
+import Whitefoot.OwnProofs.RowLastBinding
+
+/-!
+# The shape at event boundaries and existence at a formation (part L4, block D, part 4c)
+
+Whether a place a source binding records exists depends on how many parts
+the values along its path have, and an access changes a part count only by
+writing a whole value at the place or above it. So the places a formation
+selects exist where, at the start of its event, the live own-mode bindings,
+the reached entry targets and the open statement's state have their declared
+shapes (`BoundaryShaped`), which event typing keeps from event to event
+(`srcTyped`), and every valid reference of the event's state has a selection
+(`BoundarySelected`, the holder clause of `RowBoundarySelected`).
+
+The statements here are open, one per item, each stated as a step from one
+event boundary so that the boundary induction can use them at every binding:
+`RowShapeStart` and `RowShapeStep` (#1637), `RowFormedStep` (#1638) and
+`EntryOccupancyKept` (#1636). `rowFormedPlacesPresent_of_boundaries` checks
+that `RowFormedStep` and the boundary clauses give `RowFormedPlacesPresent`.
+-/
+
+namespace Kernel
+
+section Boundaries
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- At the event boundary `pre`, in store `s`, apart from the row's pending
+destination: each live own-mode binding of the state there has its declared
+shape (`liveFit`), each entry target the row reaches has its parameter's
+(`entryTargetsFit`), and the state of the statement open on entry has the
+shape of its binding's type (`holdsFitExcept`) [OWN-17, EFF-1, SHARE-2,
+WIN-1]. These are what a read at the boundary reaches outside a valid
+reference's own fit, which `selectionHoles` exempts at an intermediate cut. -/
+def BoundaryShaped (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : Prop :=
+  liveFit d.R.tc s d.b d.f.act d.ctl.pendingDest (d.captures pre).input = true ∧
+  entryTargetsFit d.R.tc s d.b d.f.act d.ctl.pendingDest = true ∧
+  ∀ x t q, d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
+    d.b.openState d.j d.m.store d.f.act = some q →
+    holdsFitExcept d.R.tc s t q d.ctl.pendingDest = true
+
+/-- At the event boundary `pre`, in store `s` after the records `prior`, each
+reference variable the state there holds valid has a selection (`RowSelected`)
+[REF-1, REF-2]: the holder clause of `RowBoundarySelected`. -/
+def BoundarySelected (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent) :
+    Prop :=
+  ∀ h ∈ (d.captures pre).input.holders, h.invalid = none → ∃ w, RowSelected d.toRowRun h s prior w
+
+end Boundaries
+
+/-- The row's first boundary is shaped: the frame's agreement on entry gives
+the live bindings' and the reached entry targets' fits (`fitsIn`) and the
+open statement's binding's (`heldFits`); a begin stands alone in its node,
+which then has no statement open on entry. Item 1637 proves it. -/
+def RowShapeStart : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (s : Store) (prior : List RowEvent),
+    d.boundary [] s prior → BoundaryShaped d [] s
+
+/-- An event keeps the boundary shaped: a value it writes is of its
+destination's declared type (`srcTyped`), and what a use reads there is of
+its place's shape, by the boundary's own clauses or a valid reference's
+selection [TYPE-5, SET-1, EXEC-2, OWN-17]. Item 1637 proves it. -/
+def RowShapeStep : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+    (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s s' : Store) (prior prior' : List RowEvent),
+    d.node.evs = pre ++ e :: post → d.boundary pre s prior → d.boundary (pre ++ [e]) s' prior' →
+    BoundaryShaped d pre s → BoundarySelected d pre s prior → BoundaryShaped d (pre ++ [e]) s'
+
+/-- Where the boundary before an event is shaped and its valid references
+selected, `RowFormedPlacesPresent`'s conclusion holds at each access of the
+event (`FormedPlacesPresentAt`): a place a formation selects exists, from the
+fit and typed path of what it starts at, and fits outside the activation
+[REF-1, REF-4, OP-4, WIN-1]. Item 1638 proves it. -/
+def RowFormedStep : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+    (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s : Store) (prior : List RowEvent),
+    d.node.evs = pre ++ e :: post → d.boundary pre s prior →
+    BoundaryShaped d pre s → BoundarySelected d pre s prior →
+    ∀ x : RowAccess d.toRowRun,
+      (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length →
+      (RowEvent.accesses x.prior).length < (d.captures (pre ++ [e])).accesses →
+      FormedPlacesPresentAt d x
+
+/-- At each event boundary, each place of `rowEntryTargets` outside the
+activation that is among its storage's filled slots in the store the row
+starts from still is [WIN-1, EFF-5]: the entry-window clause of
+`RowBoundarySelected`. A slot strictly under a reached entry target need not
+stay filled: a row that writes a window's parameter may take its last
+element. Item 1636 proves it, and from it and the entry's fits the narrowed
+`RowOccupied.EntryInnerFilled`. -/
+def EntryOccupancyKept : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+    (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent), d.boundary pre s prior →
+    ∀ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j, outsideAct d.f.act t = true →
+      slotFilled d.R.tc d.m.store (d.R.rootTy d.st.frames d.m.store) t = true →
+      slotFilled d.R.tc s (d.R.rootTy d.st.frames s) t = true
+
+namespace RowFormed
+
+section Composition
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- A name an event binds is a name the event names. -/
+theorem boundRef_name {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
+  cases e with
+  | formRef r p =>
+    simp only [Ev.boundRefs, List.mem_singleton] at h
+    subst h
+    simp [Ev.names]
+  | formRange r b lo hi =>
+    simp only [Ev.boundRefs, List.mem_singleton] at h
+    subst h
+    simp [Ev.names]
+  | selectRef p v bs =>
+    simp only [Ev.boundRefs] at h
+    simp only [Ev.names]
+    exact List.mem_append_right _ h
+  | _ => simp [Ev.boundRefs] at h
+
+/-- A name a node's event binds is no machine name (`namesFormed`). -/
+theorem bound_user (d : RowRun C P Ty) {name : String} (mem : name ∈ d.node.evs.flatMap Ev.boundRefs) :
+    machineName name = false := by
+  obtain ⟨e, he, hb⟩ := List.mem_flatMap.mp mem
+  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
+  have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body))).2
+  have hx := List.all_eq_true.mp hall name (List.mem_append.mpr (.inr (List.mem_flatMap.mpr
+    ⟨d.node, List.mem_of_getElem? d.atNode, List.mem_flatMap.mpr ⟨e, he, boundRef_name hb⟩⟩)))
+  simpa using hx
+
+end Composition
+
+/-- `RowFormedPlacesPresent` follows from `RowFormedStep` where every event
+boundary is shaped and its valid references selected: a source binding's
+record is written at an access of the event that binds it
+(`RowRun.sourceRecords`), between the boundaries before and after it. -/
+theorem rowFormedPlacesPresent_of_boundaries (step : RowFormedStep)
+    (boundaries : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+      (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent), d.boundary pre s prior →
+      BoundaryShaped d pre s ∧ BoundarySelected d pre s prior) :
+    RowFormedPlacesPresent := by
+  intro C P Ty _ _ d x name ts base held mem record ht hb
+  rcases (rowPrefixBindings C P Ty d).1.2 x _ ts base record with
+    transfer | atomic | ⟨pre, e, post, i, _, split, slot, _, source⟩
+  · simp [d.source_not_transfer (bound_user d.toRowRun mem) ts base] at transfer
+  · obtain ⟨z, q, g, last, _⟩ := atomicBindMatches_root atomic
+    have only := d.toRowRun.atomic_only (Ev.mem_of_getLast? last)
+    rw [only] at mem
+    simp [Ev.boundRefs] at mem
+  · obtain ⟨s, prior, before⟩ := d.boundary_exists pre ⟨e :: post, split.symm⟩
+    obtain ⟨shaped, selected⟩ := boundaries C P Ty d pre s prior before
+    obtain ⟨lower, index, _⟩ := RowAccess.sourceAt_parts source
+    have within : i < e.boundRefs.length := (List.getElem?_eq_some_iff.mp slot).1
+    exact step C P Ty d pre e post s prior split before shaped selected x (by omega) (by omega)
+      name ts base held mem record ht hb
+
+end RowFormed
+end Kernel

@@ -313,13 +313,13 @@ satisfied, the corresponding universal coverage claim is false. A sound
 proof cannot establish it. A different theorem may be true if the instance
 omits those arrivals, assumes the desired lemma or models a corrected rule.
 
-For a concrete example, [StateCode.lean](../../../proof/Whitefoot/StateCode.lean)
-defines `Describes` using an argument `arrivals` and universal quantification
-over its output. A function returning an empty list makes that part true
-for any execution. Parameterization is useful while composing parts. The
-top theorem must fix the observation function and prove it covers all
-required arrivals, independently of the symbolic checker. This example
-does not assert that a completed proof selected the empty function. The
+For a concrete example, `Describes` once took an argument `arrivals` and
+quantified over its output. A function returning an empty list made it
+true for any execution. Item 1211 removed the argument: `Describes`
+([ReadyArrivals.lean](../../../proof/Whitefoot/ReadyArrivals.lean)) now
+quantifies the strands of every machine that execute a row next, which
+`ArrivalReady` and `ReadySinceArrival` show are exactly the execution's
+arrivals, independently of the symbolic checker. The
 [L8 handoffs](../spec-redesign/LEAN-L8.md) already identify the need to
 connect machine steps, entries and returns. The [skeleton](../spec-redesign/SKELETON.md)
 calls for concrete top theorems and discharge of internal hypotheses.

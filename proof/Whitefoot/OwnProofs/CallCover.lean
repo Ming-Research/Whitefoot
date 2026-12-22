@@ -462,6 +462,97 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
     rw [concretize_subst, hsel]
     exact congrArg (rowSels r.path.steps) (concretize_of_resolveFormation hfo)
 
+/-- At a realized call or update of callee `cb`, the reference parameter at
+position `k` takes a value bound under its own name, and its entry binding
+the same reference (`entryArgsMatch`). -/
+private theorem entry_pairs {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation} {store : Store}
+    {act : ActId} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {entry resume : P}
+    {args : List (String × Held)} {dests : List Place} {e : Ev Ty} {f : Nat} {ws : List (RPlace Ty)}
+    {cb : Body Ty} (hl : evs.getLast? = some e) (he : e.callee = some (f, ws)) (hcb : prog[f]? = some cb)
+    (hnames : args.map Prod.fst = cb.boundNames)
+    (hm : callArgsMatch c prog val store act st0 evs rows (.call entry args dests resume) = true)
+    {k : Nat} {x : String} {t : Ty} (hk : cb.params[k]? = some (x, t, .ref)) :
+    ∃ hx hy, (x, hx) ∈ args ∧ (entryName x, hy) ∈ args ∧ hy.sameRef hx = true := by
+  have hnames' := hnames
+  unfold Body.boundNames at hnames'
+  have hE := drop_names _ _ hnames'
+  rw [List.length_map] at hE
+  have hlen : cb.params.length ≤ args.length := by
+    have := congrArg List.length hnames'
+    simp only [List.length_map, List.length_append] at this
+    omega
+  have hA : (args.take cb.params.length).length = cb.params.length := by
+    rw [List.length_take, Nat.min_eq_left hlen]
+  have hent : entryArgsMatch cb args = true := by
+    rcases Ev.callee_some he with ⟨eargs, d, rfl⟩ | ⟨tgt, eargs, rfl⟩
+    · simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
+        Bool.and_eq_true] at hm
+      exact hm.2
+    · simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
+        Bool.and_eq_true] at hm
+      exact hm.2
+  obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp hent
+  obtain ⟨y, hx, hy, hAk, hmem, hsame⟩ := entry_sameRef cb.params (args.take cb.params.length)
+    (args.drop cb.params.length) (by omega) hE hall (by intro p y h hp; simp [hp])
+    (by intro p y h hp; simp [hp]) (by intro a b; rfl) k x t hk
+  have same : y = x := by
+    have h1 : ((args.take cb.params.length).map Prod.fst)[k]? = some y := by
+      simp only [List.getElem?_map, hAk, Option.map_some]
+    rw [List.map_take, hnames, Body.boundNames,
+      show cb.params.length = (cb.params.map (fun x => x.fst)).length by simp, List.take_left,
+      List.getElem?_map, hk] at h1
+    simpa using h1.symm
+  subst same
+  exact ⟨hx, hy, List.mem_of_mem_take (List.mem_of_getElem? hAk), List.mem_of_mem_drop hmem, hsame⟩
+
+/-- A realized call enters its callee's entry node and binds its callee's
+names, distinct, each reference parameter with a value whose entry copy is
+the same reference. -/
+theorem call_entries {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
+    {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P} {args : List (String × Held)}
+    {dests : List Place}
+    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (hrun : RunningFrame R.code R.env m₀ s st₀ g₀)
+    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume)) :
+    ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
+      args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
+      ∀ (k : Nat) (x : String) (t : Ty), cb.params[k]? = some (x, t, BindMode.ref) →
+        ∃ hx hy, (x, hx) ∈ args ∧ (entryName x, hy) ∈ args ∧ hy.sameRef hx = true := by
+  obtain ⟨fn, j, _, hz⟩ := realizes_at hreal hrun
+  unfold Realized.result at hres
+  rw [hres] at hz
+  obtain ⟨c, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hz
+  unfold stepActs at hacts
+  simp only [Bool.and_eq_true] at hacts
+  have hcam := (stepLeaves_parts hleaves).callArgsMatch
+  cases hl : node.evs.getLast? with
+  | none => simp [callArgsMatch, hl] at hcam
+  | some e =>
+    obtain ⟨callee, ws, hcallee⟩ : ∃ f ws, e.callee = some (f, ws) := by
+      cases e
+      case call g eargs ws d tail =>
+        cases tail
+        · exact ⟨g, ws, by simp [Ev.callee]⟩
+        · simp [callArgsMatch, hl] at hcam
+      case update p g eargs ws => exact ⟨g, ws, by simp [Ev.callee]⟩
+      all_goals simp [callArgsMatch, hl] at hcam
+    obtain ⟨hentry, hnames⟩ := call_control hl hcallee hacts.2
+    obtain ⟨_, _, _, _, _, _, _, _, hnamesF, _⟩ := hreal
+    cases hcb : R.prog[callee]? with
+    | none =>
+      exfalso
+      rcases Ev.callee_some hcallee with ⟨eargs, d, rfl⟩ | ⟨tgt, eargs, rfl⟩ <;>
+        simp [callArgsMatch, hl, hcb] at hcam
+    | some cb =>
+      rw [hcb] at hnames
+      simp only [Option.map_some, Option.getD_some] at hnames
+      have hnd : (args.map Prod.fst).Nodup := by
+        rw [hnames]
+        have h := List.all_eq_true.mp hnamesF cb (List.mem_of_getElem? hcb)
+        exact of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
+      exact ⟨callee, cb, hcb, hentry, hnames, hnd,
+        fun k x t hk => entry_pairs hl hcallee hcb hnames hcam hk⟩
+
 /-- A step of a running frame that runs its row: the control it ends with,
 applied to the machine just after its row, committed. -/
 private theorem call_applied {c : C} {env : Env} {m m' : Machine P} {s : StrandId} {st : Strand P}
@@ -497,11 +588,22 @@ private theorem call_applied {c : C} {env : Env} {m m' : Machine P} {s : StrandI
   rw [← hid]
   exact hss
 
-private theorem call_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
+/-- A call binds its arguments in the next activation of its frame's origin. -/
+theorem call_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     {accs : List Access} {eff e : List Effect}
     (h : applyControl env m1 st f callers (.call entry args dests resume) accs eff = .next m₂ e) :
     m₂.store = bindArgs m1.store (f.origin, (m1.counts f.origin).acts) args := by
+  simp only [applyControl] at h
+  cases h
+  simp only [Machine.setStrand, Machine.setCounts, Machine.emit_store]
+
+/-- A start binds its arguments in the started strand's first activation. -/
+theorem start_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
+    {callers : List (Frame P)} {entry n : P} {args : List (String × Held)} {dest : Option Place}
+    {walk : Option (Owned → List ObjId)} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m1 st f callers (.start entry args dest n walk) accs eff = .next m₂ e) :
+    m₂.store = bindArgs m1.store (f.origin ++ [(m1.counts f.origin).started], 0) args := by
   simp only [applyControl] at h
   cases h
   simp only [Machine.setStrand, Machine.setCounts, Machine.emit_store]

@@ -174,19 +174,24 @@ theorem bind_good {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups
     cases hs
     exact ⟨k', g, b, hret', rfl⟩
 
+/-- A token stream its record covers has covered tokens in the scope of
+any declaration of that record. -/
+theorem tokens_covered {n : ModId} {f : FileId} {d : DeclView} {w : TyW}
+    (hw : SourceRecord.tokensCovered f (p.view f) w = true) :
+    ∀ tok ∈ w, Covered (NameScope.of pr l3 p n f d) tok := by
+  simp only [SourceRecord.tokensCovered, List.all_eq_true] at hw
+  intro tok htok
+  cases tok with
+  | name q k => exact hw _ htok
+  | _ => trivial
+
 /-- A raw item of a declaration of the record has covered tokens. -/
 theorem raw_covered (S : SourceFormat p) {n : ModId} {f : FileId} {d : DeclView}
     (hd : d ∈ (p.view f).decls) {pt : Point} {w : TyW} {s : Site} (hw : (pt, w, s) ∈ rawItems d) :
     ∀ tok ∈ w, Covered (NameScope.of pr l3 p n f d) tok := by
   have all := S.paths f d hd
   simp only [SourceRecord.paths, Bool.and_eq_true, and_assoc] at all
-  have item := List.all_eq_true.mp all.1 (pt, w, s) hw
-  dsimp only at item
-  simp only [SourceRecord.tokensCovered, List.all_eq_true] at item
-  intro tok htok
-  cases tok with
-  | name q k => exact item _ htok
-  | _ => trivial
+  exact tokens_covered (List.all_eq_true.mp all.1 (pt, w, s) hw)
 
 theorem good_decl {sc : NameScope} (G : Good pr l3 p m sc) :
     sc.d ∈ (p.view sc.f).decls ∧ sc = NameScope.of pr l3 p sc.m sc.f sc.d := by
@@ -194,29 +199,6 @@ theorem good_decl {sc : NameScope} (G : Good pr l3 p m sc) :
   exact ⟨(decls_file (retained_decls hret)).2, rfl⟩
 
 /-! ## Binding expansions -/
-
-theorem execute (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) (memo : List (BindingKey × List TArg)) :
-    (bindingItems (n + 1) sc u v).run memo =
-      match memo.lookup (BindingKey.mk u v) with
-      | some xs => .ok (xs, memo)
-      | none => (bindingStep (bindingItems n) sc u v).run memo >>= fun result =>
-        .ok (result.1, (⟨u, v⟩, result.1) :: result.2) := by
-  rw [bindingItems, StateT.run_bind]
-  simp only [StateT.run_get, pure_bind]
-  cases memo.lookup (BindingKey.mk u v) <;> rfl
-
-theorem lookup_mem {k : BindingKey} {l : List (BindingKey × List TArg)} {v : List TArg}
-    (h : l.lookup k = some v) : ∃ k', (k', v) ∈ l := by
-  induction l with
-  | nil => cases h
-  | cons x xs ih =>
-    obtain ⟨a, b⟩ := x
-    simp only [List.lookup] at h
-    split at h
-    · cases h
-      exact ⟨a, List.mem_cons_self⟩
-    · obtain ⟨k', hk⟩ := ih h
-      exact ⟨k', List.mem_cons_of_mem _ hk⟩
 
 theorem step_known {K : DeclId → Prop} {read : NameScope → DeclRef → DeclView → ItemElab (List TArg)} {sc : NameScope}
     {r : DeclRef} {b : DeclView}
@@ -226,81 +208,30 @@ theorem step_known {K : DeclId → Prop} {read : NameScope → DeclRef → DeclV
           .ok ((xs, tail), memo') →
         ArgsKnown K xs ∧ MemoOK K memo')
     {memo memo' : List (BindingKey × List TArg)} {xs : List TArg} (hm : MemoOK K memo)
-    (ok : (bindingStep read sc r b).run memo = .ok (xs, memo')) : ArgsKnown K xs ∧ MemoOK K memo' := by
-  unfold bindingStep at ok
-  cases loc : scopeOf sc r b with
-  | none => rw [loc] at ok; cases ok
-  | some src =>
-    rw [loc] at ok
-    dsimp only at ok
-    split at ok
-    · rename_i q args bt
-      split at ok
-      · split at ok
-        · cases ok
-        · obtain ⟨⟨ys, tail⟩, mid, got, done⟩ := split_run ok
-          dsimp only at done
-          split at done
-          · cases done
-          · have res := child src loc q args bt memo hm ys tail mid (BindingProjection.use_ok.mp got)
-            cases done
-            exact res
-      · cases ok
-    · cases ok
+    (ok : (bindingStep read sc r b).run memo = .ok (xs, memo')) : ArgsKnown K xs ∧ MemoOK K memo' :=
+  step_hold (P := Known K) child hm ok
 
 /-- A binding read from good scopes expands to known arguments. -/
 theorem binding_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
     (prel : ∀ n, key p m (.prelude n)) :
     ∀ depth sc r b, (∀ src, scopeOf sc r b = some src → Good pr l3 p m src) →
       ∀ memo, MemoOK (key p m) memo → ∀ xs memo', (bindingItems depth sc r b).run memo = .ok (xs, memo') →
-        ArgsKnown (key p m) xs ∧ MemoOK (key p m) memo' := by
-  intro depth
-  induction depth with
-  | zero => intro sc r b _ memo _ xs memo' ok; cases ok
-  | succ depth ih =>
-    intro sc r b good memo hm xs memo' ok
-    rw [execute] at ok
-    split at ok
-    · rename_i ys hit
-      cases ok
-      obtain ⟨k', hk⟩ := lookup_mem hit
-      exact ⟨hm _ hk, hm⟩
-    · obtain ⟨⟨ys, mid⟩, step, done⟩ : ∃ res, (bindingStep (bindingItems depth) sc r b).run memo = .ok res ∧
-          Except.ok (res.1, (⟨r, b⟩, res.1) :: res.2) = (Except.ok (xs, memo') : Except (Option Modules.Rejection) _) := by
-        cases hs : (bindingStep (bindingItems depth) sc r b).run memo with
-        | error => rw [hs] at ok; cases ok
-        | ok res => rw [hs] at ok; exact ⟨res, rfl, ok⟩
-      cases done
-      have known := step_known (K := key p m) (read := bindingItems depth) (fun src loc q args bt memo0 hm0 xs0 tail0 memo1 run => by
-        have G := good src loc
-        obtain ⟨hd, hsc⟩ := good_decl G
-        have hsd : src.d = b := by
-          obtain ⟨⟨k0, g0⟩, _, e⟩ := Option.map_eq_some_iff.mp loc
-          subst e
-          rfl
-        refine (items_known (key := key p m) prel (sc := src) (pt := none) (site := b.site)
-          (Cov := Covered src)
-          (binding := bindingItems depth src) ?_ ?_ _ true _ _ ?_ memo0 hm0 xs0 tail0 memo1 run).imp_right
-          (fun x => x.2)
-        · intro q' k' cov' r' d' c' hl
-          obtain ⟨n0, f0, d0, hret, rfl⟩ := G
-          exact found_key C L hret (u := typeNameUse q' none b.site) cov' rfl hl rfl
-        · intro q' k' cov' r' b' hg memo2 hm2 xs2 memo3 run2
-          exact ih src r' b' (fun src' hs' => bind_good C L G cov' hg hs') memo2 hm2 xs2 memo3 run2
-        · intro tok htok
-          obtain ⟨w, hw, ht⟩ := List.mem_flatten.mp htok
-          have raw : (none, w, b.site) ∈ rawItems src.d := by
-            rw [hsd]
-            simp only [rawItems, nonInitializerItems, List.mem_append]
-            refine .inl (.inr ?_)
-            rw [bt]
-            exact List.mem_map.mpr ⟨w, hw, rfl⟩
-          rw [hsc]
-          exact raw_covered C.source hd raw tok ht) hm step
-      exact ⟨known.1, fun e he => by
-        rcases List.mem_cons.mp he with rfl | he
-        · exact known.1
-        · exact known.2 e he⟩
+        ArgsKnown (key p m) xs ∧ MemoOK (key p m) memo' :=
+  binding_hold (Q := Known (key p m)) (G := Good pr l3 p m) (Cov := Covered)
+    (fun src G => leaves_known prel fun q k cov r d c hl => by
+      obtain ⟨n0, f0, d0, hret, rfl⟩ := G
+      exact found_key C L hret (u := typeNameUse q none d0.site) cov rfl hl rfl)
+    (fun src G _ _ cov _ _ hg _ hs => bind_good C L G cov hg hs)
+    (fun src G q args bt tok htok => by
+      obtain ⟨w, hw, ht⟩ := List.mem_flatten.mp htok
+      obtain ⟨hd, hsc⟩ := good_decl G
+      have raw : (none, w, src.d.site) ∈ rawItems src.d := by
+        simp only [rawItems, nonInitializerItems, List.mem_append]
+        refine .inl (.inr ?_)
+        rw [bt]
+        exact List.mem_map.mpr ⟨w, hw, rfl⟩
+      rw [hsc]
+      exact raw_covered C.source hd raw tok ht)
 
 /-! ## Written types -/
 
@@ -312,13 +243,34 @@ theorem map_ok {α β ε : Type} {f : α → β} {x : Except ε α} {y : β} (h 
   | error => cases h
   | ok a => exact ⟨a, rfl, by cases h; rfl⟩
 
-/-- A written type of a retained declaration names only identities in `key`. -/
-theorem written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
-    {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {w : TyW} {s : Site}
-    (hw : (pt, w, s) ∈ rawItems d) {t : Ty} (ok : elabTy (NameScope.of pr l3 p n f d) pt s w = .ok t) :
-    Known (key p m) t := by
+/-- Item elaboration of a covered stream in a retained declaration's
+scope, from any known memo, gives known arguments and leaves the memo
+known. -/
+theorem covered_items_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+    {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {s : Site} :
+    ∀ fuel inArgs k w, (∀ tok ∈ w, Covered (NameScope.of pr l3 p n f d) tok) →
+      ∀ memo, MemoOK (key p m) memo → ∀ xs rest memo',
+        (elabItems (fun r b => bindingItems (FullArguments.bound p) (NameScope.of pr l3 p n f d) r b)
+          (NameScope.of pr l3 p n f d) pt s inArgs fuel k w).run memo = .ok ((xs, rest), memo') →
+        ArgsKnown (key p m) xs ∧ MemoOK (key p m) memo' := by
+  intro fuel inArgs k w cov memo hm xs rest memo' run
   have G : Good pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
-  have hd := (decls_file (retained_decls h)).2
+  obtain ⟨ka, _, km⟩ := items_known (key := key p m) key_prelude (sc := NameScope.of pr l3 p n f d)
+    (Cov := Covered (NameScope.of pr l3 p n f d))
+    (pt := pt) (site := s)
+    (binding := fun r b => bindingItems (FullArguments.bound p) (NameScope.of pr l3 p n f d) r b)
+    (fun q k cov r d' c hl => found_key C L h (u := typeNameUse q pt s) cov rfl hl rfl)
+    (fun q k cov r b hg memo hm xs memo' run =>
+      binding_known C L key_prelude _ _ r b (fun src hs => bind_good C L G cov hg hs) memo hm xs memo' run)
+    fuel inArgs k w cov memo hm xs rest memo' run
+  exact ⟨ka, km⟩
+
+/-- A covered stream in a retained declaration's scope elaborates to a
+type that names only identities in `key`. -/
+theorem covered_written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+    {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {w : TyW} {s : Site}
+    (cov : ∀ tok ∈ w, Covered (NameScope.of pr l3 p n f d) tok) {t : Ty}
+    (ok : elabTy (NameScope.of pr l3 p n f d) pt s w = .ok t) : Known (key p m) t := by
   unfold elabTy at ok
   split at ok <;> try contradiction
   rename_i ty he
@@ -326,14 +278,14 @@ theorem written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Loo
   simp only [elabArgs] at he
   obtain ⟨⟨⟨xs, rest⟩, memo'⟩, hr, e⟩ := map_ok he
   cases e
-  obtain ⟨ka, _, _⟩ := items_known (key := key p m) key_prelude (sc := NameScope.of pr l3 p n f d)
-    (Cov := Covered (NameScope.of pr l3 p n f d))
-    (pt := pt) (site := s)
-    (binding := fun r b => bindingItems (FullArguments.bound p) (NameScope.of pr l3 p n f d) r b)
-    (fun q k cov r d' c hl => found_key C L h (u := typeNameUse q pt s) cov rfl hl rfl)
-    (fun q k cov r b hg memo hm xs memo' run =>
-      binding_known C L key_prelude _ _ r b (fun src hs => bind_good C L G cov hg hs) memo hm xs memo' run)
-    (w.length + 1) false 1 w (raw_covered C.source hd hw) [] (fun _ h => nomatch h) _ _ _ hr
-  exact ka _ List.mem_cons_self
+  exact (covered_items_known C L h (w.length + 1) false 1 w cov [] (fun _ h => nomatch h) _ _ _ hr).1
+    _ List.mem_cons_self
+
+/-- A written type of a retained declaration names only identities in `key`. -/
+theorem written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+    {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {w : TyW} {s : Site}
+    (hw : (pt, w, s) ∈ rawItems d) {t : Ty} (ok : elabTy (NameScope.of pr l3 p n f d) pt s w = .ok t) :
+    Known (key p m) t :=
+  covered_written_known C L h (raw_covered C.source (decls_file (retained_decls h)).2 hw) ok
 
 end Kernel.L3.ModuleInput

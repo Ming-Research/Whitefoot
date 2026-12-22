@@ -1265,11 +1265,11 @@ theorem cert_pop (c : Ctx Ty) (a : AState Ty) (k : Nat) (b : RPlace Ty) (x : Str
     · simp at hk
     · have hpn : c.body.placeTy c.tc b = none := by simpa using hk
       simp [hpn] at hl'
+  · rcases hkind with hk | hk <;> simp at hk
   · have wi : WriteInfo c a (wholeOf x) (evs0 ++ evsW) :=
       (wInfo.resolve s0).mono fun e he => List.mem_append.mpr (.inr he)
     obtain ⟨t, hd⟩ := isOwn_decl (facts.own x (by simp [Ev.valueWrites]))
     exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) _ rfl l' hl'
-  · rcases hkind with hk | hk <;> simp at hk
 
 
 /-- Every event of an ordinary node: the accesses of an end take that write a place of its window

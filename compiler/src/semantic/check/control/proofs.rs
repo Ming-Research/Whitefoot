@@ -87,7 +87,7 @@ impl<'unit> Checker<'_, 'unit> {
         // Every step is kept before the active checker judges the target or
         // any step, since it stops at the first that fails.
         if certificate_recording::active() || self.keeps_contracts() {
-            self.shadow_certificate(context, node, &name, bindings);
+            self.shadow_certificate(context, node, &name, bindings, None);
         }
         let shadow = self.shadow_relation(
             RelationSite {
@@ -95,6 +95,7 @@ impl<'unit> Checker<'_, 'unit> {
                 check_context,
                 function: Some(context.function),
                 bindings: Some(bindings),
+                iterations: None,
                 binder: None,
             },
             node,
@@ -206,15 +207,41 @@ impl<'unit> Checker<'_, 'unit> {
         ))
     }
 
+    /// Keeps the separation certificate written on the counted loop's
+    /// `apart` clause at `node` [PAR-3], its two iteration names read as one
+    /// iteration's binder each.
+    pub(super) fn shadow_apart_certificate(
+        &self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) {
+        let Ok(names) = self
+            .types
+            .declarations
+            .declarations_at(node, crate::DeclarationRole::ApartBinder)
+        else {
+            return;
+        };
+        let [first, second] = names.as_slice() else {
+            return;
+        };
+        self.shadow_certificate(context, node, "apart", bindings, Some([first.id(), second.id()]));
+    }
+
     /// Keeps the certificate written after the local invariant at `node` as
     /// the new checker reads it [PRF-1, PRF-2]: in the unit's contract table
     /// where it is filled, and in a test's recording.
-    fn shadow_certificate(
+    ///
+    /// A counted loop's separation certificate is kept the same way, where
+    /// `iterations` names its two iterations [PAR-3].
+    pub(super) fn shadow_certificate(
         &self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
         name: &str,
         bindings: &HashMap<DeclarationId, LocalBinding>,
+        iterations: Option<[DeclarationId; 2]>,
     ) {
         let tree = &self.types.declarations.tree;
         let Ok(uses) = tree.children_with(node, Production::ProofUse) else {
@@ -228,6 +255,7 @@ impl<'unit> Checker<'_, 'unit> {
             check_context: context.check_context,
             function: Some(context.function),
             bindings: Some(bindings),
+            iterations,
             binder: None,
         };
         let Ok(invariant) = tree.path(node) else {

@@ -664,7 +664,9 @@ theorem launch : JoinLaunch site [childId] (mach outerS) soloLaunch where
       refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
         by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
         ⟨childBorn, childBorn_eq, by decide +kernel, by decide +kernel, by decide +kernel,
-          by decide +kernel, by decide +kernel⟩, ?_⟩
+          by decide +kernel, List.isEmpty_iff.mp (by decide +kernel), by decide +kernel,
+          mode_run (by decide +kernel), by decide +kernel, by decide +kernel,
+          by decide +kernel⟩, ?_⟩
       intro name _
       exact ⟨bindings_of (by decide +kernel) name, bindings_of (by decide +kernel) name⟩
     · simp at hz
@@ -717,7 +719,7 @@ theorem replay_input :
   counts := counts_of (by decide +kernel)
   arguments := ⟨by decide +kernel, fun name _ => bindings_of (by decide +kernel) name⟩
   copies := fun i cl hcl => by simp [site] at hcl
-  places := fun i e a hi he hk _ _ => accesses_of (by decide +kernel) hi he hk
+  places := fun i e a hi he hk _ _ _ => accesses_of (by decide +kernel) hi he hk
 
 theorem replayed :
     JoinReplayed prog takeEnv site childId childEnd soloLaunch launchAt [resumeFrame] soloResumed where
