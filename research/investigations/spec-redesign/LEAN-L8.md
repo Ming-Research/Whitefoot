@@ -1640,6 +1640,12 @@ two sections
 ([run 51017457932](https://github.com/Ming-Research/Whitefoot/actions/runs/51017457932)),
 and both passed on `c3d8ee8b8`
 ([run 51017458767](https://github.com/Ming-Research/Whitefoot/actions/runs/51017458767)).
+With the condition on `State.WellFormed` alone taken out (`9b2c11b52`), the
+check failed at the one guard of `CaptureType` that the mistyped state is
+not well formed
+([run 51043191599](https://github.com/Ming-Research/Whitefoot/actions/runs/51043191599)).
+With it, every section passed on `e8f34279c`, with the proof of piece 9b
+([run 51043191740](https://github.com/Ming-Research/Whitefoot/actions/runs/51043191740)).
 
 Three definitions became stricter from reading them for the proof, with no
 instance found. `pathNames` lets a contract's position grant the read of a
