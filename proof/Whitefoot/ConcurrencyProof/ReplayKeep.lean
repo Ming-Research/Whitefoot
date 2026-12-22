@@ -2,6 +2,7 @@ import Whitefoot.ConcurrencyProof.ReplayRows
 import Whitefoot.ConcurrencyProof.ReplayEdits
 import Whitefoot.ConcurrencyProof.ReplayCleanup
 import Whitefoot.OwnProofs.RowNext
+import Whitefoot.OwnProofs.WalkOrder
 
 /-! # The storage relation inside one paired step (#1615)
 
@@ -29,6 +30,7 @@ namespace Kernel
 namespace ReplayKeep
 
 open ReplayEdits ReplayRows
+open StorePut (agrees_symm agrees_trans)
 
 variable {P : Type} {b : MemberSite P} {z : StrandId}
 
@@ -117,10 +119,6 @@ theorem overlaps_of_covers {x y : Place} (h : x.covers y = true) : x.overlaps y 
 
 theorem covers_under (T : Place) (d : Path) : T.covers ⟨T.root, T.path ++ d⟩ = true :=
   ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩
-
-theorem agrees_trans {s t u : Store} {p : Place} (h : PlaceAgrees s t p) (g : PlaceAgrees t u p) :
-    PlaceAgrees s u p :=
-  ⟨h.1.trans g.1, fun q hq => (h.2 q hq).trans (g.2 q hq)⟩
 
 /-- A write changes only the root it is under. -/
 theorem put_root_other {s s' : Store} {x : Place} {h : Option Held} (put : s.put x h = some s')
@@ -482,11 +480,6 @@ theorem claim_obj (m : Machine P) (x : Access) (k : ObjId) :
       · exact skip (fun h => hk (by rw [h2] at h; exact (Root.word.inj h.2).symm))
   · rename_i no
     exact skip (fun h => no k h.1 h.2)
-
-theorem claims_walks : ∀ (xs : List Access) (m : Machine P), (m.noteClaims xs).walks = m.walks
-  | [], _ => rfl
-  | x :: xs, m => by
-    rw [FrameStep.noteClaims_cons, claims_walks xs, (FrameStep.noteOne m x).2.2.2.2.2.2.1]
 
 /-- Claims at the places the child's stand for count alike for the objects
 two machines record alike. -/
@@ -1057,7 +1050,7 @@ theorem Stage.row (S : Stage b z v q current u w u w) {s s₂ : StrandId} {store
       rw [ReplayOwed.emit_obj, ReplayOwed.emit_obj]
       exact (S.fresh k hk).1
     · unfold Machine.walk?
-      rw [claims_walks, claims_walks, ReplayOwed.emit_walks, ReplayOwed.emit_walks]
+      rw [WalkOrder.claims_walks, WalkOrder.claims_walks, ReplayOwed.emit_walks, ReplayOwed.emit_walks]
       exact (S.fresh k hk).2
 
 /-- A row ends no object's life. -/

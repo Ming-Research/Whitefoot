@@ -94,7 +94,7 @@ theorem entryArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
   | error miss =>
     exact fnArgNameFaults_onto P h ecov none e.site (e.qualifierSite.getD e.site) e.qualifier miss
   | ok target =>
-    simp only [extraFnArgs, takes_onto, hx, functionParams_onto P h ecov none e.site, onto_l3, onto_d]
+    simp only [extraFnArgs, takes_onto, hx, functionParams_onto P h ecov none e.site, onto_l3]
     all_goals rfl
 
 /-! ## Raw function arguments -/
