@@ -976,8 +976,12 @@ has no version at entry of it either, which the entry store would be compared
 with; the binder's value and version are new to it, and no node of it has a
 name the header gives what it makes, each of which begins with the header's
 name; each next-header input gives each root of the entering state a version of
-the type it has there; and the loop's invariants read, in each next-header
-input, the roots they read on entering the loop. -/
+the type it has there; the loop's invariants read, in each next-header
+input, the roots they read on entering the loop; and the entering state has
+the root of each parameter a formal takes its capture or a position from, no
+formal's referent, and each next-header input has that parameter's version at
+entry where the entering state has it, at one type, so both observe the
+referent at the same places. -/
 def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
   let reads := ((h.invariants.flatMap fun i => i.stated.names).eraseDups).filter fun x =>
@@ -1022,7 +1026,13 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
       match s.rootVer r, entering.tyOf ver with
       | some ver', some ty => entering.isVer ver && s.isVer ver' && (s.tyOf ver').any (σ.sameTy ty)
       | _, _ => false) &&
-    nexts.all (fun s => reads.all fun x => s.names.lookup x == entering.names.lookup x)
+    nexts.all (fun s => reads.all fun x => s.names.lookup x == entering.names.lookup x) &&
+    entering.known.all (fun (_, d) => (d.parameter :: d.params).all fun x =>
+      (entering.rootVer x).isSome && (entering.formal? x).isNone &&
+        nexts.all fun s => match entering.tyOf (entryVerName x), s.tyOf (entryVerName x) with
+          | some a, some b => σ.sameTy a b
+          | none, none => true
+          | _, _ => false)
 
 -- spec STATE-5 3f713fde3b9ba3ad
 /-- The judgment of a loop's invariants, in its order: their names and

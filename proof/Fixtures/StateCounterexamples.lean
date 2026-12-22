@@ -2420,6 +2420,101 @@ def supplied (h : HeaderInfo) : SValuation := h.withSummaries pointers pointers 
 
 end FormalSummary
 
+/-! ## HeaderCoversEveryIteration: a formal's parameter that left the state
+
+`UnwrittenKept` and the header's version of a written referent find a
+formal's capture, and the arguments its observations take their positions
+from, at the parameters' places in the entry store. While a state has a
+parameter's root it says what the entry store holds there. A state whose
+parameter `p` has left it does not, so the entering state below covers an
+arrival that places `p` where the entry store holds another reference: the
+comparison reads that reference's target, which the loop leaves alone, and
+the header keeps the earlier content of the referent, which the loop
+changed. `HeaderInfo.formedIn` now asks that the entering state has the root
+of each parameter a formal reads. -/
+
+namespace LeftParameter
+
+def whole : Cx :=
+  let st := stateAtEntry cx (sigOf [("p", T.ref u64, true)])
+  { st with known := st.known.map fun (r, d) => (r, { d with reads := [{ path := [] }] }) }
+def entering : Cx := whole.perform (.leave "p")
+def h : HeaderInfo := { name := "L", writes := [] }
+def next (st : Cx) : Cx := st.applyAll [.lit "two" (u 2) u64, .write "p^" [] (.value "two") "w1"]
+def at_ (z : Int) : ArrivalAt cx :=
+  { store := storeOf [("p", .ref (pl "obj")), ("obj", o z), ("q", .ref (pl "other")), ("other", o 5)],
+    entry := storeOf [("p", .ref (pl "obj")), ("obj", o 1), ("q", .ref (pl "other")), ("other", o 5)],
+    history := ([] : List Root),
+    place := fun r => some (pl (if r == "p^" then "obj" else if r == "p" then "q" else r)), took := fun _ => none }
+def v (z : Int) : SValuation := val (at_ z) [("entry p^", u 1)] [("&p", .ref (pl "obj"))]
+/-- What the comparison of two iterations finds through the formal's capture. -/
+def compared (z : Int) : List (Option Owned) :=
+  entering.known.map fun (_, d) => ((at_ z).capture d).bind (captureContents (at_ z).store)
+
+#guard entering.WellFormed && (next entering).WellFormed && (entering.formal? "p^").isSome
+#guard covers entering (at_ 1) (v 1) && covers (next entering) (at_ 2) (v 2)
+#guard covers (header cx never entering h) (at_ 1) (v 1)
+#guard decide (compared 1 = [some (u 5)]) && decide (compared 2 = compared 1)
+#guard contentBad (header cx never entering h) (at_ 2) (v 2)
+#guard !h.formedIn entering [next entering]
+-- The state that still has the parameter is formed, and covers no arrival
+-- that places it elsewhere.
+#guard h.formedIn whole [next whole] && contentBad whole (at_ 1) (v 1)
+
+end LeftParameter
+
+/-! ## HeaderCoversEveryIteration: a next-header input that observes other positions
+
+A formal's observations take their positions from the arguments at entry
+whose versions at entry the state has. A next-header input without that
+version of a parameter observes the referent at another position, here at
+the constant of the parameter's name, and says nothing of the position the
+header observes, whose content the loop has written. `HeaderInfo.formedIn`
+now asks that each next-header input has the version at entry of each
+parameter a formal reads exactly where the entering state has it, at the
+same type. -/
+
+namespace EntryPosition
+
+def entering : Cx :=
+  let st := stateAtEntry cx (sigOf [("p", T.ref (T.arr u64), true), ("N", u64, false)])
+  { st with known := st.known.map fun (r, d) => (r, { d with reads := [{ path := [.index "N"] }] }) }
+def h : HeaderInfo := { name := "L", writes := [("p^", [.index "k"])] }
+def kept : Cx :=
+  entering.applyAll [.lit "zero" (u 0) u64, .write "N" [] (.value "zero") "n1", .write "p^" [] .effect "w1"]
+def without : Cx := { kept with nodes := kept.nodes.filter (·.name != "entry N") }
+def retyped : Cx :=
+  { kept with nodes := kept.nodes.map fun n => if n.name == "entry N" then { n with ty := u8 } else n }
+def good : Owned := arrV [1, 1, 1, 1, 1, 1, 1, 1, 1]
+/-- The first slot holds no value of the element type. -/
+def bad : Owned := .fullArray (.int 8 false 1 :: List.replicate 8 (u 1))
+def at_ (w : Owned) : ArrivalAt cx :=
+  { store := storeOf [("p", .ref (pl "obj")), ("obj", .owned w), ("N", o 0)],
+    entry := storeOf [("p", .ref (pl "obj")), ("obj", .owned good), ("N", o 0)], history := ([] : List Root),
+    place := fun r => some (pl (if r == "p^" then "obj" else r)), took := fun _ => none }
+def v (w : Owned) : SValuation :=
+  val (at_ w) [("entry p^", good), ("entry N", u 0)] [("&p", .ref (pl "obj")), ("w1", .owned w), ("L p^", .owned w)]
+
+#guard entering.WellFormed && without.WellFormed && retyped.WellFormed && kept.WellFormed
+#guard covers entering (at_ good) (v good) && covers (header cx never entering h) (at_ good) (v good)
+#guard covers without (at_ bad) (v bad)
+#guard decide (headerOverlay cx false good bad (T.arr u64) [[.index "k"]] = bad)
+#guard contentBad (header cx never entering h) (at_ bad) (v bad)
+#guard !h.formedIn entering [without] && !h.formedIn entering [retyped]
+-- An input that keeps the version observes the header's position.
+#guard h.formedIn entering [kept] && contentBad kept (at_ bad) (v bad)
+#guard covers kept (at_ good) (v good)
+
+/-- A parameter no name reads any more, whose root a second formal claims. -/
+def hidden (second : Bool) : Cx :=
+  { entering with
+    names := entering.names.filter (·.1 != "N")
+    known := entering.known ++ if second then entering.known.map fun (_, d) => ("N", d) else [] }
+#guard (hidden true).WellFormed && !h.formedIn (hidden true) []
+#guard (hidden false).WellFormed && h.formedIn (hidden false) []
+
+end EntryPosition
+
 /-! ## The overlay's agreement of observations: the tag of an overlaid element sequence
 
 At a type whose slots are its own parts, the overlay by an index took the
