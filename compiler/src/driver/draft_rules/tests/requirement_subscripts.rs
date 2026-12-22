@@ -342,3 +342,41 @@ fn probe(rows: &[Slots<u8, 8>], {parameter}, x: {ty}) -> result: unit pure contr
     }
     assert!(refused.is_empty(), "{}", refused.join("\n"));
 }
+
+/// [REL-3, REL-4, REL-6, STATE-3, OP-4] the new checker, which decides such a
+/// function with no value of the subscript's type in its body, still owes the
+/// field's bound; and once the body writes the field, the requirement says
+/// nothing of the element the new value selects.
+#[test]
+fn a_requirement_s_subscript_by_a_parameter_s_field_is_owed_and_dies_with_the_field_under_the_draft_rules() {
+    for (parameter, offset, reads, writes) in [
+        ("c: Cursor", "c.index", "reads(rows)", "reads(rows)"),
+        ("c: &Cursor", "c^.index", "reads(rows), reads(c)", "reads(rows), writes(c)"),
+    ] {
+        let probe = |row: &str, bound: &str, body: &str| {
+            format!(
+                "struct Cursor {{\n  index: u64;\n}}\n\nfn probe(rows: &[Slots<u8, 8>], {parameter}) -> result: unit {row} contract {{\n{bound}  requires rows^[{offset}].len >= 1_u64;\n}} {{\n{body}  return unit;\n}}\n{MAIN}"
+            )
+        };
+        let bound = format!("  requires {offset} < rows^.len;\n");
+        let read = format!("  let x = rows^[{offset}][0_u64];\n");
+        let write = format!("  if 1_u64 < rows^.len {{\n    set {offset} = 1_u64;\n    let x = rows^[{offset}][0_u64];\n  }}\n");
+        for (source, rule, cited) in [
+            (probe("pure", &bound, ""), None, String::new()),
+            (probe("pure", "", ""), Some("REL-6"), format!("[{offset}]")),
+            (probe(reads, &bound, &read), None, String::new()),
+            (probe(writes, &bound, &write), Some("OP-4"), "[0_u64]".to_owned()),
+        ] {
+            let active = judge(&source, RuleSet::Active);
+            match (decided(&source), rule) {
+                (Ok(()), None) => assert!(active.is_ok(), "{source}"),
+                (Err(failure), Some(rule)) => {
+                    assert_eq!(failure.rule_id(), Some(rule), "{source}{failure}");
+                    assert_eq!(source[span(&failure)], cited, "{source}{failure}");
+                    assert_eq!(cited_span(&source, RuleSet::Active), (Some("OP-4"), span(&failure)), "{source}");
+                }
+                (verdict, _) => panic!("{source}{verdict:?}"),
+            }
+        }
+    }
+}
