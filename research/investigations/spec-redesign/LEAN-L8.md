@@ -3275,16 +3275,37 @@ makes its steps:
 - an atomic statement: the edge into its block reads the handle, gives the
   state a root of its own (`Act.atomic`), forms the binding's reference to
   it and adds the guard's fact; a `set` through the binding writes through
-  the reference; the block's end (phase 7) ends the state's scope.
+  the reference; the block's end (phase 7) ends the state's scope;
+- a `match` whose every arm is a variant, an integer literal or `else`: one
+  edge for each arm, with the arm's fact (`Act.arm`). An arm's payload
+  binders read their payloads from the scrutinee's own place, so that a
+  binder is one value with a later read of its payload by that place; a
+  scrutinee that is an operation's or a call's result is held in a root of
+  its own until they are read. A `move` consumes its binding after the reads.
+  The binders of an arm with no statement leave the state on the arm's edge.
+
+A place's steps are a field, an enum's payload field, each a step of the
+path, or a subscript, whose offset is read first.
 
 A call of a declared function, a function of the source or one the rows
 carry out as an operation, such as `std::process::exit_status`, is a call
 [CALL-6]: its arguments' acts, then its continuation, its result a value of
-its own. `Act.row` is used only for the operation table's rows. A match, a
-value initializer, a delivery, a propagation, a result list, a
-destructuring, a field place, a construction with fields, a whole-statement
-starting call, a return that joins started contexts (phase 9) and an atomic
+its own. `Act.row` is used only for the operation table's rows. A `match`
+with an arm that names a constant or that binds a payload through a
+reference, a value initializer, a delivery, a propagation, a result list, a
+destructuring, a construction with fields, a `move` out of a proper part of
+a binding, a whole-statement starting call, a
+return that joins started contexts (phase 9) and an atomic
 statement whose guard calls a declared function have no edge.
+
+A `move` out of a field, a payload field or an element, an in-place update's
+among them, has no edge because reading and consuming the part alone leave
+the root a value with a part missing at the next arrival, and `StoreTyped`
+asks for a value of its version's type. The two cases need different acts. In
+an in-place update, `set s.f = g(old: move s.f);`, the owner stays, nothing is
+released, and the call's result fills the part [OP-12]. Elsewhere a move out
+of a field ends the whole owner, whose other parts are released [WIN-3,
+OWN-17].
 
 After an edge's other acts, each root that leaves scope on it leaves the
 state (`Act.leave`), by STATE-3's line "A root that leaves scope [REF-2] has
