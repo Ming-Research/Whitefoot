@@ -1,0 +1,10 @@
+fn spin() -> result: u64 pure contract {
+  ensures result <= 7_u64;
+} {
+  loop {
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

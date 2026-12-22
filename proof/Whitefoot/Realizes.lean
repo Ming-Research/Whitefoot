@@ -3097,9 +3097,13 @@ def Held.allStates (h : Held) (test : ObjId → Bool) : Bool :=
 
 /-- A saved entry target cannot get its type from a statement binding
 of this activation. Inspect the same whole-state references as
-`stackRootTy`, including a binding still stored after a scope exit. -/
+`stackRootTy`, including a binding still stored after a scope exit,
+whatever key sets it depends on (`rootSel`). -/
 def Body.stateApart (b : Body Ty) (act : ActId) (s : Store) (o : ObjId) : Bool :=
-  b.atomicBinders.all fun x => s.root? (.binding act x) != some (.ref ⟨.state o, []⟩)
+  b.atomicBinders.all fun x =>
+    match s.root? (.binding act x) with
+    | some (.ref ⟨.state o', []⟩ _) => o' != o
+    | _ => true
 
 /-- Whether this node begins an atomic statement. -/
 def Node.beginsAtomic (node : Node Ty) : Bool :=

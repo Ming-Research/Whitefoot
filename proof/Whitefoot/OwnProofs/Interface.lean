@@ -1847,8 +1847,8 @@ def RootsBeside (entry now : Store) (act : ActId) (p q : SRoot) : Prop :=
 /-- No reference parameter of the body was passed a place in a state that a
 statement binding of the activation names in the store `now` [WAIT-1]. -/
 def StatesOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
-  ∀ name t binder o v z, (name, t, .ref) ∈ b.params → binder ∈ b.atomicBinders →
-    now.root? (.binding act binder) = some (.ref ⟨.state o, []⟩) →
+  ∀ name t binder o ks v z, (name, t, .ref) ∈ b.params → binder ∈ b.atomicBinders →
+    now.root? (.binding act binder) = some (.ref ⟨.state o, []⟩ ks) →
     entry.root? (.binding act (entryName name)) = some v →
     (z ∈ v.targets.getD [] ∨ v.base = some z) → z.root ≠ .state o
 

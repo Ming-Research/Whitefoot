@@ -19,9 +19,9 @@ namespace StatesApart
 
 /-- A place put in a store leaves a reference at its root only as the whole
 value written there. -/
-private theorem put_ref {s t : Store} {p : Place} {value : Option Held} {q : Place}
-    (write : s.put p value = some t) (at_ : t.root? p.root = some (.ref q)) :
-    p.path = [] ∧ value = some (.ref q) := by
+private theorem put_ref {s t : Store} {p : Place} {value : Option Held} {q : Place} {ks : List Place}
+    (write : s.put p value = some t) (at_ : t.root? p.root = some (.ref q ks)) :
+    p.path = [] ∧ value = some (.ref q ks) := by
   obtain ⟨r, path⟩ := p
   cases path with
   | nil =>
@@ -40,26 +40,26 @@ private theorem put_ref {s t : Store} {p : Place} {value : Option Held} {q : Pla
 /-- A reference at the root an access works on was there before it, or the
 access recorded binding it. -/
 private theorem advance_ref {P : Type} {r : StrandReach} {row next : Row P} {s t : Store}
-    {access : Access} {records : List RowEvent} {q : Place}
+    {access : Access} {records : List RowEvent} {q : Place} {ks : List Place}
     (advance : RowAdvance r row s access records next t)
     (claimOwned : ∀ h, access.claim = true → .access access (some h) ∈ records → h.targets = none)
-    (at_ : t.root? access.place.root = some (.ref q)) :
-    s.root? access.place.root = some (.ref q) ∨ .refBind access.place.root [q] ⟨none, []⟩ ∈ records := by
+    (at_ : t.root? access.place.root = some (.ref q ks)) :
+    s.root? access.place.root = some (.ref q ks) ∨ .refBind access.place.root [q] ⟨none, ks⟩ ∈ records := by
   cases advance with
   | read => exact .inl at_
   | consume _ _ _ put => exact absurd (put_ref put at_).2 (by simp)
   | @write _ value _ _ _ _ eq _ put =>
     obtain ⟨whole, written⟩ := put_ref put at_
-    have same : value = .ref q := Option.some.inj written
+    have same : value = .ref q ks := Option.some.inj written
     subst value
     exact .inr (by simp [RowEvent.ofWrite, whole, Held.targets, Held.support, Held.base, Held.selectors])
   | @claim _ _ _ _ _ _ value _ eq _ _ _ put =>
     cases value with
     | none => cases put; exact .inl at_
     | some h =>
-      have same : h = .ref q := Option.some.inj (put_ref put at_).2
+      have same : h = .ref q ks := Option.some.inj (put_ref put at_).2
       subst h
-      have none := claimOwned (.ref q) (by rw [eq]) (by simp)
+      have none := claimOwned (.ref q ks) (by rw [eq]) (by simp)
       simp [Held.targets] at none
 
 section
@@ -82,8 +82,8 @@ private theorem binder_name (d : RowRun C P Ty) {y : String} (hy : y ∈ d.b.ato
 binding only a reference that was there before it. -/
 theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
     (x : RowAccess d.toRowRun) {y : String} (hy : y ∈ d.b.atomicBinders) {q : Place}
-    (after : x.after.root? (.binding d.f.act y) = some (.ref q)) :
-    x.before.root? (.binding d.f.act y) = some (.ref q) := by
+    {ks : List Place} (after : x.after.root? (.binding d.f.act y) = some (.ref q ks)) :
+    x.before.root? (.binding d.f.act y) = some (.ref q ks) := by
   by_cases same : Root.binding d.f.act y = x.access.place.root
   case neg => exact (RowPrefixReferencesProof.advance_other x.advance same).symm.trans after
   rw [same] at after ⊢
@@ -117,14 +117,14 @@ theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = fal
 /-- The states' bindings of the store `now` name a state only where the store
 on entry does, or the step begins a statement. -/
 private theorem opened_of (d : RowRun C P Ty) {now : Store}
-    (kept : d.node.beginsAtomic = false → ∀ y ∈ d.b.atomicBinders, ∀ q,
-      now.root? (.binding d.f.act y) = some (.ref q) → d.m.store.root? (.binding d.f.act y) = some (.ref q)) :
+    (kept : d.node.beginsAtomic = false → ∀ y ∈ d.b.atomicBinders, ∀ q ks,
+      now.root? (.binding d.f.act y) = some (.ref q ks) → d.m.store.root? (.binding d.f.act y) = some (.ref q ks)) :
     StatesOpened d.context.body d.m.store now d.f.act := by
-  intro name t binder o v z param hb here saved target root
+  intro name t binder o ks v z param hb here saved target root
   cases begins : d.node.beginsAtomic with
   | true => exact atomicSources_param d.atomic_sources begins param saved target o root
   | false =>
-    have before := kept begins binder hb _ here
+    have before := kept begins binder hb _ _ here
     have apart := (atomicSources_entry d.atomic_sources param saved target root).1
     unfold Body.stateApart at apart
     have no := List.all_eq_true.mp apart binder hb
@@ -132,11 +132,11 @@ private theorem opened_of (d : RowRun C P Ty) {now : Store}
 
 /-- In the store a step starts from. -/
 theorem at_start (d : RowRun C P Ty) : StatesOpened d.context.body d.m.store d.m.store d.f.act :=
-  opened_of d fun _ _ _ _ h => h
+  opened_of d fun _ _ _ _ _ h => h
 
 /-- In the store a step leaves. -/
 theorem at_end (d : RowRun C P Ty) : StatesOpened d.context.body d.m.store d.store d.f.act := by
-  intro name t binder o v z param hb here saved target root
+  intro name t binder o ks v z param hb here saved target root
   have apart := (atomicSources_entry d.atomic_sources param saved target root).2
   unfold Body.stateApart at apart
   have no := List.all_eq_true.mp apart binder hb
@@ -153,9 +153,9 @@ theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :
     rw [d.access_count]
     exact Nat.le_of_lt lt
   exact d.toRowRun.prefix_invariant
-    (Q := fun s => ∀ y ∈ d.b.atomicBinders, ∀ q, s.root? (.binding d.f.act y) = some (.ref q) →
-      d.m.store.root? (.binding d.f.act y) = some (.ref q))
-    (fun _ _ _ h => h) (fun a before y hy q h => before y hy q (binder_kept d noBegin a hy h))
+    (Q := fun s => ∀ y ∈ d.b.atomicBinders, ∀ q ks, s.root? (.binding d.f.act y) = some (.ref q ks) →
+      d.m.store.root? (.binding d.f.act y) = some (.ref q ks))
+    (fun _ _ _ _ h => h) (fun a before y hy q ks h => before y hy q ks (binder_kept d noBegin a hy h))
     _ count x.path rfl
 
 /-- At each event boundary of a step. -/
@@ -164,9 +164,9 @@ theorem at_boundary (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {pr
   apply opened_of
   intro noBegin
   exact d.toRowRun.boundary_invariant
-    (Q := fun s => ∀ y ∈ d.b.atomicBinders, ∀ q, s.root? (.binding d.f.act y) = some (.ref q) →
-      d.m.store.root? (.binding d.f.act y) = some (.ref q))
-    (fun _ _ _ h => h) (fun a before y hy q h => before y hy q (binder_kept d noBegin a hy h)) cut
+    (Q := fun s => ∀ y ∈ d.b.atomicBinders, ∀ q ks, s.root? (.binding d.f.act y) = some (.ref q ks) →
+      d.m.store.root? (.binding d.f.act y) = some (.ref q ks))
+    (fun _ _ _ _ h => h) (fun a before y hy q ks h => before y hy q ks (binder_kept d noBegin a hy h)) cut
 
 end
 
@@ -191,7 +191,7 @@ theorem rootsBeside [DecidableEq Ty] {b : Body Ty} {name binder : String}
   simp only [formationStore, rootSel] at hv
   split at hv
   case h_2 => cases hv
-  rename_i o here
+  rename_i o ks here
   obtain rfl := Option.some.inj hv
   have state : c.root = .state o := by
     rcases hc with hc | hc
@@ -203,7 +203,7 @@ theorem rootsBeside [DecidableEq Ty] {b : Body Ty} {name binder : String}
   cases saved : entry.root? (.binding act (entryName x)) with
   | none => simp [saved] at hu
   | some w =>
-    apply opened x t binder o w a mem hb here saved
+    apply opened x t binder o ks w a mem hb here saved
     cases w with
     | owned => simp [saved] at hu
     | ref z =>

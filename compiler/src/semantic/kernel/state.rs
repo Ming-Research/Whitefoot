@@ -100,7 +100,7 @@ pub(crate) struct State<'f> {
     values: values::Values,
     classes: HashMap<IrValueId, ValueId>,
     leaves: HashMap<(IrValueId, Path), ValueId>,
-    /// The value at a path below each joined value asked for.
+    /// The value at a path below each joined or conditional value asked for.
     below_joins: HashMap<(ValueId, Path), ValueId>,
     /// How many times a path below a joined value was formed from the
     /// join's inputs, which a test holds to the number of joins.
@@ -117,6 +117,9 @@ pub(crate) struct State<'f> {
     /// Classes and lookups under way, to stop a cycle.
     classing: HashSet<IrValueId>,
     looking: HashSet<(IrValueId, Path)>,
+    /// How many times a part of a value, a reference's measure or the place a
+    /// reference names were resolved, each input of a join counted.
+    parts: usize,
     /// Each block's facts where it begins, formed for the first blocks of
     /// the reverse postorder, and the bounds each join recorded.
     cache: facts::Cache,
@@ -171,6 +174,7 @@ impl<'f> State<'f> {
             description_rounds: 0,
             classing: HashSet::new(),
             looking: HashSet::new(),
+            parts: 0,
             cache: facts::Cache::default(),
             added: vec![Vec::new(); blocks],
             edge_added: HashMap::new(),

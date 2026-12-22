@@ -1313,13 +1313,27 @@ def writeReads (st : State σ) : WriteKind → Bool
 
 end State
 
+namespace State
+
+variable {σ : StateSetting}
+
+/-- Whether the operands of a truth row are values of the truth type, as the
+row's operand types give [OP-17]: what `statedBy` gives an operand that no
+row made is that it holds the truth type's variant `True`. -/
+def truthOperands (st : State σ) (r : String) (args : List String) : Bool :=
+  (σ.rowTruth r).isNone || args.all fun x => (st.tyOf x).any (σ.sameTy σ.truth)
+
+end State
+
 /-- Whether an act is formed in a state: each name it makes is new to the
 state and of no form a transfer gives what it makes by; each name it reads
 (an operand, a written value, a condition, a scrutinee, a reference, a
 subscript) stands for a value of the state, each root it reads or writes is
 a root of the state and each name in scope it reads is one; each term it
 carries (an arm's literal, a formation's extent) reads only values of the
-state; and a binding's root is no root of the state. No transfer checks the
+state; each operand of a truth row has the truth type; the names a counted
+binder's edge reads are no named constant's [TYPE-6]; and a binding's root
+is no root of the state. No transfer checks the
 names it is given, so a step's state is only what its acts' formation
 makes it. -/
 def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
@@ -1330,7 +1344,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         | .index _ :: _ => true
         | _ => false
   | .readThrough name ref path => st.fresh name && (st.refReads ref path).isSome
-  | .row name _ args _ => st.fresh name && args.all st.readsVal
+  | .row name r args _ => st.fresh name && args.all st.readsVal && st.truthOperands r (args.map st.canon)
   | .measure name x _ => st.fresh name && st.readsVal x
   | .constant name k => st.fresh name && st.constantFormed k
   | .own name _ => st.fresh name
@@ -1377,7 +1391,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
     st.fresh ver && st.placementFresh root &&
       !st.has read && (st.aliases.lookup read).isNone &&
       (σ.carries ty).all fun c => (State.atomicInvariant? σ ty read c).isSome
-  | .binder x upper _ _ => (st.names.lookup x).isSome && (st.names.lookup upper).isSome
+  | .binder x upper _ _ => (st.names.lookup x).isSome && (st.names.lookup upper).isSome && st.bindingsApart [x, upper]
   | .leave root => (st.rootVer root).isSome
 
 namespace State
@@ -1417,12 +1431,13 @@ variable {σ : StateSetting}
 /-- A current version must already exist, since a later allocation of
 its name would change the root's content. A branch expands a row's
 operands and a whole read reuses a stored value directly. Both can put
-these names in facts, so they must name values. A reusable read, including
+these names in facts, so they must name values. The branch states an operand
+of a truth row as a relation, so it has the truth type. A reusable read, including
 one occupying its canonical name, must carry the selected type. -/
 def nodeKinds (st : State σ) : Bool :=
   st.roots.all (fun rv => st.isVer rv.2) &&
     st.nodes.all fun n => match n.kind with
-      | .val (.row _ args) => args.all st.isVal
+      | .val (.row r args) => args.all st.isVal && st.truthOperands r args
       | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
       | .val (.read ver path) =>
         st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
@@ -1433,7 +1448,8 @@ def nodeKinds (st : State σ) : Bool :=
 -- spec STATE-1 6b86ef172e8ca499
 /-- A state is well formed when its nodes' names are distinct, each node
 reads only older nodes, roots name versions, row operands and the
-operand of a `.value` version name values (`nodeKinds`), no node
+operand of a `.value` version name values, a truth row's operands of the
+truth type (`nodeKinds`), no node
 has the name of a named const, each fact
 reads only values of the state, named consts and its own bound variables,
 each bound variable where a binder before the read binds it
