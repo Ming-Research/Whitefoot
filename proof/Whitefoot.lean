@@ -120,6 +120,8 @@ import Whitefoot.StateProof.Extend.Entry
 import Whitefoot.StateProof.Extend.JoinForms
 import Whitefoot.StateProof.Extend.Join
 import Whitefoot.StateProof.ReadMap
+import Whitefoot.StateProof.Frozen
+import Whitefoot.StateProof.FrozenValue
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.Join
 import Whitefoot.StateProof.Bounds.Lin
