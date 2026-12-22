@@ -5993,6 +5993,7 @@ private theorem StackBelow.bottomWrites {n : Nat} {above : Frame P} (h : R.Reach
   rw [params] at ht
   cases ht
 
+omit [DecidableEq Ty] in
 /-- The declared type of a binding of a stack's frame is its own
 function's declaration, an owned one. -/
 private theorem rootTy_owner {frames : List (Frame P)} {n : Nat} {store : Store}
