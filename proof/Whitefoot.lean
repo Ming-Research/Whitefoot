@@ -710,12 +710,9 @@ import Whitefoot.TypeProof.CycleSearch
 import Whitefoot.TypeProof.BoundaryConsts
 import Whitefoot.TypeProof.BoundaryDecode
 import Whitefoot.TypeProof.BoundaryGroups
-<<<<<<< HEAD
-import Whitefoot.TypeProof.BoundaryScopes
-=======
 import Whitefoot.TypeProof.BoundaryRoots
+import Whitefoot.TypeProof.BoundaryScopes
 import Whitefoot.TypeProof.SourceTokens
->>>>>>> 3b66e2af9
 import Whitefoot.TypeProof.ConstNames
 
 /-!
