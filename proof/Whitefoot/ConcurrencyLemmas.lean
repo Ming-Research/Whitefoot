@@ -1689,8 +1689,11 @@ such an object needs no step of the starter; and every other step the child
 owes has the step it stands for on the starter's stack beside it
 (`Pending.onStack`), which leaves the two queues agreeing. Each keeps the
 storage relation, whose records of the child's objects cover their creation
-and their cleanup. -/
+and their cleanup. The objects the statements around the site hold live in
+both runs (`SoloHeldObjectsLive`), so neither side's cleanup releases their
+state. -/
 def MemberReplayCleanup : Prop :=
+  SoloHeldObjectsLive →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
     ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
@@ -1711,6 +1714,29 @@ def MemberReplayCleanup : Prop :=
             ∃ t' s', u'.strand? z = some t' ∧ w'.strand? b.starter.id = some s' ∧
               s'.pending.filter (Pending.replayed z w') =
                 (t'.pending.filter (Pending.replayed z u')).map (Pending.onStack b z))
+
+/-- #1614. The paired release of `MemberReplayCleanup`: a release the running
+child owes that is no cleanup of an object older than the replay, beside the
+release of the place it stands for on the starter's stack
+(`Pending.onStack`), which the starter owes at its head. The starter's step
+is defined and keeps the storage relation, and the two queues agree after
+both steps. `MemberReplayCleanup` follows from it (`memberReplayCleanup_of`). -/
+def MemberReplayRelease : Prop :=
+  SoloHeldObjectsLive →
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
+    ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
+    ∀ (u w u' : Machine P) (t : Strand P) (p : Place) (walk : Owned → List ObjId) (xs : List Pending),
+      StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q w →
+      ReplayAt c env b z varied v q current rest u w → u.strand? z = some t → t.completed = false →
+      t.pending = .release p walk :: xs → stepBy c env.solo u z = some u' →
+      Pending.replayed z u (.release p walk) = true →
+      ∀ s ys, w.strand? b.starter.id = some s →
+        s.pending = Pending.onStack b z (.release p walk) :: ys →
+        ∃ w', stepBy c env.solo w b.starter.id = some w' ∧ ReplayStorage b z v q current u' w' ∧
+          ∃ t' s', u'.strand? z = some t' ∧ w'.strand? b.starter.id = some s' ∧
+            s'.pending.filter (Pending.replayed z w') =
+              (t'.pending.filter (Pending.replayed z u')).map (Pending.onStack b z)
 
 /-- #1168. One step of the child extends the position by a finite segment of
 the starter's, empty for cleanup only the child owes: a row, through a call,

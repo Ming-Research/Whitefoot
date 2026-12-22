@@ -24,6 +24,10 @@ The function has no own-mode binding, so every node's scope is empty and
 `scopesClosed` compares the scopes of the join's predecessors as equal. The
 node inside the statement uses no reference, so no use of the invalid
 reference is rejected.
+
+Excluding such a predecessor, as the draft's FN-11 does for source programs,
+does not make the statement true: `Fixtures/OpenBinderWriteThroughParam.lean`
+has every node forward reachable and the binding still invalid on entry.
 -/
 
 namespace OwnFixture.OpenBinderDeadPredecessor

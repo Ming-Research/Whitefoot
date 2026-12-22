@@ -225,6 +225,23 @@ fn step_formation(source: &str, name: &str, count: usize) -> Option<Outcome> {
     certificate::form(&steps)
 }
 
+/// [PRF-2] a separation certificate's steps form as a local invariant's do:
+/// `range4-neg-wrong-arity` names `inv` with two values where its instance
+/// takes one, which the active checker refuses for its own rule.
+#[test]
+fn a_separation_certificate_names_a_fact_with_the_count_of_values_it_takes() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler package lives directly under the repository root")
+        .join("tests/conformance/cases/range4-neg-wrong-arity.wf");
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
+    let Some(Outcome::Rejected(Rejection::Prf2(payload))) = step_formation(&source, "apart", 1) else {
+        panic!("PRF-2 for a count of values the instance does not take");
+    };
+    assert_eq!(payload.name, "inv");
+    assert_eq!(payload.takes, Some(1));
+}
+
 /// [PRF-1, PRF-2] The type of the first value selects the invariant
 /// even when that value or a later range argument has yet to arrive.
 /// The active resolver needs a local name to reach certificate recording.
