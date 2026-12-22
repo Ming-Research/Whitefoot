@@ -2698,7 +2698,7 @@ fn a_loop_cover_does_not_depend_on_the_order_of_entering_paths() {
 /// outer loop rebinds `q` between two parts of `e`, so its header holds `q` as
 /// a cover of `e`; the inner loop is entered with `x` naming a place below
 /// `q`'s target, writes through `x`, and rebinds `x` to `rebind`.
-fn nested_projection_program(prefix: &str, rebind: &str, after_write: &str) -> Vec<u8> {
+fn nested_projection_program(body: &str, rebind: &str) -> Vec<u8> {
     format!(
         r#"struct Part {{
   inner: Box<u64>;
@@ -2716,9 +2716,7 @@ fn probe(e: &Pair, z: &Part) -> result: u64 writes(e), writes(z) {{
   for (i in 0_u64..2_u64) {{
     let x = &q^.inner;
     for (j in 0_u64..2_u64) {{
-      {prefix}
-      set x^ = box_new::<u64>(value: 5_u64);
-      {after_write}
+      {body}
       set x = {rebind};
     }}
     set q = &e^.right;
@@ -2734,31 +2732,31 @@ fn main() -> status: std::process::ExitStatus pure {{
     .into_bytes()
 }
 
-const READ_Q: &str = "set total = q^.tag;";
+const WRITE_X: &str = "set x^ = box_new::<u64>(value: 5_u64);";
+const WRITE_X_READ_Q: &str =
+    "set x^ = box_new::<u64>(value: 5_u64);\n      set total = q^.tag;";
 
 #[test]
 fn probe_nested_projection_same_root_read_after_write() {
-    assert_accepts(&nested_projection_program("", "&q^.inner", READ_Q));
+    assert_accepts(&nested_projection_program(WRITE_X_READ_Q, "&q^.inner"));
 }
 
 #[test]
 fn probe_nested_projection_other_root_read_after_write() {
-    assert_accepts(&nested_projection_program("", "&z^.inner", READ_Q));
+    assert_accepts(&nested_projection_program(WRITE_X_READ_Q, "&z^.inner"));
 }
 
 #[test]
 fn probe_nested_projection_no_read_of_q() {
-    assert_accepts(&nested_projection_program("", "&z^.inner", ""));
+    assert_accepts(&nested_projection_program(WRITE_X, "&z^.inner"));
 }
 
 #[test]
 fn probe_nested_projection_same_root_no_write() {
-    assert_accepts(
-        &String::from_utf8(nested_projection_program("", "&q^.inner", READ_Q))
-            .expect("text")
-            .replace("set x^ = box_new::<u64>(value: 5_u64);", "")
-            .into_bytes(),
-    );
+    assert_accepts(&nested_projection_program(
+        "set total = q^.tag;",
+        "&q^.inner",
+    ));
 }
 
 /// The Lean fixture `staleWrite false true` as a source program: `x` enters
@@ -2786,8 +2784,7 @@ fn probe(e: &Pair) -> result: unit writes(e) {{
         let x = &q^.Full.value;
         for (j in 0_u64..2_u64) {{
           set x^ = box_new::<u64>(value: 9_u64);
-          {detour}
-          set x = &q^.Full.value;
+          {detour}set x = &q^.Full.value;
         }}
       }}
     }}
@@ -2807,7 +2804,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 #[test]
 fn probe_stale_write_with_the_inner_local() {
     assert_accepts(&stale_write_program(
-        "let y = box_new::<u64>(value: 5_u64);\n          set x = &y;",
+        "let y = box_new::<u64>(value: 5_u64);\n          set x = &y;\n          ",
     ));
 }
 
