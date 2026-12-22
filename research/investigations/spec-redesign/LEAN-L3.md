@@ -2968,8 +2968,9 @@ transitive field types, bundle requests and a direct library layout
 cycle with and without selection. Of the four failing guards from
 [#1063's proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/50569158728/job/156036806206),
 the invalid operation supplier's is pair 4 of that fixture and passes
-since #1559; the other three remain with #1063. In particular the short
-cycle here does not establish completeness for the long field path.
+since #1559. The misplaced FN-6 site and the long layout cycle, pairs 5
+and 3, pass since #1060 and #1064. Pair 6, a library module the bundle
+does not select, [remains with #1063](#what-remains-after-the-parts-merged).
 
 #### The module input view and its lookups (#1556)
 
@@ -7243,6 +7244,8 @@ The [proof job on d39f75498](https://github.com/Ming-Research/Whitefoot/actions/
 failed exactly the guards at lines 98, 125, 161 and 196 in that revision.
 Each comparison checked view equality before inspecting the reports.
 The experiment used the chapter 6 judgments before DIAG-4 selection.
+The table and the next two sections describe that revision. The fixture
+now numbers these pairs 5, 6, 3 and 4.
 
 | Pair | Change outside the view | Reports in the queried module, before and after | Control |
 | --- | --- | --- | --- |
@@ -7312,63 +7315,38 @@ original program's reports, including the exact TYPE-9 questions
 be circular. `WrittenEdges` only supplies `GraphDecides` under `Formed`
 for unit members. It cannot establish the comparison on arbitrary inputs.
 
-#### Proposed proof boundary
+#### What remains after the parts merged
 
-Keep the two comparisons and the public result of #1327. Fixing
-individual readers in place would preserve #1327's short extraction,
-but would require proofs about every reader on arbitrary records,
-including failed formation, repeats and invalid suppliers. A common
-input makes those comparisons structural. It costs a narrower transfer
-proof on successful source programs. Adding formation or source premises
-to `ReadsOnly` would also change the premise consumed by L13.
+The input, its judgments and the transfer of a passing verdict back to
+the original reports are in
+[Restricted module checks](#restricted-module-checks-1555), and every
+statement the composition takes is proved. At `f45aee9b8` the judgments
+in use still read the whole program. One guard failed there, the library
+module asked about while the bundle does not select it, with no TYPE-2
+report ([run 51069079008](https://github.com/Ming-Research/Whitefoot/actions/runs/51069079008/job/157684710071)).
+The other three pairs pass on main. The misplaced FN-6 site passes since
+the written graph of #1060, the long layout cycle since the search of
+#1064 and the supplied private type since the operation reads of #1559.
 
-* Use the existing L13 record type. Build the input by key in the order
-  determined by the graph and host, preserving first lookup and absence.
-  Erase derived results and clear only the own graph's entries for this
-  computation. For a bundle use its erased records to select library
-  interfaces via `bundleSeeds` and `stdClose` within the allowed scope.
-  For a library module start at that module. Supply the inventory builder
-  with the explicit module and record list, including the queried module
-  regardless of selection. Preserve all fields of published types.
-  Use one staged checker with an explicit inventory. Keep the full
-  specialization for the original-report statements. No second check
-  of the full program is needed to decide a module.
-* Use #1060's module graph on the supplier list `[m]`, retaining the
-  origin of a supplied argument and all receiver positions. Use #1064's
-  layout decision. Require stability under agreement of nominal lookups
-  on the reachable fields and arguments, independently of irrelevant
-  keys and depths. Compare the relative order of eligible fields.
-* At both operation result reads, allow a program nominal in the result
-  only if it occurs among the type arguments or operand types, including
-  nested types. Prove this for the scalar rows of `opRowType`. Keep the
-  raw supplier comparison in `externalAt` so a disagreement cannot pass
-  supplier validation or become a new source diagnostic.
-* Start transfer from `ReportModules.selected`, chapter 5, the local
-  inventory and binding-cycle checks, and `L3.roundTrip`. Use
-  `Modules/ClosedWorld.lean` and `Modules/Selection.lean` for names and
-  paths. Relate scopes at the same module, file and declaration. Show
-  the recursion bounds cover the same visible named constants and
-  bindings, including memo hits and failures. A common graph bound for
-  `interfaceConstEnv` permits induction at equal depth.
-  `ConstTyping.interfaces` in `TypeProof/Constants.lean` already allows
-  arbitrary depth but requires formation, so only reuse it downstream.
-* Prove agreement of table lookups on this closed set of types.
-  `SummaryFixedPoint` takes `Declarations` for its growth clauses.
-  In `TypeProof/FixedPoint.lean` the use at `fieldFits` only needs the
-  bound on each field's type parameter indices. Prove that bound from
-  source headers, local lookup and expansion in a binding's empty
-  generic context. Generalize the growth lemmas to that bound. Compare
-  rounds, including placement witnesses, at a common stable round.
-  Transport typing, argument checks, const slots, placements, CONST-2,
-  layout and graph reports to obtain an empty original staged list.
-  Then the existing declaration extraction applies.
-* For entry replacement, `L3.untypedTyped`, `untypedEntries` and
-  `twice` in the merged module and entry proofs reduce the two inputs
-  to the same records and graphs. Leave graph formation, selection,
-  composition and the entry walks at their existing boundaries.
+A trial switched the judgments, composed the theorem and passed the whole
+`proof` check at `92518e06f`, conformance and the axiom check included
+([run 51069078219](https://github.com/Ming-Research/Whitefoot/actions/runs/51069078219/job/157684698958)).
+That commit is on no branch. It showed the following.
 
-These are proof obligations. The four failed guards remain regression
-targets for the change to the judgments.
+* `chapter6Judgments` has to move from `Chapter6.lean` to
+  `ModuleInputs.lean`, which `TypeProof/Domains.lean` then imports,
+  since `RawModulesPass` names it. No statement changes its text, and
+  `ModuleInput.Passed` becomes `ModulesPass`.
+* `moduleReportSources` then follows from the composition instead of
+  directly from the two filters. `inventorySources` in `Names.lean` and
+  `rootCycleTransfer_of` in `RootCycles.lean` used it, and the
+  composition imports both files. They have to take `ModuleReportSources`
+  as a premise. No proof in the composition uses either result.
+* The table statements need only the module's own `Lookups`.
+* The guards that compared the restricted judgments with
+  `chapter6Judgments` would compare a list with itself. They have to
+  compare with `type6Inventory` and `moduleStaged` on the whole program.
+* No conformance verdict and no other fixture changed its result.
 
 #### One record in two module scopes (#1384)
 
