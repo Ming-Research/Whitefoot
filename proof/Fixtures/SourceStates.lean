@@ -70,7 +70,7 @@ def srcTypedIn (d : TypeDecls) : Nat → Owned → Whitefoot.Ty → Bool
     | _, _ => false
 
 /-- A value of a type of the fragment or one a source declares. -/
-def srcTyped (d : TypeDecls) (w : Owned) (ty : Whitefoot.Ty) : Bool := srcTypedIn d 16 w ty
+def srcTyped (w : Owned) (ty : Whitefoot.Ty) (d : TypeDecls := {}) : Bool := srcTypedIn d 16 w ty
 
 /-- An array's `len` is its length, a constant measure. -/
 def srcMeasureFacts : Whitefoot.Ty → String → Term → Term → List Rel
@@ -88,7 +88,7 @@ beside part L7's `fragmentSettingOf`. -/
 def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
   { toRelSetting := fragmentSettingOf d
     truth := Whitefoot.Ty.bool
-    typed := srcTyped d
+    typed := fun w ty => srcTyped w ty d
     range := srcRange
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
