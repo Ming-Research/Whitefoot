@@ -6706,6 +6706,19 @@ both incoming edges and backedges at a loop header. A rebound selector
 gets its own captured symbols. The summary combines paths only within
 a pair of target and selector roots.
 
+`RowKeySets.rowSelectorsApart` proves the key-set half of survival
+(`RowSelectorsApart`): a writing access that leaves a holder valid covers
+none of its key sets. At each event boundary every concrete key set of a
+holder valid there is one a dependency of the analysis selects, or one an
+argument carried in at entry (`Keyed`, `boundaries_keyed`). A write that
+may cover a dependency's selector ends the holder in the analysis. A set
+carried in at entry is outside the activation, and `entryKeysApart`, a part
+of the shared frame invariant, keeps it apart from the row's writes. EFF-5
+is the caller's ground for that part: it compares each key set an argument
+depends on with every write of the call (`argSetsApart`), the argument's own
+included, since an entry a reference reaches may hold the set that selected
+it.
+
 With the page bounds of #1372 the proof reads a binder's selection as a
 captured prefix of the walk the location selects (`Selected.exactPath` and the
 mapped suffix walk return both). `TypedLocation.extend` types the steps added
