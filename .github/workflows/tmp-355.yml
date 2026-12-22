@@ -23,30 +23,41 @@ jobs:
           name: images
           path: /tmp/s/images
           retention-days: 3
-  # The machine of the report. It is not reserved: the arms alternate, and what
-  # decides is the state of the pages and the counters a request.
+  # The 14900K of the report is switched off. The hosted Xeons of the Golden Cove
+  # line are the nearest cores with counters; a job that gets another one ends.
   run:
     needs: build
-    runs-on: [self-hosted, 14900k]
-    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: images
-          path: ${{ runner.temp }}/s355/images
+          path: /tmp/s355/images
       - name: Run the arms
         run: |
-          uname -r; ldd --version | head -1; lscpu | grep -E 'Model name|L2|L3|Hypervisor'; cat /proc/loadavg
-          grep . /sys/kernel/mm/transparent_hugepage/{enabled,defrag}; grep -E 'MemFree|AnonHuge' /proc/meminfo; perf --version; redis-benchmark --version
-          export MEASURE_CANDIDATE=$PWD MEASURE_PHASE=time MEASURE_SIDE=candidate MEASURE_SCRATCH=$RUNNER_TEMP/s355 MEASURE_ROWS=$RUNNER_TEMP/s355/rows REQUESTS=4000000
-          chmod +x "$MEASURE_SCRATCH"/images/*
+          lscpu | grep -E 'Model name|L2|L3'; cat /sys/kernel/mm/transparent_hugepage/enabled; uname -r
+          grep -qE '69[0-9]+P|85[0-9]+C|84[0-9]+C' /proc/cpuinfo || { echo "another processor: nothing to run"; exit 0; }
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y -q redis-tools linux-tools-azure "linux-tools-$(uname -r)" > /dev/null
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+          perf stat -e cycles:u,instructions:u,dTLB-load-misses:u,cache-misses:u true || true
+          # The server on the last CPU, the clients on the CPUs of the other core.
+          last=$(($(nproc) - 1)); near=",$(cat /sys/devices/system/cpu/cpu$last/topology/thread_siblings_list | tr - ,),"
+          others=; for c in $(seq 0 $last); do case "$near" in *",$c,"*) ;; *) others="$others,$c" ;; esac; done
+          export SERVER_CPU_LIST=$last CLIENT_CPU_LIST=${others#,}
+          echo "server $SERVER_CPU_LIST clients $CLIENT_CPU_LIST"
+          export MEASURE_CANDIDATE=$PWD MEASURE_PHASE=time MEASURE_SIDE=candidate MEASURE_SCRATCH=/tmp/s355 MEASURE_ROWS=/tmp/s355/rows REQUESTS=3000000
+          chmod +x /tmp/s355/images/*
           arms=(A B C D M)
-          for r in 1 2 3 4 5 6; do for thp in default never; do for t in hset hget; do for i in 0 1 2 3 4; do
+          for r in 1 2 3 4 5 6 7 8; do for thp in default always; do for t in hset hget mput mget; do for i in 0 1 2 3 4; do
             a=${arms[$(((i + r) % 5))]}
+            case $t-$a-$thp in m*-M-* | m*-always) continue ;; esac
             out=$(MEASURE_ARGUMENTS="thp=$thp" MEASURE_ROUND=$r-$thp MEASURE_PIECE=$t-$a-c1 SHOW=1 bash research/experiments/firn-hash-release/measure.sh)
-            echo "run $r $thp $t $a load $(cut -d' ' -f1 /proc/loadavg) $(echo "$out" | grep -E '^(mapping|rps|us_per|cycles|instr|dtlb|cachem|thp)' | cut -d' ' -f1,3- | tr '\n' ' ')"
+            echo "run $r $thp $t $a $(echo "$out" | grep -E '^(mapping|rps|us_per|cycles|instr|dtlb|cachem|thp)' | cut -d' ' -f1,3- | tr '\n' ' ')"
           done; done; done; done
-      - name: Remove the scratch
-        if: ${{ always() }}
-        run: rm -rf "$RUNNER_TEMP/s355"
