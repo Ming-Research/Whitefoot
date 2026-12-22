@@ -20,4 +20,5 @@ jobs:
             map:good:-DCASE=3 map:good:-DCASE=4 map:good:-DCASE=5 map:good:-DCASE=6 \
             shared:good:-DCASE=1,-DDUE=0,-DNOW=1 shared:good:-DCASE=2,-DDUE=2,-DNOW=1 \
             shared:good:-DCASE=3,-DDUE=0,-DNOW=1 shared:good:-DCASE=4,-DDUE=0,-DNOW=1 \
-            shared:good:-DCASE=5,-DDUE=2,-DNOW=1 shared:good:-DCASE=6,-DDUE=2,-DNOW=1
+            shared:good:-DCASE=5,-DDUE=2,-DNOW=1 shared:good:-DCASE=6,-DDUE=2,-DNOW=1 shared:good:-DCASE=7,-DDUE=2,-DNOW=1 \
+            shared:good:-DCASE=1,-DDUE=0,-DNOW=1,-DREAL_LOCK shared:good:-DCASE=8,-DDUE=0,-DNOW=1

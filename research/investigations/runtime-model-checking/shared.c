@@ -14,6 +14,24 @@
 typedef struct { int unused; } pthread_cond_t;
 int snprintf(char *restrict, size_t, const char *restrict, ...);
 unsigned long long strtoull(const char *restrict, char **restrict, int);
+#include "completion/file_adapter.h"
+/* GenMC sets every byte of static storage up again for each execution. */
+#undef WF_FILE_READINESS_BATCH
+#define WF_FILE_READINESS_BATCH 1u
+#ifndef REAL_LOCK
+/* The spin lock's test-and-set as the compare-and-swap whose failure only
+ * reads: GenMC then sees a waiting thread as spinning, not as stopped, and
+ * reports a wait that nothing ends. */
+static int model_test_and_set(atomic_flag *flag) {
+    _Bool clear = 0;
+    while (!atomic_compare_exchange_strong_explicit(&flag->_Value, &clear, 1, memory_order_acquire,
+                                                    memory_order_relaxed))
+        clear = 0;
+    return 0;
+}
+#undef atomic_flag_test_and_set_explicit
+#define atomic_flag_test_and_set_explicit(flag, order) model_test_and_set(flag)
+#endif
 #include "completion/bridge.c"
 #include <assert.h>
 #include <pthread.h>

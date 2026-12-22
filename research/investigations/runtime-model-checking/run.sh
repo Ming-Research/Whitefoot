@@ -7,13 +7,15 @@ here=$root/research/investigations/runtime-model-checking
 out=$1; limit=$2; shift 2
 mkdir -p "$out/good"
 cp -R "$root/compiler/src/backend/." "$out/good/"
-sed -i 's/^#define WF_SHARED_SPINS 256u/#define WF_SHARED_SPINS 0u/' "$out/good/completion/bridge.c"
+sed -i 's/^#define WF_SHARED_SPINS 256u/#define WF_SHARED_SPINS 0u/; s/^#define WF_CONTEXT_RECORD_BUCKETS 4096u/#define WF_CONTEXT_RECORD_BUCKETS 1u/' "$out/good/completion/bridge.c"
 cp -R "$out/good" "$out/first-claim"
 (cd "$out/first-claim" && patch -p4 < "$here/first-claim.patch") || exit 1
 one() {
     IFS=: read -r source variant flags <<< "$1"
     name=$(tr -c 'A-Za-z0-9\n' _ <<< "$1")
-    live=; [ "$source" = shared ] && live=--check-liveness
+    live=--disable-spin-assume
+    [ "$source" = shared ] && live=--check-liveness
+    [ "${flags/REAL_LOCK/}" != "$flags" ] && live=
     begin=$(date +%s)
     # GenMC's own compile flags, then only what main reaches: its passes do
     # not finish on the whole of bridge.c in minutes.
