@@ -6658,7 +6658,9 @@ formal. The row `p^[N]` observes position 8, outside the array, while the
 subscript `i` reads that version and holds 1. Position 1 of the store has
 grown from one element to two since entry, so the arrival is covered. Forming
 a reference to `p^[i]` measures the extent 2 in the store, and the length of
-the reference is measured of the version's read, which is 1. -/
+the reference is measured of the version's read, which is 1. `ActTaken` now
+asks that the value measured holds what the store holds there
+(`extentRead`). -/
 
 namespace FormalExtent
 
@@ -6688,8 +6690,11 @@ def newTyped (k : Int) (a : ArrivalAt cx) : Bool :=
 #guard extentAt cx st (v later) later "p^" [.index "i"] refTy (some (lit 2))
 #guard sameHeld (contentIn (evalAll cx (v later) (st.perform (act 2))) "length ref") (some (o 1))
 #guard factBad (st.perform (act 2)) later (v later)
+-- What `ActTaken` asks now fails here.
+#guard !extentRead cx st (v later) later "ref" "p^" [.index "i"] refTy (some (lit 2))
 -- Before the element grows the version holds the measured extent.
 #guard newTyped 1 before && extentAt cx st (v before) before "p^" [.index "i"] refTy (some (lit 1))
+#guard extentRead cx st (v before) before "ref" "p^" [.index "i"] refTy (some (lit 1))
 #guard covers (st.perform (act 1)) before (v before)
 
 end FormalExtent
