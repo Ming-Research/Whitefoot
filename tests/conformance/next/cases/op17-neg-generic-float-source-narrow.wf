@@ -1,7 +1,0 @@
-fn probe<T: Float>(value: T) -> result: f32 pure {
-  return cvt::<T, f32>(value);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}

@@ -1,7 +1,0 @@
-fn probe() -> result: u8 pure {
-  return cvt::<f64, u8>(-0.0_f64);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}

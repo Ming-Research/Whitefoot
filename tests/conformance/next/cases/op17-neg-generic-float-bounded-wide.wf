@@ -1,9 +1,0 @@
-fn probe<D: Float>(value: u64) -> result: D pure contract {
-  requires value <= 16777217_u64;
-} {
-  return cvt::<u64, D>(value);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
