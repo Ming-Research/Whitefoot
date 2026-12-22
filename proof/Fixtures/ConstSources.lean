@@ -2,6 +2,7 @@ import Fixtures.Chapter6
 import Fixtures.VerdictInputs
 import Whitefoot.OpTable
 import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.ArgumentComposition
 import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
@@ -111,6 +112,31 @@ private theorem argumentsPass_sound (pr : Params) (l3 : Kernel.L3Params) (p : Pr
   obtain ⟨names, faults⟩ := checked
   obtain ⟨init, args⟩ := simpleNames_resolved (Kernel.NameScope.of pr l3 p m f d) names
   exact ⟨init, args, faults⟩
+
+/-- A declaration of the unit, with no call and no initializer, in a
+program that passes the checks above. -/
+def kindReady (sc : Kernel.NameScope) : Bool :=
+  decide (sc.m ∈ sc.p.unitModules) &&
+    (Kernel.moduleDecls sc.p sc.m).any (fun x => decide (x = (sc.f, sc.d))) &&
+    argumentsPass sc.pr sc.l3 sc.p && sc.d.writtenCalls.isEmpty && sc.d.initializerCalls.isEmpty
+
+/-- Such a declaration makes no construction, so its arguments have the
+kinds and scope `kindChecks_of_scope` gives (#1415). -/
+theorem kindChecks_ready {pr : Params} {l3 : Kernel.L3Params} {p : Program} {m : ModId}
+    {f : FileId} {d : DeclView} (ok : kindReady (Kernel.NameScope.of pr l3 p m f d) = true) :
+    Kernel.L3.KindChecks (Kernel.NameScope.of pr l3 p m f d) := by
+  simp only [kindReady, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, List.any_eq_true] at ok
+  obtain ⟨⟨⟨⟨hm, x, hd, same⟩, pass⟩, calls⟩, inits⟩ := ok
+  rw [same] at hd
+  refine Kernel.L3.kindChecks_of_scope (Kernel.L3.ApplicationReports.inRecord hm hd)
+    (argumentsPass_sound _ _ _ pass) ?_
+  intro s id xs h
+  obtain ⟨pt, c, site, _⟩ := h
+  rcases site with ⟨i, _, mem⟩ | ⟨_, mem⟩
+  · rw [calls] at mem
+    cases mem
+  · rw [inits] at mem
+    cases mem
 
 namespace BindingScope
 open Kernel.L3
@@ -260,7 +286,97 @@ example (bad : readsHelper (splitScope false) memberUseItems false = true) :
   items == [[], entryStream (splitEntry true)] &&
     readsHelper (splitScope false) items false
 
+-- The malformed binding still has the kinds and scope of its arguments:
+-- no use reads the helper from the flattened stream.
+#guard kindReady (splitScope false)
+
+example (ok : kindReady (splitScope false) = true) : KindChecks (splitScope false) :=
+  kindChecks_ready ok
+
 end EntryBoundary
+
+namespace MemberEntry
+
+-- With `generic`, B declares a type parameter, which no record the
+-- grammar forms does, and its entry passes T to helper; otherwise the
+-- entry passes u8. C's entry forwards B::run, so C reads B's entry
+-- through the member's name alone, with no name token of B (O5168).
+-- The scope premise excludes the first program as a whole.
+private def inner (generic : Bool) : BindEntry :=
+  { member := "run", fn := here "helper", site := cat 30 35,
+    targs := [if generic then tyN "T" else tyP "u8"] }
+private def relay : BindEntry :=
+  { member := "run", fn := ⟨.here, ["B", "run"]⟩, site := cat 50 55 }
+private def iface := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 4 8 }] (cat 2 9)
+private def bound (generic : Bool) : DeclView :=
+  { bindingView "B" "I" [] [inner generic] (cat 20 38) with
+    header := { generics := if generic then [{ name := "T" }] else [] } }
+private def outer := bindingView "C" "I" [] [relay] (cat 40 58)
+private def prog (generic : Bool) := constructed
+  [.decl iface, .decl (unitFnAt "helper" 10 [{ name := "A" }]), .decl (bound generic), .decl outer]
+private def scope (generic : Bool) (d : DeclView) : NameScope :=
+  NameScope.of fixtureParams l3Fixture (prog generic) bundleModule constructedFile d
+private def helperRef : DeclRef := .decl bundleModule "helper"
+private def items (generic : Bool) : List TyW :=
+  referentItems (scope generic outer) none relay.site (entryItem relay)
+private def held (generic : Bool) : Argument :=
+  .function helperRef [if generic then .typeParam 0 else .int 8 false]
+
+-- Both programs pass the checks, and C's entry reads the member's
+-- arguments. Only the generic one names a parameter C does not have.
+private def reads (generic : Bool) : Bool :=
+  decide (bundleModule ∈ (prog generic).unitModules) &&
+    argumentsPass fixtureParams l3Fixture (prog generic) &&
+    decide (EntryIntact relay) && items generic == [[.fnArg ⟨.here, ["B", "run"]⟩ 0]] &&
+    (match FullArguments.read (scope generic outer) none relay.site (items generic) with
+     | some [.function r [.typeParam 0]] => r == helperRef && generic
+     | some [.function r [.int 8 false]] => r == helperRef && !generic
+     | _ => false) &&
+    functionHeader (scope generic outer) helperRef == some [.ty] &&
+    header (scope generic outer) == [] &&
+    fullArgument (scope generic outer) (header (scope generic outer)) (held generic) == !generic
+
+#guard reads true && reads false
+
+-- The generic program reaches a use whose argument names a parameter
+-- C lacks. The local premise this replaced held at C's entry, since no
+-- name token selects B there (proof run 50748309390).
+example (ok : reads true = true) :
+    ArgumentsPass (scope true outer).pr (scope true outer).l3 (scope true outer).p ∧
+      ArgumentUse (scope true outer) relay.site (held true) ∧
+      fullArgument (scope true outer) (header (scope true outer)) (held true) = false := by
+  simp only [reads, Bool.and_eq_true] at ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨_, pass⟩, _⟩, _⟩, read⟩, _⟩, _⟩, full⟩ := ok
+  refine ⟨argumentsPass_sound _ _ _ pass, ?_, by simpa using full⟩
+  refine .inr (.inl ⟨none, entryItem relay,
+    .inr ⟨rfl, relay, List.mem_cons_self .., rfl, rfl⟩, ?_⟩)
+  split at read <;> try contradiction
+  · rename_i r eq
+    simp only [Bool.and_true] at read
+    have same : r = helperRef := beq_iff_eq.mp read
+    subst same
+    exact ⟨[held true], FullArguments.reads.1 _ _ _ _ _ eq, List.mem_singleton_self _⟩
+  · simp at read
+
+-- The premise fails for the generic program: B, which C's member name
+-- selects, declares T.
+set_option maxRecDepth 4096 in
+example : ¬ BindingHeadersEmpty (prog true) := by
+  intro headers
+  have empty := BindingHeadersEmpty.target (sc := scope true outer) (pt := none)
+    (s := relay.site) (q := here "B") (r := .decl bundleModule "B") (b := bound true)
+    (src := scope true (bound true)) headers rfl rfl
+  change [({ name := "T" } : Generic)] = [] at empty
+  cases empty
+
+-- The legal control reads u8 through C's member name and keeps the kinds
+-- and scope of its arguments.
+#guard kindReady (scope false outer) && kindReady (scope false (bound false))
+
+example (ok : kindReady (scope false outer) = true) : KindChecks (scope false outer) :=
+  kindChecks_ready ok
+
+end MemberEntry
 
 -- groupScope can find I even when the record declares a type parameter
 -- X. Only an interface introduction binds T in the receiving header.
@@ -305,7 +421,7 @@ example : ¬ UseBindings (context false (caller false)) (caller false).site (.ty
   intro h
   have valid := (h.member rfl 0 (param false) (.decl Kernel.bundleModule "I") (context false iface)
     rfl rfl member (List.mem_cons_self ..) (tyN "T") (List.mem_cons_self ..)
-    (.typeParam 0) (written false) rfl).1
+    (.typeParam 0) (written false) rfl)
   exact (by decide : (param false).kind ≠ "interface") valid
 
 set_option maxRecDepth 4096 in
@@ -355,23 +471,21 @@ private def boxDecl (generic : Bool) (i : Nat) : DeclView :=
   ((boxedBinding generic).view mvFile).decls.getD i default
 
 private def boxScope (generic : Bool) := receiver generic (boxDecl generic 2)
-private def boxItems := [tyN "Box" [tyN "B"]]
 
+-- B, which the receiver's field type names, declares T.
 set_option maxRecDepth 4096 in
-example : ¬ ClosedBindings (boxScope true) none (vsite 56 70) boxItems := by
-  intro closed
-  have selected : SelectsBinding (boxScope true) none (vsite 56 70) boxItems
-      (.decl Kernel.bundleModule "B") (boxDecl true 1) (receiver true (boxDecl true 1)) :=
-    ⟨_, List.mem_cons_self .., here "B", List.mem_cons_of_mem _ (List.mem_cons_self ..), rfl, rfl⟩
-  have empty := closed _ (.here _ _ _ _ _ _ _ selected)
+example : ¬ BindingHeadersEmpty (boxScope true).p := by
+  intro headers
+  have empty := BindingHeadersEmpty.target (sc := boxScope true) (pt := none)
+    (s := vsite 56 70) (q := here "B") (r := .decl Kernel.bundleModule "B") (b := boxDecl true 1)
+    (src := receiver true (boxDecl true 1)) headers rfl rfl
   change [({ name := "T" } : Generic)] = [] at empty
   cases empty
 
 -- The scope premise reads only the binding headers, even in the
 -- presence of a generic interface and the fixture's process file.
 set_option maxRecDepth 4096 in
-example : ClosedBindings (boxScope false) none (vsite 56 70) boxItems := by
-  apply closedBindings_of_headers
+example : BindingHeadersEmpty (boxScope false).p := by
   intro f d hd kind
   let valid (x : DeclView) := if x.kind = .binding then x.header.generics.isEmpty else true
   have ok : ((boxedBinding false).view f).decls.all valid = true := by
@@ -859,6 +973,15 @@ private def scope (d : DeclView) :=
 #guard argumentsPass fixtureParams l3Fixture program
 #guard (mod4 fixtureParams program Kernel.bundleModule).any fun r =>
   r.rule == "MOD-4" && r.site == cat 0 5
+-- The reason is the type binder `A` of `Holder`: the record's locals hold a
+-- header's generic binder in the type domain, which `aliasCollision` reads.
+-- So an uppercase alias of a module-level interface or binding cannot stand
+-- beside a type binder of its spelling in one record, and the alias form of
+-- that competition is excluded by MOD-4.
+#guard (Kernel.Modules.RecordView.locals (program.view constructedFile)).any fun (n, dom) =>
+  n == "A" && dom == .typeName
+#guard (mod4 fixtureParams program Kernel.bundleModule).all fun r =>
+  r.rule == "MOD-4" && r.site == cat 0 5 && r.payload.contains "a local declaration would shadow the alias"
 #guard ((scope owner).candidates (constNominalUse (here "A") none)).length == 2
 #guard (slotsOf fixtureParams l3Fixture program "Holder").map
   (fun a => (a.root, a.head, a.position, a.token, a.value, a.receiver)) == [(0, 0, 0, 1, arg, none)]
@@ -2805,4 +2928,41 @@ private def runArgument (construct : Bool) : Program :=
     rs.any fun (_, r) => r.rule == "TYPE-8" && r.site == cat 62 70
 
 end Heads
+
+/-! ## A member construction of the paged run's name
+
+`let s = Run::v();` names the prelude's `Run`, which has no inventory row
+and so no header. The draft states no rejection of such a callee: the
+argument checks pass, no fault is reported and the program is accepted,
+so `ConstructionKnown` fails for `main` (#1415). -/
+namespace RunMember
+
+private def call : CallW := callW (here "Run") (cat 40 50) (member := some "v")
+
+private def body : DeclView :=
+  mainCalling [stmt (.letE "s" (.call call)) (cat 40 51)]
+
+private def prog : Program := constructed [.decl body]
+
+private def mainScope : Kernel.NameScope :=
+  Kernel.NameScope.of fixtureParams l3Fixture prog Kernel.bundleModule constructedFile body
+
+#guard argumentsPass fixtureParams l3Fixture prog
+#guard (Kernel.L3.argumentFaults mainScope).isEmpty
+#guard (Kernel.L3.nominalHeader mainScope (.prelude "Run")).isNone
+#guard match runProbe prog with
+  | .accept => true
+  | _ => false
+
+example : ¬ Kernel.L3.ConstructionKnown mainScope := by
+  intro known
+  have first : (0, call) ∈ mainScope.d.writtenCalls :=
+    List.mem_of_getElem? (l := mainScope.d.writtenCalls) (i := 0) (a := (0, call)) (by rfl)
+  have h := known call.site (.prelude "Run") []
+    ⟨some 0, call, .inl ⟨0, rfl, first⟩, rfl, ⟨some "v", rfl⟩, .nil _ _ _⟩
+  have noHeader : (Kernel.L3.nominalHeader mainScope (.prelude "Run")).isSome = false := by rfl
+  rw [noHeader] at h
+  cases h
+
+end RunMember
 end Kernel.Modules.Fixtures.ConstSources

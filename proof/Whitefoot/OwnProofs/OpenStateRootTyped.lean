@@ -17,11 +17,15 @@ statement binding's declared type. Two facts of the row give it:
   binding at the row's end (`binders_kept`), and the other frames' bindings
   are kept as in `EntriesTyped.stateTy_kept`.
 
-The first fact is not the analysis's for every accepted, formed body: a
-forward predecessor that no forward label reaches has no binding, so the join
-into a node inside the statement holds it invalid
-(`Fixtures/OpenBinderDeadPredecessor.lean`). The theorem therefore takes it as
-a hypothesis of the row.
+The first fact is not the analysis's for every accepted, formed body, for two
+reasons. A forward predecessor that no forward label reaches has no binding,
+so the join into a node inside the statement holds it invalid
+(`Fixtures/OpenBinderDeadPredecessor.lean`). And with every node forward
+reachable, a structural write through another reference parameter inside the
+statement ends the binding's validity, as the analysis judges the parameter's
+target possibly an ancestor of the state (`Fixtures/OpenBinderWriteThroughParam.lean`).
+The theorem therefore takes the validity as a hypothesis of the row, and
+`OpenStateRootTyped` is not derived from the analysis's validity.
 -/
 
 namespace Kernel
