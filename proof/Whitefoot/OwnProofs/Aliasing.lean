@@ -167,7 +167,8 @@ private theorem prepared (old : Within chosen d.b d.f.act d.m.store)
         cases l with
         | path path | cover path _ _ => cases path with
           | mk r steps => cases r <;> simp [Loc.fromRefParam, Loc.known] at fromEntry ⊢
-      have cover := ReleaseOwners.check_at (R := d.R) _ rows d.body d.atNode d.state events
+      have cover := ReleaseOwners.check_at (R := d.R) _
+        (Bool.and_eq_true_iff.mp rows).2 d.body d.atNode d.state events
       have sub := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp cover).1).2
       simp only [Ev.calledRow, d.body, Option.map_some] at sub
       have subst := substRow_mem (cb := d.b) (off := 0) arg param he rfl

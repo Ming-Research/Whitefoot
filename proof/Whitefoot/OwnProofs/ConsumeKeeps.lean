@@ -1809,14 +1809,15 @@ theorem waitsHeld_release (h : Released d s s') {tc : TypeCells Ty} {prog : OwnP
       cases hin : ((analyzeBody tc (pr fn) bg).pass.ins[r]?).bind id with
       | none => simp [hin] at hrest
       | some a =>
-        simp only [hin] at hrest ⊢
-        rw [writeEntryPlaces_release h hge hgt, writeEntryPlaces_release h hae hat]
-        rw [List.all_eq_true] at hrest ⊢
-        intro q hq
-        have hq' := hrest q hq
-        simp only [WaitingView.allows, Bool.and_eq_true] at hq' ⊢
-        obtain ⟨⟨⟨c1, c2⟩, c3⟩, c4⟩ := hq'
-        exact ⟨⟨⟨c1, protectHeld_release h c2⟩, c3⟩, c4⟩
+        simp only [hin, Bool.and_eq_true] at hrest ⊢
+        simp only [writeEntryPlaces_release h hge hgt, writeEntryPlaces_release h hae hat]
+        obtain ⟨all, parts⟩ := hrest
+        refine ⟨List.all_eq_true.mpr fun q hq => ?_, List.all_eq_true.mpr fun q hq => ?_⟩
+        · have hq' := List.all_eq_true.mp all q hq
+          simpa only [WaitingView.allows] using hq'
+        · have hq' := List.all_eq_true.mp parts q hq
+          simp only [WaitingView.allowsStructural, Bool.and_eq_true] at hq' ⊢
+          exact ⟨hq'.1, protectHeld_release h hq'.2⟩
 
 end Waiting
 

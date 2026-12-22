@@ -69,16 +69,20 @@ theorem apartFromDest_of_cover {d : List Place} (h : p.covers q = true)
 
 /-- Each conjunct can be used independently at a step. -/
 theorem WaitingView.parts {v : WaitingView} (h : v.allows p = true) :
-    coverHeld v.act v.writes p = true ∧ protectHeld v.refs p = true ∧
-      liveHeld v.act v.live p = true ∧ apartFromDest v.dests p = true := by
+    coverHeld v.act v.writes p = true ∧ liveHeld v.act v.live p = true ∧
+      apartFromDest v.dests p = true := by
   simpa only [WaitingView.allows, Bool.and_eq_true, and_assoc] using h
 
 theorem WaitingView.allows_of_cover {v : WaitingView} (h : p.covers q = true)
     (hc : v.allows p = true) : v.allows q = true := by
-  obtain ⟨cov, prot, live, dest⟩ := WaitingView.parts hc
+  obtain ⟨cov, live, dest⟩ := WaitingView.parts hc
   simp only [WaitingView.allows, Bool.and_eq_true]
-  exact ⟨⟨⟨coverHeld_of_cover h cov, protectHeld_of_cover h prot⟩, liveHeld_of_cover h live⟩,
-    apartFromDest_of_cover h dest⟩
+  exact ⟨⟨coverHeld_of_cover h cov, liveHeld_of_cover h live⟩, apartFromDest_of_cover h dest⟩
+
+theorem WaitingView.allowsStructural_of_cover {v : WaitingView} (h : p.covers q = true)
+    (hc : v.allowsStructural p = true) : v.allowsStructural q = true := by
+  simp only [WaitingView.allowsStructural, Bool.and_eq_true] at hc ⊢
+  exact ⟨coverHeld_of_cover h hc.1, protectHeld_of_cover h hc.2⟩
 
 /-- Preparing arguments or handing them over may reorder or duplicate
 writes. Each new place needs just one covering old place. -/
@@ -92,6 +96,12 @@ theorem WritesNarrow.keeps (h : WritesNarrow old new) {v : WaitingView}
   refine List.all_eq_true.mpr fun x hx => ?_
   obtain ⟨y, hy, cov⟩ := h x hx
   exact WaitingView.allows_of_cover cov (List.all_eq_true.mp ok y hy)
+
+theorem WritesNarrow.keepsStructural (h : WritesNarrow old new) {v : WaitingView}
+    (ok : old.all v.allowsStructural = true) : new.all v.allowsStructural = true := by
+  refine List.all_eq_true.mpr fun x hx => ?_
+  obtain ⟨y, hy, cov⟩ := h x hx
+  exact WaitingView.allowsStructural_of_cover cov (List.all_eq_true.mp ok y hy)
 
 /-- Carry the actual destination unchanged, even for a whole primitive
 binding for which the ordinary waiting check needs no separation. -/
