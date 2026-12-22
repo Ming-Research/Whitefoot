@@ -23,7 +23,7 @@
 
 #include "concurrent_map.h"
 #undef WF_CMAP_MAX_USERS
-#define WF_CMAP_MAX_USERS 3
+#define WF_CMAP_MAX_USERS (CASE == 2 ? 3 : 2)
 #include "concurrent_map_layout.h"
 #undef MIN_CELLS
 #define MIN_CELLS 4ull
@@ -153,7 +153,10 @@ int main(void) {
     while (start_in(G) != start_in(K))
         G++;
     uint64_t value = 0;
-#if CASE == 1 /* the first protocol's second cell: K beside a removal of G */
+#if CASE == 0 /* one statement alone, to time */
+    pthread_create(&a, NULL, insert_k, (void *)0);
+    pthread_join(a, NULL);
+#elif CASE == 1 /* the first protocol's second cell: K beside a removal of G */
     statement(0, &G, 1, NULL);
     pthread_create(&a, NULL, insert_k, (void *)0);
     pthread_create(&b, NULL, remove_g_insert_k, (void *)1);

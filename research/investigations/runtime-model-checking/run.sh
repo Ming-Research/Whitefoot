@@ -22,6 +22,7 @@ change shared-relaxed-unlock completion/bridge.c \
     'atomic_flag_clear_explicit(flag, memory_order_release);' 'atomic_flag_clear_explicit(flag, memory_order_relaxed);'
 change shared-lost-wake completion/bridge.c \
     'if (gate == WF_WAKE_EARLY) wf_context_ready(context);' ''
+export ESTIMATE=${ESTIMATE---disable-estimation}
 one() {
     IFS=: read -r source variant flags <<< "$1"
     name=$(tr -c 'A-Za-z0-9\n' _ <<< "$1")
@@ -36,7 +37,7 @@ one() {
         -S -emit-llvm -o "$out/$name.raw.ll" "$here/$source.c" > "$out/$name.log" 2>&1 &&
     opt-19 -S -passes=internalize,globaldce -internalize-public-api-list=main \
         "$out/$name.raw.ll" -o "$out/$name.ll" >> "$out/$name.log" 2>&1 &&
-    timeout "$limit" genmc --rc11 $live --disable-estimation --disable-load-annotation \
+    timeout "$limit" genmc --rc11 $live $ESTIMATE --disable-load-annotation \
         "$out/$name.ll" >> "$out/$name.log" 2>&1
     echo "exit $? in $(( $(date +%s) - begin )) s" >> "$out/$name.log"
 }
