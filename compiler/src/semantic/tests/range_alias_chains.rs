@@ -70,10 +70,6 @@ fn fit(slot: &Part, v: u8) -> result: unit writes(slot) {
 /// accepted. `x` may be any `u8`; the range requirement has the function
 /// judged by the range walk.
 fn verdict(body: &str) -> Option<SemanticRule> {
-    std::panic::catch_unwind(|| checked(body)).unwrap_or(Some(SemanticRule::Op1))
-}
-
-fn checked(body: &str) -> Option<SemanticRule> {
     let source = format!(
         "{DECLARATIONS}
 fn probe(marks: &[u64], n: u8, x: u8, y: u8, c: u64) -> result: u8 pure contract {{
@@ -269,7 +265,7 @@ struct Generator {
     /// The depth where a fork may open.
     base: usize,
     /// The place most statements name.
-    focus: Option<usize>,
+    focus: usize,
     body: String,
 }
 
@@ -323,9 +319,9 @@ impl Generator {
     fn statement(&mut self, depth: usize, paths: BTreeSet<Counts>) -> BTreeSet<Counts> {
         let nested = if depth == self.base { 13 } else { 11 };
         let form = self.pick(nested);
-        let at = match (self.focus, self.pick(4)) {
-            (Some(focus), 1..) => focus,
-            (_, any) => any,
+        let at = match self.pick(4) {
+            0 => 0,
+            _ => self.focus,
         };
         let place = PLACES[at];
         let write = |paths: BTreeSet<Counts>, at: usize, value: bool| -> BTreeSet<Counts> {
@@ -472,24 +468,25 @@ impl Generator {
     }
 }
 
-/// Programs of `seeds` that replace, move, exchange and write the four
-/// parts of two pairs: how many were accepted, and the wrong ones.
-fn generated_verdicts(seeds: std::ops::Range<u64>, focused: bool) -> (usize, Vec<String>) {
+/// [RANGE-2, REF-2, OP-11, OP-12] Programs that replace, move, exchange and
+/// write the four parts of two pairs, in arms and loops too, never keep a
+/// value that a later write changed, and never stop the compiler: an alias
+/// that led back to itself would. The walk that followed 64 aliases accepted
+/// the programs of seeds 125 and 129.
+#[test]
+fn generated_programs_never_keep_a_written_value() {
     let mut accepted = 0;
-    let mut wrong = Vec::new();
-    for seed in seeds {
+    for seed in 120..132 {
         let mut generator = Generator {
             seed,
             names: 0,
             known: "n",
             unknown: "x",
             base: 1,
-            focus: None,
+            focus: 0,
             body: String::new(),
         };
-        if focused {
-            generator.focus = Some(generator.pick(4));
-        }
+        generator.focus = generator.pick(4);
         let mut start = [false; 4];
         for (base, root) in [(0, "a"), (2, "b")] {
             let (left_value, left) = generator.part(1);
@@ -502,10 +499,7 @@ fn generated_verdicts(seeds: std::ops::Range<u64>, focused: bool) -> (usize, Vec
             start[base + 1] = right_value;
         }
         let before = generator.block(1, BTreeSet::from([start]), 5);
-        let at = match generator.focus {
-            Some(focus) => focus,
-            None => generator.pick(4),
-        };
+        let at = generator.focus;
         let read = format!("{}.count", PLACES[at]);
         generator.line(1, &format!("let seen = {read};"));
         generator.line(1, "if seen <= 4_u8 {");
@@ -524,40 +518,17 @@ fn generated_verdicts(seeds: std::ops::Range<u64>, focused: bool) -> (usize, Vec
         generator.line(1, "}");
         generator.line(1, "return 0_u8;");
         let may_overflow = after.iter().any(|counts| counts[at]);
-        let found = verdict(&generator.body);
-        if found == Some(SemanticRule::Op1) {
-            wrong.push(format!("PANIC seed {seed}:\n{}", generator.body));
-        }
-        if found.is_none() {
+        if verdict(&generator.body).is_none() {
             accepted += 1;
-            if !focused {
-                let mut lines: Vec<&str> = generator.body.lines().collect();
-                lines.dedup();
-                println!("ACCEPTED {seed}\n{}", lines.join("\n"));
-            }
-            if may_overflow {
-                wrong.push(format!("seed {seed}:\n{}", generator.body));
-            }
+            assert!(
+                !may_overflow,
+                "seed {seed} is accepted though it may overflow:\n{}",
+                generator.body
+            );
         }
     }
-    (accepted, wrong)
-}
-
-macro_rules! explore {
-    ($($name:ident: $from:literal..$to:literal;)*) => {$(
-        #[test]
-        fn $name() {
-            let (accepted, wrong) = generated_verdicts($from..$to, $from != 60);
-            println!("{accepted} accepted of {}", $to - $from);
-            assert!(wrong.is_empty(), "{accepted} accepted, wrong {:?}", wrong.iter().map(|text| text.lines().next().unwrap().to_owned()).collect::<Vec<_>>());
-            assert_eq!(accepted, 0, "count only");
-        }
-    )*};
-}
-
-explore! {
-    explore_a: 0..60;
-    explore_b: 60..120;
-    explore_c: 120..180;
-    explore_d: 180..240;
+    assert!(
+        accepted > 0,
+        "no program was accepted, so nothing was tested"
+    );
 }
