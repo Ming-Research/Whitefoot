@@ -16,7 +16,7 @@ use super::super::kernel::property::{
     Capacity, Declared, Kind, Modifiers, Place, PreludeStruct, Resolver, Table, Types,
 };
 use super::super::model::{
-    CheckedNominalKind, CheckedReleaseClass, CheckedShared, CheckedType, FloatType, NominalId,
+    CheckedNominalKind, CheckedShared, CheckedType, FloatType, NominalId,
     WindowShape,
 };
 use super::linearity::LinearityClass;
@@ -161,15 +161,13 @@ impl PropertyView<'_, '_> {
                     .flat_map(|variant| variant.fields.iter().map(|field| field.ty))
                     .collect(),
             },
-            CheckedNominalKind::Box {
-                referent, release, ..
-            } => Kind::Prelude {
-                form: if *release == CheckedReleaseClass::Frozen {
+            CheckedNominalKind::Box { content, .. } => Kind::Prelude {
+                form: if content.is_frozen() {
                     PreludeStruct::Frozen
                 } else {
                     PreludeStruct::Box
                 },
-                arguments: vec![*referent],
+                arguments: vec![content.read()],
                 capacity: Capacity::Runtime,
                 entry: None,
             },
@@ -354,8 +352,8 @@ impl TypeContext<'_> {
                         .iter()
                         .flat_map(|variant| variant.fields.iter().map(|field| field.ty)),
                 ),
-                CheckedNominalKind::Box { referent, .. } => {
-                    formed.insert(*referent);
+                CheckedNominalKind::Box { content, .. } => {
+                    formed.insert(content.read());
                 }
                 CheckedNominalKind::Shared { state, shape } => {
                     formed.insert(*state);
@@ -453,10 +451,9 @@ impl TypeContext<'_> {
             CheckedType::KeySet => (ContainerShape::KeySet, 0),
             CheckedType::Entries { .. } => (ContainerShape::Entries, 1),
             CheckedType::Nominal(id) => match self.nominal(id).ok()?.kind {
-                CheckedNominalKind::Box {
-                    release: CheckedReleaseClass::General,
-                    ..
-                } => (ContainerShape::Box, 1),
+                CheckedNominalKind::Box { content, .. } if !content.is_frozen() => {
+                    (ContainerShape::Box, 1)
+                }
                 _ => return None,
             },
             _ => return None,

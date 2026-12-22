@@ -2226,11 +2226,11 @@ fn main() -> status: std::process::ExitStatus pure {
         let CheckedType::Nominal(id) = box_type else {
             panic!("relay must take a Box nominal");
         };
-        let CheckedNominalKind::Box { referent, .. } = checked.data.nominals[id.0 as usize].kind
+        let CheckedNominalKind::Box { content, .. } = checked.data.nominals[id.0 as usize].kind
         else {
             panic!("relay must retain its Box kind");
         };
-        assert_eq!(referent, CheckedType::Integer(IntegerType::U64));
+        assert_eq!(content.read(), CheckedType::Integer(IntegerType::U64));
         assert_eq!(relay.result, box_type);
         assert!(
             checked.data.functions.iter().any(|function| {
