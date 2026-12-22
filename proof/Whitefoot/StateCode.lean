@@ -943,18 +943,12 @@ def ResultEntry (σ : StateSetting) (info : CallInfo σ) (result : RootEntry σ.
 
 -- spec REL-3 35503342afb4244a
 /-- The type invariants REL-3 gives as postconditions hold in the frame of a
-call's return: each over its binder, which reads the result, or a written
-reference parameter's referent at the exit. Part L7's `owedAtExit` owes the
-written postconditions alone, so no part of the model owes these yet. -/
+call's return, each as the continuation adds it: its clause with the binder
+replaced by the result, or by a written reference parameter's referent at
+the exit (`CallInfo.carriedPosts`). Part L7's `owedAtExit` owes the written
+postconditions alone, so no part of the model owes these yet. -/
 def InvariantsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
-  ∀ x c, (x, c, PlaceKind.postcondition) ∈ invariantPositions σ.toRelSetting info.ctx →
-    ∀ e ∈ f.roots, e.name = x → ∀ h bty,
-      (match e.held with
-       | .ref q => f.now.get? q
-       | h' => some h') = some h →
-      (if x == info.contract.result then some e.ty else σ.referent e.ty) = some bty →
-      Holds σ.toRelSetting { f with roots := [{ e with name := (σ.carriedClause c).1, held := h, ty := bty }] }
-        (σ.carriedClause c).2
+  ∀ s ∈ info.carriedPosts, Holds σ.toRelSetting f s
 
 def HeaderInfo.replacesBinding (h : HeaderInfo) (r : String) : Bool :=
   h.writes.any (·.1 == r) || h.summaries.any (·.1 == r)

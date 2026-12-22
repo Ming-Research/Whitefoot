@@ -161,7 +161,7 @@ theorem newFactHolds_call {s s0 : State σ} {a : ArrivalAt σ} {w : SValuation} 
 /-- The continuation covers an arrival the state of its reads covers,
 where each postcondition it adds, read over that state's values, holds in
 the frame of those values whenever its route does, and so does each type
-invariant REL-3 gives as a postcondition, over the value its binder reads. -/
+invariant REL-3 gives as a postcondition. -/
 theorem coversUnder_callContinuation {st : State σ} {info : CallInfo σ} {a : ArrivalAt σ}
     {w : SValuation} (hc : CoversUnder σ (callReadMap σ st info).1 a w)
     (hpost : ∀ e ∈ info.contract.ensures, ∀ body,
@@ -173,11 +173,8 @@ theorem coversUnder_callContinuation {st : State σ} {info : CallInfo σ} {a : A
             a.entry a.store a.history) →
         Holds σ.toRelSetting (frameOf σ (callReadMap σ st info).1 (evalAll σ w (callReadMap σ st info).1)
           a.entry a.store a.history) body)
-    (hinv : ∀ x binder s, (x, binder, s) ∈ info.carriedPosts → ∀ y,
-      (if x == info.contract.result then some info.result else (callReadMap σ st info).2.deref x) =
-        some y → ∀ body,
-      s.checkedValues σ { name := fun z => if z == binder then some y else none } ([] : List String) =
-        some body →
+    (hinv : ∀ s ∈ info.carriedPosts, ∀ body,
+      s.checkedValues σ (callReadMap σ st info).2 ([] : List String) = some body →
       Holds σ.toRelSetting (frameOf σ (callReadMap σ st info).1 (evalAll σ w (callReadMap σ st info).1)
         a.entry a.store a.history) body) :
     (callContinuation σ st info).nodes = (callReadMap σ st info).1.nodes ∧
@@ -190,14 +187,10 @@ theorem coversUnder_callContinuation {st : State σ} {info : CallInfo σ} {a : A
     refine coversUnder_foldl s0 _ _ ?_ _ (coversUnder_foldl s0 _ _ ?_ s0 ⟨rfl, hc⟩)
     · intro s x hx h
       obtain ⟨hn, hcs⟩ := h
-      obtain ⟨⟨x, binder, s'⟩, k⟩ := x
-      have hmem : (x, binder, s') ∈ info.carriedPosts := mem_of_mem_zipIdx hx
-      dsimp only
-      cases hv : (if x == info.contract.result then some info.result else m.deref x) with
-      | none => exact ⟨hn, hcs⟩
-      | some y =>
-        exact ⟨(addMapped_nodes_eq _ _ _ _ _ _).trans hn,
-          coversUnder_addMapped hcs fun b hb => newFactHolds_call hn fun _ => hinv x binder s' hmem y hv b hb⟩
+      obtain ⟨s', k⟩ := x
+      exact ⟨(addMapped_nodes_eq _ _ _ _ _ _).trans hn,
+        coversUnder_addMapped hcs fun b hb =>
+          newFactHolds_call hn fun _ => hinv s' (mem_of_mem_zipIdx hx) b hb⟩
     · intro s x hx h
       obtain ⟨hn, hcs⟩ := h
       obtain ⟨e, k⟩ := x
@@ -246,24 +239,23 @@ theorem returnFrame_lookup_result (σ : StateSetting) (params : List (RootEntry 
   show (result :: params).find? (·.name == result.name) = some result
   simp
 
-theorem mem_carriedPosts {info : CallInfo σ} {x binder : String} {s : Stated}
-    (h : (x, binder, s) ∈ info.carriedPosts) :
-    ∃ c, (x, c, PlaceKind.postcondition) ∈ invariantPositions σ.toRelSetting info.ctx ∧
-      σ.carriedClause c = (binder, s) := by
+/-- Each type invariant the continuation adds is formed as a postcondition. -/
+theorem formed_of_mem_carriedPosts {info : CallInfo σ} {s : Stated} (h : s ∈ info.carriedPosts) :
+    statedFailure σ.toRelSetting info.returnCtx .postcondition s = none := by
   unfold CallInfo.carriedPosts at h
-  obtain ⟨⟨x0, c, k⟩, hm, hk⟩ := List.mem_filterMap.1 h
-  by_cases hkp : k = .postcondition
-  · subst hkp
-    simp at hk
-    obtain ⟨rfl, hc⟩ := hk
-    exact ⟨c, hm, hc⟩
-  · exact absurd hk (by simp [hkp])
+  obtain ⟨⟨x, c, k⟩, _, hk⟩ := List.mem_filterMap.1 h
+  dsimp only at hk
+  split at hk
+  · rename_i hc
+    cases hk
+    exact Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp hc).2
+  · cases hk
 
 theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCovered)
     (hreads : CallReadMapAgrees) : CallContinuationCovered := by
   intro σ st info a a' v params result hl hwf hf hc hret hargs hres hpost hinv
   obtain ⟨w, hcw, hkw, hnw⟩ := hwrites σ st info a a' v params result hl hwf hf hc hret
-  obtain ⟨w', hc', hk', hcontent, ⟨er, her, herh, hert⟩, hposts, hinvs⟩ :=
+  obtain ⟨w', hc', hk', hcontent, ⟨er, her, herh, hert⟩, hag⟩ :=
     hreads σ st info a a' v w params result hl hwf hf hc hret hargs hres hcw hkw hnw
   have hrn : result.name = info.contract.result := hres.1
   have hfl : (returnFrame σ params result a.store a'.store a'.history).lookup info.contract.result =
@@ -285,7 +277,7 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
           a'.entry a'.store a'.history) body := by
     intro e he body hb hsel
     have hexit := hpost e he
-    have hag := hposts e he
+    have hag := hag _ (List.mem_append_left _ (List.mem_map_of_mem he))
     have hfe := hformed.1 e he
     revert hb hsel hexit hag
     cases hat : e.atResult info.contract.result with
@@ -307,39 +299,14 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
           exact hsg
         exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl hms hb
           (hag (fun x hx => by cases hx; exact hsf) _ body hb)).1 (hexit hsf)
-  have hI : ∀ x binder s, (x, binder, s) ∈ info.carriedPosts → ∀ y,
-      (if x == info.contract.result then some info.result else (callReadMap σ st info).2.deref x) =
-        some y → ∀ body,
-      s.checkedValues σ { name := fun z => if z == binder then some y else none } ([] : List String) =
-        some body →
+  have hI : ∀ s ∈ info.carriedPosts, ∀ body,
+      s.checkedValues σ (callReadMap σ st info).2 ([] : List String) = some body →
       Holds σ.toRelSetting (frameOf σ (callReadMap σ st info).1 (evalAll σ w' (callReadMap σ st info).1)
         a'.entry a'.store a'.history) body := by
-    intro x binder s hmem y hv body hb
-    obtain ⟨c, hcm, hcc⟩ := mem_carriedPosts hmem
-    obtain ⟨e, hef, hen, h, bty, hh, hbty, hag⟩ := hinvs x c y hcm hv
-    have hholds := hinv x c hcm e hef hen h bty hh hbty
-    have hx : (PlaceKind.postcondition != PlaceKind.postcondition ||
-        (if x == info.contract.result then some info.resultTy
-          else (info.returnCtx.params.lookup x).bind σ.referent).any
-          fun bt => carriedFormed σ info.returnCtx bt c) = true :=
-      hformed.2 (x, c, .postcondition) hcm
-    have hpk : (PlaceKind.postcondition != PlaceKind.postcondition) = false := rfl
-    rw [hpk, Bool.false_or] at hx
-    obtain ⟨bt, hbt⟩ : ∃ bt, carriedFormed σ info.returnCtx bt c = true := by
-      cases hty : (if x == info.contract.result then some info.resultTy
-          else (info.returnCtx.params.lookup x).bind σ.referent) with
-      | none =>
-        rw [hty] at hx
-        cases hx
-      | some bt =>
-        rw [hty] at hx
-        exact ⟨bt, hx⟩
-    unfold carriedFormed at hbt
-    rw [hcc] at hbt hag hholds
-    have hms : MapSource σ.toRelSetting { info.returnCtx with binder := some (binder, bt) }
-        .typeInvariant s :=
-      Or.inl (Option.isNone_iff_eq_none.mp hbt)
-    exact (hmap σ _ .typeInvariant _ s body _ _ _ hl hms hb hag).1 hholds
+    intro s hs body hb
+    exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl (Or.inl (formed_of_mem_carriedPosts hs)) hb
+      (hag _ (List.mem_append_right _ (List.mem_map_of_mem (f := fun s => (s, none)) hs))
+        (fun _ hv => by cases hv) _ body hb)).1 (hinv s hs)
   obtain ⟨hcont, hcov⟩ := coversUnder_callContinuation hc' hP hI
   refine ⟨w', hcov, fun n hn => (hkw n hn).trans (hk' n hn), ?_⟩
   rw [evalAll_of_nodes w' hcont]

@@ -565,10 +565,10 @@ def ReturnClauseAgrees (σ : StateSetting) (m : ReadMap) (f g : RelFrame σ.toRe
 where the state after the writes covers the returned arrival, the state of
 the continuation's reads (`callReadMap`) covers it under a valuation that
 keeps the nodes of the state before the call, gives the call's result the
-returned value, and under which each written postcondition its route
-selects in the frame of the return, and each type invariant REL-3 gives as a
-postcondition over the value its binder reads, reads in the frame of the
-state's values what it reads in the frame of the return (`ReadMapAgrees`).
+returned value, and under which each clause the continuation adds, a written
+postcondition its route selects in the frame of the return or a type
+invariant REL-3 gives as a postcondition, reads in the frame of the state's
+values what it reads in the frame of the return (`ReturnClauseAgrees`).
 Piece 9b proves it. -/
 def CallReadMapAgrees : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v w : SValuation)
@@ -585,18 +585,7 @@ def CallReadMapAgrees : Prop :=
       contentIn (evalAll σ w' s) info.result = some result.held ∧
       let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
       (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
-      (∀ e ∈ info.contract.ensures,
-        ReturnClauseAgrees σ m f g info.contract.result (e.atResult info.contract.result)) ∧
-      ∀ x c y, (x, c, PlaceKind.postcondition) ∈ invariantPositions σ.toRelSetting info.ctx →
-        (if x == info.contract.result then some info.result else m.deref x) = some y →
-        ∃ e ∈ f.roots, e.name = x ∧ ∃ h bty,
-          (match e.held with
-           | .ref q => f.now.get? q
-           | h' => some h') = some h ∧
-          (if x == info.contract.result then some e.ty else σ.referent e.ty) = some bty ∧
-          ReadMapAgrees σ { name := fun z => if z == (σ.carriedClause c).1 then some y else none }
-            (σ.carriedClause c).2
-            { f with roots := [{ e with name := (σ.carriedClause c).1, held := h, ty := bty }] } g
+      ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract.result c
 
 /-- A step of another source keeps a covered arrival covered: where it leaves
 the activation's entry, its roots' places and the edges its joins took as
