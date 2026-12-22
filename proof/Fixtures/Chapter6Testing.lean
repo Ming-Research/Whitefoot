@@ -2576,8 +2576,8 @@ open Kernel.L3 in
 -- a second capacity or an omitted element type [FN-2 condition 1].
 #guard ["Slots", "Ring"].all fun name =>
   let check := fun ts cs fs => instantiationFaults (Inventory.of []) [] default (.named (.prelude name) ts cs fs)
-  (check [.unit] []).isEmpty && (check [.unit] [.lit 0]).isEmpty &&
-    [check [] [], check [.unit] [.lit 0, .lit 1]].all fun rs =>
+  (check [.unit] [] []).isEmpty && (check [.unit] [.lit 0] []).isEmpty &&
+    [check [] [] [], check [.unit] [.lit 0, .lit 1] []].all fun rs =>
       match rs with
       | [r] => r.rule == "FN-2" && r.payload.head? == some "condition 1"
       | _ => false

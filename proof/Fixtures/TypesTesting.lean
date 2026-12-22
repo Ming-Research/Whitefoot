@@ -261,9 +261,9 @@ def exchangePlaces : FnPlaces := [(.param 0, .exchangeOperand), (.unit, .result)
 #guard (judgeType9 (Inventory.of [])
     (([⟨.reference (cmap u8), .valueParam, .type⟩, ⟨.reference (cmap u8), .valueParam, .type⟩,
         ⟨.value .unit, .result, .type⟩] : List PlaceQuestion) ++
-      instQuestions exchangePlaces [cmap u8] [] .targ)).accepts
+      instQuestions exchangePlaces [cmap u8] [] [] .targ)).accepts
 -- type9-neg-generic-runtime-content-swap (reject TYPE-9): `exchange::<Slots<u64>>`.
-#guard match judgeType9 (Inventory.of []) (instQuestions exchangePlaces [Ty.prelude "Slots" [u64]] [] .targ) with
+#guard match judgeType9 (Inventory.of []) (instQuestions exchangePlaces [Ty.prelude "Slots" [u64]] [] [] .targ) with
   | .reject "TYPE-9" .semantic "targ" (.placement t .exchangeOperand [.cellContent]) (some .given) =>
     t == Ty.prelude "Slots" [u64]
   | _ => false

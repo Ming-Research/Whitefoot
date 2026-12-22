@@ -274,7 +274,7 @@ private theorem filterMap_eq {α β : Type} {f g : α → Option β} :
     rw [List.filterMap_cons, List.filterMap_cons, h x List.mem_cons_self,
       filterMap_eq fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
-private theorem append_eq {α : Type} {a b c d : List α} (h1 : a = c) (h2 : b = d) : a ++ b = c ++ d := by
+theorem append_eq {α : Type} {a b c d : List α} (h1 : a = c) (h2 : b = d) : a ++ b = c ++ d := by
   rw [h1, h2]
 
 private theorem flatMap_eq {α β : Type} {f g : α → List β} :

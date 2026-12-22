@@ -54,7 +54,7 @@ jobs:
             let env := env.setMainModule mod.toName
             let s ← IO.processCommands ictx ps (Command.mkState env msgs opts)
             for m in s.commandState.messages.toList do
-              if m.severity == .error || (m.severity == .information && mod == "Fixtures.NominalFunctions") then
+              if m.severity == .error || (m.severity == .information && (mod == "Fixtures.NominalFunctions" || mod == "Fixtures.EntryChecks")) then
                 IO.println s!"@@ {file}:{m.pos.line}:{m.pos.column}"
                 IO.println (← m.data.toString)
             writeModule s.commandState.env out

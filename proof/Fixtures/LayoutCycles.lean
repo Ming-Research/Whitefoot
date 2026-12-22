@@ -161,7 +161,7 @@ example : L3.Declarations (Inventory.ofProgram fixtureParams l3Fixture (raw (sig
     simp only [growRow, Decl.allFields, List.flatMap_nil, List.append_nil,
       List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with rfl | rfl | rfl
-    · exact ⟨app _ (app _ param), scope _ (scope _ paramScope), by simp [growTy, Ty.fnParams, Ty.fnParamsList]⟩
+    · exact ⟨app _ (app _ param), scope _ (scope _ paramScope), by simp [growTy, Ty.fnParams, Ty.fnParamsList, FnTy.fnParamsList]⟩
     · exact ⟨param, paramScope, by simp [Ty.fnParams]⟩
     · simp [L3.Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs, Ty.fnArgs, L3.Scoped, Ty.paramsIn,
         Ty.fnParams]

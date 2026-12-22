@@ -18,7 +18,7 @@ programs, whatever the inventories and arguments. -/
 theorem signatures_eq (E : Expansions pr l3 p m) {n : ModId} {f : FileId} {d : DeclView}
     (h : retained p m n f d) (ia ib : Inventory) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
     sourceSig (TCtx.of (NameScope.of pr l3 (read p m).program n f d) ia) n f d σ ρ φ =
-      sourceSig (TCtx.of (NameScope.of pr l3 p n f d) ib) n f d σ ρ := by
+      sourceSig (TCtx.of (NameScope.of pr l3 p n f d) ib) n f d σ ρ φ := by
   have ea : sourceSig (TCtx.of (NameScope.of pr l3 (read p m).program n f d) ia) n f d σ ρ φ =
       { params := d.header.params.map fun x =>
           (x.name, (paramMT (NameScope.of pr l3 (read p m).program n f d) x).subst σ ρ φ),

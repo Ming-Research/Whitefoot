@@ -647,8 +647,8 @@ end Places
 
 theorem kinds_onto (look : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p m sc)
     {gs : List Generic} (sub : ∀ g ∈ gs, g ∈ sc.d.header.generics) :
-    (expandParams (onto (read p m).program sc) gs).map kindOf = (expandParams sc gs).map kindOf := by
-  unfold expandParams
+    (paramHeads (onto (read p m).program sc) gs).map ParamHead.kind = (paramHeads sc gs).map ParamHead.kind := by
+  unfold paramHeads
   have mem : ∀ x ∈ Modules.indexed gs, x.2 ∈ sc.d.header.generics :=
     fun x hx => sub _ (List.of_mem_zip hx).2
   generalize Modules.indexed gs = xs at mem ⊢
