@@ -1,12 +1,20 @@
 import Whitefoot.StateProof.Bounds.Contents
 
 /-!
-# The places a join bounds, over its two folds (piece 7 of part L8's proofs)
+# The two folds of a join (piece 7 of part L8's proofs)
 
 `join_eq` writes a join as `joinBounds` over the two folds of its definition:
 `vstep` gives each root whose version differs a joined version, and `pstep`
-makes the joined value of each place those roots have. `join_places` is what
-the bounds need of the result (`Placed`).
+makes the joined value of each place those roots have.
+
+`versions_fold` says what the first fold leaves (`Versions`): each such root
+has its joined version. `places_fold` says what the second records
+(`Recorded`): each bounded value is of a place (`PlaceAt`), with the place's
+value at the fork and at the end of each input the basis keeps. The joined
+value of a place reads the joined version of its root whole, or is a measure
+of a read of it along a path (`JoinedAt`), so two places whose joined values
+are one node are one place (`JoinedAt.inj`). `Bounds/Join.lean` puts the two
+together.
 -/
 
 namespace Kernel
@@ -207,9 +215,6 @@ theorem joinBounds_nodes (j : String) (fork : State σ) (inputs : List (Nat × S
   intro st' a
   obtain ⟨⟨f, c, k⟩, n⟩ := a
   cases c <;> cases k <;> simp only [(carry_fields _ _ _).1, addFact_nodes]
-
-theorem addFact_aliases' (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
-    (st.addFact id c s src).aliases = st.aliases := addFact_aliases _ _ _ _ _
 
 theorem joinBounds_aliases (j : String) (fork : State σ) (inputs : List (Nat × State σ))
     (bs : List Bounded) (barred : List String) (st : State σ) :
@@ -441,24 +446,6 @@ theorem Recorded.add {j : String} {fork : State σ} {rem : List (Nat × State σ
     have h1 := hp.joined.grow hle
     rw [e] at h1
     exact hk (JoinedAt.inj hJ h1 (hb.joined.grow hle) ▸ hk')
-
-theorem filterMap_all {α β : Type} {g : α → Option β} {l : List α} (h : (l.filterMap g).length = l.length) :
-    ∀ a ∈ l, (g a).isSome = true := by
-  induction l with
-  | nil => intro a ha; cases ha
-  | cons b l ih =>
-    have hle := filterMap_length_le g l
-    cases hb : g b with
-    | none =>
-      simp only [List.filterMap_cons, hb, List.length_cons] at h
-      omega
-    | some c =>
-      simp only [List.filterMap_cons, hb, List.length_cons] at h
-      intro a ha
-      rcases List.mem_cons.1 ha with rfl | ha
-      · rw [hb]
-        rfl
-      · exact ih (by omega) a ha
 
 /-- Where no input is left out of a place's values, each has its own. -/
 theorem ends_of {rem : List (Nat × State σ)} (hu : ∀ i s s', (i, s) ∈ rem → (i, s') ∈ rem → s' = s)

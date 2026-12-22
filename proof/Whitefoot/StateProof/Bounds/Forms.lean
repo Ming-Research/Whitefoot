@@ -55,21 +55,6 @@ theorem lookup_key {β : Type} {x : String} {t : β} : ∀ {l : List (String × 
         simp at hx
       · exact lookup_key h
 
-theorem mem_of_lookup' {β : Type} {x : String} {t : β} : ∀ {l : List (String × β)}, l.lookup x = some t →
-    (x, t) ∈ l
-  | [], h => by cases h
-  | (a, b) :: l, h => by
-    rw [List.lookup_cons] at h
-    cases hx : x == a with
-    | true =>
-      rw [hx] at h
-      cases h
-      rw [beq_iff_eq.1 hx]
-      exact List.mem_cons_self
-    | false =>
-      rw [hx] at h
-      exact List.mem_cons_of_mem _ (mem_of_lookup' h)
-
 /-! ## A form with its atoms replaced -/
 
 theorem sumL_map {r : Term → Int} (ρ : Term → Term) : ∀ l : List (Term × Int),
@@ -155,7 +140,7 @@ def renOf (bs : List Bounded) (l : Lin) : List (String × Term) :=
 
 theorem ren_lookup {bs : List Bounded} {l : Lin} {x : String} {t : Term} (h : (renOf bs l).lookup x = some t) :
     ∃ b ∈ bs, b.x0 = some x ∧ t = .name b.v ∧ (x, b.v, l.coeffOf x) ∈ hitsOf bs l := by
-  obtain ⟨⟨x', v, c⟩, hm, e⟩ := List.mem_map.1 (mem_of_lookup' h)
+  obtain ⟨⟨x', v, c⟩, hm, e⟩ := List.mem_map.1 (mem_of_lookup _ h)
   simp only [Prod.mk.injEq] at e
   obtain ⟨e1, e2⟩ := e
   subst e1
@@ -309,9 +294,6 @@ def marginStep (recorded : Lin → Option Int) (F : Lin) (acc : Option Int) (b :
       let moved : Lin :=
         if c > 0 then { terms := [(.name b.v, 1), (.name x, -1)] } else { terms := [(.name x, 1), (.name b.v, -1)] }
       acc.bind fun m => (recorded moved).map (m + ·)
-
-theorem margin_eq (bs : List Bounded) (recorded : Lin → Option Int) (f : Form) :
-    margin bs recorded f = bs.foldl (marginStep recorded f.F) (some 0) := rfl
 
 theorem marginStep_none (recorded : Lin → Option Int) (F : Lin) : ∀ bs : List Bounded,
     bs.foldl (marginStep recorded F) none = none
@@ -483,10 +465,6 @@ theorem margin_bound {g : RelFrame τ} {bs : List Bounded} (hp : bs.Pairwise fun
     cases this
 
 /-! ## The bounds a join records -/
-
-theorem ite_false_of {α : Type} {c : Bool} {a b : α} (h : c = false) : (if c = true then a else b) = b := by
-  rw [h]
-  rfl
 
 /-- A candidate form as the join takes it: its atoms distinct, its constant
 taken out, and where it is a state form, good at its constant. -/

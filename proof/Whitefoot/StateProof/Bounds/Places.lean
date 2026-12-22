@@ -1,20 +1,18 @@
 import Whitefoot.StateProof.Basics
 
 /-!
-# The places a join bounds (piece 7 of part L8's proofs)
+# What the bounds need of the states a join is made from (piece 7 of part L8's proofs)
 
-`join_places` says what the proof of the bounds takes of a join: its state is
-`joinBounds` of a state whose facts of a join's source are named as facts of
-the inputs the basis keeps, whose carried forms the input taken carries, and
-over a list of places (`PlaceAt`), of distinct joined values. The joined value
-of a place is no node of the input taken, and under a valuation that took that
-input it has the content and the type of the place's value at that input's end.
+`formed_of` reads from `joinFormed` what this piece uses of a join's fork and
+inputs (`Formed`). It rests on relations and nodes written identically being
+one (`rel_same_eq`, `node_same_eq`).
 
-The proof follows the join's two folds (`joined_fold`, `places_fold`). Each
-place reads the joined version of its root whole, or is a measure of a read of
-it along a path (`PlaceNode`), so two places whose joined values are one node
-are one place. The states between are parts of the join's state, whose
-formation `TransfersExtend` gives, and need none of their own.
+The states between a join's inputs and its result are parts of the result
+(`Below`), whose formation `TransfersExtend` gives, so a node of one has
+there the name and the type it has in the result (`node?_below`,
+`tyOf_below`) and no state between needs a formation of its own. The reads a
+join makes only add nodes, aliases and facts of other sources than a join
+(`Grown`).
 -/
 
 namespace Kernel
