@@ -279,11 +279,11 @@ def readsSelected : Probe where
       locals := [("w", "Paged<u64>", .own), ("s", "Slots<u64>", .own), ("r", "Range<u64>", .ref),
         ("x", "u64", .own), ("y", "u64", .own)],
       nodes := [
-        nd [.init "w" (.leaf (lit (full [u 7]))), .init "s" (.leaf (lit (full [u 1, u 2]))),
-          .formRange "r" (B "s") 1 2] [1],
+        nd [.init "w" (.leaf (lit (full [u 7]))), .init "s" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.formRange "r" (B "s") 1 2] [2],
         nd [.init "x" (.leaf (bare (at_ "w" [.page "Paged<u64>" 0, .index "Range<u64>" 0]))),
-          .init "y" (.leaf (bare (via "r" [.index "Range<u64>" 0]))), .scopeExit []] [2],
-        nd [.scopeExit [["w", "s", "r", "x", "y"]]] [3],
+          .init "y" (.leaf (bare (via "r" [.index "Range<u64>" 0]))), .scopeExit []] [3],
+        nd [.scopeExit [["w", "s", "r", "x", "y"]]] [4],
         nd [retStatus 0] []] }],
     facts := [(0, .le 1 2), (0, .leLen 2 (B "s")), (0, .ltLen 0 (via "r")), (0, .ltPageCount "Paged<u64>" 0 (B "w"))] }
 
