@@ -918,8 +918,7 @@ fn a_requirement_a_repair_offers_for_a_computed_value_is_accepted() {
             "struct Cell {{\n  x: u64;\n}}\n\nfn probe(c: &Cell) -> r: unit writes(c) contract {{\n  requires c^.x <= 9_u64;\n{added}}} {{\n  let m = c^.x + 1_u64;\n  set c^.x = 0_u64;\n  invariant small: m <= 3_u64;\n  return unit;\n}}\n{MAIN}"
         )
     };
-    let programs: [(&str, &dyn Fn(&str) -> String); 2] = [("OP-4", &chain), ("REL-6", &overwritten)];
-    for (rule, program) in programs {
+    for (rule, program) in [("OP-4", chain as fn(&str) -> String), ("REL-6", overwritten)] {
         let source = program("");
         let (failure, _) = rejected(&source, RuleSet::Draft);
         assert_eq!(failure.rule_id(), Some(rule), "{failure}");
