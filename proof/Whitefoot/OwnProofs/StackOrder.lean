@@ -1961,16 +1961,6 @@ theorem targetsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Fr
     ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) :=
   (rowRefs h run (reached h).1 res).accessible hv ht
 
-/-- Each reference in the store a row leaves is in a binding, and its
-targets, range base and key sets are no newer than that binding. -/
-theorem supportAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
-    {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
-    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl)
-    {r : Root} {v : Held} {ts : List Place} (hv : t.root? r = some v) (ht : v.targets = some ts) :
-    ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) := by
-  obtain ⟨a, x, eq, lim⟩ := rowRefs h run (reached h).1 res _ _ (ov_root?_mem hv) ts ht
-  exact ⟨a, x, eq, lim.roots⟩
-
 /-- A newly bound parameter cannot select a binding in the new frame, nor
 depend on a key set there. -/
 def ArgumentsOutside (a : ActId) (args : List (String × Held)) : Prop :=
@@ -2005,6 +1995,18 @@ theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
       (pushed.1 z hz).2.outside orig.symm lt
     exact ⟨out.1, places_outside (support := z.2.support) out.2 keys⟩
   case start => exact fun z hz => pushed z hz
+
+/-- Only bindings hold references in the store a row leaves, and each selects
+places its activation can reach, a range's base and each key set it depends on
+included. This covers every
+entry of the store, also one no lookup reads. -/
+theorem refsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
+    {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl)
+    {r : Root} {v : Held} {ts : List Place} (hv : (r, v) ∈ t.roots) (ht : v.targets = some ts) :
+    ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) := by
+  obtain ⟨a, x, eq, lim⟩ := rowRefs h run (reached h).1 res r v hv ts ht
+  exact ⟨a, x, eq, lim.roots⟩
 
 /-- A call allocates the current count of its origin, above all frames
 that already have this origin, including frames on other strands. -/

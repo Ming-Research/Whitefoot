@@ -1632,12 +1632,18 @@ private def comparedCuts : List Bool :=
   let w := p.extend [.field 0]
   let row := [rowWrites "p" [.field 0], rowReads "q" [.field 1]]
   let reads := [rowReads "p" [.field 0], rowReads "q" [.field 1]]
-  let test := fun r => apartGround cells (fun _ => false) r Sym.own st act
+  let test := fun (r : List RowEntry) => apartGround cells (fun _ => false)
+    { params := [("p", "u64", .ref), ("q", "u64", .ref), ("o", "u64", .own)], row := r,
+      nodes := [nd [.atomicBegin "s" (B "h") []] []] } Sym.own st act
   [test row w q, test row q w, test row p q, test row (p.extend [.field 1]) q,
-   test reads w q, test row w k, test row k w, test reads k w, test row w ⟨.state "s", []⟩]
+   test reads w q, test row w k, test row k w, test reads k w,
+   test row w ⟨.state "s", []⟩, test [] w ⟨.state "s", []⟩, test [] ⟨.state "s", []⟩ w,
+   test row w ⟨.state "t", []⟩, test row ⟨.refParam "o", []⟩ ⟨.state "s", []⟩,
+   test [] (w.extend [.deref]) ⟨.state "s", []⟩]
 
 #eval expectEq "separation grounds at cuts, read pairs, constants and state" comparedCuts
-  [true, true, false, false, false, true, true, false, false]
+  [true, true, false, false, false, true, true, false,
+    true, true, true, false, false, false]
 
 -- Two slices of one array have a common base. The caller compares the
 -- actual slices, and the parameters name just the captured elements.

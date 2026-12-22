@@ -549,6 +549,20 @@ locations, which name no identity of a key set. -/
 def SummaryPlain (xs : List (Holder Ty)) : Prop :=
   ∀ x ∈ xs, SymsPlain x.targets
 
+theorem AllSeparate.covers {j : Nat} (h : AllSeparate (j + 1) j xs) (rb : List String) :
+    AllSeparate (j + 1) j (xs.map (Holder.joinCovers j rb)) := by
+  intro x hx
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
+  have old := h e he
+  refine ⟨?_, ?_, ?_⟩
+  · rw [Holder.joinCovers_name]
+    exact old.name
+  · exact joinCovers_inv (I := fun ls : List (Loc Ty) => ∀ l ∈ ls, Plain (j + 1) l) j rb e old.targets
+      (fun l hl => old.targets l (List.mem_filter.mp hl).1)
+      (fun _ hls l hl => plain_contribute old.name hls l (old.targets l hl).1)
+  · rw [Holder.joinCovers_dependencies]
+    exact old.selectors
+
 theorem enter {j : Nat} (h : AllSeparate (j + 1) j xs) (live : List String) {summary : List (Holder Ty)}
     (hs : SummaryPlain summary) : AllSeparate (j + 1) j (enterHolders j live xs summary) := by
   intro x hx
@@ -643,14 +657,14 @@ theorem input_separate (c : Ctx Ty) (hb : BodyNamed c.body) {ps : List (AState T
     AllSeparate (c.node + 1) c.node (passInput c ps summary).1.holders := by
   unfold passInput
   split
-  · exact enter ((entry c.body hb.params c.node c.node).atHeader _) _ hs
+  · exact enter (((entry c.body hb.params c.node c.node).atHeader _).covers _) _ hs
   · have hj : AllSeparate c.node c.node (joinEdges (ps.map (·.holders))) := by
       apply joined
       intro hs' hm
       obtain ⟨s, hs', rfl⟩ := List.mem_map.mp hm
       exact h s hs'
     split
-    · exact enter (hj.atHeader _) _ hs
+    · exact enter ((hj.atHeader _).covers _) _ hs
     · exact fun x hx => (hj x hx).weaken (Nat.le_succ _) (Nat.le_refl _)
 
 theorem pass_separate (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) {b : Body Ty} (hb : BodyNamed b)

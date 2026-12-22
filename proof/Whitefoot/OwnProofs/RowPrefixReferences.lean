@@ -364,7 +364,7 @@ private theorem after_cut (x : RowAccess d.toRowRun) :
   have he := (RowPrefix.step x.path x.advance).storeBefore
   simpa only [RowRun.snapshot, append, List.length_append, List.length_singleton] using he
 
-private theorem advance_other {r : StrandReach} {row next : Row P} {s t : Store}
+theorem advance_other {r : StrandReach} {row next : Row P} {s t : Store}
     {access : Access} {records : List RowEvent} {root : Root}
     (advance : RowAdvance r row s access records next t) (other : root ≠ access.place.root) :
     t.root? root = s.root? root := by
@@ -1060,7 +1060,7 @@ private theorem advance_held {r : StrandReach} {row next : Row P} {s t : Store} 
         simp_all [Held.targets, Held.support, Held.base, Held.selectors, RefSupport.places, passedOutside,
           rangeHeldOk]
 
-private theorem claim_owned (x : RowAccess d.toRowRun) (h : Held) (claim : x.access.claim = true)
+theorem claim_owned (x : RowAccess d.toRowRun) (h : Held) (claim : x.access.claim = true)
     (mem : .access x.access (some h) ∈ x.added) : h.targets = none := by
   obtain ⟨tail, final⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
   have acts := d.stepChecks.1

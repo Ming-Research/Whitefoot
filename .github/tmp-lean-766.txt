@@ -15,3 +15,5 @@ Fixtures.ConstSources
 Fixtures.Roots
 Fixtures.VerdictInputs
 Fixtures.ModuleVerdicts
+Fixtures.DeclaredPlaces
+Fixtures.DraftReferenceGapsTesting

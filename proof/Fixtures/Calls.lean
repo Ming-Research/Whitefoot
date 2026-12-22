@@ -182,15 +182,16 @@ def stepOf : RStep → StepR FTy
   | .range lo hi => .range .u64 (symIx lo) (symIx hi)
 
 /-- What OWN-7's judgment reads at a call whose state proves the pairs of
-position values `facts` distinct: part L4's `judge` over the fixture's
-cells. -/
-def overlapAt (facts : List (String × String)) : OverlapAt FTy where
+position values `facts` distinct, in a function whose atomic statements bind
+`opened`: part L4's `judge` over the fixture's cells. -/
+def overlapAt (facts : List (String × String)) (opened : List String := []) : OverlapAt FTy where
   tc := callCells
   pr q :=
     match q with
     | .ne a b => facts.any fun (x, y) => symIx x == a && symIx y == b
     | _ => false
   resolve p := some ⟨p.root, p.steps.map stepOf⟩
+  opened := opened
 
 /-- A row entry. -/
 def ent (cat : Cat) (root : String) (steps : List RStep) : Entry := { cat, root, steps }
@@ -434,17 +435,43 @@ def calleesOf (fs : List (String × Boundary FTy Clause)) : Prog FTy Clause :=
 -- read at another parameter.
 example : rowApart (bnd [refP "a", refP "b"] [ent .reads "b" [], ent .writes "a" []]) (overlapAt [])
     ⟨.refParam "a", []⟩ ⟨.refParam "b", []⟩ = true := by decide
+-- OWN-7, SHARE-2 and WAIT-1: a reference parameter beside the state a
+-- statement of the function opens is apart in either order with no entry of
+-- the row, and two states are not.
+example : (rowApart (bnd [refP "a"] []) (overlapAt [] ["s", "t"]) ⟨.refParam "a", []⟩ ⟨.state "s", []⟩ &&
+    rowApart (bnd [refP "a"] []) (overlapAt [] ["s", "t"]) ⟨.state "s", []⟩ ⟨.refParam "a", []⟩ &&
+    !rowApart (bnd [refP "a"] []) (overlapAt [] ["s", "t"]) ⟨.state "s", []⟩ ⟨.state "t", []⟩) = true := by decide
+-- SHARE-1: a state root no statement of the function opens is not apart from
+-- a reference parameter, in either order: `helper(p: state)`, called inside a
+-- block, may hold in `p` the state its caller opened.
+example : (rowApart (bnd [refP "p"] []) (overlapAt []) ⟨.refParam "p", []⟩ ⟨.state "p", []⟩ ||
+    rowApart (bnd [refP "p"] []) (overlapAt []) ⟨.state "p", []⟩ ⟨.refParam "p", []⟩ ||
+    rowApart (bnd [refP "p"] []) (overlapAt [] ["s"]) ⟨.refParam "p", []⟩ ⟨.state "h", []⟩) = false := by decide
+-- Nor is a name that is no reference parameter of the function, a value
+-- parameter's included, or a path with a referent step on either side.
+example : (rowApart (bnd [refP "a", valP "v"] []) (overlapAt [] ["s"]) ⟨.refParam "b", []⟩ ⟨.state "s", []⟩ ||
+    rowApart (bnd [refP "a", valP "v"] []) (overlapAt [] ["s"]) ⟨.refParam "v", []⟩ ⟨.state "s", []⟩ ||
+    rowApart (bnd [refP "a"] []) (overlapAt [] ["s"]) ⟨.refParam "a", [.deref]⟩ ⟨.state "s", []⟩ ||
+    rowApart (bnd [refP "a"] []) (overlapAt [] ["s"]) ⟨.refParam "a", []⟩ ⟨.state "s", [.deref]⟩) = false := by decide
 -- EFF-5 clause 1 and CONST-2 (draft line 1090), no conformance case: a
 -- reference parameter the enclosing row writes beside a named constant, which
 -- no call passes to a written parameter, is apart from it.
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
   (bnd [refP "p"] [ent .writes "p" []]) (overlapAt []) 0
   { callee := "helper", args := [par "p", .ref [{ root := .constant "K", steps := [] }]] }).isNone
--- EFF-5 clause 1 and SET-1 (draft line 956), no conformance case: the state of
--- a shared object may be a reference parameter's referent, so a write through
--- the parameter beside a read of the state is refused.
+-- EFF-5 clause 1 and OWN-7, no conformance case: no parameter names a state the
+-- function opens, so a write through one beside a read of the state is
+-- admitted, with no entry of the row; the state beside itself is refused, and
+-- so is the parameter beside a state the function does not open.
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
-  (bnd [refP "p"] [ent .writes "p" []]) (overlapAt []) 0
+  (bnd [refP "p"] []) (overlapAt [] ["h"]) 0
+  { callee := "helper", args := [par "p", .ref [{ root := .state "h", steps := [] }]] }).isNone
+#guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
+  (bnd [refP "p"] []) (overlapAt [] ["h"]) 0
+  { callee := "helper", args := [.ref [{ root := .state "h", steps := [] }],
+    .ref [{ root := .state "h", steps := [] }]] }).isSome
+#guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
+  (bnd [refP "p"] []) (overlapAt []) 0
   { callee := "helper", args := [par "p", .ref [{ root := .state "h", steps := [] }]] }).isSome
 
 /-- A body whose one node is a call. -/

@@ -84,9 +84,11 @@ in different activations and never overlap. -/
 #guard mpp noFacts (rp "p" [.field 0, .field 0]) (rp "r")
 #guard mayPrefixOrSelf cells noFacts (.path (rp "p" [.field 0])) (.path (rp "r"))
 
--- A write of a shared object's state, which a caller may also have passed a
--- part of as `r`.
+-- A write of a shared object's state: this judgment reads no body, so the
+-- pair is left to the answer that the function opened the state and no
+-- parameter names it [OWN-7].
 #guard mpp noFacts ⟨.state "h", []⟩ (rp "r")
+#guard !mpp (apartOnly ⟨.state "h", []⟩ (rp "r")) ⟨.state "h", []⟩ (rp "r")
 
 -- Proved apart (`Query.apart`), the two are not in a prefix relation.
 #guard !mpp (apartOnly (rp "p" [.field 0, .field 0]) (rp "r")) (rp "p" [.field 0, .field 0]) (rp "r")

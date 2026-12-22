@@ -79,8 +79,12 @@ def refusedCaseLines : List String := [
   "}"
 ]
 
-/-- The bytes of a program's lines: each line followed by its LF. -/
-def linesBytes (lines : List String) : Bytes := bytesOf (String.join (lines.map (· ++ "\n")))
+/-- The bytes of a program's lines: each line followed by its LF (byte 10).
+The bytes are taken line by line: the kernel, which checks a byte literal
+against this, would otherwise join every line into one string and decode it,
+which takes gigabytes of memory
+(`research/investigations/test-economy/proof-memory.md`). -/
+def linesBytes (lines : List String) : Bytes := lines.flatMap (fun l => bytesOf l ++ [10])
 
 /-- The items of the derivation tree the model's judgment gives a program's
 bytes, evaluated only natively, to compute the literals below. -/

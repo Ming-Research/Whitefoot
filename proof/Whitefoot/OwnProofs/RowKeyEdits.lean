@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.KeySetEdges
 import Whitefoot.OwnProofs.RowShares
+import Whitefoot.OwnProofs.StatesApart
 
 /-!
 # Part L4, block D. An access keeps the key sets of a surviving reference [REF-2, PRE-1]
@@ -40,8 +41,8 @@ theorem covering_vals {p q : RPlace Ty} (hp : concretize tc v s act p = concreti
 
 /-- The covering entries behind an answer name no symbol, so they ground it
 under every valuation. -/
-theorem ground_vals (pr : Query Ty → Bool) (row : List RowEntry) (p q : RPlace Ty) :
-    apartGround tc pr row v s act p q = apartGround tc pr row val s act p q := by
+theorem ground_vals (pr : Query Ty → Bool) (b : Body Ty) (p q : RPlace Ty) :
+    apartGround tc pr b v s act p q = apartGround tc pr b val s act p q := by
   have path (e : RowPath) : concretize tc v s act e.place = concretize tc val s act e.place :=
     concretize_congr _ fun i hi => (row_syms e i hi).elim
   have constant (c : String) : concretize tc v s act (⟨.constant c, []⟩ : RPlace Ty) =
@@ -172,10 +173,11 @@ end
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
 
-theorem comparisons_under (d : RowContext C P Ty) (v : Valuation) (now : Store) :
+theorem comparisons_under (d : RowContext C P Ty) (v : Valuation) (now : Store)
+    (opened : StatesOpened d.context.body d.m.store now d.f.act) :
     RowComparisons d.context v d.m.store now d.f.act := by
   intro p q x y answer px qy
-  refine groundedComparison (extra := []) ?_ ?_ px qy
+  refine groundedComparison (extra := []) opened ?_ ?_ px qy
   · rw [ground_vals (val := d.R.val d.m d.f)]
     simpa [RPlace.extend] using d.grounded p q answer
   · intro name write e u cover _
@@ -193,9 +195,10 @@ theorem entry_held (d : RowContext C P Ty) : heldWellFormed d.m.store d.f.act = 
 /-- The comparison at a store the row reaches, under a key set's valuation. -/
 theorem compare_under (d : RowContext C P Ty) {v : Valuation} (vals : KeyVals (d.R.val d.m d.f) v) {now : Store}
     (roots : ∀ name, rootSel now d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
-    (held : heldWellFormed now d.f.act = true) : CompareAt d.context v d.m.store now d.f.act :=
+    (held : heldWellFormed now d.f.act = true)
+    (opened : StatesOpened d.context.body d.m.store now d.f.act) : CompareAt d.context v d.m.store now d.f.act :=
   rowComparisonSound Ty d.context v d.m.store now d.f.act (RowEditAccess.lawful d) (entry_held d) held roots
-    (answers_under d vals) (comparisons_under d v now)
+    (answers_under d vals) (comparisons_under d v now opened)
 
 /-! ## The location of an access names no key set's identity -/
 
@@ -428,7 +431,7 @@ theorem edit_keeps (events : d.node.evs = pre ++ e :: post)
   have cert := ans sa mem popOnly
   have passed := fun ev (he : ev ∈ evs) => (sv h hc.2.1 hc.2.2.1 ev he).2 k hk
   have wf : rangesWellFormed x.before = true := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
-  have compare := compare_under d vals facts.2.2.2.2.1 facts.2.2.2.2.2.1
+  have compare := compare_under d vals facts.2.2.2.2.1 facts.2.2.2.2.2.1 (StatesApart.at_access d x)
   obtain ⟨l', y, hl', selects, here⟩ := select_at events inside count nonread popOnly carried
   have mine := selects_plain (access_plain events mem popOnly snr hl') vals q selects
   have key := reads_selects reads
@@ -506,7 +509,7 @@ theorem window_apart {p : RPlace Ty} {dest : String} (take : d.toRowRun.TakeAcce
     (SelectorIdentities.headName_place named (List.mem_singleton_self p)) l hl
   have cells := RowEditAccess.lawful d
   have answers := answers_under d vals
-  have comp := compare_under d vals roots held
+  have comp := compare_under d vals roots held (StatesApart.at_boundary d boundary)
   have f : RowComparison.Facts d.R.tc d.context.proves v d.m.store s d.f.act :=
     ⟨cells, held, answers, fun _ _ _ _ ha hx hy => comp.1 _ _ _ _ ha (hx.comparedAt roots) (hy.comparedAt roots)⟩
   have test := RowEditEvents.pop_keys d.context (d.captures pre).input p dest h take.windowTy valid checked

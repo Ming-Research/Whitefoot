@@ -408,6 +408,12 @@ def bindsIn (s : Tree) (k : Nat) : List String :=
   else if s.prod == "atomic_stmt" then (atomicTargets s).map (·.1)
   else ((armsOf s)[k]?.map fun a => (armBinders a).map (·.2)).getD []
 
+/-- What a statement binds inside its block `k`, which stands at `blk`, by
+source name, newest first: the order in which the block's end releases them
+[STOR-3]. -/
+def boundIn (s : Tree) (k : Nat) (blk : SPos) : List (String × String) :=
+  (bindsIn s k).reverse.map fun x => (x, binderName x blk)
+
 /-- The bindings the statements before index `i` of a block bind, newest
 first, onto `env`. -/
 def letsBefore : List Tree → SPos → Nat → Nat → List (String × String) → List (String × String)
@@ -425,7 +431,7 @@ def scopeIn : List Tree → SPos → SPos → List (String × String) → List (
     match ss[i]? with
     | some s =>
       let blk := b ++ [i, k]
-      let env := (bindsIn s k).map (fun x => (x, binderName x blk)) ++ env
+      let env := boundIn s k blk ++ env
       match (blocksOf s)[k]? with
       | some ss' => scopeIn ss' blk rest env
       | none => env
@@ -456,8 +462,8 @@ def scopeOfPoint (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
   let own : List String := match stmtAt f.body pos with
     | some s =>
       if s.stmt.prod == "for_stmt" && phase ≥ 2 then
-        (bindsIn s 0).map (binderName · (pos ++ [0])) ++ countedCaptures pos
-      else if s.stmt.prod == "atomic_stmt" && phase ≥ 2 then (bindsIn s 0).map (binderName · (pos ++ [0]))
+        (boundIn s 0 (pos ++ [0])).map (·.2) ++ countedCaptures pos
+      else if s.stmt.prod == "atomic_stmt" && phase ≥ 2 then (boundIn s 0 (pos ++ [0])).map (·.2)
       else (bindsAfter s).reverse.map (binderName · pos)
     | none => []
   own ++ rootsBefore f pos
@@ -777,13 +783,16 @@ def pointScopeBy (info : PosLookup) (f : SourceFn) (pos : SPos) (phase : Nat) : 
   | none => scopeOfPoint f pos phase
 
 /-- Bindings that leave on an edge [REF-2]. The source includes bindings
-established by the row. A value initializer's entry to its branch has yet
+established by the row. Those the edge itself establishes, `established`, the
+payload binders of the arm it enters, are newer than every binding at its
+source; they leave on it where the arm holds no statement, since it then goes
+past the arm's end. A value initializer's entry to its branch has yet
 to establish the receiver. The delivery establishes it in the initializer's
 block, after the inner bindings in release order [GIVE-1, STOR-3]. At a
 phase-zero destination the statement has yet to establish its own bindings,
 even when a loop reenters their declaration. -/
 def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase : Nat)
-    (toPos : SPos) (toPhase : Nat) : List String :=
+    (toPos : SPos) (toPhase : Nat) (established : List String := []) : List String :=
   let here := pointScopeBy info f fromPos fromPhase
   let outgoing := match info f fromPos with
     | some i =>
@@ -805,7 +814,7 @@ def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase
         i.here.filter fun b => !entering.contains b
       | none => rootsBefore f toPos
     else pointScopeBy info f toPos toPhase
-  outgoing.filter fun b => !there.contains b
+  (established ++ outgoing).filter fun b => !there.contains b
 
 /-- The bindings in scope at a point, as `scopeOfPoint` gives them, from the
 memo. -/
@@ -1169,17 +1178,18 @@ def leavingAtomic : String :=
 /-- An edge of an activation from a position to a point: the bindings whose
 scope it leaves, which leave scope there [REF-2], and the releases of their
 values, which part L4 gives, then the point, which `mk` makes from the point
-and what the walk to it passes [STOR-3, GRAM-13]. An edge that leaves an
+and what the walk to it passes [STOR-3, GRAM-13]. `established` are the
+bindings the edge itself establishes, newest first (`leavingRootsBy`). An edge that leaves an
 atomic block other than at its end ends outside the model
 (`leavingAtomic`). -/
 def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (info : PosLookup) (f : SourceFn) (act : ActId)
-    (fromPos : SPos) (fromPhase : Nat) (target : Option Arrival) : Row Q :=
+    (fromPos : SPos) (fromPhase : Nat) (established : List String) (target : Option Arrival) : Row Q :=
   match target with
   | none => .outside whyNormalExit
   | some ((q, ph), passed) =>
     if leavesAtomic f.body fromPos q ph then .outside leavingAtomic
     else
-      let gone := leavingRootsBy info f fromPos fromPhase q ph
+      let gone := leavingRootsBy info f fromPos fromPhase q ph established
       let next := mk { fn := f.name, pos := q, phase := ph } passed
       let ends := gone.map (Root.binding act)
       match ends, prm.release { fn := f.name, pos := fromPos, phase := fromPhase } act gone with
@@ -1320,7 +1330,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
       let tmp := Place.binding act "%result"
       let point := fun (q : Arrival) => mk { fn := pt.fn, pos := q.1.1, phase := q.1.2 } q.2
       let resumePoint := point ∘ stmtContinuation info f pt.pos
-      let jump := edge mk prm info f act pt.pos pt.phase
+      let jump := edge mk prm info f act pt.pos pt.phase []
       let next := pi.next
       let again : Q := mk { pt with phase := 1 } []
       let expr? : Tree → Option Tree := fun n => n.kids.find? (·.prod == "expr")
@@ -1353,7 +1363,8 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
                         (Place.binding act (binderName b (pt.pos ++ [k])), Held.owned pv)
                 | _ => []
               | _, _ => []
-            writeAll binders (jump (enterWith f.body pt.pos k))
+            writeAll binders (edge mk prm info f act pt.pos pt.phase ((boundIn s k (pt.pos ++ [k])).map (·.2))
+              (enterWith f.body pt.pos k))
         | _ => .outside "a scrutinee that is a reference waits for part L4"
       -- A return releases the values of the bindings in scope; they leave
       -- scope at the return itself, which records it [REF-2].

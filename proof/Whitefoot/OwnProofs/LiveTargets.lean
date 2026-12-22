@@ -633,6 +633,27 @@ theorem ValidTargets.atHeader {Q : SRoot → Prop} (hx : ValidTargets (fun z => 
   rw [hr]
   exact hx e he hv u hu
 
+/-- A location a variable enters a loop head with has the root of one it held
+before its covers were joined (`Holder.joinCovers`) [REF-1]. -/
+theorem joinCovers_root_mem {h : Nat} {rb : List String} {x : Holder Ty} {l : Loc Ty}
+    (hl : l ∈ (x.joinCovers h rb).targets) : ∃ u ∈ x.targets, l.root = u.root := by
+  unfold Holder.joinCovers at hl
+  split at hl
+  · rcases fold_root _ _ _ l hl with hm | ⟨u, hu, hr⟩
+    · exact ⟨l, (List.mem_filter.mp hm).1, rfl⟩
+    · exact ⟨u, (List.mem_filter.mp hu).1, hr⟩
+  · exact ⟨l, hl, rfl⟩
+
+theorem ValidTargets.covers {Q : SRoot → Prop} (hx : ValidTargets (fun z => Q z.root) xs) (h : Nat)
+    (rb : List String) : ValidTargets (fun z => Q z.root) (xs.map (Holder.joinCovers h rb)) := by
+  intro x hm hv z hz
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hm
+  rw [Holder.joinCovers_invalid] at hv
+  obtain ⟨u, hu, hr⟩ := joinCovers_root_mem hz
+  show Q z.root
+  rw [hr]
+  exact hx e he hv u hu
+
 /-- A holder valid on entry to a loop head holds what the entering edges
 give it, or locations its summary contributes, whose roots the header holds
 live [REF-1]. -/
@@ -700,8 +721,11 @@ theorem entry_input_live (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (H
   · intro h hm hv z hz y hy _
     obtain ⟨e, he, _, ht⟩ := enter_live hm hv
     rcases ht z hz with h1 | h1
-    · obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he
-      obtain ⟨u, hu, hr⟩ := atHeader_root_mem h1
+    · obtain ⟨e1, he1, rfl⟩ := List.mem_map.mp he
+      obtain ⟨v, hv1, hr1⟩ := joinCovers_root_mem h1
+      obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he1
+      obtain ⟨u, hu, hr0⟩ := atHeader_root_mem hv1
+      have hr := hr1.trans hr0
       exact absurd (hr.symm.trans hy) (entry_targets e0 he0 u hu y)
     · exact h1 y hy
   · rename_i hne
@@ -727,7 +751,8 @@ theorem input_live (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Holder 
     · intro h hm hv z hz y hy htrack
       obtain ⟨e, he, hev, ht⟩ := enter_live hm hv
       rcases ht z hz with h1 | h1
-      · exact (hjoin.atHeader c.node (reboundAt c.body c.node)) e he hev z h1 y hy htrack
+      · exact ((hjoin.atHeader c.node (reboundAt c.body c.node)).covers c.node (reboundAt c.body c.node))
+          e he hev z h1 y hy htrack
       · exact h1 y hy
     · exact hjoin
 

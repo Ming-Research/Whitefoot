@@ -300,12 +300,13 @@ and the same differing cases on 0c264c192, the merge of main's certificate judgi
 
 No difference accepts what its target rejects.
 
-- In `NEW-CHECKER-PENDING.md`, with the fact the new checker does not derive (14):
+- In `NEW-CHECKER-PENDING.md`, with the fact the new checker does not derive (13):
   `x-arith-iadd-wrap-overflow-to-negative`, `x-arith-wrapping-overflow-observed`, `x-arith-isub-wrap-min-roundtrip-runs`,
   `op1-pos-infix-rows-run`, `op1-pos-integer-width-sign-run`, `op8-pos-integer-width-edges-run`,
   `op10-pos-insert-remove-append-split`, `op14-neg-free-empty-nonempty-window`,
   `prov6-neg-an-empty-run-release-needs-a-proof`, `op6-pos-exact-domain-proofs`, `op6-pos-generic-conversions`,
-  `op6-pos-checked-integer-evidence`, `op6-pos-nearest-rounding` and `op16-pos-requires-struct`.
+  `op6-pos-checked-integer-evidence` and `op6-pos-nearest-rounding`.
+- Back in `t5.jsonl`, since the new checker relates a value equality to its parts: `op16-pos-requires-struct`.
 - With no ledger entry, its target the manifest's run: `op2-pos-ineg-modes`, which the new checker rejects at [OP-17],
   `cvt.defined::<i16, u8>(difference)` not derived. It waits for the same fact as the conversions of
   `NEW-CHECKER-PENDING.md`: the interval of the converted value is not narrow enough for the narrower type.

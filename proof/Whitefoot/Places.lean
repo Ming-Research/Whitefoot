@@ -23,7 +23,7 @@ inductive WinPart where
   | free
   deriving DecidableEq, Repr
 
--- spec OWN-7 b6799f31406b5c15
+-- spec OWN-7 e489f4b2654d140f
 /-- The root of a place: a binding of the body, a reference parameter's
 target as the callee sees it, a named constant, or the state of the object an
 atomic statement holds, named by the statement's binding, whose path is that
@@ -139,7 +139,8 @@ disjoint storage, and neither covers the base of a range the other selects
 (`Query.holds`). The state and the one derivation answer the questions about values
 (parts L8 and L9); here the answer is a parameter, `pr`. At a node of a
 function the last, `apart`, is answered by that function's effect row and
-contract, part L6's `rowApart`: each place a reference parameter's referent
+contract, part L6's `rowApart`: a reference parameter's referent is not a
+state the function opens, and each place it
 holds is known only along the paths the row names [STATE-6], and every caller
 compared those paths across its arguments [EFF-5]. That is the node's answer
 for every judgment that asks OWN-7 there; chapter 9's judgments read it
@@ -363,7 +364,7 @@ def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a
   | a, .measure m => if a.isSlot && decide (m < Layout.slots) then .separates else .overlaps
   | _, _ => .overlaps
 
--- spec OWN-7 8a925236ab203f69
+-- spec OWN-7 f2510f5e31821558
 -- spec OWN-7 a2afbb6d5b1ce508
 /-- The two step lists compared position by position from `base`. A position
 is transparent when its steps are identical or `indexPair` says so; past a
@@ -388,11 +389,11 @@ def judgeSteps (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) :
 /-- Whether two distinct roots select disjoint storage: two bindings, two
 constants, a binding and any other root, and a constant and an object's state
 do. A reference parameter's target is storage of a caller, which a path
-rooted in a named constant or reached through an atomic statement's binding to
-an object's state may name [REF-1, SHARE-2], so it is separated from no root
-but the body's own bindings; and the states of two targets of one atomic
-statement are one root or two as [SHARE-2] states, so that pair is not
-separated either. -/
+rooted in a named constant or another parameter may name [REF-1], so this
+judgment, which reads no body, separates it from no root but the body's own
+bindings; beside the state a statement of the body opens, the state's
+answer separates it (`Query.apart`) [OWN-7]. The states of two statements
+may be one object's, so that pair is not separated either. -/
 def rootsApart : SRoot → SRoot → Bool
   | .refParam _, .binding _ | .binding _, .refParam _ => true
   | .refParam _, _ | _, .refParam _ => false
@@ -420,16 +421,18 @@ places of one length whose every position is transparent are equal or
 disjoint (`sameOrDisjoint`), which the exchange reads [OP-11]. Two places
 with different roots that `rootsApart` does not separate, such as the
 referents of two reference parameters, are disjoint where the state answers
-that they are apart (`Query.apart`): each reference parameter's referent is a
-root of its own, known only along the paths its function's row names
-[STATE-6], which is the ground "different roots" of [EFF-5]. Roots separate
+that they are apart (`Query.apart`): the referent of each reference parameter
+[STATE-6] and the state an atomic statement opens [STATE-3] are each a root of
+their own. Two referents are answered apart along the paths the function's row
+names, which every caller compared [EFF-5], and a referent and an opened state
+with no row entry [SHARE-2, WAIT-1]. Roots separate
 only places that hold no referent step (`rootsApartFor`). -/
 def judge (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : PathVerdict :=
   if p.root == q.root then judgeSteps tc pr ⟨p.root, []⟩ p.steps q.steps true
   else if rootsApartFor p q then .disjoint
   else if pr (.apart p q) then .disjoint else .overlap
 
--- spec OWN-7 4d1793a1f2b84dd6
+-- spec OWN-7 b21a9cd8a7e30d38
 /-- Two resolved places overlap exactly when the judgment does not separate
 them; every access, effect, validity, fact and permission judgment that asks
 whether two places overlap asks this. -/
@@ -536,7 +539,10 @@ at `w`'s logical depth (`levelsOf`, `takeLevels`). A machine slot descends
 through the slots field too. A syntactic extension on one root is always
 a content write, including when it still has a referent step. Below roots whose depths are
 unknown to each other (`depthsUnknown`) the judgment is conservative, as
-[REF-2] asks: `w` may be a proper prefix of `t` unless the two are disjoint. -/
+[REF-2] asks: `w` may be a proper prefix of `t` unless the two are disjoint.
+A cover's target is its anchor or below it, so where `t`'s steps start the
+anchor's the target is at or below a place `t` selects and is no proper prefix
+of one [REF-2]. -/
 def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path w, .path t =>
     if depthsUnknown w.root t.root then judge tc pr w t != .disjoint
@@ -549,10 +555,17 @@ def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
       suffixMayReach (fun m n => decide (m < n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
+  | .cover a u s, .path t =>
+    !(a.root == t.root && t.steps.isPrefixOf a.steps) &&
+      (judgeLoc tc pr (.cover a u s) (.path t) != .disjoint)
   | w, t => judgeLoc tc pr w t != .disjoint
 
 /-- Whether `c` may be `t` or a prefix of it, a consumption's or a release's
-question [REF-2], depth compared as `mayProperPrefix` compares it. -/
+question [REF-2], depth compared as `mayProperPrefix` compares it. A cover's
+target is neither where its anchor is below what `t` selects: `t`'s steps
+start the anchor's and are fewer levels deep in storage. The steps alone do
+not say so, since `x[lo..hi]` starts `x[lo..hi][i]` at the same level and a
+reference parameter may start at elements its caller captured. -/
 def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path c, .path t =>
     if depthsUnknown c.root t.root then judge tc pr c t != .disjoint
@@ -565,6 +578,11 @@ def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
       suffixMayReach (fun m n => decide (m ≤ n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
+  | .cover a u s, .path t =>
+    !(a.root == t.root && t.steps.isPrefixOf a.steps && !a.hasDeref &&
+        decide (levelsOf t.steps < levelsOf a.steps) &&
+        !pathDepthMayReach (fun m n => decide (m ≤ n)) a.root a.steps t.steps) &&
+      (judgeLoc tc pr (.cover a u s) (.path t) != .disjoint)
   | c, t => judgeLoc tc pr c t != .disjoint
 
 /-! ## Concretization -/

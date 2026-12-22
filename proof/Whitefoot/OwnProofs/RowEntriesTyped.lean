@@ -269,6 +269,18 @@ theorem inputFacts (d : RowContext C P Ty) :
   simp only [frameAgrees, refsTyped, Bool.and_eq_true] at agree
   exact ⟨agree.1.2.1.1, agree.1.2.1.2.1, agree.1.2.2⟩
 
+/-- A name the row reaches is a reference parameter [EFF-1]. -/
+private theorem row_param (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) :
+    ∃ t, (x, t, .ref) ∈ d.b.params := by
+  have rows : rowsOnRefParams d.R.prog = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).1
+  obtain ⟨e, he, eq⟩ := List.any_eq_true.mp row
+  have param := List.all_eq_true.mp (List.all_eq_true.mp rows d.b (List.mem_of_getElem? d.body)) e he
+  obtain ⟨⟨name, t, m⟩, hm, both⟩ := List.any_eq_true.mp param
+  simp only [Bool.and_eq_true, beq_iff_eq] at both eq
+  obtain ⟨rfl, rfl⟩ := both
+  exact ⟨t, eq ▸ hm⟩
+
 /-- An access of the row keeps the declared type of an entry target's root. -/
 theorem rootTy_step (d : RowContext C P Ty) (a : RowAccess d.toRowRun) {x : String} (row : d.b.inRow x = true) {v : Held}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
@@ -276,10 +288,8 @@ theorem rootTy_step (d : RowContext C P Ty) (a : RowAccess d.toRowRun) {x : Stri
     d.R.rootTy d.st.frames a.after z.root = d.R.rootTy d.st.frames a.before z.root := by
   cases hr : z.root with
   | state o =>
-    obtain ⟨e', he', hx'⟩ := List.any_eq_true.mp row
-    have hx : e'.path.param = x := beq_iff_eq.mp hx'
-    have noBegin := (atomicSources_noLocalState d.toRowRun.atomic_sources he'
-      (by rw [hx]; exact saved) (.inl hz) hr).1
+    obtain ⟨t, param⟩ := row_param d row
+    have noBegin := (atomicSources_noLocalState d.toRowRun.atomic_sources param saved (.inl hz) hr).1
     exact congrFun (RowShares.access_types d noBegin a) _
   | binding a n => rfl
   | constant c => rfl
@@ -354,10 +364,9 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
       · rw [RowEditEvents.node_at d.toRowRun] at hat
         simp only [Option.some.injEq, Prod.mk.injEq] at hat
         obtain ⟨rfl, rfl, rfl⟩ := hat
-        obtain ⟨e', he', hx'⟩ := List.any_eq_true.mp row
-        have hx : e'.path.param = x := beq_iff_eq.mp hx'
-        exact absurd hy ((atomicSources_noLocalState d.toRowRun.atomic_sources he'
-          (by rw [hx]; exact saved) (.inl hz) hr).2 sa hsa l hl y)
+        obtain ⟨t, param⟩ := row_param d row
+        exact absurd hy ((atomicSources_noLocalState d.toRowRun.atomic_sources param saved
+          (.inl hz) hr).2 sa hsa l hl y)
     | constant c => exact absurd (same.trans hr) (nc c)
     | frozen o => simp [typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
     | word o => simp [typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed

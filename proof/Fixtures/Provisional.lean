@@ -12,8 +12,8 @@ stands in for them, so that the machine runs the conformance cases of the older
 model's fragment through the front end and the rows of part L2 (`Runs.lean`).
 It computes every operation of the table by part L5's rows, resolves a callee
 by the aliases and functions of the source, the prelude's variants and the few
-host and prelude functions those cases call, releases nothing, gives no field
-a path step and reads a propagated `Result`'s variant `Ok` as its success
+host and prelude functions those cases call, releases nothing, gives a field
+its declared index and reads a propagated `Result`'s variant `Ok` as its success
 [ERR-3]. These fixture parameters stand in until those parts give the model
 its own parameters.
 -/
@@ -79,12 +79,24 @@ def callee (src : Source) (path : List String) : Callee :=
 def outcome (_ : Source) (v : Owned) : Except String (Bool × Owned) :=
   forwardOutcome Prelude.okTag Prelude.errTag v
 
+/-- The path step of a field or a payload field: its index among the declared
+fields. The rows give no type at a step, so a name declared at two indices
+has none. -/
+def declaredStep (src : Source) (s : FieldStep) : Option Nat :=
+  let found : List Nat := match s with
+    | .field f => src.structs.filterMap fun (_, fs) => fs.findIdx? (· == f)
+    | .payload v f => src.enums.flatMap fun (_, vs) =>
+        vs.filterMap fun (w, fs) => if w == v then fs.findIdx? (· == f) else none
+  match found.eraseDups with
+  | [i] => some i
+  | _ => none
+
 /-- The provisional parameters. -/
 def params : Params where
   operation := operation
   callee := callee
   release := fun _ _ _ => []
-  step := fun _ _ => none
+  step := declaredStep
   -- The fragment uses only direct offsets into array storage.
   subscript := fun _ _ => some directSubscript
   outcome := outcome

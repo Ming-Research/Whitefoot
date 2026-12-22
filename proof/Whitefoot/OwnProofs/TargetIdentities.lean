@@ -315,6 +315,14 @@ theorem TargetsAt.add {ls : List (Loc Ty)} (h : TargetsAt j rb name ls) (l : Loc
     · rw [List.mem_singleton.mp hm]
       exact ⟨Nat.le_refl _, fun _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
 
+theorem OnEntry.covers (h : OnEntry j rb xs) (names : List String) :
+    OnEntry j rb (xs.map (Holder.joinCovers j names)) := by
+  intro x hx
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+  rw [Holder.joinCovers_name]
+  exact joinCovers_inv (I := TargetsAt j rb y.name) j names y (h y hy)
+    (fun l hl => h y hy l (List.mem_filter.mp hl).1) (fun _ hs l _ => hs.add l)
+
 theorem enter (h : OnEntry j rb xs) (live : List String) (summary : List (Holder Ty)) :
     OnEntry j rb (enterHolders j live xs summary) := by
   intro x hx
@@ -335,14 +343,14 @@ theorem input_ids (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Holder T
   unfold passInput
   split
   · have seed : HoldersBelow c.node (entryState c.body).holders := entry c.body c.node
-    exact enter (seed.atHeader _) _ summary
+    exact enter ((seed.atHeader _).covers _) _ summary
   · have hj : HoldersBelow c.node (joinEdges (ps.map (·.holders))) := by
       apply joined
       intro hs hm
       obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hm
       exact h s hs
     split
-    · exact enter (hj.atHeader _) _ summary
+    · exact enter ((hj.atHeader _).covers _) _ summary
     · rename_i hh
       have hrb : reboundAt c.body c.node = [] := by
         unfold reboundAt

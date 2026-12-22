@@ -479,6 +479,14 @@ theorem ValidSelectors.atHeader {Q : SRoot → Prop} (hx : ValidSelectors (fun z
   rw [hr]
   exact hx e he hv u hu
 
+theorem ValidSelectors.covers {Q : SRoot → Prop} (hx : ValidSelectors (fun z => Q z.root) xs) (k : Nat)
+    (rb : List String) : ValidSelectors (fun z => Q z.root) (xs.map (Holder.joinCovers k rb)) := by
+  intro x hm hv d hd
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hm
+  rw [Holder.joinCovers_invalid] at hv
+  rw [Holder.joinCovers_dependencies] at hd
+  exact hx e he hv d hd
+
 /-- A holder valid on entry to a loop head depends on what the entering
 edges give it, or on sets its summary contributes, whose roots the header
 holds live [REF-1, PRE-1]. -/
@@ -544,7 +552,9 @@ theorem entry_input_selectors (c : Ctx Ty) (ps : List (AState Ty)) (summary : Li
   · intro h hm hv z hz y hy
     obtain ⟨e, he, _, hd⟩ := enter_selectors hm hv
     rcases hd z hz with h1 | h1
-    · obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he
+    · obtain ⟨e1, he1, rfl⟩ := List.mem_map.mp he
+      rw [Holder.joinCovers_dependencies] at h1
+      obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he1
       obtain ⟨u, hu, _⟩ := atHeader_selector_mem h1
       rw [entry_selectors e0 he0] at hu
       cases hu
@@ -564,7 +574,8 @@ theorem input_selectors (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Ho
     · intro h hm hv z hz y hy
       obtain ⟨e, he, hev, hd⟩ := enter_selectors hm hv
       rcases hd z hz with h1 | h1
-      · exact (hjoin.atHeader c.node (reboundAt c.body c.node)) e he hev z h1 y hy
+      · exact ((hjoin.atHeader c.node (reboundAt c.body c.node)).covers c.node (reboundAt c.body c.node))
+          e he hev z h1 y hy
       · exact h1 y hy
     · exact hjoin
 
