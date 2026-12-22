@@ -34,21 +34,6 @@ def Fine (z : StrandId) (k : EvKind) : Prop :=
 theorem Fine.of_nonAcc {z : StrandId} {k : EvKind} (h : NonAcc k) : Fine z k :=
   fun a _ e _ => absurd e (h a)
 
-/-- The access events of a write. -/
-theorem ofWrite_kinds {a : Access} {p : Place} {v : Held} :
-    ∀ k ∈ EvKind.ofWrite a p v, k = EvKind.access a ∨ ∃ r ts b, k = EvKind.refBind r ts b := by
-  intro k hk
-  unfold EvKind.ofWrite at hk
-  obtain ⟨re, hre, rfl⟩ := List.mem_map.mp hk
-  unfold RowEvent.ofWrite at hre
-  split at hre
-  · rcases List.mem_cons.mp hre with rfl | hre
-    · exact .inl rfl
-    · obtain rfl := List.mem_singleton.mp hre
-      exact .inr ⟨_, _, _, rfl⟩
-  · obtain rfl := List.mem_singleton.mp hre
-    exact .inl rfl
-
 /-- A write that is not a claim, admitted by its root, is not at a frozen
 value's root or at a word. -/
 theorem admitted_write_not_object {a : Access} {hs : List ObjId} (hw : a.kind = .write)
@@ -57,47 +42,15 @@ theorem admitted_write_not_object {a : Access} {hs : List ObjId} (hw : a.kind = 
   unfold Access.admitted at h
   constructor <;> intro e <;> rw [e] at h <;> simp [hw, hc] at h
 
-theorem fine_ofWrite {z : StrandId} {s : Store} {hs : List ObjId} {p : Place} {v : Held}
-    (hd : ({ kind := .write, place := p } : Access).defined s hs = true) :
-    ∀ k ∈ EvKind.ofWrite ({ kind := .write, place := p } : Access) p v, Fine z k := by
-  intro k hk a o hka hroot
-  rcases ofWrite_kinds k hk with e | ⟨r, ts, b, e⟩
-  · rw [e] at hka
-    have ha : a = { kind := .write, place := p } := (EvKind.access.inj hka).symm
-    subst ha
-    simp only [Access.defined, Bool.and_eq_true] at hd
-    have no := admitted_write_not_object (a := { kind := .write, place := p }) (hs := hs)
-      rfl rfl hd.2 (o := o)
-    rcases hroot with h | h
-    · exact absurd h no.1
-    · exact absurd h no.2
-  · rw [e] at hka
-    cases hka
-
-theorem bindEvents_refBind (act : ActId) (args : List (String × Held)) :
-    ∀ k ∈ bindEvents act args, ∃ r ts b, k = EvKind.refBind r ts b := by
-  intro k hk
-  unfold bindEvents at hk
-  obtain ⟨⟨name, v⟩, _, h⟩ := List.mem_filterMap.mp hk
-  cases ht : v.targets with
-  | none => simp [ht] at h
-  | some ts =>
-    simp [ht] at h
-    subst h
-    exact ⟨_, _, _, rfl⟩
-
 theorem bindEvents_nonAcc (act : ActId) (args : List (String × Held)) :
-    ∀ k ∈ bindEvents act args, NonAcc k := by
-  intro k hk
-  obtain ⟨r, ts, b, rfl⟩ := bindEvents_refBind act args k hk
-  exact fun _ e => nomatch e
+    ∀ k ∈ bindEvents act args, NonAcc k :=
+  fun k hk => (bindEvents_still act args k hk).access
 
-theorem activationEnd_nonAcc (x : Machine P) (act : ActId) : ∀ k ∈ activationEnd x act, NonAcc k := by
-  intro k hk
-  obtain ⟨roots, rfl⟩ := activationEnd_scope hk
-  exact fun _ e => nomatch e
+theorem activationEnd_nonAcc (x : Machine P) (act : ActId) :
+    ∀ k ∈ activationEnd x act, NonAcc k :=
+  fun k hk => (activationEnd_still x act k hk).access
 
-/-! ## The operations a control composes -/
+/-! ## The ends a release and an end of life compose -/
 
 section Operations
 
@@ -128,83 +81,8 @@ theorem addsEndMany {xs : List ObjId} (nonacc : ∀ k, NonAcc k → R k) (h : Ad
     cases ok
     exact ih (addsEndOne nonacc h first) rest
 
-theorem addsLaunch {y o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach}
-    {entries : List (P × List (String × Held))} {i : Nat}
-    (hs : ∀ c, R (EvKind.start c)) (hb : ∀ act args, ∀ k ∈ bindEvents act args, R k)
-    (h : Adds R m n) : Adds R m (startMembers n y o site cells r i entries).1 := by
-  induction entries generalizing n i with
-  | nil => exact h
-  | cons e es ih =>
-    obtain ⟨pt, args⟩ := e
-    rw [startMembers_cons]
-    apply ih
-    unfold startNext
-    refine Adds.emit (Adds.same h ?_) ?_
-    · rfl
-    · intro k hk
-      rcases List.mem_cons.mp hk with rfl | hk
-      · exact hs _
-      · exact hb _ _ k hk
-
-end Operations
-
-section FineOperations
-
-variable {z : StrandId} {m n u : Machine P} {s : StrandId} {x : ObjId} {ps : List Pending}
-  {hs : List ObjId} {p : Place} {v : Held}
-
-
-theorem fineWrite (h : Adds (Fine z) m n) (ok : lifecycleWrite n s hs p v = .ok u) :
-    Adds (Fine z) m u := by
-  simp only [lifecycleWrite] at ok
-  split at ok
-  · rename_i store hd put
-    cases ok
-    exact (h.store _).emit (fine_ofWrite hd)
-  · cases ok
-
-theorem fineWrites {pairs : List (Place × Held)} (h : Adds (Fine z) m n)
-    (ok : writePairs n s hs pairs = .ok u) : Adds (Fine z) m u := by
-  induction pairs generalizing n with
-  | nil =>
-    simp only [writePairs] at ok
-    cases ok
-    exact h
-  | cons pair rest ih =>
-    obtain ⟨q, w⟩ := pair
-    simp only [writePairs] at ok
-    split at ok
-    · rename_i y hy
-      exact ih (fineWrite h hy) ok
-    · cases ok
-
-theorem fineCreate {k : ObjKind} {walk : Owned → List ObjId} {val : Owned}
-    (hx : z <+: x.1) (h : Adds (Fine z) m n) (ok : create n s hs x k walk val p = .ok u) :
-    Adds (Fine z) m u := by
-  unfold create at ok
-  refine fineWrite (Adds.emit (Adds.same h ?_) ?_) ok
-  · rfl
-  · intro e he
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl
-    · exact Fine.of_nonAcc (fun _ e => nomatch e)
-    · intro a o hka hroot
-      have ha : a = { kind := .write, place := ⟨k.root x, []⟩ } := (EvKind.access.inj hka).symm
-      subst ha
-      refine ⟨rfl, ?_⟩
-      rcases hroot with h' | h' <;> cases k <;> simp [ObjKind.root] at h' <;> subst h' <;> exact hx
-
-theorem fineShare (h : Adds (Fine z) m n) (ok : share n s hs x p = .ok u) : Adds (Fine z) m u := by
-  unfold share at ok
-  split at ok <;> try contradiction
-  split at ok <;> try contradiction
-  refine fineWrite (Adds.emit (h.obj _ _) ?_) ok
-  intro e he
-  obtain rfl := List.mem_singleton.mp he
-  exact Fine.of_nonAcc (fun _ e => nomatch e)
-
 /-- The end of life of an object no close receives appends only its record. -/
-theorem addsLife {R : EvKind → Prop} (nonacc : ∀ k, NonAcc k → R k) (h : Adds R m n)
+theorem addsLife (nonacc : ∀ k, NonAcc k → R k) (h : Adds R m n)
     (ok : endOfLife n s x none = .ok (u, ps)) : Adds R m u := by
   simp only [endOfLife] at ok
   split at ok <;> try contradiction
@@ -218,7 +96,7 @@ theorem addsLife {R : EvKind → Prop} (nonacc : ∀ k, NonAcc k → R k) (h : A
   obtain rfl := List.mem_singleton.mp he
   exact nonacc _ (fun _ e => nomatch e)
 
-end FineOperations
+end Operations
 
 /-! ## Rows -/
 
