@@ -140,8 +140,9 @@ too_long = "100m"
 # filter. Set this to false to recognize engine merges by shape (see `lot_most`).
 publish_runs = true
 
-# The workflow the engine starts once a week: the gate, the I/O hosts and the
-# sanitizers on main's head (`.github/workflows/weekly.yml`), which checks what
+# The workflow the engine starts once a week: the gate, the I/O hosts, the
+# sanitizers and the runtime's model check, which no merge runs, on main's head
+# (`.github/workflows/weekly.yml`). The first three check what
 # the push to main of an engine merge no longer does, because the engine
 # checked that commit by hand before it merged it: the gate's groups and the
 # I/O hosts and the sanitizers where the merged change touched no path they

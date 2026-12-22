@@ -232,13 +232,18 @@ The Windows I/O job builds native images first, then runs native checks alongsid
 - rejected: an agent proposed two runners; the architect rejected it for the owner, because both elapsed and runner time had to fall including setup, and on 9V74 the split took 43 to 55 s longer and used 137 to 148 more runner seconds (data: `research/investigations/test-economy/windows-io.md`).
 
 ### decision main-is-checked-whole-each-week
-A workflow of its own, `weekly.yml`, calls the gate in full, the I/O host checks and the sanitizers on main's head, and the engine starts it every 7 days and reads its runs as main's state.
+`weekly.yml` calls the full gate, the I/O host checks, the sanitizers and the runtime's model check on main's head; the engine starts it every 7 days and reads its runs as main's state.
 - replaced: A nightly run started by GitHub's schedule was on main; the owner changed it, because the schedule started it 14 to 16 hours late.
 - replaced: Calling only the I/O host checks and the sanitizers was on main; the architect changed it for the owner, because the gate now selects its groups from the changed paths before a merge, so the groups it leaves out need a periodic whole run.
 - rejected: an agent proposed running the full gate on main every day in a periodic check of its own; the architect rejected it for the owner, because it adds seven full gate runs a week and a separate periodic check to maintain.
 - rejected: an agent proposed deleting the scheduled whole check; the architect rejected it for the owner, because engine merges would lose the periodic full I/O host and sanitizer checks that cover path-list omissions and runner image changes.
 - rejected: an agent proposed a run every 6 hours; the owner rejected it, because a red would be known within 6 hours but the checks would cost about four times a nightly run, and the engine's merges were already checked before they landed.
 - rejected: an agent proposed a whole run after every few merges; the owner rejected it, because the red window would be counted in merges but the push would have to count merges and find the last whole run, a new state, and the engine could no longer judge the workflow's pace by a fixed gap.
+
+### decision runtime-protocols-are-model-checked-from-their-source
+A model checker, GenMC, checks the runtime's map and shared-object protocols from their C source in small clients, each week and on request, never as a condition of a merge.
+- rejected: an agent proposed checking a separate abstract model, such as one in TLA+; the architect rejected it for the owner, because the model can differ from the code, shows no C11 memory-order error and must follow every change of the code.
+- rejected: an agent proposed running it only when someone starts it; the architect rejected it for the owner, because a protocol change whose author forgets to run it gets no warning, and a check left unused may no longer run when it is needed.
 
 ### decision pull-request-openings-run-in-their-own-group
 A pull request's opening or reopening runs in a concurrency group of its own; an opening skips if the head has moved by the time it decides, and a ready pull request's reopening always runs.

@@ -40,9 +40,11 @@ On 2026-10-01, after the [firn suite](../firn/DESIGN.md#the-full-suite-results):
   Whitefoot source could express only through the atomic fields and
   lock-free cells the shared-object design refuses; writing it in Whitefoot
   would deny the language's premise. The goal is a strong trusted base that
-  leaves no such problem to the writer. Its verification is model checking of
-  the algorithm and of its C11 memory orderings, and linearizability checking
-  of the implementation under stress.
+  leaves no such problem to the writer. Its verification is model checking
+  of the implementation under the C11 memory model, in clients of two or three
+  threads that cover claims, holds, reads and moves but not whether a wait
+  ends ([record](../runtime-model-checking/README.md)), and linearizability
+  checking of the implementation under stress.
 - **A standalone stress measurement, fast and outside CI, with control
   groups.** `redis-benchmark` is slow and measures the index only indirectly,
   through parsing, replies and the network, which obscures attribution.

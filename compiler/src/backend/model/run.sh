@@ -149,10 +149,10 @@ judge() { # LOG STATUS SECONDS EXPECTED: the row's verdict
     fi
 }
 
-one() { # NUMBER ROW: runs a row and writes its log, table line and verdict
+one() { # NUMBER: runs that row and writes its log, table line and verdict
     local source variant flags model limit expected begin status passes base verdict
-    read -r _ source variant flags model limit expected <<< "$2"
-    base=$out/$1
+    read -r _ source variant flags model limit expected <<< "$(sed -n "$1p" "$out/rows")"
+    base=$out/$(printf %03d "$1")
     begin=$SECONDS
     if [ ! -d "$out/$variant" ]; then
         verdict="FAILED: planted fault $variant no longer matches the source"
@@ -199,7 +199,7 @@ while read -r variant; do plant "$variant"; done < "$out/variants"
 export -f one judge
 export out here
 printf '%-7s %-22s %-34s %-5s %9s %9s %6s  %s\n' source variant flags model complete blocked secs verdict
-awk '{ printf "%03d\0%s\0", NR, $0 }' "$out/rows" | xargs -0 -n 2 -P "$(nproc)" bash -c 'one "$1" "$2"' _
+seq "$(wc -l < "$out/rows")" | xargs -n 1 -P "$(nproc)" bash -c 'one "$1"' _
 
 if [ "$1" = self-test ]; then
     cat "$out"/*.verdict > "$out/verdicts"
