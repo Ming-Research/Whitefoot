@@ -64,12 +64,22 @@ Parts L5, L8 and L9 are proved in pieces, items with files in `OpProof/`, `State
 - rejected: an agent proposed proving all of L5's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes on one account, and a restated statement redoes more of the work.
 
 ### decision l8-has-parallel-proof-pieces-and-a-separate-composition
-After one item supplies L8's shared corrections, lemmas and interfaces, twelve pieces run in parallel, 3, 4, 8 and 9 split as their decisions give, and a separate item composes them once all merge.
+After one item supplies L8's shared corrections, lemmas and interfaces, twelve pieces run in parallel, 2, 3, 4, 8 and 9 split as their decisions give, and a separate item composes them once all merge.
 - rejected: an agent proposed five L8 pieces after the first: steps, entry with local invariants and uninhabited bodies, join, header, call with exit; the architect rejected it for the owner, because only five could run at once and the largest, about 2,700 lines, would set the time.
 - rejected: an agent proposed splitting L8's corrections from the shared lemmas and interfaces; the architect rejected it for the owner, because every piece would wait one more item and only the second would test the corrected definitions with proofs.
 - rejected: an agent proposed proving all of L8's statements in one item, one piece after another; the architect rejected it for the owner, because about ten thousand lines of proof would run in sequence on one account.
 - rejected: an agent proposed proving that other strands' and the host's steps keep coverage in the item that states it; the architect rejected it for the owner, because the eleven pieces would then wait for that proof as well as for the statement.
 - rejected: an agent proposed proving that other strands' and the host's steps keep coverage in the composition; the architect rejected it for the owner, because that proof would start only once every piece had merged, last on the path, and a wrong comparison would show last.
+
+### decision l8-piece-2-is-proved-in-two-parts
+L8's piece 2 has two items: the frame of a store change (`StoreChangeKeepsCovered`) with the acts of an edge, then the writes, which use the frame.
+- replaced: piece 2 as one item was on main; the architect changed it for the owner, because the edge acts would merge only with the writes, a stalled write would hold the whole item, and the proof of a call's write fold, which reuses its lemmas, would wait longest.
+- rejected: an agent proposed a small item merging only the frame and fold statements, listed open, then three items in parallel; the architect rejected it for the owner, because the statements would reach main checked by no proof and a fault would rework three items.
+
+### decision l8-truth-operands-and-binder-names-are-checked-at-formation
+L8's act formation asks the truth type of each truth row operand, as a well-formed state does, and that a counted binder and its upper endpoint have no named constant's name.
+- rejected: an agent proposed leaving formation as it was and not expanding an operand of another type in `State.statedBy`; the architect rejected it for the owner, because the model would accept rows the specification does not allow and each proof and instance reading `statedBy` would be rechecked.
+- rejected: an agent proposed taking the binder's condition as a premise of `EdgeActsCovered`; the architect rejected it for the owner, because every use of the statement, the final composition included, would have to prove it.
 
 ### decision l8-transfer-extension-is-proved-by-its-clauses
 L8's `TransfersExtend` is proved from seven clause statements: piece 3 proves the reads', local invariant's and entry's with the shared lemmas; acts with calls, header and join are three later pieces.
@@ -482,7 +492,7 @@ Part L4's shared realization premise `evTyped` judges a reference formation's ro
 - rejected: an agent proposed it as a program premise of `RowHeldFit` and `RowEventsAgree` only, as release takes its premises; the architect rejected it for the owner, because main's handle count and release proofs read `RowEventsAgree` and would take and pass on the premise.
 
 ### decision l4-separates-entry-state-from-local-statements
-At both ends of a realized row, no atomic binding of this activation names the whole state of an object a reached reference parameter's input target or range base names.
+At both ends of a realized row, no atomic binding of this activation names the whole state of an object any of its reference parameters' input target or range base names.
 - rejected: an agent proposed requiring an empty holding list at every begin; the architect rejected it for the owner, because using it at later nodes needs a proof relating saved references and stored bindings to continuous holding across calls, transfers and scope exits.
 
 ### decision l4-row-end-shape-takes-the-open-state-type-as-a-statement
@@ -738,7 +748,7 @@ Part L4's self-tail call captures each reference argument and hands it to its pa
 - rejected: an agent proposed checking the trace for matching new bindings after each transfer; the architect rejected it for the owner, because ordinary writes already record them and a separate check would need its own proof relating the trace to writes and validity.
 
 ### decision l4-atomic-entry-excludes-live-state-references
-L4 excludes an atomic begin while any frame of its strand holds a typed reference into state, and a begin or local state access when the row reaches state through a parameter.
+L4 excludes an atomic begin while any frame of its strand holds a typed reference into state, and a begin or local state access when any reference parameter names state.
 - rejected: an agent proposed tracking each handle's origin and state type through the run; the architect rejected it for the owner, because that must cover moves, aggregates and calls and still permits nested statements with matching declarations.
 - rejected: an agent proposed checking only the frame that begins and giving the statement that waiting frames keep agreement its own premise; the architect rejected it for the owner, because that statement is false under the shared premises and every proof reading it would pass the premise on.
 

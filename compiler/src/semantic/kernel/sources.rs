@@ -157,13 +157,13 @@ pub(crate) enum Unsupported {
     NoContract,
     /// The clause's relation was not formed: why.
     Unformed(String),
-    /// The goal's relation does not fit i128.
-    OverI128,
     /// No reachable block holds the record's instruction.
     Unreached,
     /// A call through a function-kind formal, whose contract is the
     /// formal's, which the contract table does not hold.
     FormalContract,
+    /// A computed value equality whose parts are not listed.
+    EqualityParts,
     /// A range goal or fact the derivation cannot express.
     RangeClause,
     /// A local invariant with a written certificate the certificate checker
@@ -214,7 +214,9 @@ pub(crate) struct Sources {
     pub(crate) unrecorded: Vec<Drafted>,
     /// Each draft-only goal the walk formed [`obligations::DRAFT_ONLY_KINDS`].
     pub(crate) draft_only: Vec<Drafted>,
-    /// Each postcondition record no exit selects [REL-5].
+    /// Each record of a written postcondition or an unrouted type invariant
+    /// postcondition no exit selects, where the entry state is not
+    /// contradictory: condition 7 of [REL-5] fails for each.
     pub(crate) unselected: Vec<u32>,
     /// Each fact a source could not form, a weaker state, and each goal
     /// owed with no record that the walk could not form or does not judge
@@ -464,10 +466,11 @@ impl<'c> Walk<'c> {
         for block in state.order().to_vec() {
             self.block(state, derivation, block)?;
         }
-        self.finish(state)
+        self.finish(state, derivation)
     }
 
-    fn new(state: &State<'_>, context: &'c Context<'c>) -> Result<Self, StateFailure> {
+    fn new(state: &mut State<'_>, context: &'c Context<'c>) -> Result<Self, StateFailure> {
+        state.note_sources();
         let function = context.function;
         // A record owes an answer at each reachable exit, the exits the walk
         // visits.
@@ -620,8 +623,7 @@ impl<'c> Walk<'c> {
             #[cfg(test)]
             IrAnalysisInstruction::Await { guard } if self.atomic_guard_facts => {
                 let value = state.class(*guard)?;
-                let mut facts = branches::truth(state, value, true)?;
-                facts.push(Fact::Selection { value, selected: super::state::facts::Selected::Tag(1) });
+                let facts = super::truth::facts(state, value, true)?;
                 let after = Point { index: point.index + 1, ..point };
                 Self::publish(state, after, facts);
                 Ok(())
@@ -972,6 +974,14 @@ impl<'c> Walk<'c> {
                 let result = state.class(result)?;
                 operations::reinterpret_facts(source, destination, operand, result, interval)
             }
+            IrOperation::ValueEquality { .. } => {
+                // What it states is read where its truth is.
+                let result = state.class(result)?;
+                if *super::truth::stated(state, result)? == super::truth::Stated::Unlisted {
+                    self.sources.unformed.push(Unsupported::EqualityParts);
+                }
+                return Ok(());
+            }
             IrOperation::NumericConversion {
                 mode: IrConversionMode::Wrap,
                 source_type,
@@ -1072,7 +1082,46 @@ impl<'c> Walk<'c> {
     }
 
     /// The sources, each record of this block's kinds answered or listed.
-    fn finish(mut self, state: &State<'_>) -> Result<Sources, StateFailure> {
+    fn finish(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
+        self.collect(state)?;
+        if !self.sources.unselected.is_empty() && Self::uninhabited(state, derivation)? {
+            self.sources.unselected.clear();
+        }
+        Ok(self.sources)
+    }
+
+    /// Whether the state at the function's entry, with every requirement
+    /// added, is contradictory [STATE-1].
+    fn uninhabited(state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<bool, StateFailure> {
+        let Some(entry) = state.order().first().copied() else {
+            return Ok(false);
+        };
+        let Some(block) = state.form().blocks.get(entry) else {
+            return Ok(false);
+        };
+        let point = Point::at(entry, invariant::boundary::entry_index(block))?;
+        derivation.contradictory(state, point)
+    }
+
+    /// Lists each record left unanswered, and each postcondition record no
+    /// exit selects that condition 7 of [REL-5] asks an exit for: a routed
+    /// postcondition of a type invariant [INV-2] may have none. Every return
+    /// owes every postcondition, so one owed nowhere is that of a body no
+    /// return of which is reachable, and no exit selects it either.
+    fn collect(&mut self, state: &State<'_>) -> Result<(), StateFailure> {
+        let function = self.context.function;
+        let vacuous = |record: u32| {
+            function
+                .obligations
+                .get(record as usize)
+                .and_then(|entry| match entry.subject {
+                    ObligationSubject::Postcondition { relation_ordinal } => {
+                        function.postconditions.get(relation_ordinal as usize)
+                    }
+                    _ => None,
+                })
+                .is_some_and(|postcondition| postcondition.selector.vacuous_when_unselected())
+        };
         let form = state.form();
         let origin_of = |point: Point| -> Option<&NodePath> {
             let node = form
@@ -1100,13 +1149,15 @@ impl<'c> Walk<'c> {
                     if exits.len() < owed {
                         let why = self.stops.remove(&record).unwrap_or(Unsupported::Unreached);
                         self.sources.unanswered.push((record, why));
-                    } else if owed > 0 && exits.iter().all(|exit| matches!(exit, ExitAnswer::NotSelected { .. })) {
+                    } else if !vacuous(record)
+                        && exits.iter().all(|exit| matches!(exit, ExitAnswer::NotSelected { .. }))
+                    {
                         self.sources.unselected.push(record);
                     }
                 }
                 Slot::Other | Slot::One(_) | Slot::Inputs(_) => {}
             }
         }
-        Ok(self.sources)
+        Ok(())
     }
 }

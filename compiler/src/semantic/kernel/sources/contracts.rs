@@ -9,10 +9,9 @@
 //! the argument's values before the call, its exit reads the new versions
 //! the call writes, and the result binder the call's result.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::obligations::{DraftKind, Formed, RecordKind};
-use super::operations::{relation, sum};
 use super::{Claim, Goal, Unsupported, Walk};
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction};
 use crate::ir::IrValueId;
@@ -20,7 +19,8 @@ use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvarian
 use crate::semantic::kernel::certificate::recording::{Lookups, NotPosed, TypeInvariantName, WrittenCertificate};
 use crate::{DeclarationId, NodePath};
 use crate::semantic::kernel::relation::{
-    Bound, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Version, Written,
+    Bound, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Sum, Version, Written,
+    compare,
 };
 use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
@@ -439,12 +439,12 @@ impl Binder<'_> {
             let Some(value) = self.resolve(state, read)? else {
                 return Ok(None);
             };
-            terms.push((value, *coefficient));
+            terms.push((value, coefficient.clone()));
         }
         if terms.is_empty() {
             return Ok(None);
         }
-        state.affine(&terms, linear.constant)
+        state.affine(&terms, &linear.constant)
     }
 
     /// The relation over the values its reads name under the binder.
@@ -467,12 +467,7 @@ impl Binder<'_> {
                 None => return Ok(Err(Unsupported::NoValue(format!("{key:?}")))),
             }
         }
-        Ok(relation
-            .map_keys(&mut |read| Linear {
-                terms: vec![(values[read], 1)],
-                constant: 0,
-            })
-            .map_err(|_| Unsupported::OverI128))
+        Ok(Ok(relation.map_keys(&mut |read| Linear::term(values[read]))))
     }
 }
 
@@ -685,12 +680,9 @@ fn requirement_reads(
             let (Some(length), Some(offset)) = (binder.resolve(state, &measured)?, binder.linear(state, offset)?) else {
                 continue;
             };
-            let Some(goal) = relation_of(offset, Written::Less, length) else {
-                continue;
-            };
             goals.push(Formed {
                 kind: RecordKind::Bounds,
-                goal: Goal::relation(goal),
+                goal: Goal::relation(compare(&Sum::term(offset), Written::Less, &Sum::term(length))),
                 guarded: None,
                 site: site.cloned(),
                 clause: None,
@@ -699,10 +691,6 @@ fn requirement_reads(
         }
     }
     Ok(goals)
-}
-
-fn relation_of(left: ValueId, written: Written, right: ValueId) -> Option<Relation<ValueId>> {
-    relation(&sum(&[(left, 1)], 0), written, &sum(&[(right, 1)], 0))
 }
 
 /// [CALL-6] Requirements are owed when the arguments are transferred.
@@ -904,15 +892,52 @@ fn read_reads(read: &Read, reads: &mut Vec<Read>) {
 }
 
 /// Whether the value `value` returned at `point` may hold the variant
-/// `tag`: it is not built as another, and no fact there selects another.
+/// `tag`: it is not built as another, no fact there selects another, and
+/// where a join gives it, some input may hold `tag` where that input ends.
 pub(crate) fn may_hold(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> Result<bool, StateFailure> {
-    if let Node::Construct {
-        variant: Some(variant), ..
-    } = state.node(value)
-    {
-        return Ok(*variant == tag);
+    may_hold_in(state, point, value, tag, &mut HashSet::new())
+}
+
+/// [`may_hold`], where `seen` holds the values with inputs asked about so
+/// far, each with its point, whose facts bear on the answer: each is asked
+/// about once, since the first asking answers for its inputs.
+fn may_hold_in(
+    state: &mut State<'_>,
+    point: Point,
+    value: ValueId,
+    tag: u32,
+    seen: &mut HashSet<(ValueId, Point)>,
+) -> Result<bool, StateFailure> {
+    if selects_another(state, point, value, tag)? {
+        return Ok(false);
     }
-    Ok(!state.facts(point)?.iter().any(|fact| {
+    let node = state.node(value).clone();
+    if matches!(node, Node::Select { .. } | Node::Cond { .. }) && !seen.insert((value, point)) {
+        return Ok(false);
+    }
+    match node {
+        Node::Construct {
+            variant: Some(variant), ..
+        } => Ok(variant == tag),
+        Node::Select { join, arms } => {
+            for (arm, source) in arms.into_iter().zip(state.arm_sources(join)) {
+                let end = state.end(source);
+                if may_hold_in(state, end, arm, tag, seen)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Node::Cond { then, otherwise, .. } => {
+            Ok(may_hold_in(state, point, then, tag, seen)? || may_hold_in(state, point, otherwise, tag, seen)?)
+        }
+        _ => Ok(true),
+    }
+}
+
+/// Whether a fact at `point` selects a variant of `value` other than `tag`.
+fn selects_another(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> Result<bool, StateFailure> {
+    Ok(state.facts(point)?.iter().any(|fact| {
         matches!(fact, Fact::Selection { value: held, selected: Selected::Tag(other) } if *held == value && *other != tag)
     }))
 }
@@ -957,7 +982,7 @@ pub(crate) fn exit_goal(
                 value: result,
                 selected: Selected::Tag(route.tag),
             }];
-            assuming.extend(super::branches::checked_ok(walk, state, result, route.tag)?);
+            assuming.extend(super::branches::where_variant(walk, state, point, result, route.tag)?);
             assuming
         }
         None => Vec::new(),

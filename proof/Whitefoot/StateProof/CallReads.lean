@@ -529,12 +529,18 @@ theorem wf_written {st b s : State σ} {site : String} {N : Nat} (hw : st.WellFo
       | val x =>
         cases x with
         | row r args =>
-          have hq' : args.all s.isVal = true := hq
-          show args.all b.isVal = true
-          rw [List.all_eq_true] at hq' ⊢
-          intro y hy
-          rw [← hval' y (hr y hy)]
-          exact hq' y hy
+          have hq' : (args.all s.isVal && s.truthOperands r args) = true := hq
+          show (args.all b.isVal && b.truthOperands r args) = true
+          rw [Bool.and_eq_true] at hq' ⊢
+          refine ⟨List.all_eq_true.2 fun y hy => ?_, ?_⟩
+          · rw [← hval' y (hr y hy)]
+            exact List.all_eq_true.1 hq'.1 y hy
+          · have ht := hq'.2
+            unfold State.truthOperands at ht ⊢
+            rw [Bool.or_eq_true] at ht ⊢
+            refine ht.imp_right fun ha => List.all_eq_true.2 fun y hy => ?_
+            rw [← hty' y (hr y hy)]
+            exact List.all_eq_true.1 ha y hy
         | read ver path =>
           have hb : b.has ver = true := hr ver List.mem_cons_self
           have hq' : (s.isVer ver && ((s.tyOf ver).bind fun ty => pathTy σ ty path).any
@@ -859,6 +865,46 @@ structure RefFacts (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSettin
     (∀ q, h = .ref q → typedHeld σ (.owned W) target = true) ∧
     (st.readsTarget r = true → SelectedSource σ st v (S a) r h target)
   some : ∃ a, reqs R p a ≠ []
+
+/-- The paths of a name are those of the value it stands for. -/
+theorem targetsOf_canon {st : State σ} {r : String} (h : st.canon (st.canon r) = st.canon r) (n : Nat) :
+    st.targetsOf n (st.canon r) = st.targetsOf n r := by
+  unfold State.targetsOf
+  cases n with
+  | zero => rfl
+  | succ n =>
+    unfold State.targetsVia
+    rw [h]
+
+/-- What is said of a passed name is said of the value it stands for. -/
+theorem RefFacts.canon {st : State σ} (hw : st.WellFormed = true) {v : SValuation} {f : RelFrame σ.toRelSetting}
+    {S : Bool → Store} {R : List ReadUse} {p r : String} {h : Held} {target : σ.Ty}
+    (F : RefFacts st v f S R p r h target) : RefFacts st v f S R p (st.canon r) h target := by
+  have hv : st.isVal (st.canon r) = true := F.val
+  have hc : st.canon (st.canon r) = st.canon r := by
+    obtain ⟨n, hn, he⟩ := node_of_has (has_of_isVal hv)
+    rw [← he]
+    exact wf_canon hw n hn
+  have ht := targetsOf_canon hc st.nodes.length
+  have hread : st.readsTarget (st.canon r) = st.readsTarget r := by
+    unfold State.readsTarget State.singleTarget State.hasAlternatives
+    rw [ht]
+  refine ⟨F.entry, ?_, ?_, ?_, F.shape, F.range, fun a => ?_, F.some⟩
+  · show st.isVal (st.canon (st.canon r)) = true
+    rw [hc]
+    exact hv
+  · rw [hc]
+    exact F.held
+  · rw [hc]
+    exact F.type
+  · rcases F.leg a with h0 | ⟨W, h1, h2, h3, h4⟩
+    · exact Or.inl h0
+    · refine Or.inr ⟨W, h1, h2, h3, fun hr => ?_⟩
+      rw [hread] at hr
+      have h5 := h4 hr
+      unfold SelectedSource at h5 ⊢
+      rw [ht]
+      exact h5
 
 /-- What `ReadUse.available` says of the read of a referent. -/
 theorem available_selection {f : RelFrame σ.toRelSetting} {u : ReadUse} {a : Bool} (hs : u.selection = some a)
@@ -1197,7 +1243,8 @@ theorem Mapped.later {s : State σ} {w : SValuation} {S : Bool → Store} {m m' 
     rw [h2, h3, h4]
     exact hl
 
-/-- One reference's step of `callReadMap`. -/
+/-- One reference's step of `callReadMap`, given the value the passed name
+stands for (`callRefs`). -/
 def refStep (st : State σ) (info : CallInfo σ) (acc : State σ × ReadMap) (pr : String × String) :
     State σ × ReadMap :=
   let (p, r) := pr
@@ -1214,6 +1261,11 @@ def refStep (st : State σ) (info : CallInfo σ) (acc : State σ × ReadMap) (pr
 def callNames (st : State σ) (info : CallInfo σ) : List (String × String) :=
   (info.contract.result, info.result) :: (info.values ++ info.refs).map fun (p, v) => (p, st.canon v)
 
+/-- The passed references, each as the value its name stands for before the
+call. -/
+def callRefs (st : State σ) (info : CallInfo σ) : List (String × String) :=
+  info.refs.map fun pr => (pr.1, st.canon pr.2)
+
 /-- The map the reads of the referents start from. -/
 def startMap (st : State σ) (info : CallInfo σ) : ReadMap :=
   { name := fun y => (callNames st info).lookup y,
@@ -1222,12 +1274,14 @@ def startMap (st : State σ) (info : CallInfo σ) : ReadMap :=
 
 theorem callReadMap_eq {st : State σ} {info : CallInfo σ}
     (h : ((callWritten σ st info).addValue info.result .own info.resultTy).canon = st.canon) :
-    callReadMap σ st info = info.refs.foldl (refStep st info)
+    callReadMap σ st info = (callRefs st info).foldl (refStep st info)
       ((callWritten σ st info).addValue info.result .own info.resultTy, startMap st info) := by
   have he : startMap ((callWritten σ st info).addValue info.result .own info.resultTy) info = startMap st info := by
     unfold startMap callNames
     rw [h]
   rw [← he]
+  unfold callRefs
+  rw [List.foldl_map]
   rfl
 
 theorem entryName_prefixed (site p : String) : Prefixed site s!"{site} {p}^ at entry" :=
@@ -1943,20 +1997,33 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
     · exact absurd he (prefixed_ne_entry Fm.site (hnamed n hn).prefixed x)
     · rw [← he]
       exact has_of_mem hn
-  have hfacts := fun p r h => refFacts_of (p := p) (r := r) Fm hargs hres.1 hsrc h
-  have hnodup : (info.refs.map (·.1)).Nodup := nodup_right Fm.keys
+  have hfacts : ∀ p r, (p, r) ∈ callRefs st info →
+      (∀ a, reqs (info.returnClauses.flatMap fun p => p.1.readUses) p a = []) ∨ ∃ h target,
+        RefFacts st v (returnFrame σ params result a.store a'.store a'.history)
+          (fun b => if b then a.store else a'.store)
+          (info.returnClauses.flatMap fun p => p.1.readUses) p r h target := by
+    intro p r hm
+    obtain ⟨⟨q, x⟩, hx, he⟩ := List.mem_map.1 hm
+    cases he
+    rcases refFacts_of Fm hargs hres.1 hsrc hx with h | ⟨h, target, F⟩
+    · exact Or.inl h
+    · exact Or.inr ⟨h, target, F.canon hw⟩
+  have hnodup : ((callRefs st info).map (·.1)).Nodup := by
+    unfold callRefs
+    rw [List.map_map]
+    exact nodup_right Fm.keys
   dsimp only
   have hcanon0 : ((callWritten σ st info).addValue info.result .own info.resultTy).canon = st.canon :=
     funext fun y => (addValue_canon _ _ _ _ y).trans (canon_of_aliases hW.aliases y)
   rw [callReadMap_eq hcanon0] at hs ⊢
-  obtain ⟨k1, k2, k3, k4, _, _, k7⟩ := refs_grow st info Fm.site info.refs
+  obtain ⟨k1, k2, k3, k4, _, _, k7⟩ := refs_grow st info Fm.site (callRefs st info)
     ((callWritten σ st info).addValue info.result .own info.resultTy) (startMap st info)
   have hvalue := fun (w' : SValuation) (S : Bool → Store)
       (C : Around st (callWritten σ st info)
-        (info.refs.foldl (refStep st info)
+        ((callRefs st info).foldl (refStep st info)
           ((callWritten σ st info).addValue info.result .own info.resultTy, startMap st info)).1 v w' a'.entry S)
       (f : RelFrame σ.toRelSetting) (R : List ReadUse) hR hF hO =>
-    refs_value (f := f) (R := R) hl C Fm.site info.refs
+    refs_value (f := f) (R := R) hl C Fm.site (callRefs st info)
       ((callWritten σ st info).addValue info.result .own info.resultTy) (startMap st info) hnodup hF hg0 hR
       (fun _ _ _ => ⟨rfl, rfl, rfl⟩) (Grow.refl _) hO
   have hin := k7 _ (Grow.refl _) (InputsOf.nil _ _)
@@ -1968,7 +2035,7 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
       ((callWritten σ st info).addValue info.result .own info.resultTy).nodes := by
     rw [addValue_new_nodes _ _ _ _ hrb]
     exact List.mem_cons_self
-  generalize info.refs.foldl (refStep st info)
+  generalize (callRefs st info).foldl (refStep st info)
     ((callWritten σ st info).addValue info.result .own info.resultTy, startMap st info) = sm
     at hs k1 k2 k3 k4 hvalue hin ⊢
   obtain ⟨s, m⟩ := sm
@@ -2034,8 +2101,8 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
       obtain ⟨p, hp, hagree⟩ := hbefore r ver hr
       refine ⟨p, by rw [hc.2.1]; exact hp, versionOf_of_agreement hl ?_⟩
       rw [hentry]
-      exact rootAgreement_grow (w.supply batch) hw hs hsubS (hg.kept.known.trans hW.known)
-        (hg.kept.names.trans hW.names) (fun x hx => hentryB x (hg.kept.entry x hx)) (mem_of_lookup _ hr)
+      exact rootAgreement_grow (w.supply batch) hw hs hsubS (fun x hx => hentryB x (hg.kept.entry x hx))
+        (formal?_of_eq (hg.kept.known.trans hW.known) (hg.kept.names.trans hW.names) r) (mem_of_lookup _ hr)
         (rootAgreement_memo hw hst (mem_of_lookup _ hr) hagree)
     · intro r ver hr
       have hr' : s.rootVer r = some ver := by
@@ -2113,7 +2180,7 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
             rw [hname] at h2
             exact ⟨r, mem_of_lookup _ h2⟩
       obtain ⟨r, hrm⟩ := hkey
-      rcases hmapped u.root r hrm with h | ⟨h, target, F, M⟩
+      rcases hmapped u.root (st.canon r) (List.mem_map.2 ⟨(u.root, r), hrm, rfl⟩) with h | ⟨h, target, F, M⟩
       · have h1 := mem_reqs.2 ⟨huR, rfl, hsel⟩
         rw [h at0] at h1
         cases h1

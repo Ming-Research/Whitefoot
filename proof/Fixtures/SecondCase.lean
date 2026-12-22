@@ -1149,16 +1149,17 @@ private def variantArms := ["    None() => {", "      set k = 1_u64;", "    }", 
 #guard armArm variantArms [3, 1, 0] == some [(1, "VNone,VSome")]
 #guard (matchIn variantArms).any fun t => (flowOf t).isEmpty
 
--- An arm that binds a payload gives no pattern, so the match gives no edge
--- and its point is incomplete, as where an arm names a constant; one such
--- arm among arms that have patterns leaves the whole match without edges.
+-- An arm that binds a payload has its variant's pattern, so both arms have
+-- their edge and the match's point is complete [STATE-2, OWN-13]. `m` is a
+-- `u64` here, so these say nothing of the payload's read, which the probes of
+-- `Runs.lean` over a declared enum decide.
 private def bindingArms := ["    None() => {", "      set k = 1_u64;", "    }", "    Some(value: v) => {",
   "      set m = 2_u64;", "    }"]
-#guard armArm bindingArms [3, 0, 0] == some []
-#guard armArm bindingArms [3, 1, 0] == some []
-#guard (matchIn bindingArms).any fun t => (flowOf t).contains matchPoint
-#guard (matchIn bindingArms).any fun t =>
-  (secondCaseSymOf (readSource t)).arrivals.all fun (key, _) => key.1 != matchPoint
+#guard armArm bindingArms [3, 0, 0] == some [(0, "VNone,VSome")]
+#guard armArm bindingArms [3, 1, 0] == some [(1, "VNone,VSome")]
+#guard (matchIn bindingArms).any fun t => (flowOf t).isEmpty
+-- An arm that names a constant gives no pattern, and one such arm among arms
+-- that have patterns leaves the whole match without edges.
 private def lateConstArms := ["    0_u64 => {", "      set k = 1_u64;", "    }", "    1_u64 => {", "    }",
   "    limit => {", "    }", "    else => {", "      set m = 2_u64;", "    }"]
 #guard armArm lateConstArms [3, 0, 0] == some []
@@ -1204,7 +1205,7 @@ private def flowAfterCall (t : Tree) (drop : Option Nat := none) : List SourcePt
 #guard (callMatch threeSet).any fun t => (flowAfterCall t).isEmpty
 #guard [0, 1, 2].all fun k => (callMatch threeSet).any fun t => flowAfterCall t (some k) == [afterCall]
 #guard (callMatch constArms).any fun t => (flowAfterCall t).contains afterCall
-#guard (callMatch bindingArms).any fun t => (flowAfterCall t).contains afterCall
+#guard (callMatch bindingArms).any fun t => (flowAfterCall t).isEmpty
 #guard (callMatch threeSet).any fun t =>
   ((secondCaseSymOf (readSource t)).arrivals.filter fun (key, _) => key.1 == afterCall).flatMap
     (fun (_, es) => es.map (·.choice)) == [some 0, some 1, some 2]

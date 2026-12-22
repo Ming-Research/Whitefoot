@@ -1176,6 +1176,13 @@ impl State<'_> {
                 return Ok(constant);
             }
         }
+        // Joins share their inputs, so the paths to one value can outnumber
+        // the values exponentially: each path below a join is read once.
+        let joined = matches!(self.values.node(value), Node::Select { .. } | Node::Cond { .. })
+            .then(|| (value, path.clone()));
+        if let Some(below) = joined.as_ref().and_then(|key| self.below_joins.get(key)) {
+            return Ok(*below);
+        }
         let named = match (self.values.named(value), path.last()) {
             (Some(start), _) => Some(self.types.walk(start, &path, |value| self.values.named(value))?),
             (None, Some(Step::Measure(_))) => Some(Named::Value(CheckedType::Integer(IntegerType::U64))),
@@ -1185,7 +1192,28 @@ impl State<'_> {
         if let Some(named) = named {
             self.values.note_named(below, named)?;
         }
+        if let Some(key) = joined {
+            self.below_joins.insert(key, below);
+        }
         Ok(below)
+    }
+
+    /// The number of the variant `value` holds [REL-1].
+    pub(crate) fn tag(&mut self, value: ValueId) -> Result<ValueId, StateFailure> {
+        self.sub(value, vec![Step::Tag])
+    }
+
+    /// The variant number a value of its own form fixes: a constructed
+    /// variant's, and a truth literal's.
+    fn fixed_tag(&self, node: &Node) -> Option<u32> {
+        match node {
+            Node::Construct { variant, .. } => *variant,
+            Node::Operation { row, operands } if operands.is_empty() => match self.values.row_at(*row) {
+                Some(IrOperation::Constant(crate::IrConstant::Bool(truth))) => Some(super::truth_tag(*truth)),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// The constant the measure `step` is where the type of what it measures,
@@ -1197,11 +1225,24 @@ impl State<'_> {
         self.fixed_measure_value(ty, *measure)
     }
 
+    /// How many times a part of a value, a reference's measure or the place a
+    /// reference names were resolved so far.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests count the parts a chain of joins resolves"))]
+    pub(crate) const fn parts_resolved(&self) -> usize {
+        self.parts
+    }
+
     fn sub_of(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
+        self.parts += 1;
         if path.is_empty() {
             return Ok(value);
         }
         let node = self.values.node(value).clone();
+        if path == [Step::Tag]
+            && let Some(tag) = self.fixed_tag(&node)
+        {
+            return Ok(self.values.intern(Node::Constant(i128::from(tag))));
+        }
         let joined = |base: &Path| {
             let mut full = base.clone();
             full.extend_from_slice(&path);
@@ -1233,23 +1274,15 @@ impl State<'_> {
                 Ok(self.cond(conditions, then, otherwise))
             }
             Node::Select { join, arms } => {
-                // Joins share their inputs, so the paths to one value can
-                // outnumber the values exponentially.
-                let key = (value, path);
-                if let Some(known) = self.below_joins.get(&key) {
-                    return Ok(*known);
-                }
                 #[cfg(test)]
                 {
                     self.joined_paths_formed += 1;
                 }
                 let mut below = Vec::with_capacity(arms.len());
                 for arm in arms {
-                    below.push(self.sub(arm, key.1.clone())?);
+                    below.push(self.sub(arm, path.clone())?);
                 }
-                let selected = self.select(join.index(), below)?;
-                self.below_joins.insert(key, selected);
-                Ok(selected)
+                self.select(join.index(), below)
             }
             Node::Construct {
                 variant, fields, ..
