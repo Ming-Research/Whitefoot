@@ -1027,6 +1027,9 @@ def runOfConst := holder (tyN "Slots" [[.run, .const one], [.const three]])
 -- This view spells the const binder m with a name token. The nominal m
 -- makes that token resolve when applicationFaults checks it as a type.
 -- introductionOf reads either spelling of the binder through itemName.
+-- No source record has this view: a type-name token of a source record is
+-- a TYPEID, and the binder's own spelling, m, is an IDENT. A const binder
+-- written as a TYPEID is no source either, so another name cannot repair it.
 def namedBinder : Program :=
   constructed
     [.decl { kind := .struct, name := "m", site := cat 3 5 },
@@ -1038,6 +1041,7 @@ def namedBinder : Program :=
      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
 
 #guard argumentsPass fixtureParams l3Fixture namedBinder
+#guard !VerdictInputs.sourceRecords namedBinder
 #guard namedBinder.unitModules.any fun modId => (Kernel.moduleDecls namedBinder modId).any fun (f, d) =>
   let sc := Kernel.NameScope.of fixtureParams l3Fixture namedBinder modId f d
   d.name == "Holder" && (d.constSlots sc).isEmpty && match d.constRoots[0]? with

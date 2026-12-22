@@ -528,6 +528,7 @@ import Whitefoot.Modules.Resolution
 import Whitefoot.Modules.Correspondence
 import Whitefoot.Modules.Composition
 import Whitefoot.Modules.Statements
+import Whitefoot.Modules.Acyclic
 import Whitefoot.Modules.ClosedWorld
 import Whitefoot.Names
 import Whitefoot.Declarations

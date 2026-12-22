@@ -2,6 +2,7 @@ import Whitefoot.TypeProof.BoundaryConsts
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Fixtures.Chapter6Testing
+import Fixtures.VerdictInputs
 import Whitefoot.TypeProof.SourceFormat
 import Whitefoot.TypeProof.Sources
 
@@ -955,10 +956,6 @@ private def reports (p : Program) : List (String × List String) :=
     ((type6Inventory fixtureParams l3Fixture t.untyped rootMod).map fun r => (r.rule, r.payload)) ++
     (moduleStaged fixtureParams l3Fixture t.untyped rootMod).map fun x => (x.2.rule, x.2.payload)
 
-private def source (p : Program) : Bool :=
-  p.records.all fun (f, r) => r.aliases.all SourceRecord.aliasClass && r.decls.all fun d =>
-    SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
-
 /-- The questions each slot of a scope's declaration asks at `ρ`. -/
 private def asks (sc : NameScope) (ρ : List CArg) : List Bool :=
   (sc.d.constSlots sc).map fun b => (slotQuestion ρ b).isSome
@@ -971,7 +968,7 @@ private def group (sc : NameScope) (n : String) : Option (Bool × DeclRef × Str
 private def intro' (sc : NameScope) (items : List TyW) : Option (Nat × Nat) :=
   (introductionOf sc (.decl rootMod "I") items).map fun x => (x.1, (forwardedArgs sc x.1 x.2).length)
 
-#guard source (program "base") && source (program "other")
+#guard VerdictInputs.sourceRecords (program "base") && VerdictInputs.sourceRecords (program "other")
 #guard reports (program "base") == []
 -- Each name reads alike in the two scopes: the struct through its two
 -- aliases, the interface, and the introduction from its own binders, which

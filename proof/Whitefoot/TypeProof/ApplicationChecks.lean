@@ -1,6 +1,7 @@
 import Whitefoot.TypeProof.ApplicationConstructions
 import Whitefoot.TypeProof.ApplicationTrace
 import Whitefoot.TypeProof.ArgumentWitnesses
+import Whitefoot.TypeProof.BindingCycles
 
 /-! # Application reports and their sources, piece 2
 
@@ -47,5 +48,11 @@ example (cycles : BindingCycleChecks) (kinds : ArgumentKindsAndScope) : Expanded
   let reports := applicationReportChecks
   expandedArguments_of cycles reports (argumentExpansionExists_of cycles reports) kinds
     argumentNumbering parameterOrigins argumentSubstitution instantiationArity argumentEncoding
+
+theorem argumentExpansionExists : ArgumentExpansionExists :=
+  argumentExpansionExists_of bindingCycleChecks applicationReportChecks
+
+theorem parameterHeadExpansions : ParameterHeadExpansions :=
+  parameterHeadExpansions_of bindingCycleChecks applicationReportChecks
 
 end Kernel
