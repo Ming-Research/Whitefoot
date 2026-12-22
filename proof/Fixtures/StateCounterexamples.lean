@@ -7329,6 +7329,23 @@ def aR' : ArrivalAt cx := { aR with store := storeWith (o 1) (.owned (pairV 1 2 
 def aRh : ArrivalAt cx := { aR with history := [] }
 #guard !untouchedB cx stN vR aR aRh
 
+/-- The state after the reference parameter's own root has left scope. The
+referent's root stays, and a row observes its whole content. -/
+def stL : Cx :=
+  { st with known := st.known.map fun (r, d) => (r, { d with reads := [{ path := [] }] }) }.perform (.leave "p")
+/-- An arrival that gives the root that left no place. -/
+def aL : ArrivalAt cx := { a with place := fun r => if r == "p" then none else a.place r }
+def vL : SValuation := { v with place := aL.place }
+def aL' : ArrivalAt cx := { aL with store := aP.store }
+
+-- (h) Another strand writes the referent: the state no longer covers the
+-- arrival, so the write touches it, although the arrival gives the
+-- parameter no place to read the capture from.
+#guard stL.WellFormed && (stL.formal? "p^").isSome
+#guard covers stL aL vL
+#guard contentBad stL aL' vL
+#guard !untouchedB cx stL vL aL aL'
+
 end OtherStrandWrites
 
 end StateCounter
