@@ -29,6 +29,7 @@ one() {
     live='--disable-spin-assume --disable-loop-jump-threading'
     [ "$source" = shared ] && live='--check-liveness --disable-function-inliner'
     [ "${flags/REAL_LOCK/}" != "$flags" ] && live=
+    [ "${flags/LIVE/}" != "$flags" ] && live='--check-liveness --disable-loop-jump-threading'
     begin=$(date +%s)
     # GenMC's own compile flags, then only what main reaches: its passes do
     # not finish on the whole of bridge.c in minutes.

@@ -15,7 +15,15 @@
 
 /* A spinning thread waits for another thread's write: the execution in which
  * its read returned that write covers it, so a wait ends the execution. */
+#ifdef LIVE /* a wait stays a loop, for --check-liveness */
+#define __builtin_ia32_pause() ((void)0)
+#elif defined HASTY /* one wait uses up a statement's patience, so it holds the whole map */
+static _Thread_local int patient;
+#define WF_CMAP_PATIENCE(u) (patient = 1, 0ull)
+#define __builtin_ia32_pause() __VERIFIER_assume(patient-- > 0)
+#else
 #define __builtin_ia32_pause() __VERIFIER_assume(0)
+#endif
 
 /* A weak compare-and-swap's spurious failure only repeats its read. */
 #undef atomic_compare_exchange_weak
@@ -82,6 +90,11 @@ static wf_cmap *map;
  * when the build narrows it. */
 static uint64_t K, G;
 static int inside_k;
+#ifdef CELLS_ONLY /* no plain word: a fault shows as the key's cells at the end */
+#define INSIDE NULL
+#else
+#define INSIDE (&inside_k)
+#endif
 
 static uint64_t start_in(uint64_t key) {
     return position_of(tag_of((const unsigned char *)&key, 8)) >> 62;
@@ -101,12 +114,12 @@ static void statement(int user, const uint64_t *key, int present, int *inside) {
     wf_cmap_unlock_entry(u, &e, 0, present);
 }
 
-static void *insert_k(void *arg) { statement((int)(intptr_t)arg, &K, 1, &inside_k); return NULL; }
-static void *toggle_k(void *arg) { statement((int)(intptr_t)arg, &K, 0, &inside_k); return NULL; }
+static void *insert_k(void *arg) { statement((int)(intptr_t)arg, &K, 1, INSIDE); return NULL; }
+static void *toggle_k(void *arg) { statement((int)(intptr_t)arg, &K, 0, INSIDE); return NULL; }
 static void *remove_g(void *arg) { statement((int)(intptr_t)arg, &G, 0, NULL); return NULL; }
 static void *remove_g_insert_k(void *arg) {
     statement((int)(intptr_t)arg, &G, 0, NULL);
-    statement((int)(intptr_t)arg, &K, 1, &inside_k);
+    statement((int)(intptr_t)arg, &K, 1, INSIDE);
     return NULL;
 }
 static int seen_whole;
