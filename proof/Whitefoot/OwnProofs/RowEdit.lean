@@ -1286,7 +1286,9 @@ private theorem location_of_replay {act : ActId} {w : RowSelection Ty}
       simp only [concretizesB, same]
     cases hb : w.held.base <;> simpa only [eq, hb, locSelects, covers, same] using selects
 
-private theorem known_kept {rt : Root → Option Ty} {b : Body Ty} {h : Holder Ty}
+/-- One edit keeps the known path of a selection it protects, whatever its
+place's activation. -/
+theorem known_kept {rt : Root → Option Ty} {b : Body Ty} {h : Holder Ty}
     {a : Access} {act : ActId} {w : RowSelection Ty} {strand origin : StrandId}
     {uses : Place → StepR Ty → Prop}
     (law : LawfulCells tc) (wf : rangesWellFormed s = true)

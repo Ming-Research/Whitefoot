@@ -398,29 +398,6 @@ theorem storage_walk {s : Store} {rt : Root → Option Ty} {p : Place} {T : Ty}
     have eq : (⟨p.root, []⟩ : Place).below p.path = p := by cases p; simp [Place.below]
     exact ⟨u, rfl, EntriesTyped.route_walk p.path ⟨p.root, []⟩ u T addr (by rw [eq]; exact occ), e, he⟩
 
-private theorem typed_root {s : Store} {rt : Root → Option Ty} {ty : Ty} {q : Place} {r : Root}
-    (ht : (match rt r with
-      | some t => typeUnder tc s t ⟨r, []⟩ q == some ty
-      | none => false) = true) :
-    ∃ u, rt r = some u ∧ typeUnder tc s u ⟨r, []⟩ q = some ty := by
-  cases hu : rt r with
-  | none => simp [hu] at ht
-  | some u => exact ⟨u, rfl, by simpa [hu] using ht⟩
-
-/-- A typed position at a root that is no constant is the type its walk
-from the root's declared type gives. -/
-theorem typed_walk {s : Store} {rt : Root → Option Ty} {ty : Ty} {q : Place}
-    (ht : typedAt tc s rt ty q = true) (nc : ∀ c, q.root ≠ .constant c) :
-    ∃ u, rt q.root = some u ∧ RowKept.walk tc s ⟨q.root, []⟩ u q.path = some ty := by
-  have under : ∃ u, rt q.root = some u ∧ typeUnder tc s u ⟨q.root, []⟩ q = some ty := by
-    unfold typedAt at ht
-    revert ht nc
-    cases q.root <;> intro ht nc
-    case constant c => exact absurd rfl (nc c)
-    all_goals exact typed_root ht
-  obtain ⟨u, hu, tu⟩ := under
-  exact ⟨u, hu, (RowKept.walk_root tc s q u).symm.trans tu⟩
-
 /-- A descriptor word of a storage holding a value is no part a walk from its
 root types (`lean-model-leaves-references-to-descriptor-words-out`). -/
 theorem word_untyped {s : Store} {rt : Root → Option Ty} {p : Place} {T : Ty} {i : Nat} {u ty : Ty}
@@ -796,7 +773,7 @@ theorem inner_filled (d : RowContext C P Ty) {q z : Place} (hq : q ∈ rowHoles 
       · intro eq
         have path := congrArg Place.path eq
         simp [Place.below] at path
-  · obtain ⟨u, hu, walk⟩ := typed_walk typed (fun c h => const ⟨c, h⟩)
+  · obtain ⟨u, hu, walk⟩ := RowKept.typed_walk typed (fun c h => const ⟨c, h⟩)
     exact filled_under d hq hu walk fit cover ne
 
 end Run

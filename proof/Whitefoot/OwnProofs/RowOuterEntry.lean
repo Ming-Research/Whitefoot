@@ -415,7 +415,7 @@ theorem counted (d : RowContext C P Ty) {p q : Place} {j : Nat}
   obtain ⟨g, gm, gv, held, hr, t, ht, tq⟩ := src
   obtain ⟨U, typed, fit⟩ := held_fit_typed d gm gv hr ht
   have troot : q.root = t.root := (ov_covers_iff.mp tq).1
-  obtain ⟨u, root, walk⟩ := typed_walk typed (fun c h => nonconst c (troot.trans h))
+  obtain ⟨u, root, walk⟩ := RowKept.typed_walk typed (fun c h => nonconst c (troot.trans h))
   refine filled_under d he root walk fit (ov_covers_trans tq qe) ?_
   rintro rfl
   exact ne (covers_antisymm qe tq)

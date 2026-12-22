@@ -1,0 +1,253 @@
+import Whitefoot.OwnProofs.EntryOccupancy
+
+/-!
+# What a chain of edits keeps of the places it protects
+
+Two stores are compared by the edits that lead from one to the other. Each
+edit replaces no proper ancestor of a kept place, and writes the root of a
+kept place only at or under a typed place of a fixed list. It is at a whole
+root, at a typed address, or at the length word of a storage of which no kept
+place is a part. Such a chain leaves these facts of a kept place as they
+were: that it exists, its typed position, whether its storage counts it
+filled, the selection a reference to it was formed by, and the shape of its
+value but at the listed places (`Chain.existsAt`, `Chain.typed`,
+`Chain.filled`, `Chain.known`, `Chain.fit`). A place apart from every edit
+keeps its value (`Chain.value`), and so does the root of a kept place that
+holds no listed place (`Chain.root`).
+
+The comparison reads two stores only. Who made the edits, and why each one
+meets the conditions, is for its user to show.
+-/
+
+namespace Kernel
+namespace StoreEdits
+
+open RowKept
+
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- What the edits of a chain respect: the places they keep, the places they
+stay apart from, and the typed places under which they may write the root of
+a kept place. The base of a range is kept through its slots component. -/
+structure Limits where
+  kept : Place → Prop
+  apart : Place → Prop
+  under : List Place
+
+/-- One edit at `p` within the limits, from the store `s` to `t`. -/
+structure Step (k : Limits) (tc : TypeCells Ty) (rt : Root → Option Ty) (s : Store) (p : Place)
+    (t : Store) : Prop where
+  edit : Edit s t p
+  wf : rangesWellFormed s = true
+  fixed : ∀ c, p.root ≠ .constant c
+  protect : ∀ z, k.kept z → Protected p z
+  clear : ∀ z, k.apart z → p.overlaps z = false
+  under : ∀ z, k.kept z → p.root = z.root →
+    ∃ a ∈ k.under, a.covers p = true ∧ ∃ ty, typedAt tc s rt ty a = true
+  form : p.path = [] ∨ (∃ t, RowEdit.addressTy tc s rt p = some t) ∨
+    ∃ q t, p = q.below [Layout.len] ∧ RowEdit.storageAt tc s rt q = some t ∧ ∀ z, k.kept z → Protected q z
+
+/-- Finitely many edits within the limits. -/
+inductive Chain (k : Limits) (tc : TypeCells Ty) (rt : Root → Option Ty) (s : Store) : Store → Prop
+  | refl : Chain k tc rt s s
+  | step {t u : Store} {p : Place} : Chain k tc rt s t → Step k tc rt t p u → Chain k tc rt s u
+
+variable {k : Limits} {tc : TypeCells Ty} {rt : Root → Option Ty} {s t : Store} {p z : Place}
+
+omit [DecidableEq Ty] in
+theorem not_covers (h : Protected p z) {q : Place} (above : q.covers z = true)
+    (lt : q.path.length < z.path.length) : p.covers q = false :=
+  Bool.eq_false_iff.mpr (h q above lt)
+
+omit [DecidableEq Ty] in
+theorem below_lt {q : Place} {i : Nat} {l : Path} : q.path.length < (q.below (i :: l)).path.length := by
+  simp only [Place.below, List.length_append, List.length_cons]
+  omega
+
+theorem edit_root {r : Root} (h : Edit s t p) (hr : p.root ≠ r) : t.root? r = s.root? r := by
+  rcases h with rfl | ⟨w, put⟩
+  · rfl
+  · obtain ⟨x, rfl, _⟩ := FrameStep.put_root put
+    exact Store.root?_setRoot_other _ _ (Ne.symm hr)
+
+/-! ## One edit -/
+
+/-- An edit writes no kept root that holds no listed place. -/
+theorem Step.root {r : Root} (h : Step k tc rt s p t) (kept : k.kept ⟨r, []⟩)
+    (free : ∀ a ∈ k.under, a.root ≠ r) : p.root ≠ r := by
+  intro eq
+  obtain ⟨a, mem, cover, _⟩ := h.under _ kept eq
+  exact free a mem ((ov_covers_iff.mp cover).1.symm.trans eq)
+
+/-- An edit covers no word of a storage of which a kept place is a part. -/
+theorem Step.word (h : Step k tc rt s p t) {q : Place} {i : Nat} {l : Path} {T : Ty}
+    (kept : k.kept (q.below (i :: l))) (storage : RowEdit.storageAt tc s rt q = some T)
+    {j : Nat} (word : j ≠ Layout.slots) : p.covers (q.below [j]) ≠ true := by
+  intro cover
+  have notQ := not_covers (h.protect _ kept) (ov_covers_below q (i :: l)) below_lt
+  rcases EntryOccupancy.cover_one cover with above | place
+  · rw [notQ] at above; cases above
+  rcases h.form with whole | ⟨ty, typed⟩ | ⟨q', T', len, _, away⟩
+  · rw [place] at whole
+    simp [Place.below] at whole
+  · have apart := RowEditAccess.word_apart storage word typed
+    rw [place, ov_covers_refl] at apart
+    cases apart
+  · have eq : q' = q := by
+      have same := len.symm.trans place
+      obtain ⟨r, path⟩ := q
+      obtain ⟨r', path'⟩ := q'
+      simp only [Place.below, Place.mk.injEq] at same ⊢
+      exact ⟨same.1, (List.append_inj' same.2 rfl).1⟩
+    subst eq
+    exact away _ kept q' (ov_covers_below q' (i :: l)) below_lt (ov_covers_refl q')
+
+/-- An edit leaves a kept slot filled exactly where it was. -/
+theorem Step.filled (h : Step k tc rt s p t) (kept : k.kept z) :
+    slotFilled tc t rt z = slotFilled tc s rt z := by
+  rcases EntryOccupancy.slot_cases (tc := tc) z with always | ⟨q, j, rfl⟩
+  · rw [always, always]
+  have notQ := not_covers (h.protect _ kept) (ov_covers_below q _) below_lt
+  apply EntryOccupancy.slotFilled_same
+  · rcases h.edit with rfl | ⟨w, put⟩
+    · rfl
+    · exact RowEdit.storageAt_put put (fun c => by rw [notQ] at c; cases c)
+  · intro T storage
+    have words : ∀ i, i ≠ Layout.slots → wordAt t q i = wordAt s q i := fun i word =>
+      (EntryOccupancy.word_head (h.edit.head (h.word kept storage word))).symm
+    simp only [descriptor, words _ RowEditClass.len_ne_slots, words _ RowEditClass.head_ne_slots,
+      words _ RowEditClass.cap_ne_slots]
+
+/-- An edit is none the selection's own storages are read through. -/
+private theorem Step.known {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation} {w : RowSelection Ty}
+    (law : LawfulCells tc) (st : Step k tc rt s p t) (hd : .deref ∉ w.loc.known.steps)
+    (binds : RowEdit.bindingsKept act h.name w.loc.root { kind := .write, place := p })
+    (targets : ∀ q ∈ w.targets, k.kept q) (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots]))
+    (old : w.Known tc val act s rt b h) : w.Known tc val act t rt b h := by
+  have keep : keepsTests ([] : StrandId) ([] : StrandId) { kind := .write, place := p } w = true := by
+    simp only [keepsTests, invEvOf, Bool.and_eq_true, Bool.not_eq_true']
+    constructor
+    · refine Bool.eq_false_iff.mpr fun bad => ?_
+      obtain ⟨q, mem, hit⟩ := List.any_eq_true.mp bad
+      simp only [invalidates, machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
+        List.isPrefixOf_iff_prefix] at hit
+      exact st.protect q (targets q mem) p (ov_covers_iff.mpr ⟨hit.1.1.symm, hit.2⟩) hit.1.2
+        (ov_covers_refl p)
+    · cases hb : w.held.base with
+      | none => rfl
+      | some q =>
+        exact not_covers (st.protect _ (base q (by simp [hb]))) (ov_covers_below q _) below_lt
+  have form : RowEdit.classified tc s rt { kind := .write, place := p }
+      (w.loc.knownStorageStep tc val s act) := by
+    rcases st.form with whole | typed | ⟨q, T, len, storage, away⟩
+    · exact .inr (.inl whole)
+    · exact .inr (.inr (.inl typed))
+    · refine .inr (.inr (.inr ⟨q, T, rfl, len, storage, ?_⟩))
+      rintro a ⟨_, n, hn, hq⟩
+      obtain ⟨_, held, _, holds, _⟩ := old
+      have enclose := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
+      rw [ov_conc_fold] at enclose hq
+      obtain ⟨above, aboveBase⟩ := RowEdit.projected_encloses (val := val) hd enclose held hn hq
+      have none_ : ∀ x ∈ w.targets, False := fun x mem =>
+        away x (targets x mem) q (above x mem).1 (above x mem).2 (ov_covers_refl q)
+      have noBase : ∀ x ∈ w.held.base, False := fun x mem => by
+        have cover := aboveBase x mem
+        have lt : q.path.length < (x.below [Layout.slots]).path.length :=
+          Nat.lt_of_le_of_lt (ov_covers_iff.mp cover).2.length_le below_lt
+        exact away _ (base x mem) q (ov_covers_trans cover (ov_covers_below x _)) lt (ov_covers_refl q)
+      cases hh : w.held with
+      | owned => simp [hh, Held.targets] at held
+      | ref x => exact none_ x (by simp [hh, Held.targets] at held; simp [← held])
+      | range x _ => exact noBase x (by simp [hh, Held.base])
+  have effect : t = s ∨ ∃ v, s.put p v = some t ∧ AccessKind.write ≠ .read := by
+    rcases st.edit with rfl | ⟨v, put⟩
+    · exact .inl rfl
+    · exact .inr ⟨v, put, by decide⟩
+  exact (RowEdit.known_kept (a := { kind := .write, place := p }) law st.wf hd binds keep old effect
+    form (fun _ _ h => h)).2.2
+
+/-! ## The chain -/
+
+theorem Chain.acts (h : Chain k tc rt s t) : t.acts = s.acts := by
+  induction h with
+  | refl => rfl
+  | step _ st ih => exact st.edit.acts.symm.trans ih
+
+/-- A kept root that holds no listed place keeps its value. -/
+theorem Chain.root (h : Chain k tc rt s t) {r : Root} (kept : k.kept ⟨r, []⟩)
+    (free : ∀ a ∈ k.under, a.root ≠ r) : t.root? r = s.root? r := by
+  induction h with
+  | refl => rfl
+  | step _ st ih => exact (edit_root st.edit (st.root kept free)).trans ih
+
+/-- A place apart from every edit keeps its value. -/
+theorem Chain.value (h : Chain k tc rt s t) (away : k.apart z) : t.get? z = s.get? z := by
+  induction h with
+  | refl => rfl
+  | step _ st ih =>
+    rcases st.edit with rfl | ⟨w, put⟩
+    · exact ih
+    · exact (FrameStep.get?_put_apart put (st.clear z away)).trans ih
+
+theorem Chain.existsAt (h : Chain k tc rt s t) (kept : k.kept z) (old : s.placeExists z = true) :
+    t.placeExists z = true := by
+  induction h with
+  | refl => exact old
+  | step _ st ih => exact st.edit.existsAt (st.protect z kept) ih
+
+/-- A kept place has its typed position under any declared types of the
+roots. -/
+theorem Chain.typed (h : Chain k tc rt s t) (kept : k.kept z) {rt' : Root → Option Ty} {ty : Ty}
+    (old : typedAt tc s rt' ty z = true) : typedAt tc t rt' ty z = true := by
+  induction h with
+  | refl => exact old
+  | step _ st ih => exact st.edit.typed (st.protect z kept) ih
+
+theorem Chain.filled (h : Chain k tc rt s t) (kept : k.kept z) :
+    slotFilled tc t rt z = slotFilled tc s rt z := by
+  induction h with
+  | refl => rfl
+  | step _ st ih => exact (st.filled kept).trans ih
+
+/-- The value at a kept place keeps its type's shape but at the listed
+places. -/
+theorem Chain.fit (h : Chain k tc rt s t) (kept : k.kept z) {ty : Ty} (typed : typedAt tc s rt ty z = true)
+    {holes : List Place} (sub : ∀ a ∈ k.under, a ∈ holes) (old : holdsFitExcept tc s ty z holes = true) :
+    holdsFitExcept tc t ty z holes = true := by
+  induction h with
+  | refl => exact old
+  | step before st ih =>
+    refine st.edit.fit st.fixed (fun root => ?_) (before.typed kept typed) ih
+    obtain ⟨a, mem, cover, typedA⟩ := st.under z kept root
+    exact ⟨a, sub a mem, cover, typedA⟩
+
+/-- The bindings of its activation a reference variable `name` with a location
+at root `r` is read through: its own, and the one the root names. -/
+def readThrough (name : String) : SRoot → List String
+  | .refParam x => [name, entryName x]
+  | .state x => [name, x]
+  | _ => [name]
+
+/-- A reference read through bindings that hold no listed place still selects
+its targets, where the edits keep them and its base. -/
+theorem Chain.known {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation} {w : RowSelection Ty}
+    (law : LawfulCells tc) (ch : Chain k tc rt s t) (hd : .deref ∉ w.loc.known.steps)
+    (kept : ∀ n ∈ readThrough h.name w.loc.root, k.kept ⟨.binding act n, []⟩)
+    (free : ∀ n ∈ readThrough h.name w.loc.root, ∀ a ∈ k.under, a.root ≠ .binding act n)
+    (targets : ∀ q ∈ w.targets, k.kept q) (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots]))
+    (old : w.Known tc val act s rt b h) : w.Known tc val act t rt b h := by
+  induction ch with
+  | refl => exact old
+  | step _ st ih =>
+    refine st.known law hd ?_ targets base ih
+    have off : ∀ n ∈ readThrough h.name w.loc.root, _ ≠ Root.binding act n := fun n mem =>
+      st.root (kept n mem) (free n mem)
+    right
+    cases hr : w.loc.root with
+    | binding x => exact ⟨off _ (by simp [hr, readThrough]), trivial⟩
+    | constant c => exact ⟨off _ (by simp [hr, readThrough]), trivial⟩
+    | refParam x => exact ⟨off _ (by simp [hr, readThrough]), off _ (by simp [hr, readThrough])⟩
+    | state x => exact ⟨off _ (by simp [hr, readThrough]), off _ (by simp [hr, readThrough])⟩
+
+end StoreEdits
+end Kernel

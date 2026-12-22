@@ -468,6 +468,7 @@ import Whitefoot.OwnProofs.RowOccupied
 import Whitefoot.OwnProofs.FormedFit
 import Whitefoot.OwnProofs.RowFormed
 import Whitefoot.OwnProofs.EntryOccupancy
+import Whitefoot.OwnProofs.StoreEdits
 import Whitefoot.OwnProofs.RowOuterEntry
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowInvalidation

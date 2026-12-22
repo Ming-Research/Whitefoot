@@ -531,7 +531,7 @@ private theorem keep (edit : Edit s u d) (root : d.root = .binding act name)
   · rw [← eq]; exact prior
   have hr : q.root = .binding act name := by rw [addr] at root; exact root
   have under : q.covers d = true := by rw [addr]; exact ov_covers_below ..
-  obtain ⟨path, hp, ty⟩ := relative hr here there under hv
+  obtain ⟨path, hp, ty⟩ := relative (fun c h => by rw [hr] at h; cases h) here there under hv
   have eq : path = l := by
     rw [addr] at hp
     exact List.append_cancel_left hp.symm
@@ -600,7 +600,7 @@ theorem fill {w : Owned} (edit : Edit s u d) (root : d.root = .binding act name)
     have old := (Bool.or_eq_true_iff.mp after).resolve_left no
     split at old
     · rename_i v get
-      obtain ⟨suffix, hs, ty⟩ := relative binding ht hd under get
+      obtain ⟨suffix, hs, ty⟩ := relative (fun c h => by rw [binding] at h; cases h) ht hd under get
       obtain rfl := List.append_cancel_left (path.trans hs)
       rw [dest, below get] at value
       obtain ⟨v', read, same⟩ := Option.map_eq_some_iff.mp value
