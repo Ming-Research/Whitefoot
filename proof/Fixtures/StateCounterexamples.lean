@@ -4326,11 +4326,8 @@ theorem sources_returned :
   cases List.mem_singleton.mp hm'
   have hu' : u ∈ [(⟨[], "arg", read, some false⟩ : ReadUse)] := hu
   obtain rfl := List.mem_singleton.mp hu'
-  refine ⟨?_, selection_returned _ rfl rfl, fun _ => ?_⟩
-  · intro atEntry hsel r hr _
-    cases hsel
-    exact ⟨entryOf "arg" (T.ref (T.arr u64)) (capture false), T.arr u64, _, rfl, rfl, rfl, rfl, rfl⟩
-  · exact ⟨entryOf "arg" (T.ref (T.arr u64)) (capture false), T.arr u64, _, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨⟨entryOf "arg" (T.ref (T.arr u64)) (capture false), T.arr u64, _, rfl, rfl, rfl, rfl, rfl, rfl⟩,
+    selection_returned _ rfl rfl⟩
 
 -- The caller has no node named i. The substituted write uses the
 -- argument it evaluated before the call, including for a range.
@@ -4616,6 +4613,15 @@ theorem unmapped_disagrees {σ : StateSetting} {m : ReadMap} {f g : RelFrame σ.
     {atEntry : Bool} (hs : u.selection = some atEntry) (hm : u.mapped m = none) : ¬ u.Agrees σ m f g := by
   simp [ReadUse.Agrees, hs, hm]
 
+/-- A clause with a read the map leaves without a value is not rewritten. -/
+theorem unread_unchecked {σ : StateSetting} {m : ReadMap} {s : Stated} {avoid : List String}
+    (h : (s.readUses.all fun u => (u.mapped m).isSome ||
+      (u.selection.isNone && !m.shadowed u.root && (σ.constant u.root).isSome)) = false) :
+    s.checkedValues σ m avoid = none := by
+  unfold Stated.checkedValues
+  rw [h]
+  cases s.scoped <;> rfl
+
 def usesOf {σ : StateSetting} (info : CallInfo σ) : List ReadUse :=
   info.returnClauses.flatMap fun p => p.1.readUses
 
@@ -4663,7 +4669,8 @@ theorem clauses_agree (g : RelFrame stSetting.toRelSetting) : ∀ c ∈ info.ret
   have hc' : c ∈ [(clause, (none : Option String))] := hc
   obtain rfl := List.mem_singleton.mp hc'
   intro _ avoid body hb
-  have hn : clause.checkedValues stSetting (callReadMap stSetting before info).2 avoid = none := rfl
+  have hn : clause.checkedValues stSetting (callReadMap stSetting before info).2 avoid = none :=
+    unread_unchecked (by decide +kernel)
   exact nomatch hn.symm.trans hb
 
 end JoinedReference
@@ -4673,12 +4680,12 @@ end JoinedReference
 The postcondition of `Branch` reads `q^`, and the call returns a `Jump`. The
 map reads `q^` for it, with its type's facts, while the statement's premises
 gave the read a source only where the route is selected: here `q^` holds
-nothing, and no valuation covers the arrival. The premise now asks of every
-clause that the referent it reads holds a value of its type
-(`not_sourced`). It asks nothing more of a clause the route leaves out: in
-`arrInfo` the clause reads the element of `q^` at the payload field, which a
-`Jump` does not have, and a real return gives the premise (`sourced`),
-although not all the clause reads is available (`not_available`). -/
+nothing, and no valuation covers the arrival. The premise held there
+(`old_sourced`), and now asks of every clause that what it reads is
+available (`not_sourced`). A real return gives that whichever variant the
+result holds: in `arrInfo` the clause reads the element of `q^` at the
+payload field, which a `Jump` does not have (`not_branch`), and the premise
+holds (`sourced`). -/
 
 namespace UnselectedRoute
 
@@ -4706,11 +4713,25 @@ def frame : RelFrame cx.toRelSetting :=
 /-- The read `q^` a clause makes, `whole` the term it stands in. -/
 def referentRead (whole : Term) : ReadUse := ⟨[], "q", whole, some false⟩
 
+/-- The premise as it was, which asked only of the clauses the route selects. -/
+def OldSources (st : Cx) (info : CallInfo cx) (v : SValuation) (f : RelFrame cx.toRelSetting) : Prop :=
+  ∀ s tag, (s, tag) ∈ info.returnClauses →
+    (∀ variant ∈ tag, evalRel cx.toRelSetting f (.isV (.name info.contract.result) false variant) = some true) →
+    ∀ u ∈ s.readUses, u.available cx f ∧ ReturnSelectionSource cx st info v f u
+
+theorem old_sourced : OldSources before info (val a []) frame := by
+  intro s tag hm hv
+  have hm' : (s, tag) ∈ [((post.atResult "out").1, some "Branch")] := hm
+  cases List.mem_singleton.mp hm'
+  have hb : evalRel cx.toRelSetting frame (.isV (n "out") false "Branch") = some false := rfl
+  have h := hb.symm.trans (hv "Branch" (Option.mem_def.mpr rfl))
+  cases h
+
 theorem not_sourced : ¬ CallReadSources cx before info (val a []) frame := by
   intro h
   have hs : ((post.atResult "out").1, some "Branch") ∈ info.returnClauses := List.mem_cons_self
   have hu : referentRead (deref "q") ∈ (post.atResult "out").1.readUses := List.mem_cons_self
-  obtain ⟨e, ty, w, he, _, _, hw, _⟩ := (h _ _ hs _ hu).1 false rfl "rs" rfl rfl
+  obtain ⟨e, ty, w, he, _, _, hw, _⟩ := (h _ _ hs _ hu).1
   have he' : some { entryOf "q" (T.ref u64) (.ref (pl "s")) with root := rootOf "rs" } = some e := he
   cases he'
   have hw' : (none : Option Owned) = some w := hw
@@ -4741,33 +4762,15 @@ theorem sourced : CallReadSources cx arrHeld arrInfo (val arrA []) arrFrame := b
   have hm' : (s, tag) ∈ [((arrPost.atResult "out").1, some "Branch")] := hm
   cases List.mem_singleton.mp hm'
   have hu' : u ∈ [referentRead (.index (deref "q") subscript), (⟨[], "out", subscript, none⟩ : ReadUse)] := hu
-  have unselected (hv : ∀ variant ∈ some "Branch",
-      evalRel cx.toRelSetting arrFrame (.isV (n "out") false variant) = some true) : False := by
-    have h := not_branch.symm.trans (hv "Branch" (Option.mem_def.mpr rfl))
-    cases h
   rcases List.mem_cons.mp hu' with rfl | hu'
-  · refine ⟨?_, ?_, fun hv => (unselected hv).elim⟩
-    · intro atEntry hsel r hr _
-      cases hsel
-      exact ⟨arrArg, T.arr u64, arrV [3, 7], rfl, rfl, rfl, rfl, rfl⟩
-    · intro atEntry hsel r hr _
-      cases hsel
-      have hr' : some "rs" = some r := hr
-      cases hr'
-      exact ⟨arrArg, T.arr u64, rfl, rfl, sTarget, rfl, rfl⟩
+  · refine ⟨⟨arrArg, T.arr u64, arrV [3, 7], rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
+    intro atEntry hsel r hr _
+    cases hsel
+    have hr' : some "rs" = some r := hr
+    cases hr'
+    exact ⟨arrArg, T.arr u64, rfl, rfl, sTarget, rfl, rfl⟩
   · obtain rfl := List.mem_singleton.mp hu'
-    exact ⟨fun _ hsel => (nomatch hsel), fun _ hsel => (nomatch hsel), fun hv => (unselected hv).elim⟩
-
-theorem not_available : ¬ (referentRead (.index (deref "q") subscript)).available cx arrFrame := by
-  rintro ⟨e, ty, w, he, _, hty, hw, _, hread⟩
-  have he' : some arrArg = some e := he
-  cases he'
-  have hty' : some (T.arr u64) = some ty := hty
-  cases hty'
-  have hw' : some (arrV [3, 7]) = some w := hw
-  cases hw'
-  have hf : false = true := hread
-  cases hf
+    exact ⟨rfl, fun _ hsel => nomatch hsel⟩
 
 end UnselectedRoute
 

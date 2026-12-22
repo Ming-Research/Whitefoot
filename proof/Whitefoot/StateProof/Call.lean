@@ -245,11 +245,10 @@ theorem formed_of_mem_carriedPosts {info : CallInfo σ} {s : Stated} (h : s ∈ 
   unfold CallInfo.carriedPosts at h
   obtain ⟨⟨x, c, k⟩, _, hk⟩ := List.mem_filterMap.1 h
   dsimp only at hk
-  split at hk
-  · rename_i hc
-    cases hk
-    exact Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp hc).2
-  · cases hk
+  rw [Option.ite_none_right_eq_some] at hk
+  obtain ⟨hc, he⟩ := hk
+  cases he
+  exact Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp hc).2
 
 theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCovered)
     (hreads : CallReadMapAgrees) : CallContinuationCovered := by
