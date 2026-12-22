@@ -450,3 +450,40 @@ fn local_invariant_point(kept: &KeptForm) -> Point {
         })
         .expect("a local invariant record")
 }
+
+/// [CONST-1, REL-3] A range that ends at a const argument no affine sum
+/// states ends at one value: the caller's own range over the same argument
+/// gives the requirement, and one over another argument does not.
+#[test]
+fn a_range_ends_at_a_derived_const_argument() {
+    let items = "fn need<const n: u64>(a: &[u64]) -> r: unit pure contract {
+  requires n <= a^.len;
+  requires forall small(k in 0_u64..n): a^[k] <= 10_u64;
+} {
+  return unit;
+}
+
+fn give<const n: u64>(a: &[u64]) -> r: unit pure contract {
+  ensures n <= a^.len;
+  ensures forall small(k in 0_u64..n): a^[k] <= 10_u64;
+} {
+  loop {
+  }
+}
+
+fn inner<const m: u64>(a: &[u64]) -> r: unit pure {
+  give::<m / 2>(a: a);
+  need::<m / 2>(a: a);
+  return unit;
+}
+";
+    for (source, valid) in [(items.to_owned(), true), (items.replace("give::<m / 2>", "give::<m / 3>"), false)] {
+        with_sources_of(&source, "inner", &mut one(), |_, _, sources| {
+            assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
+            let goal = sources.draft_only.iter()
+                .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+                .expect("the range requirement is judged");
+            assert_eq!(goal.answer.outcome == Outcome::Proved, valid, "{goal:?}");
+        });
+    }
+}

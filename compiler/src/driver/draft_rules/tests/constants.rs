@@ -99,3 +99,54 @@ fn a_subscript_into_a_constant_is_bounded_by_its_length() {
     let (_, said) = verdict_of(&read(3));
     assert!(said.contains("OP-4"), "{said}");
 }
+
+/// A callee whose result `ensures` bounds by its const generic, and one
+/// that requires that bound, both of the integer type `ty`.
+fn bounded(ty: &str) -> String {
+    format!(
+        "fn clamp<const n: {ty}>(x: {ty}) -> result: {ty} pure contract {{\n  ensures result <= n;\n}} {{\n  if x <= n {{\n    return x;\n  }}\n  return n;\n}}\n\nfn need<const n: {ty}>(x: {ty}) -> result: unit pure contract {{\n  requires x <= n;\n}} {{\n  return unit;\n}}\n\n"
+    )
+}
+
+/// `probe` bounds `x` by the const argument `given` and owes the bound
+/// `owed`.
+fn forwarded(ty: &str, generics: &str, given: &str, owed: &str) -> String {
+    format!(
+        "{}fn probe<{generics}>(x: {ty}) -> result: unit pure {{\n  let y = clamp::<{given}>(x: x);\n  need::<{owed}>(x: y);\n  return unit;\n}}\n",
+        bounded(ty)
+    )
+}
+
+/// [CONST-1] a quotient, a remainder and a product of two const generics are
+/// each one value at the symbolic instance, and two of them are one value
+/// exactly when their operation and ordered terms are the same.
+#[test]
+fn a_derived_const_argument_is_one_value_where_its_terms_are_the_same() {
+    let (one, two) = ("const m: u64", "const m: u64, const k: u64");
+    assert_accepted(&[
+        ("a quotient", forwarded("u64", one, "m / 2", "m / 2")),
+        ("a remainder", forwarded("u64", one, "m % 4", "m % 4")),
+        ("a product", forwarded("u64", two, "m * k", "m * k")),
+    ]);
+    assert_refused(&[
+        ("another divisor", forwarded("u64", one, "m / 2", "m / 3")),
+        ("another operation", forwarded("u64", one, "m / 4", "m % 4")),
+        ("a product and a quotient", forwarded("u64", two, "m * k", "m / k")),
+    ]);
+}
+
+/// [CONST-1] the terms of a const argument have its parameter's type, so an
+/// argument of a narrow type and the const generic it names are values of
+/// that type, which a body that reads both meets.
+#[test]
+fn a_derived_const_argument_has_its_terms_type() {
+    let reads = |given: &str, owed: &str| {
+        forwarded("u8", "const m: u8", given, owed).replacen(
+            "  let y = clamp",
+            "  need::<m>(x: m);\n  let w = clamp::<m + 1>(x: m);\n  need::<m + 1>(x: w);\n  let y = clamp",
+            1,
+        )
+    };
+    assert_accepted(&[("a quotient", reads("m / 2", "m / 2")), ("a sum", reads("m + 1", "m + 1"))]);
+    assert_refused(&[("another divisor", reads("m / 2", "m / 3"))]);
+}
