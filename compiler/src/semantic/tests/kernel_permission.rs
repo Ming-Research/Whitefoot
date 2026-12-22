@@ -164,7 +164,7 @@ fn writes_through_loop_cursors_are_apart_by_their_prefixes() {
         let pair = permissions
             .pairs
             .iter()
-            .find(|pair| record.spell(pair.first).contains("set first^.value"))
+            .find(|pair| record.spell(&pair.first).contains("set first^.value"))
             .unwrap_or_else(|| panic!("the two writes are a pair: {}", report(&functions, "walk")));
         assert_eq!(kind(&pair.verdict), expected, "{second}: {}", report(&functions, "walk"));
     }
@@ -182,7 +182,7 @@ fn a_write_through_a_joined_reference_is_apart_from_what_meets_neither_target() 
         let pair = permissions
             .pairs
             .iter()
-            .find(|pair| record.spell(pair.first).contains("set q^ = y"))
+            .find(|pair| record.spell(&pair.first).contains("set q^ = y"))
             .unwrap_or_else(|| panic!("the two writes are a pair: {}", report(&functions, "joined")));
         assert_eq!(kind(&pair.verdict) == "granted", expected, "{other}: {}", report(&functions, "joined"));
     }

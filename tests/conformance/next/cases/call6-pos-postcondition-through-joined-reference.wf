@@ -6,14 +6,16 @@ fn reset(value: &u64) -> result: unit writes(value) contract {
 }
 
 fn use_it(left: Bool) -> result: u64 pure {
-  let a = 0_u64;
-  let b = 0_u64;
+  let a = 1_u64;
+  let b = 2_u64;
   let q = &a;
   if left {
     set q = &b;
   }
   reset(value: q);
-  return 10_u64 / q^;
+  let named = 10_u64 / q^;
+  let other = 10_u64 / a;
+  return named;
 }
 
 fn main() -> status: std::process::ExitStatus pure {

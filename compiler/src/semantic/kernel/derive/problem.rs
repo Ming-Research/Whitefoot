@@ -1069,7 +1069,8 @@ impl<'s, 'f> Former<'s, 'f> {
     /// input's conditions give; or the join bypassed. It names the values it
     /// defines and those its inputs' facts name. A join some of whose inputs
     /// did not pass an earlier join, taking one of those inputs or itself
-    /// bypassed, bypassed that earlier join.
+    /// bypassed, bypassed that earlier join; taking another input, it did
+    /// not.
     fn bypasses(&mut self) -> Result<(), StateFailure> {
         for ((copy, join), cases) in std::mem::take(&mut self.joins) {
             let join = IrBlockId(join);
@@ -1137,6 +1138,19 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.problem.rules.push(Rule {
                     guards: vec![guard],
                     conclusions: vec![conclusion],
+                    reaches: false,
+                });
+                let passing = passed
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, passed)| **passed)
+                    .map(|(arm, _)| arm)
+                    .collect::<Vec<_>>();
+                let guard = self.selector_at(*later_copy, *later, passing)?;
+                let selector = Lin::atom(self.atom_at(*earlier_copy, AtomKey::Selector(*earlier))?);
+                self.problem.rules.push(Rule {
+                    guards: vec![guard],
+                    conclusions: vec![Literal::below(&selector, &Lin::constant(Num::from(earlier_arms as i128)))],
                     reaches: false,
                 });
             }

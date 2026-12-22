@@ -354,6 +354,19 @@ fn a_value_a_bypassed_join_selects_on_one_path_is_not_proved() {
     );
 }
 
+/// [STATE-4, DER-1] a join whose taken input passed an earlier join: `x` is
+/// then what one of that join's inputs passed, and with all three nonzero it
+/// is nonzero. With `z` for one of them it may be 0.
+#[test]
+fn a_value_of_nested_joins_is_what_one_of_their_inputs_passed() {
+    let nested = |inner: &str| {
+        format!("fn probe(a: Bool, b: Bool, u: u64, v: u64, w: u64, z: u64) -> result: unit pure contract {{\n  requires u != 0_u64;\n  requires v != 0_u64;\n  requires w != 0_u64;\n}} {{\n  let x = u;\n  if a {{\n    if b {{\n      set x = {inner};\n    }}\n  }} else {{\n    set x = w;\n  }}\n  invariant nonzero: x != 0_u64;\n  return unit;\n}}\n")
+    };
+    let outcomes = outcomes(&nested("v"));
+    assert_eq!(outcomes.get("nonzero"), Some(&Outcome::Proved), "{outcomes:?}");
+    open(&nested("z"), &["nonzero"]);
+}
+
 /// [STATE-4, DER-1] two joins on one condition: where `n >= 50`, `x` is 5
 /// and `y` is 1; where `n < 50`, `x + y` is 1.
 #[test]

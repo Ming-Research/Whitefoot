@@ -53,6 +53,10 @@ pub(super) enum Looked {
     Through(IrValueId),
 }
 
+/// The paths a write writes, each with the value it leaves there, or none
+/// where that is a new one.
+type Writes = Vec<(Path, Option<ValueId>)>;
+
 impl State<'_> {
     /// The value class of `value`.
     pub(crate) fn class(&mut self, value: IrValueId) -> Result<ValueId, StateFailure> {
@@ -561,7 +565,7 @@ impl State<'_> {
         content: IrValueId,
         (previous, before): (Option<IrValueId>, Option<ValueId>),
         path: &[Step],
-        writes: Vec<(Path, Option<ValueId>)>,
+        writes: Writes,
     ) -> Result<Looked, StateFailure> {
         let outcomes = writes
             .iter()
@@ -706,7 +710,7 @@ impl State<'_> {
         root: IrRootId,
         target: &Target,
         previous: Option<IrValueId>,
-    ) -> Result<Option<Vec<(Path, Option<ValueId>)>>, StateFailure> {
+    ) -> Result<Option<Writes>, StateFailure> {
         if target.0 != root {
             return Ok(None);
         }
