@@ -261,7 +261,7 @@ L3 piece 14 joins five parts through their statements as premises, covering the 
 - rejected: an agent proposed one item for all instance checks; the architect rejected it for the owner, because the corrections and shared statements would wait for the last proof, and one review would have to cover all nine parts.
 
 ### decision l3-module-checks-share-a-restricted-input
-L3's candidate module checks share an input that limits record reads to the module and reachable interfaces, with a separate obligation to recover the original program's reports on success.
+L3's module checks share an input that limits record reads to the module and reachable interfaces, and a separate proof recovers the original program's reports on success.
 - rejected: an agent proposed passing the whole program to each check and proving its independence from other modules' bodies separately; the architect rejected it for the owner, because every new or changed read would need that proof even for malformed inputs.
 
 ### decision l3-piece-15-has-ten-parts

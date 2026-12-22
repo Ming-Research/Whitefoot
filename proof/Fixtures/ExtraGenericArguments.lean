@@ -273,7 +273,7 @@ private def agrees (expected : Expected) (verdict : Verdict) (reports : List Ker
 private def observe : String × Program × Expected → Bool × String
   | (label, p, expected) =>
     let verdict := runProbe p
-    let reports := Kernel.moduleStaged fixtureParams l3Fixture p Kernel.bundleModule
+    let reports := moduleReports fixtureParams l3Fixture p Kernel.bundleModule
     let stage : Option Stage := match verdict with
       | .reject r => (reports.find? (fun report => report.2 == r)).map Prod.fst
       | _ => none
@@ -302,11 +302,11 @@ private def verify : IO Unit := do
       match callsRequested p "caller" "take" with
       | [.function take [.fnParam k]] => take == takeRef && k == j
       | _ => false
-  let badTables := ["bogus", "m"].map fun name => Kernel.moduleStaged fixtureParams l3Fixture (invalidBinding name) Kernel.bundleModule
+  let badTables := ["bogus", "m"].map fun name => moduleReports fixtureParams l3Fixture (invalidBinding name) Kernel.bundleModule
   let tableFault := (.semantic, Kernel.condRej "FN-3" 4 (cat 66 72) ["bogus", "unknown"])
   let tableFaultsOnly := badTables.all fun reports => reports.contains tableFault &&
     !reports.any fun (_, r) => r.rule == "FN-3" && r.payload.head? == some "condition 9"
-  let malformed := Kernel.moduleStaged fixtureParams l3Fixture missingBindingArgument Kernel.bundleModule
+  let malformed := moduleReports fixtureParams l3Fixture missingBindingArgument Kernel.bundleModule
   let badApplication := malformed.contains (.semantic, Kernel.condRej "FN-3" 3 (cat 50 65) ["I", "[type]", "[]"]) &&
     !malformed.any fun (_, r) => r.rule == "FN-3" && r.payload.head? == some "condition 9"
   let sourceRecords := [sourceRecordAdmits (qualifiedApplication (tyN "T") []) "caller",
@@ -338,14 +338,14 @@ private def callerReports (p : Program) : List Kernel.Staged :=
 #guard
   let p := orderedRaw [oneConst, tyP "u8"]
   let bad := (Stage.semantic, Kernel.condRej "FN-3" 6 rawSite ["pick", "[type, const]", "[const, type]"])
-  let staged := Kernel.moduleStaged fixtureParams l3Fixture p Kernel.bundleModule
+  let staged := moduleReports fixtureParams l3Fixture p Kernel.bundleModule
   (callerReports p).contains bad && staged.contains bad &&
     !staged.any fun (_, r) => r.rule == "FN-2" && r.site == rawSite
 
 -- In order, neither rule reports at the argument.
 #guard
   let p := orderedRaw [tyP "u8", oneConst]
-  let staged := Kernel.moduleStaged fixtureParams l3Fixture p Kernel.bundleModule
+  let staged := moduleReports fixtureParams l3Fixture p Kernel.bundleModule
   (callerReports p).isEmpty && !staged.any fun (_, r) => r.site == rawSite
 
 end Kernel.Modules.Fixtures.ExtraGenericArguments
