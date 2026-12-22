@@ -62,7 +62,7 @@ theorem append_inj_right {a b : String} (c : String) (h : a ++ c = b ++ c) : a =
 abbrev versionName (h : HeaderInfo) (r : String) : String := h.name ++ " " ++ r
 
 theorem versionName_inj (h : HeaderInfo) {r r' : String} (e : versionName h r = versionName h r') : r = r' :=
-  Bounds.jv_inj (j := h.name) e
+  JoinStages.joinedVer_inj (j := h.name) e
 
 theorem summaryName_inj (h : HeaderInfo) {r r' : String} (e : h.summaryName r = h.summaryName r') : r = r' :=
   versionName_inj h (append_inj_right " summary" e)
@@ -816,7 +816,7 @@ theorem stored_typed {entering : State σ} {h : HeaderInfo} {nexts : List (State
       rw [ht] at h2
       cases h2
       rw [← hl.same_ty ty t' h4] at h3
-      exact ⟨ver', h1, h3, sameFormals_eq (ok.formals input hm)⟩
+      exact ⟨ver', h1, h3, JoinStages.sameFormals_eq (ok.formals input hm)⟩
   obtain ⟨ver', h1, h2, h3⟩ := hin
   have hnone := formal_none (wellFormed_iff.1 hw) h3 (ok.typed r ts hp).2
   obtain ⟨p', hp', hag⟩ := (headerArrival_covers harr).2.2.2.1 (r, ver') (mem_of_lookup _ h1)
