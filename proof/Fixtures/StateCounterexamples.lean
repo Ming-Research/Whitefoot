@@ -6246,6 +6246,40 @@ def mapped (k : Int) : Option Int :=
 
 end ConstantMoved
 
+/-! ## ValuesForCovered: a kept position whose own read no formal observes
+
+The slot `p^[deref q]` reads depends on the referent of `q`. `positionsKept`
+takes that referent as unchanged where its root still has its entry version,
+and that version agrees with the store at what the formal of `q` observes
+alone. In the state below, which `State.WellFormed` admits, the formal
+observes nothing, so the referent moves from 0 to 1 under its entry version
+and the read gives 7 where the arrival holds 9. A formal that `formalReads`
+gives observes every read of its parameter in the contract, the one of the
+index too, as the state of `MovingIndex` does. -/
+
+namespace UnobservedPosition
+
+open MovingIndex
+
+def silent : State env :=
+  { first with known := first.known.map fun (r, d) =>
+      (r, if d.parameter == "q" then { d with reads := [], writes := [], requirements := [], postconditions := [] }
+        else d) }
+def index : List ReadUse := (deref "q").readUses []
+def observes (st : State env) : Bool :=
+  st.known.any fun (_, d) => d.parameter == "q" && index.all fun u =>
+    u.selection == none || d.requirements.any u.same
+
+#guard silent.WellFormed && (checkCovers env silent a2 v (fun _ => "")).problems.isEmpty
+#guard silent.bindingsApart ["p", "q"] && heldAt env silent a2 ["p", "q"]
+#guard constantsKept env.toRelSetting a2.entry a2.store
+#guard (silent.valuesFor ["p", "q"] (requests := some clause.readUses)).2.inputs.length < 2
+#guard evalInt setting (pointFrame env silent v a2) element == some 9
+#guard mapped silent a2 == some 7
+#guard observes first && !observes silent
+
+end UnobservedPosition
+
 /-! ## The address of an element reborrow from a formal range -/
 namespace ElementAddress
 
