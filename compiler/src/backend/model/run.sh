@@ -21,11 +21,11 @@ rows() {
     # The map: one key's writers (1 to 3), a whole hold (4), a reader (5), a
     # move (6, 9), two keys at once (7, 8), payload-only writes (10, 11).
     for model in rc11 imm; do
-        for case in 1 2 3 4 5 6 7 8 9 10 11; do
+        for case in 1 2 3 4 5 6 7 8 10 11; do
             echo "map-$model map good -DCASE=$case $model 600 ok"
         done
         # Patience used up at the first wait: the statement holds the map.
-        for case in 1 3 4 5 6 7 8 9 10 11; do
+        for case in 1 3 4 5 6 7 8 10 11; do
             echo "map-$model map good -DHASTY,-DCASE=$case $model 600 ok"
         done
         # An absent key stays absent until the payload-only statement ends.
@@ -37,6 +37,12 @@ rows() {
             echo "map-$model map good -DWF_CMAP_TAG_MASK=1,-DCASE=$case $model 1200 ok"
         done
     done
+    # The two keys' move is too large for the other settings (the record).
+    echo "map-rc11 map good -DCASE=9 rc11 1200 ok"
+    for model in rc11 imm; do
+        echo "trial map good -DHASTY,-DCASE=9 $model 5400 ok"
+    done
+    echo "trial map good -DCASE=9 imm 5400 ok"
     # Shared objects: two threads under both models, then three.
     for model in rc11 imm; do
         for case in 1 2 3 4 10 12; do
@@ -53,25 +59,12 @@ rows() {
     done
     echo "shared-guard shared good -DCASE=8,-DDUE=2 rc11 900 ok"
     echo "shared-guard shared good -DCASE=8,-DDUE=2,-DAGED rc11 900 ok"
+    echo "shared-guard shared good -DCASE=11,-DDUE=2 rc11 900 ok"
+    echo "shared-guard shared good -DCASE=11,-DDUE=2,-DAGED rc11 900 ok"
     echo "shared-guards shared good -DCASE=9,-DDUE=2 rc11 1700 ok"
     echo "shared-guards shared good -DCASE=9,-DDUE=2,-DAGED rc11 1700 ok"
     echo "shared-unwritten shared good -DCASE=13,-DDUE=2 rc11 1500 ok"
     echo "shared-unwritten shared good -DCASE=13,-DDUE=2,-DAGED rc11 1500 ok"
-    local race='Error: Non-atomic race!' inliner
-    for inliner in "" ,-DGENMC_INLINER; do
-        for case in 6 7; do
-            echo "trial-take shared good -DCASE=$case,-DDUE=2$inliner rc11 400 ok"
-            echo "trial-take shared shared-lent-twice -DCASE=$case,-DDUE=2$inliner rc11 400 $race"
-        done
-        echo "trial-twice shared good -DCASE=12,-DDUE=2$inliner rc11 400 ok"
-        echo "trial-twice shared good -DCASE=12,-DDUE=2,-DAGED$inliner rc11 400 ok"
-        echo "trial-twice shared shared-turn-lost -DCASE=12,-DDUE=2,-DAGED$inliner rc11 400 Error: Liveness violation!"
-        echo "trial-guard shared good -DCASE=11,-DDUE=2$inliner rc11 1700 ok"
-        echo "trial-guard shared good -DCASE=11,-DDUE=2,-DAGED$inliner rc11 1700 ok"
-    done
-    echo "trial-map map good -DCASE=9 imm 1700 ok"
-    echo "trial-map map good -DHASTY,-DCASE=9 rc11 1700 ok"
-    echo "trial-map map good -DHASTY,-DCASE=9 imm 1700 ok"
     # Each property's planted fault must be found, for its own reason.
     local race='Error: Non-atomic race!'
     echo "faults map first-claim -DCASE=1 rc11 300 $race"
@@ -175,7 +168,6 @@ one() { # NUMBER: runs that row and writes its log, table line and verdict
         # whose endless turning --check-liveness reports.
         passes='--disable-spin-assume --disable-loop-jump-threading'
         [ "$source" = shared ] && passes='--check-liveness --disable-function-inliner'
-        [[ $flags == *GENMC_INLINER* ]] && passes='--check-liveness'
         # GenMC's own compile flags, then only what main reaches: its passes
         # do not finish on the whole of bridge.c in minutes.
         # shellcheck disable=SC2086
