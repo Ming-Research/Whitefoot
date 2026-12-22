@@ -54,8 +54,8 @@ theorem prefix_size {a d : Machine P} (h : a.trace.toList <+: d.trace.toList) :
   have l := h.length_le
   simpa using l
 
-theorem View.grow (V : View b z v current u) (h : u.trace.toList <+: m.trace.toList) :
-    View b z v current m :=
+theorem viewGrow (V : ReplayKeep.View b z v current u) (h : u.trace.toList <+: m.trace.toList) :
+    ReplayKeep.View b z v current m :=
   ⟨V.layout, Nat.le_trans V.after (prefix_size h), V.seen⟩
 
 /-- `ReplayStorage` reads a machine's store, trace, objects and walks. -/
@@ -145,7 +145,7 @@ running frame's origin on both sides, and the two reaches. -/
 structure Turn (b : MemberSite P) (z : StrandId) (v q : Machine P) (current : Strand P)
     (u w m n : Machine P) (t s : Strand P) (f : Frame P) (ctl : Control P) : Prop where
   stage : Stage b z v q current u w m n
-  view : View b z v current u
+  view : ReplayKeep.View b z v current u
   relU : FrameStep.Rel z u m
   relW : FrameStep.Rel b.starter.id w n
   originU : u.originOf z = f.origin
@@ -464,7 +464,8 @@ theorem firstEnded (S : ReplayStorage b z v q current m n) (s : StrandId)
 /-- A return within the child, on both stacks. -/
 theorem returned {env : Env} {g g₂ : Frame P} {gs gs₂ : List (Frame P)} {r : List Owned}
     {accs accs₂ : List Access} {eff eff₂ e e₂ : List Effect}
-    (S : ReplayStorage b z v q current m n) (V : View b z v current m) (record : m.record = true)
+    (S : ReplayStorage b z v q current m n) (V : ReplayKeep.View b z v current m)
+    (record : m.record = true)
     (copiesKept : b.cells ≠ [] → f.act ≠ (z, 0))
     (entry : f.act ≠ (z, 0) → f.act ∉ q.store.acts ∧ ∀ k, q.store.root? (.binding f.act k) = none)
     (targets : ∀ cl ∈ b.cells, ∀ k, (b.starter.reached cl.cell).root ≠ .binding f.act k)
@@ -478,16 +479,19 @@ theorem returned {env : Env} {g g₂ : Frame P} {gs gs₂ : List (Frame P)} {r :
   obtain ⟨y, okN, rfl⟩ := ret_parts stepW
   rw [zipMap (σ := b.onStack z) (a := t.reached) (d := s.reached) f.dests _ dests] at okN
   have D := bothEnded S record t.id s.id copiesKept entry targets
-  have V' : View b z v current (ended m t.id f.act) :=
-    View.grow V ⟨_, (ended_trace record t.id f.act).symm⟩
+  have V' : ReplayKeep.View b z v current (ended m t.id f.act) :=
+    viewGrow V ⟨_, (ended_trace record t.id f.act).symm⟩
   have W := Stage.writes V' sub _ (Stage.start D (ended_record record _ _)) okM okN later
+  have objM : x.objects = (ended m t.id f.act).objects := writes_objects _ okM
+  have objN : y.objects = (ended n s.id f.act).objects := writes_objects _ okN
   exact ((recordSet W _ _).same rfl rfl rfl rfl rfl rfl rfl rfl).close V'.after
-    (life_same (writes_objects _ okM)) (life_same (writes_objects _ okN))
+    (life_same objM) (life_same objN)
 
 /-- The child's last return beside the starter's return to its suffix. -/
 theorem lastReturned {env : Env} {g₂ : Frame P} {gs₂ : List (Frame P)} {r : List Owned}
     {accs accs₂ : List Access} {eff eff₂ e e₂ : List Effect}
-    (S : ReplayStorage b z v q current m n) (V : View b z v current m) (record : m.record = true)
+    (S : ReplayStorage b z v q current m n) (V : ReplayKeep.View b z v current m)
+    (record : m.record = true)
     (entry : f.act ≠ (z, 0) → f.act ∉ q.store.acts ∧ ∀ k, q.store.root? (.binding f.act k) = none)
     (targets : ∀ cl ∈ b.cells, ∀ k, (b.starter.reached cl.cell).root ≠ .binding f.act k)
     (dests : f.dests = []) (member : t.member = true) (id : t.id = z) (named : t.id.isEmpty = false)
@@ -510,8 +514,8 @@ theorem lastReturned {env : Env} {g₂ : Frame P} {gs₂ : List (Frame P)} {r : 
   · rw [eq]
     rw [id] at ne
     have D := bothEnded S record t.id s.id (fun _ => ne) entry targets
-    have V' : View b z v current (ended m t.id f.act) :=
-      View.grow V ⟨_, (ended_trace record t.id f.act).symm⟩
+    have V' : ReplayKeep.View b z v current (ended m t.id f.act) :=
+      viewGrow V ⟨_, (ended_trace record t.id f.act).symm⟩
     exact storage_same D (ended_record record _ _) V'.after rfl rfl rfl rfl rfl rfl rfl rfl
 
 end ReplayTurn

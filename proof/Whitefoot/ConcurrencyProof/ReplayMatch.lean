@@ -240,8 +240,8 @@ theorem destsStep {C : Type} [Code C P] {c : C} {env : Env} {x x' : Machine P} {
   | cons p ps =>
     obtain ⟨n, e, owed, rfl⟩ := ReplaySteps.pendingNext step look hp
     rcases ReplaySteps.pending_strands owed with ⟨_, _, _, eq⟩ | ⟨_, _, eq⟩
-    · exact ⟨_, ReplaySteps.found look tid eq, ⟨D.plain, D.bottom⟩⟩
-    · exact ⟨_, ReplaySteps.found look tid eq, ⟨D.plain, D.bottom⟩⟩
+    · exact ⟨_, ReplaySteps.found look (by exact tid) eq, ⟨D.plain, D.bottom⟩⟩
+    · exact ⟨_, ReplaySteps.found look (by exact tid) eq, ⟨D.plain, D.bottom⟩⟩
   | nil =>
     cases hf : t.frames with
     | nil => exact absurd hf (ok.frames (ReplayControl.active_of_step step look))
@@ -249,10 +249,10 @@ theorem destsStep {C : Type} [Code C P] {c : C} {env : Env} {x x' : Machine P} {
       obtain ⟨store, evs, ctl, m₂, e, row, move, rfl⟩ := ReplaySteps.rowNext step look hp mode hf
       obtain ⟨now, _, _, notEnd⟩ := rows t f fs store evs ctl look mode hp hf row
       have plain := ReplayPlaces.checkedControl (names t f fs store evs ctl look mode hp hf row)
-      have found : ∀ X : Strand P, X.id = t.id →
-          m₂.strands = Strands.setL (ReplaySteps.rowMachine x t.id store evs).strands X →
+      have found : ∀ X : Strand P,
+          m₂.strands = Strands.setL (ReplaySteps.rowMachine x t.id store evs).strands X → X.id = t.id →
           (commit m₂ e).strand? z = some X := by
-        intro X id eq
+        intro X eq id
         rw [ReplaySteps.rowMachine_strands] at eq
         exact ReplaySteps.found look (id.trans tid) eq
       have dests := D.plain
@@ -263,15 +263,15 @@ theorem destsStep {C : Type} [Code C P] {c : C} {env : Env} {x x' : Machine P} {
         rcases ReplaySteps.ret_member ok.member move with same | ⟨_, res, eq⟩ | ⟨g, rest, eqc, eq⟩
         · rw [ReplaySteps.rowMachine_strands] at same
           exact ⟨t, (ReplayControl.strand?_congr same z).trans look, D⟩
-        · exact ⟨_, found _ rfl eq, ⟨fun g hg => (by cases hg), trivial⟩⟩
+        · exact ⟨_, found _ eq rfl, ⟨fun g hg => (by cases hg), trivial⟩⟩
         · subst eqc
-          exact ⟨_, found _ rfl eq, ⟨fun g' hg => dests g' (List.mem_cons_of_mem _ hg), bottom⟩⟩
+          exact ⟨_, found _ eq rfl, ⟨fun g' hg => dests g' (List.mem_cons_of_mem _ hg), bottom⟩⟩
       · obtain ⟨E, hE⟩ := ReplayEffects.controlEffect_some f
           ((ReplaySteps.rowMachine x t.id store evs).counts f.origin) now notEnd
           (fun r h => isRet ⟨r, h⟩)
         obtain ⟨strands, _⟩ := ReplayEffects.local_moves (env := env.solo) (fun _ _ => rfl) hE move
         obtain ⟨pre, h, top, last, named⟩ := effect_dests hE plain
-        refine ⟨_, found _ rfl strands, ⟨?_, ?_⟩⟩
+        refine ⟨_, found _ strands rfl, ⟨?_, ?_⟩⟩
         · intro g hg d hd
           have hg : g ∈ E.top ++ fs := hg
           rw [top] at hg
@@ -355,7 +355,7 @@ theorem heldVaried
 theorem viewAt
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {u : Machine P} (begun : StepsAlone c env.solo z (fun _ => True) { b.start with store := varied } u) :
-    View b z v current u := by
+    ReplayKeep.View b z v current u := by
   obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
   obtain ⟨_, _, _, _, _, _, _, _, seen, _⟩ :=
     ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal given.input.isolated
@@ -432,7 +432,7 @@ theorem outAt
   obtain ⟨u₀, path₀, _, _, origins, _⟩ :=
     ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal begun
   obtain ⟨ob, found, _⟩ := heldAlive given path₀ _ mem
-  have law := ObjectPlaces.stepLaw (P := P) c
+  have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
   have valid := (ObjectPlaces.along law (ObjectPlaces.along law
     (ObjectPlaces.initial c (o := (o, (u.counts o).creations)) (r := .frozen (o, (u.counts o).creations))
       (.inl rfl)) (toLaunch given)).1 path₀.reaches).1
@@ -458,17 +458,19 @@ theorem destsAt
   rw [sameC] at record
   have facts := fun x (hx : StepsAlone c env.solo z (fun _ => True) b.start x) =>
     ReplaySides.soloFacts given.facts birth given.ready.live hx
+  have first : Dests child := by
+    constructor
+    · rw [frames]
+      intro g hg d hd
+      rw [List.mem_singleton.mp hg] at hd
+      cases hd
+    · rw [frames]
+      rfl
   suffices keep : ∀ x w, StepsAlone c env.solo z (fun _ => True) x w →
       StepsAlone c env.solo z (fun _ => True) b.start x →
       (∃ t, x.strand? z = some t ∧ ReplayControl.ChildRecord z t ∧ Dests t) →
       ∃ t, w.strand? z = some t ∧ ReplayControl.ChildRecord z t ∧ Dests t by
-    obtain ⟨t₁, look₁, _, D⟩ := keep _ _ path₀ (.refl _) ⟨child, lookC, record, by
-      rw [frames]
-      intro g hg d hd
-      rw [List.mem_singleton.mp hg] at hd
-      cases hd, by
-      rw [frames]
-      rfl⟩
+    obtain ⟨t₁, look₁, _, D⟩ := keep _ _ path₀ (.refl _) ⟨child, lookC, record, first⟩
     have same : t₁ = t := Option.some.inj (look₁.symm.trans (strand₀.trans look))
     rw [← same]
     exact D
@@ -545,7 +547,7 @@ theorem olderFrozen (frk : FrozenRootKept)
   obtain ⟨_, reads⟩ := ReplaySides.actualEvents given.facts given.ready.wait.launch starts given.ready.live
     path₁ i e base (by rw [trace₁]; exact foundU)
   obtain ⟨xi, _, toXi, _, _, _, _, ob₁, hob₁, _⟩ := reads x kind o read root
-  have law := ObjectPlaces.stepLaw (P := P) c
+  have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
   have valid := (ObjectPlaces.along law (ObjectPlaces.initial c (o := o) (r := .frozen o) (.inl rfl))
     (toLaunch given)).1
   have atStart : b.start.obj? o ≠ none := by

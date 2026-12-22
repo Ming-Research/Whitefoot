@@ -180,7 +180,8 @@ theorem memberReplayAccess : MemberReplayAccess := by
     have S₂ : ReplayStorage b z v q current (ReplaySteps.rowMachine u t.id store evs)
         (ReplaySteps.rowMachine w s.id store₂ evs₂) :=
       S₁.close view.after (row_life _ _ _ _) (row_life _ _ _ _)
-    have V' : View b z v current (ReplaySteps.rowMachine u t.id store evs) := View.grow view relU.trace
+    have V' : ReplayKeep.View b z v current (ReplaySteps.rowMachine u t.id store evs) :=
+      viewGrow view relU.trace
     have Fq := ReplaySides.soloFacts given.facts birth given.ready.live
       (ReplayControl.starterPath given (inside := fun _ => True) (.refl q))
     have entry : f.act ≠ (z, 0) → f.act ∉ q.store.acts ∧
