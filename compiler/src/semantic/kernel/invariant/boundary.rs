@@ -18,7 +18,7 @@
 use super::super::relation::{Formed as FormedRelation, Read, Root, Step, Version};
 use super::super::sources::contracts::{Binder, Results, clause_roots, may_hold, next_call};
 use super::super::sources::derivation::Derivation;
-use super::super::sources::obligations::{DraftKind, Formed, RecordKind};
+use super::super::sources::obligations::{Formed, RecordKind};
 use super::super::sources::{CarriedAt, Claim, Goal, Unsupported, Walk};
 use super::super::state::facts::{Fact, Selected};
 use super::super::state::{Point, State, StateFailure, Types};

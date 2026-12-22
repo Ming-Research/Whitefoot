@@ -102,7 +102,7 @@ fn path_spelling(path: &[Step]) -> String {
             Step::Payload { variant, field } => format!("v{variant}.{field}"),
             Step::Index(_) => "i".to_owned(),
             // INV-2's paths have no other step.
-            Step::Referent | Step::Pages | Step::Measure(_) => format!("{step:?}"),
+            Step::Referent | Step::Pages | Step::Measure(_) | Step::Tag | Step::WholeSelection => format!("{step:?}"),
         })
         .collect::<Vec<_>>()
         .join("/")

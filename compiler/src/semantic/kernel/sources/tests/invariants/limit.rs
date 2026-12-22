@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use super::super::{forms_of, kept};
+use super::super::forms_of;
 use super::{LEAVES, nominal, subscript};
 use crate::semantic::kernel::invariant::limit::{CarriedSet, Excess, carried};
 use crate::semantic::kernel::relation::Step;
