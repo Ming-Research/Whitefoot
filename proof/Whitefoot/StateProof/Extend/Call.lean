@@ -276,7 +276,7 @@ theorem callReadMap_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
   generalize callWritten σ st info = T at h1 ⊢
   have hn := fresh_name hf.result
   have h2 := addValue_wf h1.wf (name := info.result) (sv := .own) (ty := info.resultTy) fun _ =>
-    ⟨by rw [h1.rooted.aliases]; exact hn.free, hn.noConst, fun y hy => by cases hy, rfl, readNamed_of_not_v hn.notRead⟩
+    ⟨by rw [h1.rooted.aliases]; exact hn.free, hn.noConst, fun y hy => (by cases hy), rfl, readNamed_of_not_v hn.notRead⟩
   generalize T.addValue info.result .own info.resultTy = U at h2 ⊢
   have hU : NodesKept st U := (h1.rooted.adds.trans h2.1.adds).kept
   refine (fun h => (⟨(h1.rooted.adds.trans h2.1.adds).trans h.quiet.adds, h.wf⟩ : AddsWF st _))

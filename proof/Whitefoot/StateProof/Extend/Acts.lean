@@ -408,7 +408,7 @@ theorem constRoot_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {k : String
   split
   · next ty' _ _ _ =>
     have h1 := addNode_wf w (name := State.constVersion k) (k := .ver .base) (ty := ty') fun _ =>
-      ⟨hal, noConst_of_space hl (constVersion_plain k).1, fun y hy => by cases hy, rfl,
+      ⟨hal, noConst_of_space hl (constVersion_plain k).1, fun y hy => (by cases hy), rfl,
         readNamed_of_not_v (not_v_of_plain (constVersion_plain k))⟩
     have hv : (st.addNode (State.constVersion k) (.ver .base) ty').isVer (State.constVersion k) = true := by
       refine addNode_isVer fun h => ?_
@@ -491,20 +491,24 @@ theorem formRef_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : 
   unfold State.formRef
   rw [hv]
   dsimp only
-  have h1 := addValue_wf w (name := name) (sv := .ref [{ cond := [], root, ver, path := path.canonical st.canon,
-      projection := st.projectionOf root }]) (ty := ty) fun _ => hn.node (ref_reads fun u hu => by
+  have h1 := addValue_wf w (name := name) (sv := .ref [
+      { cond := [], root, ver, path := path.canonical st.canon,
+        projection := st.projectionOf root }]) (ty := ty) fun _ => hn.node (ref_reads fun u hu => by
     rw [List.mem_singleton.1 hu]
     refine ⟨hver, hsub', fun y hy => ?_⟩
     have hy' : y ∈ (st.projectionOf root).toList ++ choiceReads none := hy
     rcases List.mem_append.1 hy' with hy' | hy'
     · exact has_of_isVal (projectionOf_isVal w (Option.mem_toList.1 hy'))
     · cases hy') rfl
-  have hold : ∀ y, (st.addValue name (.ref [{ cond := [], root, ver, path := path.canonical st.canon,
-      projection := st.projectionOf root }]) ty).has y = true → y = name ∨ st.has y = true := fun y => addValue_has
-  have hal := addValue_aliases st name (.ref [{ cond := [], root, ver, path := path.canonical st.canon,
-      projection := st.projectionOf root }]) ty
-  generalize st.addValue name (.ref [{ cond := [], root, ver, path := path.canonical st.canon,
-      projection := st.projectionOf root }]) ty = W at h1 hold hal ⊢
+  have hold : ∀ y, (st.addValue name (.ref [
+      { cond := [], root, ver, path := path.canonical st.canon,
+        projection := st.projectionOf root }]) ty).has y = true → y = name ∨ st.has y = true := fun y => addValue_has
+  have hal := addValue_aliases st name (.ref [
+      { cond := [], root, ver, path := path.canonical st.canon,
+        projection := st.projectionOf root }]) ty
+  generalize st.addValue name (.ref [
+      { cond := [], root, ver, path := path.canonical st.canon,
+        projection := st.projectionOf root }]) ty = W at h1 hold hal ⊢
   cases extent with
   | none => exact h1
   | some e =>
@@ -566,8 +570,9 @@ theorem formRange_wf {st : State σ} (w : WF st) {name length root : String} {pa
   | none => exact ⟨Quiet.refl st, w⟩
   | some ver =>
     dsimp only
-    have h1 := addValue_wf w (name := name) (sv := .ref [{ cond := [], root, ver, path := path.canonical st.canon,
-        capture := selector.canonical st.canon }]) (ty := ty) fun _ => hn.node (ref_reads fun u hu => by
+    have h1 := addValue_wf w (name := name) (sv := .ref [
+        { cond := [], root, ver, path := path.canonical st.canon,
+          capture := selector.canonical st.canon }]) (ty := ty) fun _ => hn.node (ref_reads fun u hu => by
       rw [List.mem_singleton.1 hu]
       refine ⟨has_of_isVer (root_isVer w hv), subscripts_has hsub, fun y hy => ?_⟩
       have hy' : y ∈ ((selector.canonical st.canon).operands ++ (none : Option String).toList) ++ choiceReads none := hy
@@ -579,13 +584,16 @@ theorem formRange_wf {st : State σ} (w : WF st) {name length root : String} {pa
           exact has_of_isVal (List.all_eq_true.1 hops x hx)
         · cases hy'
       · cases hy') rfl
-    have hold : (st.addValue name (.ref [{ cond := [], root, ver, path := path.canonical st.canon,
-        capture := selector.canonical st.canon }]) ty).has length = true → length = name ∨ st.has length = true :=
+    have hold : (st.addValue name (.ref [
+        { cond := [], root, ver, path := path.canonical st.canon,
+          capture := selector.canonical st.canon }]) ty).has length = true → length = name ∨ st.has length = true :=
       addValue_has
-    have hal := addValue_aliases st name (.ref [{ cond := [], root, ver, path := path.canonical st.canon,
-        capture := selector.canonical st.canon }]) ty
-    generalize st.addValue name (.ref [{ cond := [], root, ver, path := path.canonical st.canon,
-        capture := selector.canonical st.canon }]) ty = W at h1 hold hal ⊢
+    have hal := addValue_aliases st name (.ref [
+        { cond := [], root, ver, path := path.canonical st.canon,
+          capture := selector.canonical st.canon }]) ty
+    generalize st.addValue name (.ref [
+        { cond := [], root, ver, path := path.canonical st.canon,
+          capture := selector.canonical st.canon }]) ty = W at h1 hold hal ⊢
     have hlen1 : VersionName W length := by
       refine ⟨?_, by rw [hal]; exact hlen.free, hlen.noConst, hlen.notRead⟩
       cases hh : W.has length with
