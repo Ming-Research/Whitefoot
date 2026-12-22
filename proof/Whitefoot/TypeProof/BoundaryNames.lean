@@ -1312,7 +1312,7 @@ theorem Side.typeImage (S : Side pr l3 p m f d) {pt : Point}
     cases k with
     | zero =>
       have tok : Modules.nameTok (typeGens d.header) ⟨.here, [n]⟩ 0 = .binder n := by
-        simp [Modules.nameTok, Modules.Path.single?, typeStreamNames_gens, mem]
+        simp [Modules.nameTok, Modules.Path.single?, mem]
       have img : Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (.binder n) =
           .bound (Modules.indexOf n (typeGens d.header)) := by
         simp [Modules.ntok, Modules.ntok0, typeStreamNames_atoms, typeStreamNames_gens, mem]
@@ -1338,7 +1338,7 @@ theorem Side.typeImage (S : Side pr l3 p m f d) {pt : Point}
           have tag := S.name_tag mem (upper_ne_empty up)
           rw [up] at tag
           exact free n hq ((typeBinders_tag S.shape S.func).mpr tag)
-        simp [typeStreamNames_gens, out]
+        simp [out]
     rw [tok, ntok_path]
     rcases found with ⟨n, nm, e, res, hit⟩ | ⟨nm, hq, res, cls⟩
     · rw [identity_of_resolve res]
@@ -1406,7 +1406,7 @@ theorem Side.constImage (S : Side pr l3 p m f d) {pt : Point}
       cases List.mem_singleton.mp cand
     have img : Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (termStok (typeGens d.header) (.name n)) =
         .ident (Modules.identity pr p m f ⟨.here, [n]⟩) := by
-      simp [termStok, typeStreamNames_gens, out, ntok_path]
+      simp [termStok, out, ntok_path]
     rw [img]
     obtain ⟨⟨md, _, res⟩, cls, adm⟩ := lexical_source (by rfl) get
     have res' : Modules.resolvePath pr p m f md ⟨.here, [n]⟩ = some t := res
@@ -1829,7 +1829,8 @@ theorem Side.nominalParams_prelude (S : Side pr l3 p m f d) {n : String} {pt : P
     have same : t = .prelude n .typeName := Option.some.inj (found.symm.trans res)
     subst same
     obtain ⟨mem, dom⟩ := List.mem_filter.mp inner
-    exact prelClasses_nominal (pr := pr) (l3 := l3) mem (by simpa using dom)
+    have nominal : c.domain = .nominal := by simpa using dom
+    exact prelClasses_nominal (pr := pr) (l3 := l3) mem nominal
   have hit : ∃ x, lookup (NameScope.of pr l3 p m f d) (typeNameUse ⟨.here, [n]⟩ pt default) = .ok x := by
     rcases read.2 with ⟨s, x, h⟩ | ⟨s, x, h⟩
     · exfalso
