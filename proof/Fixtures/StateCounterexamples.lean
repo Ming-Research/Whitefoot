@@ -4601,7 +4601,7 @@ end OverlappingActuals
 
 /-! ## CallReadMapAgrees: the reads of a call's continuation
 
-Six instances against `CallReadMapAgrees` as item 902 stated it. In each the
+Instances against `CallReadMapAgrees` as item 902 stated it. In each the
 state before the call is well formed and covers its arrival, the call is
 formed, and the conclusion failed. Each section asserts what the correction
 gives there. -/
@@ -4966,6 +4966,127 @@ def frame : RelFrame cx.toRelSetting :=
     evalInt cx.toRelSetting g (Term.toValues m [] (len (deref "q"))) == some 2
 
 end ConstantPosition
+
+/-! ### A range whose elements lie outside the path of its target
+
+The parameter `r` of the call selects the slots of `p^[i]`, which the row
+covers, while the range the frame holds has a slot of another row, which no
+observation of `p^` sees and which has changed since the entry. A target's
+elements had only to lie somewhere below the root. The array a range selects
+is now the one its target's path names. -/
+
+namespace RangeElsewhere
+
+def rowsV (xs : List (List Int)) : Owned := .fullArray (xs.map arrV)
+def target : RefTarget :=
+  { cond := [], root := "p^", ver := entryVerName "p^", path := [.index "vi"], capture := .all }
+def st0 : Cx := entryRoots cx (sigOf [("p", T.ref (T.arr (T.arr u64)), true), ("i", u64, false)])
+def observed : Cx :=
+  { st0 with known := st0.known.map fun (r, d) => (r, { d with reads := [{ path := [.index "i"] }] }) }
+def before : Cx :=
+  (observed.addValue "vi" (.read (entryVerName "i") []) u64).addNode "r" (.val (.summary [target])) (T.ref (T.arr u64))
+def row (k : Nat) : Place := (pl "xs").below [Layout.slots, k]
+def range (k : Nat) : Held := .range (row k) [(row k).below [Layout.slots, 0]]
+def a : ArrivalAt cx :=
+  { store := storeOf [("p", .ref (pl "xs")), ("i", o 0), ("xs", .owned (rowsV [[3], [6]]))],
+    entry := storeOf [("p", .ref (pl "xs")), ("i", o 0), ("xs", .owned (rowsV [[3], [5]]))],
+    history := [rootOf "r"],
+    place := fun r => some (pl (if r == "p^" then "xs" else r)), took := fun _ => none }
+def v (k : Nat) (own : List (String × Held) := []) : SValuation :=
+  val a [(entryVerName "p^", rowsV [[3], [5]]), (entryVerName "i", u 0)] (("r", range k) :: own)
+def element : Term := .index (deref "q") (lit 0)
+def info : CallInfo cx := look "r" (T.arr u64) [{ route := none, body := .rel (.cmp .le element (lit 9)) }]
+def frame (k : Nat) : RelFrame cx.toRelSetting :=
+  returnFrame cx [{ entryOf "q" (T.ref (T.arr u64)) (range k) with root := rootOf "r" }] (entryOf "out" u64 (o 0))
+    a.store a.store a.history
+/-- What the clause reads in the frame of the state's values. -/
+def mapped (k : Nat) : Option Int :=
+  let (t, m) := callReadMap cx before info
+  evalInt cx.toRelSetting (frameOf cx t (evalAll cx (v k [("answer", o 0)]) t) a.entry a.store a.history)
+    (Term.toValues m [] element)
+
+#guard before.WellFormed && info.formedIn before && [0, 1].all fun k => covers before a (v k)
+#guard (before.singleTarget "r").any fun t =>
+  targetAt cx before (v 0) a.store t (range 0) (T.arr u64) && !targetAt cx before (v 1) a.store t (range 1) (T.arr u64)
+-- Why the elements must be the path's: the other row is read at entry.
+#guard evalInt cx.toRelSetting (frame 0) element == some 3 && mapped 0 == some 3
+#guard evalInt cx.toRelSetting (frame 1) element == some 6 && mapped 1 == some 5
+
+end RangeElsewhere
+
+/-! ### A range of an array that holds no value
+
+An empty range has no element whose value could show that its array is gone.
+The array's version then has no content, and neither has the range's vector,
+while the frame's range has one of no elements. The array of a range's
+target now holds a value. -/
+
+namespace ConsumedRange
+
+def range : Held := .range (pl "xs") []
+def held : Cx := (({} : Cx).applyAll
+  [.lit "X" (arrV [3, 7]) (T.arr u64), .declare "xs" "xs" "X" "xs0"]).addNode "r"
+    (.val (.summary [{ cond := [], root := "xs", ver := "xs0", path := [], capture := .all }])) (T.ref (T.arr u64))
+def before : Cx := held.applyAll [.write "xs" [] .consumed "xs1"]
+def aHeld : ArrivalAt cx := { arriveCx [("xs", .owned (arrV [3, 7]))] with history := [rootOf "r"] }
+def a : ArrivalAt cx := { arriveCx [("z", o 0)] with entry := aHeld.entry, history := [rootOf "r"] }
+def small : RangeClause :=
+  { name := "c", binders := [{ var := "k", lo := lit 0, hi := len (deref "q") }], guards := [],
+    concl := [.cmp .le (.index (deref "q") (n "k")) (lit 9)] }
+def info : CallInfo cx := look "r" (T.arr u64) [{ route := none, body := .range small }]
+/-- Whether the vector the clause reads its elements from has a content. -/
+def vector (st : Cx) (a : ArrivalAt cx) : Bool :=
+  let (t, m) := callReadMap cx st info
+  (m.deref "q").any fun y => (contentIn (evalAll cx (val a [] [("r", range), ("answer", o 0)]) t) y).isSome
+
+#guard [(held, aHeld), (before, a)].all fun (st, a) =>
+  st.WellFormed && info.formedIn st && covers st a (val a [] [("r", range)])
+#guard (captureContents a.store range).isSome && !vector before a && vector held aHeld
+#guard (before.singleTarget "r").any fun t =>
+  !targetAt cx before (val a [] [("r", range)]) a.store t range (T.arr u64) &&
+    targetAt cx held (val aHeld [] [("r", range)]) aHeld.store t range (T.arr u64)
+
+end ConsumedRange
+
+/-! ### A formal's capture whose type is not that of its referent
+
+A read below an element of a range formal walks the element at the type the
+capture's node gives, and the referent's version has a type of its own.
+Nothing said the two were one. A well-formed state's descriptors now do. -/
+
+namespace CaptureType
+
+def target : RefTarget :=
+  { cond := [], root := "p^", ver := entryVerName "p^", path := [.index "vi", .field "lo"], projection := some "&p" }
+def st0 : Cx := entryRoots cx { sigOf [("p", T.ref (T.arr T.pair), true)] with ranges := [("p", .contiguous)] }
+def retype (ty : T) (n : SNode cx) : SNode cx := if n.name == "&p" then ⟨n.name, n.kind, T.ref ty⟩ else n
+def observed (ty : T) : Cx :=
+  { st0 with
+    nodes := st0.nodes.map (retype ty)
+    known := st0.known.map fun (r, d) => (r, { d with reads := [{ path := [] }] }) }
+/-- The state with the capture `&p` typed as a reference to `ty`. -/
+def before (ty : T) : Cx :=
+  ((observed ty).addValue "vi" (.lit (u 0)) u64).addNode "r" (.val (.summary [target])) (T.ref u64)
+def slot : Place := (pl "xs").below [Layout.slots, 0]
+def range : Held := .range (pl "xs") [slot]
+def pairs : Owned := .fullArray [pairV 3 4 0]
+def a : ArrivalAt cx :=
+  { arriveCx [("p", range), ("xs", .owned pairs)] with
+    history := [rootOf "r"], place := fun r => some (pl (if r == "p^" then "xs" else r)) }
+def v : SValuation :=
+  val a [(entryVerName "p^", projectRange a.store [slot])]
+    [("&p", range), ("r", .ref (slot.below [0])), ("answer", o 0)]
+def info : CallInfo cx := look "r" u64 [{ route := none, body := .rel (.cmp .le (deref "q") (lit 9)) }]
+def mapped (ty : T) : Option Held :=
+  let (t, m) := callReadMap cx (before ty) info
+  (m.deref "q").bind fun y => contentIn (evalAll cx v t) y
+
+#guard [T.arr T.pair, T.arr u64].all fun ty => info.formedIn (before ty) && covers (before ty) a v &&
+  ((before ty).singleTarget "r").any fun t => targetAt cx (before ty) v a.store t (.ref (slot.below [0])) u64
+#guard sameHeld (mapped (T.arr T.pair)) (some (o 3)) && (mapped (T.arr u64)).isNone
+#guard (before (T.arr T.pair)).WellFormed && !(before (T.arr u64)).WellFormed
+
+end CaptureType
 
 end ReturnReads
 
