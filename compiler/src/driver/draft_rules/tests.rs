@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+mod joined_references;
 mod refusals;
 mod sources;
 
