@@ -2943,7 +2943,7 @@ Three conclusions have different domains.
   selection, successful binding and successful candidate unit verdict.
   `moduleInputReportSources_of` then recovers `OriginalReports` by
   joining the original components and applying `L3.details`. It needs
-  the following open statements, in addition to the merged lemmas.
+  the following statements, all proved, in addition to the merged lemmas.
 
 | Work | Statement | Inputs and use |
 | --- | --- | --- |
@@ -2952,10 +2952,10 @@ Three conclusions have different domains.
 | #1558 | `ModuleTableSources` | Uses lookup and expansion. Gives `InventoryAgreement`, ordinary and placement table lookups and ordered layout reports with #1064's decision. |
 | #1557 | `ModuleEnvironmentSources` | Proved by `moduleEnvironmentSources` (below). Uses lookup and `InventoryAgreement`. CONST-2 needs the rows of actual interface items and their arguments, array elements and substituted fields, those of the module's own interface included. Both programs read the environments at the same depth. |
 | #1559 | `ModuleOperationSources` | Proved by `moduleOperationSources` with no premise (below). Both typing reads withhold a supplied result that names a program nominal absent from the type arguments and operand types, and keep every result of an actual scalar row. `externalAt` still checks the raw supplier. |
-| #1560 | `ModuleTypingSources` | `moduleTypingSources_of` composes it from `ModuleDeclarationReports` (below). Proves the signatures of retained functions and each declaration's typing state, locals and bounds from the preceding results. |
-| #1063 | `ModuleDeclarationReports` | The premises of `ModuleTypingSources`. Each declaration's argument and const slot reports, TYPE-9 questions and placement verdict, and CONST-2. `moduleDeclarationReports_of` composes it from the three statements below; #1063 proves it and `ModuleTypingSources` once they are proved. |
-| #1660 | `ModuleArgumentReports` | The same premises. Each declaration's `argumentReports` agree for every typed list. |
-| #1661 | `ModuleConstantReports` | The same premises. Each declaration's const slot reports agree, and CONST-2 passing carries to the original program. |
+| #1560 | `ModuleTypingSources` | Proved by `moduleTypingSources` (`TypeProof/InputDeclCompose.lean`), which `moduleTypingSources_of` composes from `ModuleDeclarationReports` (below). Proves the signatures of retained functions and each declaration's typing state, locals and bounds from the preceding results. |
+| #1063 | `ModuleDeclarationReports` | The premises of `ModuleTypingSources`. Each declaration's argument and const slot reports, TYPE-9 questions and placement verdict, and CONST-2. Proved by `moduleDeclarationReports` (`TypeProof/InputDeclCompose.lean`), which `moduleDeclarationReports_of` composes from the three statements below. |
+| #1660 | `ModuleArgumentReports` | Proved by `moduleArgumentReports` (below). The same premises. Each declaration's `argumentReports` agree for every typed list. |
+| #1661 | `ModuleConstantReports` | Proved by `moduleConstantReports` (below). The same premises. Each declaration's const slot reports agree, and CONST-2 passing carries to the original program. |
 | #1662 | `ModulePlacementReports` | Proved by `modulePlacementReports` (below). The same premises. Each declaration's `type9Questions` at its final context agree, and placement passing carries to the original program. |
 | #1561 | `ModuleRecursionSources` | Proved by `moduleRecursionSources` (below). Uses lookup, #1557's readers at kept scopes and #1060's written graph to show the two ordered FN-6 report lists equal, with sites, payloads and rendered arguments. |
 
@@ -3019,7 +3019,7 @@ The fixtures compare lookups in the restricted and source programs for a
 direct and a transitive dependency, a missing interface, an alias, a
 bound package and an interface-first function, each against a
 restricted program without the interface it reads, and a bundle that
-selects no library module. #1063 still needs the open statements in the
+selects no library module. The other statements #1063 needs are in the
 table above.
 
 #### Expansions and CONST-2's environments (#1557)
@@ -3155,9 +3155,10 @@ declaration the input retains, from `Checked` with its `SourceFormat`,
 `InputDeclState` proves the `signatures` of `ModuleInput.Typing` and, for
 each declaration of the module, its final typing state, locals and
 bounds. The rest of `declarationReads`, the `perDecl` transfer and
-CONST-2 are the open statement `ModuleDeclarationReports`
-(`TypeProof/InputDeclReports.lean`), which `moduleDeclarationReports_of`
-composes from three statements (table above);
+CONST-2 are the statement `ModuleDeclarationReports`
+(`TypeProof/InputDeclReports.lean`), which `moduleDeclarationReports`
+(`TypeProof/InputDeclCompose.lean`) proves from three statements (table
+above) with `moduleDeclarationReports_of`;
 `moduleTypingSources_of` derives `ModuleTypingSources` from it, the
 `perDecl` transfer by `Lookups.own` and the per-declaration
 implications.
@@ -3229,6 +3230,31 @@ Estimated size of the proof with #1557's lemmas merged: argument reports
 placement implication 500 to 1,100, CONST-2 350 to 600, and the shared
 known-types lemma 100 to 200 (estimates, from the audit's count of the
 cases each reader has).
+
+#### `ModuleArgumentReports` (#1660)
+
+`moduleArgumentReports` is proved in `TypeProof/InputArgumentCompose.lean`
+from `Checked`, `Lookups`, `Expansions`, `Tables` and `Operations`, with no
+premise added and no counterexample found. `argumentReports` prepends ten
+readers of one declaration to the typed list. Each reads the restricted
+scope as `onto` of the original, a kept scope, and has its own equality:
+
+| Reader | Lemma | What closes it |
+| --- | --- | --- |
+| `constResolution` | `constResolution_eq` | The declaration's own covered lookups. |
+| `groupFaults` | `groupFaults_eq` | Each bound and group use is covered, so its lookup agrees (`single_lookup`, `Prem.lookup_eq`), and each group path resolves to the same interface (`groupInterface_eq`, from `Lookups.paths`). |
+| `bindingFaults` | `bindingFaults_onto` | `args_agree` and the interface's parameters (`found_params`). |
+| `applicationFaults`, `applicationBoundFaults` | `applicationFaults_onto`, `applicationBoundFaults_onto` | Every name of a root is covered (`roots_cov`, from #1661's `constRoots_ok`), a nominal's header and parameters agree at a key identity (`named_agree`), and bounds are judged at known types (`covered_expanded_known`). |
+| `entryArgumentFaults` | `entryArgumentFaults_onto` | `fnArgTarget_onto` and #1661's `functionParams_eq`. |
+| `entryFaults`, `rawArgsOf` | `entryFaults_onto`, `rawArgsOf_onto` | FN-4 finds the supplied function by module and name in the inventory. Every function reference an expansion resolves names a function of a retained record (`fns_carried`, an instance of the induction `carried_ok` in `InputExpand.lean`), so both programs find the same one (`find_fn_eq`). |
+| `initializerArgumentFaults` | `initializerArgumentFaults_onto` | The constructor is covered as a type name and its header agrees. |
+| `writtenType8Faults` | `writtenType8Faults_onto` | `ty_onto`, and `type8Faults` agrees at known types (`covered_written_known`). |
+
+A function argument `T::f` whose `T` is no group falls back to a lookup of
+the whole path, and the record covers only `T`. A path that finds a
+declaration this way is written alone (`member_target_here`), so what it
+finds is of the module or a request (`found_reached_ref`): the fallback is
+no gap in the statement.
 
 #### `ModuleConstantReports` (#1661)
 

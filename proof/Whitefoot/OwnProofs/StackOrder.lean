@@ -1175,6 +1175,16 @@ private theorem Frames.order {fs : List (Frame P)} (h : Frames fs) :
     obtain ⟨_, _, older, rest⟩ := h
     exact List.pairwise_cons.mpr ⟨older, ih rest⟩
 
+private theorem Frames.origins {fs : List (Frame P)} (h : Frames fs) : ∀ g ∈ fs, g.origin = g.act.1 := by
+  induction fs with
+  | nil => intro g hg; cases hg
+  | cons x xs ih =>
+    intro g hg
+    obtain ⟨origin, _, _, rest⟩ := h
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact origin
+    · exact ih rest g hg
+
 private theorem Frames.dests {fs : List (Frame P)} (h : Frames fs) :
     ∀ g ∈ fs, ∀ d ∈ g.dests, Below g.act d.root := by
   induction fs with
@@ -1882,6 +1892,11 @@ theorem object_owned {m : Machine P} (h : R.Reached m) {k : ObjKind} {o : ObjId}
 theorem activationOrder {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
     st.frames.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) :=
   ((reached h).2 st mem).frames.order
+
+/-- A frame's origin is its activation's. -/
+theorem frameOrigin {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+    ∀ g ∈ st.frames, g.origin = g.act.1 :=
+  ((reached h).2 st mem).frames.origins
 
 /-- The places a frame saves for its return lie strictly below its
 activation: they are reachable from it and no binding of it. -/

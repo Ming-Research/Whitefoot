@@ -1163,7 +1163,9 @@ private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st now : Store
   exact ⟨beq_iff_eq.mp h.1.1.1,
     by simpa [bindingLoc, concretizesB, concretize, rootSel, Sel.places] using h.2.1⟩
 
-private theorem shape {u : Access} (hu : u ∈ RowEvent.accesses d.es) :
+/-- Every access of a transfer's row consumes an argument temporary or
+writes a binding of the body's names. -/
+theorem shape {u : Access} (hu : u ∈ RowEvent.accesses d.es) :
     (u.kind = .consume ∧ ∃ j, u.place = Place.binding d.act (tempName "arg" j)) ∨
     (u.kind = .write ∧ ∃ y ∈ d.c.body.boundNames, u.place = Place.binding d.act y) := by
   obtain ⟨v, hv, _, ok⟩ := (matched d.matchesRow).1 u hu

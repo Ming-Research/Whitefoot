@@ -14,11 +14,14 @@ statement reads it.
 
 The reading is checked on the programs of #1071 and on programs that pass a
 state reference down a call and through a self transfer, that begin a
-statement again and that select the base of an empty range. The reading
+statement again, that select the base of an empty range and that update the
+state in place through a call. The reading
 skips a holder the analysis has invalidated, since the store keeps such a
 holder's old selection until its scope exits: the first control below reads
 that selection and finds it unheld, and the others change the strand's
-holding or an actual selection and find the reading refuse.
+holding or an actual selection and find the reading refuse. The later
+sections read the facts the proof of `StateRootsHeld` keeps along a run: the
+origins of state selections and the states a frame names.
 -/
 
 namespace OwnFixture.StateRootsHeld
@@ -479,5 +482,101 @@ def joinInCallee (one : Bool) : Lowered := { prog := [
     (match st.mode with | .joining .. => true | _ => false)
 -- Without the entry target the waiting callee's state has no origin.
 #guard !originsEverywhere cells (joinInCallee true) (useEntry := false)
+
+/-! ## The states a frame names (#1625)
+
+The last part of the proof shows that a strand holds each object whose state
+one of its frames names, by an entry record or by a destination it saves for
+its return, and that a frame below it has an open statement (`NamesHeld` of
+`OwnProofs/StateHeld.lean`). An in-place update of the state saves such a
+destination in a callee that has no reference parameter, so its frame alone
+reads what the entry records of the programs above cannot. -/
+
+/-- The objects whose state the frame names: its entry records' and its saved
+destinations'. -/
+def namedStates (trace : History) (b : Body T) (f : Frame Pt) : List ObjId :=
+  entryStates trace f.act b ++ statesOf f.dests none
+
+/-- Whether a statement is open at the frame's point. -/
+def openedB (L : Lowered) (f : Frame Pt) : Bool :=
+  match (L.prog[f.point.1]?).bind fun b => labelAt b f.point.2 with
+  | some (some _) => true
+  | _ => false
+
+/-- What the induction keeps at one frame over the frames below it. -/
+def namesHeldB (L : Lowered) (trace : History) (holding : List ObjId) (f : Frame Pt)
+    (rest : List (Frame Pt)) : Bool :=
+  match L.prog[f.point.1]? with
+  | some b => (namedStates trace b f).all fun o => holding.contains o && rest.any (openedB L)
+  | none => false
+
+def stackNamesHeld (L : Lowered) (trace : History) (holding : List ObjId) : List (Frame Pt) → Bool
+  | [] => true
+  | f :: rest => namesHeldB L trace holding f rest && stackNamesHeld L trace holding rest
+
+def namesHeldEverywhere (L : Lowered) : Bool :=
+  walk L env (fun m => m.ended.isSome || m.strands.all fun st => stackNamesHeld L m.trace st.holding st.frames)
+    (fun _ _ => ()) (fun _ _ => true) 60 () (Machine.start L)
+
+/-- The statement updates the first field of the state through a callee that
+returns its one value argument. -/
+def updateState : Lowered := { prog := [
+  { locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref)],
+    nodes := [
+      nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
+      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.update (via "v" [.field 0]) 1 [] []] [3],
+      nd [.atomicEnd "v"] [4],
+      nd [.scopeExit [["v"]]] [5],
+      nd [.scopeExit [["h"]]] [6],
+      nd [retStatus 0] []] },
+  { params := [("old", "Inner", .own)], result := some "Inner",
+    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+#guard statics cells updateState && realized cells updateState
+#guard heldEverywhere cells updateState
+#guard originsEverywhere cells updateState && trackedEverywhere cells updateState
+
+/-- Reads the callee's frame, with the frames below it, at the callee's first
+point. -/
+def atCallee (L : Lowered) (read : Machine Pt → Strand Pt → Frame Pt → List (Frame Pt) → Bool) : Bool :=
+  (untilPoint L (1, 0) 30 (Machine.start L)).any fun m => (m.strand? []).any fun st =>
+    match st.frames with
+    | f :: rest => read m st f rest
+    | [] => false
+
+/-- The reading of `StateRootsHeld` at the callee's frame alone. -/
+def calleeHeld (L : Lowered) (holding : Strand Pt → List ObjId) : Bool :=
+  atCallee L fun m st f _ =>
+    match L.prog[1]?, ((entries cells L).getD 1 []).getD 0 none with
+    | some b, some a => frameHeldB b a true m.store (holding st) f
+    | _, _ => false
+
+-- The callee's frame saves a destination in the state the strand holds, and
+-- has no entry record.
+#guard atCallee updateState fun m st f _ =>
+  (match st.holding with
+   | [o] => statesOf f.dests none == [o]
+   | _ => false) &&
+  (updateState.prog[1]?).any fun b => (entryStates m.trace f.act b).isEmpty
+-- That destination needs the holding: read at the callee's frame alone.
+#guard calleeHeld updateState (·.holding)
+#guard !calleeHeld updateState fun _ => []
+
+#guard namesHeldEverywhere firstAtomic && namesHeldEverywhere statementInLoop
+#guard namesHeldEverywhere branchAndLoopInBlock && namesHeldEverywhere extraTarget
+#guard [true, false].all fun w => namesHeldEverywhere (outsideBlock w ordinary)
+#guard namesHeldEverywhere (withCallee (interference true) ordinary)
+#guard [false, true].all fun b => namesHeldEverywhere (passState b)
+#guard namesHeldEverywhere selfPass && namesHeldEverywhere emptyRange && namesHeldEverywhere twoStatements
+#guard [false, true].all fun b => namesHeldEverywhere (joinInCallee b)
+#guard namesHeldEverywhere updateState
+
+-- Both halves are needed at the callee's frame: the holding, and an open
+-- statement below it, which a caller past its statement's end does not have.
+#guard [updateState, passState true].all fun L => atCallee L fun m st f rest =>
+  namesHeldB L m.trace st.holding f rest &&
+  !namesHeldB L m.trace [] f rest &&
+  !namesHeldB L m.trace st.holding f (rest.map fun g => { g with point := (0, 5) })
 
 end OwnFixture.StateRootsHeld

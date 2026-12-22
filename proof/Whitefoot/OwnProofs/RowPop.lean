@@ -12,7 +12,9 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
   {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String} {s : Store} {prior : List RowEvent}
   {G : TargetMap} {h : Holder Ty} {y : Sel}
 
-private theorem window_typed (k : d.toRowRun.TakeAccesses pre p dest s prior)
+/-- The length read of an end take resolves the operand to the window, which
+is a storage at the event's boundary. -/
+theorem window_typed (k : d.toRowRun.TakeAccesses pre p dest s prior)
     (operand : k.len.operandAt (wordRead (resolve (d.captures pre).input p) p Layout.len)) :
     RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
       (boundSoFar d.f.act prior) p = some (.one k.window) ∧
@@ -118,7 +120,8 @@ private theorem adjacent_store {x prev : RowAccess d.toRowRun}
   rw [adjacent] at after
   exact Option.some.inj (x.path.storeBefore.symm.trans after)
 
-private theorem matching_access {x z : RowAccess d.toRowRun}
+/-- Accesses at one index of the row are one access. -/
+theorem matching_access {x z : RowAccess d.toRowRun}
     (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses z.prior).length) :
     x.before = z.before ∧ x.access = z.access := by
   have access := x.traceAccess

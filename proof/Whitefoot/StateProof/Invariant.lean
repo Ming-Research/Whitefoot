@@ -44,7 +44,7 @@ private theorem te_header (hT : TransfersExtend) (laws : StateLaws σ) (derives 
     {st : State σ} {h : HeaderInfo} {nexts : List (State σ)} (hw : st.WellFormed = true)
     (hf : h.formedIn st nexts = true) :
     st.Extends (header σ derives st h) ∧ (header σ derives st h).WellFormed = true :=
-  (hT σ derives laws).2.2.2.1 st h nexts hw hf
+  ((hT σ derives laws).2.2.2.1 st h nexts hw hf).2.2.2.2
 
 private theorem te_call (hT : TransfersExtend) (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
     (hw : st.WellFormed = true) (hf : info.formedIn st = true) :

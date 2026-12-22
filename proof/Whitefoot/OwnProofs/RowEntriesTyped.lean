@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.ReleaseOwners
+import Whitefoot.OwnProofs.RowShares
 
 /-!
 # Part L4, block D, part 4d (#1573): typed positions after a row
@@ -20,10 +21,10 @@ does not change:
   statement of this node, which `atomicSources` excludes when an entry names
   a state;
 * a stack binding's or a constant's declared type does not read the store.
-  A state's does, through statement bindings. This activation holds none for
-  an entry's state at either end (`atomicSources`), and the row writes no
-  other activation's statement binding, since such a binding is a reference
-  variable and a write elsewhere lies under a typed entry target.
+  A state's does, through statement bindings. A row that reaches an entry's
+  state begins no statement (`atomicSources`), and such a row writes no
+  statement binding of any frame (`RowShares.access_types`), so the types
+  are the entry's at each event boundary.
 
 An argument temporary of a self-tail call has the address type
 `RowTailSelections` gives in the final store. Its fit with no pending
@@ -37,45 +38,6 @@ namespace EntriesTyped
 
 section Store
 variable {Ty : Type} [DecidableEq Ty]
-
-/-- A list's first result is the same under two functions that agree on it. -/
-theorem findSome?_congr {α β : Type} {F G : α → Option β} :
-    ∀ {l : List α}, (∀ g ∈ l, F g = G g) → l.findSome? F = l.findSome? G
-  | [], _ => rfl
-  | g :: l, h => by
-    simp only [List.findSome?, h g (by simp)]
-    cases G g with
-    | some _ => rfl
-    | none => exact findSome?_congr fun x hx => h x (by simp [hx])
-
-/-- A list's first match is the same under two tests that agree on it. -/
-theorem find?_congr {α : Type} {p q : α → Bool} :
-    ∀ {l : List α}, (∀ x ∈ l, p x = q x) → l.find? p = l.find? q
-  | [], _ => rfl
-  | x :: l, h => by
-    simp only [List.find?, h x (by simp)]
-    cases q x with
-    | true => rfl
-    | false => exact find?_congr fun y hy => h y (by simp [hy])
-
-omit [DecidableEq Ty] in
-/-- No statement binding of the activation holds the whole state. -/
-theorem find_apart {b : Body Ty} {act : ActId} {s : Store} {o : ObjId}
-    (h : b.stateApart act s o = true) :
-    b.atomicBinders.find? (fun x => s.root? (.binding act x) == some (.ref ⟨.state o, []⟩)) = none := by
-  apply List.find?_eq_none.mpr
-  intro x hx
-  have := List.all_eq_true.mp h x hx
-  simpa using this
-
-/-- An edit changes only the root its place lies under. -/
-theorem root_edit {s t : Store} {p : Place} {r : Root} (h : RowKept.Edit s t p) (hr : r ≠ p.root) :
-    t.root? r = s.root? r := by
-  have hn : p.covers ⟨r, []⟩ ≠ true := fun c => hr (ov_covers_iff.mp c).1
-  rcases h.at_place hn with eq | ⟨_, _, l, _, _, _, addr, _⟩
-  · exact eq.symm
-  · have root : p.root = r := by rw [addr]; rfl
-    exact absurd root.symm hr
 
 /-- A place under another root is no ancestor of `z`. -/
 theorem protect_apart {p z : Place} (h : p.root ≠ z.root) : RowKept.Protected p z := by
@@ -305,140 +267,33 @@ theorem inputFacts (d : RowContext C P Ty) :
   simp only [frameAgrees, refsTyped, Bool.and_eq_true] at agree
   exact ⟨agree.1.2.1.1, agree.1.2.1.2.1, agree.1.2.2⟩
 
-/-- Activations are distinct along a reached stack. -/
-theorem stack_unique (d : RowContext C P Ty) {g h : Frame P} (hg : g ∈ d.st.frames) (hh : h ∈ d.st.frames)
-    (eq : g.act = h.act) : g = h := by
-  have order := (waitingStackOrder C P Ty d.R d.m d.reached).1 d.st
-    (List.mem_of_find?_eq_some d.running.2.2.1)
-  have older (younger rest : List (Frame P)) (f k : Frame P) (split : d.st.frames = younger ++ f :: rest)
-      (hk : k ∈ rest) (same : k.act = f.act) : False := by
-    have out := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (order younger f rest split)).2 k hk
-    simp [same] at out
-  obtain ⟨y, o, split⟩ := List.append_of_mem hg
-  rw [split] at hh
-  rcases List.mem_append.mp hh with hy | ho
-  · obtain ⟨y1, y2, hy'⟩ := List.append_of_mem hy
-    exact (older y1 (y2 ++ g :: o) h g (by rw [split, hy']; simp) (by simp) eq).elim
-  · rcases List.mem_cons.mp ho with he | ho'
-    · exact he.symm
-    · exact (older y o g h split ho' eq.symm).elim
-
-omit [Code C P] [DecidableEq Ty] in
-/-- A stack binding with a declared type is an own-mode binding of the
-frame of its activation. -/
-theorem binding_typed {R : Realized C P Ty} {frames : List (Frame P)} {s : Store} {a : ActId} {x : String}
-    {u : Ty} (h : R.rootTy frames s (.binding a x) = some u) :
-    ∃ g ∈ frames, g.act = a ∧ ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
-      b.decl? x = some (u, .own) := by
-  simp only [Realized.rootTy, stackRootTy] at h
-  cases hf : frames.find? (·.act == a) with
-  | none => simp [hf] at h
-  | some g =>
-    simp only [hf] at h
-    refine ⟨g, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf, ?_⟩
-    cases hn : R.nodeOf g.point with
-    | none => simp [hn] at h
-    | some nj =>
-      obtain ⟨fn, j⟩ := nj
-      cases hb : R.prog[fn]? with
-      | none => simp [hn, hb] at h
-      | some b =>
-        refine ⟨fn, j, b, by first | rfl | exact hn, by first | rfl | exact hb, ?_⟩
-        cases hd : b.decl? x with
-        | none => simp [hn, hb, hd] at h
-        | some dm =>
-          obtain ⟨t, mode⟩ := dm
-          cases mode with
-          | own =>
-            simp only [hn, hb, hd, Option.bind_some, Option.some.injEq] at h
-            rw [h]
-          | ref => simp [hn, hb, hd] at h
-
-/-- The binders of an atomic statement of a body of the program are
-reference variables. -/
-theorem atomic_ref_of (d : RowContext C P Ty) {fn : Nat} {b : Body Ty} (hb : d.R.prog[fn]? = some b)
-    {x : String} (hx : x ∈ b.atomicBinders) : ∃ t, b.decl? x = some (t, .ref) := by
-  obtain ⟨node, hn, hmem⟩ := List.mem_flatMap.mp hx
-  obtain ⟨ev, hev, hbegin⟩ := List.mem_filterMap.mp hmem
-  cases ev with
-  | atomicBegin y h g =>
-    have hy : y = x := by simpa using hbegin
-    subst hy
-    have typed := (callsTyped_at d.reached.1.2.2.2.1 hb hn hev).1
-    simp only [evTyped] at typed
-    split at typed <;> first | contradiction | exact ⟨_, ‹_›⟩
-  | _ => simp at hbegin
-
-/-- The row writes no statement binding of an older frame: a write in another
-activation lies under an entry target, whose root is an own-mode binding. -/
-theorem binder_kept (d : RowContext C P Ty) {g : Frame P} (hg : g ∈ d.st.frames) (ha : g.act ≠ d.f.act)
-    {fn j : Nat} {bg : Body Ty} (hn : d.R.nodeOf g.point = some (fn, j)) (hb : d.R.prog[fn]? = some bg)
-    {x : String} (hx : x ∈ bg.atomicBinders) :
-    d.store.root? (.binding g.act x) = d.m.store.root? (.binding g.act x) := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
-    d.store d.events d.ctl d.result
-    (fun s _ => s.root? (.binding g.act x) = d.m.store.root? (.binding g.act x)) rfl ?_
-  intro row s acc a added next t path step rest ih
-  rcases RowKept.edit_of_advance step with eq | ⟨wr, edit, _⟩
-  · rw [← eq]; exact ih
-  by_cases hr : a.place.root = .binding g.act x
-  · exfalso
-    have out : OutsideActivation d.f.act a.place := ⟨g.act, x, hr, ha⟩
-    obtain ⟨q, _, cover, ty, typed⟩ := RowKept.entry d a
-      (RowKept.covered_here (⟨row, s, acc, a, added, next, t, path, step, rest⟩ : RowAccess d.toRowRun)).2 wr out
-    have qr : q.root = .binding g.act x := (ov_covers_iff.mp cover).1.symm.trans hr
-    obtain ⟨u, hu, _⟩ := RowKept.typed_binding qr typed
-    rw [qr] at hu
-    obtain ⟨g', hg', hact, fn', j', b', hn', hb', hd⟩ := binding_typed hu
-    obtain rfl := stack_unique d hg' hg hact
-    rw [hn] at hn'
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn')
-    rw [hb] at hb'
-    obtain rfl := Option.some.inj hb'
-    obtain ⟨t', ht'⟩ := atomic_ref_of d hb hx
-    rw [ht'] at hd
-    simp at hd
-  · rw [root_edit edit (fun e => hr e.symm)]
-    exact ih
-
-/-- The declared type of a state no statement binding of this activation
-holds at either end is the same after the row. -/
-theorem stateTy_kept (d : RowContext C P Ty) {o : ObjId}
-    (inA : d.b.stateApart d.f.act d.m.store o = true) (outA : d.b.stateApart d.f.act d.store o = true) :
-    d.R.rootTy d.st.frames d.store (.state o) = d.R.rootTy d.st.frames d.m.store (.state o) := by
-  simp only [Realized.rootTy, stackRootTy]
-  refine findSome?_congr fun g hg => ?_
-  by_cases ha : g.act = d.f.act
-  · obtain rfl := framesDistinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running g hg ha
-    simp only [d.point, d.body, Option.bind_some, find_apart outA, find_apart inA, Option.bind_none]
-  · cases hn : d.R.nodeOf g.point with
-    | none => simp
-    | some nj =>
-      obtain ⟨fn, j⟩ := nj
-      cases hb : d.R.prog[fn]? with
-      | none => simp [hb]
-      | some bg =>
-        have hf := find?_congr (l := bg.atomicBinders)
-          (p := fun x => d.store.root? (.binding g.act x) == some (.ref ⟨.state o, []⟩))
-          (q := fun x => d.m.store.root? (.binding g.act x) == some (.ref ⟨.state o, []⟩))
-          (fun x hx => by simp only [binder_kept d hg ha hn hb hx])
-        simp only [Option.bind_some, hb, hf]
-
-/-- The declared type of an entry target's root is the same after the row. -/
-theorem rootTy_kept (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
+/-- An access of the row keeps the declared type of an entry target's root. -/
+theorem rootTy_step (d : RowContext C P Ty) (a : RowAccess d.toRowRun) {x : String} (row : d.b.inRow x = true) {v : Held}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) :
-    d.R.rootTy d.st.frames d.store z.root = d.R.rootTy d.st.frames d.m.store z.root := by
+    d.R.rootTy d.st.frames a.after z.root = d.R.rootTy d.st.frames a.before z.root := by
   cases hr : z.root with
-  | binding a n => rfl
-  | constant c => rfl
   | state o =>
     obtain ⟨e', he', hx'⟩ := List.any_eq_true.mp row
     have hx : e'.path.param = x := beq_iff_eq.mp hx'
-    obtain ⟨inA, outA⟩ := atomicSources_entry d.toRowRun.atomic_sources he' (by rw [hx]; exact saved) (.inl hz) hr
-    exact stateTy_kept d inA outA
+    have noBegin := (atomicSources_noLocalState d.toRowRun.atomic_sources he'
+      (by rw [hx]; exact saved) (.inl hz) hr).1
+    exact congrFun (RowShares.access_types d noBegin a) _
+  | binding a n => rfl
+  | constant c => rfl
   | frozen o => rfl
   | word o => rfl
+
+/-- The declared type of an entry target's root at an event boundary is the
+one at the row's start. -/
+theorem rootTy_kept (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+    (cut : d.boundary pre s prior) {x : String} (row : d.b.inRow x = true) {v : Held}
+    (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
+    (hz : z ∈ v.targets.getD []) :
+    d.R.rootTy d.st.frames s z.root = d.R.rootTy d.st.frames d.m.store z.root :=
+  d.toRowRun.boundary_invariant
+    (Q := fun u => d.R.rootTy d.st.frames u z.root = d.R.rootTy d.st.frames d.m.store z.root) rfl
+    (fun a before => (rootTy_step d a row saved hz).trans before) cut
 
 /-- A write the row check places under a `writes` entry replaces no proper
 ancestor of an entry target. -/
@@ -525,7 +380,7 @@ theorem transfer (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true)
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) {ty : Ty} (typed : typedAt d.R.tc d.m.store (RowKept.startTy d) ty z = true) :
     typedAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) ty z = true := by
-  rw [typedAt_root (rootTy_kept d row saved hz)]
+  rw [typedAt_root (rootTy_kept d d.finalBoundary row saved hz)]
   exact typed_kept d row saved hz typed
 
 /-- A reached entry is typed after the row. -/

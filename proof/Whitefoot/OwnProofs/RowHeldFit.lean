@@ -1481,33 +1481,10 @@ end: it did when the run started, and no step writes one. -/
 theorem constant_fit (d : RowContext C P Ty) {c : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames d.store (.constant c) = some T) :
     holdsFitExcept d.R.tc d.store T ⟨.constant c, []⟩ [] = true := by
-  have start := constantsHeld_reached d.reached.2.2.2 d.reached.2.2.1
   have run : execRow d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store [] =
       .ok d.store d.events d.ctl := d.result
-  have same := ConstantsKept.execRow_consts d.st.reach _ run
-  simp only [Realized.rootTy, stackRootTy] at hT
-  obtain ⟨b, hb, hfind⟩ := List.exists_of_findSome?_eq_some hT
-  obtain ⟨ct, hct, hT'⟩ := Option.map_eq_some_iff.mp hfind
-  have mem := List.mem_of_find?_eq_some hct
-  have name : ct.1 = c := by simpa using List.find?_some hct
-  unfold constantsHeld at start
-  have each := List.all_eq_true.mp (List.all_eq_true.mp start b hb) ct mem
-  obtain ⟨cn, t⟩ := ct
-  simp only at name hT' each
-  subst name
-  subst hT'
-  have get : d.store.get? ⟨.constant cn, []⟩ = d.m.store.get? ⟨.constant cn, []⟩ := same cn
-  cases hg : d.m.store.get? ⟨.constant cn, []⟩ with
-  | none => simp [hg] at each
-  | some v =>
-    cases v with
-    | owned v =>
-      simp only [hg] at each
-      have hg' : d.store.get? ⟨.constant cn, []⟩ = some (.owned v) := by rw [get, hg]
-      apply holdsFit_mk (k := v.size + 1) hg'
-      simpa [exemptUnder, fitsTy] using each
-    | ref _ => simp [hg] at each
-    | range _ _ => simp [hg] at each
+  exact constantsHeld_fit (constantsHeld_same (ConstantsKept.execRow_consts d.st.reach _ run)
+    (constantsHeld_reached d.reached.2.2.2 d.reached.2.2.1)) hT
 
 /-- One place a valid reference selects at a row's end fits the type its
 typed address gives, but at the holes of the row's end. -/
