@@ -843,15 +843,37 @@ def ReturnSelectionSource (σ : StateSetting) (st : State σ) (info : CallInfo �
     st.readsTarget r = true → ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
       SelectedSource σ st v (if atEntry then f.entry else f.now) r e.held ty
 
-/-- At a concrete return only the selected clauses read the frame.
-The source is the argument supplied by the caller. The history is
-the callee's final history even for a read of the pre-call store. -/
+/-- The referent a return clause reads holds a value of its type: where the
+state reads the target of the reference the call passes for the read's
+parameter, the frame's binding of the parameter is a valid reference, and
+the store the read selects holds there an owned value of the referent's
+type, or, for a range, its elements, each once and as many as a `u64`
+counts. Nothing is said of what the clause selects below the referent. -/
+def ReturnReferentHeld (σ : StateSetting) (st : State σ) (info : CallInfo σ)
+    (f : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
+  ∀ atEntry, u.selection = some atEntry → ∀ r, info.refs.lookup u.root = some r →
+    st.readsTarget r = true → ∃ e ty w, f.lookup u.root = some e ∧ σ.refValid f.history e.root = true ∧
+      σ.referent e.ty = some ty ∧ captureContents (if atEntry then f.entry else f.now) e.held = some w ∧
+      (match e.held with
+       | .ref _ => typedHeld σ (.owned w) ty = true
+       | .range _ es => es.Nodup ∧ (σ.element ty).isSome = true ∧
+          inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
+       | _ => False)
+
+/-- What the clauses of a concrete return read. The continuation reads the
+referents of every clause, with their types' facts, before any route is
+known, so each has a source and a value. Only a clause the result's variant
+selects reads the frame in full: a subscript by a payload field has no value
+where the result holds another variant. The source is the argument supplied
+by the caller. The history is the callee's final history even for a read of
+the pre-call store. -/
 def CallReadSources (σ : StateSetting) (st : State σ) (info : CallInfo σ)
     (v : SValuation) (f : RelFrame σ.toRelSetting) : Prop :=
-  ∀ s tag, (s, tag) ∈ info.returnClauses →
-    (∀ variant ∈ tag,
-      evalRel σ.toRelSetting f (.isV (.name info.contract.result) false variant) = some true) →
-    ∀ u ∈ s.readUses, u.available σ f ∧ ReturnSelectionSource σ st info v f u
+  ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
+    ReturnReferentHeld σ st info f u ∧ ReturnSelectionSource σ st info v f u ∧
+      ((∀ variant ∈ tag,
+        evalRel σ.toRelSetting f (.isV (.name info.contract.result) false variant) = some true) →
+      u.available σ f)
 
 /-- The callee's argument comparison uses its signature and the
 evaluated caller places. The value accesses also include any reads
