@@ -115,7 +115,7 @@ fn a_range_guard_holds_on_the_edge_of_its_truth_alone() {
 fn a_payload_write_keeps_the_variant_that_was_tested() {
     for (write, known) in [("cell^.Full.value = 41_u64", true), ("cell^ = next", false)] {
         let items = format!(
-            "enum Slot {{\n  Empty();\n  Full(value: u64);\n}}\n\nfn mark() -> result: unit pure {{\n  return unit;\n}}\n\nfn probe(cell: &Slot, next: Slot) -> result: unit writes(cell) {{\n  match cell^ {{\n    Full(..) => {{\n      set {write};\n      mark();\n    }}\n    Empty() => {{\n    }}\n  }}\n  return unit;\n}}\n"
+            "enum Room {{\n  Empty();\n  Full(value: u64);\n}}\n\nfn mark() -> result: unit pure {{\n  return unit;\n}}\n\nfn probe(cell: &Room, next: Room) -> result: unit writes(cell) {{\n  match cell^ {{\n    Full(..) => {{\n      set {write};\n      mark();\n    }}\n    Empty() => {{\n    }}\n  }}\n  return unit;\n}}\n"
         );
         with_sources_of(&items, "probe", &mut one(), |kept, state, _| {
             let at = instructions(&kept.form)
@@ -124,7 +124,7 @@ fn a_payload_write_keeps_the_variant_that_was_tested() {
                 .map(|(at, _)| at)
                 .expect("the call of mark");
             let entry = entry_of(kept, state, "cell");
-            let full = state.variant_tag(state.type_of(entry).expect("Slot"), "Full").expect("Full");
+            let full = state.variant_tag(state.type_of(entry).expect("Room"), "Full").expect("Full");
             let tag = state
                 .value_at(at, storage_root(kept, "cell"), &[Step::Tag])
                 .expect("a value")
