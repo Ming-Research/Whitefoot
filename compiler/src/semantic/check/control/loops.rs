@@ -1361,12 +1361,14 @@ impl<'unit> DeclarationInventory<'unit> {
                     .is_some_and(|binding| binding.reference.is_some())
             }))
     }
-    /// Finds exactly the source rebindings whose value can reach this loop's
-    /// next header: those with a path there that rebinds the same holder no
-    /// further, since a later rebinding replaces the earlier value [REF-1].
-    /// This pre-scan allocates no checked bindings or loop identities.
-    /// One finite graph and one reverse traversal also cover escapes from
-    /// nested loops and value initializers without recursive path expansion.
+    /// Finds the holders a path to this loop's next header may rebind, and
+    /// exactly the source rebindings whose value can reach that header: those
+    /// with a path there that rebinds the same holder no further, since a
+    /// later rebinding replaces the earlier value [REF-1]. This pre-scan
+    /// allocates no checked bindings or loop identities. One finite graph also
+    /// covers escapes from nested loops and value initializers without
+    /// recursive path expansion. It is walked back from the header once for
+    /// the holders, and once for each holder's rebindings.
     fn continuing_reference_rebindings(
         &self,
         check_context: &CheckContext<'_>,
