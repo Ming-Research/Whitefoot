@@ -8,7 +8,9 @@
 //!
 //! The front end uses the selected answers only when the walk formed its
 //! fact sources, answered its records and found an exit for each
-//! postcondition [REL-5]. The active checker must have discharged every
+//! postcondition [REL-5]. A postcondition no exit selects rejects a function
+//! the active checker accepts: that checker counts an exit whose value it
+//! does not know to hold another variant. The active checker must have discharged every
 //! remaining condition or source record. A certified loop or an inconclusive
 //! range check also keeps the active verdict.
 //!
@@ -50,8 +52,8 @@ pub(crate) enum Kept {
     Unanswered(u32),
     /// A fact source it could not form.
     Unformed,
-    /// A postcondition no exit of the body selects, which the active rules
-    /// reject [REL-5].
+    /// A postcondition no exit of the body selects: the function is rejected
+    /// [REL-5], by the active verdict where that rejects it.
     Unselected(u32),
     /// The ordinal of a requirement from a parameter's type invariant [INV-2].
     TypeInvariant(usize),
@@ -84,8 +86,20 @@ impl TypeContext<'_> {
         if let Err(kept) = &deciding {
             log::kept(self, function, kept);
         }
-        let Ok(sources) = deciding else {
-            return self.unadmitted_return(function).map(Err);
+        let sources = match deciding {
+            Ok(sources) => sources,
+            Err(kept) => {
+                if let Some(stop) = self.unadmitted_return(function) {
+                    return Some(Err(stop));
+                }
+                let Kept::Unselected(record) = kept else {
+                    return None;
+                };
+                return Some(
+                    self.active_rejection(function, discharged, inconclusive)
+                        .and_then(|()| Err(self.unselected(function, record))),
+                );
+            }
         };
         if !sources.unrecorded.is_empty() || sources.answers.len() != function.obligations.len() {
             return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
@@ -157,6 +171,27 @@ impl TypeContext<'_> {
             .flat_map(|postcondition| &postcondition.unadmitted)
             .min_by(|left, right| left.components().cmp(right.components()))
             .map(|path| self.declarations.invalid_postcondition_return_stop(path))
+    }
+
+    /// [REL-5] the rejection of the postcondition of `record`, which no exit
+    /// selects.
+    fn unselected(&self, function: &CheckedFunction, record: u32) -> CheckStop {
+        let postcondition = function
+            .obligations
+            .get(record as usize)
+            .and_then(|record| match record.subject {
+                ObligationSubject::Postcondition { relation_ordinal } => {
+                    function.postconditions.get(relation_ordinal as usize)
+                }
+                _ => None,
+            });
+        let Some(postcondition) = postcondition else {
+            return SemanticCompilerFailure::ObligationContract.into();
+        };
+        match self.no_selected_exit(SemanticRule::Rel5, &postcondition.selector.selector) {
+            Ok(issue) => CheckStop::source_issue(issue),
+            Err(stop) => stop,
+        }
     }
 
     /// The new checker's sources of `function` where they decide it, and

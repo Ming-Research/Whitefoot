@@ -6,7 +6,7 @@
 //! value and the calls or constructions it came from [DER-1].
 
 use super::refusals::{assert_refused, verdict_of};
-use super::{MAIN, judge};
+use super::{MAIN, judge, rejected};
 use crate::RuleSet;
 use crate::semantic::DraftKept as Kept;
 use crate::semantic::draft_decisions::{Decision, decisions};
@@ -627,6 +627,53 @@ fn a_bound_that_holds_of_a_variant_no_exit_returns_is_rejected() {
         .filter_map(|(name, items)| unselected(name, items))
         .collect::<Vec<_>>();
     assert!(missed.is_empty(), "each case is rejected at REL-5:\n{}", missed.join("\n"));
+}
+
+/// An exit in each arm of a match on a bounded call, none of which returns
+/// a `Full`.
+const NO_FULL: &str = "  let x = seven(n: 7_u64);
+  match x {
+    Empty() => {
+      return x;
+    }
+    Full(value: v) => {
+      return Slot::Empty();
+    }
+    Other(value: v) => {
+      return x;
+    }
+  }
+";
+
+/// [REL-5] condition 7 is reported at the clause's route, whose repair
+/// names the missing `return`.
+#[test]
+fn a_postcondition_no_exit_selects_is_cited_at_its_route() {
+    let source = format!("{}{MAIN}", at_most_seven("", "pure", NO_FULL));
+    let (failure, cited) = rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
+    assert_eq!(failure.kind_name(), Some("NoSelectedNormalExit"), "{failure}");
+    assert!(cited.contains("Full(value: v)"), "{cited}: {failure}");
+    let text = failure.to_string();
+    assert!(text.contains("return such a value on some path, or delete the clause"), "{text}");
+}
+
+/// [REL-5, STATE-1] condition 7 asks no exit of an instance whose entry
+/// state is contradictory: the same body under two requirements no value
+/// meets is accepted.
+#[test]
+fn a_contradictory_entry_asks_for_no_selected_exit() {
+    let contradictory = at_most_seven("n: u64", "pure", NO_FULL).replacen(
+        "  ensures when Full(value: v): v <= 7_u64;\n} {\n  let x",
+        "  requires n <= 4_u64;\n  requires n >= 6_u64;\n  ensures when Full(value: v): v <= 7_u64;\n} {\n  let x",
+        1,
+    );
+    assert!(contradictory.contains("requires n >= 6_u64;"), "{contradictory}");
+    let source = format!("{contradictory}{MAIN}");
+    let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));
+    assert!(verdict.is_ok(), "{verdict:?}");
+    let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
+    assert!(matches!(probe.as_slice(), [(_, Decision::Decided { accepted: true })]), "{probe:?}");
 }
 
 /// [decision `checking-work-never-grows-exponentially`, REL-5] each joined

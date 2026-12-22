@@ -214,7 +214,9 @@ pub(crate) struct Sources {
     pub(crate) unrecorded: Vec<Drafted>,
     /// Each draft-only goal the walk formed [`obligations::DRAFT_ONLY_KINDS`].
     pub(crate) draft_only: Vec<Drafted>,
-    /// Each postcondition record no exit selects [REL-5].
+    /// Each record of a written postcondition or an unrouted type invariant
+    /// postcondition no exit selects, where the entry state is not
+    /// contradictory: condition 7 of [REL-5] fails for each.
     pub(crate) unselected: Vec<u32>,
     /// Each fact a source could not form, a weaker state, and each goal
     /// owed with no record that the walk could not form or does not judge
@@ -456,7 +458,7 @@ impl<'c> Walk<'c> {
         for block in state.order().to_vec() {
             self.block(state, derivation, block)?;
         }
-        self.finish(state)
+        self.finish(state, derivation)
     }
 
     fn new(state: &State<'_>, context: &'c Context<'c>) -> Result<Self, StateFailure> {
@@ -1036,7 +1038,44 @@ impl<'c> Walk<'c> {
     }
 
     /// The sources, each record of this block's kinds answered or listed.
-    fn finish(mut self, state: &State<'_>) -> Result<Sources, StateFailure> {
+    fn finish(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
+        self.collect(state)?;
+        if !self.sources.unselected.is_empty() && Self::uninhabited(state, derivation)? {
+            self.sources.unselected.clear();
+        }
+        Ok(self.sources)
+    }
+
+    /// Whether the state at the function's entry, with every requirement
+    /// added, is contradictory [STATE-1].
+    fn uninhabited(state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<bool, StateFailure> {
+        let Some(entry) = state.order().first().copied() else {
+            return Ok(false);
+        };
+        let Some(block) = state.form().blocks.get(entry) else {
+            return Ok(false);
+        };
+        let point = Point::at(entry, invariant::boundary::entry_index(block))?;
+        derivation.contradictory(state, point)
+    }
+
+    /// Lists each record left unanswered, and each postcondition record no
+    /// exit selects that condition 7 of [REL-5] asks an exit for: a routed
+    /// postcondition of a type invariant [INV-2] may have none.
+    fn collect(&mut self, state: &State<'_>) -> Result<(), StateFailure> {
+        let function = self.context.function;
+        let vacuous = |record: u32| {
+            function
+                .obligations
+                .get(record as usize)
+                .and_then(|entry| match entry.subject {
+                    ObligationSubject::Postcondition { relation_ordinal } => {
+                        function.postconditions.get(relation_ordinal as usize)
+                    }
+                    _ => None,
+                })
+                .is_some_and(|postcondition| postcondition.selector.vacuous_when_unselected())
+        };
         let form = state.form();
         let origin_of = |point: Point| -> Option<&NodePath> {
             let node = form
@@ -1064,13 +1103,16 @@ impl<'c> Walk<'c> {
                     if exits.len() < owed {
                         let why = self.stops.remove(&record).unwrap_or(Unsupported::Unreached);
                         self.sources.unanswered.push((record, why));
-                    } else if owed > 0 && exits.iter().all(|exit| matches!(exit, ExitAnswer::NotSelected { .. })) {
+                    } else if owed > 0
+                        && exits.iter().all(|exit| matches!(exit, ExitAnswer::NotSelected { .. }))
+                        && !vacuous(record)
+                    {
                         self.sources.unselected.push(record);
                     }
                 }
                 Slot::Other | Slot::One(_) | Slot::Inputs(_) => {}
             }
         }
-        Ok(self.sources)
+        Ok(())
     }
 }
