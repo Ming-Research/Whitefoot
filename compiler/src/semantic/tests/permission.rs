@@ -2574,6 +2574,88 @@ fn stamped(m: &ConcurrentHashMap<u8>, bytes: &[u8]) -> result: unit writes(m), w
     assert_eq!(eligible("stamped"), [false]);
 }
 
+/// Calls that select a shared map's entries beside calls that write the key
+/// bytes or the key set, before and after, and one that writes another set.
+pub(super) const KEYED_CALLS: &str = r#"const letters: Array<u8, 2> =[97_u8, 98_u8];
+
+fn spell(out: &Array<u8, 2>) -> result: unit writes(out) {
+  set out^[0_u64] = 98_u8;
+  return unit;
+}
+
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
+  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);
+  return unit;
+}
+
+fn seen(slot: &Option<u8>) -> result: u64 reads(slot) {
+  match slot^ {
+    Some(value: byte) => {
+      return 1_u64;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn bytes_first(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: u64 reads(m), writes(name) {
+  spell(out: name);
+  let count = seen(slot: &m^[&name^[0_u64..1_u64]]);
+  return count;
+}
+
+fn bytes_after(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: u64 reads(m), writes(name) {
+  let count = seen(slot: &m^[&name^[0_u64..1_u64]]);
+  spell(out: name);
+  return count;
+}
+
+fn set_first(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  fill(keys: keys);
+  let count = total(entries: &m^[keys^]);
+  return count;
+}
+
+fn set_after(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let count = total(entries: &m^[keys^]);
+  fill(keys: keys);
+  return count;
+}
+
+fn other_set(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(keys), writes(other) {
+  fill(keys: other);
+  let count = total(entries: &m^[keys^]);
+  return count;
+}
+"#;
+
+/// [PAR-1, OP-4] a call handed a map's entries reads, as its argument is
+/// formed, what selects them. Overlapping it with a call that writes the key
+/// bytes gave wrong results at run time (#1755).
+#[test]
+fn a_call_that_selects_entries_keeps_its_order_with_a_write_of_their_keys() {
+    let table = permission_of(KEYED_CALLS.as_bytes());
+    for (function, first, second, eligible) in [
+        ("bytes_first", "spell", "seen", false),
+        ("bytes_after", "seen", "spell", false),
+        ("set_first", "fill", "total", false),
+        ("set_after", "total", "fill", false),
+        ("other_set", "fill", "total", true),
+    ] {
+        let pairs = &function_table(&table, function).pairs;
+        let pair = pairs
+            .iter()
+            .find(|pair| pair.first.callee_name == first && pair.second.callee_name == second)
+            .unwrap_or_else(|| panic!("{function} has the pair: {pairs:?}"));
+        assert_eq!(pair.verdict.is_eligible(), eligible, "{function}: {pair:?}");
+    }
+}
+
 /// [PAR-1] a run means every source-ordered pair, including nonadjacent
 /// members. The benign scalar statement reaches neither range, so the two
 /// calls and that statement form one run only when the first/third captured

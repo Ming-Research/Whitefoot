@@ -80,8 +80,8 @@ the eight, snapshot and `held`) do not occur here.
 
 ## 4. The lines the draft front end does not reach
 
-Sixteen lines are in `T4-READY-LINES.jsonl`, the same form as a ledger entry, each one a case whose target the ledger
-test does not hold today. They were placed by running them: one file held the eighteen lines the item first wrote and the
+Seventeen lines are in `T4-READY-LINES.jsonl`, the same form as a ledger entry, each one a case whose target the ledger
+test does not hold today. Sixteen of them were placed by running them: one file held the eighteen lines the item first wrote and the
 release-cell case, and the ledger test printed the verdict the draft front end reached for each (run 47944561169);
 three held (`const2-neg-enum-const-with-a-window-payload`, `type9-neg-map-box-content`, `type9-neg-map-field`) and the
 release-cell case held once its source was respelled. `type9-neg-map-box-content` and `type9-neg-map-field` moved to
@@ -98,6 +98,7 @@ change a verdict.
 | `const2-pos-prelude-enum-consts` | run 9 | reject CONST-2 at `Bool` | C11 |
 | `const2-neg-enum-const-with-a-window-payload` | reject CONST-2 | reject CONST-2 at the type, whatever the payload: the draft refuses every enum const | C11 (the payload's Placement cell is then the only refusal) |
 | `inv1-neg-expired-operation-proof-name` | reject PRF-2 | reject INV-1 at the name in `use 3 times cvt;`; INV-1's destinations do not include PRF-2 | C8 redundancy and certificate steps (the PRF-2 lookup), with T3's `inv1-neg-loop-range-invariant-name-after-loop` |
+| `ref4-pos-a-range-of-a-segment-under-its-length` | accept | reject REF-4, the active verdict: the subscript of the function's own requirement is a record the new checker does not answer | #1669 |
 | `share-pos-map-handle-in-an-entry` | run 18 | reject OP-1: the draft's prelude has no `shared_map_new` | C10 concurrency; the source is respelled with `map_new` and `shared_new` as PR 523's code does |
 | `shared-read-run-map-selections` | run 0 | reject OP-1, as above | C10 |
 | `type11-neg-enum-payload-struct-field` | accept | reject FN-8 | C7 invariants: INV-2 lifts a part's invariants through a payload, with C5 |

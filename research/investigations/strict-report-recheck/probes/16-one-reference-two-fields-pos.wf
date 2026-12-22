@@ -1,0 +1,15 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn probe(pair: &Pair) -> result: unit writes(pair) {
+  let p = &pair^;
+  set p^.left = 3_u64;
+  set p^.right = 1_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,28 @@
+fn need(cells: &[u64]) -> result: unit pure contract {
+  requires forall small(k in 0_u64..cells^.len): cells^[k] < 5_u64;
+} {
+  return unit;
+}
+
+fn probe(cells: &[u64], a: &[u64], b: &[u64], n: u64) -> result: unit writes(a), writes(b) contract {
+  requires 1_u64 <= a^.len;
+  requires 1_u64 <= b^.len;
+  requires 1_u64 <= cells^.len;
+  requires forall small(k in 0_u64..cells^.len): cells^[k] < 5_u64;
+} {
+  let q = &a^[0_u64..1_u64];
+  for (
+    i in 0_u64..n,
+    invariant one: q^.len == 1_u64,
+    invariant forall kept(k in 0_u64..cells^.len): cells^[k] < 5_u64
+  ) {
+    set q^[0_u64] = 9_u64;
+    set q = &b^[0_u64..1_u64];
+  }
+  need(cells: cells);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

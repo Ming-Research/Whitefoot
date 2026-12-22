@@ -1411,3 +1411,42 @@ fn an_entry_of_a_shared_map_reads_the_bytes_of_its_key() {
     }
     assert_eq!(uncovered(&functions, "find"), Vec::<String>::new());
 }
+
+/// [PAR-1, OP-4, SHARE-1] the same reads where the entries are selected in a
+/// call's argument, by bytes or by a key set.
+#[test]
+fn a_call_that_selects_entries_reads_their_keys() {
+    let functions = concrete(super::permission::KEYED_CALLS);
+    for (name, first, second, granted) in [
+        ("bytes_first", "spell(", "let count = seen(", false),
+        ("bytes_after", "let count = seen(", "spell(", false),
+        ("set_first", "fill(", "let count = total(", false),
+        ("set_after", "let count = total(", "fill(", false),
+        ("other_set", "fill(", "let count = total(", true),
+    ] {
+        assert_eq!(grants(&functions, name, first, second), granted, "{}", report(&functions, name));
+        assert_eq!(uncovered(&functions, name), Vec::<String>::new(), "{name}");
+    }
+}
+
+/// [PAR-2, TYPE-9] a counted loop whose iterations each write their own
+/// element of a `Paged` is apart under a length read before it, and not where
+/// an iteration also reads the next one's element.
+#[test]
+fn a_paged_loop_is_apart_until_it_reads_the_next_element() {
+    for (source, granted) in [
+        (
+            include_str!("../../../../tests/conformance/cases/par2-pos-paged-loop-with-its-length-read-outside.wf"),
+            true,
+        ),
+        (
+            include_str!("../../../../tests/conformance/cases/par2-neg-paged-loop-reads-the-next-element.wf"),
+            false,
+        ),
+    ] {
+        let items = source.split("\nfn main").next().expect("the case has items");
+        let functions = concrete(items);
+        let verdict = kind(&only_loop(&functions, "probe").verdict);
+        assert_eq!(verdict == "granted", granted, "{}", report(&functions, "probe"));
+    }
+}

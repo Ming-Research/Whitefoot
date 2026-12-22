@@ -22,12 +22,17 @@ the new checker's answer to each record and both permission reports.
 | 51162749251 | 66da39711 | the first compiler, with the rewrites of items 10, 23 and 27 added |
 | 51162749881 | c09e29717 | the same with one rule of `kernel/derive/problem.rs` taken out, for item 11 |
 | 51164015093 | 2b592cf0d | the first compiler, with the three `16-rebind` probes added |
+| 51177694321 | 4699e0c58 | every probe on the compiler with the repairs below, and 160 kernel tests, which passed |
 
-Nine probes were repaired between the two runs; the answers for items 3, 25
+Nine probes were repaired between the first two runs; the answers for items 3, 25
 (recorded subscript, written allocation count) and 26 (module form) are from
 the second.
 
 ## Verdicts
+
+The table gives the verdicts of the last run. Where this work changed one, the
+State column names the repair, numbered as in "Repairs" below, and what held
+before it.
 
 "New proves" means that the new checker proves the obligation in question and
 that the function keeps the active verdict for another reason.
@@ -36,7 +41,7 @@ that the function keeps the active verdict for another reason.
 | --- | --- | --- | --- |
 | 1a swapped references | rejects | rejects, EFF-5 | the draft's own rule: REF-1 checks every member of the set |
 | 1b `x != 4` after a join | rejects | accepts; the control rejects | reached |
-| 2 loop reading through an alias | denies the alias form | new permission grants it, and also grants both controls | defect 1 below |
+| 2 loop reading through an alias | denies the alias form | new permission grants it and denies both controls | repair 1; it granted the controls before |
 | 3 nested subscript, readonly fields | rejects | new proves | the subscript of the requirement is unanswered (#1669) |
 | 3, 20, 26 writable fields | refuse the clause | refuse the clause | the front end's formation; the draft admits the read (REL-2) |
 | 4 element through a range | rejects | rejects | #1664, change 4 |
@@ -50,21 +55,22 @@ that the function keeps the active verdict for another reason.
 | 12 rebound parameter | rejects | accepts | reached |
 | 13 Box payload, no fact | rejects | rejects | reached |
 | 13 `jump_to^` in a header invariant | refuses the clause | refuses the clause | the front end's formation |
-| 14, 25 a measure or payload written directly as a subscript | unsupported (CompositeValues) | same | front-end gap, `references.rs` and `places.rs` |
-| 15 page length in `ensures` | unsupported | same; the new checker has no value for it | front-end gap and a missing value |
+| 14, 25 a measure or payload written directly as a subscript | accepts; the control rejects, OP-4 | same | repair 4; unsupported (CompositeValues) before |
+| 25 the same measure subscript in a guard and in the read after it | rejects, OP-4 | accepts; the control rejects | repair 4; the active checker compares no fact on it, because a measure offset is no ENT-2 term |
+| 15 page length in `ensures` | unsupported | same | #1669: the subscript of a postcondition is unanswered; see below |
 | 17 `bor(x < 2, x > 2)` | rejects | new proves; the control stays open | #1664 |
 | 17 product of two elements | rejects | rejects, OP-17, decided by the new checker | the draft's own rule: see below |
 | 18 rebound cursor | rejects | not decided | #1664 |
 | 19 sibling field in one range | unsupported | not decided | #1664 |
 | 19 origin through a join | accepts | new proves | reached |
-| 19 subscript of a function parameter's row | rejects, FN-4 | same | defect 2 below |
+| 19 subscript of a function parameter's row | accepts; the control rejects, FN-4 | same | repair 3; FN-4 before |
 | 20 sum of element fields, readonly | rejects | new proves | #1669 |
 | 20 in `ensures` or a local invariant | refuse the clause | refuse the clause | the front end's formation |
 | 21 result in a field; a sum | rejects | accepts; the control rejects | reached |
-| 22 `values^[at].Held.value` in its arm | rejects, REF-1 | same | the structural check; REF-1 with STATE-2 admits it |
+| 22 `values^[at].Held.value` in its arm | accepts; the controls reject, REF-1 | same | repair 5; REF-1 before |
 | 23 `clear` with a broken element | accepts | keeps the active verdict | #1103; by reading, INV-2 with REL-3 rejects it, a rule of the draft's own; repairing the element first is accepted by the active checker, and the new one does not decide it either |
 | 23 broken element at an exit | accepts | keeps the active verdict | #1103; by reading, INV-2 with REL-3 rejects it |
-| 23 reference binder, then a subscript | rejects | no value | accepts once defect 1 is repaired; the control rejects |
+| 23 reference binder, then a subscript | rejects | accepts; the control rejects | repair 1; the new checker had no value for it before |
 | 23 field invariant for a range goal | rejects | not decided | #1664, #1103 |
 | 24 length of a nested segment | rejects | new proves; the control stays open | #1669 |
 | 25 other positions | accept direct and `let` forms, reject after a write | same | reached |
@@ -96,7 +102,11 @@ stays accepted (run 51162749881).
 ## Rewrites that both checkers accept
 
 - Item 1a: call in each branch (`01-joined-references-call-in-branch-pos`).
-- Item 6: the exact `+` where the bound is known (`06-exact-add-pos`).
+- Item 6: the exact `+`, `-` or `*` where the bound is known
+  (`06-exact-add-pos`, `06-exact-subtract-pos`,
+  `06-exact-multiply-constant-pos`), and `* 8_u64` in place of a shift by 3
+  (`06-exact-multiply-for-shift-pos`). The owner kept the draft as it is here:
+  the wrapping forms and shifts publish no equality.
 - Item 9: name both through their pages (`09-paged-both-pages-pos`).
 - Item 10: a guard on `pages.len` (`10-paged-second-page-guarded-pos`).
 - Item 27: form the reference again after the window operation
@@ -105,33 +115,112 @@ stays accepted (run 51162749881).
 - Item 17, product: an `invariant` for each factor
   (`17-product-callee-fact-invariant-pos`).
 
-## Defects the probes found
+These verdicts are from runs 51158254795, 51160781930, 51162749251 and
+51177694321.
 
-1. A `match` on a reference records no read. The analysis form lowers the
-   scrutinee to a `Borrow`, which is no access, while GRAM-13's row for `match`
-   says that the dispatch reads the storage that holds the tag. The new
-   checker then permits iterations to overlap although one reads the tag
-   another writes (`02-loop-alias-next-neg`, `02-loop-alias-fixed-neg`). Its
-   permission is printed only in tests, so no built program is affected.
-   Reading the referent in place instead denies both and keeps both
-   positives (run 51158254795).
-2. FN-4 compares an actual's row with the formal's after renaming parameters,
-   but `check/behavior.rs` renames only a path's root. A row such as
-   `writes(xs[at])` therefore never matches itself. Renaming the subscripts
-   too accepts `19-function-formal-index-pos` and keeps its control rejected
-   (run 51158254795).
+## Repairs
+
+1. **Reads the new permission did not have.** A `match` on a reference
+   recorded no read, while GRAM-13's row for `match` says that the dispatch
+   reads the storage that holds the tag, so iterations could overlap although
+   one read the tag another wrote (`02-loop-alias-next-neg`,
+   `02-loop-alias-fixed-neg`). It now reads the referent. The new permission is
+   printed only in tests, so no built program was affected.
+2. **A comparison of the two checkers' accesses.** For every statement of the
+   conformance corpus, a test requires each read and write of the active
+   checker to have a counterpart in the new checker's list, except the kinds
+   listed in `kernel/permission/coverage.rs` with the draft's rule for each. It
+   found the accesses of repair 1, of the item 16 section below, and two more:
+   the length a page reference's extent is taken from, and the key bytes that
+   select a map's entry (runs 51167637250, 51167635320, 51169645741;
+   run 51171417481 has none left). The active checker goes at the switch
+   (#480), and the test with it.
+3. **FN-4 and subscripts in a row.** `check/behavior.rs` renamed only the root
+   of an actual's path before comparing it with the formal's, so
+   `writes(xs[at])` never matched itself. It renames the subscripts too. A call
+   through such a formal now also resolves the row's selector, so a range fact
+   the call may break is rejected at RANGE-3 where the compiler reported an
+   unsupported capability.
+4. **Any offset as a subscript.** A measure or payload read written directly
+   in brackets is captured as a preceding `let` captures it.
+5. **A payload step below a repeated subscript.** In a `match` arm the payload
+   may be named again through the same subscript while neither the subscript nor
+   the element was written.
+
+Repair 2 also found a gap in the active checker that gave wrong results. A
+statement that selects a map's entries by a key or a key set recorded no read
+of the key's bytes or of the key set, so it could overlap with a statement that
+writes them. With the key bytes rewritten just before the entry is formed, 143
+of 200 runs under `--par` gave a wrong result and ThreadSanitizer reported a
+race in all 40 (run 51151225449, #1755). `permission.rs` now records both
+reads. A use of the reference after its formation is #1755's.
+
+### The page length in a postcondition (item 15)
+
+The new checker now has a value for a page's length in a relation: TYPE-9's
+extent, as REF-4 gives it to a page reference. The program still stops,
+because the subscript `pages[k]` of the postcondition is a record the new
+checker does not answer, so the function keeps the active result. #1669
+answers it. `15-page-length-ensures-pos` with its `ensures` is the minimal
+example.
 
 ## One definition of accesses (item 16)
 
 `kernel/state/accesses.rs` defines an instruction's accesses; loop write sets
 and the permission both read it. The list of roots in `analysis_form/roots.rs`
-only adds an unresolved access where no resolved place covers a root.
-Defect 1 was in what the instructions say, which both readers share.
+only adds an unresolved access where no resolved place covers a root. Repair 1
+was in what the instructions say, which both readers share.
 
-A reference variable is recorded one-sidedly there: a rebinding is a write of
-the variable, but a use through it is no read of it. The new checker therefore
-lets `set p = &b^;` overlap with the `set p^ = 1_u64;` after it, whose target
+A reference variable was recorded one-sidedly there: a rebinding was a write of
+the variable, but a use through it was no read of it. The new checker therefore
+let `set p = &b^;` overlap with the `set p^ = 1_u64;` after it, whose target
 depends on the rebinding (`16-rebind-then-write-through-neg`,
-`16-rebind-then-read-through-neg`; run 51164015093). A loop that rebinds an
-outer reference variable is refused, since its writes of the variable meet
+`16-rebind-then-read-through-neg`; run 51164015093). A use through a reference
+variable now reads the variable, so both pairs stay ordered, while two writes
+through one unchanged reference stay apart
+(`16-one-reference-two-fields-pos`). A loop that rebinds an outer reference
+variable is refused, since its writes of the variable meet
 (`16-rebind-in-loop-neg`).
+
+The active checker gives no permission to a rebinding and a use through the
+reference after it, so no built program had the gap (the test
+`a_rebinding_set_and_a_use_through_the_reference_stay_ordered`, run
+51171421001).
+
+## Where each item's cases are
+
+"T3" and "T4" are ready lines in `../spec-redesign/T3-READY-LINES.jsonl` and
+`../spec-redesign/T4-READY-LINES.jsonl`, each of which names what it waits for.
+The other cases are in the conformance manifest or, where only the draft gives
+the verdict, in its ledger.
+
+| Item | Accepted | Rejected, or the permission denied |
+| --- | --- | --- |
+| 1a | `eff5-pos-a-call-in-each-arm-names-its-own-places` | `eff5-neg-joined-references-may-name-one-place` |
+| 1b | `state4-pos-a-disequality-from-a-bound-on-each-side` | `state4-neg-a-disequality-one-side-does-not-give` |
+| 2 | `par2-pos-tag-of-its-own-element-through-a-reference` | `par2-neg-tag-of-a-fixed-element-through-a-reference` |
+| 3 | `op4-pos-a-field-of-an-element-as-a-subscript` (T3) | `op4-neg-a-nested-field-subscript-after-an-element-write` |
+| 4 | `op4-pos-an-element-length-through-a-range` (T3) | `op4-neg-an-element-length-through-a-range-after-its-write` |
+| 5 | `type5-pos-nominal-of-the-same-binding` | `type5-neg-nominal-of-another-binding` |
+| 6 | `fn8-pos-exact-sum-publishes-its-equality` | `fn8-neg-wrapping-sum-publishes-no-equality` |
+| 7 | `fn8-pos-element-bound-proved-at-a-call` | `fn8-neg-element-bound-too-weak-at-a-call` |
+| 8 | `par2-pos-paged-loop-with-its-length-read-outside` | `par2-neg-paged-loop-reads-the-next-element` |
+| 9 | `eff5-pos-paged-page-beside-an-element-through-its-page` | `eff5-neg-paged-page-beside-an-element-of-another-page`, `eff5-neg-paged-page-overlaps-element` |
+| 10 | `op4-pos-paged-second-page-under-a-page-count-guard` | `op4-neg-paged-second-page-from-the-length` |
+| 11 | `state4-pos-a-value-of-a-join-inside-one-arm` | `state4-neg-a-value-of-a-join-inside-one-arm-too-large` |
+| 12 | `state3-pos-a-parameter-reference-read-before-it-is-rebound` | `eff5-neg-a-rebound-parameter-names-the-other-argument` |
+| 13 | `state3-pos-a-subscript-below-a-reference-payload`, `inv1-pos-a-header-invariant-over-a-reference-payload` (T3) | `rel6-neg-a-payload-in-a-box-with-no-fact`, `inv1-neg-a-header-invariant-over-an-unbounded-reference-payload` (T3) |
+| 14, 25 | `op4-pos-payload-written-as-a-subscript`, `op4-pos-measure-written-as-a-subscript`, `op4-pos-a-measure-subscript-repeated-under-its-guard` | `op4-neg-payload-subscript-after-its-write`, `op4-neg-measure-subscript-after-an-append`, `op4-neg-a-measure-subscript-after-its-window-changed` |
+| 15 | `rel4-pos-a-page-length-in-an-ensures` (T3) | `rel4-neg-a-page-length-in-an-ensures-unbounded` (T3) |
+| 16 | `par1-pos-one-reference-writes-two-fields` | `par1-neg-rebind-then-write-through-the-reference` |
+| 17 disjunction | `range2-neg-ordinary-disjunction`, rejected by the active rules; the line that accepts it under the draft is in `../spec-redesign/T2-TARGETS.md` and waits for #1664 | `rel6-neg-disjunction-not-derived` |
+| 17 product | `op2-pos-product-of-elements-each-stated-by-an-invariant` | `op2-neg-product-of-elements-known-from-a-range-fact` |
+| 18 | `state5-pos-a-rebound-cursor-keeps-other-range-facts` (T3) | `state5-neg-a-rebound-cursor-writes-the-elements-of-a-fact` (T3) |
+| 19 | `fn4-pos-row-subscript-by-ordinal`, `der1-pos-a-call-writes-a-sibling-field-in-one-range` (T3) | `fn4-neg-row-subscript-of-another-parameter`, `rel6-neg-a-call-writes-the-field-of-a-range-fact` (T3) |
+| 20 | `op17-pos-a-sum-of-element-fields`, `rel2-pos-an-element-field-in-an-ensures`, `rel2-pos-an-element-field-in-a-local-invariant` (all T3) | `op4-neg-a-sum-of-element-fields-after-the-index-changed` |
+| 21 | `op4-pos-a-conversion-result-kept-in-a-field`, `op4-pos-a-conversion-result-of-a-sum` | `op4-neg-a-conversion-result-in-a-field-may-be-the-length` |
+| 22 | `ref1-pos-payload-through-the-same-subscript` | `ref1-neg-payload-through-a-rewritten-subscript`, `ref1-neg-payload-through-a-replaced-element` |
+| 23 | `inv2-pos-clear-after-the-element-is-repaired`, `state3-pos-a-subscript-below-a-reference-payload`, `inv2-pos-a-field-invariant-gives-a-range-requirement` (T3) | `op4-neg-a-subscript-below-a-reference-payload-past-its-length`, and T3: `inv2-neg-clear-of-a-broken-element`, `inv2-neg-a-broken-element-at-the-exit`, `rel6-neg-a-field-invariant-too-weak-for-a-range-requirement` |
+| 24 | `ref4-pos-a-range-of-a-segment-under-its-length` (T4) | `ref4-neg-a-range-of-a-segment-past-its-length` |
+| 26 | `fn8-pos-readonly-field-below-subscript-requirement`, `fn8-pos-writable-field-below-subscript-requirement` (T3) | `ent2-neg-requirement-readonly-field-unbounded-subscript`, `fn8-neg-writable-field-below-subscript-requirement` |
+| 27 | `ref2-pos-first-element-reference-formed-again-after-take-back` | `ref2-neg-first-element-reference-after-take-back` |
