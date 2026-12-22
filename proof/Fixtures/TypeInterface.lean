@@ -666,10 +666,10 @@ private def scope := NameScope.of fixtureParams l3Fixture
 private def written (name : String) := tyN "Wrap" [[.fnArg (here name) 0]]
 private def wrapId := DeclId.ofRef scope.p.stdRoot (.decl bundleModule "Wrap")
 
--- Both applications project to the same type. The written argument
--- still selects the second function parameter inside the nominal.
-#guard ["a", "b"].all fun n =>
-  (elabTy scope none caller.site (written n)).toOption == some (.named wrapId [] [] [])
+-- Each application is its own type, at the function parameter its written
+-- argument selects [FN-2].
+#guard ["a", "b"].map (fun n => (elabTy scope none caller.site (written n)).toOption) ==
+  [some (.named wrapId [] [] [.param 0]), some (.named wrapId [] [] [.param 1])]
 
 set_option maxRecDepth 4096 in
 example (read : FullReader) (h : ReadsArguments read) :
@@ -1566,7 +1566,7 @@ private theorem tagOrigin (first : Bool) :
     · cases first <;> decide
   have report : NominalReport (argumentFaults o.sc) (o.atToken tok) tagId [.ty] [] := by
     refine NominalReport.of_fault (by cases first <;> rfl) token ?_
-    cases first <;> simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
+    cases first <;> simp only [typeApplicationFault] <;> rfl
   refine ⟨?_, ⟨o.atToken tok, [], .self _, rfl, .written _ _ _ _ _ (here "Tag") 0 [] pick plain rfl,
     report⟩, fun _ h => h.written_eq pick plain, ?_⟩
   · cases first with
@@ -1738,7 +1738,7 @@ example :
   have report : NominalReport (argumentFaults (sc iface)) memberPos tagId [.ty] [] := by
     refine NominalReport.of_fault (o := memberPos) (q := here "Tag") (items := []) rfl
       ⟨[], [], [], rfl, rfl, .inr ⟨DeclView.isTypeRoot_of_header (by decide), .inr rfl⟩, rfl, rfl, read⟩ ?_
-    simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
+    simp only [typeApplicationFault] <;> rfl
   refine ⟨?_, ?_, ⟨memberPos, [], .self _, rfl, supply, report⟩,
     ⟨memberPos, [], .self _, rfl, supply, report⟩, fun _ h => h.written_eq pick rfl⟩
   · exact .written memberPos (tyN "Tag") [memberTag] 0 [] rfl rfl (.inl (List.mem_cons_self ..))
@@ -1803,7 +1803,7 @@ example : SelectedUse (source introFn) introFn.site fn tagId [] selected ∧
   · refine NominalReport.of_fault (o := finish) (q := here "Tag") (items := []) rfl
       ⟨[.fnArg (here "helper") 1], [], [], rfl, rfl, .inl (by decide),
         rfl, rfl, tagRead finish.site⟩ ?_
-    simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
+    simp only [typeApplicationFault] <;> rfl
 
 -- C forwards B's run. The selected helper's argument is written at
 -- B's entry, even though C's entry has no child tokens of its own.
@@ -1871,7 +1871,7 @@ example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
   · refine NominalReport.of_fault (o := supplied) (q := here "Tag") (items := []) rfl
       ⟨[.fnArg (here "helper") 1], [], [], rfl, rfl, .inl (by decide),
         rfl, rfl, tagRead supplied.site⟩ ?_
-    simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
+    simp only [typeApplicationFault] <;> rfl
   · intro out h
     have pick : Picks (chain outer) none relay.site 0 [entryItem relay] 0 0 [.fnArg relay.fn 0] 0 :=
       .first _ _ _ _ _ read (by decide)
@@ -1987,7 +1987,7 @@ example : NominalReport (tagFault ++ extraFault) (paramPos twoArgs 0) tagId [.ty
   · refine ⟨rfl, ⟨here "Tag", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
       rfl, rfl, ?_⟩, ?_⟩, List.mem_cons_self ..⟩
     · exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
-    · simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
+    · simp only [typeApplicationFault] <;> rfl
   · let u := tyP "u8"
     refine ⟨rfl, ⟨here "Tag", [u, u], ⟨[], u ++ u, [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
       rfl, rfl, ?_⟩, ?_⟩, List.mem_cons_of_mem _ (List.mem_cons_self ..)⟩
@@ -1995,8 +1995,8 @@ example : NominalReport (tagFault ++ extraFault) (paramPos twoArgs 0) tagId [.ty
       .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ _ h; cases h) rfl
     exact .nominal _ _ _ (here "Tag") 2 (u ++ u) [u, u] tagId [Ty.u8, Ty.u8] [] [] twoTypes
       rfl rfl rfl (.append _ _ _ _ _ _ _ one one)
-    simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_cons, List.mapM_nil,
-      u, tyP, expandItemAt] <;> rfl
+    simp only [typeApplicationFault, argumentKinds, List.mapM_cons, List.mapM_nil, u, tyP,
+      expandItemAt] <;> rfl
 
 -- List membership must keep both the target and the actual kinds.
 example : ¬ NominalReport extraFault (paramPos twoArgs 0) tagId [.ty] [] :=
@@ -2021,7 +2021,7 @@ example : NominalReport (tagFault ++ otherFault) (paramPos (tyN "Other") 1) othe
   refine ⟨rfl, ⟨here "Other", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
     rfl, rfl, ?_⟩, ?_⟩, List.mem_cons_of_mem _ (List.mem_cons_self ..)⟩
   exact .nominal _ _ _ (here "Other") 0 [] [] otherId [] [] [] [] rfl rfl rfl (.nil ..)
-  simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
+  simp only [typeApplicationFault] <;> rfl
 
 -- The same copy suffices for membership, but both roots must produce it.
 set_option maxRecDepth 4096 in
@@ -2033,7 +2033,7 @@ example : ∀ i ∈ [0, 1], NominalReport tagFault (paramPos (tyN "Tag") i) tagI
     refine ⟨rfl, ⟨here "Tag", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
       rfl, rfl, ?_⟩, ?_⟩, List.mem_cons_self ..⟩
     exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
-    simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
+    simp only [typeApplicationFault] <;> rfl
 
 -- Raw records admit a lexical declaration of the binding's spelling
 -- (TYPE-6). Only the binding contributes edges to its FN-3 cycle.

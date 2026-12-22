@@ -697,8 +697,7 @@ private theorem branchFault (name : String) (n : Nat) (s : Site) :
       .ok (.target (.prelude "Box" .typeName) .nominalType) := rfl
   have params : Kernel.nominalParams (scope (branch name n)) (here "Box") none =
       [.ty "" .none] := rfl
-  simp only [Kernel.typeApplicationFault, found, params, Kernel.expandArgs, Kernel.expandArgsAt,
-    List.mapM_nil] <;> rfl
+  simp only [Kernel.typeApplicationFault, found, params] <;> rfl
 
 set_option maxRecDepth 4096 in
 private theorem branchReport (name : String) (n : Nat) :
