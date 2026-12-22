@@ -756,13 +756,13 @@ theorem constTypeRoot_rel {g₁ g₂ : Generic} (p₁ : SourceRecord.genericPara
   unfold constTypeRoot
   by_cases k : g₁.kind = "const"
   · have k' : g₂.kind = "const" := kinds.symm.trans k
-    rw [if_pos (beq_iff_eq.mpr k), if_pos (beq_iff_eq.mpr k')]
+    rw [ite_eq_left (beq_iff_eq.mpr k), ite_eq_left (beq_iff_eq.mpr k')]
     have stream := congrArg Modules.NGeneric.bounds e
     rw [const_bounds p₁ k, const_bounds p₂ k'] at stream
     exact .cons (rootRel_of_stream (typeTokens_tokens (const_param p₁ k).2.2.2)
       (typeTokens_tokens (const_param p₂ k').2.2.2) stream x y) .nil
   · have k' : g₂.kind ≠ "const" := fun h => k (kinds.trans h)
-    rw [if_neg (fun h => k (beq_iff_eq.mp h)), if_neg (fun h => k' (beq_iff_eq.mp h))]
+    rw [ite_eq_right (fun h => k (beq_iff_eq.mp h)), ite_eq_right (fun h => k' (beq_iff_eq.mp h))]
     exact .nil
 
 end Signatures
@@ -770,7 +770,7 @@ end Signatures
 /-! ## The roots of a function's header -/
 
 /-- The roots of a function's parameters, results and function parameters. -/
-def functionHeader (d : DeclView) : List ConstRoot :=
+def headerRoots (d : DeclView) : List ConstRoot :=
   (paramRoots d.site d.header.params ++ paramRoots d.site d.header.results) ++
     d.header.generics.flatMap (signatureRoots d.site)
 
@@ -805,13 +805,15 @@ theorem function_parts {d : DeclView} (h : SourceRecord.kindShape d = true) (fun
   have parts := (Bool.and_eq_true_iff.mp h).2
   unfold SourceRecord.formParts at parts
   simp only [func, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at parts
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals simp_all
+  obtain ⟨⟨⟨⟨⟨_, stmts⟩, ⟨⟨fields, _⟩, _⟩, _⟩, members⟩, binds, entries⟩, ty, value⟩ := parts
+  refine ⟨fields, members, binds, entries, ty, value, fun body => stmts.resolve_left ?_⟩
+  rw [body]
+  exact Bool.false_ne_true
 
 theorem function_header {d : DeclView} (h : SourceRecord.kindShape d = true) (func : d.kind = .func) :
-    d.constHeader = functionHeader d := by
+    d.constHeader = headerRoots d := by
   obtain ⟨fields, members, binds, _, ty, _, _⟩ := function_parts h func
-  unfold functionHeader
+  unfold headerRoots
   rw [← signatureRoots_flat]
   simp [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix, Modules.DeclView.signatureTypeRoots,
     fields, members, binds, ty, paramRoots, List.map_flatMap, Function.comp_def]
@@ -906,7 +908,7 @@ theorem rootsCorrespond {pr : Params} {l3 : L3Params} {sel : Modules.Select} {p 
     obtain ⟨⟨pt', w', s'⟩, hit, rel⟩ := header.getElem? h
     have none' : pt' = none := rel.point₂
     subst none'
-    rw [if_pos lt]
+    rw [ite_eq_left lt]
     exact ⟨rel.point₁, w', s', root_header hit, rel.related, rel.tokens₁, rel.tokens₂⟩
   · have le := Nat.le_of_not_lt lt
     rw [List.getElem?_append_right le] at h
@@ -919,7 +921,7 @@ theorem rootsCorrespond {pr : Params} {l3 : L3Params} {sel : Modules.Select} {p 
       omega
     have at' := root_after hit
     rw [index] at at'
-    rw [if_neg lt]
+    rw [ite_eq_right lt]
     exact ⟨rel.point₁, w', s', at', rel.related, rel.tokens₁, rel.tokens₂⟩
 
 end L3
