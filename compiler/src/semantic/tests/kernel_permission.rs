@@ -1287,3 +1287,278 @@ fn a_write_before_the_loop_leaves_the_steps_unable_to_separate_what_it_reads() {
     assert!(report.contains("UndischargedApart"), "the active checker rejects the certificate: {report}");
     assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
 }
+
+/// Each separation certificate's verdict in the conformance case `id`, by the
+/// function that carries it, over every inventory.
+fn case_certificates(id: &str) -> Vec<(String, Apart)> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler package lives directly under the repository root")
+        .join("tests/conformance/cases")
+        .join(format!("{id}.wf"));
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
+    source_certificates(&source)
+}
+
+fn source_certificates(source: &str) -> Vec<(String, Apart)> {
+    let (_, groups) = judged(source);
+    groups
+        .into_iter()
+        .flat_map(|group| group.functions)
+        .flat_map(|record| {
+            let permissions = record
+                .permissions
+                .unwrap_or_else(|failure| panic!("{}'s permission is judged: {}", record.function, failure.0));
+            let function = record.function;
+            permissions
+                .loops
+                .into_iter()
+                .filter_map(move |counted| Some((function.clone(), counted.apart?)))
+        })
+        .collect()
+}
+
+/// [PAR-1, PAR-3] the separation certificates that hold only by what each
+/// iteration itself tests: the write of each lies in a branch whose condition
+/// bounds the element it names, and the function's requirements separate two
+/// elements so bounded.
+#[test]
+fn a_certificate_reads_the_branches_each_iteration_takes() {
+    let failing = [
+        "range3-pos-second-round-instance",
+        "range4-pos-generic-use",
+        "range4-pos-written-instances",
+        "range5-pos-children-fresh-values",
+        "range5-pos-level-cascade",
+        "range5-pos-paged-certified-scatter",
+        "range5-pos-scatter-through-left-inverse",
+        "range5-pos-scatter-through-paged-reference",
+        "range5-pos-scatter-through-slots-reference",
+        "range5-pos-shared-store-across-variants",
+        "range5-pos-slots-window-scatter",
+        "range5-pos-stored-inverse-field",
+    ]
+    .iter()
+    .flat_map(|id| {
+        let certificates = case_certificates(id);
+        let none = certificates.is_empty().then(|| format!("{id}: no certificate is judged"));
+        certificates
+            .into_iter()
+            .filter(|(_, apart)| *apart != Apart::Holds)
+            .map(move |(function, apart)| format!("{id}: {function}: {apart:?}"))
+            .chain(none)
+    })
+    .collect::<Vec<_>>();
+    assert!(failing.is_empty(), "{} certificates do not hold:\n{}", failing.len(), failing.join("\n"));
+}
+
+/// [PAR-3] a certificate whose accesses the facts leave overlapping stays
+/// rejected where each iteration's own tests are facts as well.
+#[test]
+fn a_certificate_the_branches_do_not_separate_is_rejected() {
+    let passing = [
+        "range5-neg-chained-instance-not-formed",
+        "range5-neg-fact-does-not-separate",
+        "range5-neg-nested-access-outer-element",
+        "range5-neg-order-changed-old-inverse",
+        "range5-neg-parent-read-without-depth",
+        "range5-neg-unplaced-call",
+        "range5-neg-wrong-variant",
+    ]
+    .iter()
+    .flat_map(|id| {
+        let certificates = case_certificates(id);
+        let none = certificates.is_empty().then(|| format!("{id}: no certificate is judged"));
+        certificates
+            .into_iter()
+            .filter(|(_, apart)| !matches!(apart, Apart::Rejects { .. } | Apart::Rejected(_)))
+            .map(move |(function, apart)| format!("{id}: {function}: {apart:?}"))
+            .chain(none)
+    })
+    .collect::<Vec<_>>();
+    assert!(passing.is_empty(), "{} certificates are not rejected:\n{}", passing.len(), passing.join("\n"));
+}
+
+/// The loops of Snowghost's level pass (`inherit_level`, `inherit_pseudos`
+/// of `renderer/style/levels.wf`) and of its prototype (`cascade_level` of
+/// `renderer/proto/style/shapes.wf`), with fewer arrays: each iteration reads
+/// its parent's slot and writes its own, both in branches that bound them.
+const LEVEL_PASSES: &str = r"nocopy struct Styles {
+  fonts: Box<Array<u64>>;
+  sets: Box<Array<u32>>;
+}
+
+fn fast_node(font: u64, position: u64) -> (plain: Bool, values: u64) pure {
+  let mixed = font +wrap position;
+  let plain = font < position;
+  return plain, mixed;
+}
+
+fn inherit_level(slots: &[u64], positions: &[u64], depths: &[u32], parents: &[u32], flags: &[u8], state: &Styles, level: u32) -> result: unit reads(slots), reads(parents), writes(flags), writes(state) contract {
+  requires positions^.len == parents^.len;
+  requires depths^.len == parents^.len;
+  requires forall listed(k in 0_u64..slots^.len) when slots^[k] < parents^.len: positions^[slots^[k]] == k, depths^[slots^[k]] == level;
+  requires forall up(e in 0_u64..parents^.len) when parents^[e] < parents^.len: depths^[parents^[e]] + 1_u32 == depths^[e];
+} {
+  let count = slots^.len;
+  let n = parents^.len;
+  for (
+    k in 0_u64..count,
+    apart(i, j) {
+    }
+  ) {
+    let at = slots^[k];
+    let element = at < n;
+    let flagged = at < flags^.len;
+    let present = band(element, flagged);
+    if present {
+      if flags^[at] == 0_u8 {
+        let raw = cvt::<u32, u64>(parents^[at]);
+        let has_parent = raw < n;
+        let parent_fonts = raw < state^.fonts.inner.len;
+        let parent_sets = raw < state^.sets.inner.len;
+        let readable = band(parent_fonts, parent_sets);
+        let usable = band(has_parent, readable);
+        if usable {
+          let font = state^.fonts.inner[raw];
+          let parent_set = state^.sets.inner[raw];
+          let (plain, values) = fast_node(font: font, position: at);
+          if plain {
+            if at < state^.fonts.inner.len {
+              set state^.fonts.inner[at] = values;
+            }
+            if at < state^.sets.inner.len {
+              set state^.sets.inner[at] = parent_set;
+            }
+          } else {
+            set flags^[at] = 1_u8;
+          }
+        } else {
+          set flags^[at] = 1_u8;
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn inherit_pseudos(first: u64, parents: &[u32], flags: &[u8], state: &Styles) -> result: unit reads(parents), writes(flags), writes(state) {
+  let count = parents^.len;
+  for (
+    p in first..count,
+    apart(i, j) {
+    }
+  ) {
+    let flagged = p < flags^.len;
+    if flagged {
+      if flags^[p] == 0_u8 {
+        let raw = cvt::<u32, u64>(parents^[p]);
+        let has_parent = raw < first;
+        let parent_fonts = raw < state^.fonts.inner.len;
+        let usable = band(has_parent, parent_fonts);
+        if usable {
+          let font = state^.fonts.inner[raw];
+          let (plain, values) = fast_node(font: font, position: p);
+          if plain {
+            if p < state^.fonts.inner.len {
+              set state^.fonts.inner[p] = values;
+            }
+          } else {
+            set flags^[p] = 1_u8;
+          }
+        } else {
+          set flags^[p] = 1_u8;
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn cascade_into(bits: &[u64], parent: u64, slot: &u64) -> known: Bool reads(bits), writes(slot) {
+  set slot^ = parent +wrap bits^.len;
+  return True();
+}
+
+fn cascade_level(slots: &[u64], positions: &[u64], depths: &[u64], parents: &[u32], bits: &[u64], words: u64, out: &[u64], level: u64) -> consistent: Bool reads(slots), reads(parents), reads(bits), writes(out) contract {
+  requires parents^.len == out^.len;
+  requires positions^.len == out^.len;
+  requires depths^.len == out^.len;
+  requires forall listed(k in 0_u64..slots^.len) when slots^[k] < out^.len: positions^[slots^[k]] == k, depths^[slots^[k]] == level;
+  requires forall up(e in 0_u64..parents^.len) when parents^[e] < parents^.len: depths^[parents^[e]] + 1_u64 == depths^[e];
+} {
+  let count = slots^.len;
+  let total = out^.len;
+  let few_words = words <= 1024_u64;
+  let few_elements = total <= 4294967296_u64;
+  let small = band(few_words, few_elements);
+  if small {
+  } else {
+    return False();
+  }
+  let size = words * total;
+  let exact = bits^.len == size;
+  if exact {
+  } else {
+    return False();
+  }
+  let consistent = True();
+  for (
+    k in 0_u64..count,
+    apart(i, j) {
+    }
+  ) {
+    let at = slots^[k];
+    if at < total {
+      let start = words * at;
+      let end = start + words;
+      invariant within: end <= size {
+        use words times (at + 1_u64 <= total);
+      }
+      let raw = cvt::<u32, u64>(parents^[at]);
+      let parent = if raw < total {
+        give out^[raw];
+      } else {
+        give 0_u64;
+      }
+      let known = cascade_into(bits: &bits^[start..end], parent: parent, slot: &out^[at]);
+      set consistent = band(consistent, known);
+    }
+  }
+  return consistent;
+}
+";
+
+/// [PAR-1, PAR-3] Snowghost's three level loops hold: the parent an iteration
+/// reads and the element it writes are bounded by its own branches.
+#[test]
+fn a_level_pass_reads_its_parents_apart_from_its_elements() {
+    let source = format!("{LEVEL_PASSES}{MAIN}");
+    let (outcome, _) = judged(&source);
+    let certificates = source_certificates(&source);
+    let names = certificates.iter().map(|(function, _)| function.as_str()).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(names.len(), 3, "three loops carry a certificate, the active checker answering {outcome}: {certificates:?}");
+    assert!(certificates.iter().all(|(_, apart)| *apart == Apart::Holds), "{certificates:#?}");
+}
+
+/// [PAR-1, PAR-2] a loop's header invariant holds at an iteration because the
+/// iterations before it completed, so it separates no two iterations: each
+/// iteration judged alone starts with `filled` at its value before the loop,
+/// where `filled == k` holds of one `k` at most, so with the invariant as a
+/// fact of both iterations any two accesses would be apart. Both iterations
+/// write `out^[0]`; `filled` is accumulated, so that write alone is left. An
+/// invariant of the body derived from the header's is no fact either.
+#[test]
+fn a_certificate_reads_no_header_invariant_of_its_own_loop() {
+    for local in ["", "    invariant placed: filled == k;\n"] {
+        let source = format!(
+            "fn fill(out: &[u64], count: u64) -> result: u64 writes(out) {{\n  let filled = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: filled == k,\n    apart(i, j) {{\n    }}\n  ) {{\n{local}    if 0_u64 < out^.len {{\n      set out^[0_u64] = k;\n    }}\n    set filled = filled +wrap 1_u64;\n  }}\n  return filled;\n}}\n{MAIN}"
+        );
+        let certificates = source_certificates(&source);
+        assert!(!certificates.is_empty(), "the loop's certificate is judged");
+        assert!(
+            certificates.iter().all(|(_, apart)| matches!(apart, Apart::Rejects { .. })),
+            "{local:?}: {certificates:#?}"
+        );
+    }
+}
