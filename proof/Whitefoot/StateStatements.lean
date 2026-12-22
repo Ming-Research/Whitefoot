@@ -26,10 +26,12 @@ statement over a state takes that the state is well formed
 (`State.WellFormed`) and that what is applied to it is formed in it
 (`Act.formedIn`, `joinFormed`, `HeaderInfo.formedIn`, `CallInfo.formedIn`),
 and each takes `StateLaws` where it needs what the setting's parts give. The
-interface statements at the end (`TransfersExtend`, `ReadMapMeans`,
+interface statements at the end (`TransfersExtend` and its seven clauses
+`EntryWellFormed`, `ActsExtend`, `ValuesForExtends`, `HeaderExtends`,
+`CallExtends`, `LocalInvariantExtends` and `JoinExtends`; `ReadMapMeans`,
 `ValuesForCovered`, `ValueActsCovered`, `EdgeActsCovered`,
-`CallWritesCovered`, `CallReadMapAgrees`, `UntouchedKeepsCovered`) are what the proof pieces of part L8 take of one
-another as premises
+`CallWritesCovered`, `CallReadMapAgrees`, `UntouchedKeepsCovered`) are what
+the proof pieces of part L8 take of one another as premises
 (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs"). `theorems.txt` lists each with its part and whether it is proved;
 `lake exe theorems` checks the list against this library.
@@ -116,7 +118,8 @@ def CarriedHold (σ : StateSetting) (st : State σ) (v : SValuation) (entry now 
 
 /-- STATE-4: a join keeps covered an arrival that took one of its inputs and
 that the input's state covered, where that state holds the fork's facts and
-carried forms and its own carried forms hold: the basis does not leave the
+carried forms, its own carried forms hold and the stores hold each named
+const at its folded value: the basis does not leave the
 input out, the theory step being sound, each root holds the content of the
 version that input passes, and every bound holds. -/
 def JoinKeepsCovered : Prop :=
@@ -126,23 +129,27 @@ def JoinKeepsCovered : Prop :=
     inputs[i]? = some st → a.took j = some i →
     fork.facts ⊆ st.facts → fork.carried ⊆ st.carried →
     ∀ v, CoversUnder σ st a v → CarriedHold σ st v a.entry a.store a.history →
+      ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
       CoversUnder σ (join σ j fork inputs) a v ∧
         CarriedHold σ (join σ j fork inputs) v a.entry a.store a.history
 
 /-- STATE-4: each bound a join records holds, and so does each form it
 carries, under a valuation that covers the input taken, which the basis
 does not leave out, where that input's state holds the fork's facts and
-carried forms and its own carried forms hold: the theory step's supremum of
-a bounded form bounds it in every remaining input, and a state form whose
-margin is at most 0 is bounded by the fact or carried form it comes from
+carried forms, its own carried forms hold and the stores hold each named
+const at its folded value, by which a form's coefficients are computed
+[REL-2]: the theory step's supremum of a bounded form bounds it in every
+remaining input, and a state form whose margin is at most 0 is bounded by the fact or carried form it comes from
 and the bounds the join records of its places' moves. The bounds this join
-records are its facts of the join's source that no input holds. -/
+records are its facts of the join's source that no input holds, since no
+input holds a fact of a name the join gives a bound (`joinFormed`). -/
 def JoinBoundsHold : Prop :=
   ∀ (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) (i : Nat) (st : State σ)
     (a : ArrivalAt σ) (v : SValuation),
     StateLaws σ → joinFormed j fork inputs = true → (∀ s ∈ inputs, s.WellFormed = true) →
     inputs[i]? = some st → a.took j = some i → CoversUnder σ st a v →
     fork.facts ⊆ st.facts → fork.carried ⊆ st.carried → CarriedHold σ st v a.entry a.store a.history →
+    ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
     basisContradictory σ st = false →
     (∀ fact ∈ (join σ j fork inputs).facts, fact.source = .join →
       (∀ s ∈ inputs, s.facts.all (·.id != fact.id) = true) →
@@ -321,6 +328,27 @@ def DescribedRunsCovered : Prop :=
     CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds referent pointOf →
     CoveredRuns σ sym code env derives hist joinOf preds referent pointOf
 
+/-- What a join says at an execution's arrivals: under the premises of
+`DescribedRunsCovered`, each ready strand of every execution is covered by
+the state at its point under a valuation that makes true each bound a join
+recorded there, where the bound's condition holds, and each form the joins
+carry to there. `JoinBoundsHold` is of one join, whose inputs it takes as
+covered; this is of every join an execution reaches, whose inputs' cover
+`StepStaysCovered` gives. Proved in `StateProof/Described.lean`. -/
+def JoinBoundsAtArrivals : Prop :=
+  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P']
+    (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
+    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')
+    (referent : String → Option String) (pointOf : P' → P),
+    StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
+    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds referent pointOf →
+    ∀ ms, Execution code env ms → ∀ x ∈ readyArrivals σ hist joinOf preds referent (fromStart ms),
+      ∃ st v, stateAt sym derives (pointOf x.1) = some st ∧ CoversUnder σ st x.2 v ∧
+        (∀ fact ∈ st.facts, fact.source = .join → v.holds fact.cond = true →
+          fact.Selected (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) →
+          Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) fact.stated) ∧
+        CarriedHold σ st v x.2.entry x.2.store x.2.history
+
 /-- CALL-6's rejection names a route whose postconditions, with the
 requirements, the derivation finds contradictory, in a contract whose
 requirements alone it does not. Proved in `StateProof/Basics.lean`. -/
@@ -358,6 +386,66 @@ def Extends (st st' : State σ) : Prop :=
 
 end State
 
+/-- A function's entry state is well formed. Proved in
+`StateProof/Extend/Entry.lean`. -/
+def EntryWellFormed : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ sig : EntrySig σ, sig.formed = true → (stateAtEntry σ sig).WellFormed = true
+
+/-- An act formed in a state extends it and keeps it well formed. -/
+def ActsExtend : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ (st : State σ) (act : Act σ), st.WellFormed = true → act.formedIn st = true →
+      st.Extends (st.perform act) ∧ (st.perform act).WellFormed = true
+
+/-- The reads `valuesFor` makes extend a state and keep it well formed and
+its known formals the same, and its private inputs have names of their own,
+none a node of the state. Proved in `StateProof/Extend/ValuesFor.lean`. -/
+def ValuesForExtends : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ (st : State σ) (xs : List String) (ev : String → Option String) (us : Option (List ReadUse)),
+      st.WellFormed = true → (∀ r ver, ev r = some ver → st.isVer ver = true) →
+      let (t, m) := st.valuesFor xs ev us
+      st.Extends t ∧ t.WellFormed = true ∧ t.sameFormals st = true ∧
+        (m.inputs.map (·.name)).Nodup ∧ ∀ i ∈ m.inputs, st.has i.name = false
+
+/-- A loop's header formed in a state extends it and keeps it well formed,
+through each state it is computed by: its versions and summaries
+(`headerSummaries`) and then its counted binder (`headerValues`). -/
+def HeaderExtends : Prop :=
+  ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
+    ∀ (st : State σ) (h : HeaderInfo) (nexts : List (State σ)), st.WellFormed = true →
+      h.formedIn st nexts = true →
+      st.Extends (headerSummaries st h) ∧ (headerSummaries st h).WellFormed = true ∧
+      (headerSummaries st h).Extends (headerValues σ derives st h) ∧
+      (headerValues σ derives st h).WellFormed = true ∧
+      st.Extends (header σ derives st h) ∧ (header σ derives st h).WellFormed = true
+
+/-- A call's continuation formed in a state extends it and keeps it well
+formed. -/
+def CallExtends : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ (st : State σ) (info : CallInfo σ), st.WellFormed = true → info.formedIn st = true →
+      st.Extends (callContinuation σ st info) ∧ (callContinuation σ st info).WellFormed = true
+
+/-- A local invariant extends a state and keeps it well formed. Proved in
+`StateProof/Extend/ValuesFor.lean`. -/
+def LocalInvariantExtends : Prop :=
+  ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
+    ∀ (st : State σ) (inv : LocalInvariant) (site : String), st.WellFormed = true →
+      st.Extends (st.localInvariant derives inv site) ∧ (st.localInvariant derives inv site).WellFormed = true
+
+/-- A join of well-formed inputs is well formed, and extends each input the
+basis does not leave out for the valuations that took it. -/
+def JoinExtends : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ (j : String) (fork : State σ) (inputs : List (State σ)), joinFormed j fork inputs = true →
+      (∀ s ∈ inputs, s.WellFormed = true) →
+      (join σ j fork inputs).WellFormed = true ∧
+      ∀ i s, inputs[i]? = some s →
+        (basisContradictory σ s = false ∨ inputs.all (basisContradictory σ ·) = true) →
+        State.ExtendsWhere (fun v => v.took j = some i) s (join σ j fork inputs)
+
 /-- A function's entry state is well formed, and each transfer of part L8
 extends the state it is applied to and keeps it well formed, where what it
 is applied to is formed in it: an act, the reads `valuesFor` makes, a loop's
@@ -367,8 +455,8 @@ through each state it is computed by, its versions and summaries
 extending the one before and well formed; and a join extends each
 of its inputs that the basis does not leave out for the valuations that
 took that input, the forms it carries being only those every input carries.
-Proved by piece 3 (#896) from the formation premises and the three naming
-laws of `StateLaws`. -/
+Each conjunct is one of the seven statements above, and
+`StateProof/Extend.lean` proves this one from them. -/
 def TransfersExtend : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
     (∀ sig : EntrySig σ, sig.formed = true → (stateAtEntry σ sig).WellFormed = true) ∧
@@ -410,7 +498,8 @@ def ReadUse.sameObservation (σ : StateSetting) (u : ReadUse) (ty : σ.Ty)
       parts = observePath σ (fun _ => none) path [] ty (some target) projected) f u.scope
 
 /-- A range has its captured length and a private vector for indexed
-selections. The projection type has the logical slot map of
+selections, and each of its element places holds an owned value or nothing,
+as the vector reads them. The projection type has the logical slot map of
 `StateLaws.projection_slots`. A plain selection reads its own type.
 Only the selected store is used, even in the presence of both maps. -/
 def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
@@ -423,7 +512,8 @@ def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
     ∃ w w', s.get? p = some (.owned w) ∧ target.held = .owned w' ∧
       u.sameObservation σ ty f w w' false
   | .range _ es =>
-    es.Nodup ∧ (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
+    es.Nodup ∧ (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧
+    (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
     match u.term with
     | .measure (.deref _) "len" =>
       target.ty = σ.int 64 false ∧ target.held = .owned (.int 64 false (Int.ofNat es.length))
@@ -477,7 +567,7 @@ def MapSource (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (s : Stated)
 
 /-- A successful, capture-avoiding rewrite has the source meaning.
 The frames need agree only on the reads being replaced. A paired
-selection has a separate occurrence for each version. Piece 4 (#897). -/
+selection has a separate occurrence for each version. Piece 4a. -/
 def ReadMapMeans : Prop :=
   ∀ (σ : StateSetting) (ctx : PlaceCtx σ.toRelSetting) (k : PlaceKind)
     (m : ReadMap) (s body : Stated) (avoid : List String) (f g : RelFrame σ.toRelSetting),
@@ -494,7 +584,7 @@ def MappedContent (σ : StateSetting) (st : State σ) (v : SValuation)
   ∃ e, f.lookup y = some e ∧ st.tyOf y = some e.ty ∧
     contentIn (evalAll σ v st) y = some e.held
 
-/-- Piece 4 (#897). Prepare the independent inputs with
+/-- Piece 4b. Prepare the independent inputs with
 `prepare_inputs` first. The premises concern the original frame,
 the versions requested and the raw assignments. Contents in the
 extended state, its coverage and agreement of the resulting map

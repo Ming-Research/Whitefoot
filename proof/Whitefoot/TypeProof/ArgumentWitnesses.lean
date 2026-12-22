@@ -17,10 +17,12 @@ open SourceRecord (arguments)
 
 variable {sc : NameScope} {pt : Point} {w : TyW} {s : Site}
 
-/-- Apply the binding induction using the TYPE-8 reports of each supplier. -/
-theorem readers (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
+/-- The binding induction in a declaration of a unit module: the checks of
+the declaration, every supplier's arguments and every member's table. -/
+private theorem supplied (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
     (encoding : ArgumentEncoding) :
-    OnArgumentScopes fun sc => ArgumentsPass sc.pr sc.l3 sc.p → CompleteRecords sc.p → Readers sc := by
+    OnArgumentScopes fun sc => ArgumentsPass sc.pr sc.l3 sc.p → CompleteRecords sc.p →
+      ∃ u, Checked u sc ∧ (∀ ref, SuppliedAt sc.pr sc.l3 sc.p u ref) ∧ MemberResults sc := by
   intro pr l3 p m home _ f d mem pass records
   obtain ⟨u, unit, hm⟩ : ∃ u, Modules.boundUnit p = .ok u ∧ m ∈ u.modules := by
     unfold Modules.Program.unitModules at home
@@ -31,13 +33,31 @@ theorem readers (cycles : BindingCycleChecks) (reports : ApplicationReportChecks
   obtain ⟨decl, hd, eq⟩ := List.mem_map.mp row
   obtain ⟨ef, ed⟩ := Prod.mk.inj eq
   subst f d
-  let sc := NameScope.of pr l3 p m file decl
-  have h : Checked u sc := checked reports pass records unit hm hf hd
+  have h : Checked u (NameScope.of pr l3 p m file decl) := checked reports pass records unit hm hf hd
+  have done := suppliers (u := u) cycles reports encoding
+    (fun _ ok => (clean ok.ok).raw_placements) pass records
+  exact ⟨u, h, done, h.member_results reports pass records (fun r _ => done r)⟩
+
+/-- Every function argument written in a declaration of a unit module
+selects a function that takes the arguments written on it. -/
+theorem raw_selected (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
+    (encoding : ArgumentEncoding) :
+    OnArgumentScopes fun sc => ArgumentsPass sc.pr sc.l3 sc.p → CompleteRecords sc.p →
+      ∀ pt s qs q qualifier items, RawFunction sc pt s qs q qualifier items →
+        Selected sc q pt s qualifier items := by
+  intro pr l3 p m home once f d mem pass records pt s qs q qualifier items raw
+  obtain ⟨_, h, _, members⟩ := supplied cycles reports encoding pr l3 p m home once f d mem pass records
+  exact h.selected reports pass records members (.raw raw)
+
+/-- Apply the binding induction using the TYPE-8 reports of each supplier. -/
+theorem readers (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
+    (encoding : ArgumentEncoding) :
+    OnArgumentScopes fun sc => ArgumentsPass sc.pr sc.l3 sc.p → CompleteRecords sc.p → Readers sc := by
+  intro pr l3 p m home once f d mem pass records
+  obtain ⟨u, h, done, members⟩ := supplied cycles reports encoding pr l3 p m home once f d mem pass records
+  let sc := NameScope.of pr l3 p m f d
   have placements : ∀ {u sc}, Checked u sc → RawPlacements sc :=
     fun check => (clean check.ok).raw_placements
-  have done := suppliers (u := u) cycles reports encoding
-    (fun _ ok => placements ok) pass records
-  have members := h.member_results reports pass records (fun r _ => done r)
   have lists : ∀ {pt s ws}, Actuals sc.d pt s ws → ∃ xs, Tracked sc pt s ws xs := by
     intro pt s ws role
     exact h.ordered reports pass records encoding members (placements h) done role

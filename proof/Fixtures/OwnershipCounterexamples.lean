@@ -4511,7 +4511,9 @@ def deadReferent : Lowered :=
 The callee's row does not reach p. Neither passing the reference nor
 executing the body reads its target, but the new frame still needs it.
 The program's form does not judge an argument's referent steps. The check
-of what the step leaves refuses the step. -/
+of what the step leaves refuses the step. Call typing refuses the argument
+too, whose referent step goes through the owned binding `h`
+(`argumentReferentTyped`, #930). -/
 
 def referentArg (update dead : Bool) : Lowered :=
   let arg : Arg T := .ref (if dead then via "h" [.field 1] else via "r")
@@ -4536,8 +4538,9 @@ def checkReferentArg (update : Bool) : IO Unit := do
   let label := if update then "update" else "call"
   expectEq (label ++ " passes a missing field") (accepted cells L.pr L.prog, premisesMissed L,
     r.of "realizes", (r.of "FrameAgrees").head?, (r.of "ValidReferenceExists").head?)
-    (true, [], ["function 0 node 3: what it leaves"], some "function 1 node 0", some "function 1 node 0: p")
-  expectEq (label ++ " through a dead owner") (premisesHold L, unformedNodes L) (true, [])
+    (true, ["callsTyped"], ["function 0 node 3: what it leaves"], some "function 1 node 0",
+      some "function 1 node 0: p")
+  expectEq (label ++ " through a dead owner") (premisesHold L, unformedNodes L) (false, [])
   checkRebuild (label ++ " through a valid alias") (referentArg update false) []
 
 #eval checkReferentArg false
@@ -4971,12 +4974,12 @@ analysis's state on entry to its node under the valuation `val` of its
 activation, in the machine's store with `edit` applied to it, the roots'
 types given by `ty` of the strand's frames. -/
 def agreesWith (L : Lowered) (pt : Pt) (val : ActId → Valuation) (edit : ActId → Store → Store)
-    (ty : List (Frame Pt) → Store → Root → Option T) : Bool :=
+    (ty : List (Frame Pt) → Store → Root → Option T) (tc : TypeCells T := cells) : Bool :=
   match stepAt L pt, L.prog[pt.1]? with
   | some (m, f, _), some b =>
-    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id, m.strands.head? with
+    match ((analyzeBody tc (L.pr pt.1) b).pass.ins[pt.2]?).bind id, m.strands.head? with
     | some a, some st =>
-      frameAgrees cells (val f.act) (edit f.act m.store) m.trace (ty st.frames (edit f.act m.store)) b f.act [] [] a
+      frameAgrees tc (val f.act) (edit f.act m.store) m.trace (ty st.frames (edit f.act m.store)) b f.act [] [] a
     | _, _ => false
   | _, _ => false
 
@@ -5298,11 +5301,14 @@ there. The write is at a descriptor word `s`'s selection is read at, so
 `keepsAccess` does not keep it: the clause part 5 proves refuses the access,
 and part 6 does not speak of it. The cover `r` selects a slot of the same
 ring, so the head word is one that counts `r`'s slot filled, and `keepsAccess`
-keeps `r` neither (`slotWordsKept`). -/
+keeps `r` neither (`slotWordsKept`). The walk also judges `RowBoundarySelected`
+at the row's event boundaries, whichever test it reads the accesses by, and
+reports it for `s` at this step, which realizes no node. -/
 #eval expectEq "the statements on the redirected write, with REF-2's tests alone and with keepsAccess"
   (redirectedFindings false, redirectedFindings true)
-  (some [("RowSelectionKept", "function 0 node 7: s")],
-    some [("RowInvalidationSound", "function 0 node 7: s"), ("RowInvalidationSound", "function 0 node 7: r")])
+  (some [("RowSelectionKept", "function 0 node 7: s"), ("RowBoundarySelected", "function 0 node 7: s")],
+    some [("RowInvalidationSound", "function 0 node 7: s"), ("RowInvalidationSound", "function 0 node 7: r"),
+      ("RowBoundarySelected", "function 0 node 7: s")])
 
 /-! ### A reference to a slot past `len`
 
@@ -5996,6 +6002,133 @@ def overlappingRangeArgs (readSlot : Bool) : Lowered :=
 #guard premisesHold (overlappingRangeArgs false)
 #guard realizedThroughout (checkRun (overlappingRangeArgs false))
 #guard rowsMissed (overlappingRangeArgs true) == ["refArgsApart"]
+
+/-! ### The captured length and a write to the first element
+
+The caller passes the same one-element range to p and its first element
+to q. The row permits a read of p's captured length [EFF-1]. Giving it
+the whole range as a read instead includes the slot q writes [EFF-5]. -/
+
+def rangeLengthArgs (whole : Bool) : Lowered :=
+  let r := at_ "xs" [.range "Array<u64>" 0 1]
+  let q := r.extend [.index "Slots<u64>" 0]
+  { prog := [{
+      locals := [("xs", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "xs" (.leaf (lit (full [u 3])))] [1],
+        nd [.call 1 [.ref r, .ref q] [q] none false] [2],
+        nd [.scopeExit [["xs"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Range<u64>", .ref), ("q", "u64", .ref)],
+      row := [rowReads "p" (if whole then [] else [.measure Layout.len]), rowWrites "q"],
+      nodes := [
+        nd [.assign (via "q") (.leaf (lit (u 9))), .scopeExit []] [1],
+        nd [retUnit] []] }],
+    facts := [(0, .le 0 1), (0, .leLen 1 (B "xs"))] }
+
+def rangeLengthEntry : Option Bool := do
+  let l := rangeLengthArgs false
+  let (m, f, _) ← stepAt l (1, 0)
+  let cb ← l.prog[1]?
+  let base := Place.binding ([], 0) "xs"
+  let slot := base.below [Layout.slots, 0]
+  let some (.range b es) := m.store.root? (.binding f.act (entryName "p")) | none
+  guard (b == base && es == [slot] && heldTargets m.store (.binding f.act (entryName "q")) == [slot])
+  guard (writeEntryPlaces m.store cb f.act == [slot])
+  return rowsApartHeld m.store cb f.act
+
+#guard judgedPremisesHold (rangeLengthArgs false)
+#eval expectEq "captured length and element write, missing premises" (premisesMissed (rangeLengthArgs false)) []
+#guard realizedThroughout (checkRun (rangeLengthArgs false))
+#guard (checkRun (rangeLengthArgs false)).exit == some 0
+#eval expectEq "whole range and element write" (rowsMissed (rangeLengthArgs true)) ["refArgsApart"]
+#eval expectEq "captured length and element write at entry" rangeLengthEntry (some true)
+#eval expectEq "captured length and element write, frames" ((checkRun (rangeLengthArgs false)).of "FrameAgrees") []
+
+/-- Compare the declared writes with a copying update's destination
+[OP-12]. The body only returns the word. The length entry exercises the
+abstract row interface, without assuming a source operation changes the
+length of a held range. -/
+def rangeLengthUpdate (whole : Bool) : Lowered :=
+  let r := at_ "xs" [.range "Array<u64>" 0 1]
+  let q := r.extend [.index "Slots<u64>" 0]
+  let w := rowWrites "p" (if whole then [] else [.measure Layout.len])
+  { prog := [{
+      locals := [("xs", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "xs" (.leaf (lit (full [u 3])))] [1],
+        nd [.update q 1 [.ref r] [w.path.subst r]] [2],
+        nd [.scopeExit [["xs"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("old", "u64", .own), ("p", "Range<u64>", .ref)], result := some "u64",
+      row := [w], nodes := [nd [.ret (some (.leaf (bare (B "old")))) none] []] }],
+    facts := [(0, .le 0 1), (0, .leLen 1 (B "xs"))] }
+
+def rangeUpdateWrites (whole : Bool) : Option (Bool × Bool) := do
+  let l := rangeLengthUpdate whole
+  let (m, f, _) ← stepAt l (1, 0)
+  let cb ← l.prog[1]?
+  let base := Place.binding ([], 0) "xs"
+  let slot := base.below [Layout.slots, 0]
+  let some (.range b es) := m.store.root? (.binding f.act (entryName "p")) | none
+  guard (b == base && es == [slot] && f.dests == [slot])
+  let ws := writeEntryPlaces m.store cb f.act
+  return (ws == (if whole then [slot] else []), ws.all (apartFromDest f.dests))
+
+#guard judgedPremisesHold (rangeLengthUpdate false)
+#eval expectEq "captured length at update, missing premises" (premisesMissed (rangeLengthUpdate false)) []
+#guard realizedThroughout (checkRun (rangeLengthUpdate false))
+#guard (checkRun (rangeLengthUpdate false)).exit == some 0
+#eval expectEq "whole range at update" (rowsMissed (rangeLengthUpdate true)) ["refArgsApart"]
+#eval expectEq "whole range writes and destination" (rangeUpdateWrites true) (some (true, false))
+#eval expectEq "captured length writes and destination" (rangeUpdateWrites false) (some (true, true))
+#eval expectEq "captured length at update, frames" ((checkRun (rangeLengthUpdate false)).of "FrameAgrees") []
+
+/-- At a self transfer compare entry copies with entry copies and
+prepared arguments with prepared arguments. The two pairs swap slots.
+Changing only the prepared read to the prepared range's own element
+makes the whole-range write conflict, but leaves its length apart. -/
+def preparedRangeRow (whole same : Bool) : Bool × Bool :=
+  let base := Place.binding oneAct "xs"
+  let x := base.below [Layout.slots, 0]
+  let y := base.below [Layout.slots, 1]
+  let act : ActId := ([], 1)
+  let b : Body T := {
+    params := [("p", "Range<u64>", .ref), ("q", "u64", .ref)]
+    row := [rowWrites "p" (if whole then [] else [.measure Layout.len]), rowReads "q"] }
+  let s : Store := {
+    acts := [act, oneAct]
+    roots := [(.binding act (entryName "p"), .range base [x]), (.binding act (entryName "q"), .ref y),
+      (.binding act (tempName "arg" 0), .range base [y]),
+      (.binding act (tempName "arg" 1), .ref (if same then y else x))] }
+  (rowsApartHeld s b act, writeEntryPlaces s b act == (if whole then [x, y] else []))
+
+#eval expectEq "prepared range length, swapped ranges, overlapping prepared pair"
+  [preparedRangeRow false true, preparedRangeRow true false, preparedRangeRow true true]
+  [(true, true), (true, true), (false, true)]
+
+/-- Test the entry and prepared-pair comparison in isolation. A range
+length is independent of each slot's contents, but replacing their
+container loses the selected positions. The empty case has no element
+type to protect here. Its captured base is checked separately. -/
+private def lengthAgainstWrite (prepared : Bool) : List Bool :=
+  let base := Place.binding oneAct "xs"
+  let x := base.below [Layout.slots, 0]
+  let y := base.below [Layout.slots, 1]
+  let act : ActId := ([], 1)
+  let b : Body T := {
+    params := [("p", "Range<u64>", .ref), ("q", "u64", .ref)]
+    row := [rowReads "p" [.measure Layout.len], rowWrites "q"] }
+  let p := if prepared then tempName "arg" 0 else entryName "p"
+  let q := if prepared then tempName "arg" 1 else entryName "q"
+  let pair := fun es w => rowsApartHeld {
+    acts := [act, oneAct]
+    roots := [(.binding act p, .range base es), (.binding act q, .ref w)] } b act
+  [pair [x] base, pair [x] x, pair [x] y, pair [] base]
+
+#eval expectEq "range length beside container, element and sibling writes, then empty range"
+  [lengthAgainstWrite false, lengthAgainstWrite true]
+  [[false, true, true, true], [false, true, true, true]]
 
 /-! ## Block D's row obligations (#1010)
 
@@ -7000,6 +7133,1117 @@ def constLocal : Lowered :=
 #guard !agreesIn constLocal (0, 1) fun _ s => s
 #guard agreesIn constLocal (0, 1) withC
 
+/-! ### Two parameters with the same binding name
+
+The arguments fit their respective parameters. At entry `Body.decl?`
+reads the first declaration of `x`, while `bindArgs` writes the second
+value last. The two declarations compete in one scope [TYPE-6]. -/
+
+def repeatedParam : Lowered :=
+  { prog := [{
+      nodes := [
+        nd [.call 1 [.own (lit (strct [u 1, u 2])), .own (lit (u 3))] [] none false] [1],
+        nd [retStatus 0] []] },
+    { params := [("x", "Pair", .own), ("x", "u64", .own)],
+      nodes := [nd [.scopeExit [["x"]]] [1], nd [retUnit] []] }] }
+
+#guard realizedThroughout (checkRun repeatedParam)
+#eval expectEq "repeatedParam's first frame disagreement"
+  (((checkRun repeatedParam).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "repeatedParam's missing premises" (premisesMissed repeatedParam) ["namesFormed"]
+#guard judgedPremisesHold repeatedParam
+
+/-! ### Passing a range through a loop summary
+
+The loop gives `cur` two possible ranges. The loop head describes it by
+one path of its static shape with opaque captured offsets, not by a cover
+(`Holder.atHeader`, fedce8e93, #1149). The changed calls alter both
+the parameter and its entry binding. Each slot lies under the summary
+but the list differs from the argument's selection. -/
+
+def passCoveredRange : Lowered :=
+  { prog := [{
+      locals := [("values", "Array<u8>", .own), ("more", "bool", .own), ("cur", "Range<u8>", .ref)],
+      nodes := [
+        nd [.init "values" (.leaf (lit (full [.int 8 false 0, .int 8 false 0, .int 8 false 0,
+          .int 8 false 0])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRange "cur" (B "values") 0 4] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd [.call 1 [.ref (via "cur")] [] none false] [5],
+        nd [.formRange "cur" (B "values") 1 3] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["values", "more", "cur"]]] [8],
+        nd [retStatus 0] []] },
+    { params := [("p", "Range<u8>", .ref)], nodes := [nd [retUnit] []] }],
+    facts := [(0, .le 0 4), (0, .leLen 4 (B "values")), (0, .le 1 3), (0, .leLen 3 (B "values"))] }
+
+def changeRangeSlots (change : List Place → List Place) : Lowered :=
+  { passCoveredRange with
+    patch := [((0, 4), patchRow (fun _ v => v) fun c =>
+      match c with
+      | .call e args d r =>
+        .call e (args.map fun (n, h) =>
+          match h with
+          | .range b es => (n, .range b (change es))
+          | _ => (n, h)) d r
+      | _ => c)] }
+
+def repeatedRangeSlot : Lowered := changeRangeSlots fun
+  | p :: _ :: rest => p :: p :: rest
+  | es => es
+
+/-- Even a permutation with no duplicates changes what the callee indexes. -/
+def reversedRangeSlots : Lowered := changeRangeSlots List.reverse
+
+/-- Whether `x` is invalid on entry to node `j`, and each of its locations as
+a path or a cover. -/
+def locationKinds (L : Lowered) (fn j : Nat) (x : String) : Option (Bool × List String) :=
+  match L.prog[fn]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr fn) b).pass.ins[j]?).bind id with
+    | some a => (a.holders.find? (·.name == x)).map fun h =>
+        (h.invalid.isSome, h.targets.map fun | .cover .. => "cover" | .path _ => "path")
+    | none => none
+  | none => none
+
+#guard premisesHold passCoveredRange
+#eval expectEq "cur on entry to the loop's call" (locationKinds passCoveredRange 0 4 "cur")
+  (some (false, ["path"]))
+#guard realizedThroughout (checkRun passCoveredRange)
+#guard ((checkRun passCoveredRange).of "FrameAgrees").isEmpty
+#guard premisesHold repeatedRangeSlot
+#eval expectEq "repeatedRangeSlot's first frame disagreement"
+  (((checkRun repeatedRangeSlot).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "repeatedRangeSlot's first unrealized step" (firstUnrealized repeatedRangeSlot)
+  (some "function 0 node 4: what it leaves")
+#guard premisesHold reversedRangeSlots
+#eval expectEq "reversedRangeSlots' first unrealized step" (firstUnrealized reversedRangeSlots)
+  (some "function 0 node 4: what it leaves")
+
+/-- The call reads the new binding of `r`, made earlier in this same node. -/
+def rebindThenPass : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (u 2)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.formRef "r" (B "y"), .call 1 [.ref (via "r")] [] none false] [3],
+        nd [.scopeExit [["x", "y", "r"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowReads "p"],
+      nodes := [nd [.read (via "p")] [1], nd [retUnit] []] }] }
+
+#guard premisesHold rebindThenPass
+#guard realizedThroughout (checkRun rebindThenPass)
+#guard ((checkRun rebindThenPass).of "FrameAgrees").isEmpty
+#guard (match stepAt rebindThenPass (1, 0) with
+  | some (m, f, _) => heldTargets m.store (.binding f.act "p") == [Place.binding ([], 0) "y"]
+  | none => false)
+
+/-! ### The referent step of a reference argument [TYPE-7, REF-1]
+
+The callee leaves its parameter unused. A field of the pair is a
+place, while the binding that holds a reference to the pair has no
+fields. The two paths have the same result from `Body.placeTy`. -/
+
+def pairFieldArg (p : RPlace T) : Lowered :=
+  { prog := [{
+      locals := [("x", "Pair", .own), ("r", "Pair", .ref)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.call 1 [.ref p] [] none false] [3],
+        nd [.scopeExit [["x", "r"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], nodes := [nd [retUnit] []] }] }
+
+def throughPairArg : Lowered := pairFieldArg (via "r" [.field 0])
+def missingDerefArg : Lowered := pairFieldArg (at_ "r" [.field 0])
+
+def pointsToField (L : Lowered) (x : String) (present : Bool) : Bool :=
+  match stepAt L (1, 0) with
+  | some (m, f, _) =>
+    let q := (Place.binding ([], 0) x).below [0]
+    heldTargets m.store (.binding f.act "p") == [q] && m.store.placeExists q == present
+  | none => false
+
+#guard premisesHold throughPairArg && realizedThroughout (checkRun throughPairArg)
+#guard pointsToField throughPairArg "x" true
+#guard ((checkRun throughPairArg).of "FrameAgrees").isEmpty && (checkRun throughPairArg).exit == some 0
+/- Node formation refuses a projection through a reference binding that does
+not start at its referent (`Ev.projectionsFormed`, 2c3913127), and main's
+check of the argument's fresh selection (`rowSources`) refuses the call's step. -/
+#eval expectEq "missingDerefArg's unformed nodes and unrealized steps"
+  (judgedPremisesHold missingDerefArg, unformedNodes missingDerefArg,
+    (checkRun missingDerefArg).of "realizes")
+  (false, [(0, 2)], ["function 0 node 2: what it forms"])
+#guard pointsToField missingDerefArg "r" false
+#eval expectEq "missingDerefArg's first frame disagreement"
+  ((checkRun missingDerefArg).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "missingDerefArg's missing premises" (premisesMissed missingDerefArg) ["callsTyped"]
+
+/-- A referent step on an owned binding also changes the liveness
+judgment. `ownRoot` ignores paths with that step, even when the binding
+has never held a value. No access in the callee can expose the error. -/
+def deadPairArg (steps : List (StepR T)) : Lowered :=
+  { prog := [{
+      locals := [("x", "Pair", .own)],
+      nodes := [nd [.call 1 [.ref (at_ "x" steps)] [] none false] [1], nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], nodes := [nd [retUnit] []] }] }
+
+def extraDerefArg : Lowered := deadPairArg [.deref, .field 0]
+def lateDerefArg : Lowered := deadPairArg [.field 0, .deref]
+
+/- Main's argument check reads only resolved locations (`argLocHolds` in
+`callArgsMatch`, 52e46fe07), so neither call's step leaves what its node
+gives. -/
+
+#guard !accepted cells (deadPairArg [.field 0]).pr (deadPairArg [.field 0]).prog
+#guard judgedPremisesHold extraDerefArg
+#eval expectEq "extraDerefArg's unrealized steps" ((checkRun extraDerefArg).of "realizes")
+  ["function 0 node 0: what it leaves"]
+#guard pointsToField extraDerefArg "x" false
+#eval expectEq "extraDerefArg's first frame disagreement"
+  ((checkRun extraDerefArg).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "extraDerefArg's missing premises" (premisesMissed extraDerefArg) ["callsTyped"]
+#guard judgedPremisesHold lateDerefArg
+#eval expectEq "lateDerefArg's unrealized steps" ((checkRun lateDerefArg).of "realizes")
+  ["function 0 node 0: what it leaves"]
+#guard pointsToField lateDerefArg "x" false
+#eval expectEq "lateDerefArg's first frame disagreement"
+  ((checkRun lateDerefArg).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "lateDerefArg's missing premises" (premisesMissed lateDerefArg) ["callsTyped"]
+
+/-- Test the argument representation directly. Forwarding a reference
+uses the current binding (`via`), even if the parameter was rebound.
+`refParam` names its saved entry target in a resolved location and
+`resolveRow` never lowers it as a written argument. -/
+def wordReferenceArgument (p : RPlace T) : Bool :=
+  argsTyped cells { params := [("r", "u64", .ref)], consts := [("C", "u64")] }
+    { params := [("p", "u64", .ref)] } [.ref p] 0
+
+#guard wordReferenceArgument (via "r")
+#guard !wordReferenceArgument (B "r")
+#guard !wordReferenceArgument (via "r" [.deref])
+#guard !wordReferenceArgument ⟨.refParam "r", []⟩
+#guard wordReferenceArgument ⟨.constant "C", []⟩
+#guard !wordReferenceArgument ⟨.constant "C", [.deref]⟩
+
+/-! ### An argument selecting a field after an enum changes variant
+
+At node 1 the variant fact holds when the node begins. Moving the old
+value out and assigning a new one changes what field 0 means before
+the call selects it [REF-1]. Both variants have a field at that path. -/
+
+def replaceThenPassPayload (replacement : Owned) : Lowered :=
+  { prog := [{
+      locals := [("e", "Either", .own), ("old", "Either", .own)],
+      nodes := [
+        nd [.init "e" (.leaf (lit eitherWindow))] [1],
+        nd [.init "old" (.leaf (mv (B "e"))),
+            .assign (B "e") (.leaf (lit replacement)),
+            .call 1 [.ref (at_ "e" [.payload 0 0])] [] none false] [2],
+        nd [.scopeExit [["e", "old"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Slots<u8>", .ref)], nodes := [nd [retUnit] []] }],
+    facts := [(0, .variant (B "e") 0)] }
+
+def windowAtCall (L : Lowered) : Bool :=
+  match stepAt L (0, 1) with
+  | some (_, f, .ok store _ (.call ..)) =>
+    (Query.variant (B "e") 0).holds cells (valOf [] f.act) store f.act
+  | _ => false
+
+#guard premisesHold (replaceThenPassPayload eitherWindow)
+#guard factsHoldAt (replaceThenPassPayload eitherWindow) (· == 1)
+#guard windowAtCall (replaceThenPassPayload eitherWindow)
+#guard pointsToField (replaceThenPassPayload eitherWindow) "e" true
+#guard realizedThroughout (checkRun (replaceThenPassPayload eitherWindow))
+#guard ((checkRun (replaceThenPassPayload eitherWindow)).of "FrameAgrees").isEmpty
+#guard (checkRun (replaceThenPassPayload eitherWindow)).exit == some 0
+
+#guard premisesHold (replaceThenPassPayload eitherWord)
+#guard factsHoldAt (replaceThenPassPayload eitherWord) (· == 1)
+#guard !windowAtCall (replaceThenPassPayload eitherWord)
+#guard pointsToField (replaceThenPassPayload eitherWord) "e" true
+#guard paramMisfitAt (replaceThenPassPayload eitherWord) (1, 0) "p" "Slots<u8>"
+#eval expectEq "changed variant's first frame disagreement"
+  ((checkRun (replaceThenPassPayload eitherWord)).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "changed variant's first unrealized step" (firstUnrealized (replaceThenPassPayload eitherWord))
+  (some "function 0 node 1: what it leaves")
+
+/-- A field list alone does not identify a struct in the abstract cells
+[TYPE-2]. Each modified cell still gives Pair its two declared fields,
+but permits a value that has no word there. -/
+def firstFieldTyped (tc : TypeCells T) : Bool :=
+  argsTyped tc { locals := [("x", "Pair", .own)] } { params := [("p", "u64", .ref)] }
+    [.ref (at_ "x" [.field 0])] 0
+
+def scalarWithFields : TypeCells T := { cells with primitive := fun t => t == "Pair" || cells.primitive t }
+def handleWithFields : TypeCells T := { cells with handle := fun t => t == "Pair" || cells.handle t }
+def enumWithFields : TypeCells T :=
+  { cells with variants := fun t => if t == "Pair" then [[]] else cells.variants t }
+
+#guard firstFieldTyped cells
+#guard fitsTy scalarWithFields "Pair" (u 1)
+#guard fitsTy handleWithFields "Pair" (.handle ([], 0))
+#guard fitsTy enumWithFields "Pair" (.agg false 0 .nil)
+#guard !firstFieldTyped scalarWithFields
+#guard !firstFieldTyped handleWithFields
+#guard !firstFieldTyped enumWithFields
+
+/-- The ring holds a word at its length even when both the field and
+variant cells list a pair there [TYPE-12, MSR-1]. The descriptor word
+has no typed reference position in the frame model. -/
+def storageWithFields : TypeCells T :=
+  { cells with
+    fields := fun t => if t == "Ring<u64>" then ["Pair"] else cells.fields t
+    variants := fun t => if t == "Ring<u64>" then [["Pair"]] else cells.variants t }
+
+def pairProjectionTyped (tc : TypeCells T) (s : StepR T) : Bool :=
+  argsTyped tc { locals := [("w", "Ring<u64>", .own)] } { params := [("p", "Pair", .ref)] }
+    [.ref (at_ "w" [s])] 0
+
+#guard fitsTy storageWithFields "Ring<u64>" ringHeadOne
+example : ringHeadOne.at? [Layout.len] = some (u 1) := rfl
+#eval expectEq "typed position of the ring's length"
+  (typeAtPath storageWithFields "Ring<u64>" ringHeadOne [0]) none
+#guard !pairProjectionTyped { storageWithFields with variants := cells.variants } (.field 0)
+#guard !pairProjectionTyped { storageWithFields with fields := cells.fields } (.payload 0 0)
+
+/-! ### Passing a ring element with a subscript of a different storage type
+
+Both calls pass index 0 below length 1. Only the ring's slot map accounts
+for the head at slot 1 [WIN-1]. The callee reads the selected element. -/
+
+def readArgument (ty : T) (value : Owned) (steps : List (StepR T)) : Lowered :=
+  { prog := [{
+      locals := [("w", ty, .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit value))] [1],
+        nd [.call 1 [.ref (at_ "w" steps)] [] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowReads "p"],
+      nodes := [nd [.read (via "p")] [1], nd [retUnit] []] }] }
+
+def ringArg (storageTy : T) : Lowered :=
+  readArgument "Ring<u64>" ringHeadOne [.index storageTy 0]
+
+/-- Check the parameter's actual target on entry and whether it holds a value. -/
+def argSlotAt (L : Lowered) (slot : Nat) (full : Bool) : Bool :=
+  match stepAt L (1, 0) with
+  | some (m, f, _) =>
+    let q := (Place.binding ([], 0) "w").below [Layout.slots, slot]
+    heldTargets m.store (.binding f.act "p") == [q] && m.store.holds q == full
+  | none => false
+
+#guard premisesHold (ringArg "Ring<u64>")
+#guard argSlotAt (ringArg "Ring<u64>") 1 true
+#guard realizedThroughout (checkRun (ringArg "Ring<u64>"))
+#guard ((checkRun (ringArg "Ring<u64>")).of "FrameAgrees").isEmpty
+#guard (checkRun (ringArg "Ring<u64>")).exit == some 0
+
+#guard judgedPremisesHold (ringArg "Slots<u64>")
+#guard argSlotAt (ringArg "Slots<u64>") 0 false
+/- Main checks each reference argument's fresh selection against its
+parameter's type where the call forms it (`rowSources`, `argumentSources`,
+4e875a83a), so the call's step does not realize its node. -/
+#eval expectEq "ringArg's unrealized steps" ((checkRun (ringArg "Slots<u64>")).of "realizes")
+  ["function 0 node 1: what it forms"]
+#guard (checkRun (ringArg "Slots<u64>")).stuck (ringArg "Slots<u64>")
+#eval expectEq "ringArg's frame disagreement" ((checkRun (ringArg "Slots<u64>")).of "FrameAgrees")
+  ["function 1 node 0"]
+#eval expectEq "ringArg's missing premises" (premisesMissed (ringArg "Slots<u64>")) ["callsTyped"]
+
+/-- Offset zero of the selected range is slot one of the array. The
+offset step reads no descriptor and needs no storage type. -/
+def rangeOffsetArg : Lowered :=
+  { readArgument "Array<u64>" (full [u 3, u 5]) [.range "Array<u64>" 1 2, .index "Slots<u64>" 0] with
+    facts := [(0, .le 1 2), (0, .leLen 2 (B "w"))] }
+
+#guard premisesHold rangeOffsetArg
+#guard argSlotAt rangeOffsetArg 1 true
+#guard realizedThroughout (checkRun rangeOffsetArg)
+#guard ((checkRun rangeOffsetArg).of "FrameAgrees").isEmpty
+#guard (checkRun rangeOffsetArg).exit == some 0
+
+/-! ### Storage selections under abstract subscript and element cells
+
+An injective slot map can send a logical offset outside the allocation.
+Independently, a type with a range kind can have three word fields
+and no element type. Exercise the machine's call and the callee's
+entry with the same cells as the caller's shape and argument checks. -/
+
+def selectionCells (shift : Nat) (words : Bool) : TypeCells T :=
+  { cells with
+    subscript := fun _ => { injective := true, reads := false, slot := fun _ _ i => i + shift }
+    fields := fun t => if words && t == "Array<u64>" then ["u64", "u64", "u64"] else cells.fields t
+    elem := fun t => if words && t == "Array<u64>" then none else cells.elem t
+    handle := fun _ => false
+    segmented := fun _ => false }
+
+private theorem selectionCellsLawful (words : Bool) : LawfulCells (selectionCells 0 words) := by
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  · intro t _ h c n _ i k _ _ he
+    exact he
+  · intro t _ h c i hi
+    exact hi
+  · intro t h
+    cases h
+
+example : ¬ LawfulCells (selectionCells 1 false) := by
+  intro h
+  have bad := h.slot_lt "Array<u64>" (by decide) 0 1 0 (by decide)
+  exact (by decide : ¬ ((selectionCells 1 false).subscript "Array<u64>").slot 0 1 0 < 1) bad
+
+def selectionRealizes (tc : TypeCells T) (L : Lowered) (j : Nat) (fn : Nat := 0) : Bool :=
+  match stepAt L (fn, j) with
+  | some (m, f, .ok store evs ctl) =>
+    stepRealizes tc (valOf [] f.act) L.prog (fun p => some p) L.pr fn j m.store f.act (stepStoreBefore L m)
+      ((rootFrame m).map (·.1.frames) |>.getD []) (.ok store evs ctl)
+  | _ => false
+
+def selectionAgrees (tc : TypeCells T) (L : Lowered) (pt : Pt) : Bool :=
+  agreesWith L pt (valOf []) (fun _ s => s) (frameTypes L) tc
+
+/-- Both copies of the argument use the slot map of the chosen cells.
+The caller writes a length and capacity of one. -/
+def shiftedIndexArg : Lowered :=
+  { readArgument "Array<u64>" (storage 1 1 0 [none]) [.index "Array<u64>" 0] with
+    patch := [((0, 1), patchRow (fun _ v => v) fun
+      | .call e args d r => .call e (args.map fun (x, v) =>
+        match v with
+        | .ref q => (x, .ref ⟨q.root, [Layout.slots, 1]⟩)
+        | _ => (x, v)) d r
+      | ctl => ctl)] }
+
+def plainIndexArg : Lowered := readArgument "Array<u64>" (full [u 7]) [.index "Array<u64>" 0]
+
+#guard selectionRealizes (selectionCells 0 false) plainIndexArg 0
+#guard selectionRealizes (selectionCells 0 false) plainIndexArg 1
+#guard argSlotAt plainIndexArg 0 true
+#guard selectionAgrees (selectionCells 0 false) plainIndexArg (1, 0)
+#guard callsTyped (selectionCells 1 false) shiftedIndexArg.prog
+#guard accepted (selectionCells 1 false) shiftedIndexArg.pr shiftedIndexArg.prog
+#guard argSlotAt shiftedIndexArg 1 false
+#guard (checkRun shiftedIndexArg).stuck shiftedIndexArg
+#guard !selectionAgrees (selectionCells 1 false) shiftedIndexArg (1, 0)
+-- Only the capacity law rules out this map. Occupancy checks the
+-- allocated slot 0, and both copies of the reference select slot 1.
+#guard windowShaped (selectionCells 1 false) "Array<u64>" (storage 1 1 0 [none])
+#guard selectionRealizes (selectionCells 1 false) shiftedIndexArg 0
+#guard selectionRealizes (selectionCells 1 false) shiftedIndexArg 1
+
+/-- Without an element cell the three fields suffice for descriptor
+reads and an empty selection. Even an empty range needs an element
+type at the parameter (`bindingTyped`, `selFitsExcept`). -/
+def emptySliceArg (value : Owned) : Lowered :=
+  { prog := [{
+      locals := [("w", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit value))] [1],
+        nd [.call 1 [.ref (at_ "w" [.range "Array<u64>" 0 0])] [] none false] [2],
+        nd [.scopeExit [["w"]]] [3], nd [retStatus 0] []] },
+    { params := [("p", "Array<u64>", .ref)], nodes := [nd [retUnit] []] }],
+    facts := [(0, .le 0 0), (0, .leLen 0 (B "w"))] }
+
+def wordsSliceArg : Lowered := emptySliceArg (strct [u 0, u 0, u 0])
+def arraySliceArg : Lowered := emptySliceArg (full [])
+
+#guard callsTyped (selectionCells 0 false) arraySliceArg.prog
+#guard selectionRealizes (selectionCells 0 false) arraySliceArg 1
+#guard selectionAgrees (selectionCells 0 false) arraySliceArg (1, 0)
+#guard accepted (selectionCells 0 true) wordsSliceArg.pr wordsSliceArg.prog
+#guard selectionRealizes (selectionCells 0 true) wordsSliceArg 0
+#guard !selectionRealizes (selectionCells 0 true) wordsSliceArg 1
+-- The row succeeds. The parameter cannot take the range, even empty.
+#guard match stepAt wordsSliceArg (0, 1), nodeAt? (selectionCells 0 true) wordsSliceArg.prog wordsSliceArg.pr 0 1 with
+  | some (m, f, .ok store evs (.call entry args dest resume)), some (c, a, node) =>
+    let ctl := Control.call entry args dest resume
+    let val := valOf [] f.act
+    let before := stepStoreBefore wordsSliceArg m
+    stepActs c 0 wordsSliceArg.prog (fun p => some p) ((rootFrame m).map (·.1.frames) |>.getD []) val m.store f.act before a node
+        store evs ctl &&
+      !callArgsMatch c wordsSliceArg.prog val store f.act a node.evs evs ctl &&
+      !stepLeaves c wordsSliceArg.prog val m.store f.act before a node store evs ctl
+  | _, _ => false
+#guard selectionAgrees (selectionCells 0 true) wordsSliceArg (0, 1)
+#guard match stepAt wordsSliceArg (1, 0) with
+  | some (m, f, _) =>
+    match m.store.root? (.binding f.act "p") with
+    | some (.range b []) => b == Place.binding oneAct "w" &&
+        !bindingTyped (selectionCells 0 true) m.store (fun _ => some "Array<u64>") f.act "Array<u64>" "p"
+    | _ => false
+  | _ => false
+#guard !selectionAgrees (selectionCells 0 true) wordsSliceArg (1, 0)
+#guard !callsTyped (selectionCells 0 true) wordsSliceArg.prog
+
+/-! ### A reference argument that names a measure
+
+A ring's length is a word. Its slots are no measure, and a word has no
+length field [MSR-1]. All three calls use the same read-only parameter. -/
+
+def ringLenArg : Lowered := readArgument "Ring<u64>" ringHeadOne [.measure Layout.len]
+def ringSlotsArg : Lowered := readArgument "Ring<u64>" ringHeadOne [.measure Layout.slots]
+def wordLenArg : Lowered := readArgument "u64" (u 1) [.measure Layout.len]
+
+/-- With no effect on the parameter, the callee's row has no entry
+target to check in `fitsAfter`. Its holder must still agree on entry. -/
+def unusedSlotsArg : Lowered :=
+  { ringSlotsArg with
+    prog := ringSlotsArg.prog.set 1
+      { params := [("p", "u64", .ref)], nodes := [nd [retUnit] []] } }
+
+/- The length passes call typing and the read executes. As for lenRead,
+measuresKept excludes a reference to that word even for a reader. Main's
+check of each reference argument's fresh selection against its parameter's
+type where the call forms it (`rowSources`, `argumentSources`, 4e875a83a)
+refuses the call's step, and in each program below. -/
+#guard judgedPremisesHold ringLenArg
+#eval expectEq "ringLenArg's missing premises" (premisesMissed ringLenArg) ["measuresKept"]
+#eval expectEq "ringLenArg's unrealized steps" ((checkRun ringLenArg).of "realizes")
+  ["function 0 node 1: what it forms"]
+#eval expectEq "ringLenArg's frame disagreements" ((checkRun ringLenArg).of "FrameAgrees")
+  ["function 1 node 0", "function 1 node 1"]
+#eval expectEq "ringLenArg's exit" (checkRun ringLenArg).exit (some 0)
+
+/-- Even matching the parameter type to the word cell cannot give a
+descriptor integer the shape of a pair. Test the typing premise alone
+with the same ring and argument, changing the abstract word type. -/
+def lengthArgumentTyped (tc : TypeCells T) : Bool :=
+  argsTyped tc { locals := [("w", "Ring<u64>", .own)] }
+    { params := [("p", tc.word, .ref)] } [.ref (at_ "w" [.measure Layout.len])] 0
+
+#guard lengthArgumentTyped cells
+#guard !fitsTy cells "Pair" (u 1)
+#guard !lengthArgumentTyped { cells with word := "Pair" }
+
+/-- The abstract cells can give a type both an element and a scalar
+or handle classification. In either case a value without a descriptor
+fits the base type. Such a type cannot justify a length argument. -/
+def scalarBaseCells : TypeCells T :=
+  { cells with primitive := fun t => t == "Ring<u64>" || cells.primitive t }
+def handleBaseCells : TypeCells T :=
+  { cells with handle := fun t => t == "Ring<u64>" || cells.handle t }
+
+#guard fitsTy scalarBaseCells "Ring<u64>" (u 1)
+#guard fitsTy handleBaseCells "Ring<u64>" (.handle ([], 0))
+#guard !lengthArgumentTyped scalarBaseCells
+#guard !lengthArgumentTyped handleBaseCells
+#guard !lengthArgumentTyped { cells with elem := fun _ => none }
+
+#guard judgedPremisesHold ringSlotsArg
+#guard paramMisfitAt ringSlotsArg (1, 0) "p" "u64"
+#eval expectEq "ringSlotsArg's first unrealized step" (firstUnrealized ringSlotsArg)
+  (some "function 0 node 1: what it forms")
+#eval expectEq "ringSlotsArg's first frame disagreement"
+  (((checkRun ringSlotsArg).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "ringSlotsArg's missing premises" (premisesMissed ringSlotsArg) ["callsTyped", "measuresKept"]
+
+#guard judgedPremisesHold unusedSlotsArg
+#eval expectEq "unusedSlotsArg's unrealized steps" ((checkRun unusedSlotsArg).of "realizes")
+  ["function 0 node 1: what it forms"]
+#guard paramMisfitAt unusedSlotsArg (1, 0) "p" "u64"
+#eval expectEq "unusedSlotsArg's first frame disagreement"
+  (((checkRun unusedSlotsArg).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "unusedSlotsArg's missing premises" (premisesMissed unusedSlotsArg) ["callsTyped", "measuresKept"]
+
+#guard judgedPremisesHold wordLenArg
+#eval expectEq "wordLenArg's unrealized steps" ((checkRun wordLenArg).of "realizes")
+  ["function 0 node 1: what it forms"]
+#guard (checkRun wordLenArg).stuck wordLenArg
+#eval expectEq "wordLenArg's first frame disagreement"
+  (((checkRun wordLenArg).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "wordLenArg's missing premises" (premisesMissed wordLenArg) ["callsTyped", "measuresKept"]
+
+/-! ### An index below a loop summary
+
+The two fields of `top` have length one. The summary for `cur` has
+anchor `top`, so the index in the call's argument is outside the
+known prefix checked by `Loc.boundedAt`. The callee reads the element. -/
+
+def coveredIndexArg (i : Sym) : Lowered :=
+  let w := storage 1 2 0 [some (strct [u 3, u 5]), none]
+  { prog := [{
+      locals := [("top", "Top", .own), ("more", "bool", .own), ("cur", "Slots<E>", .ref)],
+      nodes := [
+        nd [.init "top" (.leaf (lit (strct [w, w])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "cur" (at_ "top" [.field 0])] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd [.call 1 [.ref (via "cur" [.index "Slots<E>" i])] [] none false] [5],
+        nd [.formRef "cur" (at_ "top" [.field 1])] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["top", "more", "cur"]]] [8],
+        nd [retStatus 0] []] },
+    { params := [("p", "E", .ref)], row := [rowReads "p"],
+      nodes := [nd [.read (via "p")] [1], nd [retUnit] []] }] }
+
+#guard premisesHold (coveredIndexArg 0) && coveredAt (coveredIndexArg 0) 0 4 "cur"
+#guard realizedThroughout (checkRun (coveredIndexArg 0))
+#guard ((checkRun (coveredIndexArg 0)).of "FrameAgrees").isEmpty
+#guard (checkRun (coveredIndexArg 0)).exit == some 0
+#guard premisesHold (coveredIndexArg 1) && coveredAt (coveredIndexArg 1) 0 4 "cur"
+#guard (checkRun (coveredIndexArg 1)).stuck (coveredIndexArg 1)
+#eval expectEq "coveredIndexArg 1's first frame disagreement"
+  (((checkRun (coveredIndexArg 1)).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "coveredIndexArg 1's first unrealized step" (firstUnrealized (coveredIndexArg 1))
+  (some "function 0 node 4: what it leaves")
+
+/-! ### The saved destination of a copying update [OP-12]
+
+The loop can select either field of the pair. On its first iteration
+the call reads field zero and returns that word. Only the saved
+destination changes in the second run. The cover includes the whole
+pair, but replacing it with the word loses the other field. -/
+
+def coveredUpdate : Lowered :=
+  { prog := [{
+      locals := [("x", "Pair", .own), ("more", "bool", .own), ("cur", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [u 3, u 5])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "cur" (at_ "x" [.field 0])] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd [.update (via "cur") 1 [] []] [5],
+        nd [.formRef "cur" (at_ "x" [.field 1])] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["x", "more", "cur"]]] [8],
+        nd [retStatus 0] []] },
+    { params := [("v", "u64", .own)], result := some "u64",
+      nodes := [nd [.ret (some (.leaf (bare (B "v")))) none] []] }] }
+
+def redirectedUpdate : Lowered :=
+  { coveredUpdate with
+    patch := [((0, 4), patchRow (fun _ v => v) fun
+      | .call e args [q] r => .call e args [⟨q.root, []⟩] r
+      | ctl => ctl)] }
+
+/-- Check the read and the saved destination separately, including
+the waiting stack just before the callee returns. -/
+def updateReturnAt (L : Lowered) (path : List Nat) : Bool :=
+  let x := Place.binding oneAct "x"
+  match stepAt L (0, 4), stepAt L (1, 0) with
+  | some (_, _, .ok _ evs (.call _ _ [d] _)), some (m, f, .ok _ _ (.ret [v])) =>
+    d == x.below path && f.dests == [d] && natOf (.owned v) == 3 &&
+      ((RowEvent.accesses evs).any fun a => a.kind == .read && a.place == x.below [0]) &&
+      (match rootFrame m with
+       | some (st, _) => (stackChecks L [] m st.frames st.frames [] [] none).isEmpty
+       | none => false)
+  | _, _ => false
+
+#guard premisesHold coveredUpdate && coveredAt coveredUpdate 0 4 "cur"
+#guard updateReturnAt coveredUpdate [0]
+#guard realizedThroughout (checkRun coveredUpdate)
+#eval expectEq "covered field update's rows, stack and trace" (checkUpdate coveredUpdate) []
+#guard premisesHold redirectedUpdate && coveredAt redirectedUpdate 0 4 "cur"
+#guard updateReturnAt redirectedUpdate []
+#guard match stepAt redirectedUpdate (0, 5) with
+  | some (m, f, _) =>
+    (m.store.root? (.binding f.act "x")).any fun v => natOf v == 3
+  | _ => false
+#eval expectEq "redirected update's first frame disagreement"
+  ((checkRun redirectedUpdate).of "FrameAgrees").head? (some "function 0 node 5")
+#guard !selectionRealizes cells redirectedUpdate 4
+
+/-! ### A copying update of a field over a storage descriptor [OP-12, TYPE-12]
+
+The same field list can coexist with an element cell. Both executions
+save the exact field they read. Only the second value has a length
+at that field, which must equal its capacity. A freshly written field
+step needs a parent type without an element cell (`RowEdit.parentFits`,
+4e875a83a), so the second update's read is not held at the place it
+writes (`accessHeld`) and its step is not realized. -/
+
+def pairStorageCells : TypeCells T :=
+  { selectionCells 0 false with
+    elem := fun t => if t == "Pair" then some "u64" else (selectionCells 0 false).elem t }
+
+example : LawfulCells pairStorageCells := by
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  · intro t _ h c n _ i k _ _ he
+    exact he
+  · intro t _ h c i hi
+    exact hi
+  · intro t h
+    cases h
+
+/-! ### Typed positions step through no primitive or handle [TYPE-12]
+
+`typedAt` reads a place's type along the value walk (`typeAtPath`), and
+`RowEdit.addressTy` along the physical route, which steps from no primitive or
+handle type. Lawful cells may give a primitive a field or a handle an element
+(`LawfulCells` asks nothing of them), so the walk refuses those steps too, and
+a typed place under a binding has its address. -/
+
+/-- A store whose binding `w` holds `v`. -/
+def walkStore (v : Owned) : Store := { roots := [(.binding ([], 0) "w", .owned v)] }
+
+/-- `w` declared of type `t`. -/
+def walkRoot (t : T) : Root → Option T
+  | .binding _ "w" => some t
+  | _ => none
+
+/-- Whether the walk gives the place of `w` at `path` type `want`, and the
+type its route gives. -/
+def walkTypes (tc : TypeCells T) (t : T) (v : Owned) (path : Path) (want : T) : Bool × Option T :=
+  let q : Place := ⟨.binding ([], 0) "w", path⟩
+  (typedAt tc (walkStore v) (walkRoot t) want q, RowEdit.addressTy tc (walkStore v) (walkRoot t) q)
+
+/-- Cells in which the primitive `u64` lists a field of its own type. -/
+def primitivePartCells : TypeCells T :=
+  { selectionCells 0 false with
+    fields := fun t => if t == "u64" then ["u64"] else (selectionCells 0 false).fields t }
+
+example : LawfulCells primitivePartCells := by
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  · intro t _ h c n _ i k _ _ he
+    exact he
+  · intro t _ h c i hi
+    exact hi
+  · intro t h
+    cases h
+
+/-- Cells in which the handle `Shared` has the element type `u64`. -/
+def handleElementCells : TypeCells T :=
+  { selectionCells 0 false with
+    elem := fun t => if t == "Shared" then some "u64" else (selectionCells 0 false).elem t
+    handle := fun t => t == "Shared" }
+
+example : LawfulCells handleElementCells := by
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, ?_⟩
+  · intro t _ h c n _ i k _ _ he
+    exact he
+  · intro t _ h c i hi
+    exact hi
+  · intro t h
+    cases h
+  · intro t ht
+    show (t == "Shared") = false
+    cases hs : t == "Shared" with
+    | false => rfl
+    | true =>
+      rw [beq_iff_eq.mp hs] at ht
+      exact absurd ht (by decide)
+
+#eval expectEq "walkPrimitiveParts: a part of a primitive has no type"
+  (walkTypes primitivePartCells "Pair" (strct [strct [u 1], u 2]) [0, 0] "u64") (false, none)
+#eval expectEq "walkHandleElement: an element of a handle has no type"
+  (walkTypes handleElementCells "Shared" (.handle ([], 0)) [Layout.slots, 0] "u64") (false, none)
+#eval expectEq "walk controls: a struct field and a storage slot"
+  [walkTypes primitivePartCells "Pair" (strct [u 1, u 2]) [1] "u64",
+    walkTypes handleElementCells "Slots<u64>" (storage 1 1 0 [some (u 1)]) [Layout.slots, 0] "u64"]
+  [(true, some "u64"), (true, some "u64")]
+
+/-! ### Argument places step only through parts [TYPE-12]
+
+A reference argument's or an update target's place passes the layout check
+(`argumentLayoutTyped`) only where each payload and element step leaves a type
+that is neither primitive nor a handle, as a field step does: a primitive has no
+parts and a handle's are reached through its object. Lawful cells may give a
+primitive a variant or a handle an element type, and the check refuses a step
+into either. -/
+
+/-- Cells in which the primitive `u64` also lists the variant `[u64]`. -/
+def primitivePayloadCells : TypeCells T :=
+  { selectionCells 0 false with
+    variants := fun t => if t == "u64" then [["u64"]] else (selectionCells 0 false).variants t }
+
+example : LawfulCells primitivePayloadCells := by
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  · intro t _ h c n _ i k _ _ he
+    exact he
+  · intro t _ h c i hi
+    exact hi
+  · intro t h
+    cases h
+
+/-- Whether the place `y` of type `ty` reaches by `steps` passes the layout
+check of a reference argument. -/
+def layoutAt (tc : TypeCells T) (ty : T) (steps : List (StepR T)) : Bool :=
+  argumentLayoutTyped tc ({ params := [("y", ty, .ref)] } : Body T) (at_ "y" (.deref :: steps))
+
+#eval expectEq "layoutPrimitivePayload, layoutHandleElement: no step leaves a primitive or a handle"
+  (layoutAt primitivePayloadCells "Pair" [.field 0, .payload 0 0],
+    layoutAt handleElementCells "BoxHandle" [.field 1, .index "Shared" 0])
+  (false, false)
+#eval expectEq "layout controls: a struct field, an enum payload field and a storage index"
+  [layoutAt primitivePayloadCells "Pair" [.field 0],
+    layoutAt primitivePayloadCells "E" [.payload 0 0],
+    layoutAt handleElementCells "Slots<u64>" [.index "Slots<u64>" 0]]
+  [true, true, true]
+
+def zeroFirstField (v : Owned) : Lowered :=
+  { prog := [{
+      locals := [("w", "Pair", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit v))] [1],
+        nd [.update (at_ "w" [.field 0]) 1 [] []] [2],
+        nd [.scopeExit [["w"]]] [3], nd [retStatus 0] []] },
+    { params := [("v", "u64", .own)], result := some "u64",
+      nodes := [nd [.ret (some (.leaf (lit (u 0)))) none] []] }] }
+
+def pairFieldUpdate := zeroFirstField (strct [u 1, u 1])
+def lengthFieldUpdate := zeroFirstField (storage 1 1 0 [some (u 1)])
+
+/-- Whether a fresh step from binding `x` of the update's frame fits its
+parent in the store the call is made in (`RowEdit.parentFits`). -/
+def updateParentFits (tc : TypeCells T) (L : Lowered) (x : String) (a : StepR T) : Bool :=
+  match stepAt L (0, 1) with
+  | some (m, f, .ok store _ _) =>
+    let frames := (rootFrame m).map (·.1.frames) |>.getD []
+    RowEdit.parentFits tc store (stackRootTy L.prog some frames store) (.one (Place.binding f.act x)) a
+  | _ => false
+
+/-- Program checks other than call typing, using the same cells as
+the frame and step checks below. -/
+def fieldUpdatePremises (tc : TypeCells T) (L : Lowered) : Bool :=
+  accepted tc L.pr L.prog && programFormed tc L.pr L.prog && programArgsApart tc L.pr L.prog &&
+    tailArgsFromParams tc L.pr L.prog && rowsCover tc L.pr L.prog && writesFromRows L.prog &&
+    refArgsApart tc L.pr L.prog && namesFormed L.prog && measuresKept tc L.pr L.prog &&
+    entryTakesNothing L.prog && constantsHeld tc L.prog (Machine.start L).store
+
+def fieldUpdateCall (tc : TypeCells T) (L : Lowered) (layout : Bool) : Bool :=
+  match stepAt L (0, 1), L.prog[0]? with
+  | some (m, f, .ok store evs (.call _ _ [d] _)), some b =>
+    let p := at_ "w" [.field 0]
+    d == (Place.binding f.act "w").below [0] && (m.store.get? d).map natOf == some 1 &&
+      (RowEvent.accesses evs).any (fun a => a.kind == .read && !a.updateTarget && a.place == d) &&
+      (resolvePlace tc b (valOf [] f.act) store f.act p).any (Held.ref d).selects &&
+      stepsTyped tc b p && b.placeTy tc p == some "u64" && argumentLayoutTyped tc b p == layout
+  | _, _ => false
+
+/-- Check the actual waiting frame with the saved destination pending.
+The ordinary fixture's stackChecks uses the default cells. -/
+def fieldUpdateReturn (tc : TypeCells T) (L : Lowered) : Bool :=
+  match stepAt L (1, 0), nodeAt? tc L.prog L.pr 0 2 with
+  | some (m, f, .ok store evs (.ret [.int w sign n])), some (c, a, _) =>
+    match m.strands.head?.map (·.frames) with
+    | some [top, g] =>
+      let d := (Place.binding g.act "w").below [0]
+      let val := valOf [] f.act
+      g.point == (0, 2) && f.dests == [d] && a.live.contains "w" && n == 0 &&
+        (m.store.get? (Place.binding f.act "v")).map natOf == some 1 &&
+        stepRealizes tc val L.prog some L.pr 1 0 m.store f.act (stepStoreBefore L m) [top, g]
+          (.ok store evs (.ret [.int w sign n])) &&
+        frameAgrees tc (valOf [] g.act) m.store m.trace (frameTypes L [top, g] m.store) c.body g.act [d] [] a &&
+        waitsHeld tc L.prog L.pr m.store 0 2 g.act 1 f.act f.dests
+    | _ => false
+  | _, _ => false
+
+def fieldUpdateResumed (tc : TypeCells T) (L : Lowered) (fit : Bool) : Bool :=
+  match stepAt L (0, 2) with
+  | some (m, f, _) =>
+    let q := Place.binding f.act "w"
+    match m.store.get? q, m.store.get? (q.below [0]) with
+    | some (.owned v), some (.owned (.int _ _ n)) =>
+      n == 0 && (m.store.get? (q.below [1])).map natOf == some 1 &&
+        fitsTy tc "Pair" v == fit &&
+        ((tc.elem "Pair").isNone || (!tc.window "Pair" && !windowShaped tc "Pair" v))
+    | _, _ => false
+  | none => false
+
+#guard fieldUpdatePremises (selectionCells 0 false) pairFieldUpdate
+#guard callsTyped (selectionCells 0 false) pairFieldUpdate.prog
+#guard selectionRealizes (selectionCells 0 false) pairFieldUpdate 0
+#guard selectionAgrees (selectionCells 0 false) pairFieldUpdate (0, 1)
+#guard fieldUpdateCall (selectionCells 0 false) pairFieldUpdate true
+#guard selectionRealizes (selectionCells 0 false) pairFieldUpdate 1
+#guard updateParentFits (selectionCells 0 false) pairFieldUpdate "w" (.field 0)
+#guard selectionAgrees (selectionCells 0 false) pairFieldUpdate (1, 0)
+#guard fieldUpdateReturn (selectionCells 0 false) pairFieldUpdate
+#guard fieldUpdateResumed (selectionCells 0 false) pairFieldUpdate true
+#guard selectionAgrees (selectionCells 0 false) pairFieldUpdate (0, 2)
+
+#guard fieldUpdatePremises pairStorageCells lengthFieldUpdate
+#guard selectionRealizes pairStorageCells lengthFieldUpdate 0
+#guard selectionAgrees pairStorageCells lengthFieldUpdate (0, 1)
+#guard fieldUpdateCall pairStorageCells lengthFieldUpdate false
+#guard !updateParentFits pairStorageCells lengthFieldUpdate "w" (.field 0)
+#guard !selectionRealizes pairStorageCells lengthFieldUpdate 1
+#guard selectionAgrees pairStorageCells lengthFieldUpdate (1, 0)
+#guard fieldUpdateReturn pairStorageCells lengthFieldUpdate
+#guard fieldUpdateResumed pairStorageCells lengthFieldUpdate false
+#guard !selectionAgrees pairStorageCells lengthFieldUpdate (0, 2)
+#guard !callsTyped pairStorageCells lengthFieldUpdate.prog
+
+/-! ### Updating a payload after the discriminant changes [OP-12, STATE-2]
+
+The full storage fits either payload. The result, with one vacant
+slot, fits only the first. A marked take and an exact destination
+both identify field 0 even when it belongs to the second variant. A
+freshly written payload step needs the parent's current variant
+(`RowEdit.parentFits`, 4e875a83a), so the update's accesses are held only
+while the first variant is current. -/
+
+def payloadCells : TypeCells T :=
+  { selectionCells 0 false with
+    variants := fun t => if t == "Either" then [["Slots<u8>"], ["Array<u8>"]] else cells.variants t }
+
+example : LawfulCells payloadCells := by
+  obtain ⟨h, hc, hr, hp, _, hd⟩ := selectionCellsLawful false
+  refine ⟨h, hc, hr, hp, ?_, hd⟩
+  intro t hs
+  cases hs
+
+def replaceThenUpdatePayload (tag : Nat) : Lowered :=
+  let replacement := Owned.agg false tag (.full (full [.int 8 false 1]) .nil)
+  { prog := [{
+      locals := [("e", "Either", .own), ("old", "Either", .own)],
+      nodes := [
+        nd [.init "e" (.leaf (lit eitherWindow))] [1],
+        nd [.init "old" (.leaf (mv (B "e"))),
+            .assign (B "e") (.leaf (lit replacement)),
+            .update (at_ "e" [.payload 0 0]) 1 [] []] [2],
+        nd [.scopeExit [["e", "old"]]] [3], nd [retStatus 0] []] },
+    { params := [("v", "Slots<u8>", .own)], result := some "Slots<u8>",
+      nodes := [nd [.scopeExit [["v"]]] [1],
+        nd [.ret (some (.leaf (lit (storage 0 1 0 [none])))) none] []] }] }
+
+def payloadUpdateCall (L : Lowered) (active : Bool) : Bool :=
+  match stepAt L (0, 1), nodeAt? payloadCells L.prog L.pr 0 1 with
+  | some (m, f, .ok store evs (.call entry args [d] resume)), some (c, a, node) =>
+    let p := at_ "e" [.payload 0 0]
+    let val := valOf [] f.act
+    let ctl := Control.call entry args [d] resume
+    let variants := fun st => variantsProved (fun q => q.holds payloadCells val st f.act) p
+    variants m.store && variants store == active && argumentLayoutTyped payloadCells c.body p &&
+      d == (Place.binding f.act "e").below [0] && (store.get? d).isNone &&
+      (resolvePlace payloadCells c.body val store f.act p).any (Held.ref d).selects &&
+      updateArgMatches evs (full [.int 8 false 1]) &&
+      stepActs c 0 L.prog some ((rootFrame m).map (·.1.frames) |>.getD []) val m.store f.act (stepStoreBefore L m) a node
+        store evs ctl == active &&
+      fitsAfter c store f.act a node.evs [d]
+  | _, _ => false
+
+def payloadUpdateReturn (L : Lowered) : Bool :=
+  match stepAt L (1, 1), nodeAt? payloadCells L.prog L.pr 0 2 with
+  | some (m, f, .ok store evs (.ret [v])), some (c, a, _) =>
+    match m.strands.head?.map (·.frames) with
+    | some [top, g] =>
+      let d := (Place.binding g.act "e").below [0]
+      g.point == (0, 2) && f.dests == [d] && a.live.contains "e" &&
+        fitsTy payloadCells "Slots<u8>" v && !fitsTy payloadCells "Array<u8>" v &&
+        stepRealizes payloadCells (valOf [] f.act) L.prog some L.pr 1 1 m.store f.act (stepStoreBefore L m)
+          [top, g] (.ok store evs (.ret [v])) &&
+        frameAgrees payloadCells (valOf [] g.act) m.store m.trace (frameTypes L [top, g] m.store) c.body g.act [d] [] a &&
+        waitsHeld payloadCells L.prog L.pr m.store 0 2 g.act 1 f.act f.dests
+    | _ => false
+  | _, _ => false
+
+def payloadUpdateResumed (L : Lowered) (tag : Nat) : Bool :=
+  match stepAt L (0, 2) with
+  | some (m, f, _) =>
+    match m.store.get? (Place.binding f.act "e") with
+    | some (.owned v) =>
+      decide (v = .agg false tag (.full (storage 0 1 0 [none]) .nil)) &&
+        fitsTy payloadCells "Either" v == (tag == 0)
+    | _ => false
+  | _ => false
+
+#guard fieldUpdatePremises payloadCells (replaceThenUpdatePayload 0)
+#guard callsTyped payloadCells (replaceThenUpdatePayload 0).prog
+#guard selectionRealizes payloadCells (replaceThenUpdatePayload 0) 0
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 0) (0, 1)
+#guard payloadUpdateCall (replaceThenUpdatePayload 0) true
+#guard updateParentFits payloadCells (replaceThenUpdatePayload 0) "e" (.payload 0 0)
+#guard selectionRealizes payloadCells (replaceThenUpdatePayload 0) 1
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 0) (1, 0)
+#guard selectionRealizes payloadCells (replaceThenUpdatePayload 0) 0 (fn := 1)
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 0) (1, 1)
+#guard payloadUpdateReturn (replaceThenUpdatePayload 0)
+#guard payloadUpdateResumed (replaceThenUpdatePayload 0) 0
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 0) (0, 2)
+
+#guard fieldUpdatePremises payloadCells (replaceThenUpdatePayload 1)
+#guard callsTyped payloadCells (replaceThenUpdatePayload 1).prog
+#guard selectionRealizes payloadCells (replaceThenUpdatePayload 1) 0
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 1) (0, 1)
+#guard payloadUpdateCall (replaceThenUpdatePayload 1) false
+#guard !updateParentFits payloadCells (replaceThenUpdatePayload 1) "e" (.payload 0 0)
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 1) (1, 0)
+#guard selectionRealizes payloadCells (replaceThenUpdatePayload 1) 0 (fn := 1)
+#guard selectionAgrees payloadCells (replaceThenUpdatePayload 1) (1, 1)
+#guard payloadUpdateReturn (replaceThenUpdatePayload 1)
+#guard payloadUpdateResumed (replaceThenUpdatePayload 1) 1
+#guard !selectionAgrees payloadCells (replaceThenUpdatePayload 1) (0, 2)
+#guard !selectionRealizes payloadCells (replaceThenUpdatePayload 1) 1
+
+/-- Move the only box out of slot zero for an in-place update. The
+callee returns it unchanged [OP-12]. -/
+def updateSlot : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<Box<u64>>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [boxed (u 4)])))] [1],
+        nd [.update (at_ "w" [.index "Slots<Box<u64>>" 0]) 1 [] []] [2],
+        nd [.scopeExit [["w"]]] [3], nd [retStatus 0] []] },
+    { params := [("v", "Box<u64>", .own)], result := some "Box<u64>",
+      nodes := [nd [.ret (some (.leaf (mv (B "v")))) none] []] }],
+    facts := [(0, .ltLen 0 (B "w"))] }
+
+/-- Test the local implication at writeback. Compare the waiting
+store to one with only its length changed to zero. The latter is a
+constructed state, with no claim that a run reaches it. Both have
+the same vacant physical slot and the same declared element type. -/
+def slotResultChecks : Option (List (Bool × Bool × Bool)) := do
+  let some (m, f, .ok s _ (.ret [v])) := stepAt updateSlot (1, 0) | none
+  let [_, g] := (← m.strands.head?).frames | none
+  let [d] := f.dests | none
+  let (c, a, _) ← nodeAt? cells updateSlot.prog updateSlot.pr 0 2
+  let root := Place.binding g.act "w"
+  let original := s.dropActivation f.act
+  guard (g.point == (0, 2) && d == root.below (Layout.slotPath 0) && a.holders.isEmpty &&
+    wordAt original root Layout.len == some 1 && fitsTy cells "Box<u64>" v)
+  let shorter ← original.put (root.below [Layout.len]) (some (.owned (u 0)))
+  [original, shorter].mapM fun before => do
+    let rt := frameTypes updateSlot [g] before
+    let agrees := fun (st : Store) (holes : List Place) =>
+      frameAgrees cells (valOf [] g.act) st m.trace (frameTypes updateSlot [g] st) c.body g.act holes [] a
+    guard ((before.get? d).isNone && typedAt cells before rt "Box<u64>" d && agrees before [d])
+    let after ← before.put d (some (.owned v))
+    guard (after.get? d == some (.owned v))
+    return (slotFilled cells before rt d, pendingPosition cells before rt "Box<u64>" d, agrees after [])
+
+#guard premisesHold updateSlot
+#eval expectEq "slot update with a marked take and a successful return"
+  (let r := checkRun updateSlot
+   (r.exit, r.of "realizes" ++ r.of "RowEventsAgree" ++ r.of "FrameAgrees" ++ r.of "StaticValidityIsRefValid"))
+  (some 0, [])
+#eval expectEq "slot counted by the window, pending position, agreement after writeback"
+  slotResultChecks (some [(true, true, true), (false, false, false)])
+
+/-- A marked take leaves a hole in the origin of the other argument.
+In the second program the intermediate range includes the hole, but
+its final index picks the other slot [OP-12, REF-4]. -/
+def takeBesideArgument (slots : Bool) : Lowered :=
+  let left := strct [u 4]
+  let pair := strct [left, u 5]
+  let range := at_ "x" [.range "Array<Outer>" 0 2]
+  let dst := if slots then range.extend [.index "Range<Outer>" 0] else at_ "x" [.field 0]
+  let arg := if slots then range.extend [.index "Range<Outer>" 1, .field 1] else at_ "x" [.field 1]
+  let ty := if slots then "Outer" else "Inner"
+  let value := if slots then full [pair, strct [strct [u 6], u 7]] else pair
+  { prog := [{
+      locals := [("x", if slots then "Array<Outer>" else "Outer", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit value))] [1],
+        nd [.update dst 1 [.ref arg] []] [2],
+        nd [.scopeExit [["x"]]] [3], nd [retStatus 0] []] },
+    { params := [("old", ty, .own), ("right", "u64", .ref)], result := some ty,
+      row := [rowReads "right"],
+      nodes := [nd [.read (via "right")] [1], nd [.ret (some (.leaf (mv (B "old")))) none] []] }],
+    facts := if slots then [(0, .le 0 2), (0, .leLen 2 (B "x")), (0, .ne 0 1)] else [] }
+
+def takeBesideChecks (slots : Bool) : Option (Bool × Bool × Bool) := do
+  let l := takeBesideArgument slots
+  let (m, f, .ok s events (.call (1, 0) args [d] (0, 2))) ← stepAt l (0, 1) | none
+  let root := Place.binding f.act "x"
+  let ty := if slots then "Array<Outer>" else "Outer"
+  let right := root.below (if slots then Layout.slotPath 1 ++ [1] else [1])
+  let old := if slots then strct [strct [u 4], u 5] else strct [u 4]
+  guard (d == root.below (if slots then Layout.slotPath 0 else [0]) &&
+    m.store.get? d == some (.owned old) && updateArgMatches events old &&
+    args == [("old", .owned old), ("right", .ref right), (entryName "right", .ref right)] &&
+    (s.get? d).isNone && s.get? right == some (.owned (u (if slots then 7 else 5))))
+  let (entry, callee, _) ← stepAt l (1, 0)
+  let (resumed, _, _) ← stepAt l (0, 2)
+  guard (callee.dests == [d] && entry.store.get? right == s.get? right &&
+    heldTargets entry.store (.binding callee.act (entryName "right")) == [right] &&
+    resumed.store.get? root == m.store.get? root)
+  return (holdsFitExcept cells m.store ty root [], holdsFitExcept cells s ty root [d],
+    holdsFitExcept cells s ty root [])
+
+#eval expectEq "field and slot takes beside a reference, admission"
+  ([false, true].map fun b => premisesHold (takeBesideArgument b)) [true, true]
+#eval expectEq "fit before the take, with the destination exempt and without it"
+  ([false, true].map takeBesideChecks) [some (true, true, false), some (true, true, false)]
+#eval expectEq "field and slot takes beside a reference, entry and resumption"
+  ([false, true].map fun b =>
+    let r := checkRun (takeBesideArgument b)
+    (r.exit, r.of "realizes" ++ r.of "RowEventsAgree" ++ r.of "FrameAgrees" ++ r.of "StaticValidityIsRefValid"))
+  [(some 0, []), (some 0, [])]
+
+/-- Restoring a second root puts it first. A proof comparing the root
+lists would lose this case even though every lookup is restored. -/
+def restoreSecondRoot : Option (Bool × Bool × Bool) := do
+  let x := Place.binding oneAct "x"
+  let y := Place.binding oneAct "y"
+  let s : Store := { acts := [oneAct], roots := [(x.root, .owned (u 1)), (y.root, .owned (u 2))] }
+  let t ← s.put y none
+  let r ← t.put y (s.get? y)
+  return (r.roots == s.roots, r.acts == s.acts, r.get? x == s.get? x && r.get? y == s.get? y)
+
+#eval expectEq "restoration preserves activations and lookups across a root reorder"
+  restoreSecondRoot (some (false, true, true))
+
+/-- Remove the last element, then select a reference argument in the same node. -/
+def popThenSelect (steps : List (StepR T)) : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("x", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 5, u 6, u 7])))] [1],
+        nd [.pop (B "w") "x", .call 1 [.ref (at_ "w" steps)] [] none false] [2],
+        nd [.scopeExit [["w", "x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowReads "p"],
+      nodes := [nd [.read (via "p")] [1], nd [retUnit] []] }] }
+
+/-- Both indices are in bounds on entry to node 1. After the removal
+only index 1 still selects an element when the call takes its argument.
+The judgment refuses both [OP-4]: the removal writes `w`'s length earlier
+in the row, so the entry's bound no longer proves the index at the call's
+formation (`indexAtFormationRejection`). The run still separates them. -/
+def popThenPass (i : Sym) : Lowered := popThenSelect [.index "Slots<u64>" i]
+
+#guard premisesBesideAcceptance (popThenPass 1) && argSlotAt (popThenPass 1) 1 true
+#guard realizedThroughout (checkRun (popThenPass 1))
+#guard ((checkRun (popThenPass 1)).of "FrameAgrees").isEmpty
+#guard (checkRun (popThenPass 1)).exit == some 0
+#guard premisesBesideAcceptance (popThenPass 2) && argSlotAt (popThenPass 2) 2 false
+#guard (checkRun (popThenPass 2)).stuck (popThenPass 2)
+#eval expectEq "popThenPass 2's first frame disagreement"
+  (((checkRun (popThenPass 2)).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "popThenPass 2's first unrealized step" (firstUnrealized (popThenPass 2))
+  (some "function 0 node 1: what it leaves")
+
+/-- At the call, the call's argument check (`callArgsMatch`) and, within
+it, the bound of the full written path in the store the row leaves
+(`boundedIn`): the pop has shortened `w` to length 2. -/
+private def popArgChecks (i : Sym) : Option (Bool × Bool) := do
+  let L := popThenPass i
+  let (_, f, .ok store es ctl) ← stepAt L (0, 1) | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
+  return (callArgsMatch c L.prog Sym.own store f.act a node.evs es ctl,
+    boundedIn (fun q => q.holds c.tc Sym.own store f.act) (at_ "w" [.index "Slots<u64>" i]))
+
+#eval expectEq "the judgment's refusals of the removals before a formation"
+  ([popThenPass 1, popThenPass 2].map rejectionsOf)
+  [["OP-4 at node 1"], ["OP-4 at node 1"]]
+#eval expectEq "popThenPass 1's argument check and bound at the call" (popArgChecks 1) (some (true, true))
+#eval expectEq "popThenPass 2's argument check and bound at the call" (popArgChecks 2) (some (false, false))
+
+/-- Both arguments end at slot 1. Only the shorter intermediate range
+ends within the length at the call [REF-4]. As for `popThenPass`, the
+judgment refuses both: the range's upper bound is asked of the state after
+the row's earlier removal (`boundAtFormation`). -/
+def popThenSlice (hi : Sym) : Lowered :=
+  { popThenSelect [.range "Slots<u64>" 1 hi, .index "Slots<u64>" 0] with
+    facts := [(0, .le 1 hi), (0, .leLen hi (B "w"))] }
+
+#guard premisesBesideAcceptance (popThenSlice 2) && argSlotAt (popThenSlice 2) 1 true
+#guard realizedThroughout (checkRun (popThenSlice 2))
+#guard ((checkRun (popThenSlice 2)).of "FrameAgrees").isEmpty
+#guard (checkRun (popThenSlice 2)).exit == some 0
+#guard premisesBesideAcceptance (popThenSlice 3) && argSlotAt (popThenSlice 3) 1 true
+#eval expectEq "popThenSlice 3's first unrealized step" (firstUnrealized (popThenSlice 3))
+  (some "function 0 node 1: what it leaves")
+#eval expectEq "the judgment's refusals of the ranges after a removal"
+  ([popThenSlice 2, popThenSlice 3].map rejectionsOf)
+  [["REF-4 at node 1"], ["REF-4 at node 1"]]
+
 /-! ### Named constants the code gives (#1116)
 
 The code of `constRef` and of `constLocal` with `C` given a `Pair`, which the
@@ -7025,6 +8269,58 @@ def constLocalHeld : Lowered := { prog := constLocal.prog, consts := [("C", strc
 #guard !(checkRun constLocalHeld).stuck constLocalHeld
 #guard (checkRun constLocalHeld).exit == some 0
 #eval expectEq "constLocalHeld's findings" ((checkRun constLocalHeld).findings.map (·.1)) []
+
+/-! ### An update of a named constant's field [CONST-2, SET-1, OP-12]
+
+`set K.a = h(K.a)` is a copy update whose target is rooted at the named
+constant `K`. The draft refuses it: no row writes a path rooted at a const item
+[CONST-2], and such a place is never writable [SET-1, OP-12]. At run time a
+constant admits only reads (`Access.admitted`), so `h`'s return writes
+undefined (`lifecycleWrite`, `whyWriteUndefined`). The row cover refuses the
+update's target (`underRow`), so the program misses exactly `rowsCover`; its
+run is the same either way. A copy of `K.a` into a local, and `constRefHeld`'s
+reference to `C` passed to a read-only parameter, write no constant and meet
+every premise. -/
+
+/-- The reasons the strands of a run's last machine are stuck. -/
+def stuckReasons (L : Lowered) (r : Report) : List String :=
+  (stopsOf L {} r.machine).filterMap fun (_, x) =>
+    match x with
+    | .stuck e => some e
+    | _ => none
+
+/-- `main` makes the copy update `set K.a = h(K.a)`; `h` returns a `u64`. -/
+def constUpdate : Lowered :=
+  { prog := [{
+      consts := [("K", "Pair")],
+      nodes := [
+        nd [.update ⟨.constant "K", [.field 0]⟩ 1 [] []] [1],
+        nd [retStatus 0] []] },
+    { params := [("v", "u64", .own)], result := some "u64",
+      nodes := [nd [.ret (some (.leaf (lit (u 0)))) none] []] }],
+    consts := [("K", strct [u 1, u 2])] }
+
+#eval expectEq "constUpdate's missing premises" (premisesMissed constUpdate) ["rowsCover"]
+#eval expectEq "constUpdate's run: stuck at h's return, writing undefined"
+  (stepsAt (checkRun constUpdate).machine (· == (1, 0)), stuckReasons constUpdate (checkRun constUpdate),
+    (checkRun constUpdate).exit)
+  (true, [whyWriteUndefined], none)
+
+/-- `main` copies `K.a` into a local. -/
+def constCopy : Lowered :=
+  { prog := [{
+      consts := [("K", "Pair")],
+      locals := [("v", "u64", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (bare ⟨.constant "K", [.field 0]⟩))] [1],
+        nd [.scopeExit [["v"]]] [2],
+        nd [retStatus 0] []] }],
+    consts := [("K", strct [u 1, u 2])] }
+
+#eval expectEq "constCopy's missing premises, findings and exit"
+  (premisesMissed constCopy, (checkRun constCopy).findings.map (·.1), (checkRun constCopy).exit)
+  ([], [], some 0)
+#guard realizedThroughout (checkRun constCopy)
 
 /-! ### A write through a binding with no holder (#929)
 
@@ -9108,7 +10404,8 @@ spelling for such a root, so the row of the formation is given. A
 formation's root is judged as a slot path's (`slotRootTyped` in `evTyped`), so
 `callsTyped` refuses both programs [REF-1, EFF-1]; their runs meet every other
 premise, and at the vacant slot the binding leaves a slot its window's
-descriptor does not count filled (`RowBindingOccupied`). -/
+descriptor does not count filled (`RowBindingOccupied`), which the walk of the
+row's event boundaries reports as `RowBoundarySelected` too. -/
 
 def slotAtEntry (i : Nat) : Lowered :=
   let caller := paramUnderParam.low.prog.getD 0 {}
@@ -9130,7 +10427,8 @@ def slotAtEntryFit (i : Nat) : Option (Bool × Bool × Bool) := do
 #eval expectEq "direct entry target, runs" ([0, 1].map fun i =>
     let r := checkRun (slotAtEntry i)
     (r.exit, realizedThroughout r, r.rowStatements))
-  [(some 0, true, []), (some 0, true, [("RowBindingOccupied", "function 1 node 1: s")])]
+  [(some 0, true, []), (some 0, true, [("RowBindingOccupied", "function 1 node 1: s"),
+    ("RowBoundarySelected", "function 1 node 1: s")])]
 #eval expectEq "direct entry target, premises missed" ([0, 1].map fun i => premisesMissed (slotAtEntry i))
   [["callsTyped"], ["callsTyped"]]
 
@@ -9181,6 +10479,18 @@ def slotAtReachedEntry : Lowered :=
    [stateRootFaults 0 b { holders := [h] }, stateRootFaults 0 b { live := ["x"], holders := [h] },
     stateRootFaults 0 b { holders := [{ h with invalid := some "moved" }] }])
   [["function 0: r at x"], [], []]
+
+/-- This malformed graph dereferences an owned binding, bypassing the
+normal use of its liveness at formation. The next event makes the root
+live, so neither endpoint exposes the bad intermediate state. -/
+def interiorDeadRoot : Lowered :=
+  { prog := [{ locals := [("x", "u64", .own), ("r", "u64", .ref)],
+               nodes := [nd [.formRef "r" (via "x"), .init "x" (.leaf (lit (u 0)))] []] }] }
+
+#guard !(programFormed cells interiorDeadRoot.pr interiorDeadRoot.prog)
+#eval expectEq "dead root only after the first event, node endpoints" (deadRooted interiorDeadRoot) []
+#eval expectEq "dead root only after the first event, all prefixes" (rootFaults cells interiorDeadRoot)
+  ["function 0: r at x"]
 
 /-! #### An empty slice and a second name for it
 

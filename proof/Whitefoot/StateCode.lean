@@ -752,7 +752,8 @@ def underBinders (σ : RelSetting) (P : RelFrame σ → Prop) :
 
 /-- L3 and L4 evidence for a read, before any rewriting. The
 reference binding has a valid history, the appropriate store contains
-its plain target or ordered selection, and each present terminal
+its plain target or ordered selection, each element place of a range holds
+an owned value or nothing, and each present terminal
 selected under the source binders has the required type. -/
 def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
   match u.selection with
@@ -763,7 +764,8 @@ def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : Re
       σ.referent e.ty = some ty ∧ captureContents s e.held = some w ∧
       (match e.held with
        | .ref _ => typedHeld σ (.owned w) ty = true
-       | .range b es => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ (σ.element ty).isSome = true ∧
+       | .range b es => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
+          (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧ (σ.element ty).isSome = true ∧
           inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
        | _ => False) ∧
       underBinders σ.toRelSetting (fun env =>
@@ -1205,38 +1207,24 @@ def heldPlaces : Held → List Place
   | _ => []
 
 /-- The places at which a state reads an arrival's store through its roots: an
-ordinary root's place, whose whole content its version gives, and a formal
-referent's captured places, read at the reference its parameter held at
-entry [STATE-1, STATE-6]. -/
-def coverPlaces (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : List Place :=
-  st.roots.flatMap fun (r, _) =>
-    match a.place r with
-    | none => []
-    | some p =>
-      match st.formal? r with
-      | none => [p]
-      | some d => ((a.capture d).map heldPlaces).getD []
+ordinary root's place, whose whole content its version gives, and the places
+of a formal referent's capture, which its agreement reads (`formalAgreement`).
+The capture is the content the valuation gives it, so it stays known where
+the reference parameter's own root has left scope [STATE-1, STATE-6]. -/
+def coverPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) : List Place :=
+  let memo := evalAll σ v st
+  st.roots.flatMap fun r =>
+    match st.formal? r.1 with
+    | none => (a.place r.1).toList
+    | some d => ((contentIn memo d.capture).map heldPlaces).getD []
 
-/-- The names a state's facts and carried forms read: the only clauses
-evaluated in the frame of its values. -/
-def State.clauseNames {σ : StateSetting} (st : State σ) : List String :=
-  st.facts.flatMap (·.stated.names) ++ st.carried.flatMap fun c => Stated.names (.rel c.rel)
-
-/-- The places the frame of a state's values reads through a value that a
-fact or carried form names and that is a reference valid at the arrival's
-history: what `stepDeref` selects there. -/
-def valueRefPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) : List Place :=
-  (st.nodes.filterMap (frameEntry σ (evalAll σ v st))).flatMap fun e =>
-    if st.clauseNames.contains e.name && σ.refValid a.history e.root then heldPlaces e.held else []
-
-/-- Whether the store and history of arrival `a'` agree with those of `a` at
-everything the state reads of them under the valuation: the content at each
-place `coverPlaces` and `valueRefPlaces` give, and the validity of each value
-the state names. -/
+/-- Whether the store of arrival `a'` agrees with that of `a` at each place
+the state reads through its roots under the valuation (`coverPlaces`). The
+facts and carried forms of a well-formed state are stable: they select no
+referent, so of a store they read only named constants, and they never read
+the history. -/
 def untouchedB (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Bool :=
-  ((coverPlaces σ st a ++ valueRefPlaces σ st v a).all fun q => sameHeld (a.store.get? q) (a'.store.get? q)) &&
-    st.nodes.all fun n =>
-      σ.refValid a.history (.binding ([], 0) n.name) == σ.refValid a'.history (.binding ([], 0) n.name)
+  (coverPlaces σ st v a).all fun q => sameHeld (a.store.get? q) (a'.store.get? q)
 
 /-- A step of another source leaves what the state at a point reads of an
 arrival there as it was: `untouchedB`, and every named constant. -/
@@ -1354,10 +1342,18 @@ def TruthRow.apply : TruthRow → List Bool → Option Bool
   | .bxor, [a, b] => some (a != b)
   | _, _ => none
 
+/-- What a frame needs for a constant expression to fold to the value it has
+there (`ConstantsFoldExactly`): its stores hold each named const the setting
+folds at the folded value (`ConstantsInStore`), and no bound variable or root
+of it has a const's name. -/
+def ConstantsRead (σ : RelSetting) (f : RelFrame σ) : Prop :=
+  ConstantsInStore σ f ∧ ∀ x, (σ.constant x).isSome = true → List.lookup x f.bound = none ∧ f.lookup x = none
+
 /-- What part L8 takes from the parts that define its setting, each owed by
 the part named: the theory step is sound, `theorySup` its least bound, and a
-recorded supremum holds in every frame where the relations it was computed
-from hold (L9); a row's result facts hold of its Result value where its
+recorded supremum holds where the relations it was computed from hold, each
+in every frame that reads the named consts as they fold (`ConstantsRead`),
+since the theory step computes with the folded values (L9); a row's result facts hold of its Result value where its
 Domain admits the operands, a comparison, truth or query row's Result value
 is the truth of what it states, and its result facts, like a measure's, name
 only its operands and its result (L5, L3); the truth type's variants are
@@ -1365,15 +1361,17 @@ only its operands and its result (L5, L3); the truth type's variants are
 a type lies in its range and holds one of its variants, a range's least value
 is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, a measure's facts hold of the value it
-measures, and a named const's bounds hold its folded value (L3); `sameTy` is
+measures, an integer type has no referent, a type with elements has the
+measure `len`, and a named const's
+bounds hold its folded value (L3); `sameTy` is
 equality (L3); and a named const's name is a name the program writes, which
 holds none of the characters a transfer puts in each name it makes, a space,
 `#`, `?`, `^` or `&`, so no node a transfer makes has a const's name (L3). -/
 structure StateLaws (σ : StateSetting) : Prop where
-  theory_sound : ∀ (fs : List Rel) (f : RelFrame σ.toRelSetting),
+  theory_sound : ∀ (fs : List Rel) (f : RelFrame σ.toRelSetting), ConstantsRead σ.toRelSetting f →
     σ.theoryContra fs = true → ¬ ∀ r ∈ fs, evalRel σ.toRelSetting f r = some true
   theory_sup : TheorySup σ
-  sup_holds : ∀ (fs : List Rel) (F : Term) (c : Int) (f : RelFrame σ.toRelSetting),
+  sup_holds : ∀ (fs : List Rel) (F : Term) (c : Int) (f : RelFrame σ.toRelSetting), ConstantsRead σ.toRelSetting f →
     σ.theorySup fs F = some c → (∀ r ∈ fs, evalRel σ.toRelSetting f r = some true) →
     evalRel σ.toRelSetting f (.cmp .le F (.lit 128 true c)) = some true
   row_facts : ∀ (r : String) (args : List Term) (res : Term) (ws : List Owned) (z : Owned)
@@ -1434,6 +1432,12 @@ structure StateLaws (σ : StateSetting) : Prop where
     ∀ (ps : Parts) (z : Int),
       (σ.slot (σ.projectionTy ty) (.agg false 0 ps) z).map (σ.toRelSetting.slotPath (σ.projectionTy ty)) =
         if 0 ≤ z ∧ z.toNat < ps.length then some [z.toNat] else none
+  /-- An integer type, a range clause's bound variable's among them, has no
+  referent (L3). -/
+  int_no_referent : ∀ (b : Nat) (s : Bool), σ.referent (σ.int b s) = none
+  /-- L3 gives every type with elements, the referent of a range among
+  them, the measure `len` a range's element count is read as. -/
+  element_len : ∀ (ty el : σ.Ty), σ.element ty = some el → σ.hasMeasure ty "len" = true
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']

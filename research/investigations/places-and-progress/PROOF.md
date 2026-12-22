@@ -298,6 +298,14 @@ fact identity, branch condition and version substitution together. Preserve
 the condition when several occurrences of a syntactic form have different
 constants. Taking their smallest constant unconditionally is unsound.
 
+The model now takes the conservative repair: `stateForms` admits only
+unconditional facts and carried forms, each true in every input. Under
+`TransfersExtend`, `joinBoundsHold_of` proves each bound a join records and
+each form it carries true at an arrival that took a covered input
+([LEAN-L8.md](../spec-redesign/LEAN-L8.md), "The bounds and the forms of a
+join"). The runs exercise the example with `joinProbe`, a loop of three
+joins with values on both sides of `x < y`.
+
 ## What is proved and what is open
 
 At the inspected revision the [theorem table](../../../proof/Whitefoot/theorems.txt)

@@ -768,6 +768,52 @@ def stepsTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
   !p.steps.any StepR.isSlot ||
     (slotRootTyped b p && (List.range p.steps.length).all (slotStepTyped tc b p))
 
+/-- A measure named by a call names a word of a storage descriptor
+[MSR-1]. Its base must have the aggregate storage shape of `fitsF`, and
+the integer in the descriptor must fit the word type. Which measures a
+source type declares as fields is checked by source typing. This
+typing check is separate from the scope restriction in `measuresKept`. -/
+def argumentMeasuresTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    match p.steps[n]? with
+    | some (.measure i) =>
+      (b.placeTy tc (p.take n)).any fun t =>
+        (tc.elem t).isSome && !tc.primitive t && !tc.handle t &&
+          decide (i < Layout.slots) && tc.primitive tc.word
+    | _ => true
+
+/-- On a reference argument or update target, an ordinary field must
+use the struct fields in `fitsF` [TYPE-2, OP-12]. A payload's active tag
+requires a separate check. Neither kind of field can select a storage
+descriptor word or the slots [TYPE-12]. The shared `stepsTyped` check supplies
+the element type at each slot prefix, even for an empty range or a
+slice of a captured range [TYPE-8, REF-4]. No field, payload or element step
+leaves a primitive, which has no parts, or a handle, whose parts are reached
+through its object [TYPE-12]. -/
+def argumentLayoutTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    match p.steps[n]? with
+    | some (.field _) =>
+      (b.placeTy tc (p.take n)).any fun t =>
+        !tc.primitive t && !tc.handle t && (tc.elem t).isNone && (tc.variants t).isEmpty
+    | some (.payload ..) =>
+      (b.placeTy tc (p.take n)).any fun t => !tc.primitive t && !tc.handle t && (tc.elem t).isNone
+    | some (.index ..) | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _)
+    | some (.part ..) =>
+      (b.placeTy tc (p.take n)).any fun t => !tc.primitive t && !tc.handle t
+    | _ => true
+
+/-- A written reference argument follows a reference binding exactly once
+at the root [TYPE-7, REF-1]. This includes forwarding the reference itself.
+The saved target of a parameter (`refParam`) belongs to resolved locations
+and cannot stand for the current binding after rebinding. -/
+def argumentReferentTyped (b : Body Ty) (p : RPlace Ty) : Bool :=
+  match p.root, p.steps with
+  | .binding r, .deref :: rest => b.isRef r && !rest.contains .deref
+  | .binding x, _ => b.isOwn x && !p.hasDeref
+  | .refParam _, _ => false
+  | .constant _, _ | .state _, _ => !p.hasDeref
+
 /-- Whether each step of place `p` is of the layout its base's type has
 [TYPE-2]: a field step at a struct and a payload step at an enum, each a
 declared field (`fieldStepTyped`), and a measure, as the last step, at a
@@ -786,12 +832,18 @@ def layoutTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
 
 /-- Whether a call's arguments are one for each parameter of the callee's
 body `cb` from parameter `off` on, each of the parameter's mode, a reference
-argument naming a place of a type the parameter takes (`tyAgrees`). -/
+argument following its root's binding mode (`argumentReferentTyped`),
+using typed slots and range elements (`stepsTyped`), borrowing only
+descriptor words as measures (`argumentMeasuresTyped`), selecting
+fields of the right layout (`argumentLayoutTyped`) and naming a place
+of a type the parameter takes (`tyAgrees`). -/
 def argsTyped (tc : TypeCells Ty) (b cb : Body Ty) (args : List (Arg Ty)) (off : Nat) : Bool :=
   args.length + off == cb.params.length &&
     (List.range args.length).all fun i =>
       match args[i]?, cb.params[i + off]? with
       | some (.ref p), some (_, tk, .ref) =>
+        argumentReferentTyped b p && stepsTyped tc b p &&
+        argumentMeasuresTyped tc b p && argumentLayoutTyped tc b p &&
         (match b.placeTy tc p with
          | some tp => tyAgrees tc p tp tk
          | none => false)
@@ -904,7 +956,8 @@ callee's signature says: a call's arguments (`argsTyped`), a call's
 destination of the callee's result type, a self-tail call and its transfer
 naming the function itself, and the call no destination, since nothing
 returns to it [FN-10], a transfer moving every parameter, an update's
-target of the type of the callee's result and first parameter, and a return
+target with matching field layout and the type of the callee's result
+and first parameter, and a return
 of a value wherever the function declares a result; and as the reference
 variables it binds are declared: a formation's place of the variable's type,
 or a range of its element type (`tyAgrees`), and each binder of a selection
@@ -961,7 +1014,8 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
   | .update p f args _ =>
     match prog[f]?, b.placeTy tc p with
     | some cb, some tp =>
-      cb.result == some tp && ((cb.params[0]?).map (·.2.1)) == some tp && argsTyped tc b cb args 1
+      argumentLayoutTyped tc b p && cb.result == some tp &&
+        ((cb.params[0]?).map (·.2.1)) == some tp && argsTyped tc b cb args 1
     | _, _ => false
   | .ret s _ => b.result.isNone || s.isSome
   | .transfer f n => f == fn && n == b.params.length
@@ -1362,12 +1416,17 @@ def entryCovers (tc : TypeCells Ty) (pr : Query Ty → Bool) (x : String) (write
 /-- Whether the path or cover anchor used for attribution is resolved
 [REF-1, OWN-7] and, for a reference parameter, lies under an entry of that
 parameter in the row, a `writes` entry where `write`. A remaining referent
-step could select a different root from the one the row judges [EFF-2]. -/
+step could select a different root from the one the row judges [EFF-2]. A
+location rooted at a named constant is only read: no row writes a path rooted
+at a const item [CONST-2], and such a place is never writable [SET-1], so a
+write, a consumption, an update's target or a substituted `writes` entry there
+is refused. -/
 def underRow (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry) (write : Bool) (l : Loc Ty) :
     Bool :=
   !l.known.hasDeref &&
     match l.root with
     | .refParam x => row.any (entryCovers tc pr x write l.known)
+    | .constant _ => !write
     | _ => true
 
 /-- The paths behind an answer must themselves select, including a
@@ -1473,6 +1532,13 @@ def Loc.throughMeasure : Loc Ty → Bool
   | .path p => p.steps.any StepR.isMeasure
   | .cover a _ suf => (a.steps ++ suf).any StepR.isMeasure
 
+/-- The reference arguments of an ordinary call or an update avoid
+descriptor words, including steps in the suffix of a cover. -/
+def argsKeepMeasures (st : AState Ty) (args : List (Arg Ty)) : Bool :=
+  args.all fun
+    | .ref p => (resolve st p).all fun l => !l.throughMeasure
+    | .own _ => true
+
 /-- Whether every event of every reached node of a program leaves the
 descriptor words of a storage unwritten [TYPE-2, condition on measures]: no
 place an assignment's target, an atomic update's target or either operand of
@@ -1504,15 +1570,11 @@ fixtures); no statement speaks of such a program. -/
 def measuresKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   programEvsAll tc pr prog fun _ _ _ st e =>
     let kept := fun (p : RPlace Ty) => (resolve st p).all fun l => !l.throughMeasure
-    let argsKept := fun (args : List (Arg Ty)) =>
-      args.all fun
-        | .ref q => kept q
-        | .own _ => true
     match e with
     | .assign p _ => kept p
-    | .update p _ args _ => kept p && argsKept args
+    | .update p _ args _ => kept p && argsKeepMeasures st args
     | .swap p q => kept p && kept q
-    | .call _ args _ _ _ => argsKept args
+    | .call _ args _ _ _ => argsKeepMeasures st args
     | .formRef _ p => kept p
     | .formRange _ base _ _ => kept base
     | .selectRef p _ _ => kept p
@@ -2281,6 +2343,15 @@ def preparedRefsMatch (c : Ctx Ty) (val : Valuation) (act : ActId) (args : List 
        | none => false)
     | _ => true
 
+/-- Each payload step requires the variant of its own prefix [REF-1,
+STATE-2]. With the state's answers this checks the available proofs.
+With `Query.holds` it checks the variants present at selection. -/
+def variantsProved (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    match p.steps[n]? with
+    | some (.payload v _) => pr (.variant (p.take n) v)
+    | _ => true
+
 /-- Whether, after a step whose node makes a self-tail call, each argument
 temporary of a reference argument holds exactly what the run-time resolution
 of the argument's place selects (`resolveFormation`, `Held.selects`). An argument
@@ -2333,14 +2404,16 @@ def eventSelectionsMatch (c : Ctx Ty) (val : Valuation) (act : ActId)
     ok && (es.isEmpty || eventSelectionsMatch c val act before accs (evStep c a e).1 (k + 1) stop es)
 
 /-- An owned argument fits its parameter's type. A reference argument must
-match a resolved, bounded static location and hold the selection of the actual
-argument at the call [REF-1, REF-4]. A cover can
-include storage and its elements, so the parameter must also admit a
-range when one is passed [TYPE-7]. A join can give the argument several
-locations. Check both the location and the selection in the store the
+match a resolved, bounded static location and hold the exact selection
+at the call, including a range's base and ordered elements [REF-1, REF-4].
+A cover can include storage and its elements, so the parameter must also
+admit a range when one is passed [TYPE-7]. A join can give the argument
+several locations. Check the location and the selection in the store the
 row leaves, including earlier bindings and descriptor writes in the node.
-The call ends the row and `programArgsApart` keeps consumed arguments apart
-from the reference. -/
+Check the bounds and variants of the written steps there too [OP-4, REF-1].
+A cover's suffix is outside the anchor's bound check, and an earlier event
+can change a length or replace an enum. The call ends the row and
+`programArgsApart` keeps consumed arguments apart from the reference. -/
 def argsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (sa : AState Ty) :
     List Ty → List (Arg Ty) → List Held → Bool
   | [], [], [] => true
@@ -2349,12 +2422,14 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (sa :
      | .owned v => fitsTy c.tc t v
      | _ => false) && argsMatch c val store act sa ts as hs
   | t :: ts, .ref p :: as, h :: hs =>
+    (h.base.isNone || (c.tc.rangeElem? t).isSome) &&
     (match h.targets with
-     | some ts' => (h.base.isNone || (c.tc.rangeElem? t).isSome) &&
-         (resolve sa p).any fun l => argLocHolds c.tc val store act l ts' h.base
+     | some ts' => (resolve sa p).any fun l => argLocHolds c.tc val store act l ts' h.base
      | none => false) &&
-      (resolveFormation c val store act [] p).any h.selects &&
-      argsMatch c val store act sa ts as hs
+    boundedIn (fun q => q.holds c.tc val store act) p &&
+    variantsProved (fun q => q.holds c.tc val store act) p &&
+    (resolveFormation c val store act [] p).any h.selects &&
+    argsMatch c val store act sa ts as hs
   | _, _, _ => false
 
 /-- The declared types of a function's parameters. -/
@@ -2410,7 +2485,11 @@ target is the reference it takes (`entryArgsMatch`); and whether a starting
 call passes the strand it starts an owned value of each parameter's type's
 shape, one for each, every parameter being a value parameter [WAIT-3]. Any
 other control passes nothing; that a step's control is the one its node's
-last event gives, a call's included, is `controlMatches`'s. -/
+last event gives, a call's included, is `controlMatches`'s. An update saves
+exactly the place selected at the call (`updateMatches`) [OP-12].
+Different variants can share a field number, so check each newly selected
+payload's tag in the same store, where the enclosing enum remains present
+even after a take [STATE-2]. -/
 def callArgsMatch {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (store : Store) (act : ActId)
     (st0 : AState Ty) (evs : List (Ev Ty)) (rows : List RowEvent) (ctl : Control P) : Bool :=
   let sa := stateBeforeLast c st0 evs
@@ -2427,7 +2506,9 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuatio
      | t :: ts, (_, .owned v) :: rest =>
        fitsTy c.tc t v && updateMatches c val store act st0 sa evs rows p dests v &&
          argsMatch c val store act sa ts eargs (rest.map (·.2))
-     | _, _ => false) && entries f args
+     | _, _ => false) &&
+      variantsProved (fun q => q.holds c.tc val store act) p &&
+      entries f args
   | .call .., _ => false
   | .start _ args _ _ _, some (.start f eargs _) =>
     argsMatch c val store act sa (paramTys prog f) (eargs.map Arg.own) (args.map (·.2))
@@ -3301,6 +3382,22 @@ omit [DecidableEq Ty] in
 theorem LawfulCells.segmentExtent_ordered {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
     (ht : tc.segmented t = true) : OrderedExtents (tc.segmentExtent t) :=
   (h.2.2.2.2.1 t ht).2.2.2
+
+omit [DecidableEq Ty] in
+/-- Sharing even one offset of the run identifies the segment, since
+the extents are ordered [OP-13, REF-4]. -/
+theorem LawfulCells.segmentIndex_eq {tc : TypeCells Ty} (h : LawfulCells tc) {t : Ty}
+    (ht : tc.segmented t = true) {v : Owned} {i j a b c d k : Nat}
+    (hi : tc.segmentExtent t v i = some (a, b))
+    (hj : tc.segmentExtent t v j = some (c, d)) (left : a ≤ k ∧ k < b) (right : c ≤ k ∧ k < d) :
+    i = j := by
+  have ord := h.segmentExtent_ordered t ht
+  rcases Nat.lt_trichotomy i j with lt | eq | gt
+  · have := ord v i j a b c d lt hi hj
+    omega
+  · exact eq
+  · have := ord v j i c d a b gt hj hi
+    omega
 
 omit [DecidableEq Ty] in
 /-- The capacity bound supplied by the type table, independent of injectivity. -/

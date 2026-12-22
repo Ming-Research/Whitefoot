@@ -110,9 +110,20 @@ import Whitefoot.StateProof.Basics
 import Whitefoot.StateProof.Values
 import Whitefoot.StateProof.Edges
 import Whitefoot.StateProof.Extend
+import Whitefoot.StateProof.Extend.Base
+import Whitefoot.StateProof.Extend.Reads
+import Whitefoot.StateProof.Extend.Writes
+import Whitefoot.StateProof.Extend.ValuesFor
+import Whitefoot.StateProof.Extend.Entry
 import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.Join
+import Whitefoot.StateProof.Bounds.Lin
+import Whitefoot.StateProof.Bounds.Forms
+import Whitefoot.StateProof.Bounds.Places
+import Whitefoot.StateProof.Bounds.Contents
+import Whitefoot.StateProof.Bounds.Fold
+import Whitefoot.StateProof.Bounds.Join
 import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Call
@@ -121,6 +132,7 @@ import Whitefoot.StateProof.Exit
 import Whitefoot.StateProof.Invariant
 import Whitefoot.StateProof.Compose
 import Whitefoot.StateProof.Described
+import Whitefoot.StateProof.Untouched
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
@@ -437,7 +449,11 @@ import Whitefoot.OwnProofs.OwedObject
 import Whitefoot.OwnProofs.OwedRetire
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
+import Whitefoot.OwnProofs.CallAccess
+import Whitefoot.OwnProofs.CallFill
+import Whitefoot.OwnProofs.CallPosition
 import Whitefoot.OwnProofs.CallProjection
+import Whitefoot.OwnProofs.CallReplay
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.RowEntries
@@ -536,6 +552,7 @@ import Whitefoot.Modules.Resolution
 import Whitefoot.Modules.Correspondence
 import Whitefoot.Modules.Composition
 import Whitefoot.Modules.Statements
+import Whitefoot.Modules.Acyclic
 import Whitefoot.Modules.ClosedWorld
 import Whitefoot.Names
 import Whitefoot.Declarations
@@ -744,6 +761,7 @@ import Whitefoot.TypeProof.BoundaryGroups
 import Whitefoot.TypeProof.BoundaryNames
 import Whitefoot.TypeProof.BoundaryRoots
 import Whitefoot.TypeProof.BoundaryScopes
+import Whitefoot.TypeProof.BoundarySlots
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
 

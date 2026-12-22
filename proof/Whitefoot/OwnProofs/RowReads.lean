@@ -308,7 +308,7 @@ theorem Whole.put {s u : Store} {T U : Ty} {Z W : Place} {x : Owned} {m : Nat} (
     (occ : ∃ w, s.get? W = some (.owned w)) (new : fitsF d.R.tc m U x [] = true)
     (safe : W.covers Z = true → Z.path.length ≤ W.path.length) : Whole d u T Z := by
   rcases put with put | rfl
-  swap
+  rotate_left
   · exact h
   by_cases c : Z.covers W = true
   · obtain ⟨f, a⟩ := FitEdit.put_fit (RowEditAccess.lawful d) put h.1 (h.address c tw) tw occ new safe
@@ -578,7 +578,7 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     exact absurd ⟨c, sameRoot⟩ constant
   | state y =>
     rcases locs l hl with ⟨⟨h, hh⟩, _⟩ | ⟨_, rfl⟩
-    swap
+    rotate_left
     · exact absurd kroot (noState y)
     have stateRoot : ∃ o, r = ⟨.state o, []⟩ := by
       rw [kroot] at hr
@@ -732,7 +732,7 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       rw [index, ← bef]
       exact x.found
     have good : LeafGood d (.use p m) (u.get? x.access.place) := by
-      refine ⟨fun v h => by cases h, fun w t hw typed => ?_⟩
+      refine ⟨fun v h => (by cases h), fun w t hw typed => ?_⟩
       exact H.value_at M bef ev hplace ready noPart noState locs (by simpa [leafTyped] using typed) hw
     have next := after_eq count
     rw [found]
@@ -753,13 +753,9 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
         · exact absurd hz (noState z)
       obtain ⟨y, hy⟩ := owner
       have state : (useLeaf d.context a (.use p .move)).1 = consumeEffect d.context a p := by
-        unfold useLeaf at clean ⊢
-        simp only [accept, consume] at clean ⊢
-        split at clean
-        · simp at clean
-        · cases ‹none = some _›
-        · rename_i counted
-          simp only [counted]
+        cases counted : countedRejection d.context d.context.counted ((resolve a p).map Loc.root) with
+        | some r => simp [useLeaf, accept, consume, counted] at clean
+        | none => simp [useLeaf, accept, consume, counted]
       have live : (consumeEffect d.context a p).live = a.live.erase y := by
         unfold consumeEffect
         rw [hy]
