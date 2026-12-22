@@ -115,6 +115,28 @@ fn a_rebinding_some_path_carries_is_a_location_of_the_header() {
     set x = &e^.inner;
     set x = w;
 ",
+        "    loop {
+      set x = &z^.inner;
+      break;
+    }
+",
+        "    loop @middle {
+      loop {
+        set x = &z^.inner;
+        break @middle;
+      }
+    }
+",
+        "    loop {
+      let v = if c == 0_u64 {
+        set x = &z^.inner;
+        break;
+      } else {
+        give 1_u64;
+      }
+      set x = &e^.inner;
+    }
+",
     ] {
         println!("{body}");
         assert_rule_at(
@@ -361,4 +383,36 @@ fn probe(xs: &Array<Pair, 4>, c: u64) -> result: u64 writes(xs) {{
 {MAIN}"
     );
     assert_rule_at(source.as_bytes(), SemanticRule::Ref2, "m^");
+}
+
+/// [REF-1] a cover keeps "every readonly restriction crossed at formation":
+/// the outer header describes `x` as a cover of `xs` that took in `last`, and
+/// the inner header, which `x` enters with that cover, keeps what it crossed.
+/// A write there is refused where `last` is the array's readonly measure, and
+/// accepted where it is an element.
+#[test]
+fn a_cover_entering_an_inner_header_keeps_its_readonly_restriction() {
+    let program = |last: &str| {
+        format!(
+            "struct Row {{
+  cells: Array<u64, 4>;
+  total: u64;
+}}
+
+fn probe(row: &Row) -> result: u64 writes(row) {{
+  let x = &row^.total;
+  for (i in 0_u64..2_u64) {{
+    for (j in 0_u64..2_u64) {{
+      set x^ = 1_u64;
+      set x = &row^.cells[j];
+    }}
+    set x = &row^.{last};
+  }}
+  return 0_u64;
+}}
+{MAIN}"
+        )
+    };
+    assert_accepts(program("cells[3_u64]").as_bytes());
+    assert_rule_at(program("cells.len").as_bytes(), SemanticRule::Type2, "x^");
 }
