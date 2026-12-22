@@ -1522,6 +1522,78 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
             exact obs.2 q a ⟨slot, n, hn, rawAt⟩
         · simp [Loc.typedBelow, Loc.readsBelow, hm, well, routed, rd, typed]
 
+/-- One row advance keeps the root a location starts at, where it writes no
+binding the root reads. -/
+theorem root_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Access}
+    {added : List RowEvent} {act : ActId} {r : SRoot} (step : RowAdvance reach row s a added next u)
+    (apart : a.kind = .read ∨ ∀ x, (r = .refParam x → a.place.root ≠ .binding act (entryName x)) ∧
+      (r = .state x → a.place.root ≠ .binding act x)) :
+    rootSel s act r = rootSel u act r := by
+  rcases edit_effect step with rfl | ⟨v, put, wr⟩
+  · rfl
+  rcases apart with h | apart
+  · exact (wr h).elim
+  obtain ⟨x, he, _⟩ := FrameStep.put_root put
+  have same (key : Root) (hne : a.place.root ≠ key) : u.root? key = s.root? key := by
+    rw [he, Store.root?_setRoot_other _ _ (Ne.symm hne)]
+  cases r with
+  | binding | constant => rfl
+  | refParam n => simp [rootSel, same _ ((apart n).1 rfl)]
+  | state n => simp [rootSel, same _ ((apart n).2 rfl)]
+
+/-- One row advance keeps the type of a place it writes neither above nor
+at. -/
+theorem address_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Access}
+    {added : List RowEvent} {rt : Root → Option Ty} {q : Place} (step : RowAdvance reach row s a added next u)
+    (apart : a.kind = .read ∨ a.place.covers q = false) :
+    addressTy tc u rt q = addressTy tc s rt q := by
+  rcases edit_effect step with rfl | ⟨v, put, wr⟩
+  · rfl
+  rcases apart with h | apart
+  · exact (wr h).elim
+  exact addressTy_put put (fun c => by rw [apart] at c; cases c)
+
+/-- One row advance keeps what a location selects, whatever holds the
+selection: no binding or declaration is read of it. A key set a reference
+depends on is such a selection (`KeySets.Reads`). -/
+theorem selection_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Access}
+    {added : List RowEvent} {rt : Root → Option Ty} {act : ActId} {strand origin : StrandId}
+    {w : RowSelection Ty} {G : TargetMap}
+    (law : LawfulCells tc) (wf : rangesWellFormed s = true)
+    (step : RowAdvance reach row s a added next u)
+    (hd : .deref ∉ w.loc.known.steps) (nd : w.loc.suffixResolved)
+    (hold : w.held.targets = some w.targets)
+    (root : rootSel s act w.loc.root = rootSel u act w.loc.root)
+    (keep : keepsPathTests strand origin a w = true)
+    (holds : locHolds tc val s act w.loc w.targets w.held.base = true)
+    (typed : w.loc.knownTyped tc val s rt act = true)
+    (below : w.loc.typedBelow tc val s rt G w.held = true)
+    (classified : RowEdit.classified tc s rt a (w.loc.storageStep tc val s act G)) :
+    locHolds tc val u act w.loc w.targets w.held.base = true ∧
+      w.loc.knownTyped tc val u rt act = true ∧ w.loc.typedBelow tc val u rt G w.held = true := by
+  have effect := edit_effect step
+  have startEq : rootSel s act w.loc.known.root = rootSel u act w.loc.known.root := by
+    cases hl : w.loc <;> simpa only [hl, Loc.known, Loc.root] using root
+  obtain ⟨sel, bound⟩ := Bool.and_eq_true_iff.mp holds
+  have enclose := Joins.encloses_of_selects sel
+  obtain ⟨x, _, hp, hb⟩ := held_selection hold
+  obtain ⟨last, finish⟩ := RowComparison.present
+    (show Joins.Encloses (concretize tc val s act w.loc.known) x.places x.base? by rw [hp, hb]; exact enclose)
+  obtain ⟨bounds, shapes⟩ := Bool.and_eq_true_iff.mp bound
+  have checks := checks_of_known bounds shapes finish
+  obtain ⟨_, obs, typedAfter, checksAfter, same⟩ := walk_kept law wf
+    (ov_root_sibs (act := act) wf w.loc.known.root).1 typed hd checks enclose hold keep effect
+    root classified (fun _ _ h => .inl h)
+  have lastEq : concretize tc val u act w.loc.known = concretize tc val s act w.loc.known := by
+    simp only [ov_conc_fold, ← startEq]
+    simpa only [rawFrom, List.take_length] using same w.loc.known.steps.length
+  have boundAfter := bounded_of_checks rfl (lastEq.trans finish)
+    (show Checks tc val u (rootSel u act w.loc.known.root) w.loc.known.steps by
+      rw [← startEq]; exact checksAfter)
+  exact ⟨location_of_replay holds lastEq boundAfter,
+    by simpa only [Loc.knownTyped, ← startEq] using typedAfter,
+    (suffix_kept law wf hold nd keep below effect root classified obs).2⟩
+
 /-- One row advance preserves the known path and the same mapped witness
 under the physical edit and protection conditions. -/
 theorem rowEditWalk : RowEditWalk := by

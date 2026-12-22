@@ -60,6 +60,24 @@ theorem survive (s : Steps c a b evs) {h : Holder Ty} (valid : h.invalid = none)
   | kill s x ih => exact ih kept
   | withBoundWrites s writes ih => exact ih kept
 
+/-- It passed the key-set test of every invalidating event at each key set it
+depends on, too [PRE-1]. -/
+theorem survive_keys (s : Steps c a b evs) {h : Holder Ty} (valid : h.invalid = none)
+    (kept : h ∈ b.holders) :
+    ∀ e ∈ evs, ∀ k ∈ h.dependencies, invalidates (RowEditAccess.keyRel c) e k.selector = false := by
+  induction s with
+  | refl => simp
+  | invalidate s e why ih =>
+    have t0 := ih (RowEditAccess.invalidate_survives c _ e why h valid kept).1
+    intro x hx k hk
+    rcases List.mem_append.mp hx with hx | hx
+    · exact t0 x hx k hk
+    · rw [List.mem_singleton.mp hx]
+      exact RowEditAccess.invalidate_keys c _ e why h valid kept k hk
+  | bind s x ih => exact ih kept
+  | kill s x ih => exact ih kept
+  | withBoundWrites s writes ih => exact ih kept
+
 end Steps
 
 /-- What the references named `r` of a state select. -/
@@ -645,14 +663,16 @@ theorem leaves_cert (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (ls : List (Leaf Ty
   obtain ⟨leaf, hleaf, hsa⟩ := List.mem_flatMap.mp hs
   exact leaf_cert c a e leaf evs (info leaf hleaf) sa hsa l' hl'
 
-/-- The tests every reference valid after the event passed. -/
+/-- The tests every reference valid after the event passed, at its targets
+and at the key sets it depends on. -/
 def Survives (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (evs : List (InvEv (Loc Ty) String)) : Prop :=
   ∀ h : Holder Ty, h.invalid = none → h ∈ (evStep c a e).1.holders →
-    ∀ ev ∈ evs, ∀ l ∈ h.targets, invalidates (staticRel c) ev l = false
+    ∀ ev ∈ evs, (∀ l ∈ h.targets, invalidates (staticRel c) ev l = false) ∧
+      ∀ k ∈ h.dependencies, invalidates (RowEditAccess.keyRel c) ev k.selector = false
 
 theorem Steps.survives {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {evs : List (InvEv (Loc Ty) String)}
     (s : Steps c a (evStep c a e).1 evs) : Survives c a e evs :=
-  fun _ v kp => (s.survive v kp).2
+  fun _ v kp ev he => ⟨(s.survive v kp).2 ev he, s.survive_keys v kp ev he⟩
 
 theorem any_measure_of_last {l : List (StepR Ty)} {i : Nat} (h : l.getLast? = some (.measure i)) :
     l.any StepR.isMeasure = true := by
@@ -1286,6 +1306,30 @@ theorem cert_pop (c : Ctx Ty) (a : AState Ty) (k : Nat) (b : RPlace Ty) (x : Str
     obtain ⟨t, hd⟩ := isOwn_decl (facts.own x (by simp [Ev.valueWrites]))
     exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) _ rfl l' hl'
 
+
+/-- An end take ends every reference that depends on a key set in the filled
+slots of its window [OP-10, PRE-1]. -/
+theorem pop_keys (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String)
+    (h : Holder Ty) (t : Ty) (valid : h.invalid = none)
+    (checked : accessRejection c a p = none) (typed : c.body.placeTy c.tc p = some t)
+    (kept : h ∈ (evStep c a (.pop p dest)).1.holders) :
+    ∀ w ∈ resolve a p, ∀ k ∈ h.dependencies,
+      atOrAbove k.selector w = true ∨
+        overlapsLoc c.tc c.proves k.selector (w.extend [.part t .filled]) = false := by
+  let event : Loc Ty → InvEv (Loc Ty) String := fun w => .other fun l => intoWindow c t w l && !(false : Bool)
+  have window : Steps c a (endWindowRefs c a p t (fun _ _ => false)) ((resolve a p).map event) :=
+    (foldl_steps c (resolve a p) event _ a).recordWrite _
+  obtain ⟨evsW, write, _⟩ := writeInfo_steps c (endWindowRefs c a p t (fun _ _ => false)) (wholeOf dest)
+  have step : (evStep c a (.pop p dest)).1 =
+      (writeEffect c (endWindowRefs c a p t (fun _ _ => false)) (wholeOf dest)).bind dest := by
+    simp only [evStep, popStep, checked, typed]
+  rw [step] at kept
+  have passed := ((window.trans write).bind dest).survive_keys valid kept
+  intro w hw k hk
+  have test := passed (event w) (List.mem_append.mpr (.inl (List.mem_map.mpr ⟨w, hw, rfl⟩))) k hk
+  cases above : atOrAbove k.selector w with
+  | true => exact Or.inl rfl
+  | false => exact Or.inr (by simpa [event, invalidates, intoWindow, above] using test)
 
 /-- Every event of an ordinary node: the accesses of an end take that write a place of its window
 are left to `RowPopShares`. -/

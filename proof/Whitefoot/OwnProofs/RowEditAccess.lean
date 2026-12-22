@@ -29,6 +29,38 @@ theorem invalidate_survives (c : Ctx Ty) (a : AState Ty)
       have any := List.any_eq_true.mpr ⟨l, hl, hit⟩
       simp [valid, Holder.endedBy, any] at untouched
 
+/-- REF-2's relations with the test of a key set in place of a proper
+prefix's: a write of the set itself ends a reference that depends on it, as
+one above it does [PRE-1]. -/
+def keyRel (c : Ctx Ty) : PlaceRel (Loc Ty) String :=
+  { staticRel c with properPrefix := (staticRel c).prefixOrSelf }
+
+/-- A valid holder carried through invalidation passed the test at every key
+set it depends on. -/
+theorem invalidate_keys (c : Ctx Ty) (a : AState Ty)
+    (e : InvEv (Loc Ty) String) (why : String) (h : Holder Ty)
+    (valid : h.invalid = none) (kept : h ∈ (a.invalidate c e why).holders) :
+    ∀ k ∈ h.dependencies, invalidates (keyRel c) e k.selector = false := by
+  change h ∈ a.holders.map (fun old =>
+    if old.invalid.isNone && old.endedBy c e then
+      { old with invalid := some why } else old) at kept
+  obtain ⟨old, _, eq⟩ := List.mem_map.mp kept
+  split at eq
+  · have changed := congrArg Holder.invalid eq
+    simp [valid] at changed
+  · rename_i untouched
+    subst old
+    intro k hk
+    cases hit : invalidates (keyRel c) e k.selector with
+    | false => rfl
+    | true =>
+      exfalso
+      apply untouched
+      have any : (h.dependencies.any fun d =>
+          invalidates { staticRel c with properPrefix := (staticRel c).prefixOrSelf } e d.selector) = true :=
+        List.any_eq_true.mpr ⟨k, hk, hit⟩
+      simp only [valid, Option.isNone_none, Bool.true_and, Holder.endedBy, any, Bool.or_true]
+
 private theorem invalidations_survive {α : Type} (c : Ctx Ty) (a : AState Ty)
     (edits : List α) (event : α → InvEv (Loc Ty) String) (why : String)
     (h : Holder Ty) (valid : h.invalid = none)

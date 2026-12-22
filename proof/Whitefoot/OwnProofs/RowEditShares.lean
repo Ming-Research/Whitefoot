@@ -64,7 +64,7 @@ theorem Answers.of_in {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {h : Holder Ty} {
     (sv : RowEditEvents.Survives c a e evs) (valid : h.invalid = none)
     (kept : h ∈ (evStep c a e).1.holders) (ans : RowEditEvents.AnswersIn c e sa l' evs) :
     Answers c h sa l' :=
-  Answers.of_passed (sv h valid kept) ans
+  Answers.of_passed (fun ev he => (sv h valid kept ev he).1) ans
 
 /-- The data and hypotheses of one `RowEditShares` instance, with the judgment's answers for the
 access's locations in place of the reference's survival of the whole event: a reference that the
