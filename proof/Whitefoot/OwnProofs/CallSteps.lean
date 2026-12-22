@@ -3273,6 +3273,7 @@ private theorem placeTy_extend {b : Body Ty} {tc : TypeCells Ty} {p : RPlace Ty}
   unfold Body.placeTy at h
   exact aux _ p.steps h
 
+omit [DecidableEq Ty] in
 /-- A range is formed from an aggregate, whose type the range keeps. -/
 private theorem range_base {b : Body Ty} {tc : TypeCells Ty} {p : RPlace Ty} {u : Ty}
     (layout : argumentLayoutTyped tc b p = true) (type : b.placeTy tc p = some u)
