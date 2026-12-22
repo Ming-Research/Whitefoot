@@ -1062,6 +1062,12 @@ theorem Here.step (H : Here d pre e post s prior) (next : post ≠ []) {u : Stor
     | false => cases goes
   | _ => cases goes
 
+theorem mem_of_guard {α : Type} {g : Prop} [Decidable g] {z : α} {l : List α} (h : z ∈ if g then l else []) :
+    z ∈ l := by
+  by_cases hg : g
+  · simpa [hg] using h
+  · simp [hg] at h
+
 /-- After the node's last event the row's end is shaped but at the pending
 destination. -/
 theorem shaped_end (split : d.node.evs = pre) (cut : d.boundary pre s prior) : BoundaryShaped d pre s := by
@@ -1091,10 +1097,8 @@ theorem shaped_end (split : d.node.evs = pre) (cut : d.boundary pre s prior) : B
     refine holdsFit_mono (fun z hz => ?_) ofit
     split at hz
     · rename_i hc
-      split at hz
-      · rw [hc]
-        exact hz
-      · cases hz
+      rw [hc]
+      exact mem_of_guard hz
     · cases hz
 
 /-- The first boundary's store is the row's. -/
