@@ -1977,25 +1977,20 @@ impl CheckedRangeElementPlace {
         self.ty.measured()
     }
 
-    /// [ENT-2] how this element place's offsets stand: the range's own
-    /// subscript first, then every nested one.
-    pub(crate) fn subscripted_term(&self) -> Option<SubscriptedTerm> {
-        SubscriptedTerm::of_offsets(
-            std::iter::once((&self.offset, self.captured)).chain(subscript_offsets(&self.path)),
-        )
+    /// [ENT-2] whether every offset of this element place is a term: the
+    /// range's own subscript and every nested one.
+    pub(crate) fn has_term_offsets(&self) -> bool {
+        all_offsets_are_terms(std::iter::once(self.captured).chain(subscript_offsets(&self.path)))
     }
 
     /// [ENT-2] clause (b): whether this element place is a term because its
     /// final step selects a readonly field of one fragment type. The range's
     /// own subscript selects the element every later step starts from.
-    pub(crate) fn readonly_field_term(
-        &self,
-        nominals: &[CheckedNominal],
-    ) -> Option<SubscriptedTerm> {
+    pub(crate) fn readonly_field_term(&self, nominals: &[CheckedNominal]) -> bool {
         if !selects_readonly_fragment_field(nominals, self.root.element_type, &self.path) {
-            return None;
+            return false;
         }
-        self.subscripted_term()
+        self.has_term_offsets()
     }
 
     pub(crate) const fn element(&self) -> Option<CheckedElement> {
@@ -2155,10 +2150,9 @@ impl CheckedContainerRoot {
         }
     }
 
-    /// [ENT-2] how this place's subscript offsets stand; a place with no
-    /// subscript has none to judge.
-    pub(crate) fn subscripted_term(&self) -> Option<SubscriptedTerm> {
-        SubscriptedTerm::of_offsets(subscript_offsets(&self.path))
+    /// [ENT-2] whether every subscript offset of this place is a term.
+    pub(crate) fn has_term_offsets(&self) -> bool {
+        all_offsets_are_terms(subscript_offsets(&self.path))
     }
 
     /// [ENT-2] clause (b): whether this subscripted place is a term because
@@ -2166,38 +2160,34 @@ impl CheckedContainerRoot {
     ///
     /// Only the steps after the last subscript decide the final field; the
     /// offsets of every subscript decide whether its identity is represented.
-    pub(crate) fn readonly_field_term(
-        &self,
-        nominals: &[CheckedNominal],
-    ) -> Option<SubscriptedTerm> {
-        let last = self
+    pub(crate) fn readonly_field_term(&self, nominals: &[CheckedNominal]) -> bool {
+        let Some((last, CheckedPlaceStep::Subscript(index))) = self
             .path
             .iter()
-            .rposition(|step| matches!(step, CheckedPlaceStep::Subscript(_)))?;
-        let CheckedPlaceStep::Subscript(index) = &self.path[last] else {
-            return None;
+            .enumerate()
+            .rfind(|(_, step)| matches!(step, CheckedPlaceStep::Subscript(_)))
+        else {
+            return false;
         };
-        if !selects_readonly_fragment_field(nominals, index.element_type, &self.path[last + 1..]) {
-            return None;
-        }
-        self.subscripted_term()
+        selects_readonly_fragment_field(nominals, index.element_type, &self.path[last + 1..])
+            && self.has_term_offsets()
     }
 }
 
 impl CheckedBufferRoot {
-    /// [ENT-2] how this run's subscript offsets stand.
-    pub(crate) fn subscripted_term(&self) -> Option<SubscriptedTerm> {
-        SubscriptedTerm::of_offsets(subscript_offsets(&self.path))
+    /// [ENT-2] whether every subscript offset of this run is a term.
+    pub(crate) fn has_term_offsets(&self) -> bool {
+        all_offsets_are_terms(subscript_offsets(&self.path))
     }
 }
 
-/// Every subscript offset of a checked storage path with its captured value,
-/// in written order.
+/// The captured value of every subscript offset of a checked storage path, in
+/// written order.
 fn subscript_offsets(
     path: &[CheckedPlaceStep],
-) -> impl Iterator<Item = (&CheckedExpression, super::places::CapturedValue)> {
+) -> impl Iterator<Item = super::places::CapturedValue> {
     path.iter().filter_map(|step| match step {
-        CheckedPlaceStep::Subscript(index) => Some((&index.offset, index.captured)),
+        CheckedPlaceStep::Subscript(index) => Some(index.captured),
         CheckedPlaceStep::Field(_)
         | CheckedPlaceStep::Payload { .. }
         | CheckedPlaceStep::BoxReferent(_)
@@ -2205,39 +2195,14 @@ fn subscript_offsets(
     })
 }
 
-/// How one place's subscript offsets stand under [ENT-2]: every offset of a
-/// term is itself a clause (a) or clause (c) term.
-///
-/// A place with an offset of any other form is no term at all and has no
-/// value here.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum SubscriptedTerm {
-    /// Every offset is a captured literal, const or tracked place [REF-1],
-    /// so the place has the identity the entailment fragment interns.
-    Represented,
-    /// An admitted tracked offset has no captured representation. This is a
-    /// compiler capability limit, reported as unsupported, not a language
-    /// rejection [DIAG-1].
-    Unrepresented,
-}
-
-impl SubscriptedTerm {
-    /// Classifies the offsets of one place in written order.
-    fn of_offsets<'offset>(
-        offsets: impl IntoIterator<Item = (&'offset CheckedExpression, super::places::CapturedValue)>,
-    ) -> Option<Self> {
-        let mut term = Self::Represented;
-        for (offset, captured) in offsets {
-            if captured != super::places::CapturedValue::unknown() {
-                continue;
-            }
-            if !is_tracked_place_read(offset) {
-                return None;
-            }
-            term = Self::Unrepresented;
-        }
-        Some(term)
-    }
+/// Whether every subscript offset of one place is itself a clause (a) or
+/// clause (c) term, as [ENT-2] asks of a place that is a term. The formation
+/// captures such an offset by the literal, const or tracked place it reads
+/// [REF-1], and any other as an opaque value.
+fn all_offsets_are_terms(captures: impl IntoIterator<Item = super::places::CapturedValue>) -> bool {
+    captures
+        .into_iter()
+        .all(|captured| captured.term != super::places::CapturedTerm::Opaque)
 }
 
 /// Whether `steps`, read from a value of type `start`, end by selecting a
@@ -2303,41 +2268,6 @@ fn selects_readonly_fragment_field(
         CheckedPlaceStep::Measure(measure) => ty
             .measured()
             .is_some_and(|measured| !matches!(measure.cell(measured), MeasureCell::Absent)),
-        _ => false,
-    }
-}
-
-/// Whether one checked offset reads an [ENT-2] clause (a) tracked place:
-/// a binding, possibly below field selections, enum-payload selections, `^`
-/// suffixes and `Box` content, with no subscript.
-fn is_tracked_place_read(offset: &CheckedExpression) -> bool {
-    match offset {
-        CheckedExpression::Binding {
-            consume_root: false,
-            ..
-        }
-        | CheckedExpression::Project {
-            consume_root: false,
-            ..
-        }
-        | CheckedExpression::DerefAddressed { .. } => true,
-        CheckedExpression::BoxDeref { value, .. }
-        | CheckedExpression::ProjectValue { value, .. } => is_tracked_place_read(value),
-        // [ENT-2] clause (a) admits enum-payload suffixes; a payload read is
-        // checked as storage below its root, with no subscript or measure.
-        CheckedExpression::ReadStorage { root, .. } => {
-            root.path
-                .iter()
-                .any(|step| matches!(step, CheckedPlaceStep::Payload { .. }))
-                && root.path.iter().all(|step| {
-                    matches!(
-                        step,
-                        CheckedPlaceStep::Field(_)
-                            | CheckedPlaceStep::Payload { .. }
-                            | CheckedPlaceStep::BoxReferent(_)
-                    )
-                })
-        }
         _ => false,
     }
 }

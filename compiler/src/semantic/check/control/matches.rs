@@ -284,6 +284,7 @@ impl<'unit> Checker<'_, 'unit> {
                                 place,
                                 variant: variant.tag,
                                 valid: true,
+                                offsets_current: true,
                             });
                         }
                     }

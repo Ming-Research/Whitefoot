@@ -1870,6 +1870,7 @@ impl Reasoning<'_, '_, '_> {
             | CapturedTerm::Superseded(_)
             | CapturedTerm::Place(_)
             | CapturedTerm::SupersededPlace(_)
+            | CapturedTerm::Opaque
                 if matches!(value.capture, CaptureId::Source(_)) =>
             {
                 self.vocabulary.terms.interned(&TermKind::IndexCapture {

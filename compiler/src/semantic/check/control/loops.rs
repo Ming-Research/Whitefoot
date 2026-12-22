@@ -13,7 +13,7 @@ use crate::{
 
 use super::super::super::model::{
     BindingId, CheckedExpression, CheckedLoopId, CheckedLoopInvariant, CheckedMode,
-    CheckedStatement, CheckedType, IntegerType, SubscriptedTerm,
+    CheckedStatement, CheckedType, IntegerType,
 };
 use super::super::super::places::CaptureId;
 use super::super::references::{
@@ -142,11 +142,11 @@ impl<'unit> Checker<'_, 'unit> {
         if let Some(killed) = self.body.loop_invalidated_refinements.get(&id) {
             for local in bindings.values_mut() {
                 for witness in &mut local.refinement_witnesses {
-                    if killed
+                    if let Some(recorded) = killed
                         .iter()
-                        .any(|recorded| recorded.same_occurrence(witness))
+                        .find(|recorded| recorded.same_occurrence(witness))
                     {
-                        witness.valid = false;
+                        witness.meet(Some(recorded));
                     }
                 }
             }
@@ -1259,27 +1259,29 @@ impl BodyChecker {
         let mut changed = false;
         for (declaration, local) in header {
             for witness in &local.refinement_witnesses {
-                if !witness.valid
-                    || killed
-                        .iter()
-                        .any(|recorded| recorded.same_occurrence(witness))
-                {
+                if !witness.valid {
                     continue;
                 }
-                let survives = backedges.iter().all(|edge| {
-                    edge.get(declaration).is_some_and(|local| {
+                let mut survives = witness.clone();
+                for edge in backedges {
+                    survives.meet(edge.get(declaration).and_then(|local| {
                         local
                             .refinement_witnesses
                             .iter()
-                            .any(|candidate| candidate.same_occurrence(witness) && candidate.valid)
-                    })
-                });
-                if !survives {
-                    let mut invalidated = witness.clone();
-                    invalidated.valid = false;
-                    killed.push(invalidated);
-                    changed = true;
+                            .find(|candidate| candidate.same_occurrence(witness))
+                    }));
                 }
+                if survives == *witness {
+                    continue;
+                }
+                match killed
+                    .iter_mut()
+                    .find(|recorded| recorded.same_occurrence(witness))
+                {
+                    Some(recorded) => recorded.meet(Some(&survives)),
+                    None => killed.push(survives),
+                }
+                changed = true;
             }
         }
         if changed {
@@ -1640,40 +1642,27 @@ impl<'unit> TypeContext<'unit> {
         node: NodeId,
         endpoint: &CheckedExpression,
     ) -> Result<bool, CheckStop> {
-        let term = match endpoint {
+        match endpoint {
             CheckedExpression::ArrayMeasure { .. } | CheckedExpression::RangeMeasure { .. } => {
-                Some(SubscriptedTerm::Represented)
-            }
-            CheckedExpression::BufferMeasure { root, .. } => root.subscripted_term(),
-            CheckedExpression::ContainerMeasure { root, .. } => root.subscripted_term(),
-            CheckedExpression::RangeElementMeasure { place, .. } => place.subscripted_term(),
-            CheckedExpression::ReadStorage { root, .. } => root.readonly_field_term(&self.nominals),
-            CheckedExpression::RangeIndex { place, .. } => {
-                place.readonly_field_term(&self.nominals)
-            }
-            _ => None,
-        };
-        match term {
-            Some(SubscriptedTerm::Represented) => return Ok(true),
-            // A tracked-place offset with projections is admitted by ENT-2
-            // but names no captured value in this compiler: the place is not
-            // rejected, it is not represented [DIAG-1].
-            Some(SubscriptedTerm::Unrepresented) => {
-                return self
-                    .declarations
-                    .unsupported(UnsupportedSemanticFeature::CompositeValues, node);
+                return Ok(true);
             }
             // A measure over a place with any other offset is no term.
-            None if matches!(
-                endpoint,
-                CheckedExpression::BufferMeasure { .. }
-                    | CheckedExpression::ContainerMeasure { .. }
-                    | CheckedExpression::RangeElementMeasure { .. }
-            ) =>
-            {
-                return Ok(false);
+            CheckedExpression::BufferMeasure { root, .. } => return Ok(root.has_term_offsets()),
+            CheckedExpression::ContainerMeasure { root, .. } => return Ok(root.has_term_offsets()),
+            CheckedExpression::RangeElementMeasure { place, .. } => {
+                return Ok(place.has_term_offsets());
             }
-            None => {}
+            CheckedExpression::ReadStorage { root, .. }
+                if root.readonly_field_term(&self.nominals) =>
+            {
+                return Ok(true);
+            }
+            CheckedExpression::RangeIndex { place, .. }
+                if place.readonly_field_term(&self.nominals) =>
+            {
+                return Ok(true);
+            }
+            _ => {}
         }
         let Some(place) = self
             .declarations

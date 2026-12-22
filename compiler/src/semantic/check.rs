@@ -328,9 +328,19 @@ struct RefinementWitness {
     place: ResolvedPlace,
     variant: u32,
     valid: bool,
+    /// Whether every binding or place an index of `place` reads still holds
+    /// the value that index read, so an index that reads the same source now
+    /// selects the same element [REF-1].
+    offsets_current: bool,
 }
 
 impl RefinementWitness {
+    /// What holds on both of two edges.
+    fn meet(&mut self, other: Option<&Self>) {
+        self.valid &= other.is_some_and(|other| other.valid);
+        self.offsets_current &= other.is_some_and(|other| other.offsets_current);
+    }
+
     fn same_occurrence(&self, other: &Self) -> bool {
         self.origin == other.origin
             && self.selection == other.selection
@@ -353,11 +363,11 @@ impl LocalBinding {
         }
         self.call_value &= other.call_value;
         for witness in &mut self.refinement_witnesses {
-            witness.valid &= other
+            let candidate = other
                 .refinement_witnesses
                 .iter()
-                .find(|candidate| witness.same_occurrence(candidate))
-                .is_some_and(|candidate| candidate.valid);
+                .find(|candidate| witness.same_occurrence(candidate));
+            witness.meet(candidate);
         }
         for witness in &other.refinement_witnesses {
             if !self

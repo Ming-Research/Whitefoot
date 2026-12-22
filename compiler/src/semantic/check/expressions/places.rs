@@ -1043,7 +1043,9 @@ impl<'unit> Checker<'_, 'unit> {
         let established = witnesses.iter().any(|witness| {
             witness.valid
                 && witness.variant == variant
-                && witness.selection.same_target(&selection)
+                && witness
+                    .selection
+                    .same_target_while(&selection, witness.offsets_current)
                 && places.iter().all(|place| {
                     witnesses.iter().any(|support| {
                         support.valid
@@ -1051,8 +1053,9 @@ impl<'unit> Checker<'_, 'unit> {
                             && support.variant == variant
                             && support.selection == witness.selection
                             && support.place.root == place.root
-                            && support.place.contains(place)
-                            && place.contains(&support.place)
+                            && support
+                                .place
+                                .same_storage_while(place, support.offsets_current)
                     })
                 })
         });

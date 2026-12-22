@@ -886,6 +886,19 @@ impl ResolvedPlace {
                 .all(|(left, right)| steps_provably_same(*left, *right))
     }
 
+    /// Whether the two paths positively select one storage. `offsets_current`
+    /// says that no source of an index of `self` was written since that index
+    /// read it, so an index of `other`, formed at this point, that reads the
+    /// same source holds the same value.
+    pub(crate) fn same_storage_while(&self, other: &Self, offsets_current: bool) -> bool {
+        self.roots_overlap(other)
+            && self.path.len() == other.path.len()
+            && self.path.iter().zip(&other.path).all(|(left, right)| {
+                steps_provably_same(*left, *right)
+                    || offsets_current && steps_read_one_source(*left, *right)
+            })
+    }
+
     /// [REF-2]'s own question: whether this place is a *proper* prefix of
     /// `other`, which is what invalidates a reference whose path is `other`.
     /// Writing the storage at `other` or below it is a content write and
@@ -970,11 +983,14 @@ impl ResolvedPlace {
             PlaceStep::Descendant(_) => false,
             PlaceStep::Index(index) | PlaceStep::Page(index) => {
                 // ENT-2 admits projected offsets as terms without extending
-                // its literal/const/binding selectors for exact aliases.
+                // its literal/const/binding selectors for exact aliases, and
+                // a computed offset is neither.
                 identified(index)
                     && !matches!(
                         index.term,
-                        CapturedTerm::Place(_) | CapturedTerm::SupersededPlace(_)
+                        CapturedTerm::Place(_)
+                            | CapturedTerm::SupersededPlace(_)
+                            | CapturedTerm::Opaque
                     )
             }
             PlaceStep::Range(range) => identified(&range.start) && identified(&range.end),
@@ -1042,6 +1058,19 @@ fn steps_provably_same(left: PlaceStep, right: PlaceStep) -> bool {
         }
         (PlaceStep::Part(left), PlaceStep::Part(right)) => left == right,
         (PlaceStep::Measure(left), PlaceStep::Measure(right)) => left == right,
+        _ => false,
+    }
+}
+
+/// Whether two index or page steps read one binding or tracked place, neither
+/// of them superseded by a write of it.
+fn steps_read_one_source(left: PlaceStep, right: PlaceStep) -> bool {
+    match (left, right) {
+        (PlaceStep::Index(left), PlaceStep::Index(right))
+        | (PlaceStep::Page(left), PlaceStep::Page(right)) => {
+            matches!(left.term, CapturedTerm::Binding(_) | CapturedTerm::Place(_))
+                && left.term == right.term
+        }
         _ => false,
     }
 }

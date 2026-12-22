@@ -555,7 +555,6 @@ impl<'unit> Checker<'_, 'unit> {
             actual_captures.push(
                 self.body.note_capture(
                     self.captured_of(atom, &argument.expression)
-                        .unwrap_or_else(CapturedValue::unknown)
                         .with_source(atom),
                     bindings,
                 ),

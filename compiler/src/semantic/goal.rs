@@ -4,7 +4,6 @@ use super::model::{
     BindingId, CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedElement,
     CheckedFloatOperation, CheckedIntegerOperation, CheckedMeasure, CheckedNumericType,
     CheckedPlaceStep, CheckedSetTarget, CheckedType, CheckedValue, FunctionId, MeasuredKind,
-    SubscriptedTerm,
 };
 
 /// One function requirement, split into predicate and occurrence identity.
@@ -279,20 +278,20 @@ impl GoalAdmission {
                 .eq(other.projections.iter().copied().map(admission_projection))
     }
 
-    fn written_view(&self) -> Option<(CheckedType, Vec<GoalProjection>, Option<SubscriptedTerm>)> {
+    fn written_view(&self) -> Option<(CheckedType, Vec<GoalProjection>, bool)> {
         let target = self.written.as_deref()?;
         let (path, offsets) = match target {
-            CheckedSetTarget::Place(_) => (Vec::new(), None),
+            CheckedSetTarget::Place(_) => (Vec::new(), true),
             CheckedSetTarget::Storage(place) => (
                 place
                     .path
                     .iter()
                     .map(CheckedPlaceStep::goal_projection)
                     .collect(),
-                place.subscripted_term(),
+                place.has_term_offsets(),
             ),
             CheckedSetTarget::RangeIndex(place) => {
-                (place.goal_projections(), place.subscripted_term())
+                (place.goal_projections(), place.has_term_offsets())
             }
         };
         // Source occurrence paths and capture sites are diagnostic identity,
@@ -308,7 +307,7 @@ impl GoalAdmission {
             } else {
                 Vec::new()
             },
-            indexed.then_some(offsets).flatten(),
+            !indexed || offsets,
         ))
     }
 }

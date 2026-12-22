@@ -2549,8 +2549,8 @@ fn entries(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: 
   let same = &m^[keys^];
   let count = same^.len;
   key_set_insert(keys: other, key: &names[1_u64..2_u64]);
-  let apart = &m^[keys^];
-  return count +wrap apart^.len;
+  let beside = &m^[keys^];
+  return count +wrap beside^.len;
 }
 
 fn entry(m: &ConcurrentHashMap<u8>, bytes: &[u8]) -> result: unit writes(m), writes(bytes) contract {

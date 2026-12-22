@@ -368,8 +368,13 @@ impl State<'_> {
             }
         };
         let below = path.len();
+        let mut pages = false;
         for step in steps {
+            // A page is selected in two steps, its window's pages and the
+            // page's offset.
+            let of_pages = std::mem::replace(&mut pages, *step == ReadStep::Pages);
             let step = match step {
+                ReadStep::Pages => continue,
                 ReadStep::Field(0) if at.ty().is_some_and(|ty| self.types.is_box(ty)) => Step::Deref,
                 ReadStep::Field(field) => Step::Field(*field),
                 ReadStep::Payload { variant, field } => Step::Payload {
@@ -382,13 +387,15 @@ impl State<'_> {
                     let Some(index) = subscripts.next() else {
                         return Ok(None);
                     };
-                    if self.types.is_map(at) {
+                    if of_pages {
+                        Step::Page(index)
+                    } else if self.types.is_map(at) {
                         Step::Key(index)
                     } else {
                         Step::Index(index)
                     }
                 }
-                ReadStep::Referent | ReadStep::Pages | ReadStep::WholeSelection => return Ok(None),
+                ReadStep::Referent | ReadStep::WholeSelection => return Ok(None),
             };
             at = self.types.step(at, &step, |value| self.values.named(value))?;
             path.push(step);
