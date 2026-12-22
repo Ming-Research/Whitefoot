@@ -180,7 +180,7 @@ theorem content_ranged {st : State σ} (hw : st.WellFormed = true) {v : SValuati
     (hn : n ∈ st.nodes) {sv : SVal} (hk : n.kind = .val sv) {h : Held}
     (hc : contentIn (evalAll σ v st) n.name = some h) : inTypeRange σ h n.ty = true := by
   rw [node_content hw v hn, evalNode_val hk] at hc
-  exact filter_some_holds hc
+  exact filter_some_holds (p := fun x => inTypeRange σ x n.ty) hc
 
 theorem readContent_at {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty} {a b : String}
     (hc : contentIn memo a = contentIn memo b) (ht : tyOf a = tyOf b) (p : SPath) :
@@ -793,7 +793,7 @@ theorem lookup_ne_none {β : Type} : ∀ {l : List (String × β)} {q : String �
 structure Take (j : String) (fork : State σ) (inputs : List (State σ)) (i k : Nat) (st first J : State σ)
     (v : SValuation) : Prop where
   laws : StateLaws σ
-  formed : Formed j fork inputs
+  formed : InputsFormed j fork inputs
   wf : ∀ s ∈ inputs, s.WellFormed = true
   input : inputs[i]? = some st
   took : v.took j = some i

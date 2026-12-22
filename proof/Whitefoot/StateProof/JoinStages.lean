@@ -840,7 +840,7 @@ theorem join_head {j : String} {fork : State σ} {inputs : List (State σ)} (hne
 
 /-- What `joinFormed` says of the inputs of a join, two at a time where it
 compares them. -/
-structure Formed (j : String) (fork : State σ) (inputs : List (State σ)) : Prop where
+structure InputsFormed (j : String) (fork : State σ) (inputs : List (State σ)) : Prop where
   nonempty : inputs ≠ []
   made : State.madeByTransfer (j ++ " ") = false
   known : ∀ s ∈ inputs, s.known = fork.known
@@ -872,7 +872,7 @@ private theorem find_same {α : Type} {l : List α} {p : α → Bool} {q : α �
     exact List.mem_of_find?_eq_some hf
 
 theorem joinFormed_parts {j : String} {fork : State σ} {inputs : List (State σ)}
-    (h : joinFormed j fork inputs = true) : Formed j fork inputs := by
+    (h : joinFormed j fork inputs = true) : InputsFormed j fork inputs := by
   unfold joinFormed at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := h

@@ -601,7 +601,11 @@ holds of every state and step the transfers make.
     these properties.
 12. **Only unconditional fork facts give state forms** (`StateJoin.lean`).
     `ConditionalFact` and `UntakenRange` exercise STATE-4's condition on a
-    state form's source. `UnreadForm` uses an arm comparison in one input to test
+    state form's source. A fact that is a conjunction gives a form for each
+    comparison of its members (`Rel.asBounds`), and a disjunction gives
+    none. `ConjoinedFact` checks both, and the form is lost without that
+    case ([run 51054442319](https://github.com/Ming-Research/Whitefoot/actions/runs/51054442319)
+    on `8779440b6`). `UnreadForm` uses an arm comparison in one input to test
     `sup_holds` independently of the fork filter.
 13. **Reads reach values** (`State.lean`, `StateSources.lean`,
     `StateCode.lean`, `StateStatements.lean`). OWN-17 and REF-2 supply the
@@ -2390,7 +2394,22 @@ inputs differ, and `joinBounds` the bounds and carried forms.
 `StateProof/JoinStages.lean` says what each stage changes of the nodes,
 roots, names, names of older values, facts, joins, known referents and
 carried forms, and gives what `joinFormed` checks as propositions. A piece
-that reads a join takes these lemmas instead of unfolding `join`.
+that reads a join takes these lemmas instead of unfolding `join`. The stages
+are the former body: `join` equalled it by `rfl` in
+[run 51054437879](https://github.com/Ming-Research/Whitefoot/actions/runs/51054437879)
+on `7bde0a4a7`.
+
+Piece 6's implication is `joinKeepsCovered_of : JoinBoundsHold →
+TransfersExtend → JoinKeepsCovered`, over the same valuation. The basis
+keeps the input taken, every fact it reads being true there (`basis_kept`,
+the one use of `theory_sound`). A root of the join has the content and type
+of the version that input passes, so it agrees with the stores as it did.
+A fact is that input's own, or another input's under a false literal, or
+of a joined value. The join makes a joined value only where that input
+has a value of the place whose type's facts it holds with no condition,
+which gives the joined value its content (`read_placed`, `measure_placed`).
+The premises `joinFormed` gained are used for the entry store's comparison,
+the measures' range and the reads of a range formal's version.
 
 Piece 10 needs no premise. No name is read through a map at an exit: the
 exit's view binds its names itself, so `ReadMapMeans` does not enter. Its
