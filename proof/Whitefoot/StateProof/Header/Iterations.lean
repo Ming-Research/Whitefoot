@@ -339,7 +339,7 @@ theorem headerParts_of (hl : StateLaws σ) {entering : State σ} {h : HeaderInfo
       (List.mem_map.2 ⟨(r, ts), hm, rfl⟩)))
   · have h1 := List.all_eq_true.1 c6 s hs
     simp only [Bool.and_eq_true] at h1
-    exact Extend.sameFormals_eq h1.1.1
+    exact JoinStages.sameFormals_eq h1.1.1
   · have h1 := List.all_eq_true.1 (List.all_eq_true.1 c12 s hs) rv hrv
     obtain ⟨r, ver⟩ := rv
     dsimp only at h1 ⊢
