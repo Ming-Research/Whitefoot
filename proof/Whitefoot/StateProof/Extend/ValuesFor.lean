@@ -672,6 +672,12 @@ theorem made_of_alternate {x : String} (h : x.startsWith (State.alternateReadNam
   unfold State.madeByTransfer
   simp [h]
 
+theorem unused_begins (st : State σ) (base : String) (extra : List String) :
+    ∃ s, (st.unused base extra).toList = base.toList ++ s :=
+  go_prefix (extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
+    st.roots.map (·.1) ++ st.facts.map (·.id)) ((extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
+    st.roots.map (·.1) ++ st.facts.map (·.id)).length + 1) base
+
 /-- The name a read of a version is given has a form a transfer makes. -/
 theorem readKey_made (st : State σ) (ver : String) (p : SPath) : State.madeByTransfer (st.readKey ver p) = true := by
   unfold State.readKey
@@ -684,10 +690,7 @@ theorem readKey_made (st : State σ) (ver : String) (p : SPath) : State.madeByTr
       rw [← hk]
       exact versionReadName_v _ _
     obtain ⟨t, ht⟩ := String.startsWith_string_iff.1 hv
-    obtain ⟨s, hs⟩ := go_prefix ([] ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
-      st.roots.map (·.1) ++ st.facts.map (·.id)) (([] ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
-      st.roots.map (·.1) ++ st.facts.map (·.id)).length + 1) (State.alternateReadName key)
-    have h1 : (st.unused (State.alternateReadName key)).toList = (State.alternateReadName key).toList ++ s := hs
+    obtain ⟨s, h1⟩ := unused_begins st (State.alternateReadName key) []
     refine ⟨t ++ s, ?_⟩
     rw [h1]
     unfold State.alternateReadName
@@ -712,7 +715,7 @@ theorem mapLeg_none {st : State σ} {m : ReadMap} (h : NoRequest m) (x ref : Str
     st.mapLeg m x ref t target atEntry activation ver name = (st, m, none) := by
   unfold State.mapLeg
   dsimp only
-  rw [if_pos (by rw [h.empty x atEntry, Bool.true_or])]
+  rw [ite_eq_left (by rw [h.empty x atEntry, Bool.true_or])]
 
 theorem guardRead_none (st : State σ) (ts : List RefTarget) : st.guardRead ts none = (st, none) := by
   cases ts <;> rfl
@@ -754,11 +757,11 @@ theorem mapAlternatives_idle {st : State σ} {m : ReadMap} (h : NoRequest m) (x 
         intro ts ty b
         unfold alternativeStep
         dsimp only
-        rw [if_pos (by rw [h.empty x b, Bool.true_or])]
+        rw [ite_eq_left (by rw [h.empty x b, Bool.true_or])]
       rw [List.foldl_cons, List.foldl_cons, List.foldl_nil, hs, hs]
       unfold alternativeLength
       dsimp only
-      rw [if_pos (by rw [h.deref, h.entryDeref]; simp)]
+      rw [ite_eq_left (by rw [h.deref, h.entryDeref]; simp)]
       exact ⟨rfl, rfl, h⟩
 
 /-- What the reads of names with no request keep: each name of the map is a
@@ -836,7 +839,7 @@ theorem valuesFor_empty (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : Li
     EmptyInv st (st.valuesFor xs (fun _ => none) (some [])) := by
   rw [valuesFor_eq]
   refine foldl_inv (EmptyInv st) _ (fun r x _ hr => nameStep_empty hl hr x) _ ?_
-  exact ⟨w, ⟨rfl, fun _ => rfl, fun _ => rfl⟩, fun y v h => by cases h, fun _ _ h => h⟩
+  exact ⟨w, ⟨rfl, fun _ => rfl, fun _ => rfl⟩, fun y v h => (by cases h), fun _ _ h => h⟩
 
 end Extend
 end StateProof
