@@ -3782,13 +3782,6 @@ a referent read finds there, for a frame of either: the reads one leg is asked
 for, what the frame holds for them, and that the value the map gives agrees
 with it. -/
 
-theorem has_of_tyOf {t : State σ} {y : String} {ty : σ.Ty} (h : t.tyOf y = some ty) : t.has y = true := by
-  unfold State.tyOf at h
-  unfold State.has
-  cases hn : t.node? y with
-  | none => rw [hn] at h; cases h
-  | some _ => rfl
-
 theorem named_of_readsVal {st : State σ} {y : String} (h : st.readsVal y = true) :
     st.has y = true ∨ (st.aliases.lookup y).isSome = true := by
   have h1 := has_of_isVal (show st.isVal (st.canon y) = true from h)
