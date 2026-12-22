@@ -847,6 +847,9 @@ impl<'s, 'f> Former<'s, 'f> {
 
     fn range(&mut self, atom: AtomId, (_, key): Key) -> Result<(), StateFailure> {
         let (low, high) = match key {
+            // An index a storage row's cell moves is a sum, not a value of
+            // the program: the one before index 0 lies below its type.
+            AtomKey::Value(value) if matches!(self.state.node(value), Node::Offset { .. }) => return Ok(()),
             AtomKey::Value(value) => match self.state.type_of(value) {
                 Some(CheckedType::Integer(ty)) => integer_range(ty),
                 _ => return Ok(()),

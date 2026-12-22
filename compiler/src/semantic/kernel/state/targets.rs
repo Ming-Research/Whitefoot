@@ -773,6 +773,7 @@ impl State<'_> {
         let slots = raw
             .iter()
             .flat_map(|step| step.offsets())
+            .map(|offset| self.captured(offset))
             .map(|offset| Slot {
                 offset: (!self.offset_varies(header, offset)).then_some(offset),
                 named: match offset {
@@ -793,6 +794,32 @@ impl State<'_> {
                 shapes.slots.insert(key, slots);
             }
         }
+    }
+
+    /// `offset`, a read of a whole variable given as the content it reads:
+    /// each read of a variable the loop leaves alone is one subscript, and
+    /// a content the loop gives is defined in it [REF-1].
+    fn captured(&self, offset: Offset) -> Offset {
+        let form = self.form;
+        let Offset::Ir(value) = offset else {
+            return offset;
+        };
+        let Some(Def::Instruction { block, index }) = self.graph.defs.get(value.index()).copied().flatten() else {
+            return offset;
+        };
+        let IrInstruction::Analysis(IrAnalysisInstruction::Read { place, .. }) = &form.blocks[block].instructions[index] else {
+            return offset;
+        };
+        let place = &form.analysis.places[place.index()];
+        let whole = place.steps.is_empty()
+            && matches!(form.analysis.roots[place.base.index()].key, IrRootKey::Storage(_))
+            && place.possible_roots.iter().all(|root| *root == place.base);
+        if !whole {
+            return offset;
+        }
+        self.graph
+            .content_at(form, place.base, block, index)
+            .map_or(offset, Offset::Ir)
     }
 
     /// The one subscript both slots give, where they give one.
