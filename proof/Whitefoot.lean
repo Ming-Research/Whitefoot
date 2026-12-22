@@ -469,6 +469,7 @@ import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
 import Whitefoot.OwnProofs.FormedFit
 import Whitefoot.OwnProofs.RowFormed
+import Whitefoot.OwnProofs.SlotOfFit
 import Whitefoot.OwnProofs.WriteSource
 import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.OwnProofs.StoreEdits
