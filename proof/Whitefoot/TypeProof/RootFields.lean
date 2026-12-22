@@ -1,7 +1,7 @@
 import Whitefoot.TypeProof.ArgumentItems
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.ModuleReports
+import Whitefoot.TypeProof.ModuleInputCompose
 import Whitefoot.TypeProof.Roots
 import Whitefoot.TypeProof.RootCycles
 import Whitefoot.TypeProof.RootArguments
