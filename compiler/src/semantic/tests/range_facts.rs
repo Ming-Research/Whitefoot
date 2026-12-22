@@ -3451,6 +3451,8 @@ fn a_field_replaced_many_times_keeps_its_unwritten_value() {
 /// [RANGE-2, REF-1] The walk also names replaced storage from a copy of the
 /// value around it, from a match binder's payload, and from a reference to
 /// one of two storages; each still reaches the storage the read names.
+/// A payload bound by value is resolved three times over, so it takes more
+/// replacements than the others to tell one bounded resolution from another.
 #[test]
 fn storage_replaced_many_times_is_reached_by_copy_match_and_joined_reference() {
     let copied = format!(
@@ -3478,7 +3480,7 @@ fn storage_replaced_many_times_is_reached_by_copy_match_and_joined_reference() {
     };
     let matched = format!(
         "  let h = Held::Full(inner: first);\n  let r = &h;\n{}  let q = Inner(count: n);\n{find}",
-        through_binder(&"      set p^ = Inner(count: n);\n".repeat(70))
+        through_binder(&"      set p^ = Inner(count: n);\n".repeat(210))
     );
     let matched_write = through_binder("      set p^.count = x;\n") + find;
     let joined = format!(
