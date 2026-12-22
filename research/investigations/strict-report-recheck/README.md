@@ -3,7 +3,89 @@
 Question: which of the 27 reports of #1697 still hold under the active checker,
 and which under the draft specification's rules (`RuleSet::Draft`)?
 
-`probes/NN-<what>-pos.wf` is a program that item NN of #1697 wants accepted;
-`-neg.wf` is one that must stay rejected. The suffix is the report's wish, not
-a verdict of either specification. The probes have not been run yet; their
-verdicts and the rule behind each are to be recorded here.
+`probes/NN-<what>-pos` is a program that item NN of #1697 wants accepted;
+`-neg` is one it wants refused. The suffix is the report's wish, not a verdict
+of either specification. For items 02 and 08 every program is accepted and the
+wish concerns the parallel permission. A directory holds a module program,
+where a field can be `public readonly`.
+
+## Runs
+
+A temporary test printed, for each probe, both verdicts, the draft's decision,
+the new checker's answer to each record and both permission reports.
+
+| Run | Commit | What it judged |
+| --- | --- | --- |
+| 51156444130 | fa78df0c7 | the compiler of main at 02eb7cb0a |
+| 51158254795 | d7cbdf731 | the same with the two trial changes below, and 156 kernel, analysis-form and effect tests, which passed |
+
+Nine probes were repaired between the two runs; the answers for items 3, 25
+(recorded subscript, written allocation count) and 26 (module form) are from
+the second.
+
+## Verdicts
+
+"New proves" means that the new checker proves the obligation in question and
+that the function keeps the active verdict for another reason.
+
+| Item | Active | Draft | State |
+| --- | --- | --- | --- |
+| 1a swapped references | rejects | rejects, EFF-5 | the draft's own rule: REF-1 checks every member of the set |
+| 1b `x != 4` after a join | rejects | accepts; the control rejects | reached |
+| 2 loop reading through an alias | denies the alias form | new permission grants it, and also grants both controls | defect 1 below |
+| 3 nested subscript, readonly fields | rejects | new proves | the subscript of the requirement is unanswered (#1669) |
+| 3, 20, 26 writable fields | refuse the clause | refuse the clause | the front end's formation; the draft admits the read (REL-2) |
+| 4 element through a range | rejects | rejects | #1664, change 4 |
+| 5 function argument of a nominal | accepts equal, rejects different (TYPE-5) | same | reached; no unsound acceptance |
+| 6 `+wrap`, `-wrap`, `*wrap`, `ishl` | rejects | rejects, REL-6 | the draft's own rule: OP-17 publishes no equality |
+| 7 per-element bound at a call | accepts, with and without the invariant | new proves | reached |
+| 8 Paged loops | permits five forms, denies the neighbour | same | reached; the Snowghost count is #1704's |
+| 9 page beside an element | rejects | rejects, EFF-5 | the draft's own rule: OWN-7 |
+| 10 page count from the length | rejects | rejects | the new checker takes no fact from the page count; TYPE-12 defines it, OP-13 gives B no acceptance fact |
+| 11 inner join in an outer arm | rejects | accepts; the control rejects | reached; the suspected cause does not hold |
+| 12 rebound parameter | rejects | accepts | reached |
+| 13 Box payload, no fact | rejects | rejects | reached |
+| 13 `jump_to^` in a header invariant | refuses the clause | refuses the clause | the front end's formation |
+| 14, 25 a measure or payload written directly as a subscript | unsupported (CompositeValues) | same | front-end gap, `references.rs` and `places.rs` |
+| 15 page length in `ensures` | unsupported | same; the new checker has no value for it | front-end gap and a missing value |
+| 17 `bor(x < 2, x > 2)` | rejects | new proves; the control stays open | #1664 |
+| 17 product of two elements | rejects | rejects | by reading: OP-18 takes no instance of a range fact |
+| 18 rebound cursor | rejects | not decided | #1664 |
+| 19 sibling field in one range | unsupported | not decided | #1664 |
+| 19 origin through a join | accepts | new proves | reached |
+| 19 subscript of a function parameter's row | rejects, FN-4 | same | defect 2 below |
+| 20 sum of element fields, readonly | rejects | new proves | #1669 |
+| 20 in `ensures` or a local invariant | refuse the clause | refuse the clause | the front end's formation |
+| 21 result in a field; a sum | rejects | accepts; the control rejects | reached |
+| 22 `values^[at].Held.value` in its arm | rejects, REF-1 | same | the structural check; REF-1 with STATE-2 admits it |
+| 23 `clear` with a broken element | accepts | keeps the active verdict | #1103; by reading, INV-2 with REL-3 rejects it |
+| 23 broken element at an exit | accepts | keeps the active verdict | #1103; by reading, INV-2 with REL-3 rejects it |
+| 23 reference binder, then a subscript | rejects | no value | accepts once defect 1 is repaired; the control rejects |
+| 23 field invariant for a range goal | rejects | not decided | #1664, #1103 |
+| 24 length of a nested segment | rejects | new proves; the control stays open | #1669 |
+| 25 other positions | accept direct and `let` forms, reject after a write | same | reached |
+| 26 readonly field | accepts | new proves | reached |
+| 27 prefix after `take_back` or `remove_at` | rejects | rejects, REF-2 | the draft's own rule: OP-10 |
+
+## Defects the probes found
+
+1. A `match` on a reference records no read. The analysis form lowers the
+   scrutinee to a `Borrow`, which is no access, while GRAM-13's row for `match`
+   says that the dispatch reads the storage that holds the tag. The new
+   checker then permits iterations to overlap although one reads the tag
+   another writes (`02-loop-alias-next-neg`, `02-loop-alias-fixed-neg`). Its
+   permission is printed only in tests, so no built program is affected.
+   Reading the referent in place instead denies both and keeps both
+   positives (run 51158254795).
+2. FN-4 compares an actual's row with the formal's after renaming parameters,
+   but `check/behavior.rs` renames only a path's root. A row such as
+   `writes(xs[at])` therefore never matches itself. Renaming the subscripts
+   too accepts `19-function-formal-index-pos` and keeps its control rejected
+   (run 51158254795).
+
+## One definition of accesses (item 16)
+
+`kernel/state/accesses.rs` defines an instruction's accesses; loop write sets
+and the permission both read it. The list of roots in `analysis_form/roots.rs`
+only adds an unresolved access where no resolved place covers a root.
+Defect 1 was in what the instructions say, which both readers share.
