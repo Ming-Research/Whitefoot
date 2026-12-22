@@ -43,7 +43,7 @@ use crate::ir::{
     IrValueId,
 };
 use crate::semantic::analysis_form::AnalysisInputs;
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, FunctionId};
+use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
 use super::derive::search::Work;
@@ -586,7 +586,11 @@ impl<'c> Walk<'c> {
             }
             IrAnalysisInstruction::Literal { result, value: literal } => {
                 let value = state.class(*result)?;
-                state.note_constant(value, literal.clone());
+                // A const generic is a symbolic constant [MSR-6], which has
+                // one value only where its interval does.
+                if let CheckedValue::Integer { .. } | CheckedValue::Float { .. } | CheckedValue::NumericIdentity { .. } = literal {
+                    state.note_constant(value, literal.clone());
+                }
                 Ok(())
             }
             IrAnalysisInstruction::Borrow { result, place, .. } => measures::borrow(self, state, point, *result, *place),
