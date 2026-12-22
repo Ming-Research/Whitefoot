@@ -1426,11 +1426,11 @@ def matchCornerProbeProblems : List String :=
 /-- A loop that reaches three joins in each iteration. The first keeps
 `x < y` under a condition. The second lowers `x` and raises `y` on one input,
 so the difference of a state form does not rise there. The third does so
-again, and reads what the second carried. `requires` is the function's
-further requirement, and `calls` gives `main` the values to run it with. -/
-def joinProbe (requires : String) (calls : List (Nat × Nat)) : String :=
+again, and reads what the second carried. `further` is a requirement the
+function has beside its two, and `calls` gives `main` the values to run it with. -/
+def joinProbe (further : String) (calls : List (Nat × Nat)) : String :=
   "fn settle(first: u8, second: u8) -> flag: u8 pure contract {\n" ++
-  "  requires first >= 2_u8;\n  requires second <= 9_u8;\n" ++ requires ++ "} {\n" ++
+  "  requires first >= 2_u8;\n  requires second <= 9_u8;\n" ++ further ++ "} {\n" ++
   "  let pick = 0_u8;\n  let flag = 0_u8;\n  loop {\n" ++
   "    let x = first;\n    let y = second;\n" ++
   "    if x < y {\n      set flag = 1_u8;\n    }\n" ++
