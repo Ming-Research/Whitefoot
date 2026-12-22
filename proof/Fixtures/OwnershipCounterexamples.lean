@@ -3787,6 +3787,25 @@ def createKeepsCallers : Bool :=
 
 #guard createKeepsCallers
 
+/-- The findings `createKeepsCallers` looks for, with `main`'s `r` moved from
+`x` to the handle's binding in the callee, a newer activation no reference of
+a waiting frame can reach: the creation's writes keep a waiting frame because
+nothing it holds reaches them. -/
+def callerNamesHandle : Option (List Finding) := do
+  let (st, f) ← rootFrame (checkRunUntil createBelowCaller (· == (1, 0))).machine
+  let _ :: callers := st.frames | none
+  let [g] := callers | none
+  let m := (checkRunUntil createBelowCaller (· == (1, 1))).machine
+  let r := Root.binding g.act "r"
+  guard (m.store.root? r == some (.ref (Place.binding g.act "x")))
+  let moved := { m with store := m.store.setRoot r (some (.ref (Place.binding f.act "h"))) }
+  return stackChecks createBelowCaller [] moved st.frames callers f.dests [] (some f)
+
+/- `main`'s own agreement refuses it at the node it waits at, and what the
+callee may write does not. -/
+#eval expectEq "a waiting reference to the new handle" callerNamesHandle
+  (some [("FrameAgrees", "function 0 node 3")])
+
 /-! ## A binder that writes a binding a reference names a place under
 
 `RowEventsAgree` and `StaticValidityIsRefValid`, as `reinit`.
@@ -11063,7 +11082,7 @@ private def rowEntryInput (l : Lowered) (j : Nat) : Bool := Id.run do
     targetsShared cells val m.store ty c.body f.act (fun _ => none) a &&
     l.nodeFacts.all fun (pt, ask) =>
       match ask with
-      | .apart p q => pt == f.point && apartGround cells (l.pr 1 j) c.body.row val m.store f.act p q
+      | .apart p q => pt == f.point && apartGround cells (l.pr 1 j) c.body val m.store f.act p q
       | _ => true
 
 /-- Does the second reference argument point to the sole element
@@ -11206,21 +11225,25 @@ def readPassedState : Lowered :=
   (true, true, some (true, true, true, true), [], some 0)
 
 /-- Isolate the inputs of the state check at the reached begin, the
-frames below taken to hold no state but in the last case. Two cases use a
+frames below taken to hold no state but in the last case. A parameter that
+names the state refuses the begin whether or not the row reaches it, and with
+no parameter and no holder the begin is allowed. Two cases use a
 direct state location as a unit test of the premise alone, with and
-without a reached parameter. -/
+without the parameter. -/
 private def stateSourceInputs : Option (List Bool) := do
   let l := shadowStateType false
   let (m, f, _) ← stepAt l (1, 0)
   let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
   let noRow := { c with body := { c.body with row := [] } }
+  let noParams := { c with body := { c.body with params := [], row := [] } }
   let noHolders := { a with holders := [] }
   let localRead := nd [.read ⟨.state "w", []⟩] [1]
   let check := fun (ctx : Ctx T) => atomicSources ctx m.store m.store f.act
-  return [check noRow a node true, check c noHolders node true, check noRow noHolders node true,
-    check c a localRead true, check noRow a localRead true, check noRow noHolders node false]
+  return [check noParams a node true, check c noHolders node true, check noRow noHolders node true,
+    check noParams noHolders node true, check c a localRead true, check noRow a localRead true,
+    check noParams a localRead true, check noParams noHolders node false]
 
-#guard stateSourceInputs == some [false, false, true, false, true, false]
+#guard stateSourceInputs == some [false, false, false, true, false, false, true, false]
 
 
 /-! ## A release that consumes what a frame reads (#1631)

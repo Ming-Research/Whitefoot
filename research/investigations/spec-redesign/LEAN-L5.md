@@ -127,7 +127,7 @@ graph LR
 | 860 | `Accumulate.lean` | the five `AccumulationIdentity…` statements, `AccumulationIdentityLaws` | none | `Family.ofRow` ties the combination to `row.eval` (`OpTable.lean`:178-185); `wrap_add_wrap` and `wrap_mul_wrap` give the wrap rows' associativity, and the bit rows go through `bitwiseK` (`Numeric.lean`:206) by induction on the bits |
 | 861 | `WindowFacts.lean` | `WindowRowFactsSound`, proved; `Layouts.HeadsFollowShapes` and `Layouts.ReadsBack` of the machine's layout | none | each row's facts from the view its layout reads back after the row stores it (`stored_view`): the stored view keeps the length at most the capacity, the head below a positive capacity and, outside a ring, at 0. The machine's layout reads back what it stores (`machine_readsBack`): the measures are read as written, and the slots `View.slots` lays out from the head are read back as the elements, exactly the length's number of them filled, since the rotation by the head is one to one (`viewCore_slots`, `count_rot`). A measure is the view's by `WindowLayout.measure`'s definition, so `LayoutMeasuresAgree` is not needed, nor `SubscriptInBoundsSelectsFilled`, which no fact reads |
 | 862 | `Windows.lean` | `PagedReplacementCopiesBounded`, `PageLengthBound`, `SubscriptInBoundsSelectsFilled`, `LayoutMeasuresAgree`, `ClearReleasesInOrder`, `FreeEmptyReleasesNoElement` | none | unfolding `pagedGrowthCopies`, `pageLength`, `WindowLayout.view` and the two rows |
-| 855 | `Compose.lean` | `ResultFactsSoundExact`, `ResultFactsSoundIntOther` and `ResultFactsSound`. This completed the original 35 L5 rows | none | Apply the two integer-group implications to `cornerHullExact` and combine their results with `resultFactsSoundRest` by `resultFactsSound_of_groups` |
+| 855 | `Compose.lean` | `ResultFactsSoundExact`, `ResultFactsSoundIntOther` and `ResultFactsSound`. This completed the original 35 L5 rows | none | Apply the two integer-group implications to `cornerHullExact` and combine their results with `resultFactsSoundRest` by `rowFactsSound_of_groups`, then add the facts at operands of one value by `Singles.lean`'s `singleFacts_sound` |
 
 `ResultFactsSound` is proved from three statements of
 `Whitefoot/OpProof/Groups.lean`, each `ResultFactsSound` restricted to one
@@ -136,7 +136,11 @@ list of rows, which together hold every row of `scalarRows`
 their domain queries and checked rows; `ResultFactsSoundIntOther`, the
 wrapping, saturating, bitwise, rotating, counting and ordering rows; and
 `ResultFactsSoundRest`, the rows of `OpRowsFloat.lean`.
-`resultFactsSound_of_groups` proves that the three give `ResultFactsSound`.
+`rowFactsSound_of_groups` proves that the three give the soundness of each row's
+own facts (`ScalarRow.facts`). `ResultFactsSound` is about all a step publishes
+(`ScalarRow.stepFacts`): the row's own facts and, where each operand's interval
+is one value, the row's integer result there (`ScalarRow.singleFacts`).
+`Singles.lean` proves the second part of every row at once, from `row.eval`.
 
 ## What the pieces share
 
