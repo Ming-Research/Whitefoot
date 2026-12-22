@@ -28,9 +28,10 @@
 # and its output ends with a line that says the limit was reached. The check
 # then writes, for each such stage, one line to LOGDIR/memory and prints it
 # last, after the line naming the failed stages: the modules stopped for memory
-# were not checked, and whether the same log holds other errors, so that a
-# check stopped for memory is not read as a proof error, nor a proof error
-# hidden behind it. Every stage's output ends with a line of how much of its
+# were not checked (or, where Lake stopped no module, that the stage's check did
+# not finish), and which stages reported errors that are not from memory, so
+# that a check stopped for memory is not read as a proof error, nor a proof
+# error hidden behind it. Every stage's output ends with a line of how much of its
 # limit its processes used at most. A host that cannot give the limit prints
 # `no memory limit:` and its reason, and runs the stages as before. A hosted
 # runner with no limit lost the runner, and with it the whole job's result,
@@ -452,8 +453,10 @@ stages=(
     "proof-syntax lake exe syntax"
 )
 failed=0
-# The stages the kernel stopped a process of for memory.
+# The stages the kernel stopped a process of for memory, and those run with
+# `--no-build`.
 memory_stages=
+unbuilt_stages=
 # `--no-build` for the stages after a `lake build` that finished with failures.
 # Lake keeps no record of a failed module, so each `lake exe` would elaborate it
 # again; with the flag a stage that needs it fails at once and one whose targets
@@ -470,6 +473,7 @@ for stage in "${stages[@]}"; do
             || limit_option+=("WHITEFOOT_CHECK_TIMEOUT=$WHITEFOOT_PROOF_BUILD_TIMEOUT")
     fi
     # The build's estimate scales the budget of a scaled row (run-check.pl).
+    [ -z "$no_build" ] || unbuilt_stages="$unbuilt_stages $label"
     estimate_option=()
     [ "$label" = "$build_label" ] && [ -n "$build_estimate" ] \
         && estimate_option=(env "WHITEFOOT_BUDGET_ESTIMATE=$build_estimate")
@@ -530,20 +534,42 @@ done
 if [ "$failed" -ne 0 ]; then
     failed_stages=$(awk '$2 != 0 { printf "%s%s (exit %s)", sep, $1, $2; sep = ", " }' "$logs/stages")
     [ -z "$failed_stages" ] || echo "proof check failed in: $failed_stages"
+    if [ -n "$memory_stages" ]; then
+        # The stages with an error that is not from memory: a stopped stage
+        # whose log has an `error:` line of Lake's other than a stopped
+        # module's and the summary of the failed build, and any other failed
+        # stage that could build what it needed.
+        others=
+        unbuilt_failed=
+        while read -r label status; do
+            if [[ " $memory_stages " == *" $label "* ]]; then
+                grep '^error: ' "$logs/$label.log" | grep -Evq '^error: (Lean exited with code 137|build failed)$' \
+                    || continue
+            elif [ "$status" -eq 0 ]; then
+                continue
+            elif [[ " $unbuilt_stages " == *" $label "* ]]; then
+                unbuilt_failed=1
+                continue
+            fi
+            others="$others${others:+, }$label"
+        done < "$logs/stages"
+    fi
     for label in $memory_stages; do
-        line="proof-check: lack of memory: $label reached its memory limit of $(( memory_limit / 1048576 )) MiB; the modules Lake reports with exit code 137, and what imports them, were not checked, which says nothing about their proofs"
-        # An `error:` line of Lake's that is neither a stopped module's nor the
-        # summary of the failed build is another error's.
-        if grep '^error: ' "$logs/$label.log" | grep -Evq '^error: (Lean exited with code 137|build failed)$'; then
-            line="$line; the same log has other errors, which are not from memory: read them"
+        line="proof-check: lack of memory: $label reached its memory limit of $(( memory_limit / 1048576 )) MiB"
+        if grep -q '^error: Lean exited with code 137$' "$logs/$label.log"; then
+            line="$line; the modules Lake reports with exit code 137, and what imports them, were not checked, which says nothing about their proofs"
         else
+            line="$line; its check did not finish, so its result is unknown"
+        fi
+        if [ -n "$others" ]; then
+            line="$line; errors that are not from memory were reported in $others: read them"
+        elif [ -z "$unbuilt_failed" ]; then
             line="$line; no other error was reported"
         fi
         # After a build that finished with failures the later stages build
         # nothing, so one may fail only for a module the build did not finish.
-        if [ -n "$no_build" ] && awk -v build="$build_label" '$1 != build && $2 != 0 { found = 1 } END { exit !found }' "$logs/stages"; then
-            line="$line; the later stages build nothing (--no-build), so their failures may only be the modules the build did not finish"
-        fi
+        [ -z "$unbuilt_failed" ] \
+            || line="$line; the later stages build nothing (--no-build), so their failures may only be the modules the build did not finish"
         echo "$line" | tee -a "$logs/memory"
     done
     exit 1

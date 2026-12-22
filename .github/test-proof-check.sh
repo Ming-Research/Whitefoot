@@ -30,26 +30,30 @@ stage=${stage#--no-build }
 if [ "$stage" = build ]; then
     [ -z "${FAKE_LAKE_BUILD_STATUS:-}" ] || exit "$FAKE_LAKE_BUILD_STATUS"
     echo "✔ [1/3] Built WhitefootProof.Syntax (0.2s)"
-    if [ -n "${FAKE_LAKE_HOG:-}" ]; then
-        # A `lean` that needs FAKE_LAKE_HOG MiB, as a child, as Lake runs it.
-        perl -e 'my $mib = shift; my $held = "x" x ($mib << 20); sleep 1' "$FAKE_LAKE_HOG"
-        code=$?
-        if [ "$code" -gt 128 ]; then
-            echo "✖ [2/3] Building Fixtures.Hog (3s)"
-            echo "trace: .> LEAN_PATH=/proof/.lake/build/lib/lean lean /proof/Fixtures/Hog.lean --json"
-            echo "error: Lean exited with code $code"
-            echo "Some required targets logged failures:"
-            echo "- Fixtures.Hog"
-            # With `build` among the failures, another module's proof fails
-            # in the same build, as Lake goes on past the stopped one.
-            case ",$FAKE_LAKE_FAILS," in
-            *,build,*) echo "error: ././././WhitefootProof/Sealing.lean:12:3: unsolved goals" ;;
-            esac
-            echo "error: build failed"
-            exit 1
-        fi
-        echo "✔ [2/3] Built Fixtures.Hog (3s)"
+fi
+# A process that needs FAKE_LAKE_HOG MiB in the stage FAKE_LAKE_HOG_STAGE, by
+# default the build, where it is a `lean` that Lake runs and reports stopped; in
+# another stage it is the program the stage runs, stopped with nothing of Lake's.
+if [ -n "${FAKE_LAKE_HOG:-}" ] && [ "$stage" = "${FAKE_LAKE_HOG_STAGE:-build}" ]; then
+    perl -e 'my $mib = shift; my $held = "x" x ($mib << 20); sleep 1' "$FAKE_LAKE_HOG"
+    code=$?
+    if [ "$code" -gt 128 ] && [ "$stage" != build ]; then
+        exit "$code"
+    elif [ "$code" -gt 128 ]; then
+        echo "✖ [2/3] Building Fixtures.Hog (3s)"
+        echo "trace: .> LEAN_PATH=/proof/.lake/build/lib/lean lean /proof/Fixtures/Hog.lean --json"
+        echo "error: Lean exited with code $code"
+        echo "Some required targets logged failures:"
+        echo "- Fixtures.Hog"
+        # With `build` among the failures, another module's proof fails
+        # in the same build, as Lake goes on past the stopped one.
+        case ",$FAKE_LAKE_FAILS," in
+        *,build,*) echo "error: ././././WhitefootProof/Sealing.lean:12:3: unsolved goals" ;;
+        esac
+        echo "error: build failed"
+        exit 1
     fi
+    [ "$stage" != build ] || echo "✔ [2/3] Built Fixtures.Hog (3s)"
 fi
 case ",$FAKE_LAKE_FAILS," in
 *",$stage,"*)
@@ -958,15 +962,39 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
     done
     [ -z "$(leftover)" ] || fail "a cgroup of the check was left: $(leftover)"
 
-    # A module stopped for memory and a proof that fails in the same build are
-    # both said.
-    : > "$FAKE_LAKE_LOG"
-    status=0
-    WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=512 FAKE_LAKE_FAILS='build,exe theorems' \
-        bash "$script" "$work/logs-hog" > "$work/hog.txt" 2>&1 || status=$?
-    [ "$status" -eq 1 ] || fail "a build over its memory limit with a failed proof exited $status, not 1"
-    [ "$(tail -n 1 "$work/hog.txt")" = "$memory; the same log has other errors, which are not from memory: read them; the later stages build nothing (--no-build), so their failures may only be the modules the build did not finish" ] \
-        || fail "a check over its memory limit with another error does not say both: $(tail -n 1 "$work/hog.txt")"
+    # over_limit FAILS [HOG_STAGE]: the last line of a check with a stage over
+    # its memory limit and the stages FAILS failing.
+    over_limit() {
+        : > "$FAKE_LAKE_LOG"
+        status=0
+        WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=512 FAKE_LAKE_HOG_STAGE=${2:-build} FAKE_LAKE_FAILS=$1 \
+            bash "$script" "$work/logs-hog" > "$work/hog.txt" 2>&1 || status=$?
+        [ "$status" -eq 1 ] || fail "a check over its memory limit ($1) exited $status, not 1"
+        tail -n 1 "$work/hog.txt"
+    }
+    unbuilt="the later stages build nothing (--no-build), so their failures may only be the modules the build did not finish"
+
+    # Case: a stage before the build that failed is said.
+    said=$(over_limit 'exe coverage') || exit 1
+    [ "$said" = "$memory; errors that are not from memory were reported in proof-coverage: read them" ] \
+        || fail "a check over its memory limit with a failed coverage does not say so: $said"
+
+    # Case: a stage other than the build stopped for memory, with no module of
+    # Lake's stopped, is said to be unfinished.
+    said=$(over_limit '' 'exe runs') || exit 1
+    [ "$said" = "proof-check: lack of memory: proof-runs reached its memory limit of 128 MiB; its check did not finish, so its result is unknown; no other error was reported" ] \
+        || fail "a run stopped for memory is not said to be unfinished: $said"
+
+    # Case: a later stage that failed with --no-build may only lack the modules.
+    said=$(over_limit 'exe theorems') || exit 1
+    [ "$said" = "$memory; $unbuilt" ] \
+        || fail "a check over its memory limit with a failed later stage is wrong: $said"
+
+    # Case: a module stopped for memory and a proof that fails in the same build
+    # are both said.
+    said=$(over_limit 'build,exe theorems') || exit 1
+    [ "$said" = "$memory; errors that are not from memory were reported in proof-build-unestimated: read them; $unbuilt" ] \
+        || fail "a check over its memory limit with another error does not say both: $said"
 
     # A child that fits its limit passes, and its stage says how much it used.
     : > "$FAKE_LAKE_LOG"
