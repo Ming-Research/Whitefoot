@@ -4822,11 +4822,16 @@ other's identity. `typeRead_of_head`, `fnRead_of_selected` and
 `fnRead_of_selected` starts from `ArgumentExpansion.Selected` with items; the
 alternative `MissingTable` of `raw_selection` is left for #1672 to exclude.
 
-**Two layers.** `TypeProof/BoundaryNames.lean` (2,033 lines) reads the
-identity of a type or const name back to what chapter 6's lookups find, and
-`Side.fnImage` in `TypeProof/BoundaryScopes.lean` (1,286 lines) does so for a
-function argument. Only these read an identity. The rest compares what they
-give, so a corrected MOD-15 comparison would replace this layer alone.
+**Two layers.** `TypeProof/BoundaryNames.lean` (2,308 lines) is the only file
+of the two that takes an identity text apart. It reads the normal form of a
+type, const or function name back to what chapter 6's lookups find
+(`TypeImage`, `ConstImage`, `FnImage`), and gives one lemma for each role
+that two related names have: `types_same`, `consts_same`, `functions_same`,
+and `names_apart` for a type name beside a const term.
+`TypeProof/BoundaryScopes.lean` (1,107 lines) computes from their conclusions.
+A corrected MOD-15 comparison would change the proofs of the first file and
+the premise of a function argument's lemmas, which is now that the two
+identities are equal (`functions_same`, `functions_agree`).
 The two files are longer than the 2,000 to 3,000 lines once estimated for
 (b), (c), (d) and (f) together.
 

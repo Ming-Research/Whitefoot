@@ -306,6 +306,9 @@ theorem decl_header {l : Modules.LocalName} (h : l.pos = .header) :
       (Modules.LocalName.decl l).name = l.name := by
   simp [Modules.LocalName.decl, h]
 
+theorem decl_cls (l : Modules.LocalName) : (Modules.LocalName.decl l).cls = localClass l.sort := by
+  cases h : l.pos <;> simp [Modules.LocalName.decl, h]
+
 theorem sort_beq (a b : Modules.LocalSort) : (a == b) = decide (a = b) := by
   cases a <;> cases b <;> rfl
 
