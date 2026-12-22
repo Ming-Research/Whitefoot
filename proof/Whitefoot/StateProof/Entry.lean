@@ -491,7 +491,7 @@ theorem params_apart {sig : EntrySig σ} (hf : sig.formed = true) :
   · exact h3 _ (List.mem_map_of_mem hp) _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hq, hr⟩))
   · have h := hF p hp
     obtain ⟨x, ty, r⟩ := p
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    simp only [beq_iff_eq] at h
     exact h
 
 theorem name_of_paramNodes {sig : EntrySig σ} {q : String × σ.Ty × Bool} {n : SNode σ}
@@ -1165,7 +1165,7 @@ theorem entryRoots_wellFormed (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.
     simp only at hb
     subst hb
     obtain ⟨rty, hrty⟩ := hrefOf x ty hq'
-    simp only [Bool.and_eq_true]
+    simp only
     refine ⟨⟨?_, ?_⟩, ?_⟩
     · rw [sh.names]
       simp only [Bool.not_eq_true', List.any_eq_false]
@@ -1950,8 +1950,8 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
         have hcov := ((Bool.and_eq_true _ _).mp (List.all_eq_true.1 hel q' hq')).1
         have hi : es.idxOf q' < es.length := List.idxOf_lt_length_iff.2 hq'
         rw [hcov, Bool.true_and]
-        simp [State.rangeSource, RangeSource.relative, hproj, hi, hq', guard]
-      simp only [hplace, hrv, hiv, htyq, hproj, hcont, hall, hmd, he, Bool.not_true, Bool.false_eq_true,
+        simp [State.rangeSource, RangeSource.relative, hproj, hi, guard]
+      simp only [hplace, hrv, hiv, htyq, hproj, hcont, hall, hmd, Bool.not_true, Bool.false_eq_true,
         ↓reduceIte, Option.map_some, Option.getD_some]
       simp [hnd]
 

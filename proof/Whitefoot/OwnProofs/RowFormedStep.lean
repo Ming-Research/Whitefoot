@@ -247,7 +247,7 @@ theorem acts_boundary (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store} {prio
 theorem boundaryHoles_nil (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (split : d.node.evs = pre ++ e :: post) : boundaryHoles d pre = [] := by
   unfold boundaryHoles
-  rw [if_pos (by simp [split])]
+  rw [ite_eq_left (by simp [split])]
 
 theorem before_of (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} {name : String} (split : d.node.evs = pre ++ e :: post)
