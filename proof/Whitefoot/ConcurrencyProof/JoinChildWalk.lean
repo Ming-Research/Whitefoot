@@ -29,7 +29,9 @@ under its holding (`rowGoodFrom`). A control's writes go to places the reach
 redirects, admitted as a row's are, and a creation writes the root of an
 object of the running origin whose index the launch has not used
 (`absentAt`); the releases a tail transfer or a scope exit queues are admitted
-consumptions of redirected places (`controlSourced`). An end of life that
+consumptions of redirected places (`controlSourced`, from the two case
+splits over a control, `ReplaySides.controlEvents` and
+`ChildEvents.controlOwes`). An end of life that
 receives nothing makes the object dead with no handle and queues the release
 of its root (`lifeObj`), so that release is the object's cleanup
 (`released_at`, from #1600's `ChildEvents.objectReleaseAt_of`, which
@@ -79,21 +81,6 @@ theorem held_admitted {a : Access} {hs : List ObjId} (adm : a.admitted hs = true
 theorem good_of {a : Access} {hs : List ObjId} {q : Place} (adm : a.admitted hs = true)
     (place : a.place = q.redirectBy r.redirect) (sub : ∀ o ∈ hs, o ∈ r.holding) : Good r a :=
   ⟨⟨q, place⟩, fun o root => sub o (held_admitted adm root)⟩
-
-theorem src_ofWrite {a : Access} {p : Place} {v : Held} (fa : Src z r b0 (.access a)) :
-    ∀ k ∈ EvKind.ofWrite a p v, Src z r b0 k := by
-  intro k hk
-  unfold EvKind.ofWrite at hk
-  obtain ⟨re, hre, rfl⟩ := List.mem_map.mp hk
-  unfold RowEvent.ofWrite at hre
-  split at hre
-  · rcases List.mem_cons.mp hre with rfl | hre
-    · exact fa
-    · obtain rfl := List.mem_singleton.mp hre
-      intro a' h
-      cases h
-  · obtain rfl := List.mem_singleton.mp hre
-    exact fa
 
 /-! ## The accesses of a row -/
 
@@ -179,71 +166,6 @@ section Lifecycle
 variable {m n u : Machine P} {s : StrandId} {hs : List ObjId} {p : Place} {v : Held}
   {ps : List Pending}
 
-theorem srcWrite (h : Adds (Src z r b0) m n) (ok : lifecycleWrite n s hs p v = .ok u)
-    (place : ∃ q : Place, p = q.redirectBy r.redirect) (sub : ∀ o ∈ hs, o ∈ r.holding) :
-    Adds (Src z r b0) m u := by
-  simp only [lifecycleWrite] at ok
-  split at ok <;> try contradiction
-  rename_i _ hd _
-  cases ok
-  obtain ⟨q, hq⟩ := place
-  exact (h.store _).emit (src_ofWrite (src_good (good_of (ChildWrites.defined_admitted hd) hq sub)))
-
-theorem srcWrites {pairs : List (Place × Held)} (h : Adds (Src z r b0) m n)
-    (ok : writePairs n s hs pairs = .ok u)
-    (places : ∀ pr ∈ pairs, ∃ q : Place, pr.1 = q.redirectBy r.redirect)
-    (sub : ∀ o ∈ hs, o ∈ r.holding) : Adds (Src z r b0) m u := by
-  induction pairs generalizing n with
-  | nil =>
-    simp only [writePairs] at ok
-    cases ok
-    exact h
-  | cons pair rest ih =>
-    obtain ⟨q, w⟩ := pair
-    simp only [writePairs] at ok
-    split at ok
-    · rename_i y hy
-      exact ih (srcWrite h hy (places _ List.mem_cons_self) sub) ok
-        (fun pr hpr => places pr (List.mem_cons_of_mem _ hpr))
-    · cases ok
-
-/-- A creation writes the root of the object it creates, of the creating
-origin, and gives its handle to a place the reach redirects. -/
-theorem srcCreate {k : ObjKind} {walk : Owned → List ObjId} {val : Owned} {x : ObjId}
-    (h : Adds (Src z r b0) m n) (ok : create n s hs x k walk val p = .ok u) (pre : z <+: x.1)
-    (absent : b0.obj? x = none) (place : ∃ q : Place, p = q.redirectBy r.redirect)
-    (sub : ∀ o ∈ hs, o ∈ r.holding) : Adds (Src z r b0) m u := by
-  unfold create at ok
-  refine srcWrite (Adds.emit (Adds.same h ?_) ?_) ok place sub
-  · rfl
-  · intro e he
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl
-    · intro a h
-      cases h
-    · intro a eq
-      injection eq with eq
-      subst eq
-      exact .inr ⟨k, x, rfl, pre, absent⟩
-
-theorem srcShare {x : ObjId} (h : Adds (Src z r b0) m n) (ok : share n s hs x p = .ok u)
-    (place : ∃ q : Place, p = q.redirectBy r.redirect) (sub : ∀ o ∈ hs, o ∈ r.holding) :
-    Adds (Src z r b0) m u := by
-  unfold share at ok
-  split at ok <;> try contradiction
-  split at ok <;> try contradiction
-  refine srcWrite (Adds.emit (h.obj _ _) ?_) ok place sub
-  intro e he
-  obtain rfl := List.mem_singleton.mp he
-  intro a h
-  cases h
-
-theorem srcLast (h : Adds (Src z r b0) m n) (s : StrandId) (act : ActId) :
-    Adds (Src z r b0) m (n.lastReturn s act) := by
-  rcases Machine.lastReturn_cases n s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
-  · exact h
-  · exact (h.emit (src_all (ChildWrites.silent_end _ _))).dropOne _
-
 /-- A step a strand owes that the walk allows: a release `Good` admits as a
 consumption, an end of life that receives nothing, or a drop. -/
 def Owe (r : StrandReach) : Pending → Prop
@@ -313,11 +235,6 @@ its member flag, and steps `Owe` allows. -/
 abbrev Kept (r : StrandReach) (t : Strand P) : Prop :=
   t.reach = r ∧ t.member = true ∧ ∀ q ∈ t.pending, Owe r q
 
-theorem kept_set {m : Machine P} {st t : Strand P} (found : (m.setStrand st).strand? st.id = some t)
-    (h : Kept r st) : Kept r t := by
-  rw [ChildWrites.set_found rfl found]
-  exact h
-
 theorem reached_eq {st : Strand P} (hr : st.reach = r) (p : Place) :
     st.reached p = p.redirectBy r.redirect := by
   rw [Strand.reached, hr]
@@ -327,192 +244,38 @@ theorem writes_sub {st : Strand P} (hr : st.reach = r) : ∀ o ∈ st.writes, o 
   rw [Strand.writes, hr] at h
   exact ChildWrites.writeHolding_sub h
 
-theorem zip_reached {st : Strand P} (hr : st.reach = r) {ds : List Place} {vs : List Held} :
-    ∀ pr ∈ (ds.map st.reached).zip vs, ∃ q : Place, pr.1 = q.redirectBy r.redirect := by
-  intro pr h
-  obtain ⟨d, _, hd⟩ := List.mem_map.mp (List.of_mem_zip h).1
-  exact ⟨d, by rw [← hd]; exact reached_eq hr d⟩
-
 section Control
 
 variable {env' : Env} {m u : Machine P} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
   {accs : List Access} {eff e : List Effect}
 
-/-- A return's events and the steps it queues. A member's return that would
-discard results needing release is stuck. -/
-theorem returnSourced {results : List Owned} (hr : st.reach = r) (hm : st.member = true)
-    (empty : st.pending = []) (idle : ∀ t, m.strand? st.id = some t → Kept r t)
-    (step : applyControl env' m st f fs (.ret results) accs eff = .next u e) :
-    Adds (Src z r b0) m u ∧ ∀ t, u.strand? st.id = some t → Kept r t := by
-  have h := Adds.refl (R := Src z r b0) m
-  have kept : Kept r st := ⟨hr, hm, fun q hq => by rw [empty] at hq; cases hq⟩
-  simp only [applyControl] at step
-  split at step
-  · cases step
-  split at step
-  · cases step
-    refine ⟨(h.finish _).emit ?_, fun t found => idle t ?_⟩
-    · intro k hk
-      obtain rfl := List.mem_singleton.mp hk
-      intro a h
-      cases h
-    · rw [ChildWrites.strand?_emit] at found
-      exact found
-  cases fs with
-  | nil =>
-    simp only [List.isEmpty_nil, ↓reduceIte] at step
-    repeat' (split at step <;> try (rename_i hc; simp at hc; done))
-    all_goals first
-      | (cases step; done)
-      | (cases step; exact ⟨h.set _, fun t found => kept_set found kept⟩)
-      | (cases step; exact ⟨(srcLast h _ _).set _, fun t found => kept_set found kept⟩)
-  | cons g gs =>
-    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at step
-    repeat' (split at step <;> try (rename_i hc; simp at hc; done))
-    all_goals first
-      | (cases step; done)
-      | (cases step
-         exact ⟨(srcWrites ((h.emit (src_all (ChildWrites.silent_end _ _))).dropOne _) ‹_›
-           (by
-             first
-               | exact zip_reached hr
-               | exact fun _ h => by cases h
-               | (intro pr hpr
-                  split at hpr
-                  · exact zip_reached hr pr hpr
-                  · cases hpr))
-           (writes_sub hr)).set _, fun t found => kept_set found kept⟩)
-
 /-- A control that does not wait and ends no atomic statement makes no
 access but at places the reach redirects, admitted under its holding, and
 creation writes of fresh objects of the running origin, and leaves its strand
 owing only steps `Owe` allows. -/
-theorem controlSourced {ctl : Control P} (nov : ∀ o k, env'.overlap o k = false)
-    (calm : ctl.waits = false) (notEnd : ∀ next, ctl ≠ .atomicEnd next) (origin : z <+: f.origin)
+theorem controlSourced {ctl : Control P} (calm : ctl.waits = false)
+    (notEnd : ∀ next, ctl ≠ .atomicEnd next) (origin : z <+: f.origin)
     (hr : st.reach = r) (hm : st.member = true) (empty : st.pending = [])
     (fresh : ∀ s, b0.obj? (s, (m.counts s).creations) = none)
     (idle : ∀ t, m.strand? st.id = some t → Kept r t)
     (step : applyControl env' m st f fs ctl accs eff = .next u e) :
     Adds (Src z r b0) m u ∧ ∀ t, u.strand? st.id = some t → Kept r t := by
-  have h := Adds.refl (R := Src z r b0) m
-  have kept : Kept r st := ⟨hr, hm, fun q hq => by rw [empty] at hq; cases hq⟩
-  cases ctl with
-  | goto next =>
-    simp only [applyControl] at step
-    cases step
-    exact ⟨h.set _, fun t found => kept_set found kept⟩
-  | call entry args dests resume =>
-    simp only [applyControl] at step
-    cases step
-    exact ⟨(((h.store _).emit (src_all (ChildWrites.silent_bind _ _))).counts _ _).set _,
-      fun t found => kept_set found kept⟩
-  | ret results => exact returnSourced hr hm empty idle step
-  | tail entry args rel =>
-    simp only [applyControl] at step
-    split at step
-    · cases step
-    · split at step
-      · cases step
-      · rename_i allowed
-        cases step
-        refine ⟨(((h.store _).emit (src_all (ChildWrites.silent_bind _ _))).counts _ _).set _,
-          fun t found => kept_set found ⟨hr, hm, ?_⟩⟩
-        intro q hq
-        simp only [empty, List.nil_append, List.mem_append, List.mem_singleton] at hq
-        rcases hq with hq | rfl
-        · obtain ⟨⟨p, w⟩, hp, he⟩ := List.mem_map.mp hq
-          subst he
-          simp only [Bool.not_eq_true, Bool.not_eq_false'] at allowed
-          have adm := List.all_eq_true.mp allowed _ hp
-          obtain ⟨⟨p0, w0⟩, _, he0⟩ := List.mem_map.mp hp
-          simp only [Prod.mk.injEq] at he0
-          obtain ⟨h1, _⟩ := he0
-          subst h1
-          exact good_of adm (reached_eq hr p0) (writes_sub hr)
-        · trivial
-  | start => simp [Control.waits] at calm
-  | join => simp [Control.waits] at calm
-  | joinOne => simp [Control.waits] at calm
-  | overlap entries cells next =>
-    simp only [applyControl] at step
-    split at step
-    · next hc => simp [nov] at hc
-    · cases step
-      refine ⟨Adds.set (Adds.emit ?_ ?_) _, fun t found => kept_set found kept⟩
-      · refine Adds.same h ?_
-        exact (inOrderTrace _ _ _ _ _).trans rfl
-      · intro k hk
-        obtain ⟨⟨g, entry, args⟩, _, hk'⟩ := List.mem_flatMap.mp hk
-        exact src_silent (ChildWrites.silent_bind _ _ k hk')
-  | create kind walk value dest next =>
-    simp only [applyControl] at step
-    split at step <;> try contradiction
-    rename_i w created
-    cases step
-    exact ⟨((srcCreate h created origin (fresh _) ⟨dest, reached_eq hr dest⟩
-      (writes_sub hr)).counts _ _).set _, fun t found => kept_set found kept⟩
-  | share obj dest next =>
-    simp only [applyControl] at step
-    split at step <;> try contradiction
-    rename_i w shared
-    cases step
-    exact ⟨(srcShare h shared ⟨dest, reached_eq hr dest⟩ (writes_sub hr)).set _,
-      fun t found => kept_set found kept⟩
-  | close => simp [Control.waits] at calm
-  | scopeExit ends rel next =>
-    simp only [applyControl] at step
-    split at step
-    · rename_i allowed
-      cases step
-      refine ⟨?_, fun t found => kept_set found ⟨hr, hm, ?_⟩⟩
-      · apply Adds.set
-        split
-        · exact h
-        · refine h.emit ?_
-          intro k hk
-          obtain rfl := List.mem_singleton.mp hk
-          intro a h
-          cases h
-      · intro q hq
-        simp only [empty, List.nil_append] at hq
-        obtain ⟨⟨p, w⟩, hp, he⟩ := List.mem_map.mp hq
-        subst he
-        have adm := List.all_eq_true.mp allowed _ hp
-        obtain ⟨⟨p0, w0⟩, _, he0⟩ := List.mem_map.mp hp
-        simp only [Prod.mk.injEq] at he0
-        obtain ⟨h1, _⟩ := he0
-        subst h1
-        exact good_of adm (reached_eq hr p0) (writes_sub hr)
-    · cases step
-  | atomicBegin => simp [Control.waits] at calm
-  | atomicEnd next => exact (notEnd next rfl).elim
-  | host fn args waits dest writes next =>
-    simp only [applyControl] at step
-    repeat' split at step
-    all_goals first
-      | contradiction
-      | (cases step
-         refine ⟨Adds.set (Adds.emit (Adds.counts h _ _) ?_) _, fun t found => kept_set found kept⟩
-         intro k hk
-         obtain rfl := List.mem_singleton.mp hk
-         intro a h
-         cases h)
-      | (cases step
-         refine ⟨Adds.set (srcWrite (srcWrites (Adds.emit (Adds.counts h _ _) ?_) ‹_›
-           (zip_reached hr) (writes_sub hr)) ‹_› ⟨dest, reached_eq hr dest⟩ (writes_sub hr)) _,
-           fun t found => kept_set found kept⟩
-         intro k hk
-         obtain rfl := List.mem_singleton.mp hk
-         intro a h
-         cases h)
-  | input dest next =>
-    simp only [applyControl] at step
-    split at step <;> try contradiction
-    rename_i w written
-    cases step
-    exact ⟨((srcWrite h written ⟨dest, reached_eq hr dest⟩ (writes_sub hr)).counts _ _).set _,
-      fun t found => kept_set found kept⟩
-  | endExecution => simp [Control.waits] at calm
+  refine ⟨(controlEvents calm notEnd step).mono fun k made => ?_, fun t found => ?_⟩
+  · rcases made with still | ⟨a, rfl, acc⟩
+    · exact src_silent still.access
+    · intro a' eq
+      cases eq
+      cases acc with
+      | reached q adm => exact .inl (good_of adm (reached_eq hr q) (writes_sub hr))
+      | created kind => exact .inr ⟨kind, _, rfl, origin, fresh _⟩
+      | discarded alone => rw [hm] at alone; cases alone
+  · rcases ChildEvents.controlOwes calm notEnd empty step t found with old | new
+    · exact idle t old
+    · refine ⟨new.reach.trans hr, new.member.trans hm, fun q hq => ?_⟩
+      cases new.owed q hq with
+      | release p w adm => exact good_of adm (reached_eq hr p) (writes_sub hr)
+      | drop => trivial
+      | discarded alone => rw [hm] at alone; cases alone
 
 end Control
 
@@ -697,7 +460,7 @@ theorem bornInside {env : Env} {a u : Machine P} {o : ObjId}
 
 /-- One step of the child alone keeps `Walk`. -/
 theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P}
-    (move : stepBy c env' x z = some x') (nov : ∀ o k, env'.overlap o k = false)
+    (move : stepBy c env' x z = some x')
     (rows : SoloRow c env x z) (inv : OtherStep.Inv x) (frame : FrameStep.Inv x)
     (state : Ordinary.State R x) (counted : HandlesCountedIn x)
     (mode : ∀ t, x.strand? z = some t → t.mode = .run) (origin : z <+: x.originOf z)
@@ -705,14 +468,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
     (walk : Walk z r b0 base x) : Walk z r b0 base x' := by
   have life : OtherStep.Life x x' := (inv.step (src := .strand z) move).life
   have recording : x.record = true := frame.record
-  obtain ⟨u, eff, raw⟩ := stepBy_next move
-  have eq : x' = commit u eff := by
-    simp only [stepBy, raw] at move
-    split at move
-    · exact (Option.some.inj move).symm
-    · contradiction
-  subst eq
-  obtain ⟨live, ⟨t, found, active⟩, room⟩ := stepStrand_next_shape raw
+  obtain ⟨t, u, eff, found, _, _, active, rfl, branch⟩ := ChildEvents.stepSplit mode move
   have tid : t.id = z := StepWalk.found_id found
   subst tid
   have record := walk.record t found
@@ -720,10 +476,8 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
   have alive : ∀ o ∈ r.holding, Ordinary.Live (commit u eff) o := by
     rw [← record.reach]
     exact liveStep state counted inside active life
-  cases hp : t.pending with
-  | cons q rest =>
-    rw [stepStrand_pending live found active room hp] at raw
-    have queue := record.queue
+  rcases branch with ⟨q, rest, hp, raw⟩ | ⟨hp, raw⟩
+  · have queue := record.queue
     have tail : ∀ q' ∈ rest, Owe r q' := by
       have h := queue.tail
       rw [hp] at h
@@ -823,63 +577,43 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
         rw [ChildWrites.commit_strand?, ← hu] at found'
         rw [ChildWrites.set_found rfl found']
         exact ⟨record.reach, record.member, Queue.ofOwes tail⟩
-  | nil =>
-    have run := mode t found
-    rw [stepStrand_row live found active room hp run] at raw
-    cases frames : t.frames with
-    | nil => simp [rowStep, frames] at raw
-    | cons f fs =>
-      cases row : execRow t.reach (Code.rowAt c f.point f.act) x.store [] with
-      | stuck why =>
-        have stuck : rowStep c env' x { t with steps := t.steps + 1 } = .stop (.stuck why) := by
-          simp only [rowStep, frames, Strand.reach] at row ⊢
-          rw [row]
-        rw [stuck] at raw
-        cases raw
-      | ok store evs ctl =>
-        have eqn : rowStep c env' x { t with steps := t.steps + 1 } =
-            applyControl env' (x.afterRow t.id store evs) { t with steps := t.steps + 1 } f fs ctl
-              (RowEvent.accesses evs)
-              (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
-          simp only [rowStep, frames, Strand.reach] at row ⊢
-          rw [row] <;> rfl
-        rw [eqn] at raw
-        obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found run hp frames row
-        have first : Adds (Src t.id r b0) x (x.afterRow t.id store evs) := by
-          unfold Machine.afterRow
-          refine Adds.claims (Adds.emit (Adds.store (Adds.refl x) store) ?_) _
-          intro k hk
-          obtain ⟨re, hre, rfl⟩ := List.mem_map.mp hk
-          cases re with
-          | access a w =>
-            have mem : a ∈ RowEvent.accesses evs := List.mem_filterMap.mpr ⟨_, hre, rfl⟩
-            have good := rowGoodFrom _ row (fun _ hb => by simp [RowEvent.accesses] at hb) a mem
-            rw [record.reach] at good
-            exact src_good good
-          | refBind r' ts base' =>
-            intro a h
-            cases h
-        have fOrigin : t.id <+: f.origin := by
-          have h := origin
-          simp only [Machine.originOf, found, Strand.origin, frames] at h
-          exact h
-        have idle : ∀ t', (x.afterRow t.id store evs).strand? t.id = some t' → Kept r t' := by
-          intro t' found'
-          rw [ChildWrites.strand?_of (Machine.afterRow_strands _ _ _ _), found] at found'
-          cases found'
-          exact ⟨record.reach, record.member, fun q hq => by rw [hp] at hq; cases hq⟩
-        have freshRow : ∀ s, b0.obj? (s, ((x.afterRow t.id store evs).counts s).creations) = none := by
-          intro s
-          rw [Machine.afterRow_counts]
-          exact fresh s
-        obtain ⟨control, kept⟩ := controlSourced (st := { t with steps := t.steps + 1 }) nov calm
-          notEnd fOrigin record.reach record.member hp freshRow idle raw
-        obtain ⟨es, tr, each⟩ := first.trans control
-        have tr' : (commit u eff).trace.toList = x.trace.toList ++ es := tr
-        refine ⟨extend walk.events tr' life (srcEvents tr' each), ?_, alive⟩
-        intro t' found'
-        rw [ChildWrites.commit_strand?] at found'
-        exact Kept.record (kept t' found')
+  · obtain ⟨f, fs, store, evs, ctl, frames, row, stepped⟩ := ChildEvents.rowSplit raw
+    obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found (mode t found) hp frames row
+    have first : Adds (Src t.id r b0) x (x.afterRow t.id store evs) := by
+      unfold Machine.afterRow
+      refine Adds.claims (Adds.emit (Adds.store (Adds.refl x) store) ?_) _
+      intro k hk
+      obtain ⟨re, hre, rfl⟩ := List.mem_map.mp hk
+      cases re with
+      | access a w =>
+        have mem : a ∈ RowEvent.accesses evs := List.mem_filterMap.mpr ⟨_, hre, rfl⟩
+        have good := rowGoodFrom _ row (fun _ hb => by simp [RowEvent.accesses] at hb) a mem
+        rw [record.reach] at good
+        exact src_good good
+      | refBind r' ts base' =>
+        intro a h
+        cases h
+    have fOrigin : t.id <+: f.origin := by
+      have h := origin
+      simp only [Machine.originOf, found, Strand.origin, frames] at h
+      exact h
+    have idle : ∀ t', (x.afterRow t.id store evs).strand? t.id = some t' → Kept r t' := by
+      intro t' found'
+      rw [ChildWrites.strand?_of (Machine.afterRow_strands _ _ _ _), found] at found'
+      cases found'
+      exact ⟨record.reach, record.member, fun q hq => by rw [hp] at hq; cases hq⟩
+    have freshRow : ∀ s, b0.obj? (s, ((x.afterRow t.id store evs).counts s).creations) = none := by
+      intro s
+      rw [Machine.afterRow_counts]
+      exact fresh s
+    obtain ⟨control, kept⟩ := controlSourced (st := { t with steps := t.steps + 1 }) calm notEnd
+      fOrigin record.reach record.member hp freshRow idle stepped
+    obtain ⟨es, tr, each⟩ := first.trans control
+    have tr' : (commit u eff).trace.toList = x.trace.toList ++ es := tr
+    refine ⟨extend walk.events tr' life (srcEvents tr' each), ?_, alive⟩
+    intro t' found'
+    rw [ChildWrites.commit_strand?] at found'
+    exact Kept.record (kept t' found')
 
 variable {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   {T : Place → Owned → Prop} {m : Machine P} {b : MemberSite P} {key : MemberKey}
@@ -916,7 +650,7 @@ theorem runWalk {R : Machine P} (facts : MemberFacts c env J V den T m) (occ : b
     intro past known
     refine ih (past.trans (.step _ _ _ trivial move (.refl _))) ?_
     have here := soloFacts facts birth live past
-    exact walkStep move (fun _ _ => rfl) here.rows here.inv here.frame (states _ past) here.counted
+    exact walkStep move here.rows here.inv here.frame (states _ past) here.counted
       (PlaceSource.soloRunning occ starts rows past)
       (ObjectPlaces.originAlong toStart past.reaches z)
       (fun s => absentAt toStart past.reaches s) known

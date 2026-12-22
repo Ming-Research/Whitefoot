@@ -129,6 +129,7 @@ import Whitefoot.StateProof.ReadMap.Read
 import Whitefoot.StateProof.ReadMap.Clause
 import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Entry
+import Whitefoot.StateProof.JoinStages
 import Whitefoot.StateProof.Join
 import Whitefoot.StateProof.Bounds.Lin
 import Whitefoot.StateProof.Bounds.Forms
@@ -138,7 +139,9 @@ import Whitefoot.StateProof.Bounds.Fold
 import Whitefoot.StateProof.Bounds.Join
 import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.Header
+import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Iterations
+import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
@@ -153,6 +156,16 @@ import Whitefoot.Carried
 import Whitefoot.CarriedStatements
 import Whitefoot.CarriedNames
 import Whitefoot.CarriedProofs
+import Whitefoot.CarriedLimit
+import Whitefoot.CarriedLimitSearch
+import Whitefoot.CarriedLimitPaths
+import Whitefoot.CarriedLimitGraph
+import Whitefoot.CarriedLimitFork
+import Whitefoot.CarriedLimitLink
+import Whitefoot.CarriedLimitDecide
+import Whitefoot.CarriedLimitCompletion
+import Whitefoot.CarriedLimitCosts
+import Whitefoot.CarriedLimitProofs
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Rearrange
