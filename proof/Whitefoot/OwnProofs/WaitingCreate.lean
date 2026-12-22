@@ -270,8 +270,8 @@ theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
         state_apart fresh s s a, by simp⟩
       simp [stateWritten, Creation.appendEvents]
   · intro g hg above habove
-    exact waitsHeldAt_local same nd nd' (fun _ => ids g hg) (fun _ => ids above habove)
-  · exact ExitOthers.pendingHeld_local same ids dests
+    exact waitsHeldAt_local (R := R.valuedAt m) same nd nd' (fun _ => ids g hg) (fun _ => ids above habove)
+  · exact ExitOthers.pendingHeld_local (R := R.valuedAt m) same ids dests
 
 end WaitingCreate
 

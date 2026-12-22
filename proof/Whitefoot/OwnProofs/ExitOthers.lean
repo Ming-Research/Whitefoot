@@ -267,7 +267,7 @@ theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq
   have origins := (exitStackOrigins C P Ty R m t other reach hend hother).2.2
   have stateF := states C P Ty R m t other reach hend hother
   have hval := val_of_kept (R := R) reach.1 reach.2.2.1 step hother hother' hfr
-  have hP := pendingHeld_local hSame hids fun above habove => (stateF above habove).1
+  have hP := pendingHeld_local (R := R) hSame hids fun above habove => (stateF above habove).1
   refine stackAgrees_local other.frames ?_ ?_ hP old
   · intro g hg holes rel ha
     exact frameAgreesAt_local (holding := other.holding) hSame wf0.2.1 wf1.2.1 hwalk hframes hg
