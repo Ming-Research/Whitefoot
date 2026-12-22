@@ -32,12 +32,12 @@ private theorem held_owned {u : Ty} (held : u ∈ holdingStepTys inv t) :
 
 private theorem fields_held {d : DeclId} {cs : List CArg} {decl : Decl} {fs : List Field}
     (lookup : inv.find? d = some decl)
-    (row : (rowOf inv (.named d ts cs fas)).parts = .fieldsOwned ∨
-      (rowOf inv (.named d ts cs fas)).parts = .payloadFieldsOwned)
+    (row : (rowOf inv (.named d ts cs fgs fas)).parts = .fieldsOwned ∨
+      (rowOf inv (.named d ts cs fgs fas)).parts = .payloadFieldsOwned)
     (fields : fs ⊆ decl.allFields) :
-    fs.map (fun f => f.ty.subst ts cs fas) ⊆ holdingStepTys inv (.named d ts cs fas) := by
-  have steps : holdingStepTys inv (.named d ts cs fas) =
-      decl.allFields.map (fun f => f.ty.subst ts cs fas) := by
+    fs.map (fun f => f.ty.subst ts cs fgs fas) ⊆ holdingStepTys inv (.named d ts cs fgs fas) := by
+  have steps : holdingStepTys inv (.named d ts cs fgs fas) =
+      decl.allFields.map (fun f => f.ty.subst ts cs fgs fas) := by
     rcases row with r | r <;>
       simp [holdingStepTys, hasZeroElementCapacity, ownedStepTys, r, partsStepTys,
         declFieldTys, Inventory.declOf, lookup]
@@ -91,14 +91,14 @@ private theorem typed_facts {v : Owned} (typed : HasType inv t v) : ValueFacts i
     rcases width with rfl | rfl <;> change false = true at h <;> contradiction
   case unit => exact ⟨fun _ => rfl, fun _ => ⟨rfl, rfl⟩⟩
   case struct_ =>
-    intro d ts cs fas decl ps lookup row _ parts
+    intro d ts cs fgs fas decl ps lookup row _ parts
     exact aggregate_facts 0 parts (fields_held lookup (.inl row) (fun _ hf =>
       List.mem_append_left _ hf))
   case fieldless =>
-    intro d ts cs fas _ _
+    intro d ts cs fgs fas _ _
     exact ⟨fun _ => rfl, fun _ => ⟨rfl, rfl⟩⟩
   case enum_ =>
-    intro d ts cs fas decl tag variant ps lookup row selected _ parts
+    intro d ts cs fgs fas decl tag variant ps lookup row selected _ parts
     refine aggregate_facts tag parts (fields_held lookup (.inr row) ?_)
     intro f hf
     exact List.mem_append_right _ (List.mem_flatMap.mpr

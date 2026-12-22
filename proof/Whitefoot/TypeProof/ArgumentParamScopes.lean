@@ -308,7 +308,7 @@ theorem expansion_params {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW
     | int => cases sub; rfl
     | float => cases sub; rfl
     | unit => cases sub; rfl
-  | nominal sc pt s q n rest items d ts cs fs args _ _ _ _ ih =>
+  | nominal sc pt s q n rest items d ts cs fas fs args _ _ _ _ ih =>
     intro ls headers x hx y sub
     rw [List.mem_singleton.mp hx] at sub
     cases sub with

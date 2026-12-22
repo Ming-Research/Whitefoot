@@ -169,13 +169,13 @@ def l3Step (inv : Inventory) : Ty → RStep → Option Ty
     | _ => none
   | t, .field n =>
     match t, inv.declOf t with
-    | .named _ ts cs fs, some d => (d.fields.find? (·.name == n)).map (·.ty.subst ts cs fs)
+    | .named _ ts cs fas fs, some d => (d.fields.find? (·.name == n)).map (·.ty.subst ts cs fas fs)
     | _, _ => none
   | t, .payload v n =>
     match t, inv.declOf t with
-    | .named _ ts cs fs, some d =>
+    | .named _ ts cs fas fs, some d =>
       ((d.variants.find? (·.name == v)).bind fun x => x.fields.find? (·.name == n)).map
-        (·.ty.subst ts cs fs)
+        (·.ty.subst ts cs fas fs)
     | _, _ => none
   | t, .measure n => if (measuresOf inv t).any (·.name == n) then some Ty.u64 else none
   | t, .index _ => if (rowOf inv t).subscript.any (· != .noSubscript) then elementType inv t else none

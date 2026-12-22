@@ -46,19 +46,19 @@ theorem Facts.constArgument (facts : Facts e) (reach : e.reaches i)
   · rw [const_length kinds] at le
     exact (Nat.not_lt_of_ge le scope).elim
 
-variable {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+variable {id : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
 
-theorem Ready.arg (h : Ready e sc i (.named id ts cs fs)) (ht : t ∈ ts) :
+theorem Ready.arg (h : Ready e sc i (.named id ts cs fas fs)) (ht : t ∈ ts) :
     Ready e sc i t := by
   refine ⟨⟨(applied_named.mp h.domain.1).2 _ ht, (scoped_named.mp h.domain.2).1 _ ht⟩, ?_⟩
   have closed := h.closed
   rw [AtInstance, Ty.subst, substList_eq_map] at closed
   exact closed.arg (List.mem_map.mpr ⟨t, ht, rfl⟩)
 
-theorem Ready.named (arity : Arity e.inv id ts cs fs) (tys : ∀ u ∈ ts, Ready e sc i u)
+theorem Ready.named (arity : Arity e.inv id ts cs fas fs) (tys : ∀ u ∈ ts, Ready e sc i u)
     (args : ∀ a ∈ cs, Constant sc i a)
-    (top : ∀ m n, id = .program m n → Witness e (AtInstance i (.named id ts cs fs))) :
-    Ready e sc i (.named id ts cs fs) := by
+    (top : ∀ m n, id = .program m n → Witness e (AtInstance i (.named id ts cs fas fs))) :
+    Ready e sc i (.named id ts cs fas fs) := by
   refine ⟨ArgumentType.named arity (fun u hu => (tys u hu).domain) (fun a ha => (args a ha).1), ?_⟩
   simp only [AtInstance, Ty.subst, substList_eq_map] at top ⊢
   refine Closed.named ?_ ?_ ?_ top
@@ -87,10 +87,10 @@ theorem builders : RootRows.Builders e.inv (Ready e sc i) (Constant sc i) := by
     refine ⟨?_, ⟨?_, ?_⟩⟩ <;>
       simp [Scope.domain, ArgumentType, AtInstance, Ty.subst, Concrete, Applied, Inventory.Applies,
         Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, prim]
-  · intro d us ds gas fixed arity tys cs
+  · intro d us ds gas gas fixed arity tys cs
     exact Ready.named arity tys cs fs fun m n eq => (fixed m n eq).elim
 
-theorem Ready.constArg (h : Ready e sc i (.named id ts cs fs)) {a} (mem : a ∈ cs) :
+theorem Ready.constArg (h : Ready e sc i (.named id ts cs fas fs)) {a} (mem : a ∈ cs) :
     Constant sc i a := by
   have c := h.closed.concrete
   rw [AtInstance, Ty.subst] at c
@@ -102,7 +102,7 @@ theorem Facts.field (facts : Facts e) (reach : e.reaches i)
     (ready : Ready e sc i t) (get : fieldOf e.inv t name variant = some (u, ro, owner)) :
     Ready e sc i u := by
   cases t with
-  | named d us ds gas =>
+  | named d us ds gas gas =>
     obtain ⟨⟨decl, hd, nt, nc⟩, _⟩ := applied_named.mp ready.domain.1
     obtain ⟨f, mem, rfl⟩ := Scope.field_mem hd get
     have row := find_mem hd
@@ -130,7 +130,7 @@ theorem Facts.field (facts : Facts e) (reach : e.reaches i)
 theorem rules (facts : Facts e) (reach : e.reaches i) (kinds : i.args.map Argument.kind = header sc) :
     Scope.Rules e.inv (Ready e sc i) := by
   refine ⟨builders.unit, builders.int 64 false rfl, ?_, ?_, fun h get => facts.field reach kinds h get⟩
-  · intro d u us ds gas ready
+  · intro d u us ds gas gas ready
     exact ready.arg List.mem_cons_self
   · intro b u ready
     exact (ready.closed.concrete.2.2.1 b (AtInstance i u) List.mem_cons_self).elim

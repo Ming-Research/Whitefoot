@@ -83,12 +83,12 @@ inductive Expands : NameScope → Point → Site → List TyW → List Argument 
   | atom (sc pt site w t a) :
       (∀ q n rest, w = Modules.WTok.name q n :: rest → groupTarget sc pt site q = none) →
       shapeTy sc pt site w = .ok t →
-      (∀ d ts cs fs, t ≠ .named d ts cs fs) → typePart a = some t →
+      (∀ d ts cs fas fs, t ≠ .named d ts cs fas fs) → typePart a = some t →
       Expands sc pt site [w] [a]
-  | nominal (sc pt site q n) (rest : TyW) (items d ts cs fs args) :
+  | nominal (sc pt site q n) (rest : TyW) (items d ts cs fas fs args) :
       groupTarget sc pt site q = none →
       takeItems (rest.length + 1) n rest = some (items, []) →
-      shapeTy sc pt site (.name q n :: rest) = .ok (.named d ts cs fs) →
+      shapeTy sc pt site (.name q n :: rest) = .ok (.named d ts cs fas fs) →
       Expands sc pt site items args →
       Expands sc pt site [.name q n :: rest] [.nominal d args]
   | formal (sc : NameScope) (pt site) (q : Modules.Path) (a : Nat) (rest : TyW) (qualifier) (j : Nat) :

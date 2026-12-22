@@ -2575,7 +2575,7 @@ open Kernel.L3 in
 -- TYPE-12 gives Slots and Ring the same two forms. Neither accepts
 -- a second capacity or an omitted element type [FN-2 condition 1].
 #guard ["Slots", "Ring"].all fun name =>
-  let check := fun ts cs fs => instantiationFaults (Inventory.of []) [] default (.named (.prelude name) ts cs fs)
+  let check := fun ts cs fas fs => instantiationFaults (Inventory.of []) [] default (.named (.prelude name) ts cs fas fs)
   (check [.unit] []).isEmpty && (check [.unit] [.lit 0]).isEmpty &&
     [check [] [], check [.unit] [.lit 0, .lit 1]].all fun rs =>
       match rs with

@@ -14,7 +14,7 @@ def resultTemplate (inv : Inventory) (nt nc : Nat) (t : Ty) : Bool :=
   t.withArgs.all fun
     | .param k => decide (k < nt)
     | .run .. | .named (.program ..) .. => false
-    | .named id ts cs fs =>
+    | .named id ts cs fas fs =>
       (inv.find? id).any fun d =>
         ts.length == d.tparams.length &&
         (cs.length == d.cparams || (cs.isEmpty && hasRuntimeCapacity id)) &&

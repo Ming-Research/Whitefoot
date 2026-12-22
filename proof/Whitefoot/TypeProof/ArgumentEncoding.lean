@@ -237,17 +237,17 @@ private theorem from_head (a b : Argument) (order : sameKind a b = true)
     simp [typePart, fnPart, constants] at types consts fns <;> try rfl
   all_goals try solve | subst_vars; rfl | obtain ⟨rfl, rfl⟩ := types; rfl
   · rename_i d as' e bs
-    obtain ⟨rfl, ts, cs, fs⟩ := types
+    obtain ⟨rfl, ts, cs, fas, fs⟩ := types
     have len : as'.length = bs.length := by
       rw [argument_columns as', argument_columns bs, ts, fs, show constants as' = constants bs from cs]
     have inside : sameKinds as' bs = true := by simpa [sameKind, len] using order
-    rw [from_columns as' bs inside ts cs fs]
+    rw [from_columns as' bs inside ts cs fas fs]
   · rename_i r as' q bs
-    obtain ⟨rfl, ts, cs, fs⟩ := fns
+    obtain ⟨rfl, ts, cs, fas, fs⟩ := fns
     have len : as'.length = bs.length := by
       rw [argument_columns as', argument_columns bs, ts, fs, show constants as' = constants bs from cs]
     have inside : sameKinds as' bs = true := by simpa [sameKind, len] using order
-    rw [from_columns as' bs inside ts cs fs]
+    rw [from_columns as' bs inside ts cs fas fs]
 termination_by sizeOf a
 end
 
@@ -267,10 +267,10 @@ theorem encoding_identity (decls : Declarations inv) (i j : Instance)
       rw [(argument_counts xs).1, (argument_counts ys).1, sameKinds_map order]
     have left := key_readback decls ci (fun t h => ai t (key_mem h))
     rw [count, keys, key_readback decls cj (fun t h => aj t (key_mem h))] at left
-    obtain ⟨ts, cs⟩ := Prod.mk.inj (Option.some.inj left.symm)
+    obtain ⟨ts, cs, fas⟩ := Prod.mk.inj (Option.some.inj left.symm)
     have more := functions_readback decls ci ai
     rw [fns, functions_readback decls cj aj] at more
-    rw [from_columns xs ys order ts cs (Option.some.inj more.symm)]
+    rw [from_columns xs ys order ts cs fas (Option.some.inj more.symm)]
   · rintro rfl
     rfl
 

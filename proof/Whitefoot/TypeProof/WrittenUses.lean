@@ -46,12 +46,12 @@ private inductive Head (sc : NameScope) (pt : Point) (s : Site) : TyW → List A
   | const (c a) : elabConst sc pt s c = .ok a → Head sc pt s [.const c] [.constant a]
   | atom (w t a) :
       (∀ q n rest, w = .name q n :: rest → groupTarget sc pt s q = none) →
-      elabTy sc pt s w = .ok t → (∀ d ts cs fs, t ≠ .named d ts cs fs) → typePart a = some t →
+      elabTy sc pt s w = .ok t → (∀ d ts cs fas fs, t ≠ .named d ts cs fas fs) → typePart a = some t →
       Head sc pt s w [a]
-  | nominal (q n) (rest : TyW) (items d ts cs fs args) :
+  | nominal (q n) (rest : TyW) (items d ts cs fas fs args) :
       groupTarget sc pt s q = none →
       takeItems (rest.length + 1) n rest = some (items, []) →
-      elabTy sc pt s (.name q n :: rest) = .ok (.named d ts cs fs) →
+      elabTy sc pt s (.name q n :: rest) = .ok (.named d ts cs fas fs) →
       Expands sc pt s items args → Head sc pt s (.name q n :: rest) [.nominal d args]
   | formal (q : Modules.Path) (a : Nat) (rest : TyW) (qualifier) (j : Nat) :
       takeItems (rest.length + 1) a rest = some (qualifier, []) →
@@ -108,7 +108,7 @@ private theorem headExpansion {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
     cases he
     exact .group _ _ _ _ _ _ _ _ hr hw hi
 
-theorem atom_readback {a : Argument} {t : Ty} (ht : ∀ d ts cs fs, t ≠ .named d ts cs fs)
+theorem atom_readback {a : Argument} {t : Ty} (ht : ∀ d ts cs fas fs, t ≠ .named d ts cs fas fs)
     (ha : typePart a = some t) : atomOf t = some a := by
   cases a <;> simp [typePart] at ha
   all_goals subst t

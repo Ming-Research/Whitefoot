@@ -37,7 +37,7 @@ arguments, and a type parameter by its position. -/
 def Ty.toTyRef (nt : Nat) : Ty → TyRef
   | .param k => [.param k]
   | .run p e => .head (if p then "Run" else "[]") 1 :: Ty.toTyRef nt e
-  | .named d ts cs fs =>
+  | .named d ts cs fas fs =>
     .head d.text (ts.length + cs.length + fs.length) ::
       (Ty.toTyRefList nt ts ++ (cs.flatMap (CArg.toTyRef nt) ++ FnTy.toTyRefList nt fs))
   | t => [.head t.text 0]
@@ -50,7 +50,7 @@ def Ty.toTyRefList (nt : Nat) : List Ty → TyRef
 the numbers of its arguments, then the arguments. -/
 def FnTy.toTyRef (nt : Nat) : FnTy → TyRef
   | .param k => [.fnParam k]
-  | .fn r ts cs fs =>
+  | .fn r ts cs fas fs =>
     .fn r (ts.length + cs.length) fs.length ::
       (Ty.toTyRefList nt ts ++ (cs.flatMap (CArg.toTyRef nt) ++ FnTy.toTyRefList nt fs))
 
@@ -87,18 +87,18 @@ read by `readFn`. -/
 def Ty.readArg (nt nT nC fuel : Nat) (readTy : TyRef → Option (Ty × TyRef)) (readFn : TyRef → Option (FnTy × TyRef))
     (acc : Option (List Ty × List CArg × List FnTy × TyRef)) (j : Nat) :
     Option (List Ty × List CArg × List FnTy × TyRef) :=
-  acc.bind fun (ts, cs, fs, r) =>
+  acc.bind fun (ts, cs, fas, fs, r) =>
     if j < nT then (readTy r).map fun (t, r') => (ts ++ [t], cs, fs, r')
-    else if j < nT + nC then (CArg.ofTyRef nt fuel r).map fun (c, r') => (ts, cs ++ [c], fs, r')
-    else (readFn r).map fun (f, r') => (ts, cs, fs ++ [f], r')
+    else if j < nT + nC then (CArg.ofTyRef nt fuel r).map fun (c, r') => (ts, cs, fas ++ [c], fs, r')
+    else (readFn r).map fun (f, r') => (ts, cs, fas, fs ++ [f], r')
 
 /-- One type or const argument of a function argument's list, as its first
 token tells (`constToken`). -/
 def FnTy.readArg (nt fuel : Nat) (readTy : TyRef → Option (Ty × TyRef))
     (acc : Option (List Ty × List CArg × TyRef)) (_ : Nat) : Option (List Ty × List CArg × TyRef) :=
-  acc.bind fun (ts, cs, r) =>
+  acc.bind fun (ts, cs, fas, r) =>
     if (r.head?.map (constToken nt)).getD false then
-      (CArg.ofTyRef nt fuel r).map fun (c, r') => (ts, cs ++ [c], r')
+      (CArg.ofTyRef nt fuel r).map fun (c, r') => (ts, cs, fas ++ [c], r')
     else (readTy r).map fun (t, r') => (ts ++ [t], cs, r')
 
 /-- One function argument of a list, after those before it. -/
@@ -134,7 +134,7 @@ def Ty.ofTyRef (inv : Inventory) (nt : Nat) : Nat → TyRef → Option (Ty × Ty
             ((List.range a).foldl
               (Ty.readArg nt decl.tparams.length (a - decl.tparams.length - decl.fparams) fuel
                 (fun r => Ty.ofTyRef inv nt fuel r) (fun r => FnTy.ofTyRef inv nt fuel r))
-              (some ([], [], [], rest))).map fun (ts, cs, fs, r) => (.named d ts cs fs, r)
+              (some ([], [], [], rest))).map fun (ts, cs, fas, fs, r) => (.named d ts cs fas fs, r)
 
 /-- A function argument inside a type, with the tokens after it. -/
 def FnTy.ofTyRef (inv : Inventory) (nt : Nat) : Nat → TyRef → Option (FnTy × TyRef)
@@ -145,9 +145,9 @@ def FnTy.ofTyRef (inv : Inventory) (nt : Nat) : Nat → TyRef → Option (FnTy �
     | .fnParam k => some (.param k, rest)
     | .fn r tys fns =>
       ((List.range tys).foldl (FnTy.readArg nt fuel (fun r => Ty.ofTyRef inv nt fuel r))
-        (some ([], [], rest))).bind fun (ts, cs, r1) =>
+        (some ([], [], rest))).bind fun (ts, cs, fas, r1) =>
           ((List.range fns).foldl (FnTy.readNext (fun r => FnTy.ofTyRef inv nt fuel r)) (some ([], r1))).map
-            fun (fs, r2) => (.fn r ts cs fs, r2)
+            fun (fs, r2) => (.fn r ts cs fas fs, r2)
     | _ => none
 end
 
@@ -164,7 +164,7 @@ or value of this program, so no argument is dropped and every argument keeps
 its position. -/
 def instanceArgs (inv : Inventory) (nt : Nat) (tys : List TyRef) : Option (List Ty × List CArg) :=
   ((tys.take nt).mapM fun r => readWhole (Ty.ofTyRef inv 0 (r.length + 1) r)).bind fun σ =>
-    ((tys.drop nt).mapM fun r => readWhole (CArg.ofTyRef 0 (r.length + 1) r)).map fun ρ => (σ, ρ)
+    ((tys.drop nt).mapM fun r => readWhole (CArg.ofTyRef 0 (r.length + 1) r)).map fun ρ => (σ, ρ, φ)
 
 /-- An instance's function actuals read back as a type holds them. An
 instance's own key holds each as an instance, whose tokens `Inst.toTyRef`
@@ -302,7 +302,7 @@ private def bindingTemplates (inv : Inventory) (kind : StmtKind) (results : List
     (count : Nat) : List Ty :=
   match kind, results with
   | .matchS .., [.param k] => List.replicate count (.param k)
-  | .matchS _ arms, [.named d ts cs fs] =>
+  | .matchS _ arms, [.named d ts cs fas fs] =>
     match inv.find? d with
     | none => []
     | some decl => arms.flatMap fun arm =>
@@ -311,7 +311,7 @@ private def bindingTemplates (inv : Inventory) (kind : StmtKind) (results : List
         match armVariant? d decl name with
         | none => []
         | some v => binds.filterMap fun (field, _) =>
-          match fieldOf inv (.named d ts cs fs) field (some v) with
+          match fieldOf inv (.named d ts cs fas fs) field (some v) with
           | some (.run _ _, _, _) | none => none
           | some (t, _, _) => some t
       | _ => []
@@ -450,9 +450,9 @@ def headerQuestions (qs : List LocatedQuestion) (raw : List (Option Nat × Locat
 /-- Read the exchanges a field type's function arguments write from the
 declaration, and substitute the same arguments as for the stored fields
 [FN-2, TYPE-9]. -/
-def nominalPlacementQuestions (sc : NameScope) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
+def nominalPlacementQuestions (sc : NameScope) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (φ : List FnTy) :
     List LocatedQuestion :=
-  let sub := Ty.subst σ ρ φ
+  let sub := Ty.subst σ ρ φ φ
   let fields := sc.d.fields.map fun f =>
     let t := sub (elabTy! sc none f.ty)
     let s := if f.payload then ValuePlace.payloadField else .field
@@ -465,7 +465,7 @@ take no place, but their written types can still contain an exchange. -/
 def declarationQuestions (cx : TCtx) (args : Option (List Ty × List CArg × List FnTy))
     (fields : List LocatedQuestion) : List LocatedQuestion :=
   let d := cx.sc.d
-  let sub := match args with | some (σ, ρ, φ) => Ty.subst σ ρ φ | none => id
+  let sub := match args with | some (σ, ρ, φ, φ) => Ty.subst σ ρ φ φ | none => id
   let at_ := if args.isSome then Type9At.targ else .type
   let ask (t : Ty) (s : ValuePlace) (site : Site) : List LocatedQuestion :=
     match t with
@@ -1068,9 +1068,9 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (typed : Program
   | some sc =>
     let inv := Inventory.ofProgram pr l3 p
     match instanceArgs inv (typeBinders sc.d.header.generics).length i.tys, instanceFns inv i.fns with
-    | some (σ, ρ), some φ =>
+    | some (σ, ρ, φ), some φ =>
       L3.constQuestions sc ρ ++
-        placementReports inv (functionQuestions (typeDecl sc inv).2 (some (σ, ρ, φ)))
+        placementReports inv (functionQuestions (typeDecl sc inv).2 (some (σ, ρ, φ, φ)))
     | _, _ => []
 
 /-! ## The view fields typing fills -/

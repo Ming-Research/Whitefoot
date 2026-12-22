@@ -441,8 +441,8 @@ private theorem boundFaultsEq (site : Site) (ps : List XParam) (xs : List XArg) 
     boundFaults (inContext es cx) site ps xs = boundFaults cx site ps xs := by
   simp only [boundFaults, cxInv, cxBounds, ↓boolBranch]
 
-private theorem sourceSigEq (m : ModId) (f : FileId) (d : DeclView) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
-    sourceSig (inContext es cx) m f d σ ρ φ = sourceSig cx m f d σ ρ := by
+private theorem sourceSigEq (m : ModId) (f : FileId) (d : DeclView) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (φ : List FnTy) :
+    sourceSig (inContext es cx) m f d σ ρ φ φ = sourceSig cx m f d σ ρ := by
   simp only [sourceSig, cxScope, scPr, scL3, scProgram, ofEq, paramEq]
 
 private theorem checkArgsEq (pt : Point) (params : List (String × MT)) (row : List STok)
@@ -675,8 +675,8 @@ private theorem introducedExchangesEq (sub : Ty → Ty) :
     obtain ⟨r, isc⟩ := a
     simp only [Option.map_some, rawExchangesEq]
 
-theorem nominalPlacementQuestionsEq (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
-    nominalPlacementQuestions (inScope es sc) σ ρ φ = nominalPlacementQuestions sc σ ρ φ := by
+theorem nominalPlacementQuestionsEq (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (φ : List FnTy) :
+    nominalPlacementQuestions (inScope es sc) σ ρ φ φ = nominalPlacementQuestions sc σ ρ φ φ := by
   simp only [nominalPlacementQuestions, scDecl, tyOrUnitEq, rawExchangesEq, introducedExchangesEq]
 
 theorem functionQuestionsAt (inv : Inventory) (args : Option (List Ty × List CArg × List FnTy)) :

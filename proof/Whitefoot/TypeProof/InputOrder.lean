@@ -416,7 +416,7 @@ theorem cycle_keys (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
   have start : Known (key p m) t :=
     ModuleTables.starts_known (rel := key p m) (m := m) (fun k => (Or.inl rfl : key p m (.program m k))) t ht
   intro k hk
-  obtain ⟨s, hs, n, name, ts, cs, fs, hown, e⟩ := LayoutReports.mem_keys.mp hk
+  obtain ⟨s, hs, n, name, ts, cs, fas, fs, hown, e⟩ := LayoutReports.mem_keys.mp hk
   have reach := RootCycles.reach_trans tu (owners s hs)
   rw [hown] at reach
   have kn := (tableAgree C L E hm).reachKnown start reach

@@ -420,8 +420,8 @@ private def memberOrder (nominal : Bool) (t u v : Ty) (forward : Bool := false) 
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
   let σ := [t, u, v]
   let ρ := [CArg.lit 2, .lit 4, .lit 6]
-  placementReports inv (if nominal then nominalPlacementQuestions sc σ ρ φ
-    else functionQuestions (typeDecl sc inv).2 (some (σ, ρ, φ)))
+  placementReports inv (if nominal then nominalPlacementQuestions sc σ ρ φ φ
+    else functionQuestions (typeDecl sc inv).2 (some (σ, ρ, φ, φ)))
 
 private def otherArray := Ty.prelude "Array" [.int 16 false]
 #guard memberOrder false boxed arrayU8 otherArray == [headerSwap]

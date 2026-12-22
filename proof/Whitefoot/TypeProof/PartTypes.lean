@@ -11,7 +11,7 @@ reach a type parameter and then continue inside its actual argument.
 
 namespace Kernel.L3
 
-variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {t u : Ty}
+variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy} {t u : Ty}
 
 namespace PartTypes
 
@@ -23,8 +23,8 @@ private theorem named_not_fields {r : TypeRow} (h : namedRow id [] = some r) :
   split at h <;> (try split at h) <;> cases h <;> unfold Fields <;> decide
 
 /-- Only a runtime capacity can be absent. Such a row selects no fields. -/
-private theorem field_domain (decls : Declarations inv) (arity : Arity inv id ts cs fs)
-    (cell : Fields (rowOf inv (.named id ts cs fs)).parts) :
+private theorem field_domain (decls : Declarations inv) (arity : Arity inv id ts cs fas fs)
+    (cell : Fields (rowOf inv (.named id ts cs fas fs)).parts) :
     ∃ d, inv.find? id = some d ∧ ∀ f ∈ d.allFields,
       Applied inv f.ty ∧ Scoped ts.length cs.length f.ty := by
   obtain ⟨d, hd, types, hc⟩ := arity
@@ -35,12 +35,12 @@ private theorem field_domain (decls : Declarations inv) (arity : Arity inv id ts
   · rw [rowOf, hr] at cell
     exact (named_not_fields hr cell).elim
 
-theorem step_cases (edge : u ∈ ownedStepTys inv (.named id ts cs fs)) :
-    (Fields (rowOf inv (.named id ts cs fs)).parts ∧
-      u ∈ declFieldTys inv (.named id ts cs fs) ts cs fs) ∨
+theorem step_cases (edge : u ∈ ownedStepTys inv (.named id ts cs fas fs)) :
+    (Fields (rowOf inv (.named id ts cs fas fs)).parts ∧
+      u ∈ declFieldTys inv (.named id ts cs fas fs) ts cs fas fs) ∨
     u ∈ ts ∨ ∃ v ∈ ts, u = v.option := by
   rw [ownedStepTys] at edge
-  cases e : (rowOf inv (.named id ts cs fs)).parts <;> rw [e, partsStepTys] at edge
+  cases e : (rowOf inv (.named id ts cs fas fs)).parts <;> rw [e, partsStepTys] at edge
   case fieldsOwned => exact .inl ⟨.inl rfl, edge⟩
   case payloadFieldsOwned => exact .inl ⟨.inr rfl, edge⟩
   case elementsOwned => exact .inr (.inl (List.mem_of_mem_take edge))
@@ -67,7 +67,7 @@ private theorem step_applied (decls : Declarations inv)
     (ok : Applied inv t ∧ Scoped n c t) (edge : u ∈ ownedStepTys inv t) :
     Applied inv u ∧ Scoped n c u := by
   cases t with
-  | named i us ds gs =>
+  | named i us ds gas gs =>
     obtain ⟨arity, args⟩ := applied_named.mp ok.1
     obtain ⟨types, consts⟩ := scoped_named.mp ok.2
     rcases step_cases edge with ⟨cell, field⟩ | mem | ⟨v, hv, rfl⟩
@@ -90,31 +90,31 @@ theorem ownedPart_applied (decls : Declarations inv)
 
 /-- Only the fields case needs scope. All other nonempty cells take a
 prefix of the type arguments, possibly wrapping its elements in Option. -/
-theorem ownedStep_subst (decls : Declarations inv) (ok : Applied inv (.named id ts cs fs))
-    (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
-    ownedStepTys inv ((Ty.named id ts cs fs).subst σ ρ φ) =
-      (ownedStepTys inv (.named id ts cs fs)).map (Ty.subst σ ρ φ) := by
-  have row : rowOf inv (.named id (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ)) (FnTy.substList σ ρ φ fs)) =
-      rowOf inv (.named id ts cs fs) := by simp only [rowOf, namedRow_map]
-  have fields (cell : Fields (rowOf inv (.named id ts cs fs)).parts) :
-      declFieldTys inv (.named id (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ)) (FnTy.substList σ ρ φ fs))
-          (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ)) =
-        (declFieldTys inv (.named id ts cs fs) ts cs fs).map (Ty.subst σ ρ φ) := by
+theorem ownedStep_subst (decls : Declarations inv) (ok : Applied inv (.named id ts cs fas fs))
+    (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (φ : List FnTy) :
+    ownedStepTys inv ((Ty.named id ts cs fas fs).subst σ ρ φ φ) =
+      (ownedStepTys inv (.named id ts cs fas fs)).map (Ty.subst σ ρ φ φ) := by
+  have row : rowOf inv (.named id (ts.map (Ty.subst σ ρ φ φ)) (cs.map (CArg.subst ρ)) (FnTy.substList σ ρ φ φ fs)) =
+      rowOf inv (.named id ts cs fas fs) := by simp only [rowOf, namedRow_map]
+  have fields (cell : Fields (rowOf inv (.named id ts cs fas fs)).parts) :
+      declFieldTys inv (.named id (ts.map (Ty.subst σ ρ φ φ)) (cs.map (CArg.subst ρ)) (FnTy.substList σ ρ φ φ fs))
+          (ts.map (Ty.subst σ ρ φ φ)) (cs.map (CArg.subst ρ)) =
+        (declFieldTys inv (.named id ts cs fas fs) ts cs fas fs).map (Ty.subst σ ρ φ φ) := by
     obtain ⟨d, hd, domain⟩ := field_domain decls (applied_named.mp ok).1 cell
     simp only [declFieldTys, Inventory.declOf, hd, List.map_map]
-    exact List.map_congr_left fun f hf => (subst_comp σ ρ φ (domain f hf).2).symm
+    exact List.map_congr_left fun f hf => (subst_comp σ ρ φ φ (domain f hf).2).symm
   simp only [Ty.subst, substList_eq_map, ownedStepTys, row]
-  cases e : (rowOf inv (.named id ts cs fs)).parts
+  cases e : (rowOf inv (.named id ts cs fas fs)).parts
   case fieldsOwned => exact fields (.inl e)
   case payloadFieldsOwned => exact fields (.inr e)
   all_goals cases ts <;> rfl
 
 theorem ownedPart_subst (decls : Declarations inv) (ok : Applied inv t ∧ Scoped n c t)
-    (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (path : OwnedPart inv (t.subst σ ρ φ) u) :
-    ∃ v, OwnedPart inv t v ∧ (u = v.subst σ ρ φ ∨
+    (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (φ : List FnTy) (path : OwnedPart inv (t.subst σ ρ φ φ) u) :
+    ∃ v, OwnedPart inv t v ∧ (u = v.subst σ ρ φ φ ∨
       ∃ j, v = .param j ∧ OwnedPart inv (σ.getD j (.param j)) u) := by
   unfold OwnedPart at path
-  generalize eq : Ty.subst σ ρ φ t = start at path
+  generalize eq : Ty.subst σ ρ φ φ t = start at path
   induction path generalizing t with
   | refl => exact ⟨t, Reach.refl _, .inl eq.symm⟩
   | step x y z edge rest ih =>
@@ -122,7 +122,7 @@ theorem ownedPart_subst (decls : Declarations inv) (ok : Applied inv t ∧ Scope
     cases t with
     | param j =>
       exact ⟨_, Reach.refl _, .inr ⟨j, rfl, Reach.step _ _ _ edge rest⟩⟩
-    | named i us ds gs =>
+    | named i us ds gas gs =>
       rw [ownedStep_subst decls ok.1] at edge
       obtain ⟨v, hv, ev⟩ := List.mem_map.mp edge
       obtain ⟨w, hw, choice⟩ := ih (step_applied decls ok hv) ev
@@ -148,7 +148,7 @@ private def fixedField : Ty → Bool
 
 theorem fixed_step (program : ProgramInventory inv) {d : Decl} {f : Field}
     (hd : (id, d) ∈ Prelude.decls ++ Host.decls) (hf : f ∈ d.allFields) :
-    f.ty.subst ts cs fs ∈ ts ∨ ownedStepTys inv (f.ty.subst ts cs fs) = [] := by
+    f.ty.subst ts cs fas fs ∈ ts ∨ ownedStepTys inv (f.ty.subst ts cs fas fs) = [] := by
   have table : (Prelude.decls ++ Host.decls).all
       (fun p => p.2.allFields.all fun a => fixedField a.ty) = true := by rfl
   have shape : fixedField f.ty = true :=
@@ -169,7 +169,7 @@ theorem fixed_step (program : ProgramInventory inv) {d : Decl} {f : Field}
 
 /-- A step that can continue outside the arguments comes from a program
 field, or from the Option around the entry of a map. -/
-theorem child (program : ProgramInventory inv) (edge : u ∈ ownedStepTys inv (.named id ts cs fs)) :
+theorem child (program : ProgramInventory inv) (edge : u ∈ ownedStepTys inv (.named id ts cs fas fs)) :
     u ∈ ts ∨ (∃ v ∈ ts, u = v.option) ∨ ownedStepTys inv u = [] ∨
       ∃ m name d, id = .program m name ∧ inv.find? id = some d ∧
         ∃ f ∈ d.allFields, u = f.ty.subst ts cs := by
@@ -208,10 +208,10 @@ add one layer. A terminal field need only be counted among the immediate
 children, so its type need not have an argument representation. -/
 private theorem projected_cover (program : ProgramInventory inv) {P : Ty → Prop}
     (finite : Cover P)
-    (args : ∀ i us ds gs, P (.named i us ds gs) → ∀ x ∈ us, P x)
-    (fields : ∀ m name us ds gs d, P (.named (.program m name) us ds gs) →
+    (args : ∀ i us ds gas gs, P (.named i us ds gas gs) → ∀ x ∈ us, P x)
+    (fields : ∀ m name us ds gas gs d, P (.named (.program m name) us ds gas gs) →
       inv.find? (.program m name) = some d → ∀ f ∈ d.allFields,
-        P (f.ty.subst us ds gs) ∨ ownedStepTys inv (f.ty.subst us ds gs) = [])
+        P (f.ty.subst us ds gas gs) ∨ ownedStepTys inv (f.ty.subst us ds gas gs) = [])
     (root : P t) : Cover (OwnedPart inv t) := by
   let Q := fun x => P x ∨ ∃ v, P v ∧ v.option = x
   have finiteQ : Cover Q := finite.union (finite.map Ty.option)
@@ -219,12 +219,12 @@ private theorem projected_cover (program : ProgramInventory inv) {P : Ty → Pro
       Q y ∨ ownedStepTys inv y = [] := by
     rcases hx with hp | ⟨v, hv, rfl⟩
     · cases x with
-      | named i us ds gs =>
+      | named i us ds gas gs =>
         rcases child program edge with mem | ⟨v, hv, rfl⟩ | leaf | ⟨m, name, d, rfl, hd, f, hf, rfl⟩
-        · exact .inl (.inl (args i us ds gs hp y mem))
-        · exact .inl (.inr ⟨v, args i us ds gs hp v hv, rfl⟩)
+        · exact .inl (.inl (args i us ds gas gs hp y mem))
+        · exact .inl (.inr ⟨v, args i us ds gas gs hp v hv, rfl⟩)
         · exact .inr leaf
-        · exact (fields m name us ds gs d hp hd f hf).imp Or.inl (fun leaf => leaf)
+        · exact (fields m name us ds gas gs d hp hd f hf).imp Or.inl (fun leaf => leaf)
       | _ => cases edge
     · rw [option_step program] at edge
       exact .inl (.inl ((List.mem_singleton.mp edge).symm ▸ hv))
@@ -244,11 +244,11 @@ private theorem projected_cover (program : ProgramInventory inv) {P : Ty → Pro
 
 private theorem lift_cover (decls : Declarations inv) (ok : Applied inv t ∧ Scoped ts.length cs.length t)
     (finite : Cover (OwnedPart inv t)) (args : ∀ x ∈ ts, Cover (OwnedPart inv x)) :
-    Cover (OwnedPart inv (t.subst ts cs fs)) := by
+    Cover (OwnedPart inv (t.subst ts cs fas fs)) := by
   have below := (mem_cover (xs := ts)).flatMap (R := OwnedPart inv) args
-  apply ((finite.map (Ty.subst ts cs fs)).union below).mono
+  apply ((finite.map (Ty.subst ts cs fas fs)).union below).mono
   intro x path
-  obtain ⟨v, hv, exactPart | ⟨j, rfl, rest⟩⟩ := ownedPart_subst decls ok ts cs fs path
+  obtain ⟨v, hv, exactPart | ⟨j, rfl, rest⟩⟩ := ownedPart_subst decls ok ts cs fas fs path
   · exact .inl ⟨v, hv, exactPart.symm⟩
   · have bound := (ownedPart_applied decls ok hv).2.1 j (by simp [Ty.paramsIn])
     exact .inr ⟨_, getD_mem bound (.param j), rest⟩
@@ -266,17 +266,17 @@ private theorem from_children (above : ∀ x ∈ ownedStepTys inv t, Cover (Owne
 /-- Only program nominals need a formal root. A fixed declaration goes
 directly to smaller arguments, their entry wrappers, or leaves. -/
 private theorem all_parts (decls : Declarations inv)
-    (formal : ∀ m name us ds gs, Arity inv (.program m name) us ds gs →
+    (formal : ∀ m name us ds gas gs, Arity inv (.program m name) us ds gas gs →
       ∃ root : Ty, (Applied inv root ∧ Scoped us.length ds.length root) ∧
-        Cover (OwnedPart inv root) ∧ root.subst us ds gs = .named (.program m name) us ds gs)
+        Cover (OwnedPart inv root) ∧ root.subst us ds gas gs = .named (.program m name) us ds gas gs)
     (ok : Applied inv t) : Cover (OwnedPart inv t) := by
   induction t using tyInduction with
-  | named i us ds gs ih =>
+  | named i us ds gas gs ih =>
     obtain ⟨arity, args⟩ := applied_named.mp ok
     have smaller (x : Ty) (hx : x ∈ us) := ih x hx (args x hx)
     by_cases own : ∃ m name, i = .program m name
     · obtain ⟨m, name, rfl⟩ := own
-      obtain ⟨root, domain, finite, eq⟩ := formal m name us ds gs arity
+      obtain ⟨root, domain, finite, eq⟩ := formal m name us ds gas gs arity
       rw [← eq]
       exact lift_cover decls domain finite smaller
     · apply from_children
@@ -498,7 +498,7 @@ private theorem projected_finite (finite : FiniteSet (FieldGenerated pr l3 p)) :
   rintro x ⟨a, ha, _, eq⟩
   exact ⟨a, ha, by simp [eq]⟩
 
-private theorem projected_named (h : Projected pr l3 p (.named id ts cs fs)) :
+private theorem projected_named (h : Projected pr l3 p (.named id ts cs fas fs)) :
     ∃ xs, FieldGenerated pr l3 p (.nominal id xs) ∧ Ready pr l3 p (.nominal id xs) ∧
       ts = typeParts xs ∧ cs = constants xs := by
   obtain ⟨a, gen, prepared, eq⟩ := h
@@ -517,7 +517,7 @@ theorem mem_typeParts {xs : List Argument} (h : t ∈ typeParts xs) :
     · obtain ⟨x, hx, eq⟩ := ih tail
       exact ⟨x, List.mem_cons_of_mem _ hx, eq⟩
 
-private theorem projected_args (h : Projected pr l3 p (.named id ts cs fs)) (mem : t ∈ ts) :
+private theorem projected_args (h : Projected pr l3 p (.named id ts cs fas fs)) (mem : t ∈ ts) :
     Projected pr l3 p t := by
   obtain ⟨xs, gen, prepared, rfl, rfl⟩ := projected_named h
   obtain ⟨a, ha, eq⟩ := mem_typeParts mem
@@ -695,8 +695,8 @@ theorem construction_arity (decls : Declarations (Inventory.ofProgram pr l3 p))
       rw [← h, same]
       exact ⟨header_types _, header_consts _⟩
 
-theorem vars_subst (us : List Ty) (ds : List CArg) (gs : List FnTy) :
-    Ty.substList us ds gs ((List.range us.length).map Ty.param) = us ∧
+theorem vars_subst (us : List Ty) (ds : List CArg) (gas : List FnTy) (gs : List FnTy) :
+    Ty.substList us ds gas gs ((List.range us.length).map Ty.param) = us ∧
     ((List.range ds.length).map CArg.param).map (CArg.subst ds) = ds := by
   rw [substList_eq_map]
   constructor <;> apply List.ext_getElem
@@ -708,9 +708,9 @@ theorem vars_subst (us : List Ty) (ds : List CArg) (gs : List FnTy) :
     simp [CArg.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
 
 private theorem seed (ea : ExpandedArguments) (arity : Arity (Inventory.ofProgram pr l3 p)
-    (.program m name) ts cs fs) :
+    (.program m name) ts cs fas fs) :
     ∃ root : Ty, (Applied (Inventory.ofProgram pr l3 p) root ∧ Scoped ts.length cs.length root) ∧
-      Projected pr l3 p root ∧ root.subst ts cs fs = .named (.program m name) ts cs fs := by
+      Projected pr l3 p root ∧ root.subst ts cs fas fs = .named (.program m name) ts cs fas fs := by
   obtain ⟨d, found, ht, hc⟩ := arity
   have consts : cs.length = d.cparams := by
     rcases hc with eq | ⟨_, r, _, e, _⟩
@@ -746,7 +746,7 @@ private theorem seed (ea : ExpandedArguments) (arity : Arity (Inventory.ofProgra
     | nominal _ _ x _ mem nested =>
       obtain ⟨pos, _, rfl⟩ := List.mem_map.mp mem
       cases hk : pos.kind <;> rw [hk, Argument.formal] at nested <;> cases nested
-  · rw [Ty.subst, (vars_subst ts cs fs).1, (vars_subst ts cs fs).2]
+  · rw [Ty.subst, (vars_subst ts cs fas fs).1, (vars_subst ts cs fas fs).2]
 
 /-! ## Sites on written types
 
@@ -908,7 +908,7 @@ theorem bind_result {α β : Type} {a : ItemElab α} {b : α → ItemElab β} {y
     rw [h] at ok
     exact ⟨pair.1, pair.2, ok⟩
 
-private theorem primitive {kw : String} (eq : primTy kw = some (.named id ts cs fs)) : False := by
+private theorem primitive {kw : String} (eq : primTy kw = some (.named id ts cs fas fs)) : False := by
   unfold primTy at eq
   obtain ⟨x, _, e⟩ := Option.bind_eq_some_iff.mp eq
   split at e <;> cases e
@@ -921,7 +921,7 @@ def TargetNames (sc : NameScope) (id : DeclId) : Modules.Target → Prop
   | _ => False
 
 theorem namedTy_target {dst : Modules.Target} {cls : DeclClass} {args : List TArg} {sc : NameScope}
-    (h : namedTy (.target dst cls) args sc = .named id ts cs fs) : TargetNames sc id dst := by
+    (h : namedTy (.target dst cls) args sc = .named id ts cs fas fs) : TargetNames sc id dst := by
   cases dst with
   | decl r d =>
     show id = DeclId.ofRef sc.p.stdRoot r
@@ -942,11 +942,11 @@ theorem namedTy_target {dst : Modules.Target} {cls : DeclClass} {args : List TAr
 the two run spellings whose wrapper referentItems removes. The target
 gives the type's identity. -/
 theorem named_head {sc : NameScope} {s : Site} {w : TyW}
-    (read : elabTy sc none s w = .ok (.named id ts cs fs)) :
+    (read : elabTy sc none s w = .ok (.named id ts cs fas fs)) :
     ∃ q k rest dst cls, w = .name q k :: rest ∧
       lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentItems sc none s w = [w] ∧
       TargetNames sc id dst := by
-  have arg : shapeArgs sc none s false 1 w = .ok ([.ty (.named id ts cs fs)], []) := by
+  have arg : shapeArgs sc none s false 1 w = .ok ([.ty (.named id ts cs fas fs)], []) := by
     unfold elabTy at read
     split at read <;> cases read
     assumption
@@ -955,7 +955,7 @@ theorem named_head {sc : NameScope} {s : Site} {w : TyW}
       TargetNames sc id dst
   suffices ∀ binding : DeclRef → DeclView → ItemElab (List TArg),
       ((shapeItems binding sc none s false (w.length + 1) 1 w).run []).map Prod.fst =
-        .ok ([.ty (.named id ts cs fs)], []) → P by
+        .ok ([.ty (.named id ts cs fas fs)], []) → P by
     unfold shapeArgs at arg
     exact this _ arg
   intro binding ok
@@ -986,7 +986,7 @@ theorem named_head {sc : NameScope} {s : Site} {w : TyW}
       rename_i found
       obtain ⟨⟨as, tail⟩, memo, out⟩ := bind_result ok
       change Except.ok ([TArg.ty (namedTy found as sc)], tail) =
-        (Except.ok ([TArg.ty (.named id ts cs fs)], []) : Except (Option Modules.Rejection) _) at out
+        (Except.ok ([TArg.ty (.named id ts cs fas fs)], []) : Except (Option Modules.Rejection) _) at out
       simp only [Except.ok.injEq, Prod.mk.injEq, List.cons.injEq, TArg.ty.injEq] at out
       cases found with
       | «local» => cases out.1.1
@@ -1108,7 +1108,7 @@ theorem ordinary_target {sc : NameScope}
 private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
     {sc : NameScope} {s : Site} {w : TyW} {ys : List Argument}
     (exp : Expands sc none s (referentItems sc none s w) ys) :
-    (∀ us ds gs, ownedStepTys inv ((elabTy! sc none w).subst us ds gs) = []) ∨
+    (∀ us ds gas gs, ownedStepTys inv ((elabTy! sc none w).subst us ds gas gs) = []) ∨
     (∃ j, elabTy! sc none w = .param j) ∨ ∃ a ∈ ys, typePart a = some (elabTy! sc none w) := by
   unfold elabTy!
   cases e : elabTy sc none default w with
@@ -1116,8 +1116,8 @@ private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
   | ok x =>
     cases x with
     | param j => exact .inr (.inl ⟨j, rfl⟩)
-    | named i us ds gs =>
-      have read : elabTy sc none s w = .ok (.named i us ds gs) := by
+    | named i us ds gas gs =>
+      have read : elabTy sc none s w = .ok (.named i us ds gas gs) := by
         have eq := type_site lr sc none default s w
         rw [e] at eq
         cases h : elabTy sc none s w <;> rw [h] at eq <;> cases eq
@@ -1150,11 +1150,11 @@ theorem written_field {sc : NameScope} {f : Field}
 
 private theorem projected_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly)
     (formed : Formed pr l3 p)
-    {d : Decl} (h : Projected pr l3 p (.named (.program m name) ts cs fs))
+    {d : Decl} (h : Projected pr l3 p (.named (.program m name) ts cs fas fs))
     (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d)
     {f : Field} (hf : f ∈ d.allFields) :
-    Projected pr l3 p (f.ty.subst ts cs fs) ∨
-      ownedStepTys (Inventory.ofProgram pr l3 p) (f.ty.subst ts cs fs) = [] := by
+    Projected pr l3 p (f.ty.subst ts cs fas fs) ∨
+      ownedStepTys (Inventory.ofProgram pr l3 p) (f.ty.subst ts cs fas fs) = [] := by
   obtain ⟨xs, gen, prepared, rfl, rfl⟩ := projected_named h
   obtain ⟨sc, src, rfl, kinds⟩ := prepared m name xs (.self _) d found
   obtain ⟨x, _, item, eq⟩ := written_field hf
@@ -1203,7 +1203,7 @@ theorem partTypesFromFields_of (ea : ExpandedArguments) (lr : LookupByRoleOnly) 
   intro pr l3 p formed finite t applied
   apply L3.Cover.finiteSet
   refine all_parts formed.declarations ?_ applied
-  intro m name us ds gs arity
+  intro m name us ds gas gs arity
   obtain ⟨root, ok, gen, eq⟩ := seed ea arity
   refine ⟨root, ok, projected_cover formed.declarations.1 (projected_finite finite) ?_ ?_ gen, eq⟩
   · exact fun _ _ _ h _ mem => projected_args h mem

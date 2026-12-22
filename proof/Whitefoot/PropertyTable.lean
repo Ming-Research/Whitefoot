@@ -451,9 +451,9 @@ def zeroCapacity : Ty → Bool
 
 /-- The field types of the declaration a nominal type names, read at its
 arguments: a struct's fields, or every payload field of an enum. -/
-def declFieldTys (inv : Inventory) (t : Ty) (ts : List Ty) (cs : List CArg) (fas : List FnTy) : List Ty :=
+def declFieldTys (inv : Inventory) (t : Ty) (ts : List Ty) (cs : List CArg) (fgs : List FnTy) (fas : List FnTy) : List Ty :=
   match inv.declOf t with
-  | some decl => decl.allFields.map fun f => f.ty.subst ts cs fas
+  | some decl => decl.allFields.map fun f => f.ty.subst ts cs fgs fas
   | none => []
 
 /-- The types a Parts cell selects one step below a place of a nominal type
@@ -464,9 +464,9 @@ reaches a root of its own (`state reached`, `value reached`), and a
 reference's run or an `Entries` reaches storage it does not own, so none of
 them selects an owned part; a type parameter's parts are its argument's, in
 each instance, and none at the parameter itself. -/
-def partsStepTys (inv : Inventory) (t : Ty) (ts : List Ty) (cs : List CArg) (fas : List FnTy) :
+def partsStepTys (inv : Inventory) (t : Ty) (ts : List Ty) (cs : List CArg) (fgs : List FnTy) (fas : List FnTy) :
     PartsCell → List Ty
-  | .fieldsOwned | .payloadFieldsOwned => declFieldTys inv t ts cs fas
+  | .fieldsOwned | .payloadFieldsOwned => declFieldTys inv t ts cs fgs fas
   | .elementsOwned | .contentOwned => ts.take 1
   | .entriesOwned => (ts.take 1).map Ty.option
   | _ => []
@@ -486,7 +486,7 @@ def partsStepTys (inv : Inventory) (t : Ty) (ts : List Ty) (cs : List CArg) (fas
 Parts cell gives them (`partsStepTys`). -/
 def ownedStepTys (inv : Inventory) (t : Ty) : List Ty :=
   match t with
-  | .named _ ts cs fas => partsStepTys inv t ts cs fas (rowOf inv t).parts
+  | .named _ ts cs fgs fas => partsStepTys inv t ts cs fgs fas (rowOf inv t).parts
   | _ => []
 
 /-- A form with owned elements and constant capacity zero holds no elements. -/
@@ -820,7 +820,7 @@ declaration's form at its parameters, with each `by argument` cell read at the
 argument that instance gives. `cellAt` takes the instance's arguments into the
 form, and every property above reads its type through `rowOf` after this
 substitution, so each instance takes the cells its own arguments give it. -/
-def cellAt (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (t : Ty) : Ty := t.subst σ ρ φ
+def cellAt (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (φ : List FnTy) (t : Ty) : Ty := t.subst σ ρ φ φ
 
 /-! ## The text of each value, as the table of values writes it -/
 

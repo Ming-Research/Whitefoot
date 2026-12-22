@@ -259,8 +259,8 @@ private theorem substitute_columns (xs : List Argument) (a : Argument) :
   · intro d ys ih b h
     rw [substitute] at h
     obtain ⟨zs, get, rfl⟩ := Option.map_eq_some_iff.mp h
-    obtain ⟨ts, cs, fs⟩ := ih zs get
-    exact ⟨rfl, by simp only [typePart, Option.map_some, Ty.subst, substList_eq_map, ts, cs, fs], rfl⟩
+    obtain ⟨ts, cs, fas, fs⟩ := ih zs get
+    exact ⟨rfl, by simp only [typePart, Option.map_some, Ty.subst, substList_eq_map, ts, cs, fas, fs], rfl⟩
   · intro r ys _ b h
     rw [substitute] at h
     obtain ⟨zs, _, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -269,8 +269,8 @@ private theorem substitute_columns (xs : List Argument) (a : Argument) :
   · intro x ys head tail bs h
     obtain ⟨b, zs, hb, hz, rfl⟩ := subst_cons h
     obtain ⟨_, ht, hc⟩ := head b hb
-    obtain ⟨ts, cs, fs⟩ := tail zs hz
-    simp only [typeParts, constants_cons, ht, hc, list_map_option, ts, cs, fs, List.map_append, and_self]
+    obtain ⟨ts, cs, fas, fs⟩ := tail zs hz
+    simp only [typeParts, constants_cons, ht, hc, list_map_option, ts, cs, fas, fs, List.map_append, and_self]
 
 theorem substitution (xs : List Argument) (a b : Argument) (h : substitute xs a = some b) :
     b.kind = a.kind ∧ typePart b = (typePart a).map (Ty.subst (typeParts xs) (constants xs)) := by
@@ -284,9 +284,9 @@ theorem runtime_capacity (d : DeclId) : hasRuntimeCapacity d = true ↔ RuntimeF
   cases namedRow d [] <;> cases namedRow d [.lit 0] <;> simp
 
 theorem instantiation_arity (inv : Inventory) (ctx : List Bound) (site : Modules.Site)
-    (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) (decl : Decl)
+    (d : DeclId) (ts : List Ty) (cs : List CArg) (fas : List FnTy) (fs : List FnTy) (decl : Decl)
     (found : inv.find? d = some decl)
-    (pass : instantiationFaults inv ctx site (.named d ts cs fs) = []) :
+    (pass : instantiationFaults inv ctx site (.named d ts cs fas fs) = []) :
     ts.length = decl.tparams.length ∧ (cs.length = decl.cparams ∨ (cs = [] ∧ RuntimeForm d)) := by
   rw [instantiationFaults] at pass
   simp only [found, List.append_eq_nil_iff] at pass

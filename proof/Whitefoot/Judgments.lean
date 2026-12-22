@@ -173,10 +173,10 @@ form of constant capacity zero takes its element type at an element all the
 same. A type parameter's places are its argument's, in each instance. -/
 def placeStepTys (inv : Inventory) (t : Ty) : List (Ty × ValuePlace) :=
   match t with
-  | .named _ ts cs fs =>
+  | .named _ ts cs fas fs =>
     match (rowOf inv t).parts with
-    | .fieldsOwned => (declFieldTys inv t ts cs fs).map (·, ValuePlace.field)
-    | .payloadFieldsOwned => (declFieldTys inv t ts cs fs).map (·, ValuePlace.payloadField)
+    | .fieldsOwned => (declFieldTys inv t ts cs fas fs).map (·, ValuePlace.field)
+    | .payloadFieldsOwned => (declFieldTys inv t ts cs fas fs).map (·, ValuePlace.payloadField)
     | .elementsOwned => (ts.take 1).map (·, ValuePlace.element)
     | .contentOwned => (ts.take 1).map (·, ValuePlace.cellContent)
     | .entriesOwned | .entriesReached => (ts.take 1).map fun v => (Ty.option v, ValuePlace.entry)
@@ -231,13 +231,13 @@ its declaration's summary names, read at its arguments; else the first its
 arguments give at a pair of a parameter and a place the declaration reaches. -/
 def placeSums (inv : Inventory) (S : PlaceTable) : Ty → List PlaceSum
   | .param k => ValuePlace.all.map fun s => ({ needs := [k * siteCount + s.idx] } : PlaceSum)
-  | .named d ts cs fs =>
+  | .named d ts cs fas fs =>
     let args := placeSumsList inv S ts
     let inner := S.get (d, capOf cs)
     let below := inner.needs.foldl
       (fun (acc : PlaceSum) n => acc.join ((args.getD (n / siteCount) []).getD (n % siteCount) {}))
-      ({ refused := inner.refused.map fun (u, s') => (u.subst ts cs fs, s') } : PlaceSum)
-    ValuePlace.all.map fun s => (ownPlaceSum inv (.named d ts cs fs) s).join below
+      ({ refused := inner.refused.map fun (u, s') => (u.subst ts cs fas fs, s') } : PlaceSum)
+    ValuePlace.all.map fun s => (ownPlaceSum inv (.named d ts cs fas fs) s).join below
   | .int b s => ValuePlace.all.map (ownPlaceSum inv (.int b s))
   | .float b => ValuePlace.all.map (ownPlaceSum inv (.float b))
   | .unit => ValuePlace.all.map (ownPlaceSum inv .unit)

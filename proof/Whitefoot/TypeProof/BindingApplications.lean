@@ -209,10 +209,10 @@ theorem join {ts us : TyW} {n k : Nat} {as bs : List TArg}
 
 /-- The head identifies the declaration. Read its arguments in the
 stable table to determine both columns, even when groups are nested. -/
-theorem nominal_type {n : Nat} {rest : TyW} {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+theorem nominal_type {n : Nat} {rest : TyW} {d : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
     (plain : groupTarget sc pt s q = none)
     (take : takeItems (rest.length + 1) n rest = some (ws, []))
-    (ok : elabTy sc pt s (.name q n :: rest) = .ok (.named d ts cs fs))
+    (ok : elabTy sc pt s (.name q n :: rest) = .ok (.named d ts cs fas fs))
     (parse : Parsed sc pt s true ws.length ws.flatten (project xs) []) :
     ts = typeParts xs ∧ cs = constants xs := by
   have flat : ws.flatten = rest := by simpa using Selection.partition_items take
@@ -226,7 +226,7 @@ theorem nominal_type {n : Nat} {rest : TyW} {d : DeclId} {ts : List Ty} {cs : Li
   simp only [scan, List.length_cons, shapeItems, plain, ↓reduceIte, lookupEq] at success
   rw [StateT.run_bind, sub] at success
   change (Except.ok (([TArg.ty (namedTy found (project xs) sc)], []), []) :
-    Except (Option Modules.Rejection) _) = .ok (([.ty (.named d ts cs fs)], []), m) at success
+    Except (Option Modules.Rejection) _) = .ok (([.ty (.named d ts cs fas fs)], []), m) at success
   have eq := TArg.ty.inj (List.cons.inj (Prod.mk.inj (Prod.mk.inj (Except.ok.inj success)).1).1).1
   obtain ⟨types, consts⟩ := projected_columns xs
   unfold namedTy at eq
@@ -297,7 +297,7 @@ theorem parsed (h : Expands sc pt s ws xs) (site : Site) :
     obtain ⟨m, ok⟩ := scan_type (s := site) (fun p n ts eq => plain p n ts eq) (elabTy_at_site read site)
     rw [atom_column part]
     simpa using parsed_of ok
-  | nominal sc pt s q n rest ws d ts cs fs xs plain take read _ ih =>
+  | nominal sc pt s q n rest ws d ts cs fas fs xs plain take read _ ih =>
     obtain ⟨rfl, rfl⟩ := nominal_type plain take read (ih s)
     have head : ∀ q' n' ts, WTok.name q n :: rest = .name q' n' :: ts →
         groupTarget sc pt site q' = none := by

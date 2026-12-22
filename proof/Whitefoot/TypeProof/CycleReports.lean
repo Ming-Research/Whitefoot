@@ -333,52 +333,52 @@ theorem reports_law : ∀ (a b : Source) (inv inv' : Inventory) (roots roots' : 
 /-! ## Selection -/
 
 theorem mem_identities {steps : List LayoutStep} {id : DeclId} :
-    id ∈ identities steps ↔ ∃ s ∈ steps, ∃ ts cs fs, s.owner = .named id ts cs fs := by
+    id ∈ identities steps ↔ ∃ s ∈ steps, ∃ ts cs fas fs, s.owner = .named id ts cs fas fs := by
   unfold identities
   rw [mem_dedup, List.mem_filterMap]
   constructor
   · rintro ⟨⟨owner, index, child⟩, hs, h⟩
     cases owner with
-    | named d ts cs fs =>
+    | named d ts cs fas fs =>
       simp only [Option.some.injEq] at h
       subst h
-      exact ⟨_, hs, ts, cs, fs, rfl⟩
+      exact ⟨_, hs, ts, cs, fas, fs, rfl⟩
     | _ => simp at h
-  · rintro ⟨s, hs, ts, cs, fs, ho⟩
+  · rintro ⟨s, hs, ts, cs, fas, fs, ho⟩
     exact ⟨s, hs, by simp [ho]⟩
 
 theorem mem_keys {steps : List LayoutStep} {k : Key} :
-    k ∈ keys steps ↔ ∃ s ∈ steps, ∃ m name ts cs fs,
-      s.owner = .named (.program m name) ts cs fs ∧ k = (.program m name, s.index) := by
+    k ∈ keys steps ↔ ∃ s ∈ steps, ∃ m name ts cs fas fs,
+      s.owner = .named (.program m name) ts cs fas fs ∧ k = (.program m name, s.index) := by
   unfold keys
   rw [mem_dedup, List.mem_filterMap]
   constructor
   · rintro ⟨⟨owner, index, child⟩, hs, h⟩
     cases owner with
-    | named d ts cs fs =>
+    | named d ts cs fas fs =>
       cases d with
       | program m name =>
         simp only [Option.some.injEq] at h
-        exact ⟨_, hs, m, name, ts, cs, fs, rfl, h.symm⟩
+        exact ⟨_, hs, m, name, ts, cs, fas, fs, rfl, h.symm⟩
       | prelude n => simp at h
       | host n => simp at h
     | _ => simp at h
-  · rintro ⟨s, hs, m, name, ts, cs, fs, ho, rfl⟩
+  · rintro ⟨s, hs, m, name, ts, cs, fas, fs, ho, rfl⟩
     exact ⟨s, hs, by simp [ho]⟩
 
 theorem ordinals_law : ∀ (steps : List LayoutStep) (m : ModId) (name : String) (i : Nat),
     (DeclId.program m name, i) ∈ keys steps ↔
-      ∃ s ∈ steps, ∃ ts cs fs, s.owner = .named (.program m name) ts cs fs ∧ s.index = i := by
+      ∃ s ∈ steps, ∃ ts cs fas fs, s.owner = .named (.program m name) ts cs fas fs ∧ s.index = i := by
   intro steps m name i
   rw [mem_keys]
   constructor
-  · rintro ⟨s, hs, m', name', ts, cs, fs, ho, he⟩
+  · rintro ⟨s, hs, m', name', ts, cs, fas, fs, ho, he⟩
     simp only [Prod.mk.injEq, DeclId.program.injEq] at he
     obtain ⟨⟨e1, e2⟩, e3⟩ := he
     subst e1 e2 e3
-    exact ⟨s, hs, ts, cs, fs, ho, rfl⟩
-  · rintro ⟨s, hs, ts, cs, fs, ho, rfl⟩
-    exact ⟨s, hs, m, name, ts, cs, fs, ho, rfl⟩
+    exact ⟨s, hs, ts, cs, fas, fs, ho, rfl⟩
+  · rintro ⟨s, hs, ts, cs, fas, fs, ho, rfl⟩
+    exact ⟨s, hs, m, name, ts, cs, fas, fs, ho, rfl⟩
 
 theorem records_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     (ds : List (ModId × FileId × DeclView)) (m : ModId) (name : String) (i : Nat),
@@ -427,10 +427,10 @@ theorem candidates_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Modules.
         c.owner = m ∧ c.file = file ∧ c.field = f := by
   intro pr l3 p steps m file f
   constructor
-  · rintro ⟨d, hd, ⟨s, hs, ts, cs, fs, ho, hf⟩, ⟨s', hs', id, ts', cs', fs', ho', hn⟩⟩
+  · rintro ⟨d, hd, ⟨s, hs, ts, cs, fas, fs, ho, hf⟩, ⟨s', hs', id, ts', cs', fas', fs', ho', hn⟩⟩
     refine ⟨⟨m, file, f, resolved (NameScope.of pr l3 p m file d) f⟩, ?_, rfl, rfl, rfl⟩
     simp only [eligible, List.mem_filter, List.mem_flatMap]
-    refine ⟨⟨(.program m d.name, s.index), mem_keys.mpr ⟨s, hs, m, d.name, ts, cs, fs, ho, rfl⟩, ?_⟩, ?_⟩
+    refine ⟨⟨(.program m d.name, s.index), mem_keys.mpr ⟨s, hs, m, d.name, ts, cs, fas, fs, ho, rfl⟩, ?_⟩, ?_⟩
     · show _ ∈ fields pr l3 p p.nominals _
       unfold fields
       rw [List.mem_filterMap]
@@ -439,11 +439,11 @@ theorem candidates_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Modules.
       simp [hw]
     · rw [List.any_eq_true]
       exact ⟨id, (resolution_law _ f id).mpr hn,
-        List.contains_iff_mem.mpr (mem_identities.mpr ⟨s', hs', ts', cs', fs', ho'⟩)⟩
+        List.contains_iff_mem.mpr (mem_identities.mpr ⟨s', hs', ts', cs', fas', fs', ho'⟩)⟩
   · rintro ⟨c, hc, rfl, rfl, rfl⟩
     simp only [eligible, List.mem_filter, List.mem_flatMap, List.any_eq_true] at hc
     obtain ⟨⟨key, hkey, hrec⟩, x, hx, hcont⟩ := hc
-    obtain ⟨s, hs, m', n', ts, cs, fs, ho, rfl⟩ := mem_keys.mp hkey
+    obtain ⟨s, hs, m', n', ts, cs, fas, fs, ho, rfl⟩ := mem_keys.mp hkey
     change c ∈ fields pr l3 p p.nominals _ at hrec
     unfold fields at hrec
     rw [List.mem_filterMap] at hrec
@@ -456,7 +456,7 @@ theorem candidates_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Modules.
       obtain ⟨e1, e2⟩ := e
       subst e1 e2
       obtain ⟨s'', hs'', ts'', cs'', ho''⟩ := mem_identities.mp (List.contains_iff_mem.mp hcont)
-      exact ⟨d, hd, ⟨s, hs, ts, cs, fs, ho, hfv⟩,
+      exact ⟨d, hd, ⟨s, hs, ts, cs, fas, fs, ho, hfv⟩,
         ⟨s'', hs'', x, ts'', cs'', ho'', (resolution_law _ fv x).mp hx⟩⟩
     · rw [ite_eq_right e] at h
       cases h
@@ -515,8 +515,8 @@ theorem size_mem {c : Ty} : ∀ {ts : List Ty}, c ∈ ts → sizeOf c < sizeOf t
     · have := size_mem h
       omega
 
-theorem size_lt {c : Ty} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} (h : c ∈ ts) :
-    sizeOf c < sizeOf (Ty.named id ts cs fs) := by
+theorem size_lt {c : Ty} {id : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy} (h : c ∈ ts) :
+    sizeOf c < sizeOf (Ty.named id ts cs fas fs) := by
   have := size_mem h
   simp only [Ty.named.sizeOf_spec]
   omega
@@ -534,9 +534,9 @@ theorem step_child {inv : Inventory} {t c : Ty} {i : Nat} {name : Option String}
   exact List.mem_map.mpr ⟨(c, name), List.mem_of_getElem? get, rfl⟩
 
 theorem named_of_step {inv : Inventory} {t c : Ty} (mem : c ∈ layoutStepTys inv t) :
-    ∃ id ts cs fs, t = .named id ts cs fs := by
+    ∃ id ts cs fas fs, t = .named id ts cs fas fs := by
   cases t with
-  | named id ts cs fs => exact ⟨id, ts, cs, fs, rfl⟩
+  | named id ts cs fas fs => exact ⟨id, ts, cs, fas, fs, rfl⟩
   | _ =>
     exfalso
     have h := RootCycles.layout_owned mem
@@ -545,8 +545,8 @@ theorem named_of_step {inv : Inventory} {t c : Ty} (mem : c ∈ layoutStepTys in
 /-- The step's field belongs to a program declaration and its elaborated
 type starts with the nominal `x`, which the substituted child keeps. -/
 def Written (inv : Inventory) (t : Ty) (i : Nat) (c : Ty) : Prop :=
-  ∃ m n ts cs fs decl f x us ds gs, t = .named (.program m n) ts cs fs ∧ inv.find? (.program m n) = some decl ∧
-    decl.allFields[i]? = some f ∧ f.ty = .named x us ds gs ∧ c = (Ty.named x us ds gs).subst ts cs fs
+  ∃ m n ts cs fas fs decl f x us ds gas gs, t = .named (.program m n) ts cs fas fs ∧ inv.find? (.program m n) = some decl ∧
+    decl.allFields[i]? = some f ∧ f.ty = .named x us ds gas gs ∧ c = (Ty.named x us ds gas gs).subst ts cs fas fs
 
 /-- Each layout step comes from a program field with a nominal head,
 enters a type argument, or reaches a type with no layout step. -/
@@ -554,19 +554,19 @@ theorem step_kind {inv : Inventory} (program : ProgramInventory inv) {t c : Ty} 
     {name : Option String} (get : (layoutFieldSteps inv t)[i]? = some (c, name)) :
     Written inv t i c ∨ sizeOf c < sizeOf t ∨ layoutStepTys inv c = [] := by
   have mem := step_child get
-  obtain ⟨id, ts, cs, fs, rfl⟩ := named_of_step mem
-  by_cases hf : (rowOf inv (.named id ts cs fs)).layout = .fieldsInSequence ∨
-      (rowOf inv (.named id ts cs fs)).layout = .tagThenPayloads
+  obtain ⟨id, ts, cs, fas, fs, rfl⟩ := named_of_step mem
+  by_cases hf : (rowOf inv (.named id ts cs fas fs)).layout = .fieldsInSequence ∨
+      (rowOf inv (.named id ts cs fas fs)).layout = .tagThenPayloads
   · cases hd : inv.find? id with
     | none =>
-      have empty : layoutFieldSteps inv (.named id ts cs fs) = [] := by
+      have empty : layoutFieldSteps inv (.named id ts cs fas fs) = [] := by
         unfold layoutFieldSteps
         rcases hf with e | e <;> simp [e, Inventory.declOf, hd]
       rw [empty] at get
       simp at get
     | some decl =>
-      have eq : layoutFieldSteps inv (.named id ts cs fs) =
-          decl.allFields.map fun f => (f.ty.subst ts cs fs, some f.name) := by
+      have eq : layoutFieldSteps inv (.named id ts cs fas fs) =
+          decl.allFields.map fun f => (f.ty.subst ts cs fas fs, some f.name) := by
         unfold layoutFieldSteps
         rcases hf with e | e <;> simp [e, Inventory.declOf, hd]
       rw [eq, List.getElem?_map, Option.map_eq_some_iff] at get
@@ -588,8 +588,8 @@ theorem step_kind {inv : Inventory} (program : ProgramInventory inv) {t c : Ty} 
         have hid : id = .program m n := (congrArg Prod.fst e2).symm
         subst hid
         cases hty : f.ty with
-        | named x us ds gs =>
-          exact .inl ⟨m, n, ts, cs, fs, decl, f, x, us, ds, gs, rfl, hd, hf', hty, by rw [hc, hty]⟩
+        | named x us ds gas gs =>
+          exact .inl ⟨m, n, ts, cs, fas, fs, decl, f, x, us, ds, gas, gs, rfl, hd, hf', hty, by rw [hc, hty]⟩
         | param j =>
           rw [hty, Ty.subst] at hc
           by_cases hj : j < ts.length
@@ -623,7 +623,7 @@ theorem step_kind {inv : Inventory} (program : ProgramInventory inv) {t c : Ty} 
           rfl
   · right; left
     unfold layoutStepTys at mem
-    generalize e : (rowOf inv (.named id ts cs fs)).layout = cell at mem hf
+    generalize e : (rowOf inv (.named id ts cs fas fs)).layout = cell at mem hf
     cases cell
     all_goals first
       | exact absurd (Or.inl rfl) hf
@@ -730,13 +730,13 @@ theorem cycle_field {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
     (decls : Declarations (Inventory.ofProgram pr l3 p)) {u : Ty} {cycle : List LayoutStep}
     (ne : cycle ≠ []) (tr : LayoutTrace (Inventory.ofProgram pr l3 p) u cycle u) :
     ∃ m file f, CycleField pr l3 p cycle m file f := by
-  obtain ⟨s, hs, ⟨m, n, ts, cs, fs, decl, f, x, us, ds, gs, ho, hd, hf, hty, hc⟩, s', hs', e⟩ :=
+  obtain ⟨s, hs, ⟨m, n, ts, cs, fas, fs, decl, f, x, us, ds, gas, gs, ho, hd, hf, hty, hc⟩, s', hs', e⟩ :=
     written_step (inv := Inventory.ofProgram pr l3 p) decls.1 ne tr
   obtain ⟨-, file, dv, hn, rfl, rfl⟩ := PartTypes.program_entry hd
   rw [elaborate_allFields, List.getElem?_map, Option.map_eq_some_iff] at hf
   obtain ⟨fv, hfv, rfl⟩ := hf
-  have read : elabTy (NameScope.of pr l3 p m file dv) none default fv.ty = .ok (.named x us ds gs) := by
-    have hty' : elabTy! (NameScope.of pr l3 p m file dv) none fv.ty = .named x us ds gs := hty
+  have read : elabTy (NameScope.of pr l3 p m file dv) none default fv.ty = .ok (.named x us ds gas gs) := by
+    have hty' : elabTy! (NameScope.of pr l3 p m file dv) none fv.ty = .named x us ds gas gs := hty
     unfold elabTy! at hty'
     cases h : elabTy (NameScope.of pr l3 p m file dv) none default fv.ty with
     | ok t =>
@@ -745,17 +745,17 @@ theorem cycle_field {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
     | error _ =>
       rw [h] at hty'
       cases hty'
-  have read' : elabTy (NameScope.of pr l3 p m file dv) none fv.site fv.ty = .ok (.named x us ds gs) := by
+  have read' : elabTy (NameScope.of pr l3 p m file dv) none fv.site fv.ty = .ok (.named x us ds gas gs) := by
     have eq := PartTypes.type_site lookupByRoleOnly (NameScope.of pr l3 p m file dv) none default
       fv.site fv.ty
     rw [read] at eq
     cases h : elabTy (NameScope.of pr l3 p m file dv) none fv.site fv.ty <;> rw [h] at eq <;> cases eq
     rfl
   obtain ⟨q, k, rest, dst, cls, hw, get, -, hid⟩ := PartTypes.named_head read'
-  have owner : s'.owner = .named x (us.map (Ty.subst ts cs fs)) (ds.map (CArg.subst cs)) := by
+  have owner : s'.owner = .named x (us.map (Ty.subst ts cs fas fs)) (ds.map (CArg.subst cs)) := by
     rw [e, hc]
     simp only [Ty.subst, substList_eq_map]
-  refine ⟨m, file, fv, dv, hn, ⟨s, hs, ts, cs, fs, ho, hfv⟩, ⟨s', hs', x, _, _, owner, q, k, ?_, ?_⟩⟩
+  refine ⟨m, file, fv, dv, hn, ⟨s, hs, ts, cs, fas, fs, ho, hfv⟩, ⟨s', hs', x, _, _, owner, q, k, ?_, ?_⟩⟩
   · rw [hw]
     exact List.mem_cons_self
   · rw [get]

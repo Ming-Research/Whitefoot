@@ -347,14 +347,14 @@ read at the type's arguments, the element of a storage shape, the content
 states that their types are `ownedStepTys`'s, so the cell is stated once. -/
 def stepsOf (inv : Inventory) (t : Ty) : List (PartStep Ty) :=
   match t with
-  | .named _ ts cs fs =>
+  | .named _ ts cs fas fs =>
     match (rowOf inv t).parts with
     | .fieldsOwned | .payloadFieldsOwned =>
       match inv.declOf t with
       | some decl =>
-        decl.fields.map (fun f => PartStep.field f.name (f.ty.subst ts cs fs)) ++
+        decl.fields.map (fun f => PartStep.field f.name (f.ty.subst ts cs fas fs)) ++
           decl.variants.flatMap fun v =>
-            v.fields.map fun f => PartStep.payload v.name f.name (f.ty.subst ts cs fs)
+            v.fields.map fun f => PartStep.payload v.name f.name (f.ty.subst ts cs fas fs)
       | none => []
     | .elementsOwned => (ts.take 1).map PartStep.index
     | .contentOwned => (ts.take 1).map (PartStep.field "inner")

@@ -353,8 +353,8 @@ covers both the outer type and all of its type arguments. -/
 theorem placed_of_type8 {inv : Inventory} {pos : String} {site : Modules.Site} {t : Ty}
     (eq : type8Faults inv (some pos) site t = []) : noPlaceForms inv t = [] := by
   cases t with
-  | named d ts cs fs =>
-    by_cases h : (rowOf inv (.named d ts cs fs)).placement == .noPlace
+  | named d ts cs fas fs =>
+    by_cases h : (rowOf inv (.named d ts cs fas fs)).placement == .noPlace
     · simp [type8Faults, type8Fault, h] at eq
     · simpa [type8Faults, type8Fault, argumentForms, noPlaceForms, h] using eq
   | run paged elem =>
@@ -588,7 +588,7 @@ private theorem noRun (inv : Inventory) (t : Ty) (empty : noPlaceForms inv t = [
     ∀ x ∈ t.withArgs, ∀ p e, ¬ x.beq (.run p e) = true := by
   cases t with
   | run p e => simp [noPlaceForms] at empty
-  | named d ts cs fs =>
+  | named d ts cs fas fs =>
     rw [noPlaceForms] at empty
     intro x hx p e
     rw [Ty.withArgs] at hx

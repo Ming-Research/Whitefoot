@@ -59,15 +59,15 @@ def pageFor (inv : Inventory) (t : Ty) : Nat :=
 def fieldTypes (inv : Inventory) (t : Ty) : List Ty :=
   match (rowOf inv t).parts, inv.declOf t, t with
   | .contentOwned, _, .named _ ts _ _ => ts.take 1
-  | .fieldsOwned, some d, .named _ ts cs fs
-  | .payloadFieldsOwned, some d, .named _ ts cs fs => d.fields.map fun f => f.ty.subst ts cs fs
+  | .fieldsOwned, some d, .named _ ts cs fas fs
+  | .payloadFieldsOwned, some d, .named _ ts cs fas fs => d.fields.map fun f => f.ty.subst ts cs fas fs
   | _, _, _ => []
 
 def payloadTypes (inv : Inventory) (t : Ty) : List (List Ty) :=
   match (rowOf inv t).parts, inv.declOf t, t with
-  | .fieldsOwned, some d, .named _ ts cs fs
-  | .payloadFieldsOwned, some d, .named _ ts cs fs =>
-    d.variants.map fun v => v.fields.map fun f => f.ty.subst ts cs fs
+  | .fieldsOwned, some d, .named _ ts cs fas fs
+  | .payloadFieldsOwned, some d, .named _ ts cs fas fs =>
+    d.variants.map fun v => v.fields.map fun f => f.ty.subst ts cs fas fs
   | _, _, _ => []
 
 /-- A map owns its entries. The Entries view only reaches them. -/

@@ -612,7 +612,7 @@ theorem bool_of_hasType {own : List (String × Decl)} {t : Ty} {x : Owned}
   | unit => simp [Ty.bool, Ty.prelude] at ht
   | struct_ _ _ _ _ _ _ hp _ => rw [hr] at hp; simp [Rows.enum_, Rows.struct_] at hp
   | fieldless _ _ _ hp _ => rw [hr] at hp; simp [Rows.enum_, Rows.struct_] at hp
-  | enum_ d ts cs fas decl tag v ps hf _ hv hps =>
+  | enum_ d ts cs fgs fas decl tag v ps hf _ hv hps =>
     simp only [Ty.bool, Ty.prelude, Ty.named.injEq] at ht
     obtain ⟨rfl, rfl, rfl⟩ := ht
     rw [hf'] at hf
@@ -712,7 +712,7 @@ theorem eq_bool_of_beq {t : Ty} (h : (t == Ty.bool) = true) : t = Ty.bool := by
   have h' : Ty.beq t (.named (.prelude "Bool") [] [] []) = true := h
   clear h
   cases t
-  case named d ts cs fas =>
+  case named d ts cs fgs fas =>
     cases ts with
     | nil =>
       first

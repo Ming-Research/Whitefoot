@@ -49,23 +49,23 @@ private theorem block_none {inv : Inventory} {id : DeclId} {f : Field}
       cases hm
   simp only [LayoutSearch.fieldBlock, empty, List.head?_nil]
 
-private theorem exclusions_nil {inv : Inventory} {id x : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
-    (h : LayoutSearch.badArgs ts cs fs = []) :
-    LayoutSearch.exclusions inv id (.named x ts cs fs) = [] :=
+private theorem exclusions_nil {inv : Inventory} {id x : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
+    (h : LayoutSearch.badArgs ts cs fas fs = []) :
+    LayoutSearch.exclusions inv id (.named x ts cs fas fs) = [] :=
   nil_of_not_mem fun b hb => by
     simp [LayoutSearch.exclusions, h] at hb
 
-private theorem exclusions_none {inv : Inventory} {id x : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+private theorem exclusions_none {inv : Inventory} {id x : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
     (hr : LayoutSearch.route inv x id = none) :
-    LayoutSearch.exclusions inv id (.named x ts cs fs) = [] :=
+    LayoutSearch.exclusions inv id (.named x ts cs fas fs) = [] :=
   nil_of_not_mem fun b hb => by
     simp only [LayoutSearch.exclusions, hr] at hb
     obtain ⟨_, _, e⟩ := List.mem_filterMap.mp hb
     cases e
 
-private theorem badArgs_nil {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+private theorem badArgs_nil {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
     (ht : ∀ t ∈ ts, LayoutSearch.typeOK t = true) (hc : ∀ c ∈ cs, LayoutSearch.constOK c = true) :
-    LayoutSearch.badArgs ts cs fs = [] := by
+    LayoutSearch.badArgs ts cs fas fs = [] := by
   apply nil_of_not_mem
   intro b hb
   rcases List.mem_append.mp hb with hb | hb
@@ -92,7 +92,7 @@ theorem walk_of_back {inv : Inventory} {x : DeclId} {path : List DeclId} {y : De
 /-! ## Arcs of the inventory -/
 
 private theorem arc_node {inv : Inventory} {x y : DeclId} (arc : LayoutSearch.Arc inv x y) :
-    ∃ d, inv.find? x = some d ∧ ∃ f ∈ d.allFields, ∃ ts cs fs, Ty.named y ts cs fs ∈ f.ty.withArgs := by
+    ∃ d, inv.find? x = some d ∧ ∃ f ∈ d.allFields, ∃ ts cs fas fs, Ty.named y ts cs fas fs ∈ f.ty.withArgs := by
   unfold LayoutSearch.Arc LayoutSearch.dependencies at arc
   cases get : inv.find? x with
   | none =>
@@ -103,9 +103,9 @@ private theorem arc_node {inv : Inventory} {x y : DeclId} (arc : LayoutSearch.Ar
     obtain ⟨f, hf, hy⟩ := List.mem_flatMap.mp arc
     obtain ⟨t, ht, e⟩ := List.mem_filterMap.mp hy
     cases t with
-    | named i ts cs fs =>
+    | named i ts cs fas fs =>
       cases e
-      exact ⟨d, rfl, f, hf, ts, cs, fs, ht⟩
+      exact ⟨d, rfl, f, hf, ts, cs, fas, fs, ht⟩
     | _ => cases e
 
 private theorem walk_row {inv : Inventory} {x y : DeclId} (w : Walk (LayoutSearch.Arc inv) x y)
@@ -122,7 +122,7 @@ private theorem walk_row {inv : Inventory} {x y : DeclId} (w : Walk (LayoutSearc
 and only bare parameters or closed arguments. -/
 private def fixedApp : Ty → Bool
   | .named (.program ..) _ _ _ => false
-  | .named _ ts cs fs => ts.all LayoutSearch.typeOK && cs.all LayoutSearch.constOK
+  | .named _ ts cs fas fs => ts.all LayoutSearch.typeOK && cs.all LayoutSearch.constOK
   | _ => true
 
 private theorem fixed_apps : (Prelude.decls ++ Host.decls).all
@@ -152,7 +152,7 @@ private theorem fixed_exclusions {inv : Inventory} {id : DeclId} {d : Decl} {f :
     LayoutSearch.exclusions inv id t = [] := by
   have app := fixed_app hd hf ht
   cases t with
-  | named x ts cs fs =>
+  | named x ts cs fas fs =>
     cases x with
     | program _ _ => cases app
     | prelude _ =>
@@ -174,7 +174,7 @@ private theorem fixed_closed {z y : DeclId}
     apply ih
     intro m n e
     subst e
-    obtain ⟨d, get, f, hf, ts, cs, fs, node⟩ := arc_node arc
+    obtain ⟨d, get, f, hf, ts, cs, fas, fs, node⟩ := arc_node arc
     have app := fixed_app (fixed_row (find_mem get) hz) hf node
     cases app
 
@@ -243,13 +243,13 @@ private theorem item_node {enc : Encoding} (faithful : EncodingFaithful enc)
     (shape : SourceRecord.typeTokens w = true)
     (hy : Expands sc none s (referentItems sc none s w) ys)
     (run : ∀ u, elabTy sc none s w = .ok (.run true u) → ∃ a, ys = [a] ∧ typePart a = some u)
-    {i : DeclId} {us : List Ty} {ds : List CArg} {gs : List FnTy}
-    (node : Ty.named i us ds gs ∈ (elabTy! sc none w).withArgs) :
+    {i : DeclId} {us : List Ty} {ds : List CArg} {gas : List FnTy} {gs : List FnTy}
+    (node : Ty.named i us ds gas gs ∈ (elabTy! sc none w).withArgs) :
     ∃ a ∈ ys, ∃ zs, Subterm a (.nominal i zs) ∧ typeParts zs = us ∧ constants zs = ds := by
   have source {a : Argument} {t : Ty} (ha : a ∈ ys) (part : typePart a = some t)
-      (mem : Ty.named i us ds gs ∈ t.withArgs) :
+      (mem : Ty.named i us ds gas gs ∈ t.withArgs) :
       ∃ a ∈ ys, ∃ zs, Subterm a (.nominal i zs) ∧ typeParts zs = us ∧ constants zs = ds := by
-    obtain ⟨zs, sub, h1, h2⟩ := (RootFields.part_node a t _ part mem).2 i us ds gs rfl
+    obtain ⟨zs, sub, h1, h2⟩ := (RootFields.part_node a t _ part mem).2 i us ds gas gs rfl
     exact ⟨a, ha, zs, sub, h1, h2⟩
   cases e : elabTy sc none default w with
   | error err =>
@@ -267,10 +267,10 @@ private theorem item_node {enc : Encoding} (faithful : EncodingFaithful enc)
       cases h : elabTy sc none s w <;> rw [h] at eq <;> cases eq
       rfl
     cases t with
-    | named i' us' ds' gs' =>
+    | named i' us' ds' gas' gs' =>
       obtain ⟨q, k, rest, dst, cls, rfl, get, body, -⟩ := named_head read
       rw [body] at hy
-      obtain ⟨a, ha, part⟩ := expanded_type (t := .named i' us' ds' gs') faithful hy (by
+      obtain ⟨a, ha, part⟩ := expanded_type (t := .named i' us' ds' gas' gs') faithful hy (by
         simp [expandItemAt, ordinary_target get, read]
         all_goals rfl)
       exact source ha part node
@@ -295,7 +295,7 @@ private theorem field_written (ea : ExpandedArguments) (formed : Formed pr l3 p)
     {m : ModId} {file : FileId} {dv : DeclView} (hm : m ∈ p.unitModules)
     (hd : (file, dv) ∈ moduleDecls p m) {f : Field}
     (hf : f ∈ (elaborate (NameScope.of pr l3 p m file dv) dv).allFields)
-    {i : DeclId} {us : List Ty} {ds : List CArg} {gs : List FnTy} (node : Ty.named i us ds gs ∈ f.ty.withArgs) :
+    {i : DeclId} {us : List Ty} {ds : List CArg} {gas : List FnTy} {gs : List FnTy} (node : Ty.named i us ds gas gs ∈ f.ty.withArgs) :
     ∃ s a zs, Use (NameScope.of pr l3 p m file dv) s a ∧ Subterm a (.nominal i zs) ∧
       typeParts zs = us ∧ constants zs = ds := by
   obtain ⟨x, hx, item, eq⟩ := written_field (sc := NameScope.of pr l3 p m file dv) hf
@@ -327,7 +327,7 @@ private theorem written_walk (ea : ExpandedArguments) (formed : Formed pr l3 p)
     cases z with
     | program m1 n1 =>
       refine .next _ (.decl m1 n1) _ ?_ (ih rfl hy row)
-      obtain ⟨d, get, f, hf, ts, cs, fs, node⟩ := arc_node arc
+      obtain ⟨d, get, f, hf, ts, cs, fas, fs, node⟩ := arc_node arc
       obtain ⟨file, dv, scope, hm, hd, rfl⟩ := program_row get
       obtain ⟨s, a, zs, use, sub, -, -⟩ := field_written ea formed hm hd hf node
       obtain ⟨d1, get1⟩ := walk_row rest row
@@ -348,9 +348,9 @@ private theorem closed_mem {ys : List Argument} (hc : closedArgs ys = true) {x :
     · exact hc'.1
     · exact ih hc'.2 hx
 
-private theorem closed_named {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+private theorem closed_named {d : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {fs : List FnTy}
     (hts : ∀ t ∈ ts, t.closed = true) (hcs : ∀ c ∈ cs, c.closed = true) :
-    (Ty.named d ts cs fs).closed = true := by
+    (Ty.named d ts cs fas fs).closed = true := by
   unfold Ty.closed
   apply List.all_eq_true.mpr
   intro u hu
@@ -444,7 +444,7 @@ private theorem program_exclusions (ea : ExpandedArguments) (formed : Formed pr 
     {f : Field} (hf : f ∈ d.allFields) {t : Ty} (ht : t ∈ f.ty.withArgs) :
     LayoutSearch.exclusions (Inventory.ofProgram pr l3 p) (.program m n) t = [] := by
   cases t with
-  | named x ts cs fs =>
+  | named x ts cs fas fs =>
     cases hr : LayoutSearch.route (Inventory.ofProgram pr l3 p) x (.program m n) with
     | none => exact exclusions_none hr
     | some path =>

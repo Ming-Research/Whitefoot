@@ -490,7 +490,7 @@ theorem expansion_facts {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
       simp only [typePart, Option.some.injEq] at part
       exact (plain _ _ _ part.symm).elim
     | function r ys => simp [typePart] at part
-  | nominal sc pt s q n rest items d ts cs fs args _ take read _ ih =>
+  | nominal sc pt s q n rest items d ts cs fas fs args _ take read _ ih =>
     intro v records src x hx
     rw [List.mem_singleton.mp hx]
     have here := src _ List.mem_cons_self

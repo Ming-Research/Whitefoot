@@ -95,7 +95,7 @@ jobs:
                   return m, open(k + ".txt").read(), 0
               t = time.time()
               try:
-                  r = subprocess.run(["lean", "--run", drive, m, path, dst, out], capture_output=True, text=True, timeout=900)
+                  r = subprocess.run(["prlimit", "--data=5000000000", "lean", "--run", drive, m, path, dst, out], capture_output=True, text=True, timeout=600)
                   text = r.stdout + ("@@ CRASH " + path + "\n" + r.stderr[-3000:] if r.returncode else "")
               except subprocess.TimeoutExpired:
                   text = "@@ TIMEOUT " + path + "\n"
@@ -104,33 +104,42 @@ jobs:
                   open(k + ".txt", "w").write(text)
               return m, text, time.time() - t
           t0, done, running, res = time.time(), set(), {}, {}
-          with cf.ThreadPoolExecutor(4) as ex:
+          def show(m, text):
+              for e in text.split("@@ ")[1:]:
+                  ls = e.split("\n")
+                  if len(ls) > 60: ls = ls[:25] + ["  ..."] + ls[-32:]
+                  print("@@ " + "\n".join(l[:600] for l in ls), flush=True)
+          errors = 0
+          with cf.ThreadPoolExecutor(3) as ex:
               left = set(mods)
               while left or running:
                   for m in sorted(left):
-                      if all(i in done for i in mods[m][2]):
+                      if all(i in done for i in mods[m][2]) and time.time() - t0 < 3300 and errors < 300:
                           left.discard(m); running[ex.submit(build, m)] = m
-                  if not running: print("no progress", left); break
+                  if not running: print("not reached", len(left), sorted(left)[:40]); break
                   for f in cf.wait(running, return_when=cf.FIRST_COMPLETED).done:
                       m, text, sec = f.result(); running.pop(f); done.add(m); res[m] = (text, sec)
+                      if sec > 60: print("TIME", round(sec), m, flush=True)
+                      if "@@" in text: errors += text.count("@@ "); show(m, text)
           order = list(res)
           bad = [m for m in order if "@@" in res[m][0]]
           print(f"{len(mods)} modules, {sum(1 for m in order if res[m][1])} built, {time.time()-t0:.0f} s, {len(bad)} with errors")
           print("SLOW", sorted(((round(res[m][1]), m) for m in order), reverse=True)[:12])
           for m in bad: print("ERRORS", res[m][0].count("@@"), m)
-          for m in bad:
-              for e in res[m][0].split("@@ ")[1:]:
-                  ls = e.split("\n")
-                  if len(ls) > 60: ls = ls[:25] + ["  ..."] + ls[-32:]
-                  print("@@ " + "\n".join(l[:600] for l in ls))
           live = {keys[m] for m in mods}
           for f in os.listdir(store):
               if f.split(".")[0] not in live: os.remove(f"{store}/{f}")
           PY
           python3 "$RUNNER_TEMP/drive.py"
+      - name: Pack the built files
+        if: always()
+        env:
+          STORE: ${{ runner.temp }}/store
+        run: |
           tar -C "$STORE" --zstd -cf "$RUNNER_TEMP/store.tar.zst" .
           ls -lh "$RUNNER_TEMP/store.tar.zst"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: tmp-1284-oleans
           path: ${{ runner.temp }}/store.tar.zst

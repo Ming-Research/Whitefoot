@@ -114,7 +114,7 @@ mutual
 /-- A type's summary under a table. -/
 def sumTy (P : Follow) (inv : Inventory) (S : Table) : Ty → Summary
   | .param k => { needs := [k] }
-  | .named d ts cs _ => (S.get (d, capOf cs)).compose (sumList P inv S ts)
+  | .named d ts cs fs _ => (S.get (d, capOf cs)).compose (sumList P inv S ts)
   | .int b s => { hit := P.hitAt inv (.int b s) }
   | .float b => { hit := P.hitAt inv (.float b) }
   | .unit => { hit := P.hitAt inv .unit }

@@ -107,11 +107,11 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
       rfl
   · rcases hx with rfl | rfl
     · exact signatureU64 _ _
-    · exact ⟨.named (.prelude "Box") [.named (.prelude "Slots") [.param 0] []] [] [], rfl, rfl, True.intro,
+    · exact ⟨.named (.prelude "Box") [.named (.prelude "Slots") [.param 0] [] []] [] [], rfl, rfl, True.intro,
         box (runtimeSlots program (ArgumentType.param (Nat.zero_lt_succ 0)))⟩
   · rcases hx with rfl | rfl
     · exact signatureU64 _ _
-    · refine ⟨.named (.prelude "Box") [.named (.prelude "Paged") [.param 0] []] [] [], rfl, rfl, True.intro,
+    · refine ⟨.named (.prelude "Box") [.named (.prelude "Paged") [.param 0] [] []] [] [], rfl, rfl, True.intro,
         box (single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) (by simp))⟩
       obtain ⟨_, eq⟩ := program
       unfold Inventory.find?

@@ -109,7 +109,7 @@ sequence rule over the steps' pairs; a tag then the variants' payloads; or the
 element's pair repeated once per slot of its constant capacity, then a length
 word or a length and an origin word. -/
 def cellPair (cell : LayoutCell) (decl : Option Decl) (steps : List Ty) (elem : Option Ty)
-    (cs : List CArg) (pairOf : Ty → Option (Nat × Nat)) : Option (Nat × Nat) :=
+    (cs : List CArg) (fas : List FnTy) (pairOf : Ty → Option (Nat × Nat)) : Option (Nat × Nat) :=
   match cell with
   | .pair s a => some (s, a)
   | .fieldsInSequence => (steps.mapM pairOf).map seqRule
@@ -148,8 +148,8 @@ is fixed at monomorphization, so a form at a parameter has no pair until then;
 a run has none. `fuel` bounds the nesting the walk descends (`HasLayout`). -/
 def layoutPair (inv : Inventory) : Nat → Ty → Option (Nat × Nat)
   | 0, _ => none
-  | n + 1, .named d ts cs fs =>
-    cellPair (rowOf inv (.named d ts cs fs)).layout (inv.find? d) (ownedStepTys inv (.named d ts cs fs)) ts.head? cs
+  | n + 1, .named d ts cs fas fs =>
+    cellPair (rowOf inv (.named d ts cs fas fs)).layout (inv.find? d) (ownedStepTys inv (.named d ts cs fas fs)) ts.head? cs
       (layoutPair inv n)
   | _ + 1, t => (rowOf inv t).layout.pair?
 
@@ -183,7 +183,7 @@ is never walked. -/
 def layoutIn (inv : Inventory) (R : Table) : Nat → List (Option (Nat × Nat)) → Ty → Option (Nat × Nat)
   | 0, _, _ => none
   | _ + 1, env, .param k => env.getD k none
-  | n + 1, env, .named d ts cs fs =>
+  | n + 1, env, .named d ts cs fas fs =>
     let needs := (R.get (d, capOf cs)).needs
     let env' := (List.range ts.length).map fun j =>
       if needs.contains j then layoutIn inv R n env (ts.getD j .unit) else none
