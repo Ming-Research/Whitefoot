@@ -118,15 +118,14 @@ EntryWellFormed L8 proved entryWellFormed
 ActsExtend L8 proved actsExtend
 CallExtends L8 proved callExtends
 
-# #896 StateStatements.lean: the clause that piece 3c proves
-HeaderExtends L8 open
+# #1710 StateProof/Extend/Header.lean
+HeaderExtends L8 proved headerExtends
 
 # #1711 StateProof/Extend/Join.lean
 JoinExtends L8 proved joinExtends
 
-# #896 StateProof/Extend.lean: proved from the seven clauses
-# (`transfersExtend_of`), once each is proved
-TransfersExtend L8 open
+# #1710 StateProof/Extend.lean: from the seven clauses (`transfersExtend_of`)
+TransfersExtend L8 proved transfersExtend
 
 # #903 StateProof/Exit.lean
 ExitDerivedGivesReturn L8 proved exitDerivedGivesReturn
@@ -158,16 +157,17 @@ ReadMapMeans L8 proved readMapMeans
 # #1685 StateProof/Header/: the parts of a loop's header.
 # `headerCoversEveryIteration_of` (StateProof/Header.lean) proves
 # HeaderCoversEveryIteration from HeaderExtends and the last four; the first
-# is what HeaderIterationsKept takes of the overlay.
-# `headerSummariesAgree_of` (StateProof/Header/Summaries.lean, #1744) proves
-# HeaderSummariesAgree from HeaderExtends, and it is proved once that is
+# is what HeaderIterationsKept takes of the overlay. HeaderSummariesAgree is
+# proved in StateProof/Header/Summaries.lean (#1744)
 HeaderOverlayObserved L8 open
 # #1743 StateProof/Header/Iterations.lean proves it from HeaderExtends and
 # HeaderOverlayObserved (`headerIterationsKept_of`), once both are proved
 HeaderIterationsKept L8 open
-HeaderSummariesAgree L8 open
-HeaderBinderCovered L8 open
+HeaderSummariesAgree L8 proved headerSummariesAgree
 HeaderInvariantsCovered L8 open
+
+# #1745 StateProof/Header/Binder.lean
+HeaderBinderCovered L8 proved headerBinderCovered
 
 # #1211 StateProof/Described.lean: a symbolic code that describes the machine covers
 # every ready strand of every execution, where a step stays covered
@@ -199,6 +199,18 @@ CarriedOrdered L11 proved carriedOrdered
 LiftMeansParts L11 proved liftMeansParts
 StoredPartKeepsCarried L11 proved storedPartKeepsCarried
 StepsOfAreOwnedParts L11 proved stepsOfAreOwnedParts
+# #1105 CarriedLimitProofs.lean: the limit on carried invariants. The finite
+# closed instance list that the statements take is given for a program by
+# InstancesFinite and PartTypesFinite. The bounds on positions, steps and
+# declared invariants that CarryLimitTotal takes belong to #1094.
+RepeatedPartsAreNominal L11 proved repeatedPartsAreNominal
+CarryGraphRepresents L11 proved carryGraphRepresents
+CompletionExact L11 proved completionExact
+PrunedListSame L11 proved prunedListSame
+CarryLimitDecides L11 proved carryLimitDecides
+CarryWorkBounded L11 proved carryWorkBounded
+CarryLimitTotal L11 proved carryLimitTotal
+ForkCarries L11 proved forkCarries
 TableNamesDistinct L3 proved tableNamesDistinct
 EveryTypeOneRow L3 proved everyTypeOneRow
 CellsCommuteWithSubstitution L3 proved cellsCommuteWithSubstitution
