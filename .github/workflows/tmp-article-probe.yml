@@ -1,0 +1,39 @@
+name: tmp-article-probe
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check article fences with a published release
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/r"
+          curl -sfL -o "$RUNNER_TEMP/r/c.tgz" https://github.com/Ming-Research/Whitefoot/releases/download/wf-127a075cb4cc/whitefootc-linux-x86_64.tar.gz
+          tar xzf "$RUNNER_TEMP/r/c.tgz" -C "$RUNNER_TEMP/r"
+          BIN=$(find "$RUNNER_TEMP/r" -type f -name whitefootc | head -1)
+          OUT="$RUNNER_TEMP/p" BIN="$BIN" python3 - <<'PY'
+          import glob, os, re, subprocess
+          out, binary = os.environ["OUT"], os.environ["BIN"]
+          os.makedirs(out)
+          total = accepted = 0
+          for path in sorted(glob.glob("docs/articles/*.md")):
+              text = open(path).read()
+              for n, m in enumerate(re.finditer(r"^```(\S*)\n(.*?)^```", text, re.M | re.S)):
+                  tag, body = m.group(1), m.group(2)
+                  if tag or not re.search(r"^\s*(pub )?fn ", body, re.M):
+                      continue
+                  line = text[:m.start()].count("\n") + 1
+                  open(out + "/example.wf", "w").write(body)
+                  r = subprocess.run([binary, "--check", "example.wf"], cwd=out, capture_output=True, text=True, timeout=60)
+                  total += 1
+                  accepted += r.returncode == 0
+                  first = (r.stderr or r.stdout).strip().split("\n")[0]
+                  print(f"{path}:{line} exit={r.returncode} {first}")
+          print(f"programs={total} accepted={accepted}")
+          PY
