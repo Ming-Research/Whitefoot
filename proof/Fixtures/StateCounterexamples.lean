@@ -6337,6 +6337,98 @@ def index : List ReadUse := (Term.index (deref "q") (n "N")).readUses []
 
 end ForeignParameters
 
+/-! ## ValuesForCovered: a formal that observes its referent at another type
+
+A formal's positions are observed at the type of its referent's version, and
+a clause reads through the reference at the type of the reference. In the
+state below, which `State.WellFormed` admits, the capture of `q` and the
+version of `q^` have the type `bool`, which has no elements, while `q` has
+the type of a reference to an array. The formal of `q` lists the read of the
+index `q^[0]` and observes nothing there, so slot 0 of `q^` moves from 0 to 1
+under its entry version, and the kept read of `p^` gives 7 where the arrival
+holds 9. A state built by `entryRoots` gives the three nodes one type. -/
+
+namespace ForeignReferent
+
+def element : Term := .index (deref "p") (.index (deref "q") (lit 0))
+def clause : Stated := .rel (.cmp .le (lit 0) element)
+def params : List (String × T × Bool) := [("p", T.ref (T.arr u64), true), ("q", T.ref (T.arr u64), true)]
+def plain : Cx := entryRoots cx (sigOf params [clause])
+def blind : Cx :=
+  { plain with nodes := plain.nodes.map fun k =>
+      if k.name == "entry q^" then { k with ty := T.bool }
+      else if k.name == "&q" then { k with ty := T.ref T.bool } else k }
+def at' (first second : Int) : Store :=
+  storeOf [("p", .ref (pl "xs")), ("q", .ref (pl "ys")), ("xs", .owned (arrV [3, second])),
+    ("ys", .owned (arrV [first, 0]))]
+def a : ArrivalAt cx :=
+  { store := at' 1 9, entry := at' 0 7, history := [rootOf "p", rootOf "q"],
+    place := fun r => some (pl (if r == "p^" then "xs" else if r == "q^" then "ys" else r)), took := fun _ => none }
+def v : SValuation := val a [("entry p^", arrV [3, 7]), ("entry q^", arrV [0, 0])]
+def mapped : Option Int :=
+  let f := pointFrame cx blind v a
+  let (t, m) := blind.valuesFor ["p", "q"] (requests := some clause.readUses)
+  let w := v.supply (m.batch cx f)
+  let g := frameOf cx t (evalAll cx w t) a.entry a.store a.history
+  evalInt cx.toRelSetting g (Term.toValues m [] element)
+
+#guard blind.WellFormed && covers blind a v && !covers plain a v
+#guard blind.bindingsApart ["p", "q"] && heldAt cx blind a ["p", "q"]
+#guard constantsKept cx.toRelSetting a.entry a.store
+#guard evalInt cx.toRelSetting (pointFrame cx blind v a) element == some 9
+#guard mapped == some 7
+
+end ForeignReferent
+
+/-! ## ValuesForCovered: a slot past the length
+
+A position a formal does not freeze is compared at every offset below the
+measure `len`. The setting `long` has a slot 1 in a storage whose `len` is 1,
+so the entry version agrees with the store at slot 0 alone. The clause reads
+the slot `q^` selects, which is slot 1, and the read of the entry version
+gives 7 where the arrival holds 9. -/
+
+namespace SlotPastLength
+
+def long : StateSetting :=
+  { cx with toRelSetting :=
+      { RelProbe.setting with slot := fun t w z =>
+          if t == T.wordStorage && decide (0 ≤ z ∧ z < 2) then some z.toNat else tSlot t w z } }
+def words (second : Int) : Owned :=
+  .agg false 0 (Parts.ofList [some (u 1), some (u 2), some (u 0), some (projV [5, second])])
+def element : Term := .index (deref "p") (deref "q")
+def clause : Stated := .rel (.cmp .le (lit 0) element)
+def signature : EntrySig long :=
+  { fn := "f", params := [("p", T.ref T.wordStorage, true), ("q", T.ref u64, true)], ctx := {}
+    contract := { params := ["p", "q"], result := "result", requires := [clause], ensures := [] } }
+/-- The clause as one a postcondition states, whose index no formal freezes. -/
+def st : State long :=
+  let st := entryRoots long signature
+  { st with known := st.known.map fun (r, d) => (r, { d with requirements := [], postconditions := d.requirements }) }
+def at' (i second : Int) : Store :=
+  storeOf [("p", .ref (pl "xs")), ("q", .ref (pl "k")), ("xs", .owned (words second)), ("k", o i)]
+def a (i : Int) : ArrivalAt long :=
+  { store := at' i 9, entry := at' i 7, history := [rootOf "p", rootOf "q"],
+    place := fun r => some (pl (if r == "p^" then "xs" else if r == "q^" then "k" else r)), took := fun _ => none }
+def v (i : Int) : SValuation :=
+  { base := fun x => [("entry p^", words 7), ("entry q^", u i)].lookup x, own := fun _ => none,
+    took := (a i).took, place := (a i).place }
+def source (i : Int) : Option Int := evalInt long.toRelSetting (pointFrame long st (v i) (a i)) element
+def mapped (i : Int) : Option Int :=
+  let f := pointFrame long st (v i) (a i)
+  let (t, m) := st.valuesFor ["p", "q"] (requests := some clause.readUses)
+  let w := (v i).supply (m.batch long f)
+  let g := frameOf long t (evalAll long w t) f.entry f.now f.history
+  evalInt long.toRelSetting g (Term.toValues m [] element)
+
+#guard [0, 1].all fun i => st.WellFormed && (checkCovers long st (a i) (v i) (fun _ => "")).problems.isEmpty
+#guard [0, 1].all fun i => st.bindingsApart ["p", "q"] && heldAt long st (a i) ["p", "q"]
+#guard long.measure T.wordStorage "len" (words 9) == some 1 && long.slot T.wordStorage (words 9) 1 == some 1
+#guard source 0 == some 5 && mapped 0 == some 5
+#guard source 1 == some 9 && mapped 1 == some 7
+
+end SlotPastLength
+
 /-! ## The address of an element reborrow from a formal range -/
 namespace ElementAddress
 
