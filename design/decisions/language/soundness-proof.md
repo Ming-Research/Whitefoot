@@ -64,7 +64,7 @@ Parts L5, L8 and L9 are proved in pieces, items with files in `OpProof/`, `State
 - rejected: an agent proposed proving all of L5's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes on one account, and a restated statement redoes more of the work.
 
 ### decision l8-has-parallel-proof-pieces-and-a-separate-composition
-After one item supplies L8's shared corrections, lemmas and interfaces, twelve pieces run in parallel, 2, 8 and 9 split as their decisions give, and a separate item composes them once all have merged.
+After one item supplies L8's shared corrections, lemmas and interfaces, twelve pieces run in parallel, 2, 3, 8 and 9 split as their decisions give, and a separate item composes them once all have merged.
 - rejected: an agent proposed five L8 pieces after the first: steps, entry with local invariants and uninhabited bodies, join, header, call with exit; the architect rejected it for the owner, because only five could run at once and the largest, about 2,700 lines, would set the time.
 - rejected: an agent proposed splitting L8's corrections from the shared lemmas and interfaces; the architect rejected it for the owner, because every piece would wait one more item and only the second would test the corrected definitions with proofs.
 - rejected: an agent proposed proving all of L8's statements in one item, one piece after another; the architect rejected it for the owner, because about ten thousand lines of proof would run in sequence on one account.
@@ -75,6 +75,14 @@ After one item supplies L8's shared corrections, lemmas and interfaces, twelve p
 L8's piece 2 has two items: the frame of a store change (`StoreChangeKeepsCovered`) with the acts of an edge, then the writes, which use the frame.
 - replaced: piece 2 as one item was on main; the architect changed it for the owner, because the edge acts would merge only with the writes, a stalled write would hold the whole item, and the proof of a call's write fold, which reuses its lemmas, would wait longest.
 - rejected: an agent proposed a small item merging only the frame and fold statements, listed open, then three items in parallel; the architect rejected it for the owner, because the statements would reach main checked by no proof and a fault would rework three items.
+
+### decision l8-transfer-extension-is-proved-by-its-clauses
+L8's `TransfersExtend` is proved from seven clause statements: piece 3 proves the reads', local invariant's and entry's with the shared lemmas; acts with calls, header and join are three later pieces.
+- replaced: piece 3 as one item was on main; the architect changed it for the owner, because four to seven thousand lines, by estimate, would be written in sequence, and two corrected premises other pieces read would reach main only at the end.
+
+### decision l8-header-and-join-conditions-are-checked-at-formation
+A loop header whose counted binder has a known formal's referent root, and a join whose fork aliases a node of its own, are refused by L8's formation checks `HeaderInfo.formedIn` and `joinFormed`.
+- rejected: an agent proposed taking both conditions as premises of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove them, and the header's statement and a merged piece's statement and proof would be reopened.
 
 ### decision l8-header-piece-is-proved-in-six-parts
 L8's header piece has an interface item with the shared corrections, sub-statements and their composition, then five parallel items, each on a file of its own.
@@ -440,7 +448,7 @@ A step of the Lean model that forms a reference below a formal and takes its ext
 
 ### decision lean-header-identities-are-keyed-by-the-path-to-the-selector
 The Lean model keys a loop head's identity of a rebound offset by loop, variable, root, the kinds of the steps down to its selector and endpoint: one identity per position across alternatives.
-- rejected: an agent proposed keying it by the alternative's ordinal among the variable's paths and a count of the captured values along it, as the compiler does; the owner rejected it, because REF-1 names no such ordinal or order, and a verdict would turn on the order of the alternatives.
+- rejected: an agent proposed keying it by the alternative's ordinal among the variable's paths and a count of the captured values along it; the owner rejected it, because REF-1 names no such ordinal or order, and a verdict would turn on the order of the alternatives.
 
 ### decision l4-no-hole-observed-covers-every-read
 Part L4's `NoHoleObserved` speaks of every place a node reads, through a reference variable or from a named constant too, by the frame invariant's `heldFits` and the premise `constantsHeld`.

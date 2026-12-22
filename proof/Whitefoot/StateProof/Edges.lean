@@ -1,6 +1,7 @@
 import Whitefoot.StateProof.Basics
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.Values
+import Whitefoot.StateProof.Extend.Base
 import Whitefoot.CoverCheck
 
 /-!
@@ -34,6 +35,7 @@ namespace StateProof
 
 open ValueActs (has_of_mem val_content fresh_ne_entry fresh_parts typeFacts_names wf_canon contentValue_some
   evalVal_termOf FactTrue rootAgreement_grow coversUnder_grow)
+open Extend (foldl_inv addNode_known addNode_names)
 
 variable {σ : StateSetting}
 
@@ -1563,18 +1565,13 @@ theorem readInto_keeps (st : State σ) (name root : String) (path : SPath) :
       · exact hf
   · exact hf
 
-theorem foldl_inv {α β : Type} (P : β → Prop) (g : β → α → β) (hg : ∀ b a, P b → P (g b a)) :
-    ∀ (l : List α) (b : β), P b → P (l.foldl g b)
-  | [], _, h => h
-  | a :: l, b, h => foldl_inv P g hg l (g b a) (hg b a h)
-
 theorem valuesFor_unasked (st : State σ) (xs : List String) (ev : String → Option String) :
     (∀ f ∈ st.facts, f ∈ (st.valuesFor xs ev (some [])).1.facts) ∧ Unasked (st.valuesFor xs ev (some [])).2 := by
   unfold State.valuesFor
   dsimp only
-  refine foldl_inv (fun acc : State σ × ReadMap => (∀ f ∈ st.facts, f ∈ acc.1.facts) ∧ Unasked acc.2) _ ?_ _ _
+  refine foldl_inv (fun acc : State σ × ReadMap => (∀ f ∈ st.facts, f ∈ acc.1.facts) ∧ Unasked acc.2) _ ?_ _
     ⟨fun _ hf => hf, rfl, rfl, fun _ => rfl, fun _ => rfl⟩
-  intro acc x h
+  intro acc x _ h
   obtain ⟨s, m⟩ := acc
   obtain ⟨hf, hm⟩ := h
   dsimp only at hf hm ⊢
@@ -1739,16 +1736,6 @@ theorem covers_placed {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'
       exact hn
 
 /-! ## A binding's coming to exist -/
-
-theorem addNode_known (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) :
-    (st.addNode name k ty).known = st.known := by
-  unfold State.addNode
-  split <;> rfl
-
-theorem addNode_names (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) :
-    (st.addNode name k ty).names = st.names := by
-  unfold State.addNode
-  split <;> rfl
 
 /-- The parts of a fresh placement's formation. -/
 theorem placementFresh_parts {st : State σ} {root : String} (h : st.placementFresh root = true) :

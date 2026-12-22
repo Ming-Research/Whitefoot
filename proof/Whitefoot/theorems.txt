@@ -109,7 +109,19 @@ RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
 ContradictoryHasNoArrival L8 proved contradictoryHasNoArrival
 Call6RejectsContradictoryRoute L8 proved call6RejectsContradictoryRoute
 
-# #896 StateProof/Extend.lean
+# #896 StateProof/Extend/: the clauses of `TransfersExtend` this piece proves
+ValuesForExtends L8 proved valuesForExtends
+LocalInvariantExtends L8 proved localInvariantExtends
+EntryWellFormed L8 proved entryWellFormed
+
+# #896 StateStatements.lean: the clauses that pieces 3b, 3c and 3d prove
+ActsExtend L8 open
+CallExtends L8 open
+HeaderExtends L8 open
+JoinExtends L8 open
+
+# #896 StateProof/Extend.lean: proved from the seven clauses
+# (`transfersExtend_of`), once each is proved
 TransfersExtend L8 open
 
 # #903 StateProof/Exit.lean
@@ -143,7 +155,7 @@ DescribedRunsCovered L8 proved describedRunsCovered
 
 # #1649 StateProof/Untouched.lean: another source's step that leaves what the state reads
 # untouched keeps a covered arrival covered
-UntouchedKeepsCovered L8 open
+UntouchedKeepsCovered L8 proved untouchedKeepsCovered
 
 # #902 StateProof/Call.lean proves CallContinuationCovered from these two and ReadMapMeans:
 # a call's writes keep the returned arrival covered (piece 9a), and the reads of its
