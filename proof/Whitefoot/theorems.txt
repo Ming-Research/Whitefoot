@@ -406,12 +406,13 @@ RootCycleTransfer L3 open
 ConstsTraced L3 open
 # A defined function's interface declaration under MOD-15 (#1319).
 # TypeProof/BoundaryConsts.lean: boundaryConstsQuiet_of derives it from the
-# two statements below (#1554).
+# two statements below (#1554), which are proved; #1658 composes them.
 BoundaryConstsQuiet L3 open
 # The slots of the local questions and the groups of a defined function's
 # interface declaration and its definition (#1554). #1607 proves the groups
-# (TypeProof/BoundaryGroups.lean); #1672 proves the cover of the slots and
-# #1658 BoundaryConstsQuiet and BoundaryConstTypes, which need it. #1659
+# (TypeProof/BoundaryGroups.lean); #1672 proved the cover of the slots
+# (TypeProof/BoundarySlots.lean). #1658 proves BoundaryConstsQuiet and
+# BoundaryConstTypes from them. #1659
 # proved the decoding of equal normal forms (TypeProof/BoundaryDecode.lean)
 # and added the name classes to the source format; #1670 proved the
 # correspondence of the roots and of the items taken from them
@@ -419,8 +420,8 @@ BoundaryConstsQuiet L3 open
 # related tokens alike (TypeProof/BoundaryScopes.lean): a type name and a
 # const term never have one normal form, related heads have one group, one
 # parameter list and one introduction, and related const arguments ask one
-# question. The walk over the slots (#1672) remains.
-L3.InterfaceSlotsCovered L3 open
+# question.
+L3.InterfaceSlotsCovered L3 proved L3.interfaceSlotsCovered
 L3.InterfaceTermsApart L3 proved L3.interfaceTermsApart
 L3.InterfaceHeadsAgree L3 proved L3.interfaceHeadsAgree
 L3.InterfaceConstsAgree L3 proved L3.interfaceConstsAgree
@@ -429,7 +430,7 @@ L3.InterfaceGroupsQuiet L3 proved L3.interfaceGroupsQuiet
 # definition, position by position, under MOD-15 (#1552). Like
 # BoundaryConstsQuiet it failed on an introduction naming a binding, which
 # #1554's FN-3 correction refuses (`BindingGroup` in
-# Fixtures/RootValuesProbe.lean); #1658 proves it after the slot cover.
+# Fixtures/RootValuesProbe.lean); #1658 proves it.
 BoundaryConstTypes L3 open
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
