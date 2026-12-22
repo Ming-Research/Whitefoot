@@ -3325,3 +3325,4 @@
 {"id":"probe-musttail-entries","rules":["SHARE-2"],"expect":{"kind":"run","exit":7},"status":"runnable","doc":"Probe."}
 {"id":"probe-set-local-to-loop","rules":["REF-2"],"expect":{"kind":"reject","rule":"REF-2"},"status":"runnable","doc":"Probe."}
 {"id":"probe-set-moved","rules":["REF-2"],"expect":{"kind":"reject","rule":"REF-2"},"status":"runnable","doc":"Probe."}
+{"id":"probe-local-set-direct","rules":["SHARE-2"],"expect":{"kind":"run","exit":7},"status":"runnable","doc":"Probe."}
