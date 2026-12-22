@@ -175,6 +175,9 @@ pub(super) struct RelationSite<'site> {
     /// A type invariant's binder and what it selects: the invariant is a
     /// requirement of a function whose one parameter is the binder.
     pub(super) binder: Option<(DeclarationId, Selected)>,
+    /// The two iteration names of a counted loop's separation certificate,
+    /// `i` and `j` in order [PAR-3]: each reads as one iteration's binder.
+    pub(super) iterations: Option<[DeclarationId; 2]>,
 }
 
 impl Checker<'_, '_> {
@@ -548,6 +551,7 @@ impl Checker<'_, '_> {
                 check_context: &check_context,
                 function: Some(context.function),
                 bindings: Some(bindings),
+                iterations: None,
                 binder: None,
             },
             expression,
@@ -1018,6 +1022,17 @@ impl Env for Environment<'_, '_> {
             return Ok(Name::Value {
                 root: Root::Parameter(0),
                 selected,
+            });
+        }
+        if let Some(position) = self
+            .site
+            .iterations
+            .and_then(|names| names.iter().position(|name| *name == declaration))
+        {
+            // A counted loop's binder is a `u64` [LOOP-1].
+            return Ok(Name::Value {
+                root: Root::Iteration(u8::try_from(position).map_err(|_| Unanswered::Malformed)?),
+                selected: Selected::Value(CheckedType::Integer(IntegerType::U64)),
             });
         }
         match class {
