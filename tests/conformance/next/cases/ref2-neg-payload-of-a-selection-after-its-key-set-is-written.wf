@@ -4,9 +4,9 @@ fn call(m: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: u64 reads(m), writ
   let entries = &m^[keys^];
   if 0_u64 < entries^.len {
     match entries^[0_u64] {
-      Some(value: held) => {
+      Some(value: found) => {
         key_set_insert(keys: keys, key: &name[0_u64..1_u64]);
-        return held^;
+        return found^;
       }
       None() => {
         return 0_u64;
