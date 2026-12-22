@@ -25,7 +25,7 @@ use crate::semantic::kernel::relation::{
 use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{Point, ReadBase, State, StateFailure};
-use crate::semantic::model::{CheckedMeasure, FunctionId, NominalId};
+use crate::semantic::model::{CheckedMeasure, FunctionId, IntegerType, NominalId};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 use crate::semantic::postcondition::PayloadRoute;
 
