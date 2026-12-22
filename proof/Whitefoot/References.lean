@@ -863,12 +863,14 @@ def commonPrefix : List (StepR Ty) → List (StepR Ty) → List (StepR Ty)
   | _, _ => []
 
 -- spec REF-1 825c18b1275706f1
--- spec REF-1 a594dfbe717ecef5
+-- spec REF-1 11676e62b99ba459
+-- spec REF-1 dbeb98a099542fcd
 /-- A step as the description of reference variable `g` at loop head `h`
 holds it, `pre` the kinds of the steps before it in a path rooted at `root`:
-each captured value is the header's opaque identity, distinguished by the
-loop, the variable, the path down to the step and the endpoint, in place of
-the symbol the formation that delivered it captured [REF-1]. -/
+each captured value is the header's opaque identity, one for each loop,
+variable, root, endpoint and sequence of step kinds down to the step, in place
+of the symbol the formation that delivered it captured. Alternatives of `g`
+that share the root and these kinds share the identity [REF-1]. -/
 def StepR.atHeader (h : Nat) (g : String) (root : SRoot) (pre : List StepTag) : StepR Ty → StepR Ty
   | .index t _ => .index t (.header h g root (pre ++ [.index]) 0)
   | .segment t _ => .segment t (.header h g root (pre ++ [.segment]) 0)
@@ -961,7 +963,7 @@ def Loc.asOwn (tgt : Nat × String) : Loc Ty → Loc Ty
 
 -- spec REF-1 825c18b1275706f1
 -- spec REF-1 5039756f53bd135b
--- spec REF-1 a594dfbe717ecef5
+-- spec REF-1 11343d992009b4ba
 /-- One incoming location joined into a header's description of one
 reference variable, `tgt` naming the header and the variable. A shape already
 in the description keeps it; a location of a root the description does not

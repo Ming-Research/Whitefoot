@@ -708,6 +708,9 @@ struct BodyChecker {
     deferred_loop_reference_uses: Vec<references::DeferredLoopReferenceUse>,
     loop_reference_summaries:
         HashMap<references::LoopReferenceToken, references::LoopReferenceSummary>,
+    /// [REF-1] the positions the captured values of `loop_reference_summaries`
+    /// are identified by, kept with them across the function's retries.
+    loop_header_positions: super::places::HeaderPositions,
     /// [REF-1, EFF-1] for each loop, the bindings a write reaches its
     /// backedge with where its header depends on them: a reference live at
     /// the header captured an index from the binding, or the binding is a
@@ -1938,6 +1941,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                         loop_reference_summaries: std::mem::take(
                             &mut body.loop_reference_summaries,
                         ),
+                        loop_header_positions: std::mem::take(&mut body.loop_header_positions),
                         loop_superseded_bindings: std::mem::take(
                             &mut body.loop_superseded_bindings,
                         ),
