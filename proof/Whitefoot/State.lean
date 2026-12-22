@@ -361,7 +361,8 @@ def overlayPart (o h : Owned) (i : Nat) (k : Owned → Owned → Owned) : Owned 
 taken from `h`: along a path at or below the pattern's place, `h`'s; along a
 path above it, the value whose parts these cases give; along every other
 path, `o`'s. A subscript of the pattern stands for any of its values, so it
-names every element in the slot aggregate, and the comparison uses no fact [STATE-5]. -/
+names every element in the slot aggregate, whose tag and number of parts are
+`h`'s, and the comparison uses no fact [STATE-5]. -/
 def overlayAt (σ : StateSetting) (projected : Bool) : Owned → Owned → σ.Ty → SPath → Owned
   | _, h, _, [] => h
   | o, h, ty, .field f :: rest =>
@@ -375,7 +376,7 @@ def overlayAt (σ : StateSetting) (projected : Bool) : Owned → Owned → σ.Ty
   | o, h, ty, .index _ :: rest =>
     let pre := if projected then [] else σ.slotsPath ty
     match σ.element ty, o.at? pre, h.at? pre with
-    | some ty', some (.agg hp t ps), some (.agg _ _ qs) =>
+    | some ty', some (.agg _ _ ps), some (.agg hp t qs) =>
       let merged := Owned.agg hp t (Parts.overlayWith (fun a b => overlayAt σ false a b ty' rest) ps qs)
       if pre.isEmpty then merged else (o.setAt pre (some merged)).getD o
     | _, _, _ => h
@@ -726,7 +727,8 @@ written value, a value of its own for an effect write, or no value for a
 consumption; a conditional version the new or the old by its condition; a
 joined version the version the input taken passes; a header version the
 entering content with each place the body may write holding the header's
-own content. -/
+own content, or that own content itself where either is no owned value, a
+reference having no part a write below it could replace. -/
 def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) (n : SNode σ) : Option Held :=
   match n.kind with
@@ -833,7 +835,7 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
       match contentValue memo entering, tyOf entering, v.own n.name with
       | some o, some ty, some (.owned h) =>
         some (.owned (headerOverlay σ projected o h ty pats))
-      | _, _, _ => none
+      | _, _, own => own
 
 -- spec STATE-2 6cf37f4ca4a68aec
 /-- A node's content under a valuation: a version's is what its definition

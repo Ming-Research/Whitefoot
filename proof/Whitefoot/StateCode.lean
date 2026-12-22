@@ -122,7 +122,7 @@ def rangeAddress (σ : StateSetting) (st : State σ) (v : SValuation)
 /-- The place in the store a path of a root names under a valuation: the
 root's place, followed by the machine path the symbolic path takes in the
 content of the root's version. -/
-private def placeAtPath (σ : StateSetting) (st : State σ) (v : SValuation) (root : String) (path : SPath) :
+def placeAtPath (σ : StateSetting) (st : State σ) (v : SValuation) (root : String) (path : SPath) :
     Option Place :=
   match v.place root, st.rootVer root with
   | some p, some ver =>
@@ -1033,10 +1033,11 @@ def NextBinder {σ : StateSetting} (entering : State σ) (h : HeaderInfo) (prev 
     ∀ w ∈ h.writes, some w.1 ≠ entering.names.lookup b.lower ∧ some w.1 ≠ entering.names.lookup b.upper
 
 /-- An arrival keeps the input each join a state names took at an earlier
-arrival: a loop's later iteration does not change the edges taken before
-the loop. -/
+arrival, a join only the condition of a fact or of a node names among them
+(`State.namesJoin`): a loop's later iteration does not change the edges
+taken before the loop. -/
 def TookKept {σ : StateSetting} (st : State σ) (prev a : ArrivalAt σ) : Prop :=
-  ∀ e ∈ st.joins, a.took e.2.1 = prev.took e.2.1
+  ∀ j, st.namesJoin j = true → a.took j = prev.took j
 
 /-- REF-4 fixes the page's extent when it is formed. The current
 descriptor checks that this extent is still within the window and
@@ -1147,17 +1148,23 @@ def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (st input : St
       (key, if live && keys == [key] && h.enablesKey r sources key then saved else none)
     (h.summaryName r, actual) :: (selectors ++ choices))
 
-/-- The iteration supplies the written roots and the offsets of its
-chosen paths. It cannot reassign entering operands or join decisions. -/
-def HeaderInfo.atArrival {σ : StateSetting} (h : HeaderInfo) (st input : State σ) (a : ArrivalAt σ)
-    (v : SValuation) (indices : String → Option Held) : SValuation :=
-  let roots := h.overlayRoots.filterMap fun r =>
+/-- What each root the header overlays holds at the arrival, by the name of
+the header's version of it: an ordinary root's content, or what the store
+holds at the places a formal's capture selects. -/
+def HeaderInfo.rootValues {σ : StateSetting} (h : HeaderInfo) (st : State σ) (a : ArrivalAt σ) :
+    List (String × Option Held) :=
+  h.overlayRoots.filterMap fun r =>
     if (st.rootVer r).isNone then none else
       let value := match st.formal? r with
         | some d => ((a.capture d).bind (captureContents a.store)).map Held.owned
         | none => (a.place r).bind a.store.get?
       some (h.name ++ " " ++ r, value)
-  (h.withSummaries st input a v).supply (roots ++ h.indices.map fun key => (key, indices key))
+
+/-- The iteration supplies the written roots and the offsets of its
+chosen paths. It cannot reassign entering operands or join decisions. -/
+def HeaderInfo.atArrival {σ : StateSetting} (h : HeaderInfo) (st input : State σ) (a : ArrivalAt σ)
+    (v : SValuation) (indices : String → Option Held) : SValuation :=
+  (h.withSummaries st input a v).supply (h.rootValues st a ++ h.indices.map fun key => (key, indices key))
 
 /-- L4 witnesses the offsets afresh at each arrival. -/
 def SummaryInputs (σ : StateSetting) (st input : State σ) (h : HeaderInfo) (v : SValuation)
