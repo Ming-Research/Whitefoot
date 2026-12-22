@@ -129,8 +129,8 @@ TransfersExtend L8 open
 # #903 StateProof/Exit.lean
 ExitDerivedGivesReturn L8 proved exitDerivedGivesReturn
 
-# #893 StateProof/Compose.lean: each statement the pieces #894, #895, #897 to
-# #902 and #904 prove under another piece's statement, proved once the
+# #893 StateProof/Compose.lean: each statement the pieces #894, #895, #898 to
+# #902, #904, #1688 and #1689 prove under another piece's statement, proved once the
 # implications compose (research/investigations/spec-redesign/LEAN-L8.md)
 UninhabitedBodyDerivesAll L8 open
 WriteKeepsCovered L8 open
@@ -150,6 +150,10 @@ EdgeActsCovered L8 open
 # #1211 StateProof/Described.lean: a symbolic code that describes the machine covers
 # every ready strand of every execution, where a step stays covered
 DescribedRunsCovered L8 proved describedRunsCovered
+
+# #900 StateProof/Described.lean: at those arrivals each bound a join recorded and each
+# form the joins carry is true
+JoinBoundsAtArrivals L8 proved joinBoundsAtArrivals
 
 # #1649 StateProof/Untouched.lean: another source's step that leaves what the state reads
 # untouched keeps a covered arrival covered

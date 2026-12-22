@@ -118,7 +118,8 @@ def CarriedHold (σ : StateSetting) (st : State σ) (v : SValuation) (entry now 
 
 /-- STATE-4: a join keeps covered an arrival that took one of its inputs and
 that the input's state covered, where that state holds the fork's facts and
-carried forms and its own carried forms hold: the basis does not leave the
+carried forms, its own carried forms hold and the stores hold each named
+const at its folded value: the basis does not leave the
 input out, the theory step being sound, each root holds the content of the
 version that input passes, and every bound holds. -/
 def JoinKeepsCovered : Prop :=
@@ -128,23 +129,27 @@ def JoinKeepsCovered : Prop :=
     inputs[i]? = some st → a.took j = some i →
     fork.facts ⊆ st.facts → fork.carried ⊆ st.carried →
     ∀ v, CoversUnder σ st a v → CarriedHold σ st v a.entry a.store a.history →
+      ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
       CoversUnder σ (join σ j fork inputs) a v ∧
         CarriedHold σ (join σ j fork inputs) v a.entry a.store a.history
 
 /-- STATE-4: each bound a join records holds, and so does each form it
 carries, under a valuation that covers the input taken, which the basis
 does not leave out, where that input's state holds the fork's facts and
-carried forms and its own carried forms hold: the theory step's supremum of
-a bounded form bounds it in every remaining input, and a state form whose
-margin is at most 0 is bounded by the fact or carried form it comes from
+carried forms, its own carried forms hold and the stores hold each named
+const at its folded value, by which a form's coefficients are computed
+[REL-2]: the theory step's supremum of a bounded form bounds it in every
+remaining input, and a state form whose margin is at most 0 is bounded by the fact or carried form it comes from
 and the bounds the join records of its places' moves. The bounds this join
-records are its facts of the join's source that no input holds. -/
+records are its facts of the join's source that no input holds, since no
+input holds a fact of a name the join gives a bound (`joinFormed`). -/
 def JoinBoundsHold : Prop :=
   ∀ (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) (i : Nat) (st : State σ)
     (a : ArrivalAt σ) (v : SValuation),
     StateLaws σ → joinFormed j fork inputs = true → (∀ s ∈ inputs, s.WellFormed = true) →
     inputs[i]? = some st → a.took j = some i → CoversUnder σ st a v →
     fork.facts ⊆ st.facts → fork.carried ⊆ st.carried → CarriedHold σ st v a.entry a.store a.history →
+    ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
     basisContradictory σ st = false →
     (∀ fact ∈ (join σ j fork inputs).facts, fact.source = .join →
       (∀ s ∈ inputs, s.facts.all (·.id != fact.id) = true) →
@@ -323,6 +328,27 @@ def DescribedRunsCovered : Prop :=
     CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds referent pointOf →
     CoveredRuns σ sym code env derives hist joinOf preds referent pointOf
 
+/-- What a join says at an execution's arrivals: under the premises of
+`DescribedRunsCovered`, each ready strand of every execution is covered by
+the state at its point under a valuation that makes true each bound a join
+recorded there, where the bound's condition holds, and each form the joins
+carry to there. `JoinBoundsHold` is of one join, whose inputs it takes as
+covered; this is of every join an execution reaches, whose inputs' cover
+`StepStaysCovered` gives. Proved in `StateProof/Described.lean`. -/
+def JoinBoundsAtArrivals : Prop :=
+  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P']
+    (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
+    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')
+    (referent : String → Option String) (pointOf : P' → P),
+    StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
+    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds referent pointOf →
+    ∀ ms, Execution code env ms → ∀ x ∈ readyArrivals σ hist joinOf preds referent (fromStart ms),
+      ∃ st v, stateAt sym derives (pointOf x.1) = some st ∧ CoversUnder σ st x.2 v ∧
+        (∀ fact ∈ st.facts, fact.source = .join → v.holds fact.cond = true →
+          fact.Selected (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) →
+          Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) fact.stated) ∧
+        CarriedHold σ st v x.2.entry x.2.store x.2.history
+
 /-- CALL-6's rejection names a route whose postconditions, with the
 requirements, the derivation finds contradictory, in a contract whose
 requirements alone it does not. Proved in `StateProof/Basics.lean`. -/
@@ -473,7 +499,8 @@ def ReadUse.sameObservation (σ : StateSetting) (u : ReadUse) (ty : σ.Ty)
       parts = observePath σ (fun _ => none) path [] ty (some target) projected) f u.scope
 
 /-- A range has its captured length and a private vector for indexed
-selections. The projection type has the logical slot map of
+selections, and each of its element places holds an owned value or nothing,
+as the vector reads them. The projection type has the logical slot map of
 `StateLaws.projection_slots`. A plain selection reads its own type.
 Only the selected store is used, even in the presence of both maps. -/
 def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
@@ -486,7 +513,8 @@ def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
     ∃ w w', s.get? p = some (.owned w) ∧ target.held = .owned w' ∧
       u.sameObservation σ ty f w w' false
   | .range _ es =>
-    es.Nodup ∧ (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
+    es.Nodup ∧ (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧
+    (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
     match u.term with
     | .measure (.deref _) "len" =>
       target.ty = σ.int 64 false ∧ target.held = .owned (.int 64 false (Int.ofNat es.length))
@@ -540,7 +568,7 @@ def MapSource (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (s : Stated)
 
 /-- A successful, capture-avoiding rewrite has the source meaning.
 The frames need agree only on the reads being replaced. A paired
-selection has a separate occurrence for each version. Piece 4 (#897). -/
+selection has a separate occurrence for each version. Piece 4a. -/
 def ReadMapMeans : Prop :=
   ∀ (σ : StateSetting) (ctx : PlaceCtx σ.toRelSetting) (k : PlaceKind)
     (m : ReadMap) (s body : Stated) (avoid : List String) (f g : RelFrame σ.toRelSetting),
@@ -557,7 +585,7 @@ def MappedContent (σ : StateSetting) (st : State σ) (v : SValuation)
   ∃ e, f.lookup y = some e ∧ st.tyOf y = some e.ty ∧
     contentIn (evalAll σ v st) y = some e.held
 
-/-- Piece 4 (#897). Prepare the independent inputs with
+/-- Piece 4b. Prepare the independent inputs with
 `prepare_inputs` first. The premises concern the original frame,
 the versions requested and the raw assignments. Contents in the
 extended state, its coverage and agreement of the resulting map
