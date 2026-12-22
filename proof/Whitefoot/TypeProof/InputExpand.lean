@@ -46,16 +46,6 @@ theorem XKnown.of_mem {xs : List XArg} (h : XKnown key xs) {t : Ty} (hx : XArg.t
     Known key t :=
   h t (List.mem_filterMap.mpr ⟨_, hx, rfl⟩)
 
-theorem XKnown.append {xs ys : List XArg} (l : XKnown key xs) (r : XKnown key ys) :
-    XKnown key (xs ++ ys) :=
-  XKnown.intro fun _ ht => (List.mem_append.mp ht).elim l.of_mem r.of_mem
-
-theorem XKnown.flatten {gs : List (List XArg)} (h : ∀ g ∈ gs, XKnown key g) :
-    XKnown key gs.flatten :=
-  XKnown.intro fun _ ht =>
-    let ⟨g, hg, hx⟩ := List.mem_flatten.mp ht
-    (h g hg).of_mem hx
-
 /-- A list without types is known. -/
 theorem XKnown.untyped {xs : List XArg} (h : ∀ t, XArg.ty t ∉ xs) : XKnown key xs :=
   XKnown.intro fun t ht => (h t ht).elim
