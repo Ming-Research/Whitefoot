@@ -656,6 +656,94 @@ fn a_comparison_step_inactive_at_an_instance_states_nothing() {
     assert_eq!(prf1(&outcome).condition, Condition::Formation, "{outcome:?}");
 }
 
+/// A generic function with an array of its type parameter, whose elements its
+/// requirement `small` bounds, and a requirement `within` over an array of
+/// integers. The first step on `within` gives the target at every instance,
+/// and the second writes `argument` in the place of its bound variable.
+fn written_value(argument: &str) -> String {
+    format!(
+        "fn probe<T: copy, const n: u64>(value: T, ranks: &Array<T, 1>, words: &Array<u64, 1>, count: u64) -> result: unit pure contract {{
+  requires forall small(q in 0_u64..1_u64): ranks^[q] < 1_u64;
+  requires forall within(q in 0_u64..1_u64): n <= words^[q], words^[q] <= count;
+}} {{
+  invariant enough: n <= count {{
+    use within(0_u64);
+    use within({argument});
+  }}
+  return unit;
+}}
+
+fn caller(flag: Bool, digits: &Array<u64, 1>, flags: &Array<Bool, 1>, words: &Array<u64, 1>, count: u64) -> result: unit pure contract {{
+  requires forall low(q in 0_u64..1_u64): digits^[q] < 1_u64;
+  requires forall within(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;
+}} {{
+  probe::<u64, 5>(value: 7_u64, ranks: digits, words: words, count: count);
+  probe::<Bool, 5>(value: flag, ranks: flags, words: words, count: count);
+  return unit;
+}}
+"
+    )
+}
+
+/// The certificate's last step at the `Bool` instance of [`written_value`],
+/// read as a concrete instance's or as the written body's, and the verdict on
+/// the whole certificate.
+fn last_step(fixture: &Fixture, concrete: bool) -> (Premise, Outcome) {
+    let (_, node) = invariant_point(&fixture.kept, "enough");
+    let function = fixture.kept.function.id;
+    let mut written = fixture.kept.contracts.certificate(function, &node).expect("a certificate").clone();
+    assert!(written.concrete, "a concrete instance of a generic function");
+    written.concrete = concrete;
+    let steps = fixture.kept.contracts.steps(function, &written).expect("the steps are posed");
+    let last = steps.last().expect("a last step").premise.clone();
+    (last, fixture.judge_at("enough", concrete, |own| *own = steps).0)
+}
+
+/// The certificate of [`written_value`] with `argument` holds at both
+/// instances, its last step inactive at `Bool`. The first step states the
+/// same fact and is needed, so the fact is active there. Read as the written
+/// body's, the last step is no inactive one, its values forming where `forms`
+/// says so, and the certificate does not hold with the returned verdict.
+fn inactive_by_its_value(argument: &str, forms: bool) -> Outcome {
+    let items = written_value(argument);
+    let integer = fixture_of(&items, "probe", |form| {
+        form.function.parameters[0].ty == CheckedType::Integer(IntegerType::U64)
+    });
+    assert_eq!(integer.walked().1, [Outcome::Holds]);
+    let truth = fixture_of(&items, "probe", |form| form.function.parameters[0].ty == CheckedType::Bool);
+    let (step, outcome) = last_step(&truth, true);
+    assert!(matches!(step, Premise::Inactive), "{step:?}\n{outcome:?}");
+    assert_eq!(outcome, Outcome::Holds);
+    assert_eq!(truth.walked().1, [Outcome::Holds]);
+    let (without, _) = truth.judge("enough", |steps| {
+        steps.remove(0);
+    });
+    assert!(matches!(without, Outcome::TargetNotDerived(_)), "{without:?}");
+    let (step, outcome) = last_step(&truth, false);
+    let Premise::Named(Named { arguments, lexical: Some(Ok(_)), .. }) = &step else {
+        panic!("the fact is formed and the step is read: {step:?}");
+    };
+    assert_eq!(arguments.is_ok(), forms, "{arguments:?}");
+    assert_ne!(outcome, Outcome::Holds);
+    outcome
+}
+
+/// [PRF-1, REL-3] a named step is inactive at `Bool` where it writes a value
+/// of the type parameter in the place of its fact's bound variable, which is
+/// an integer.
+#[test]
+fn a_step_writing_no_integer_for_a_bound_variable_states_nothing() {
+    inactive_by_its_value("ranks^[0_u64]", true);
+}
+
+/// [PRF-1, REL-3] a named step is inactive at `Bool` where it writes a read
+/// subscripted by a value of the type parameter, which does not form there.
+#[test]
+fn a_step_whose_written_value_does_not_form_at_an_instance_states_nothing() {
+    let outcome = inactive_by_its_value("words^[ranks^[0_u64]]", false);
+    assert_eq!(prf1(&outcome).condition, Condition::Formation, "{outcome:?}");
+}
+
 /// [PRF-1] a nongeneric function's comparison of two `Bool` values rejects:
 /// its written body is its only instance.
 #[test]
