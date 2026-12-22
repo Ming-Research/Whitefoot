@@ -484,9 +484,27 @@ private def borrowReferentMatch := program choiceDecl ["  let m = choose(count: 
 #guard refersTo borrowReferentMatch "a" [3, 1] "m" [0] [0]
 #guard endHolds borrowFieldMatch "e" [3] 6
 #guard endHolds borrowReferentMatch "e" [4] 6
-#guard edgesAt borrowMatch [2] == some 2
-#guard edgesAt borrowFieldMatch [2] == some 2
-#guard edgesAt borrowReferentMatch [3] == some 2
+
+/-- The places the edges of a point of `main` form references to, by root and
+path. -/
+private def formsAt (text : String) (pos : SPos) : Option (List (String × List String)) := do
+  let tree ← treeOf text
+  let src := readSource tree
+  let d := typeDeclsOf tree
+  let f ← src.fn? "main"
+  let edges := symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos }
+  return edges.flatMap fun e => e.acts.filterMap fun
+    | .form _ root path _ _ => some (root, pathText path)
+    | _ => none
+
+-- The edges form the binders' references alone: the scrutinee is read where
+-- it stands.
+#guard formsAt borrowMatch [2] ==
+  some [(binderName "m" [0], [".Taken.amount"]), (binderName "m" [0], [".Taken.spare"])]
+#guard formsAt borrowFieldMatch [2] ==
+  some [(binderName "d" [0], [".Nested.inner", ".Taken.amount"]), (binderName "d" [0], [".Nested.inner", ".Taken.spare"])]
+#guard formsAt borrowReferentMatch [3] ==
+  some [(binderName "m" [0], [".Taken.amount"]), (binderName "m" [0], [".Taken.spare"])]
 
 /-- A value selected by such a scrutinee. -/
 private def borrowDelivers := program choiceDecl ["  let m = choose(count: 6_u64);", "  let x = match &m {",

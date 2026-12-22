@@ -1562,11 +1562,11 @@ place, whether or not an arm binds a payload [OWN-13], and a run takes the
 edge of the arm its scrutinee's value selects. -/
 def referenceMatchProblems : List String :=
   let got := [referenceMatchEdges "r^" "Taken(..)", referenceMatchEdges "r^" "Taken(amount: a, ..)",
-    referenceMatchEdges "&m" "Taken(amount: a, ..)", referenceMatchEdges "m" "Taken(amount: a, ..)"]
+    referenceMatchEdges "m" "Taken(amount: a, ..)"]
   (["0_u64", "6_u64"].flatMap fun first => ["r^", "&m", "&r^"].flatMap fun scrutinee =>
     monitoredRunProblems s!"match of empty arms on {scrutinee} from {first}"
       (referenceMatchEmptyProbe scrutinee first)) ++
-  (if got == [some 2, some 2, some 2, some 2] then []
+  (if got == [some 2, some 2, some 2] then []
     else [s!"the reference match probe: the matches give {got} edges, expected 2 each"])
 
 /-- What the machine does with the payload binders `a` and `b`, written in
