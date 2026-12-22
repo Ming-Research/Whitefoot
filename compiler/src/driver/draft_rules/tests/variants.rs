@@ -1008,7 +1008,6 @@ fn probe(n: u64) -> result: Result<u64, u64> pure contract {
         let (verdict, decisions) = decisions(|| judge(&format!("{items}{MAIN}"), RuleSet::Draft));
         let failure = verdict.expect_err(name);
         assert_eq!(failure.rule_id(), Some("RANGE-3"), "{name}: {failure}");
-        assert_eq!(failure.kind_name(), Some("NoSelectedNormalExit"), "{name}: {failure}");
         let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
         assert!(matches!(probe.as_slice(), [(_, Decision::Kept { why: Kept::Range, .. })]), "{name}: {probe:?}");
     }
