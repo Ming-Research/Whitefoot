@@ -319,7 +319,8 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
 /-- What the entries, or the structural ones, of a frame of the running strand
 select only narrows at the strand's row. -/
 theorem above_narrow {u : Store} {es : List RowEvent} {ctl : Control P} {above : Frame P} {fa ja : Nat}
-    {b part : Body Ty} (of : CallScope.Part R.tc b part) (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
+    {b part : Body Ty} (of : CallScope.Part R.tc b part) (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
     (mem : above ∈ st.frames) (point : R.nodeOf above.point = some (fa, ja)) (body : R.prog[fa]? = some b) :
     WritesNarrow (writeEntryPlaces m.store part above.act) (writeEntryPlaces u part above.act) := by
   have strand : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
@@ -353,8 +354,9 @@ theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above
   | some ba =>
     refine ⟨fn, r, fa, ja, w.point, pointA, ?_⟩
     rw [Machine.afterRow_store]
-    exact waits_same w.body body (Realized.ins_of_stateAt w.body w.state) same nd (holders fn r b a w)
-      (above_narrow .whole reach run res mem pointA body) (above_narrow .structural reach run res mem pointA body) held
+    have whole := above_narrow (R := R) .whole reach run res mem pointA body
+    have parts := above_narrow (R := R) .structural reach run res mem pointA body
+    exact waits_same w.body body (Realized.ins_of_stateAt w.body w.state) same nd (holders fn r b a w) whole parts held
 
 private theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.frames) {o : ObjId} {u : Ty}
     (h : R.rootTy gs m.store (.state o) = some u) :
