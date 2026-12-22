@@ -877,10 +877,10 @@ def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
 /-- FN-2 condition 2 at one written nominal whose kinds already agree
 with the header condition 1 compares (`typeApplicationFault`): each type
 argument admitted by its parameter's bound, judged in the writing
-declaration's bounds by `boundFaults`. -/
+declaration's bounds by `boundFaults` (`judgedArgs`). -/
 def typeApplicationBounds (cx : TCtx) (pt : Point) (site : Site)
     (q : Modules.Path) (items : List TyW) : List Rejection :=
-  match lookup cx.sc (typeNameUse q pt site), (expandArgs cx.sc pt site items).1 with
+  match lookup cx.sc (typeNameUse q pt site), judgedArgs cx.sc pt site items with
   | .ok found, some xs =>
     match namedTy found [] cx.sc with
     | .named id .. =>
@@ -1129,6 +1129,21 @@ def isWrittenType (t : TyW) : Bool :=
   | some (.prim _) | some (.name _ _) | some .run => true
   | _ => false
 
+/-- Every type a written item writes, at each of its tokens: the item's own,
+its type arguments and those of a function argument, at every depth, and
+those a group's expansion gives. One that does not read in full is given by
+its shape (`formTy`). -/
+def writtenParts (sc : NameScope) (nt : Nat) (item : Point × TyW × Site) : List (TyRef × Site) :=
+  let (pt, w, site) := item
+  (List.range w.length).flatMap fun j =>
+    match takeItems (w.length + 1) 1 (w.drop j) with
+    | some ([t], _) =>
+      if !isWrittenType t then []
+      else match formTy sc pt site t with
+        | .ok ty => ty.withArgs.map fun x => (x.toTyRef nt, site)
+        | .error _ => []
+    | _ => []
+
 -- spec TYPE-5 60482e857a13aa07
 /-- A declaration with the view fields typing gives filled in, and the uses
 whose owner typing gives: every type it writes, each type argument
@@ -1141,11 +1156,7 @@ def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Progr
     (d : DeclView) : DeclView × List Modules.Use :=
   let sc := NameScope.of pr l3 p m f d
   let nt := (typeBinders d.header.generics).length
-  let written := Modules.dedup (d.writtenTypes.flatMap fun (pt, t, site) =>
-    if !isWrittenType t then []
-    else match elabTy sc pt site t with
-      | .ok ty => ty.withArgs.map fun x => (x.toTyRef nt, site)
-      | .error _ => [])
+  let written := Modules.dedup (d.writtenTypes.flatMap (writtenParts sc nt))
   if d.kind = .func then
     let typing := typeDeclState sc inv
     let calls := d.writtenCalls.filterMap fun (i, c) =>

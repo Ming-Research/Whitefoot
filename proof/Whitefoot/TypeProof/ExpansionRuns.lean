@@ -692,6 +692,34 @@ theorem argumentKinds_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp
   exact congrArg (fun r : List (Option (List Kind)) × BindingMemo => (r.1.mapM id).map List.flatten)
     (twin [] Holds.empty).1
 
+/-- A covered written list expands alike, each program from its own bound. -/
+theorem expandArgs_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope}
+    (h : Kept pr l3 p m sc) (pt : Point) (site : Modules.Site)
+    {items : List Modules.TyW} (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
+    expandArgs (onto (read p m).program sc) pt site items = expandArgs sc pt site items := by
+  have pQ : ExpansionMemo.Path (onto (read p m).program sc) []
+      (FullArguments.bound (onto (read p m).program sc).p + 1) := ExpansionMemo.Path.start _
+  have pP : ExpansionMemo.Path sc [] (FullArguments.bound sc.p + 1) := ExpansionMemo.Path.start _
+  obtain ⟨_, C, _⟩ := runs look fmt sp (FullArguments.bound sc.p + 1)
+    (FullArguments.bound (onto (read p m).program sc).p + 1)
+  unfold expandArgs
+  exact congrArg (fun r => r.1) (C [] sc h pQ pP pt site items cov [] Holds.empty).1
+
+/-- The arguments whose bounds a covered list is judged by are the same in a
+kept scope. -/
+theorem judgedArgs_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope}
+    (h : Kept pr l3 p m sc) (pt : Point) (site : Modules.Site)
+    {items : List Modules.TyW} (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
+    judgedArgs (onto (read p m).program sc) pt site items = judgedArgs sc pt site items := by
+  have each : items.map (judgedItem (onto (read p m).program sc) pt site) =
+      items.map (judgedItem sc pt site) := by
+    refine List.map_congr_left fun w hw => ?_
+    have one : ∀ x ∈ [w], ∀ t ∈ x, TokCov sc.f (p.view sc.f) t := fun x hx t ht => by
+      rw [List.mem_singleton.mp hx] at ht
+      exact cov w hw t ht
+    simp only [judgedItem, expandArgs_onto look fmt sp h pt site one, shape_onto look fmt h pt site (cov w hw)]
+  simp only [judgedArgs, expandArgs_onto look fmt sp h pt site cov, each]
+
 /-- A covered written list expands and resolves alike, each program from
 its own bound. -/
 theorem args_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope}
@@ -705,9 +733,9 @@ theorem args_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Suppl
     (FullArguments.bound (onto (read p m).program sc).p + 1)
   have expand := C [] sc h pQ pP pt site items cov
   refine And.intro ?_ (And.intro ?_
-    (And.intro (read_onto look fmt sp h cov) (argumentKinds_onto look fmt sp h pt site cov)))
-  · unfold expandArgs
-    exact congrArg (fun r => r.1) (expand [] Holds.empty).1
+    (And.intro (read_onto look fmt sp h cov)
+      (And.intro (argumentKinds_onto look fmt sp h pt site cov) (judgedArgs_onto look fmt sp h pt site cov))))
+  · exact expandArgs_onto look fmt sp h pt site cov
   · have twin : Twin [] Out (resolveFns (onto (read p m).program sc) pt site items)
         (resolveFns sc pt site items) := by
       unfold resolveFns

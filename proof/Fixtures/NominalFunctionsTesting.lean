@@ -80,7 +80,7 @@ private def passes (decls : List ItemView) (head : String) (want got : List TyW)
 
 private def pair : ItemView := struct1 "Duo" [u8Formal "a", u8Formal "b"] [("value", tyP "u8")] 100
 
-#guard accepted (passes [pair] "Duo" [fnW "one", fnW "two"] [fnW "one", fnW "two"])
+#guard Chapter6Testing.accepted (passes [pair] "Duo" [fnW "one", fnW "two"] [fnW "one", fnW "two"])
 #guard mismatch (passes [pair] "Duo" [fnW "one", fnW "two"] [fnW "two", fnW "one"])
 #guard mismatch (passes [pair] "Duo" [fnW "one", fnW "two"] [fnW "one", fnW "one"])
 
@@ -89,7 +89,7 @@ private def mixed : ItemView :=
   struct1 "Mixed" [u8Formal "a", tT, nC, u8Formal "b"] [("value", tyN "T")] 100
 private def mixedArgs (a : String) (n : Nat) (b : String) : List TyW := [fnW a, tyP "u8", cTerm (.num n), fnW b]
 
-#guard accepted (passes [mixed] "Mixed" (mixedArgs "one" 3 "two") (mixedArgs "one" 3 "two"))
+#guard Chapter6Testing.accepted (passes [mixed] "Mixed" (mixedArgs "one" 3 "two") (mixedArgs "one" 3 "two"))
 #guard mismatch (passes [mixed] "Mixed" (mixedArgs "one" 3 "two") (mixedArgs "one" 3 "one"))
 #guard mismatch (passes [mixed] "Mixed" (mixedArgs "one" 3 "two") (mixedArgs "two" 3 "two"))
 #guard mismatch (passes [mixed] "Mixed" (mixedArgs "one" 3 "two") (mixedArgs "one" 4 "two"))
@@ -97,14 +97,14 @@ private def mixedArgs (a : String) (n : Nat) (b : String) : List TyW := [fnW a, 
 /-! ## A function's own arguments [FN-2, FN-3, CONST-1] -/
 
 -- Its type argument is part of it.
-#guard accepted (passes [] "Tag" [fnW "same" [tyP "u8"]] [fnW "same" [tyP "u8"]])
+#guard Chapter6Testing.accepted (passes [] "Tag" [fnW "same" [tyP "u8"]] [fnW "same" [tyP "u8"]])
 #guard mismatch (passes [] "Tag" [fnW "same" [tyP "u8"]] [fnW "same" [tyP "u16"]])
 #guard mismatch (passes [] "Tag" [fnW "same" [tagW (fnW "one")]] [fnW "same" [tagW (fnW "two")]])
 
 -- Its const argument is a value, not a spelling: `1 + 2` and a const of value
 -- 3 are 3.
-#guard accepted (passes [] "Tag" [fnW "gen" [cTerm (.num 3)]] [fnW "gen" [cOp (.num 1) "+" (.num 2)]])
-#guard accepted (passes [constU64 "three" [.num 3 "u64"] 170] "Tag"
+#guard Chapter6Testing.accepted (passes [] "Tag" [fnW "gen" [cTerm (.num 3)]] [fnW "gen" [cOp (.num 1) "+" (.num 2)]])
+#guard Chapter6Testing.accepted (passes [constU64 "three" [.num 3 "u64"] 170] "Tag"
   [fnW "gen" [cTerm (.num 3)]] [fnW "gen" [cTerm (.name "three")]])
 #guard mismatch (passes [] "Tag" [fnW "gen" [cTerm (.num 3)]] [fnW "gen" [cTerm (.num 4)]])
 
@@ -113,15 +113,15 @@ private def mixedArgs (a : String) (n : Nat) (b : String) : List TyW := [fnW a, 
 -- `take<fn w>(t: &Tag<fn via::<fn w>>)` at `one`.
 private def grownConst (got : Nat) : Program :=
   passes [] "Tag" [fnW "gen" [cOp (.name "n") "+" (.num 1)]] [fnW "gen" [cTerm (.num got)]] [nC] [cTerm (.num 2)]
-#guard accepted (grownConst 3)
+#guard Chapter6Testing.accepted (grownConst 3)
 #guard mismatch (grownConst 2)
 private def typed (got : String) : Program :=
   passes [] "Tag" [fnW "same" [tyN "T"]] [fnW "same" [tyP got]] [tT] [tyP "u8"]
-#guard accepted (typed "u8")
+#guard Chapter6Testing.accepted (typed "u8")
 #guard mismatch (typed "u16")
 private def inVia (got : String) : Program :=
   passes [] "Tag" [fnW "via" [fnW "w"]] [fnW "via" [fnW got]] [u8Formal "w"] [fnW "one"]
-#guard accepted (inVia "one")
+#guard Chapter6Testing.accepted (inVia "one")
 #guard mismatch (inVia "two")
 
 /-! ## Groups leave no trace in the type [FN-3] -/
@@ -133,18 +133,18 @@ private def groups : List ItemView :=
    row "A" "one" 100, row "B" "two" 110, struct1 "Keyed" [iGroup] [("value", tyP "u8")] 120]
 
 -- `fn A::run` is the function its entry selects.
-#guard accepted (passes groups "Tag" [memberW "A" "run"] [fnW "one"])
+#guard Chapter6Testing.accepted (passes groups "Tag" [memberW "A" "run"] [fnW "one"])
 #guard mismatch (passes groups "Tag" [memberW "B" "run"] [fnW "one"])
 -- A group and a raw function that expand to one list give one type.
-#guard accepted (passes groups "Keyed" [tyN "A"] [fnW "one"])
+#guard Chapter6Testing.accepted (passes groups "Keyed" [tyN "A"] [fnW "one"])
 #guard mismatch (passes groups "Keyed" [tyN "A"] [fnW "two"])
 -- `take<interface I>(t: &Tag<fn I::run>)` and `(t: &Keyed<I>)`, called at A.
-#guard accepted (passes groups "Tag" [memberW "I" "run"] [fnW "one"] [iGroup] [tyN "A"])
+#guard Chapter6Testing.accepted (passes groups "Tag" [memberW "I" "run"] [fnW "one"] [iGroup] [tyN "A"])
 #guard mismatch (passes groups "Tag" [memberW "I" "run"] [fnW "two"] [iGroup] [tyN "A"])
-#guard accepted (passes groups "Keyed" [tyN "I"] [tyN "A"] [iGroup] [tyN "A"])
+#guard Chapter6Testing.accepted (passes groups "Keyed" [tyN "I"] [tyN "A"] [iGroup] [tyN "A"])
 #guard mismatch (passes groups "Keyed" [tyN "I"] [tyN "B"] [iGroup] [tyN "A"])
 -- The group's function follows another function parameter in the list.
-#guard accepted (passes groups "Tag" [memberW "I" "run"] [fnW "one"] [u8Formal "w", iGroup] [fnW "two", tyN "A"])
+#guard Chapter6Testing.accepted (passes groups "Tag" [memberW "I" "run"] [fnW "one"] [u8Formal "w", iGroup] [fnW "two", tyN "A"])
 #guard mismatch (passes groups "Tag" [memberW "I" "run"] [fnW "two"] [u8Formal "w", iGroup] [fnW "two", tyN "A"])
 
 /-! ## Where a type is derived [TYPE-5, OWN-13, ERR-3, SET-1] -/
@@ -161,10 +161,10 @@ private def payload (got : String) : Program :=
     [build "i" "Tag" "value" [fnW got] (one1 803) 800,
      letCall "e" { callW (here "E") (cat 811 818) [("tag", rd "i" (cat 813 815))] (member := some "V") with
        bare := [fnW got] } (cat 810 819),
-     stmt (.matchS (.atom (rd "e" (cat 821 822))) [{ head := .variant "V" [("tag", "x")] false, inner := 0,
-       site := cat 823 828 }]) (cat 820 829),
+     stmt (.matchS (.atom (rd "e" (cat 821 822)))
+       [{ head := .variant "V" [("tag", "x")] false, inner := 0, site := cat 823 828 }]) (cat 820 829),
      callTake "x" 830 [] [0]]
-#guard accepted (payload "one")
+#guard Chapter6Testing.accepted (payload "one")
 #guard mismatch (payload "two")
 
 /-- `let Outer(tag: x) = o;` of an `Outer<fn got>`. -/
@@ -173,7 +173,7 @@ private def unpacked (got : String) : Program :=
     [build "i" "Tag" "value" [fnW got] (one1 803) 800, build "o" "Outer" "tag" [fnW got] (rd "i" (cat 813 815)) 810,
      stmt (.letDestr (here "Outer") [] [("tag", "x")] false (place "o" (cat 823 824)) true) (cat 820 829),
      callTake "x" 830]
-#guard accepted (unpacked "one")
+#guard Chapter6Testing.accepted (unpacked "one")
 #guard mismatch (unpacked "two")
 
 /-- `fn give() -> r: res`, whose body builds a `Tag<fn got>`. -/
@@ -184,14 +184,14 @@ private def give (got : String) (res : TyW) (ret : List ExprW) : ItemView :=
 private def returned (got : String) : Program :=
   program [give got (tagW (fnW got)) [.atom (rd "x" (cat 192 193))], takes (tagW (fnW "one"))]
     [letCall "t" (callW (here "give") (cat 801 808)) (cat 800 809), callTake "t" 830]
-#guard accepted (returned "one")
+#guard Chapter6Testing.accepted (returned "one")
 #guard mismatch (returned "two")
 
 /-- `set t = u;`, `t` a `Tag<fn one>` and `u` a `Tag<fn got>`. -/
 private def assigned (got : String) : Program :=
   program [] [build "t" "Tag" "value" [fnW "one"] (one1 803) 800, build "u" "Tag" "value" [fnW got] (one1 813) 810,
     stmt (.assign (place "t" (cat 822 823)) (.atom (rd "u" (cat 825 826))) true) (cat 820 829)]
-#guard accepted (assigned "one")
+#guard Chapter6Testing.accepted (assigned "one")
 #guard mismatch (assigned "two")
 
 /-- `const c: Tag<fn got> = Tag<fn got>(value: 1_u8);`, passed as `&c`. -/
@@ -200,7 +200,7 @@ private def fromConst (got : String) : Program :=
     .decl { kind := .constDecl, name := "c", constTy := tagW (fnW got),
             cvalue := [.construct (here "Tag") [fnW got] none ["value"], .num 1 "u8"], site := cat 200 220 }]
     [callTake "c" 830]
-#guard accepted (fromConst "one")
+#guard Chapter6Testing.accepted (fromConst "one")
 #guard mismatch (fromConst "two")
 
 /-- `fn mid(t: &form<Tag<fn got>>)` passes its reference to `take`, whose
@@ -210,9 +210,9 @@ private def runs (paged : Bool) (got : String) : Program :=
   program [takes (run (tagW (fnW "one"))),
     calls "mid" 100 [] [refParam (run (tagW (fnW got)))]
       (callW (here "take") (cat 103 108) [("t", rd "t" (cat 105 106))])] []
-#guard accepted (runs false "one")
+#guard Chapter6Testing.accepted (runs false "one")
 #guard mismatch (runs false "two")
-#guard accepted (runs true "one")
+#guard Chapter6Testing.accepted (runs true "one")
 #guard mismatch (runs true "two")
 
 /-! ## Signatures of functions [FN-4, FN-5] -/
@@ -225,7 +225,7 @@ parameter is `&Tag<fn got>`. -/
 private def actual (got : String) : Program :=
   program [u8Fn "apply" 100 [u8Formal "w", callbackFormal (tagW (fnW "w"))], takes (tagW (fnW got))]
     [callStmt "apply" [fnW "one", fnW "take"] 800]
-#guard accepted (actual "one")
+#guard Chapter6Testing.accepted (actual "one")
 #guard refusedBy "FN-4" "condition 1" (actual "two")
 
 /-- `binding B : H<Tag<fn one>> { go = take; }` of `interface H<T> { fn go(t:
@@ -234,7 +234,7 @@ private def entered (got : String) : Program :=
   program [.decl (ifaceView "H" [{ name := "go", sig := callback (tyN "T"), site := cat 92 98 }] (cat 90 91) [tT]),
     .decl (bindingView "B" "H" [tagW (fnW "one")] [{ member := "go", fn := here "take", site := cat 102 108 }] (cat 100 101)),
     takes (tagW (fnW got))] []
-#guard accepted (entered "one")
+#guard Chapter6Testing.accepted (entered "one")
 #guard refusedBy "FN-4" "condition 1" (entered "two")
 
 /-- `use<fn a, fn b, fn cb(t: &Tag<fn a>) -> u8>(t: &Tag<fn got>)` returns
@@ -242,7 +242,7 @@ private def entered (got : String) : Program :=
 private def symbolic (got : String) : Program :=
   program [calls "use" 100 [u8Formal "a", u8Formal "b", callbackFormal (tagW (fnW "a"))] [refParam (tagW (fnW got))]
     (callW (here "cb") (cat 103 108) [("t", rd "t" (cat 105 106))])] []
-#guard accepted (symbolic "a")
+#guard Chapter6Testing.accepted (symbolic "a")
 #guard mismatch (symbolic "b")
 
 /-- `use<interface H<K>>(t: &Tag<fn got>)` returns `H::go(t: t)`, whose member
@@ -251,7 +251,7 @@ private def memberCalled (got : String) : Program :=
   program [.decl (ifaceView "I" [{ name := "go", sig := callback (tagW (fnW "one")), site := cat 92 98 }] (cat 90 91)),
     calls "use" 100 [iGroup] [refParam (tagW (fnW got))]
       (callW (here "I") (cat 103 108) [("t", rd "t" (cat 105 106))] (member := some "go"))] []
-#guard accepted (memberCalled "one")
+#guard Chapter6Testing.accepted (memberCalled "one")
 #guard mismatch (memberCalled "two")
 
 /-! ## A function is its declaration, not its name [TYPE-6, MOD-4] -/
@@ -278,8 +278,8 @@ private def modules (want got : Path) : Program :=
            exitWith "0" (mainAt 80 90)])] }),
      (rootIface, rootInterface rootIface)]
 
-#guard accepted (modules (here "one") (here "one"))
-#guard accepted (modules (pkgP ["data", "one"]) (here "uno"))
+#guard Chapter6Testing.accepted (modules (here "one") (here "one"))
+#guard Chapter6Testing.accepted (modules (pkgP ["data", "one"]) (here "uno"))
 #guard mismatch (modules (here "one") (pkgP ["data", "one"]))
 #guard mismatch (modules (here "uno") (here "one"))
 
@@ -310,22 +310,22 @@ private def twice (g : Generic) (f : TyW) (at_ direct : TyW) : Nat :=
 /-! ## A function argument holds nothing [TYPE-2, FN-2, TYPE-12, FN-6] -/
 
 -- `struct S { tag: Tag<fn same::<S>>; }` holds a `u8` and no `S`.
-#guard accepted (program [struct1 "S" [] [("tag", tagW (fnW "same" [tyN "S"]))] 100] [])
+#guard Chapter6Testing.accepted (program [struct1 "S" [] [("tag", tagW (fnW "same" [tyN "S"]))] 100] [])
 #guard refusedBy "TYPE-2" "condition 4"
   (program [struct1 "S" [] [("tag", tyN "Option" [tyN "S"])] 100] [])
 -- A pair stops the cycle at another function as it does at another type.
-#guard accepted (program [struct1 "S" [u8Formal "w"] [("next", tyN "Box" [tyN "S" [fnW "one"]])] 100] [])
+#guard Chapter6Testing.accepted (program [struct1 "S" [u8Formal "w"] [("next", tyN "Box" [tyN "S" [fnW "one"]])] 100] [])
 
 /-- `struct D nodrop`, and `keep<T: copy>` at `Tag<fn same::<D>>` or `D`. -/
 private def kept (arg : TyW) : Program :=
   program [nodropD, unitGeneric "keep" [{ name := "T", bound := some "copy" }] 300] [callStmt "keep" [arg] 800]
-#guard accepted (kept (tagW (fnW "same" [tyN "D"])))
+#guard Chapter6Testing.accepted (kept (tagW (fnW "same" [tyN "D"])))
 #guard refusedBy "FN-2" "condition 2" (kept (tyN "D"))
 
 /-- `fn loop<g>() { loop::<arg>(); }`. -/
 private def recursive (g : Generic) (arg : TyW) : Program :=
   program [unitGeneric "again" [g] 300 [callStmt "again" [arg] 302]] []
-#guard accepted (recursive tT (tagW (fnW "one")))
+#guard Chapter6Testing.accepted (recursive tT (tagW (fnW "one")))
 #guard rejectsBy (recursive tT (tagW (fnW "same" [tyN "T"]))) "FN-6"
 #guard rejectsBy (recursive nC (cOp (.name "n") "+" (.num 1))) "FN-6"
 
@@ -355,12 +355,13 @@ private def namesHeap (ty : TyW) : Bool := (reports (heapFree ty)).any (·.1 == 
 
 -- PROG-5 reads the written type's own row: `Box<...>` keeps its storage on the
 -- heap whatever its argument is.
-#guard accepted (heapFree (tagW (fnW "one")))
+#guard Chapter6Testing.accepted (heapFree (tagW (fnW "one")))
 #guard namesHeap (tyN "Box" [tagW (fnW "one")])
 #guard namesHeap (tyN "Box" [tyN "Option" [tyN "Run" [tyP "u64"]]])
 #guard namesHeap (tyN "Box" [tagW (fnW "missing")])
 -- "a type argument included": one a function argument writes too.
 #guard namesHeap (tagW (fnW "same" [tyN "Box" [tyP "u8"]]))
+#guard !namesHeap (tagW (fnW "same" [tyP "u8"]))
 
 /-- `struct Both<T, U: copy>` as a field's type, at a nested run and `N`,
 which has no copy. -/

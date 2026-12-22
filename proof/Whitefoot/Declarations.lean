@@ -377,6 +377,22 @@ def argumentKinds (sc : NameScope) (pt : Point) (site : Site) (items : List TyW)
     itemKinds sc pt site w <$> expandItemAt (L3.FullArguments.bound sc.p + 1) sc pt site w).run []
   (kinds.1.mapM id).map List.flatten
 
+/-- One written item as FN-2 condition 2 judges it: the positions its
+expansion gives, or for a type that does not read in full its shape. A
+function argument is no part of a type's capabilities [TYPE-12]. -/
+def judgedItem (sc : NameScope) (pt : Point) (site : Site) (w : TyW) : Option (List XArg) :=
+  match (expandArgs sc pt site [w]).1 with
+  | some xs => some xs
+  | none => (shapeTy sc pt site w).toOption.map fun t => [XArg.ty t]
+
+/-- The arguments FN-2 condition 2 judges in a written list, at the
+positions `argumentKinds` counts, so one type that does not read in full
+does not hide another argument's fault. -/
+def judgedArgs (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) : Option (List XArg) :=
+  match (expandArgs sc pt site items).1 with
+  | some xs => some xs
+  | none => ((items.map (judgedItem sc pt site)).mapM id).map List.flatten
+
 /-- Expand a call and resolve nested raw arguments in the same memo so a
 binding can be reused across different levels of the written list. -/
 def resolveFns (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :

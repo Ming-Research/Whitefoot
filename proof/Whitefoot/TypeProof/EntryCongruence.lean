@@ -579,6 +579,13 @@ private theorem kindsEq (pt : Point) (site : Site) (xs : List TyW) :
   simp only [argumentKinds, scProgram, bindingBoundEq, itemKindsEq,
     itemAtEq es sc (L3.FullArguments.bound sc.p + 1) (bindingAtEq es _ sc)]
 
+private theorem judgedEq (pt : Point) (site : Site) (xs : List TyW) :
+    judgedArgs (inScope es sc) pt site xs = judgedArgs sc pt site xs := by
+  have each : judgedItem (inScope es sc) pt site = judgedItem sc pt site := by
+    funext w
+    simp only [judgedItem, expandedEq, shapeTyEq]
+  simp only [judgedArgs, expandedEq, each]
+
 private theorem mismatchEq (pt : Point) (site : Site) (xs : List TyW) (ks : List L3.Kind) :
     kindMismatch (inScope es sc) pt site xs ks = kindMismatch sc pt site xs ks := by
   simp only [kindMismatch, kindsEq]
@@ -641,6 +648,10 @@ private theorem writtenArgsEq (pt : Point) (site : Site) (ts : List TyW) :
 private theorem boundFaultsEq (site : Site) (ps : List XParam) (xs : List XArg) :
     boundFaults (inContext es cx) site ps xs = boundFaults cx site ps xs := by
   simp only [boundFaults, cxInv, cxBounds, ↓boolBranch]
+
+private theorem writtenBoundsEq (pt : Point) (site : Site) (ps : List XParam) (items : List TyW) :
+    writtenBoundFaults (inContext es cx) pt site ps items = writtenBoundFaults cx pt site ps items := by
+  simp only [writtenBoundFaults, cxScope, judgedEq, boundFaultsEq]
 
 private theorem sourceSigEq (m : ModId) (f : FileId) (d : DeclView) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
     sourceSig (inContext es cx) m f d σ ρ φ = sourceSig cx m f d σ ρ φ := by
@@ -707,7 +718,7 @@ private theorem formalEq (g : Generic) :
 private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
   simp only [callTy, resolveEq, constructEq, atomEq, cxScope, scDecl, scL3, memberEq, checkArgsEq,
-    formalEq, scPr, scProgram, ofEq, paramsEq, boundFaultsEq, sourceSigEq, expandedEq,
+    formalEq, scPr, scProgram, ofEq, paramsEq, writtenBoundsEq, sourceSigEq, expandedEq,
     kindsEq, mismatchEq, writtenFnsEq, checkOperandsEq, operandsEq]
 
 private theorem exprEq (pt : Point) (e : ExprW) :
@@ -903,9 +914,14 @@ private theorem calleeEq (nt i : Nat) (c : CallW) :
     calleeView (inScope es sc) nt i c = calleeView sc nt i c := by
   simp only [calleeView, bindersEq, lookupEq, memberAppEq, scL3, resolvedEq]
 
+private theorem writtenPartsEq (nt : Nat) :
+    writtenParts (inScope es sc) nt = writtenParts sc nt := by
+  funext item
+  simp only [writtenParts, formTyEq]
+
 theorem typedDeclEq (pr : Modules.Params) (l3 : L3Params) (inv : Inventory)
     (m : ModId) (f : FileId) (d : DeclView) :
     typedDecl pr l3 inv (withEntries p es) m f d = typedDecl pr l3 inv p m f d := by
-  simp only [typedDecl, ofEq, tyEq, typeDeclEq, calleeEq, valuesEq]
+  simp only [typedDecl, ofEq, writtenPartsEq, typeDeclEq, calleeEq, valuesEq]
 
 end Kernel.EntryChange

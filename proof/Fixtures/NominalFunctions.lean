@@ -238,6 +238,12 @@ private def pass : ItemView := unitGeneric "pass" [{ name := "T" }] 300
 #guard besideLost (running [] (callStmt "box_new" [lostTag, tyP "u8"] 800)) ==
   some [("FN-2", ["condition 1", "box_new", "[type]", "[type, type]"])]
 
+-- The bound of the second parameter is judged beside a first argument that
+-- does not read in full [FN-2 condition 2].
+#guard (besideLost (running [nocopyN, unitGeneric "both" [{ name := "T" }, { name := "U", bound := some "copy" }] 300]
+    (callStmt "both" [lostTag, tyN "N"] 800))).any fun rs =>
+  rs.map (fun r => (r.1, r.2.head?)) == [("FN-2", some "condition 2")]
+
 -- An operation's row takes no third argument [OP-7].
 #guard (besideLost (running [] (letCall "x"
     (callW (here "cvt") (cat 800 805) [("x", one_u8)] [lostTag, tyP "u8", tyP "u8"]) (cat 800 806)))).any

@@ -994,13 +994,13 @@ private theorem call (rules : Rules cx.inv P) (ext : Extends cx last)
         split
         · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
         rename_i agree
+        refine returnsAfter fun _ => ?_
         cases read : (expandArgs cx.sc pt c.site c.targs).1 with
         | none =>
           simp only
           exact returnsAfter fun _ => returnsPure True.intro
         | some xs =>
           simp only
-          refine returnsAfter fun _ => ?_
           cases fns : writtenFns cx.sc pt c.site c.targs with
           | none =>
             simp only
@@ -1023,13 +1023,13 @@ private theorem call (rules : Rules cx.inv P) (ext : Extends cx last)
       split
       · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
       rename_i agree
+      refine returnsAfter fun _ => ?_
       cases read : (expandArgs cx.sc pt c.site c.targs).1 with
       | none =>
         simp only
         exact returnsAfter fun _ => returnsPure True.intro
       | some xs =>
         simp only
-        refine returnsAfter fun _ => ?_
         cases fns : writtenFns cx.sc pt c.site c.targs with
         | none =>
           simp only

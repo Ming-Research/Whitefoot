@@ -126,7 +126,7 @@ theorem typeApplicationFault_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
   | error miss => rfl
   | ok found =>
     dsimp only
-    rw [(args_agree P.L P.C.source (supply P.C.source P.hm) h pt site cov).2.2.2, namedTy_onto h.p_eq]
+    rw [(args_agree P.L P.C.source (supply P.C.source P.hm) h pt site cov).2.2.2.1, namedTy_onto h.p_eq]
     cases hn : namedTy found [] sc
     case named id ts cs fs =>
       obtain ⟨hh, _⟩ := named_agree P h cu rfl hl hn
@@ -148,7 +148,7 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
   have sp : Supply p m := supply fmt P.hm
   have cu := name_covered cq pt site
   have cg := group_tok cq none default
-  have hx := (args_agree P.L fmt sp h pt site cov).1
+  have hx := judgedArgs_onto P.L fmt sp h pt site cov
   have hpe : sc.p = p := h.p_eq
   have R : InputTyping.Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
       (Inventory.ofProgram pr l3 p) := by
@@ -162,7 +162,7 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
   cases hl : lookup sc (typeNameUse q pt site) with
   | error miss => rfl
   | ok found =>
-    cases hxs : (expandArgs sc pt site items).1 with
+    cases hxs : judgedArgs sc pt site items with
     | none => rfl
     | some xs =>
       dsimp only
@@ -174,7 +174,7 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
         rw [hp, nominalParams_eq P.C P.L P.E h cg]
         have known : XKnown (key p m) xs := by
           obtain ⟨n, f, d, ret, rfl⟩ := h
-          exact covered_expanded_known P.C P.L ret
+          exact judged_known P.C P.L ret
             (fun w hw tok ht => tokCov_covered hpe (cov w hw tok ht)) xs hxs
         have bf : ∀ ps, boundFaults (boundCx (onto (read p m).program sc) ((read p m).inventory pr l3)) site ps xs =
             boundFaults (boundCx sc (Inventory.ofProgram pr l3 p)) site ps xs := by

@@ -150,6 +150,8 @@ structure CallReads (key : DeclId → Prop) (a b : NameScope) (pt : Point) (c : 
   targsKinds : argumentKinds a pt c.site c.targs = argumentKinds b pt c.site c.targs
   bareKinds : argumentKinds a pt c.site c.bare = argumentKinds b pt c.site c.bare
   bare : expandArgs a pt c.site c.bare = expandArgs b pt c.site c.bare
+  targsJudged : judgedArgs a pt c.site c.targs = judgedArgs b pt c.site c.targs
+  targsJudgedKnown : ∀ xs, judgedArgs b pt c.site c.targs = some xs → ∀ t ∈ XArg.types xs, Known key t
   targsKnown : ∀ xs, (expandArgs b pt c.site c.targs).1 = some xs → ∀ t ∈ XArg.types xs, Known key t
   targsRead : L3.FullArguments.read a pt c.site c.targs = L3.FullArguments.read b pt c.site c.targs
   bareRead : L3.FullArguments.read a pt c.site c.bare = L3.FullArguments.read b pt c.site c.bare
@@ -580,6 +582,14 @@ theorem boundFaultsEq (A : Agree key ia cx.inv) {xs : List XArg}
   have ht : Known key t := h t (List.mem_filterMap.mpr ⟨_, (List.of_mem_zip hx).2, rfl⟩)
   simp only [lift_inv, lift_bounds, InputInventory.admits_eq A ht]
 
+theorem CallReads.boundsEq (C : CallReads key a cx.sc pt c) (A : Agree key ia cx.inv) (ps : List XParam) :
+    writtenBoundFaults (lift a ia cx) pt c.site ps c.targs = writtenBoundFaults cx pt c.site ps c.targs := by
+  unfold writtenBoundFaults
+  simp only [lift_sc, C.targsJudged]
+  cases judged : judgedArgs cx.sc pt c.site c.targs with
+  | none => rfl
+  | some xs => exact boundFaultsEq A (C.targsJudgedKnown xs judged) c.site ps
+
 /-! ## Signatures -/
 
 theorem sigMaps {sa sb : NameScope} {ps rs : List Param}
@@ -795,11 +805,10 @@ theorem callEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
       simp only [memberEq R ok, lift_sc, R.d, checkArgsEq R L atoms, checkOperandsEq R L atoms]
     | formal g => simp only [lift_sc, R.d, formalEq R ok, checkArgsEq R L atoms]
     | prelude n =>
-      simp only [lift_sc, R.l3, R.pr, R.d, C.targs, C.targsMismatch, C.targsFns, checkOperandsEq R L atoms,
+      simp only [lift_sc, R.l3, R.pr, R.d, C.targs, C.targsMismatch, C.boundsEq A, C.targsFns, checkOperandsEq R L atoms,
         checkArgsEq R L atoms]
       repeat' first
         | with_reducible rfl
-        | rw [boundFaultsEq A (C.targsKnown _ ‹_›)]
         | (refine bind_left (forIn_congr_mem fun x hx y => ?_)
            obtain ⟨_, x⟩ := x
            simp only [atomEq R L (atoms _ hx)])
@@ -807,11 +816,10 @@ theorem callEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     | source m f d =>
       have S : SigReads key (NameScope.of cx.sc.pr cx.sc.l3 a.p m f d)
           (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok
-      simp only [lift_sc, R.l3, R.pr, R.d, S.params, C.targs, C.targsMismatch, C.targsFns, checkOperandsEq R L atoms,
+      simp only [lift_sc, R.l3, R.pr, R.d, S.params, C.targs, C.targsMismatch, C.boundsEq A, C.targsFns, checkOperandsEq R L atoms,
         checkArgsEq R L atoms, sourceSigEq R S]
       repeat' first
         | with_reducible rfl
-        | rw [boundFaultsEq A (C.targsKnown _ ‹_›)]
         | split
 
 set_option maxHeartbeats 4000000 in

@@ -340,6 +340,10 @@ theorem sourceSigEq (m f d σ ρ φ) : sourceSig (withLocals cx L) m f d σ ρ �
 theorem boundFaultsEq (site ps xs) : boundFaults (withLocals cx L) site ps xs = boundFaults cx site ps xs := by
   simp only [boundFaults, wInv, wBounds, ↓boolBranch]
 
+theorem writtenBoundsEq (pt site ps items) :
+    writtenBoundFaults (withLocals cx L) pt site ps items = writtenBoundFaults cx pt site ps items := by
+  simp only [writtenBoundFaults, wSc, boundFaultsEq]
+
 end
 
 section
@@ -379,7 +383,7 @@ theorem constructEq (c id v) :
 
 theorem callEq (c : CallW) : callTy (withLocals cx L) pt c = callTy (withLocals cx L') pt c := by
   simp only [callTy, resolveEq, constructEq same, atomEq same, wSc, memberEq, checkArgsEq same,
-    formalEq, boundFaultsEq, sourceSigEq, checkOperandsEq same, operandsEq same] <;> rfl
+    formalEq, writtenBoundsEq, sourceSigEq, checkOperandsEq same, operandsEq same] <;> rfl
 
 theorem exprEq (e : ExprW) : exprTy (withLocals cx L) pt e = exprTy (withLocals cx L') pt e := by
   cases e <;> simp only [exprTy, atomEq same, wInv, wBounds, wSc, callEq same]

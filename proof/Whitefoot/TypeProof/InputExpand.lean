@@ -778,6 +778,43 @@ theorem covered_expanded_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) 
       XKnown (key p m) xs :=
   ((covered_args_keeps C L h (L3.FullArguments.bound p + 1) cov) [] (fun _ _ _ h _ => nomatch h)).2
 
+/-- The arguments whose bounds a covered list is judged by have known types. -/
+theorem judged_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId}
+    {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {site : Site} {items : List TyW}
+    (cov : ∀ t ∈ items, ∀ tok ∈ t, Covered (NameScope.of pr l3 p n f d) tok) :
+    ∀ xs, judgedArgs (NameScope.of pr l3 p n f d) pt site items = some xs → XKnown (key p m) xs := by
+  intro xs hx
+  unfold judgedArgs at hx
+  split at hx
+  · rename_i ys whole
+    cases hx
+    exact covered_expanded_known C L h cov _ whole
+  · obtain ⟨yss, all, rfl⟩ := Option.map_eq_some_iff.mp hx
+    refine XKnown.intro fun t ht => ?_
+    obtain ⟨ys, hys, inner⟩ := List.mem_flatten.mp ht
+    obtain ⟨o, ho, e⟩ := InputTyping.mapM_mem all ys hys
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp ho
+    change judgedItem (NameScope.of pr l3 p n f d) pt site w = some ys at e
+    unfold judgedItem at e
+    split at e
+    · rename_i zs one
+      cases e
+      refine (covered_expanded_known C L h (fun x hx tok ht => ?_) _ one).of_mem inner
+      rw [List.mem_singleton.mp hx] at ht
+      exact cov w hw tok ht
+    · obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp e
+      cases shape : shapeTy (NameScope.of pr l3 p n f d) pt site w with
+      | error r =>
+        rw [shape] at hu
+        have bad : (none : Option Ty) = some u := hu
+        cases bad
+      | ok v =>
+        rw [shape] at hu
+        have same : v = u := Option.some.inj hu
+        subst same
+        cases List.mem_singleton.mp inner
+        exact covered_shape_known C L h (cov w hw) shape
+
 /-- A written argument list of a retained declaration expands to known
 types in the original program. -/
 theorem expanded_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId} {f : FileId}

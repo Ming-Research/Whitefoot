@@ -604,6 +604,13 @@ def boundFaults (cx : TCtx) (site : Site) (ps : List XParam) (xs : List XArg) : 
     | (.ty n b, .ty t) => if b.admits cx.inv cx.bounds t then none else some (condRej "FN-2" 2 site [n, reprStr b, t.text])
     | _ => none
 
+/-- FN-2's condition 2 at a written instantiation's list (`judgedArgs`). -/
+def writtenBoundFaults (cx : TCtx) (pt : Point) (site : Site) (ps : List XParam) (items : List TyW) :
+    List Rejection :=
+  match judgedArgs cx.sc pt site items with
+  | some xs => boundFaults cx site ps xs
+  | none => []
+
 /-- Whether a written instantiation's arguments agree with its callee's
 parameters in count and kind, both expanded by FN-3 [FN-2 condition 1]. -/
 def kindsAgree (ps : List XParam) (xs : List XArg) : Bool :=
@@ -954,10 +961,10 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
         emit .semantic (condRej "FN-2" 1 c.site [n, s!"{ps.map XParam.kind}", s!"{actual.map L3.Kind.text}"])
         checkOperands cx pt c.args
         return (none, false)
+      for r in writtenBoundFaults cx pt c.site ps c.targs do emit .semantic r
       let some xs := (expandArgs cx.sc pt c.site c.targs).1 | do
         checkOperands cx pt c.args
         return (none, false)
-      for r in boundFaults cx c.site ps xs do emit .semantic r
       let some φ := writtenFns cx.sc pt c.site c.targs | do
         checkOperands cx pt c.args
         return (none, false)
@@ -984,10 +991,10 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       emit .semantic (condRej "FN-2" 1 c.site [d.name, s!"{ps.map XParam.kind}", s!"{actual.map L3.Kind.text}"])
       checkOperands cx pt c.args
       return (none, false)
+    for r in writtenBoundFaults cx pt c.site ps c.targs do emit .semantic r
     let some xs := (expandArgs cx.sc pt c.site c.targs).1 | do
       checkOperands cx pt c.args
       return (none, false)
-    for r in boundFaults cx c.site ps xs do emit .semantic r
     let some φ := writtenFns cx.sc pt c.site c.targs | do
       checkOperands cx pt c.args
       return (none, false)

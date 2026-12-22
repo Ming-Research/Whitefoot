@@ -63,6 +63,14 @@ theorem init_reads (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m 
         rw [targs]
         exact argumentKinds_onto P.L fmt sp h none c.site (items := []) fun w hw => nomatch hw
       bareKinds := argumentKinds_onto P.L fmt sp h none c.site icov
+      targsJudged := by
+        rw [targs]
+        exact judgedArgs_onto P.L fmt sp h none c.site (items := []) fun w hw => nomatch hw
+      targsJudgedKnown := by
+        intro xs hx
+        rw [targs] at hx
+        obtain ⟨n, f, d, ret, rfl⟩ := h
+        exact judged_known P.C P.L ret (items := []) (fun w hw => nomatch hw) xs hx
       targsKnown := ?_
       bareKnown := ?_
       targsRead := by

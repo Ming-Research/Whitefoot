@@ -219,7 +219,8 @@ def argumentsAgree (a b : NameScope) (pt : Point) (s : Modules.Site) (xs : List 
   expandArgs a pt s xs = expandArgs b pt s xs ∧
   (resolveFns a pt s xs).run [] = (resolveFns b pt s xs).run [] ∧
   FullArguments.read a pt s xs = FullArguments.read b pt s xs ∧
-  argumentKinds a pt s xs = argumentKinds b pt s xs
+  argumentKinds a pt s xs = argumentKinds b pt s xs ∧
+  judgedArgs a pt s xs = judgedArgs b pt s xs
 
 /-- A forwarded constant retains its owner, token position and value.
 Only the owner's program changes. Member reads observe the whole result
