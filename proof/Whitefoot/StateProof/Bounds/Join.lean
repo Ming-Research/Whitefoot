@@ -183,7 +183,7 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
       exact F.fresh first hff n (List.mem_of_mem_drop h)
     · exact F.fresh s hs n h
   have V : Versions j inputs B T1 R := by
-    have h := versions_fold hBfresh R [] B (by simpa using hRnodup) (fun x hx => by
+    have h := versions_fold (inputs := inputs) hBfresh R [] B (by simpa using hRnodup) (fun x hx => by
         obtain ⟨_, n, hn, hnn, _⟩ := hty x hx
         rw [← hnn]
         exact F.fresh first hff n hn)
@@ -255,7 +255,7 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
             | some e => exact absurd h2 (measuresOf_of_at hm)
       inputs := fun i s hs => hin s (hinp hs) }
   obtain ⟨D, hrec⟩ := places_fold A laws R (T1, [], []) (fun _ => False) hRnodup (fun _ h => h)
-    (fun _ _ _ _ h => h) (Grown.refl T1) ⟨fun _ h => by cases h, List.Pairwise.nil⟩ (by rw [hPeq]; exact LP)
+    (fun _ _ _ _ h => h) (Grown.refl T1) ⟨(fun _ h => by cases h), List.Pairwise.nil⟩ (by rw [hPeq]; exact LP)
   rw [hPeq] at hrec
   have hw := hin st (hinp hst)
   have hsub := hkeep i st hst
