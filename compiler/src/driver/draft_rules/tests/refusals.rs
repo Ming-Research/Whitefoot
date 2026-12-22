@@ -37,27 +37,42 @@ fn at_least_u(value: u64, floor: u64) -> result: unit pure contract {
 }
 ";
 
-/// What went wrong with one case: accepted, or not decided by the new
-/// checker, with every decision made of `probe` and the verdict.
-fn wrong(name: &str, items: &str) -> Option<String> {
+/// Whether the new checker accepted `items` with `BOUNDS`, and what was
+/// said: the verdict and every decision made of `probe`.
+pub(super) fn verdict_of(items: &str) -> (bool, String) {
+    let (verdict, probe) = judged(items);
+    let accepted = verdict == "accepted" && probe == [Decision::Decided { accepted: true }];
+    (accepted, format!("{verdict}; probe: {probe:?}"))
+}
+
+/// The draft's verdict of `items` with `BOUNDS`, and every decision made of
+/// `probe`.
+fn judged(items: &str) -> (String, Vec<Decision>) {
     let source = format!("{items}{BOUNDS}{MAIN}");
     let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));
     let probe = decisions
-        .iter()
+        .into_iter()
         .filter(|(function, _)| function == "probe")
         .map(|(_, decision)| decision)
-        .collect::<Vec<_>>();
+        .collect();
     let verdict = match verdict {
         Ok(()) => "accepted".to_owned(),
         Err(failure) => format!("rejected: {failure}"),
     };
+    (verdict, probe)
+}
+
+/// What went wrong with one case: accepted, or not decided by the new
+/// checker, with every decision made of `probe` and the verdict.
+fn wrong(name: &str, items: &str) -> Option<String> {
+    let (verdict, probe) = judged(items);
     println!("{name}: {verdict}; probe: {probe:?}");
     let refused = verdict.starts_with("rejected");
-    (!refused || probe != [&Decision::Decided { accepted: false }])
+    (!refused || probe != [Decision::Decided { accepted: false }])
         .then(|| format!("{name}: {verdict}; probe: {probe:?}"))
 }
 
-fn assert_refused(cases: &[(&str, String)]) {
+pub(super) fn assert_refused(cases: &[(&str, String)]) {
     let missed = cases
         .iter()
         .filter_map(|(name, items)| wrong(name, items))

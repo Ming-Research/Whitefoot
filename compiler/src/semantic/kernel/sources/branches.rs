@@ -4,7 +4,9 @@
 //! result under a postcondition routed by it, the exact row's domain, the
 //! payload's equality with the exact row's value and that row's result facts
 //! hold, and for a checked conversion the payload's equality with the operand
-//! [OP-17]. Any other match selects its scrutinee's value, which the state
+//! [OP-17]; on the edge a routed postcondition's variant takes, and at such an
+//! exit, the postcondition holds, a joined value's inputs each giving theirs
+//! [CALL-6]. Any other match selects its scrutinee's value, which the state
 //! already holds of the edge.
 
 use std::collections::HashSet;
@@ -41,7 +43,7 @@ pub(crate) fn terminator(
     for (slot, target) in targets.iter().enumerate() {
         let facts = match enum_type {
             IrEnumType::Bool => truth::facts(state, value, target.tag == 1)?,
-            IrEnumType::Nominal(_) | IrEnumType::Source(_) => checked_ok(walk, state, value, target.tag)?,
+            IrEnumType::Nominal(_) | IrEnumType::Source(_) => where_variant(walk, state, end, value, target.tag)?,
         };
         if !facts.is_empty() {
             edges.push((slot, facts));
@@ -53,34 +55,42 @@ pub(crate) fn terminator(
     Ok(())
 }
 
-/// [OP-17] what holds where `value` holds the variant `tag`, on a match's
-/// edge or at an exit a routed postcondition is owed at [REL-6]. A checked
-/// result that is an input of the joined value gives its facts under that
-/// input's condition, which a probe of the join reads [DER-1]: that input was
-/// taken, so a step that gives it ran, and the intervals read before its steps
-/// hold. One below a further join gives its facts once, so they grow with the
-/// distinct values reached and not with the paths. Their only condition is
-/// that the value holds the variant, which a later step of the same row at
-/// the same operands meets as well, so they are the facts that hold at every
-/// step of the row and read no interval of a step.
-pub(crate) fn checked_ok(
+/// What holds at `point` where `value` holds the variant `tag`, on a match's
+/// edge or at an exit a routed postcondition is owed at [REL-6]: each routed
+/// relation of `value` [CALL-6, STATE-1] and the facts of a checked row's `Ok`
+/// [OP-17]. An input of a joined value gives both under that input's
+/// condition, which a probe of the join reads [DER-1]: that input was taken,
+/// so its relations at the end of its arm hold, a step that gives it ran, and
+/// the intervals read before its steps hold. A checked result below a further
+/// join gives its facts once, so they grow with the distinct values reached
+/// and not with the paths. Their only condition is that the value holds the
+/// variant, which a later step of the same row at the same operands meets as
+/// well, so they are the facts that hold at every step of the row and read no
+/// interval of a step.
+pub(crate) fn where_variant(
     walk: &Walk<'_>,
     state: &mut State<'_>,
+    point: Point,
     value: ValueId,
     tag: u32,
 ) -> Result<Vec<Fact>, StateFailure> {
+    let mut facts = routed_at(state, point, value, tag)?;
     let Node::Select { join, arms } = state.node(value).clone() else {
-        return row_ok(Some(walk), state, value, tag);
+        facts.extend(row_ok(Some(walk), state, value, tag)?);
+        return Ok(facts);
     };
-    let mut facts = Vec::new();
+    let sources = state.arm_sources(join);
     let mut below = Vec::new();
-    for (arm, input) in arms.iter().enumerate() {
+    for (arm, (input, source)) in arms.iter().zip(sources).enumerate() {
+        let end = state.end(source);
+        let mut given = routed_at(state, end, *input, tag)?;
         if let Node::Select { arms, .. } = state.node(*input) {
             below.extend(arms.iter().copied());
-            continue;
+        } else {
+            given.extend(row_ok(Some(walk), state, *input, tag)?);
         }
         let excluded = (0..arms.len()).filter(|other| *other != arm).collect::<Vec<_>>();
-        facts.extend(row_ok(Some(walk), state, *input, tag)?.into_iter().map(|fact| Fact::Guarded {
+        facts.extend(given.into_iter().map(|fact| Fact::Guarded {
             join,
             excluded: excluded.clone(),
             fact: Box::new(fact),
@@ -109,6 +119,22 @@ pub(crate) fn checked_ok(
         }
     }
     Ok(facts)
+}
+
+/// The relations the facts at `point` hold of `value` where it is `tag`.
+fn routed_at(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> Result<Vec<Fact>, StateFailure> {
+    let selection = Fact::Selection {
+        value,
+        selected: Selected::Tag(tag),
+    };
+    Ok(state
+        .facts(point)?
+        .into_iter()
+        .filter_map(|fact| match fact {
+            Fact::When { guard, fact } if *guard == selection && matches!(*fact, Fact::Relation(_)) => Some(*fact),
+            _ => None,
+        })
+        .collect())
 }
 
 /// What holds where the result `value` of a checked row holds its `Ok`: with
