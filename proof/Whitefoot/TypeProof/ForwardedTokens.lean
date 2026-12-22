@@ -12,12 +12,7 @@ namespace Kernel.L3.ForwardedTokens
 open Modules (DeclView WTok TyW Param)
 open SourceRecord
 
-private def Tag : WTok → Prop
-  | .name q _ => typePath q = true
-  | .const c => constArgument c = true
-  | _ => True
-
-private def Tagged (w : TyW) : Prop := ∀ t ∈ w, Tag t
+private def Tagged (w : TyW) : Prop := ∀ t ∈ w, SourceToken t
 
 variable {w : TyW} {d : DeclView}
 
@@ -26,42 +21,10 @@ private theorem Tagged.tail (h : Tagged w) : Tagged w.tail := by
   | nil => exact h
   | cons _ _ => exact fun t m => h t (List.mem_cons_of_mem _ m)
 
-private theorem args_tags {k : Nat} (h : arguments k w = true) : Tagged w := by
-  induction w generalizing k with
-  | nil => simp [Tagged]
-  | cons t w ih =>
-    cases k with
-    | zero => simp [arguments] at h
-    | succ n =>
-      rw [Tagged, List.forall_mem_cons]
-      cases t <;> simp only [arguments, Bool.and_eq_true, Tag] at h ⊢
-      all_goals first | contradiction | exact ⟨h.1, ih h.2⟩ | exact ⟨trivial, ih h.2⟩
-
 private theorem item_tags {xs : List TyW} (h : items xs = true) : Tagged xs.flatten := by
   intro t mem
   obtain ⟨x, hx, ht⟩ := List.mem_flatten.mp mem
-  exact args_tags (List.all_eq_true.mp h x hx) t ht
-
-private theorem type_tags (h : typeTokens w = true) : Tagged w := by
-  cases w with
-  | nil => contradiction
-  | cons t w =>
-    cases t <;> simp only [typeTokens, Bool.and_eq_true, List.isEmpty_iff] at h <;> try contradiction
-    · simp [Tagged, h.2, Tag]
-    · exact List.forall_mem_cons.mpr ⟨h.1, args_tags h.2⟩
-
-private theorem signature_tags {ps rs : List Param} {p : Param} (h : signature ps rs = true)
-    (m : p ∈ ps ++ rs) : Tagged p.ty := by
-  obtain ⟨pars, results⟩ := Bool.and_eq_true_iff.mp h
-  rcases List.mem_append.mp m with hp | hr
-  · have good := List.all_eq_true.mp pars p hp
-    unfold parameter at good
-    split at good
-    · rename_i ts eq
-      rw [eq]
-      exact List.forall_mem_cons.mpr ⟨trivial, type_tags (Bool.and_eq_true_iff.mp good).2⟩
-    · exact type_tags (Bool.and_eq_true_iff.mp good).2
-  · exact type_tags (Bool.and_eq_true_iff.mp (List.all_eq_true.mp results p hr)).2
+  exact arguments_tokens (List.all_eq_true.mp h x hx) t ht
 
 private theorem header_tags {r : ConstRoot} (hd : shape d = true) (mem : r ∈ d.constHeader) :
     Tagged r.2.1.tail := by
@@ -74,28 +37,28 @@ private theorem header_tags {r : ConstRoot} (hd : shape d = true) (mem : r ∈ d
     simp only [eq, Option.all_some, Bool.and_eq_true] at bind
     exact item_tags bind.2
   · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ps
-    exact (signature_tags sig hp).tail
+    exact Tagged.tail (signature_tokens sig hp)
   · obtain ⟨⟨site, p, flag⟩, hp, rfl⟩ := List.mem_map.mp sigs
     simp only [DeclView.signatureTypeRoots, List.mem_append] at hp
     rcases hp with formal | member
     · obtain ⟨sub, hs, h⟩ := List.mem_flatMap.mp formal
       obtain ⟨g, hg, found⟩ := List.mem_filterMap.mp hs
       apply Tagged.tail
-      apply signature_tags (p := p) (Resolution.formal_ok (generic_ok gens hg) found)
+      refine signature_tokens (p := p) (Resolution.formal_ok (generic_ok gens hg) found) ?_
       simp only [List.mem_append, List.mem_map, Prod.mk.injEq] at h ⊢
       grind
     · obtain ⟨a, ha, h⟩ := List.mem_flatMap.mp member
       apply Tagged.tail
-      apply signature_tags (p := p) (List.all_eq_true.mp members a ha)
+      refine signature_tokens (p := p) (List.all_eq_true.mp members a ha) ?_
       simp only [List.mem_append, List.mem_map, Prod.mk.injEq] at h ⊢
       grind
   · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp fs
-    exact (type_tags (List.all_eq_true.mp fields f hf)).tail
+    exact Tagged.tail (typeTokens_tokens (List.all_eq_true.mp fields f hf))
   · split at ct <;> try contradiction
     rename_i nonempty
     cases List.mem_singleton.mp ct
     split at con
-    · exact (type_tags (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp con).1).2).tail
+    · exact Tagged.tail (typeTokens_tokens (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp con).1).2)
     · exact (nonempty (Bool.and_eq_true_iff.mp con).1).elim
 
 private theorem application_tags {r : ConstRoot} (hd : shape d = true) (mem : r ∈ d.applicationRoots) :
@@ -139,7 +102,7 @@ private theorem root_tags {r : ConstRoot} (hd : shape d = true) (mem : r ∈ d.c
   · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp generic
     obtain ⟨hm, hc⟩ := List.mem_filter.mp hg
     simp only [shape, Bool.and_eq_true, and_assoc] at hd
-    exact (type_tags (Resolution.generic_const_ok (generic_ok hd.1 hm) (eq_of_beq hc))).tail
+    exact Tagged.tail (typeTokens_tokens (Resolution.generic_const_ok (generic_ok hd.1 hm) (eq_of_beq hc)))
   · obtain ⟨⟨i, st⟩, hi, hr⟩ := List.mem_flatMap.mp suffix
     obtain ⟨atom, ha, eq⟩ := List.mem_filterMap.mp hr
     simp only [shape, Bool.and_eq_true, and_assoc] at hd
