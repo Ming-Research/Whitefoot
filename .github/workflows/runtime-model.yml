@@ -1,0 +1,80 @@
+# The runtime's concurrent protocols under a model checker: GenMC visits every
+# execution the C11 memory model allows of small clients of the production
+# source, the concurrent map's claims, holds and moves and the shared objects'
+# hand-off (compiler/src/backend/model/). What it covers, what it does not and
+# its results are in research/investigations/runtime-model-checking/README.md.
+#
+# weekly.yml calls it on main's head, and a person can start it on any branch,
+# whole or for one part. It is no check of a merge: a change to one of these
+# protocols can run it before its merge from a temporary workflow whose job
+# `uses: ./.github/workflows/runtime-model.yml`.
+#
+# FAILURE POLICY. A row of run.sh's table that does not give what it expects
+# fails its part. The part prints GenMC's trace, and the verdict says which:
+# - a violation where none was expected: a fault of the runtime, or of the
+#   client that states the property. Read the trace first.
+# - a planted fault no longer matches the source: a line it changes was
+#   reworded. Plant it again in run.sh or first-claim.patch.
+# - the expected violation was not found: the check has lost the power to see
+#   that fault. Repair the client, never the expectation alone.
+# - not finished: the state space grew past the row's limit. The row proves
+#   nothing until it finishes.
+#
+# research-boundary: the record above is named for its reader; no step reads it.
+name: runtime-model
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit to check; empty for the branch the run is asked on
+        required: false
+        default: ''
+      part:
+        description: One part of the table in run.sh; empty for all
+        required: false
+        default: ''
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  model:
+    name: model (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["faults", "map-rc11", "map-imm", "shared-short", "shared-guard", "shared-guards", "shared-unwritten"]') }}
+    env:
+      # GenMC v0.20.0 with LLVM 19, by digest.
+      IMAGE: genmc/genmc@sha256:a01682f5a7ec385efc4415f536b0afcafc47523a987af036dae62169c04fa709
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - name: Set the budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+      - name: Pull the checker
+        run: |
+          for wait in 20 60 0; do
+            docker pull -q "$IMAGE" && exit 0
+            sleep "$wait"
+          done
+          exit 1
+      - name: Refuse the wrong rows
+        if: ${{ matrix.part == 'faults' }}
+        run: |
+          perl .github/run-check.pl model-self-test docker run --rm -v "$PWD:/w:ro" --entrypoint bash "$IMAGE" \
+            /w/compiler/src/backend/model/run.sh self-test
+      - name: Check the part
+        run: |
+          perl .github/run-check.pl "model-$PART" docker run --rm -v "$PWD:/w:ro" --entrypoint bash "$IMAGE" \
+            /w/compiler/src/backend/model/run.sh "$PART"
+      - name: Hold every stage to its time budget
+        if: always()
+        run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"

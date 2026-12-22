@@ -1,8 +1,10 @@
 /* The runtime's concurrent map under GenMC: the production source
  * (concurrent_map.c) with this file as its host, a table of four cells and
  * keys of eight bytes. Each CASE is one small client, whose every execution
- * under RC11 GenMC visits. A race on the plain words `inside` and the slots,
- * a failed assertion or a use of freed memory is a violation. */
+ * under the memory model GenMC visits. A race on the plain words `inside`
+ * and the slots, a failed assertion or a use of freed memory is a violation.
+ * A wait that nothing ends is not: it only leaves the execution blocked.
+ * run.sh holds the cases, their flags and what each must give. */
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -15,9 +17,7 @@
 
 /* A spinning thread waits for another thread's write: the execution in which
  * its read returned that write covers it, so a wait ends the execution. */
-#ifdef LIVE /* a wait stays a loop, for --check-liveness */
-#define __builtin_ia32_pause() ((void)0)
-#elif defined HASTY /* one wait, of 16 pauses, uses up a statement's patience, so it holds the whole map */
+#ifdef HASTY /* one wait, of 16 pauses, uses up a statement's patience, so it holds the whole map */
 static _Thread_local int patient;
 #define WF_CMAP_PATIENCE(u) (patient = 16, 0ull)
 #define __builtin_ia32_pause() __VERIFIER_assume(patient-- > 0)
@@ -88,7 +88,7 @@ static inline int model_differ(const void *a, const void *b, size_t bytes) {
 static wf_cmap *map;
 /* Keys the case picks at start: K and L start at one cell, or have one hash
  * when the build narrows it. */
-static uint64_t K, G;
+static uint64_t K, G, H;
 static int inside_k;
 #ifdef CELLS_ONLY /* no plain word: a fault shows as the key's cells at the end */
 #define INSIDE NULL
@@ -116,6 +116,7 @@ static void statement(int user, const uint64_t *key, int present, int *inside) {
 
 static void *insert_k(void *arg) { statement((int)(intptr_t)arg, &K, 1, INSIDE); return NULL; }
 static void *toggle_k(void *arg) { statement((int)(intptr_t)arg, &K, 0, INSIDE); return NULL; }
+static void *insert_h(void *arg) { statement((int)(intptr_t)arg, &H, 1, NULL); return NULL; }
 static void *remove_g(void *arg) { statement((int)(intptr_t)arg, &G, 0, NULL); return NULL; }
 static void *remove_g_insert_k(void *arg) {
     statement((int)(intptr_t)arg, &G, 0, NULL);
@@ -137,6 +138,26 @@ static void *read_k(void *arg) {
     const uint64_t *slot = wf_cmap_read_entry(u, (const unsigned char *)&K, 8, 0, &e);
     assert(*slot <= 2);
     wf_cmap_unread_entry(u, &e, 0);
+    return NULL;
+}
+
+/* A statement that writes only through a present entry's payload: it claims
+ * nothing for an absent key and has no slot of its own to write then. */
+#ifndef STABLE
+#define STABLE 0 /* whether an absent key must stay absent until it ends */
+#endif
+static void *update_k(void *arg) {
+    wf_cmap_user *u = &map->users[(int)(intptr_t)arg];
+    wf_cmap_entry e;
+    uint64_t *slot = wf_cmap_lock_present_entry(u, (const unsigned char *)&K, 8, 0, STABLE, &e);
+    int found = e.cell != NULL;
+    if (found) {
+        assert(inside_k == 0);
+        inside_k = 1;
+        *slot += 1;
+        inside_k = 0;
+    }
+    wf_cmap_unlock_entry(u, &e, 0, found);
     return NULL;
 }
 
@@ -180,7 +201,7 @@ static int cells_of(uint64_t key, uint64_t *value) {
 }
 
 int main(void) {
-    pthread_t a, b, c;
+    pthread_t a, b;
     map = wf_cmap_create_entries(8, 8, 1);
     for (int i = 0; i < WF_CMAP_MAX_USERS; i++)
         wf_cmap_user_at(map, (unsigned)i);
@@ -189,17 +210,16 @@ int main(void) {
     while (start_in(G) != start_in(K))
         G++;
     uint64_t value = 0;
-#if CASE == 0 /* one statement alone, to time */
-    pthread_create(&a, NULL, insert_k, (void *)0);
-    pthread_join(a, NULL);
-#elif CASE == 1 /* the first protocol's second cell: K beside a removal of G */
+#if CASE == 1 /* the first protocol's second cell: K beside a removal of G */
     statement(0, &G, 1, NULL);
     pthread_create(&a, NULL, insert_k, (void *)0);
     pthread_create(&b, NULL, remove_g_insert_k, (void *)1);
     pthread_join(a, NULL);
     pthread_join(b, NULL);
-    assert(cells_of(K, &value) == 1 && value == 2);
+    assert(cells_of(K, &value) == 1);
+    assert(value == 2);
 #elif CASE == 2 /* the same with the removal on a thread of its own */
+    pthread_t c;
     statement(0, &G, 1, NULL);
     pthread_create(&a, NULL, insert_k, (void *)0);
     pthread_create(&b, NULL, insert_k, (void *)1);
@@ -207,7 +227,8 @@ int main(void) {
     pthread_join(a, NULL);
     pthread_join(b, NULL);
     pthread_join(c, NULL);
-    assert(cells_of(K, &value) == 1 && value == 2);
+    assert(cells_of(K, &value) == 1);
+    assert(value == 2);
 #elif CASE == 3 /* a key present and absent in turn */
     pthread_create(&a, NULL, insert_k, (void *)0);
     pthread_create(&b, NULL, toggle_k, (void *)1);
@@ -219,7 +240,8 @@ int main(void) {
     pthread_create(&b, NULL, whole, (void *)1);
     pthread_join(a, NULL);
     pthread_join(b, NULL);
-    assert(cells_of(K, &value) == 1 && value == 1);
+    assert(cells_of(K, &value) == 1);
+    assert(value == 1);
 #elif CASE == 5 /* a reader beside a writer that removes */
     statement(0, &K, 1, NULL);
     pthread_create(&a, NULL, toggle_k, (void *)0);
@@ -235,14 +257,46 @@ int main(void) {
     pthread_create(&b, NULL, insert_k, (void *)1);
     pthread_join(a, NULL);
     pthread_join(b, NULL);
-    assert(cells_of(K, &value) == 1 && value == 2);
+    assert(cells_of(K, &value) == 1);
+    assert(value == 2);
 #elif CASE == 7 || CASE == 8 /* two keys at once, beside the same or one key */
     pthread_create(&a, NULL, both_kg, (void *)0);
     pthread_create(&b, NULL, CASE == 7 ? both_gk : insert_k, (void *)1);
     pthread_join(a, NULL);
     pthread_join(b, NULL);
-    assert(cells_of(K, &value) == 1 && value == 2);
-    assert(cells_of(G, &value) == 1 && value == (CASE == 7 ? 2 : 1));
+    assert(cells_of(K, &value) == 1);
+    assert(value == 2);
+    assert(cells_of(G, &value) == 1);
+    assert(value == (CASE == 7 ? 2 : 1));
+#elif CASE == 9 /* a claim beside the move another key's claim starts */
+    statement(0, &G, 1, NULL);
+    G += 1;
+    statement(0, &G, 1, NULL);
+    H = G + 1;
+    pthread_create(&a, NULL, insert_k, (void *)0);
+    pthread_create(&b, NULL, insert_h, (void *)1);
+    pthread_join(a, NULL);
+    pthread_join(b, NULL);
+    assert(cells_of(K, &value) == 1);
+    assert(value == 1);
+    assert(cells_of(H, &value) == 1);
+    assert(value == 1);
+#elif CASE == 10 /* a payload-only statement beside the key's claim */
+    pthread_create(&a, NULL, insert_k, (void *)0);
+    pthread_create(&b, NULL, update_k, (void *)1);
+    pthread_join(a, NULL);
+    pthread_join(b, NULL);
+    assert(cells_of(K, &value) == 1);
+    assert(value == 1 || value == 2);
+#elif CASE == 11 /* a payload-only statement beside the key's removal */
+    statement(0, &K, 1, NULL);
+    pthread_create(&a, NULL, toggle_k, (void *)0);
+    pthread_create(&b, NULL, update_k, (void *)1);
+    pthread_join(a, NULL);
+    pthread_join(b, NULL);
+    assert(cells_of(K, &value) == 0);
+#else
+#error "no such CASE"
 #endif
     return 0;
 }

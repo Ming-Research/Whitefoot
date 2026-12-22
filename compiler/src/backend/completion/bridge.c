@@ -1584,7 +1584,9 @@ _Static_assert(
 _Static_assert(sizeof(uintptr_t) <= sizeof(uint64_t), "a group word holds a context");
 
 /* Parked contexts are found by the address of their record. */
+#ifndef WF_CONTEXT_RECORD_BUCKETS
 #define WF_CONTEXT_RECORD_BUCKETS 4096u
+#endif
 /* The most drivers a program runs, whatever WF_DRIVERS asks for. */
 #define WF_DRIVER_LIMIT 64u
 #define WF_EXECUTOR_LIMIT (2u * WF_DRIVER_LIMIT)
@@ -3894,7 +3896,11 @@ int wf__watch_park(void *watch_frame, void *frame, const char *site) {
  * unlocks grant claims in turn with parked contexts' hand-offs, so it too
  * is overtaken a bounded number of times.  The watches of guards that read
  * the object sit on `watching`, `watched` of them (the guard-watch
- * section), until a statement that writes the object ends. */
+ * section), until a statement that writes the object ends.
+ *
+ * model/shared.c checks every execution of this protocol in small clients of
+ * one object under the C11 memory model (model/run.sh); statements over
+ * several objects and guards on several units are outside them. */
 
 _Static_assert(
     sizeof(wf_shared) <= WF_SHARED_STATE_OFFSET,
@@ -3908,7 +3914,9 @@ _Static_assert(
 /* How many times a statement that finds its object held looks again before
  * it parks: long enough for a block's compute, short against a park and a
  * wake. */
+#ifndef WF_SHARED_SPINS
 #define WF_SHARED_SPINS 256u
+#endif
 
 /* What the object's test observes (bridge.h); a program links this, which
  * does nothing. */

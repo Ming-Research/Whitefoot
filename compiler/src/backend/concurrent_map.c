@@ -30,6 +30,10 @@
  * cells of the last one freed are kept for the next move to that size, so a
  * map whose size holds steady moves between warm tables.
  *
+ * model/map.c checks every execution of the claims, holds, reads and moves in
+ * small clients under the C11 memory model (model/run.sh); whether a wait
+ * ends, swaps, scans and the reserve's release are outside them.
+ *
  * Built with WF_CMAP_LOCKED_READ, a read of a word locks its cell like a
  * writer; it is kept for measurement beside the lock-free read.
  *

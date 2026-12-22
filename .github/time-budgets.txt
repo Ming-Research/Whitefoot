@@ -437,3 +437,13 @@ compiler/corpus-tsan-programs   550        550        310        550         550
 # map-sanitizers.yml, on changes to the concurrent map's runtime or test
 map-asan                        35         35         35         35          35          20     -
 map-tsan                        50         50         50         50          50          45     -
+
+# runtime-model.yml, weekly and on request; provisional until its runs are read.
+model-self-test                 1800       1800       1800       1800        1800        -      -
+model-faults                    1800       1800       1800       1800        1800        -      -
+model-map-rc11                  1800       1800       1800       1800        1800        -      -
+model-map-imm                   1800       1800       1800       1800        1800        -      -
+model-shared-short              1800       1800       1800       1800        1800        -      -
+model-shared-guard              1800       1800       1800       1800        1800        -      -
+model-shared-guards             1800       1800       1800       1800        1800        -      -
+model-shared-unwritten          1800       1800       1800       1800        1800        -      -
