@@ -1085,8 +1085,9 @@ file, against the same base (`firn-repeats.csv`):
 None of the three reads lower, so the slowdown of `mset-d1-c1` is not confirmed,
 and `get-d16-c1` passes. With these, each of the nine pieces the NUC can
 measure is within 2 percent. GET, SET and MSET at depth 1 on two server CPUs
-have no reading: the NUC's clients bound them, and the 14900K has no runner.
-#1829 measures those three on the 14900K once it runs jobs again.
+have no reading here: the NUC's clients, as `compare-firn` places them, bound
+them. #1829 measures those three on the NUC, once #1831 has made `compare-firn`
+able to; performance is no longer measured on the 14900K.
 
 ### The runtime test fails on each removed condition
 
