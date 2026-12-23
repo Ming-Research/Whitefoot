@@ -333,10 +333,11 @@ Lean checks start from the kept build in their history, else main's, with least 
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
 
 ### decision fast-lean-build-has-its-own-time-limit
-A Lean build stops at the later of 21 minutes (fast check) or 30 (`proof.yml`) and 5 minutes past its budget, in a job of 90; the other Lean commands stop at 15 minutes and 30.
+A Lean build stops at the later of 21 minutes (fast), 30 (`proof.yml`) or budget plus 5, at least 40 with no build or estimate to start from, in a job of 90; other Lean commands stop at 15 and 30.
 - replaced: One 15-minute limit for every Lean command in a 20-minute job was on main; the owner changed it, because a broad rebuild was stopped at 900 s with no module failing on AMD EPYC 7763 hosts and took 617 to 801 s on others (data: `research/investigations/test-economy/proof-build-cache.md`).
 - replaced: A fixed 21-minute stop for the fast check's build in a job of 24 was on main; the architect changed it for the owner, because budgets reach 2,850 s and a build within its budget ran 33 s short of the stop (data: `research/investigations/test-economy/proof-build-cache.md`).
 - rejected: an agent proposed a fixed 50-minute stop instead; the architect rejected it for the owner, because budgets would pass it after about 5% more model and false stops would return (data: `research/investigations/test-economy/proof-build-cache.md`).
+- replaced: Stopping a fast build with nothing to restore and no estimate at 21 minutes was on main; the architect changed it for the owner, because one was stopped at 1260 s (data: `research/investigations/test-economy/ci-check-reporting.md`).
 
 ### decision lean-build-budget-follows-rebuild-size
 Restored builds and cold builds with main's kept timings have scaled rows, budgeted at the cell times their estimate plus 30 s over 100 s; builds with no estimate have a row of seconds.

@@ -8,6 +8,8 @@ A two-module Lake project on Lean 4.35.0 (run 51443589731): the second `lake bui
 
 The same project built with `lake build --wfail` (run 51450321610) built every target, the warned module's importers and the executable included, then exited 1 naming the warned module; a second such build failed again on the replayed warning, `lake --no-build exe` after it ran and exited 0, and a module with only an `info:` line passed.
 
+The proof check now builds with `--wfail`, so a Lean work in flight turns red as soon as its change, or a merge of main into it, adds a warning. Merging main into the branch of item 1673 did so once: the merged modules brought four unused section variables (run 51460917678).
+
 ## `repository-invariants` on Xeon 6975P-C
 
 The engine's readings step from about 22.2 s to 24.1 s where the base first holds PR1176 (`1a5b0b6cd`, item 1737); PR1177 (`7da0065b6`), which first looked like the boundary, merged on top of it. Both scripts timed three times each on one 6975P-C (run 51448565761), wall seconds:
