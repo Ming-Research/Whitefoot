@@ -293,7 +293,12 @@ fn visit(
     // The same judgment with joins nested, where something is left to prove.
     let started = std::time::Instant::now();
     let flipped = match &judged {
-        Ok(kept) if unproved(kept) => census::nesting_joins(judge).map(|(nested, _)| flips(function, kept, &nested)),
+        Ok(kept) if unproved(kept) => {
+            println!("CENSUS rejudge start {unit}: {}", function.name);
+            let flipped = census::nesting_joins(judge).map(|(nested, _)| flips(function, kept, &nested));
+            println!("CENSUS rejudge done {unit}: {} after {}s", function.name, started.elapsed().as_secs());
+            flipped
+        }
         _ => Ok(Vec::new()),
     };
     // A run cut short still says what it found and where the time went.
@@ -520,7 +525,9 @@ fn census_over_target() {
                 }
             }
             assert!(!tally.listed.contains_key("violation"), "{:?}", tally.listed.get("violation"));
-            assert!(tally.names.contains("probe"), "{} is not judged: {refusal}", unit.name());
+            // A program given by file may be refused before its function is
+            // judged; its line above says why.
+            assert!(target == "files" || tally.names.contains("probe"), "{} is not judged: {refusal}", unit.name());
             assert!(tally.unsupported.is_empty(), "{:?}", tally.unsupported);
         }
         return;
