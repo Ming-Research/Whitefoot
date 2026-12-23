@@ -9,7 +9,7 @@ A reference variable may be rebound, and a join keeps every incoming target, wit
 
 ### decision loop-carried-location-summaries
 Under the draft's rules, a loop-carried reference has one static shape per root or else a containing prefix with an unknown tail; the active rules keep all entering shapes while no other joins.
-- replaced: keeping every entering shape while no other joins was the draft's rule on main; the overseer changed it for the owner, because the shapes double at each two-way choice before the loop, and comparing two such sets exactly cannot avoid that growth.
+- replaced: keeping every entering shape in the draft while no other joins was on main; the overseer changed it for the owner, because the shapes double at each two-way choice before the loop, and comparing two such sets exactly cannot avoid that growth.
 - rejected: an agent proposed keeping up to 64 entering shapes of a root; the overseer rejected it for the owner, because it puts an arbitrary number in the rule and could not be lowered later without refusing accepted programs (data: `research/investigations/loop-header-paths/README.md`).
 - replaced: Refusing every path that extends itself around a loop, and so every iterative descent, was on main; the owner changed it, because recursion and indexed pools do not give the iterative cursor edits that owned lists and trees need.
 - rejected: an agent proposed promising convergence after one more visit of the body; the owner rejected it, because shortening prefixes over finite roots gives checking that is deterministic and ends, without losing the separations of the entering shapes.
