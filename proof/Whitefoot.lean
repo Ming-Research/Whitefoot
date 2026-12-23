@@ -516,6 +516,7 @@ import Whitefoot.OwnProofs.LiveSelectors
 import Whitefoot.OwnProofs.ValidRootsLive
 import Whitefoot.OwnProofs.ReleaseWork
 import Whitefoot.OwnProofs.RowOwners
+import Whitefoot.OwnProofs.StackNext
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.PendingObjectsEnded
