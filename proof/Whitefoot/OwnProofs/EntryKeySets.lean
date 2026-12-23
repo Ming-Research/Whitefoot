@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Narrowing
+import Whitefoot.OwnProofs.OtherRoots
 import Whitefoot.OwnProofs.RowBoundary
 import Whitefoot.OwnProofs.StatementBindingsTyped
 
@@ -33,6 +34,7 @@ namespace EntryKeys
 
 open ExitFacts BinderSet Strands ControlSame Hold StrandLocal OpenStates
 open CallScope (EntriesFrom)
+open OtherRoots (strand_of dest_readable both_read)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
@@ -137,9 +139,6 @@ section Places
 
 variable {st y z : Strand P} {g : Frame P} {callers : List (Frame P)} {q : Place}
 
-theorem strand_of (reach : R.Reached m) (hy : y ∈ m.strands) : m.strand? y.id = some y :=
-  strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 hy
-
 /-- A key set an argument depends on lies outside the activation it was passed
 to, in a root the activation can reach, and the frame names its object's
 state. -/
@@ -179,37 +178,6 @@ theorem key_readable (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
   | word o =>
     rw [root] at near
     exact near
-
-theorem dest_readable (reach : R.Reached m) (live : m.ended = none) (hy : y ∈ m.strands) (hg : g ∈ y.frames)
-    {d : Place} (hd : d ∈ g.dests) : Readable y.id y.holding d.root := by
-  have near := (StackOrder.destsBelow reach hy g hg d hd).1
-  have held := (stateRootsHeld C P Ty R m y.id y reach live (strand_of reach hy) g hg).1 d hd
-  have id := ExitHistory.frame_ids reach live hy g hg
-  cases root : d.root with
-  | binding a x =>
-    rw [root] at near
-    exact near.1.trans id
-  | constant c => exact True.intro
-  | state o =>
-    rw [root] at held
-    exact held
-  | frozen o =>
-    rw [root] at near
-    exact near
-  | word o =>
-    rw [root] at near
-    exact near
-
-/-- The frames of two strands can both read only constants. -/
-theorem both_read (reach : R.Reached m) (hy : y ∈ m.strands) (hz : z ∈ m.strands) (ne : y.id ≠ z.id) {r : Root}
-    (left : Readable y.id y.holding r) (right : Readable z.id z.holding r) : ∃ c, r = .constant c := by
-  cases r with
-  | binding a x => exact (ne (Eq.trans (Eq.symm left) right)).elim
-  | constant c => exact ⟨c, rfl⟩
-  | state o =>
-    exact (holdingsDisjoint reach (fun eq => ne eq.symm) (strand_of reach hy) (strand_of reach hz) o left right).elim
-  | frozen o => exact (show False from left).elim
-  | word o => exact (show False from left).elim
 
 /-- No argument of any frame depends on a key set in a binding of the
 activation at the top of a stack. -/

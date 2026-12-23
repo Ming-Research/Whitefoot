@@ -707,6 +707,15 @@ theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} 
       exact back_of (frames_set (resumed_strands hend hs hcomp hexh hp hfr hmode hss) fun c hc =>
         Or.inl (Old.self hmem hc)) fun g' bg x q _ hr => plain_back pl hr
 
+/-- The host's production of an outcome keeps the records of statement
+bindings. -/
+theorem production_back {m' : Machine P} (reach : R.Reached m) {s : StrandId}
+    (step : stepAt R.code R.env m (.host s) = some m') : Back R m m' := by
+  obtain ⟨st, k, dest, writes, next, _, _, mem, _, _, mode, strands⟩ := HostCalls.produced_strands step
+  have pl := StackOrder.Plain.production .refl step fun x k d w n hx mode =>
+    (HostCalls.supplied_waiting reach.1 reach.2.2.1 (List.mem_of_find?_eq_some hx) mode).1
+  exact back_of (frames_set strands fun c hc => Or.inl (Old.self mem hc)) fun g b x q _ hr => plain_back pl hr
+
 /-! ## Every reached machine -/
 
 omit [Code C P] [DecidableEq Ty] in
@@ -771,11 +780,7 @@ theorem bindersTyped_reached (h : R.Reached m) : BindersTyped R m := by
       · cases hstep
     exact typed_of_back inv (step_back hr inv hu) (by rw [eq]; rfl) (by rw [eq]; rfl) carry
   | host s =>
-    obtain ⟨st, k, dest, writes, next, _, _, mem, _, _, mode, strands⟩ := HostCalls.produced_strands step
-    have pl := StackOrder.Plain.production .refl step fun x k d w n hx mode =>
-      (HostCalls.supplied_waiting h.1 hrm (List.mem_of_find?_eq_some hx) mode).1
-    exact typed_of_back inv (back_of (frames_set strands fun c hc => Or.inl (Old.self mem hc))
-      fun g b x q _ hr => plain_back pl hr) rfl rfl carry
+    exact typed_of_back inv (production_back hr step) rfl rfl carry
   | terminate =>
     obtain ⟨_, _, _, hs, _, _, hst, _⟩ := stepAt_terminate step
     exact typed_of_back (u := m₁) inv ⟨none, fun o d h => Or.inl h⟩ hs hst carry

@@ -285,7 +285,7 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
           { f with point := resume } :: callers } := by
       show strandAt m₂.strands st.id = some _
       rw [h2]
-      exact strandAt_setL_self (EntryKeys.strand_of reach S.hmem) rfl
+      exact strandAt_setL_self (OtherRoots.strand_of reach S.hmem) rfl
     have mem' := List.mem_of_find?_eq_some stands
     have waits : R.SuspendedAgree (commit m₂ e) _ [] _ ({ f with point := resume } :: callers) := by
       have both := agree.2 ended _ _ stands

@@ -6,15 +6,16 @@ import Whitefoot.OwnProofs.Common
 /-!
 # The controls no node of a realized program ends with
 
-`controlMatches` (`Whitefoot/Realizes.lean`) admits no overlap site, self-tail
-transfer, host call, host input or end of the execution, whatever the node. So
-code that reaches a step ending with one of them realizes no ownership body at
-all, and chapter 7's statements about runs say nothing of it. Each program
-below runs to its end on the machine and reaches such a step on the way:
-the overlap site is the one the judgment derives for the conformance case
-`par1-pos-two-calls-write-two-bindings`, and the other four are scripts, since
-the construct table gives no source statement those controls yet. The last
-program is the contrast: the search finds no such step in it.
+`controlMatches` (`Whitefoot/Realizes.lean`) admits no overlap site and no
+self-tail transfer, whatever the node. So code that reaches a step ending with
+one of them realizes no ownership body at all, and chapter 7's statements about
+runs say nothing of it. Each program below runs to its end on the machine; the
+first two reach such a step on the way: the overlap site is the one the
+judgment derives for the conformance case
+`par1-pos-two-calls-write-two-bindings`, and the self-tail transfer is a
+script, since the construct table gives no source statement that control. The
+rest are the contrast: the search finds no such step in a program that calls
+the host, takes an input or ends by a host call.
 -/
 
 namespace Probe.RealizationControls
@@ -28,9 +29,6 @@ variable {C P : Type} [Code C P]
 def refusedName : Control P → Option String
   | .overlap .. => some "overlap"
   | .tail .. => some "tail"
-  | .host .. => some "host"
-  | .input .. => some "input"
-  | .endExecution .. => some "endExecution"
   | _ => none
 
 /-- The control of that kind the root context's row ends with at a machine. -/
@@ -155,18 +153,10 @@ variable (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Ow
 theorem tail_refused : ¬ RealizesProgram tails three tc pr prog nodeOf val :=
   realizes_nothing (name := "tail") (k := 8) (by decide +kernel) tc pr prog nodeOf val
 
-theorem host_refused (waits : Bool) : ¬ RealizesProgram (calls waits) three tc pr prog nodeOf val :=
-  realizes_nothing (name := "host") (k := 8) (by cases waits <;> decide +kernel) tc pr prog nodeOf val
-
-theorem input_refused : ¬ RealizesProgram takesInput three tc pr prog nodeOf val :=
-  realizes_nothing (name := "input") (k := 8) (by decide +kernel) tc pr prog nodeOf val
-
-theorem end_refused : ¬ RealizesProgram ends three tc pr prog nodeOf val :=
-  realizes_nothing (name := "endExecution") (k := 8) (by decide +kernel) tc pr prog nodeOf val
-
 end
 
-#guard firstRefused plain three 8 (Machine.start plain) == none
+#guard (firstRefused plain three 8 (Machine.start plain)).isNone
+#guard [calls true, calls false, takesInput, ends].all fun c => (firstRefused c three 8 (Machine.start c)).isNone
 
 /-- A shared object is created and a host call then ends the execution: no
 scope exit releases the handle, as [EXEC-8] states. -/
@@ -175,19 +165,19 @@ def endsHolding : Script := ⟨[
     fun _ => .finish (.endExecution "exit_now" [u8 0] (status 0)) ] ]⟩
 
 /-- The handles given and ended of the first object, where the execution ended
-with a handle-free status and the host did not terminate it: the case in which
-`AllHandlesEnded` states the two are equal. -/
-def handlesAtEnd (c : Script) : Option (Nat × Nat) :=
+with a handle-free status, and whether the host ended it. -/
+def handlesAtEnd (c : Script) : Option (Nat × Nat × Bool) :=
   match run c three with
   | .ended (.owned v) m =>
-    if v.handles.isEmpty && m.trace.all (fun e => match e.kind with | .hostTermination _ => false | _ => true) then
-      some (handlesGiven m.trace ([], 0), handlesEnded m.trace ([], 0))
+    if v.handles.isEmpty then
+      some (handlesGiven m.trace ([], 0), handlesEnded m.trace ([], 0), OwnFixture.endsByHost m.trace)
     else none
   | _ => none
 
--- Once such a call is admitted, that statement needs the condition that the
--- entry's return ended the execution.
-#guard handlesAtEnd endsHolding == some (1, 0)
+-- The host call ends the execution with the handle left, the case
+-- `HandlesEndedOrKept` and `AllHandlesEnded` leave out (`EndsByHost`).
+#guard handlesAtEnd endsHolding == some (1, 0, true)
+#guard handlesAtEnd plain == some (0, 0, false)
 
 end Probe.RealizationControls
 

@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.CountControls
+import Whitefoot.OwnProofs.CountHost
 
 /-!
 # A return keeps the count of handles
@@ -479,10 +479,13 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (outer : st.i
     rw [store, T.row.hM1]
     exact T.res
 
-/-- A row and its control keep the count of handles. -/
+/-- A row and its control keep the count of handles, but for a host call that
+ends the execution, of which `CountHost.ended` speaks. -/
 theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
     (T : Taken R m st f callers u evs ctl M1 fn j b node)
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
+    (bare : ctl.hostHandles R.env f.origin (m.counts f.origin) u = [])
+    (stays : ∀ name args status, ctl ≠ .endExecution name args status)
+    (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) (back : StatementBindings.Back R m m₂) : Count R (fun _ => 0) m₂ := by
   cases ctl with
   | goto n => exact goto T hss back
@@ -505,6 +508,9 @@ theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
   | share o dest n => exact share T hss back
   | atomicBegin o hd n => exact atomicBegin T hss back
   | atomicEnd n => exact atomicEnd T hss back
+  | input dest n => exact CountHost.input T bare hss back
+  | host name args waits dest writes n => exact CountHost.host T bare hss back
+  | endExecution name args status => exact (stays name args status rfl).elim
   | _ => exact False.elim T.row.rf.edge
 
 end CountControls

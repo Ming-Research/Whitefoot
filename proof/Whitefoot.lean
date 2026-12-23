@@ -618,6 +618,8 @@ import Whitefoot.OwnProofs.OpenStateShaped
 import Whitefoot.OwnProofs.SharesKept
 import Whitefoot.OwnProofs.WaitingValid
 import Whitefoot.OwnProofs.HostSteps
+import Whitefoot.OwnProofs.OtherRoots
+import Whitefoot.OwnProofs.CountHost
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached

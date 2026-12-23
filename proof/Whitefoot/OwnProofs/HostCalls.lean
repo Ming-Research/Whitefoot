@@ -507,6 +507,13 @@ theorem argsMatch_ref {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActI
             obtain ⟨l, hl, holds⟩ := List.any_eq_true.mp hm.1.1.1.1.2
             exact ⟨p, rfl, l, hl, holds⟩
 
+omit [DecidableEq Ty] [Code C P] in
+theorem apart_of : ∀ {qs : List Place}, placesApart qs = true → qs.Pairwise fun q r => q.overlaps r = false
+  | [], _ => .nil
+  | q :: rest, h => by
+    obtain ⟨first, later⟩ := Bool.and_eq_true_iff.mp h
+    exact .cons (fun r hr => by simpa using List.all_eq_true.mp first r hr) (apart_of later)
+
 /-- What the relation says of a host call that ends a node with a call or an
 update of a host function: the values it passes are an update's target's
 value, for a value parameter, and those of the written arguments, in order,
@@ -520,6 +527,7 @@ structure Passes (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (store : 
   written : writes = (hostWriteTargets c.tc cb (lead.map Held.owned ++ vs)).map (·.1)
   holds : ∀ y ∈ hostWriteTargets c.tc cb (lead.map Held.owned ++ vs), ∃ t v,
     y.2 = some t ∧ store.get? y.1 = some (.owned v) ∧ fitsTy c.tc t v = true
+  apart : writes.Pairwise fun q r => q.overlaps r = false
   kind : ((∃ ws d, e = .call f eargs ws d false) ∧ lead = []) ∨
     ∃ p ws v t, e = .update p f eargs ws ∧ lead = [v] ∧ (cb.params.map (·.2.1))[0]? = some t ∧
       fitsTy c.tc t v = true ∧ updateMatches c val store act st0 (stateBeforeLast c st0 evs) evs rows p [dest] v =
@@ -538,11 +546,12 @@ theorem host_passes {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P �
       cb.host = some ⟨name, waits⟩ ∧ hostPassed c val store act e args = some (lead.map Held.owned ++ vs) ∧
       Passes c prog val store act st0 evs rows dest writes e f cb eargs lead vs := by
   have written : ∀ {f cb hs}, prog[f]? = some cb → hostWritesMatch c.tc prog store f hs writes = true →
-      writes = (hostWriteTargets c.tc cb hs).map (·.1) ∧ ∀ y ∈ hostWriteTargets c.tc cb hs, ∃ t v,
-        y.2 = some t ∧ store.get? y.1 = some (.owned v) ∧ fitsTy c.tc t v = true := fun hb h => by
+      writes = (hostWriteTargets c.tc cb hs).map (·.1) ∧ (∀ y ∈ hostWriteTargets c.tc cb hs, ∃ t v,
+        y.2 = some t ∧ store.get? y.1 = some (.owned v) ∧ fitsTy c.tc t v = true) ∧
+        writes.Pairwise fun q r => q.overlaps r = false := fun hb h => by
     simp only [hostWritesMatch, hb, Bool.and_eq_true, beq_iff_eq] at h
-    refine ⟨h.1, fun y hy => ?_⟩
-    obtain ⟨t, ty, some'⟩ := option_any (List.all_eq_true.mp h.2 y hy)
+    refine ⟨h.1.1, fun y hy => ?_, apart_of h.2⟩
+    obtain ⟨t, ty, some'⟩ := option_any (List.all_eq_true.mp h.1.2 y hy)
     obtain ⟨w, held, fits⟩ := option_any some'
     obtain ⟨v, rfl, fit⟩ := ownedFits_owned fits
     exact ⟨t, v, ty, held, fit⟩
@@ -557,10 +566,10 @@ theorem host_passes {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P �
     simp only [callArgsMatch, hl] at passed
     obtain ⟨hs, given, both⟩ := option_any passed
     obtain ⟨formed, places⟩ := Bool.and_eq_true_iff.mp both
-    obtain ⟨places, fits⟩ := written hb places
+    obtain ⟨places, fits, apart⟩ := written hb places
     rw [tys] at formed
     exact ⟨_, f, ws, cb, eargs, [], hs, hl, rfl, hb, host, given,
-      ⟨formed, places, fits, .inl ⟨⟨_, _, rfl⟩, rfl⟩⟩⟩
+      ⟨formed, places, fits, apart, .inl ⟨⟨_, _, rfl⟩, rfl⟩⟩⟩
   · obtain ⟨cb, hb, host⟩ := callee hc
     have tys : paramTys prog f = cb.params.map (·.2.1) := by simp [paramTys, hb]
     simp only [callArgsMatch, hl, tys, Bool.and_eq_true] at passed
@@ -579,11 +588,11 @@ theorem host_passes {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P �
         simp only [params, Bool.and_eq_true] at inner
         obtain ⟨hs, given, both⟩ := option_any inner.2
         obtain ⟨formed, places⟩ := Bool.and_eq_true_iff.mp both
-        obtain ⟨places, fits⟩ := written hb places
+        obtain ⟨places, fits, apart⟩ := written hb places
         exact ⟨_, f, ws, cb, eargs, [v], hs, hl, rfl, hb, host,
           by simp only [hostPassed, given, Option.map_some, List.map_cons, List.map_nil, List.cons_append,
             List.nil_append],
-          ⟨by rw [params]; exact formed, places, fits,
+          ⟨by rw [params]; exact formed, places, fits, apart,
             .inr ⟨p, ws, v, t, rfl, rfl, by rw [params]; rfl, inner.1.1, inner.1.2, tags, x, u, first⟩⟩⟩
 
 /-- The event a host call ends its node with: a call or an update of a host
@@ -719,6 +728,24 @@ theorem written_value {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat 
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
   obtain ⟨_, v, _, held, _⟩ := fits y hy
   exact ⟨v, held⟩
+
+/-- No two of the places a running row's host call writes overlap. -/
+theorem written_apart {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {n : P} (run : RunningFrame c env m s st f)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok store evs (.host name args waits dest writes n)) :
+    writes.Pairwise fun q r => q.overlaps r = false := by
+  obtain ⟨fn, j, _, hz⟩ := realizes_at hreal run
+  rw [row] at hz
+  obtain ⟨cx, st0, node, _, hacts, hleaves⟩ := stepRealizes_ok hz
+  unfold stepActs at hacts
+  simp only [Bool.and_eq_true] at hacts
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all⟩ :=
+    host_passes hacts.2 (stepLeaves_parts hleaves).callArgsMatch
+  exact all.apart
 
 /-- The outcome and the values the host writes for a strand that waits on it
 hold no reference. -/

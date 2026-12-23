@@ -2831,17 +2831,26 @@ def ownedFits (tc : TypeCells Ty) (t : Ty) : Held → Bool
   | .owned v => fitsTy tc t v
   | _ => false
 
+/-- Whether no two places of a list overlap. -/
+def placesApart : List Place → Bool
+  | [] => true
+  | q :: rest => rest.all (fun r => !q.overlaps r) && placesApart rest
+
 /-- Whether a host call of function `f` that passes `passed` writes the places
 `writes`, those its row's `writes` entries select, in their order
 (`hostWriteTargets`), and each holds, in the store `store` the row leaves, an
 owned value of the type of what it takes: the host writes over a value, never
-over a reference or a place that holds none [HOST-2]. -/
+over a reference or a place that holds none [HOST-2]. No two of them overlap,
+so the order of the writes does not matter: two entries of one parameter name
+places apart [EFF-1], and a written entry is apart from every other
+parameter's [EFF-5]. -/
 def hostWritesMatch (tc : TypeCells Ty) (prog : OwnProgram Ty) (store : Store) (f : Nat) (passed : List Held)
     (writes : List Place) : Bool :=
   match prog[f]? with
   | some cb =>
     writes == (hostWriteTargets tc cb passed).map (·.1) &&
-      (hostWriteTargets tc cb passed).all fun (q, t) => t.any fun t => (store.get? q).any (ownedFits tc t)
+      ((hostWriteTargets tc cb passed).all fun (q, t) => t.any fun t => (store.get? q).any (ownedFits tc t)) &&
+      placesApart writes
   | none => false
 
 /-- Whether a call or update that resumes enters its callee and

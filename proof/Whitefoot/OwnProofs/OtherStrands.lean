@@ -184,6 +184,16 @@ theorem stored (h : Quiet Z a m) {t : Store}
     Quiet Z a ({ m with store := t } : Machine P) :=
   ⟨h.record, fun b x hz => (acts b x hz).trans (h.acts b x hz), h.events, fun old => ranges (h.ranges old)⟩
 
+/-- The mark that the host made the events of a step changes the kind of none. -/
+theorem marked (h : Quiet Z m n) : Quiet Z m (n.markHost m.trace.size) := by
+  obtain ⟨new, after, apart⟩ := h.events
+  refine ⟨h.record, h.acts, ⟨new.map fun e => { e with byHost := true }, ?_, fun e he => ?_⟩, h.ranges⟩
+  · apply Array.ext'
+    rw [Machine.markHost_append (m := m) (n := n) (es := new) (by rw [after]; simp)]
+    simp
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
+    exact apart x hx
+
 /-- A lifecycle write of an owned value. Nothing writes a constant. -/
 theorem write (h : Quiet Z a m) {p : Place} {v : Owned} (ok : lifecycleWrite m y holding p (.owned v) = .ok n)
     (unread : (∀ c, p.root ≠ .constant c) → ¬ Z p.root) : Quiet Z a n := by
@@ -990,9 +1000,32 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
     exact reached_unread reach live found ne hother own (within dest List.mem_cons_self)
       (StateHeld.waiting_held atomicStackHolds reach mem mode dest List.mem_cons_self)
 
+/-- The host's production of the outcome strand `s` waits for. -/
+theorem production_quiet (reach : R.Reached m) (record : m.record = true)
+    (step : stepAt R.code R.env m (.host s) = some m') (ne : t ≠ s) (hother : m.strand? t = some other) :
+    Quiet (Readable t other.holding) m m' := by
+  obtain ⟨st, k, dest, writes, next, n, live, found, going, mode, produced, rfl⟩ := Strands.stepAt_host step
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
+  have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
+  obtain ⟨u, written, rfl⟩ := HostCalls.produce_step produced
+  obtain ⟨vals, _⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode
+  obtain ⟨g, rest, frames, within⟩ := StackOrder.waitingPlaces reach mem mode
+  have own : g.act.1 = s :=
+    (ExitHistory.frame_ids reach live mem g (by rw [frames]; exact List.mem_cons_self)).trans
+      (ExitOthers.strand_id found)
+  have whole : Quiet (Readable t other.holding) m u := by
+    refine Quiet.pairs ((Quiet.refl record).emit s _
+      (Quiet.plain_one (plain_kind (by simp) (by simp) (by simp)))) written (fun z hz => ?_) fun z hz => ?_
+    · exact Quiet.owned_of_plain ((HostCalls.host_pairs (at' := st.reached) vals).2 z hz)
+    · obtain ⟨p, hp, eq⟩ := List.mem_map.mp (List.of_mem_zip (a := z.1) (b := z.2) hz).1
+      rw [← eq, Strand.reached_nil shape.redirect]
+      exact reached_unread reach live found ne hother own (within p (List.mem_cons_of_mem _ hp))
+        (StateHeld.waiting_held atomicStackHolds reach mem mode p (List.mem_cons_of_mem _ hp))
+  exact (whole.marked.installed _).same rfl rfl rfl
+
 /-- The roots a step's events and activations leave alone hold what they held. -/
-private theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop}
-    (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some m') (quiet : Quiet Z m m') :
+theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m') (quiet : Quiet Z m m') :
     SameOn Z m.store m'.store := by
   refine ⟨fun r hr => ?_, fun b x hz => quiet.acts b x hz⟩
   apply Classical.byContradiction
@@ -1002,7 +1035,7 @@ private theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop}
     unfold stepEvents
     rw [after]
     simp
-  rcases frameWrites C P c env m m' (.strand s) ⟨r, []⟩ reach step changed with
+  rcases frameWrites C P c env m m' src ⟨r, []⟩ reach step changed with
     ⟨e, he, a, kind, writes, meets⟩ | ⟨b, x, root, moved⟩
   · rw [events] at he
     have away := (apart e he).1.2.1 a kind (by simpa [Access.writes] using writes)

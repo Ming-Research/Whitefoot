@@ -21,7 +21,7 @@ def FreesFollowConsumes (t : List Event) : Prop :=
 `HandlesEndedOrKept` gives this where no state leads back to its own object. -/
 def AllHandlesEnded {P : Type} (m : Machine P) : Prop :=
   m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
-    (∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) →
+    ¬ EndsByHost m.trace →
     ∀ o, handlesEnded m.trace o = handlesGiven m.trace o
 
 /-- Outstanding handles, including zero for an identity never created. -/
@@ -792,12 +792,13 @@ def ScopeAndReturn : Prop :=
   RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
   ∀ m, R.premises m → R.OwnersReleasedAtRows m
 
-/-- The independent count for `StepsFaithful.counted`. Part L2 owes both
-handle premises. The proof can use agreement at each passed machine via
+/-- The independent count for `StepsFaithful.counted`. Part L2 owes the
+handle premises of the rows and their walks; the one on the host's values is
+`HostValuesHoldNoHandle`. The proof can use agreement at each passed machine via
 the first conjunct of `PassesThrough`, without assuming race freedom. -/
 def CountHandles : Prop :=
   ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
-  RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R → ∀ m, R.Reached m →
+  RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R → ∀ m, R.Reached m →
     ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀
 
 /-- The terminal part can use the row result before a return and the count
@@ -805,7 +806,7 @@ throughout the run. The balance gives equality for an object no state holds a
 handle of, including one whose lifetime has ended. -/
 def TerminalHandles : Prop :=
   ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
-  RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
+  RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R →
   programReleasesOwners R.tc R.pr R.prog = true →
   (∀ m, R.premises m → R.OwnersReleasedAtRows m) →
   ∀ m, R.premises m → ReleaseTrace m →
