@@ -69,6 +69,14 @@ def callWrites (σ : StateSetting) (info : CallInfo σ) (canon : String → Stri
     List (String × RowRegion) :=
   (σ.rowWrites info.callee).filterMap (info.actualWrite canon)
 
+/-- The places the call changes: those of its callee (`rowChanges`), with the
+actual paths substituted as for its writes [STATE-3, EFF-5]. A loop's header
+takes these. The state after the call gives every place the call writes a
+value of its own, a changed place or not (`callWritten`). -/
+def callChanges (σ : StateSetting) (info : CallInfo σ) (canon : String → String := id) :
+    List (String × RowRegion) :=
+  (σ.rowChanges info.callee).filterMap (info.actualWrite canon)
+
 /-- The place context a callee's postconditions are formed in at the call:
 its parameters, and the result binder at the call's result type. -/
 def CallInfo.returnCtx {σ : StateSetting} (info : CallInfo σ) : PlaceCtx σ.toRelSetting :=
