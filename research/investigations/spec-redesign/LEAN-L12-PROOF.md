@@ -129,6 +129,7 @@ they failed.
 | `foreignScopeEnd` | A scope end that names a binding of the activation another strand's return ends | #832 |
 | `thirdScopeEnd` | One strand ends the scope of the root's binding and another writes it whole. The two orders leave machines that differ only in which bindings have left scope, which the fixtures' decider of `Machine.Alike` did not compare | #825 |
 | `writeBesideTest` | A write of a place a false test reads. In safe code the two steps do exchange, since the write cannot change the test's result without a race with the effect's reads. The label still orders them, because `ReadsAgree` compares the places a test reads | #825 |
+| `returnBesideTest` | A return ends an activation whose binding another strand's false test reads. The reread makes no event and the return makes no access, so only the guard of one label and the activations of the other show it. The code is not safe, since the test is not defined after the return. The label orders the steps for the same reason | the review of #825 |
 
 `entryApart` needs code that gives one place two types. A typed program has
 none, but the frame statements take any code, and a premise on types would
@@ -323,8 +324,12 @@ follows from what the step function reads:
   (`Obj.after`, `Machine.noteBindingEvent`).
 - `StepLabel` carries `guard` and `acts`. In independent steps neither touches
   what the other's guard read, names a binding of an activation in the other's
-  `acts`, or begins a new lifetime of a binding whose scope the other ends
-  (`StepLabel.Spares`).
+  `acts`, or begins a new lifetime of a binding whose scope the other ends, and
+  no guard read a binding of an activation in the other's `acts`
+  (`StepLabel.Spares`). The last asks block M2 (#834) to show that a guard's
+  test reads no binding of an activation another strand's step begins, ends,
+  leaves, drops or joins. `RowsStayLocalIn` keeps a test's reads local to its
+  strand's frame, which should give it (inferred, no proof written).
 
 `repeatsWithin` checks `FrameRepeats` at every two states of small scripts for
 each class, with a number of pairs of different states that is not zero.
@@ -1971,7 +1976,8 @@ two of their accesses overlap with a write or consumption, neither starts or
 joins the other's strand or ends the execution, they name no object both
 unless each only adds a handle, neither changes what the other's guard read or
 names a binding of an activation in the other's `acts`, and neither begins a new
-lifetime of a binding whose scope the other ends (section 3). The equivalence is `Machine.Alike`: the same value at each
+lifetime of a binding whose scope the other ends, and no guard read a binding
+of an activation in the other's `acts` (section 3). The equivalence is `Machine.Alike`: the same value at each
 root, the same activations, objects, walks, strands, counts and members, the
 same end and counts of ordered effects, and each strand's events alike
 (`EventsAlike`: the same events, the roots a scope's end names in any order,

@@ -628,8 +628,13 @@ neither starts nor joins the strand `x` concerns and does not end the execution
 (`Event.ending`); where `x` tested a guard, `y` leaves what the test read as
 it was; `y` names no binding of an activation `x` began, ended, left, dropped
 or joined; and `y` begins no new lifetime of a binding whose scope `x`
-ends. -/
+ends. Nor did `y` begin, end, leave, drop or join an activation one of whose
+bindings `x`'s test read. That asks nothing of an event, since either step may
+make none: the step that reads a guard's words again shows its reads in its
+guard alone, and an activation all of whose bindings have left scope ends with
+no event. -/
 def StepLabel.Spares (y x : StepLabel) : Prop :=
+  (∀ g, x.guard = some g → ∀ b ∈ g.reads, ∀ act ∈ y.acts, ∀ name, b.place.root ≠ .binding act name) ∧
   ∀ e ∈ y.events,
     e.kind ≠ .start x.source.concerns ∧ e.kind ≠ .join x.source.concerns ∧ e.ending = false ∧
     (∀ g, x.guard = some g → g.Keeps e) ∧
@@ -738,6 +743,8 @@ theorem Event.Alike.ending {e e' : Event} (h : e.Alike e') : e'.ending = e.endin
 
 theorem StepLabel.Spares.congr {x x' y y' : StepLabel} (hx : x.Alike x') (hy : y.Alike y')
     (h : y.Spares x) : y'.Spares x' := by
+  obtain ⟨kept, h⟩ := h
+  refine ⟨fun g eq b hb act ha => kept g (hx.2.2.1.trans eq) b hb act ((hy.2.2.2 act).mpr ha), ?_⟩
   intro e' he'
   obtain ⟨e, he, al⟩ := hy.2.1.mem he'
   obtain ⟨hs, hj, hend, hg, hn, hr⟩ := h e he
