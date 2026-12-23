@@ -1893,7 +1893,7 @@ Rejection: none.
 - The entry former's IDENT is a reference parameter whose row writes it, and the former appears only in a postcondition. The steps inside the former apply before those after it, so `entry(buf^.len)` and `entry(buf)^.len` are one read; the former is no runtime value or copy.
 - A parameter passed by value is read as the value its caller passed, the places below it included.
 - `P unchanged` compares the version P selects at the exit with the version the same selection held at entry, each subscript read as written; it admits any selected type, an equality type [OP-16] or not.
-- The entry and exit versions are distinct values even where their contents are equal.
+- The entry and exit versions are distinct values even where their contents are equal, and `P unchanged` holds where their reads along P are equal, a part that was written and then given its old content back included.
 - A declaration whose definition the build supplies [SCOPE-3] reads its parameters with the same spelling and the same versions.
 Rejection: none.
 

@@ -36,7 +36,7 @@ inductive RootKind where
   | counted
   deriving DecidableEq, Repr
 
--- spec MSR-3 a3aed1492b7bf9e4
+-- spec MSR-3 c78b25c1eac27946
 /-- The version a root is read at. A read names its version, so a read at
 the entry version and the same read at the exit version are two reads, with
 distinct values even where their contents are equal: no rule identifies them

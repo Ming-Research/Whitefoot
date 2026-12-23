@@ -190,14 +190,21 @@ is a guarded range fact over a write one arm makes, which DER-1 step 4 does not 
 postcondition at the symbolic instance, which FN-2 judges like any other instance, as an ordinary postcondition's is.
 
 70 ready lines reached their targets and moved to the ledger, 66 of T2 and 4 of T3, `inv1-neg-false-target-with-range-fact`
-among them. The lines that wait, with the cause run 51188427275 printed:
+among them. A walk of the waiting lines of every record whose case holds a `forall` (run 51233935207) moved 15 more, 12
+of T8, 2 of T1 and 1 of T7, and showed one target that the redesigned rules do not give:
+`range3-neg-unchanged-copied-window` assigns a copy of the whole array back, so each element keeps its content, and
+`P unchanged` is the equality of the two versions' reads [MSR-3, STATE-3]. It is accepted, and
+`msr3-pos-an-element-written-and-given-back-is-unchanged` is the same for one element. The lines that wait, with the
+cause that run printed:
 
 | Lines | Stopped by | Waits for |
 | --- | --- | --- |
 | T2 groups B, C, E and `rel1-pos-range-clause-bool-disequality`, `rel2-pos-a-routed-postcondition-reads-one-element`, `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | the active formation refuses the relation at MSR-3, RANGE-1, OP-17 or GRAM-5 before the new checker runs | the switch |
 | `inv1-pos-*-arena-invariant-*` (3), `inv1-neg-arena-invariant-step-names-no-first-value`, `inv1-neg-loop-range-invariant-name-before-loop`, `-after-loop` | the active front end refuses at INV-1 or TYPE-11 | the switch |
 | `range2-neg-call-formal-row-not-narrowed`, `range3-neg-unrelated-formal-index-write`, `-range-write`, and the three `fn4-*` lines of O434 | a function formal's contract: the active verdict stays, or RANGE-1 refuses the formal's clause | the switch |
-| `type11-neg-range-writer-exit` | a type invariant with a range clause | item 1103 |
+| `type11-neg-range-writer-exit`, `range3-neg-helper-length-only`, `ent5-neg-grow-then-element-write-invariant`, `share1-neg-frozen-range-type-invariant` | a type invariant with a range clause | item 1103 |
+| `par3-*-certificate-*` (2) and `share2-pos-binding-named-only-in-*-apart-use-one-object` (2) of T7 | the active rules judge `apart` | C9 |
+| `range1-neg-unchanged-*` of T8, `msr3-neg-entry-range-type-invariant` of T1 | the active formation refuses the relation at RANGE-1 or MSR-3 | the switch |
 
 The checks behind it: O375's argument forms (a whole array, a slice, a slice of a slice, each named or formed in the
 argument) read the base's elements, since a read through a slice is a read of its base [REF-4]; each has a control that
