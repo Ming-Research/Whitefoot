@@ -28,13 +28,14 @@ def FixedControl (hdr : P → ActId → Atomic) (W : Owned → List ObjId)
 def RowsFixed [Code C P] (c : C) (hdr : P → ActId → Atomic) (W : Owned → List ObjId) : Prop :=
   ∀ pt act, RowFinishes (FixedControl hdr W pt act) (Code.rowAt c pt act)
 
-/-- The common-walk premise applies to the two sources of release functions
+/-- The common-walk premise applies to each source of release functions
 in a program. Other programs may use different type walks. -/
 structure Params.Walks (prm : Params) (src : Source) (W : Owned → List ObjId) : Prop where
   create : ∀ path k w, prm.callee src path = .object (.create k w) → w = W
   release : ∀ pt act gone, ∀ e ∈ prm.release pt act gone, e.2 = W
   remaining : ∀ pt act ended rel, prm.remaining pt act ended = some rel → ∀ e ∈ rel, e.2 = W
   resultRelease : ∀ pt f w, prm.resultRelease pt f = some w → w = W
+  target : ∀ caller at_ t, prm.target caller at_ = some t → t.release = W
 
 theorem sourceRowOf_fixed {prm : Params} {src : Source} {W : Owned → List ObjId}
     (hw : prm.Walks src W) (info : PosLookup) (pt : SourcePt) (act : ActId) :
@@ -51,16 +52,25 @@ theorem sourceRowOf_fixed {prm : Params} {src : Source} {W : Owned → List ObjI
     obtain ⟨path, eq⟩ := h
     exact hw.create path _ _ eq
   case start =>
-    obtain ⟨_, q, f, _, eq⟩ := h
-    intro w someWalk
-    rw [eq] at someWalk
-    split at someWalk
-    · exact hw.resultRelease q f w someWalk
-    · cases someWalk
+    obtain ⟨_, ⟨q, f, _, eq⟩ | ⟨caller, at_, t, _, given, _, eq⟩⟩ := h
+    · intro w someWalk
+      rw [eq] at someWalk
+      split at someWalk
+      · exact hw.resultRelease q f w someWalk
+      · cases someWalk
+    · intro w someWalk
+      rw [eq] at someWalk
+      split at someWalk
+      · cases someWalk
+        exact hw.target caller at_ t given
+      · cases someWalk
   case scopeExit =>
-    rcases h with ⟨q, gone, rfl⟩ | ⟨q, ended, eq⟩
+    rcases h with ⟨q, gone, rfl⟩ | ⟨q, ended, eq⟩ | ⟨caller, at_, t, p, given, rfl⟩
     · exact hw.release q act gone
     · exact hw.remaining q act ended _ eq
+    · intro e he
+      obtain rfl := List.mem_singleton.mp he
+      exact hw.target caller at_ t given
 
 theorem sourceRowsFixed (c : SourceCodeK) {W : Owned → List ObjId}
     (hw : c.params.Walks c.source W) : RowsFixed c (atomicHeaderAt c.params c.source) W :=

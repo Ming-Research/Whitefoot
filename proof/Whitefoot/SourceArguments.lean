@@ -59,7 +59,7 @@ private theorem statementCall {prm : Params} {src : Source} {fn : String} {pos :
         (pi.next.map fun target =>
           let q := stmtContinuation info f pos target
           { fn, pos := q.1.1, phase := q.1.2 }) := by
-  have stage : listStage? prm src pi.stmt 0 = none := by
+  have stage : listStage? prm src fn pi.stmt 0 = none := by
     unfold listStage?
     rw [kind]
     rfl

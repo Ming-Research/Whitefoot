@@ -37,7 +37,7 @@ def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List
       | some (scope, s) =>
         let stmt := s.stmt
         let edges := c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []
-        let tests := p.phase == testPhase prm src scope stmt
+        let tests := p.phase == testPhase prm src p.fn scope stmt
         let outcomes : Option (List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
           | "for_stmt", 2 => some [0, 1]
           | "if_stmt", _ => if tests then some [0, 1] else none
@@ -50,7 +50,8 @@ def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List
 /-- Calls missing from the order that `callRejections` visits [REL-3, REL-6].
 Read the sites from each statement's own syntax, independently of the
 edges that argument evaluation can project. A function needs a continuation
-even when its declaration could not be read. Operations executed directly
+even when its declaration could not be read, and so does a function with no
+source body, whose calls the projection has no edges for yet. Operations executed directly
 by the rows owe a check here only if their declaration has requirements or
 type invariants at its boundary.
 Match each occurrence once by caller, position and resolved callee, a
@@ -71,6 +72,7 @@ def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : 
             | .operation row =>
               if (sp.declared row).any (fun d => !d.contract.requires.isEmpty ||
                   !(invariantPositions σ.toRelSetting d.ctx).isEmpty) then some (p, row) else none
+            | .external g => some (p, g)
             | .unresolved why => some (p, why)
             | _ => none
   c.order.foldl (fun (pending : List (SPt × String)) q =>

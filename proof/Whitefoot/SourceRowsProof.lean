@@ -204,6 +204,36 @@ theorem of_tailRow {mk : SourcePt → List Passed → P} {info : PosLookup} {pt 
     RowFinishes Q (tailRow mk prm src info pt act scope fuel f as) :=
   of_withAtoms fun _ => of_withPassed fun _ => .finish _ (tail _ _)
 
+theorem of_targetRow {mk : SourcePt → List Passed → P} {t : CallTarget} {as : List Tree} {dest : Place}
+    {resume : Option P} (call : ∀ e args dests r, Q (.call e args dests r))
+    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st, Q (.endExecution fn vs st)) :
+    RowFinishes Q (targetRow mk prm src act scope fuel t as dest resume) := by
+  unfold targetRow
+  refine of_withAtoms fun hs => of_withPassed fun args => ?_
+  repeat' first
+    | exact .outside _
+    | exact .finish _ (call _ _ _ _)
+    | exact .finish _ (host _ _ _ _ _ _)
+    | exact .finish _ (ends _ _ _)
+    | dsimp only
+    | split
+
+theorem of_startTargetRow {mk : SourcePt → List Passed → P} {t : CallTarget} {as : List Tree} {dest : Option Place}
+    {resume : Option P}
+    (start : ∀ e args vs r, ownedAll (args.map (·.2)) = some vs →
+      Q (.start (mk e []) args dest r (if dest.isNone then some t.release else none))) :
+    RowFinishes Q (startTargetRow mk prm src act scope fuel t as dest resume) := by
+  unfold startTargetRow
+  refine of_withAtoms fun hs => of_withPassed fun args => ?_
+  try dsimp only
+  split
+  · exact .outside _
+  · rename_i vs owned
+    split
+    · exact .finish _ (start _ _ vs _ owned)
+    · exact .outside _
+    · exact .outside _
+
 theorem of_takeList {n i : Nat} {k : List Held → Row P} (hk : ∀ hs, RowFinishes Q (k hs)) :
     RowFinishes Q (takeList act n i k) := by
   induction n generalizing i k with
@@ -267,16 +297,22 @@ private theorem ownedAll_some {args : List (String × Held)} {vs : List Owned}
 carried by a control came from, before considering any particular program.
 A row that ends a binding a part moves out of releases what is left of it. A
 self-tail transfer goes to the entry of the function that holds it and owes
-the releases of a return there [FN-10]. -/
+the releases of a return there [FN-10]. A start of a supplied function and the
+release of an unused result of a function with no source body take the walk of
+the instance their call names. -/
 def Control.FromSource (mk : SourcePt → List Passed → P) (prm : Params) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Control P → Prop
   | .start entry args dest _ walk =>
     (∀ a ∈ args, ∃ v, a.2 = .owned v) ∧
-      ∃ q f, entry = mk (entryWith f).1 (entryWith f).2 ∧
-        walk = if dest.isNone then prm.resultRelease q f else none
+      ((∃ q f, entry = mk (entryWith f).1 (entryWith f).2 ∧
+          walk = if dest.isNone then prm.resultRelease q f else none) ∨
+        ∃ caller at_ t e, prm.target caller at_ = some t ∧ entry = mk e [] ∧
+          walk = if dest.isNone then some t.release else none)
   | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
-  | .scopeExit _ rel _ => (∃ q gone, rel = prm.release q act gone) ∨ ∃ q ended, prm.remaining q act ended = some rel
+  | .scopeExit _ rel _ => (∃ q gone, rel = prm.release q act gone) ∨
+      (∃ q ended, prm.remaining q act ended = some rel) ∨
+      ∃ caller at_ t p, prm.target caller at_ = some t ∧ rel = [(p, t.release)]
   | .tail entry _ rel => ∃ f, src.fn? pt.fn = some f ∧ entry = mk (entryWith f).1 (entryWith f).2 ∧
       ∃ q gone, rel = prm.release q act gone
   | ctl => ctl.Plain
@@ -287,12 +323,15 @@ private def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : Params
     (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Control P → Prop
   | .start entry args dest _ walk =>
     (∀ a ∈ args, ∃ v, a.2 = .owned v) ∧
-      ∃ f, entry = mk (entryWith f).1 (entryWith f).2 ∧
-        walk = if dest.isNone then prm.resultRelease pt f else none
+      ((∃ f, entry = mk (entryWith f).1 (entryWith f).2 ∧
+          walk = if dest.isNone then prm.resultRelease pt f else none) ∨
+        ∃ caller at_ t e, prm.target caller at_ = some t ∧ entry = mk e [] ∧
+          walk = if dest.isNone then some t.release else none)
   | .atomicBegin _ h _ => ∃ x target ro, pi.stmt.prod = "atomic_stmt" ∧ atomicTargets pi.stmt = [(x, target)] ∧
       prm.readOnlyTarget src pt 0 = some ro ∧ h = atomicHeader prm src pt act pi x ro
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
-  | .scopeExit _ rel _ => ∃ q gone, rel = prm.release q act gone
+  | .scopeExit _ rel _ => (∃ q gone, rel = prm.release q act gone) ∨
+      ∃ caller at_ t p, prm.target caller at_ = some t ∧ rel = [(p, t.release)]
   | .tail entry _ rel => entry = mk (entryWith f).1 (entryWith f).2 ∧ ∃ q gone, rel = prm.release q act gone
   | ctl => ctl.Plain
 
@@ -321,11 +360,14 @@ private theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P
       atomicHeader prm src at_ act pi x ro = atomicHeaderBy info prm src pt act)
     (h : Control.FromStmt mk prm src at_ act f pi c) : Control.FromSource mk prm src info pt act c := by
   cases c
-  case start => exact ⟨h.1, at_, h.2⟩
+  case start =>
+    obtain ⟨owned, ⟨g, from_⟩ | supplied⟩ := h
+    · exact ⟨owned, Or.inl ⟨at_, g, from_⟩⟩
+    · exact ⟨owned, Or.inr supplied⟩
   case atomicBegin =>
     obtain ⟨x, target, ro, kind, targets, access, eq⟩ := h
     exact eq.trans (header x target ro kind targets access)
-  case scopeExit => exact Or.inl h
+  case scopeExit => exact h.imp id Or.inr
   case tail => exact ⟨f, fn, h⟩
   all_goals exact h
 
@@ -365,6 +407,29 @@ private theorem creation_source {prm : Params} {src : Source} {e : Tree} {k : Ob
        · exact ⟨_, he⟩
        · cases he)
 
+/-- An instance a call names is one the parameters give. -/
+theorem instanceOf?_target {prm : Params} {src : Source} {caller : String} {marked : Option String} {e : Tree}
+    {t : CallTarget} {as : List Tree} (h : instanceOf? prm src caller marked e = some (t, as)) :
+    ∃ at_, prm.target caller at_ = some t := by
+  unfold instanceOf? at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (obtain ⟨t', found, eq⟩ := Option.map_eq_some_iff.mp h
+       cases eq
+       obtain ⟨tok, _, found⟩ := Option.bind_eq_some_iff.mp found
+       exact ⟨_, found⟩)
+
+private theorem startsTarget {mk : SourcePt → List Passed → P} {prm : Params} {src : Source} {info : PosLookup}
+    {pt : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo} {scope : List (String × String)} {fuel : Nat}
+    {caller : String} {marked : Option String} {e : Tree} {t : CallTarget} {as : List Tree} {dest : Option Place}
+    {resume : Option P} (h : instanceOf? prm src caller marked e = some (t, as)) :
+    RowFinishes (fun c => Control.FromStmt mk prm src pt act f pi c ∧ Control.StmtJoins mk prm src info pt f pi c)
+      (startTargetRow mk prm src act scope fuel t as dest resume) := by
+  obtain ⟨at_, given⟩ := instanceOf?_target h
+  exact RowFinishes.of_startTargetRow fun e args vs r owned =>
+    ⟨⟨ownedAll_some owned, Or.inr ⟨caller, at_, t, e, given, rfl, rfl⟩⟩, True.intro⟩
+
 set_option maxHeartbeats 4000000 in
 private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) :
@@ -380,8 +445,12 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     | (apply RowFinishes.finish
        refine ⟨?_, True.intro⟩
        first
-         | exact ⟨ownedAll_some (by assumption), ⟨_, rfl, rfl⟩⟩
-         | exact Exists.intro _ (Exists.intro _ rfl)
+         | exact ⟨ownedAll_some (by assumption), Or.inl ⟨_, rfl, rfl⟩⟩
+         | exact Or.inl (Exists.intro _ (Exists.intro _ rfl))
+         | (rename_i found
+            obtain ⟨c, _, found⟩ := Option.bind_eq_some_iff.mp found
+            obtain ⟨at_, given⟩ := instanceOf?_target found
+            exact Or.inr ⟨_, at_, _, _, given, rfl⟩)
          | (apply begins <;> assumption)
          | (apply creation_source <;> assumption))
     | (refine .finish _ ⟨True.intro, show startsWhole f.body = true from ?_⟩
@@ -390,7 +459,10 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
          | exact (Bool.and_eq_true_iff.mp (by assumption)).2)
     | exact RowFinishes.of_tailRow fun _ gone => ⟨⟨rfl, pt, gone, rfl⟩, True.intro⟩
     | exact RowFinishes.of_edge (fun _ => ⟨True.intro, True.intro⟩)
-        (fun _ q gone _ => ⟨⟨q, gone, rfl⟩, True.intro⟩)
+        (fun _ q gone _ => ⟨Or.inl ⟨q, gone, rfl⟩, True.intro⟩)
+    | exact RowFinishes.of_targetRow (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
+        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ => ⟨True.intro, True.intro⟩)
+    | exact startsTarget (by assumption)
     | (apply RowFinishes.of_propagateCont <;> intro)
     | apply RowFinishes.of_writeAll
     | apply RowFinishes.write
@@ -423,7 +495,7 @@ private theorem holdRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     induction held with
     | nil =>
       simp only [holdAll]
-      exact .finish _ ⟨Or.inr ⟨pt, m.ended, left⟩, True.intro⟩
+      exact .finish _ ⟨Or.inr (Or.inl ⟨pt, m.ended, left⟩), True.intro⟩
     | cons entry _ ih =>
       obtain ⟨x, a⟩ := entry
       simp only [holdAll]
@@ -439,6 +511,8 @@ private theorem listRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     | exact .outside _
     | exact .finish _ ⟨True.intro, True.intro⟩
     | exact holdRow_origin_and_joins mk prm src info pt act pi _ _
+    | exact RowFinishes.of_targetRow (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
+        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ => ⟨True.intro, True.intro⟩)
     | apply RowFinishes.write
     | (apply RowFinishes.of_withArgs; intro)
     | (apply RowFinishes.of_withExpr; intro)
@@ -463,7 +537,7 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
       simp only [sourceRowWith, ordinary, hf, hi]
       exact .outside _
     | some pi =>
-      cases stage : listStage? prm src pi.stmt pt.phase with
+      cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
       | some found =>
         obtain ⟨es, i, second⟩ := found
         have row : sourceRowWith mk prm src info pt act = listRow mk prm src pt act pi es i second := by

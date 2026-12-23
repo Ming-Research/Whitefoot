@@ -43,16 +43,21 @@ def isSpawnCall (n : Tree) : Bool := n.prod == "call" && hasLeaf n.kids "spawn"
 
 /-- The starting call at `location` standing as `place`, as `startingCall`
 reads it: its callee's `waits` [WAIT-1] and reference parameters, as the
-function the callee resolves to declares them, and whether its result type
-has the drop property. A callee that resolves to no function of the source
-does not wait. -/
-def startingAt (prm : Params) (src : Source) (ty : SourceTyping) (location : String) (place : StartPlace)
+function the callee resolves to declares them, or as the instance the call in
+the function `caller` names has them, and whether its result type
+has the drop property. A callee that resolves to neither does not wait. -/
+def startingAt (prm : Params) (src : Source) (ty : SourceTyping) (caller location : String) (place : StartPlace)
     (n : Tree) : StartingCall :=
   match prm.callee src (callPath n) with
   | .function g =>
     match src.fn? g with
     | some gf =>
       { location, place, calleeWaits := gf.waits, referenceParams := gf.refParams, resultDrops := ty.resultDrops g }
+    | none => { location, place, calleeWaits := false }
+  | .external g =>
+    match targetAt prm caller n with
+    | some t => { location, place, calleeWaits := t.waits, referenceParams := t.referenceParams,
+                  resultDrops := ty.resultDrops g }
     | none => { location, place, calleeWaits := false }
   | _ => { location, place, calleeWaits := false }
 
@@ -83,12 +88,12 @@ def startingCallsOf (prm : Params) (src : Source) (ty : SourceTyping) : List Sta
           else if (spawnStatement? s0).isSome then .statement
           else .other s!"an operand of a {s.prod}"
         (s.own.filter isSpawnCall).map fun n =>
-          startingAt prm src ty s!"{f.name} {p}: spawn {"::".intercalate (callPath n)}" place n) ++
+          startingAt prm src ty f.name s!"{f.name} {p}: spawn {"::".intercalate (callPath n)}" place n) ++
   -- A declaration's own nodes leave out its body's statements, which the
   -- positions above read.
   src.decls.flatMap fun d =>
     (d.own.filter isSpawnCall).map fun n =>
-      startingAt prm src ty s!"{declName d}: spawn {"::".intercalate (callPath n)}"
+      startingAt prm src ty (declName d) s!"{declName d}: spawn {"::".intercalate (callPath n)}"
         (.other s!"a part of the declaration of {declName d} outside a function body") n
 
 /-- The own nodes of the statements inside the block of the statement at
@@ -102,8 +107,8 @@ def innerNodes (f : SourceFn) (q : SPos) : List Tree :=
 -- spec SHARE-2 5b0fd8b0eb1f6b0d
 /-- The atomic statements of a source, each as `atomicStatement` reads it:
 the handles it names; the kind of its first, from typing; the calls in its
-guard and block whose callee is a function of the source that declares
-`waits`; whether its block holds another atomic statement; the places its
+guard and block whose callee is a function of the source, or an instance of
+one with no source body, that declares `waits`; whether its block holds another atomic statement; the places its
 guard writes, through the exchange or a function with a reference
 parameter; the types its guard reaches, from typing; and whether its guard
 or a statement of its block names its binding. A statement on a read-only
@@ -129,12 +134,17 @@ def atomicStmtsOf (prm : Params) (src : Source) (ty : SourceTyping) : List Atomi
             let waiting := calls.filterMap fun c =>
               match prm.callee src (callPath c) with
               | .function g => if (src.fn? g).any (·.waits) then some g else none
+              | .external g => if (targetAt prm f.name c).any (·.waits) then some g else none
               | _ => none
             let guardWrites := (guard.filter (·.prod == "call")).filterMap fun c =>
               match prm.callee src (callPath c) with
               | .exchange => some "the exchange's places"
               | .function g =>
                 if (src.fn? g).any (!·.refParams.isEmpty) then some s!"the reference arguments of {g}" else none
+              | .external g =>
+                if (targetAt prm f.name c).any (!·.referenceParams.isEmpty) then
+                  some s!"the reference arguments of {g}"
+                else none
               | _ => none
             let binder := binderName x (p ++ [0])
             let named := (guard.any fun n =>
@@ -165,10 +175,14 @@ def shareCasesOf (prm : Params) (src : Source) (ty : SourceTyping) : List ShareC
           else
             let location := s!"{f.name} {p}: {"::".intercalate (callPath n)}"
             let instances := (callTargs n.kids).map ty.typeOf
-            match prm.callee src (callPath n) with
-            | .object (.create .shared _) => some (.typeArg location .state instances)
-            | .object (.create .frozen _) => some (.typeArg location .frozen instances)
-            | .object .share => some (.typeArg location .state instances)
+            let op : Option ObjectOp := match prm.callee src (callPath n) with
+              | .object op => some op
+              | .external _ => (targetAt prm f.name n).bind (·.object)
+              | _ => none
+            match op with
+            | some (.create .shared _) => some (.typeArg location .state instances)
+            | some (.create .frozen _) => some (.typeArg location .frozen instances)
+            | some .share => some (.typeArg location .state instances)
             | _ => none
 
 /-- The rejections chapter 12's judgments give a source: each starting

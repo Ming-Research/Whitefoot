@@ -777,7 +777,7 @@ def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : 
       let (scope, s) := match partMove? scope s0.stmt with
         | some m => (m.names pt.pos ++ scope, m.stmt)
         | none => (scope, s0.stmt)
-      if phase != testPhase c.code.params c.code.source (scopeAt f pt.pos) s0.stmt then none
+      if phase != testPhase c.code.params c.code.source f.name (scopeAt f pt.pos) s0.stmt then none
       else
         let kind := testKind? s
         let s := (valueForm? s).getD s
