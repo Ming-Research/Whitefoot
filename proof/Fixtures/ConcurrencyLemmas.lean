@@ -713,12 +713,14 @@ def releaseSites : Sites :=
 #guard (explore twoHosts shortOrder 80 (Machine.start twoHosts)).map (fun ms =>
     ms.all fun m => !takenFaithfulB pathJudges (oneSite ownParts) twoHosts shortOrder m) == some true
 -- The two executions the host terminates (`terminatedLocal`,
--- `terminatedHosts`): at a final of the first whose members all completed,
--- and at every final of the second, the conclusions of the three statements
--- fail; the premise the corrected statements and pieces take, that the host
+-- `terminatedHosts`): at every final of the second the conclusions of the
+-- three statements fail. At the finals of the first whose members all
+-- completed they hold, since the stores are compared only past the site's join
+-- (`Machine.Settled`). The premise the corrected statements and pieces take, that the host
 -- has not terminated the execution, excludes every final of both.
 #guard (explore localWrite terminatedLocal 80 (Machine.start localWrite)).map (fun ms =>
-    ms.any fun m => membersCompleteTest m && !simulationAt localWrite terminatedLocal m 40) == some true
+    ms.any membersCompleteTest && ms.all fun m =>
+      !membersCompleteTest m || simulationAt localWrite terminatedLocal m 40) == some true
 #guard (explore twoHosts terminatedHosts 80 (Machine.start twoHosts)).map (fun ms =>
     !ms.isEmpty && ms.all fun m => !simulationAt twoHosts terminatedHosts m 40) == some true
 #guard [(localWrite, terminatedLocal), (twoHosts, terminatedHosts)].all fun (c, env) =>

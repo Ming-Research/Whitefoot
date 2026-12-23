@@ -66,13 +66,13 @@ def MembersComplete {P : Type} (m : Machine P) : Prop :=
 /-- The host has terminated the execution: its trace holds the termination's
 event [HOST-2]. The termination takes the place in the order of host effects
 that follows a count of them (`Inputs.termination`), while a taken site's
-members take their steps in any interleaving, so it may fall after every
-member completed and before the starter's join, which drops the members'
-activations and combines their copies, or after a host effect of a member
-that an earlier member, which it cuts short, comes before in order. No
-execution that overlaps nothing, under an environment that reorders only
-members' places and keeps the termination, then ends with the same store or
-the same history. The statements that start from an execution of the
+members take their steps in any interleaving, so it may fall after a host
+effect of a member that an earlier member, which it cuts short, comes before
+in order. No execution that overlaps nothing, under an environment that
+reorders only members' places and keeps the termination, then ends with the
+same history. It may also fall after every member completed and before the
+starter's join, where the stores differ as they do when another strand ends
+the execution there (`Machine.Settled`). The statements that start from an execution of the
 permitted choice (`PermissionKeepsInOrder` (b), `HostEffectsFollowSharedState`,
 `NonCompletingIteration`, and the pieces of their simulation) speak of one the host has not terminated;
 `Fixtures/ConcurrencyCounterexamples.lean` shows both cases. No statement yet
