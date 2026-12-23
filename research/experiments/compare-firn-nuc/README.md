@@ -86,3 +86,31 @@ Launches are not independent: in the order they ran, a low run followed a low
 one in 12 of 26 cases and a high one in 13 of 73. The last row keeps that
 dependence, at the few seconds between the recorded runs; launches within one
 reading are closer together and may depend on each other more.
+
+## The final runs: the default request
+
+Commit 3f0e083a1, measure.yml runs 51208754670, 51219037506 and 51222813180 on
+the NUC, all sides built with the same compiler. All nine pieces were measured.
+Medians over the candidate's rounds; "server busy" is `rps * us_per_request /
+(CPUS * 1e6)` of those medians, and "change" is the 95 % interval of the ratio
+candidate over base.
+
+| piece | rounds | requests/s | server busy | client busy | change |
+| --- | --- | --- | --- | --- | --- |
+| mset-d1-c1 | 6 | 107,290 | 100 % | 79 % | -3.73 to -0.00 % (told lower) |
+| set-d1-c1 | 24 | 139,099 | 99 % | 96 % | +0.45 to +2.48 % (told higher) |
+| get-d1-c1 | 12 | 139,841 | 100 % | 97 % | -1.65 to +0.82 % |
+| mset-d16-c1 | 24 | 324,825 | 99 % | 22 % | -1.64 to +0.86 % |
+| set-d16-c1 | 24 | 1,165,122 | 97 % | 59 % | -1.13 to +0.54 % |
+| get-d16-c1 | 12 | 1,150,870 | 98 % | 58 % | -2.28 to +1.13 % (not told apart) |
+| mset-d16-c2 | 6 | 625,099 | 98 % | 51 % | -1.82 to +1.36 % |
+| set-d16-c2 | 6 | 2,027,118 | 96 % | 99 % | -1.52 to +0.98 % |
+| get-d16-c2 | 12 | 2,037,595 | 96 % | 99 % | -0.29 to +1.43 % |
+
+No twin interval excluded 1. The two pieces told changed are at depth 1, which
+one launch a reading measures as before; with the same compiler on both sides
+they show noise. SET and GET at depth 1 on one server CPU also run with clients
+near their limit (96 and 97 %), so a faster server may read small there too.
+
+A request for `cpus=2 depths=16,1` (run 51208655863) and one for `cpus=2
+depths=1` (run 51208573691) were refused before any build.
