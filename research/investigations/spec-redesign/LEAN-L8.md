@@ -3996,6 +3996,42 @@ A root that stands for what a reference refers to is named
 `x^` after the binding `x` that holds the reference, so `referentBinding`
 gives `arrivalsOf` the `referent` that `placesAt` reads.
 
+### The requirements of a call `spawn` starts (item 1837)
+
+REL-3 owes a callee's requirements at each call, in the caller's state before
+the call's transfer, and WAIT-3 has the starting strand evaluate a started
+call's arguments. So the start owes them. A binding statement's join only
+brings the result and the postconditions [CALL-6], and a whole-statement
+start never brings any.
+
+Run 51312686021 on `4144b5de1` printed what the checks of
+`StateAcceptance.lean` found in ten programs, and showed two faults:
+- The code did not record the call at its start, so `missingCalls` named every
+  start, the first concurrent case's among them.
+- `callRejections` derived a bound start's requirements at the join. In this
+  program nothing is known of `a`; `gate` ensures `out <= x` and `out >= 5`, and
+  `need` requires `v >= 5`:
+
+      let p = spawn gate(x: a);
+      let q = spawn need(v: a);
+      let s = p;
+      let t = q;
+
+  The start of `need` cannot derive its requirement. The check found no
+  rejection, because the join of `gate` comes before the join of `need`.
+  Recording the start alone would have accepted it.
+
+The edge of a start now carries the call it starts, with the acts that
+evaluate its arguments (`SymEdge.start`), and `SrcCode.starts` lists them. A
+start changes nothing the caller knows, so it is no form of `Into`, and the
+transfers and the statements over them stay as they were.
+`SrcCode.owedCalls` lists every call that owes requirements, the ordinary
+calls' continuations and the starts. `callRejections` and `missingCalls` both
+read it, so a call that counts as recorded is also checked.
+`Fixtures/StartedCalls.lean` holds the program above, starts of both forms
+whose requirement holds and does not, and the first concurrent case with its
+two divisions.
+
 ### The runs of the fragment over L2's rows
 
 `SourceStates.lean` instantiates `srcCode` for each case's source: typing by
