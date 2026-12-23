@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 
 use super::support::{
     build_program, build_program_from_fragments, build_program_with_guard_counters, compile_program,
-    compile_program_with_overlap, compile_program_without_overlap, fixture_directory,
+    compile_program_with_overlap, compile_program_without_overlap, fixture_directory, program_permission_ledger,
 };
 use crate::support::run_command;
 use whitefoot::{FragmentGranularity, module_requires_parallel_runtime, split_module};
@@ -1160,4 +1160,34 @@ fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
         [("beside_alias", 0, vec![true, true]), ("beside_two", 2, vec![false, false, true])]
     );
     assert_eq!(split, [("looked_up_in_rounds", true)]);
+}
+
+/// Another context closes one object and then a second, and in order the
+/// second object's handle in `name` ends first, so the context never receives
+/// the first object's state alone, status 1. The members that end the two
+/// handles touch nothing else in common, so the ledger denies them for the
+/// handle, and running them overlapped would give that status.
+fn handles_end_in_order(name: &str) {
+    let program = build_program(&compile_program_with_overlap(name));
+    let output = program.run_with_settings(Some("4"), &[("WF_DRIVERS", "2")]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let ledger = program_permission_ledger(name);
+    assert!(
+        ledger
+            .iter()
+            .any(|line| line.contains("whose type holds a shared handle")),
+        "{ledger:#?}"
+    );
+}
+
+/// [PAR-1, SHARE-1]
+#[test]
+fn statements_that_end_shared_handles_end_them_in_order() {
+    handles_end_in_order("parallel/handle_ends_in_two_calls.wf");
+}
+
+/// [PAR-2, SHARE-1]
+#[test]
+fn iterations_that_end_shared_handles_end_them_in_order() {
+    handles_end_in_order("parallel/handle_ends_in_iterations.wf");
 }
