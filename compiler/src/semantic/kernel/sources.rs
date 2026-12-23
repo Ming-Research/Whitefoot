@@ -104,7 +104,6 @@ impl Goal {
 /// payload a rejection would carry, and its place in the order the walk
 /// judged the function's goals in.
 #[derive(Clone, Debug)]
-#[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and a test's report of contradictory successes read the goal and whether its state is contradictory"))]
 pub(crate) struct Answer {
     pub(crate) goal: Goal,
     pub(crate) outcome: Outcome,

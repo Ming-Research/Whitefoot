@@ -495,7 +495,7 @@ impl TypeContext<'_> {
                     .ok_or(missing)?;
                 SemanticIssueKind::InvalidReferenceUse {
                     binder: used.binder.clone(),
-                    event: if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { *happened },
+                    event: if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { happened },
                     mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
                 }
             }
