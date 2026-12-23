@@ -355,9 +355,6 @@ pub(crate) enum Vacuity {
     Unasked,
 }
 
-/// The interval of each operand of a checked row, `None` where it has none.
-pub(crate) type Hulls = Vec<Option<(i128, i128)>>;
-
 /// The fact sources of one function, judged under `derivation`.
 pub(crate) fn form(
     state: &mut State<'_>,
@@ -482,12 +479,6 @@ pub(crate) struct Walk<'c> {
     /// Where each value a read or an operation gave comes from, in walk
     /// order.
     pub(crate) origins: HashMap<ValueId, Vec<Origin>>,
-    /// The operands' intervals of each checked row's result, read in the
-    /// state before its step [OP-17], whose `Ok` edge reads them; the hull
-    /// of each step's where several steps give the one value. A step whose
-    /// row publishes nothing gives none, and `None` is a value only such
-    /// steps give.
-    pub(crate) checked: HashMap<ValueId, Option<Hulls>>,
     /// The source spelling of a value no read of the body gave, at the one
     /// point where the construct that names it is judged: the length of a
     /// subscripted place, spelled from the subscript's read [OP-4].
@@ -553,7 +544,6 @@ impl<'c> Walk<'c> {
             exits,
             stops: HashMap::new(),
             origins: HashMap::new(),
-            checked: HashMap::new(),
             spelled: HashMap::new(),
             named: HashMap::new(),
             carried: HashSet::new(),
@@ -603,7 +593,7 @@ impl<'c> Walk<'c> {
             contracts::range_requirements(self, state, end);
             invariant::boundary::entry(self, state, end)?;
         }
-        branches::terminator(self, state, end, &ir.terminator)?;
+        branches::terminator(state, end, &ir.terminator)?;
         invariant::header::next(self, state, derivation, id)?;
         if let IrTerminator::Return { value, .. } = &ir.terminator {
             invariant::boundary::exit(self, state, derivation, end, *value)?;
@@ -1019,9 +1009,8 @@ impl<'c> Walk<'c> {
             } => {
                 let (family, mode) = operations::integer_row(*operation);
                 if mode == Mode::Checked {
-                    // Its facts hold on the `Ok` edge, over the intervals
-                    // before this step.
-                    return self.note_checked(state, derivation, point, result, arguments);
+                    // Its facts hold where its result is `Ok`.
+                    return Self::publish_checked(state, derivation, point, result, arguments);
                 }
                 if mode == Mode::Defined || matches!(family, operations::Family::Compare(_)) {
                     // Their facts hold on the edges that test them.
@@ -1097,6 +1086,11 @@ impl<'c> Walk<'c> {
                 let result = state.class(result)?;
                 operations::reinterpret_facts(source, destination, operand, result, interval)
             }
+            IrOperation::NumericConversion {
+                mode: IrConversionMode::Checked,
+                value,
+                ..
+            } => return Self::publish_checked(state, derivation, point, result, std::slice::from_ref(value)),
             IrOperation::ValueEquality { .. } => {
                 // What it states is read where its truth is.
                 let result = state.class(result)?;
@@ -1131,10 +1125,9 @@ impl<'c> Walk<'c> {
         Ok(())
     }
 
-    /// Keeps the intervals of the checked row's operands `arguments` before
-    /// its step at `point`, for the `Ok` edge of its result [OP-17].
-    fn note_checked(
-        &mut self,
+    /// Publishes what the checked row at `point` gives where its result holds
+    /// `Ok`, under that condition [OP-17].
+    fn publish_checked(
         state: &mut State<'_>,
         derivation: &mut dyn Derivation,
         point: Point,
@@ -1147,21 +1140,11 @@ impl<'c> Walk<'c> {
             intervals.push(derivation.interval(state, point, operand)?);
         }
         let result = state.class(result)?;
-        let silent = Self::row_silent(state, derivation, point)?;
-        let kept = self.checked.entry(result).or_insert(None);
-        if silent {
+        if Self::row_silent(state, derivation, point)? {
             return Ok(());
         }
-        match kept {
-            Some(hulls) => {
-                for (hull, interval) in hulls.iter_mut().zip(&intervals) {
-                    *hull = hull
-                        .zip(*interval)
-                        .map(|(hull, interval)| (hull.0.min(interval.0), hull.1.max(interval.1)));
-                }
-            }
-            None => *kept = Some(intervals),
-        }
+        let facts = branches::checked_facts(state, result, &intervals)?;
+        Self::publish(state, Point { block: point.block, index: point.index + 1 }, facts);
         Ok(())
     }
 

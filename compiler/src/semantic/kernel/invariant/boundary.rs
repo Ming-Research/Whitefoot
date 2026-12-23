@@ -194,12 +194,12 @@ fn carrying_variant(lifted: &FormedRelation<Read>) -> Option<(Read, u32)> {
 
 /// [REL-6] what an exit's goal of a value that is `variant` assumes: the
 /// variant, and what holds of the value where it holds it.
-fn where_carried(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: ValueId, variant: u32) -> Result<Vec<Fact>, StateFailure> {
+fn where_carried(state: &mut State<'_>, point: Point, value: ValueId, variant: u32) -> Result<Vec<Fact>, StateFailure> {
     let mut assuming = vec![Fact::Selection {
         value,
         selected: Selected::Tag(variant),
     }];
-    assuming.extend(where_variant(walk, state, point, value, variant)?);
+    assuming.extend(where_variant(state, point, value, variant)?);
     Ok(assuming)
 }
 
@@ -297,7 +297,7 @@ fn draft_unclaimed(
                     && let Some((holder, variant)) = lifted(owed).ok().as_ref().and_then(carrying_variant)
                     && let Some(value) = binder.resolve(state, &holder)?
                 {
-                    formed.goal.assuming = where_carried(walk, state, site.point, value, variant)?;
+                    formed.goal.assuming = where_carried(state, site.point, value, variant)?;
                 }
                 let declared = owed.identity.declared_node(walk.context.function);
                 let at = declared
@@ -663,7 +663,7 @@ pub(crate) fn exit_goal(
             if !may_hold(state, point, routed, route.tag)? {
                 return Ok(Ok(None));
             }
-            where_carried(walk, state, point, routed, route.tag)?
+            where_carried(state, point, routed, route.tag)?
         }
         (None, _) => Vec::new(),
     };
