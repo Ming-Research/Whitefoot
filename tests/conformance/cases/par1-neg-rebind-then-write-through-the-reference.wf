@@ -1,0 +1,11 @@
+fn probe(a: &u64, b: &u64) -> result: unit writes(a), writes(b) {
+  let p = &a^;
+  set p^ = 3_u64;
+  set p = &b^;
+  set p^ = 1_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

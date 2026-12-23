@@ -1028,17 +1028,26 @@ theorem storedPartKeepsCarried : StoredPartKeepsCarried := by
       hpath rfl rfl hs (hpart _ hc'' subs'' hlen'')
   · exact hrest c hc subs hsubs hpre
 
-/-- The steps `stepsOf` gives an L3 type have the types its Parts cell gives,
-in order: a struct's fields and an enum's payload fields read at the type's
-arguments, the element, the content `inner`, and a map's entry `Option<V>`. -/
+/-- The steps of an L3 type have the types `StepsOfAreOwnedParts` gives. -/
 theorem stepsOfAreOwnedParts : StepsOfAreOwnedParts := by
   intro inv t
-  cases t
-  case named d ts cs fs =>
-    simp only [stepsOf, ownedStepTys]
-    cases (rowOf inv (Ty.named d ts cs fs)).parts <;> simp only [partsStepTys, declFieldTys] <;>
-      (try cases inv.declOf (Ty.named d ts cs fs)) <;>
-      simp [Decl.allFields, Carry.map_flatMap, PartStep.ty, Function.comp_def]
-  all_goals rfl
+  cases t with
+  | named d ts cs fs =>
+    show (stepsOf inv (.named d ts cs fs)).map PartStep.ty = followedStepTys inv (.named d ts cs fs)
+    unfold stepsOf followedStepTys ownedStepTys
+    dsimp only
+    cases (rowOf inv (Ty.named d ts cs fs)).parts with
+    | elementsOwned =>
+      cases ts with
+      | nil => cases (rowOf inv (Ty.named d [] cs fs)).subscript.contains .segmentOffset <;> rfl
+      | cons e ts =>
+        cases h : (rowOf inv (Ty.named d (e :: ts) cs fs)).subscript.contains .segmentOffset <;>
+          simp [partsStepTys, PartStep.ty, h]
+    | _ =>
+      simp only [partsStepTys, declFieldTys] <;>
+        (try cases inv.declOf (Ty.named d ts cs fs)) <;>
+        simp [Decl.allFields, Carry.map_flatMap, PartStep.ty, Function.comp_def]
+  | run b e => cases b <;> rfl
+  | _ => rfl
 
 end Kernel
