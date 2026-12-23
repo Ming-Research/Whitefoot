@@ -20,12 +20,12 @@ join point of a starting call a binding statement binds and the edge after
 its join site's joins [WAIT-3], 7 and 8 for an atomic statement's end and
 the edge after it, 9 for a return after the joins of the contexts its
 activation started, `afterPartMove` for a statement that moves a part
-once the binding it ends is released [WIN-3], 16 for a self-tail
+once the binding it ends is released [WIN-3], 15 for the release of an
+expression statement's result from its hidden slot, 16 for a self-tail
 transfer after the joins of the contexts its activation started [FN-10],
 and, for a return whose result list holds a call, 20 and up for its
 expressions, each one or two rows, and 17 for the return of their values
-[GRAM-13], and 15 for an expression statement's result that waits in a
-hidden slot for its release.
+[GRAM-13].
 
 What the later parts own enters as parameters (`Params`): the value of an
 operation table row (part L5), what a callee resolves to and the instance of
@@ -1476,8 +1476,8 @@ def callRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
     | none => .outside whyNormalExit
 
 /-- A call of a function with no source body: its arguments' values, passed
-as every call the table makes passes its own (`passArgs`), then the entry of
-the supplied definition, or the host call. A host call is given its value
+as `passArgs` binds them, then the entry of the supplied definition, or the
+host call. A host call is given its value
 arguments and writes the places its written parameters' references select; its
 outcome is one value, a result list packed. A call whose permitted histories
 end with its context's end event ends the execution with the status it is
@@ -1589,9 +1589,8 @@ def tailArgs (prm : Params) (src : Source) (f : SourceFn) (e : Tree) : Option (L
 
 -- spec FN-10 e67aa406138473d0
 /-- A self-tail transfer [FN-10]: the arguments' values in their declared
-order, passed as every call the table makes passes its own (`passArgs`); then
-the transfer to the function's own entry, which owes the releases of what is
-in scope at the return. -/
+order, passed as `passArgs` binds them; then the transfer to the function's
+own entry, which owes the releases of what is in scope at the return. -/
 def tailRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) (scope : List (String × String)) (fuel : Nat) (f : SourceFn) (as : List Tree) :
     Row Q :=

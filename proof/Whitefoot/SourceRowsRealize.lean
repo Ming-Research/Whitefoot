@@ -486,7 +486,7 @@ theorem nodeRealized_sourceCall (inside : i ≠ b.normalExit) (before : i ≠ b.
     (node : b.node i = .call site n) (known : prog.fn? site.callee = some callee) (host : callee.host = false)
     (row : RowEnds (sourceCallEnds r callee site) (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)) :
     NodeRealized c prog r f b pt act i := by
-  simp only [NodeRealized, inside, before, node, known, host, Bool.false_eq_true, eq_self, ↓reduceIte]
+  simp only [NodeRealized, inside, before, node, known, host, Bool.false_eq_true, ↓reduceIte]
   exact row
 
 /-- A row that ends as a call of a host function does is the call node's. -/
@@ -603,7 +603,7 @@ private theorem host_writes {fn : HostFn} {writes : List String} {ends : Bool} {
         simp [hl x hx]
       rw [this]
       rfl
-    rw [if_neg (by simp)]
+    rw [ite_eq_right (by simp)]
     apply none_
     intro x hx
     try dsimp only at hx
@@ -623,9 +623,7 @@ private theorem host_writes {fn : HostFn} {writes : List String} {ends : Bool} {
     rw [List.mem_singleton.mp hx] at selects
     have found := passed_lookup entries e.root callee.boundary.params args i h names' param
       (by rw [values]; exact got)
-    first
-      | (simp [param, arg, steps, found, selects, cat]; done)
-      | (simp [param, arg, steps, found, selects, cat]; rfl)
+    simp [param, arg, steps, found, selects]
 
 /-- The control of a call of a function with no source body names one of the
 caller's bindings for its result, passes each reference argument to its
