@@ -39,33 +39,35 @@ private def agrees (p : Program) (i : Kernel.L3.Instance) (k : Inst) : Bool :=
 private def intParam (x : String) : Generic :=
   { name := x, kind := "const", ty := tyP "i64" }
 
--- CONST-1 condition 4. f supplies a failing argument to g. In g the
--- separate argument k is zero at the call to h.
+-- CONST-1 condition 4. f supplies a failing argument to g, whose terms
+-- lie in u64 and whose value does not. In g the separate argument k is
+-- zero at the call to h.
 private def mixedWith (arg : TyW) : Program :=
-  constructed [constNamed "neg" "i64" [.num (-1) "i64"] 10,
-    unitGeneric "h" [intParam "z"] 100,
+  constructed [unitGeneric "h" [intParam "z"] 100,
     unitGeneric "g" [intParam "m", intParam "k"] 200
       [callStmt "h" [arg] 205],
     unitGeneric "f" [intParam "n"] 300
-      [callStmt "g" [cOp (.name "neg") "+" (.name "n"), cTerm (.num 0)] 305],
+      [callStmt "g" [cOp (.name "n") "-" (.num 2), cTerm (.num 0)] 305],
     mainWith [callStmt "f" [cTerm (.num 1)] 800]]
 
 private def mixed := mixedWith (cOp (.name "k") "-" (.num 1))
 
+private def short : CArg := .op "-" (.lit 1) (.lit 2)
+-- A failing argument that holds a const below zero by its name.
 private def bad : CArg := .op "+" (.named "neg") (.lit 1)
 private def g : DeclRef := .decl bundleModule "g"
-private def gKey : Inst := ⟨g, [bad.toTyRef 0, [.const 0]], []⟩
-private def gActual : Kernel.L3.Instance := ⟨g, [.constant bad, .constant (.lit 0)]⟩
+private def gKey : Inst := ⟨g, [short.toTyRef 0, [.const 0]], []⟩
+private def gActual : Kernel.L3.Instance := ⟨g, [.constant short, .constant (.lit 0)]⟩
 
 #guard cleanModules mixed
-#guard bad.closed && !bad.isValue
+#guard short.closed && short.isValue && bad.closed && !bad.isValue
 #guard reached mixed (.decl bundleModule "main") gKey
 #guard agrees mixed (root (.decl bundleModule "main")) ⟨.decl bundleModule "main", [], []⟩
 #guard match definitionOf mixed g with
   | some (m, f, d) =>
     let sc := NameScope.of fixtureParams l3Fixture mixed m f d
     let inv := Inventory.ofProgram fixtureParams l3Fixture mixed
-    instanceArgs inv 0 gKey.tys == some ([], [bad, .lit 0]) &&
+    instanceArgs inv 0 gKey.tys == some ([], [short, .lit 0]) &&
       questionsAt sc inv gActual == [condRej "CONST-1" 4 (cat 205 210) ["k - 1", "-1", "u64"]]
   | none => false
 #guard agrees mixed gActual gKey
@@ -146,15 +148,17 @@ private def swapFault : Rejection :=
 
 private def originalFault (typed : Program) : Bool :=
   chapter6InstanceCheck fixtureParams l3Fixture typed ⟨.decl bundleModule "f", [[.const 1]], []⟩ ==
-    [condRej "CONST-1" 4 (cat 305 310) ["neg + n", "-1", "u64"]]
+    [condRej "CONST-1" 4 (cat 305 310) ["n - 2", "-1", "u64"]]
 
 #guard originalFault (mixed.typed fixtureParams l3Fixture)
 
--- Each operand must fit in u64 even when the product is zero.
+-- Each operand must fit in u64 even when the product is zero. The module
+-- already refuses one that does not, where g writes it.
 private def productAtZero (n : Nat) (expected : List Rejection) : Bool :=
   let p := mixedWith (cOp (.name "k") "*" (.num n))
   let typed := p.typed fixtureParams l3Fixture
-  cleanModules p && reached p (.decl bundleModule "main") gKey && originalFault typed &&
+  moduleReports fixtureParams l3Fixture p bundleModule == expected.map (Stage.semantic, ·) &&
+    cleanModules p == expected.isEmpty && reached p (.decl bundleModule "main") gKey && originalFault typed &&
     agrees p gActual gKey && chapter6InstanceCheck fixtureParams l3Fixture typed gKey == expected
 
 #guard productAtZero 18446744073709551615 []
@@ -166,7 +170,9 @@ private def productAtZero (n : Nat) (expected : List Rejection) : Bool :=
 #guard (CArg.op "*" (.lit (2 ^ 64)) (.param 1)).subst [bad, .lit 0] == .op "*" (.lit (2 ^ 64)) (.lit 0)
 
 -- MOD-4. Only f's file names low as neg. In g's file either the name
--- is absent or it means a different constant. Neither may supply m.
+-- is absent or it means a different constant. Neither may supply m. The
+-- module is refused where f writes neg, and the instance checks still keep
+-- the two files' names apart.
 private def separate (shadow : Bool) : Program :=
   let other : FileId := ([], "other.wf")
   let call := callW (here "g") ⟨other, 50, 60⟩ [] [cOp (.name "neg") "+" (.name "n")]
@@ -211,7 +217,8 @@ private def forwarded (p : Program) (localValue : Option Int) : Bool :=
 
 #guard [false, true].all fun shadow =>
   let p := separate shadow
-  cleanModules p && caller p &&
+  moduleReports fixtureParams l3Fixture p rootMod ==
+      [(.semantic, condRej "CONST-1" 4 ⟨([], "other.wf"), 50, 60⟩ ["neg + n", "-1", "u64"])] && caller p &&
     reached p (.decl rootMod "main") ⟨.decl rootMod "g", [bad.toTyRef 0], []⟩
 #guard forwarded (separate false) none
 #guard forwarded (separate true) (some (-2))

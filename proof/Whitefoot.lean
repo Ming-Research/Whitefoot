@@ -36,6 +36,12 @@ import Whitefoot.Prelude.Boundary
 import Whitefoot.Prelude.Storage
 import Whitefoot.Prelude.Supplied
 import Whitefoot.Prelude.Statements
+import Whitefoot.Prelude.ReadData
+import Whitefoot.Prelude.ReadBytes
+import Whitefoot.Prelude.ReadTokens
+import Whitefoot.Prelude.ReadItems
+import Whitefoot.Prelude.ReadProof
+import Whitefoot.Prelude.Linked
 import Whitefoot.SyntaxProof.Lowered
 import Whitefoot.SyntaxProof.Embedded
 import Whitefoot.SyntaxProof.FloatInterval
@@ -665,6 +671,11 @@ import Whitefoot.Modules.Composition
 import Whitefoot.Modules.Statements
 import Whitefoot.Modules.Acyclic
 import Whitefoot.Modules.ClosedWorld
+import Whitefoot.Modules.HeapComponents
+import Whitefoot.Modules.GraphFacts
+import Whitefoot.Modules.Locality
+import Whitefoot.Modules.ResolutionProof
+import Whitefoot.Modules.CompositionProof
 import Whitefoot.Names
 import Whitefoot.TypeShapes
 import Whitefoot.BindingKeys
@@ -890,6 +901,7 @@ import Whitefoot.TypeProof.BoundarySlots
 import Whitefoot.TypeProof.BoundaryTypes
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
+import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
