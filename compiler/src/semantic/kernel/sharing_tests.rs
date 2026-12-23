@@ -50,7 +50,7 @@ fn grows_with_the_chain(tallies: &[Tally], program: impl Fn(usize) -> String) ->
     let (large_said, large) = counted(&program(LARGE));
     for &tally in tallies {
         let (few, many) = (small.of(tally), large.of(tally));
-        assert!(few > 0 && many <= 2 * few, "{few} at {SMALL} defines, {many} at {LARGE}; {large_said}");
+        assert!(few > 0 && many <= 2 * few, "{few} at {SMALL} defines, {many} at {LARGE}; {large_said:.2000}");
     }
     [small_said, large_said]
 }
@@ -143,10 +143,11 @@ fn a_chain_of_applications_is_built_and_evaluated_once_per_define() {
 fn a_chain_of_subscripts_is_evaluated_once_per_define() {
     let program = |size: usize| {
         let last = size - 1;
-        let defines = chain(size, "n + n", |before| format!("v^[{before}] + w^[{before}]"));
-        let parameters = "v: &[u64], w: &[u64], n: u64";
+        let element = |before: &str| format!("rows^[{before}].len");
+        let defines = chain(size, "n + n", |before| format!("{} + {}", element(before), element(before)));
+        let parameters = "rows: &Array<Slots<u8, 8>, 4>, n: u64";
         let need = function("need", parameters, &format!("{defines}  requires d{last} < 4_u64;\n"), "");
-        let relay = function("relay", parameters, "", "  need(v: v, w: w, n: n);\n");
+        let relay = function("relay", parameters, "", "  need(rows: rows, n: n);\n");
         format!("{need}{relay}{MAIN}")
     };
     let said = grows_with_the_chain(&[Tally::Define, Tally::Term], program);
