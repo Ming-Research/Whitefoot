@@ -34,6 +34,9 @@ jobs:
       max-parallel: 6
       matrix:
         include:
+          # The smallest program of each group only nested joins prove, and the
+          # same program with an invariant or an `if` added.
+          - { name: join-only, target: files, dir: research/investigations/checker-case-counts/join-only }
           - { name: cases, target: conformance next programs, skip: "rel6-pos-instances,rel6-neg-instances,wfgrep" }
           # The slow ones, with few case trials for the ceiling cases.
           - { name: next-ceiling, target: next, only: "rel6-pos-instances-at,rel6-neg-instances-past", trials: 50 }
@@ -74,6 +77,7 @@ jobs:
           export WHITEFOOT_CENSUS_SKIP="${{ matrix.skip }}" WHITEFOOT_CENSUS_ONLY="${{ matrix.only }}"
           [ -z "${{ matrix.trials }}" ] || export WHITEFOOT_CENSUS_TRIALS="${{ matrix.trials }}"
           [ -n "$WHITEFOOT_CENSUS_SHARD" ] || unset WHITEFOOT_CENSUS_SHARD
+          [ -z "${{ matrix.dir }}" ] || export WHITEFOOT_CENSUS_SOURCE="$GITHUB_WORKSPACE/${{ matrix.dir }}"
           status=0
           for target in ${{ matrix.target }}; do
             WHITEFOOT_CENSUS_TARGET=$target perl .github/run-check.pl "census-$target" cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::census_study::census_over_target -- --exact --ignored --nocapture > "$RUNNER_TEMP/census-$target.log" 2>&1 || status=1

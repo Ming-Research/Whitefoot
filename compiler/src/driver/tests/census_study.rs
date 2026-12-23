@@ -291,10 +291,20 @@ fn visit(
     });
     let counts = census::take();
     // The same judgment with joins nested, where something is left to prove.
+    let started = std::time::Instant::now();
     let flipped = match &judged {
         Ok(kept) if unproved(kept) => census::nesting_joins(judge).map(|(nested, _)| flips(function, kept, &nested)),
         _ => Ok(Vec::new()),
     };
+    // A run cut short still says what it found and where the time went.
+    if let Ok(flipped) = &flipped {
+        for (_, asked) in flipped {
+            println!("CENSUS nested only: {unit}: {}: {asked}", function.name);
+        }
+    }
+    if started.elapsed().as_secs() >= 60 {
+        println!("CENSUS slow with joins nested: {unit}: {} {}s", function.name, started.elapsed().as_secs());
+    }
     let mut tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
     match flipped {
         Ok(flipped) => tally.flipped.extend(flipped.into_iter().map(|(node, asked)| (function.name.clone(), node, asked))),
@@ -393,6 +403,7 @@ fn units_of(target: &str) -> Vec<Unit> {
         }
         "programs" => programs(&repository().join("tests/programs")).into_iter().map(|path| Unit::Case(path, RuleSet::Active)).collect(),
         "shapes" => shapes::all().into_iter().map(|(name, source)| Unit::Text(name, source)).collect(),
+        "files" => programs(Path::new(&variable("WHITEFOOT_CENSUS_SOURCE"))).into_iter().map(|path| Unit::Case(path, RuleSet::Active)).collect(),
         "firn" | "halo" | "snowghost" => {
             let source = PathBuf::from(variable("WHITEFOOT_CENSUS_SOURCE"));
             let graph = source.join(match target {
@@ -493,7 +504,7 @@ fn census_over_target() {
         })
         .collect::<Vec<_>>();
     // Each shape's counts are reported by themselves.
-    if target == "shapes" {
+    if target == "shapes" || target == "files" {
         for unit in &units {
             let tally = Arc::new(Mutex::new(Tally::default()));
             let started = std::time::Instant::now();
@@ -503,6 +514,11 @@ fn census_over_target() {
             // Some shapes are rejected, for an obligation they leave open.
             let refusal = refusal.unwrap_or_default();
             println!("CENSUS shape {} refusal: {}", unit.name(), refusal.lines().next().unwrap_or("none"));
+            if target == "files" {
+                for row in tally.rows(&unit.name()).into_iter().filter(|row| row.contains("listed")) {
+                    println!("{row}");
+                }
+            }
             assert!(!tally.listed.contains_key("violation"), "{:?}", tally.listed.get("violation"));
             assert!(tally.names.contains("probe"), "{} is not judged: {refusal}", unit.name());
             assert!(tally.unsupported.is_empty(), "{:?}", tally.unsupported);
