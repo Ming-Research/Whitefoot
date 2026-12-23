@@ -1296,7 +1296,7 @@ impl State<'_> {
                     let slots = |step: &Raw| {
                         step.offsets()
                             .into_iter()
-                            .map(|offset| self.slot(header, offset))
+                            .map(|offset| self.header_slot(header, offset))
                             .collect::<Vec<_>>()
                     };
                     Common {
@@ -1394,7 +1394,7 @@ impl State<'_> {
     }
 
     /// The subscript `offset` of a place that reaches `header`.
-    fn slot(&self, header: usize, offset: Offset) -> Slot {
+    fn header_slot(&self, header: usize, offset: Offset) -> Slot {
         let offset = self.captured(offset);
         Slot {
             offset: (!self.offset_varies(header, offset)).then_some(offset),
