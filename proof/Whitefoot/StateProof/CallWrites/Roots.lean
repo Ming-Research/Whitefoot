@@ -51,7 +51,9 @@ theorem path_range {src : RangeSource} {b z : Place} {es : List Place} {c : Stri
   dsimp only at h
   obtain ⟨e, he, h⟩ := Option.bind_eq_some_iff.1 h
   have hq : es.idxOf e :: z.path.drop e.path.length = q := Option.some.inj h
-  have hc : e.covers z = true := List.find?_some he
+  have hc : e.covers z = true := by
+    have h1 := List.find?_some he
+    exact h1
   have hi : es.idxOf e < es.length := List.idxOf_lt_length_iff.2 (List.mem_of_find?_eq_some he)
   obtain ⟨r, rfl⟩ := covers_split hc
   rw [← hq]
@@ -65,7 +67,7 @@ theorem captured_ordinary {st : State σ} {u : SValuation} {a a' : ArrivalAt σ}
     unfold State.projectionOf
     rw [hf]
     rfl
-  refine ⟨fun _ _ h => nomatch h, fun ref z q h => ?_, fun ref s x h => ?_, ?_⟩
+  refine ⟨fun _ _ h => (nomatch h), fun ref z q h => ?_, fun ref s x h => ?_, ?_⟩
   · unfold pathOf at h
     rw [hu] at h
     exact path_plain (src := st.rangeSource r ref) hproj h
@@ -101,7 +103,7 @@ theorem captured_formal {st : State σ} {u : SValuation} {a a' : ArrivalAt σ} {
         simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hheld
         exact hheld.1.2
       subst hb
-      refine ⟨fun _ _ h => nomatch h, fun ref z q h => ?_, fun ref s x h => ?_, hafter⟩
+      refine ⟨fun _ _ h => (nomatch h), fun ref z q h => ?_, fun ref s x h => ?_, hafter⟩
       · unfold pathOf at h
         rw [hu] at h
         exact path_plain (src := st.rangeSource r ref) hproj h
@@ -304,7 +306,7 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
     obtain ⟨hacap, hidx⟩ := formal_frame hc hr hm hfo F
     refine ⟨?_, fun hnr hne => ?_⟩
     case refine_2 =>
-      cases c with
+      cases h with
       | owned _ =>
         have hheld := F.held
         cases hheld

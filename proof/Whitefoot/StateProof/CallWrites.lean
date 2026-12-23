@@ -45,7 +45,7 @@ theorem newInputs_mem {st T : State σ} {input : String → Option Held} {x : St
   cases hh : st.has n.name with
   | true =>
     rw [hh] at h
-    cases h
+    simp at h
   | false =>
     rw [hh] at h
     simp only [Bool.false_eq_true, if_false] at h
@@ -92,8 +92,7 @@ theorem newInputs_own {st T : State σ} (hT : WF T) (v : SValuation) {input : St
   rw [hk] at hk'
   cases hk'
   show ((newInputs st T input).lookup n.name).getD _ = _
-  rw [hc, hcc]
-  rfl
+  simp only [hc, hcc, Option.getD_some]
 
 /-! ## The written places -/
 
@@ -245,15 +244,16 @@ theorem returned_of {st : State σ} {info : CallInfo σ} {v u : SValuation} {a a
     (he : evalAll σ u st = evalAll σ v st) (hp : u.place = v.place) (ht : u.took = v.took)
     (h : CallReturned σ st info v a a' params result) : Returned st info u a a' := by
   obtain ⟨hsame, _, hframe, hwrites, hshown, _, htyped, _⟩ := h
-  have hsel : ∀ t : RefTarget, t.selected u (evalAll σ u st) = t.selected v (evalAll σ v st) := by
-    intro t
+  have hsel : ∀ memo, RefTarget.selected u memo = RefTarget.selected v memo := by
+    intro memo
+    funext t
     unfold RefTarget.selected SValuation.holds
-    rw [he, ht]
+    rw [ht]
   have hchosen : ∀ e, chosenTargets st u e =
       (st.targetsOf st.nodes.length e.1).filter (RefTarget.selected v (evalAll σ v st)) := by
     intro e
     unfold chosenTargets
-    exact congrArg (fun f => List.filter f (st.targetsOf st.nodes.length e.1)) (funext hsel)
+    rw [hsel, he]
   have hrows : ∀ ref t row, rowPlaces σ st u a.store ref t row = rowPlaces σ st v a.store ref t row := by
     intro ref t row
     unfold rowPlaces
@@ -298,9 +298,8 @@ theorem returned_of {st : State σ} {info : CallInfo σ} {v u : SValuation} {a a
     cases h2'
     exact ⟨t.root, hne, (h3 q hq).2.1, (h3 q hq).2.2.1⟩
   · have hpl : callPlaces σ st info u a.store = callPlaces σ st info v a.store := by
-      have hf : RefTarget.selected u (evalAll σ u st) = RefTarget.selected v (evalAll σ v st) := funext hsel
       unfold callPlaces
-      simp only [hf, hrows]
+      simp only [hsel, he, hrows]
     rw [hpl]
     unfold shownAlike at hshown ⊢
     rw [he]
@@ -512,7 +511,7 @@ theorem callWritesCovered : CallWritesCovered := by
   have hcu : CoversUnder σ st a u := by
     rw [hu]
     exact coversUnder_supply _ newInputs_fresh hc
-  have R : Returned st info u a a' := returned_of he (by rw [hu]; rfl) (by rw [hu]; rfl) hret
+  have R : Returned st info u a a' := returned_of he (congrArg SValuation.place hu) (congrArg SValuation.took hu) hret
   have hinputs : ∀ n ∈ T.nodes, st.has n.name = false → ∀ old before src row,
       n.kind = .ver (.region old before src row) → u.own n.name = rootContent st a' src.root := by
     intro n hn hs old before src row hk
