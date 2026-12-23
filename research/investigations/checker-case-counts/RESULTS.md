@@ -12,13 +12,9 @@ the final K by #1750. "Corpus" is `conformance`, `next` and `programs`;
 
 - **k = 2.** Every problem of an existing program that the full search proves
   is proved at level 2 or below; none is above 2 and none is unknown.
-- **Paths at a loop's header**, as numbers only, no K recommended. Under a
-  root that the references enter the loop with, the most static shapes is 1.
-  One place has 2: in the conformance case
-  `ref1-pos-wildcard-three-holder-join`, function `inspect`, the loop rebinds
-  `a` and `b` (`set a = b; set b = c;`), and under the root they reach only
-  through the back edge they enter with 0 paths and the back edge brings 2.
-  The downstream programs rebind no reference in a loop.
+- **Paths at a loop's header**, as numbers only, no K recommended: no
+  reference enters a loop with more than 1 static path shape under a root; the
+  back edges bring up to 3 ([below](#paths-at-a-loops-header)).
 - **4096 atoms:** no problem of a finished unit is over it, so no program
   needs a rewrite. The largest is 282 (downstream). The two unfinished cases
   are not known.
@@ -54,7 +50,6 @@ Obligations that only nested join values prove are
 | literals in them | 32 | 32 | 4 | 5 | 5 | 5 |
 | inequalities in one elimination | 127 | 113 | 312 | 660 | 660 | 372 |
 | atoms (size) | 68 | 64 | 149 | 282 | 282 | 187 |
-| static shapes at a loop header, one root | 2 | 1 | 1 | none | none | none |
 | places at an ordinary join | 2 | 2 | 2 | none | none | none |
 
 The 1,038 cases are one problem, `level_index` in Snowghost's renderer.
@@ -76,8 +71,39 @@ the path rows); a range holds every value in it.
 | inequalities | downstream | 0:17407 2:844 4:173 5:784 6:882 7:179 8:270 9:1636 10:340 11:490 12:905 13:444 14:447 15:477 16:401 17-32:5119 33-64:3423 65-128:1214 129-256:466 257-512:62 513-1024:18 |
 | size | corpus | 0:2101 1:3065 2:3197 3:2638 4:2140 5:1867 6:1359 7:5033 8:813 9:631 10:550 11:509 12:397 13:306 14:355 15:232 16:175 17-32:1106 33-64:582 65-128:70 129-256:2 |
 | size | downstream | 0:644 1:3283 2:1673 3:2250 4:2077 5:1806 6:1866 7:1648 8:1480 9:1474 10:1508 11:1297 12:1161 13:994 14:1097 15:1235 16:758 17-32:5764 33-64:2774 65-128:1037 129-256:133 257-512:22 |
-| shapes at a loop header | corpus | 1:103 2:2 |
 | places at a join | corpus | 1:84 2:22 |
+
+## Paths at a loop's header
+
+Static path shapes per reference and root, counted apart for the paths that
+enter the loop and for those its back edges carry, the unchanged ones
+included. Counted at commit f3a1a7ecc (run 51360788309) over the corpus of
+that day; the downstream programs carry no reference through a loop's header
+that they rebind, and have no rows.
+
+| | conformance | next | programs | distribution (root:places) |
+| --- | --- | --- | --- | --- |
+| entering | 1 | 1 | 1 | 0:26 1:81 |
+| carried by the back edges | 2 | 3 | 3 | 0:28 1:57 2:20 3:2 |
+
+A root with 0 entering shapes is one the reference reaches only through a back
+edge. The places where the back edges carry more than 1, in all of which the
+loop rebinds the reference:
+
+| target | case or program: function | entering | carried |
+| --- | --- | --- | --- |
+| conformance | `op2-neg-wildcard-cover-is-not-identity`, `ref1-pos-wildcard-alias-content-write`, `ref1-pos-wildcard-range-descent`: `inspect` | 1 | 2 |
+| conformance | `ref1-pos-iterative-owned-link-descent`: `main` | 1 | 2 |
+| conformance | `ref1-pos-wildcard-three-holder-join`: `inspect` | 0 (two references), 1 (one) | 2 |
+| next | `ref4-pos-loop-cursor-length-kept-across-a-field-write`: `probe` | 1 | 2 |
+| next | `state5-neg-inner-loop-writes-through-outer-cursor`, `state5-neg-loop-cursors-in-one-subtree-lose-a-fact`, `state5-pos-loop-cursors-in-separate-fields-keep-a-fact`: `walk` | 1 | 2 |
+| next | `type11-neg-loop-reference-cover`, `type11-pos-loop-reference-restored`: `walk` | 1 | 2 |
+| next | `state5-neg-loop-references-pass-targets-on`: `rotate` | 1 | 3 |
+| programs | `owned_link_cursors`: `raise_values`, `remove_even`, `repeated_sum`, `sum` | 1 | 2 |
+| programs | `owned_link_cursors`: `edge` | 1 | 3 |
+
+The `header shapes` rows of `data.tsv` were taken before the two were counted
+apart: each is the entering count, or the back edges' where nothing enters.
 
 ## Over a ceiling, and not finished
 

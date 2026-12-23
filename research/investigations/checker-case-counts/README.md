@@ -49,11 +49,13 @@ Halo's end-to-end program and Snowghost's renderer at the commits
   questions whose ordinary answer is no (whether a state is contradictory,
   whether two iterations are apart), not only unproved obligations; the data
   do not separate them. Open problems are in no level's count.
-- A **path** at a loop's header is counted per reference and root: the static
-  shapes of the entering set before any summarizing (step kinds, subscripts
-  ignored), the entering places with subscripts, and the places of the settled
-  description. At an ordinary join the distinct places are counted. #1750's
-  bound must count static shapes for these numbers to apply.
+- A **path** at a loop's header is counted per reference and root, as static
+  shapes (step kinds, subscripts ignored) before any summarizing: those of the
+  paths that enter the loop, and apart from them those the back edges carry,
+  the unchanged ones included. Also counted are the entering places with
+  subscripts and the places of the settled description. At an ordinary join
+  the distinct places are counted. #1750's bound must count static shapes for
+  these numbers to apply.
 - **Size** is DER-2's count of atoms.
 - Each run asserts that no bounded proof is denied by the full search or by a
   deeper bound.
