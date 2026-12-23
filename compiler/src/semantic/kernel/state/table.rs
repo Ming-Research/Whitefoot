@@ -507,6 +507,11 @@ impl State<'_> {
             return Ok(Looked::Value(self.fresh(content, path)?));
         };
         if let Some(targets) = self.placed(std::slice::from_ref(&naming))? {
+            // Of the roots the reference may name, the join's remaining
+            // inputs name another [STATE-4]: this one is not written.
+            if targets.iter().all(|(target, _)| *target != root) {
+                return self.through(content, previous, path);
+            }
             return match self.written_at(content, root, previous, &targets, value, path)? {
                 Some(looked) => Ok(looked),
                 None => Ok(Looked::Value(self.fresh(content, path)?)),
@@ -840,6 +845,10 @@ impl State<'_> {
         if let Some(targets) = self.placed(&namings)? {
             let mut writes = Vec::new();
             for ((position, _), target) in written.iter().zip(&targets) {
+                // An argument that names a place elsewhere writes nothing here.
+                if target.0 != root {
+                    continue;
+                }
                 match self.row_writes(call, *position, root, target, previous)? {
                     Some(paths) => writes.extend(paths),
                     None => return Ok(Looked::Value(self.fresh(content, path)?)),
