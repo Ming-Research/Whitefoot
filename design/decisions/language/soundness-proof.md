@@ -449,12 +449,6 @@ Part L4's blocks D, F and H reach programs with several strands in four items: f
 - rejected: an agent proposed three items, call entry and function return as one; the architect rejected it for the owner, because that item would be large, its finished entry proof would wait for the return's, and the two could not proceed in parallel.
 - rejected: an agent proposed proving all four in one item; the architect rejected it for the owner, because several thousand lines would cost the most in review and rework, a stalled part would hold up the proved ones, and nothing could proceed in parallel.
 
-### decision l4-terminal-clause-counts-handles-left-in-states
-At the entry's return with a handle-free status, L4's release statement counts as left exactly the handles the states of shared objects hold, each such object having a handle that has not ended.
-- replaced: requiring that every handle has ended was on main; an agent changed it, because an accepted program can store a handle of an object in that object's own state, and that handle never ends.
-- rejected: an agent proposed keeping full equality under a premise that no object leads back to itself through states; an agent rejected it, because the statement would then say nothing of a program with such a cycle.
-- rejected: an agent proposed forbidding state types that can hold a handle of their own object; an agent rejected it, because it refuses programs accepted today and changes the specification and its verdicts.
-
 ### decision l4-realization-for-several-strands-is-built-in-three-items
 Part L4's realization for several strands is built in three items, each merged on its own: starts and joins; atomic statements and further handles; the transcribed first case's instance theorem.
 - rejected: an agent proposed two items, the first adding atomic statements and the first case's check, the second the instance theorem; the architect rejected it for the owner, because the first change would about double, with more reviews, and merge the state root's fix with the strands' change.

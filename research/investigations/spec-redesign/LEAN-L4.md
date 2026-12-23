@@ -10609,7 +10609,11 @@ object that is written.
   handle no state holds is still refused (`lostHandle`). Where no object leads
   back to itself through the states left, every handle has ended
   (`HandlesEndedOrKept.allEnded`), and in every sequential program
-  (`allHandlesEnded_of_sequential`).
+  (`allHandlesEnded_of_sequential`). Two other corrections were weighed. A
+  premise that no object leads back to itself would keep the full equality
+  and say nothing of a program with such a cycle. Forbidding a state type that
+  can hold a handle of its own object would refuse programs accepted today
+  and change the specification and its verdicts.
 - **A walk could end one handle twice.** `LawfulCells` asked an injective slot
   map only of a type with a range, page, segment or window. Another type with
   elements could send two offsets to one slot: its value fits, and its
