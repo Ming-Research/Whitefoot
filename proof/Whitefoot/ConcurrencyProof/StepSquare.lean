@@ -296,11 +296,11 @@ def Closes (r : Root) (e : Event) : Prop :=
 
 /-- Whether a root is out of scope after an event, `x` saying whether it was
 before. -/
-def scoped (r : Root) (x : Prop) (e : Event) : Prop := (x ∧ ¬ e.rebinds r) ∨ Closes r e
+def outAfter (r : Root) (x : Prop) (e : Event) : Prop := (x ∧ ¬ e.rebinds r) ∨ Closes r e
 
 theorem noted (r : Root) (l : List Root) (e : Event) :
-    r ∈ Machine.noteBindingEvent l e.kind ↔ scoped r (r ∈ l) e := by
-  unfold scoped Closes Event.rebinds
+    r ∈ Machine.noteBindingEvent l e.kind ↔ outAfter r (r ∈ l) e := by
+  unfold outAfter Closes Event.rebinds
   cases e.kind with
   | scopeEnd rs =>
     rw [FrameReads.mem_scopeEnd]
@@ -358,7 +358,7 @@ theorem noted (r : Root) (l : List Root) (e : Event) :
     · cases eq
 
 theorem noted_all (r : Root) : ∀ (es : List Event) (l : List Root),
-    r ∈ (es.map (·.kind)).foldl Machine.noteBindingEvent l ↔ es.foldl (scoped r) (r ∈ l)
+    r ∈ (es.map (·.kind)).foldl Machine.noteBindingEvent l ↔ es.foldl (outAfter r) (r ∈ l)
   | [], _ => Iff.rfl
   | e :: es, l => by
     rw [List.map_cons, List.foldl_cons, List.foldl_cons, noted_all r es, propext (noted r l e)]
@@ -370,7 +370,7 @@ theorem Closes.alike {r : Root} {e e' : Event} (h : e.Alike e') (cl : Closes r e
     obtain rfl : rs' = ts := EvKind.scopeEnd.inj (h'.symm.trans k)
     exact ⟨rs, h, (same r).mpr mem, b⟩
 
-theorem scoped_alike {r : Root} (x : Prop) (e e' : Event) (h : e.Alike e') : scoped r x e = scoped r x e' :=
+theorem outAfter_alike {r : Root} (x : Prop) (e e' : Event) (h : e.Alike e') : outAfter r x e = outAfter r x e' :=
   propext (or_congr (and_congr Iff.rfl (not_congr ⟨h.symm.rebinds, h.rebinds⟩)) ⟨.alike h.symm, .alike h⟩)
 
 theorem reorder {x k k' n n' : Prop} (h : ¬ (k ∧ n')) (h' : ¬ (k' ∧ n)) :
@@ -380,9 +380,9 @@ theorem reorder {x k k' n n' : Prop} (h : ¬ (k ∧ n')) (h' : ¬ (k' ∧ n)) :
 
 /-- Two events, neither of which rebinds a root whose scope the other ends,
 decide in either order whether the root is out of scope. -/
-theorem scoped_comm {r : Root} {e e' : Event} (h : ¬ (Closes r e ∧ e'.rebinds r))
+theorem outAfter_comm {r : Root} {e e' : Event} (h : ¬ (Closes r e ∧ e'.rebinds r))
     (h' : ¬ (Closes r e' ∧ e.rebinds r)) (x : Prop) :
-    scoped r (scoped r x e) e' = scoped r (scoped r x e') e := propext (reorder h h')
+    outAfter r (outAfter r x e) e' = outAfter r (outAfter r x e') e := propext (reorder h h')
 
 theorem names_of_rebinds {e : Event} {r : Root} : e.rebinds r → e.names r := by
   unfold Event.rebinds Event.names
@@ -398,11 +398,11 @@ theorem names_of_closes {e : Event} {r : Root} (h : Closes r e) : e.names r := b
   exact mem
 
 /-- Events that do not name a root leave it in or out of scope. -/
-theorem unnamed {r : Root} : ∀ {es : List Event}, (∀ e ∈ es, ¬ e.names r) → ∀ x, es.foldl (scoped r) x = x
+theorem unnamed {r : Root} : ∀ {es : List Event}, (∀ e ∈ es, ¬ e.names r) → ∀ x, es.foldl (outAfter r) x = x
   | [], _, _ => rfl
   | e :: es, h, x => by
     have here := h e List.mem_cons_self
-    have same : scoped r x e = x := by
+    have same : outAfter r x e = x := by
       refine propext ⟨?_, fun hx => .inl ⟨hx, fun n => here (names_of_rebinds n)⟩⟩
       rintro (⟨hx, _⟩ | k)
       · exact hx
@@ -413,7 +413,7 @@ theorem unnamed {r : Root} : ∀ {es : List Event}, (∀ e ∈ es, ¬ e.names r)
 /-- The bindings out of scope after a step, by its events. -/
 theorem scopes {m m' : Machine P} {s : StepSource} {r : Root} (reach : Reaches c env (Machine.start c) m)
     (h : stepAt c env m s = some m') (no : ∀ act name, r = .binding act name → act ∉ m.stepActs m' s.concerns) :
-    r ∈ m'.endedBindings ↔ (stepEvents m m').foldl (scoped r) (r ∈ m.endedBindings) :=
+    r ∈ m'.endedBindings ↔ (stepEvents m m').foldl (outAfter r) (r ∈ m.endedBindings) :=
   ((frameFromEvents C P c env m m' s reach h).2 r no).trans (noted_all r _ _)
 
 /-! ## A step that goes on -/
@@ -469,7 +469,7 @@ theorem test_read {hs : List ObjId} {p : Place} {k : Held → Test} {t : Store} 
     cases hg : t.get? p <;> simp only [evalTest, hr, hd, hg] at ok <;>
     first
       | (cases ok; done)
-      | exact ⟨fun w h => by cases h, rfl, _, rfl, ok⟩
+      | exact ⟨fun w h => (by cases h), rfl, _, rfl, ok⟩
 
 theorem test_grows {hs : List ObjId} (t : Test) : ∀ {s : Store} {acc out : List Access} {v : Bool},
     evalTest hs t s acc = .ok (v, out) → ∀ x ∈ acc, x ∈ out := by
@@ -682,8 +682,8 @@ theorem creates_only (A : Side c env a m m' n n') (absent : m.obj? o = none)
       · cases mem
 
 theorem scope (A : Side c env a m m' n n') (no : ∀ act name, r = .binding act name → act ∉ m.stepActs m' a.concerns) :
-    r ∈ n'.endedBindings ↔ (stepEvents m m').foldl (scoped r) (r ∈ n.endedBindings) := by
-  rw [← alike_fold scoped_alike A.events]
+    r ∈ n'.endedBindings ↔ (stepEvents m m').foldl (outAfter r) (r ∈ n.endedBindings) := by
+  rw [← alike_fold outAfter_alike A.events]
   exact scopes A.reachN A.stepN fun act name e h => no act name e ((A.acts act).mp h)
 
 theorem keeps (A : Side c env a m m' n n') {y : StrandId × MemberKey} :
@@ -820,7 +820,7 @@ theorem bindingEnds (A : Side c env a m ma mb mba) (B : Side c env b m mb ma mab
   have noA := fun act name e h => hA ⟨act, name, e, h⟩
   have noB := fun act name e h => hB ⟨act, name, e, h⟩
   rw [B.scope noB, A.scope noA, propext (scopes A.reach A.step noA), propext (scopes B.reach B.step noB)]
-  refine iff_of_eq (folds (fun e he e' he' x => scoped_comm ?_ ?_ x) _)
+  refine iff_of_eq (folds (fun e he e' he' x => outAfter_comm ?_ ?_ x) _)
   · rintro ⟨⟨rs, k, mem, _⟩, n⟩
     exact (spB.2 e' he').2.2.2.2.2 e he rs k r mem n
   · rintro ⟨⟨rs, k, mem, _⟩, n⟩
