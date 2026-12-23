@@ -690,6 +690,7 @@ theorem source_dead (wf : heldWellFormed d.m.store g.act = true) {x : String} (o
   · rw [root] at root'
     cases root'
 
+omit k in
 /-- No entry target the caller's row reaches lies strictly inside the place
 written. -/
 theorem source_entries (apart : rowsApartHeld d.m.store b g.act = true)
