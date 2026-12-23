@@ -545,8 +545,8 @@ outside DIAG-4 7a55047e8a443e40 attribution only: changes no verdict and no run,
 outside DIAG-4 65677f9de1467aa6 attribution only: changes no verdict and no run, which rejection is reported among several
 outside DIAG-4 6054330d261906e3 attribution only: changes no verdict and no run, which rejection is reported among several
 outside DIAG-4 e9900bf1bd563304 attribution only: changes no verdict and no run, which rejection is reported among several
-outside DIAG-4 fa24780e7db943b4 attribution only: changes no verdict and no run, which rejection is reported among several
-outside DIAG-4 d29e6094ab899d11 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 84c9d6d8e137f12e attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 4d22948a8242bc68 attribution only: changes no verdict and no run, which rejection is reported among several
 outside DIAG-4 d9d53e7d83f1166c compiler: the target stage follows acceptance and adds no rejection
 outside DIAG-4 53e87809fe712882 Rejection: none. states no behavior of the machine
 
