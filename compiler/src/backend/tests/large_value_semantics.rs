@@ -64,13 +64,20 @@ fn at_length(source: &str, length: u64) -> Vec<u8> {
     .into_bytes()
 }
 
-/// Two lengths past every expansion clang applies to a small copy, fill or
-/// stack probe. The programs are compiled, not run: their frames would not
-/// fit the stack.
+/// Compiles `source` at two lengths past every expansion clang applies to a
+/// small copy, fill or stack probe. The programs are compiled, not run: their
+/// frames would not fit the stack. A cost per element would add thousands of
+/// instructions between the two. The bound is not zero because clang's choice
+/// of address arithmetic follows the frame offsets, which follow the length:
+/// the copy program gave 1188, 1188, 1189 and 1190 instructions at 4096,
+/// 8192, 16384 and 32768 elements.
 fn assert_no_instruction_per_element(source: &str, emit_source: fn(&[u8]) -> String) {
     let [short, long] =
         [8_192, 16_384].map(|length| instruction_count(&emit_source(&at_length(source, length))));
-    assert_eq!(short, long, "instructions grow with the array length");
+    assert!(
+        short.abs_diff(long) < 16,
+        "instructions grow with the array length: {short}, then {long}"
+    );
 }
 
 /// Runs `source` at every length and reports each length that does not exit 0,
