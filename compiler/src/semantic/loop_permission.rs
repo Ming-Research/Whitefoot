@@ -152,7 +152,7 @@ use super::permission::{
     collect_consumed_places, collect_operand_reads, container_steps, field_steps, key_places,
     match_referents, place_offsets, set_target_place, target_offsets, visit_read_bindings,
 };
-use super::places::{PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, UnprovedSeparations};
+use super::places::{CaptureId, CapturedTerm, CapturedValue, PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, UnprovedSeparations};
 use super::range_facts::CheckedCertifiedLoop;
 use crate::NodePath;
 
@@ -882,6 +882,9 @@ struct Survey<'check, 'run> {
     element_writes: Vec<ProvenElementWrite>,
     element_reads: Vec<ProvenElementRead>,
     range_references: Vec<ProvenRangeReference>,
+    /// The start of each range and the selection of each borrow of map
+    /// entries that the body forms, which the next iteration forms again.
+    formed: Vec<CaptureId>,
     form: Option<&'static str>,
     /// A control edge that leaves the counted loop's iteration sequence.
     exit: Option<&'static str>,
@@ -924,6 +927,7 @@ impl<'check, 'run> Survey<'check, 'run> {
             element_writes: Vec::new(),
             element_reads: Vec::new(),
             range_references: Vec::new(),
+            formed: Vec::new(),
             form: None,
             exit: None,
         }
@@ -2125,7 +2129,7 @@ impl<'check, 'run> Survey<'check, 'run> {
     /// One element write the loop's certificate separates [RANGE-5]: a
     /// write by a `set` statement or a call the certificate names, of a
     /// place with an index step. Its root is the place above the first
-    /// index or range step, which coverage then holds every read of to the
+    /// index, range or key-set step, which coverage then holds every read of to the
     /// certificate's reads.
     fn record_certified_write(&mut self, place: &ResolvedPlace, node: &NodePath) -> bool {
         let Some(certificate) = self.certificate else {
@@ -2137,7 +2141,12 @@ impl<'check, 'run> Survey<'check, 'run> {
         let Some(first) = place
             .path
             .iter()
-            .position(|step| matches!(step, PlaceStep::Index(_) | PlaceStep::Range(_)))
+            .position(|step| {
+                matches!(
+                    step,
+                    PlaceStep::Index(_) | PlaceStep::Entries(_) | PlaceStep::Range(_)
+                )
+            })
         else {
             return false;
         };
@@ -2225,6 +2234,19 @@ impl<'check, 'run> Survey<'check, 'run> {
     /// condition 2 and *widen* permission.
     fn record_reads(&mut self, expression: &CheckedExpression) {
         let (expression, projection) = binding_read_projection(expression);
+        match expression {
+            CheckedExpression::RangeOf { captured, .. } => {
+                self.formed.push(captured.start.capture);
+            }
+            CheckedExpression::BorrowAddressed { root, .. } => {
+                if let Some(CheckedPlaceStep::Subscript(index)) = root.path.last()
+                    && index.selects_entries()
+                {
+                    self.formed.push(index.captured.capture);
+                }
+            }
+            _ => {}
+        }
         if let Some(call) = call_projection(expression)
             && self
                 .indexed_calls
@@ -3010,6 +3032,62 @@ impl<'check, 'run> Survey<'check, 'run> {
         None
     }
 
+    /// Whether a mapped root names one run of elements in every iteration, or
+    /// runs of separate storage. A position tells elements apart below one
+    /// range [REF-4] or one selection of a map's entries [SHARE-2] alone, so
+    /// where each iteration forms its own, two positions may be one element
+    /// [OWN-7]. A range formed again from one start keeps each position's
+    /// element, and a proved range partition separates the ranges themselves.
+    fn is_one_element_run(&self, root: &ResolvedPlace) -> bool {
+        if self
+            .range_references
+            .iter()
+            .any(|range| range.place.contains(root))
+        {
+            return true;
+        }
+        let formed_again = |capture: CaptureId| match capture {
+            CaptureId::LoopHeader { holder, .. } => self.introduced.contains(&holder),
+            capture => self.formed.contains(&capture),
+        };
+        root.path.iter().all(|step| match step {
+            PlaceStep::Entries(selection) => !formed_again(selection.capture),
+            PlaceStep::Range(range) => {
+                !formed_again(range.start.capture) || self.is_one_value(range.start)
+            }
+            PlaceStep::Field(_)
+            | PlaceStep::Deref
+            | PlaceStep::Payload { .. }
+            | PlaceStep::Index(_)
+            | PlaceStep::Page(_)
+            | PlaceStep::Part(_)
+            | PlaceStep::Measure(_)
+            | PlaceStep::Descendant(_) => true,
+        })
+    }
+
+    /// Whether a captured value is the same in every iteration.
+    fn is_one_value(&self, value: CapturedValue) -> bool {
+        match value.term {
+            CapturedTerm::Literal(_) | CapturedTerm::Const(_) => true,
+            CapturedTerm::Binding(binding) => {
+                !self.introduced.contains(&binding)
+                    && !self
+                        .written_places
+                        .iter()
+                        .any(|written| written.root == PlaceRoot::Binding(binding))
+                    && !self
+                        .accumulates
+                        .iter()
+                        .any(|update| update.binding == binding)
+            }
+            CapturedTerm::Superseded(_)
+            | CapturedTerm::Place(_)
+            | CapturedTerm::SupersededPlace(_)
+            | CapturedTerm::Opaque => false,
+        }
+    }
+
     /// Every read through a mapped root is a measure of that root or a place
     /// in an element carrying the write's same a and b [PAR-2]. Measure reads
     /// reach descriptor storage that the admitted writes leave unchanged
@@ -3020,6 +3098,9 @@ impl<'check, 'run> Survey<'check, 'run> {
         self.element_writes
             .iter()
             .find(|written| {
+                if !self.is_one_element_run(&written.root) {
+                    return true;
+                }
                 let mut descriptor = written.root.clone();
                 descriptor
                     .path
