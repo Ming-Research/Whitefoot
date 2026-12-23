@@ -50,7 +50,7 @@ pub(super) fn processing_order(blocks: &[IrBlock]) -> Vec<usize> {
 }
 
 /// The blocks reachable from the entry, in reverse postorder.
-fn reverse_postorder(blocks: &[IrBlock]) -> Vec<usize> {
+pub(super) fn reverse_postorder(blocks: &[IrBlock]) -> Vec<usize> {
     let count = blocks.len();
     let mut order = Vec::with_capacity(count);
     let mut visited = vec![false; count];

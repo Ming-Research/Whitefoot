@@ -23,7 +23,7 @@ mod order;
 pub(super) mod sources;
 
 use self::atomic::{MapState, Table};
-use self::order::{processing_order, rejoined, successors};
+use self::order::{processing_order, rejoined, reverse_postorder, successors};
 use self::indexed::{Block, BlockCall, Family};
 pub(crate) use self::indexed::{Built, ChunkBlock, ChunkFamily, FamilyCaptures};
 use self::sources::{Deferred, Output};
