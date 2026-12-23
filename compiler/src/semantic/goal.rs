@@ -299,7 +299,12 @@ impl GoalAdmission {
         let indexed = matches!(target, CheckedSetTarget::RangeIndex(_))
             || path
                 .iter()
-                .any(|step| matches!(step, GoalProjection::Subscript(_)));
+                .any(|step| {
+                    matches!(
+                        step,
+                        GoalProjection::Subscript(_) | GoalProjection::Entries(_)
+                    )
+                });
         Some((
             target.ty(),
             if indexed {
@@ -361,6 +366,9 @@ pub(crate) enum GoalProjection {
     /// [REF-1], and the obligation it owes is discharged there [MSR-4].
     Subscript(super::places::CapturedValue),
     Page(super::places::CapturedValue),
+    /// The entries one `&t^[ks]` formed at a call selects [SHARE-2], by that
+    /// formation's own identity.
+    Entries(super::places::CapturedValue),
     /// One [REF-4] range step of the base reached so far, both endpoints
     /// captured where the range was formed [REF-1].
     ///
@@ -417,6 +425,7 @@ impl GoalProjection {
             Self::Payload { variant, field } => PlaceStep::Payload { variant, field },
             Self::Subscript(offset) => PlaceStep::Index(offset),
             Self::Page(offset) => PlaceStep::Page(offset),
+            Self::Entries(selection) => PlaceStep::Entries(selection),
             Self::Range(range) => PlaceStep::Range(range),
             Self::FormalSubscript { .. } | Self::FormalPlaceSubscript { .. } => {
                 PlaceStep::Index(CapturedValue::unknown())
