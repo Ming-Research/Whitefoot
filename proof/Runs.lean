@@ -769,9 +769,10 @@ def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : 
     | some s0, 1 =>
       let s := s0.stmt
       let result := store.get? (Place.binding act "%result")
-      if s.prod == "if_stmt" then result.bind ofBool
-      else if s.prod == "match_stmt" then result.bind (ofArm s)
-      else none
+      match testKind? s with
+      | some "if_stmt" => result.bind ofBool
+      | some "match_stmt" => result.bind (ofArm ((valueForm? s).getD s))
+      | _ => none
     | some s0, phase =>
       let scope := scopeAt f pt.pos
       let (scope, s) := match partMove? scope s0.stmt with
@@ -779,9 +780,11 @@ def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : 
         | none => (scope, s0.stmt)
       if phase != testPhase c.code.params c.code.source (scopeAt f pt.pos) s0.stmt then none
       else
-        match s.prod, s.kids.find? (·.prod == "expr") with
-        | "if_stmt", some cnd => (tested scope s cnd).bind ofBool
-        | "match_stmt", some scrutinee => (tested scope s (dispatchedExpr scrutinee)).bind (ofArm s)
+        let kind := testKind? s
+        let s := (valueForm? s).getD s
+        match kind, s.kids.find? (·.prod == "expr") with
+        | some "if_stmt", some cnd => (tested scope s cnd).bind ofBool
+        | some "match_stmt", some scrutinee => (tested scope s (dispatchedExpr scrutinee)).bind (ofArm s)
         | _, _ => none
     | none, _ => none
   | none => none
@@ -921,7 +924,7 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
             | none => w
           let setOwn : Witness → String × String → Witness := fun w (n, r) =>
             w.set (isBase n) n (heldAt store place r)
-          let w := edgeOwns.foldl setOwn w
+          let w := (edgeOwns ++ writtenRoots (fun p => c.targets[p]?.map (·.state)) x).foldl setOwn w
           let (cv, w) := checkReads c cv act dst w store entry e.reads
           let w := headerOwns.foldl setOwn w
           let (cv, w) := checkReads c cv act dst w store entry e.afterHeader
@@ -1646,6 +1649,20 @@ def joinProbeProblems : List String :=
         else [s!"the join under {what} probe: {w.cover.arrivals} arrivals decided, the machine reports {w.seen}"])
     | _ => []
 
+/-- A loop whose last statement calls a function that writes `c`, which the
+loop's invariant reads: the call's arrival passes the header to the body's
+first point, whose state comes from the one that entered the loop and has
+nothing of the call [STATE-5]. The reference is formed in the call, bound in
+the body, or bound before the loop. -/
+def callAtLoopEndProblems : List String :=
+  [("formed in the call", "", ["    bump(slot: &c);"]),
+   ("bound in the body", "", ["    let h = &c;", "    bump(slot: h);"]),
+   ("bound before the loop", "  let h = &c;\n", ["    bump(slot: h);"])].flatMap fun (what, before, last) =>
+    monitoredRunProblems s!"call at a loop's end, its reference {what}," <|
+      "fn bump(slot: &u64) -> made: u64 writes(slot) {\n  set slot^ = 9_u64;\n  return 3_u64;\n}\n\n" ++
+      matchProbeMain (["  let c = 1_u64;\n" ++ before ++ "  loop (", "    invariant small: c <= 9_u64", "  ) {",
+        "    if c == 9_u64 {", "      break;", "    }"] ++ last ++ ["  }"])
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
@@ -1860,7 +1877,8 @@ def main : IO UInt32 := do
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
   problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray ++
     matchCornerProbeProblems.toArray ++ declaredTypeProbeProblems.toArray ++ payloadValueProblems.toArray ++
-    referenceMatchProblems.toArray ++ armScopeEndProbeProblems.toArray ++ joinProbeProblems.toArray
+    referenceMatchProblems.toArray ++ armScopeEndProbeProblems.toArray ++ joinProbeProblems.toArray ++
+    callAtLoopEndProblems.toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
