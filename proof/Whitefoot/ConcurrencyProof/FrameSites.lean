@@ -462,7 +462,7 @@ theorem repeats_joining
     .of (pair_strands (Pair.start im inn ag) fun t ht => ht.elim (fun e => by rw [e]; exact ag.strand.symm) (joined t))
       (fun _ h => by cases h) rfl rfl
   have own : (fun t => t = st.id ∨ t ∈ ids) st.id := .inl rfl
-  have firsts : ∀ act ∈ ids.map (fun i => ((i, 0) : ActId)), act ∈ m.stepActs _ st.id := fun act mem => by
+  have firsts : ∀ (x : Machine P), ∀ act ∈ ids.map (fun i => ((i, 0) : ActId)), act ∈ m.stepActs x st.id := fun x act mem => by
     unfold Machine.stepActs
     refine List.mem_append_right _ ?_
     rw [hs]
@@ -475,11 +475,11 @@ theorem repeats_joining
     (fun _ _ => trivial) res fun _ _ => trivial
   have last := emit_grows two.pair.agree.recordL st.id
     ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd m₃))
-  obtain ⟨n₂, redn, q⟩ := cellsAlike cells (start.emit own _ joinPlain) own firsts red fun q hq =>
+  obtain ⟨n₂, redn, q⟩ := cellsAlike cells (start.emit own _ joinPlain) own (firsts _) red fun q hq =>
     named_mono one.pair.preL (two.pair.preL.trans last) hq
   obtain ⟨n₃, resn, q⟩ := resultsAlike ids q own (fun _ ht => .inr ht) res fun q hq =>
     named_mono (one.pair.preL.trans two.pair.preL) last hq
-  have q := q.ends own firsts
+  have q := q.ends own (firsts _)
     (clean_results ids (clean_cells cells (by rw [emit_store]; exact roots_nodup rm) red) res)
     (clean_results ids (clean_cells cells (by rw [emit_store]; exact roots_nodup rn) redn) resn)
   have here : ((((m₃.emit st.id ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd m₃))).dropActivations
@@ -616,7 +616,7 @@ theorem childOf_alike {dest : Place}
   · cases e
   · cases e
   · dsimp only
-    rw [Option.some.inj e]
+    exact congrArg (· == some dest) (Option.some.inj e).symm
 
 theorem childOf_row {u : Store} {dest : Place} : childOf (afterRow m st.id u evs) f dest = childOf m f dest :=
   find_alike fun i _ => by rw [afterRow_strand]
@@ -757,9 +757,11 @@ theorem startsAlike {site low : Nat} {cells : List Cell} {r : StrandReach} :
       have g := bind_agree h.agree (ha _ mine starts_first)
         (args ++ ((List.range cells.length).zip cells).filterMap fun (i, cl) =>
           cl.family.initialCopy.map fun x => (copyName i, x))
-      refine Pair.emit (h.silent ?_ rfl rfl) hy _
-      refine Agree.setCounts ?_ _
-      exact members_agree g _ _ _
+      refine Pair.emit (h.silent ?_ ?_ ?_) hy _
+      · refine Agree.setCounts ?_ _
+        exact members_agree g _ _ _
+      · rfl
+      · rfl
     have count : low ≤ ((startNext m y o site cells r k entry args).counts o).started := by
       unfold startNext startBase
       rw [StepWalk.counts_emit, StepWalk.counts_setCounts]
