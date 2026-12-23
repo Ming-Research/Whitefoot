@@ -59,6 +59,11 @@ fn function(name: &str, head: &str, result: &str, row: &str, contract: &str, bod
     format!("fn {name}({head}) -> r: {result} {row} contract {{\n{contract}}} {{\n{body}}}\n")
 }
 
+/// `lines` one block further in.
+fn indented(lines: &str) -> String {
+    lines.lines().map(|line| format!("  {line}\n")).collect()
+}
+
 /// A callee whose error is 0 and whose value is 0.
 const STEP: &str = "fn step(x: u64) -> r: Result<u64, u64> pure contract {
   ensures when Ok(value: v): v == 0_u64;
@@ -304,7 +309,7 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
             "  place_back(window: row, value: 0_u8);\n  return 0_u64;\n",
         );
         let call = format!("  if rows^[{row}].len < 8_u64 {{\n    return mark(a: a, b: rows, {name}: {given}, row: &rows^[{row}]);\n  }}\n");
-        let body = if tested { format!("  if {offset} != 5_u64 {{\n{call}  }}\n") } else { call };
+        let body = if tested { format!("  if {offset} != 5_u64 {{\n{}  }}\n", indented(&call)) } else { call };
         let of_rows = |offset: &str| format!("  requires {};\n", read.replace("b^", "rows^").replace("OFFSET", offset));
         let probe = function(
             "probe",
@@ -387,7 +392,7 @@ fn a_header_s_nested_read_follows_the_writes_of_its_body() {
     assert_verdicts(&[
         ("a body that writes nothing", source("", "pure"), Accepted),
         ("a body that lengthens the row", source(&grow("i"), "writes(b)"), Rejected("REL-6", INNER)),
-        ("a body that lengthens some row", source(&format!("    if n < b^.len {{\n{}    }}\n", grow("n")), "writes(b)"), Rejected("REL-6", INNER)),
+        ("a body that lengthens some row", source(&format!("    if n < b^.len {{\n{}    }}\n", indented(&grow("n"))), "writes(b)"), Rejected("REL-6", INNER)),
     ]);
 }
 
