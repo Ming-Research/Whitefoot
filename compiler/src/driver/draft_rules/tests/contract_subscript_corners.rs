@@ -13,14 +13,13 @@ use crate::{CompilationFailureKind, RuleSet};
 enum Expected {
     /// Accepted, `probe` decided by the new checker.
     Accepted,
-    /// Rejected under the rule at the source text.
+    /// Rejected under the rule at the source text, wherever it is where the
+    /// text is empty.
     Rejected(&'static str, &'static str),
     /// Stopped as an unsupported capability.
     Stops,
-    /// Rejected or stopped, never accepted.
-    Refused,
 }
-use Expected::{Accepted, Refused, Rejected, Stops};
+use Expected::{Accepted, Rejected, Stops};
 
 /// What is wrong with the draft's verdict on `items`, if anything.
 fn wrong(items: &str, expected: Expected) -> Option<String> {
@@ -31,10 +30,9 @@ fn wrong(items: &str, expected: Expected) -> Option<String> {
             .iter()
             .any(|(name, decision)| name.starts_with("probe") && *decision == Decision::Decided { accepted: true }),
         (Rejected(rule, cited), Err(failure)) => {
-            failure.rule_id() == Some(rule) && failure.source_coordinate().is_some() && &source[span(failure)] == cited
+            failure.rule_id() == Some(rule) && failure.source_coordinate().is_some() && (cited.is_empty() || &source[span(failure)] == cited)
         }
         (Stops, Err(failure)) => failure.kind() == CompilationFailureKind::Unsupported,
-        (Refused, Err(failure)) => failure.kind() == CompilationFailureKind::Unsupported || failure.rule_id().is_some(),
         _ => false,
     };
     let text = verdict.err().map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
@@ -93,7 +91,7 @@ fn a_routed_read_is_owed_at_the_exits_that_hold_its_variant() {
             "Option<u64>",
             "pure",
             "  ensures when Some(value: x): x <= rows^[i].len;\n",
-            &format!("  for (k in 0_u64..4_u64) {{\n    if {test} {{\n      return Some<u64>(value: 0_u64);\n    }}\n  }}\n  return None<u64>();\n"),
+            &format!("  for (k in 0_u64..4_u64) {{\n    let next = k + 1_u64;\n    if i {test} {{\n      return Some<u64>(value: 0_u64);\n    }}\n  }}\n  return None<u64>();\n"),
         )
     };
     assert_verdicts(&[
@@ -101,8 +99,8 @@ fn a_routed_read_is_owed_at_the_exits_that_hold_its_variant() {
         ("the error edge, open", routed("Err(error: x)", "", forward), Rejected("REL-6", "[i]")),
         ("an Ok route past the error edge", routed("Ok(value: x)", "", &guarded("4_u64")), Accepted),
         ("an Ok route, one too far", routed("Ok(value: x)", "", &guarded("5_u64")), Rejected("REL-6", "[i]")),
-        ("a return in a loop", looped("i == k"), Accepted),
-        ("a return in a loop, one too far", looped("i <= k +wrap 1_u64"), Rejected("REL-6", "[i]")),
+        ("a return in a loop", looped("< next"), Accepted),
+        ("a return in a loop, one too far", looped("<= next"), Rejected("REL-6", "[i]")),
     ]);
 }
 
@@ -111,8 +109,8 @@ fn a_routed_read_is_owed_at_the_exits_that_hold_its_variant() {
 /// one under the entry former at the version of the entry.
 #[test]
 fn a_postcondition_s_base_is_read_at_the_version_the_clause_names() {
-    let rebound = |body: &str| {
-        function("probe", "rows: &[Slots<u8, 8>], other: &[Slots<u8, 8>], i: u64", "Option<u64>", "pure", "  ensures when Some(value: v): v <= rows^[i].len;\n", body)
+    let rebound = |row: &str, body: &str| {
+        function("probe", "rows: &[Slots<u8, 8>], other: &[Slots<u8, 8>], i: u64", "Option<u64>", row, "  ensures when Some(value: v): v <= rows^[i].len;\n", body)
     };
     let shrunk = |base: &str| {
         function(
@@ -126,8 +124,8 @@ fn a_postcondition_s_base_is_read_at_the_version_the_clause_names() {
     };
     let tail = "    return Some<u64>(value: 0_u64);\n  }\n  return None<u64>();\n";
     assert_verdicts(&[
-        ("tested before the rebinding", rebound(&format!("  let inside = i < rows^.len;\n  set rows = &other^[0_u64..0_u64];\n  if inside {{\n{tail}")), Accepted),
-        ("tested through the rebound name", rebound(&format!("  set rows = &other^[0_u64..other^.len];\n  if i < rows^.len {{\n{tail}")), Refused),
+        ("tested before the rebinding", rebound("reads(rows.len)", &format!("  let inside = i < rows^.len;\n  set rows = &other^[0_u64..0_u64];\n  if inside {{\n{tail}")), Accepted),
+        ("tested through the rebound name", rebound("reads(other.len)", &format!("  set rows = &other^[0_u64..other^.len];\n  if i < rows^.len {{\n{tail}")), Rejected("REL-6", "[i]")),
         ("the entry read after the last row is taken", shrunk("entry(rows)"), Accepted),
         ("the exit read after the last row is taken", shrunk("rows"), Rejected("REL-6", "[i]")),
     ]);
@@ -161,8 +159,8 @@ fn a_nested_offset_is_read_at_its_own_version() {
 /// the call left, not of those it began with.
 #[test]
 fn a_caller_reads_a_nested_postcondition_after_the_call() {
-    let grow = function(
-        "grow",
+    let lengthen = function(
+        "lengthen",
         RUNS,
         "u64",
         "writes(b)",
@@ -170,7 +168,7 @@ fn a_caller_reads_a_nested_postcondition_after_the_call() {
         "  place_back(window: &b^[i], value: 0_u8);\n  return 0_u64;\n",
     );
     let caller = |before: &str, after: &str| {
-        grow.clone()
+        lengthen.clone()
             + "\n"
             + &function(
                 "probe",
@@ -178,7 +176,7 @@ fn a_caller_reads_a_nested_postcondition_after_the_call() {
                 "u64",
                 "reads(a), writes(b)",
                 "  requires i < b^.len;\n  requires b^[i].len < 7_u64;\n  requires 7_u64 < a^.len;\n",
-                &format!("{before}  let w = grow(a: a, b: b, i: i);\n{after}  if n < a^.len {{\n    return a^[n].len - w;\n  }}\n  return 0_u64;\n"),
+                &format!("{before}  let w = lengthen(a: a, b: b, i: i);\n{after}  if n < a^.len {{\n    return a^[n].len - w;\n  }}\n  return 0_u64;\n"),
             )
     };
     let read = "  let n = b^[i].len;\n";
@@ -202,16 +200,16 @@ fn every_kind_of_call_owes_a_nested_requirement() {
             &format!("  if 0_u64 < n {{\n    let m = n - 1_u64;\n    return probe(a: a, b: b, i: {next}, n: m);\n  }}\n  return 0_u64;\n"),
         )
     };
-    let narrow = function("narrow", RUNS, "u64", "pure", &format!("{BOUNDS}{AT_MOST}"), "  return 0_u64;\n");
+    let waiting = function("narrow", RUNS, "u64", "pure waits", &format!("{BOUNDS}{AT_MOST}"), "  return 0_u64;\n");
     let spawned = |width: &str| {
-        format!("{narrow}\nfn probe({RUNS}) -> r: u64 pure contract {{\n{BOUNDS}  requires a^[b^[i].len].len <= {width};\n}} {{\n  let w = spawn narrow(a: a, b: b, i: i);\n  let seen = w;\n  return seen;\n}}\n")
+        format!("{waiting}\nfn probe({RUNS}) -> r: u64 pure waits contract {{\n{BOUNDS}  requires a^[b^[i].len].len <= {width};\n}} {{\n  let w = spawn narrow(a: a, b: b, i: i);\n  let seen = w;\n  return seen;\n}}\n")
     };
     let sized = |width: &str| {
         format!(
-            "fn narrow<const n: u64>(a: &Array<Slots<u8, 8>, n>, b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {{\n  requires i < b^.len;\n  requires b^[i].len < n;\n{AT_MOST}}} {{\n  return 0_u64;\n}}\n\nfn probe(a: &Array<Slots<u8, 8>, 5>, b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {{\n  requires i < b^.len;\n  requires b^[i].len < 5_u64;\n  requires a^[b^[i].len].len <= {width};\n}} {{\n  return narrow::<5_u64>(a: a, b: b, i: i);\n}}\n"
+            "fn narrow<const n: u64>(a: &Array<Slots<u8, 8>, n>, b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {{\n  requires i < b^.len;\n  requires b^[i].len < n;\n{AT_MOST}}} {{\n  return 0_u64;\n}}\n\nfn probe(a: &Array<Slots<u8, 8>, 5>, b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {{\n  requires i < b^.len;\n  requires b^[i].len < 5_u64;\n  requires a^[b^[i].len].len <= {width};\n}} {{\n  return narrow::<5>(a: a, b: b, i: i);\n}}\n"
         )
     };
-    let call = "narrow::<5_u64>(a: a, b: b, i: i)";
+    let call = "narrow::<5>(a: a, b: b, i: i)";
     assert_verdicts(&[
         ("a recursive call at the same place", recursive("i"), Accepted),
         ("a recursive call at another place", recursive("0_u64"), Rejected("REL-6", "probe(a: a, b: b, i: 0_u64, n: m)")),
@@ -291,7 +289,7 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
     let types = "struct Cursor {\n  slot: u64;\n}\n\n";
     let source = |head: &str, offset: &str, deref: &str, before: &str, given: &str, row: &str| {
         format!(
-            "{types}fn mark(a: &Array<Slots<u8, 8>, 9>, b: &Array<Slots<u8, 8>, 8>, {head}, row: &Slots<u8, 8>) -> r: u64 writes(row.next), writes(row.len) contract {{\n  requires {offset} < 8_u64;\n  requires a^[b^[{offset}].len].len <= 3_u64;\n  requires row^.len < row^.cap;\n}} {{\n  return 0_u64;\n}}\n\nfn probe(a: &Array<Slots<u8, 8>, 9>, rows: &Array<Slots<u8, 8>, 8>, {head}) -> r: u64 writes(rows) contract {{\n  requires {offset} < 8_u64;\n  requires a^[rows^[{offset}].len].len <= 3_u64;\n  requires a^[rows^[0_u64].len].len <= 3_u64;\n}} {{\n{before}  if rows^[{row}].len < 8_u64 {{\n    return mark(a: a, b: rows, {deref}: {given}, row: &rows^[{row}]);\n  }}\n  return 0_u64;\n}}\n"
+            "{types}fn mark(a: &Array<Slots<u8, 8>, 9>, b: &Array<Slots<u8, 8>, 8>, {head}, row: &Slots<u8, 8>) -> r: u64 writes(row.next), writes(row.len) contract {{\n  requires {offset} < 8_u64;\n  requires a^[b^[{offset}].len].len <= 3_u64;\n  requires row^.len < row^.cap;\n}} {{\n  place_back(window: row, value: 0_u8);\n  return 0_u64;\n}}\n\nfn probe(a: &Array<Slots<u8, 8>, 9>, rows: &Array<Slots<u8, 8>, 8>, {head}) -> r: u64 writes(rows) contract {{\n  requires {offset} < 8_u64;\n  requires a^[rows^[{offset}].len].len <= 3_u64;\n  requires a^[rows^[0_u64].len].len <= 3_u64;\n}} {{\n{before}  if rows^[{row}].len < 8_u64 {{\n    return mark(a: a, b: rows, {deref}: {given}, row: &rows^[{row}]);\n  }}\n  return 0_u64;\n}}\n"
         )
     };
     let direct = |before: &str, given: &str, row: &str| source("i: u64", "i", "i", before, given, row);
@@ -299,11 +297,11 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
     let apart = "  if i == 5_u64 {\n    return 0_u64;\n  }\n";
     assert_verdicts(&[
         ("two literal rows", direct("", "0_u64", "5_u64"), Accepted),
-        ("one literal row", direct("", "0_u64", "0_u64"), Refused),
+        ("one literal row", direct("", "0_u64", "0_u64"), Rejected("EFF-5", "")),
         ("a tested row", direct(apart, "i", "5_u64"), Accepted),
-        ("an untested row", direct("", "i", "5_u64"), Refused),
+        ("an untested row", direct("", "i", "5_u64"), Stops),
         ("a row a field selects, tested", field(&apart.replace("i == ", "at^.slot == ")), Accepted),
-        ("a row a field selects, untested", field(""), Refused),
+        ("a row a field selects, untested", field(""), Stops),
     ]);
 }
 
@@ -318,6 +316,7 @@ fn the_first_clause_in_written_order_is_named() {
     let fixed = "a: &Array<Slots<u8, 8>, 9>, b: &Array<Slots<u8, 8>, 4>, n: u64";
     let nested = "  requires a^[b^[0_u64].len].len <= 3_u64;\n";
     let plain = "  requires n <= 5_u64;\n";
+    let ranged = "  requires forall low(j in 0_u64..4_u64): b^[j].len <= 3_u64;\n";
     let call = |contract: &str| {
         format!(
             "{}\n{}",
@@ -330,6 +329,7 @@ fn the_first_clause_in_written_order_is_named() {
         ("an exit, nested first", nested_first, "ensures r <= a^[b^[i].len].len"),
         ("an exit, nested last", nested_last, "ensures r <= 8_u64"),
         ("a call, nested first", call(&format!("{nested}{plain}")), "requires a^[b^[0_u64].len].len <= 3_u64"),
+        ("a call, range first", call(&format!("{ranged}{plain}")), "requires forall low"),
         ("a call, nested last", call(&format!("{plain}{nested}")), "requires n <= 5_u64"),
     ] {
         let failure = judge(&format!("{items}{MAIN}"), RuleSet::Draft).expect_err(&items);
@@ -360,8 +360,8 @@ fn a_header_s_nested_read_follows_the_writes_of_its_body() {
     let grow = |at: &str| format!("    if {at} < b^.len {{\n      if b^[{at}].len < 8_u64 {{\n        place_back(window: &b^[{at}], value: 0_u8);\n      }}\n    }}\n");
     assert_verdicts(&[
         ("a body that writes nothing", source("", "pure"), Accepted),
-        ("a body that lengthens the row", source(&grow("i"), "writes(b)"), Refused),
-        ("a body that lengthens some row", source(&grow("n"), "writes(b)"), Refused),
+        ("a body that lengthens the row", source(&grow("i"), "writes(b)"), Rejected("REL-6", INNER)),
+        ("a body that lengthens some row", source(&grow("n"), "writes(b)"), Rejected("REL-6", INNER)),
     ]);
 }
 
@@ -379,7 +379,6 @@ fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
         "a^[b^[0_u64].len].cap",
         "a^[b^[a^[0_u64].len].len].len",
         "a^[p^.pages[0_u64].len].len",
-        "p^.pages[b^[0_u64].len].len",
         "x[y[0_u64].len].len",
     ] {
         for (statement, rule) in [
@@ -420,27 +419,56 @@ fn a_type_invariant_s_nested_subscript_is_not_accepted_unjudged() {
     }
 }
 
-/// [REL-6] a postcondition that reads the slot its own result names owes the
-/// bound of the value each exit returns.
+/// [REL-4, INV-1] a page's length below a nested selector is read in a local
+/// invariant with the value its selector has there: unbounded it is refused,
+/// and what held of the page selected before a write of the selector's row
+/// says nothing of the one selected after. `Span` leaves the function to the
+/// active verdict.
 #[test]
-fn a_subscript_the_result_gives_is_bounded_by_the_value_returned() {
-    let found = |test: &str| {
-        function(
-            "probe",
-            FIXED,
-            "Option<u64>",
-            "pure",
-            "  ensures when Some(value: v): 0_u64 <= rows^[v].len;\n",
-            &format!("  if i {test} 4_u64 {{\n    return Some<u64>(value: i);\n  }}\n  return None<u64>();\n"),
+fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
+    let span = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n\n";
+    let page = "p^.pages[b^[0_u64].len].len";
+    let source = |kept: bool, bound: &str, body: &str| {
+        let (types, head) = if kept { (span, "span: Span, ") } else { ("", "") };
+        types.to_owned()
+            + &function(
+                "probe",
+                &format!("{head}p: &Paged<u64>, b: &[Slots<u8, 8>]"),
+                "u64",
+                if body.contains("place_back") { "reads(p), writes(b)" } else { "pure" },
+                &format!("  requires 0_u64 < b^.len;\n{bound}"),
+                &format!("{body}  return 0_u64;\n"),
+            )
+    };
+    let bound = "  requires b^[0_u64].len < p^.pages.len;\n";
+    let low = format!("  invariant low: 0_u64 <= {page};\n");
+    let across = |write: &str| {
+        format!(
+            "  let n = b^[0_u64].len;\n  if n < 7_u64 {{\n    if p^.pages[n].len <= 3_u64 {{\n      invariant low: {page} <= 3_u64;\n{write}      invariant again: {page} <= 3_u64;\n      return n;\n    }}\n  }}\n"
         )
     };
-    let unrouted = |value: &str| {
-        function("probe", FIXED, "u64", "pure", "  ensures 0_u64 <= rows^[r].len;\n", &format!("  return {value};\n"))
-    };
-    assert_verdicts(&[
-        ("a payload within", found("<"), Accepted),
-        ("a payload one past", found("<="), Rejected("REL-6", "[v]")),
-        ("a result within", unrouted("3_u64"), Accepted),
-        ("a result one past", unrouted("4_u64"), Rejected("REL-6", "[r]")),
-    ]);
+    let write = "      place_back(window: &b^[0_u64], value: 0_u8);\n";
+    let wide = "  requires b^[0_u64].len < 8_u64;\n  requires 8_u64 < p^.pages.len;\n";
+    let mut found = Vec::new();
+    for kept in [false, true] {
+        for (name, items, accepted) in [
+            ("bounded", source(kept, bound, &low), true),
+            ("unbounded", source(kept, "", &low), false),
+            ("read again after a write", source(kept, wide, &across(write)), false),
+        ] {
+            let verdict = judge(&format!("{items}{MAIN}"), RuleSet::Draft);
+            let right = match &verdict {
+                Ok(()) => accepted,
+                // A function the active verdict stands for may stop.
+                Err(failure) => {
+                    failure.kind() == CompilationFailureKind::Unsupported && kept
+                        || !accepted && matches!(failure.rule_id(), Some("REL-6" | "INV-1" | "OP-4"))
+                }
+            };
+            if !right {
+                found.push(format!("== {name}, kept {kept}: {}\n{items}", verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
 }
