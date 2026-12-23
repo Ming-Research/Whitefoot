@@ -37,7 +37,8 @@ map, and a separate write-on-change statement. These are attribution controls,
 not replacements for the owner's direction. Then compare a surviving relaxed
 candidate against those controls. Separate hold route from stamp writes in
 a complete 2×2 comparison, and give every arm a same-source rebuild twin.
-The proposed depth-16 uniform GET criterion on the i9-14900K requires loss
+The proposed depth-16 uniform GET criterion, set for the i9-14900K (the 14900K times nothing now,
+so it is judged on the NUC if run), requires loss
 within no-stamp twin noise, with a fixed 1% noise ceiling; a 3% residual loss
 there is not acceptable. Hot-key cells instead test recovery of the reader
 path against locking, with stamp-versus-no-stamp loss reported descriptively:
@@ -1780,7 +1781,7 @@ claim. Uniform cells retain the stricter total-loss criterion.
    Inspect IR and linked code to show that the paired route arms differ only
    in the hold calls/flags and their consequences; otherwise reject the
    attribution as confounded.
-2. Use the CI `14900k` runner, confirm it is idle and coordinate a long run.
+2. Run it on the NUC, as a measurement the engine runs.
    Record OS, CPU/microcode, frequency policy, actual driver count, key/value
    sizes, distribution, dataset occupancy, client count and warmup. Pin server
    and client to disjoint physical P-cores, with no E-cores or shared SMT
@@ -1888,7 +1889,7 @@ claim. Uniform cells retain the stricter total-loss criterion.
 
 ### Hosted queue estimate and staged order
 
-Estimate before reserving the 14900K. The seven requested arms are R0, R1,
+Estimate before reserving the NUC. The seven requested arms are R0, R1,
 L0, L1, current locked stamp, second map and write-on-change. Budget the
 current-lock control even if later inspection proves it identical to L1.
 The separate actual-main/no-stamp layout control in step 1 is an eighth arm,
