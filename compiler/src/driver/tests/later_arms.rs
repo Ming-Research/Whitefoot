@@ -72,6 +72,31 @@ fn a_value_an_update_may_have_taken_through_a_later_arm_is_not_read_again() {
     );
 }
 
+/// [OP-12, OWN-1, SHARE-2] of a move that one arm's update has spent and the
+/// other arm's read-only state refuses, the rejection is of the arm that comes
+/// first in the joined reference, as where each place was judged in turn.
+#[test]
+fn a_move_refused_in_both_arms_is_reported_for_the_first() {
+    let spent = r#"later.wf:21:71: error[OWN-1]: UseAfterMove
+  source:     set row^.left.value = merged(current: move row^.left.value, more: move other^.value);
+  marker:                                                                       ^^^^^^^^^^^^^^^^^
+  mechanical_fix: introduce a new `let` binding before reuse"#;
+    let read_only = r#"later.wf:21:76: error[SHARE-2]: ReadonlyWriteTarget
+  source:     set row^.left.value = merged(current: move row^.left.value, more: move other^.value);
+  marker:                                                                            ^^^^^^^^^^^^
+  spelling: SharedRead state
+  mechanical_fix: read this state without writing or consuming it; to update an ordinary shared object, use a target of a mutable Shared handle if one is available; fire cancellation through cancel_fire outside the atomic statement"#;
+    for (formed, set, text) in [
+        ("&row^.left", "&state^", read_only),
+        ("&state^", "&row^.left", spent),
+    ] {
+        let source = format!(
+            "struct Held {{\n  value: Box<u64>;\n}}\n\nstruct Row {{\n  left: Held;\n  right: Held;\n}}\n\nfn merged(current: Box<u64>, more: Box<u64>) -> result: Box<u64> pure {{\n  set current.inner = current.inner +wrap more.inner;\n  return move current;\n}}\n\nfn update(row: &Row, view: &SharedRead<Held>, n: u64) -> result: unit reads(view), writes(row) waits {{\n  atomic state = &view^ {{\n    let other = {formed};\n    if n > 0_u64 {{\n      set other = {set};\n    }}\n    set row^.left.value = merged(current: move row^.left.value, more: move other^.value);\n  }}\n  return unit;\n}}\n"
+        );
+        assert_eq!(rejection(&source).as_deref(), Some(text), "{source}");
+    }
+}
+
 /// [CONST-2] a write may reach the constant the second arm names.
 #[test]
 fn a_write_through_a_later_arm_that_names_a_constant_is_rejected() {
