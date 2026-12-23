@@ -4,6 +4,7 @@
 //! reading could answer too, so each one also says what that state gave.
 
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, judge};
+use crate::semantic::kernel::sources::{ExitAnswer, Slot};
 use crate::semantic::kernel::state::facts::Fact;
 
 use super::reads::{Posed, descents, formed_with_work};
@@ -92,6 +93,87 @@ fn a_result_written_through_a_joined_reference_gives_its_facts_where_it_is_ok() 
             let families = state.facts(point).expect("the facts").iter().filter(|fact| matches!(fact, Fact::Family { .. })).count();
             if families != usize::from(what == "a checked quotient") {
                 faults.push(format!("{what}, {where_}: {families} families"));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// [OP-17, STATE-3] what holds where a checked result is `Ok` holds however
+/// the result came to be read back: written in both arms of a branch, as a
+/// field of a structure written whole, and through a reference chosen among
+/// two fields after that, each matched and returned under a routed
+/// postcondition. Both places hold the results already, so a state without
+/// the shared reading merges the reads to the written results as well.
+#[test]
+fn a_checked_result_gives_its_facts_through_branches_fields_and_later_choices() {
+    let results = [
+        ("a remainder", "u64", "DivError", "k %checked m", "n %checked m", "< m"),
+        ("a quotient", "u64", "DivError", "k /checked m", "n /checked m", "<= 7_u64"),
+        ("a signed remainder", "i64", "DivError", "k %checked m", "n %checked m", "< m"),
+        ("a conversion", "u8", "NarrowError", "cvt.checked::<u64, u8>(k)", "cvt.checked::<u64, u8>(n)", "<= 7_u8"),
+    ];
+    let mut faults = Vec::new();
+    for (what, ty, error, one, other, goal) in results {
+        let result = format!("Result<{ty}, {error}>");
+        let operand = if ty == "i64" { "i64" } else { "u64" };
+        for (how, setup, read) in [
+            (
+                "a branch",
+                "  let a = one;\n  let b = one;\n  let q = &a;\n  if h > 1_u64 {\n    set q = &b;\n  }\n  if h > 2_u64 {\n    set q^ = one;\n  } else {\n    set q^ = other;\n  }\n",
+                "q^",
+            ),
+            (
+                "a field",
+                "  let a = Both(l: one, r: other, pad: 1_u64);\n  let b = a;\n  let q = &a;\n  if h > 1_u64 {\n    set q = &b;\n  }\n  set q^ = Both(l: one, r: other, pad: 2_u64);\n",
+                "q^.l",
+            ),
+            (
+                "a later choice",
+                "  let a = Both(l: one, r: other, pad: 1_u64);\n  let b = a;\n  let q = &a;\n  if h > 1_u64 {\n    set q = &b;\n  }\n  set q^ = Both(l: one, r: other, pad: 2_u64);\n  let r = &q^.l;\n  if h > 2_u64 {\n    set r = &q^.r;\n    set a.pad = 3_u64;\n  }\n",
+                "r^",
+            ),
+        ] {
+            for (end, last, postcondition) in [
+                (
+                    "matched",
+                    format!("  match {read} {{\n    Ok(value: w) => {{\n      let x = w^;\n      invariant same: x {goal};\n    }}\n    Err(error: e) => {{\n    }}\n  }}\n  return {read};\n"),
+                    String::new(),
+                ),
+                (
+                    "returned",
+                    format!("  return {read};\n"),
+                    format!("  ensures when Ok(value: payload): payload {goal};\n"),
+                ),
+            ] {
+                let items = format!(
+                    "struct Both {{\n  l: {result};\n  r: {result};\n  pad: u64;\n}}\n\nfn probe(h: u64, k: {operand}, n: {operand}, m: {operand}) -> result: {result} pure contract {{\n  requires k < 8_{operand};\n  requires n < 8_{operand};\n  requires m > 0_{operand};\n{postcondition}}} {{\n  let one = {one};\n  let other = {other};\n{setup}{last}}}\n"
+                );
+                let (kept, _) = super::checked(&items, "probe");
+                let mut state = kept.state().expect("the state forms");
+                let (sources, _) = kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+                let mut outcomes = sources
+                    .answers
+                    .iter()
+                    .flat_map(|slot| match slot {
+                        Slot::Exits(exits) => exits
+                            .iter()
+                            .map(|exit| match exit {
+                                ExitAnswer::Judged { answer, .. } => answer.outcome.clone(),
+                                ExitAnswer::NotSelected { .. } => panic!("the exit may return an Ok"),
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    })
+                    .collect::<Vec<_>>();
+                if postcondition.is_empty() {
+                    let posed = Posed::of(&items, "probe");
+                    let (point, goal) = posed.goal(&mut state, "same");
+                    outcomes.push(judge(&mut state, point, &goal).expect("judged").outcome);
+                }
+                if outcomes != [Outcome::Proved] {
+                    faults.push(format!("{what} by {how}, {end}: {outcomes:?}"));
+                }
             }
         }
     }

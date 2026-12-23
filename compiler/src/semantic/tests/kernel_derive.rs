@@ -12,6 +12,7 @@ mod adversarial;
 mod invariants;
 mod listed_reads;
 mod probes;
+mod read_arms;
 mod read_exchanges;
 mod read_growth;
 mod read_values;
