@@ -47,7 +47,7 @@ enum Row {
     SplitRows(usize, usize),
     /// The last inner window of one outer window, placed at the end of the
     /// other.
-    PassRow(usize),
+    Pass(usize),
 }
 
 /// A deterministic source of choices.
@@ -105,7 +105,7 @@ fn sequence(choices: &mut Choices, length: usize, ring: bool, parameters: &mut P
                 9 => Row::Swap(parameters.inner(choices, false), parameters.inner(choices, false)),
                 10 => Row::AppendRows(choices.below(2)),
                 11 => Row::SplitRows(choices.below(2), parameters.subscript(choices)),
-                12 => Row::PassRow(choices.below(2)),
+                12 => Row::Pass(choices.below(2)),
                 13 => Row::PlaceFront(first, parameters.value()),
                 _ => Row::TakeFront(first),
             }
@@ -144,7 +144,7 @@ fn text(rows: &[Row]) -> String {
             Row::Swap(first, second) => format!("swap(first: {}, second: {})", named(first, "to"), named(second, "from")),
             Row::AppendRows(to) => format!("append(destination: {}, source: {})", OUTER[to], OUTER[1 - to]),
             Row::SplitRows(from, at) => format!("split_off(source: {}, index: x{at}, destination: {})", OUTER[from], OUTER[1 - from]),
-            Row::PassRow(from) => format!(
+            Row::Pass(from) => format!(
                 "let row{position} = take_back(window: {});\n  place_back(window: {}, value: move row{position})",
                 OUTER[from],
                 OUTER[1 - from]
@@ -177,7 +177,7 @@ fn written(rows: &[Row]) -> [bool; 2] {
                 inner(first);
                 inner(second);
             }
-            Row::AppendRows(_) | Row::SplitRows(..) | Row::PassRow(_) => {
+            Row::AppendRows(_) | Row::SplitRows(..) | Row::Pass(_) => {
                 for outer in 0..2 {
                     inner(Inner { outer, at: 0, other: None });
                 }
@@ -264,7 +264,7 @@ fn run(mut model: Model, rows: &[Row], x: &[usize], flag: bool) -> Option<Model>
                 let moved = model[from].split_off(x[index]);
                 model[1 - from].extend(moved);
             }
-            Row::PassRow(from) => {
+            Row::Pass(from) => {
                 let moved = model[from].pop()?;
                 (model[1 - from].len() < CAPACITY).then(|| model[1 - from].push(moved))?;
             }
