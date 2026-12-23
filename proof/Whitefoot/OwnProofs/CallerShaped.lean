@@ -238,8 +238,7 @@ theorem callerKept_head {s : Store} {root : Prop} {f f' : Frame P} {callers : Li
     cases callers with
     | nil =>
       obtain rfl := Option.some.inj last
-      rw [dests]
-      exact h.bottom f rfl
+      exact dests.trans (h.bottom f rfl)
     | cons g rest =>
       refine h.bottom k ?_
       rw [List.getLast?_cons_cons] at last ⊢
