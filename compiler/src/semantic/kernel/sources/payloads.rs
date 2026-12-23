@@ -372,7 +372,7 @@ fn range_routes(
     };
     if let Some(requirement) = requirement {
         routes.push(words::add_requirement(&requirement));
-    } else if entry_values && let Some((callee, declarations)) = restatement(walk, state, formed) {
+    } else if let Some((callee, declarations)) = restatement(walk, state, formed, roots)? {
         routes.push(words::restate_requirement(&callee, &declarations));
     }
     if written
@@ -402,30 +402,71 @@ fn range_routes(
 }
 
 /// The callee whose range requirement `formed` is a goal of, and the
-/// declarations that restate it in this function's contract, where its text
-/// names a definition instead of writing it out, so that no other route
-/// writes the clause [`range_text::restated`]. The restated clause binds no
-/// name of a parameter, and no clause of the function has its name.
-fn restatement(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<(String, Vec<String>)> {
-    let (contract, call, written) = called_clause(walk, state, formed)?;
-    let passed = range_text::arguments(&written)?;
+/// declarations that restate it in this function's contract
+/// [`range_text::restated`], where its text names a definition instead of
+/// writing it out, so that no other route writes the clause. The restated
+/// clause binds no name of a parameter, and no clause of the function has its
+/// name.
+fn restatement(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    formed: &Formed,
+    roots: &ClauseRoots,
+) -> Result<Option<(String, Vec<String>)>, StateFailure> {
+    let (Some((contract, call, written)), Some(entry)) = (called_clause(walk, state, formed), entry_point(state)) else {
+        return Ok(None);
+    };
+    let Some(passed) = range_text::arguments(&written) else {
+        return Ok(None);
+    };
     let clause = &contract.spelling;
     if !range_text::at_call(clause, &contract.names, &passed).1 {
-        return None;
+        return Ok(None);
     }
-    let parameters = walk.context.function.parameters.iter().map(|parameter| parameter.name.as_str()).collect::<Vec<_>>();
+    let parameters = &walk.context.function.parameters;
     let (contracts, function) = (walk.context.contracts, walk.context.function.id);
     let own = || contracts.requirements(function).iter().chain(contracts.postconditions(function));
     let name = range_text::clause_name(clause);
-    if range_text::bound_names(clause).iter().any(|bound| parameters.contains(bound))
+    if range_text::bound_names(clause).iter().any(|bound| parameters.iter().any(|parameter| parameter.name == *bound))
         || own().any(|other| range_text::clause_name(&other.spelling) == name)
     {
-        return None;
+        return Ok(None);
     }
-    let mut taken = parameters.clone();
+    // An argument states the same in this contract where it is a literal, or
+    // names a parameter whose value at the call is the one held at entry.
+    let mut restating = Vec::new();
+    for (position, (label, argument)) in passed.iter().enumerate() {
+        if argument.starts_with(|first: char| first.is_ascii_digit() || first == '\'') {
+            restating.push(*label);
+            continue;
+        }
+        let place = argument.strip_prefix('&').or_else(|| argument.strip_prefix("move ")).unwrap_or(argument);
+        let parameter = parameters.iter().position(|parameter| parameter.name == place);
+        let read = roots
+            .iter()
+            .find(|(root, _, _)| *root == Root::Parameter(u32::try_from(position).unwrap_or(u32::MAX)))
+            .map(|(_, _, read)| *read);
+        let (Some(parameter), Some(read)) = (parameter, read) else {
+            continue;
+        };
+        let (Ok(ordinal), Some(mode)) = (u32::try_from(parameter), parameters.get(parameter).map(|held| held.mode)) else {
+            continue;
+        };
+        let whole = Read {
+            root: Root::Parameter(ordinal),
+            steps: if mode == CheckedMode::Own { Vec::new() } else { vec![ReadStep::Referent] },
+            version: Version::AtPoint,
+            domain: DomainSide::HoldsWhereDefined,
+        };
+        let held = (Binder::Body { at: entry, results: None }).resolve(state, &whole)?;
+        if held.is_some() && held == state.read_root(read, &[], &[])? {
+            restating.push(*label);
+        }
+    }
+    let mut taken = parameters.iter().map(|parameter| parameter.name.as_str()).collect::<Vec<_>>();
     taken.extend(own().flat_map(|other| &other.names).map(|(name, _)| name.as_str()));
-    let declarations = range_text::restated(clause, &contract.names, &passed, &parameters, &taken)?;
-    Some((walk.context.names.functions.get(&call.callee)?.clone(), declarations))
+    let declarations = range_text::restated(clause, &contract.names, &passed, &restating, &taken);
+    Ok(declarations.and_then(|declarations| Some((walk.context.names.functions.get(&call.callee)?.clone(), declarations))))
 }
 
 /// The text of a range clause's goal, or of `atom`, a condition of one of

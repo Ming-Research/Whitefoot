@@ -308,14 +308,15 @@ impl<'t> Substitution<'t> {
 /// contract of the function that passes `arguments`: each definition of
 /// `meanings` the clause names, with those it names, ahead of what uses it,
 /// and then the requirement, each parameter of the callee replaced by its
-/// argument. `None` where one of them reads an argument that is neither a
-/// name of `parameters`, the caller's own, nor a literal, or names what the
-/// caller cannot write, or where a definition's name is one of `taken`.
+/// argument. `None` where one of them reads a parameter that is not one of
+/// `restating`, those whose arguments say the same in the caller's contract,
+/// or names what the caller cannot write, or where a definition's name is one
+/// of `taken`.
 pub(super) fn restated(
     clause: &str,
     meanings: &[(String, Meaning)],
     arguments: &[(&str, &str)],
-    parameters: &[&str],
+    restating: &[&str],
     taken: &[&str],
 ) -> Option<Vec<String>> {
     let constants = meanings
@@ -323,10 +324,6 @@ pub(super) fn restated(
         .filter(|(_, meaning)| matches!(meaning, Meaning::Constant(_)))
         .cloned()
         .collect::<Vec<_>>();
-    let passable = |argument: &str| {
-        let place = argument.strip_prefix('&').or_else(|| argument.strip_prefix("move ")).unwrap_or(argument);
-        parameters.contains(&place) || place.starts_with(|first: char| first.is_ascii_digit() || first == '\'')
-    };
     let mut definitions = Vec::new();
     let mut seen = HashSet::new();
     // Each entry is a text to read and, once what it names is listed, the
@@ -345,8 +342,8 @@ pub(super) fn restated(
         pending.push((text, name, true));
         let bound = bound_names(text);
         for read in free_names(text).into_iter().rev().filter(|read| !bound.contains(read)) {
-            if let Some((_, argument)) = arguments.iter().find(|(label, _)| *label == read) {
-                if !passable(argument) {
+            if arguments.iter().any(|(label, _)| *label == read) {
+                if !restating.contains(&read) {
                     return None;
                 }
             } else {
@@ -441,20 +438,20 @@ mod tests {
             ("most", Meaning::Constant(Some("4_u64".to_owned()))),
         ]
         .map(|(name, meaning)| (name.to_owned(), meaning));
-        let restated = |call: &str, parameters: &[&str], taken: &[&str]| {
-            let passed = arguments(call).expect("the call's arguments are read");
-            super::restated("forall all(k in 0_u64..total): k < first", &meanings, &passed, parameters, taken)
+        let restated = |restating: &[&str], taken: &[&str]| {
+            let passed = arguments("need(first: n)").expect("the call's arguments are read");
+            super::restated("forall all(k in 0_u64..total): k < first", &meanings, &passed, restating, taken)
         };
         assert_eq!(
-            restated("need(first: n)", &["n"], &[]),
+            restated(&["first"], &[]),
             Some(vec![
                 "define low = n + 4_u64;".to_owned(),
                 "define total = low + low;".to_owned(),
                 "requires forall all(k in 0_u64..total): k < n;".to_owned(),
             ])
         );
-        assert_eq!(restated("need(first: local)", &["n"], &[]), None);
-        assert_eq!(restated("need(first: n)", &["n"], &["low"]), None);
+        assert_eq!(restated(&[], &[]), None);
+        assert_eq!(restated(&["first"], &["low"]), None);
     }
 
     #[test]
