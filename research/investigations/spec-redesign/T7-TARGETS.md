@@ -28,7 +28,7 @@ Three owe an entry until the rows below move: the `release_map_reserve` cases.
 
 Item 479 then moved the two `renumbered` lines of `share1-neg-frozen-range-wrong-value` and
 `share1-neg-frozen-range-type-invariant`, whose target cited DER-1, a rule that rejects nothing, to the rows below with
-the target REL-6: the ledger has 284 entries, 146 of them `renumbered`, and those two cases owe an entry until they move. Item 1664 moved the first (run 51233935207).
+the target REL-6: the ledger has 284 entries, 146 of them `renumbered`, and those two cases owe an entry until they move. Item 1664 moved the first (run 51233935207) and item 1103 the second.
 
 No case of the family uses `std::snapshot`, `capture_export` or a `held` clause, so the fourth class of the
 conclusion's section 6 (a retired capability) is empty here.
@@ -62,7 +62,6 @@ manifest case.
 | `par3-pos-certificate-over-ordered-runs` | the wiring of the new checker, whose permission holds the certificate: the draft front end judges `apart` by the active rules, which reject it |
 | `share-run-guard-deadline-through-a-cancel-watch-one-object` | the readable `fired` flag of a watch (part 3 of ONE-OBJECT.md; C10), which appendix B's `CancelWatch` lacks |
 | `cancel-guard-neg-disjunction-not-readiness-one-object` | the same flag (C10) |
-| `share1-neg-frozen-range-type-invariant` | the new checker deciding a function that owes a type invariant with a range clause (item 1103) |
 | `share2-pos-binding-named-only-in-inactive-apart-use-one-object` | the new checker deciding, under the draft's rules, a function with a certified loop. Its ledger entry is replaced then |
 | `share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object` | the new checker deciding, under the draft's rules, a function with a certified loop. The active range judgment forgets every location at an atomic statement (RANGE-2), so it refuses the write's subscript at OP-4; the redesigned rules keep each fact about its version [STATE-3]. The new checker also names no value yet for `t^.len`, a read of the object the atomic statement holds; with a constant as that step's argument its certificate holds, and it needs both steps on `inv` (the test `the_share2_apart_case_needs_its_written_instances`) |
 
