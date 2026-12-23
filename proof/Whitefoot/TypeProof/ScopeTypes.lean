@@ -1857,7 +1857,7 @@ theorem questionsIn {P : Ty → Prop} {cx : TCtx} (R : QuestionReads P cx) :
       · cases e
         exact R.raw _ _ _ _ hq u eq
       · cases e
-    · simp only [intermediateQuestions]
+    · simp only [intermediateQuestions, exchangeOperand]
       intro y hy u eq
       split at hy
       · have hm : ∀ q b bs r p, stmt.kind = .letDestr q b bs r p true →
