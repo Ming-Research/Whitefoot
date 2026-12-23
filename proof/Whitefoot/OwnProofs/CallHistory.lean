@@ -812,6 +812,7 @@ omit [Code C P] [DecidableEq Ty] in
 private theorem held_eq {v w : Held} {ts : List Place} (hv : v.targets = some ts) (hw : w.targets = some ts)
     (same : v.support = w.support) : v = w := by
   cases v <;> cases w <;> simp_all [Held.targets, Held.support, Held.base, Held.selectors]
+  exact List.singleton_inj.mp (hv.trans hw.symm)
 
 /-- The last record of a binding that holds a reference is that reference's. -/
 private theorem EntriesRecorded.held (logged : ExitHistory.Logged u t) {s : Store} {a : ActId}
@@ -964,8 +965,8 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
     rw [stack] at order
     have lt := ((List.pairwise_cons.mp order).1 g hg).2
     exact fun eq => Nat.ne_of_lt lt (congrArg Prod.snd eq)
-  call reach run _ res _ after store _ :=
-    ⟨_, _, _, _, _, _, _, _, run, rfl, res, rfl, call_entries_recorded reach run res after store⟩
+  call := @fun m s st f _ u es entry _ args _ _ reach run _ res _ after store _ =>
+    ⟨m, s, st, f, u, es, entry, args, run, rfl, res, rfl, call_entries_recorded reach run res after store⟩
   start reach run _ res _ _ _ _ := ⟨rfl, start_values reach run res⟩
 
 /-- The saved call of each frame, with the caller's entry references read in
@@ -1565,7 +1566,7 @@ theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames 
       (R.nodeOf entry).map Prod.fst = (R.nodeOf f.point).map Prod.fst ∧
       CallScope.EntriesFrom prev.store m.store g.act := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some h.2.2.1
-  have straight := ((Strands.reached_strands h.1.1 h.1.2.2.1).2.2 st mem).redirect
+  have straight := ((reached_strands h.1.1 h.1.2.2.1).2.2 st mem).redirect
   have hf := h.1.stack h.live h.2.2.1
   rw [hs, StackBelow] at hf
   refine ⟨?_, ?_, hf.2.2.1⟩
