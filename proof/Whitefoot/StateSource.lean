@@ -49,9 +49,6 @@ structure SourceStateParams (σ : StateSetting) where
   stateOf : σ.Ty → Option σ.Ty
   headerInvariants : SourceFn → SPos → List HeaderInvariant
   localInvariant : SourceFn → SPos → Option LocalInvariant
-  /-- The exchange's declaration at the type of the two places it exchanges
-  [OP-11], none where the setting gives none. -/
-  exchange : σ.Ty → Option (DeclaredFn σ) := fun _ => none
 
 /-! ## Rows by their names -/
 
@@ -165,6 +162,21 @@ def runSource {σ : StateSetting} (rd : ActReads σ) (run : RunBorrow) (q : Plac
       guard !r.run
       return { root := r.root, path := r.path ++ q.path, mode }
 
+/-- The act that reads the place, named `name`: a read of its root, or, where
+the code does not know that, a read through the reference. -/
+def PlaceAt.reading {σ : StateSetting} (q : PlaceAt) (name : String) : Option (Act σ) :=
+  match q.root with
+  | some root => some (.read name root q.path)
+  | none => q.through.map fun ref => .readThrough name ref q.path
+
+/-- The act that writes the value `v` to the place, its version named `ver`:
+through the reference it is reached through, whose value gives the root, or
+of its root [STATE-3]. -/
+def PlaceAt.writing {σ : StateSetting} (q : PlaceAt) (v ver : String) : Option (Act σ) :=
+  match q.through with
+  | some r => some (.through r q.path (.value v) ver)
+  | none => q.root.map fun root => .write root q.path (.value v) ver
+
 /-- A place step as a step of a symbolic path, a subscript or a range
 standing for any value [STATE-5]: a field step `. IDENT`, an enum payload
 step `. TYPEID . IDENT` or a subscript `[ atom ]`. A reference's referent step
@@ -229,10 +241,7 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
         | _, _ => none
     | [p] => do
       let (as, q) ← placeActs rd name fuel p
-      let read ← match q.root with
-        | some root => some (Act.read (σ := σ) name root q.path)
-        | none => q.through.map fun ref => Act.readThrough name ref q.path
-      return (as ++ [read], name)
+      return (as ++ [← q.reading name], name)
     | _ => none
 
 /-- The acts that evaluate a place's steps, with the place they reach: its
@@ -309,15 +318,45 @@ def constructedStep {σ : StateSetting} (ty : σ.Ty) (variant f : String) : Opti
 def calleeVariant (ck : List Tree) : String :=
   (((ck.find? (·.prod == "callee")).map fun c => calleePath (c.tokens.length * 4 + 8) c).bind List.getLast?).getD ""
 
+/-- The place an atom that gives a reference refers to: the place it borrows,
+or the referent of the reference variable it names [REF-1]. -/
+def referredPlace? (a : Tree) : Option Tree :=
+  match a.kids with
+  | [.node "borrow_expr" [_, p]] => some p
+  | [.node "place" [base]] => some (.node "place" [base, .node "psuffix" [wordLeaf "^"]])
+  | _ => none
+
+/-- The two places an exchange's operands refer to, `ck` its call's trees
+[OP-11]. -/
+def exchangedPlaces (ck : List Tree) : Option (Tree × Tree) :=
+  match (callArgs ck).mapM fun (_, a) => referredPlace? a with
+  | some [p, q] => some (p, q)
+  | _ => none
+
+/-- The acts of the exchange of two places, with the name of its result, unit:
+both places' subscript offsets, the read of each place's value, and the write
+of each value to the other place [OP-11]. Both values are read before either
+place changes. -/
+def exchangeActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (name : String) (first second : Tree) :
+    Option (List (Act σ) × String) := do
+  let x := s!"{name} operand 0"
+  let y := s!"{name} operand 1"
+  let (as, p) ← placeActs rd x fuel first
+  let (bs, q) ← placeActs rd y fuel second
+  let ty ← rd.litTy .unit
+  return (as ++ bs ++ [← p.reading x, ← q.reading y, ← p.writing y s!"{name} first written",
+    ← q.writing x s!"{name} second written", .lit name .unit ty], name)
+
 /-- The acts that put the value of an expression that enters no function in
 the state, named `name`, with the value's name, in the order `withExpr` makes
 its steps: an atom; an infix operation over its two atoms; a truth
-application or an operation row's call over its atoms by position; a
-construction over its atoms as written, each field then read at its own step
-of the type [GRAM-8]. A truth application's result is a truth value
+application or an operation row's call over its atoms by position; an
+exchange (`exchangeActs`); a construction over its atoms as written, each
+field then read at its own step of the type [GRAM-8]. A truth application's result is a truth value
 of type `truth`. A call of a function a declaration names is a call, whose
-result is a value of its own [CALL-6], and has no acts here, even where the
-rows carry it out where it stands (`declaredCall?`). An object a prelude
+result `callResult` gives, a table row's value or one of its own [STATE-3],
+and has no acts here, even where the rows carry it out where it stands
+(`declaredCall?`). An object a prelude
 function makes is no row's value either and has none. -/
 def exprActs {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
     (truth : σ.Ty) (fuel : Nat) (name : String) (e : Tree) : Option (List (Act σ) × String) :=
@@ -342,6 +381,7 @@ def exprActs {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (
         let parts ← operands ((callArgs ck).map (·.2))
         let ty ← rd.exprTy e
         pure (parts.flatMap (·.1) ++ [.row name (rowKeyOf row (callTargs ck)) (parts.map (·.2)) ty], name)
+    | .exchange => (exchangedPlaces ck).bind fun (p, q) => exchangeActs rd fuel name p q
     | .construction tag [] => do
       let ty ← rd.exprTy e
       pure ([.lit name (Owned.agg false tag (Parts.ofList [])) ty], name)
@@ -364,10 +404,7 @@ root [STATE-3]. -/
 def targetActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (name v : String) (p : Tree) : Option (List (Act σ)) :=
   do
     let (as, q) ← placeActs rd name fuel p
-    let act ← match q.through with
-      | some r => some (Act.through (σ := σ) r q.path (.value v) name)
-      | none => q.root.map fun root => Act.write root q.path (.value v) name
-    return as ++ [act]
+    return as ++ [← q.writing v name]
 
 /-! ## Calls -/
 
@@ -382,11 +419,9 @@ structure DeclaredCall (σ : StateSetting) where
 
 /-- The declared function an expression calls without a marker, with its
 named arguments: a function of the source, or a function a declaration names
-that the rows carry out where the call stands [CALL-6], an operation or the
-exchange, whose type argument is the referent of its first operand's type,
-which `exprTy` gives [OP-11]. -/
+that the rows carry out where the call stands [CALL-6]. -/
 def declaredCall? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
-    (exprTy : Tree → Option σ.Ty) (e : Tree) : Option (DeclaredCall σ) :=
+    (e : Tree) : Option (DeclaredCall σ) :=
   match callOf prm src e with
   | some (g, as) =>
     (sp.declared g.name).map fun d => ({ callee := g.name, decl := d, args := as, enters := true } : DeclaredCall σ)
@@ -398,11 +433,9 @@ def declaredCall? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams 
         let inPlace := fun (name : String) (d : DeclaredFn σ) =>
           ({ callee := name, decl := d, enters := false,
              args := ((callArgs ck).zip d.params).map fun ((n, a), p) => (n.getD p, a) } : DeclaredCall σ)
-        match resolveCall prm src (.node "call" ck), callArgs ck with
-        | .operation row, _ => (sp.declared row).map (inPlace row)
-        | .exchange, (_, a) :: _ =>
-          (((exprTy (.node "expr" [a])).bind σ.referent).bind sp.exchange).map (inPlace "swap")
-        | _, _ => none
+        match resolveCall prm src (.node "call" ck) with
+        | .operation row => (sp.declared row).map (inPlace row)
+        | _ => none
     | _ => none
 
 /-- What a declared call is given, each argument evaluated by `value` under
@@ -467,8 +500,7 @@ private def referenceSource (f : SourceFn) (positions : List SPos) (r : String) 
       let rhs ← s.kids.find? (·.prod == "ordinary_let_rhs")
       let e ← rhs.kids.find? (·.prod == "expr")
       match e.kids with
-      | [.node "atom" [.node "borrow_expr" [_, p]]] => some (pos, p, [])
-      | [.node "atom" [.node "place" [base]]] => some (pos, .node "place" [base, .node "psuffix" [wordLeaf "^"]], [])
+      | [.node "atom" ak] => (referredPlace? (.node "atom" ak)).map (pos, ·, [])
       | _ => none
     let ofArm : Option (SPos × Tree × SPath) := do
       let e ← ((valueForm? s).getD s).kids.find? (·.prod == "expr")
