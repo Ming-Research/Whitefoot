@@ -1,0 +1,468 @@
+//! [PAR-1] which layers of a certified loop's body may overlap together with
+//! its iterations.
+//!
+//! An iteration of the loop runs a permitted loop inside it, and a run of
+//! statements, in no order, so where such a layer overlaps too, an access
+//! inside it may happen before what an earlier iteration or an earlier member
+//! establishes holds. The certificate is therefore judged again with those
+//! facts withheld: a withheld loop's accesses are recorded in one walk of its
+//! body that assumes no header invariant, and each member of a withheld run
+//! from a state in which no call of an earlier member has told what it
+//! ensures. In both, only what the walk proves again holds, as in one
+//! execution of a certified loop's body. The walk's state goes on with every
+//! fact: after the layer has ended, all of them hold.
+//!
+//! An answer only takes permission away. A proof that reaches a structural
+//! ceiling is one the certificate does without.
+
+use super::super::super::model::CheckedLoopInvariant;
+use super::*;
+
+/// What one certificate is asked: how much of the layers inside its loop it
+/// holds beside, all of them withheld at once.
+#[derive(Clone, Debug)]
+pub(crate) struct Question {
+    pub(crate) certified: CheckedLoopId,
+    /// Loops inside whose iterations overlap, which the certificate is known
+    /// to hold beside.
+    pub(crate) held: Vec<WithheldLoop>,
+    /// The loops asked about.
+    pub(crate) loops: Vec<WithheldLoop>,
+    /// The runs asked about: each member by its statement's node, in order.
+    pub(crate) runs: Vec<Vec<NodePath>>,
+    /// How many times the certificate may still be judged. What it leaves
+    /// open then loses its permission.
+    pub(crate) most: usize,
+}
+
+/// One permitted loop with a header invariant.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct WithheldLoop {
+    pub(crate) id: CheckedLoopId,
+    pub(crate) node: NodePath,
+}
+
+/// What one certificate does not hold beside.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Answer {
+    /// The loops asked about whose iterations may not overlap.
+    pub(crate) loops: BTreeSet<CheckedLoopId>,
+    /// The members of runs asked about that may not overlap one before them.
+    pub(crate) members: BTreeSet<NodePath>,
+    /// How many times the certificate was judged.
+    pub(crate) judged: usize,
+}
+
+/// The layers withheld in one judgment.
+#[derive(Clone, Default, Eq, PartialEq)]
+struct Layers {
+    loops: Vec<WithheldLoop>,
+    runs: Vec<Vec<NodePath>>,
+}
+
+impl Layers {
+    fn with(&self, other: &Self) -> Self {
+        let mut both = self.clone();
+        both.loops.extend(other.loops.iter().cloned());
+        both.runs.extend(other.runs.iter().cloned());
+        both
+    }
+}
+
+/// What the walk is asked, and what it withholds now: nothing, except where a
+/// certificate is asked.
+#[derive(Default)]
+pub(super) struct Together {
+    pub(super) questions: Vec<Question>,
+    pub(super) answers: BTreeMap<CheckedLoopId, Answer>,
+    layers: Layers,
+    /// Whether the walk advances the state over an earlier member of a
+    /// withheld run, whose calls do not tell what they ensure.
+    pub(super) silent: bool,
+}
+
+fn inside(outer: &NodePath, node: &NodePath) -> bool {
+    node.components().starts_with(outer.components())
+}
+
+/// The layers asked about, outer ones first: every layer comes after those it
+/// lies in.
+fn levels(question: &Question) -> Vec<Layers> {
+    let mut levels = BTreeMap::<usize, Layers>::new();
+    for layer in &question.loops {
+        let around = question
+            .loops
+            .iter()
+            .filter(|outer| outer.id != layer.id && inside(&outer.node, &layer.node))
+            .count();
+        levels.entry(around).or_default().loops.push(layer.clone());
+    }
+    for run in &question.runs {
+        let around = question
+            .runs
+            .iter()
+            .filter(|outer| {
+                *outer != run
+                    && run
+                        .first()
+                        .is_some_and(|first| outer.iter().any(|member| inside(member, first)))
+            })
+            .count();
+        levels.entry(around).or_default().runs.push(run.clone());
+    }
+    levels.into_values().collect()
+}
+
+impl Layers {
+    /// Takes out what the pairs left `open` need: the layers an access of one
+    /// lies in, or, where some pair lies in none of them, all. No pairs
+    /// stands for a certificate that was not judged.
+    fn yielded(&mut self, open: Option<&[[NodePath; 2]]>, answer: &mut Answer) {
+        let explained = open.is_some_and(|open| {
+            !open.is_empty()
+                && open.iter().all(|pair| {
+                    pair.iter().any(|node| {
+                        self.loops.iter().any(|layer| inside(&layer.node, node))
+                            || self
+                                .runs
+                                .iter()
+                                .any(|run| run.iter().skip(1).any(|member| inside(member, node)))
+                    })
+                })
+        });
+        let needs = |layer: &NodePath| {
+            !explained
+                || open
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .any(|node| inside(layer, node))
+        };
+        self.loops.retain(|layer| {
+            let yields = needs(&layer.node);
+            if yields {
+                answer.loops.insert(layer.id);
+            }
+            !yields
+        });
+        let mut runs = Vec::new();
+        for run in std::mem::take(&mut self.runs) {
+            let mut left: Vec<NodePath> = Vec::new();
+            for member in run {
+                if !left.is_empty() && needs(&member) {
+                    answer.members.insert(member.clone());
+                    runs.push(std::mem::take(&mut left));
+                }
+                left.push(member);
+            }
+            runs.push(left);
+        }
+        runs.retain(|run| run.len() >= 2);
+        self.runs = runs;
+    }
+}
+
+impl Walker<'_> {
+    /// Walks the function once more and answers `questions` about its
+    /// certified loops. A certificate the walk does not reach has no answer.
+    pub(in super::super) fn ask(
+        &mut self,
+        questions: Vec<Question>,
+    ) -> BTreeMap<CheckedLoopId, Answer> {
+        self.together.questions = questions;
+        self.run();
+        std::mem::take(&mut self.together.answers)
+    }
+
+    /// Answers the question asked of a certified loop where its walk begins.
+    ///
+    /// All layers are withheld at once first. If the certificate does not hold
+    /// then, they are withheld level by level, outer ones first, so that where
+    /// two cannot both overlap the outer keeps its permission. A layer that
+    /// yields gives its accesses back every fact it withheld, and an access
+    /// outside it loses none, so what held in a judgment still holds after.
+    pub(super) fn answer(&mut self, certificate: &Certificate<'_>) {
+        let Some(at) = self
+            .together
+            .questions
+            .iter()
+            .position(|question| question.certified == certificate.id)
+        else {
+            return;
+        };
+        let question = self.together.questions[at].clone();
+        let mut answer = Answer::default();
+        let mut held = Layers {
+            loops: question.held.clone(),
+            runs: Vec::new(),
+        };
+        let levels = levels(&question);
+        let all = levels
+            .iter()
+            .fold(held.clone(), |all, level| all.with(level));
+        let mut left = question.most;
+        let mut ask = |walker: &mut Self, layers: &Layers| {
+            left = left.checked_sub(1)?;
+            Some(walker.open_beside(certificate, layers))
+        };
+        let together = ask(self, &all);
+        if together.as_ref().is_none_or(|open| open.is_some()) {
+            for mut level in levels {
+                let asked = held.with(&level);
+                let open = if asked == all {
+                    together.clone()
+                } else {
+                    ask(self, &asked)
+                };
+                let loops = level.loops.clone();
+                match open {
+                    Some(None) => {}
+                    Some(Some(open)) => level.yielded(Some(&open), &mut answer),
+                    None => level.yielded(None, &mut answer),
+                }
+                held = held.with(&level);
+                // A pair in two of them may need only one to yield.
+                let yielded = loops
+                    .into_iter()
+                    .filter(|layer| answer.loops.contains(&layer.id))
+                    .collect::<Vec<_>>();
+                if yielded.len() < 2 {
+                    continue;
+                }
+                for layer in yielded {
+                    let id = layer.id;
+                    let again = held.with(&Layers {
+                        loops: vec![layer],
+                        runs: Vec::new(),
+                    });
+                    if ask(self, &again) == Some(None) {
+                        answer.loops.remove(&id);
+                        held = again;
+                    }
+                }
+            }
+        }
+        answer.judged = question.most - left;
+        self.together.questions[at].most = left;
+        // One loop can be walked under several object-identity cases, and
+        // each has to hold.
+        let given = self.together.answers.entry(question.certified).or_default();
+        given.loops.extend(answer.loops);
+        given.members.extend(answer.members);
+        given.judged += answer.judged;
+    }
+
+    /// Judges a certificate with the facts of `layers` withheld: the pairs it
+    /// leaves open, or `None` where it holds.
+    fn open_beside(
+        &mut self,
+        certificate: &Certificate<'_>,
+        layers: &Layers,
+    ) -> Option<Vec<[NodePath; 2]>> {
+        self.together.layers = layers.clone();
+        let separated = self.separate(certificate, true);
+        self.together.layers = Layers::default();
+        (separated.failure.is_some() || separated.beyond_arithmetic).then_some(separated.open)
+    }
+
+    /// Whether a loop's accesses are recorded in a walk of their own, after
+    /// the one that finds the state it leaves: a withheld loop's, and any
+    /// loop's whose invariants are proved again, so that no round it takes to
+    /// find them records a withheld layer inside again.
+    pub(super) fn records_apart(&self, id: CheckedLoopId) -> bool {
+        self.recording.is_some()
+            && self.together.layers != Layers::default()
+            && (self.alone == Alone::Proved || self.withholds(id))
+    }
+
+    fn withholds(&self, id: CheckedLoopId) -> bool {
+        self.together
+            .layers
+            .loops
+            .iter()
+            .any(|layer| layer.id == id)
+    }
+
+    pub(super) fn walk_recorded_apart(
+        &mut self,
+        inner: &Inner<'_>,
+        affine: &[CheckedLoopInvariant],
+        invariants: Vec<CheckedRangeClause>,
+    ) -> (Round, Vec<CheckedLoopInvariant>, Vec<CheckedRangeClause>) {
+        let looped = self.cite.clone();
+        let recording = self.recording.take();
+        let settled = self.walk_settled(inner, affine, invariants);
+        self.recording = recording;
+        self.cite = looped;
+        self.recorded_only(|walker| {
+            if !walker.withholds(inner.id) {
+                walker.round(inner, &settled.1, &settled.2);
+            } else if walker.alone == Alone::Proved {
+                walker.round(inner, &[], &[]);
+            } else {
+                // A walk that assumes the invariants may miss a write one
+                // without them reaches.
+                walker.alone = Alone::Proved;
+                let binder = inner.counted.map(|(binder, ..)| binder);
+                let modified = walker.modified(inner.entry, inner.body, binder);
+                let inner = Inner {
+                    entry: inner.entry,
+                    modified: &modified,
+                    id: inner.id,
+                    counted: inner.counted,
+                    body: inner.body,
+                };
+                walker.round(&inner, &[], &[]);
+            }
+        });
+        settled
+    }
+
+    /// Runs `walk` for the accesses it records: what else it leaves is
+    /// forgotten, the invariants it could not prove included.
+    fn recorded_only(&mut self, walk: impl FnOnce(&mut Self)) {
+        let recorded = self.recorded();
+        let dropped = self.again.dropped.clone();
+        let alone = self.alone;
+        walk(self);
+        self.alone = alone;
+        self.again.dropped = dropped;
+        self.leave_since(&recorded);
+    }
+
+    /// How many statements the withheld run `statement` begins has.
+    pub(super) fn overlapped_run_at(&self, statement: &CheckedStatement) -> Option<usize> {
+        self.together
+            .layers
+            .runs
+            .iter()
+            .find(|run| run.first() == Some(statement.statement_path()))
+            .map(Vec::len)
+    }
+
+    /// Records the accesses of a withheld run, each member's from a state that
+    /// holds what the members before it did and nothing their calls ensure.
+    pub(super) fn overlapped_run(&mut self, state: &State, members: &[CheckedStatement]) {
+        self.recorded_only(|walker| {
+            let mut state = state.clone();
+            for (index, member) in members.iter().enumerate() {
+                let _ = walker.statement(state.clone(), member);
+                if index + 1 == members.len() {
+                    return;
+                }
+                let recording = walker.recording.take();
+                let functions = walker.functions;
+                if super::super::ensures_something(member, |callee| {
+                    functions.get(callee.0 as usize).copied()
+                }) {
+                    // What ordinary entailment read, and what an invariant of
+                    // this member says, may rest on what its calls ensure.
+                    walker.alone = Alone::Proved;
+                    walker.together.silent = true;
+                }
+                let after = walker.statement(state, member);
+                walker.together.silent = false;
+                walker.recording = recording;
+                let Some(after) = after else {
+                    return;
+                };
+                state = after;
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::alone::tests::{asked, nest};
+    use crate::semantic::permission::JUDGMENTS;
+
+    /// A certified loop with `depth` loops nested in it, each reading an
+    /// element only its own invariant keeps in the outer iteration's four.
+    fn needed(depth: usize) -> String {
+        let mut open = String::new();
+        let mut close = String::new();
+        for level in 1..=depth {
+            let indent = "  ".repeat(level + 1);
+            open.push_str(&format!(
+                "{indent}for (
+{indent}  j{level} in 0_u64..steps,
+{indent}  invariant few{level}: j{level} <= 3_u64
+{indent}) {{
+{indent}  let p{level} = base +wrap j{level};
+{indent}  if p{level} < out^.len {{
+{indent}    let v{level} = out^[p{level}];
+{indent}  }}
+{indent}  if 3_u64 <= j{level} {{
+{indent}    loop @spin{level} {{
+{indent}      let idle{level} = 0_u64;
+{indent}    }}
+{indent}  }}
+"
+            ));
+            close = format!("{indent}}}\n{close}");
+        }
+        format!(
+            "fn spread(count: u64, steps: u64, out: &[u64]) -> result: u64 writes(out) contract {{
+  requires count <= 1000_u64;
+}} {{
+  for (
+    k in 0_u64..count,
+    apart(a, b) {{
+    }}
+  ) {{
+    let base = k * 4_u64;
+    if base < out^.len {{
+      set out^[base] = k;
+    }}
+{open}{close}  }}
+  return 0_u64;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+        )
+    }
+
+    /// Every loop inside may overlap, and the first judgment holds. Each loop
+    /// is walked once for the state it leaves and once for its accesses, and
+    /// only the walk for its accesses records the loops inside it.
+    #[test]
+    fn asking_walks_a_loop_once_more_per_loop_around_it() {
+        for depth in [2, 4, 6] {
+            let executions = asked(&nest(depth, true));
+            assert_eq!(executions.len(), 2, "depth {depth}: one judgment");
+            for execution in executions {
+                assert_eq!(
+                    execution,
+                    (1..=depth).map(|level| level + 1).collect::<Vec<_>>(),
+                    "depth {depth}"
+                );
+            }
+        }
+    }
+
+    /// The number of judgments does not grow with the nesting past a bound.
+    #[test]
+    fn a_certificate_is_judged_again_a_bounded_number_of_times() {
+        let judged = |depth| asked(&needed(depth)).len() / 2;
+        assert_eq!(judged(1), 1);
+        assert_eq!(judged(2), 3);
+        assert_eq!(judged(5), judged(6));
+        assert!(judged(6) <= JUDGMENTS);
+    }
+
+    #[test]
+    fn a_certificate_with_nothing_to_withhold_is_not_judged_again() {
+        let bare = needed(1).replace("      invariant few1: j1 <= 3_u64\n", "");
+        let bare = bare.replace(
+            "    for (\n      j1 in 0_u64..steps,\n    ) {",
+            "    for (j1 in 0_u64..3_u64) {",
+        );
+        assert!(bare.contains("for (j1 in"));
+        assert_eq!(asked(&bare), Vec::<Vec<usize>>::new());
+        assert_eq!(asked(&nest(2, false)), Vec::<Vec<usize>>::new());
+    }
+}

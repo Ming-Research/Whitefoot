@@ -952,6 +952,7 @@ impl<'unit> DeclarationInventory<'unit> {
             separations,
             members,
             separation_reliance,
+            separation_enclosing,
             iterations,
             separation_iterations,
         } = &entailment.permission_evidence;
@@ -975,6 +976,10 @@ impl<'unit> DeclarationInventory<'unit> {
                 Some(rests) => Some(Some(reliance(rests)?)),
                 None => Some(None),
             })
+            .collect::<Option<Vec<_>>>()?;
+        let separation_enclosing = separation_enclosing
+            .iter()
+            .map(|around| around.iter().map(reliance).collect::<Option<Vec<_>>>())
             .collect::<Option<Vec<_>>>()?;
         let iterations_of = |iterations: &BTreeMap<NodePath, IterationReliance>| {
             iterations
@@ -1042,6 +1047,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 separations: separations.clone(),
                 members,
                 separation_reliance,
+                separation_enclosing,
                 iterations,
                 separation_iterations,
             },
@@ -1068,6 +1074,7 @@ impl<'unit> DeclarationInventory<'unit> {
                     separations,
                     members,
                     separation_reliance,
+                    separation_enclosing,
                     iterations,
                     separation_iterations,
                 },
@@ -1089,6 +1096,7 @@ impl<'unit> DeclarationInventory<'unit> {
             .collect::<Option<BTreeMap<_, _>>>()?;
         // One entry per planned query, as for the proved bits [PAR-1].
         if separation_reliance.len() != separations.len()
+            || separation_enclosing.len() != separations.len()
             || separation_iterations.len() != separations.len()
         {
             return None;
@@ -1099,6 +1107,10 @@ impl<'unit> DeclarationInventory<'unit> {
                 Some(rests) => Some(Some(reliance(rests)?)),
                 None => Some(None),
             })
+            .collect::<Option<Vec<_>>>()?;
+        let separation_enclosing = separation_enclosing
+            .iter()
+            .map(|around| around.iter().map(reliance).collect::<Option<Vec<_>>>())
             .collect::<Option<Vec<_>>>()?;
         let iterations_of = |iterations: &BTreeMap<ReceiptNodePath, ReceiptIteration>| {
             iterations
@@ -1197,6 +1209,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 separations: separations.clone(),
                 members,
                 separation_reliance,
+                separation_enclosing,
                 iterations,
                 separation_iterations,
             },

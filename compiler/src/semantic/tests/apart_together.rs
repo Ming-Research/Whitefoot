@@ -5,9 +5,17 @@
 //! Where an invariant separates two iterations below, its loop does not end
 //! when the invariant fails: `seen^[j] >= 4` spins. No program here runs.
 
-use super::super::loop_permission::LoopVerdict;
-use super::super::permission::{FunctionPermissions, PermissionVerdict};
-use super::apart_alone::permissions;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+use super::super::loop_permission::{LoopDenial, LoopVerdict};
+use super::super::model::{CheckedFunction, CheckedLoopId};
+use super::super::permission::{
+    Denial, FunctionPermissions, JUDGMENTS, PermissionVerdict, analyze_permission,
+};
+use super::super::range_judgment::{Answer, Question};
+use super::apart_alone::{accepted, permissions};
+use super::permission::signatures_of;
 
 /// One line per loop of `name`, in source order.
 fn loops(permissions: &FunctionPermissions) -> Vec<bool> {
@@ -20,7 +28,10 @@ fn loops(permissions: &FunctionPermissions) -> Vec<bool> {
 
 /// Whether loop `position` is refused for the certificate around it.
 fn yields(permissions: &FunctionPermissions, position: usize) -> bool {
-    matches!(&permissions.loops[position].verdict, LoopVerdict::Denied(_))
+    matches!(
+        &permissions.loops[position].verdict,
+        LoopVerdict::Denied(LoopDenial::SeparatesOuterIterations { .. })
+    )
 }
 
 fn together(permissions: &FunctionPermissions, names: [&str; 2]) -> bool {
@@ -31,7 +42,11 @@ fn together(permissions: &FunctionPermissions, names: [&str; 2]) -> bool {
     })
 }
 
-fn verdict<'p>(permissions: &'p FunctionPermissions, first: &str, second: &str) -> &'p PermissionVerdict {
+fn verdict<'p>(
+    permissions: &'p FunctionPermissions,
+    first: &str,
+    second: &str,
+) -> &'p PermissionVerdict {
     &permissions
         .pairs
         .iter()
@@ -93,7 +108,9 @@ const SPIN: &str = "      let near = seen^[j];
 fn local_invariant() -> String {
     spread(
         "",
-        &format!("    for (\n      j in 0_u64..steps,\n      {LOW}\n    ) {{\n{READ_BEFORE}{SPIN}    }}\n"),
+        &format!(
+            "    for (\n      j in 0_u64..steps,\n      {LOW}\n    ) {{\n{READ_BEFORE}{SPIN}    }}\n"
+        ),
     )
 }
 
@@ -243,7 +260,13 @@ fn a_loop_another_rule_refuses_costs_the_loops_beside_it_nothing() {
         );
     let judged = permissions(&source, "spread");
     assert_eq!(loops(&judged), [true, false, true], "{judged:?}");
-    assert!(matches!(&judged.loops[1].verdict, LoopVerdict::Denied(_)), "{judged:?}");
+    assert!(
+        matches!(
+            &judged.loops[1].verdict,
+            LoopVerdict::Denied(LoopDenial::Exit { .. })
+        ),
+        "{judged:?}"
+    );
 }
 
 const SETTLED: &str = "fn settled(value: u64) -> result: u64 pure contract {
@@ -298,7 +321,13 @@ fn a_call_whose_ensures_separates_the_outer_iterations_does_not_overlap_the_acce
     assert_eq!(loops(&judged), [true], "{judged:?}");
     assert!(!together(&judged, ["settled", "peek"]), "{judged:?}");
     let denied = verdict(&judged, "a proof statement", "peek");
-    assert!(matches!(denied, PermissionVerdict::Denied(_)), "{denied:?}");
+    assert!(
+        matches!(
+            denied,
+            PermissionVerdict::Denied(Denial::SeparatesOuterIterations { .. })
+        ),
+        "{denied:?}"
+    );
 }
 
 /// `other` accesses nothing the certificate compares, so it still overlaps
@@ -406,7 +435,13 @@ fn a_match_whose_arm_the_earlier_calls_ensures_separates_begins_a_run() {
     assert_eq!(loops(&judged), [true], "{judged:?}");
     assert!(!together(&judged, ["settled", "sort_n"]), "{judged:?}");
     let denied = verdict(&judged, "settled", "sort_n");
-    assert!(matches!(denied, PermissionVerdict::Denied(_)), "{denied:?}");
+    assert!(
+        matches!(
+            denied,
+            PermissionVerdict::Denied(Denial::SeparatesOuterIterations { .. })
+        ),
+        "{denied:?}"
+    );
 }
 
 /// What a call in an arm of an earlier member ensures is withheld as well.
@@ -483,7 +518,13 @@ fn split(a: u64, b: u64, part: &[u64]) -> result: u64 writes(part) contract {{
     let judged = permissions(&source(""), "split");
     assert!(together(&judged, ["ordered", "sort_n"]), "{judged:?}");
     let denied = verdict(&judged, "stamp", "stamp");
-    assert!(matches!(denied, PermissionVerdict::Denied(_)), "{denied:?}");
+    assert!(
+        matches!(
+            denied,
+            PermissionVerdict::Denied(Denial::SeparationRestsOnMember { .. })
+        ),
+        "{denied:?}"
+    );
     // A loop between the two ends the outer run, and the pair may overlap.
     let apart = permissions(
         &source("  for (i in 0_u64..3_u64) {\n    let idle = i;\n  }\n"),
@@ -525,7 +566,10 @@ fn a_pair_a_sequential_loops_invariant_separates_keeps_its_overlap() {
     let judged = permissions(&source, "spread");
     assert_eq!(loops(&judged), [true, false], "{judged:?}");
     assert!(yields(&judged, 1), "{judged:?}");
-    assert!(verdict(&judged, "stamp", "stamp").is_eligible(), "{judged:?}");
+    assert!(
+        verdict(&judged, "stamp", "stamp").is_eligible(),
+        "{judged:?}"
+    );
 }
 
 /// The certificate uses what `pick` ensures, whose routed requirement no
@@ -604,4 +648,79 @@ fn of_two_loops_beside_each_other_only_the_one_the_certificate_needs_yields() {
     );
     assert_eq!(loops(&judged), [true, true, false], "{judged:?}");
     assert!(yields(&judged, 2), "{judged:?}");
+}
+
+/// The permissions of `spread` in the accepted program `source`, where `ask`
+/// answers for the certificates.
+fn asked(
+    source: &str,
+    ask: &dyn Fn(&CheckedFunction, Vec<Question>) -> BTreeMap<CheckedLoopId, Answer>,
+) -> FunctionPermissions {
+    accepted(source, |data| {
+        let functions = &data.functions;
+        let table = analyze_permission(
+            functions,
+            &signatures_of(functions),
+            &vec![true; functions.len()],
+            ask,
+        );
+        table
+            .named("spread")
+            .expect("the function is judged")
+            .clone()
+    })
+}
+
+/// A certificate without an answer, or with no judgment left to give one,
+/// holds beside nothing it would be asked about.
+#[test]
+fn a_certificate_without_an_answer_keeps_every_layer_in_source_order() {
+    let runs = called("        let mid = other(value: at);\n");
+    let silent = |_: &CheckedFunction, _: Vec<Question>| BTreeMap::new();
+    let judged = asked(&affine_invariant(), &silent);
+    assert_eq!(loops(&judged), [true, false], "{judged:?}");
+    let judged = asked(&runs, &silent);
+    assert_eq!(loops(&judged), [true], "{judged:?}");
+    assert!(!together(&judged, ["settled", "other"]), "{judged:?}");
+    let free = |_: &CheckedFunction, questions: Vec<Question>| {
+        questions
+            .into_iter()
+            .map(|question| (question.certified, Answer::default()))
+            .collect()
+    };
+    let judged = asked(&runs, &free);
+    assert!(together(&judged, ["settled", "other"]), "{judged:?}");
+}
+
+/// Each certificate is asked while judgments are left to it, and only then:
+/// an answer that takes all of them is the last.
+#[test]
+fn a_certificate_answers_within_a_fixed_number_of_judgments() {
+    let inner = affine_invariant();
+    let source = format!(
+        "{SETTLED}{}",
+        inner.replace(
+            "    for (\n      j in",
+            "    let at = seen^[0_u64];\n    let one = settled(value: at);\n    let two = other(value: at);\n    for (\n      j in",
+        )
+    );
+    assert!(source.contains("let two"));
+    let most = RefCell::new(Vec::new());
+    let judged = asked(&source, &|_, questions| {
+        questions
+            .into_iter()
+            .map(|question| {
+                most.borrow_mut().push(question.most);
+                let answer = Answer {
+                    judged: question.most,
+                    ..Answer::default()
+                };
+                (question.certified, answer)
+            })
+            .collect()
+    });
+    let most = most.into_inner();
+    assert_eq!(most.len(), 2, "one question of the loop, one of the run");
+    assert_eq!(most.iter().sum::<usize>(), JUDGMENTS);
+    assert!(together(&judged, ["settled", "other"]), "{judged:?}");
 }

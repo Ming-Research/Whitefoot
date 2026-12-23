@@ -338,6 +338,23 @@ pub(crate) fn denied_detail<Source: LedgerSource>(
                 None => "the state after s1".to_owned(),
             }
         ),
+        Denial::SeparationRestsOnIteration { obligation, fact } => format!(
+            "the proof of the ranges that separate s1 from {} rests on {}, which holds at an iteration of a permitted loop around them only once the iterations before it complete",
+            source.spelling(obligation)?,
+            match fact {
+                Some(fact) => format!("the fact {}", source.spelling(fact)?),
+                None => "a fact carried around that loop".to_owned(),
+            }
+        ),
+        Denial::SeparationRestsOnMember { obligation, fact } => format!(
+            "the proof of the ranges that separate s1 from {} rests on {}, which holds only once a statement that may overlap the one around them completes",
+            source.spelling(obligation)?,
+            source.spelling(fact)?
+        ),
+        Denial::SeparatesOuterIterations { certificate } => format!(
+            "{} of a permitted loop around them does not hold without what a statement before s2 ensures",
+            source.spelling(certificate)?
+        ),
     };
     Ok(format!("condition {condition}: {reason}"))
 }
@@ -413,14 +430,20 @@ pub(crate) fn loop_denied_detail<Source: LedgerSource>(
             match proof {
                 IterationProof::Obligation => "of",
                 IterationProof::Certificate => "of the certificate",
-                IterationProof::Separation =>
-                    "of the ranges that separate an earlier statement from",
             },
             source.spelling(obligation)?,
             match fact {
                 Some(fact) => format!("the fact {}", source.spelling(fact)?),
                 None => "a fact carried around the loop".to_owned(),
             }
+        ),
+        LoopDenial::SeparatesOuterIterations {
+            certificate,
+            invariant,
+        } => format!(
+            "{} of a permitted loop around it does not hold without {}, which holds at an iteration only once the iterations before it complete",
+            source.spelling(certificate)?,
+            source.spelling(invariant)?
         ),
     };
     Ok(format!("condition {condition}: {reason}"))

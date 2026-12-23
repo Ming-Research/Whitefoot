@@ -316,9 +316,35 @@ fn main() -> status: std::process::ExitStatus pure {
     }
 }
 
+/// The signatures of `functions` as written, none releasing storage.
+pub(super) fn signatures_of(
+    functions: &[super::super::model::CheckedFunction],
+) -> Vec<super::super::permission::PermissionSignature> {
+    functions
+        .iter()
+        .map(|function| super::super::permission::PermissionSignature {
+            name: function.name.clone(),
+            decision_cell: false,
+            parameter_declarations: function
+                .parameters
+                .iter()
+                .map(|parameter| parameter.declaration)
+                .collect(),
+            parameter_modes: function
+                .parameters
+                .iter()
+                .map(|parameter| parameter.mode)
+                .collect(),
+            parameter_releases: vec![false; function.parameters.len()],
+            reads: function.declared_state_reads.clone(),
+            writes: function.declared_state_writes.clone(),
+        })
+        .collect()
+}
+
 #[test]
 fn borrowed_conditional_dispatch_conflicts_with_a_write_to_its_guard() {
-    use super::super::permission::{PermissionSignature, analyze_permission};
+    use super::super::permission::analyze_permission;
     use crate::semantic::{CheckedExpression, CheckedStatement};
 
     let source = br#"fn write_flag(flag: &Bool) -> result: unit writes(flag) {
@@ -374,23 +400,14 @@ fn main() -> status: std::process::ExitStatus pure {
             // GRAM-6 admits only an own Bool condition. Exercise the borrowed
             // checked-dispatch footprint without inventing invalid WF syntax.
             *scrutinee = guard;
-            let signatures = functions
-                .iter()
-                .map(|function| PermissionSignature {
-                    name: function.name.clone(),
-                    decision_cell: false,
-                    parameter_declarations: function
-                        .parameters
-                        .iter()
-                        .map(|p| p.declaration)
-                        .collect(),
-                    parameter_modes: function.parameters.iter().map(|p| p.mode).collect(),
-                    parameter_releases: vec![false; function.parameters.len()],
-                    reads: function.declared_state_reads.clone(),
-                    writes: function.declared_state_writes.clone(),
-                })
-                .collect::<Vec<_>>();
-            let table = analyze_permission(functions, &signatures, &vec![true; functions.len()]);
+            let signatures = signatures_of(functions);
+            // No loop here is certified, so nothing is asked.
+            let table = analyze_permission(
+                functions,
+                &signatures,
+                &vec![true; functions.len()],
+                &|_, _| std::collections::BTreeMap::new(),
+            );
             let formation = pair_of(&table, "both", "a let statement", "write_flag");
             assert!(formation.verdict.is_eligible(), "{formation:?}");
             let pair = pair_of(&table, "both", "write_flag", "a conditional call");
