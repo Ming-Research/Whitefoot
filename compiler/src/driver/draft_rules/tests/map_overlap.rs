@@ -439,6 +439,17 @@ fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
   }
 }
 
+fn absent(slot: &Option<u64>) -> answer: Bool reads(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      return False();
+    }
+    None() => {
+      return True();
+    }
+  }
+}
+
 fn read_in_rounds(PARAMETERS) -> sum: u64 ROW waits {
   let a = &names[0_u64..1_u64];
   let sum = 0_u64;
@@ -497,7 +508,7 @@ fn overlapped(source: &str, rules: RuleSet) -> String {
 }
 
 /// The numbers of locks `read_in_rounds` takes before the call that runs its
-/// loop in parts, by a map and by an object's own lock.
+/// loop in parts: of maps, where those of a group count once, and of objects.
 fn locks_before_the_split(source: &str, rules: RuleSet) -> (usize, usize) {
     let module = overlapped(source, rules);
     let (before, _) = module
@@ -505,9 +516,10 @@ fn locks_before_the_split(source: &str, rules: RuleSet) -> (usize, usize) {
         .filter(|definition| definition.contains("@wf_read_in_rounds("))
         .find_map(|definition| definition.split_once("@wf__par_split_read_in_rounds"))
         .expect("the loop is split");
+    let calls = |entries: &[&str]| entries.iter().map(|entry| before.matches(&format!("@{entry}(")).count()).sum::<usize>();
     (
-        before.matches("call void @wf__table_hold_take(").count(),
-        before.matches("@wf__shared_acquire(").count(),
+        calls(&["wf__table_hold_take", "wf__atomic_group_acquire", "wf__atomic_group_take"]),
+        calls(&["wf__shared_acquire", "wf__shared_take"]),
     )
 }
 
@@ -530,7 +542,8 @@ fn a_statement_holds_what_its_split_loop_reads_before_the_loop() {
         ),
     ];
     println!("{found:?}");
-    let least = [(1, 0), (2, 0), (0, 1), (1, 1), (2, 0)];
+    // The active rules take two maps that may be one object as one group.
+    let least = [(1, 0), (2, 0), (0, 1), (1, 1), (1, 0)];
     let short = found
         .iter()
         .zip(least)
@@ -571,7 +584,7 @@ fn the_lock_report_names_a_split_loop_as_the_first_use() {
         ["s^.left on every path, the loop", "s^.right on every path, the loop"]
     );
     let guarded = draft_reads(
-        " when map_count::<u64>(map: &s^.left) == 0_u64",
+        " when absent(slot: &s^.left[a])",
         "      set v = worth(slot: &s^.right[a]);\n",
     );
     assert_eq!(

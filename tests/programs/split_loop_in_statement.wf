@@ -14,7 +14,7 @@ fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
   }
 }
 
-fn raise(slot: &Option<u64>) -> result: unit reads(slot), writes(slot) {
+fn raise(slot: &Option<u64>) -> result: unit writes(slot) {
   let before = worth(slot: slot);
   let after = before +wrap 1_u64;
   set slot^ = Some<u64>(value: after);
