@@ -26,6 +26,8 @@ outgoing version with every amendment; git holds the rest of the history.
 Rules: changed ENT-5
 
 Summary: The counted head state lost the facts of the binder only where some path of the body reaches the hidden update. Where none does, `binder = lower_capture` stayed a fact of the body, so a body could rest on being the first iteration: it read `data^[k]` with no more than `1 <= data^.len` known, in order only the first iteration ran, and the iterations that overlapped under PAR-2 read past the end (#1836; `research/investigations/apart-iteration-facts/README.md`). PAR-2 excludes that for one loop but not for a loop nested in such a body, and RANGE-5 does not exclude it from the loop's own certificate. ENT-5 now removes the binder's facts from every counted head state, so in the body the binder is any value of its range whether or not the body reaches the next iteration. A program safe only because its first iteration never ends is now rejected, by OP-4 or the rule whose obligation used the fact; one that proves its obligations for every value of the range is judged as before and keeps its permission. The owner chose option 1 of `never-finishing-iterations-overlap` over refusing the permission of every such loop, which adds a condition to PAR-2 for one kind of loop, and over judging the permission again with any value, which costs a second judgment for a parallel run with no visible result.
+
+
 ## 2026-11-26 progress is promised while at most as many contexts as drivers compute without waiting
 
 Rules: changed WAIT-2
