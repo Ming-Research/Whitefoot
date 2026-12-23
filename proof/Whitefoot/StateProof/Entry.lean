@@ -147,16 +147,16 @@ theorem scoped_of_checked {m : ReadMap} {s body : Stated} {avoid : List String}
 
 /-- Clauses added through one read map keep a state covering the arrival
 where each rewriting of each holds in the frame of the state's values: only
-the state's facts change. -/
-theorem addClauses_covers {t : State σ} {a : ArrivalAt σ} {v : SValuation} {m : ReadMap}
-    (name : Nat → String) (l : List Stated)
+the state's facts change, by facts of no value's type. -/
+theorem addClauses_covers {t : State σ} {a : ArrivalAt σ} {v : SValuation} {m : ReadMap} {src : FactSource}
+    (hsrc : src ≠ .type) (name : Nat → String) (l : List Stated)
     (hs : ∀ s ∈ l, ∀ body, s.checkedValues σ m [] = some body →
       Holds σ.toRelSetting (frameOf σ t (evalAll σ v t) a.entry a.store a.history) body)
     (st : State σ) (h : st.nodes = t.nodes ∧ CoversUnder σ st a v) :
-    (l.zipIdx.foldl (fun (st : State σ) ((s, i) : Stated × Nat) => st.addMapped (name i) s m .entry) st).nodes =
+    (l.zipIdx.foldl (fun (st : State σ) ((s, i) : Stated × Nat) => st.addMapped (name i) s m src) st).nodes =
         t.nodes ∧
       CoversUnder σ
-        (l.zipIdx.foldl (fun (st : State σ) ((s, i) : Stated × Nat) => st.addMapped (name i) s m .entry) st) a v := by
+        (l.zipIdx.foldl (fun (st : State σ) ((s, i) : Stated × Nat) => st.addMapped (name i) s m src) st) a v := by
   refine coversUnder_foldl t _ _ ?_ st h
   intro st x hx h
   obtain ⟨s, i⟩ := x
@@ -165,7 +165,7 @@ theorem addClauses_covers {t : State σ} {a : ArrivalAt σ} {v : SValuation} {m 
   refine ⟨(addMapped_nodes_eq _ _ _ _ _ _).trans hn, coversUnder_addMapped hc ?_⟩
   intro body hb _
   rw [frameOf_of_nodes v hn a.entry a.store a.history]
-  exact ⟨fun _ => hs s (mem_of_mem_zipIdx hx) body hb, fun h => by cases h⟩
+  exact ⟨fun _ => hs s (mem_of_mem_zipIdx hx) body hb, fun h => absurd h hsrc⟩
 
 /-! ## The clauses -/
 
@@ -282,9 +282,9 @@ theorem entryCovered_of_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : V
     have hsub : s.readUses ⊆ entryUses σ sig := fun u hu => List.mem_flatMap.2 ⟨s, hs, hu⟩
     exact (hR σ ctx .requirement m s body [] _ _ hl hms hb (hagree s body [] hsub hb)).1
       (holds_point_of_entry (hfr _ hc1) s (scoped_of_checked hb) hhold)
-  have hreq := addClauses_covers (fun i => s!"entry requirement {i}") sig.contract.requires
+  have hreq := addClauses_covers (src := .entry) (by decide) (fun i => s!"entry requirement {i}") sig.contract.requires
     (fun s hs => hstep s (List.mem_append_left _ hs)) t ⟨rfl, hct⟩
-  exact ⟨_, (addClauses_covers (fun i => s!"entry invariant {i}") (entryInvariants σ sig)
+  exact ⟨_, (addClauses_covers (src := .entry) (by decide) (fun i => s!"entry invariant {i}") (entryInvariants σ sig)
     (fun s hs => hstep s (List.mem_append_right _ hs)) _ hreq).2⟩
 
 /-! ## Names of the entry's nodes -/
