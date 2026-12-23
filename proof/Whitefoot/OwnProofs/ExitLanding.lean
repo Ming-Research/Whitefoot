@@ -49,8 +49,8 @@ private theorem fold_bind (outside : StackOrder.ArgumentsOutside act args)
     · obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
       rw [Store.root?_setRoot_self] at get
       cases get
-      obtain ⟨places, bottom⟩ := outside z List.mem_cons_self ts ht
-      exact (sel.not_outside places bottom).elim
+      obtain ⟨places, support⟩ := outside z List.mem_cons_self ts ht
+      exact (Points.not_outside sel places support).elim
     rw [Store.root?_setRoot_other _ _ eq] at get
     refine ⟨⟨held, ts, get, ht, sel⟩, fun same mem => ?_⟩
     rcases List.mem_cons.mp mem with first | later
@@ -99,7 +99,7 @@ private theorem aligned_entry {fn : Nat} (reach : R.Reached m) (point : R.nodeOf
   intro h hh _ r p
   obtain ⟨t, ref, targets⟩ := SelfTransfer.entry_holder b h hh
   rw [targets]
-  refine ⟨_, List.mem_singleton_self _, ?_⟩
+  refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
   intro y eq
   subst eq
   exact outside b body h.name t ref y p
@@ -280,8 +280,9 @@ theorem row_landing {es : List RowEvent} {ctl : Control P}
       subst held
       have roots := StackOrder.parameterRoots reach f.act b k x t hk (tempName "arg" k)
         (by simp) v ts arg ht
-      rcases sel with ⟨q, hq, he⟩ | ⟨q, hq, he⟩
+      rcases sel with (⟨q, hq, he⟩ | ⟨q, hq, he⟩) | ⟨q, hq, he⟩
       · exact (roots.1 q hq).2 y he
-      · exact (roots.2 q hq).2 y he
+      · exact (roots.2 q (by simp [Held.support, RefSupport.places, hq])).2 y he
+      · exact (roots.2 q (by simp [Held.support, RefSupport.places, hq])).2 y he
 
 end Kernel.ExitHistory

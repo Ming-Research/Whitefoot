@@ -17,9 +17,9 @@ structure Clean (sc : NameScope) : Prop where
   types : (typeDecl sc (Inventory.ofProgram sc.pr sc.l3 sc.p)).1 = []
   groups : groupFaults sc sc.d = []
   apps : applicationFaults sc sc.d = []
-  entries : ∀ e ∈ sc.d.entries, entryArgumentFaults sc e = []
+  entries : ∀ e ∈ sc.d.entries, entryArgumentFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p) e = []
   binding : bindingFaults sc sc.d = []
-  raw : rawArgsOf sc sc.d = []
+  raw : rawArgsOf sc (Inventory.ofProgram sc.pr sc.l3 sc.p) sc.d = []
   forms : writtenType8Faults sc (Inventory.ofProgram sc.pr sc.l3 sc.p) = []
 
 theorem clean (h : argumentFaults sc = []) : Clean sc := by
