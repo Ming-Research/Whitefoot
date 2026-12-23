@@ -202,12 +202,10 @@ fn a_nested_read_beside_a_written_argument_stops_unless_its_root_differs() {
 
 /// [INV-1, PRF-1, ENT-2, MSR-1] a measure below a computed subscript in a
 /// local invariant's target, in a relation a step writes, and in the loop
-/// invariant a step names. The active rules admit an offset that is a measure
-/// without a subscript, for which the flow has no value, so it stops, and
-/// reject one read below a subscript. The draft's rules admit both [REL-2],
-/// and both stop: a local invariant and its certificate are keyed by the
-/// record the active formation makes. Alone, a loop invariant of either form
-/// is the new checker's to prove.
+/// invariant a step names, under the active rules, which admit an offset that
+/// is a measure without a subscript, for which the flow has no value, so it
+/// stops, and reject one read below a subscript. Alone, a loop invariant of
+/// either form is the new checker's to prove under the draft's [REL-2].
 #[test]
 fn an_invariant_s_computed_offset_is_judged_by_each_rule_set() {
     let source = |bound: &str, statements: &str| {
@@ -229,7 +227,6 @@ fn an_invariant_s_computed_offset_is_judged_by_each_rule_set() {
             (named, "INV-1"),
         ] {
             let source = source(bound, &statements);
-            unsupported(&source);
             let failure = judge(&source, RuleSet::Active).expect_err(&source);
             if admitted {
                 assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{source}{failure}");
