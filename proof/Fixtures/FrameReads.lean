@@ -411,32 +411,28 @@ def safeStates (c : Script) (fuel : Nat) : Bool :=
 
 /-- The reader writes the root's `x`: an aggregate whose one part is a `None`
 where it saw 1, and a map with no entry, whose every key reads as `None`,
-where it saw 0. The root then writes a `u8` at part 0. -/
-def entryApart : Script :=
-  let written : List (ActId → Row Pt) := [
-    fun a => .write ⟨.binding a "x", [0]⟩ (.owned (u8 5)) (.finish (.goto (0, 8))),
-    fun _ => .finish (.ret [(statusOwned 0)]) ]
-  let c : Script := sharedBranch [
-    fun a => .consume (v a "c") fun h => .write ⟨.binding ([], 0) "x", []⟩
-      (.owned (if isOne h then .agg false 0 (.full (.agg false 0 .nil) .nil) else .keyed .nil))
-      (.finish (.goto (2, 5))),
-    fun _ => .finish (.ret []) ]
-  ⟨match c.fns with
-    | root :: rest => (root.dropLast ++ written) :: rest
-    | [] => []⟩
+where it saw 0. It then writes a `u8` at part 0. -/
+def entryApart : Script := sharedBranch [
+  fun a => .consume (v a "c") fun h => .write ⟨.binding ([], 0) "x", []⟩
+    (.owned (if isOne h then .agg false 0 (.full (.agg false 0 .nil) .nil) else .keyed .nil))
+    (.finish (.goto (2, 5))),
+  fun _ => .write ⟨.binding ([], 0) "x", [0]⟩ (.owned (u8 5)) (.finish (.goto (2, 6))),
+  fun _ => .finish (.ret []) ]
 
-/-- The root about to write `x`, the two contexts run one after the other. -/
+/-- The reader about to write part 0: context `x` runs alone, then context
+`y`, and the reader stops there. -/
 def atEntry (x y : Nat) : Option (Machine Pt) :=
   let u := Env.unordered {}
-  let ready (m : Machine Pt) : Bool := match m.strand? [] with
-    | some st => st.pending.isEmpty && st.frames.any (·.point == (0, 7))
+  let there (m : Machine Pt) (s : StrandId) : Bool := match m.strand? s with
+    | some st => st.frames.any (·.point == (2, 5))
     | none => false
-  (atJoin entryApart x y).map fun m =>
-    (List.range 12).foldl (fun m _ => if ready m then m else (stepAt entryApart u m (.strand [])).getD m) m
+  let alone (m : Machine Pt) (s : StrandId) : Machine Pt :=
+    (List.range 12).foldl (fun m _ => if there m s then m else (stepAt entryApart u m (.strand s)).getD m) m
+  (afterSources entryApart u (List.replicate 6 (.strand []))).map fun m => alone (alone m [x]) [y]
 
 -- The part and the entry hold alike and both exist, but an entry of a map
 -- takes an `Option` value alone, so the write is stuck at one of them.
-#guard leftOut .rows entryApart (atEntry 0 1) (atEntry 1 0) (.strand []) == some true
+#guard leftOut .rows entryApart (atEntry 0 1) (atEntry 1 0) (.strand [1]) == some true
 
 /-! ## Every two states
 
