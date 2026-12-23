@@ -46,7 +46,7 @@ use super::super::places::{
     CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, Listing, PlaceRoot, PlaceStep,
     Places, ResolvedPlace,
 };
-use super::effect_set::{EffectPaths, EffectRow, EffectStep, effect_path_covers};
+use super::effect_set::{EffectPaths, EffectRow, EffectStep, GrowingPaths, effect_path_covers};
 use super::separations::{EventNames, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::{CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression};
 
@@ -2226,7 +2226,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// index spelling a signature admits. Anything else is a dynamic element
     /// and maps to its nearest statically nameable enclosing path, which is
     /// the prefix above the step [EFF-2].
-    fn effect_step(
+    pub(super) fn effect_step(
         &self,
         step: PlaceStep,
         bindings: &HashMap<DeclarationId, LocalBinding>,
@@ -2320,6 +2320,18 @@ impl<'unit> Checker<'_, 'unit> {
         places: &Places,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Vec<EffectPaths> {
+        self.growing_effect_paths(places, bindings)
+            .iter()
+            .filter_map(|paths| self.types.effect_graph.grown(paths))
+            .collect()
+    }
+
+    /// The same, with the paths a dynamic step ended apart from the others.
+    pub(super) fn growing_effect_paths(
+        &self,
+        places: &Places,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Vec<GrowingPaths> {
         let graph = &self.types.effect_graph;
         places
             .rebuilt(
@@ -2347,9 +2359,6 @@ impl<'unit> Checker<'_, 'unit> {
                 &mut |arms| graph.join(arms),
             )
             .unwrap_or_default()
-            .iter()
-            .filter_map(|paths| graph.grown(paths))
-            .collect()
     }
 
     /// The formal an access rooted at `root` has an effect path below.
@@ -3106,14 +3115,10 @@ mod tests {
                 bindings.get_mut(&id).unwrap().mode = CheckedMode::Reference;
                 assert_eq!(checker.captured_parameter(capture, &bindings), None);
                 let paths = checker
-                    .effect_paths_for_place(&checker.types.places.one(&place), &bindings)
-                    .into_iter()
-                    .flat_map(|access| {
-                        checker
-                            .types
-                            .effect_graph
-                            .access(access, Listing::Rejection)
-                    })
+                    .growing_effect_paths(&checker.types.places.one(&place), &bindings)
+                    .iter()
+                    .flat_map(|paths| checker.types.effect_graph.named(paths, Listing::Rejection))
+                    .map(|(path, _)| path)
                     .collect::<Vec<_>>();
                 let expected_paths = if expected.2 {
                     vec![CheckedStatePath {

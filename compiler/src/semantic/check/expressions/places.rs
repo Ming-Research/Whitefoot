@@ -1025,6 +1025,10 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
         let selection = self.payload_selection_identity(expression, places, suffix, bindings)?;
+        // One selection keeps the places it was formed with [REF-1]: an alias
+        // copies them, a write only supersedes their selectors, and a join of
+        // two states of it unites equal sets. So they are the witness's own
+        // unless a position is unknown.
         let established = bindings
             .values()
             .flat_map(|local| &local.refinement_witnesses)

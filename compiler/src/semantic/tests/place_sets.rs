@@ -641,7 +641,7 @@ fn two_sets_are_compared_without_the_sets_of_their_histories() {
 #[test]
 fn every_change_of_a_set_is_that_of_its_places() {
     let mut random = Lcg(17);
-    let (mut changed, mut contained, mut missing) = (0, 0, 0);
+    let (mut changed, mut contained, mut missing, mut rewritten, mut found) = (0, 0, 0, 0, 0);
     for case in 0..3000 {
         let sets = Arc::new(PlaceSets::default());
         let [(one, _), (other, _)] = references(&mut random, &sets);
@@ -704,24 +704,39 @@ fn every_change_of_a_set_is_that_of_its_places() {
                 })
             })
         };
-        let both = one.set.or(&other.set);
-        let halves = [
-            (&one, &one.set, &one.list[..]),
-            (&one, &both, &[&one.list[..], &other.list[..]].concat()[..]),
-            (&other, &one.set, &one.list[..]),
+        // Two sets told to be the same are, and a set is itself, whatever a
+        // later write did to the spelling of its selectors.
+        let same = [
             (
                 &one,
-                &one.lacking,
-                &one.lacking.list(Listing::Rejection)[..],
+                &one.set.or(&other.set),
+                [&one.list[..], &other.list].concat(),
             ),
+            (&other, &one.set, one.list.clone()),
+            (&one, &one.lacking, one.lacking.list(Listing::Rejection)),
         ]
         .map(|(some, set, list)| {
-            let expected = among(&some.list, list);
-            assert_eq!(some.set.provably_same(set), expected, "case {case}");
-            expected
+            let same = some.set.provably_same(set);
+            let expected = among(&some.list, &list) && among(&list, &some.list);
+            assert!(expected || !same, "case {case}");
+            expected && same
         });
-        contained += usize::from(halves[2]);
-        missing += usize::from(halves[0] && !halves[3]);
+        let known = among(&one.list, &one.list);
+        let spelled = one
+            .set
+            .steps()
+            .into_iter()
+            .filter_map(PlaceStep::spelled_index);
+        let superseded = spelled
+            .map(|(capture, term)| (Some(capture), term))
+            .collect::<Vec<_>>();
+        let later = one.set.superseding(&superseded);
+        for again in [&one.set, &later, &one.set.or(&later)] {
+            assert_eq!(again.provably_same(&one.set), known, "case {case}");
+        }
+        contained += usize::from(same[1]);
+        missing += usize::from(known && !same[2]);
+        rewritten += usize::from(known && later != one.set);
         let single = (one.list.len() == 1).then(|| one.list[0].clone());
         assert_eq!(one.set.single(), single, "case {case}");
         let edges = |places: &[ResolvedPlace]| {
@@ -730,6 +745,40 @@ fn every_change_of_a_set_is_that_of_its_places() {
                 .flat_map(|place| place.path.clone())
                 .collect::<HashSet<_>>()
         };
+        // The first place a reading of its steps ends in, among all places
+        // and among the covering ones.
+        let indices = |above: usize, step: PlaceStep| match step {
+            PlaceStep::Index(_) => above + 1,
+            PlaceStep::Field(1) => above + 4,
+            _ => above,
+        };
+        for asked in 0..9 {
+            let ends = |place: &ResolvedPlace| place.path.iter().copied().fold(0, indices) == asked;
+            let first = one.set.first_ending(&|_| 0, &indices, &|end| end == asked);
+            assert_eq!(
+                first.as_ref().map(|(_, place)| place),
+                one.list.iter().find(|place| ends(place)),
+                "case {case}"
+            );
+            found += usize::from(first.is_some_and(|(order, _)| order.iter().any(|at| *at > 0)));
+        }
+        let has_index = |step: &PlaceStep| matches!(step, PlaceStep::Index(_));
+        let covering = one.set.covering_in_order();
+        assert!(
+            covering.is_sorted_by(|(one, _), (other, _)| one < other),
+            "case {case}"
+        );
+        assert_eq!(
+            covering
+                .into_iter()
+                .find(|(_, place)| place.path.iter().any(has_index)),
+            one.set.first_ending(
+                &|_| false,
+                &|above, step| above || has_index(&step),
+                &|end| end
+            ),
+            "case {case}"
+        );
         let covering = one.set.covering();
         assert!(
             covering.iter().all(|place| one.list.contains(place)),
@@ -744,8 +793,8 @@ fn every_change_of_a_set_is_that_of_its_places() {
         );
     }
     assert!(changed >= 100, "{changed} sets changed");
-    assert!(
-        contained >= 20 && missing >= 20,
-        "{contained} other sets within one, {missing} without a dropped arm"
+    eprintln!(
+        "{contained} other sets the same, {missing} told apart without a dropped arm, {rewritten} the same after a write, {found} first places past a first arm"
     );
+    assert!(contained > 0 && missing >= 20 && rewritten >= 100 && found >= 100);
 }

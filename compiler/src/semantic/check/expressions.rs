@@ -23,8 +23,7 @@ use super::super::model::{
     CheckedProjectedDrop, CheckedSetTarget, CheckedType, CheckedValue, CheckedWritablePlace,
     FloatType, IntegerType,
 };
-use super::super::places::{Listing, PlaceRoot, PlaceSets, Places, ResolvedPlace};
-use super::effect_set::PageBesideFilled;
+use super::super::places::{PlaceRoot, PlaceSets, Places, ResolvedPlace};
 use super::write_admission::WriteAdmission;
 use super::{
     CheckStop, Checker, Constructor, EffectSet, FunctionSignature, LocalBinding, TypedExpression,
@@ -1380,11 +1379,10 @@ impl<'unit> Checker<'_, 'unit> {
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         self.check_reference_valid(local, node)?;
         if !self.reference_row_writes(function, places, bindings) {
-            let mechanical_fix = places.list(Listing::Rejection).iter().find_map(|member| {
-                self.rewritten_index_repair(context, node, member, bindings, None)
-                    .ok()
-                    .flatten()
-            });
+            let mechanical_fix = self
+                .rewritten_index_repair(context, node, places, bindings, None)
+                .ok()
+                .flatten();
             return self.types.declarations.issue_node(
                 SemanticRule::Set1,
                 node,
@@ -1421,54 +1419,6 @@ impl<'unit> Checker<'_, 'unit> {
             effects,
             unsupported: None,
         })
-    }
-
-    /// [SET-1, EFF-1] whether this target is writable through the reference
-    /// it is reached by.
-    ///
-    /// A reference *variable* names a path of this body, which the resolver
-    /// has already replaced by the path itself, so the question is asked of
-    /// the resolved root: a live own-mode local root is writable on its own
-    /// [SET-1], and a reference-parameter root needs this callable's declared
-    /// row to carry `writes` of the path, which is the same fact [EFF-5]
-    /// substitutes at every call.
-    pub(in crate::semantic::check) fn reference_row_writes(
-        &self,
-        function: &FunctionSignature,
-        places: &Places,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> bool {
-        for root in places.roots() {
-            let PlaceRoot::Binding(binding) = root else {
-                // A named const is immutable static storage [CONST-2].
-                return false;
-            };
-            let Some(local) = bindings.values().find(|local| local.binding == binding) else {
-                return false;
-            };
-            let writable = if local.mode.is_reference() {
-                self.effect_root(root, bindings).is_some()
-            } else {
-                // [SET-1] a reference does not make a counted binder writable.
-                local.live && !local.compiler_updated
-            };
-            if !writable {
-                return false;
-            }
-        }
-        // [SET-1, SHARE-2] an atomic statement's binding names the state of
-        // a shared object, which is writable whatever row the callable
-        // declares: the state belongs to no binding and no caller.
-        self.effect_paths_for_place(places, bindings)
-            .into_iter()
-            .all(|access| {
-                self.is_atomic_binder(access.root)
-                    || self.types.effect_graph.covers(
-                        &function.declared_effects.writes,
-                        access,
-                        PageBesideFilled::Apart,
-                    )
-            })
     }
 
     pub(super) fn check_match_expression(

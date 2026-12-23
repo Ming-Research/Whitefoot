@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{CheckStop, Checker, EffectRow, FunctionId, FunctionSignature, LocalBinding};
 use crate::semantic::model::{CheckedEffectStep, CheckedStatePath};
-use crate::semantic::places::{CapturedValue, Listing, PlaceStep, Places, WindowPart};
+use crate::semantic::places::{CapturedValue, Listing, Places, WindowPart};
 use crate::{DeclarationId, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 
 /// Private inputs to the same checker, never enabled for accepted programs.
@@ -152,34 +152,24 @@ impl Checker<'_, '_> {
         let mut parameters = Vec::with_capacity(callee.parameters.len());
         for (index, parameter) in callee.parameters.iter().enumerate() {
             let mut bases = Vec::new();
-            for place in actuals
+            for paths in actuals
                 .get(index)
-                .map(|places| places.list(Listing::Rejection))
+                .map(|places| self.growing_effect_paths(places, bindings))
                 .unwrap_or_default()
             {
-                let complete = place.path.iter().all(|step| match step {
-                    PlaceStep::Descendant(_) => false,
-                    PlaceStep::Index(value) | PlaceStep::Page(value) => {
-                        self.captured_parameter(*value, bindings).is_some()
-                    }
-                    PlaceStep::Range(range) => {
-                        self.captured_parameter(range.start, bindings).is_some()
-                            && self.captured_parameter(range.end, bindings).is_some()
-                    }
-                    _ => true,
-                });
-                let one = self.types.places.one(&place);
-                for access in self.effect_paths_for_place(&one, bindings) {
-                    // Atomic and local roots are framed out of the enclosing
-                    // row. Direct atomic accesses retain their usual checks.
-                    if caller
-                        .parameters
-                        .iter()
-                        .any(|p| p.declaration == access.root)
-                    {
-                        let paths = self.types.effect_graph.access(access, Listing::Rejection);
-                        bases.extend(paths.into_iter().map(|path| EffectBase { path, complete }));
-                    }
+                // Atomic and local roots are framed out of the enclosing
+                // row. Direct atomic accesses retain their usual checks.
+                if caller
+                    .parameters
+                    .iter()
+                    .any(|p| p.declaration == paths.root())
+                {
+                    let named = self.types.effect_graph.named(&paths, Listing::Rejection);
+                    bases.extend(
+                        named
+                            .into_iter()
+                            .map(|(path, complete)| EffectBase { path, complete }),
+                    );
                 }
             }
             parameters.push(EffectArgument {

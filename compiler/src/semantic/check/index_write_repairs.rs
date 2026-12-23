@@ -2,13 +2,12 @@
 
 use std::collections::HashMap;
 
+use super::effect_set::RowEntries;
 use super::{
     CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding, repairs,
 };
 use crate::semantic::model::{CheckedConst, CheckedMode, CheckedType, IntegerType};
-use crate::semantic::places::{
-    CapturedTerm, CapturedValue, Listing, PlaceStep, Places, ResolvedPlace,
-};
+use crate::semantic::places::{CapturedTerm, CapturedValue, PlaceStep, Places};
 use crate::syntax::NodeId;
 use crate::{DeclarationId, Production};
 
@@ -49,86 +48,109 @@ impl Checker<'_, '_> {
     /// The first kept call whose rewritten index explains its uncovered path.
     pub(super) fn rewritten_call_repair(&self, context: FunctionContext<'_, '_>) -> Option<String> {
         self.body.rewritten_index_calls.iter().find_map(|call| {
-            call.places.list(Listing::Rejection).iter().find_map(|place| {
-                self.rewritten_index_repair(
-                    context,
-                    call.node,
-                    place,
-                    &call.bindings,
-                    Some(&call.callee),
-                )
-                .ok()
-                .flatten()
-            })
+            self.rewritten_index_repair(
+                context,
+                call.node,
+                &call.places,
+                &call.bindings,
+                Some(&call.callee),
+            )
+            .ok()
+            .flatten()
         })
     }
 
-    /// Restoring a call-value classification on this private copy only asks
+    /// The repair of the first place, in order, whose rewritten index explains
+    /// why the row does not write it.
+    ///
+    /// Restoring a call-value classification on a private copy only asks
     /// whether the lost parameter identity explains the uncovered path. The
     /// original binding state and every acceptance result remain unchanged.
     pub(super) fn rewritten_index_repair(
         &self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
-        place: &ResolvedPlace,
+        places: &Places,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         callee: Option<&FunctionSignature>,
     ) -> Result<Option<String>, CheckStop> {
-        let places = self.types.places.one(place);
-        if self.reference_row_writes(context.function, &places, bindings) {
-            return Ok(None);
+        let function = context.function;
+        let entries = RowEntries::of(&function.declared_effects.writes);
+        let parameter_of = |step: PlaceStep| match step {
+            PlaceStep::Index(captured) => {
+                rewritten_parameter(function, captured, bindings).map(|local| local.declaration)
+            }
+            _ => None,
+        };
+        let mut parameters = Vec::new();
+        for parameter in places.steps().into_iter().filter_map(parameter_of) {
+            if !parameters.contains(&parameter) {
+                parameters.push(parameter);
+            }
         }
-        for step in &place.path {
-            let PlaceStep::Index(captured) = step else {
-                continue;
-            };
-            let Some(local) = rewritten_parameter(context.function, *captured, bindings) else {
+        let mut explained = Vec::new();
+        for parameter in parameters {
+            let Some(write) = self.preceding_parameter_write(
+                context.check_context,
+                function.node,
+                node,
+                parameter,
+            )?
+            else {
                 continue;
             };
             let mut restored = bindings.clone();
-            if let Some(local) = restored.get_mut(&local.declaration) {
+            if let Some(local) = restored.get_mut(&parameter) {
                 local.call_value = true;
             }
-            if !self.reference_row_writes(context.function, &places, &restored) {
-                continue;
-            }
-            let Some(write) = self.preceding_parameter_write(
-                context.check_context,
-                context.function.node,
-                node,
-                local.declaration,
-            )? else {
-                continue;
-            };
-            let tree = &self.types.declarations.tree;
-            let (_, line) = tree.source_line(tree.path(write)?)?;
-            let parameter = self
-                .types
-                .declarations
-                .declaration_spelling(local.declaration)?;
-            let row = self
-                .types
-                .render_effect_row(&context.function.declared_effects, context.function)?;
-            let access = self.types.render_resolved_place(place, bindings)?;
-            let move_before_write = self.can_move_before_index_write(
-                context.function,
-                node,
-                write,
-                &parameter,
-                callee,
-            )?;
-            let call = callee.map(|_| tree.source_spelling(node)).transpose()?;
-            return Ok(Some(repairs::rewritten_effect_index(
-                &row,
-                &parameter,
-                &tree.source_spelling(write)?,
-                line,
-                &access,
-                call.as_deref(),
-                move_before_write,
-            )));
+            // A path is read beside the row as it is and with the parameter
+            // restored, and with whether the parameter selected a step of it.
+            let first = places.first_ending(
+                &|root| {
+                    let found = self.row_write_root(&entries, root, bindings);
+                    let without = self.row_write_root(&entries, root, &restored);
+                    (found, without, false)
+                },
+                &|(found, without, selected), step| {
+                    (
+                        self.row_write_below(&entries, found, step, bindings),
+                        self.row_write_below(&entries, without, step, &restored),
+                        selected || parameter_of(step) == Some(parameter),
+                    )
+                },
+                &|(found, without, selected)| !found.admitted() && without.admitted() && selected,
+            );
+            explained.extend(first.map(|(order, place)| {
+                let selects = |step: &PlaceStep| parameter_of(*step) == Some(parameter);
+                let at = place.path.iter().position(selects);
+                ((order, at), place, parameter, write)
+            }));
         }
-        Ok(None)
+        let first = explained
+            .into_iter()
+            .min_by(|(at, ..), (other, ..)| at.cmp(other));
+        let Some((_, place, parameter, write)) = first else {
+            return Ok(None);
+        };
+        let tree = &self.types.declarations.tree;
+        let (_, line) = tree.source_line(tree.path(write)?)?;
+        let parameter = self.types.declarations.declaration_spelling(parameter)?;
+        let row = self
+            .types
+            .render_effect_row(&function.declared_effects, function)?;
+        let access = self.types.render_resolved_place(&place, bindings)?;
+        let move_before_write =
+            self.can_move_before_index_write(function, node, write, &parameter, callee)?;
+        let call = callee.map(|_| tree.source_spelling(node)).transpose()?;
+        Ok(Some(repairs::rewritten_effect_index(
+            &row,
+            &parameter,
+            &tree.source_spelling(write)?,
+            line,
+            &access,
+            call.as_deref(),
+            move_before_write,
+        )))
     }
 
     /// This is a sufficient diagnostic certificate, not a motion judgment.
@@ -200,7 +222,8 @@ impl Checker<'_, '_> {
                 return Ok(false);
             }
             for (argument, formal) in arguments.iter().zip(&callee.parameters) {
-                let Some(actual) = function.parameters.iter().find(|p| p.name == formal.name) else {
+                let Some(actual) = function.parameters.iter().find(|p| p.name == formal.name)
+                else {
                     return Ok(false);
                 };
                 if actual.ty != formal.ty
@@ -284,7 +307,8 @@ impl Checker<'_, '_> {
         function: &FunctionSignature,
     ) -> Result<Option<Vec<String>>, CheckStop> {
         let tree = &self.types.declarations.tree;
-        let Some(contract) = tree.first_child_with(function.node, Production::ContractBlock)? else {
+        let Some(contract) = tree.first_child_with(function.node, Production::ContractBlock)?
+        else {
             return Ok(Some(Vec::new()));
         };
         if !tree

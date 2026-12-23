@@ -13,6 +13,9 @@ edit("entailment/flow.rs", "    reliance::record(function, &run.walked, &mut ent
      "        eprintln!(\"@probe {} records {:?}\", function.name, entailment.obligations);\n"
      "    }\n")
 if new:
+    # Printed without the probe's mark, so the comparison shows it as another text.
+    edit("places/sets.rs", "        let steps = sets.kept().graph.steps_along(left);\n",
+         "        if left != right { eprintln!(\"the places of one selection are two nodes\"); }\n        let steps = sets.kept().graph.steps_along(left);\n")
     edit("place_graph.rs", "            Node::Join(arms) => arms.clone(),\n",
          "            Node::Join(arms) if defect() => arms[..arms.len() - 1].to_vec(),\n            Node::Join(arms) => arms.clone(),\n")
     path = os.path.join(root, "compiler/src/semantic/place_graph.rs")

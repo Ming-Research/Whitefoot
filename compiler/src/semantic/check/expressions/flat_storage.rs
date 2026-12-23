@@ -18,8 +18,7 @@ use super::super::super::model::{
     MeasureCell, MeasuredKind, SubscriptedTerm,
 };
 use super::super::super::places::{
-    CaptureId, CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceSets, PlaceStep, Places,
-    ResolvedPlace,
+    CaptureId, CapturedTerm, CapturedValue, PlaceRoot, PlaceSets, PlaceStep, Places, ResolvedPlace,
 };
 use super::super::references::RequiredReferent;
 
@@ -1581,33 +1580,37 @@ impl<'unit> Checker<'_, 'unit> {
         if admission.is_ok() && self.reference_row_writes(function, places, bindings) {
             return admission;
         }
-        // A rejection is of the first place either judgment refuses.
-        for place in places.list(Listing::Rejection) {
-            self.types
-                .admit_place_write(check_context, node, &place, bindings)?;
-            let through_reference = matches!(place.root, PlaceRoot::Binding(binding)
-                if bindings
-                    .values()
-                    .any(|local| local.binding == binding && local.mode.is_reference()));
-            if through_reference
-                && !self.reference_row_writes(function, &self.types.places.one(&place), bindings)
-            {
-                return self.types.declarations.issue_node(
-                    SemanticRule::Set1,
-                    node,
-                    SemanticIssueKind::InvalidSetTarget {
-                        root_class: "a reference whose declared row does not write this path"
-                            .to_owned(),
-                        required_classes: super::SET1_WRITABLE_ROOTS,
-                        mechanical_fix: self
-                            .rewritten_index_repair(context, node, &place, bindings, None)
-                            .ok()
-                            .flatten(),
-                    },
-                );
-            }
-        }
-        admission
+        // A rejection is of the first place either judgment refuses, by the
+        // admission where both refuse it.
+        let refused = places
+            .covering_in_order()
+            .into_iter()
+            .find_map(|(at, place)| {
+                let judged = self
+                    .types
+                    .admit_place_write(check_context, node, &place, bindings);
+                judged.err().map(|stop| (at, stop))
+            });
+        let unwritten = self.first_unwritten_through_reference(function, places, bindings);
+        let place = match (refused, unwritten) {
+            (Some((at, stop)), Some((other, _))) if at <= other => return Err(stop),
+            (Some((_, stop)), None) => return Err(stop),
+            (_, Some((_, place))) => place,
+            (None, None) => return admission,
+        };
+        let place = self.types.places.one(&place);
+        self.types.declarations.issue_node(
+            SemanticRule::Set1,
+            node,
+            SemanticIssueKind::InvalidSetTarget {
+                root_class: "a reference whose declared row does not write this path".to_owned(),
+                required_classes: super::SET1_WRITABLE_ROOTS,
+                mechanical_fix: self
+                    .rewritten_index_repair(context, node, &place, bindings, None)
+                    .ok()
+                    .flatten(),
+            },
+        )
     }
 
     pub(in crate::semantic::check) fn table_entry_type(

@@ -7,6 +7,7 @@
 //! no path. The few readers that need the paths themselves name why
 //! ([`Listing`]), and the tests count what each lists.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::rc::Rc;
@@ -17,7 +18,7 @@ use super::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
 };
 use crate::semantic::model::BindingId;
-use crate::semantic::place_graph::{Chain, Fold, Pairing, PlaceGraph, PlaceId, Side};
+use crate::semantic::place_graph::{Chain, Fold, OrderedSteps, Pairing, PlaceGraph, PlaceId, Side};
 
 /// Why a reader lists the paths of a set.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -110,6 +111,10 @@ impl Kept {
             },
             formed: path.iter().take_while(|kept| !kept.supplied).count(),
         }
+    }
+
+    fn ordered(&self, path: OrderedSteps<KeptRoot, KeptStep>) -> (Vec<u32>, ResolvedPlace) {
+        (path.order, self.place(path.root, &path.steps).place)
     }
 
     fn chain(&self, chain: &Chain) -> Option<KeptPath> {
@@ -422,17 +427,27 @@ impl Places {
         })
     }
 
-    /// Whether each place provably is some place of `other`.
+    /// Whether both sets provably are the same places. They are where they are
+    /// one node once a selector's source, a later write to its spelling and
+    /// the aliases of a root are left out, and every position holds a known
+    /// value. Two sets of the same places joined in another order are not told
+    /// to be the same: that would take comparing sets of nodes, whose number
+    /// doubles with each choice.
     pub(crate) fn provably_same(&self, other: &Self) -> bool {
-        let (Some((sets, _)), Some((_, right))) = (&self.0, &other.made(Kept::identified).0) else {
+        let (left, right) = (
+            self.made(Kept::identified).0,
+            other.made(Kept::identified).0,
+        );
+        let (Some((sets, left)), Some((_, right))) = (left, right) else {
             return self.is_empty();
         };
-        let Some((_, left)) = self.made(Kept::identified).0 else {
-            return true;
-        };
-        sets.kept().graph.within(left, *right, &|kept: KeptStep| {
-            kept.step.captured().all(|value| value.provably_same(value))
-        })
+        let steps = sets.kept().graph.steps_along(left);
+        counted::pairs(steps.len());
+        left == right
+            && steps
+                .iter()
+                .flat_map(|kept| kept.step.captured())
+                .all(|value| value.provably_same(value))
     }
 
     /// Where the whole storage of `root` stands in the set's order, when it
@@ -457,12 +472,40 @@ impl Places {
     /// above each step, gives on these all it gives on the set, and fails
     /// first on the place it fails first on there.
     pub(crate) fn covering(&self) -> Vec<ResolvedPlace> {
+        let found = self.covering_in_order().into_iter();
+        found.map(|(_, place)| place).collect()
+    }
+
+    /// [`Self::covering`], each with where it stands in the set's order.
+    pub(crate) fn covering_in_order(&self) -> Vec<(Vec<u32>, ResolvedPlace)> {
         self.read(Vec::new(), |kept, id| {
-            kept.graph
-                .covering(id)
-                .into_iter()
-                .map(|(root, path)| kept.place(root, &path).place)
-                .collect()
+            let paths = kept.graph.covering(id).into_iter();
+            paths.map(|path| kept.ordered(path)).collect()
+        })
+    }
+
+    /// The first place in the set's order, and where it stands there, whose
+    /// reading from its root down ends in a value `asked` holds of: `root`
+    /// reads the root and `step` one step below a value. No place is listed.
+    pub(crate) fn first_ending<T: Copy + Eq + std::hash::Hash>(
+        &self,
+        root: &dyn Fn(PlaceRoot) -> T,
+        step: &dyn Fn(T, PlaceStep) -> T,
+        asked: &dyn Fn(T) -> bool,
+    ) -> Option<(Vec<u32>, ResolvedPlace)> {
+        self.read(None, |kept, id| {
+            let steps = Cell::new(0);
+            let found = kept.graph.first_ending(
+                id,
+                &|kept| root(kept.root),
+                &|above, kept| {
+                    steps.set(steps.get() + 1);
+                    step(above, kept.step)
+                },
+                asked,
+            );
+            counted::pairs(steps.get());
+            found.map(|path| kept.ordered(path))
         })
     }
 

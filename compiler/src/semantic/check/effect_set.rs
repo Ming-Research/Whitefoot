@@ -7,7 +7,7 @@
 //! flow list the paths.
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard};
 
 use super::super::model::{CheckedEffectStep, CheckedStatePath};
@@ -162,6 +162,12 @@ pub(super) struct GrowingPaths {
     covered: bool,
 }
 
+impl GrowingPaths {
+    pub(super) const fn root(&self) -> DeclarationId {
+        self.root
+    }
+}
+
 /// How a path stands beside the entries of a row.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Beside {
@@ -183,7 +189,7 @@ struct EntryTree {
 /// Whether a declared page step's containing part and the page are compared
 /// as one run or as two different steps.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum PageBesideFilled {
+enum PageBesideFilled {
     /// An entry that ends at `filled` covers every page [EFF-2].
     Covered,
     /// [SET-1] asks for an entry with the target's own steps.
@@ -237,6 +243,67 @@ impl EntryTree {
             .iter()
             .find(|(entry, _)| *entry == step)
             .map_or(Beside::Apart, |(_, below)| self.at(*below))
+    }
+}
+
+/// The entries of one category of a row, beside which a path is read from its
+/// root down.
+pub(super) struct RowEntries(HashMap<DeclarationId, EntryTree>);
+
+/// Where a path read so far stands beside the entries [SET-1].
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) struct BesideRow {
+    root: DeclarationId,
+    beside: Beside,
+    /// A step no row names ended the path.
+    ended: bool,
+}
+
+impl RowEntries {
+    pub(super) fn of(entries: &[CheckedStatePath]) -> Self {
+        let roots = entries.iter().map(|entry| entry.root);
+        Self(
+            roots
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .map(|root| {
+                    let below = entries.iter().filter(|entry| entry.root == root);
+                    (root, EntryTree::of(below))
+                })
+                .collect(),
+        )
+    }
+
+    pub(super) fn root(&self, root: DeclarationId) -> BesideRow {
+        BesideRow {
+            root,
+            beside: self.0.get(&root).map_or(Beside::Apart, |tree| tree.at(0)),
+            ended: false,
+        }
+    }
+
+    pub(super) fn below(&self, above: BesideRow, step: EffectStep) -> BesideRow {
+        let (named, ended) = match step {
+            _ if above.ended => return above,
+            EffectStep::Named(step) => (Some(step), false),
+            EffectStep::Unnamed(wider) => (wider, true),
+        };
+        let beside = match (named, self.0.get(&above.root)) {
+            (Some(step), Some(tree)) => tree.below(above.beside, step, PageBesideFilled::Apart),
+            _ => above.beside,
+        };
+        BesideRow {
+            beside,
+            ended,
+            ..above
+        }
+    }
+}
+
+impl BesideRow {
+    /// Whether an entry covers the path.
+    pub(super) fn is_covered(self) -> bool {
+        self.beside == Beside::Covered
     }
 }
 
@@ -377,23 +444,21 @@ impl EffectGraph {
         }
     }
 
-    /// The paths of one access, listed.
-    pub(super) fn access(&self, access: EffectPaths, why: Listing) -> Vec<CheckedStatePath> {
-        self.list(&EffectNodes::from([(access.root, access.paths)]), why)
-    }
-
-    /// Whether an entry covers each path of the access.
-    pub(super) fn covers(
+    /// The paths of `paths`, listed, each with whether a row can name its every
+    /// step.
+    pub(super) fn named(
         &self,
-        entries: &[CheckedStatePath],
-        access: EffectPaths,
-        page: PageBesideFilled,
-    ) -> bool {
-        self.all_covered(
-            &EffectNodes::from([(access.root, access.paths)]),
-            entries.iter(),
-            page,
-        )
+        paths: &GrowingPaths,
+        why: Listing,
+    ) -> Vec<(CheckedStatePath, bool)> {
+        [(paths.ended, false), (paths.open, true)]
+            .into_iter()
+            .flat_map(|(node, whole)| {
+                let nodes = node.map(|node| (paths.root, node)).into_iter().collect();
+                let listed = self.list(&nodes, why).into_iter();
+                listed.map(move |path| (path, whole))
+            })
+            .collect()
     }
 
     /// [EFF-2]'s two-way judgment over a complete row.
@@ -416,12 +481,10 @@ impl EffectGraph {
     /// Different paths of one access may lie under different entries, so the
     /// exhibited side is judged against all entries at once.
     pub(super) fn matches(&self, declared: &EffectRow, exhibited: &EffectSet) -> bool {
-        let page = PageBesideFilled::Covered;
         self.all_covered(
             &exhibited.reads,
             declared.reads.iter().chain(&declared.writes),
-            page,
-        ) && self.all_covered(&exhibited.writes, declared.writes.iter(), page)
+        ) && self.all_covered(&exhibited.writes, declared.writes.iter())
             && declared.reads.iter().all(|entry| {
                 self.exhibits(entry, &exhibited.reads) || self.exhibits(entry, &exhibited.writes)
             })
@@ -435,11 +498,10 @@ impl EffectGraph {
         &self,
         nodes: &EffectNodes,
         entries: impl Iterator<Item = &'e CheckedStatePath> + Clone,
-        page: PageBesideFilled,
     ) -> bool {
         nodes.iter().all(|(root, node)| {
             let tree = EntryTree::of(entries.clone().filter(|entry| entry.root == *root));
-            self.beside(*node, &tree, page)
+            self.beside(*node, &tree)
                 .into_iter()
                 .all(|one| one == Beside::Covered)
         })
@@ -451,19 +513,16 @@ impl EffectGraph {
         nodes
             .iter()
             .filter(|(root, _)| *root == entry.root)
-            .any(|(_, node)| {
-                self.beside(*node, &tree, PageBesideFilled::Covered)
-                    .contains(&Beside::Covered)
-            })
+            .any(|(_, node)| self.beside(*node, &tree).contains(&Beside::Covered))
     }
 
     /// How the paths of one node stand beside the entries of its root, each
     /// way once.
-    fn beside(&self, node: PlaceId, tree: &EntryTree, page: PageBesideFilled) -> Vec<Beside> {
+    fn beside(&self, node: PlaceId, tree: &EntryTree) -> Vec<Beside> {
         let steps = Cell::new(0);
         let found = self.graph().ends(node, &|_| tree.at(0), &|above, step| {
             steps.set(steps.get() + 1);
-            tree.below(above, step, page)
+            tree.below(above, step, PageBesideFilled::Covered)
         });
         counted::pairs(steps.get());
         found
@@ -704,7 +763,8 @@ mod tests {
             matched += usize::from(expected);
             refused += usize::from(!expected);
             for access in &written {
-                let paths = graph.access(*access, Listing::Rejection);
+                let nodes = EffectNodes::from([(access.root, access.paths)]);
+                let paths = graph.list(&nodes, Listing::Rejection);
                 let one_entry = row
                     .writes
                     .iter()
@@ -717,11 +777,16 @@ mod tests {
                         entry.root == path.root && path.steps.starts_with(&entry.steps)
                     })
                 });
-                assert_eq!(
-                    graph.covers(&row.writes, *access, PageBesideFilled::Apart),
-                    written,
-                    "case {case}"
-                );
+                let entries = RowEntries::of(&row.writes);
+                let read = paths.iter().all(|path| {
+                    path.steps
+                        .iter()
+                        .fold(entries.root(path.root), |above, step| {
+                            entries.below(above, EffectStep::Named(*step))
+                        })
+                        .is_covered()
+                });
+                assert_eq!(read, written, "case {case}");
                 exact += usize::from(all_under(&paths, &row.writes) && !written);
             }
         }

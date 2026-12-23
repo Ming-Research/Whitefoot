@@ -165,10 +165,54 @@ def keys(rng):
         return out + f"{pad}if 0_u64 < q^.len {{\n{pad}  let slot = &q^[0_u64];\n" + event(pad + "  ") + f"{pad}  match slot^ {{\n{pad}    Some(value: byte) => {{\n{pad}      let seen = byte^;\n{pad}    }}\n{pad}    None() => {{\n{pad}    }}\n{pad}  }}\n{pad}}}\n"
     return FILL + "struct Sets {\n  w0: Slots<KeySet, 8>;\n  w1: Slots<KeySet, 8>;\n  spare: KeySet;\n}\n\n" + function("m: &ConcurrentHashMap<u8>, sets: &Sets", "reads(m), writes(sets)", requires(rng, [f"4_u64 < sets^.w{w}.len" for w in range(2)]), looped(rng, make))
 
+def payload(rng):
+    """A payload selected again inside an arm, through the matched reference or an alias of it."""
+    a = Arena(rng, "Option<u64>", rng.choice([1, 2, 2, 3]))
+    def event(pad):
+        roll = rng.random()
+        if roll < 0.3: return f"{pad}set {rng.choice(INDICES)} = {rng.randrange(4)}_u64;\n"
+        if roll < 0.5: return f"{pad}if n > {rng.randrange(6)}_u64 {{\n{pad}  set {rng.choice(INDICES)} = {rng.randrange(4)}_u64;\n{pad}}}\n"
+        if roll < 0.6: return f"{pad}set q = r;\n"
+        if roll < 0.7: return f"{pad}if n > {rng.randrange(6)}_u64 {{\n{pad}  set {rng.choice('qr')} = {rng.choice('qr')};\n{pad}}}\n"
+        if roll < 0.8: return f"{pad}set {rng.choice('qr')} = &root^{path(rng, a.top)[0]};\n"
+        if roll < 0.9: return f"{pad}set root^{path(rng, a.top)[0]} = None<u64>();\n"
+        return f"{pad}for (z in 0_u64..2_u64) {{\n{pad}  set {rng.choice(INDICES)} = z;\n{pad}}}\n"
+    def some(pad, count): return "".join(event(pad) for _ in range(rng.randrange(count)))
+    def make(pad, extra):
+        out = descent(rng, "q", "root^", a.top, pad, extra) + f"{pad}let r = q;\n" + some(pad, 3)
+        use = f"{pad}    let v = &{rng.choice('qr')}^.Some.value;\n"
+        if rng.random() < 0.3: use = f"{pad}    for (y in 0_u64..2_u64) {{\n" + some(pad + "      ", 2) + use.replace(pad + "    let", pad + "      let") + f"{pad}      set v^ = 1_u64;\n{pad}    }}\n"
+        else: use += f"{pad}    set v^ = 1_u64;\n"
+        return out + f"{pad}match {rng.choice(['q^', '&q^', 'r^'])} {{\n{pad}  None() => {{\n{pad}  }}\n{pad}  Some(..) => {{\n" + some(pad + "    ", 3) + use + f"{pad}  }}\n{pad}}}\n"
+    return a.text() + function(f"root: &{a.top[0]}", "writes(root)", requires(rng), looped(rng, make))
+def rewrite(rng):
+    """A write the row does not name, sometimes as an index parameter lost the value its row names."""
+    a = Arena(rng, "Array<u64, 2>", rng.choice([2, 2, 3]))
+    lost = "".join(f"  set {p} = {rng.randrange(4)}_u64;\n" for p in INDICES if rng.random() < 0.4)
+    names = []
+    def rows(node, text, deep):
+        if node[1] is None or (deep and rng.random() < 0.3):
+            if rng.random() < 0.85: names.append(text)
+        elif node[1][0] == "struct":
+            for f in range(3): rows(node[1][1][f], f"{text}.f{f}", True)
+        else:
+            for p in INDICES:
+                if rng.random() < 0.8: rows(node[1][1], f"{text}[{p}]", True)
+    rows(a.top, "root", False)
+    def make(pad, extra):
+        out = descent(rng, "q", "root^", a.top, pad, extra)
+        kind = rng.randrange(4)
+        if kind == 0: return out + f"{pad}set q^[0_u64] = 1_u64;\n"
+        if kind == 1: return out + f"{pad}let run = &q^[0_u64..1_u64];\n{pad}set run^[0_u64] = 1_u64;\n"
+        if kind == 2: return out + f"{pad}let one = &q^[1_u64];\n{pad}bump(value: one);\n"
+        return out + f"{pad}let one = &q^[1_u64];\n{pad}set one^ = 1_u64;\n"
+    row = ", ".join(f"writes({name})" for name in names) or "pure"
+    return a.text() + BUMP + function(f"root: &{a.top[0]}", row, requires(rng), lost + looped(rng, make))
+
 if __name__ == "__main__":
     out, count = sys.argv[1], int(sys.argv[2])
     os.makedirs(out, exist_ok=True)
-    for family in (ref2, eff2, eff5, op10, op11, share2, hold1, keys):
+    for family in (ref2, eff2, eff5, op10, op11, share2, hold1, keys, payload, rewrite):
         for i in range(3 * count if family is op10 else count):
             rng = random.Random(f"{family.__name__}-{i}")
             open(f"{out}/{family.__name__}-{i}.wf", "w").write(family(rng) + MAIN)

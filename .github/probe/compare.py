@@ -67,6 +67,8 @@ with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         if before[0] not in (0, 1): count[kind, f"exit {before[0]}"] += 1
         family = job[1].split("-")[0] if kind == "generated" else kind
         rules[family, rule(before)] += 1
+        for phrase in ("rewrites it before the call", "rewrites it before the access", "UnestablishedPayloadVariant"):
+            if phrase in before[1]: count[kind, phrase] += 1
         if "captured window bound" in before[1]: count[kind, "window bound unproved"] += 1
         same_text, same_probe = before[:2] == after[:2], before[2] == after[2]
         renamed = same_probe or plain(before[2]) == plain(after[2])
@@ -87,5 +89,5 @@ with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
 print(f"{len(jobs)} programs in {time.time() - began:.0f} s")
 for key, value in sorted(count.items()): print("count", *key, value, sep=" | ")
 for key, value in sorted(rules.items()):
-    if key[0] in ("ref2", "eff2", "eff5", "op10", "op11", "share2", "hold1") or value > 20: print("rule", *key, value, sep=" | ")
+    if key[0] in ("ref2", "eff2", "eff5", "op10", "op11", "share2", "hold1", "payload", "rewrite") or value > 20: print("rule", *key, value, sep=" | ")
 sys.exit(any(v for (k, what), v in count.items() if what.startswith("DIFFERENT")))
