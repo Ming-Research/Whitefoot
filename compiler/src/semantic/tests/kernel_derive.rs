@@ -769,6 +769,49 @@ fn an_element_of_a_joined_value_is_no_part() {
     assert_eq!(bounded, [vec![count]]);
 }
 
+/// [STATE-4] the second join's `width` has a bound, whose inputs are the value
+/// from before the first join, which leaves the field alone, and 4. The third
+/// join bounds the part by it: here no other fact speaks of the values the
+/// second join chose from.
+#[test]
+fn a_part_an_earlier_join_leaves_alone_is_found_below_the_next() {
+    let items = "struct Size {\n  width: u64;\n  other: u64;\n}\n\nfn choose(left: Bool, right: Bool, flag: Bool, given: Size, seed: u64) -> r: Size pure {\n  let size = given;\n  if left {\n    set size.other = seed;\n  }\n  if right {\n    set size.width = 4_u64;\n  }\n  let selected = if flag {\n    give size;\n  } else {\n    give Size(width: 7_u64, other: seed);\n  }\n  return selected;\n}\n";
+    let (kept, _) = checked(items, "choose");
+    let mut state = kept.state().expect("the state forms");
+    let mut found = None;
+    for join in (0..kept.form.blocks.len()).map(block_id) {
+        if state.arm_sources(join).len() < 2 {
+            continue;
+        }
+        for value in state.parameter_values(join).expect("the values") {
+            if let Node::Select { arms, .. } = state.node(value)
+                && let Some(built) = arms.iter().position(|arm| matches!(state.node(*arm), Node::Construct { .. }))
+            {
+                found = Some((join, value, built, arms.clone()));
+            }
+        }
+    }
+    let (join, joined, built, passed) = found.expect("a join that passes a constructed value");
+    let mut inputs = vec![Vec::new(); passed.len()];
+    let earlier = state.sub(passed[1 - built], vec![Step::Field(0)]).expect("the earlier part");
+    let Node::Select { arms, .. } = state.node(earlier) else {
+        panic!("the second join gives the part a value of its own");
+    };
+    assert!(arms.iter().any(|arm| matches!(state.node(*arm), Node::Entry { .. })), "{arms:?}");
+    inputs[1 - built].push(Fact::Relation(at_most(&Sum::term(earlier), &constant(9))));
+    let width = state.sub(joined, vec![Step::Field(0)]).expect("the joined part");
+    let bounded = bounds(&mut state, join, &inputs)
+        .expect("bounds")
+        .facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Bound { relation } => Some(values_of(relation)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(bounded, [vec![width]]);
+}
+
 /// The parts of values the joins of `nested` resolve, whose body is `body` with
 /// a value of a type of `depth` struct declarations, each with two fields of
 /// the one before.

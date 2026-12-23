@@ -177,40 +177,6 @@ fn probe(left: Bool, flag: Bool, x: u32) -> result: u32 pure contract {
 "]);
 }
 
-/// [STATE-4] the first join leaves `width` alone, so the second one passes for
-/// it the value from before both, tested in one input and 4 in the other. The
-/// third join has that bound of the second, though no fact speaks of the
-/// other field.
-#[test]
-fn a_field_an_earlier_join_leaves_alone_keeps_its_bound() {
-    accepts(&["struct Size {
-  width: u32;
-  other: u32;
-}
-
-fn probe(first: Bool, second: Bool, third: Bool, given: Size, seed: u32) -> result: u32 pure {
-  let size = given;
-  if first {
-    set size.other = seed;
-  }
-  if second {
-    if size.width > 100_u32 {
-      return 0_u32;
-    }
-  } else {
-    set size.width = 4_u32;
-  }
-  let selected = if third {
-    give size;
-  } else {
-    give Size(width: 7_u32, other: seed);
-  }
-  let square = selected.width * selected.width;
-  return square;
-}
-"]);
-}
-
 /// [STATE-4, OP-17] what a checked row states of its `Ok` bounds the payload by 101 and
 /// 200, so the square is at most 40,000.
 #[test]
