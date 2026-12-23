@@ -121,4 +121,20 @@ theorem branch_fact_is_row_goal {τ : RelSetting} {f : RelFrame τ} {c r v : Str
 #guard [one, minusOne, nan].all fun v =>
   evalRel σ (frame v true 0) (.isV (.name "c") false "True") == some (holds 0 v)
 
+/-! ## Two guards on one comparison
+
+REL-5 condition 5 keys a guard's variant by the value as it is written: one
+comparison is not both true and not true, and two comparisons may differ. -/
+
+def atLeast (bits : Nat) : Term := .row "fge" [] (.cons (.name "v") (.cons (.flt 64 bits) .nil))
+
+/-- `forall g(k in 0..4) when v >= 0.0 is True, v >= <bits> is not True: k < count`. -/
+def guarded (bits : Nat) : Stated :=
+  .range { name := "g", binders := [{ var := "k", lo := .lit 64 false 0, hi := .lit 64 false 4 }],
+           guards := [.isV (atLeast 0) false "True", .isV (atLeast bits) true "True"],
+           concl := [.cmp .lt (.name "k") (.name "count")] }
+
+#guard (statedFailure σ ctx .requirement (guarded 0)).map (·.condition) == some 5
+#guard (statedFailure σ ctx .requirement (guarded one)).isNone
+
 end ContractTruthValues

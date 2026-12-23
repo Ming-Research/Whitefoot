@@ -2397,14 +2397,14 @@ fn a_needed_certificate_may_name_an_atomic_target_in_an_inactive_step() {
 
 /// [PAR-2, PAR-3, SHARE-3] each iteration holds a state of its own: the
 /// object may hold 0 in the iteration at 0 and 1 in the one at 1, as another
-/// context changes it between them, and both then write `out[0]`. A held
-/// value that were one in both iterations would make their branches
-/// contradict each other. A value read before the loop is one in both.
+/// context changes it between them, and with `order` `[0, 0]` both then write
+/// `out[0]`. A held value that were one in both iterations would make their
+/// branches contradict each other, as one read before the loop does.
 #[test]
 fn two_iterations_read_a_held_state_apart() {
     let items = |before: &str, inside: &str| {
         format!(
-            "fn stamp(cell: Shared<u64>, out: &[u64], n: u64) -> result: unit writes(out) waits contract {{\n  requires 1_u64 <= out^.len;\n}} {{\n  let at = 0_u64;\n{before}  for (\n    k in 0_u64..n,\n    apart(i, j) {{\n    }}\n  ) {{\n    let here = at;\n{inside}    if here == k {{\n      set out^[0_u64] = k;\n    }}\n  }}\n  return unit;\n}}\n"
+            "fn stamp(cell: Shared<u64>, order: &[u64], out: &[u64]) -> result: unit reads(order), writes(out) waits {{\n  let at = 0_u64;\n{before}  let count = order^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let here = at;\n{inside}    if here == k {{\n      let e = order^[k];\n      if e < out^.len {{\n        set out^[e] = k;\n      }}\n    }}\n  }}\n  return unit;\n}}\n"
         )
     };
     let (apart, shown) = certified(&items("  atomic t = &cell {\n    set at = t^;\n  }\n", ""), "stamp");

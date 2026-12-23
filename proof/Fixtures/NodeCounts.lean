@@ -31,7 +31,7 @@ def src : String :=
   "  requires wrapped <= i;\n" ++
   "  requires wide <= i;\n" ++
   "  requires 2_u64 * d2 <= i;\n" ++
-  "  requires (i + i) <= i;\n" ++
+  "  requires 2_u64 * (i + d0) <= i;\n" ++
   "  requires bnot(below);\n" ++
   "  requires i +defined i;\n" ++
   "  ensures result <= i;\n" ++
@@ -55,8 +55,9 @@ def nodes (s : Stated) : Nat :=
   | .rel r => r.size
   | .range _ => 0
 
+#guard block.requires.length == 13 && block.ensures.length == 3
 -- A comparison with `i` is two nodes over its form.
-#guard block.requires.map nodes == [3, 3, 4, 5, 5, 6, 12, 5, 4, 11, 5, 4, 3]
+#guard block.requires.map nodes == [3, 3, 4, 5, 5, 6, 12, 5, 4, 11, 7, 4, 3]
 #guard block.ensures.map (fun e => nodes e.body) == [3, 6, 6]
 
 end NodeCounts

@@ -21,7 +21,7 @@ const FORMS: [(usize, &str, &str); 14] = [
     (3, "requires", "wrapped"),
     (2, "requires", "wide"),
     (9, "requires", "2_u64 * d2"),
-    (3, "requires", "(i + i)"),
+    (5, "requires", "2_u64 * (i + d0)"),
     (1, "ensures", "result"),
     (4, "ensures", "entry(r)^.low"),
     (4, "ensures", "entry(r^.low)"),

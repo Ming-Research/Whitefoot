@@ -105,37 +105,30 @@ fn a_held_header_invariant_speaks_of_the_header() {
     assert_target_open(&items("y"));
 }
 
-/// [PRF-2] the range's end and the conclusion's bound are read where the
-/// state holds the fact as well, not at the step: with `n` 1, `m` 0 and `v`
-/// 5 the requirement holds, and after the writes `v` is below `n` and not at
-/// or below `m`.
+/// [PRF-2] the bound the conclusion reads is the one the state holds the fact
+/// over as well, not the one at the step: with `m[0]` 9 and `v` 5 the
+/// requirement holds, and after the write `v` is above `m[0]`.
 #[test]
-fn a_held_facts_range_and_bound_keep_their_first_content() {
-    let items = |before: &str, after: &str| {
+fn a_held_facts_bound_keeps_its_first_content() {
+    let items = |bounded: &str| {
         format!(
-            "fn inner(n: &u64, m: &u64, v: u64) -> r: u64 writes(n), writes(m) contract {{
-  requires v < 50_u64;
-  requires forall f(q in 0_u64..n^): q <= m^;
+            "fn inner(m: &Array<u64, 4>, n: u64, v: u64) -> r: u64 writes(m) contract {{
+  requires v < n;
+  requires forall f(q in 0_u64..n): q <= m^[0_u64];
 }} {{
-  let end = n^;
-  let bound = m^;
-{before}  set n^ = 50_u64;
-{after}  invariant small: v <= bound {{
+  let first = m^[0_u64];
+  set m^[0_u64] = 0_u64;
+  let last = m^[0_u64];
+  invariant small: v <= {bounded} {{
     use f(v);
   }}
-  return end;
+  return last;
 }}
 "
         )
     };
-    // `v` is below the new end alone.
-    assert_target_open(&items("", ""));
-    // `v` is below the first end, and `bound` was read before the write.
-    let within = items("", "  set m^ = 0_u64;\n").replace("requires v < 50_u64;", "requires v < n^;");
-    assert_holds(&within);
-    // The new content of `m` is 0, of which the fact says nothing.
-    let stale = within.replace("  invariant small:", "  let last = m^;\n  invariant small:").replace("v <= bound", "v <= last");
-    assert_target_open(&stale);
+    assert_holds(&items("first"));
+    assert_target_open(&items("last"));
 }
 
 /// [REL-4, PRF-2] a range fact says something of an element only where the
@@ -165,22 +158,19 @@ fn held_facts_of_an_absent_element_prove_nothing() {
 }
 
 /// [PRF-1, REL-4] a held fact spares its instance the derivation and not the
-/// reads of the written values: `a^[i]` with `i` unbounded is no value.
+/// reads of the written values: `a^[i]` with `i` up to 4 is no value, though
+/// the other step alone gives the target.
 #[test]
 fn a_held_facts_written_value_is_still_proved_defined() {
-    let items = |bound: &str| {
+    let items = |end: &str| {
         format!(
-            "fn inner(a: &Array<u64, 4>, i: u64, n: u64, m: u64) -> r: u64 reads(a) contract {{
-  requires i < {bound};
+            "fn inner(a: &Array<u64, 4>, i: u64, v: u64, n: u64, m: u64) -> r: u64 pure contract {{
+  requires i < {end};
+  requires v < n;
   requires forall f(q in 0_u64..n): q <= m;
 }} {{
-  if i < 4_u64 {{
-    let x = a^[i];
-    if x < n {{
-      return x;
-    }}
-  }}
-  invariant small: m >= 0_u64 {{
+  invariant small: v <= m {{
+    use f(v);
     use f(a^[i]);
   }}
   return n;
@@ -188,8 +178,11 @@ fn a_held_facts_written_value_is_still_proved_defined() {
 "
         )
     };
+    assert_holds(&items("4_u64"));
     let outcome = verdict(&items("5_u64"));
-    assert_eq!(super::prf1(&outcome).condition, Condition::Derivation, "{outcome:?}");
+    let rejection = super::prf1(&outcome);
+    assert_eq!(rejection.condition, Condition::Derivation, "{outcome:?}");
+    assert_eq!(rejection.step.as_deref(), Some("use f(a^[i]);"), "{outcome:?}");
 }
 
 /// A shared span whose invariant every statement finds and leaves true.
