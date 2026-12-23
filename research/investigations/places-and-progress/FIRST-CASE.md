@@ -722,6 +722,20 @@ both numbers equal are compared; and the module imports only the code, the
 walk's test and the comparison, 116 of the library's modules instead of 149. The native file
 reports the comparisons left. The criterion stays.
 
+**Fifth run** (commit `67fb2eed4`, fast workflow run 51390110199, Xeon
+8573C). 828 states again, at most 1 958 comparisons and 285 steps that lead
+to a state already met. The kernel takes 17.9 s and the process peaks at
+4 128 652 KiB (3.94 GiB) from 1 739 036 KiB after its imports. Without the
+test at each machine it takes 16.2 s and 3 925 856 KiB.
+
+**Verdict.** The criterion is met: the kernel accepts the levels in 17.9 s,
+within 60 s, at 65 644 KiB under 4 GiB, and the events agree at every machine
+of the walk (first run). The memory margin is narrow, 1.6 %. About 845 of the
+comparisons are of different states, so a number that also reads the order of
+`endedBindings` is the next saving if a change of the machine uses the
+margin up. The probes were removed after the run; the commits named hold
+them.
+
 ## What other items use of this work
 
 | Item | Uses | Dependency |
