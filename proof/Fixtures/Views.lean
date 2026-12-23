@@ -1,4 +1,5 @@
 import Fixtures.Chapter6Testing
+import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.SourceFormat

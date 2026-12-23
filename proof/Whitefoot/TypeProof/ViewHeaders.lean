@@ -12,7 +12,7 @@ header is read from the program, so the reading scope does not matter. -/
 
 namespace Kernel.L3.ViewProof
 open Modules (BoundUnit CallW DeclRef Site TyW WTok)
-open Selection (InUnit Written)
+open Selection (InUnit)
 
 variable {u : BoundUnit} {sc src : NameScope} {pt : Point} {s : Site} {a : Argument}
   {ws : List TyW} {xs : List Argument} {r : DeclRef}
@@ -99,13 +99,13 @@ private theorem forwarded_none {gi : Nat} {g : Modules.Generic} (ha : a ∈ forw
     intro h; cases h
 
 theorem expansion_headers (h : Expands sc pt s ws xs) :
-    InUnit u sc → Written sc.d ws.flatten → ListHeaders sc xs := by
+    InUnit u sc → Selection.Written sc.d ws.flatten → ListHeaders sc xs := by
   induction h with
   | nil => intro _ _ a ha; contradiction
   | append sc pt s x xs ys zs _ _ ih iy =>
     intro v hw a ha
     rw [List.flatten_cons] at hw
-    have first : Written sc.d x := fun t ht => hw t (List.mem_append.mpr (.inl ht))
+    have first : Selection.Written sc.d x := fun t ht => hw t (List.mem_append.mpr (.inl ht))
     rcases List.mem_append.mp ha with h | h
     · exact ih v first.single a h
     · exact iy v (fun t ht => hw t (List.mem_append.mpr (.inr ht))) a h
@@ -124,7 +124,7 @@ theorem expansion_headers (h : Expands sc pt s ws xs) :
     | _ => cases sub
   | nominal sc pt s q n rest items d ts cs fs args _ ht _ _ ih =>
     intro v hw b hb r xs sub
-    have written : Written sc.d (.name q n :: rest) := by simpa using hw
+    have written : Selection.Written sc.d (.name q n :: rest) := by simpa using hw
     rw [List.mem_singleton.mp hb] at sub
     cases sub with
     | nominal _ _ y _ mem sub => exact ih v (written.nested ht) y mem r xs sub
@@ -134,7 +134,7 @@ theorem expansion_headers (h : Expands sc pt s ws xs) :
     cases sub
   | function sc pt s q n rest items target r args htarget hr _ ht _ ih =>
     intro v hw b hb g xs sub
-    have written : Written sc.d (.fnArg q n :: rest) := by simpa using hw
+    have written : Selection.Written sc.d (.fnArg q n :: rest) := by simpa using hw
     have hq := written (.fnArg q n) (by simp) q (by simp [WTok.paths, Modules.Path.callablePaths])
     rw [List.mem_singleton.mp hb] at sub
     cases sub with
@@ -145,7 +145,7 @@ theorem expansion_headers (h : Expands sc pt s ws xs) :
     let groupPath : Modules.Path := { q with comps := q.comps.dropLast }
     have short := (fnArgTarget_member_prefix ht).1
     have hq := hw (.fnArg q 0) (by simp) groupPath (by simp [WTok.paths, Modules.Path.callablePaths, groupPath, short])
-    have h : Written sc.d [[.name groupPath 0]].flatten := by
+    have h : Selection.Written sc.d [[.name groupPath 0]].flatten := by
       intro tok mem name path
       simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.mem_singleton] at mem
       subst tok
@@ -251,7 +251,7 @@ theorem use_headers (v : InUnit u sc) (use : Use sc s a) : FunctionHeaders sc a 
     · exact (forwarded_none hx old).elim
     · rw [← header_same (group_fields hs)]
       exact inside r zs part
-  · refine expansion_headers he v (Written.referent ?_ sc pt s) a ha
+  · refine expansion_headers he v (Selection.Written.referent ?_ sc pt s) a ha
     rcases written with hr | ⟨_, e, he, _, rfl⟩
     · exact Selection.written_expansion hr
     · exact Selection.written_entry he
