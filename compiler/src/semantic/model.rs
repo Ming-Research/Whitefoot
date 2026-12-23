@@ -2094,8 +2094,27 @@ pub(crate) struct CheckedPlaceSubscript {
     pub(crate) obligation: crate::NodePath,
     pub(crate) target_domain: CheckedTargetDomainObligation,
     /// [REF-1] the immutable value this index expression produced when the
-    /// place was formed, which is what [OWN-7] and [ENT-5] read.
+    /// place was formed, which is what [OWN-7] and [ENT-5] read. Where the
+    /// offset is a key set it identifies this formation's selection instead
+    /// [SHARE-2].
     pub(crate) captured: super::places::CapturedValue,
+}
+
+impl CheckedPlaceSubscript {
+    /// Whether the offset is a key set, which selects the map's entries under
+    /// its keys rather than one element [SHARE-2].
+    pub(crate) const fn selects_entries(&self) -> bool {
+        matches!(self.element_type, CheckedType::Entries { .. })
+    }
+
+    /// The [REF-1] path step this subscript is.
+    pub(crate) const fn place_step(&self) -> super::places::PlaceStep {
+        if self.selects_entries() {
+            super::places::PlaceStep::Entries(self.captured)
+        } else {
+            super::places::PlaceStep::Index(self.captured)
+        }
+    }
 }
 
 impl CheckedContainerRoot {
@@ -2206,11 +2225,15 @@ impl CheckedBufferRoot {
 }
 
 /// Every subscript offset of a checked storage path with its captured value,
-/// in written order.
+/// in written order. A key set is no [ENT-2] offset, so the value beside one
+/// is the unknown marker.
 fn subscript_offsets(
     path: &[CheckedPlaceStep],
 ) -> impl Iterator<Item = (&CheckedExpression, super::places::CapturedValue)> {
     path.iter().filter_map(|step| match step {
+        CheckedPlaceStep::Subscript(index) if index.selects_entries() => {
+            Some((&index.offset, super::places::CapturedValue::unknown()))
+        }
         CheckedPlaceStep::Subscript(index) => Some((&index.offset, index.captured)),
         CheckedPlaceStep::Field(_)
         | CheckedPlaceStep::Payload { .. }
@@ -2372,6 +2395,9 @@ impl CheckedPlaceStep {
             },
             Self::Measure(measure) => super::goal::GoalProjection::Measure(*measure),
             Self::BoxReferent(_) => super::goal::GoalProjection::Deref,
+            Self::Subscript(index) if index.selects_entries() => {
+                super::goal::GoalProjection::Entries(index.captured)
+            }
             Self::Subscript(index) => {
                 super::goal::GoalProjection::Subscript(index.captured.goal_identity())
             }
@@ -2387,7 +2413,7 @@ impl CheckedPlaceStep {
             },
             Self::Measure(measure) => super::places::PlaceStep::Measure(*measure),
             Self::BoxReferent(_) => super::places::PlaceStep::Deref,
-            Self::Subscript(index) => super::places::PlaceStep::Index(index.captured),
+            Self::Subscript(index) => index.place_step(),
         }
     }
 }

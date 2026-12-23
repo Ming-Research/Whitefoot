@@ -113,3 +113,47 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     denied(source, "gather", 2);
 }
+
+/// [PAR-2, OWN-7] the same with no read of the run's length in the body, so
+/// that the written root alone shows the ranges differ.
+#[test]
+fn a_range_from_a_moving_start_is_no_fixed_element_root() {
+    let source = br#"fn gather(xs: &[u8], m: u64) -> result: unit writes(xs) contract {
+  requires m < xs^.len;
+} {
+  for (at in 0_u64..m) {
+    let start = m - at;
+    let end = m + 1_u64;
+    let tail = &xs^[start..end];
+    set tail^[at] = 1_u8;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    denied(source, "gather", 2);
+}
+
+/// [PAR-2, REF-4] a range formed again from one start keeps each position's
+/// element.
+#[test]
+fn a_range_formed_again_from_one_start_is_a_fixed_element_root() {
+    let source = br#"fn fill(xs: &[u8], m: u64) -> result: unit writes(xs) contract {
+  requires m <= xs^.len;
+} {
+  for (at in 0_u64..m) {
+    let head = &xs^[0_u64..m];
+    set head^[at] = 1_u8;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    permitted(source, "fill");
+}

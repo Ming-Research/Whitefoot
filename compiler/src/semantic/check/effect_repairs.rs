@@ -156,7 +156,7 @@ impl Checker<'_, '_> {
             let mut bases = Vec::new();
             for place in actuals.get(index).into_iter().flatten() {
                 let complete = place.path.iter().all(|step| match step {
-                    PlaceStep::Descendant(_) => false,
+                    PlaceStep::Descendant(_) | PlaceStep::Entries(_) => false,
                     PlaceStep::Index(value) | PlaceStep::Page(value) => {
                         self.captured_parameter(*value, bindings).is_some()
                     }

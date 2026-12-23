@@ -6,7 +6,7 @@ use crate::syntax::NodeId;
 use super::{CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature};
 use super::super::model::{CheckedCallSeparation, CheckedHeldProtectionUse, CheckedMode, CheckedNominalKind, CheckedShared, CheckedType};
 use super::generics::{GenericArgument, GenericSubstitution};
-use super::super::places::{CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace, SeparationOracle, places_overlap};
+use super::super::places::{CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace, SeparationOracle, places_overlap};
 
 /// HOLD-1 compares captures from every state in the block, not two places
 /// known live against one length. Keep OWN-7's structural/value separations,
@@ -201,7 +201,9 @@ impl Checker<'_, '_> {
         let local = bindings.values().find(|local| local.binding == root).ok_or(SemanticCompilerFailure::InvalidResolution)?;
         let mut ty = local.ty;
         let mut range = local.mode.is_range();
-        for step in &path.path {
+        // [SHARE-2] an indexed target's own type is what its selector chose.
+        let selected = self.types.atomic_index_prefix(local, path)?;
+        for step in &path.path[selected..] {
             if matches!(step, PlaceStep::Index(_) | PlaceStep::Page(_)) && range {
                 range = false;
                 continue;
@@ -247,6 +249,10 @@ impl Checker<'_, '_> {
                     CheckedNominalKind::Shared { shape: CheckedShared::Map { entry }, .. } => *entry,
                     _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
                 },
+                (PlaceStep::Entries(_), ty) => {
+                    range = true;
+                    self.types.table_entry_of(Some(ty))?.ok_or(SemanticCompilerFailure::InvalidResolution)?
+                }
                 (PlaceStep::Part(_), ty) => ty,
                 (PlaceStep::Measure(_), _) => return Ok(true),
                 _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
@@ -268,7 +274,7 @@ impl Checker<'_, '_> {
     /// Widen those captures before either structural separation or a proof
     /// request; unchanged ordinary bindings and value-determined offsets retain
     /// the existing ENT-6 admission.
-    fn block_place(place: &ResolvedPlace, writes: &[(NodeId, ResolvedPlace)], bindings: &HashMap<DeclarationId, LocalBinding>) -> ResolvedPlace {
+    fn block_place(&self, place: &ResolvedPlace, writes: &[(NodeId, ResolvedPlace)], bindings: &HashMap<DeclarationId, LocalBinding>) -> Result<ResolvedPlace, CheckStop> {
         let stable = |value: CapturedValue| match value.term {
             CapturedTerm::Literal(_) | CapturedTerm::Const(_) => value,
             CapturedTerm::Binding(binding) => {
@@ -293,12 +299,31 @@ impl Checker<'_, '_> {
         for step in &mut result.path {
             *step = match *step {
                 PlaceStep::Index(value) => PlaceStep::Index(stable(value)),
+                PlaceStep::Entries(value) if !self.selected_once(value)? => PlaceStep::Entries(CapturedValue::unknown()),
                 PlaceStep::Page(value) => PlaceStep::Page(stable(value)),
                 PlaceStep::Range(range) => PlaceStep::Range(CapturedRange { start: stable(range.start), end: stable(range.end) }),
                 other => other,
             };
         }
-        result
+        Ok(result)
+    }
+
+    /// Whether one block evaluates the borrow that formed `selection` at most
+    /// once: no loop lies between the borrow and the atomic statement holding
+    /// it. The selection then names one key set's entries at every state of
+    /// the block, so its positions still separate them [SHARE-2].
+    fn selected_once(&self, selection: CapturedValue) -> Result<bool, CheckStop> {
+        let CaptureId::Source(occurrence) = selection.capture else { return Ok(false); };
+        let tree = &self.types.declarations.tree;
+        let mut node = NodeId::from_index(occurrence as usize);
+        while let Some(current) = node {
+            match tree.production(current)? {
+                Production::AtomicStmt => return Ok(true),
+                Production::LoopStmt | Production::ForStmt => return Ok(false),
+                _ => node = tree.parent(current)?,
+            }
+        }
+        Ok(true)
     }
 
     /// Descriptor mutation can retarget a projection without writing its old
@@ -307,7 +332,7 @@ impl Checker<'_, '_> {
     /// of an address selected through that descriptor across this block.
     fn writes_selection_support(region: &ResolvedPlace, write: &ResolvedPlace) -> bool {
         for (depth, step) in region.path.iter().enumerate() {
-            if !matches!(step, PlaceStep::Index(_) | PlaceStep::Page(_) | PlaceStep::Range(_) | PlaceStep::Part(_)) { continue; }
+            if !matches!(step, PlaceStep::Index(_) | PlaceStep::Entries(_) | PlaceStep::Page(_) | PlaceStep::Range(_) | PlaceStep::Part(_)) { continue; }
             for measure in [super::super::model::CheckedMeasure::Length, super::super::model::CheckedMeasure::Capacity, super::super::model::CheckedMeasure::Head] {
                 let mut support = region.clone();
                 support.path.truncate(depth);
@@ -324,8 +349,8 @@ impl Checker<'_, '_> {
             let requirement = self.body.checked_held_calls.iter().find(|call| call.site == site).map(|call| call.requirement.clone()).ok_or(SemanticCompilerFailure::InvalidResolution)?;
             for (write_node, write) in writes {
                 for region in protected {
-                    let compared_region = Self::block_place(region, writes, bindings);
-                    let compared_write = Self::block_place(write, writes, bindings);
+                    let compared_region = self.block_place(region, writes, bindings)?;
+                    let compared_write = self.block_place(write, writes, bindings)?;
                     let selection_changed = Self::writes_selection_support(&compared_region, &compared_write);
                     if !selection_changed && !places_overlap(&BlockSeparations, &compared_region, &compared_write) { continue; }
                     if let Some((positions, None)) = (!selection_changed).then(|| Self::separable_by_position(&compared_region, &compared_write)).flatten() {

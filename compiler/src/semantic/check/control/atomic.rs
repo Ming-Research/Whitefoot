@@ -320,13 +320,14 @@ impl Checker<'_, '_> {
                 .and_then(|l| l.reference.as_mut())
             {
                 reference.anchors = anchors;
-                if matches!(
-                    kind,
-                    CheckedTargetKind::MapEntry(_) | CheckedTargetKind::MapSet(_)
-                ) {
-                    reference.paths[0]
+                match kind {
+                    CheckedTargetKind::MapEntry(_) => reference.paths[0]
                         .path
-                        .push(PlaceStep::Index(CapturedValue::unknown()));
+                        .push(PlaceStep::Index(CapturedValue::unknown())),
+                    CheckedTargetKind::MapSet(_) => reference.paths[0]
+                        .path
+                        .push(PlaceStep::Entries(CapturedValue::selection(*place)?)),
+                    CheckedTargetKind::Object | CheckedTargetKind::MapWhole => {}
                 }
                 self.body
                     .record_reference_origins(binding, &reference.paths);

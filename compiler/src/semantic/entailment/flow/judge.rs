@@ -1541,7 +1541,7 @@ impl Analyzer<'_, '_> {
                                 std::iter::once(&subscript.offset),
                                 states,
                             );
-                        base.path.push(PlaceStep::Index(subscript.captured));
+                        base.path.push(subscript.place_step());
                         continue;
                     }
                     let Some(measured) = measured_kind(subscript.base_type) else {
@@ -1570,7 +1570,7 @@ impl Analyzer<'_, '_> {
                         && self
                             .judging()
                             .obligations_since_discharged(obligation_start);
-                    base.path.push(PlaceStep::Index(subscript.captured));
+                    base.path.push(subscript.place_step());
                 }
             }
         }
@@ -1633,7 +1633,7 @@ impl Analyzer<'_, '_> {
                                 std::iter::once(&subscript.offset),
                                 states,
                             );
-                        base.path.push(PlaceStep::Index(subscript.captured));
+                        base.path.push(subscript.place_step());
                         continue;
                     }
                     let Some(measured) = measured_kind(subscript.base_type) else {
@@ -1665,7 +1665,7 @@ impl Analyzer<'_, '_> {
                     if !reached {
                         return false;
                     }
-                    base.path.push(PlaceStep::Index(subscript.captured));
+                    base.path.push(subscript.place_step());
                 }
             }
         }
