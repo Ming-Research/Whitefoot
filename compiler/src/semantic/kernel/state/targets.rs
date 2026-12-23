@@ -327,6 +327,59 @@ impl Of {
             Self::KeySets => TargetPart::KeySet(Box::new(part)),
         }
     }
+
+    /// Runs `count`, one of the census's of the places a reference names.
+    #[cfg(test)]
+    fn census(self, count: impl FnOnce()) {
+        if self == Self::Places {
+            count();
+        }
+    }
+}
+
+/// Names to the census a reference a loop's header leaves undescribed: at each
+/// root known so far, the shapes that enter and, where all are known, those the
+/// back edges carry.
+#[cfg(test)]
+fn census_unknown(content: u32, holder: usize, why: &str, entering: &Shapes, added: Option<&Shapes>) {
+    let mut roots: Vec<IrRootId> = Vec::new();
+    for (root, _) in entering.order.iter().chain(added.iter().flat_map(|added| &added.order)) {
+        if !roots.contains(root) {
+            roots.push(*root);
+        }
+    }
+    let count = |shapes: &Shapes, root: IrRootId| shapes.order.iter().filter(|(at, _)| *at == root).count();
+    let mut unknown = roots
+        .into_iter()
+        .map(|root| {
+            let carried = added.map_or_else(|| "?".to_owned(), |added| count(added, root).to_string());
+            format!("{why}: holder={holder} root={} entering={} carried={carried}", root.index(), count(entering, root))
+        })
+        .collect::<Vec<_>>();
+    if unknown.is_empty() {
+        unknown.push(format!("{why}: holder={holder} root=?"));
+    }
+    crate::semantic::kernel::derive::census::undescribed(content, unknown);
+}
+
+/// Counts for the census what describes a reference at a loop's header, at
+/// each root it may name.
+#[cfg(test)]
+fn census_described(content: u32, described: &[Target], entered: &HashSet<Target>, entering: &Shapes, added: &Shapes) {
+    use crate::semantic::kernel::derive::census;
+    census::undescribed(content, Vec::new());
+    for root in described.iter().map(|(root, _)| *root).collect::<HashSet<_>>() {
+        let count = |shapes: &Shapes| shapes.order.iter().filter(|(at, _)| *at == root).count();
+        census::header(
+            (content, root.index()),
+            census::HeaderPaths {
+                entering: entered.iter().filter(|(at, _)| *at == root).count(),
+                described: described.iter().filter(|(at, _)| *at == root).count(),
+                entering_shapes: count(entering),
+                added_shapes: count(added),
+            },
+        );
+    }
 }
 
 /// One loop header's reference while the descriptions are solved.
@@ -338,6 +391,9 @@ struct Carried {
     /// What the backedges gave in any round, `None` once one gave a place
     /// not known.
     added: Option<Shapes>,
+    /// The reference variable's root, which the census names.
+    #[cfg(test)]
+    holder: usize,
 }
 
 impl State<'_> {
@@ -1315,6 +1371,8 @@ impl State<'_> {
                     entering,
                     continuing,
                     added: Some(Shapes::default()),
+                    #[cfg(test)]
+                    holder: root.index(),
                 });
             }
         }
@@ -1324,11 +1382,19 @@ impl State<'_> {
     /// One round's description of `reference`.
     fn describe(&mut self, reference: &mut Carried, of: Of) -> Result<Option<Vec<Target>>, StateFailure> {
         let mut entering = Shapes::default();
+        #[cfg(test)]
+        let mut entered = HashSet::new();
+        #[cfg(test)]
+        let (content, holder) = (reference.content.0, reference.holder);
         for value in reference.entering.clone() {
             let Some(targets) = self.contributed(value, reference.content, of)? else {
+                #[cfg(test)]
+                of.census(|| census_unknown(content, holder, "entering place unknown", &entering, None));
                 return Ok(None);
             };
             for target in targets {
+                #[cfg(test)]
+                entered.insert(target.clone());
                 self.shape(reference.header, target, &mut entering);
             }
         }
@@ -1344,6 +1410,8 @@ impl State<'_> {
             }
         }
         let Some(added) = &reference.added else {
+            #[cfg(test)]
+            of.census(|| census_unknown(content, holder, "back-edge place unknown", &entering, None));
             return Ok(None);
         };
         let mut roots: Vec<IrRootId> = Vec::new();
@@ -1356,10 +1424,56 @@ impl State<'_> {
         for root in roots {
             match self.describe_root((reference.content, of), root, &entering, added)? {
                 Some(places) => described.extend(places.into_iter().map(|path| (root, path))),
-                None => return Ok(None),
+                None => {
+                    #[cfg(test)]
+                    of.census(|| census_unknown(content, holder, "root not described", &entering, Some(added)));
+                    return Ok(None);
+                }
             }
         }
+        #[cfg(test)]
+        of.census(|| census_described(content, &described, &entered, &entering, added));
         Ok(Some(described))
+    }
+
+    /// Counts the distinct places each reference holder names at each of its
+    /// loop headers, through their descriptions, and at each ordinary join
+    /// (#1751).
+    #[cfg(test)]
+    pub(crate) fn census_paths(&mut self) -> Result<(), StateFailure> {
+        use crate::semantic::kernel::derive::census;
+        if self.descriptions.is_none() {
+            self.describe_headers(Of::Places)?;
+        }
+        let form = self.form;
+        for block in self.graph.order.clone() {
+            if self.graph.is_header(block) || self.graph.incoming[block].len() < 2 {
+                continue;
+            }
+            for (slot, (content, _)) in form.blocks[block].parameters.iter().enumerate() {
+                let Some(IrParameterOf::Content(root)) = form.blocks[block].parameter_roles.get(slot).map(|role| role.of) else {
+                    continue;
+                };
+                if !matches!(form.analysis.roots[root.index()].key, IrRootKey::Holder(_)) {
+                    continue;
+                }
+                let value = self.class(*content)?;
+                let naming = Naming {
+                    from: From::Reference(value),
+                    below: Vec::new(),
+                };
+                let Some(targets) = self.named_places(naming, None)? else {
+                    census::unknown_join(root.index());
+                    continue;
+                };
+                let mut per_root = HashMap::new();
+                for (root, _) in targets {
+                    *per_root.entry(root).or_insert(0_usize) += 1;
+                }
+                per_root.into_values().for_each(census::join);
+            }
+        }
+        Ok(())
     }
 
     /// The places an edge into the header of `own` gives its reference, or

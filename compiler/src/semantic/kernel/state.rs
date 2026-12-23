@@ -23,6 +23,7 @@
 pub(crate) mod accesses;
 pub(crate) mod compare;
 pub(crate) mod constants;
+mod dependencies;
 pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;

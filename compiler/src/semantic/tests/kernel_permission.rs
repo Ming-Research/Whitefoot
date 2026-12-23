@@ -35,6 +35,7 @@ use crate::semantic::kernel::state::recording::Recording as States;
 use super::with_semantics;
 
 mod enumerated;
+mod key_sets;
 mod shared;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -2488,4 +2489,42 @@ fn a_page_beside_next_has_one_answer_for_a_call_and_for_two_statements() {
     let shortened = source.replace(formed, &format!("{formed}  cut(window: window);\n"));
     let (_, statements, call) = answers(&shortened);
     assert_eq!((statements, call), (false, false), "a page formed before the window was shortened");
+}
+
+/// [PAR-1, SHARE-2] a statement reads the key sets the references it names
+/// depend on and the bytes of a map key it evaluates, so a neighbour that
+/// writes them is not apart from it; readers of one set and a writer of
+/// another set are.
+#[test]
+fn a_statement_reads_the_key_sets_and_key_bytes_its_references_need() {
+    let functions = concrete(super::permission::KEY_SET_STATEMENTS);
+    let verdicts = super::permission::KEY_SET_PAIRS.map(|(name, first, second, ..)| {
+        let (record, permissions) = function(&functions, name);
+        let pair = permissions
+            .pairs
+            .iter()
+            .find(|pair| record.spell(&pair.first).contains(first) && record.spell(&pair.second).contains(second))
+            .unwrap_or_else(|| panic!("{name}: the two calls are a pair: {}", report(&functions, name)));
+        (name, kind(&pair.verdict) == "granted")
+    });
+    let expected = super::permission::KEY_SET_PAIRS.map(|(name, .., granted)| (name, granted));
+    assert_eq!(verdicts, expected);
+}
+
+/// [PAR-2, SHARE-2] the key set of a reference formed before the loop is
+/// another element than each iteration writes, and one formed in an iteration
+/// is that iteration's own.
+#[test]
+fn a_loop_reads_the_key_sets_of_the_references_it_uses() {
+    let functions = concrete(super::loop_permission::key_sets::ENTRIES_LOOPS);
+    for name in ["outer_set", "own_set_formed"] {
+        let verdict = kind(&only_loop(&functions, name).verdict);
+        assert_eq!(verdict, "granted", "{}", report(&functions, name));
+    }
+    let certified = super::loop_permission::key_sets::ENTRIES_LOOPS.replace(
+        "for (at in 0_u64..last)",
+        "for (\n    at in 0_u64..last,\n    apart(i, j) {\n    }\n  )",
+    );
+    let (_, apart, shown) = certified_loop(&certified, "outer_set");
+    assert_eq!(apart, Apart::Holds, "{shown}");
 }
