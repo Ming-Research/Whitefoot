@@ -505,9 +505,9 @@ theorem emptyInv_no_bool {t : Ty} {v : Owned} (h : HasType emptyInv t v) : t ≠
   | int => simp [Ty.bool, Ty.prelude] at ht
   | float => simp [Ty.bool, Ty.prelude] at ht
   | unit => simp [Ty.bool, Ty.prelude] at ht
-  | struct_ _ _ _ _ _ hf _ _ => simp [emptyInv, Inventory.find?] at hf
-  | fieldless _ _ _ hp _ => rw [hr] at hp; simp [Rows.struct_] at hp
-  | enum_ _ _ _ _ _ _ _ hf _ _ _ => simp [emptyInv, Inventory.find?] at hf
+  | struct_ _ _ _ _ _ _ hf _ _ => simp [emptyInv, Inventory.find?] at hf
+  | fieldless _ _ _ _ hp _ => rw [hr] at hp; simp [Rows.struct_] at hp
+  | enum_ _ _ _ _ _ _ _ _ hf _ _ _ => simp [emptyInv, Inventory.find?] at hf
   | array => simp [Ty.bool, Ty.prelude] at ht
   | box => simp [Ty.bool, Ty.prelude] at ht
   | handle _ _ hrel => rw [hr] at hrel; simp [Rows.struct_] at hrel

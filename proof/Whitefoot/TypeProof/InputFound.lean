@@ -151,7 +151,8 @@ theorem path_located {n : ModId} {f : FileId} {md : Domain} {q : Modules.Path} {
     (h : Modules.resolvePath pr p n f md q = some t) : Located p n f md t := by
   unfold Modules.resolvePath at h
   split at h
-  · exact name_located h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    exact name_located h
   · split at h <;> try contradiction
     rename_i dest destEq
     split at h <;> try contradiction
@@ -261,7 +262,8 @@ theorem variant_may {sc : NameScope} {u : NameUse} {k : ModId} {name v : String}
   · obtain ⟨_, _, hp⟩ := hr
     unfold Modules.resolvePath at hp
     split at hp
-    · exact variant_name hp
+    · obtain ⟨_, _, hp⟩ := Option.bind_eq_some_iff.mp hp
+      exact variant_name hp
     · split at hp
       · split at hp
         · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hp

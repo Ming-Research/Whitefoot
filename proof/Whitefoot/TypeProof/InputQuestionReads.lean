@@ -48,6 +48,7 @@ theorem ownedTy_known {m : MT} {t : Ty} (h : KnownMT key m) (e : m.ownedTy? = so
     cases e
     exact h
   | ref k => cases e
+  | unread _ => cases e
 
 theorem ownedType_known {m : Option MT} (h : WhenSome (KnownMT key) m) :
     ∀ t ∈ ownedTypeOf m, Known key t := by
@@ -61,6 +62,7 @@ theorem ownedType_known {m : Option MT} (h : WhenSome (KnownMT key) m) :
       subst ht
       exact h
     | ref k => simp [ownedTypeOf] at ht
+    | unread _ => simp [ownedTypeOf] at ht
 
 theorem ownedResults_known {rs : Option (List MT)} (h : WhenSome (Results key) rs) :
     ∀ t ∈ ownedResultTypes rs, Known key t := by
@@ -75,6 +77,7 @@ theorem hasKnown {m : MT} (h : KnownMT key m) : Scope.Has (Known key) m := by
   cases m with
   | owned t => exact h
   | ref k => cases k <;> exact h
+  | unread _ => trivial
 
 theorem whenHas {m : Option MT} (h : WhenSome (KnownMT key) m) :
     WhenSome (Scope.Has (Known key)) m := by
@@ -187,8 +190,7 @@ theorem bindingTemplates_known (A : Agree key ia cx.inv) (kind : StmtKind) {resu
           · cases e
           · cases e
           · rename_i hf
-            cases e
-            exact fieldOf_known A hk hf
+            exact ownedTy_known (fieldMode_known (fieldOf_known A hk hf)) e
       · cases ht
   · obtain rfl := List.mem_singleton.mp ht
     exact (known_named.mp (hr _ List.mem_cons_self)).2 _ List.mem_cons_self
@@ -499,6 +501,7 @@ theorem boundPlaces_known (L : KnownLocals key cx.locals) {i : Nat} {kind : Stmt
       cases m with
       | owned t => exact askAt_known (t := t) kn x hx u eq
       | ref k => cases hx
+      | unread _ => cases hx
   intro x hx u eq
   unfold boundPlaces at hx
   split at hx

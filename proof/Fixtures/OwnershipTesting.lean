@@ -926,7 +926,7 @@ private theorem totalKept {v v' : Owned} {j : Nat} {s : Path} {w : Option Owned}
   | _ => simp [Owned.setAt] at h
 
 private theorem fixedLawful : LawfulCells (table false) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro _ _ _ _ _ _ _ _ _ _ h
     exact h
   · intro _ _ _ _ _ h
@@ -956,6 +956,13 @@ private theorem fixedLawful : LawfulCells (table false) := by
       · simp [extent, hn] at hi
   · intro _ _
     rfl
+  · rfl
+  · intro t ht
+    refine ⟨rfl, ?_⟩
+    by_cases h : t = "Segments<u64>"
+    · subst h
+      exact absurd ht (by decide)
+    · simp [table, h]
 
 /- The first write moves the boundary, leaving the second write outside
 the segment the caller selects. -/
@@ -1156,10 +1163,15 @@ def transferMisfit := transferAfterWrite (strct [])
 
 /- Both calls form their ranges at node 1 of their respective functions.
 Check the bounds there. Only the composite transfer is unformed, even
-when its preceding write puts back the right word. -/
+when its preceding write puts back the right word. A step whose exchange
+writes another value than the word it read does not realize the node
+(`writesMatchSources`, #1637). -/
 #guard [transferGood, transferMisfit].all fun L =>
   accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog && (premisesMissed L).isEmpty &&
-    factsHoldAt L (· == 1) && !programFormed cells L.pr L.prog && unformedNodes L == [(1, 2)] && runChecks L
+    factsHoldAt L (· == 1) && !programFormed cells L.pr L.prog && unformedNodes L == [(1, 2)] &&
+    traceChecks L (checkRun L)
+#guard runChecks transferGood
+#guard firstUnrealized transferMisfit == some "function 1 node 2: what it writes"
 #guard cleanRun transferGood
 #guard (match stepAt transferMisfit (1, 2) with
   | some (m, f, .ok store _ _) =>

@@ -459,12 +459,11 @@ fn decide_formed(
     ))
 }
 
-/// Whether two paths that meet where `conditions` all hold are apart
-/// [PAR-1, PAR-2]: `Proved` where the one derivation finds the conditions
-/// contradictory with the facts, so the places are disjoint; `Refuted` where
-/// it derives them all, so the places meet. Each condition's two operand
-/// groups are named in the iterations its pair gives, 0 outside two
-/// iterations.
+/// Whether two steps that meet where `condition` holds are apart [OWN-7,
+/// PAR-1, PAR-2]: `Proved` where the one derivation finds the condition
+/// contradictory with the facts, so the steps are apart; `Refuted` where it
+/// derives it, so they meet. The condition's two operand groups are named in
+/// the iterations it is given with, 0 outside two iterations.
 ///
 /// With `iterations`, the problem is formed over two iterations of that loop
 /// at the point after its endpoints [PAR-2]: the facts there, and each
@@ -473,9 +472,9 @@ pub(crate) fn meeting(
     state: &mut State<'_>,
     point: Point,
     iterations: Option<&CountedLoop>,
-    conditions: &[(Condition, (u8, u8))],
+    condition: &(Condition, (u8, u8)),
 ) -> Result<(Outcome, Work), StateFailure> {
-    meeting_with(state, point, iterations, &[], conditions)
+    meeting_with(state, point, iterations, &[], condition)
 }
 
 /// The iterations' range and distinctness [PAR-2]: each iteration's binder
@@ -522,28 +521,12 @@ fn meeting_former<'s, 'f>(
     Ok((point, former))
 }
 
-/// The alternatives where every condition holds, and where one fails.
-fn meeting_sides(
-    former: &mut Former<'_, '_>,
-    conditions: &[(Condition, (u8, u8))],
-) -> Result<Sides, StateFailure> {
-    let mut all = vec![Vec::new()];
-    let mut failing = Vec::new();
-    for (condition, copies) in conditions {
-        let holds = former.condition(*copies, condition, true)?;
-        all = all
-            .iter()
-            .flat_map(|left: &Vec<Literal>| {
-                holds.iter().map(move |right| {
-                    let mut both = left.clone();
-                    both.extend(right.iter().cloned());
-                    both
-                })
-            })
-            .collect();
-        failing.extend(former.condition(*copies, condition, false)?);
-    }
-    Ok((all, failing))
+/// The alternatives where the condition holds, and where it fails.
+fn meeting_sides(former: &mut Former<'_, '_>, (condition, copies): &(Condition, (u8, u8))) -> Result<Sides, StateFailure> {
+    Ok((
+        former.condition(*copies, condition, true)?,
+        former.condition(*copies, condition, false)?,
+    ))
 }
 
 /// [`meeting`] with the facts of `extra` holding as well as the state's: a
@@ -553,29 +536,29 @@ pub(crate) fn meeting_with(
     point: Point,
     iterations: Option<&CountedLoop>,
     extra: &[Fact],
-    conditions: &[(Condition, (u8, u8))],
+    condition: &(Condition, (u8, u8)),
 ) -> Result<(Outcome, Work), StateFailure> {
     let (point, mut former) = meeting_former(state, point, iterations, extra)?;
-    let (all, failing) = meeting_sides(&mut former, conditions)?;
-    let goal = || format!("the meeting of {conditions:?} at {point:?}");
+    let (all, failing) = meeting_sides(&mut former, condition)?;
+    let goal = || format!("the meeting of {condition:?} at {point:?}");
     let problem = close(former, Closing::Sides((all, failing)))?
         .ok_or_else(|| StateFailure("a permission problem has an unsupported range clause".to_owned()))?;
     decide_formed(problem, true, goal)
 }
 
-/// Whether the basis decides that the places a meeting's `conditions` name
+/// Whether the basis decides that two steps that meet where `condition` holds
 /// do not meet over two iterations of `iterations` [DER-3, PRF-1]: the
-/// theory step finds each alternative where all hold contradictory with the
+/// theory step finds each alternative where it holds contradictory with the
 /// facts that hold with no case, the iterations' range and distinctness and
 /// the type ranges, no definition opened.
 pub(crate) fn meeting_basis(
     state: &mut State<'_>,
     point: Point,
     iterations: Option<&CountedLoop>,
-    conditions: &[(Condition, (u8, u8))],
+    condition: &(Condition, (u8, u8)),
 ) -> Result<bool, StateFailure> {
     let (_, mut former) = meeting_former(state, point, iterations, &[])?;
-    let (all, _) = meeting_sides(&mut former, conditions)?;
+    let (all, _) = meeting_sides(&mut former, condition)?;
     former.ranges()?;
     let given = units(&former.problem);
     let theory = Theory {

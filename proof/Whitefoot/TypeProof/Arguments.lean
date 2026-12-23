@@ -133,8 +133,8 @@ theorem numbering (ks : List Kind) : Numbering ks := by
 
 /-! ## Written origins -/
 
-private theorem origin_length (gs : List (Nat × Modules.Generic))
-    (part : Nat × Modules.Generic → List XParam)
+private theorem origin_length {α : Type} (gs : List (Nat × Modules.Generic))
+    (part : Nat × Modules.Generic → List α)
     (width : ∀ i g, (part (i, g)).length = (part (0, g)).length) :
     (gs.flatMap part).length =
       (gs.flatMap fun (i, g) =>
@@ -158,8 +158,8 @@ theorem parameter_origins (sc : NameScope) :
     (parameters sc).map Prod.fst = positions (header sc) ∧
     (parameters sc).map Prod.snd = origins sc := by
   apply zip_projections
-  simp only [positions, List.length_map, List.length_zipIdx, header, origins, expandParams]
-  apply origin_length
+  simp only [positions, List.length_map, List.length_zipIdx, header, origins, expandParams, paramHeads]
+  refine origin_length (Modules.indexed sc.d.header.generics) _ ?_
   intro i g
   dsimp only
   split
@@ -228,52 +228,77 @@ private theorem no_constant {a : Argument} (h : a.kind ≠ .const) : constPart a
 private theorem no_type {a : Argument} (h : a.kind = .fn) : typePart a = none := by
   cases a <;> first | rfl | contradiction
 
+private theorem fn_column (xs : List Argument) :
+    (fnParts xs).map some = (xs.filter fun a => a.kind == .fn).map fnPart := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih => cases a <;> simp [fnParts, fnPart, Argument.kind, ih]
+
+private theorem fn_at {xs : List Argument} {j : Nat} {b : Argument}
+    (hit : actual xs .fn j = some b) :
+    fnPart b = some ((fnParts xs).getD j (.param j)) := by
+  have eq := congrArg (fun ys : List (Option FnTy) => ys[j]?) (fn_column xs)
+  unfold actual at hit
+  simp only [List.getElem?_map, hit, Option.map_some] at eq
+  rw [List.getD_eq_getElem?_getD]
+  cases h : (fnParts xs)[j]? <;> simp [h] at eq
+  exact eq.symm
+
+private theorem no_fn {a : Argument} (h : a.kind ≠ .fn) : fnPart a = none := by
+  cases a <;> first | rfl | exact False.elim (h rfl)
+
 private theorem list_map_option {α β : Type} (o : Option α) (f : α → β) :
     (o.map f).toList = o.toList.map f := by cases o <;> rfl
 
 /-- The const column is needed inside the nominal case of the type law. -/
 private theorem substitute_columns (xs : List Argument) (a : Argument) :
     ∀ b, substitute xs a = some b →
-      b.kind = a.kind ∧ typePart b = (typePart a).map (Ty.subst (typeParts xs) (constants xs)) ∧
-      constPart b = (constPart a).map (CArg.subst (constants xs)) := by
+      b.kind = a.kind ∧ typePart b = (typePart a).map (Ty.subst (typeParts xs) (constants xs) (fnParts xs)) ∧
+      constPart b = (constPart a).map (CArg.subst (constants xs)) ∧
+      fnPart b = (fnPart a).map (FnTy.subst (typeParts xs) (constants xs) (fnParts xs)) := by
   refine @Argument.rec
     (fun a => ∀ b, substitute xs a = some b →
-      b.kind = a.kind ∧ typePart b = (typePart a).map (Ty.subst (typeParts xs) (constants xs)) ∧
-      constPart b = (constPart a).map (CArg.subst (constants xs)))
+      b.kind = a.kind ∧ typePart b = (typePart a).map (Ty.subst (typeParts xs) (constants xs) (fnParts xs)) ∧
+      constPart b = (constPart a).map (CArg.subst (constants xs)) ∧
+      fnPart b = (fnPart a).map (FnTy.subst (typeParts xs) (constants xs) (fnParts xs)))
     (fun ys => ∀ zs, substituteList xs ys = some zs →
-      typeParts zs = (typeParts ys).map (Ty.subst (typeParts xs) (constants xs)) ∧
-      constants zs = (constants ys).map (CArg.subst (constants xs)))
+      typeParts zs = (typeParts ys).map (Ty.subst (typeParts xs) (constants xs) (fnParts xs)) ∧
+      constants zs = (constants ys).map (CArg.subst (constants xs)) ∧
+      fnParts zs = (fnParts ys).map (FnTy.subst (typeParts xs) (constants xs) (fnParts xs)))
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ a
   · intro j b h
     rw [substitute] at h
     have k := actual_kind h
-    exact ⟨k, type_at h, no_constant (by rw [k]; decide)⟩
+    exact ⟨k, type_at h, no_constant (by rw [k]; decide), no_fn (by rw [k]; decide)⟩
   · intro j b h
     rw [substitute] at h
     have k := actual_kind h
-    exact ⟨k, no_type k, no_constant (by rw [k]; decide)⟩
-  · intro c b h; rw [substitute] at h; cases h; exact ⟨rfl, rfl, rfl⟩
-  · intro n s b h; cases h; exact ⟨rfl, rfl, rfl⟩
-  · intro n b h; cases h; exact ⟨rfl, rfl, rfl⟩
-  · intro b h; cases h; exact ⟨rfl, rfl, rfl⟩
+    exact ⟨k, no_type k, no_constant (by rw [k]; decide), fn_at h⟩
+  · intro c b h; rw [substitute] at h; cases h; exact ⟨rfl, rfl, rfl, rfl⟩
+  · intro n s b h; cases h; exact ⟨rfl, rfl, rfl, rfl⟩
+  · intro n b h; cases h; exact ⟨rfl, rfl, rfl, rfl⟩
+  · intro b h; cases h; exact ⟨rfl, rfl, rfl, rfl⟩
   · intro d ys ih b h
     rw [substitute] at h
     obtain ⟨zs, get, rfl⟩ := Option.map_eq_some_iff.mp h
-    obtain ⟨ts, cs⟩ := ih zs get
-    exact ⟨rfl, by simp only [typePart, Option.map_some, Ty.subst, substList_eq_map, ts, cs], rfl⟩
-  · intro r ys _ b h
+    obtain ⟨ts, cs, fs⟩ := ih zs get
+    exact ⟨rfl, by simp only [typePart, Option.map_some, Ty.subst, substList_eq_map, fnSubstList_eq_map,
+      ts, cs, fs], rfl, rfl⟩
+  · intro r ys ih b h
     rw [substitute] at h
-    obtain ⟨zs, _, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact ⟨rfl, rfl, rfl⟩
-  · intro zs h; rw [substituteList] at h; cases h; exact ⟨rfl, rfl⟩
+    obtain ⟨zs, get, rfl⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨ts, cs, fs⟩ := ih zs get
+    exact ⟨rfl, rfl, rfl, by simp only [fnPart, Option.map_some, FnTy.subst, substList_eq_map,
+      fnSubstList_eq_map, ts, cs, fs]⟩
+  · intro zs h; rw [substituteList] at h; cases h; exact ⟨rfl, rfl, rfl⟩
   · intro x ys head tail bs h
     obtain ⟨b, zs, hb, hz, rfl⟩ := subst_cons h
-    obtain ⟨_, ht, hc⟩ := head b hb
-    obtain ⟨ts, cs⟩ := tail zs hz
-    simp only [typeParts, constants_cons, ht, hc, list_map_option, ts, cs, List.map_append, and_self]
+    obtain ⟨_, ht, hc, hf⟩ := head b hb
+    obtain ⟨ts, cs, fs⟩ := tail zs hz
+    simp only [typeParts, fnParts, constants_cons, ht, hc, hf, list_map_option, ts, cs, fs, List.map_append, and_self]
 
 theorem substitution (xs : List Argument) (a b : Argument) (h : substitute xs a = some b) :
-    b.kind = a.kind ∧ typePart b = (typePart a).map (Ty.subst (typeParts xs) (constants xs)) := by
+    b.kind = a.kind ∧ typePart b = (typePart a).map (Ty.subst (typeParts xs) (constants xs) (fnParts xs)) := by
   obtain ⟨k, t, _⟩ := substitute_columns xs a b h
   exact ⟨k, t⟩
 
@@ -284,10 +309,11 @@ theorem runtime_capacity (d : DeclId) : hasRuntimeCapacity d = true ↔ RuntimeF
   cases namedRow d [] <;> cases namedRow d [.lit 0] <;> simp
 
 theorem instantiation_arity (inv : Inventory) (ctx : List Bound) (site : Modules.Site)
-    (d : DeclId) (ts : List Ty) (cs : List CArg) (decl : Decl)
+    (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) (decl : Decl)
     (found : inv.find? d = some decl)
-    (pass : instantiationFaults inv ctx site (.named d ts cs) = []) :
-    ts.length = decl.tparams.length ∧ (cs.length = decl.cparams ∨ (cs = [] ∧ RuntimeForm d)) := by
+    (pass : instantiationFaults inv ctx site (.named d ts cs fs) = []) :
+    ts.length = decl.tparams.length ∧ (cs.length = decl.cparams ∨ (cs = [] ∧ RuntimeForm d)) ∧
+      fs.length = decl.fparams := by
   rw [instantiationFaults] at pass
   simp only [found, List.append_eq_nil_iff] at pass
   split at pass
@@ -297,7 +323,11 @@ theorem instantiation_arity (inv : Inventory) (ctx : List Bound) (site : Modules
       apply Classical.byContradiction
       intro ne
       exact counts (by simp [Ne.symm ne])
-    refine ⟨ht, ?_⟩
+    have hf : fs.length = decl.fparams := by
+      apply Classical.byContradiction
+      intro ne
+      exact counts (by simp [ne])
+    refine ⟨ht, ?_, hf⟩
     by_cases hc : cs.length = decl.cparams
     · exact .inl hc
     · right
@@ -327,7 +357,8 @@ theorem argument_projection (sc : NameScope) (pt : Point) (site : Modules.Site)
 /-- The actual instance key used by the model satisfies all seven laws. -/
 theorem encoding_faithful : EncodingFaithful encoding := by
   refine ⟨?_, fun _ => rfl, ?_, fun _ _ _ _ _ _ => expands_functional, argument_projection,
-    fun i _ => encoded_functions i.args, fun _ _ decls closed app => key_readback decls closed app⟩
+    fun i _ => encoded_functions i.args, fun _ _ decls closed app =>
+      ⟨key_readback decls closed (fun t h => app t (key_mem h)), functions_readback decls closed app⟩⟩
   · intro r
     simp [encoding, root, keyTys, typeParts, constants, encodeFns]
   · intro inv i j decls _ order ci cj ai aj

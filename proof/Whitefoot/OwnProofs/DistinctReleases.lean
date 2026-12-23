@@ -777,16 +777,13 @@ theorem inputs_cons (e : Ev Ty) (es : List (Ev Ty)) :
       (((match e with
         | .scopeExit scopes => decide scopes.flatten.Nodup
         | .select l _ _ is | .destructure l _ is => !l.consumes || decide is.Nodup
-        | .call _ _ _ dest true => dest.isNone
         | _ => true) &&
         e.operands.all (protectedMove (e.valueWrites ++ es.flatMap Ev.valueWrites))) &&
         releaseEventsFormed es) := by
   have writes (x : String) : writesBinding (e :: es) x =
       (e.valueWrites ++ es.flatMap Ev.valueWrites).contains x := by
     rw [Bool.eq_iff_iff, writesBinding_iff, List.flatMap_cons]
-  simp only [releaseEventsFormed, writes] <;> cases e with
-    | call _ _ _ _ tail => cases tail <;> rfl
-    | _ => rfl
+  simp only [releaseEventsFormed, writes] <;> cases e <;> rfl
 
 theorem node (d : Site Ty) (c : Ctx Ty) (names : SourceNames c.body)
     (k : Nat) (a : AState Ty) (es : List (Ev Ty)) (ha : Good a)
