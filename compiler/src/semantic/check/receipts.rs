@@ -482,6 +482,8 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
         parameters,
         result_mode,
         result,
+        // The nodes only name the obligations a result's type owes.
+        result_nodes: _,
         declared_state_writes,
         declared_state_reads,
         requirements,
