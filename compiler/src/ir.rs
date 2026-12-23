@@ -1379,9 +1379,10 @@ pub enum IrOperation {
         capacity: IrValueId,
     },
     /// Fills target `index` of a type group's record: its object, its
-    /// table hold when it is a map, and, for an ordinary object, whether the
-    /// statement's block or guard may write it, so that the group's release
-    /// gives it up as written only then [SHARE-3]. Defines `Unit`.
+    /// table hold when it is a map, and whether the statement's block or
+    /// guard may write that object or map, so that the group's release gives
+    /// it up as written, waking its guards, only then [SHARE-3]. Defines
+    /// `Unit`.
     AtomicGroupTarget {
         record: IrRecord,
         index: u32,
