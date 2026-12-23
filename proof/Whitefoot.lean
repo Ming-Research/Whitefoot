@@ -363,6 +363,7 @@ import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
+import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.FactsStep
 import Whitefoot.FactsClosure
