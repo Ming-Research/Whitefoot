@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.CallSteps
+import Whitefoot.OwnProofs.CallReturn
 import Whitefoot.OwnProofs.ExitGuards
 import Whitefoot.OwnProofs.ExitOthers
 import Whitefoot.OwnProofs.ExitTrace
