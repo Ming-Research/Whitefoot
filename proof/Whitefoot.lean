@@ -169,6 +169,7 @@ import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Summaries
+import Whitefoot.StateProof.Header.Windows
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
 import Whitefoot.StateProof.CallWrites.Observed
@@ -567,6 +568,7 @@ import Whitefoot.OwnProofs.FitEdit
 import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.RowKeeps
 import Whitefoot.OwnProofs.RowShape
+import Whitefoot.OwnProofs.RowSelection
 import Whitefoot.OwnProofs.RowBoundary
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.WaitingCreate
@@ -606,6 +608,8 @@ import Whitefoot.OwnProofs.RowControl
 import Whitefoot.OwnProofs.RowStatements
 import Whitefoot.OwnProofs.StartStep
 import Whitefoot.OwnProofs.ShareStep
+import Whitefoot.OwnProofs.OtherStrands
+import Whitefoot.OwnProofs.RowStepsAgree
 import Whitefoot.OwnProofs.UpdateTarget
 import Whitefoot.OwnProofs.UpdateReturn
 import Whitefoot.OwnProofs.OpenStateShaped
@@ -620,6 +624,7 @@ import Whitefoot.OwnProofs.SavedKeys
 import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.OwnProofs.StepSharesWaits
 import Whitefoot.OwnProofs.EntryKeySets
+import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops

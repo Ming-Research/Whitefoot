@@ -2650,9 +2650,8 @@ a place it selects outside the activation, which its shape there exempts
 [REF-1, REF-2, REF-4, WIN-1, OP-4]. Each key set the reference depends on is
 live there [PRE-1, REF-2]. A holder the node's last event
 invalidates is included at the boundary before that event, where a call still
-passes the reference it holds. `rowBoundarySelected_of` proves it from
-`RowSelectionKept`; the row's end is its last boundary, where `RowHeldFit`
-reads the key sets for the liveness part of `heldFits`. -/
+passes the reference it holds. The row's end is its last boundary, where
+`RowHeldFit` reads the key sets for the liveness part of `heldFits`. -/
 def RowBoundarySelected : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ pre s prior, d.boundary pre s prior →

@@ -285,7 +285,7 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequent
   change u.ctx = c at ctx
   have ha := Realized.stateAt_of (R := R) hb hin
   rw [ctx] at matched
-  obtain ⟨cb, hcb, sub, bind, _, call⟩ := u.step.checkedEntry hseq u.pending u.mode u.frames u.result
+  obtain ⟨cb, hcb, sub, bind, _, call⟩ := u.step.checkedEntry u.pending u.mode u.frames u.result
     hb hn ha u.last (fa := u.fa) (ws := u.written) rfl names matched
   have eq := Option.some.inj (hcb.symm.trans u.declared)
   subst cb
@@ -394,7 +394,7 @@ theorem Realized.StepFrom.calleeFrame {entry resume : P} {args : List (String ×
   obtain ⟨hi, hst, htr, _⟩ := h.callControl hseq hp hm hs hr
   have hnode := h.entryNode hseq hi hend hen hcb
   apply h.1.atEntry (f := g) hen hcb hnode
-  have ha := (h.callFresh hseq hp hm hs hr).1
+  have ha := (h.callFresh hp hm hs hr).1
   simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at hag
   have hw : rangesWellFormed store = true := hag.1.2.2.2
   rw [hst, htr]
@@ -452,12 +452,12 @@ theorem Realized.StepFrom.callBelow {entry resume : P} {args : List (String × H
   let caller := { f with point := resume }
   let frames := callee :: caller :: fs
   obtain ⟨hi, hst, htr, _⟩ := h.callControl hseq hp hm hs hr
-  obtain ⟨hpost, hlt⟩ := h.rowBound hseq hp hm hs hr
+  obtain ⟨hpost, hlt⟩ := h.rowBound hp hm hs hr
   have hrow : row.store = store := (afterRow_state m st.id store evs).1
   have view : BelowView act.2 row.store m'.store := by
     rw [hrow, hst]
     exact BelowView.bind store act args
-  have href : EarlierRefs act.2 row.store := by rw [hrow]; exact hpost.refs.earlier
+  have href : EarlierRefs act.2 row.store := by rw [hrow]; exact hpost _
   have keys : KeysBelow act.2 row.store := by
     rw [hrow]
     exact keysAfterRow h.1 (h.running hp hm hs) hr _
@@ -525,7 +525,7 @@ theorem Realized.StepFrom.afterDrop {r : List Owned} {y : Machine P}
     exact track
   have closed : EarlierRefs f.act.2 row.store := by
     rw [hrow]
-    exact (h.rowBound hseq hp hm hs hr).1.earlier _ (by rw [hs]; exact List.mem_cons_self)
+    exact (h.rowBound hp hm hs hr).1 _
   have keys : KeysBelow f.act.2 row.store := by
     rw [hrow]
     exact keysAfterRow h.1 (h.running hp hm hs) hr _
@@ -538,7 +538,7 @@ theorem Realized.StepFrom.afterDrop {r : List Owned} {y : Machine P}
   have ty : ∀ q, RootBelow f.act.2 q → R.rootTy (g :: fs) y.store q = R.rootTy st.frames row.store q := by
     rw [Realized.rootTy_store hseq (g :: fs) y.store row.store, hs]
     exact fun q hq => (topRootTy (R := R) hseq f _ row.store q (RootBelow.outside hq)).symm
-  obtain ⟨_, _, _, stack⟩ := h.1.stack hseq h.2.2.1
+  have stack := h.1.stack h.live h.2.2.1
   rw [hs, StackBelow] at stack
   have older := StackBelow.lt stack.2.2.2
   have middle := older g List.mem_cons_self
@@ -651,8 +651,8 @@ theorem Realized.StepFrom.returnControl {r : List Owned} (h : R.StepFrom m s st 
     change (row.emit st.id (activationEnd row f.act)).strands = [st]
     rw [Machine.emit_strands]
     exact (afterRow_state m st.id store evs).2.2.trans (h.oneStrand hseq)
-  have hreach := (h.returnSite hseq hs).1
-  have shape := savedDests h hseq hs
+  have hreach := (h.returnSite hs).1
+  have shape := savedDests h hs
   obtain ⟨n, eff, hc, rfl⟩ := h.control hp hm hs hr
   obtain ⟨x, hw, rfl, rfl, _⟩ := applyControl_ret_cons hc
   rcases shape with hd | ⟨d, hd⟩
@@ -661,7 +661,7 @@ theorem Realized.StepFrom.returnControl {r : List Owned} (h : R.StepFrom m s st 
     cases hw
     exact ⟨installed_step _ _ hstr hp hpre, .inl ⟨hd, hdrop, rfl⟩⟩
   · obtain ⟨fn, j, cb, a, hn, hb, _⟩ := (h.beforeRow hp hm hs).1
-    obtain ⟨t, v, _, rfl, hfit, hsite⟩ := h.received hseq hp hm hs hr hn hb hd
+    obtain ⟨t, v, _, rfl, hfit, hsite⟩ := h.received hp hm hs hr hn hb hd
     rw [hd] at hw
     simp only [List.isEmpty_cons, Bool.not_false, ↓reduceIte, List.map_cons, List.map_nil,
       List.zip_cons_cons, List.zip_nil_left, writePairs_one,
@@ -807,8 +807,7 @@ private theorem Realized.StepFrom.localReturnBelow {r : List Owned} {d : Place} 
     simp only [frameAgrees, Bool.and_eq_true] at hf
     exact (Bool.and_eq_true_iff.mp hf.1.2.2).2
   have earlier : EarlierRefs g.act.2 x.store := by
-    have cut := (h.rowBound hseq hp hm hs hr).1.earlier g.act.2
-      (by rw [hs]; simp [frameCuts])
+    have cut := (h.rowBound hp hm hs hr).1 g.act.2
     exact fun p mem => cut p (List.mem_filter.mp mem).1
   have keys : KeysBelow g.act.2 x.store := by
     intro r w below found
@@ -818,7 +817,7 @@ private theorem Realized.StepFrom.localReturnBelow {r : List Owned} {d : Place} 
     (h.1.2.2.1.tail (s := .strand s) h.2.2.2.1)
   have recOn : ended.record = true := by
     simp [ended, Machine.emit, afterRow_record h.2.1.1]
-  obtain ⟨_, _, _, stack⟩ := h.1.stack hseq h.2.2.1
+  have stack := h.1.stack h.live h.2.2.1
   simp only [hs, StackBelow] at stack
   exact localWriteBelow (R := R) (x := x) root user commit
     (resultTrace (ended := ended) (m' := m') (s := st.id) (d := d) recOn trace) earlier keys
@@ -990,7 +989,7 @@ theorem Realized.StepFrom.bindingReturn {fi j k fn : Nat} {node : Node Ty} {b : 
     exact before.1.2.2.1
   rw [Place.binding, Store.put_root] at put
   have install : Creation.Installed o g.act name y.store m'.store y.trace v :=
-    ⟨.inl (Option.some.inj put).symm, track, outside, recv.user⟩
+    ⟨(Option.some.inj put).symm, track, outside, recv.user⟩
   have inner : ¬ ∃ (z : Holder Ty) (x : Held), z ∈ a.holders ∧ z.invalid = none ∧
       y.store.root? (.binding g.act z.name) = some x ∧ SelectsInside (.binding g.act name) x := by
     rintro ⟨z, x, hz, valid, hx, sel⟩
@@ -1009,7 +1008,7 @@ theorem Realized.StepFrom.bindingReturn {fi j k fn : Nat} {node : Node Ty} {b : 
     (h.localReturnBelow hseq hw hp hm hs hr hd rfl recv.user)
   exact install.agrees recv fit
     (wholeTargets_of_no_inner good (fun z hz valid x hx sel => inner ⟨z, x, hz, valid, hx, sel⟩))
-    before st.id (ended.originOf st.id) (.inr written)
+    before st.id (ended.originOf st.id) written
 
 /-- A call without a destination resumes immediately after the pop,
 whether the returned value is absent or discarded. -/
