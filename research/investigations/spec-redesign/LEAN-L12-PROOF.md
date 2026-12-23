@@ -2990,7 +2990,8 @@ carry the classification along the run are public lemmas for the later replay
 proofs: the shape of the child's queue (`Shape`, `ChildQueue.lean`: a release
 of an object's root stands at the head of the queue right after the end of
 life that queued it, and a row queues no other), and what a control and the
-steps a strand owes append (`ChildEventsFine.lean`, `ChildEventsControl.lean`).
+steps a strand owes append (`ChildEventsFine.lean`, `ChildEventsControl.lean`,
+`ChildQueue.lean`).
 The composition then splits on the object's origin:
 
 - Born under the child: absent at the launch and at the cut
