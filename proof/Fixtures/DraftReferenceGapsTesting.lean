@@ -88,11 +88,11 @@ def right : Loc T := .cover (at_ "e" [.field 0, .field 1]) (7, "q") []
 #guard headOf "cur" [[.cover (at_ "e" [.index "Slots<E>" 5, .field 0]) (7, "p") []],
     [.cover (at_ "e" [.index "Slots<E>" 6, .field 1]) (7, "q") []]] [] ==
   [own [.index "Slots<E>" (.header 1 "cur" (.binding "e") [.index] 0)]]
--- One root's cover joins that root's paths and leaves another root's a set.
+-- Each root has one description, whether its alternatives are paths or covers.
 #guard
   let ls := headOf "cur" [[.path (at_ "f" [.field 0]), left], [.path (at_ "e" [.field 1]), .path (at_ "f" [.field 1])]] []
   ls.filter (·.root == .binding "e") == [own []] &&
-    ls.filter (·.root == .binding "f") == [.path (at_ "f" [.field 0]), .path (at_ "f" [.field 1])]
+    ls.filter (·.root == .binding "f") == [.cover (B "f") (1, "cur") []]
 -- Control: the description is of a holder the loop may rebind; another keeps
 -- the union of its edges.
 #guard headOf "other" [[left], [right]] [] == [left, right]

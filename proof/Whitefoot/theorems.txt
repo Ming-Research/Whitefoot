@@ -597,6 +597,8 @@ WindowPartsSound L4 proved windowPartsSound
 
 # #916 OwnProofs/Static.lean
 HeaderSummaryConverges L4 proved headerSummaryConverges
+# OwnProofs/Joins.lean
+HeaderOneDescription L4 proved Joins.headerOneDescription
 ReleaseTraversalTerminates L4 proved releaseTraversalTerminates
 NodropNeverReleased L4 proved nodropNeverReleased
 

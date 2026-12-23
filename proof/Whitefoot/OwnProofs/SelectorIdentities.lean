@@ -549,18 +549,18 @@ locations, which name no identity of a key set. -/
 def SummaryPlain (xs : List (Holder Ty)) : Prop :=
   ∀ x ∈ xs, SymsPlain x.targets
 
-theorem AllSeparate.covers {j : Nat} (h : AllSeparate (j + 1) j xs) (rb : List String) :
-    AllSeparate (j + 1) j (xs.map (Holder.joinCovers j rb)) := by
+theorem AllSeparate.entering {j : Nat} (h : AllSeparate (j + 1) j xs) (rb : List String) :
+    AllSeparate (j + 1) j (xs.map (Holder.joinEntering j rb)) := by
   intro x hx
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
   have old := h e he
   refine ⟨?_, ?_, ?_⟩
-  · rw [Holder.joinCovers_name]
+  · rw [Holder.joinEntering_name]
     exact old.name
-  · exact joinCovers_inv (I := fun ls : List (Loc Ty) => ∀ l ∈ ls, Plain (j + 1) l) j rb e old.targets
-      (fun l hl => old.targets l (List.mem_filter.mp hl).1)
+  · exact joinEntering_inv (I := fun ls : List (Loc Ty) => ∀ l ∈ ls, Plain (j + 1) l) j rb e old.targets
+      (by simp)
       (fun _ hls l hl => plain_contribute old.name hls l (old.targets l hl).1)
-  · rw [Holder.joinCovers_dependencies]
+  · rw [Holder.joinEntering_dependencies]
     exact old.selectors
 
 theorem enter {j : Nat} (h : AllSeparate (j + 1) j xs) (live : List String) {summary : List (Holder Ty)}
@@ -581,6 +581,27 @@ theorem enter {j : Nat} (h : AllSeparate (j + 1) j xs) (live : List String) {sum
         (fun _ hls l hl => plain_contribute old.name hls l (hs g (List.mem_of_find?_eq_some hf) l hl))
     · exact fold_inv (fun ds : List (SelectionDep Ty) => ∀ d ∈ ds, KeyLoc j d.selector) old.selectors
         (fun _ hds d _ => keyLoc_contribute _ hds d)
+
+theorem AllSeparate.keys {j : Nat} (h : AllSeparate n j xs) (rb : List String) :
+    AllSeparate n j (xs.map (Holder.joinKeySets j rb)) := by
+  intro x hx
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
+  have old := h e he
+  refine ⟨?_, ?_, ?_⟩
+  · rw [Holder.joinKeySets_name]
+    exact old.name
+  · rw [Holder.joinKeySets_targets]
+    exact old.targets
+  · unfold Holder.joinKeySets
+    split
+    · intro d hd
+      apply fold_inv (fun ls : List (Loc Ty) => ∀ l ∈ ls, KeyLoc j l) (by simp) ?_ _ (joinSelectors_mem hd).1
+      intro ls hls l _ u hu
+      rcases contribute_cases _ ls l u hu with old | ⟨rfl, p, rfl⟩ | ⟨p, rfl, _⟩
+      · exact hls u old
+      · trivial
+      · exact Or.inl ⟨keys_machine _, rfl⟩
+    · exact old.selectors
 
 theorem SummaryPlain.keep {old new : List (Holder Ty)} (ho : SummaryPlain old) (hn : SummaryPlain new) :
     SummaryPlain (keepHolders old new) := by
@@ -657,14 +678,14 @@ theorem input_separate (c : Ctx Ty) (hb : BodyNamed c.body) {ps : List (AState T
     AllSeparate (c.node + 1) c.node (passInput c ps summary).1.holders := by
   unfold passInput
   split
-  · exact enter (((entry c.body hb.params c.node c.node).atHeader _).covers _) _ hs
+  · exact (enter (((entry c.body hb.params c.node c.node).atHeader _).entering _) _ hs).keys _
   · have hj : AllSeparate c.node c.node (joinEdges (ps.map (·.holders))) := by
       apply joined
       intro hs' hm
       obtain ⟨s, hs', rfl⟩ := List.mem_map.mp hm
       exact h s hs'
     split
-    · exact enter ((hj.atHeader _).covers _) _ hs
+    · exact (enter ((hj.atHeader _).entering _) _ hs).keys _
     · exact fun x hx => (hj x hx).weaken (Nat.le_succ _) (Nat.le_refl _)
 
 theorem pass_separate (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) {b : Body Ty} (hb : BodyNamed b)
