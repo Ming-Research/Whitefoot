@@ -43,11 +43,12 @@ def accepted (p : Program) : Bool := runProbe p == .accept
 
 /-! ## CONST-1: a const argument's value
 
-CONST-1 (spec/next/kernel-spec.md:1065-1082): a name in a const argument is an
+CONST-1 (spec/next/kernel-spec.md:1067-1086): a name in a const argument is an
 in-scope const generic, an interface's const binder or a top-level named
-const; the argument is evaluated at instantiation exactly over `u64` under
-`const-reject`, and its value must lie in its parameter's type P. A named
-const's own value is fixed by CONST-2 (line 1094): a const of a type whose
+const; the argument is evaluated exactly over `u64` under `const-reject`,
+each judgment at the place condition 4 gives it, and its value must lie in
+its parameter's type P. A named const's own value is fixed by CONST-2 (line
+1096): a const of a type whose
 Parts cell is `none` takes a literal or an IDENT naming a const of that exact
 type. -/
 

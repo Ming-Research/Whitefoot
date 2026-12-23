@@ -1,0 +1,14 @@
+fn cut(source: &Slots<Slots<u64, 4>, 8>, destination: &Slots<Slots<u64, 4>, 8>) -> result: unit writes(source.filled), writes(source.len), writes(destination.free), writes(destination.len) contract {
+  requires source^.len == 2_u64;
+  requires source^[0_u64].len == 1_u64;
+  requires destination^.len == 0_u64;
+} {
+  doc "The splitting row changes its source's length, which is the index after the call, so what the requirement says of the old length is not true of the new one.";
+  split_off(source: source, index: 1_u64, destination: destination);
+  invariant old: source^.len == 2_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
