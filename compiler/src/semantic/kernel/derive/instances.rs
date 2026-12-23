@@ -204,7 +204,7 @@ impl Problem {
     /// instances past it still add their reads, so that the atoms are
     /// counted over the whole problem [DER-2], until they pass their
     /// ceiling, and add no rule.
-    pub(crate) fn instantiate(&mut self, clauses: &[Clause]) -> Result<usize, Ceiling> {
+    pub(crate) fn instantiate(&mut self, clauses: &[Clause], most_atoms: usize) -> Result<usize, Ceiling> {
         let mut formed: Vec<BTreeSet<Vec<Lin>>> = vec![BTreeSet::new(); clauses.len()];
         let mut most = 0;
         let mut over = false;
@@ -236,7 +236,7 @@ impl Problem {
                 over |= formed[index].len() > INSTANCES;
             }
             for (index, tuple) in pending {
-                if over && self.atoms.len() > ATOMS {
+                if over && self.atoms.len() > most_atoms {
                     return Err(Ceiling::Instances);
                 }
                 let rules = self.instance(&clauses[index], &tuple);
@@ -321,10 +321,11 @@ impl Problem {
     }
 
     /// Step 1 over the clauses, then the ceiling the problem exceeds, if
-    /// any: the atoms' where both are [DER-2].
-    pub(crate) fn ceiling(&mut self, clauses: &[Clause]) -> Option<Ceiling> {
-        let instances = self.instantiate(clauses);
-        if self.size() > ATOMS {
+    /// any: the atoms' where both are [DER-2]. `most_atoms` is the state's
+    /// ceiling on the atoms, [`ATOMS`] but where a test lowers it.
+    pub(crate) fn ceiling(&mut self, clauses: &[Clause], most_atoms: usize) -> Option<Ceiling> {
+        let instances = self.instantiate(clauses, most_atoms);
+        if self.size() > most_atoms {
             return Some(Ceiling::Atoms);
         }
         instances.err()

@@ -14,7 +14,6 @@
 use std::collections::HashMap;
 
 use super::graph::Def;
-use super::targets::Folded;
 use super::types::Named;
 use super::values::{Node, Step, ValueId};
 use super::{Point, State, StateFailure};
@@ -59,19 +58,7 @@ impl State<'_> {
         let Some(naming) = self.place_naming(place, point, usize::MAX)? else {
             return Ok(None);
         };
-        self.fold(vec![naming], Folded::Read, &mut |state, targets| {
-            let [target] = targets else {
-                return Ok(None);
-            };
-            let Some(mut path) = state.target_path(target)? else {
-                return Ok(None);
-            };
-            if !matches!(path.last(), Some(Step::Page(_) | Step::Index(_))) {
-                return Ok(None);
-            }
-            path.push(Step::Measure(CheckedMeasure::Length));
-            state.value_at(point, target.0, &path)
-        })
+        self.extent(naming, point)
     }
 
     /// [`Self::reference_measure`] of the reference a place's first `keep`

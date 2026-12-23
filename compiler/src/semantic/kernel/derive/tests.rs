@@ -741,23 +741,23 @@ fn nonnegative(offset: i128, defined: Vec<TemplateLiteral>) -> Conclusion {
 #[test]
 fn a_problem_over_4096_atoms_is_over_the_atoms_ceiling() {
     let mut at = wide(ATOMS);
-    assert_eq!(at.ceiling(&[]), None);
+    assert_eq!(at.ceiling(&[], ATOMS), None);
     assert!(matches!(verdict(&at), Verdict::Open { .. }));
     let mut over = wide(ATOMS + 1);
-    assert_eq!(over.ceiling(&[]), Some(Ceiling::Atoms));
+    assert_eq!(over.ceiling(&[], ATOMS), Some(Ceiling::Atoms));
     let mut excluded = wide(ATOMS - 4);
     excluded.given.push(Given {
         literal: Literal::excluded(x(0), [n(1), n(2), n(3)]),
         reaches: true,
     });
-    assert_eq!(excluded.ceiling(&[]), None);
+    assert_eq!(excluded.ceiling(&[], ATOMS), None);
     assert_eq!(excluded.size(), ATOMS);
     let mut past = wide(ATOMS - 3);
     past.given.push(Given {
         literal: Literal::excluded(x(0), [n(1), n(2), n(3)]),
         reaches: true,
     });
-    assert_eq!(past.ceiling(&[]), Some(Ceiling::Atoms));
+    assert_eq!(past.ceiling(&[], ATOMS), Some(Ceiling::Atoms));
     // A second exclusion adds its own expression atom beside its member.
     let mut two = excluded;
     two.given.push(Given {
@@ -774,12 +774,12 @@ fn a_problem_over_4096_atoms_is_over_the_atoms_ceiling() {
 fn a_fact_with_257_instances_is_over_the_instances_ceiling() {
     let fact = clause(vec![nonnegative(0, Vec::new())]);
     let mut at = reads(INSTANCES, 0);
-    assert_eq!(at.ceiling(std::slice::from_ref(&fact)), None);
+    assert_eq!(at.ceiling(std::slice::from_ref(&fact), ATOMS), None);
     assert_eq!(at.rules.len(), INSTANCES);
     let mut over = reads(INSTANCES + 1, 0);
-    assert_eq!(over.ceiling(std::slice::from_ref(&fact)), Some(Ceiling::Instances));
+    assert_eq!(over.ceiling(std::slice::from_ref(&fact), ATOMS), Some(Ceiling::Instances));
     let mut both = reads(INSTANCES + 1, ATOMS);
-    assert_eq!(both.ceiling(&[fact]), Some(Ceiling::Atoms));
+    assert_eq!(both.ceiling(&[fact], ATOMS), Some(Ceiling::Atoms));
 }
 
 /// [DER-1] step 1 instantiates a fact at the reads already in the problem,
@@ -798,7 +798,7 @@ fn instances_are_formed_in_two_rounds_and_no_third() {
         defined: Vec::new(),
     }]);
     let mut problem = reads(1, 0);
-    assert_eq!(problem.instantiate(&[ascending]), Ok(2));
+    assert_eq!(problem.instantiate(&[ascending], ATOMS), Ok(2));
     let read = |at: i128| AtomKind::Read {
         base: 0,
         subscripts: vec![c(at)],
@@ -828,7 +828,7 @@ fn each_conclusion_holds_only_where_its_reads_are_defined() {
             Literal::at_most(&x(0), &c(-1)),
             Literal::equal(&x(1), &c(length)),
         ]);
-        assert_eq!(problem.ceiling(std::slice::from_ref(&fact)), None);
+        assert_eq!(problem.ceiling(std::slice::from_ref(&fact), ATOMS), None);
         assert_eq!(contradictory(&problem), refuted, "len == {length}");
     }
 }
@@ -909,7 +909,7 @@ fn a_range_fact_is_instanced_at_the_read_it_selects() {
         }]);
         let mut problem = reads(1, 0);
         problem.given = given(vec![Literal::unequal(&x(0), &c(value))]);
-        assert_eq!(problem.ceiling(std::slice::from_ref(&fact)), None);
+        assert_eq!(problem.ceiling(std::slice::from_ref(&fact), ATOMS), None);
         assert!(contradictory(&problem), "xs[0] == {value}");
     }
 }
@@ -976,7 +976,7 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
             Literal::equal(&x(2), &x(1)),
             Literal::unequal(&x(0), &x(1)),
         ]);
-        match problem.ceiling(std::slice::from_ref(&fill)) {
+        match problem.ceiling(std::slice::from_ref(&fill), ATOMS) {
             Some(ceiling) => {
                 assert!(over, "{length} elements: {ceiling:?}");
                 assert_eq!(ceiling, Ceiling::Atoms);
@@ -1007,10 +1007,10 @@ fn instances_of_two_rounds_count_together_against_the_ceiling() {
         defined: Vec::new(),
     }]);
     let mut within = reads(INSTANCES / 2, 0);
-    assert_eq!(within.ceiling(std::slice::from_ref(&reaching)), None);
+    assert_eq!(within.ceiling(std::slice::from_ref(&reaching), ATOMS), None);
     assert_eq!(within.rules.len(), INSTANCES);
     let mut over = reads(INSTANCES / 2 + 1, 0);
-    assert_eq!(over.ceiling(&[reaching]), Some(Ceiling::Instances));
+    assert_eq!(over.ceiling(&[reaching], ATOMS), Some(Ceiling::Instances));
 }
 
 /// [DER-2] a problem over both ceilings names the atoms' even where its
@@ -1039,10 +1039,10 @@ fn atoms_past_the_instances_ceiling_are_counted_before_it_is_named() {
     }));
     let fact = clause(conclusions);
     let mut at = reads(INSTANCES, 0);
-    assert_eq!(at.ceiling(std::slice::from_ref(&fact)), None);
+    assert_eq!(at.ceiling(std::slice::from_ref(&fact), ATOMS), None);
     assert_eq!(at.size(), ATOMS);
     let mut over = reads(INSTANCES + 1, 0);
-    assert_eq!(over.ceiling(&[fact]), Some(Ceiling::Atoms));
+    assert_eq!(over.ceiling(&[fact], ATOMS), Some(Ceiling::Atoms));
 }
 
 /// [DER-2] the atoms are counted with each distinct exclusion's
@@ -1057,13 +1057,13 @@ fn an_exclusion_counts_its_members_once_and_an_inclusion_none() {
             reaches: true,
         });
     }
-    assert_eq!(twice.ceiling(&[]), None);
+    assert_eq!(twice.ceiling(&[], ATOMS), None);
     let mut included = wide(ATOMS);
     included.given.push(Given {
         literal: Literal::included(x(0), [n(0), n(1)]),
         reaches: true,
     });
-    assert_eq!(included.ceiling(&[]), None);
+    assert_eq!(included.ceiling(&[], ATOMS), None);
 }
 
 /// [DER-1] step 4: a read makes a join near only where an open item, two

@@ -209,6 +209,7 @@ fn at_arms(state: &State<'_>, mut value: ValueId, arms: &[(IrBlockId, usize)]) -
                 Some(arm) => passed[arm],
                 None => return value,
             },
+            Node::ReadBack { written, .. } => *written,
             _ => return value,
         };
     }
@@ -1820,6 +1821,28 @@ fn a_write_through_one_target_renews_another_targets_state() {
         assert_ne!(before, after);
         assert!(is_fresh(state, *after), "{:?}", state.node(*after));
     });
+}
+
+/// [SHARE-2, STATE-1, STATE-5] the same where references that may name either
+/// target select the places: `r` and `s` name one field where the targets are
+/// one object and each takes another target, so a write through `s`, in a
+/// loop or not, leaves both a read through `r` and a read of a target a new
+/// value.
+#[test]
+fn a_write_through_a_reference_to_either_target_renews_both_states() {
+    let write = "    set s^ = x;\n";
+    let looped = "    for i in 0_u8..3_u8 {\n      set s^ = x;\n    }\n";
+    for (write, read) in [(write, "r^"), (looped, "r^"), (looped, "t^.count")] {
+        let items = format!(
+            "fn probe(left: Shared<Counter>, right: Shared<Counter>, x: u8, one: Bool, two: Bool) -> result: u8 pure waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left, u = &right {{\n    let r = &t^.count;\n    if one {{\n      set r = &u^.other;\n    }}\n    let s = &t^.other;\n    if two {{\n      set s = &u^.count;\n    }}\n    set a = {read};\n{write}    set b = {read};\n  }}\n  return b;\n}}\n"
+        );
+        held_reads(&items, "probe", |state, reads| {
+            let [before, after] = reads.as_slice() else {
+                panic!("two reads of {read}: {reads:?}");
+            };
+            assert_ne!(before, after, "{read} after {write}: {:?}", state.node(*after));
+        });
+    }
 }
 
 // Adversarial tests: each checks a value of the table against what the

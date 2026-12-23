@@ -83,7 +83,7 @@ def secondCaseRelSetting : RelSetting where
     | .ref _ | .unread _ => false
   variants t :=
     match t with
-    | .owned t => if t == Ty.bool then some ["False", "True"] else none
+    | .owned t => if t == Ty.bool then (Inventory.of []).variantNames Ty.bool else none
     | .ref _ | .unread _ => none
   field _ _ := none
   payloadField _ _ _ := none
