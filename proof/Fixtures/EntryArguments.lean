@@ -83,9 +83,9 @@ def handlesOf (L : Lowered) (s : EntryStart) : Bool × List Nat :=
   (m.ended.isSome && endedOrKept m.trace m.store (m.objects.map (·.1)) s,
     [([], 0), ([], 1)].map (handlesEnded m.trace))
 
-/-- `main(h: Shared)` returns, which releases its handle. -/
+/-- `main(h: Shared)` releases its handle and returns. -/
 def releasesHandle : Lowered :=
-  { prog := [{ params := [("h", "Shared", .own)], nodes := [nd [retStatus 0] []] }] }
+  { prog := [{ params := [("h", "Shared", .own)], nodes := [nd [.scopeExit [["h"]]] [1], nd [retStatus 0] []] }] }
 
 def oneHandle : EntryStart :=
   { args := [("h", .owned (.handle ([], 0)))], objects := [object "u64" 1 (u 5)] }
@@ -112,7 +112,7 @@ def storesHandle : Lowered :=
       params := [("r", "Shared", .ref)], locals := [("n", "Shared", .own)], row := [rowWrites "r"],
       nodes := [
         nd [.share "n" (.leaf (lit (u 6))) "u64"] [1],
-        nd [.assign (via "r") (.leaf (mv (B "n")))] [2],
+        nd [.assign (via "r") (.leaf (mv (B "n"))), .scopeExit []] [2],
         nd [retStatus 0] []] }] }
 
 #guard exitOf (ran storesHandle lentHandle) == some 0
@@ -217,12 +217,14 @@ example : ¬ ({ args := [("h", .owned (.handle ([], 0)))] } : EntryStart).Formed
 handle, so what part L4 proves speaks of such an entry; and each of its
 conjuncts refuses a start that every other condition admits. -/
 
-/-- `main(r: &u8, x: u8, h: Shared)` writes `x` where `r` points and
-returns, which releases its handle. -/
+/-- `main(r: &u8, x: u8, h: Shared)` writes `x` where `r` points, releases
+its handle and returns. -/
 def mixed : Lowered :=
   { prog := [{
       params := [("r", "u8", .ref), ("x", "u8", .own), ("h", "Shared", .own)], row := [rowWrites "r"],
-      nodes := [nd [.assign (via "r") (.leaf (bare (B "x")))] [1], nd [retStatus 0] []] }] }
+      nodes := [
+        nd [.assign (via "r") (.leaf (bare (B "x"))), .scopeExit [["h"]]] [1],
+        nd [retStatus 0] []] }] }
 
 def mixedStart : EntryStart :=
   { args := [("r", .ref (lent "k")), ("x", .owned (.int 8 false 7)), ("h", .owned (.handle ([], 0))),
@@ -332,17 +334,17 @@ theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
       rw [here] at eq
       cases eq
 
--- An argument of another type than its parameter's.
+-- An argument of another type than its parameter's: a record for a number.
 def wrongType : EntryStart :=
-  { mixedStart with args := [("r", .ref (lent "k")), ("x", .owned (u 7)), ("h", .owned (.handle ([], 0))),
+  { mixedStart with args := [("r", .ref (lent "k")), ("x", .owned (.agg false 0 .nil)), ("h", .owned (.handle ([], 0))),
       (entryName "r", .ref (lent "k"))] }
 theorem wrongType_formed : wrongType.Formed := formed_of_check (by decide +kernel)
 example : ¬ Realized mixed wrongType wrongType_formed := by
   intro h
   obtain ⟨v, mem, fits⟩ := (h.args _ rfl).values.owned "x" "u8" (List.mem_cons_of_mem _ List.mem_cons_self)
-  have all : wrongType.args.all (fun a => a.1 != "x" || decide (a.2 = .owned (u 7))) = true := by decide +kernel
+  have all : wrongType.args.all (fun a => a.1 != "x" || decide (a.2 = .owned (.agg false 0 .nil))) = true := by decide +kernel
   have here := List.all_eq_true.mp all _ mem
-  have eq : v = u 7 := by simpa using here
+  have eq : v = .agg false 0 .nil := by simpa using here
   subst eq
   exact absurd fits (by decide +kernel)
 

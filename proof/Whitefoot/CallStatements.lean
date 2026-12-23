@@ -41,7 +41,7 @@ def CallStepsProgress : Prop :=
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (why : String),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
-    SuppliedCodeConfined c prog r →
+    MembersRealized c prog r → SuppliedCodeConfined c prog r →
     ValuesWellTyped c prog r env → TypeValuesExact r →
     ReturnsLeaveNoReleaseWork c env → DestinationsExist c env → ChildrenJoinedBeforeLeave c env →
     Reaches c env (Machine.start c) m → stepStrand c env m s = .stop (.stuck why) → ¬ L6Stuck why
@@ -53,7 +53,7 @@ def CompletesByReturn : Prop :=
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (f : Fn T K) (b : BodyView T),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
-    SuppliedCodeConfined c prog r →
+    MembersRealized c prog r → SuppliedCodeConfined c prog r →
     Reaches c env (Machine.start c) m → st ∈ m.strands → fr ∈ st.frames →
     prog.fn? fn = some f → f.body = some b → r.site fr.point ≠ some (fn, b.normalExit)
 
@@ -127,8 +127,9 @@ apart, with both positions 0 at a later node, where `v[i]` selects a place it
 did not select at the entry node. Every other activation is begun by a
 step: at a call node by a call, a start or a self-tail transfer, as above;
 at another node by an overlapped run's start of its members [WAIT-2], each a
-new activation that runs at nodes of the starter's function
-(`ControlCellsStructural`) with the starter's reference arguments, whose
+new activation that runs at nodes of the starter's function and at its
+member's end, which is at no node (`ControlCellsStructural`,
+`MembersRealized`), with the starter's reference arguments, whose
 covers select within what the same covers selected at the starter's frame at
 that step (the third clause of `CoversSelectCallPlaces`), where this
 statement at the starter holds two covers apart, each covering itself. The
@@ -136,16 +137,15 @@ third clause excludes a reading that passes a member another reference than
 the starter's for one parameter, as `Fixtures/CallsTesting.lean`'s
 overlapped run shows. The statement does not yet speak of an
 activation that writes what a cover's step reads, the limit
-`CoversSelectCallPlaces` states with its example. Nor does it yet speak of
-a program in which an overlapped run's member completes: `RealizesCalls`
-admits no member's return, as its doc comment says, so the member step
-speaks only of members that have not returned. -/
+`CoversSelectCallPlaces` states with its example. Where a member ends no row
+reads a path, and its return passes nothing to a destination
+(`MembersRealized`). -/
 def RowApartSound : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
-    SuppliedCodeConfined c prog r → ResolvedOverlapSound c env r → ConstArgsUnwritten prog →
-    CoversSelectCallPlaces c env prog r → EntryReferentsApart c env prog r →
+    MembersRealized c prog r → SuppliedCodeConfined c prog r → ResolvedOverlapSound c env r →
+    ConstArgsUnwritten prog → CoversSelectCallPlaces c env prog r → EntryReferentsApart c env prog r →
     ParametersMissOpenedStates c env prog r → RowApartHolds c env prog r
 
 /-- EFF-5: the arguments of a call of an accepted program do not interfere.
@@ -210,7 +210,7 @@ def WaitingOnlyUnderWaiting : Prop :=
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (st : Strand P),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
-    SuppliedCodeConfined c prog r →
+    MembersRealized c prog r → SuppliedCodeConfined c prog r →
     Reaches c env (Machine.start c) m → stepStrand c env m s = .stop (.waits .host) →
     m.strand? s = some st →
     ∀ fr ∈ st.frames, ∀ (fn : String) (i : Nat) (f : Fn T K),
@@ -341,7 +341,7 @@ def ForwardedFailureReturned : Prop :=
     (fn : String) (f : Fn T K) (b : BodyView T) (i : Nat) (mode : PassMode) (ty : T)
     (ev : (Held → Row P) → Row P) (onOk : Owned → Row P) (onErr : Held → Row P) (w v : Owned),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
-    RunningFrame c env m s st fr → stepAt c env m (.strand s) = some m₁ →
+    MembersRealized c prog r → RunningFrame c env m s st fr → stepAt c env m (.strand s) = some m₁ →
     r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     i ≠ b.normalExit → i ≠ b.returnSink → b.node i = .propagate mode ty →
     ForwardingRow c r f b fr.point fr.act ev onOk onErr →
@@ -507,8 +507,9 @@ results.
 
 The other premises are the program's and the code's. The program is accepted
 and the code realizes it (`RealizesCalls`, `ControlCellsStructural`,
-`SuppliedCodeConfined`), its rows access what their node's paths name
-(`RowCoverHyp`), so a callee with an empty row reads nothing of its caller,
+`MembersRealized`, `SuppliedCodeConfined`), its rows access what their
+node's paths name (`RowCoverHyp`), so a callee with an empty row reads
+nothing of its caller,
 and use identities only as names (`RowsFollowRenaming`). No execution of the
 code has a stuck strand or a race (`SafeRuns`), and each overlap site's cells
 accumulate by lawful operations (`CellsAccumulate`, `CellsLawfulIn`), so an
@@ -536,7 +537,7 @@ def PureLicenceSound : Prop :=
     (site : CallSite) (d d' : Nat) (f : Fn T K) (b : BodyView T) (callee : Boundary T K)
     (V : Place → Owned → Prop),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
-    SuppliedCodeConfined c prog r → RowCoverHyp c env prog r → RowsFollowRenaming c →
+    MembersRealized c prog r → SuppliedCodeConfined c prog r → RowCoverHyp c env prog r → RowsFollowRenaming c →
     SafeRuns c env → CellsAccumulate c V →
     (∀ m : Machine P, Reaches c env (Machine.start c) m → CellsLawfulIn c V env m) →
     prog.fn? fn = some f → f.body = some b → b.node i = .call site d → b.node j = .call site d' →

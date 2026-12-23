@@ -19,6 +19,7 @@ variable {C P Ty : Type} [Code C P]
 
 variable [DecidableEq Ty] {R : Realized C P Ty}
 
+omit [DecidableEq Ty] in
 /-- The start gives a root outside the entry's activation the type it has
 with no frame on the stack: its store holds no reference into a state. -/
 theorem types {f : Frame P} (act : f.act = (Code.entryStart (P := P) R.code).act) {r : Root}
@@ -94,7 +95,7 @@ theorem startAgrees : StartAgrees := by
   have made := (bindings real body).agree (rt' := R.rootTy [frame R.code] (Machine.start R.code : Machine P).store)
     (before_unborn R.code) values
     (fun x t _ base es ks arg => by
-      have out := outside R.code arg (q := base) (.inr (List.mem_append_left _ (by simp [Held.support])))
+      have out := outside R.code arg (q := base) (.inr (List.mem_append_left _ (by simp [Held.support, Held.base, RefSupport.places])))
       cases root : base.root with
       | binding a y =>
         have ne : a ≠ (Code.entryStart (P := P) R.code).act := fun eq => out y (by rw [root, eq])
@@ -148,7 +149,7 @@ theorem startShares : StartShares := by
             exact outside R.code one (.inl (List.mem_singleton_self _)) y
           | range base es =>
             obtain rfl := Option.some.inj sel
-            exact outside R.code one (.inr (List.mem_append_left _ (by simp [Held.support]))) y
+            exact outside R.code one (.inr (List.mem_append_left _ (by simp [Held.support, Held.base, RefSupport.places]))) y
         exact (RowShares.selectionTyped_rt (types (R := R) (f := frame R.code) rfl free) t).trans typed)
     args.keys
   refine ⟨⟨0, 0, b, a', G, point, body, state', shared⟩, SharesKept.Idle.prepared fun i w root => ?_⟩

@@ -913,7 +913,8 @@ theorem memberOtherSteps : MemberOtherSteps := by
   have steps : Lineage.Preserves c env next := by
     apply Lineage.preservesOfRows after.faithful.stayLocal still
     intro u v t turn mode pending run
-    exact turn.row after (Lineage.controls c env still) mode pending run
+    exact turn.row after.faithful.stayLocal after.faithful.sites after.permitted
+      (Lineage.controls c env still) mode pending run
   have state : Lineage.State c env next m :=
     steps.state ⟨before.reached, .step _ _ _ src h (.refl _)⟩
   have notY := concerns_ne state h still mem taken ne
