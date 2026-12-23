@@ -1338,7 +1338,7 @@ verdicts and reuse depend on content keys alone:
 3. Fact-based entry checks: the no-heap closure and the cross-module FN-9
    components are computed from the recorded heap and call facts.
 
-The owner's ruling of 2026-09-25 (`design/log.md`) moved the first step ahead
+The owner's ruling of 2026-09-25 (`archive/design-log.md`) moved the first step ahead
 of that condition: module build units follow the owned representation, since
 the standard library on modules needs a library module checked once and reused
 by every program that names it. Instance units and fact-based entry checks

@@ -19,11 +19,10 @@ target is L13's, an accessible target of the wrong class the role's.
 The key that orders events is
 DIAG-4's (part L14), for which `Select` stands.
 
-What other parts give and the view does not hold enters as `L3Params`: the
-operation table's names (OP-17, part L5), the prelude's declarations beyond
-the names part L13 holds (PRE-1), the prelude's function signatures, the
-operation rows' results (OP-7, part L5) and the effect-row subset judgment
-(EFF-2, part L6).
+The PRE-1 records supply the constructors, built-in bounds and callable
+signatures for every module. `L3Params` supplies the operation names,
+results and heap classifications (part L5) and the effect-row subset
+judgment (EFF-2, part L6).
 -/
 
 namespace Kernel
@@ -188,11 +187,6 @@ structure L3Params where
   /-- The distinct dotless identifier spellings of the operation table's
   families, in the order of their first occurrence (OP-17, part L5). -/
   opNames : List String
-  /-- The prelude's declarations beyond those part L13's `Params.prel`
-  names: its constructors and built-in bounds, each with its class (PRE-1). -/
-  prelExtra : List (String × DeclClass) := []
-  /-- A prelude function's signature (PRE-1). -/
-  prelSig : String → Option Sig := fun _ => none
   /-- The result type of the operation row that an operation's spelling, its
   written type arguments and its operands' types select (OP-7, OP-17, part
   L5). -/
@@ -201,13 +195,22 @@ structure L3Params where
   is a construction record [OP-13] or a row that grows a window [OP-10]
   (part L5): its calls are operations to part L13's heap judgment. -/
   opKind : String → Option Modules.OpKind := fun _ => none
-  /-- Whether a prelude callable's spelling names the exchange, whose type
-  parameter is compiler-owned: its reference operands supply it and no call
-  writes it (OP-10, OP-11, part L5). -/
-  exchange : String → Bool := fun _ => false
   /-- Whether an actual's declared effect row is a subset of a formal's,
   after normalization (EFF-1, EFF-2, part L6). -/
   rowSubset : List STok → List STok → Bool := fun a b => a.all b.contains
+
+-- spec PRE-1 731706c22876c655
+-- spec PRE-1 12ac40598d6944af
+/-- Prelude entries whose class is finer than a module path's domain. -/
+def L3Params.prelExtra (_ : L3Params) : List (String × DeclClass) :=
+  (Prelude.nominals.flatMap fun (n, d) =>
+    if d.isOpaque then [(n, DeclClass.structCtor)]
+    else d.variants.map fun v => (v.name, DeclClass.enumVariant)) ++
+  Prelude.bounds.map fun n => (n, .builtinBound)
+
+def L3Params.prelSig (_ : L3Params) := Prelude.signature
+
+def L3Params.exchange (_ : L3Params) (n : String) := n == "swap"
 
 -- spec TYPE-6 63628149027eac10
 /-- A reserved spelling's class and ordinal [OP-7]: an operation name's
@@ -260,10 +263,12 @@ inductive Region where
   | postconditions
   /-- Through the later definitions and clauses of its contract. -/
   | contract
-  /-- After statement `i`, through the end of block `b`. -/
+  /-- After the complete statement `i`, through the end of block `b`: a
+  block that statement opens is still part of it. -/
   | afterStmt (i : Nat) (b : List Nat)
-  /-- In block `b`, a loop's or an arm's body. -/
-  | inBlock (b : List Nat)
+  /-- In block `b`, a loop's or an arm's body, after statement `i` that
+  opens it. -/
+  | inBlock (i : Nat) (b : List Nat)
   /-- Nowhere by an unqualified name. -/
   | nowhere
   deriving DecidableEq, Repr, Inhabited
@@ -308,15 +313,32 @@ def DeclSort.region (s : DeclSort) (i : Nat) (b : List Nat) (inner : Nat) : Regi
   | .result => .postconditions
   | .contractDef => .contract
   | .localBinding | .localInvariant => .afterStmt i b
-  | .armBinder | .loopBinder | .label | .headerInvariant | .atomicBinder => .inBlock (b ++ [inner])
+  | .armBinder | .loopBinder | .label | .headerInvariant | .atomicBinder => .inBlock i (b ++ [inner])
 
-/-- Whether a region covers statement `j` of a body. -/
+/-- The block a value initializer at statement `i` opens. Its statement
+is complete only after every statement of that block. -/
+def Region.initializerBlock (stmts : List StmtW) (i : Nat) : Option (List Nat) :=
+  match stmts[i]? with
+  | some s =>
+    match s.kind with
+    | .letValue _ inner => some (s.scope ++ [inner])
+    | _ => none
+  | none => none
+
+/-- Whether a region covers statement `j` of a body. A region that starts
+at a statement covers only later statements. A local binding is visible
+after the complete statement that declares it, so a value initializer's
+binder covers none of the block it opens, wherever the record places that
+block's statements (TYPE-6, the visibility table's row for a local
+binding). -/
 def Region.coversStmt (stmts : List StmtW) (r : Region) (j : Nat) : Bool :=
   let sc := (stmts[j]?.map (·.scope)).getD []
   match r with
   | .module | .record | .generic | .body => true
-  | .afterStmt i b => decide (i < j) && b.isPrefixOf sc
-  | .inBlock b => b.isPrefixOf sc
+  | .afterStmt i b =>
+    decide (i < j) && b.isPrefixOf sc &&
+      (Region.initializerBlock stmts i).all fun blk => (stmts.drop j).all fun s => !blk.isPrefixOf s.scope
+  | .inBlock i b => decide (i < j) && b.isPrefixOf sc
   | _ => false
 
 /-- Whether a region covers the header: a type or const parameter's
@@ -410,7 +432,7 @@ def Modules.LocalName.decl (l : Modules.LocalName) : LocalDecl :=
 /-- An unqualified prelude variant needs its declaring enum to form
 the constructor identity. Lookup and callee resolution use the same row. -/
 def Prelude.variantOwner (n : String) : Option (DeclId × Decl) :=
-  Prelude.decls.find? fun x => x.2.variants.any fun v => v.name == n
+  (Prelude.constructor? n).map fun c => (.prelude c.owner, c.decl)
 
 def DeclClass.hasVariantOwner (c : DeclClass) (n : String) : Bool :=
   match c with
@@ -418,7 +440,8 @@ def DeclClass.hasVariantOwner (c : DeclClass) (n : String) : Bool :=
   | _ => true
 
 /-- PRE-1 fixes the nominal declarations. The reference-kind name Run
-has no inventory row. Extra classes supply constructors and bounds only,
+has no inventory row. PRE-1 declares no named const, so an advertised value
+name has no class. Extra classes supply constructors and bounds only,
 including when the same name already has a target. -/
 def prelClasses (pr : Modules.Params) (l3 : L3Params) (s : String) : List DeclClass :=
   (pr.prel.filter (·.1 == s)).filterMap (fun x =>
@@ -426,7 +449,7 @@ def prelClasses (pr : Modules.Params) (l3 : L3Params) (s : String) : List DeclCl
     | .typeName =>
       if s == "Run" || Prelude.decls.any (·.1 == .prelude s) then some DeclClass.nominalType else none
     | .callable => some .function
-    | .value => some .namedConst) ++
+    | .value => none) ++
   (l3.prelExtra.filter fun x => x.1 == s &&
     (x.2.domain == .constructor || x.2.domain == .builtinBound) &&
     x.2.hasVariantOwner x.1).map (·.2)
@@ -636,7 +659,7 @@ def type6Inventory (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModI
   let inv := Modules.inventory p m
   let decls := inv.map (·.2)
   let tops := (indexed decls).filterMap fun (k, d) => topCondition pr l3 (decls.take k) d
-  let owned := decls.flatMap (recordLocalFaults pr l3 decls)
+  let owned := (moduleDecls p m).flatMap fun x => recordLocalFaults pr l3 decls x.2
   tops ++ owned
 
 /-! ## Roles and events -/

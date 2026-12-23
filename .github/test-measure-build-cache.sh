@@ -11,7 +11,7 @@
 # Each check is run again against a copy of the script with the condition it
 # protects broken (the key without the overlay, the entry usable before its build
 # ends, the key without the pinned LLVM major, the key without the host's
-# clang, no trim), and the run must fail: a check that stopped detecting its
+# clang, the key without the Rust toolchain, no trim), and the run must fail: a check that stopped detecting its
 # condition is seen at the end of this file.
 set -eu
 LC_ALL=C
@@ -56,15 +56,19 @@ counter=$work/builds
 : > "$counter"
 export MEASURE_REPO=$repo
 export MEASURE_CACHE_ROOT=$work/cache
-# The host's clang is in the key. A first read of the real one costs seconds on
-# a machine that has not read it yet, so the checks read a stand-in whose
-# version they set.
-cat > "$work/clang" <<'CLANG'
-#!/bin/sh
-echo "stand-in clang version ${STAND_IN_CLANG_VERSION:-1}"
-CLANG
-chmod +x "$work/clang"
-export MEASURE_CLANG=$work/clang
+# The host's clang and Rust toolchain are in the key. Reading the real ones
+# costs a process each time, and the checks make the key a hundred times (rustc
+# is a rustup shim that starts another program), so the checks read stand-ins
+# whose versions they set. They are functions, exported so that the child bash
+# of the host-lock check below reads the same ones.
+stand_in_clang() {
+    echo "stand-in clang version ${STAND_IN_CLANG_VERSION:-1}"
+}
+rustc() {
+    echo "stand-in rustc ${STAND_IN_RUSTC_VERSION:-1}"
+}
+export -f stand_in_clang rustc
+export MEASURE_CLANG=stand_in_clang
 # The stand-in build: counts itself, and writes the compiler where the real one
 # is, holding the library it was built beside.
 export MEASURE_BUILD_COMMAND="echo built >> '$counter'; mkdir -p compiler/target/gate; cp lib/std/collections/hash_map/map.wf compiler/target/gate/whitefootc; chmod +x compiler/target/gate/whitefootc"
@@ -120,6 +124,11 @@ ok
 # is another key, and under the same version the same one.
 [ "$(export STAND_IN_CLANG_VERSION=2; measure_tree_key "$one")" != "$key_one" ] || die "the key ignores the host's clang"
 [ "$(measure_tree_key "$one")" = "$key_one" ] || die "the same clang gave two keys"
+ok
+
+# 4c. The key moves with the Rust toolchain too.
+[ "$(export STAND_IN_RUSTC_VERSION=2; measure_tree_key "$one")" != "$key_one" ] || die "the key ignores the Rust toolchain"
+[ "$(measure_tree_key "$one")" = "$key_one" ] || die "the same toolchain gave two keys"
 ok
 
 # 5. A build that did not end is no entry: its call fails and prints no tree, the
@@ -205,11 +214,80 @@ if [ -z "${TEST_HELPER:-}" ]; then
     mutant llvm-out-of-key 's|^    llvm=.*$|    llvm=none|'
     # The key without the host's clang.
     mutant clang-out-of-key 's|^    clang=.*$|    clang=none|' "the key ignores the host's clang"
+    # The key without the Rust toolchain.
+    mutant rustc-out-of-key 's|^        rustc -vV 2>/dev/null$|        true|' "the key ignores the Rust toolchain"
     # No trim.
     mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|'
     # An entry found is not refreshed.
     mutant no-refresh 's|^        touch "\$entry/done"$|        true|'
     # The build's length is not reported on the log.
     mutant no-built-line 's|^    echo "measure-build-cache: built .*$|    true|'
-    echo "measure build cache: 7 mutants were detected"
+    echo "measure build cache: 8 mutants were detected"
+fi
+
+# Run the workflow's prepare step with an incomplete entry and a real check
+# holding the host lock. Preparing another slice must leave the entry alone.
+prepare_respects_host_lock() (
+    local workflow=$work/workflow holder attempt status=0 entry
+    unset WHITEFOOT_CHECK_OWNER WHITEFOOT_CHECK_PGID WHITEFOOT_CHECK_STAGE_GROUP
+    unset WHITEFOOT_TIME_BUDGET_RECORD
+    export WHITEFOOT_CHECK_LOCK_DIR=$workflow/host.lock
+    export MEASURE_CACHE_ROOT=$workflow/cache MEASURE_TEST_COMMIT=$one
+    export RUNNER_TEMP=$workflow/tmp SCRATCH=$workflow/scratch
+    export MEASURE=cache-test ARGUMENTS= PIECES= MEASURE_GUARD="$here/../ci/measure-lock.py"
+    mkdir -p "$RUNNER_TEMP/base" "$RUNNER_TEMP/twin" "$workflow/candidate/measure"
+    ln -s "$here/.." "$workflow/harness"
+    cat > "$workflow/candidate/measure/cache-test" <<'MEASUREMENT'
+set -eu
+case "$MEASURE_PHASE" in
+    pieces) printf 'cache\n' > "$MEASURE_ROWS" ;;
+    prepare)
+        . "$MEASURE_CANDIDATE/../harness/.github/measure-build-cache.sh"
+        measure_tree "$MEASURE_TEST_COMMIT"
+        ;;
+esac
+MEASUREMENT
+    awk '
+        /^      - name: Prepare the measurement$/ { step = 1; next }
+        step && /^      - / { exit }
+        step && /^        run: \|$/ { body = 1; next }
+        body && /^          / { print substr($0, 11) }
+    ' "$here/workflows/measure.yml" > "$workflow/prepare"
+    [ -s "$workflow/prepare" ] || die "could not read the workflow prepare step"
+    # The key includes the active Rust toolchain, so compute it where the
+    # workflow runs its first side.
+    entry=$MEASURE_CACHE_ROOT/$(cd "$RUNNER_TEMP/base" && measure_tree_key "$one")
+    mkdir -p "$entry/tree"
+    printf 'work in progress\n' > "$entry/tree/in-progress"
+
+    mkfifo "$workflow/release"
+    exec 9<>"$workflow/release"
+    WHITEFOOT_CHECK_TIMEOUT=30 perl "$here/run-check.pl" compiler/build \
+        bash -c ': > "$1"; read -r _ <&9' bash "$workflow/ready" > "$workflow/holder.log" 2>&1 &
+    holder=$!
+    trap 'printf "release\n" >&9; wait "$holder" || :' EXIT
+    for ((attempt = 0; attempt < 200; attempt++)); do
+        [ ! -e "$workflow/ready" ] || break
+        sleep 0.02
+    done
+    [ -e "$workflow/ready" ] && [ "$(cat "$WHITEFOOT_CHECK_LOCK_DIR/pid")" = "$holder" ] ||
+        die "the check did not acquire its lock: $(cat "$workflow/holder.log")"
+
+    (cd "$workflow" && bash prepare) > "$workflow/prepare.log" 2>&1 || status=$?
+    [ -f "$entry/tree/in-progress" ] || die "prepare replaced an incomplete cache entry while a check owned the host lock"
+    [ "$status" -ne 0 ] || die "prepare succeeded while a check owned the host lock"
+    grep -Fq "$WHITEFOOT_CHECK_LOCK_DIR" "$workflow/prepare.log" ||
+        die "prepare failed without identifying the host lock: $(cat "$workflow/prepare.log")"
+
+    touch -t 202001010000 "$entry/done" "$workflow/original-done"
+    status=0
+    (cd "$workflow" && bash prepare) > "$workflow/prepare.log" 2>&1 || status=$?
+    [ -f "$entry/done" ] || die "blocked prepare removed the completion marker"
+    [[ ! "$entry/done" -nt "$workflow/original-done" && ! "$workflow/original-done" -nt "$entry/done" ]] ||
+        die "blocked prepare changed the completion marker's timestamp"
+    [ "$status" -ne 0 ] || die "prepare used a completed entry while a check owned the host lock"
+)
+
+if [ -z "${TEST_HELPER:-}" ] && [ "$(uname -s)" = Linux ]; then
+    prepare_respects_host_lock
 fi

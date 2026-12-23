@@ -10,7 +10,7 @@ the declaration and the files and fails for each of them:
 
   * `measure/<name>` is a file, and every file of `measure/` is declared;
   * the declaration's `workflow` is a file of `.github/workflows/` and declares, under `workflow_dispatch`, every
-    input the declaration's `inputs` and `open` list;
+    input the declaration's `inputs` and `open` list, and a workflow with `publish_details` gets the engine deadline;
   * `runners` is a non-empty list, `resolution` is a table (empty where no metric decides) naming only declared
     `metrics`, and `reference` and `twin` are `sides`;
   * no workflow's `runs-on` or `runner` value names a machine a measurement declares (any `runners` entry other than
@@ -105,9 +105,12 @@ def check(root):
             problems.append(f"{where}: its workflow {workflow!r} is no file of {WORKFLOWS}")
         else:
             taken = set(dispatch_inputs(path.read_text()))
-            wanted = set(table.get("inputs", {})) | set(table.get("open", []))
+            inputs = table.get("inputs", {})
+            wanted = set(inputs) | set(table.get("open", []))
             for missing in sorted(wanted - taken):
                 problems.append(f"{where}: {workflow} takes no input `{missing}` under workflow_dispatch")
+            if "publish_details" in taken and inputs.get("deadline_ms") != "{deadline_ms}":
+                problems.append(f'{where}: {workflow} publishes details and needs `deadline_ms = "{{deadline_ms}}"` in inputs')
         metrics = set(table.get("metrics", {}))
         resolution = table.get("resolution")
         if not isinstance(resolution, dict):
@@ -150,8 +153,8 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", runner = "{runner}", measure = "alpha" }
-open = ["arguments"]
+inputs = { commit = "{commit}", runner = "{runner}", measure = "alpha", deadline_ms = "{deadline_ms}" }
+open = ["arguments", "publish_details"]
 metrics = { wall = "s", cpu = "s" }
 """
 GOOD_MEASURE_WORKFLOW = """name: measure
@@ -167,6 +170,10 @@ on:
         required: true
       # What the request asks.
       arguments:
+        required: false
+      publish_details:
+        required: false
+      deadline_ms:
         required: false
 jobs:
   measure:
@@ -223,6 +230,15 @@ class DeclarationTests(unittest.TestCase):
         problems = check(self.tree(measure=GOOD_MEASURE_WORKFLOW.replace("      arguments:\n        required: false\n", "")))
         self.assertEqual(len(problems), 1)
         self.assertIn("takes no input `arguments`", problems[0])
+
+    def test_a_publishing_measurement_requires_the_engine_deadline(self):
+        mapping = ', deadline_ms = "{deadline_ms}"'
+        for wrong in ("", ', deadline_ms = "1700000000000"'):
+            with self.subTest(mapping=wrong):
+                declaration = GOOD_DECLARATION.replace(mapping, wrong)
+                self.assertEqual(check(self.tree(declaration=declaration)), [
+                    "[ci.measure.alpha]: measure.yml publishes details and needs `deadline_ms = \"{deadline_ms}\"` in inputs",
+                ])
 
     def test_a_missing_workflow_is_refused(self):
         problems = check(self.tree(declaration=GOOD_DECLARATION.replace('"measure.yml"', '"absent.yml"')))

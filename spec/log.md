@@ -3,10 +3,9 @@
 Newest first. One entry per change of the active specification,
 `kernel-spec.md`: a `## <date> <title>` heading, `Rules:` naming every rule
 added, changed or retired, and a concise `Summary:` of the change and its
-selection ground. The form is the design tree log's, with `Rules:` in place of
-`Nodes:`. The entry is committed with the change, and `make design-ready`
-requires a new entry whenever the active specification changes; it cannot tell
-whether `Rules:` names every changed rule. An entry is never edited and a new
+selection ground. The entry is committed with the change, and
+`make design-ready` requires a new entry whenever the active specification
+changes; it cannot tell whether `Rules:` names every changed rule. An entry is never edited and a new
 one goes first. Blank lines between entries do not matter, and the file merges
 with git's union driver, so two branches that each add an entry both keep it.
 Older entries also carry an `Owner-approved:` line, a field since retired.
@@ -21,6 +20,30 @@ entry by its date and title until it merges and by its version after. An
 archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
+
+## 2026-12-22 a call compares the key sets its reference arguments depend on
+
+Rules: changed EFF-5, SHARE-2, FN-10
+
+Summary: A write to a key set already ended the entries reference formed over it, but a call that passed both was admitted, and the callee used entries its own body could not see end (#1690). EFF-5 now compares each key set a reference argument depends on, as a read by that argument, with every effect of a call other than the exchange. SHARE-2 states the dependency once: aliases, references formed through the entries and reference arguments keep it, and entries over a set reached through a dependent reference inherit that reference's sets. FN-10 roots those sets, like the argument's own paths, at reference parameters, since a self transfer releases the sets of the activation it replaces. Option 1 of the question `active-key-set-wording`, which the overseer chose for the owner, takes all three wordings, so that the active rules and the redesigned draft give one verdict; the exchange stays outside the comparison by option 1 of `key-set-wording-and-swap`, which the overseer also chose for the owner, because it has no callee body that could use the entries after its write.
+
+## 2026-12-19 an empty waiting-frame spare leaves the heap reading
+
+Rules: changed PRE-2
+
+Summary: PRE-2 counted live pool grants and excluded unused reserves without classifying the empty frame block a context retains. The runtime kept counting that grant until it returned the block to the pool. The owner chose option 2 of `spare-chunk-counting` (#1535): an empty frame spare is unused reserve, moving into it releases the grant for heap accounting, and reuse adds the grant back. Keeping it available avoids a pool lock on reuse and leaves server heap limits free of the idle capacity.
+
+## 2026-12-19 a field move preserves the obligation of a nodrop declaration
+
+Rules: changed PROV-6, WIN-3
+
+Summary: Moving the only field of a struct or variant could end an explicitly `nodrop` owner because the check considered only the parts left behind. PROV-6 now checks each enclosing declaration too and reports the first `nodrop` owner from the root at the entire consumed place. WIN-3 refers to that one judgment for field and payload moves, including the existing residual check. An ordinary wrapper can still yield its sole linear part. The declaration requires an explicit whole-value transfer or whole destructuring, even when all remaining parts have drop.
+
+## 2026-12-16 a bound spawn delivers its postconditions at its join
+
+Rules: changed FN-9, DIAG-1, DIAG-2, WAIT-3, PRE-1, ENT-3.S12, CALL-6, ENT-5, INV-1, PRF-1, RANGE-2
+
+Summary: Establishing a spawned call's guarantees at launch could prove a division safe while the callee that would justify it never returned. The owner chose delivery at the implicit join over the launch values, with no facts from a discarded result (#1174, #1178). Only executable code places a wait. Local proofs run in order after the joins at the next statement or block end. Forming a proof that reads a still pending result fails at the read. Both proof judgments use the same points, including for component hypotheses.
 
 ## 2026-12-08 an overlapped member's obligations rest on no fact an earlier member establishes
 

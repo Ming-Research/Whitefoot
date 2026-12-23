@@ -116,7 +116,7 @@ def scaleDen (x : Ratio) (t : Int) : Nat := x.den * (Ratio.ofBinary 1 (-t)).den
 theorem scale_zero (x : Ratio) : scaleNum x 0 = x.num ∧ scaleDen x 0 = x.den := by
   have e0 : Ratio.ofBinary 1 0 = ⟨1, 1⟩ := rfl
   have e1 : Ratio.ofBinary 1 (-0) = ⟨1, 1⟩ := rfl
-  simp [scaleNum, scaleDen, e0, e1]
+  simp [scaleNum, scaleDen, e0]
 
 theorem scaleDen_pos {x : Ratio} (h : 0 < x.den) (t : Int) : 0 < scaleDen x t := by
   obtain ⟨u, v, _, hs⟩ := ofBinary_split 1 (-t)
@@ -464,7 +464,7 @@ theorem roundFinish_top {f : FloatFmt} {neg : Bool} {m0 : Nat} {q0 : Int} (h : m
     have := Nat.two_pow_pos (f.prec - 1)
     omega
   subst h
-  simp [roundFinish, pow2, hP]
+  simp [roundFinish, pow2]
 
 theorem roundFinish_ne {f : FloatFmt} {neg : Bool} {m0 : Nat} {q0 : Int} (h : m0 ≠ 2 ^ f.prec)
     (h0 : m0 ≠ 0) :

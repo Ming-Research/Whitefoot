@@ -91,7 +91,7 @@ theorem settle_eq_runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (
 
 /-- Acceptance excludes both pass and backedge rejections in each body. -/
 theorem body_not_rejected {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : Program Ty} {fn : Nat} {b : Body Ty} (ha : accepted tc pr prog = true)
+    {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} (ha : accepted tc pr prog = true)
     (hb : prog[fn]? = some b) : (analyzeBody tc (pr fn) b).rejections = [] := by
   simp only [accepted, Bool.and_eq_true] at ha
   have hnil : checkOwnership tc pr prog = [] := List.isEmpty_iff.mp ha.1
@@ -106,7 +106,7 @@ theorem body_not_rejected {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty →
 
 /-- What `nodeAt?` gives: the body, the analysis's state on entry to the node,
 the node, and the node's context. -/
-theorem nodeAt?_some {tc : TypeCells Ty} {prog : Program Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
+theorem nodeAt?_some {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
     {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (h : nodeAt? tc prog pr fn j = some (c, st0, node)) :
     ∃ b, prog[fn]? = some b ∧ (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some st0) ∧
       b.nodes[j]? = some node ∧ c = { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } := by
@@ -129,7 +129,7 @@ theorem nodeAt?_some {tc : TypeCells Ty} {prog : Program Ty} {pr : Nat → Nat �
 
 /-- In an accepted program the event fold starting at the state returned
 by `nodeAt?` produces no rejections. -/
-theorem node_not_rejected {tc : TypeCells Ty} {prog : Program Ty} {pr : Nat → Nat → Query Ty → Bool}
+theorem node_not_rejected {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Bool}
     {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty}
     (ha : accepted tc pr prog = true) (hn : nodeAt? tc prog pr fn j = some (c, a, node)) :
     (node.evs.foldl (collectOwnEvent c) (a, [])).2 = [] := by
@@ -165,7 +165,7 @@ private theorem prefix_state (c : Ctx Ty) (acc : AState Ty × List OwnRejection)
 
 /-- Each occurrence of an event is checked in the state left by the events
 before it, starting at the analysis's entry state for this node. -/
-theorem event_not_rejected {tc : TypeCells Ty} {prog : Program Ty} {pr : Nat → Nat → Query Ty → Bool}
+theorem event_not_rejected {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Bool}
     {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty}
     (ha : accepted tc pr prog = true) (hn : nodeAt? tc prog pr fn j = some (c, a, node))
     (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (he : node.evs = pre ++ (e :: post)) :

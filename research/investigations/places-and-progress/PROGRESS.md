@@ -2,6 +2,9 @@
 
 [Overview](DESIGN.md) · [Service contract](SERVICE.md) · [Firn cases](FIRN.md)
 
+The [wait restoration probe](WAIT-RESTORATION.md) checks the proposed rule's
+first-loop reachability premise against the new checker.
+
 The target chosen in discussion is local deadlock freedom, called B below.
 An independent timer or a third client doing useful work must not hide two
 participants waiting only on one another. The proof design here is a proposal.

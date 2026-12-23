@@ -144,7 +144,7 @@ fn a_proof_only_key_set_target_keeps_its_descriptor_and_hold() {
         {
             match instruction {
                 IrInstruction::Define {
-                    operation: IrOperation::EntriesFill { hold, .. },
+                    operation: IrOperation::EntriesOfHold { hold, .. },
                     ..
                 } => filled.push(*hold),
                 IrInstruction::Define {
@@ -161,7 +161,7 @@ fn a_proof_only_key_set_target_keeps_its_descriptor_and_hold() {
         assert_eq!(
             filled.len(),
             1,
-            "the target still forms its Entries descriptor"
+            "the target still forms its entries reference"
         );
         assert_eq!(acquired, filled);
         assert_eq!(released, acquired);

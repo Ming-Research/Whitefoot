@@ -62,14 +62,15 @@ noncomputable def endStep [Code C P] (c : C) (env : Env) (m : Machine P) (s : St
   | none => none
 
 /-- Two machines hold the same state: the same roots with the same values, the
-same activations, objects and strands, the same counts of each origin and the
+same activations, binding ends, objects and strands, the same counts of each origin and the
 same members of overlap sites, whatever the order of their lists; the same
 counts of ordered effects and the same end; and the same external history and
 the same events of each strand. No step reads the order of those lists, and
-none reads the trace (`emit` alone changes it). -/
+none reads the trace to end an activation. -/
 structure Machine.Same (m n : Machine P) : Prop where
   roots : ∀ x, x ∈ m.store.roots ↔ x ∈ n.store.roots
   acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
+  bindingEnds : ∀ r, r ∈ m.endedBindings ↔ r ∈ n.endedBindings
   objects : ∀ x, x ∈ m.objects ↔ x ∈ n.objects
   strands : ∀ st, st ∈ m.strands ↔ st ∈ n.strands
   origins : ∀ x, x ∈ m.origins ↔ x ∈ n.origins
@@ -272,10 +273,11 @@ theorem innerStep_of_endStep [Code C P] {c : C} {env : Env} {m n : Machine P} {s
 
 theorem Machine.Same.refl (m : Machine P) : Machine.Same m m :=
   ⟨fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl,
-    fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
+    fun _ => Iff.rfl, fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
 
 theorem Machine.Same.symm {m n : Machine P} (h : Machine.Same m n) : Machine.Same n m :=
-  ⟨fun x => (h.roots x).symm, fun a => (h.acts a).symm, fun x => (h.objects x).symm,
+  ⟨fun x => (h.roots x).symm, fun a => (h.acts a).symm, fun x => (h.bindingEnds x).symm,
+    fun x => (h.objects x).symm,
     fun st => (h.strands st).symm, fun x => (h.origins x).symm, fun x => (h.members x).symm,
     h.record.symm, h.ended.symm, h.shared.symm,
     h.hostDone.symm, h.ends.symm, h.external.symm, fun s => (h.events s).symm⟩
@@ -283,6 +285,7 @@ theorem Machine.Same.symm {m n : Machine P} (h : Machine.Same m n) : Machine.Sam
 theorem Machine.Same.trans {m n k : Machine P} (h₁ : Machine.Same m n)
     (h₂ : Machine.Same n k) : Machine.Same m k :=
   ⟨fun x => (h₁.roots x).trans (h₂.roots x), fun a => (h₁.acts a).trans (h₂.acts a),
+    fun x => (h₁.bindingEnds x).trans (h₂.bindingEnds x),
     fun x => (h₁.objects x).trans (h₂.objects x),
     fun st => (h₁.strands st).trans (h₂.strands st),
     fun x => (h₁.origins x).trans (h₂.origins x), fun x => (h₁.members x).trans (h₂.members x),

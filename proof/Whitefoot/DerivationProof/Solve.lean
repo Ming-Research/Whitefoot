@@ -581,7 +581,7 @@ theorem eval_lookup_assign (s : Sol) (x : Atom) (r : Affine) (hx : x ∉ keysOf 
   by_cases hax : a = x
   · subst hax
     have h1 : (s.assign a r).lookup a = r := by
-      simp [Sol.lookup, Sol.assign, List.find?]
+      simp [Sol.lookup, Sol.assign]
     have h2 : s.lookup a = Affine.var a := by
       rcases lookup_cases s a with ⟨h, _⟩ | ⟨R, hR, _⟩
       · exact h
@@ -597,7 +597,7 @@ theorem eval_lookup_assign (s : Sol) (x : Atom) (r : Affine) (hx : x ∉ keysOf 
     | some u => simp [eval_substAtom']
 
 theorem lookup_assign_self (s : Sol) (x : Atom) (r : Affine) : (s.assign x r).lookup x = r := by
-  simp [Sol.lookup, Sol.assign, List.find?]
+  simp [Sol.lookup, Sol.assign]
 
 /-- An atom other than `x` is written, once `x` is solved, as itself where it
 was not solved, and otherwise as what it was written as, with `x` replaced. -/

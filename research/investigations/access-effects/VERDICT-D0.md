@@ -174,7 +174,7 @@ contained one, and every live-tree ruling a row touches is an owner decision
   pending owner decision 3.
 - Cost: 0 spec beyond R5's footprint vocabulary / 0 / 0. Status:
   unmeasurable (no channel; MAP §8 Q15).
-- Disputed: standing as a language requirement touches `design/log.md:168`
+- Disputed: standing as a language requirement touches `archive/design-log.md:168`
   (owner decision 1); B reverses that ruling and tests on IR attributes
   (recorded as a pending amendment, not adopted); C merges R4 into R5 on M5's
   erasability, which fails at spawn/join (owner decision 2). Majority (A, B;
@@ -915,7 +915,7 @@ overrides by ruling under `design/skill/SKILL.md`.
 
 | # | Question | Options and what each costs | Interim in this list |
 |---|---|---|---|
-| 1 | Is a backend-consumed alias fact a language requirement (R4), given `design/log.md:168` rules what reaches LLVM an implementation detail? | (a) Requirement with a soundness clause; the channel and its granularity stay compiler detail, measured under M9 — costs: sufficiency unmeasurable until a channel exists. (b) Language requirement with IR-attribute tests (B) — reverses the ruling, couples the list to one backend, needs a tree amendment. (c) Delete R4 (RAD-D0-01) — concedes the performance ranking and the floor evidence. | (a) |
+| 1 | Is a backend-consumed alias fact a language requirement (R4), given `archive/design-log.md:168` rules what reaches LLVM an implementation detail? | (a) Requirement with a soundness clause; the channel and its granularity stay compiler detail, measured under M9 — costs: sufficiency unmeasurable until a channel exists. (b) Language requirement with IR-attribute tests (B) — reverses the ruling, couples the list to one backend, needs a tree amendment. (c) Delete R4 (RAD-D0-01) — concedes the performance ranking and the floor evidence. | (a) |
 | 2 | R4 and R5: two rows or one? Does a missing distinctness fact at a non-erasable construct (spawn/join, P10) reject, or leave the program sequential? | (a) Two rows with the relation stated once (C2) — costs one relation in two places. (b) One row (C) — halves the vocabulary, but the row still needs two exactness clauses because a spawn cannot be sequentialized (deadlock is a meaning change). | (a); rejection at non-erasable constructs |
 | 3 | May the backend add facts by its own sound analysis on top of stated facts (RAD-D0-25), and is guarded loop versioning an unchosen cost? | (a) May add, never drop (B) — free wins; backend-derived facts become the backend's M3 entry and must be marked apart in M6(iv). (b) Forbidden — pure fact channel; gives up the versioning parity measured at 2.1 vs 0.4 ns/element. (c) A `design/compiler` decision (C) — the list binds only what is used. | (c); versioning is not an unchosen cost under M2 |
 | 4 | M2's enforceable boundary. | (a) Two clauses (this list) — Vale/generational/epoch designs excluded by rule; backend control flow free; tested at the WF→IR boundary. (b) Literal "no compiler-inserted check or branch" (B) — fails every `-O2` lowering, forbids versioning. (c) "No unchosen cost" priced by the M9 floor (AI-D0-16 pure form) — un-refuses HIS-D0-04, HIS-D0-07; Vale and Mezzo re-enter as cost arguments. | (a) |

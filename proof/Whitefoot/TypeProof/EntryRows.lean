@@ -163,8 +163,8 @@ private theorem prefix_correct (faithful : EncodingFaithful enc) (view : ViewOf 
     exact ⟨(Array.size_push ..).trans (congrArg Nat.succ size),
       extend faithful view sources order ok (by rw [size]; exact get)⟩
 
-/-- The entire parent chain uses the supplied view, even when another
-view would select different full instances for the same keys. -/
+/-- The entire parent chain uses the supplied view. By `ViewOf.agree`,
+each recovered instance has the same key in every view. -/
 theorem recovers (faithful : EncodingFaithful enc) (view : ViewOf enc e.pr e.l3 e.p)
     (sources : Enumerates ops e) (complete : CompleteRows e vs) :
     Recovers (liftRows enc ops) e vs := by
@@ -176,8 +176,8 @@ theorem recovers (faithful : EncodingFaithful enc) (view : ViewOf enc e.pr e.l3 
 
 end EntryRows
 
-/-- In every faithful view the same row has a reachable witness. The
-identity of the witness may depend on the view. -/
+/-- Each row has a reachable witness in every faithful view. Several
+full instances may share the row's key. -/
 theorem CompleteRows.reachableAt {e : EntryCase} {vs : ClosureRows} (complete : CompleteRows e vs)
     {k : Nat} {row : Inst × Option Nat} (get : vs[k]? = some row)
     (enc : Encoding) (faithful : EncodingFaithful enc) (view : ViewOf enc e.pr e.l3 e.p) :
@@ -187,7 +187,7 @@ theorem CompleteRows.reachableAt {e : EntryCase} {vs : ClosureRows} (complete : 
   exact ⟨i, by rw [get, Option.map_some, eq], reach⟩
 
 /-- In the recovery view compare two reachable instances by their
-packed keys. No equality of their full substitutions follows. -/
+packed keys. -/
 theorem Recovers.representatives {rows : RowReader} {e : EntryCase} {vs : ClosureRows}
     (paths : Recovers rows e vs) (complete : CompleteRows e vs) :
     ∃ enc, EncodingFaithful enc ∧ ViewOf enc e.pr e.l3 e.p ∧
@@ -211,8 +211,8 @@ end L3
 theorem entryRowsRecovered_of_viewSources (views : ViewSources) : EntryRowsRecovered := by
   obtain ⟨enc, faithful, view⟩ := views
   refine ⟨L3.EntryRows.liftRows enc, ?_⟩
-  intro ops sources e vs complete
+  intro ops sources e inputs vs complete
   obtain ⟨sel, u, passed⟩ := e.modules
-  exact L3.EntryRows.recovers faithful (view _ _ sel _ u passed) (sources e) complete
+  exact L3.EntryRows.recovers faithful (view _ _ sel _ u passed inputs) (sources e) complete
 
 end Kernel

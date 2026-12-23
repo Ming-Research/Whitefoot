@@ -5,10 +5,11 @@
 //! Its accesses are the state's access list of each instruction it holds
 //! (`state::accesses`), a call's being its callee's declared row with the
 //! actual paths substituted. Two accesses of which one writes are disjoint
-//! where the one comparison of paths (`state::compare`) separates them, or
-//! where the one derivation (`derive::meeting`) finds the conditions under
-//! which they meet contradictory; two iterations are judged in one problem,
-//! each value of the loop named once per iteration. A pair that is not
+//! where every two of their paths have a position whose steps are apart: the
+//! one table of steps (`state::compare`) separates them, or the one
+//! derivation (`derive::meeting`) finds the condition under which they meet
+//! contradictory. Two iterations are judged in one problem for each
+//! condition, each value of the loop named once per iteration. A pair that is not
 //! disjoint may still be a pair of accumulating accesses of one cell, which
 //! `accumulate` judges by values [PAR-4].
 //!
@@ -35,12 +36,15 @@ pub(crate) mod report;
 
 use std::collections::BTreeMap;
 
+use super::certificate::rejection::Rejection;
+use super::sources::Names;
+use super::sources::contracts::ContractTable;
 use super::state::Types;
 use super::state::accesses::AccessKind;
 use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType};
+use crate::semantic::model::{CheckedFunction, CheckedType};
 
 /// What the permission reads of one analyzed inventory: its callee rows, its
 /// types and const items, every function's analysis phase where one was
@@ -48,7 +52,6 @@ use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType};
 pub(crate) struct Program<'p> {
     pub(crate) callees: &'p [EntailmentCallee],
     pub(crate) types: Types<'p>,
-    pub(crate) constants: &'p [CheckedConstant],
     /// Each function's checked form and analysis phase, by function id.
     pub(crate) bodies: &'p BTreeMap<u32, Body>,
     /// Each function's boundary, by function id.
@@ -60,6 +63,20 @@ pub(crate) struct Program<'p> {
 pub(crate) struct Body {
     pub(crate) function: CheckedFunction,
     pub(crate) form: IrFunction,
+    /// What the fact sources of the function read, where it has a counted
+    /// loop with a separation certificate, which is judged in a state the
+    /// sources have been run over [PAR-3].
+    pub(crate) sourced: Option<Sourced>,
+}
+
+/// What the fact sources of one function read beside its analysis phase.
+#[derive(Clone, Debug)]
+pub(crate) struct Sourced {
+    /// The unit's contract table: the relations and certificates written in
+    /// the function, and those of the types it uses.
+    pub(crate) contracts: ContractTable,
+    /// The source text the sources' keys and payloads name things by.
+    pub(crate) names: Names,
 }
 
 /// What one function's declared boundary gives a call of it.
@@ -67,9 +84,6 @@ pub(crate) struct Body {
 pub(crate) struct Boundary {
     /// It reaches a type whose shared-access cell is one-word cell [PAR-1].
     pub(crate) one_word: bool,
-    /// It states a postcondition, a fact source the permission's state does
-    /// not read.
-    pub(crate) postconditions: bool,
 }
 
 /// The permissions of one function.
@@ -130,8 +144,8 @@ pub(crate) struct AccessSite {
 /// Why a pair of accesses is not disjoint.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Disposition {
-    /// The derivation proves that the two places meet, or the comparison
-    /// meets them with no condition.
+    /// Two places of the accesses meet: at every position the steps are one,
+    /// or the derivation proves the condition under which they meet.
     Refuted,
     /// Neither disjointness nor meeting is derived, or a place is not
     /// resolved.
@@ -193,12 +207,15 @@ pub(crate) enum Apart {
         overlapping: Overlapping,
         refuted: bool,
     },
-    /// The certificate has no steps, and the function has a fact source the
-    /// permission's state does not read: a requirement, a type invariant at
-    /// entry, a postcondition of a call or an invariant of the loop or one
-    /// around it.
-    NotPosed,
-    /// The certificate has proof steps, which this block does not check
-    /// [PRF-1], so no verdict is given.
-    NotYetJudgeable,
+    /// The certificate has steps and one of them, or the certificate as a
+    /// whole, fails before its target is judged [PRF-1, PRF-2]: the
+    /// certificate is rejected.
+    Rejected(Rejection),
+    /// A fact source of the function could not be formed, so the facts the
+    /// judgment read are fewer than the function's: what depends on them is
+    /// neither refuted nor proved. The text names the first fact not formed.
+    Unproved(String),
+    /// The certificate is not judged, for a form the new checker cannot
+    /// judge yet: a compiler capability gap, never a source verdict.
+    Gap(String),
 }

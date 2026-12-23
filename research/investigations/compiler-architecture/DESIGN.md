@@ -292,7 +292,7 @@ Each proposal lists what it removes, its cost and risk, how it is validated,
 and whether it changes a recorded decision. A proposal that needs a
 design-tree change gets its amendment once the owner selects its direction;
 the composition-staging revision, which the owner asked for, has been ruled
-and applied (`design/log.md`, 2026-09-25).
+and applied (`archive/design-log.md`, 2026-09-25).
 
 ### P1. Contracts with a correctness edge
 
@@ -787,7 +787,7 @@ to whole-module equality.
   standard library needs a library module checked once and reused by every
   program; instance units and fact-based entry checks still wait for a
   measurement or a consumer. The ruling replaced that node's first decision
-  (`design/log.md`, 2026-09-25); P3.2 and P3.3 are its steps.
+  (`archive/design-log.md`, 2026-09-25); P3.2 and P3.3 are its steps.
 - **Generic validation scope.** P2.3 removes the premise of one refusal.
 - **Two worlds.** P4.1 replaces the graph-transfer mechanism.
 - **Kept:** one crate; one semantic path; a pure engine; textual LLVM output;

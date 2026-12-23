@@ -1,0 +1,9 @@
+run=50562378569
+commit=0ea8d19d408c64d76aa6c1e03a911598798fa29e
+mode=elapsed depths=0,1 core=2
+phase=base-prepare piece=carry-pilot
+[toolchain]
+channel = "nightly-2026-12-11"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+model name	: Intel(R) Core(TM) i7-6770HQ CPU @ 2.60GHz

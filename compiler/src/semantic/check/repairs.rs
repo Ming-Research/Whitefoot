@@ -57,10 +57,14 @@ pub(super) const fn entry_outside_postcondition_repair() -> &'static str {
 
 /// [REL-5] a written form the draft's rules do not form, by how it fails
 /// the rule's condition: each sentence names the source change at the
-/// refused form that lets the relation form.
-pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> &'static str {
+/// refused form that lets the relation form. A bare truth value has none: the
+/// one accepted form writes `is True`, which the active grammar does not admit
+/// in a clause, so no program carries that repair out. The switch to the
+/// draft's rules (#480) adds it with the program that does.
+pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> Option<&'static str> {
     use super::super::RelationRefusal;
-    match reason {
+    Some(match reason {
+        RelationRefusal::BareTruth => return None,
         RelationRefusal::Product => {
             "multiply only by a constant expression: write one factor as an integer literal, a named integer const or an integer const generic"
         }
@@ -76,6 +80,7 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
         RelationRefusal::NoSuchStep => {
             "write only the steps the value's type has: a field it declares, a payload field of one of its variants, a subscript of a value with elements, and a measure its type has as the last step"
         }
+        RelationRefusal::PendingSpawnResult => PENDING_SPAWN,
         RelationRefusal::UnboundRoot => {
             "read only the roots this place binds: a requirement reads the parameters, named consts, const generics and its block's definitions, a postcondition also the results or its route's field binders, and an invariant the bindings live where it is written"
         }
@@ -97,7 +102,7 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
         RelationRefusal::ConflictingVariants => {
             "read one variant of an element in a conclusion with its guards, and state each other variant in a conclusion of its own"
         }
-    }
+    })
 }
 
 pub(super) mod writer_operations;
@@ -1589,11 +1594,12 @@ pub(super) fn loop_invariant_formation(name: &str) -> String {
 /// run's entry and the last iteration's backedge have none. The per-element
 /// fact is stated instead over the elements the body has processed, when the
 /// body establishes it, or over every element of the run, when the input
-/// guarantees it.
+/// guarantees it. `extent` is the run's length, where a requirement can name
+/// it: the length of a run the binder itself selects has no name there.
 pub(super) fn counted_element_invariant(
     name: &str,
     element: &crate::semantic::entailment::CountedElementRelation,
-    extent: &str,
+    extent: Option<&str>,
 ) -> String {
     let crate::semantic::entailment::CountedElementRelation {
         binder_name,
@@ -1606,7 +1612,7 @@ pub(super) fn counted_element_invariant(
     let mut repair = format!(
         "`{name}` reads the element at `{binder_name}`, which need not exist at every loop header: when the body establishes it for each element it processes, state it over the processed elements, `invariant forall {name}({variable} in {lower}..{binder_name}): {relation}`"
     );
-    if element.requirement_in_scope {
+    if let Some(extent) = extent.filter(|_| element.requirement_in_scope) {
         repair.push_str(&format!("; when the input guarantees it, require it of every element, `requires forall {requirement}({variable} in 0_u64..{extent}): {relation};`"));
     }
     repair
@@ -1878,6 +1884,15 @@ pub(super) enum LinearValueKind {
     Window,
 }
 
+/// [PROV-6] A projected move would end an enclosing nodrop value.
+pub(super) fn nodrop_projection_repair(kind: LinearValueKind) -> &'static str {
+    match kind {
+        LinearValueKind::Struct => "destructure the nodrop struct whole with let N(f: a, ...) = move v; bind the wanted field and consume every linear field",
+        LinearValueKind::Enum => "match the nodrop enum whole with match move v and bind the wanted field in its arm, consuming every linear payload in each arm",
+        _ => "when its module provides a consuming function, move the nodrop value whole into it",
+    }
+}
+
 /// [PROV-6] a scope exit names the binding that must leave by consumption.
 pub(super) fn linear_scope_exit_repair(kind: LinearValueKind, name: &str) -> String {
     let whole = format!("move `{name}` whole into a function that consumes it, or return it");
@@ -1897,6 +1912,10 @@ pub(super) fn linear_scope_exit_repair(kind: LinearValueKind, name: &str) -> Str
         ),
     }
 }
+
+/// [EFF-5] a call writes or consumes a key set that selects the entries one
+/// of its reference arguments names [SHARE-2].
+pub(super) const KEY_SET_OVERLAP: &str = "pass entries selected by a key set this call neither writes nor consumes, or make the write before forming the entries reference";
 
 /// [EFF-5] one argument's joined places have no separating position.
 pub(super) const fn joined_argument_overlap(unnamed_positions: bool) -> &'static str {
@@ -1954,16 +1973,16 @@ pub(super) fn storage_taken_apart(storage: &str, fields: Option<&[(String, Strin
 /// The words of one alternative of a certificate's repair [PRF-1, PRF-2,
 /// REL-6]. A refuted step is replaced or deleted, never established; an
 /// unproved one is established before the invariant [DIAG-1].
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the new checker's certificates are judged only in the compiler's tests until it is active")
-)]
 pub(in crate::semantic) fn certificate_repair(
     alternative: &super::super::kernel::certificate::rejection::Alternative,
 ) -> String {
     use super::super::kernel::certificate::rejection::Alternative;
     match alternative {
-        Alternative::FormStep { step, reason } => format!("in the step `{step}`, {}", relation_not_formed(*reason)),
+        Alternative::MoveToJoin => PENDING_SPAWN.to_owned(),
+        Alternative::FormStep { step, reason } => format!(
+            "in the step `{step}`, {}",
+            relation_not_formed(*reason).expect("a reason with no repair offers no form-step")
+        ),
         Alternative::DeleteStep { step } => format!("delete the step `{step}`"),
         Alternative::BindUnsigned { multiplicity } => format!(
             "in place of `{multiplicity}`, name a live binding or a named const of an unsigned integer type, binding the value with a `let` of that type before the invariant where it is proved nonnegative"
@@ -2004,3 +2023,5 @@ pub(in crate::semantic) fn certificate_repair(
         ),
     }
 }
+
+pub(super) const PENDING_SPAWN: &str = "a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there";

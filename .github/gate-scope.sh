@@ -13,12 +13,17 @@
 # draft skip, as does any other push, to a branch with no open pull request or
 # to a tag. The event of marking a pull request ready
 # skips when its head already has a successful manual run of the same
-# workflow, which checked the same revision a moment ago, and runs otherwise.
+# workflow, and for gate.yml its static job used the same review base and the
+# run held a successful job for every job of a full gate on Linux (a manual run
+# that selected only some groups, by a `call` or a batch input, is not reused).
 # A manual run never skips here, so a successful one checked what the change
 # needs (.github/change-scope.sh); the runs of other events do not count,
-# because a run that skipped also succeeds. A scheduled run on main's head
-# checks: nightly.yml calls each of these workflows every night, which checks
-# main whole and is what checks an engine merge's push, skipped below.
+# because a run that skipped also succeeds. The weekly run of weekly.yml, which
+# the engine starts and which calls gate.yml, io-hosts.yml and sanitizers.yml
+# on main's head, is a manual run to them, and so checks main whole: it is what
+# checks an engine merge's push, skipped below, for all three (the engine
+# checked the merged commit with the gate, but selected its groups from the
+# paths the commit changed, and the weekly gate takes every group).
 #
 # A pull request opened after a push starts its own run on its head, so the
 # push run counts only pull requests created no later than itself: a branch
@@ -48,29 +53,31 @@
 # second time. A pull request from a fork's branch of that name is not the
 # engine's, and is decided as any other.
 #
-# The engine checks every commit it merges by hand, on that exact commit, and
-# merges it only where the merge commit has the checked commit's tree (its
-# record of a merge is kept on that condition). So a push to main skips when
-# its head is such a merge: a commit with two parents whose tree is its second
-# parent's, and whose merged pull request on main comes from a `work-*` branch
+# With run publication enabled, a push to main skips only after lot-check.py
+# verifies the engine's adopted runs from a successful record completed before
+# the push. A missing or unverified record makes the push check. Before publication
+# is enabled, an engine merge is a commit with two parents, the tree of its
+# second parent, and a merged pull request onto main from a `work-*` branch
 # of this repository. The three conditions show that the push holds a pull
 # request's head and that the pull request is the engine's; that the engine
 # checked that head is trusted, as it is for a push to a work's branch. A
 # `work-*` pull request merged by hand on the web is skipped as well, and the
-# nightly run covers it. Anything the queries do not show (another branch
-# name, a fork, a head with one parent or another tree, a commit with no pull
-# request yet recorded) is checked as a push to main always was, so a doubtful
-# push errs toward checking; a failed query fails the step.
+# weekly run covers it for the gate, the I/O hosts and the sanitizers. Anything the
+# queries do not show (another branch name, a fork, a head with one parent or
+# another tree, a commit with no pull request yet recorded) is checked as a
+# push to main always was, so a doubtful push errs toward checking.
 #
 # It reads GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REF, GITHUB_REF_NAME,
 # GITHUB_REPOSITORY, GITHUB_REPOSITORY_OWNER, GITHUB_RUN_ID, GITHUB_SHA and
 # GITHUB_WORKFLOW_REF, as Actions sets them, and queries GitHub with `gh`
 # (GH_TOKEN) for a push to main, for a push to a branch other than main and the
 # engine's, for the opening of a pull request from this repository and for the
-# marking of one ready, but not from the engine's branches. A failed query
-# fails the step rather than quietly skipping the checks.
+# marking of one ready, but not from the engine's branches. A 404 or 410 for
+# a named batch attempt or receipt means the push runs its checks. Other
+# query errors, including a failed check-run listing, fail the step and run.
 # .github/test-gate-scope.sh exercises it.
 set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 event() {
     jq -r "$1" "$GITHUB_EVENT_PATH"
@@ -125,9 +132,6 @@ case "$GITHUB_EVENT_NAME" in
     workflow_dispatch)
         decide true 'manual run'
         ;;
-    schedule)
-        decide true 'nightly run on main'
-        ;;
     pull_request)
         action=$(event .action)
         number=$(event .pull_request.number)
@@ -152,12 +156,40 @@ case "$GITHUB_EVENT_NAME" in
                     -f head_sha="$head_sha" -f event=workflow_dispatch -f status=success -f per_page=1 \
                     --jq '.workflow_runs[0].id // empty')
                 case "$manual" in
+                    *[!0-9]*) echo "unexpected manual run of $workflow at $head_sha: $manual" >&2; exit 1 ;;
+                esac
+                if [ "$workflow" = gate.yml ] && [ -n "$manual" ]; then
+                    if [ -z "${GATE_REVIEW_BASE:-}" ]; then
+                        decide true "pull request $number marked ready, without a review base for reusing gate run $manual"
+                        exit 0
+                    fi
+                    jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$manual/jobs?filter=latest&per_page=100")
+                    matches=$(printf '%s\n' "$jobs" | jq -s --arg step "Review $head_sha against $GATE_REVIEW_BASE" '
+                        any(.[].jobs[]; .name == "static (ubuntu-24.04)" and .conclusion == "success"
+                            and any(.steps[]?; .name == $step and .conclusion == "success"))')
+                    if [ "$matches" != true ]; then
+                        decide true "pull request $number marked ready, and manual gate run $manual has no successful static job for review base $GATE_REVIEW_BASE"
+                        exit 0
+                    fi
+                    # A manual run may have selected only some groups (a `call`
+                    # or a batch input on the branch), and its static job then
+                    # matches too. It counts only when every job of a full
+                    # gate on Linux, which gate-matrix.sh gives for this
+                    # checkout's inventory, succeeded in it; a macOS run holds
+                    # those jobs as well.
+                    full=$(sh "$here/gate-matrix.sh" '["ubuntu-24.04"]' | sed -n 's/^jobs=//p')
+                    [ -n "$full" ] || { echo 'gate-matrix.sh gave no jobs for a full gate' >&2; exit 1; }
+                    missing=$(printf '%s\n' "$jobs" | jq -s -r --argjson full "$full" '
+                        ([.[].jobs[] | select(.conclusion == "success") | .name]) as $ok
+                        | $full - $ok | join(", ")')
+                    if [ -n "$missing" ]; then
+                        decide true "pull request $number marked ready, and manual gate run $manual did not run every group: no successful job for $missing"
+                        exit 0
+                    fi
+                fi
+                case "$manual" in
                     '')
                         decide true "pull request $number marked ready"
-                        ;;
-                    *[!0-9]*)
-                        echo "unexpected manual run of $workflow at $head_sha: $manual" >&2
-                        exit 1
                         ;;
                     *)
                         decide false "pull request $number marked ready, and its head $(printf '%.12s' "$head_sha") has the successful manual run $manual"
@@ -193,12 +225,19 @@ case "$GITHUB_EVENT_NAME" in
         ;;
     push)
         if [ "$GITHUB_REF" = refs/heads/main ]; then
-            merged=$(engine_merge)
-            if [ -n "$merged" ]; then
-                set -- $merged
-                decide false "push to main, the merge of $1, a work of the wf-agents engine, which checked its commit $(printf '%.12s' "$2") by hand and whose tree the merge keeps; the nightly run checks main whole"
+            record=$(python3 -B "$here/lot-check.py")
+            if [ -z "$record" ]; then
+                decide true 'push to main without a verified batch check record'
+            elif [ "$record" != disabled ]; then
+                decide false "push to main with the verified batch check $record; the weekly run checks the gate, I/O hosts and sanitizers on main"
             else
-                decide true 'push to main'
+                merged=$(engine_merge)
+                if [ -n "$merged" ]; then
+                    set -- $merged
+                    decide false "push to main, the merge of $1, a work of the wf-agents engine, which checked its commit $(printf '%.12s' "$2") by hand and whose tree the merge keeps; the weekly run checks the gate, I/O hosts and sanitizers on main"
+                else
+                    decide true 'push to main'
+                fi
             fi
         elif [ "${GITHUB_REF#refs/heads/}" = "$GITHUB_REF" ]; then
             decide false "push to $GITHUB_REF, which is not a branch"

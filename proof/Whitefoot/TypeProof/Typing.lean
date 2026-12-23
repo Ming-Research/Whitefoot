@@ -65,7 +65,7 @@ theorem mem_ownedTypeOf {m : Option MT} {t : Ty} : t ∈ ownedTypeOf m ↔ m = s
   | some (.owned u) =>
     simp only [ownedTypeOf, List.mem_singleton, Option.some.injEq, MT.owned.injEq]
     exact ⟨fun h => h.symm, fun h => h.symm⟩
-  | some (.ref _) => simp [ownedTypeOf]
+  | some (.ref _) | some (.unread _) => simp [ownedTypeOf]
   | none => simp [ownedTypeOf]
 
 theorem mem_ownedResultTypes {rs : Option (List MT)} {t : Ty} :
@@ -82,6 +82,7 @@ theorem mem_ownedResultTypes {rs : Option (List MT)} {t : Ty} :
         subst he
         exact ⟨ms, rfl, hx⟩
       | ref _ => simp [MT.ownedTy?] at he
+      | unread _ => simp [MT.ownedTy?] at he
     · rintro ⟨ms', rfl, hm⟩
       exact ⟨.owned t, hm, rfl⟩
 
@@ -132,7 +133,8 @@ theorem typedViewSources_of_parts (entries : TypedViewsEntryFree) (verdicts : Mo
   · intro pr l3 sel p u hp
     obtain ⟨formed, fn6, regular, selected⟩ := verdicts pr l3 sel p u hp
     exact ⟨formed, fn6, regular, selected, scopes pr l3 sel p u hp⟩
-  · intro pr l3 sel p u hp
-    exact ⟨view pr l3 sel p u hp, roots enc faithful pr l3 sel p u hp (view pr l3 sel p u hp)⟩
+  · intro pr l3 sel p u hp inputs
+    have hv := view pr l3 sel p u hp inputs
+    exact ⟨hv, roots enc faithful pr l3 sel p u hp inputs hv⟩
 
 end Kernel

@@ -1,5 +1,5 @@
 import Fixtures.OwnershipCases
-import Fixtures.FirstCase
+import Fixtures.FirstCaseExecution
 
 /-!
 # Realization for several strands: starts and joins (#1221)
@@ -173,7 +173,7 @@ def r1 : Lowered := patched f1 (0, 2) fun
 
 /-- R2: the start passes a reference. -/
 def r2 : Lowered := patched f1 (0, 0) fun
-  | .start e args d n => .start e (args.map fun (x, _) => (x, .ref (Place.binding ([], 0) "z"))) d n
+  | .start e args d n w => .start e (args.map fun (x, _) => (x, .ref (Place.binding ([], 0) "z"))) d n w
   | c => c
 
 /-- R2: a start of a function with a reference parameter. -/
@@ -285,7 +285,7 @@ def pendingName : String := binderName "pending" [1, 0, 1]
 /-- The two statements of the first case, the starting call that binds
 `pending` and its join, transcribed as chapter 7 judges them, the start
 naming the destination `dest`. -/
-def realProg (dest : String) : Program T := [
+def realProg (dest : String) : OwnProgram T := [
   { params := [("handle", "Shared", .own)], locals := [(pendingName, "unit", .own)],
     nodes := [
       nd [.start 1 [mv (B "handle")] (some dest)] [1],

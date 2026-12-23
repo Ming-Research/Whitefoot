@@ -329,27 +329,13 @@ section Steps
 
 variable {σ : RelSetting} {D : Derivation σ}
 
-/-- What a scaled step's formation lists, as `formStep` lists it: its
-multiplicity's failures, then its comparison's. -/
-def certScaledFails (sc : Scope σ) (i : Nat) (m : String) (op : Cmp) (a b : Term) :
-    List PrfRejection :=
-  (match multiplicityType sc m with
-    | none => [PrfRejection.atStep i (.multiplicityUnknown m) .resolution]
-    | some ty => if σ.unsigned ty then [] else [PrfRejection.atStep i (.multiplicityNotUnsigned m)]) ++
-  (match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
-    | some e => [PrfRejection.atStep i (.formation e) e.stage]
-    | none =>
-      if op == Cmp.ne || !integerSides sc a b then [PrfRejection.atStep i (.scaledComparison op)] else [])
-
 theorem cert_formStep_scaled (C : CertSetting σ D) (sc : Scope σ) (i : Nat) (m : String) (op : Cmp)
     (a b : Term) :
     formStep C sc i (.scaled m op a b) =
       match firstOfEarliestStage PrfRejection.stage (certScaledFails sc i m op a b) with
       | some r => .error r
       | none => .ok (.of i (.rel (.cmp op a b)) (some (m, (Cmp.written op a b).1, (Cmp.written op a b).2))) := by
-  first
-  | rfl
-  | simp only [formStep, certScaledFails]
+  rfl
 
 theorem cert_scaled_ok {C : CertSetting σ D} {sc : Scope σ} {i : Nat} {m : String} {op : Cmp}
     {a b : Term} {s : FormedStep} (h : formStep C sc i (.scaled m op a b) = .ok s) :
@@ -374,7 +360,9 @@ theorem cert_scaledFails_nil {sc : Scope σ} {i : Nat} {m : String} {op : Cmp} {
     | none => simp [certScaledFails, hmt] at h
     | some ty =>
       cases hu : σ.unsigned ty with
-      | false => simp [certScaledFails, hmt, hu] at h
+      | false =>
+        cases hp : pendingFailure sc.ctx .localInvariant [] m <;>
+          simp [certScaledFails, hmt, hp, hu] at h
       | true => exact ⟨ty, rfl, hu⟩
   · intro hop
     subst hop
@@ -405,9 +393,12 @@ theorem cert_formStep_some_scaled {C : CertSetting σ D} {sc : Scope σ} {i : Na
       cases hl : lookupNamed C sc name args with
       | error nf => simp [formStep, hfs, hl] at h
       | ok s' =>
-        simp only [formStep, hfs, hl] at h
-        cases h
-        simp [FormedStep.of] at hs
+        cases hb : boundValueFailure sc name args with
+        | some e' => simp [formStep, hfs, hl, hb] at h
+        | none =>
+          simp only [formStep, hfs, hl, hb] at h
+          cases h
+          simp [FormedStep.of] at hs
   | scaled m' op a b =>
     obtain ⟨hs', -⟩ := cert_scaled_ok h
     subst hs'
@@ -583,11 +574,16 @@ theorem cert_scaledFails_cond {sc : Scope σ} {i : Nat} {m : String} {op : Cmp} 
       intro hc
       cases hc
     · split at hx
-      · cases hx
       · rw [List.mem_singleton] at hx
         subst hx
         intro hc
         cases hc
+      · split at hx
+        · cases hx
+        · rw [List.mem_singleton] at hx
+          subst hx
+          intro hc
+          cases hc
   · split at hx
     · rw [List.mem_singleton] at hx
       subst hx
@@ -625,7 +621,14 @@ theorem cert_formStep_error_cond {C : CertSetting σ D} {sc : Scope σ} {i : Nat
         cases h
         intro hc
         cases hc
-      | ok s => simp [formStep, hfs, hl] at h
+      | ok s =>
+        cases hb : boundValueFailure sc name args with
+        | none => simp [formStep, hfs, hl, hb] at h
+        | some e =>
+          simp only [formStep, hfs, hl, hb] at h
+          cases h
+          intro hc
+          cases hc
   | scaled m op a b =>
     rw [cert_formStep_scaled] at h
     cases hf : firstOfEarliestStage PrfRejection.stage (certScaledFails sc i m op a b) with
@@ -670,6 +673,35 @@ theorem cert_deriveSteps_error_cond {C : CertSetting σ D} {st : D.State} {forme
         intro hc
         cases hc
 
+/-- Steps that form reject as redundant only where the basis decides the
+target of a certificate that has steps, judged as its body is written: no
+later rejection names that condition. -/
+theorem cert_judge_redundant {S : StepJudge} {b : Bool} {steps : List ProofUse}
+    {formed : List FormedStep} {r : PrfRejection} (hf : S.form steps = .ok formed)
+    (hd : ∀ e, S.derive formed = .error e → e.condition ≠ .redundant)
+    (hr : judgeProofSteps S b steps = .error r) (hc : r.condition = .redundant) :
+    (S.written && (!steps.isEmpty && b)) = true := by
+  cases h : (S.written && (!steps.isEmpty && b)) with
+  | true => rfl
+  | false =>
+    exfalso
+    unfold judgeProofSteps at hr
+    simp only [hf, h, Bool.false_eq_true, ↓reduceIte] at hr
+    by_cases hlen : steps.length > maxSteps
+    · simp only [hlen, ↓reduceIte] at hr
+      cases hr
+      cases hc
+    · simp only [hlen, ↓reduceIte] at hr
+      cases hrep : S.repeated formed with
+      | some p =>
+        obtain ⟨i, j⟩ := p
+        simp only [hrep] at hr
+        cases hr
+        cases hc
+      | none =>
+        simp only [hrep] at hr
+        exact hd r hr hc
+
 end Redundancy
 
 theorem redundancyReadsOnlyBasis : RedundancyReadsOnlyBasis := by
@@ -687,27 +719,20 @@ theorem redundancyReadsOnlyBasis : RedundancyReadsOnlyBasis := by
       exact cert_formSteps_error_cond hfs hc
     | ok formed =>
       refine ⟨⟨formed, rfl⟩, ?_⟩
-      unfold judgeProofSteps at hr
-      simp only [StepJudge.at, hfs] at hr
-      split at hr
-      · rename_i hcond
-        cases steps with
-        | nil => simp at hcond
-        | cons u us => exact ⟨List.cons_ne_nil u us, by simpa using hcond⟩
-      · exfalso
-        split at hr
-        · cases hr
-          cases hc
-        · split at hr
-          · cases hr
-            cases hc
-          · exact cert_deriveSteps_error_cond hr hc
-  · rintro ⟨⟨formed, hfs⟩, hne, rfl⟩
+      have hcond : (sc.concrete.isNone && (!steps.isEmpty && b)) = true :=
+        cert_judge_redundant (S := StepJudge.at C sc st) hfs
+          (fun e he => cert_deriveSteps_error_cond he) hr hc
+      cases steps with
+      | nil => simp at hcond
+      | cons u us =>
+        have h : sc.concrete = none ∧ b = true := by simpa using hcond
+        exact ⟨h.1, List.cons_ne_nil u us, h.2⟩
+  · rintro ⟨⟨formed, hfs⟩, hw, hne, rfl⟩
     refine ⟨{ rule := "PRF-1", node := .certificate, condition := .redundant,
               disposition := some .redundant, deletesSteps := true }, ?_, rfl⟩
     cases steps with
     | nil => exact absurd rfl hne
-    | cons u us => simp [judgeProofSteps, StepJudge.at, hfs]
+    | cons u us => simp [judgeProofSteps, StepJudge.at, hfs, hw]
 
 /-! ## NamedInstanceSound: substitution -/
 

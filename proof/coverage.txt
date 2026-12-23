@@ -273,7 +273,7 @@ outside FN-9 b75f9fad506cae82 reference parameters: a later phase
 outside FN-9 c639d08527a3b262 descriptor words and call-write reach: references and measures are a later phase
 outside FN-9 d018eb8b893cc5f8 recursion and call-graph components: outside the first phase
 outside FN-9 9c620ec951bb2f40 recursion and call-graph components: outside the first phase
-outside FN-9 5236fc5257b7f8eb recursion and call-graph components: outside the first phase
+outside FN-9 2b2a4b766618b88b recursion and call-graph components: outside the first phase
 outside FN-9 bd9cdaa3f86aecca recursion and call-graph components: outside the first phase
 outside FN-9 03aada107ba3286c recursion and call-graph components: outside the first phase
 outside FN-9 d5d1a57e8dbc1aa0 recursion and call-graph components: outside the first phase
@@ -309,6 +309,7 @@ rule GRAM-11
 outside GRAM-11 b70ade5b61f87602 heading of the rule; its sentences are marked or listed
 
 rule INV-1
+outside INV-1 c3e78304630257e2 the fragment parser excludes spawned calls and thus pending results
 outside INV-1 c19400c5b8c4dea2 range invariants: a later phase
 outside INV-1 c6878c9da37c1ea8 a reading note; it adds no condition
 outside INV-1 1477835160d540a3 `use_premise`: a later phase
@@ -318,7 +319,7 @@ outside INV-1 bd4bd89470712da1 measures and tracked field places: a later phase
 outside INV-1 28a46ccece7bc26c measures and tracked field places: a later phase
 outside INV-1 40820665ffb26e04 measures and tracked field places: a later phase
 outside INV-1 d389130b59e5451d measures and tracked field places: a later phase
-outside INV-1 f08203d51f0e351b measures and tracked field places: a later phase
+outside INV-1 50b096ebbe906a6c measures and tracked field places: a later phase
 outside INV-1 a3e2e992e11b5674 measures and tracked field places: a later phase
 outside INV-1 c712f77bfb6e8eb4 measures and tracked field places: a later phase
 outside INV-1 bb906e453e59f188 const generics: a later phase
@@ -449,6 +450,7 @@ outside ENT-3.S16 d90bec6ef29a823e heading of the rule; its sentences are marked
 outside ENT-3.S16 dbf4a6e85097dccf heading of the rule; its sentences are marked or listed
 
 rule CALL-6
+outside CALL-6 ad6d6a62d37e2b64 the fragment parser excludes spawned calls
 outside CALL-6 3ea5374181fdb256 heading of the rule; its sentences are marked or listed
 outside CALL-6 aaa67374adfc884b a sentence for the reader; it adds no condition
 outside CALL-6 4e12d33771c05f7d routed relations: a later phase
