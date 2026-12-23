@@ -45,6 +45,7 @@ jobs:
           - { name: shapes-write-4, target: shapes, only: write-read-4, trials: 200 }
           - { name: shapes-write-5, target: shapes, only: write-read-5, trials: 200 }
           - { name: shapes-reslices, target: shapes, only: reslices }
+          - { name: shapes-joins, target: shapes, only: "join-chain,joins-apart" }
           - { name: firn-0, target: firn, pin: firn-test, shard: 0/3 }
           - { name: firn-1, target: firn, pin: firn-test, shard: 1/3 }
           - { name: firn-2, target: firn, pin: firn-test, shard: 2/3 }

@@ -116,13 +116,29 @@ pub(super) fn reslices(n: usize) -> String {
 /// `n` additions of one, each under a flag, and a subtraction that is safe
 /// only up to five of them: past five it stays open with every join near.
 pub(super) fn join_chain(n: usize) -> String {
-    let flags = (1..=n).map(|index| format!("f{index}: Bool")).collect::<Vec<_>>().join(", ");
+    let flags = (1..=n).map(|index| format!("g{index}: Bool")).collect::<Vec<_>>().join(", ");
     let body = (1..=n)
-        .map(|index| format!("  if f{index} {{\n    set x = x + 1_u64;\n  }}\n"))
+        .map(|index| format!("  if g{index} {{\n    set x = x + 1_u64;\n  }}\n"))
         .collect::<String>();
     format!(
         "fn probe({flags}) -> result: u64 pure {{\n  let x = 0_u64;\n{body}  let y = 5_u64 - x;\n  return y;\n}}\n{MAIN}"
     )
+}
+
+/// `n` values, each 0 or 1 by a flag of its own, and a subtraction of their
+/// sum from half their number: open, with no join decided by probing.
+pub(super) fn joins_apart(n: usize) -> String {
+    let flags = (1..=n).map(|index| format!("g{index}: Bool")).collect::<Vec<_>>().join(", ");
+    let mut body = String::new();
+    for index in 1..=n {
+        body.push_str(&format!("  let x{index} = 0_u64;\n  if g{index} {{\n    set x{index} = 1_u64;\n  }}\n"));
+    }
+    body.push_str("  let s1 = x1;\n");
+    for index in 2..=n {
+        body.push_str(&format!("  let s{index} = s{} + x{index};\n", index - 1));
+    }
+    let half = n / 2;
+    format!("fn probe({flags}) -> result: u64 pure {{\n{body}  let y = {half}_u64 - s{n};\n  return y;\n}}\n{MAIN}")
 }
 
 /// Every shape the study counts, by name.
@@ -142,6 +158,9 @@ pub(super) fn all() -> Vec<(String, String)> {
     }
     for n in [4, 8, 16, 32] {
         out.push((format!("join-chain-{n}.wf"), join_chain(n)));
+    }
+    for n in [4, 8, 16, 32] {
+        out.push((format!("joins-apart-{n}.wf"), joins_apart(n)));
     }
     for n in 3..=8 {
         out.push((format!("reslices-{n}.wf"), reslices(n)));
