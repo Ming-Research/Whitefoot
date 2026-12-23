@@ -105,7 +105,9 @@ def callWritten (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
 
 /-- Collect the reads of the continuation after applying the row. The
 pre-call versions belong to this call, independently of the caller's
-activation-entry versions. Passing a reference alone requests no read. -/
+activation-entry versions. Passing a reference alone requests no read. A
+passed name may be an alias, which is no node: the reads use the value it
+stands for before the call. -/
 def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ × ReadMap :=
   let before := st
   let st := callWritten σ st info
@@ -118,6 +120,7 @@ def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
       shadowed := fun y => info.contract.params.contains y || info.contract.result == y }
   info.refs.foldl (fun (acc : State σ × ReadMap) (p, r) =>
     let (st, m) := acc
+    let r := before.canon r
     if m.requests.any (fun us => !(us.any fun u => u.root == p && u.selection.isSome)) then acc
     else
       match before.singleTarget r with

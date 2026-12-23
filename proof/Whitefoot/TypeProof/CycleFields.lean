@@ -49,32 +49,37 @@ private theorem block_none {inv : Inventory} {id : DeclId} {f : Field}
       cases hm
   simp only [LayoutSearch.fieldBlock, empty, List.head?_nil]
 
-private theorem exclusions_nil {inv : Inventory} {id x : DeclId} {ts : List Ty} {cs : List CArg}
-    (h : LayoutSearch.badArgs ts cs = []) :
-    LayoutSearch.exclusions inv id (.named x ts cs) = [] :=
+private theorem exclusions_nil {inv : Inventory} {id x : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (h : LayoutSearch.badArgs ts cs fs = []) :
+    LayoutSearch.exclusions inv id (.named x ts cs fs) = [] :=
   nil_of_not_mem fun b hb => by
     simp [LayoutSearch.exclusions, h] at hb
 
-private theorem exclusions_none {inv : Inventory} {id x : DeclId} {ts : List Ty} {cs : List CArg}
+private theorem exclusions_none {inv : Inventory} {id x : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
     (hr : LayoutSearch.route inv x id = none) :
-    LayoutSearch.exclusions inv id (.named x ts cs) = [] :=
+    LayoutSearch.exclusions inv id (.named x ts cs fs) = [] :=
   nil_of_not_mem fun b hb => by
     simp only [LayoutSearch.exclusions, hr] at hb
     obtain ⟨_, _, e⟩ := List.mem_filterMap.mp hb
     cases e
 
-private theorem badArgs_nil {ts : List Ty} {cs : List CArg}
-    (ht : ∀ t ∈ ts, LayoutSearch.typeOK t = true) (hc : ∀ c ∈ cs, LayoutSearch.constOK c = true) :
-    LayoutSearch.badArgs ts cs = [] := by
+private theorem badArgs_nil {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (ht : ∀ t ∈ ts, LayoutSearch.typeOK t = true) (hc : ∀ c ∈ cs, LayoutSearch.constOK c = true)
+    (hf : ∀ f ∈ fs, LayoutSearch.fnOK f = true) :
+    LayoutSearch.badArgs ts cs fs = [] := by
   apply nil_of_not_mem
   intro b hb
-  rcases List.mem_append.mp hb with hb | hb
+  rw [LayoutSearch.badArgs, List.mem_append, List.mem_append] at hb
+  rcases hb with (hb | hb) | hb
   · obtain ⟨t, htm, -⟩ := List.mem_map.mp hb
     obtain ⟨mem, bad⟩ := List.mem_filter.mp htm
     simp [ht t mem] at bad
   · obtain ⟨c, hcm, -⟩ := List.mem_map.mp hb
     obtain ⟨mem, bad⟩ := List.mem_filter.mp hcm
     simp [hc c mem] at bad
+  · obtain ⟨f, hfm, -⟩ := List.mem_map.mp hb
+    obtain ⟨mem, bad⟩ := List.mem_filter.mp hfm
+    simp [hf f mem] at bad
 
 /-! ## Dependency paths back to the owner -/
 
@@ -92,7 +97,7 @@ theorem walk_of_back {inv : Inventory} {x : DeclId} {path : List DeclId} {y : De
 /-! ## Arcs of the inventory -/
 
 private theorem arc_node {inv : Inventory} {x y : DeclId} (arc : LayoutSearch.Arc inv x y) :
-    ∃ d, inv.find? x = some d ∧ ∃ f ∈ d.allFields, ∃ ts cs, Ty.named y ts cs ∈ f.ty.withArgs := by
+    ∃ d, inv.find? x = some d ∧ ∃ f ∈ d.allFields, ∃ ts cs fs, Ty.named y ts cs fs ∈ f.ty.withArgs := by
   unfold LayoutSearch.Arc LayoutSearch.dependencies at arc
   cases get : inv.find? x with
   | none =>
@@ -103,9 +108,9 @@ private theorem arc_node {inv : Inventory} {x y : DeclId} (arc : LayoutSearch.Ar
     obtain ⟨f, hf, hy⟩ := List.mem_flatMap.mp arc
     obtain ⟨t, ht, e⟩ := List.mem_filterMap.mp hy
     cases t with
-    | named i ts cs =>
+    | named i ts cs fs =>
       cases e
-      exact ⟨d, rfl, f, hf, ts, cs, ht⟩
+      exact ⟨d, rfl, f, hf, ts, cs, fs, ht⟩
     | _ => cases e
 
 private theorem walk_row {inv : Inventory} {x y : DeclId} (w : Walk (LayoutSearch.Arc inv) x y)
@@ -121,8 +126,9 @@ private theorem walk_row {inv : Inventory} {x y : DeclId} (w : Walk (LayoutSearc
 /-- An application node a fixed field may write: no program declaration,
 and only bare parameters or closed arguments. -/
 private def fixedApp : Ty → Bool
-  | .named (.program ..) _ _ => false
-  | .named _ ts cs => ts.all LayoutSearch.typeOK && cs.all LayoutSearch.constOK
+  | .named (.program ..) _ _ _ => false
+  | .named _ ts cs fs =>
+    (ts.all LayoutSearch.typeOK && cs.all LayoutSearch.constOK) && fs.all LayoutSearch.fnOK
   | _ => true
 
 private theorem fixed_apps : (Prelude.decls ++ Host.decls).all
@@ -152,15 +158,19 @@ private theorem fixed_exclusions {inv : Inventory} {id : DeclId} {d : Decl} {f :
     LayoutSearch.exclusions inv id t = [] := by
   have app := fixed_app hd hf ht
   cases t with
-  | named x ts cs =>
+  | named x ts cs fs =>
     cases x with
     | program _ _ => cases app
     | prelude _ =>
-      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp app
-      exact exclusions_nil (badArgs_nil (List.all_eq_true.mp h1) (List.all_eq_true.mp h2))
+      obtain ⟨h12, h3⟩ := Bool.and_eq_true_iff.mp app
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h12
+      exact exclusions_nil (badArgs_nil (List.all_eq_true.mp h1) (List.all_eq_true.mp h2)
+        (List.all_eq_true.mp h3))
     | host _ =>
-      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp app
-      exact exclusions_nil (badArgs_nil (List.all_eq_true.mp h1) (List.all_eq_true.mp h2))
+      obtain ⟨h12, h3⟩ := Bool.and_eq_true_iff.mp app
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h12
+      exact exclusions_nil (badArgs_nil (List.all_eq_true.mp h1) (List.all_eq_true.mp h2)
+        (List.all_eq_true.mp h3))
   | _ => rfl
 
 /-- No dependency path leaves the fixed rows. -/
@@ -174,7 +184,7 @@ private theorem fixed_closed {z y : DeclId}
     apply ih
     intro m n e
     subst e
-    obtain ⟨d, get, f, hf, ts, cs, node⟩ := arc_node arc
+    obtain ⟨d, get, f, hf, ts, cs, fs, node⟩ := arc_node arc
     have app := fixed_app (fixed_row (find_mem get) hz) hf node
     cases app
 
@@ -196,20 +206,23 @@ private theorem prim_window {kw : String} {e : Ty} (eq : primTy kw = some (.run 
 /-- Only a written window elaborates to a run other than the prelude Run. -/
 private theorem window_head {sc : NameScope} {s : Site} {w : TyW} {e : Ty}
     (read : elabTy sc none s w = .ok (.run false e)) : ∃ rest, w = .run :: rest := by
-  have arg : elabArgs sc none s false 1 w = .ok ([.ty (.run false e)], []) := by
-    unfold elabTy at read
-    split at read <;> cases read
+  have head := elab_strip read
+  rw [strip_run] at head
+  generalize strip e = e at head
+  have arg : shapeArgs sc none s false 1 w = .ok ([.ty (.run false e)], []) := by
+    unfold shapeTy at head
+    split at head <;> cases head
     assumption
   suffices ∀ binding : DeclRef → DeclView → ItemElab (List TArg),
-      ((elabItems binding sc none s false (w.length + 1) 1 w).run []).map Prod.fst =
+      ((shapeItems binding sc none s false (w.length + 1) 1 w).run []).map Prod.fst =
         .ok ([.ty (.run false e)], []) → ∃ rest, w = .run :: rest by
-    unfold elabArgs at arg
+    unfold shapeArgs at arg
     exact this _ arg
   intro binding ok
   cases w with
   | nil => cases ok
   | cons tok rest =>
-    rw [elabItems.eq_def] at ok
+    rw [shapeItems.eq_def] at ok
     cases tok <;> dsimp only at ok
     case const c =>
       split at ok <;> cases ok
@@ -243,13 +256,13 @@ private theorem item_node {enc : Encoding} (faithful : EncodingFaithful enc)
     (shape : SourceRecord.typeTokens w = true)
     (hy : Expands sc none s (referentItems sc none s w) ys)
     (run : ∀ u, elabTy sc none s w = .ok (.run true u) → ∃ a, ys = [a] ∧ typePart a = some u)
-    {i : DeclId} {us : List Ty} {ds : List CArg}
-    (node : Ty.named i us ds ∈ (elabTy! sc none w).withArgs) :
-    ∃ a ∈ ys, ∃ zs, Subterm a (.nominal i zs) ∧ typeParts zs = us ∧ constants zs = ds := by
+    {i : DeclId} {us : List Ty} {ds : List CArg} {gs : List FnTy}
+    (node : Ty.named i us ds gs ∈ (elabTy! sc none w).withArgs) :
+    ∃ a ∈ ys, ∃ zs, Subterm a (.nominal i zs) ∧ typeParts zs = us ∧ constants zs = ds ∧ fnParts zs = gs := by
   have source {a : Argument} {t : Ty} (ha : a ∈ ys) (part : typePart a = some t)
-      (mem : Ty.named i us ds ∈ t.withArgs) :
-      ∃ a ∈ ys, ∃ zs, Subterm a (.nominal i zs) ∧ typeParts zs = us ∧ constants zs = ds := by
-    obtain ⟨zs, sub, h1, h2⟩ := (RootFields.part_node a t _ part mem).2 i us ds rfl
+      (mem : Ty.named i us ds gs ∈ t.withArgs) :
+      ∃ a ∈ ys, ∃ zs, Subterm a (.nominal i zs) ∧ typeParts zs = us ∧ constants zs = ds ∧ fnParts zs = gs := by
+    obtain ⟨zs, sub, h1, h2⟩ := (RootFields.part_node a t _ part mem).2 i us ds gs rfl
     exact ⟨a, ha, zs, sub, h1, h2⟩
   cases e : elabTy sc none default w with
   | error err =>
@@ -262,15 +275,15 @@ private theorem item_node {enc : Encoding} (faithful : EncodingFaithful enc)
     have bang : elabTy! sc none w = t := by simp [elabTy!, e]
     rw [bang] at node
     have read : elabTy sc none s w = .ok t := by
-      have eq := type_site lookupByRoleOnly sc none default s w
+      have eq := type_site sc none default s w
       rw [e] at eq
       cases h : elabTy sc none s w <;> rw [h] at eq <;> cases eq
       rfl
     cases t with
-    | named i' us' ds' =>
+    | named i' us' ds' gs' =>
       obtain ⟨q, k, rest, dst, cls, rfl, get, body, -⟩ := named_head read
       rw [body] at hy
-      obtain ⟨a, ha, part⟩ := expanded_type (t := .named i' us' ds') faithful hy (by
+      obtain ⟨a, ha, part⟩ := expanded_type (t := .named i' us' ds' gs') faithful hy (by
         simp [expandItemAt, ordinary_target get, read]
         all_goals rfl)
       exact source ha part node
@@ -295,9 +308,9 @@ private theorem field_written (ea : ExpandedArguments) (formed : Formed pr l3 p)
     {m : ModId} {file : FileId} {dv : DeclView} (hm : m ∈ p.unitModules)
     (hd : (file, dv) ∈ moduleDecls p m) {f : Field}
     (hf : f ∈ (elaborate (NameScope.of pr l3 p m file dv) dv).allFields)
-    {i : DeclId} {us : List Ty} {ds : List CArg} (node : Ty.named i us ds ∈ f.ty.withArgs) :
+    {i : DeclId} {us : List Ty} {ds : List CArg} {gs : List FnTy} (node : Ty.named i us ds gs ∈ f.ty.withArgs) :
     ∃ s a zs, Use (NameScope.of pr l3 p m file dv) s a ∧ Subterm a (.nominal i zs) ∧
-      typeParts zs = us ∧ constants zs = ds := by
+      typeParts zs = us ∧ constants zs = ds ∧ fnParts zs = gs := by
   obtain ⟨x, hx, item, eq⟩ := written_field (sc := NameScope.of pr l3 p m file dv) hf
   have checks : ApplicationChecks (NameScope.of pr l3 p m file dv) :=
     (ea.1 pr l3 p m hm (formed.arguments m hm).1).2 file dv hd
@@ -327,9 +340,9 @@ private theorem written_walk (ea : ExpandedArguments) (formed : Formed pr l3 p)
     cases z with
     | program m1 n1 =>
       refine .next _ (.decl m1 n1) _ ?_ (ih rfl hy row)
-      obtain ⟨d, get, f, hf, ts, cs, node⟩ := arc_node arc
+      obtain ⟨d, get, f, hf, ts, cs, fs, node⟩ := arc_node arc
       obtain ⟨file, dv, scope, hm, hd, rfl⟩ := program_row get
-      obtain ⟨s, a, zs, use, sub, -, -⟩ := field_written ea formed hm hd hf node
+      obtain ⟨s, a, zs, use, sub, -, -, -⟩ := field_written ea formed hm hd hf node
       obtain ⟨d1, get1⟩ := walk_row rest row
       obtain ⟨file1, dv1, scope1, -⟩ := program_row get1
       exact ⟨_, s, zs, scope, ⟨a, use, .inr ⟨m1, n1, rfl, sub⟩⟩, _, scope1⟩
@@ -348,18 +361,18 @@ private theorem closed_mem {ys : List Argument} (hc : closedArgs ys = true) {x :
     · exact hc'.1
     · exact ih hc'.2 hx
 
-private theorem closed_named {d : DeclId} {ts : List Ty} {cs : List CArg}
-    (hts : ∀ t ∈ ts, t.closed = true) (hcs : ∀ c ∈ cs, c.closed = true) :
-    (Ty.named d ts cs).closed = true := by
-  unfold Ty.closed
-  apply List.all_eq_true.mpr
-  intro u hu
-  rw [Ty.withArgs, withArgsList_eq] at hu
-  rcases List.mem_cons.mp hu with rfl | hu
-  · show cs.all CArg.closed = true
-    exact List.all_eq_true.mpr hcs
-  · obtain ⟨t, ht, hut⟩ := List.mem_flatMap.mp hu
-    exact List.all_eq_true.mp (hts t ht) u hut
+private theorem closed_named {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (hts : ∀ t ∈ ts, t.closed = true) (hcs : ∀ c ∈ cs, c.closed = true)
+    (hfs : ∀ g ∈ fs, g.closed = true) :
+    (Ty.named d ts cs fs).closed = true := by
+  simp only [Ty.closed, closedList_eq, fnClosedList_eq, Bool.and_eq_true, List.all_eq_true]
+  exact ⟨⟨hts, hcs⟩, hfs⟩
+
+private theorem closed_fn {r : DeclRef} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (hts : ∀ t ∈ ts, t.closed = true) (hcs : ∀ c ∈ cs, c.closed = true)
+    (hfs : ∀ g ∈ fs, g.closed = true) : (FnTy.fn r ts cs fs).closed = true := by
+  simp only [FnTy.closed, closedList_eq, fnClosedList_eq, Bool.and_eq_true, List.all_eq_true]
+  exact ⟨⟨hts, hcs⟩, hfs⟩
 
 mutual
 /-- A closed argument's type part is closed, const indices included. -/
@@ -371,7 +384,7 @@ private theorem closed_part (a : Argument) (t : Ty) (hc : a.closed = true)
     subst h
     have hys : closedArgs ys = true := hc
     exact closed_named (fun u hu => closed_list ys hys u hu)
-      (fun c hcm => closed_mem hys (GeneratedProof.constant_mem hcm))
+      (fun c hcm => closed_mem hys (GeneratedProof.constant_mem hcm)) (closed_fns ys hys)
   | typeParam j => simp [Argument.closed] at hc
   | int b s =>
     simp only [typePart, Option.some.injEq] at h
@@ -388,6 +401,29 @@ private theorem closed_part (a : Argument) (t : Ty) (hc : a.closed = true)
   | constant _ => simp [typePart] at h
   | fnParam _ => simp [typePart] at h
   | function _ _ => simp [typePart] at h
+
+private theorem closed_fnPart (a : Argument) (g : FnTy) (hc : a.closed = true)
+    (h : fnPart a = some g) : g.closed = true := by
+  cases a with
+  | function r ys =>
+    simp only [fnPart, Option.some.injEq] at h
+    subst h
+    have hys : closedArgs ys = true := hc
+    exact closed_fn (fun u hu => closed_list ys hys u hu)
+      (fun c hcm => closed_mem hys (GeneratedProof.constant_mem hcm)) (closed_fns ys hys)
+  | fnParam j => simp [Argument.closed] at hc
+  | _ => simp [fnPart] at h
+
+private theorem closed_fns (ys : List Argument) (hc : closedArgs ys = true) (g : FnTy)
+    (hg : g ∈ fnParts ys) : g.closed = true := by
+  cases ys with
+  | nil => simp [fnParts] at hg
+  | cons y ys =>
+    have hc' : y.closed = true ∧ closedArgs ys = true := Bool.and_eq_true_iff.mp hc
+    rw [fnParts, List.mem_append] at hg
+    rcases hg with hg | hg
+    · exact closed_fnPart y g hc'.1 (by simpa using hg)
+    · exact closed_fns ys hc'.2 g hg
 
 private theorem closed_list (ys : List Argument) (hc : closedArgs ys = true) (t : Ty)
     (ht : t ∈ typeParts ys) : t.closed = true := by
@@ -426,6 +462,20 @@ private theorem type_ok {a : Argument} {t : Ty} (part : typePart a = some t)
     | _ => simp [Argument.forwarded] at hj
   · exact typeOK_of_closed (closed_part a t hc part)
 
+private theorem fn_ok {a : Argument} {g : FnTy} (part : fnPart a = some g)
+    (h : (∃ j, a.forwarded = some j) ∨ a.closed = true) : LayoutSearch.fnOK g = true := by
+  rcases h with ⟨j, hj⟩ | hc
+  · cases a with
+    | fnParam i =>
+      simp only [fnPart, Option.some.injEq] at part
+      subst part
+      rfl
+    | typeParam _ => simp [fnPart] at part
+    | constant _ => simp [fnPart] at part
+    | _ => simp [Argument.forwarded] at hj
+  · have closed := closed_fnPart a g hc part
+    cases g <;> first | rfl | exact closed
+
 private theorem const_ok {c : CArg}
     (h : (∃ j, (Argument.constant c).forwarded = some j) ∨ (Argument.constant c).closed = true) :
     LayoutSearch.constOK c = true := by
@@ -444,7 +494,7 @@ private theorem program_exclusions (ea : ExpandedArguments) (formed : Formed pr 
     {f : Field} (hf : f ∈ d.allFields) {t : Ty} (ht : t ∈ f.ty.withArgs) :
     LayoutSearch.exclusions (Inventory.ofProgram pr l3 p) (.program m n) t = [] := by
   cases t with
-  | named x ts cs =>
+  | named x ts cs fs =>
     cases hr : LayoutSearch.route (Inventory.ofProgram pr l3 p) x (.program m n) with
     | none => exact exclusions_none hr
     | some path =>
@@ -452,7 +502,7 @@ private theorem program_exclusions (ea : ExpandedArguments) (formed : Formed pr 
       cases x with
       | program m' n' =>
         obtain ⟨file, dv, scope, hm, hd, rfl⟩ := program_row get
-        obtain ⟨s, a, zs, use, sub, rfl, rfl⟩ := field_written ea formed hm hd hf ht
+        obtain ⟨s, a, zs, use, sub, rfl, rfl, rfl⟩ := field_written ea formed hm hd hf ht
         obtain ⟨d', get'⟩ := walk_row walk ⟨_, get⟩
         obtain ⟨file', dv', scope', -⟩ := program_row get'
         have back := written_walk ea formed walk rfl rfl ⟨_, get⟩
@@ -468,6 +518,9 @@ private theorem program_exclusions (ea : ExpandedArguments) (formed : Formed pr 
           exact type_ok part (admitted b hb)
         · intro c hc
           exact const_ok (admitted _ (GeneratedProof.constant_mem hc))
+        · intro g hg
+          obtain ⟨b, hb, part⟩ := mem_fnParts hg
+          exact fn_ok part (admitted b hb)
       | prelude q => exact (fixed_closed walk (fun _ _ e => by cases e) m n rfl).elim
       | host q => exact (fixed_closed walk (fun _ _ e => by cases e) m n rfl).elim
   | _ => rfl

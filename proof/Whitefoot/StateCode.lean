@@ -265,16 +265,19 @@ def PlaceApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : St
 /-- L6 attributes an actual write under a declared write, including
 a write made by a nested call. Contract reads grant no such authority.
 L4 resolves the address and supplies containment under the substituted
-row. Each frozen position uses the arguments of this activation. -/
+row. Each frozen position uses the arguments of this activation. A step of
+the function's own writes no measure, which no place it writes names, so a
+declared write of one is no authority for it (`step`). A call's row can
+write one. -/
 def attributedWrite {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
-    (root : String) (p : Place) : Bool :=
+    (root : String) (p : Place) (step : Bool := false) : Bool :=
   match st.formal? root with
   | none => true
   | some d =>
     match a.capture d, (st.rootVer root).bind st.tyOf with
     | some h, some ty =>
       let eval := frozenIndex st a.entry (a.inputs d) d
-      d.writes.any fun row =>
+      d.writes.any fun row => !(step && row.measured) &&
         (row.places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).any fun ps =>
           ps.any fun q => q.covers p
     | _, _ => false
@@ -366,17 +369,6 @@ def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt
       | some k => evalInt σ.toRelSetting f e == some k
       | none => false
     | _, _ => false
-
-/-- A formal's version agrees with the store only at its observed
-positions, so the value whose length the reference takes must hold what
-the store holds at the measured place. An ordinary root's version is
-compared whole and needs no such evidence. -/
-def extentRead (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (name root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term) : Bool :=
-  let next := st.perform (.form name root path ty extent)
-  extent.isNone || (st.formal? root).isNone ||
-    sameHeld (contentIn (evalAll σ v next) (next.canon (st.formationTarget name)))
-      ((formalPlace σ st v a root path).bind a.store.get?)
 
 /-- The captured indices of a single selector are local to that
 formation. Use the same slot map and stored descriptors as L4. -/
@@ -519,15 +511,13 @@ under the object's store root (`StoreRootApart`), and the invariants it adds hol
 which every edge that leaves a block on that object owes [REL-3]; every
 other act, a root's leaving scope among them, changes nothing; each node
 an act makes has a content, a value of its type, the step's row being
-defined there; the value a read names has a content, an older value it
-names again among them, the read being made there; and a reference formed
-below a formal takes the length of what the store holds there
-(`extentRead`). -/
+defined there; and the value a read names has a content, an older value it
+names again among them, the read being made there. -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w ver =>
     ∃ p h, formalValid st a root = true ∧ placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
-      attributedWrite st a root p = true ∧ PlaceApart st a root p ∧
+      attributedWrite st a root p true = true ∧ PlaceApart st a root p ∧
       StoreTyped σ (st.perform (.write root place w ver)) a'
   | .through ref place w ver =>
     ∃ t p h, t ∈ st.targetsOf st.nodes.length ref ∧ t.selected v (evalAll σ v st) = true ∧
@@ -535,7 +525,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       referenceValid st a v ref = true ∧
       throughPlace σ st v a.store ref t place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
-      attributedWrite st a t.root p = true ∧ PlaceApart st a t.root p ∧
+      attributedWrite st a t.root p true = true ∧ PlaceApart st a t.root p ∧
       StoreTyped σ (st.perform (.through ref place w ver)) a'
   | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
@@ -576,8 +566,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
       formalValid st a root = true ∧ extentAt σ st v a root path ty extent = true ∧
       (extent.isNone || st.versionRead root path ||
-        independentRead σ st v a (st.formationTarget name) root path) = true ∧
-      extentRead σ st v a name root path ty extent = true
+        independentRead σ st v a (st.formationTarget name) root path) = true
   | .payloadRef name s variant field ty =>
     a' = a ∧ NewNodesTaken σ st v (.payloadRef name s variant field ty) ∧
       referenceValid st a v s = true
@@ -843,11 +832,15 @@ def SelectedSource (σ : StateSetting) (st : State σ) (v : SValuation) (s : Sto
 
 /-- Physical sources for the names of a batch of clauses. The
 activation-entry leg, when requested, uses its entry version. The
-target is found from the *input* binding, before allocating reads. -/
+target is found from the *input* binding, before allocating reads.
+A read at a position a named constant gives also needs the two stores to
+agree on the constants: `State.positionsKept` takes the constant's value at
+entry for its value at the point. No step of an execution changes a constant
+(`reaches_keeps_constants`), so every reachable arrival has that agreement. -/
 def ReadSources (σ : StateSetting) (st : State σ) (v : SValuation)
     (a : ArrivalAt σ) (us : List ReadUse) : Prop :=
   let f := pointFrame σ st v a
-  ∀ u ∈ us, u.available σ f ∧
+  ∀ u ∈ us, ConstantsKept σ.toRelSetting a.entry a.store ∧ u.available σ f ∧
     ∀ atEntry, u.selection = some atEntry → ∀ r ver,
       st.names.lookup u.root = some r → st.rootVer r = some ver → st.readsTarget ver = true →
       ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
@@ -967,7 +960,7 @@ root's value present, so only these may empty or fill the root itself. -/
 def HeaderInfo.replacesBinding (h : HeaderInfo) (r : String) : Bool :=
   h.writes.any (fun w => w.1 == r && w.2.isEmpty) || h.summaries.any (·.1 == r)
 
--- spec STATE-5 76fa11ce9f035fe6
+-- spec STATE-5 7a055cad74eb2259
 /-- An arrival at a loop's header in a later iteration agrees with an earlier
 one at every place of a root of the entering state but those the header
 lists as written: its content is the earlier content with the written
@@ -1375,7 +1368,9 @@ a type lies in its range and holds one of its variants, a range's least value
 is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, a measure's facts hold of the value it
 measures, an integer type has no referent, a type with elements has the
-measure `len`, and a named const's
+measure `len`, outside which a subscript selects no slot, the parts of a
+value lie apart from one another and from the words that give its layout, a
+type with elements has neither fields nor payload fields, and a named const's
 bounds hold its folded value (L3); `sameTy` is
 equality (L3); and a named const's name is a name the program writes, which
 holds none of the characters a transfer puts in each name it makes, a space,
@@ -1432,11 +1427,21 @@ structure StateLaws (σ : StateSetting) : Prop where
   layout_stable : ∀ (ty : σ.Ty) (a b : Owned) (q : LayoutQuery),
     a.tag? = b.tag? → a.partCount = b.partCount →
     (∀ p ∈ layoutPaths σ ty a q, a.at? p = b.at? p) → SameLayout σ ty a b q
+  /-- L3 lays the parts of a value out apart from one another and from the
+  words a lookup reads, so a write of a part changes no other part and
+  no layout; and it gives a type with elements neither fields nor payload
+  fields, so a step into such a value is an index (`layoutApart`). -/
+  layout_apart : ∀ (a : Owned) (ty : σ.Ty) (s t : ObservationStep) (q : LayoutQuery), layoutApart σ a ty s t q = true
+  /-- L3 puts no word of the layout in a slot a row's selector names, so a
+  write of the slot, `next` of a window for one, changes no lookup
+  (`slotsApart`). -/
+  slots_apart : ∀ (a : Owned) (ty : σ.Ty) (sel : SRowSelection) (idx : String → Option Int) (q : LayoutQuery),
+    slotsApart σ a ty sel idx q = true
   /-- A selector admitted on a range uses the ordered capture and
-  positions. Its logical offsets cannot depend on the selected values. -/
-  projection_offsets : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,
+  positions. The elements it names cannot depend on the selected values. -/
+  projection_row_slots : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,
     σ.element ty = some el → a.partCount = b.partCount →
-    σ.rowOffsets (σ.projectionTy ty) a sel idx = σ.rowOffsets (σ.projectionTy ty) b sel idx
+    σ.rowSlots (σ.projectionTy ty) a sel idx = σ.rowSlots (σ.projectionTy ty) b sel idx
   /-- L3 supplies a logical slot map for the private projection of
   an element sequence. No fact about the base's layout follows. -/
   projection_slots : ∀ (ty el : σ.Ty), σ.element ty = some el →
@@ -1451,6 +1456,13 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- L3 gives every type with elements, the referent of a range among
   them, the measure `len` a range's element count is read as. -/
   element_len : ∀ (ty el : σ.Ty), σ.element ty = some el → σ.hasMeasure ty "len" = true
+  /-- A subscript outside the measure `len` selects no slot, and finding
+  that reads what the measure reads (L3). A position a formal widens is
+  compared at the offsets below the length alone. The value may have slots
+  past its length, which only a row names (`rowSlots`). -/
+  slot_outside : ∀ (ty el : σ.Ty) (a : Owned) (z : Int), σ.element ty = some el →
+    (∀ n, σ.measure ty "len" a = some n → ¬ (0 ≤ z ∧ z < n)) →
+    σ.slot ty a z = none ∧ σ.layoutSupport ty a (.slot z) = σ.layoutSupport ty a (.measure "len")
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']

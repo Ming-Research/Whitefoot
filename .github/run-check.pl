@@ -99,6 +99,23 @@ my $host = $hosts{$^O} // $^O;
 my %report_only = map { $_ => 1 } grep { length } split /,/, $ENV{WHITEFOOT_BUDGET_REPORT_ONLY} // '';
 my $limit = $ENV{WHITEFOOT_CHECK_TIMEOUT} // 1800;
 $limit =~ /^\d+$/ && $limit > 0 or die "WHITEFOOT_CHECK_TIMEOUT must be positive seconds\n";
+# The rows the table declares scaled: `scale ROW OFFSET REFERENCE` above the
+# header, whole seconds. The cells of such a row are the seconds a stage
+# allows when its estimate plus OFFSET is REFERENCE seconds, and its budget is
+# the cell scaled to the estimate the caller gives in WHITEFOOT_BUDGET_ESTIMATE
+# (see scaled_budget).
+my %scales;
+# With WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET the command is stopped no earlier
+# than that many seconds past its budget, so that a slow stage is reported over
+# budget before it is stopped. A stage with no budget keeps the limit above.
+my $over_budget = delete $ENV{WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET};
+if (defined $over_budget) {
+    $over_budget =~ /^\d+$/ or die "WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET must be whole seconds\n";
+    my ($budget, $problem) = scaled_budget($label, (budget_for($label))[0, 1]);
+    if (!defined $problem && defined $budget && $budget ne '-' && $budget + $over_budget > $limit) {
+        $limit = $budget + $over_budget;
+    }
+}
 # How long a stopped group has between TERM and KILL. The fast workflow gives
 # a test stopped for time 10 seconds, as the wf-agents engine's projects do.
 my $kill_after = $ENV{WHITEFOOT_CHECK_KILL_AFTER} // 2;
@@ -285,13 +302,6 @@ sub append_record {
     close $record or $problem //= "close $path: $!";
     return $problem;
 }
-
-# The rows the table declares scaled: `scale ROW OFFSET REFERENCE` above the
-# header, whole seconds. The cells of such a row are the seconds a stage
-# allows when its estimate plus OFFSET is REFERENCE seconds, and its budget is
-# the cell scaled to the estimate the caller gives in WHITEFOOT_BUDGET_ESTIMATE
-# (see scaled_budget).
-my %scales;
 
 # Returns a budget (undef for no row), a table problem, and a fallback note.
 sub budget_for {

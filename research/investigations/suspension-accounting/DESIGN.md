@@ -238,9 +238,10 @@ Everything runs in CI; nothing was run on the author's machine.
   wake claim the driver never held; `root_ingress_quiescence` rejects a
   displaced return that sends no final notification.
 - `contexts.rs` runs `lone_timer_writer.wf`, a sleeping reader beside one busy
-  writer on one driver, on the ring and adapter routes. The deadline monitor
-  can rescue the old runtime, so this is end-to-end coverage only; the
-  deterministic cases above are what reject the old threshold check.
+  writer on one driver, on the ring and adapter routes, and on two drivers on
+  the ring. The deadline monitor can rescue the old runtime, so this is
+  end-to-end coverage only; the deterministic cases above are what reject the
+  old threshold check.
 - The driver-service tests also ran under the address and thread sanitizers
   (the `driver-service-sanitize`, `driver-service-tsan` and native-test
   targets, which `make check` does not run), and `sanitizers.yml` builds the

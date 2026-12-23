@@ -69,7 +69,7 @@ def factFrame (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layouts)
 def okEnv (env : FactEnv) (z : Owned) : FactEnv :=
   let t : Ty :=
     match List.lookup "r" env with
-    | some (_, .named _ (ok :: _) _) => ok
+    | some (_, .named _ (ok :: _) _ _) => ok
     | _ => .unit
   ("r", z, t) :: env.filter (·.1 != "r")
 

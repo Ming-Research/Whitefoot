@@ -347,7 +347,7 @@ private theorem after_cut (x : RowAccess d.toRowRun) :
   have he := (RowPrefix.step x.path x.advance).storeBefore
   simpa only [RowRun.snapshot, append, List.length_append, List.length_singleton] using he
 
-private theorem advance_other {r : StrandReach} {row next : Row P} {s t : Store}
+theorem advance_other {r : StrandReach} {row next : Row P} {s t : Store}
     {access : Access} {records : List RowEvent} {root : Root}
     (advance : RowAdvance r row s access records next t) (other : root ≠ access.place.root) :
     t.root? root = s.root? root := by
@@ -555,7 +555,8 @@ private theorem source_record {x : RowAccess d.toRowRun} {pre post : List (Ev Ty
   rw [← snap] at formation
   exact source_formation_shape events ranges formation (lookup_shape old)
 
-private theorem tail_args_typed {d : RowRun C P Ty} {fn : Nat} {args : List (Arg Ty)}
+/-- The arguments of a self-tail call are typed as the parameters are. -/
+theorem tail_args_typed {d : RowRun C P Ty} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : Option String}
     (mem : Ev.call fn args writes dest true ∈ d.node.evs) : argsTyped d.R.tc d.b d.b args 0 = true := by
   obtain ⟨_, _, _, typed, _⟩ := d.reached.1
@@ -954,7 +955,7 @@ private theorem advance_held {r : StrandReach} {row next : Row P} {s t : Store} 
       have hv := claimOwned h (by rw [eq]) (by simp)
       cases h <;> cases access.place.root <;> simp_all [Held.targets, Held.base, passedOutside, rangeHeldOk]
 
-private theorem claim_owned (x : RowAccess d.toRowRun) (h : Held) (claim : x.access.claim = true)
+theorem claim_owned (x : RowAccess d.toRowRun) (h : Held) (claim : x.access.claim = true)
     (mem : .access x.access (some h) ∈ x.added) : h.targets = none := by
   obtain ⟨tail, final⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
   have acts := d.stepChecks.1

@@ -393,6 +393,36 @@ group_cancelled() {
     test ! -s "$dir/timeout-record"
 }
 
+# With WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET a command is stopped no earlier
+# than that many seconds past its budget; the START line names the limit.
+group_over_budget() {
+    test_table
+    # limit_of LABEL LIMIT OVER [NAME=VALUE ...]: the limit LABEL starts with.
+    limit_of() {
+        label=$1 floor=$2 over=$3
+        shift 3
+        env "$@" WHITEFOOT_CHECK_TIMEOUT="$floor" WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET="$over" \
+            perl "$work/run-host.pl" linux "$runner" "$label" true > "$dir/limit.log" 2>&1
+        sed -n "s/^== START $label (limit \([0-9]*\)s).*/\1/p" "$dir/limit.log"
+    }
+    test "$(limit_of within 100 5)" -eq 605
+    test "$(limit_of within 900 5)" -eq 900
+    # A scaled row's budget follows the estimate: 200 s at 100 s with an
+    # offset of 30 s, so 400 s at an estimate of 170 s.
+    test "$(limit_of scaled 100 5 WHITEFOOT_BUDGET_ESTIMATE=170)" -eq 405
+    # No budget to follow: no row, a `-`, and a scaled row with no estimate.
+    test "$(limit_of unlisted 100 5)" -eq 100
+    test "$(limit_of scaled 100 5)" -eq 100
+    # A command past the limit and within its budget and margin runs to its end;
+    # without the margin it is stopped.
+    WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET=4 \
+        perl "$work/run-host.pl" linux "$runner" over sleep 2 > "$dir/past.log" 2>&1
+    status=0
+    WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 \
+        perl "$work/run-host.pl" linux "$runner" over sleep 5 > "$dir/stopped.log" 2>&1 || status=$?
+    test "$status" -eq 124
+}
+
 group_record_file() {
     test_table
     # A record that cannot be written stops the command before it runs; the
@@ -1345,7 +1375,8 @@ running=
 for group in timeout grace cancelled signal orphan status exclusion parallelism \
     comparison_interpreter comparison_firn comparison_echo \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
-    windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure scale; do
+    windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure scale \
+    over_budget; do
     mkdir "$work/$group"
     (
         dir=$work/$group

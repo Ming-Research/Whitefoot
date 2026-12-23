@@ -384,15 +384,21 @@ theorem elaborate_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) :
     elaborate (NameScope.of pr l3 (read p m).program n f d) d = elaborate (NameScope.of pr l3 p n f d) d := by
   have fe := (E.scopes n f d h).2.2.2.1
+  have kinds : (paramHeads (NameScope.of pr l3 (read p m).program n f d) d.header.generics).map ParamHead.kind =
+      (paramHeads (NameScope.of pr l3 p n f d) d.header.generics).map ParamHead.kind :=
+    (header_eq (NameScope.of pr l3 (read p m).program n f d)).trans
+      ((congrArg (List.map kindOf) (params_eq C L E h)).trans (header_eq (NameScope.of pr l3 p n f d)).symm)
   unfold elaborate boundsOf
-  rw [params_eq C L E h]
+  rw [params_eq C L E h, kinds]
   try dsimp only
   congr 1
   all_goals first
-    | exact List.map_congr_left fun x hx => by rw [fe x (List.mem_filter.mp hx).1]
+    | exact List.map_congr_left fun x hx => by
+        rw [elabTy!_declared, elabTy!_declared, fe x (List.mem_filter.mp hx).1]
     | exact List.map_congr_left fun v _ => by
         congr 1
-        exact List.map_congr_left fun x hx => by rw [fe x (List.mem_filter.mp hx).1]
+        exact List.map_congr_left fun x hx => by
+          rw [elabTy!_declared, elabTy!_declared, fe x (List.mem_filter.mp hx).1]
 
 theorem input_decls (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     ((read p m).inventory pr l3).decls =

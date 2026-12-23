@@ -153,6 +153,10 @@ completion criterion were refused.
   `measure/interpreter-compare`, run by the engine on the NUC), or the share of
   CPU samples in each instruction's handler (run on request by
   `interpreter-compare.yml`). Never a gate.
+- [`handoff-yield-check/`](handoff-yield-check/README.md) — how long a context
+  waits beside long computations and atomic loops: the measurement
+  `handoff-latency` of `wf-agents.toml` (`measure/handoff-latency`), run by the
+  engine on the NUC for item #159. Never a gate.
 
 ## Completed current-compiler bounded research
 

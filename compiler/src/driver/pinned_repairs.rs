@@ -3796,6 +3796,34 @@ fn main() -> status: ExitStatus pure {
 }
 "#],
     },
+    RepairPair {
+        // [REF-2, SHARE-2] the written set is on no path of the reference.
+        name: "ref2-neg-entries-after-a-key-set-at-an-unproved-position-is-written.wf",
+        rejected: include_bytes!(
+            "../../../tests/conformance/cases/ref2-neg-entries-after-a-key-set-at-an-unproved-position-is-written.wf"
+        ),
+        rule: "REF-2",
+        sentences: &[
+            "\n  event: a key set that selects the entries the reference goes through was written, moved out of or released\n",
+            "\n  mechanical_fix: form the reference again after that event\n",
+        ],
+        repaired: &[br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn call(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 2>, i: u64, j: u64) -> result: u64 reads(m), writes(sets) contract {
+  requires i < sets^.len;
+  requires j < sets^.len;
+} {
+  key_set_insert(keys: &sets^[j], key: &names[0_u64..1_u64]);
+  let chosen = &sets^[i];
+  let entries = &m^[chosen^];
+  return entries^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
 ];
 
 #[test]
