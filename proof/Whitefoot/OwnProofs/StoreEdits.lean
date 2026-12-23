@@ -243,18 +243,13 @@ theorem Chain.above (h : Chain k tc rt s t) (kept : k.kept z) {q : Place} (above
   | refl => rfl
   | step _ st ih => exact (st.above kept above lt).trans ih
 
-/-- A proper ancestor of a kept place that held an aggregate holds one. -/
-theorem Chain.aggregate (h : Chain k tc rt s t) (kept : k.kept z) {q : Place} (above : q.covers z = true)
-    (lt : q.path.length < z.path.length) (old : ∃ hp tag ps, s.get? q = some (.owned (.agg hp tag ps))) :
-    ∃ hp tag ps, t.get? q = some (.owned (.agg hp tag ps)) := by
+/-- What values of one head share, a proper ancestor of a kept place keeps. -/
+theorem Chain.sameHead (h : Chain k tc rt s t) (kept : k.kept z) {q : Place} (above : q.covers z = true)
+    (lt : q.path.length < z.path.length) {Q : Option Held → Prop} (same : ∀ {a b}, SameHead a b → Q a → Q b)
+    (old : Q (s.get? q)) : Q (t.get? q) := by
   induction h with
   | refl => exact old
-  | step _ st ih =>
-    obtain ⟨hp, tag, ps, eq⟩ := ih
-    have head := st.edit.head (st.protect z kept q above lt)
-    rw [eq] at head
-    generalize Store.get? _ q = y at head ⊢
-    cases head <;> exact ⟨_, _, _, rfl⟩
+  | step _ st ih => exact same (st.edit.head (st.protect z kept q above lt)) ih
 
 /-- A kept place has its typed position under any declared types of the
 roots. -/
