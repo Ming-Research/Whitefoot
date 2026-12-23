@@ -190,6 +190,124 @@ def repeatPairs (c : C) (u : Env) (fuel : Nat) : Nat :=
     (steps.flatMap fun (s, m') => steps.filter fun (t, n) => s != t && readsAgreeB u m n m' s.concerns).length).foldl
     (· + ·) 0
 
+/-! ### Two machines on different paths
+
+`ReadsAgree` relates any two machines executions reach, not only two one step
+apart. In `endedApart` and `tailApart` context `[0]` stores 1 in a shared state
+and context `[1]` branches on that state, so the two orders of their
+statements bring the root to its join with the same records of both contexts
+and the same values in their bindings. -/
+
+/-- The root starts a context that stores 1 and one that executes `reader`,
+and joins both. -/
+def sharedBranch (reader : List (ActId → Row Pt)) : Script := ⟨[
+  [ fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 1)),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s1") (0, 2))),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s2") (0, 3))),
+    fun a => .consume (v a "s1") fun h => .finish (.start (1, 0) [("h", h)] none (0, 4)),
+    fun a => .consume (v a "s2") fun h => .finish (.start (2, 0) [("h", h)] none (0, 5)),
+    fun _ => .finish (.join (0, 6)),
+    fun a => .finish (.scopeExit [] [(v a "s", Owned.handles)] (0, 7)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (1, 1))),
+    fun a => .read (v a "h") (handleOf fun o =>
+      .write ⟨.state o, []⟩ (.owned (u8 1)) (.finish (.atomicEnd (1, 2)))),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 3)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .write (v a "y") (.owned (u8 7)) (.finish (.goto (2, 1))),
+    fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (2, 2))),
+    fun a => .read (v a "h") (handleOf fun o => .read ⟨.state o, []⟩ fun x =>
+      .write (v a "c") x (.finish (.atomicEnd (2, 3)))),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (2, 4)) ] ++ reader,
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- Whether a value is the `u8` 1. -/
+def isOne : Held → Bool
+  | .owned (.int _ _ n) => n == 1
+  | _ => false
+
+/-- The reader ends the scope of `y` where it saw 1 and only goes on where it
+saw 0. -/
+def endedApart : Script := sharedBranch [
+  fun a => .consume (v a "c") fun h =>
+    if isOne h then .finish (.scopeExit [.binding a "y"] [] (2, 5)) else .finish (.goto (2, 5)),
+  fun _ => .finish (.ret []) ]
+
+/-- The reader makes a tail transfer, which ends its first activation, where
+it saw 1, and takes as many steps in that activation where it saw 0. -/
+def tailApart : Script := sharedBranch [
+  fun a => .consume (v a "c") fun h =>
+    if isOne h then .finish (.tail (3, 0) [] []) else .finish (.goto (2, 5)),
+  fun _ => .finish (.goto (2, 6)),
+  fun _ => .finish (.ret []) ]
+
+/-- The root at its join, both contexts completed: context `x` runs alone,
+then context `y`. -/
+def atJoin (c : Script) (x y : Nat) : Option (Machine Pt) :=
+  let u := Env.unordered {}
+  let alone (m : Machine Pt) (s : StrandId) : Machine Pt :=
+    (List.range 12).foldl (fun m _ => (stepAt c u m (.strand s)).getD m) m
+  (afterSources c u (List.replicate 6 (.strand []))).map fun m => alone (alone m [x]) [y]
+
+/-- `FrameRepeats` for the root's join from `m`, taken at `n`: whether the two
+agree on what it reads, and whether it repeats. -/
+def joinRepeats (c : Script) (m n : Option (Machine Pt)) : Option (Bool × Bool) := do
+  let u := Env.unordered {}
+  let m ← m
+  let n ← n
+  let m' ← stepAt c u m (.strand [])
+  return (readsAgreeB u m n m' [], repeatsB c u m m' n (.strand []))
+
+#guard joinRepeats endedApart (atJoin endedApart 0 1) (atJoin endedApart 1 0) == some (true, false)
+#guard joinRepeats endedApart (atJoin endedApart 1 0) (atJoin endedApart 0 1) == some (true, false)
+#guard joinRepeats tailApart (atJoin tailApart 0 1) (atJoin tailApart 1 0) == some (true, false)
+#guard Probe.Determinism.safe endedApart (Env.unordered {}) 40
+#guard Probe.Determinism.safe tailApart (Env.unordered {}) 40
+
+/-- The strands a strand's record joins. -/
+def joinedOf (m : Machine P) (s : StrandId) : List StrandId :=
+  match (m.strand? s).map (·.mode) with
+  | some (.joining ids _ _) => ids
+  | _ => []
+
+/-- What `ReadsAgree` leaves out: whether each activation the step begins or
+ends, and the first of each strand it joins, exists alike, holds alike and has
+the same binding ends. -/
+def endsAgreeB (m n m' : Machine P) (s : StrandId) : Bool :=
+  let joined := (joinedOf m s).map fun t => ((t, 0) : ActId)
+  let of (act : ActId) (r : Root) : Bool :=
+    match r with
+    | .binding a _ => a == act
+    | _ => false
+  (m.store.acts ++ m'.store.acts ++ joined).all fun act =>
+    (m.store.acts.contains act == m'.store.acts.contains act && !joined.contains act) ||
+      (n.store.acts.contains act == m.store.acts.contains act &&
+        (((m.store.roots ++ n.store.roots).map (·.1)).filter (of act)).all
+          (fun r => heldSame (n.store.root? r) (m.store.root? r)) &&
+        ((m.endedBindings ++ n.endedBindings).filter (of act)).all fun r =>
+          n.endedBindings.contains r == m.endedBindings.contains r)
+
+/-- `FrameRepeatsSites` with that comparison, at every two states of `c`; the
+number of pairs it compares, or `none` where one does not repeat. -/
+def sitesAcross (c : C) (u : Env) (fuel : Nat) : Option Nat :=
+  let ms := statesOf c u fuel
+  (ms.flatMap fun m => (stepsFrom c u m).filterMap fun (s, m') =>
+      if sourceClass c m s == .sites then some (m, s, m') else none).foldl
+    (fun acc (m, s, m') => ms.foldl (fun acc n => acc.bind fun k =>
+      if readsAgreeB u m n m' s.concerns && endsAgreeB m n m' s.concerns then
+        if repeatsB c u m m' n s then some (k + 1) else none
+      else some k) acc) (some 0)
+
+#guard ((sitesAcross localWrite takeAll.unordered 16).getD 0) != 0
+#guard ((sitesAcross localWrite (Env.unordered {}) 16).getD 0) != 0
+#guard ((sitesAcross reduction takeAll.unordered 16).getD 0) != 0
+#guard ((sitesAcross nestedAccumulation takeAll.unordered 20).getD 0) != 0
+#guard ((sitesAcross bindingJoin (Env.unordered {}) 16).getD 0) != 0
+#guard ((sitesAcross consumer (Env.unordered {}) 20).getD 0) != 0
+#guard ((sitesAcross endedApart (Env.unordered {}) 26).getD 0) != 0
+#guard ((sitesAcross tailApart (Env.unordered {}) 26).getD 0) != 0
+
 /-! ## The invariants -/
 
 /-- `MembersJoinedByStarter` at one machine. -/
