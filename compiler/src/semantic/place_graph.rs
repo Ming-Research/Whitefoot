@@ -168,7 +168,7 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
     }
 
     /// The roots and steps a path of `node` passes, each once.
-    fn along(&self, node: PlaceId) -> Vec<PlaceId> {
+    pub(crate) fn along(&self, node: PlaceId) -> Vec<PlaceId> {
         let mut found = self.arms(node);
         let mut kept = found.iter().copied().collect::<HashSet<_>>();
         let mut at = 0;
@@ -517,6 +517,12 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
                 built: HashMap::new(),
             },
         )
+    }
+
+    /// Whether a path of `node` may have `steps` steps.
+    pub(crate) fn fits(&self, node: PlaceId, steps: usize) -> bool {
+        let (least, most) = self.lengths[node.index()];
+        (least as usize..=most as usize).contains(&steps)
     }
 
     /// Whether a path of one node may be as long as a path of the other.

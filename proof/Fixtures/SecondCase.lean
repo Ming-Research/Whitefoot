@@ -27,6 +27,20 @@ private def wordsTy (n : Nat) := MT.owned (arrayTy (.int 64 false) n)
   [.index "i"]).map Prod.fst == some [Layout.slots, 1]
 #guard !secondCaseTyped (.agg false 0 (Parts.ofList (List.replicate 4 (some (u64V 0))))) (wordsTy 4)
 
+/-- Whether a name holding a truth value is a variant of `Bool` in the
+case's relation setting. -/
+private def flagIs (b : Bool) (variant : String) : Option Bool :=
+  let fr : RelFrame secondCaseRelSetting :=
+    { entry := {}, now := {}, history := (),
+      roots := [{ name := "flag", root := .binding ([], 0) "flag", held := .owned (Owned.bool b),
+                  ty := MT.owned Ty.bool }] }
+  evalRel secondCaseRelSetting fr (.isV (.name "flag") false variant)
+
+#guard flagIs true "True" == some true
+#guard flagIs true "False" == some false
+#guard flagIs false "True" == some false
+#guard flagIs false "False" == some true
+
 /-- The machines of the program's one execution under the empty
 environment, from its start. -/
 def secondMachines : List (Machine SourcePt) :=
