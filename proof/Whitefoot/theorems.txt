@@ -542,9 +542,9 @@ RootWalksDecide L3 open
 # local literal propagation steps at a successful entry.
 # Part 2 (#1342), TypeProof/EntryConsts.lean proves entryConstChecksAt
 # for one program's declaration facts and written evaluation, including
-# pending signatures. Part 9 (#1341) applies entryConstChecks_of with
-# ConstApplicationSources (#1379), ModuleVerdictSources,
-# InventoryConditionsGiveOnce and WrittenConstsEvaluate (#1318).
+# pending signatures. entryConstChecks_of takes ConstApplicationSources
+# (#1379), ModuleVerdictSources, InventoryConditionsGiveOnce and
+# WrittenConstsEvaluate (#1318).
 EntryConstChecks L3 open
 # Part 14.4.3 (#1343), TypeProof/FunctionChecks.lean proves
 # entryFunctionChecks_of from ModuleVerdictSources.
@@ -558,7 +558,10 @@ EntryRowsRecovered L3 open
 # requestsCovered_of from ModuleVerdictSources.
 RequestsCovered L3 open
 EntryVisitsScheduled L3 proved entryVisitsScheduled
-EntryReportsExact L3 open
+# Part 14.4.9 (#1341), TypeProof/EntryReports.lean.
+EntryReportsExact L3 proved entryReportsExact
+# TypeProof/EntryComposition.lean gives entryChecksExact_of from
+# ConstructionHeaders, its one open premise.
 EntryChecksExact L3 open
 
 # #1266 TypeProof/EntryChecks.lean, piece 14's part 5
@@ -1455,3 +1458,22 @@ SecondCaseSafe L14 proved secondCaseSafe
 SecondCaseEnds L14 proved secondCaseEnds
 SecondCaseCovered L14 proved secondCaseCovered
 SecondCaseOwnership L14 proved secondCaseOwnership
+
+# The safety statement [SAFE-1, SAFE-2, SAFE-3] is not proved. Safety.lean
+# states its three theorems over a reader (`Reader.NeverStuck`,
+# `Reader.FactsHold`, `Reader.RaceFree`), so they are no closed statement and
+# have no line here: #762 defines the reader that reads every view from the
+# records and adds the three as open, and #516 proves them.
+# ChaptersGiveSafety is their composition only, from the chapters' open
+# statements and the premises of SafetyPremises.lean.
+ChaptersGiveSafety L14 proved chaptersGiveSafety
+
+# SafetyMachine.lean: what the machine alone gives
+SafeRunsUnderEnv L14 proved safeRunsUnderEnv
+EndsOnlyByItsSource L14 proved endsOnlyByItsSource
+
+# TargetLayout.lean: STOR-6
+ContiguousAddressesExact L14 proved contiguousAddressesExact
+PagedAddressesExact L14 proved pagedAddressesExact
+SegmentedAddressesExact L14 proved segmentedAddressesExact
+OversizeIsExhaustion L14 proved oversizeIsExhaustion
