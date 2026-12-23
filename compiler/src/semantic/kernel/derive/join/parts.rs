@@ -9,14 +9,14 @@
 //!
 //! The parts of a joined value are found by a walk down its type that enters
 //! only what can hold a bounded part: where every input the part is over says
-//! something of a value below the one it passes, or one relates such a value to
-//! another, or some input's facts read a measure below. An input says something
-//! of a value its facts name, a constant, a row's result and the parts of
-//! these. Any other part has only its type's range in some input, which records
-//! nothing. The walk enters each joined value once and nothing past the parts of
-//! the value's type that a join bounds (the state's `type_parts`), so its work
-//! grows with what the facts name and the steps to it, and not with the paths a
-//! type has.
+//! something of a value below the one it passes, or one relates such a value
+//! to another, or some input's facts read a measure below. An input says
+//! something of a value its facts name, a constant and the parts of these. Any
+//! other part has only its type's range in some input, which records nothing.
+//! The walk enters each joined value once and nothing past the parts of the
+//! value's type that a join bounds (the state's `type_parts`), so its work
+//! grows with what the facts name and the steps to it, and not with the paths
+//! a type has.
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,7 +27,7 @@ use super::super::super::state::values::{Node, Path, Reading, Step, Taken, Unrea
 use super::super::super::state::type_parts::{MEASURES, steps_below, type_below};
 use super::super::super::state::{Point, State, StateFailure};
 use super::super::problem::{integer_range, range_of};
-use super::{AtFork, Inputs, Place, affine, stated};
+use super::{Affine, AtFork, Inputs, Place, stated};
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::semantic::model::{CheckedType, MeasureCell, NominalId};
 
@@ -57,24 +57,19 @@ impl Holder {
     }
 
     /// What each input states of the value it passes where that value is of
-    /// the variant: a routed postcondition [CALL-6], a bound an earlier join
-    /// recorded, and a checked row's `Ok` result [OP-17]. An input whose value
-    /// cannot be of the variant states nothing.
-    pub(super) fn stated(&self, state: &mut State<'_>, inputs: &[Vec<Fact>]) -> Result<Vec<Vec<Fact>>, StateFailure> {
-        let mut out = Vec::with_capacity(self.arms.len());
-        for (arm, passed) in self.arms.iter().enumerate() {
-            let mut facts = Vec::new();
-            if self.remaining.contains(&arm) {
-                let selection = self.selection(*passed);
-                facts.extend(inputs[arm].iter().filter_map(|fact| match fact {
-                    Fact::When { guard, fact } if **guard == selection => Some((**fact).clone()),
-                    _ => None,
-                }));
-                facts.extend(branches::row_ok(None, state, *passed, self.variant)?);
-            }
-            out.push(facts);
+    /// the variant: a routed postcondition [CALL-6], a checked row's `Ok`
+    /// result [OP-17] and a bound an earlier join recorded. An input whose
+    /// value cannot be of the variant states nothing.
+    pub(super) fn stated(&self, inputs: &[Vec<Fact>]) -> Vec<Vec<Fact>> {
+        let mut out = vec![Vec::new(); self.arms.len()];
+        for arm in &self.remaining {
+            let selection = self.selection(self.arms[*arm]);
+            out[*arm].extend(inputs[*arm].iter().filter_map(|fact| match fact {
+                Fact::When { guard, fact } if **guard == selection => Some((**fact).clone()),
+                _ => None,
+            }));
         }
-        Ok(out)
+        out
     }
 }
 
@@ -340,11 +335,10 @@ impl Said {
         said
     }
 
-    /// Whether a comparison here relates `value` to another value: one a fact
-    /// states, or a row's result to its operands, which no fact names.
-    fn relates(&self, state: &State<'_>, value: ValueId) -> bool {
+    /// Whether a comparison a fact states here relates `value` to another
+    /// value.
+    fn relates(&self, value: ValueId) -> bool {
         self.related.contains(&value)
-            || matches!(state.node(value), Node::Sub { value, .. } if matches!(state.node(*value), Node::Operation { .. }))
     }
 
     /// Whether only its type bounds the integer `value` here. A value of a
@@ -352,7 +346,7 @@ impl Said {
     /// definition; a `measure` of one is computed from theirs.
     fn misses(&self, state: &State<'_>, value: ValueId, range: &(Num, Num), measure: bool) -> bool {
         let unknown = match state.node(value) {
-            Node::Sub { value, .. } => !matches!(state.node(*value), Node::Operation { .. } | Node::NamedConst(_)),
+            Node::Sub { value, .. } => !matches!(state.node(*value), Node::NamedConst(_)),
             Node::Opaque(_)
             | Node::Fresh { .. }
             | Node::Header { .. }
@@ -549,7 +543,7 @@ impl Said {
         let found = match (&node, ty) {
             (_, Some(CheckedType::Integer(ty))) => Below {
                 says: !self.misses(state, value, &integer_range(ty), false),
-                relates: self.relates(state, value),
+                relates: self.relates(value),
                 ..Below::default()
             },
             // A constant or a sum is said of whatever type it is noted at.
@@ -593,11 +587,10 @@ impl Said {
                 }
                 found
             }
-            // A row's result has the bounds of its `Ok`, and a named
-            // constant's parts those of its declaration, which no fact names.
-            (Node::Operation { .. } | Node::NamedConst(_), _) => Below {
+            // A named constant's parts have the bounds of its declaration,
+            // which no fact names.
+            (Node::NamedConst(_), _) => Below {
                 says: true,
-                relates: matches!(node, Node::Operation { .. }),
                 ..self.named(&node, value, entered)
             },
             (Node::Sub { value: whole, .. }, _) if matches!(state.node(*whole), Node::NamedConst(_)) => Below {
@@ -881,6 +874,7 @@ pub(super) fn places(
     places: &mut Vec<Place>,
 ) -> Result<Vec<Holder>, StateFailure> {
     let mut holders: Vec<Holder> = Vec::new();
+    let mut affine = Affine::new(at_fork);
     let mut searched: Option<Search> = None;
     let mut seen = HashSet::new();
     for (root, x0, binding) in joined {
@@ -960,7 +954,8 @@ pub(super) fn places(
                 !state.carried_at(&[x0], state.fork(inputs.join)).is_empty()
                     || considered.iter().any(|arm| {
                         passed[*arm] != x0
-                            && affine(state, passed[*arm], at_fork)
+                            && affine
+                                .terms(state, passed[*arm])
                                 .is_some_and(|terms| terms.iter().any(|(value, _)| *value == x0))
                     })
             });
@@ -970,7 +965,7 @@ pub(super) fn places(
             };
             if !moves
                 && considered.iter().any(free)
-                && !considered.iter().any(|arm| said[*arm].relates(state, passed[*arm]))
+                && !considered.iter().any(|arm| said[*arm].relates(passed[*arm]))
             {
                 continue;
             }

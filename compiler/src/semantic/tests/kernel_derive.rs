@@ -11,6 +11,7 @@
 mod adversarial;
 mod invariants;
 mod joined_values;
+mod left_out;
 mod listed_reads;
 mod probes;
 mod random_joins;
@@ -28,7 +29,7 @@ use std::collections::BTreeMap;
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrProof};
 use crate::semantic::kernel::derive::instances::Ceiling;
-use crate::semantic::kernel::derive::join::{bounded_places, bounds};
+use crate::semantic::kernel::derive::join::{Joined, bounded_places, bounds, contradictory_inputs};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, basis, interval, judge, judge_with};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
@@ -89,6 +90,13 @@ fn over_values(state: &mut State<'_>, point: Point, relation: &Relation<Read>) -
                     .unwrap_or_else(|| panic!("the state names {read:?}")),
             )
         })
+}
+
+/// What the join at `join` records, given the facts each of its inputs ends
+/// with, those inputs the basis finds contradictory left out.
+fn joined(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>]) -> Joined {
+    let (contradictory, _) = contradictory_inputs(state, join, inputs).expect("the inputs are judged");
+    bounds(state, join, inputs, &contradictory).expect("bounds")
 }
 
 fn block_id(block: usize) -> IrBlockId {
@@ -677,7 +685,7 @@ fn a_join_leaves_out_an_input_only_where_the_basis_finds_it_contradictory() {
         let records_four = |state: &mut State<'_>, left: Vec<Fact>| {
             let mut inputs = vec![vec![Fact::Relation(four.clone())]; 2];
             inputs[then] = left;
-            let recorded = bounds(state, join, &inputs).expect("bounds").facts;
+            let recorded = joined(state, join, &inputs).facts;
             recorded.iter().any(|fact| states(fact, &[(n, 1)], -4))
         };
         assert!(records_four(state, refuted), "the input the basis refutes is left out");
@@ -722,7 +730,7 @@ fn a_payload_one_remaining_input_passes_is_no_part() {
         }]);
     }
     let recorded = |state: &mut State<'_>, inputs: &[Vec<Fact>]| {
-        let facts = bounds(state, join, inputs).expect("bounds").facts;
+        let facts = self::joined(state, join, inputs).facts;
         facts.iter().filter(|fact| matches!(fact, Fact::When { .. })).count()
     };
     assert_eq!(recorded(&mut state, &inputs), 1);
@@ -760,8 +768,7 @@ fn an_element_of_a_joined_value_is_no_part() {
         ]);
     }
     let count = state.sub(joined, vec![Step::Field(1)]).expect("the joined count");
-    let bounded = bounds(&mut state, join, &inputs)
-        .expect("bounds")
+    let bounded = self::joined(&mut state, join, &inputs)
         .facts
         .iter()
         .filter_map(|fact| match fact {
@@ -803,8 +810,7 @@ fn a_part_an_earlier_join_leaves_alone_is_found_below_the_next() {
     assert!(arms.iter().any(|arm| matches!(state.node(*arm), Node::Entry { .. })), "{arms:?}");
     inputs[1 - built].push(Fact::Relation(at_most(&Sum::term(earlier), &constant(9))));
     let width = state.sub(joined, vec![Step::Field(0)]).expect("the joined part");
-    let bounded = bounds(&mut state, join, &inputs)
-        .expect("bounds")
+    let bounded = self::joined(&mut state, join, &inputs)
         .facts
         .iter()
         .filter_map(|fact| match fact {
@@ -846,7 +852,7 @@ fn parts_a_nested_struct_s_joins_resolve(depth: usize, body: &str) -> usize {
             inputs.push(state.facts(end).expect("the input's facts"));
         }
         let before = state.parts_resolved();
-        bounds(&mut state, join, &inputs).expect("bounds");
+        self::joined(&mut state, join, &inputs);
         resolved += state.parts_resolved() - before;
     }
     resolved
@@ -975,7 +981,7 @@ fn a_join_bounds_no_more_parts_than_the_ceiling() {
                 let end = state.end(source);
                 inputs.push(state.facts(end).expect("the input's facts"));
             }
-            last = bounds(&mut state, join, &inputs).expect("bounds").facts.len();
+            last = self::joined(&mut state, join, &inputs).facts.len();
         }
         last
     });
@@ -1019,8 +1025,7 @@ fn a_value_read_over_the_ceiling_has_parts_and_exists_at_the_fork() {
             Fact::Relation(at_most(&Sum::term(width), &Sum::term(limit))),
         ]);
     }
-    let bounded = bounds(&mut state, join, &inputs)
-        .expect("bounds")
+    let bounded = self::joined(&mut state, join, &inputs)
         .facts
         .iter()
         .filter_map(|fact| match fact {
@@ -1069,7 +1074,7 @@ fn an_arm_form_comes_from_a_fact_the_fork_does_not_hold() {
                 Fact::Relation(at_most(&Sum::term(m), &constant(0))),
             ],
         ];
-        let recorded = bounds(state, join, &inputs).expect("bounds").facts;
+        let recorded = joined(state, join, &inputs).facts;
         assert!(
             recorded.iter().any(|fact| states(fact, &[(n, 1), (m, 1)], -2)),
             "n + m <= 2 is recorded: {recorded:?}"
@@ -1111,7 +1116,7 @@ fn a_join_records_no_bound_the_variants_of_an_enum_give() {
                 Fact::Relation(at_most(&constant(1), &Sum::term(tag))),
             ],
         ];
-        let recorded = bounds(&mut state, join, &inputs).expect("bounds").facts;
+        let recorded = joined(&mut state, join, &inputs).facts;
         let named = recorded.iter().any(|fact| states(fact, &[(tag, 1)], -1));
         assert_eq!(named, narrower, "{variants}: {recorded:?}");
     }

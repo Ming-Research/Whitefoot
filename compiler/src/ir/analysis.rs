@@ -485,7 +485,11 @@ pub enum IrAnalysisInstruction {
         value: IrValueId,
         step: IrStep,
     },
-    /// One atomic target's state held for the statement [SHARE-2].
+    /// One atomic target's state held for the statement [SHARE-2]. In the
+    /// analysis phase `root` is that state's storage, and the borrow and the
+    /// rebinding after the hold give the target's binding the path to it; from
+    /// the attached phase on `root` is the binding's, whose content is the
+    /// state's address.
     Hold {
         root: IrRootId,
         handle: IrValueId,

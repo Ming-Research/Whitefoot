@@ -367,6 +367,7 @@ fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::draft_relations::DRAFT_RELATIONS)
         .chain(super::draft_sources::DRAFT_SOURCES)
         .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
+        .chain(super::draft_loop_headers::DRAFT_LOOP_HEADERS)
         .chain([super::draft_sources::over_ceiling(), super::draft_sources::past_the_bounded_parts()])
 }
 

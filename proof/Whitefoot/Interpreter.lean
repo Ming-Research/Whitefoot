@@ -999,7 +999,7 @@ inductive ReachesAbove [Code C P] (c : C) (env : Env) (s : StrandId) (d : Nat) :
 def Final [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ src, stepAt c env m src = none
 
--- spec WAIT-2 595bf723476d9bff
+-- spec WAIT-2 448d358cdfa11c0d
 /-- An unbounded execution `ms` under the schedule `sched`, which at each turn
 gives the source, a strand or one of the host's steps, that tries to step, is
 fair when each source that can step at some turn either steps or stops being
@@ -1017,44 +1017,101 @@ its turns and never take effect: the contention case of
 takes effect, and `StarvationFree` states that part of its promise.
 
 `Fair` is what the model requires of a schedule, and it requires it of every
-execution. The runtime is trusted to keep WAIT-2's promise, which the model
-does not prove, and WAIT-2 promises this progress only while every strand
-keeps reaching its completion or a legal wait (`ReachesWaits`). Where that
-premise fails, as where a strand loops without waiting, `Fair` asks more than
-the specification promises. A statement that takes `Fair` as its premise
-therefore speaks of the runtime's executions where that premise holds, such
-as each fair execution that ends (`reachesWaits_of_ended`, `FairEnd.lean`),
-among them every fair execution of the first case
-(`firstCase_reachesWaits`). -/
+execution and of every source, each member of an overlap site included. The
+runtime is trusted to keep WAIT-2's promise, which the model does not prove,
+and WAIT-2 promises less than `Fair` asks in two places. It promises a context
+its next step only while at most as many contexts as the runtime has drivers
+compute for ever (`BoundedComputing`) and every statement's block ends
+(`BlocksEnd`), and it promises nothing to one member beside another of the
+same run that never completes, whose steps are the steps of one context. A
+statement that takes `Fair` as its premise therefore speaks of the runtime's
+executions where both premises hold and no such member exists, such as each
+fair execution that ends (`reachesWaits_of_ended`, `FairEnd.lean`), among them
+every fair execution of the first case (`firstCase_reachesWaits`). -/
 def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StepSource) : Prop :=
   (∀ n, ms (n + 1) = (stepAt c env (ms n) (sched n)).getD (ms n)) ∧
   ∀ n s, (stepAt c env (ms n) s).isSome →
     ∃ k, n ≤ k ∧ ((sched k = s ∧ (stepAt c env (ms k) s).isSome) ∨ (stepAt c env (ms k) s).isNone)
 
-/-- Whether a strand has completed or is at a legal wait: at a join, at a
-waiting host call or at an atomic statement it has begun, also one whose wait
-ends at once [WAIT-2]. A host call that does not wait puts the strand in no
-mode of its own (`applyControl`). -/
-def Strand.doneOrWaiting (st : Strand P) : Bool :=
+/-- Whether a context's strand `st` has completed or is at a legal wait: at a
+waiting host call, at an atomic statement it has begun, or at a join of
+contexts, also where the wait ends at once [WAIT-2]. A host call that does not
+wait puts the strand in no mode of its own (`applyControl`).
+
+The join of an overlap site's members is no wait of the context, whose steps
+the members' steps are, so a context that computes for ever inside overlapped
+runs is not at a wait at any of their joins. A site with no member leaves a
+join of no strand, as a source join of no context does; both count as
+computing, since the mode does not tell them apart. So a context that for ever
+joins no context counts as computing here, where WAIT-2 has it reach a wait
+each time: the premise is then harder to meet and the promise is narrower. -/
+def Machine.doneOrWaiting (m : Machine P) (st : Strand P) : Bool :=
   st.completed ||
     match st.mode with
     | .run => false
+    | .joining ids _ _ => !ids.isEmpty && ids.all fun i =>
+        match m.strand? i with
+        | some x => !x.member
+        | none => false
     | _ => true
 
-/-- WAIT-2's premise of progress, read of one execution: each strand, from
-each turn at which it exists, has completed or is at a legal wait at that turn
-or a later one, or by then the execution has ended [EXEC-8] or met exhaustion
-[SCOPE-3]. Once it has ended or met exhaustion no strand takes a further
-step, so none goes on without reaching its completion or a wait; and the
-return of the entry ends the execution without marking the root's strand
-completed (`applyControl`), so an execution that ends reaches its end, not
-the root's completion. It reads the execution's turns, not the strand's own
-steps, so a strand that the schedule never gives a turn while it runs fails
-it; that is `Fair`'s to exclude. -/
+/-- At `m`, the context `s` has completed or is at a legal wait, or the
+execution has ended [EXEC-8] or met exhaustion [SCOPE-3]. Once it has ended or
+met exhaustion no strand takes a further step, so none goes on without
+reaching its completion or a wait; and the return of the entry ends the
+execution without marking the root's strand completed (`applyControl`), so an
+execution that ends reaches its end, not the root's completion. -/
+def SettledAt (env : Env) (m : Machine P) (s : StrandId) : Prop :=
+  m.ended.isSome ∨ m.exhausted env = true ∨
+    ∀ st, m.strand? s = some st → m.doneOrWaiting st = true
+
+/-- Each context, from each turn at which it exists, is settled at that turn
+or a later one: no context computes for ever. It is stronger than WAIT-2's
+premise of progress, which it implies for every driver count
+(`boundedComputing_of_reachesWaits`). It reads the execution's turns, not the
+strand's own steps, so a strand that the schedule never gives a turn while it
+runs fails it; that is `Fair`'s to exclude. -/
 def ReachesWaits (env : Env) (ms : Nat → Machine P) : Prop :=
-  ∀ n s st, (ms n).strand? s = some st →
+  ∀ n s st, (ms n).strand? s = some st → st.member = false →
+    ∃ k, n ≤ k ∧ SettledAt env (ms k) s
+
+/-- From turn `n` on the context `s` never reaches its completion or a legal
+wait, and the execution neither ends nor meets exhaustion. A member of an
+overlap site is no context: its context's own strand is at the site's join,
+which is no wait, so the context is counted once. -/
+def ComputesFrom (env : Env) (ms : Nat → Machine P) (n : Nat) (s : StrandId) : Prop :=
+  (∃ st, (ms n).strand? s = some st ∧ st.member = false) ∧
+    ∀ k, n ≤ k → ¬ SettledAt env (ms k) s
+
+/-- WAIT-2's first premise of progress, for a context's next step and a
+statement's effect alike, read of one execution: at every turn, the contexts
+that from that turn never reach their completion or a legal wait are at most `drivers`, the runtime's driver count [PRE-2]. The count is a
+parameter, not a part of `Env`, since no step of the machine reads it. -/
+def BoundedComputing (drivers : Nat) (env : Env) (ms : Nat → Machine P) : Prop :=
+  ∀ n (cs : List StrandId), cs.Nodup → (∀ s ∈ cs, ComputesFrom env ms n s) → cs.length ≤ drivers
+
+/-- Where no context computes for ever, WAIT-2's first premise holds at every
+driver count. -/
+theorem boundedComputing_of_reachesWaits {env : Env} {ms : Nat → Machine P}
+    (h : ReachesWaits env ms) (drivers : Nat) : BoundedComputing drivers env ms := by
+  intro n cs _ hcs
+  cases cs with
+  | nil => exact Nat.zero_le _
+  | cons s rest =>
+    obtain ⟨⟨st, hst, hmem⟩, hnever⟩ := hcs s (List.mem_cons_self ..)
+    obtain ⟨k, hk, hset⟩ := h n s st hst hmem
+    exact absurd hset (hnever k hk)
+
+/-- WAIT-2's second premise of progress, for both alike, read of one execution:
+each strand that holds an object, which it does from the step at which its
+statement takes effect until the statement completes, holds none at some later
+turn, unless the execution has ended or met exhaustion by then. The evaluation
+of a guard is a part of one step of the model, so it always ends and needs no
+premise here. -/
+def BlocksEnd (env : Env) (ms : Nat → Machine P) : Prop :=
+  ∀ n s st, (ms n).strand? s = some st → st.holding ≠ [] →
     ∃ k, n ≤ k ∧ ((ms k).ended.isSome ∨ (ms k).exhausted env = true ∨
-      ∀ st', (ms k).strand? s = some st' → st'.doneOrWaiting = true)
+      ∀ st', (ms k).strand? s = some st' → st'.holding = [])
 
 /-- Strand `s` is at a begun atomic statement on `o` with the header `h`,
 which goes on at `next` once it takes effect; its guard has read any of its
@@ -1074,32 +1131,32 @@ def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
     | .error _ => false
   | none => false
 
--- spec WAIT-2 595bf723476d9bff
-/-- An unbounded execution `ms` is free of starvation when, while every
-strand keeps reaching its completion or a legal wait (`ReachesWaits`), each
-atomic statement that has begun, and that has no guard or whose guard is true
-in its object's state and in the one-word cells it reads at every turn from
-some turn on, takes effect: at some later turn its strand is no longer at that
-statement, unless the execution has ended [EXEC-8] or met exhaustion
-[SCOPE-3] by then.
+-- spec WAIT-2 448d358cdfa11c0d
+/-- An unbounded execution `ms` is free of starvation under `drivers` drivers
+when, while at most that many contexts compute for ever (`BoundedComputing`)
+and every statement's block ends (`BlocksEnd`), each atomic statement that has
+begun, and that has no guard or whose guard is true in its object's state and
+in the one-word cells it reads at every turn from some turn on, takes effect:
+at some later turn its strand is no longer at that statement, unless the
+execution has ended [EXEC-8] or met exhaustion [SCOPE-3] by then.
 
-Unlike `Fair`, it is conditional: of an execution in which some strand stops
-reaching its completion or a legal wait it asks nothing, as WAIT-2 promises
-nothing there. WAIT-2's promise for a begun statement is `Fair` and
-`StarvationFree` together. Alone, `StarvationFree` holds of an execution
-that never gives a running strand a turn, since that strand fails the
-premise, so a statement about progress under contention takes both as its
-premises; `StarvationFree` is the part of the promise that `Fair` lacks. Like
-`Fair` it is what the model requires of a schedule, and the runtime keeping
-WAIT-2's promise is a responsibility of the trusted base that the model does
-not prove. A statement takes it as a premise only where it needs it: one that
-holds under weak fairness alone, such as each statement over `Fair` of code
-whose every path of steps is bounded, does not take it. The contention case
-of `Fixtures/Starvation.lean` has a fair execution that is not free of
-starvation and another that is
+Unlike `Fair`, it is conditional: of an execution in which more contexts than
+drivers compute for ever, or in which a block never ends, it asks nothing, as
+WAIT-2 promises nothing there. WAIT-2's promise for a begun
+statement is `Fair` and `StarvationFree` together. Alone, `StarvationFree`
+holds of an execution that never gives a turn to more running contexts than
+there are drivers, since they fail the premise, so a statement about progress
+under contention takes both as its premises; `StarvationFree` is the part of
+the promise that `Fair` lacks. Like `Fair` it is what the model requires of a
+schedule, and the runtime keeping WAIT-2's promise is a responsibility of the
+trusted base that the model does not prove. A statement takes it as a premise
+only where it needs it: one that holds under weak fairness alone, such as each
+statement over `Fair` of code whose every path of steps is bounded, does not
+take it. The contention case of `Fixtures/Starvation.lean` has a fair
+execution that is not free of starvation and another that is
 (`contention_served_fair_starvationFree`). -/
-def StarvationFree (env : Env) (ms : Nat → Machine P) : Prop :=
-  ReachesWaits env ms →
+def StarvationFree (drivers : Nat) (env : Env) (ms : Nat → Machine P) : Prop :=
+  BoundedComputing drivers env ms → BlocksEnd env ms →
     ∀ n s o h next, AtStatement (ms n) s o h next →
       (∃ j, ∀ k, j ≤ k → guardNow (ms k) o h = true) →
       ∃ k, n ≤ k ∧ ((ms k).ended.isSome ∨ (ms k).exhausted env = true ∨
