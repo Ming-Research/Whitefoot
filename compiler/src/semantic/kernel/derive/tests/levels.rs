@@ -218,3 +218,46 @@ fn a_refutation_stays_at_higher_levels_and_with_literals_added() {
     }
     assert!(refuted[0] > 200 && refuted[1] > refuted[0], "{refuted:?} refuted at levels 0 to 2");
 }
+
+/// [DER-1] step 4: trials nest two deep, so what is tried is at most a
+/// constant times the square of the cases open at the root, and not one
+/// branch for each way to order the integers. With at least five integers
+/// over one value fewer, three orders assumed together leave a chain of at
+/// most four integers, which four values hold, so nothing is refuted within
+/// two trials and nothing is added: with C cases open, the root tries each
+/// at level 1 and at level 2, and each trial at level 2 tries each case
+/// once more; and each of these C + 2 sets is followed down one branch for
+/// each level it is tried at, at most C cases each. That is at most
+/// 2 C + C * C + (2 + C) * C, below 3 C * C for C of 4 and more. The same
+/// problem refuted by trials nested without a limit passes the bound.
+#[test]
+fn what_is_tried_grows_with_the_square_of_the_open_cases() {
+    for count in 5..=8_usize {
+        let problem = pigeons(count as u32, count as i128 - 1);
+        let cases = count * (count - 1);
+        let (refuted, work) = problem.contradictory();
+        assert!(!refuted, "{count} integers");
+        assert!(work.trials <= 3 * cases * cases, "{count} integers: {} trials of {cases} cases", work.trials);
+        if count == 5 {
+            let (refuted, work) = problem.contradictory_within(8);
+            assert!(refuted && work.trials > 3 * cases * cases, "{count} integers: {} trials", work.trials);
+        }
+    }
+    for count in [2, 4, 8, 16_usize] {
+        let rules = (0..count)
+            .map(|at| Rule {
+                condition: Vec::new(),
+                guards: vec![Literal::at_most(&x(at as AtomId), &c(0))],
+                conclusions: vec![Literal::at_most(&c(1), &x((at + count) as AtomId))],
+                reaches: true,
+            })
+            .collect();
+        let problem = Problem {
+            atoms: plain(2 * count),
+            rules,
+            ..Problem::default()
+        };
+        let (refuted, work) = problem.contradictory();
+        assert!(!refuted && work.trials <= 3 * 4 * count * count, "{count} facts: {} trials", work.trials);
+    }
+}

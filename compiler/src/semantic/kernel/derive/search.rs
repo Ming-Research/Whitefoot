@@ -107,7 +107,8 @@ pub(crate) enum Verdict {
 /// The work one decision did.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Work {
-    /// Cases of joins' choices probed.
+    /// Cases of joins' choices, and of other choices before any join is
+    /// read, asked of the theory step alone.
     pub(crate) probes: usize,
     pub(crate) decided_by_probes: usize,
     /// Cases of open items tried.
@@ -456,7 +457,7 @@ impl<'p> Run<'p> {
             let mut left = None;
             let mut several = false;
             for case in &choice.alternatives {
-                self.work.trials += 1;
+                self.work.probes += 1;
                 let refuted = branch
                     .drops(case)
                     .or_else(|| branch.held.refutes(case, &none, &mut self.work.theory));

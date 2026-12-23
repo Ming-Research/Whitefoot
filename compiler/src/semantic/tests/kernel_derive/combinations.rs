@@ -1,0 +1,190 @@
+//! [DER-1, REL-1] step 2's combinations and step 4's conditional facts: a
+//! nested combination is one truth value, so what a relation costs grows
+//! with its size; an exclusive or is one value however it is associated; and
+//! an instance is tried by its premises holding or failing.
+
+use std::cell::Cell;
+
+use super::*;
+use crate::semantic::kernel::derive::Judgment;
+
+/// Runs `run` at `close` with the values x and y, no fact added.
+fn with_values(run: impl Fn(&mut State<'_>, Point, ValueId, ValueId)) {
+    at_close(
+        |_, _, _| Vec::new(),
+        |state, point, goal| {
+            let values = values_of(goal);
+            let [x, y] = values.as_slice() else {
+                panic!("x and y: {values:?}");
+            };
+            run(state, point, *x, *y);
+        },
+    );
+}
+
+fn judged(state: &mut State<'_>, point: Point, facts: &[Relation<ValueId>], goal: &Relation<ValueId>) -> Judgment {
+    let facts = facts.iter().cloned().map(Fact::Relation).collect::<Vec<_>>();
+    judge_with(state, point, &facts, goal, Shortcuts::Off).expect("judged")
+}
+
+/// `value <= bound`.
+fn within(value: ValueId, bound: i128) -> Relation<ValueId> {
+    at_most(&Sum::term(value), &constant(bound))
+}
+
+/// Comparisons told apart by their bounds, none decided by a fact.
+fn sides(x: ValueId, y: ValueId, count: usize) -> Vec<Relation<ValueId>> {
+    (0..count).map(|at| within(if at % 2 == 0 { x } else { y }, 10 + at as i128)).collect()
+}
+
+/// The exclusive or of `sides`, associated to the left or to the right.
+fn odd(sides: &[Relation<ValueId>], left: bool) -> Relation<ValueId> {
+    let mut sides = sides.iter().cloned();
+    if left {
+        sides.reduce(Relation::xor).expect("a side")
+    } else {
+        let mut sides = sides.rev();
+        let last = sides.next().expect("a side");
+        sides.fold(last, |right, side| Relation::xor(side, right))
+    }
+}
+
+/// Each count is at most five times the one at half the size.
+fn five_fold(name: &str, counts: &[usize]) {
+    for pair in counts.windows(2) {
+        assert!(pair[1] <= 5 * pair[0].max(1), "{name}: {counts:?}");
+    }
+}
+
+/// [DER-1] step 2: a conjunction of disjunctions, assumed and owed, costs a
+/// theory step count that grows with its groups and not with its ways to
+/// hold; one group more than is assumed leaves it open at the like cost.
+#[test]
+fn a_conjunction_of_disjunctions_costs_its_groups() {
+    let (proved, open): (Vec<_>, Vec<_>) = [8, 16, 32].map(calls_over_groups).into_iter().unzip();
+    five_fold("proved", &proved);
+    five_fold("open", &open);
+}
+
+/// The theory's calls to prove `groups` disjunctions from themselves, and to
+/// find one more open.
+fn calls_over_groups(groups: usize) -> (usize, usize) {
+    let found = Cell::new((0, 0));
+    with_values(|state, point, x, y| {
+        let group = |at: usize| {
+            let mut sum = Sum::term(x);
+            sum.add_term(y, &Num::from(at as i128 + 2));
+            let far = compare(&sum, Written::GreaterEqual, &constant(3 * at as i128 + 7));
+            Relation::Or(vec![within(x, at as i128), far])
+        };
+        let all = Relation::And((0..groups).map(group).collect());
+        let same = judged(state, point, std::slice::from_ref(&all), &all);
+        assert_eq!(same.outcome, Outcome::Proved, "{groups} groups");
+        let more = judged(state, point, &[all], &group(groups));
+        assert!(matches!(more.outcome, Outcome::Open { .. }), "{groups} groups: {:?}", more.outcome);
+        found.set((same.work.theory.calls, more.work.theory.calls));
+    });
+    found.get()
+}
+
+/// [DER-1] step 2: an exclusive or in two associations is one value, by the
+/// parity of its sides, with no case tried; with one side left out it is
+/// another.
+#[test]
+fn an_exclusive_or_is_one_value_in_every_association() {
+    with_values(|state, point, x, y| {
+        for count in [3, 4, 8, 16, 32] {
+            let sides = sides(x, y, count);
+            for (from, to) in [(true, false), (false, true)] {
+                let same = judged(state, point, &[odd(&sides, from)], &odd(&sides, to));
+                assert_eq!((&same.outcome, same.work.trials), (&Outcome::Proved, 0), "{count} sides");
+                let denied = judged(state, point, &[Relation::Not(Box::new(odd(&sides, from)))], &odd(&sides, to));
+                assert_eq!((&denied.outcome, denied.work.trials), (&Outcome::Refuted, 0), "{count} sides");
+            }
+        }
+        for count in [3, 4, 6] {
+            let sides = sides(x, y, count);
+            let short = judged(state, point, &[odd(&sides, true)], &odd(&sides[1..], false));
+            assert!(matches!(short.outcome, Outcome::Open { .. }), "{count} sides: {:?}", short.outcome);
+        }
+    });
+}
+
+/// [DER-1] step 2: the parity a problem states excludes nothing that holds:
+/// every exclusive or of up to four sides, in each association, has the
+/// truth its sides give it at every truth of theirs.
+#[test]
+fn a_parity_agrees_with_every_truth_of_the_sides() {
+    with_values(|state, point, x, y| {
+        // x and y are at most 100; a side holds where its value is at most 50.
+        let leaf = [within(x, 50), within(y, 50), Relation::Not(Box::new(within(x, 50)))];
+        for picks in 0..81_usize {
+            let picked = (0..4).map(|at| picks / 3_usize.pow(at) % 3).collect::<Vec<_>>();
+            for count in 2..=4 {
+                let sides = picked[..count].iter().map(|at| leaf[*at].clone()).collect::<Vec<_>>();
+                for truths in 0..4 {
+                    let holds = [truths & 1 == 1, truths & 2 == 2, truths & 1 == 0];
+                    let at = |value: ValueId, low: bool| {
+                        compare(&Sum::term(value), Written::Equal, &constant(if low { 50 } else { 51 }))
+                    };
+                    let facts = [at(x, holds[0]), at(y, holds[1])];
+                    let expected = picked[..count].iter().filter(|at| holds[**at]).count() % 2 == 1;
+                    for left in [true, false] {
+                        let found = judged(state, point, &facts, &odd(&sides, left)).outcome;
+                        let outcome = if expected { Outcome::Proved } else { Outcome::Refuted };
+                        assert_eq!(found, outcome, "{picked:?} of {count} at {holds:?}, left {left}");
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// [DER-1] step 2: members of a disjunction nested in a disjunction are its
+/// own, so an association changes no work, and a combination that is passed
+/// on as it was assumed is proved with no case tried.
+#[test]
+fn an_association_of_a_disjunction_changes_no_work() {
+    with_values(|state, point, x, y| {
+        let sides = sides(x, y, 4);
+        let or = |parts: Vec<Relation<ValueId>>| Relation::Or(parts);
+        let [a, b, c, d] = [0, 1, 2, 3].map(|at| sides[at].clone());
+        let ways = [
+            or(vec![a.clone(), b.clone(), c.clone(), d.clone()]),
+            or(vec![or(vec![or(vec![a.clone(), b.clone()]), c.clone()]), d.clone()]),
+            or(vec![a.clone(), or(vec![b.clone(), or(vec![c.clone(), d.clone()])])]),
+        ];
+        // The greatest bound of each value is the weakest of its sides.
+        let goal = or(vec![within(x, 12), within(y, 13)]);
+        let found = ways.each_ref().map(|way| {
+            let judged = judged(state, point, std::slice::from_ref(way), &goal);
+            assert_eq!(judged.outcome, Outcome::Proved);
+            judged.work
+        });
+        assert!(found.iter().all(|work| *work == found[0]), "{found:?}");
+        let nested = Relation::And(vec![or(vec![odd(&sides[..2], true), odd(&sides[2..], true)]), or(vec![a, b])]);
+        let passed = judged(state, point, std::slice::from_ref(&nested), &nested);
+        assert_eq!((passed.outcome, passed.work.trials), (Outcome::Proved, 0));
+    });
+}
+
+/// [DER-1] step 4: a clause "when G:" is an item: what follows both where G
+/// holds and where it fails is proved, and what follows from one of the two
+/// alone is not.
+#[test]
+fn a_conditional_fact_is_tried_both_ways() {
+    with_values(|state, point, x, y| {
+        let when = |guard: Relation<ValueId>, fact: Relation<ValueId>| Fact::When {
+            guard: Box::new(Fact::Relation(guard)),
+            fact: Box::new(Fact::Relation(fact)),
+        };
+        let low = within(x, 50);
+        let both = [when(low.clone(), within(y, 60)), when(Relation::Not(Box::new(low)), within(y, 70))];
+        let outcome = |state: &mut State<'_>, facts: &[Fact], bound: i128| {
+            judge_with(state, point, facts, &within(y, bound), Shortcuts::Off).expect("judged").outcome
+        };
+        assert_eq!(outcome(state, &both, 70), Outcome::Proved);
+        assert!(matches!(outcome(state, &both, 69), Outcome::Open { .. }));
+        assert!(matches!(outcome(state, &both[..1], 70), Outcome::Open { .. }));
+    });
+}
