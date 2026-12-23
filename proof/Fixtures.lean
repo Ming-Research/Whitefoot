@@ -81,6 +81,7 @@ import Fixtures.Chapter6
 import Fixtures.ConstSources
 import Fixtures.ConstNames
 import Fixtures.Chapter6Testing
+import Fixtures.DraftAgreement
 import Fixtures.NominalFunctions
 import Fixtures.NominalFunctionsTesting
 import Fixtures.LayoutCycles

@@ -1,0 +1,33 @@
+# Temporary (#1307): how the compiler compares a range clause's names between an interface declaration and its definition.
+name: tmp-correspondence
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  correspondence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the compiler
+        run: |
+          perl .github/run-check.pl probe-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc > /tmp/build.txt 2>&1 || { tail -60 /tmp/build.txt; exit 1; }
+          cp "$(find compiler/target -name whitefootc -type f -perm -u+x | head -1)" /tmp/whitefootc
+      - name: Check the module programs
+        run: |
+          case=tests/conformance/cases/mod7-pos-spelling-and-define-sharing-may-differ
+          check() { # label, clause of the declaration, clause of the definition
+            d=$(mktemp -d); cp -R $case/. "$d"
+            printf 'public fn f(n: &[u8], m: u64) -> result: unit pure contract {\n%s\n} doc "Reads nothing.";\n' "$2" > "$d/data/module.wfm"
+            printf 'fn f(n: &[u8], m: u64) -> result: unit pure contract {\n%s\n} {\n  doc "Reads nothing.";\n  return unit;\n}\n' "$3" > "$d/data/sign.wf"
+            printf 'alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n' > "$d/main.wf"
+            echo "PROBE $1"; (cd "$d" && /tmp/whitefootc --graph modules.wfg --check-modules 2>&1 | head -20; echo "status ${PIPESTATUS[0]}")
+          }
+          range() { printf '  requires forall %s(%s in 0_u64..n^.len): n^[%s] == 0_u8;' "$1" "$2" "$2"; }
+          check "the same clause" "$(range p k)" "$(range p k)"
+          check "another variable" "$(range p k)" "$(range p j)"
+          check "another clause name" "$(range p k)" "$(range q k)"
+          check "a definition of a place" $'  define v = n^.len;\n  requires v > m;' '  requires n^.len > m;'
+          check "another definition name" $'  define v = m + 1_u64;\n  requires v > m;' $'  define w = m + 1_u64;\n  requires w > m;'
