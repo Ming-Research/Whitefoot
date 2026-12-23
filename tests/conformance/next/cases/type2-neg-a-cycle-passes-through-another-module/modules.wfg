@@ -1,4 +1,0 @@
-pkg::a: [];
-pkg: [pkg::a, std::process];
-
-entry main = pkg::main;
