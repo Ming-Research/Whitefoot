@@ -1002,7 +1002,7 @@ def derefHeld (valid : Bool) (s : Store) (hd : Held) (ty : σ.Ty) : Option (Read
     if valid then
       match derefStep hd .whole, hd with
       | some (.inl p), _ => some (.place s p, ty', false)
-      | _, .range _ _ => some (.through s hd, ty', false)
+      | _, .range _ _ _ => some (.through s hd, ty', false)
       | _, _ => none
     else none
   | none => none

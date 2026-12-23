@@ -10,7 +10,9 @@ private theorem firstCase_walks (src : Source) : firstCaseParams.Walks src Owned
     intro path k w eq
     simp only [firstCaseParams] at eq
     repeat' split at eq
-    all_goals cases eq <;> rfl
+    all_goals cases eq
+    rename_i h
+    exact Prelude.objectOp_create h
   release := by
     intro pt act gone e he
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp he

@@ -29,6 +29,63 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-! ## An ordinary row -/
 
+/-- The frame below `above` waits as `Here` asks, shares its targets and agrees
+with its state but at the places the frames above it save for their returns. -/
+theorem level (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
+    {above g : Frame P} {rest : List (Frame P)} {holes : List Place}
+    (suffix : (above :: g :: rest) <:+ d.st.frames)
+    (apart : ∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above (g :: rest) p)
+    (structural : ∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) above (g :: rest) p)
+    (old : d.R.SuspendedAgree d.m d.st.frames holes above (g :: rest)) :
+    ∃ fn r b a, Here d callers above g rest fn r b a ∧
+      (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a) ∧
+      frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act (holes ++ above.dests) [] a = true := by
+  simp only [Realized.SuspendedAgree] at old
+  obtain ⟨agree, waiting, _, _⟩ := old
+  obtain ⟨fn, r, b, a, waits⟩ := waits_of d.reached waiting
+  refine ⟨fn, r, b, a, ⟨stack, suffix, waits, apart, structural⟩, ?_, ?_⟩
+  · obtain ⟨fn', r', b', a', G, point, body, state, held⟩ :=
+      d.history.share d.running.2.1 d.strand d.st d.running.2.2.1 g
+        (suffix.subset (List.mem_cons_of_mem _ List.mem_cons_self))
+    rw [waits.point] at point
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+    rw [waits.body] at body
+    obtain rfl := Option.some.inj body
+    rw [waits.state] at state
+    obtain rfl := Option.some.inj state
+    exact ⟨G, held⟩
+  · obtain ⟨fn', r', b', a', point, body, state, held⟩ := agree
+    rw [waits.point] at point
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+    rw [waits.body] at body
+    obtain rfl := Option.some.inj body
+    rw [waits.state] at state
+    obtain rfl := Option.some.inj state
+    exact held
+
+/-- `level` at each pair of frames below `top`. -/
+theorem here_at (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
+    {above g : Frame P} {rest : List (Frame P)} :
+    ∀ (low : List (Frame P)) (holes : List Place) (top : Frame P), (top :: low) <:+ d.st.frames →
+      (∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id top low p) →
+      (∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) top low p) →
+      d.R.SuspendedAgree d.m d.st.frames holes top low → (above :: g :: rest) <:+ (top :: low) →
+      ∃ fn r b a, Here d callers above g rest fn r b a ∧
+        (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a) ∧
+        ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act L [] a = true
+  | [], _, _, _, _, _, _, sub => absurd sub.length_le (by simp)
+  | z :: low, holes, top, suffix, apart, structural, old, sub => by
+    obtain ⟨fn, r, b, a, here, share, agree⟩ := level d stack suffix apart structural old
+    rcases List.suffix_cons_iff.mp sub with eq | sub
+    · obtain ⟨rfl, rest⟩ := List.cons.inj eq
+      obtain ⟨rfl, rfl⟩ := List.cons.inj rest
+      exact ⟨fn, r, b, a, here, share, _, agree⟩
+    · simp only [Realized.SuspendedAgree] at old
+      exact here_at d stack low (holes ++ top.dests) z ((List.suffix_cons top _).trans suffix)
+        (fun p entry => (apart p entry).down here.waits (fun w hw => (here.waits.allows w hw).1) here.order)
+        (fun p entry => (structural p entry).down here.waits (fun w hw => (here.waits.structural w hw).1) here.order)
+        old.2.2.2 sub
+
 /-- The frames below `above` keep their agreement across an ordinary row,
 where each place an entry of the row covers is under one `above` may write or
 in no root they name, and so for the structural entries of the two. -/
@@ -43,36 +100,19 @@ theorem ordinary (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.s
         (d.ctl.pendingDest ++ holes) above rest
   | [], _, _, _, _, _, _, _ => by simp [Realized.SuspendedAgree]
   | g :: rest, holes, above, suffix, apart, structural, left, old => by
+    obtain ⟨fn, r, b, a, here, share, held⟩ := level d stack suffix apart structural old
+    have waits := here.waits
+    have targets := share.imp fun _ held => held.1
     simp only [Realized.SuspendedAgree] at old ⊢
-    obtain ⟨agree, waiting, pending, below⟩ := old
-    obtain ⟨fn, r, b, a, waits⟩ := waits_of d.reached waiting
-    have here : Here d callers above g rest fn r b a := ⟨stack, suffix, waits, apart, structural⟩
-    have mem : g ∈ d.st.frames := suffix.subset (List.mem_cons_of_mem _ List.mem_cons_self)
-    have share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true := by
-      obtain ⟨fn', r', b', a', G, point, body, state, held⟩ :=
-        d.history.share d.running.2.1 d.strand d.st d.running.2.2.1 g mem
-      rw [waits.point] at point
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-      rw [waits.body] at body
-      obtain rfl := Option.some.inj body
-      rw [waits.state] at state
-      obtain rfl := Option.some.inj state
-      exact ⟨G, held⟩
+    obtain ⟨_, waiting, pending, below⟩ := old
     have left' : ∀ q ∈ holes ++ above.dests, Left d q := by
       intro q hq
       rcases List.mem_append.mp hq with hole | saved
       · exact left q hole
       · obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.2 q saved
         exact here.dest_left saved (Bool.and_eq_true_iff.mp position).1
-    refine ⟨?_, ?_, here.pending share pending, ?_⟩
-    · obtain ⟨fn', r', b', a', point, body, state, held⟩ := agree
-      rw [waits.point] at point
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-      rw [waits.body] at body
-      obtain rfl := Option.some.inj body
-      rw [waits.state] at state
-      obtain rfl := Option.some.inj state
-      refine ⟨fn, r, b, a, waits.point, waits.body, waits.state, ?_⟩
+    refine ⟨?_, ?_, here.pending targets pending, ?_⟩
+    · refine ⟨fn, r, b, a, waits.point, waits.body, waits.state, ?_⟩
       rw [Machine.afterRow_store, List.append_assoc]
       exact here.agrees left' share nd held
     · refine waitsAt_kept d.reached d.running d.result (suffix.subset List.mem_cons_self) here.machine nd ?_ waiting
@@ -86,7 +126,7 @@ theorem ordinary (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.s
       have state := waits'.state
       rw [waits.state] at state
       obtain rfl := Option.some.inj state
-      exact here.same (here.holder_dead share member valid)
+      exact here.same (here.holder_dead targets member valid)
     · rw [List.append_assoc]
       exact ordinary d stack nd rest (holes ++ above.dests) g ((List.suffix_cons above _).trans suffix)
         (fun p entry => (apart p entry).down waits (fun w hw => (waits.allows w hw).1) here.order)
@@ -114,12 +154,14 @@ variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f
   {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P} {fn j : Nat}
   {b : Body Ty} {node : Node Ty}
 
-/-- A self transfer's row keeps every range reference well formed. -/
-theorem transfer_ranges (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+/-- The row of a self transfer goes to a node and holds what its event passes
+(`SelfTransfer.TransferRow`). -/
+theorem transfer_row (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store evs ctl) (point : R.nodeOf f.point = some (fn, j))
-    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (transfers : node.transfers = true)
-    (old : rangesWellFormed m.store = true) :
-    rangesWellFormed store = true ∧ node.evs = [.transfer fn b.params.length] := by
+    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (transfers : node.transfers = true) :
+    node.evs = [.transfer fn b.params.length] ∧ (∃ n, ctl = .goto n) ∧
+      ∃ d : SelfTransfer.TransferRow P Ty, d.c = ctxAt R.tc (R.pr fn) b j ∧ R.stateAt fn j = some d.a ∧
+        d.val = R.val m f ∧ d.m = m ∧ d.act = f.act ∧ d.store = store := by
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
@@ -134,7 +176,7 @@ theorem transfer_ranges (reach : R.Reached m) (run : RunningFrame R.code R.env m
   rw [atNode] at hn
   obtain rfl := Option.some.inj hn
   have single := SelfTransfer.singleton reach.1.2.2.2.1 body atNode formed transfers
-  refine ⟨?_, single⟩
+  refine ⟨single, ?_⟩
   have checked := acts
   simp only [stepActs, Bool.and_eq_true] at checked
   have control := checked.2
@@ -145,8 +187,19 @@ theorem transfer_ranges (reach : R.Reached m) (run : RunningFrame R.code R.env m
   case create kind walk value dest n => cases kind <;> simp at control
   case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
   case goto n =>
-    exact (SelfTransfer.TransferRow.ofStep R s j reach.1 (ExitHistory.recording reach) body transfers single res
-      acts leaves).ranges old
+    exact ⟨⟨n, rfl⟩, SelfTransfer.TransferRow.ofStep R s j reach.1 (ExitHistory.recording reach) body transfers
+      single res acts leaves, rfl, Realized.stateAt_of body hi, rfl, rfl, rfl, rfl⟩
+
+/-- A self transfer's row keeps every range reference well formed. -/
+theorem transfer_ranges (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs ctl) (point : R.nodeOf f.point = some (fn, j))
+    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (transfers : node.transfers = true)
+    (old : rangesWellFormed m.store = true) :
+    rangesWellFormed store = true ∧ node.evs = [.transfer fn b.params.length] := by
+  obtain ⟨single, _, d, _, _, _, before, _, after⟩ := transfer_row reach run res point body atNode transfers
+  refine ⟨?_, single⟩
+  rw [← after]
+  exact d.ranges (by rw [before]; exact old)
 
 /-- The waiting frames keep their agreement across a self transfer's row. -/
 theorem transfer (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
@@ -281,7 +334,7 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
         store, events := evs, ctl, reached := reach, running := run, point, body
         atNode, ordinary := kind, state
         out := Realized.outAt_of (R := R) body (pass.atNode inside).after, result := res
-        agrees, shares := Realized.shares_of_running history.share run point body state, history }
+        agrees, shared := Realized.shares_of_running history.share run point body state, history }
     have all := Suspended.ordinary d stack nd' callers [] f ⟨[], stack.symm⟩
       (fun _ entry => .inl (entry_writes (view := id) entry))
       (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (by simp) old

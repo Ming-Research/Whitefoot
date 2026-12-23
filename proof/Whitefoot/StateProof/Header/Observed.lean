@@ -29,23 +29,29 @@ variable {σ : StateSetting}
 
 /-! ## Contents that mix two others -/
 
+/-- Two contents with parts of one kind: sequences of one tag and one length,
+or two maps, which have an entry at every key. -/
+inductive SameParts : Owned → Owned → Prop where
+  | agg (hp : Bool) (t : Nat) (ps qs : Parts) (h : ps.length = qs.length) :
+      SameParts (.agg hp t ps) (.agg hp t qs)
+  | keyed (m n : Sparse) : SameParts (.keyed m) (.keyed n)
+
 /-- A content each of whose parts is taken from `o` or from `x`, or mixes the
-two where both have a value there. Its own tag and number of parts are those
-of one of them; the other may have no parts at all, as an overlay empties a
-part of the entering content where the later content has none. -/
+two where both have a value there. It is a sequence with the tag and the
+number of parts of one of them, or a map where one of them is; the other may
+have no parts at all, as an overlay empties a part of the entering content
+where the later content has none. -/
 inductive Mix : Owned → Owned → Owned → Prop where
   | left (o x : Owned) : Mix o x o
   | right (o x : Owned) : Mix o x x
-  | parts (o x : Owned) (hp : Bool) (t : Nat) (ps : Parts)
-      (head : (∃ qs, o = .agg hp t qs ∧ qs.length = ps.length) ∨
-        ∃ qs, x = .agg hp t qs ∧ qs.length = ps.length)
+  | parts (o x z : Owned) (head : SameParts o z ∨ SameParts x z)
       (one : ∀ i, o.at? [i] = none ∨ x.at? [i] = none →
-        (Owned.agg hp t ps).at? [i] = o.at? [i] ∨ (Owned.agg hp t ps).at? [i] = x.at? [i])
+        z.at? [i] = o.at? [i] ∨ z.at? [i] = x.at? [i])
       (both : ∀ i a b, o.at? [i] = some a → x.at? [i] = some b →
-        ∃ c, (Owned.agg hp t ps).at? [i] = some c)
+        ∃ c, z.at? [i] = some c)
       (mixed : ∀ i a b c, o.at? [i] = some a → x.at? [i] = some b →
-        (Owned.agg hp t ps).at? [i] = some c → Mix a b c) :
-      Mix o x (.agg hp t ps)
+        z.at? [i] = some c → Mix a b c) :
+      Mix o x z
 
 /-- `Mix` for contents that may be absent. -/
 def OMix (a b c : Option Owned) : Prop :=
@@ -59,24 +65,32 @@ theorem Mix.symm {o x z : Owned} (h : Mix o x z) : Mix x o z := by
   induction h with
   | left o x => exact .right x o
   | right o x => exact .left x o
-  | parts o x hp t ps head one both _ ih =>
-    exact .parts x o hp t ps head.symm (fun i hi => (one i hi.symm).symm)
+  | parts o x z head one both _ ih =>
+    exact .parts x o z head.symm (fun i hi => (one i hi.symm).symm)
       (fun i a b ha hb => both i b a hb ha) (fun i a b c ha hb hc => ih i b a c hb ha hc)
+
+theorem SameParts.header {a b : Owned} (h : SameParts a b) : SameHeader a b := by
+  cases h with
+  | agg _ _ _ _ hn => exact ⟨rfl, hn⟩
+  | keyed => exact ⟨rfl, rfl⟩
 
 theorem Mix.header {o x z : Owned} (h : Mix o x z) : SameHeader o z ∨ SameHeader x z := by
   cases h with
   | left => exact .inl ⟨rfl, rfl⟩
   | right => exact .inr ⟨rfl, rfl⟩
-  | parts _ _ hp t ps head _ _ _ =>
-    rcases head with ⟨qs, rfl, hn⟩ | ⟨qs, rfl, hn⟩
-    · exact .inl ⟨rfl, hn⟩
-    · exact .inr ⟨rfl, hn⟩
+  | parts _ _ _ head _ _ _ =>
+    rcases head with h | h
+    · exact .inl h.header
+    · exact .inr h.header
 
 theorem at_part (hp : Bool) (t : Nat) (ps : Parts) (i : Nat) :
     (Owned.agg hp t ps).at? [i] = (ps.get? i).join := by
   cases hg : ps.get? i with
   | none => simp [Owned.at?, hg]
   | some o => cases o <;> simp [Owned.at?, hg]
+
+theorem at_entry (m : Sparse) (i : Nat) : (Owned.keyed m).at? [i] = m.get i := by
+  cases hg : m.get i <;> simp [Owned.at?, hg]
 
 /-- As many parts, each the same, are the same parts. -/
 theorem parts_ext : ∀ ps qs : Parts, ps.length = qs.length →
@@ -96,17 +110,27 @@ theorem parts_ext : ∀ ps qs : Parts, ps.length = qs.length →
   | .vacant _, .full _ _, _, hi => by simpa [Parts.get?] using hi 0
   | .full _ _, .vacant _, _, hi => by simpa [Parts.get?] using hi 0
 
+theorem SameParts.ext {a b : Owned} (h : SameParts a b) (hi : ∀ i, a.at? [i] = b.at? [i]) : a = b := by
+  cases h with
+  | agg hp t ps qs hn =>
+    rw [parts_ext ps qs hn fun i => by
+      rw [← at_part hp t ps i, ← at_part hp t qs i]
+      exact hi i]
+  | keyed m n =>
+    exact congrArg Owned.keyed (Sparse.get_ext fun i => by
+      rw [← at_entry m i, ← at_entry n i]
+      exact hi i)
+
 /-- What mixes a content with itself is that content. -/
 theorem Mix.self {o x z : Owned} (h : Mix o x z) : o = x → z = o := by
   induction h with
   | left => exact fun _ => rfl
   | right => exact fun h => h.symm
-  | parts o x hp t ps head one both _ ih =>
+  | parts o x z head one both _ ih =>
     intro he
     subst he
-    obtain ⟨qs, hq, hn⟩ : ∃ qs, o = .agg hp t qs ∧ qs.length = ps.length := by
-      rcases head with h | h <;> exact h
-    have hi : ∀ i, (Owned.agg hp t ps).at? [i] = o.at? [i] := by
+    have kind : SameParts o z := head.elim id id
+    have hi : ∀ i, z.at? [i] = o.at? [i] := by
       intro i
       cases ha : o.at? [i] with
       | none =>
@@ -114,17 +138,14 @@ theorem Mix.self {o x z : Owned} (h : Mix o x z) : o = x → z = o := by
       | some a =>
         obtain ⟨c, hc⟩ := both i a a ha ha
         rw [hc, ih i a a c ha ha hc rfl]
-    subst hq
-    rw [parts_ext ps qs hn.symm fun i => by
-      rw [← at_part hp t ps i, ← at_part hp t qs i]
-      exact hi i]
+    exact (kind.ext fun i => (hi i).symm).symm
 
 theorem Mix.step {o x z : Owned} (h : Mix o x z) (i : Nat) :
     OMix (o.at? [i]) (x.at? [i]) (z.at? [i]) := by
   cases h with
   | left => exact .inl rfl
   | right => exact .inr (.inl rfl)
-  | parts _ _ hp t ps _ one both mixed =>
+  | parts _ _ _ _ one both mixed =>
     cases ha : o.at? [i] with
     | none =>
       rcases one i (.inl ha) with h | h
@@ -165,13 +186,20 @@ theorem Mix.at_same {o x z : Owned} (h : Mix o x z) {q : Path} (hq : o.at? q = x
 /-- Setting one part to what mixes the two contents' parts there mixes them. -/
 theorem Mix.setPart {o x z : Owned} {i : Nat} {v : Option Owned} (h : o.setAt [i] v = some z)
     (hv : OMix (o.at? [i]) (x.at? [i]) v) : Mix o x z := by
-  have hshape := setAt_shape h
   have hself : z.at? [i] = v := (setAt_reads [] i o z v h).1
-  obtain ⟨hp, t, ps, ps', rfl, hs, rfl⟩ := WinFacts.setAt_one h
-  have hother : ∀ j, j ≠ i → (Owned.agg hp t ps').at? [j] = (Owned.agg hp t ps).at? [j] := by
-    intro j hj
-    rw [at_part, at_part, WinFacts.get?_set?_ne ps i v ps' j hs hj]
-  refine .parts _ _ hp t ps' (.inl ⟨ps, rfl, hshape.2⟩) ?_ ?_ ?_
+  obtain ⟨kind, hother⟩ : SameParts o z ∧ ∀ j, j ≠ i → z.at? [j] = o.at? [j] := by
+    clear hself hv
+    cases o
+    case agg hp t ps =>
+      obtain ⟨ps', hs, rfl⟩ := WinFacts.setAt_one_agg h
+      refine ⟨.agg hp t ps ps' (parts_set_length i ps ps' v hs), fun j hj => ?_⟩
+      rw [at_part, at_part, WinFacts.get?_set?_ne ps i v ps' j hs hj]
+    case keyed m =>
+      obtain ⟨m', rfl, reads⟩ := Sparse.set_spec (s := m) (i := i) (w := v) h
+      refine ⟨.keyed m m', fun j hj => ?_⟩
+      rw [at_entry, at_entry, reads, ite_eq_right hj]
+    all_goals simp [Owned.setAt] at h
+  refine .parts _ _ _ (.inl kind) ?_ ?_ ?_
   · intro j hj
     by_cases he : j = i
     · subst he
@@ -230,6 +258,14 @@ theorem setAt_cons {o z : Owned} {i k : Nat} {ks : Path} {v : Option Owned}
         refine ⟨child, changed, WinFacts.at?_one_of hchild, hchanged, ?_⟩
         rw [WinFacts.setAt_single]
         exact h
+      next => cases h
+    next => cases h
+  case keyed m =>
+    simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at h
+    split at h
+    next child hchild =>
+      split at h
+      next changed hchanged => exact ⟨child, changed, (at_entry m i).trans hchild, hchanged, h⟩
       next => cases h
     next => cases h
   all_goals simp [Owned.setAt] at h
@@ -297,7 +333,7 @@ theorem overlayWith_length (k : Owned → Owned → Owned) : ∀ ps qs : Parts,
 /-- The elements of two sequences, each pair mixed, under the later one's tag. -/
 theorem overlayWith_mix (k : Owned → Owned → Owned) (hk : ∀ a b, Mix a b (k a b)) (h1 h2 : Bool) (t1 t2 : Nat)
     (ps qs : Parts) : Mix (.agg h1 t1 ps) (.agg h2 t2 qs) (.agg h2 t2 (Parts.overlayWith k ps qs)) := by
-  refine .parts _ _ h2 t2 _ (.inr ⟨qs, rfl, (overlayWith_length k ps qs).symm⟩) ?_ ?_ ?_
+  refine .parts _ _ _ (.inr (.agg h2 t2 qs _ (overlayWith_length k ps qs).symm)) ?_ ?_ ?_
   · intro i hi
     right
     rw [at_part, at_part] at hi

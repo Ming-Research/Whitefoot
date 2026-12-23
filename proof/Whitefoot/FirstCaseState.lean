@@ -13,10 +13,10 @@ the source it is given (`stateParamsOf`), so that every one of them gets its
 symbolic code by the same rules:
 
 * typing (L3): a parameter's and a result's declared type; a literal's
-  suffix type; a binding's type, its initializer's: an object a prelude
-  function creates or shares is a `Shared` of the type argument its call
-  writes, a call's or a starting call's result its callee's declared result,
-  a comparison `Bool`, any other infix operation its left operand's type, a
+  suffix type; a binding's type, its initializer's. Creation and sharing
+  use the instantiated PRE-1 result for the call in this source. Other
+  calls and starting calls use the callee's declared result. A comparison
+  yields `Bool`, any other infix operation its left operand's type, a
   borrow a reference to its place's type, a referent selection the referent's
   type; a counted loop's binder and captures the lower endpoint's type; an
   atomic statement's binding a reference to the state its handle names;
@@ -83,7 +83,7 @@ def firstCaseRelSetting : RelSetting where
     | .ref _ | .unread _ => false
   variants t :=
     match t with
-    | .owned t => if t == Ty.bool then some ["False", "True"] else none
+    | .owned t => if t == Ty.bool then (Inventory.of []).variantNames Ty.bool else none
     | .ref _ | .unread _ => none
   field _ _ := none
   payloadField _ _ _ := none
@@ -279,10 +279,13 @@ def firstCaseExprTyIn (prm : Params) (src : Source) (env : List (String × MT)) 
   | [.node "call" ck] =>
     match resolveCall prm src (.node "call" ck) with
     | .function g => (firstCaseResult src g).map fun (_, t) => MT.owned t
-    | .object _ =>
-      match callTargs ck with
-      | [t] => (firstCaseTyOf [t]).map fun u => MT.owned (Ty.prelude "Shared" [u])
-      | _ => none
+    | .object _ => do
+      let callee ← ck.find? (·.prod == "callee")
+      let [name] := src.expand (calleePath (callee.tokens.length * 4 + 8) callee) | none
+      let ts ← (callTargs ck).mapM fun t => firstCaseTyOf [t]
+      let fn ← Prelude.instanceOf name ts
+      let [result] := fn.boundary.results | none
+      return MT.owned result
     | .operation row =>
       match firstCaseDeclared src row with
       | some d => some d.resultTy

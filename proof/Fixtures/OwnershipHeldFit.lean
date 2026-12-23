@@ -512,10 +512,11 @@ def statementsInTurn : Lowered :=
 `RowFormedPlacesPresent` asks, of each access that writes the record of a
 reference variable its node binds, that the places the record selects exist
 in the store before the access and, outside the activation, fit the
-variable's declared shape. These runs are the one access: a local window `v`
-of which `r` takes the second slot, with its slots whole and with an earlier
-write having left it one; and a reference `r` to an object's state, which
-holds a number or an empty record. The place a window's slot names is not
+variable's declared shape, and that the key sets the reference depends on
+lie outside `r`'s own binding. These runs are the one access: a local window
+`v` of which `r` takes the second slot, with its slots whole, with an earlier
+write having left it one, and with a key set named at `r`'s binding; and a
+reference `r` to an object's state, which holds a number or an empty record. The place a window's slot names is not
 read from its descriptor, so only the count of the slots' parts says whether
 it exists (`Sel.lenShaped` checks `len ≤ cap`, `Store.placeExists` the
 parts). -/
@@ -530,20 +531,23 @@ private def cutWindow (slots : List (Option Owned)) : Store :=
   ({ acts := [formedAct] } : Store).setRoot (.binding formedAct "v")
     (some (.owned (storage 2 4 0 slots)))
 
-/-- The findings at the access that writes `r`'s record, selecting `target`,
-in the store `before`, where the node binds the variables `bound`. -/
-private def formedFound (before : Store) (target : Place) (bound : List String := ["r"]) : List Finding :=
+/-- The findings at the access that writes `r`'s record, selecting `target`
+with the key sets `keys`, in the store `before`, where the node binds the
+variables `bound`. -/
+private def formedFound (before : Store) (target : Place) (bound : List String := ["r"])
+    (keys : List Place := []) : List Finding :=
   formedPlacesFindings cells formedBody formedAct bound (fun _ => []) "run"
     [{ before, prior := [], access := ⟨.write, Place.binding formedAct "r", false, false⟩,
-       added := [.refBind (.binding formedAct "r") [target] none], after := before }]
+       added := [.refBind (.binding formedAct "r") [target] ⟨none, keys⟩], after := before }]
 
 private def secondSlot : Place := ⟨.binding formedAct "v", [Layout.slots, 1]⟩
 
 #eval expectEq "a selection formed over a window cut short" (
   [formedFound (cutWindow [some (u 1), some (u 2)]) secondSlot,
    formedFound (cutWindow [some (u 1)]) secondSlot,
-   formedFound (cutWindow [some (u 1)]) secondSlot []])
-  [[], [("RowFormedPlacesPresent", "run: r")], []]
+   formedFound (cutWindow [some (u 1)]) secondSlot [],
+   formedFound (cutWindow [some (u 1), some (u 2)]) secondSlot (keys := [Place.binding formedAct "r"])])
+  [[], [("RowFormedPlacesPresent", "run: r")], [], [("RowFormedPlacesPresent", "run: r")]]
 
 /-- The window's store and an object's state holding `v`. -/
 private def withState (v : Owned) : Store :=

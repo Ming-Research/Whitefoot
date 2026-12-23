@@ -175,8 +175,8 @@ theorem mapSource_of_mem_carriedPosts {info : CallInfo σ} (hf : info.clausesFor
 theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCovered)
     (hreads : CallReadMapAgrees) : CallContinuationCovered := by
   intro σ st info a a' v params result hl hwf hf hc hret hargs hres hpost hinv
-  obtain ⟨w, hcw, hkw, hnw⟩ := hwrites σ st info a a' v params result hl hwf hf hc hret
-  obtain ⟨w', hc', hk', hcontent, ⟨er, her, herh, hert⟩, hag⟩ :=
+  obtain ⟨w, hcw, hkw, hiw, hnw⟩ := hwrites σ st info a a' v params result hl hwf hf hc hret
+  obtain ⟨w', hc', hk', hcontent, how, ⟨er, her, herh, hert⟩, hag⟩ :=
     hreads σ st info a a' v w params result hl hwf hf hc hret hargs hres hcw hkw hnw
   have hrn : result.name = info.contract.result := hres.1
   have hfl : (returnFrame σ params result a.store a'.store a'.history).lookup info.contract.result =
@@ -230,7 +230,8 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
       (hag _ (List.mem_append_right _ (List.mem_map_of_mem (f := fun s => (s, none)) hs))
         (fun _ hv => by cases hv) _ body hb)).1 (hinv s hs)
   obtain ⟨hcont, hcov⟩ := coversUnder_callContinuation hc' hP hI
-  refine ⟨w', hcov, fun n hn => (hkw n hn).trans (hk' n hn), ?_⟩
+  refine ⟨w', hcov, fun n hn => (hkw n hn).trans (hk' n hn), ?_, fun n hn hnew old before src row hk =>
+    (how n hn).trans (hiw n hn hnew old before src row hk)⟩
   rw [evalAll_of_nodes w' hcont]
   exact hcontent
 

@@ -206,7 +206,7 @@ def HeaderCoversEveryIteration : Prop :=
       ReadsAvailable σ (headerValues σ derives entering h) a h.stated
         (FromHeader entering input h a out) →
       ∃ w, CoversUnder σ (header σ derives entering h) a w ∧ KeepsInputs entering v w ∧
-        SummaryFrom σ entering input h v w a ∧
+        SummaryFrom σ entering input h v w a ∧ (∀ x ∈ h.rootValues entering a, w.own x.1 = x.2) ∧
         CarriedHold σ (header σ derives entering h) w a.entry a.store a.history
 
 /-- CALL-6, the skeleton's second instance of a step staying covered: the
@@ -227,7 +227,8 @@ def CallContinuationCovered : Prop :=
     PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history) →
     InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history) →
     ∃ v', CoversUnder σ (callContinuation σ st info) a' v' ∧ KeepsInputs st v v' ∧
-      contentIn (evalAll σ v' (callContinuation σ st info)) info.result = some result.held
+      contentIn (evalAll σ v' (callContinuation σ st info)) info.result = some result.held ∧
+      CallInputs st info a' v'
 
 /-- A valuation keeps an activation's entry at an arrival: each parameter's
 version at the function's entry has the content the activation's entry
@@ -513,11 +514,11 @@ def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
     (target : RootEntry σ.toRelSetting) : Prop :=
   match h with
   | .owned _ => False
-  | .ref p =>
+  | .ref p _ =>
     m.length u.root = none ∧ target.ty = ty ∧
     ∃ w w', s.get? p = some (.owned w) ∧ target.held = .owned w' ∧
       u.sameObservation σ ty f w w' false
-  | .range _ es =>
+  | .range _ es _ =>
     es.Nodup ∧ (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧
     (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
     match u.term with
@@ -653,7 +654,7 @@ def ReadsKept {σ : StateSetting} (st : State σ) (memo : List (String × Option
     | some d => ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName r.1) = some ty →
         observedEach st d memo a.entry ty (captureContents a'.store h) =
           observedEach st d memo a.entry ty (captureContents a.store h) ∧
-        ((∀ b es, h ≠ .range b es) → observedEach st d memo a.entry ty (captureContents a.store h) ≠ [] →
+        ((∀ b es ks, h ≠ .range b es ks) → observedEach st d memo a.entry ty (captureContents a.store h) ≠ [] →
           (captureContents a'.store h).isSome = (captureContents a.store h).isSome ∧
           ∀ t : σ.Ty, (captureContents a'.store h).all (fun w => inTypeRange σ (.owned w) t) =
             (captureContents a.store h).all (fun w => inTypeRange σ (.owned w) t))
@@ -700,15 +701,16 @@ def EdgeActsCovered : Prop :=
 
 /-- A call's writes keep the returned arrival covered: the state with each
 written root's new version (`callWritten`) covers the arrival after the
-return under a valuation that keeps every node of the state before the call,
-and the writes make only nodes whose names begin with the call's site.
-Piece 9a proves it. -/
+return under a valuation that keeps every node of the state before the call
+and gives each version the writes make what the store holds of the written
+root after the return (`CallInputs`), and the writes make only nodes whose
+names begin with the call's site. Piece 9a proves it. -/
 def CallWritesCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v : SValuation)
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
     StateLaws σ → st.WellFormed = true → info.formedIn st = true →
     CoversUnder σ st a v → CallReturned σ st info v a a' params result →
-    ∃ w, CoversUnder σ (callWritten σ st info) a' w ∧ KeepsInputs st v w ∧
+    ∃ w, CoversUnder σ (callWritten σ st info) a' w ∧ KeepsInputs st v w ∧ CallInputs st info a' w ∧
       ∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
 
 /-- What the statement of a call's reads asks of one clause of its
@@ -725,8 +727,8 @@ def ReturnClauseAgrees (σ : StateSetting) (m : ReadMap) (f g : RelFrame σ.toRe
 /-- The reads of a call's continuation agree with the frame of its return:
 where the state after the writes covers the returned arrival, the state of
 the continuation's reads (`callReadMap`) covers it under a valuation that
-keeps the nodes of the state before the call, gives the call's result the
-returned value, and under which each clause the continuation adds, a written
+keeps the nodes of the state before the call and the inputs of the versions
+the writes made, gives the call's result the returned value, and under which each clause the continuation adds, a written
 postcondition its route selects in the frame of the return or a type
 invariant REL-3 gives as a postcondition, reads in the frame of the state's
 values what it reads in the frame of the return (`ReturnClauseAgrees`).
@@ -744,6 +746,7 @@ def CallReadMapAgrees : Prop :=
     let f := returnFrame σ params result a.store a'.store a'.history
     ∃ w', CoversUnder σ s a' w' ∧ KeepsInputs st w w' ∧
       contentIn (evalAll σ w' s) info.result = some result.held ∧
+      (∀ n ∈ (callWritten σ st info).nodes, w'.own n.name = w.own n.name) ∧
       let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
       (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
       ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract.result c

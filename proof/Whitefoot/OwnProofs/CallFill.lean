@@ -118,7 +118,7 @@ theorem descend (address : RowEdit.addressTy tc s rt q = some t)
 position. For a deeper result the exemption never hid occupancy. -/
 private theorem window {hp tag a b c sh st xs rest}
     (get : s.get? q = some (.owned (storage hp tag a b c sh st xs rest)))
-    (addr : RowEdit.storageAt tc s rt q = some t)
+    (addr : RowEdit.storageAt tc s rt q = some t) (nk : ¬ tc.keyed t = true)
     (filled : slotFilled tc s rt (q.below (Layout.slots :: j :: l)) = true)
     (present : ∃ v, Parts.get? xs j = some (some v))
     (h : windowShapedExcept tc t (storage hp tag a b c sh st xs rest)
@@ -149,7 +149,7 @@ private theorem window {hp tag a b c sh st xs rest}
       simp only [slotFilled, Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
         List.nil_append, List.cons_append, List.reverse_reverse, show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true,
         ↓reduceIte, base, addr] at filled
-      simpa [descriptor, wordAt, word, storage, Layout.len, Layout.head, Layout.cap,
+      simpa [Bool.eq_false_iff.mpr nk, descriptor, wordAt, word, storage, Layout.len, Layout.head, Layout.cap,
         Owned.at?, Parts.get?] using filled
   · rw [other eq] at test
     exact test
@@ -209,16 +209,38 @@ private theorem route_prefix {tail : Path} : ∀ (p : Path) {q : Place} {a : Ty}
           exact route_prefix rest short long
         · contradiction
 
-theorem address_prefix [DecidableEq Ty] {act : ActId} {name : String}
-    (root : q.root = .binding act name) (here : typedAt tc s rt t q = true)
+theorem address_prefix [DecidableEq Ty] (root : ∀ k, q.root ≠ .constant k) (here : typedAt tc s rt t q = true)
     (under : q.covers d = true) (there : RowEdit.addressTy tc s rt d = some e) :
     RowEdit.addressTy tc s rt q = some t := by
   obtain ⟨same, tail, path⟩ := ov_covers_iff.mp under
-  obtain ⟨a, decl, short⟩ := typed_binding root here
+  obtain ⟨a, decl, short⟩ := typed_walk here root
   unfold RowEdit.addressTy at there ⊢
   rw [same, ← path, decl, Option.bind_some] at there
   rw [decl, Option.bind_some]
   exact route_prefix (tail := tail) q.path short there
+
+/-- An address that goes on through a component of a place whose type is no
+storage goes through a part of the value there. A map's entries have none. -/
+theorem address_part {i : Nat} (addr : RowEdit.addressTy tc s rt q = some t) (el : tc.elem t = none)
+    (under : (q.below [i]).covers d = true) (there : RowEdit.addressTy tc s rt d = some e) :
+    ∃ v, s.get? q = some (.owned v) ∧ (partTy tc t v i).isSome = true := by
+  obtain ⟨same, tail, path⟩ := ov_covers_iff.mp under
+  obtain ⟨a, decl, short⟩ := Option.bind_eq_some_iff.mp addr
+  have root : Place.below ⟨q.root, []⟩ q.path = q := by cases q; rfl
+  unfold RowEdit.addressTy at there
+  rw [same, ← path] at there
+  change (rt q.root).bind (fun b => RowEdit.route tc s ⟨q.root, []⟩ b ((q.path ++ [i]) ++ tail)) =
+    some e at there
+  rw [decl, Option.bind_some, List.append_assoc, RowEdit.route_append short, root,
+    List.singleton_append, RowEdit.route] at there
+  split at there
+  · contradiction
+  simp only [el] at there
+  split at there
+  · rename_i v get
+    obtain ⟨u, part, _⟩ := Option.bind_eq_some_iff.mp there
+    exact ⟨v, get, by simp [part]⟩
+  · contradiction
 
 /-- A field step the walk takes is a step of the physical route. -/
 private theorem route_field {a : Place} {ty u : Ty} {i : Nat} (he : tc.elem ty = none) (l : Path)
@@ -398,6 +420,10 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
           cases hv : tc.variants t with
           | nil =>
             simp only [el, hv] at data ⊢
+            by_cases ks : tc.keySet t = true ∧ (tc.fields t).isEmpty = true
+            · have none : tc.fields t = [] := by simpa using ks.2
+              simp [partTy, hv, none] at part
+            rw [ite_eq_right ks] at data ⊢
             exact restore _ (by simpa only [partTy, hv] using part) data
           | cons fs more =>
             cases hh : (fs :: more)[tag]? with
@@ -420,6 +446,45 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
               have step : RowEdit.route tc s q t [Layout.slots, j] = some a := by
                 simp [RowEdit.route, outer, el]
               simp only [el, same, Bool.and_eq_true] at data ⊢
+              by_cases keyed : tc.keyed t = true
+              · rw [ite_eq_left keyed] at data ⊢
+                obtain ⟨cap, m, rfl⟩ : ∃ cap m, xs = mapParts cap m := by
+                  split at data
+                  · first | exact ⟨_, _, rfl⟩ | (refine ⟨_, _, ?_⟩; assumption)
+                  · contradiction
+                simp only [mapParts, Bool.and_eq_true, decide_eq_true_eq] at data ⊢
+                refine ⟨data.1, ?_⟩
+                obtain ⟨v, value, lower⟩ : ∃ v, m.get j = some v ∧ v.at? suffix = some w := by
+                  simp only [mapParts, Layout.slots, Owned.at?, Parts.get?] at read
+                  split at read
+                  · exact ⟨_, by assumption, read⟩
+                  · contradiction
+                refine fits_of_find m 0 fun k qs hq => ?_
+                have old := find_of_fits m 0 data.2 k qs hq
+                rw [Nat.zero_add] at old ⊢
+                by_cases eq : j = k
+                · subst k
+                  rw [same] at old
+                  have shape : v = .agg false 1 qs ∧ qs ≠ .nil := by
+                    cases qs with
+                    | nil => simp [Sparse.get, hq, Sparse.unpack] at value
+                    | vacant _ | full _ _ =>
+                      simp only [Sparse.get, hq, Sparse.unpack, Option.some.injEq] at value
+                      exact ⟨value.symm, by simp⟩
+                  have child : s.get? (q.below [Layout.slots, j]) = some (.owned v) := by
+                    simp [below get, mapParts, Layout.slots, Owned.at?, Parts.get?, value]
+                  obtain ⟨rfl, present⟩ := shape
+                  have limit : (Owned.agg false 1 qs).size < n := by
+                    have := find_size m j qs hq
+                    simp only [mapParts, Parts.size, Owned.size] at size ⊢
+                    omega
+                  refine .inr ⟨present, ih child (descend addr step) ty
+                    (by simpa [Place.below] using filled) lower limit ?_⟩
+                  exact Bool.or_eq_true_iff.mpr (old.imp id And.right)
+                · rw [other eq] at old
+                  exact old
+              rw [ite_eq_right keyed] at data ⊢
+              simp only [Bool.and_eq_true] at data ⊢
               have elements := data.2
               split at elements
               · rename_i x y z sh st vals tail
@@ -427,7 +492,7 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                   (c := z) (sh := sh) (st := st) (xs := vals) (rest := tail) read
                 have child : s.get? (q.below [Layout.slots, j]) = some (.owned v) := by
                   simp [below get, Layout.slots, Owned.at?, Parts.get?, value]
-                refine ⟨window get base filled ⟨v, value⟩ data.1, ?_⟩
+                refine ⟨window get base keyed filled ⟨v, value⟩ data.1, ?_⟩
                 apply slots elements
                 intro k eq
                 rw [Nat.zero_add] at eq
@@ -443,6 +508,8 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                   (by simpa [Place.below] using filled) lower limit prior)
               · contradiction
             · contradiction
+      | keyed _ =>
+        simp only [fitsF, ite_eq_right no, Bool.false_eq_true] at h
       | _ => cases read
 
 /-- The edit at a pending slot changes no descriptor word of its
