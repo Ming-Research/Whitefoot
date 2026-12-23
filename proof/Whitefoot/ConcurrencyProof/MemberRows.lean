@@ -33,7 +33,6 @@ namespace MemberRows
 
 open MemberEdits (Edited)
 open MemberRowControl (Logs Shown Sides)
-open ReplayPlaces (writesHeld)
 open ReplaySteps (rowMachine)
 
 /-! ## What a row leaves -/
@@ -66,7 +65,7 @@ theorem writeStorage {n : Machine P} {t : Strand P} {p : Place}
     MemberStorage n t p := by
   unfold MemberStorage
   cases root : p.root with
-  | state o => exact writesHeld (by simpa [Access.admitted, root] using admits)
+  | state o => exact ReplayPlaces.writesHeld (by simpa [Access.admitted, root] using admits)
   | frozen o => simp [Access.admitted, root] at admits
   | word o => simp [Access.admitted, root] at admits
   | _ => trivial
@@ -231,7 +230,7 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
       intro x hx o held
       have path := Ordinary.onPath facts (Ordinary.advances facts live)
       obtain ⟨ob, found, alive⟩ := (path.point m ⟨facts.reached, .refl _⟩).live st
-        (List.mem_of_find?_eq_some both.lookS) both.active o (writesHeld held)
+        (List.mem_of_find?_eq_some both.lookS) both.active o (ReplayPlaces.writesHeld held)
       obtain ⟨ob', found', same, _⟩ := rowObject (s := st.id) (store := a') (evs := evs) found
       refine ⟨ob', ?_, same.trans alive⟩
       show (u₂.objects.find? (·.1 == o)).map (·.2) = some ob'
@@ -242,7 +241,7 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
       intro o held
       exact soloHeldObjectsLive C P Q c env J V den T m facts live y k start pos.birth _
         (ReplayControl.snoc pos.alone trivial stepN) _ lookT (doneS.symm.trans both.active) o
-        (writesHeld held)
+        (ReplayPlaces.writesHeld held)
     refine ⟨_, _, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
     · refine controlAfter both.control rfl doneS rfl rfl ?_ ?_ ?_ rfl rfl rfl rfl rfl rfl rfl rfl
       · show st.pending ++ (E.rel.map fun x => (x.1.redirectBy st.reach.redirect, x.2)).map
