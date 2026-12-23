@@ -481,6 +481,9 @@ def admitsTo (m : Machine P) (h : List Event) : List (StrandId × EvKind) → Bo
        | none => false) && admitsTo m (h.eraseIdx i) target
     | none => false
 
+/-- `Machine.Settled` decided. -/
+def settledB (m : Machine P) : Bool := m.ended.isSome || m.strands.all (·.pending.isEmpty)
+
 /-- `MemberReordering m env env'` decided for the objects of `m`; `env'`
 keeps `env`'s outcomes, inputs and trusted base by construction. -/
 def reorderingB (m : Machine P) (env env' : Env) : Bool :=
@@ -488,7 +491,8 @@ def reorderingB (m : Machine P) (env env' : Env) : Bool :=
   swapsTo ok env.inputs.hostOrder env'.inputs.hostOrder &&
     swapsTo ok env.inputs.sharedOrder env'.inputs.sharedOrder &&
     swapsTo ok env.inputs.firstEnd env'.inputs.firstEnd &&
-    (m.objects.map (·.1)).all fun o => swapsTo ok (env.inputs.handleEndOrder o) (env'.inputs.handleEndOrder o)
+    m.objects.all fun (o, ob) =>
+      ob.kind != .shared || swapsTo ok (env.inputs.handleEndOrder o) (env'.inputs.handleEndOrder o)
 
 /-- The environment a rearrangement of the execution that reached `m` under
 `env` runs under: orders that begin with the effects `m₂`'s trace made,
@@ -502,19 +506,21 @@ def rearrangedEnv (env : Env) (m m₂ : Machine P) : Env :=
 
 /-- The rearrangements piece 2 asks for of the execution of `c` that reached
 `m` under `env`: a serial execution with every order open, late steps after
-it to a machine where no late step is left that matches `m`, and `m`'s
-history coming to that machine's; each with the environment it reads back
-and the two schedules. -/
+it to a machine where no late step is left that matches `m` where `m` is
+settled, and `m`'s history coming to that machine's; each with the
+environment it reads back or `env` itself, whose orders an execution they
+block may need whole, and the two schedules. -/
 def rearrangements (c : C) (env : Env) (m : Machine P) (fuel : Nat) :
     List (Env × List StepSource × Machine P × List StepSource × Machine P) :=
   let u := env.unordered
   (pathsBy c u serialOk fuel (Machine.start c)).flatMap fun (w₁, m₁) =>
     ((pathsBy c u (lateOk m) fuel m₁).filter fun (_, m₂) =>
-        (Probe.Determinism.sources m₂).all fun s => !lateOk m m₂ s || (stepAt c u m₂ s).isNone).filterMap
+        (Probe.Determinism.sources m₂).all fun s => !lateOk m m₂ s || (stepAt c u m₂ s).isNone).flatMap
       fun (w₂, m₂) =>
-        if matchesB m₂ m && admitsTo m (history m.trace) ((history m₂.trace).map Event.proj) then
-          some (rearrangedEnv env m m₂, w₁, m₁, w₂, m₂)
-        else none
+        if (!settledB m || matchesB m₂ m) &&
+            admitsTo m (history m.trace) ((history m₂.trace).map Event.proj) then
+          [(rearrangedEnv env m m₂, w₁, m₁, w₂, m₂), (env, w₁, m₁, w₂, m₂)]
+        else []
 
 /-- Whether origin `o`'s object is one no late step touched (`UntouchedLate`). -/
 def untouchedLateB (m : Machine P) (o : ObjId) : Bool :=
@@ -524,24 +530,37 @@ def untouchedLateB (m : Machine P) (o : ObjId) : Bool :=
 /-- Piece 3 (`LateStepsLeave`) for one rearrangement. -/
 def lateLeaveB (m m₁ m₂ : Machine P) : Bool :=
   heldSame m₂.ended m₁.ended &&
-    ((m.objects ++ m₁.objects).map (·.1)).all (fun o =>
-      !untouchedLateB m o || heldSame (m₂.store.root? (.state o)) (m₁.store.root? (.state o))) &&
+    (!settledB m || ((m.objects ++ m₁.objects).map (·.1)).all (fun o =>
+      !untouchedLateB m o || heldSame (m₂.store.root? (.state o)) (m₁.store.root? (.state o)))) &&
     ((m₁.strands ++ m₂.strands).flatMap (·.holding)).all (fun o =>
       m₁.strands.any (·.holding.contains o) == m₂.strands.any (·.holding.contains o)) &&
     (history m₁.trace).isPrefixOf (history m₂.trace) &&
     ((history m₂.trace).drop (history m₁.trace).length).all fun e => afterIncompleteB m e.origin
 
-/-- Piece 1 (b) (`SerialMatchesInOrder`) for one rearrangement under
-`env'`. -/
-def serialMatchB (c : C) (env' : Env) (m m₁ : Machine P) (fuel : Nat) : Bool :=
-  (pathsBy c env'.inOrder (fun _ _ => true) fuel (Machine.start c)).any fun (_, m') =>
+/-- Every machine of an execution under `env` that overlaps nothing, within
+`fuel` steps. -/
+def inOrderMachines (c : C) (env : Env) (fuel : Nat) : List (Machine P) :=
+  (pathsBy c env.inOrder (fun _ _ => true) fuel (Machine.start c)).map (·.2)
+
+/-- Piece 1 (b) (`SerialMatchesInOrder`) for one serial execution under
+`env'`, whose last machine is `m₁`, among the machines `ins` of those that
+overlap nothing. -/
+def serialMatchB (c : C) (env' : Env) (ins : List (Machine P)) (m₁ : Machine P) : Bool :=
+  ins.any fun m' =>
     (history m₁.trace).map Event.proj == (history m'.trace).map Event.proj && heldSame m'.ended m₁.ended &&
-      (!noSerialStepB c env' m m₁ ||
+      (!noSerialStepB c env' m₁ m₁ ||
         (Probe.Determinism.isFinal c env'.inOrder m' &&
           ((m₁.objects ++ m'.objects).map (·.1)).all (fun o =>
             m₁.strands.any (·.holding.contains o) ||
               heldSame (m'.store.root? (.state o)) (m₁.store.root? (.state o))) &&
           (!membersCompleteTest m₁ || sameStoreTest m₁.store m'.store)))
+
+/-- Piece 1 (b) over every serial execution of `c` under `env` within `fuel`
+steps, of which one at least has no serial step left. -/
+def serialsMatched (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
+  let ins := inOrderMachines c env fuel
+  let serials := (pathsBy c env serialOk fuel (Machine.start c)).map (·.2)
+  serials.any (fun m => noSerialStepB c env m m) && serials.all (serialMatchB c env ins)
 
 /-- Piece 2 (`TakenReordersToSerial`) at `m`, with pieces 1 (b) and 3 for
 the rearrangement it gives: some rearrangement whose environment reorders
@@ -553,46 +572,51 @@ def piecesAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=
     reorderingB m env env' &&
       (afterSources c env' w₁).map (Probe.Determinism.same · m₁) == some true &&
       (afterSources c env' (w₁ ++ w₂)).map (Probe.Determinism.same · m₂) == some true &&
-      (!Probe.Determinism.isFinal c env m || noSerialStepB c env' m m₁) &&
-      lateLeaveB m m₁ m₂ && serialMatchB c env' m m₁ fuel
+      (!Probe.Determinism.isFinal c env m || noSerialStepB c env' m₁ m₁) &&
+      lateLeaveB m m₁ m₂ && serialMatchB c env' (inOrderMachines c env' fuel) m₁
 
 /-- The conclusions of the three simulation statements at a final `m` of
 the permitted choice under `env`: an environment that reorders only taken
-members' places, and a final execution that overlaps nothing under it with
-`m`'s end; where every member completed, the same store and a history whose
-host effects come to `m`'s; where one did not, the same state of every object
-no late step touched, and a history that, followed by late host effects, comes
-to `m`'s. -/
+members' places, and an execution that overlaps nothing under it whose
+history, followed by late host effects, comes to `m`'s; where `m` is settled,
+a final one with `m`'s end, and with the same store where every member
+completed or the same state of every object no late step touched where one did
+not. -/
 def simulationAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=
   (rearrangements c env m fuel).any fun (env', _, m₁, _, m₂) =>
     reorderingB m env env' &&
       (pathsBy c env'.inOrder (fun _ _ => true) fuel (Machine.start c)).any fun (_, m') =>
-        Probe.Determinism.isFinal c env'.inOrder m' && heldSame m'.ended m.ended &&
-          (if membersCompleteTest m then
-             sameStoreTest m.store m'.store && admitsTo m (history m.trace) ((history m'.trace).map Event.proj)
-           else
-             let late := (history m₂.trace).drop (history m₁.trace).length
-             (m.objects.map (·.1)).all (fun o =>
-                 !untouchedLateB m o || heldSame (m'.store.root? (.state o)) (m.store.root? (.state o))) &&
-               late.all (fun e => afterIncompleteB m e.origin) &&
-               admitsTo m (history m.trace) ((history m'.trace ++ late).map Event.proj))
+        let late := (history m₂.trace).drop (history m₁.trace).length
+        late.all (fun e => afterIncompleteB m e.origin) &&
+          admitsTo m (history m.trace) ((history m'.trace ++ late).map Event.proj) &&
+          (!settledB m ||
+            (Probe.Determinism.isFinal c env'.inOrder m' && heldSame m'.ended m.ended &&
+              if membersCompleteTest m then sameStoreTest m.store m'.store
+              else (m.objects.map (·.1)).all fun o =>
+                !untouchedLateB m o || heldSame (m'.store.root? (.state o)) (m.store.root? (.state o))))
 
-/-- The premises the pieces take (`TakenFaithful`) at a final `m`: the
-premise forms at every machine an execution passes through, the cover of
-`m`'s trace, the orders covering `m`, no termination by the host
-(`HostTerminated`), and no race. -/
+/-- The premises of `ChoiceFaithful` a machine decides, at every machine of
+every execution under `env` and of every one that overlaps nothing. -/
+def choiceHoldsB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) : Bool :=
+  premisesHold J S c env && premisesHold J S c env.inOrder
+
+/-- What the pieces take of a final `m` besides `ChoiceFaithful`: the orders
+covering `m`, no termination by the host (`HostTerminated`), and no race. -/
+def finalFaithfulB (env : Env) (m : Machine P) : Bool :=
+  Probe.Determinism.covers env m && !(m.trace.toList.any fun e => e.kind matches .hostTermination _) &&
+    !races m.trace
+
+/-- The premises the pieces take (`TakenFaithful`) at a final `m`. -/
 def takenFaithfulB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (m : Machine P) : Bool :=
-  (machinesOf c env).all (fun x =>
-      sitesAtChoice env J S c x && rowsStayLocalAt c env x && handlesCountedAt x && cellsHoldAt c x) &&
-    coveredInB S m && Probe.Determinism.covers env m &&
-    !(m.trace.toList.any fun e => e.kind matches .hostTermination _) && !races m.trace
+  finalFaithfulB env m && choiceHoldsB J S c env
 
 /-- The pieces and the three statements at every final of `c` under `env`
-whose premises hold, of which there is one at least. -/
+whose premises hold, of which there is one at least, where the members'
+premises hold. -/
 def piecesHold (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
-  match explore c env 80 (Machine.start c) with
+  choiceHoldsB J S c env && match explore c env 80 (Machine.start c) with
   | some ms =>
-    let fs := ms.filter (takenFaithfulB J S c env)
+    let fs := ms.filter (finalFaithfulB env)
     !fs.isEmpty && fs.all fun m => piecesAt c env m fuel && simulationAt c env m fuel
   | none => false
 
@@ -667,6 +691,13 @@ def releaseSites : Sites :=
   (explore c env 80 (Machine.start c)).map (fun ms =>
     !ms.isEmpty && ms.all fun m => !takenFaithfulB pathJudges (oneSite ownParts) c env m) == some true
 
+-- Piece 1 (b) at every serial execution, not only at those that rearrange a
+-- final one.
+#guard serialsMatched localWrite endsCovered
+#guard serialsMatched reduction endsCovered
+#guard serialsMatched twoHosts { memberOrderCovered with overlap := fun _ _ => true }
+#guard serialsMatched stuckMember takeAll
+
 #guard inOrderMatched localWrite endsCovered
 #guard inOrderMatched reduction endsCovered
 #guard inOrderMatched twoHosts { memberOrderCovered with overlap := fun _ _ => true }
@@ -716,20 +747,16 @@ def takesBothLevels (c : C) (env : Env) : Bool :=
   (fun ms => (ms.map seen).eraseDups) == some (finals nestedAccumulation endsCovered 120)
 #guard (finals nestedAccumulation (below endsCovered 1)).length == 1
 #guard finals nestedAccumulation (below endsCovered 0) == finals nestedAccumulation endsCovered.inOrder
--- Each level matches the next, and the per-machine premises hold at the level
--- between.
+-- Each level matches the next, and the premises a machine decides hold at the
+-- level between.
 #guard levelMatched nestedAccumulation endsCovered 1
 #guard levelMatched nestedAccumulation endsCovered 0
 #guard levelMatched nested endsCovered 1
 #guard levelMatched nested endsCovered 0
-#guard (machinesOf nestedAccumulation (below endsCovered 1)).all fun m =>
-  sitesAtChoice (below endsCovered 1) pathJudges nestedSites nestedAccumulation m
-#guard (machinesOf nestedAccumulation (below endsCovered 1)).all (rowsStayLocalAt nestedAccumulation (below endsCovered 1))
-#guard (machinesOf nestedAccumulation (below endsCovered 1)).all handlesCountedAt
-#guard (machinesOf nestedAccumulation (below endsCovered 1)).all (cellsHoldAt nestedAccumulation)
-#guard firstFramesHold nestedSites nestedAccumulation (below endsCovered 1)
-#guard (machinesOf nestedAccumulation (below endsCovered 1)).all fun m =>
-  m.members.all fun (y, k) => !k.taken || memberCoveredB nestedSites m y k
+#guard premisesHold pathJudges nestedSites nestedAccumulation (below endsCovered 1)
+-- There the outer member is taken and the members of the site inside it are
+-- not: they accumulate in the outer member's copy, which no view of theirs
+-- names, so the cover is asked of taken members only (`CoveredIn`).
 #guard (machinesOf nestedAccumulation (below endsCovered 1)).any fun m =>
   m.members.any fun (y, k) => !k.taken && !memberCoveredB nestedSites m y k
 #guard levelMatched stuckMember takeAll 0

@@ -319,7 +319,7 @@ theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
         last.live st here hist.unfinished o (sel.held o (eq.symm.trans h)))
       have keep := path.members start m base tail (.refl _)
       have actual := facts.faithful.covered i e d w l record hd program (keep _ hw)
-        (by rw [origin]; exact other)
+        right.2.2.1 (by rw [origin]; exact other)
       have prospect := sel.cover z k (sel.listed _ hz) left.2.2.1 above
       have apart := differentRuns facts hist (last.names st here) site left right ne hz above
         (sel.listed _ hw) (keep _ hz) prospect sel.source actual write

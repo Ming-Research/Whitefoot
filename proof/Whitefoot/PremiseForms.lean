@@ -86,7 +86,7 @@ def memberCoveredB (S : SitesOf Q) (m : Machine P) (y : StrandId) (k : MemberKey
 
 /-- `CoveredIn` decided over the events of one machine. -/
 def coveredInB (S : SitesOf Q) (m : Machine P) : Bool :=
-  m.members.all fun (y, k) => memberCoveredB S m y k
+  m.members.all fun (y, k) => !k.taken || memberCoveredB S m y k
 
 /-! ## The sites -/
 

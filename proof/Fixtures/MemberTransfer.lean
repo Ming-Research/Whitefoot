@@ -596,7 +596,7 @@ def traceShape (m : M) : Bool :=
 
 theorem covered {m : M} (mem : m.members = members) (shape : traceShape m = true) :
     CoveredIn view den m := by
-  intro i e a s k recorded kind program listed pre
+  intro i e a s k recorded kind program listed _ pre
   have atIndex := List.all_eq_true.mp shape i
     (List.mem_range.mpr (Array.getElem?_eq_some_iff.mp recorded).1)
   simp only [recorded, kind, program, Bool.false_or] at atIndex
@@ -619,8 +619,8 @@ theorem soloCover {m : M} {s : StrandId} (cover : CoveredIn view den m)
     (i : Nat) (e : Event) (a : Access) (seen : m.trace[i]? = some e)
     (origin : s <+: e.origin) (kind : e.kind = .access a) (program : m.objectReleaseAt i = false) :
     EnclosingCover view den m s a := by
-  intro z k mem _ parent
-  apply cover i e a z k seen kind program mem
+  intro z k mem chosen parent
+  apply cover i e a z k seen kind program mem chosen
   obtain ⟨a, rfl⟩ := parent
   obtain ⟨b, eq⟩ := origin
   exact ⟨a ++ b, (List.append_assoc _ _ _).symm.trans eq⟩

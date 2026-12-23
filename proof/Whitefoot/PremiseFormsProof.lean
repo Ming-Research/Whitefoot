@@ -108,9 +108,10 @@ theorem accessCovered_of_accessCoveredB {S : SitesOf Q} {m : Machine P} {y : Str
 
 theorem coveredIn_of_coveredInB {S : SitesOf Q} {m : Machine P} (h : coveredInB S m = true) :
     CoveredIn S.view S.denotes m := by
-  intro i e a y k he hk hrel hmem hpre
+  intro i e a y k he hk hrel hmem htaken hpre
   unfold coveredInB at h
-  have hm : memberCoveredB S m y k = true := List.all_eq_true.mp h (y, k) hmem
+  have hm : memberCoveredB S m y k = true := by
+    simpa [htaken] using List.all_eq_true.mp h (y, k) hmem
   unfold memberCoveredB at hm
   have hz : (e, i) ∈ m.trace.toList.zipIdx :=
     mem_zipIdx_zero (by rw [Array.getElem?_toList]; exact he)

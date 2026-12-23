@@ -18,58 +18,70 @@ their late host events from piece 3.
 
 namespace Kernel
 
+variable {C P Q : Type} [Code C P]
+
+/-- The premises of the pieces that rearrange an execution: no race in its
+trace is `ChapterTwelveRaceFree`'s, which takes only the members' premises of
+that execution. -/
+private theorem takenFaithful (hRace : ChapterTwelveRaceFree) {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P}
+    (facts : ChoiceFaithful (P := P) c env J V den T) (r : Reaches c env (Machine.start c) m)
+    (cov : OrdersCover env m) (nt : ¬ HostTerminated m) : TakenFaithful c env J V den T m :=
+  have h := facts env m (.refl env) r
+  ⟨facts, r, cov, nt, hRace C P Q c env J V den m h.separation h.permitted h.values r h.faithful⟩
+
 theorem permissionKeepsInOrder_of (hSerial : SerialMatchesInOrder) (hReorder : TakenReordersToSerial)
     (hRace : ChapterTwelveRaceFree) : PermissionKeepsInOrder := by
-  intro C P Q _ c env J V den T hsound hperm hstart hacc hnx
-  obtain ⟨ha, hb⟩ := hSerial C P Q c env J V den T hsound hperm hstart hacc hnx
-  refine ⟨fun m r f l fin ret => ?_, fun m r f l cov nt fin comp => ?_⟩
-  · obtain ⟨m', s, fin', same, en, hist⟩ := ha m r f l fin ret
+  intro C P Q _ c env J V den T facts
+  refine ⟨fun m r fin ret => ?_, fun m r cov nt fin settled comp => ?_⟩
+  · obtain ⟨m', s, fin', same, en, hist⟩ := (hSerial C P Q c env J V den T facts).1 m r fin ret
     exact ⟨m', s.reaches, fin', same, en, hist⟩
-  · have tf : TakenFaithful c env J V den T m :=
-      ⟨hsound, hperm, hstart, hacc, hnx, r, f, l, cov, nt, hRace C P Q c env J V den m hsound hperm hstart r f⟩
+  · have tf := takenFaithful hRace facts r cov nt
     obtain ⟨env', m₁, m₂, re, hns⟩ := hReorder C P Q c env J V den T m tf
     have e : m₂ = m₁ := re.late.eq_of_none (not_afterIncomplete_of_complete comp)
-    obtain ⟨m', r', en', hist', hfin⟩ := hb m env' m₁ m₂ tf re
+    subst e
+    have same := re.matched settled
+    obtain ⟨m', r', en', hist', hfin⟩ :=
+      (hSerial C P Q c env' J V den T (facts.within (re.reordering.within re.choice))).2 m₂ re.serial
+        fun h => nt (re.hostOrder.hostTerminated h)
     obtain ⟨fin', _, hsame⟩ := hfin (hns fin)
-    have comp₁ : MembersComplete m₁ := e ▸ re.matched.membersComplete comp
-    have st₁ : SameStore m₁.store m.store := e ▸ re.matched.store
-    have en₁ : m₁.ended = m.ended := e ▸ re.matched.ended
-    have ho : HostOrderAdmits m (history m₁.trace) (history m.trace) := e ▸ re.hostOrder
-    obtain ⟨h₁, hs, hp⟩ := ho
-    exact ⟨env', m', re.reordering, r', fin', fun x => (st₁ x).symm.trans (hsame comp₁ x), en'.trans en₁,
+    obtain ⟨h₁, hs, hp⟩ := re.hostOrder
+    exact ⟨env', m', re.reordering, r', fin',
+      fun x => (same.store x).symm.trans (hsame (same.membersComplete comp) x), en'.trans same.ended,
       ⟨h₁, hs, hp.trans hist'⟩⟩
 
 theorem hostEffectsFollowSharedState_of (hSerial : SerialMatchesInOrder) (hReorder : TakenReordersToSerial)
     (hLate : LateStepsLeave) (hRace : ChapterTwelveRaceFree) : HostEffectsFollowSharedState := by
-  intro C P Q _ c env J V den T m hsound hperm hstart hacc hnx r f l cov nt
-  have tf : TakenFaithful c env J V den T m :=
-    ⟨hsound, hperm, hstart, hacc, hnx, r, f, l, cov, nt, hRace C P Q c env J V den m hsound hperm hstart r f⟩
+  intro C P Q _ c env J V den T m facts r cov nt
+  have tf := takenFaithful hRace facts r cov nt
   obtain ⟨env', m₁, m₂, re, _⟩ := hReorder C P Q c env J V den T m tf
   obtain ⟨_, _, _, late, hlate, hmerge⟩ := hLate C P Q c env J V den T m env' m₁ m₂ tf re
-  obtain ⟨_, hb⟩ := hSerial C P Q c env J V den T hsound hperm hstart hacc hnx
-  obtain ⟨m', r', _, hist', _⟩ := hb m env' m₁ m₂ tf re
+  obtain ⟨m', r', _, hist', _⟩ :=
+    (hSerial C P Q c env' J V den T (facts.within (re.reordering.within re.choice))).2 m₁ re.serial
+      fun h => nt (re.hostOrder.hostTerminated (hmerge.hostTerminated h))
   obtain ⟨merged, hm', hproj⟩ := Merge.along Event.proj hmerge hist'
   obtain ⟨h₁, hs, hp⟩ := re.hostOrder
   exact ⟨env', m', late, merged, re.reordering, r', hlate, hm', ⟨h₁, hs, hp.trans hproj.symm⟩⟩
 
 theorem nonCompletingIteration_of (hSerial : SerialMatchesInOrder) (hReorder : TakenReordersToSerial)
     (hLate : LateStepsLeave) (hRace : ChapterTwelveRaceFree) : NonCompletingIteration := by
-  intro C P Q _ c env J V den T m _ _ _ hsound hperm hstart hacc hnx r f l cov nt fin _ _ _ _
-  have tf : TakenFaithful c env J V den T m :=
-    ⟨hsound, hperm, hstart, hacc, hnx, r, f, l, cov, nt, hRace C P Q c env J V den m hsound hperm hstart r f⟩
+  intro C P Q _ c env J V den T m _ _ _ facts r cov nt fin settled _ _ _ _
+  have tf := takenFaithful hRace facts r cov nt
   obtain ⟨env', m₁, m₂, re, hns⟩ := hReorder C P Q c env J V den T m tf
+  have same := re.matched settled
   obtain ⟨hend, hstate, hhold, late, hlate, hmerge⟩ := hLate C P Q c env J V den T m env' m₁ m₂ tf re
-  obtain ⟨_, hb⟩ := hSerial C P Q c env J V den T hsound hperm hstart hacc hnx
-  obtain ⟨m', r', en', hist', hfin⟩ := hb m env' m₁ m₂ tf re
+  obtain ⟨m', r', en', hist', hfin⟩ :=
+    (hSerial C P Q c env' J V den T (facts.within (re.reordering.within re.choice))).2 m₁ re.serial
+      fun h => nt (re.hostOrder.hostTerminated (hmerge.hostTerminated h))
   obtain ⟨fin', hheld, _⟩ := hfin (hns fin)
   obtain ⟨merged, hm', hproj⟩ := Merge.along Event.proj hmerge hist'
   obtain ⟨h₁, hs, hp⟩ := re.hostOrder
-  refine ⟨env', m', late, merged, re.reordering, r', fin', en'.trans (hend.symm.trans re.matched.ended),
+  refine ⟨env', m', late, merged, re.reordering, r', fin', en'.trans (hend.symm.trans same.ended),
     fun o hu => ?_, hlate, hm', ⟨h₁, hs, hp.trans hproj.symm⟩⟩
   have hno : ∀ st ∈ m₁.strands, o ∉ st.holding := by
     intro st hst ho
-    obtain ⟨st', hst', ho'⟩ := ((hhold o).trans (re.matched.holding o)).mp ⟨st, hst, ho⟩
+    obtain ⟨st', hst', ho'⟩ := ((hhold o).trans (same.holding o)).mp ⟨st, hst, ho⟩
     exact hu.1 st' hst' ho'
-  exact (hheld o hno).trans ((hstate o hu).symm.trans (re.matched.store _))
+  exact (hheld o hno).trans ((hstate settled o hu).symm.trans (same.store _))
 
 end Kernel
