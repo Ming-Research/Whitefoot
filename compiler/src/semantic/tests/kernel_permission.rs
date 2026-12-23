@@ -2443,7 +2443,7 @@ fn a_helper_that_changes_the_length_or_reads_another_element_accumulates_nothing
 /// in another iteration would see.
 #[test]
 fn a_helper_that_marks_a_value_with_a_measure_and_reads_one_accumulates_nothing() {
-    let windows = "fn empty(cells: &Array<Slots<u64, 8>, 2>) -> result: unit writes(cells) {\n  let none = slots_new::<u64, 8>();\n  if 0_u64 < cells^[0_u64].len {\n    set cells^[0_u64] = move none;\n  }\n  return unit;\n}\n";
+    let windows = "fn empty(cells: &Array<Slots<u64, 8>, 2>) -> result: unit writes(cells) {\n  if 0_u64 < cells^[0_u64].len {\n    let none = slots_new::<u64, 8>();\n    set cells^[0_u64] = move none;\n  }\n  return unit;\n}\n";
     let (verdict, cells, report) = helper_loop(windows, "Array<Slots<u64, 8>, 2>", "    empty(cells: cells);\n");
     assert_ne!(verdict, "granted", "{report}");
     assert_eq!(cells, [], "{report}");
