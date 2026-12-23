@@ -141,12 +141,12 @@ private def arguments : List Case := [
   { what := "function that starts itself with its own argument", decls := downDecl "v", alike := true, body := [] },
   { what := "function that starts itself with a value below its requirement", decls := downDecl "n", alike := true
     rejects := [("[1].0 call", 0)], body := [] },
-  { what := "moved value whose field meets the requirement", decls := ownDecl, alike := true
-    body := ["  let token = Token(number: 6_u64, mark: 4_u64);", "  spawn own(token: move token);"] },
+  { what := "moved value whose field a condition bounds", decls := ownDecl, alike := true
+    body := ["  let token = Token(number: 6_u64, mark: 4_u64);", "  if token.number >= 5_u64 {", "    spawn own(token: move token);", "  }"] },
   { what := "moved value whose field does not", decls := ownDecl, alike := true, rejects := [("[1].0 call", 0)]
     body := ["  let token = Token(number: 1_u64, mark: 4_u64);", "  let q = spawn own(token: move token);"] },
-  { what := "moved part whose field meets the requirement", decls := ownDecl, alike := true
-    body := ["  let s = make_purse(first: 1_u64);", "  set s.token.number = 6_u64;", "  spawn own(token: move s.token);"] },
+  { what := "moved part whose field a condition bounds", decls := ownDecl, alike := true
+    body := ["  let s = make_purse(first: 6_u64);", "  if s.token.number >= 5_u64 {", "    let q = spawn own(token: move s.token);", "  }"] },
   { what := "moved part of which nothing is known, whole statement", decls := ownDecl, alike := true
     rejects := [("[1].0 call", 0)], body := ["  let s = make_purse(first: 6_u64);", "  spawn own(token: move s.token);"] },
   { what := "moved part of which nothing is known, bound", decls := ownDecl, alike := true
