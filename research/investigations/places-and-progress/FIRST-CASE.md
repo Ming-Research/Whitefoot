@@ -686,6 +686,28 @@ from the twenty-third on, the earlier ones only followed, which is what the
 larger half of a proof split in two would cost. The criterion stays. Where
 the whole passes, one module holds the proof; where only the half does, two.
 
+**Third run** (commit `aa2c08f63`, fast workflow run 51388039654, Xeon
+8573C). The kernel accepts all three; the times are the clock's between the
+readings, the memory the process's peak.
+
+| Module | Time | Peak |
+| --- | --- | --- |
+| Every level, frames compared first | 30.3 s | 6 121 996 KiB |
+| The same without the test at each machine | 27.3 s | 5 870 044 KiB |
+| The levels from the twenty-third on | 27.4 s | 5 925 588 KiB |
+
+None meets the 4 GiB. Comparing the frames first gains nothing, the test is a
+small part, and a split leaves its larger half as large as the whole. The
+first case's plain walk took 9.0 s for 2 595 machines (measurement 1's
+program, [FIRST-CASE-PROOF.md](FIRST-CASE-PROOF.md), measurement 2), so
+about 1 100 steps should cost some 4 s: the comparisons are the likely rest.
+
+**Fourth comparison, written before its run.** Each state carries the number
+of steps the root context took on the way to it, and two states are compared
+only where these numbers are equal, a comparison of two numerals. Leaving a
+pair uncompared is sound: a state may then be kept twice, never lost. The
+native file reports how many are. The criterion stays.
+
 ## What other items use of this work
 
 | Item | Uses | Dependency |

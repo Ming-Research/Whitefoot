@@ -108,27 +108,35 @@ def levelSizes : Nat → List M → List Nat
 
 #guard levels false 100 start
 
-/-- `Machine.sameKeyB`, comparing the strands' frames first: machines of one
-level mostly differ there, and their stores share long prefixes. -/
-def sameQuick (x y : M) : Bool :=
-  decide (x.strands.map Strand.frames = y.strands.map Strand.frames) && x.sameKeyB y
+/-- A state with the number of steps the root context has taken on the way.
+States with different numbers are not compared, so one may be kept twice. -/
+abbrev L := Nat × M
 
-def distinctQuick (xs : List M) : List M :=
-  xs.foldl (fun S x => let x := x.forget; if S.any (sameQuick · x) then S else x :: S) []
+/-- The states one step of a strand from `l`, each with its number. -/
+def nextL (l : L) : List L :=
+  let m := fix l.2
+  m.strands.filterMap fun st =>
+    (stepBy relayCode env0 m st.id).map fun x => (if st.id.isEmpty then l.1 + 1 else l.1, x.forget)
 
-def levelsQuick (node : M → Bool) : Nat → List M → Bool
+def distinctL (xs : List L) : List L :=
+  xs.foldl (fun S x => if S.any (fun y => Nat.beq y.1 x.1 && y.2.sameKeyB x.2) then S else x :: S) []
+
+def levelsL (node : M → Bool) : Nat → List L → Bool
   | _, [] => true
   | 0, _ :: _ => false
-  | n + 1, L =>
-    let ms := L.map fix
-    ms.all node && levelsQuick node n (distinctQuick (ms.flatMap (nextMachines relayCode env0)))
+  | n + 1, ls => (ls.all fun l => node (fix l.2)) && levelsL node n (distinctL (ls.flatMap nextL))
 
-/-- The level `n` steps after `L`. -/
-def advance : Nat → List M → List M
-  | 0, L => L
-  | n + 1, L => advance n (distinctQuick ((L.map fix).flatMap (nextMachines relayCode env0)))
+def startL : List L := [(0, (Machine.start relayCode).forget)]
 
-#guard levelsQuick relayNode 100 start
+def levelSizesL : Nat → List L → List Nat
+  | 0, _ | _, [] => []
+  | n + 1, ls => ls.length :: levelSizesL n (distinctL (ls.flatMap nextL))
+
+#eval
+  let sizes := levelSizesL 100 startL
+  IO.println s!"relay numbered levels: {sizes.length}, sizes {sizes}, states {sizes.sum}"
+
+#guard levelsL relayNode 100 startL
 
 private theorem relay_walks (src : Source) : relayParams.Walks src Owned.handles where
   create := by

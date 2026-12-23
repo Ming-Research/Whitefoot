@@ -45,9 +45,7 @@ import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RelayKeysCount
 import Fixtures.RelayKeysKernel
-import Fixtures.RelayKeysQuick
-import Fixtures.RelayKeysBare
-import Fixtures.RelayKeysTail
+import Fixtures.RelayKeysNumbered
 import Fixtures.RaceByEvents
 import Fixtures.Relations
 import Fixtures.States
