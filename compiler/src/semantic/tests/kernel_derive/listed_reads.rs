@@ -341,7 +341,7 @@ fn compared(posed: &Posed, ceiling: usize, trial: Trial, found: &mut Compared) {
         let (known, given) = (bounds(&mut listed, *one), bounds(&mut read, *other));
         if known != given {
             // The definition gives the bounds that the interval misses.
-            let proved = known.is_some_and(|(least, most)| {
+            let proved = known.clone().is_some_and(|(least, most)| {
                 [(least, Written::GreaterEqual), (most, Written::LessEqual)]
                     .into_iter()
                     .filter_map(|(bound, side)| bound.map(|bound: Num| compare(&Sum::term(*other), side, &Sum::constant(bound))))
@@ -359,7 +359,7 @@ fn compared(posed: &Posed, ceiling: usize, trial: Trial, found: &mut Compared) {
             decides_alike((&mut listed, &one), (&mut read, &other), *point, found, &mut failed);
         }
     }
-    for state in [&listed, &read, &unmerged] {
+    for state in [&mut listed, &mut read, &mut unmerged] {
         if let Err(failure) = state.validate() {
             failed(found, format!("the state is not valid: {failure:?}"));
         }

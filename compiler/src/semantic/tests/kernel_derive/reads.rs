@@ -175,7 +175,7 @@ fn a_judgment_that_opens_no_definition_does_not_read_a_value_back() {
     let posed = Posed::of(items, "probe");
     let mut state = posed.kept.state().expect("the state forms");
     let (point, goal) = posed.goal(&mut state, "same");
-    let range = (Some(Num::from(0)), Some(Num::from(u64::MAX)));
+    let range = (Some(Num::from(0)), Some(Num::from(i128::from(u64::MAX))));
     assert_eq!(interval(&mut state, point, only_value(&goal)).expect("an interval"), Some(range));
     assert!(!contradictory_with_no_split(&mut state, point).expect("the basis").0);
     assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, Outcome::Proved);

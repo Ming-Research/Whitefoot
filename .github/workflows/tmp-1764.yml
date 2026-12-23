@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 env:
-  BASE: 34b9c7af53ddb9db284ae7dc7c4513a593ff5634
+  BASE: 87badabee64fce5ebce22d21867fc828141f1487
 jobs:
   kernel:
     runs-on: ubuntu-24.04
@@ -58,8 +58,15 @@ jobs:
       fail-fast: false
       matrix:
         side: [base, branch, planted, unopened]
+        part: [cases, programs]
+        exclude:
+          - side: planted
+            part: programs
+          - side: unopened
+            part: programs
     env:
       SIDE: ${{ matrix.side }}
+      PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -114,14 +121,23 @@ jobs:
           fn verdicts() {
               let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the root").to_path_buf();
               let mut cases = Vec::new();
-              for directory in ["tests/conformance/cases", "tests/conformance/next/cases", "tests/programs", "lib/std"] {
+              let directories = if std::env::var("PART").expect("a part") == "cases" {
+                  ["tests/conformance/cases", "tests/conformance/next/cases"]
+              } else {
+                  ["tests/programs", "lib/std"]
+              };
+              let out = PathBuf::from(std::env::var("VERDICTS").expect("a directory"));
+              for directory in directories {
                   let before = cases.len();
                   walk(&root.join(directory), &mut cases);
                   eprintln!("{directory}: {} cases", cases.len() - before);
               }
               cases.sort();
-              let lines = over_cases(&cases, |path| {
-                  let case = path.strip_prefix(&root).expect("below the root").display().to_string();
+              let named = |path: &Path| path.strip_prefix(&root).expect("below the root").display().to_string();
+              std::fs::write(out.join("cases"), cases.iter().map(|path| named(path) + "\n").collect::<String>()).expect("written");
+              over_cases(&cases, |path| {
+                  let case = named(path);
+                  let began = std::time::Instant::now();
                   let records = case_records(path);
                   let mut text = String::new();
                   let mut line = |what: String| writeln!(text, "{case}\t{}", what.replace('\n', " ")).expect("written");
@@ -179,10 +195,11 @@ jobs:
                           }
                       }
                   }
-                  text
+                  std::fs::write(out.join(case.replace('/', "__") + ".txt"), text).expect("written");
+                  if began.elapsed().as_secs() >= 20 {
+                      eprintln!("{case}: {} s", began.elapsed().as_secs());
+                  }
               });
-              let text = lines.into_iter().map(|(_, text)| text).collect::<String>();
-              std::fs::write(std::env::var("VERDICTS").expect("a file"), text).expect("written");
           }
           RUST
       - run: |
@@ -194,15 +211,18 @@ jobs:
       - name: Record the verdicts
         run: |
           set -o pipefail
-          export VERDICTS=$RUNNER_TEMP/raw.txt
-          WHITEFOOT_CHECK_TIMEOUT=2700 perl .github/run-check.pl tmp/verdicts cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- driver::tests::tmp_1764::verdicts --exact --nocapture 2>&1 | cut -c1-1500 | tail -n 60
+          export VERDICTS=$PWD/verdicts
+          mkdir verdicts
+          WHITEFOOT_CHECK_TIMEOUT=2100 perl .github/run-check.pl tmp/verdicts cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- driver::tests::tmp_1764::verdicts --exact --nocapture 2>&1 | cut -c1-1500 | tail -n 100 || echo "ended early"
           # The number of a value is its place in the state's table, no verdict.
-          sed -E 's/([^r])ValueId\([0-9]+\)/\1ValueId(_)/g' "$RUNNER_TEMP/raw.txt" > verdicts.txt
-          wc -l verdicts.txt
+          find verdicts -name '*.txt' -exec sed -E -i 's/([^r])ValueId\([0-9]+\)/\1ValueId(_)/g' {} +
+          echo "$(ls verdicts/*.txt | wc -l) of $(wc -l < verdicts/cases) cases judged; not judged:"
+          while read -r case; do [ -f "verdicts/$(echo "$case" | sed 's,/,__,g').txt" ] || echo "  $case"; done < verdicts/cases | head -n 60
+          tar czf verdicts.tar.gz verdicts
       - uses: actions/upload-artifact@v4
         with:
-          name: verdicts-${{ matrix.side }}
-          path: verdicts.txt
+          name: verdicts-${{ matrix.side }}-${{ matrix.part }}
+          path: verdicts.tar.gz
   compare:
     needs: corpus
     if: always()
@@ -212,16 +232,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: verdicts-*
-      - run: |
-          for side in base branch planted unopened; do
-            f=verdicts-$side/verdicts.txt
-            echo "$side: $(wc -l < $f) lines, $(grep -c $'\tstate\t' $f) states, $(grep -c $'\tobligation ' $f) obligations, $(grep -c $'\tcertificate ' $f) certificates, $(grep -c $'\tredundant\t' $f) redundant, $(grep -c $'\tpermission judged' $f) permissions, $(grep -c 'FAILS ' $f) failures"
+      - if: always()
+        run: |
+          for at in base-cases base-programs branch-cases branch-programs planted-cases unopened-cases; do
+            mkdir -p "of/$at"; tar xzf "verdicts-$at/verdicts.tar.gz" -C "of/$at" --strip-components=1; rm "of/$at/cases"
+            count() { cat of/$at/*.txt | grep -c "$1" || true; }
+            echo "$at: $(ls of/$at | wc -l) cases, $(count $'\tstate\t') states, $(count $'\tobligation ') obligations, $(count $'\tcertificate ') certificates, $(count $'\tredundant\t') redundant, $(count $'\tpermission judged') permissions, $(count 'FAILS ') failures"
           done
-          differ() { diff "verdicts-base/verdicts.txt" "verdicts-$1/verdicts.txt" | grep '^[<>]' > "$1.diff" || true; echo "$1 against base: $(grep -c '^<' "$1.diff") lines of base, $(grep -c '^>' "$1.diff") lines of $1"; }
-          differ planted
-          head -n 6 planted.diff | cut -c1-500
-          differ unopened
-          head -n 20 unopened.diff | cut -c1-500
-          differ branch
-          head -n 200 branch.diff | cut -c1-900
-          [ -s planted.diff ] || { echo "the planted defect is not found"; exit 1; }
+          differ() {
+            diff -r "of/base-$2" "of/$1-$2" > "$1-$2.diff" || true
+            echo "== $1 against base, $2: $(grep -c '^<' "$1-$2.diff") lines of base, $(grep -c '^>' "$1-$2.diff") lines of $1; only on one side: $(grep -c '^Only in' "$1-$2.diff")"
+            grep '^[<>]\|^Only' "$1-$2.diff" | head -n "$3" | cut -c1-1000 || true
+          }
+          differ planted cases 6
+          differ unopened cases 40
+          differ branch cases 200
+          differ branch programs 200
+          grep -q '^[<>]' planted-cases.diff || { echo "the planted defect is not found"; exit 1; }
