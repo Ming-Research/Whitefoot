@@ -652,6 +652,7 @@ import Whitefoot.Match
 import Whitefoot.Judge
 import Whitefoot.Host
 import Whitefoot.Realize
+import Whitefoot.Renaming
 import Whitefoot.CallStatements
 import Whitefoot.Problem
 import Whitefoot.Theory

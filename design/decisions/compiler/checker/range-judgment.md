@@ -63,7 +63,7 @@ Ordinary entailment runs first; the walk then proves each undischarged deferred 
 - rejected: an agent proposed deferring every shape of record and reporting the ones the walk cannot express as unsupported; the owner rejected it, because that turned ordinary rejections into checker gaps.
 
 ### decision range-scope-symbolic-or-concrete
-The range walk takes its scope explicitly: symbolic validation still discharges deferred ordinary obligations, while range-clause obligations are judged only at concrete instances.
+The active range walk takes its scope explicitly: symbolic validation still discharges deferred ordinary obligations, while range-clause obligations are judged only at concrete instances.
 - rejected: an agent proposed rejecting a generic body for a range clause; the owner rejected it, because [RANGE-1] forms the clause symbolically while a concrete substitution decides what it states, and its concrete instance may omit it.
 - rejected: an agent proposed turning the symbolic range walk off; the owner rejected it, because deferred ordinary obligations need it.
 
@@ -90,7 +90,7 @@ An imported whole-selection frame equality is expanded only for the projection r
 - rejected: an agent proposed adding every projection of the element type at once; the owner rejected it, because it would charge for fields the caller never reads.
 
 ### decision copied-containers-get-fresh-versions
-A copied container gets a fresh version whose value projections come from its source, while its whole-selection identity stays unknown.
+In the active range walk a copied container gets a fresh version whose value projections come from its source, while its whole-selection identity stays unknown.
 - replaced: A copy sharing every projection of its source's version was on main; the owner changed it, because a copied Array assigned back writes the whole container and could then prove its elements unchanged even when they were rewritten and restored.
 
 ### decision integer-match-exclusion-as-one-literal
