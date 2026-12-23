@@ -72,3 +72,22 @@ it can come from a loop that is no longer unrolled or vectorized (a guess, not
 checked). *Every result* here tests after each operation. A compiler could test
 only where a result is stored, passed, returned or read, which would add less;
 that form was not built.
+
+## Who reads the bits
+
+In the compiler at 05b45f10a, found by searching the emitter and the runtime's
+C source: `reinterpret` from a float, `fcopysign`'s sign operand, and the
+snapshot encoder, which copies a scalar's stored bytes
+(`compiler/src/backend/completion/snapshot_export.c`). No other reader was
+found.
+
+Halo-wf, read on 2026-12-22 at its main line's 6be1efed8478, reads them.
+`lib/halo/number/format.wf` prints a NaN's sign, taken through
+`reinterpret::<f64, u64>`, and its oracle test
+`tests/halo-oracle/expected/lua-core/nonfinite.txt` expects `tostring(0/0)` to
+be `-nan`, the reply of Redis on x86-64. With one NaN read as
+`0x7FF8000000000000`, the same source prints `nan` and that test fails (read
+from the source, not run). Printing `-nan` for every NaN restores that reply;
+`tostring(-(0/0))`, which is `nan` in the reference, then prints `-nan`.
+The expected replies of `math-mod` and `math-powers` hold no NaN. Halo's other
+files, Firn-wf and Snowghost-wf were not searched.
