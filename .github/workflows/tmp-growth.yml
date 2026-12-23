@@ -8,7 +8,11 @@ permissions:
 jobs:
   growth:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [cli, tests]
     env:
       CARGO_PROFILE_GATE_DEBUG: line-tables-only
       RUSTFLAGS: -C force-frame-pointers=yes
@@ -25,11 +29,10 @@ jobs:
         run: python3 .github/tmp-growth.py instrument
       - name: build
         run: |
-          perl .github/run-check.pl build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
-          perl .github/run-check.pl test-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib --no-run
-      - name: command line
-        if: always()
-        run: perl .github/run-check.pl cli python3 .github/tmp-growth.py cli
-      - name: counts of the new checker
-        if: always()
-        run: perl .github/run-check.pl tests python3 .github/tmp-growth.py tests
+          case ${{ matrix.part }} in
+            cli) perl .github/run-check.pl build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc ;;
+            tests) perl .github/run-check.pl build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib --no-run ;;
+          esac
+      - name: measure
+        timeout-minutes: 14
+        run: python3 -u .github/tmp-growth.py ${{ matrix.part }}

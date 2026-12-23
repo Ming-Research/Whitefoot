@@ -4,7 +4,7 @@ import glob, os, pathlib, re, subprocess, sys, time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = pathlib.Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "growth"
 MAIN = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"
-LIMIT = 60
+LIMIT = 20
 
 
 def types(levels, leaf="u64"):
@@ -82,8 +82,10 @@ def perf():
 def run(command, label):
     start = time.monotonic()
     try:
-        done = subprocess.run(["/usr/bin/time", "-f", "maxrss_kb=%M", *map(str, command)], capture_output=True, text=True, timeout=LIMIT)
+        done = subprocess.run(["timeout", "-k", "1", str(LIMIT), "/usr/bin/time", "-f", "maxrss_kb=%M", *map(str, command)], capture_output=True, text=True, timeout=LIMIT + 10)
     except subprocess.TimeoutExpired:
+        done = None
+    if done is None or done.returncode in (124, 137):
         print(f"{label}: over {LIMIT} s", flush=True)
         return None, float("inf")
     took = time.monotonic() - start
@@ -101,8 +103,8 @@ def profile(command, label):
         print("no perf")
         return
     data = OUT / "perf.data"
-    subprocess.run([tool, "record", "-q", "-F", "499", "-g", "-o", data, *map(str, command)], capture_output=True, timeout=300)
-    report = subprocess.run([tool, "report", "-i", data, "--children", "--no-demangle" if False else "--demangle", "-g", "none", "--percent-limit", "4", "--stdio"], capture_output=True, text=True, timeout=300).stdout
+    subprocess.run(["timeout", "-k", "1", "60", tool, "record", "-q", "-F", "499", "-g", "-o", data, *map(str, command)], capture_output=True, timeout=300)
+    report = subprocess.run([tool, "report", "-i", data, "--children", "--demangle", "-g", "none", "--percent-limit", "4", "--stdio"], capture_output=True, text=True, timeout=300).stdout
     lines = [line[:210] for line in report.splitlines() if line.strip() and not line.startswith("#")]
     print(f"== profile {label}\n" + "\n".join(lines[:70]), flush=True)
 
@@ -114,7 +116,7 @@ def cli():
         for n in (4, 5, 6, 7, 8, 9, 10):
             path = OUT / f"{name}{n}.wf"
             path.write_text(shape(n))
-            if run([tool, "--check", path], f"{name} n={n}")[1] > 25:
+            if run([tool, "--check", path], f"{name} n={n}")[1] > 6:
                 break
     for name, shape in (("chunk-call", chunk), ("chunk-set", chunk_set), ("chunk-read", chunk_read)):
         for n in (1, 2, 4, 6, 8):
@@ -123,11 +125,11 @@ def cli():
             text, took = run([tool, "--emit-llvm", "--par", "--par-ledger", "-o", OUT / "out.ll", path], f"{name} n={n}")
             if n == 1:
                 print((text or "")[:1500])
-            if took > 25:
+            if took > 6:
                 break
     for n in (2, 5, 10, 15, 18, 20, 22, 25):
         text, took = run([tool, "--check", "--graph", modules(n)], f"defines n={n}")
-        if took > 25:
+        if took > 6:
             break
     profile([tool, "--check", OUT / "arm-pad-read7.wf"], "arm-pad-read7")
     profile([tool, "--check", OUT / "arm-pad-only7.wf"], "arm-pad-only7")
@@ -149,14 +151,14 @@ fn trial_value_copies() {
         }
         format!("{types}fn probe(s: T{levels}, n: u64) -> result: unit pure {{\\n{body}  let x = v0;\\n  invariant same: x <= 2_u64;\\n  return unit;\\n}}\\n")
     };
-    for levels in [4, 6, 8, 10, 12, 13] {
+    for levels in [4, 6, 8, 10, 12] {
         let start = std::time::Instant::now();
         let posed = Posed::of(&shape(levels), "probe");
         let formed = start.elapsed();
         let mut state = posed.kept.state().expect("the state forms");
         let (work, point, goal) = formed_with_work(&posed, &mut state, "same");
         let read = start.elapsed();
-        let outcome = if levels < 7 || levels > 11 { format!("{:?}", judge(&mut state, point, &goal).map(|j| j.outcome).ok()) } else { String::new() };
+        let outcome = if levels < 7 { format!("{:?}", judge(&mut state, point, &goal).map(|j| j.outcome).ok()) } else { String::new() };
         eprintln!("TRIAL copies {levels}: work {work} compile {formed:?} read {:?} judged {:?} {}", read - formed, start.elapsed() - read, &outcome[..outcome.len().min(80)]);
     }
 }
@@ -188,7 +190,7 @@ def tests():
     for name in ("trial_value_copies", "trial_padded_time"):
         full = f"semantic::tests::kernel_derive::read_values::{name}"
         try:
-            done = subprocess.run([binary, "--exact", full, "--nocapture"], capture_output=True, text=True, timeout=400, cwd=ROOT / "compiler")
+            done = subprocess.run(["timeout", "-k", "1", "150", binary, "--exact", full, "--nocapture"], capture_output=True, text=True, timeout=200, cwd=ROOT / "compiler")
             text = done.stdout + done.stderr
         except subprocess.TimeoutExpired as late:
             text = f"over 400 s\n{late.stderr}"
