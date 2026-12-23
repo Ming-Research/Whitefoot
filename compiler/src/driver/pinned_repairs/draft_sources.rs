@@ -1,8 +1,9 @@
 //! The repairs the new checker's answers print under the draft's rules
-//! [`crate::RuleSet::Draft`]: an effect row's order [EFF-1], an operation's
-//! domain [OP-17], a subscript's bounds [OP-4], a requirement's or a
-//! postcondition's own subscript and a contract's instance
-//! [REL-6] not derived, refuted, unproved or over a ceiling of the derivation [DER-2], each route of its
+//! [`crate::RuleSet::Draft`]: an effect row's order [EFF-1], the row an
+//! [EFF-2] repair suggests, an operation's domain [OP-17], a subscript's
+//! bounds [OP-4], a requirement's or a postcondition's own subscript and a
+//! contract's instance [REL-6] not derived, refuted, unproved or over a
+//! ceiling of the derivation [DER-2], each route of its
 //! repair (decisions `repair-routes-follow-the-goal` and
 //! `over-ceiling-goal-moves-its-computation-out`) carried out as written and
 //! accepted with no goal proved only in a contradictory state. The draft run
@@ -56,6 +57,53 @@ fn zero_all(span: &Span, count: &u64) -> result: unit writes(span.high), writes(
   set span^.low = 0_u64;
   set span^.high = 0_u64;
   set count^ = 0_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        // The body's accesses are kept by declared field and by window part,
+        // which is not the order a declaration writes them in.
+        name: "draft-source-effect-row-suggested-in-order.wf",
+        rejected: br#"struct Span {
+  low: u64;
+  high: u64;
+}
+
+fn append_and_zero(span: &Span, rows: &Slots<u8, 8>) -> result: unit writes(span.low) contract {
+  requires rows^.len < rows^.cap;
+} {
+  set span^.low = 0_u64;
+  set span^.high = 0_u64;
+  place_back(window: rows, value: 0_u8);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-2",
+        sentences: &[
+            "]: EffectMismatch\n",
+            "\n  expected_row: writes(span.high), writes(span.low), writes(rows.len), writes(rows.next)\n",
+            "\n  mechanical_fix: declare the row as `writes(span.high), writes(span.low), writes(rows.len), writes(rows.next)`, which covers every access the body makes and no other\n",
+        ],
+        repaired: &[br#"struct Span {
+  low: u64;
+  high: u64;
+}
+
+fn append_and_zero(span: &Span, rows: &Slots<u8, 8>) -> result: unit writes(span.high), writes(span.low), writes(rows.len), writes(rows.next) contract {
+  requires rows^.len < rows^.cap;
+} {
+  set span^.low = 0_u64;
+  set span^.high = 0_u64;
+  place_back(window: rows, value: 0_u8);
   return unit;
 }
 

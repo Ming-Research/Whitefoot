@@ -2341,7 +2341,10 @@ impl<'unit> TypeContext<'unit> {
     ///
     /// `pure` is the unique spelling of the empty row. Allocation and release
     /// carry no effect entry at all [STOR-8], so the row has exactly these two
-    /// categories and the canonical order is the two-element one.
+    /// categories. Under the draft's rules the entries of one category follow
+    /// the order of the parameters at their roots, and those of one parameter
+    /// the byte order of their paths; the active rules' rejections state no
+    /// order within a category.
     pub(super) fn parse_effects(
         &self,
         check_context: &CheckContext<'_>,
