@@ -288,7 +288,7 @@ theorem goes_touch {x : ObjId} {ob : Obj} {k : EvKind} (hm : m.obj? x = some ob)
     rw [hn] at same
     have eq : face ob = face ob' := Option.some.inj same
     have eq' := keep _ _ eq
-    exact ⟨_, ⟨ob', rfl, eq.symm, walk.symm, rfl⟩,
+    exact ⟨_, ⟨ob', hn, eq.symm, walk.symm, rfl⟩,
       (h.setObj x _ _ (fun _ => eq') fun _ => congrArg (fun f => f.2.2 == 0) eq').emit [k]⟩
 
 /-! ## The ends of handles -/
@@ -390,7 +390,7 @@ theorem plain_access (x : Access) : Plain (.access x) := ⟨fun _ e => (by cases
 /-! ## A release and a close -/
 
 /-- A place that holds a value exists. -/
-theorem exists_of_get {t : Store} (bound : Bound t) {p : Place} {h : Held} (g : t.get? p = some h) :
+theorem exists_of_get {t : Store} (bound : FrameStep.Bound t) {p : Place} {h : Held} (g : t.get? p = some h) :
     t.placeExists p = true := by
   have root : ∀ r, (t.root? r).isSome = true → t.rootExists r = true := by
     intro r hr
@@ -419,7 +419,7 @@ theorem exists_of_get {t : Store} (bound : Bound t) {p : Place} {h : Held} (g : 
       | none => simp [hr] at g
       | some z => cases z <;> simp [hr] at g
 
-theorem goes_release {walk : Owned → List ObjId} {p : Place} {q : List Pending} (bound : Bound m.store)
+theorem goes_release {walk : Owned → List ObjId} {p : Place} {q : List Pending} (bound : FrameStep.Bound m.store)
     (ok : release walk m y p = .ok (m', q)) :
     ∃ new, (∀ k ∈ new, Plain k) ∧
       Goes y o new m m' fun n n' => release walk n y p = .ok (n', q) ∧ n.store.get? p = m.store.get? p := by
@@ -626,7 +626,8 @@ theorem goes_begin {x : ObjId} (ok : beginStatement m y x = .ok m') :
       show (!(ob'.handles == 0)) = true
       rw [← zero]
       exact some_
-    refine ⟨_, by simp only [beginStatement, hn, some', ↓reduceIte], (h.setObj x _ _ (fun hx => ?_) fun _ => ?_).emit _⟩
+    refine ⟨(n.setObj x { ob' with handles := ob'.handles + 1 }).emit y [.atomicBegin x],
+      by simp only [beginStatement, hn, some', ↓reduceIte], (h.setObj x _ _ (fun hx => ?_) fun _ => ?_).emit _⟩
     · have g := (h.used x hx).1
       rw [hm, hn] at g
       have g : face ob = face ob' := Option.some.inj g
@@ -1004,7 +1005,7 @@ theorem stepOwed (going : m.ended = none) (hs : m.strand? st.id = some st) (acti
   simp only [going, hs, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
 
 /-- A release or an end of life goes the same way. -/
-theorem goes_owed (bound : Bound m.store) (no : ∀ act, p ≠ .drop act) (ok : pendingStep m st p = .next m₁ e) :
+theorem goes_owed (bound : FrameStep.Bound m.store) (no : ∀ act, p ≠ .drop act) (ok : pendingStep m st p = .next m₁ e) :
     ∃ new, (∀ k ∈ new, Plain k) ∧ Goes st.id o new m m₁ fun n n₁ => pendingStep n st p = .next n₁ e := by
   cases p with
   | drop act => exact absurd rfl (no act)
@@ -1124,17 +1125,17 @@ theorem repeats_drop {act : ActId} (rm : Reaches c env.unordered (Machine.start 
   · rename_i idle
     cases hn
     have p := Pair.start im inn ag
-    have mine : act ∈ m.stepActs (commit _ _) st.id := by
+    have mine : ∀ u, act ∈ m.stepActs u st.id := fun u => by
       unfold Machine.stepActs
       refine List.mem_append_right _ ?_
       rw [hs]
       dsimp only
       rw [owes]
       exact List.mem_singleton.mpr rfl
-    have q := dropped p mine (roots_nodup rm) (roots_nodup rn) (by rw [hs]; rfl) _ rfl
+    have q := dropped p (mine _) (roots_nodup rm) (roots_nodup rn) (by rw [hs]; rfl) _ rfl
     refine q.repeats rfl (stepAt_of ((stepOwed (ag.ended.trans going) (ag.strand.trans hs) active owes).trans ?_)
       (turnAlike (fun i hi => absurd hi (Nat.not_lt_zero i)) turn)) (emit_members _ _ _) (emit_members _ _ _) ?_ ?_
-    · rw [activation_alike (p.agree.acts act mine) (roots_nodup rm) (roots_nodup rn)] at idle
+    · rw [activation_alike (p.agree.acts act (mine _)) (roots_nodup rm) (roots_nodup rn)] at idle
       simp only [pendingStep]
       rw [ite_eq_right idle]
     · intro x hx
@@ -1210,19 +1211,16 @@ theorem claimed_same {words : List Place} (same : ∀ p ∈ words, ∀ w, p.root
     claimed n (words.zip seen) = claimed m (words.zip seen) := by
   refine any_same ?_
   rintro ⟨p, v, k⟩ hz
+  have one : ∀ u u' : Option Obj, u.map (·.claims) = u'.map (·.claims) →
+      (u.map (·.claims != k)).getD true = (u'.map (·.claims != k)).getD true := by
+    intro u u' g
+    cases u <;> cases u' <;> simp_all
   have hp := (List.of_mem_zip hz).1
   dsimp only
   cases hr : p.root with
   | word w =>
     have g := same p hp w hr
-    dsimp only
-    cases hm : m.obj? w <;> cases hn : n.obj? w <;> rw [hm, hn] at g
-    · rfl
-    · cases g
-    · cases g
-    · have g := Option.some.inj g
-      dsimp only at g
-      simp only [Option.map_some, g]
+    exact one _ _ g
   | _ => rfl
 
 theorem repeats_atomic (rm : Reaches c env.unordered (Machine.start c) m)
@@ -1244,7 +1242,8 @@ theorem repeats_atomic (rm : Reaches c env.unordered (Machine.start c) m)
     rename_i w v root defined get
     cases run
     refine repeats_from rm rn here hn turn ag
-      (((goes_emit m [.access { kind := .read, place := p }]).reads List.mem_cons_self).set _ rfl).begins ?_ ?_ ?_
+      (((goes_emit m [.access { kind := .read, place := p }]).reads List.mem_cons_self).set _ ?_).begins ?_ ?_ ?_
+    · rfl
     · exact fun k hk => (plain_cons (plain_access _) plain_none k hk).2
     · exact fun z hz => absurd rfl ((plain_cons (plain_access _) plain_none _ hz).1 z)
     · rintro kinds n₁ ⟨_, ⟨rfl, same⟩, rfl⟩
@@ -1288,10 +1287,11 @@ theorem repeats_atomic (rm : Reaches c env.unordered (Machine.start c) m)
             obtain ⟨z, _, rfl⟩ := List.mem_map.mp hk
             exact plain_access z
           refine repeats_from rm rn here hn turn ag
-            ((goes_emit m (.atomicEffect x :: reads.map EvKind.access)).set _ (goto_id _ _)).begins
+            ((goes_emit m (.atomicEffect x :: reads.map EvKind.access)).set _ ?_).begins
             (fun k hk => (plain k hk).2) (fun z hz => absurd rfl ((plain _ hz).1 z)) ?_
-          rintro _ n₁ ⟨_, rfl, rfl⟩
-          exact there
+          · exact goto_id _ _
+          · rintro _ n₁ ⟨_, rfl, rfl⟩
+            exact there
         | false =>
           simp only [test] at run
           simp only [test'] at there
@@ -1300,10 +1300,11 @@ theorem repeats_atomic (rm : Reaches c env.unordered (Machine.start c) m)
           · rename_i again
             cases run
             rw [ite_eq_left again] at there
-            refine repeats_from rm rn here hn turn ag ((goes_stay m).set _ rfl).begins
+            refine repeats_from rm rn here hn turn ag ((goes_stay m).set _ ?_).begins
               (fun k hk => (plain_none k hk).2) (fun z hz => absurd rfl ((plain_none _ hz).1 z)) ?_
-            rintro _ n₁ ⟨_, rfl, rfl⟩
-            exact there
+            · rfl
+            · rintro _ n₁ ⟨_, rfl, rfl⟩
+              exact there
           · cases run
 
 end Atomic
