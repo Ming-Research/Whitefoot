@@ -197,7 +197,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let Some(Sink(recorded, Some(group))) = current() else {
         return;
     };
-    let certified = form.analysis.regions.iter().any(|region| matches!(region.kind, crate::ir::IrRegionKind::CountedLoop(_)));
+    let certified = function.range_facts.loops.values().any(|range| range.apart.is_some());
     let sourced = certified.then(|| Sourced {
         contracts: inputs.contracts.clone(),
         names: Names::of(function, form, inputs),
