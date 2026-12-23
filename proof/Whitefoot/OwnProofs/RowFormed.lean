@@ -20,8 +20,8 @@ induction can use them at every binding. `RowShapeStep` is proved in
 `OpenStateShapedOnEntry`; `OpenStateShaped.lean` (#1708) proves that one from
 the run before the row. `RowFormedStep` (#1638) is proved in
 `RowFormedStep.lean` and `EntryOccupancyKept` (#1636) in `EntryOccupancy.lean`.
-`rowFormedPlacesPresent_of_boundaries` checks that `RowFormedStep` and the
-boundary clauses give `RowFormedPlacesPresent`.
+`RowBoundary.lean` (#1575) proves the boundary clauses together and derives
+`RowFormedPlacesPresent` from them and `RowFormedStep`.
 -/
 
 namespace Kernel
@@ -174,30 +174,6 @@ theorem bound_user (d : RowRun C P Ty) {name : String} (mem : name ∈ d.node.ev
   simpa using hx
 
 end Composition
-
-/-- `RowFormedPlacesPresent` follows from `RowFormedStep` where every event
-boundary is shaped and its valid references selected: a source binding's
-record is written at an access of the event that binds it
-(`RowRun.sourceRecords`), between the boundaries before and after it. -/
-theorem rowFormedPlacesPresent_of_boundaries (step : RowFormedStep)
-    (boundaries : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
-      (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent), d.boundary pre s prior →
-      BoundaryShaped d pre s ∧ BoundarySelected d pre s prior) :
-    RowFormedPlacesPresent := by
-  intro C P Ty _ _ d x name ts base held mem record ht hb
-  rcases (rowPrefixBindings C P Ty d).1.2 x _ ts base record with
-    transfer | atomic | ⟨pre, e, post, i, _, split, slot, _, source⟩
-  · simp [d.source_not_transfer (bound_user d.toRowRun mem) ts base] at transfer
-  · obtain ⟨z, q, g, last, _⟩ := atomicBindMatches_root atomic
-    have only := d.toRowRun.atomic_only (Ev.mem_of_getLast? last)
-    rw [only] at mem
-    simp [Ev.boundRefs] at mem
-  · obtain ⟨s, prior, before⟩ := d.boundary_exists pre ⟨e :: post, split.symm⟩
-    obtain ⟨shaped, selected⟩ := boundaries C P Ty d pre s prior before
-    obtain ⟨lower, index, _⟩ := RowAccess.sourceAt_parts source
-    have within : i < e.boundRefs.length := (List.getElem?_eq_some_iff.mp slot).1
-    exact step C P Ty d pre e post s prior split before shaped selected x (by omega) (by omega)
-      name ts base held mem record ht hb
 
 end RowFormed
 end Kernel

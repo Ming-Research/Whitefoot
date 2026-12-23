@@ -1034,15 +1034,7 @@ theorem openStateShapedOnEntry : OpenStateShapedOnEntry := by
     rw [hopen] at hs
     exact hs
   obtain ⟨o, rfl, saved⟩ := OpenStateRootTyped.boundState_eq bound
-  have label : (d.b.opensOnEntry[d.j]?).bind id = some (some x) := by
-    unfold Body.openBinder at hopen
-    revert hopen
-    cases d.b.opensOnEntry[d.j]? with
-    | none => simp
-    | some l =>
-      cases l with
-      | none => simp
-      | some l' => cases l' <;> simp
+  have label := OpenStateRootTyped.label_of_open hopen
   have binder : x ∈ d.b.atomicBinders := BinderSet.label_binder d.j (Pr.label_lt label) x label
   have atomic : d.b.hasAtomic = true := StateLanding.atomic_of_binder binder
   have holds := (Hold.hold_inv d.reached).sh d.st mem
