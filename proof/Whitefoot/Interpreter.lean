@@ -584,7 +584,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       if st.member then .stop (.stuck whyMemberHost)
       else
         .next ((m.emit s [.hostCall fn args k]).setStrand
-          { st with frames := here next, mode := .host k dest writes next none }) (eff ++ [.host])
+          { st with mode := .host k dest writes next none }) (eff ++ [.host])
     else
       -- A host call that does not wait completes in its own step: the host
       -- produces its outcome and the context resumes with it at once.
