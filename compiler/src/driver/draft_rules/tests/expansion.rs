@@ -513,7 +513,7 @@ fn a_cycle_is_reported_before_the_limit() {
     );
     let (failure, _) = rejected(source, RuleSet::Draft);
     assert_eq!(failure.rule_id(), Some("FN-6"), "{failure}");
-    let within = source.replace("grow::<Option<G>>()", "grow::<G>()");
+    let within = source.replace("deepen::<Option<G>>()", "deepen::<G>()");
     let (failure, cited) = rejected(&within, RuleSet::Draft);
     assert!(cited.starts_with("fn reset<"), "{cited}");
     beyond(&failure, "reset", 112, 7);
@@ -524,10 +524,10 @@ fn a_cycle_is_reported_before_the_limit() {
 #[test]
 fn the_limit_keeps_the_cycles_order_beside_a_delayed_name() {
     let delayed = "\nfn give() -> result: u8 pure contract {\n  ensures result == missing;\n} {\n  return 0_u8;\n}\n";
-    let grow =
-        "fn grow<G: drop>() -> result: u8 pure {\n  return grow::<Option<G>>();\n}\n".to_owned();
+    let deepen = "fn deepen<G: drop>() -> result: u8 pure {\n  return deepen::<Option<G>>();\n}\n"
+        .to_owned();
     let nine = levels(9).join("\n");
-    for (items, rule) in [(grow, "FN-6"), (nine, "FN-12")] {
+    for (items, rule) in [(deepen, "FN-6"), (nine, "FN-12")] {
         let failure = judge(&format!("{items}{delayed}{MAIN}"), RuleSet::Draft)
             .expect_err("each program has two faults");
         assert_eq!(failure.rule_id(), Some(rule), "{failure}");

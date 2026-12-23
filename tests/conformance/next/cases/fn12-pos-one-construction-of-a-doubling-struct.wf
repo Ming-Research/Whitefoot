@@ -46,7 +46,7 @@ struct S8<T: drop> {
 }
 
 fn build<T: drop>() -> result: u8 pure {
-  let part0 = S0<Option<T>>(left: Option<Box<S1<Option<Option<T>>>>>::None(), right: Option<Box<S1<Box<Option<T>>>>>::None());
+  let part0 = S0<Option<T>>(left: None<Box<S1<Option<Option<T>>>>>(), right: None<Box<S1<Box<Option<T>>>>>());
   return 0_u8;
 }
 

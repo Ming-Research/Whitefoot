@@ -12,11 +12,11 @@ fn reset<P0: drop, P1: drop, P2: drop, P3: drop, P4: drop, P5: drop, P6: drop>()
   return 0_u8;
 }
 
-fn grow<G: drop>() -> result: u8 pure {
-  return grow::<Option<G>>();
+fn deepen<G: drop>() -> result: u8 pure {
+  return deepen::<Option<G>>();
 }
 
 fn main() -> status: ExitStatus pure {
-  doc "reset is beyond the expansion limit and grow changes its argument on a cycle.";
+  doc "reset is beyond the expansion limit and deepen changes its argument on a cycle.";
   return exit_status(code: 0_u8);
 }

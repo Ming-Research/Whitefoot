@@ -286,9 +286,9 @@ fn search(
     let mut found = Vec::<Found>::new();
     let mut known = HashSet::<(usize, Rc<[Row]>)>::new();
     let mut at_target = HashMap::<usize, (usize, Vec<usize>)>::new();
-    let mut next = None;
+    let mut next = None::<usize>;
     loop {
-        let (declaration, arguments) = match next {
+        let (declaration, arguments): (usize, Rc<[Row]>) = match next {
             None => (origin, Rc::clone(&start)),
             Some(index) => {
                 let Some(list) = found.get(index) else {
