@@ -582,6 +582,7 @@ theorem enter {j : Nat} (h : AllSeparate (j + 1) j xs) (live : List String) {sum
     · exact fold_inv (fun ds : List (SelectionDep Ty) => ∀ d ∈ ds, KeyLoc j d.selector) old.selectors
         (fun _ hds d _ => keyLoc_contribute _ hds d)
 
+omit [DecidableEq Ty] in
 theorem SummaryPlain.keep {old new : List (Holder Ty)} (ho : SummaryPlain old) (hn : SummaryPlain new) :
     SummaryPlain (keepHolders old new) := by
   intro x hx
