@@ -1351,7 +1351,7 @@ FirstCaseProgress L14 proved firstCaseProgress
 # in the first case and in the relay case (RelayCase.lean)
 FirstCaseWaitingChildKept L14 proved firstCaseWaitingChildKept
 FirstCaseWaitingChildMet L14 proved firstCaseWaitingChildMet
-RelayWaitingChildKept L14 open
+RelayWaitingChildKept L14 proved relayWaitingChildKept
 RelayWaitingChildMet L14 proved relayWaitingChildMet
 
 # #1257 ReferentOperand.lean, SyntaxProof/ReferentOperand.lean, OpProof/DomainFailure.lean
