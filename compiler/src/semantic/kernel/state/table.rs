@@ -801,14 +801,17 @@ impl State<'_> {
             Some(window) if target.0 == root => window,
             _ => return Ok(renewed),
         };
+        let read = self.read_beside(path, &window)?;
         let Overlap::Meet {
             mut conditions,
             meet: Meet::Below(position),
-        } = compare(path, &window)
+        } = compare(&read, &window)
         else {
             return Ok(renewed);
         };
-        let Step::Index(slot) = path[position] else {
+        // An element of a slice is the source's [REF-4].
+        let below = self.element_path(&read[position..])?;
+        let Some(Step::Index(slot)) = below.first().copied() else {
             return Ok(renewed);
         };
         // What a source that never meets the path keeps is not read.

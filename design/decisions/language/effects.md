@@ -33,10 +33,12 @@ Contracts and invariants are erased proof syntax and add no effect to a row.
 `pure` says that a function has no state effects and promises nothing about termination.
 - rejected: an agent proposed `pure` as a promise of totality; the owner rejected it, because the language has no termination checker, and a promise the checker cannot verify would be a trusted theorem.
 
-### decision pure-licence-excludes-waiting-calls
-A `pure` call's licence to be merged with or reordered past an equal call does not cover a waiting call.
+### decision pure-licence-covers-only-repeatable-calls
+The licence to merge a `pure` call with an equal call, or reorder it past one, excludes a waiting call and, in the draft, one that reads an input of the execution or executes a starting call.
 - rejected: an agent proposed redefining `pure` to cover only state the caller can reach; the owner rejected it, because that needs a judgment of what a caller can reach, which no row expresses.
 - rejected: an agent proposed excluding waiting calls only in the backend; the owner rejected it, because the specification would then contradict itself.
+- rejected: an agent proposed also promising that a host function with an empty row gives equal results for equal arguments, so its calls stay licensed; the overseer rejected it for the owner, because every such host function must keep the promise and the Lean proof must treat it apart.
+- rejected: an agent proposed only that promise for host functions, with no condition on what a call executes; the overseer rejected it for the owner, because a function that reads a clock it takes by value could then still be merged.
 
 ### decision allocation-has-no-effect-entry
 Allocation and release carry no effect entry, no provider parameter and no effect category of their own.

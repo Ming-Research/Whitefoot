@@ -37,7 +37,8 @@ Rejection: none.
 A shared object [SHARE-1] adds no overlap permission.
 Rejection: none.
 
-[ERR-4] An expected failure of the environment or of an input that an operation's contract represents is a value the operation delivers, and every other obligation attached to source execution, of a function, an operation's domain, a bound, a layout, an address, a target domain, a reference's validity [REF-2] or a separation at a call [EFF-5], is a source obligation whose failure is a rejection.
+[ERR-4] An expected failure of the environment or of an input that an operation's contract represents is a value the operation delivers, and every other obligation attached to source execution, of a function, an operation's domain, a bound, a reference's validity [REF-2] or a separation at a call [EFF-5], is a source obligation whose failure is a rejection.
+An obligation of the target stage [STOR-6] is no source obligation, and its failure is a target-layout failure [DIAG-1].
 An operation's classification is fixed by its row of the operation table [OP-17] and the obligations attached to it, never by a call site.
 Rejection: none.
 
@@ -1455,27 +1456,27 @@ This chapter owns the operation table, the interval of a value, the domain predi
 | `==` `!=` | (T, T), T an equality type [OP-16] | Bool | always | True() exactly when a and b are the same value [OP-16], and for `!=` exactly when they are not | none | none | |
 | `<` `<=` `>` `>=` | (T, T), T integer | Bool | always | True() exactly when a < b, a <= b, a > b or a >= b as mathematical integers | none | none | |
 | `reinterpret` | (Src), written <Src, Dst>: `i8` and `u8`, `i16` and `u16`, `i32` and `u32`, or `i64` and `u64`, either way | Dst | always | the value of Dst with a's K bits, wrap_Dst(a) | when [a0, a1] lies in Dst's range: [a0, a1]; when a1 <= -1 and Dst is unsigned: [a0 + 2^K, a1 + 2^K]; when Dst is signed and a0 >= 2^(K - 1): [a0 - 2^K, a1 - 2^K]; when min(Dst) <= a <= max(Dst): r == a; when a <= -1 and Dst is unsigned: r == a + 2^K; when Dst is signed and a >= 2^(K - 1): r == a - 2^K | none | |
-| `reinterpret` | (Src), written <Src, Dst>: `i32` or `u32` and `f32`, or `i64` or `u64` and `f64`, either way | Dst | always | the value of Dst with a's bits, every NaN payload and sign bit kept | none | none | |
+| `reinterpret` | (Src), written <Src, Dst>: `i32` or `u32` and `f32`, or `i64` or `u64` and `f64`, either way | Dst | always | to an integer type: the value of Dst with the bits of a's encoding, NaN's being `0x7FC00000` for `f32` and `0x7FF8000000000000` for `f64`; to a float type: the value a's bits encode | none | none | |
 | `fadd.strict` `fsub.strict` `fmul.strict` `fdiv.strict` | (F, F), F float | F | always | the IEEE 754 sum, difference, product or quotient, rounded once | none | none | |
 | `fsqrt.strict` | (F), F float | F | always | the IEEE 754 square root, rounded once | none | none | |
-| `ffma.strict` | (F, F, F), F float | F | always | a * b + c, rounded once | none | none | |
-| `fneg` | (F), F float | F | always | a with its sign bit flipped | none | none | |
-| `fabs` | (F), F float | F | always | a with its sign bit cleared | none | none | |
-| `fcopysign` | (F, F), F float | F | always | a's magnitude with b's sign bit | none | none | |
+| `ffma.strict` | (F, F, F), F float | F | always | the IEEE 754 fusedMultiplyAdd of a, b and c: a * b + c, rounded once | none | none | |
+| `fneg` | (F), F float | F | always | a with its sign bit flipped, and NaN for NaN | none | none | |
+| `fabs` | (F), F float | F | always | a with its sign bit cleared, and NaN for NaN | none | none | |
+| `fcopysign` | (F, F), F float | F | always | a's magnitude with b's sign, a NaN b counting as positive; NaN when a is NaN | none | none | |
 | `fmin` `fmax` | (F, F), F float | F | always | the IEEE 754-2019 minimum or maximum: NaN when either operand is NaN, and -0 below +0 | none | none | |
-| `ffloor` `fceil` `ftrunc` `froundeven` | (F), F float | F | always | a rounded to an integral value of F toward -infinity, toward +infinity, toward zero, or to nearest with ties to even | none | none | |
-| `frem` | (F, F), F float | F | always | a - b * t, exactly, t being a / b truncated toward zero: the remainder with a's sign, not the IEEE 754 remainder | none | none | |
+| `ffloor` `fceil` `ftrunc` `froundeven` | (F), F float | F | always | a finite a rounded to an integral value of F toward -infinity, toward +infinity, toward zero, or to nearest with ties to even, a zero result having a's sign; an infinity for itself; NaN for NaN | none | none | |
+| `frem` | (F, F), F float | F | always | NaN when a or b is NaN, a is infinite or b is zero; a when a is finite and b infinite; otherwise a - b * t, exactly, t being a / b truncated toward zero: the remainder with a's sign, a zero result's included, not the IEEE 754 remainder | none | none | |
 | `feq` `flt` `fle` `fgt` `fge` | (F, F), F float | Bool | always | ordered: False() when either operand is NaN, and otherwise True() exactly when a = b, a < b, a <= b, a > b or a >= b | none | none | |
 | `fne` | (F, F), F float | Bool | always | unordered: the negation of `feq` at (a, b), so True() when either operand is NaN | none | none | |
-| `finf` `fnan` | (), written <F>, F float | F | always | positive infinity; the canonical quiet NaN, other NaN payloads being reached through `reinterpret` | none | none | |
+| `finf` `fnan` | (), written <F>, F float | F | always | positive infinity; NaN | none | none | |
 | `band` `bor` `bxor` | (Bool, Bool) | Bool | always | the conjunction, disjunction or exclusive disjunction of a and b | none | none | `true` for `band`; `false` for `bor` and `bxor` |
 | `bnot` | (Bool) | Bool | always | the negation of a | none | none | |
-| `cvt` | (Src), written <Src, Dst>: one numeric type twice | Dst | always | a's complete representation, a float's NaN payload, sign and zero sign included | when Dst is an integer type: r == a | `cvt.defined` | |
+| `cvt` | (Src), written <Src, Dst>: one numeric type twice | Dst | always | a | when Dst is an integer type: r == a | `cvt.defined` | |
 | `cvt` | (Src), written <Src, Dst>: two distinct integer types | Dst | min(Dst) <= a <= max(Dst) | a's integer in Dst | r == a | `cvt.defined` | |
 | `cvt` | (Src), written <Src, Dst>: an integer type and a float type | Dst | a is exactly representable in Dst; derived when -2^p <= a <= 2^p, p being 24 for `f32` and 53 for `f64` | a's value, integer zero giving positive zero | none | `cvt.defined` | |
 | `cvt` | (Src), written <Src, Dst>: a float type and an integer type | Dst | a is finite and integral, and min(Dst) <= a <= max(Dst) | a's integer, either zero giving zero | none | `cvt.defined` | |
-| `cvt` | (Src), written <Src, Dst>: `f32` and `f64` | `f64` | always | a's value with its zero sign; an infinity with its sign; the canonical quiet NaN for a NaN | none | `cvt.defined` | |
-| `cvt` | (Src), written <Src, Dst>: `f64` and `f32` | `f32` | a is an infinity or a NaN, or its value is exactly representable in `f32` | a's value with its zero sign; an infinity with its sign; the canonical quiet NaN for a NaN | none | `cvt.defined` | |
+| `cvt` | (Src), written <Src, Dst>: `f32` and `f64` | `f64` | always | a's value with its zero sign; an infinity with its sign; NaN for NaN | none | `cvt.defined` | |
+| `cvt` | (Src), written <Src, Dst>: `f64` and `f32` | `f32` | a is an infinity or a NaN, or its value is exactly representable in `f32` | a's value with its zero sign; an infinity with its sign; NaN for NaN | none | `cvt.defined` | |
 | `cvt.checked` | (Src), written <Src, Dst>: every pair of numeric types | Result<Dst, NarrowError> | always | Ok(value: z) when `cvt`'s Domain holds at a, z being `cvt`'s value there; otherwise Err(error: NarrowError()) | when Src and Dst are integer types, on the edge that selects Ok [STATE-2]: z == a | none | |
 | `cvt.defined` | (Src), written <Src, Dst>: every pair of numeric types | Bool | always | True() exactly when `cvt`'s Domain holds at a | none | none | |
 | `cvt.wrap` | (Src), written <Src, Dst>: every pair of integer types, the identities included | Dst | always | wrap_Dst(a) | none | none | |
@@ -1501,6 +1502,7 @@ An operand is constant when the state holds it as one value [STATE-1]: an intege
 In a window row, a window marked left is read before the step and holds the row's content after it, and a window marked consumed is consumed by the step; w, dst and src are the windows' contents before the step and w', dst' and src' after it; len, cap and head are their measures [TYPE-12]; w[i] is the element at logical index i, and w[i..j) the elements from index i up to j - 1 in order.
 
 Integer rows compute over mathematical integers, never by a host language's overflow or undefined behavior, and float rows compute in IEEE 754's binary32 and binary64 formats in the default environment, rounding to nearest with ties to even, which no program changes.
+A float type's values are its finite values, both zeros among them, its two infinities and one NaN: every encoding of a NaN encodes that one value, so no row tells two of them apart, and a row whose IEEE 754 operation gives a NaN gives NaN.
 Every row's Result value is defined at every operand value its Domain admits, and a row whose Domain is always is total.
 A row is pure: it reads its operand values and gives its result, and a window row's reading of the window and writing of its content are the accesses of the construct that applies it [GRAM-13].
 A row executes with no test of its domain: no runtime test, trap or fallback is added, and a proved domain may be stated to lowering as a fact [DIAG-2].
@@ -1759,8 +1761,9 @@ A declaration that exhibits nothing writes the empty row [EFF-1], whether or not
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [EFF-2] at the exhibited access no entry covers, or at the declared entry no access exhibits, payload which of the two directions fails and the path, and for a declared entry no access exhibits the disposition redundant [DIAG-1] and a repair [DIAG-5] that deletes the entry from the row and from the row of the declaration that corresponds to the definition [MOD-7].
 
-[EFF-3] A call licenses deduplication with, and reordering past, an equal call with equal arguments when its row is empty, its boundary reaches no one-word cell [SHARE-3], it is not a waiting call [WAIT-1], and it creates no new storage identity, neither an allocation nor an object [EXEC-2].
-The ground is that the heap a call takes from is finite and a duplicated take is a different program [STOR-8], that two creations give two objects, each with storage of its own that a write to it or its release reaches apart from the other [SHARE-1], and that a waiting call's changes to shared objects, like the reads and claims of a one-word cell, take effect in the execution's order and appear in no row [SHARE-3].
+[EFF-3] A call licenses deduplication with, and reordering past, an equal call with equal arguments when its row is empty, its boundary reaches no one-word cell [SHARE-3], it is not a waiting call [WAIT-1], it creates no new storage identity, neither an allocation nor an object [EXEC-2], and executing it reads no input of the execution [EXEC-7] and executes no starting call [WAIT-3].
+The ground is that the heap a call takes from is finite and a duplicated take is a different program [STOR-8], that two creations give two objects, each with storage of its own that a write to it or its release reaches apart from the other [SHARE-1], that a waiting call's changes to shared objects, like the reads and claims of a one-word cell, take effect in the execution's order and appear in no row [SHARE-3], that two reads of an input, every outcome of a host call among them [EXEC-7], may give two values, and that a started context has effects and an end of its own.
+A member that an implementation overlaps [PAR-1, PAR-2] is no starting call, so that choice does not change whether a call is licensed.
 Eliminating an unused licensed call also needs a proof of termination, and the language has no termination checker, so an unused call is not eliminated.
 The empty row excludes state reads and state writes and does not promise termination.
 A call that exhibits a write may remain observable when its result is unused, and a call on fresh local state keeps that instantiated effect even though it frames out of the enclosing row. No optimization erases, duplicates, speculates or reorders either call unless ordinary effect-path overlap, closed-state, escape, ownership, control, result, release and surviving-observer proofs establish that exact transformation.
