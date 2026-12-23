@@ -732,7 +732,10 @@ row drops or makes a handle, or leaves a temporary its node releases of
 another shape than the release's type (`RowsKeepHandles`); or a walk its scope
 exit carries ends other handles than its type's derived walk, or than the
 handles the value holds, at the value the release meets, each release
-consuming its place before the next (`ExitsWalkTheirType`). -/
+consuming its place before the next (`ExitsWalkTheirType`); or the last
+return of a started context meets a walk that ends other handles of the
+result than the walk of the function's result type (`StartsWalkTheirType`,
+read at the one value the walk is applied to). -/
 def premiseFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String)
     (res : RowResult Pt) : List Finding :=
   match nodeAt? cells L.prog L.pr f.point.1 f.point.2, res with
@@ -759,8 +762,13 @@ def premiseFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (f : Fr
               | _ => true
             (acc.1 && ok, (acc.2.put q none).getD acc.2)) (true, store)).1
       | _ => true
+    let started : Bool :=
+      match ctl, (m.strands.find? (·.id == f.act.1)).bind (·.resultRelease), c.body.result with
+      | .ret [v], some w, some t => w v == releaseWalk cells t v
+      | _, _, _ => true
     (if kept && tempsFit then [] else [("RowsKeepHandles", here)]) ++
-      (if walks then [] else [("ExitsWalkTheirType", here)])
+      (if walks then [] else [("ExitsWalkTheirType", here)]) ++
+      (if started then [] else [("StartsWalkTheirType", here)])
   | _, _ => []
 
 /-- The frames of a strand, from `g` down, that do not agree with the
@@ -1722,9 +1730,18 @@ def Report.rowStatements (r : Report) : List Finding :=
       "RowBindingOccupied", "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept",
       "RowBoundarySelected"].contains k
 
+/-- `HandlesEndedOrKept`'s two conclusions over the objects `objs`. -/
+def endedOrKept (t : Array Event) (s : Store) (objs : List ObjId) : Bool :=
+  objs.all (fun o => handlesGiven t o == handlesEnded t o + (stateHandles s).count o) &&
+    s.roots.all fun (r, v) =>
+      match r with
+      | .state o => v.handleList.isEmpty || decide (handlesEnded t o < handlesGiven t o)
+      | _ => true
+
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status
-holding no handle, every handle ended; and every free comes just after a
+holding no handle, every handle ended but those the states of objects hold
+(`endedOrKept`); and every free comes just after a
 consumption by the same strand, the release whose value owned what it frees.
 As in the statement, the end clause speaks of no trace that holds the host's
 termination: an execution the host terminates ends with its handles as they
@@ -1748,7 +1765,7 @@ def Report.releasedOnce (r : Report) : Bool :=
     | none => true
   objs.all (fun o => decide (handlesEnded t o ≤ handlesGiven t o)) &&
     (r.machine.ended.isNone || t.toList.any (fun e => e.kind matches .hostTermination _) ||
-      objs.all fun o => handlesEnded t o == handlesGiven t o) && freesReleased
+      endedOrKept t r.machine.store objs) && freesReleased
 
 /-- The objects whose handles the trace ends, in order. -/
 def Report.handleEnds (r : Report) : List ObjId :=

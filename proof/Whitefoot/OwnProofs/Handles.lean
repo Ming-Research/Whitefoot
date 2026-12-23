@@ -17,6 +17,13 @@ def FreesFollowConsumes (t : List Event) : Prop :=
     ∃ (d : Event) (a : Access), 0 < i ∧ t[i - 1]? = some d ∧ d.strand = e.strand ∧
       d.kind = .access a ∧ a.kind = .consume
 
+/-- At the root's return with a handle-free status every handle has ended.
+`HandlesEndedOrKept` gives this where no state leads back to its own object. -/
+def AllHandlesEnded {P : Type} (m : Machine P) : Prop :=
+  m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
+    (∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) →
+    ∀ o, handlesEnded m.trace o = handlesGiven m.trace o
+
 /-- Outstanding handles, including zero for an identity never created. -/
 def Machine.outstanding {P : Type} (m : Machine P) (o : ObjId) : Nat :=
   ((m.obj? o).map Obj.handles).getD 0
