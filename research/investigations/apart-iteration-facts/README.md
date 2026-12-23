@@ -151,8 +151,8 @@ each run ends at its time limit of 150 s.
 | `earlier-call-stated-separates.wf` | a data race reported, two runs of two | none, two runs of two |
 
 An earlier form of both programs was silent on main as well (runs 51307482194
-and 51309526287), although the stacks of its threads showed the two layers
-overlapping (run 51315040694). The last iteration now computes for a long time
+and 51309526287), although the stacks of a stopped run showed several
+threads inside `spread` at once (run 51315040694). The last iteration now computes for a long time
 before it writes, and ThreadSanitizer reports the race (run 51318255099).
 
 ### Cause
