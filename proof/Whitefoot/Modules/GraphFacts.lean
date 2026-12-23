@@ -11,9 +11,8 @@ which a row writes its dependencies changes nothing the graph means.
 -/
 
 namespace Kernel.Modules
-namespace GraphFacts
-
 open Selection (bind_ok)
+namespace GraphFacts
 
 /-! ## The package order -/
 

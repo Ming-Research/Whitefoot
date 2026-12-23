@@ -268,15 +268,18 @@ theorem mod12Eq : mod12 q m = mod12 p m := by
   rw [a.records]
   exact flatMap_agree fun f hf => by rw [a.views f hf]
 
+theorem interfaceEq (f : FileId) : q.isInterfaceOf m f = p.isInterfaceOf m f := by
+  simp only [Program.isInterfaceOf, a.bundle]
+
 theorem mod6Eq : mod6 q m = mod6 p m := by
   unfold mod6
   rw [a.records]
-  exact flatMap_agree fun f hf => by simp only [a.views f hf, Program.isInterfaceOf, a.bundle]
+  exact flatMap_agree fun f hf => by rw [a.views f hf, a.interfaceEq f]
 
 theorem mod7Eq : mod7 q m = mod7 p m := by
   unfold mod7
   rw [a.records]
-  exact flatMap_agree fun f hf => by simp only [a.views f hf, Program.isInterfaceOf, a.bundle]
+  exact flatMap_agree fun f hf => by rw [a.views f hf, a.interfaceEq f, a.bundle]
 
 theorem mod3Eq : mod3 q m = mod3 p m := by
   have own (cs : List String) : q.isRegistered ⟨m.pkg, cs⟩ = p.isRegistered ⟨m.pkg, cs⟩ :=
@@ -411,7 +414,6 @@ theorem Agree.ofView {scope : Program → ModId → List ModId} {q p : Program} 
 theorem ch5JudgmentsReadNamedInterfaces : Ch5JudgmentsReadNamedInterfaces := by
   intro pr j hj p p' m h
   rw [(Agree.ofView (fun _ hn => hn) h).chapter5 pr j hj]
-  exact .refl _
 
 /-! ## Verdicts -/
 
@@ -429,7 +431,6 @@ private theorem verdict_agree {pr : Params} {sel : Select} {others : List Module
   refine hs.1 _ _ (tagged_perm fun j hj => ?_)
   rcases List.mem_append.mp hj with hj | hj
   · rw [a.chapter5 pr j hj]
-    exact .refl _
   · exact ho j hj
 
 theorem moduleVerdictReadsOnlyInterfaces : ModuleVerdictReadsOnlyInterfaces := by
@@ -523,7 +524,9 @@ private theorem library_agree {q p : Program} {m : ModId} (hm : m.pkg = p.stdRoo
       (fs.filter fun f => p.stdRoot.isPrefixOf f.1).filter (·.1 == p.stdRoot ++ path) :=
     (filter_narrow (fun f e => by rw [beq_iff_eq.mp e]; exact below path) fs).symm
   have own : q.recordsOf ⟨p.stdRoot, path⟩ = p.recordsOf ⟨p.stdRoot, path⟩ := by
-    simp only [Program.recordsOf, bp, bq, ModId.dir, here q.host.files, here p.host.files, files]
+    unfold Program.recordsOf
+    rw [bp, bq]
+    simp only [Bool.false_eq_true, ↓reduceIte, ModId.dir, here q.host.files, here p.host.files, files]
   have root : ∀ r, q.rootPackage p.stdRoot r = p.rootPackage p.stdRoot r := by
     intro r
     rw [library_root bare]
@@ -536,7 +539,9 @@ private theorem library_agree {q p : Program} {m : ModId} (hm : m.pkg = p.stdRoo
     | ident n =>
       simp only [Program.recordRoot, bp, bq, Bool.false_eq_true, ↓reduceIte]
       exact root (.ident n)
-    | _ => exact root _
+    | pkg => exact root .pkg
+    | std => exact root .std
+    | here => exact root .here
   have deps : q.deps ⟨p.stdRoot, path⟩ = p.deps ⟨p.stdRoot, path⟩ := by
     simp only [Program.deps, bp, bq, Bool.false_eq_true, ↓reduceIte, graph, Program.pathModule, root]
   refine ⟨std, bq.trans bp.symm, own, ?_, view path _, deps, start, ?_, by rw [graph], ?_⟩
@@ -553,7 +558,9 @@ private theorem library_agree {q p : Program} {m : ModId} (hm : m.pkg = p.stdRoo
     have at_ : d = p.stdRoot := by
       have k : p.rootPackage p.stdRoot r = some d := by
         cases r with
-        | ident n => simpa only [Program.recordRoot, bp, Bool.false_eq_true, ↓reduceIte] using hr
+        | ident n =>
+          simp only [Program.recordRoot, bp, Bool.false_eq_true, ↓reduceIte] at hr
+          exact hr
         | _ => exact hr
       rw [library_root bare] at k
       cases r <;> first | exact (Option.some.inj k).symm | cases k

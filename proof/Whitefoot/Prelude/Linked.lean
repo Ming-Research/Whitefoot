@@ -356,6 +356,7 @@ private theorem construction_ends {tc : TypeCells Ty} {name : String} {ts : List
   unfold construction at h
   split at h
   · cases Option.some.inj h
+    dsimp only
     split
     · exact constructed_ends _
     · row_ends
@@ -367,10 +368,12 @@ private theorem construction_ends {tc : TypeCells Ty} {name : String} {ts : List
       split <;> first | exact constructed_ends _ | row_ends
     · cases h
   · cases Option.some.inj h
+    dsimp only
     split
     · exact constructed_ends _
     · row_ends
   · cases Option.some.inj h
+    dsimp only
     split
     · exact lengths_ends _ _ fun _ => constructed_ends _
     · row_ends
@@ -395,8 +398,8 @@ end operations
 /-- What `supply` gives: the function's own definition at its entry, whose
 rows end at its continuation, if it has one, or in a return. -/
 private structure Stays (d : Definition P) (fn : Fn Ty RelClause) (entry next : P) : Prop where
-  fn : d.fn = fn
-  entry : d.entry = entry
+  same : d.fn = fn
+  at_ : d.entry = entry
   results : fn.boundary.results.length = 1
   first : ∀ a, Fine (Ends next (d.after.isSome = true)) (d.first a)
   after : ∀ row, d.after = some row → ∀ a, Fine (Ends next True) (row a)
@@ -429,6 +432,7 @@ private theorem two_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.leng
       · exact .inl ⟨x, y, fun n hn => ⟨(z n hn).1, rfl⟩⟩
       · exact .inr r) (h a), fun _ h => by cases h; exact k⟩
 
+set_option maxHeartbeats 1600000 in
 private theorem supply_stays {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClause} {types : List Ty}
     {consts : List CArg} {entry next : P} {d : Definition P}
     (h : supply tc inputs fn types consts entry next = some d) : Stays d fn entry next := by
@@ -444,12 +448,12 @@ private theorem supply_stays {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
     simp only [Bool.and_eq_true, beq_iff_eq] at ok
     exact ok.2
   clear supplied
-  dsimp only at h
+  simp only [Option.pure_def, Option.bind_eq_bind] at h
   repeat' first
-    | cases h; done
-    | split at h
+    | (rw [Option.some.injEq] at h; subst h)
     | (obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h)
-    | (have h := Option.some.inj h; subst h)
+    | split at h
+    | contradiction
   all_goals first
     | exact object_stays one _ _ _ _
     | refine two_stays one _ _ (fun a => ?_) leave
@@ -503,12 +507,13 @@ private theorem mapM_at {α β : Type} {g : α → Option β} : ∀ {xs : List �
 private theorem linked_stays {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
     {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)} {code : LinkedCode P}
     (h : LinkedCode.ofInstances inv inputs start apps source = some code) :
-    ∀ i d, code.definitions[i]? = some d → Stays d d.fn (.enter i) (.resume i) := by
+    ∀ i d, code.definitions[i]? = some d → Stays d d.fn (CallPoint.enter i) (CallPoint.resume i) := by
   intro i d hd
   unfold LinkedCode.ofInstances at h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨ds, linked, h⟩ := Option.bind_eq_some_iff.mp h
   cases Option.some.inj h
+  have hd : ds[i]? = some d := hd
   obtain ⟨⟨app, k⟩, at_, made⟩ := mapM_at linked i d hd
   have pos : k = i := by
     rw [List.getElem?_zipIdx] at at_
@@ -519,7 +524,7 @@ private theorem linked_stays {inv : Inventory} {inputs : Inputs} {start : P} {ap
   obtain ⟨d', built, made⟩ := Option.bind_eq_some_iff.mp made
   cases Option.some.inj made
   have s := supply_stays built
-  exact ⟨rfl, s.entry, by rw [show d'.fn.boundary = selected.fn.boundary by rw [s.fn]]; exact s.results,
+  exact ⟨rfl, s.at_, by rw [show d'.fn.boundary = selected.fn.boundary by rw [s.same]]; exact s.results,
     s.first, s.after⟩
 
 theorem linkedEntriesConfined : LinkedEntriesConfined := by
@@ -545,7 +550,7 @@ theorem linkedEntriesConfined : LinkedEntriesConfined := by
       cases he
       obtain ⟨i, hi, at_⟩ := List.mem_iff_getElem.mp (List.mem_of_find?_eq_some hd)
       have at_ : code.definitions[i]? = some d := by rw [List.getElem?_eq_getElem hi, at_]
-      rw [(stays i d at_).entry]
+      rw [(stays i d at_).at_]
       change code.definitions[i]?.map (·.fn.name) = some name
       rw [at_, Option.map_some, eq_of_beq (List.find?_some hd)]
     next none =>

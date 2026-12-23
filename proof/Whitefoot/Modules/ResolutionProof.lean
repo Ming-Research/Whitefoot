@@ -50,6 +50,9 @@ theorem resolutionAtMostOne : ResolutionAtMostOne := by
   obtain ⟨g₂, i₂⟩ := read_inventory hu hm hn hf allowed h₂.1
   exact congrArg Prod.snd (once _ i₁ _ i₂ (h₁.2.1.trans h₂.2.1.symm) (h₁.2.2.trans h₂.2.2.symm))
 
+theorem domain_eq {a b : Domain} (h : (a == b) = true) : a = b := by
+  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+
 /-! ## Resolution finds declared functions, types and values -/
 
 /-- A declaration of the unit's module `n` with the resolved name and
@@ -64,7 +67,7 @@ theorem lookup_declared (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hn : 
   have ok := List.find?_some h
   obtain ⟨g, hg⟩ := read_inventory hu hm hn hf allowed (List.mem_of_find?_eq_some h)
   simp only [Bool.and_eq_true, beq_iff_eq] at ok
-  exact ⟨n, name, rfl, hn, _, hg, eq_of_beq ok.2, ok.1⟩
+  exact ⟨n, name, rfl, hn, _, hg, domain_eq ok.2, ok.1⟩
 
 private theorem aliasDecl_found {doms : List Domain} (h : aliasDecl p m f n name doms = some d) :
     ∃ dom, lookupIn p m f n name dom = some d := by
@@ -75,7 +78,7 @@ private theorem lookup_domain (h : lookupIn p m f n name dom = some d) : d.kind.
   unfold lookupIn at h
   have ok := List.find?_some h
   simp only [Bool.and_eq_true] at ok
-  exact eq_of_beq ok.2
+  exact domain_eq ok.2
 
 theorem alias_declared (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hf : f ∈ p.recordsOf m)
     {al : AliasView} (ha : al ∈ (p.view f).aliases) {r : DeclRef}
@@ -133,7 +136,7 @@ theorem path_declared (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hf : f 
         split at h
         next dm =>
           cases h
-          have eq : dom = d.kind.domain := by simpa [Target.domains] using dm
+          have eq : dom = d.kind.domain := domain_eq (by simpa [Target.domains] using dm)
           rw [eq]
           exact alias_declared hu hm hf (List.mem_of_find?_eq_some hal) ht
         · cases h
@@ -144,7 +147,7 @@ theorem path_declared (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hf : f 
         have ok := List.find?_some hx
         obtain ⟨g, hg⟩ := seen_inventory hf (List.mem_of_find?_eq_some hx)
         simp only [Bool.and_eq_true, beq_iff_eq] at ok
-        exact ⟨m, name, rfl, hm, _, hg, eq_of_beq ok.2, ok.1⟩
+        exact ⟨m, name, rfl, hm, _, hg, domain_eq ok.2, ok.1⟩
       · split at h <;> cases h
   · split at h
     next n hp =>
