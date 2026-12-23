@@ -1,5 +1,5 @@
-# Temporary (#1820): print what earlier Lean builds kept, their module times
-# and which cache each started from. Deleted before the merge.
+# Temporary (#1820): print the module times that earlier Lean builds logged.
+# Deleted before the merge.
 name: tmp-lean-readings
 on:
   push:
@@ -21,62 +21,27 @@ jobs:
             51266202392 51269596255 51268655545 51264868945 51265676693 51265115601
             51265342481 51265312607 51268245671 51269242742 51269790023 51231926129
         run: |
+          cat > read.py <<'PY'
+          import re, collections
+          seen = {}
+          for line in open('log.txt', encoding='utf-8', errors='replace'):
+              m = re.search(r'\[(\d+)/(\d+)\] (Built|Building|Ran) (\S+)(?: \(([\d.]+)(ms|s|m)?\))?', line)
+              if m:
+                  t = float(m[5] or 0) * {'ms': .001, 's': 1, 'm': 60, None: 1}[m[6]]
+                  seen[m[4]] = (t, line[11:19])
+          facets = collections.defaultdict(list)
+          for name, (t, _) in seen.items():
+              facets[name.split(':')[1] if ':' in name else 'lean'].append(t)
+          print('facets', {k: (len(v), round(sum(v)), round(max(v))) for k, v in facets.items()})
+          print('M', ' '.join(f'{n}={t:.1f}' for n, (t, _) in sorted(seen.items(), key=lambda x: -x[1][0]) if ':' not in n and t >= 5))
+          PY
           for run in $RUNS; do
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" > jobs.json || continue
-            jq -r '.jobs[] | select(.name=="proof" or .name=="Lean model and proofs") | "\(.id) \(.conclusion)"' jobs.json | while read -r job end; do
+            jq -r '.jobs[] | select(.name=="proof" or .name=="Lean model and proofs") | "\(.id) \(.conclusion)"' jobs.json > ids
+            while read -r job end; do
               echo "=== run $run job $job $end"
-              gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > log.txt || continue
-              grep -E 'model name|Cache restored from key|estimated rebuild|modules? to rebuild|rebuild|proof-build[a-z-]* .*(exit|user)' log.txt | cut -c30-260 | head -14
-              python3 - <<'PY'
-          import re
-          seen={}
-          for line in open('log.txt',encoding='utf-8',errors='replace'):
-              m=re.search(r'\[(\d+)/(\d+)\] (?:Built|Building) (\S+)(?: \(([\d.]+)(ms|s|m)?\))?',line)
-              if m and ':' not in m[3]:
-                  t=float(m[4] or 0)*{'ms':.001,'s':1,'m':60,None:1}[m[5]]
-                  seen[m[3]]=(t,line[:19])
-          print('built',len(seen),'sum',round(sum(t for t,_ in seen.values())))
-          for k,(t,at) in sorted(seen.items(),key=lambda x:-x[1][0])[:22]: print(f'{t:.0f} {k} {at[11:]}',end=' | ')
-          print()
-          PY
-            done
+              gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > log.txt || continue
+              grep -E 'model name|Cache restored from key|estimated rebuild|to rebuild|proof-build' log.txt | cut -c30-250 | tail -9
+              python3 read.py
+            done < ids
           done
-  kept:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        at: [2ab4741d5, 62cf487fb]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - run: git checkout -q ${{ matrix.at }}
-      - uses: actions/cache/restore@v4
-        with:
-          path: proof/.lake
-          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
-          restore-keys: |
-            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
-      - name: Print the kept times
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?key=proof-&per_page=100" --jq '.actions_caches[] | "\(.created_at) \(.size_in_bytes) \(.key[0:120])"' | sort | tail -40
-          du -sh proof/.lake
-          python3 - <<'PY'
-          import os
-          out=[]
-          for root,_,files in os.walk('proof/.lake/build/lib/lean'):
-              for f in files:
-                  if f.endswith('.trace'):
-                      stem=os.path.relpath(os.path.join(root,f),'proof/.lake/build/lib/lean')[:-6]
-                      s='proof/.lake/build/ir/'+stem+'.setup.json'
-                      if os.path.exists(s):
-                          b=os.stat(s).st_mtime; e=os.stat(os.path.join(root,f)).st_mtime
-                          o=os.path.join(root,stem.split('/')[-1]+'.olean')
-                          out.append((stem.replace('/','.'),b,e,os.path.getsize(o) if os.path.exists(o) else 0))
-          print('modules',len(out))
-          for n,b,e,z in sorted(out): print(f'T {n} {e-b:.1f} {b:.0f} {z//1024}')
-          PY
