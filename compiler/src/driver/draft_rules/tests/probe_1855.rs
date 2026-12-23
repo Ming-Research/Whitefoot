@@ -74,7 +74,7 @@ fn probe_1855() {
             let text = match verdict {
                 Ok(()) => "ACCEPTED".to_owned(),
                 Err(failure) => {
-                    let at = span(&failure);
+                    let at = if failure.source_coordinate().is_some() { span(&failure) } else { 0..0 };
                     format!("{:?} {:?} at `{}` :: {}", failure.kind(), failure.rule_id(), source.get(at).unwrap_or("?").replace('\n', " ").chars().take(70).collect::<String>(), failure.to_string().replace('\n', " | ").chars().take(330).collect::<String>())
                 }
             };
