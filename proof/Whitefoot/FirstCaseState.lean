@@ -206,13 +206,16 @@ def firstCaseParamTys (src : Source) (name : String) : List (String × MT × Boo
       | _ => none
   | none => []
 
-/-- A function's result: its binder and type. -/
+/-- The one result of a function: its binder and type. A function of several
+results has none, as a call of it gives a list, which is no type here. -/
 def firstCaseResult (src : Source) (name : String) : Option (String × Ty) :=
   (firstCaseDecl src name).bind fun d =>
-    ((d.kids.filter (·.prod == "result_binding")).filterMap fun r =>
+    match d.kids.filter (·.prod == "result_binding") with
+    | [r] =>
       match r.kids with
       | .leaf x :: rest => (firstCaseTypeAmong rest).map (x.text, ·)
-      | _ => none).head?
+      | _ => none
+    | _ => none
 
 /-- The type of a literal's value. -/
 def firstCaseLitTy : Owned → Option MT
