@@ -464,14 +464,16 @@ fn restatement(
     if !range_text::at_call(clause, &contract.names, &passed).1 {
         return Ok(None);
     }
-    let declaration = walk.context.names.declaration.as_str();
-    let (Some(name), false) = (range_text::clause_name(clause), declaration.is_empty()) else {
+    // The restatement goes into every declaration of the function [MOD-7],
+    // so none of them may declare a name it takes.
+    let declarations = &walk.context.names.declarations;
+    let (Some(name), false) = (range_text::clause_name(clause), declarations.is_empty()) else {
         return Ok(None);
     };
     let mut taken = walk.context.function.parameters.iter().map(|parameter| parameter.name.as_str()).collect::<Vec<_>>();
-    taken.extend(range_text::declared_values(declaration));
+    taken.extend(declarations.iter().flat_map(|text| range_text::declared_values(text)));
     taken.extend(walk.context.names.module_values.iter().map(String::as_str));
-    if range_text::declared_invariants(declaration).contains(&name)
+    if declarations.iter().any(|text| range_text::declared_invariants(text).contains(&name))
         || range_text::bound_names(clause).iter().any(|bound| taken.contains(bound))
     {
         return Ok(None);
@@ -489,8 +491,8 @@ fn restatement(
             restating.push(*label);
         }
     }
-    let declarations = range_text::restated(clause, &contract.names, &passed, &restating, &taken);
-    Ok(declarations.and_then(|declarations| Some((walk.context.names.functions.get(&call.callee)?.clone(), declarations))))
+    let restated = range_text::restated(clause, &contract.names, &passed, &restating, &taken);
+    Ok(restated.and_then(|restated| Some((walk.context.names.functions.get(&call.callee)?.clone(), restated))))
 }
 
 /// The text of a range clause's goal, or of `atom`, a condition of one of

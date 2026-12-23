@@ -268,8 +268,9 @@ pub(crate) struct Names {
     pub(crate) module: String,
     /// The function instance.
     pub(crate) function: String,
-    /// The source text of the function's whole declaration.
-    pub(crate) declaration: String,
+    /// The source text of each whole declaration of the function: its
+    /// definition and, where an interface declares it too, that one.
+    pub(crate) declarations: Vec<String>,
     /// The values declared at the top of the function's module that it sees.
     pub(crate) module_values: Vec<String>,
     /// Other functions' names, as a call requirement's key names its callee.
@@ -316,7 +317,7 @@ impl Names {
         Self {
             module: (inputs.names.module)(function.module).unwrap_or_default(),
             function: function.name.clone(),
-            declaration: (inputs.names.declaration)(function.id).unwrap_or_default(),
+            declarations: (inputs.names.declarations)(function.id),
             module_values: (inputs.names.module_values)(function.id),
             functions: callees
                 .into_iter()
