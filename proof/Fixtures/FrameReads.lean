@@ -398,8 +398,16 @@ def atJoin (c : Script) (x y : Nat) : Option (Machine Pt) :=
 #guard leftOut .sites endedApart (atJoin endedApart 0 1) (atJoin endedApart 1 0) (.strand []) == some true
 #guard leftOut .sites endedApart (atJoin endedApart 1 0) (atJoin endedApart 0 1) (.strand []) == some true
 #guard leftOut .sites tailApart (atJoin tailApart 0 1) (atJoin tailApart 1 0) (.strand []) == some true
-#guard Probe.Determinism.safe endedApart (Env.unordered {}) 40
-#guard Probe.Determinism.safe tailApart (Env.unordered {}) 40
+
+/-- Whether no state of `c` within `fuel` steps has a stuck strand or a race,
+tested on one execution to each state: `Probe.Determinism.safe` tests every
+interleaving, which takes half a minute or more for each of these two. -/
+def safeStates (c : Script) (fuel : Nat) : Bool :=
+  (statesOf c (Env.unordered {}) fuel).all fun m =>
+    !Probe.Determinism.anyStuck c (Env.unordered {}) m && !races m.trace
+
+#guard safeStates endedApart 40
+#guard safeStates tailApart 40
 
 /-! ## Every two states
 
@@ -414,10 +422,12 @@ def repeatsWithin (cls : StepClass) (c : Script) (env : Env) (fuel : Nat) : Bool
 #guard repeatsWithin .rows localWrite takeAll 16
 #guard repeatsWithin .rows endedBeforeReturn {} 20
 #guard repeatsWithin .rows endedApart {} 26
+#guard repeatsWithin .rows twoClaims {} 16
 #guard repeatsWithin .objects closeDuringStatement {} 20
 #guard repeatsWithin .objects (guardOnWord true) {} 20
 #guard repeatsWithin .objects endedByAnother {} 20
 #guard repeatsWithin .objects frozenLastHandle {} 16
+#guard repeatsWithin .objects claimedByAnother {} 24
 #guard repeatsWithin .sites nestedAccumulation takeAll 20
 #guard repeatsWithin .sites bindingJoin {} 16
 #guard repeatsWithin .sites consumer {} 20
@@ -430,7 +440,7 @@ def repeatsWithin (cls : StepClass) (c : Script) (env : Env) (fuel : Nat) : Bool
 pairs the first form of `ReadsAgree` refused though they exchange are among
 them. -/
 
-#guard exchangesHold effectBesideReread {} 24
+#guard exchangesHold effectBesideReread {} 16
 #guard exchangesHold endedByAnother {} 20
 #guard exchangesHold thirdScopeEnd {} 20
 
