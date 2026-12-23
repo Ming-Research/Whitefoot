@@ -4,7 +4,8 @@
 //! An input is left out where the basis finds its facts contradictory
 //! [DER-3]. The bounded places are the bindings whose remaining inputs pass
 //! different integer or truth values, each measure some input reads of a
-//! container binding whose inputs pass different values of it, the values the
+//! container binding, or of an element below a binding, whose inputs pass
+//! different values of it, the values the
 //! inputs pass along their edges, and the integers and measures these joined
 //! values have as parts ([`parts`]). A part in an enum's payload is bounded
 //! over the inputs whose value may be of its variant, and its bound holds
@@ -50,7 +51,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::super::relation::{self, Atom, CompareOp, Relation, Sum, Written};
 use super::super::state::facts::{Carried, Fact, Selected};
-use super::super::state::values::{Condition, Node, Reading, Step, Taken, Unread, ValueId};
+use super::super::state::values::{Condition, Node, Path, Reading, Step, Taken, Unread, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::literal::{AtomId, Lin, Literal};
 use super::super::number::Num;
@@ -59,7 +60,7 @@ use super::search::{Given, Work};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 use self::parts::Holder;
 use crate::IrOperation;
-use crate::ir::{IrBlockId, IrValueId};
+use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::ir::IrIntegerOperation;
 use crate::semantic::model::{CheckedMeasure, CheckedType};
 
@@ -653,6 +654,24 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
             }
         }
     }
+    let mut at_fork = AtFork { fork, named };
+    // A measure of an element is a place too, though an element is no part,
+    // where an input's fact names it and each subscript of its path is a value
+    // that exists at the fork.
+    for (root, path) in element_measures(state, inputs) {
+        if !path.iter().flat_map(Step::values).all(|value| at_fork.has(state, value)) {
+            continue;
+        }
+        let x0 = match fork_end {
+            Some(end) => state.value_at(end, root, &path)?,
+            None => None,
+        };
+        if let Some(value) = state.value_at(entry, root, &path)? {
+            let whole = state.value_at(entry, root, &[])?;
+            at_fork.named.extend(x0);
+            joined.push((value, x0, Some(whole.unwrap_or(value))));
+        }
+    }
     // A reference passed along an edge has no parts, whatever type its
     // referent has.
     let references = state.parameter_references(join)?;
@@ -703,7 +722,6 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
             }),
         }
     }
-    let at_fork = AtFork { fork, named };
     let holders = parts::places(state, inputs, &wholes, &at_fork, &mut places)?;
     Ok(Bounded {
         places,
@@ -711,6 +729,51 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
         fork_facts,
         at_fork,
     })
+}
+
+/// The measures below an element of a root, in no payload, that the remaining
+/// inputs' facts name, each by its root and path, in the order of the inputs
+/// and their facts. A value a join or a write left names each it may be. The
+/// search for the parts finds every measure with no element above it.
+fn element_measures(state: &State<'_>, inputs: &Inputs<'_>) -> Vec<(IrRootId, Path)> {
+    let mut found = Vec::new();
+    let mut seen = HashSet::new();
+    let mut pending = inputs
+        .remaining
+        .iter()
+        .flat_map(|arm| inputs.facts[*arm].iter())
+        .flat_map(Fact::values)
+        .collect::<Vec<_>>();
+    pending.reverse();
+    while let Some(value) = pending.pop() {
+        if !seen.insert(value) {
+            continue;
+        }
+        let named = match state.node(value) {
+            Node::Select { arms, .. } => {
+                pending.extend(arms.iter().rev());
+                continue;
+            }
+            Node::Cond { then, otherwise, .. } => {
+                pending.extend([*otherwise, *then]);
+                continue;
+            }
+            Node::Entry { root, path } => Some((*root, path)),
+            Node::Leaf { content, path } | Node::Header { content, path } | Node::Fresh { content, path } => {
+                state.content_root(*content).map(|root| (root, path))
+            }
+            _ => None,
+        };
+        if let Some((root, path)) = named
+            && let [prefix @ .., Step::Measure(_)] = path.as_slice()
+            && prefix.iter().any(|step| matches!(step, Step::Index(_)))
+            && prefix.iter().all(|step| matches!(step, Step::Field(_) | Step::Deref | Step::Index(_)))
+            && !found.iter().any(|(known, held)| *known == root && held == path)
+        {
+            found.push((root, path.clone()));
+        }
+    }
+    found
 }
 
 /// The candidate forms of the join's bounded places, each once, a state
@@ -871,7 +934,7 @@ fn relating(facts: &[Fact]) -> Vec<Form> {
 /// The terms of `value` as an affine expression [REL-2] over values that
 /// exist at the fork, its constant left out: a constant has none, a value at
 /// the fork is itself,
-/// an offset is its value's, and an exact `+` or `-` row is the sum or
+/// a sum is its terms', and an exact `+` or `-` row is the sum or
 /// difference of its operands'. `None` for any other value.
 fn affine(state: &State<'_>, value: ValueId, at_fork: &AtFork) -> Option<Vec<(ValueId, Num)>> {
     match state.node(value) {
@@ -887,7 +950,17 @@ fn affine(state: &State<'_>, value: ValueId, at_fork: &AtFork) -> Option<Vec<(Va
         return Some(vec![(value, Num::ONE)]);
     }
     match state.node(value) {
-        Node::Offset { value, .. } => affine(state, *value, at_fork),
+        Node::Sum { terms, .. } => {
+            let mut out = Vec::new();
+            for (value, coefficient) in terms {
+                out.extend(
+                    affine(state, *value, at_fork)?
+                        .into_iter()
+                        .map(|(value, inner)| (value, inner.times(coefficient))),
+                );
+            }
+            Some(merged(out))
+        }
         Node::Operation { row, operands } => {
             let Some(IrOperation::Integer {
                 operation: operation @ (IrIntegerOperation::AddExact | IrIntegerOperation::SubtractExact),

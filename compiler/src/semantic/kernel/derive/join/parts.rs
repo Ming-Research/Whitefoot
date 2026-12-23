@@ -192,24 +192,24 @@ fn steps_below(state: &State<'_>, ty: CheckedType, entered: bool) -> Vec<Step> {
     steps
 }
 
-/// The values `facts` name, and of a value a storage row's offset gives, the
-/// one it moves.
+/// The values `facts` name, and the terms of a sum among them, such as the
+/// length a storage row's last slot is one below.
 pub(super) fn named_by<'a>(state: &State<'_>, facts: impl IntoIterator<Item = &'a Fact>) -> HashSet<ValueId> {
     let mut named = HashSet::new();
-    for mut value in facts.into_iter().flat_map(Fact::values) {
-        while named.insert(value) {
-            let Node::Offset { value: moved, .. } = state.node(value) else {
-                break;
-            };
-            value = *moved;
+    let mut pending = facts.into_iter().flat_map(Fact::values).collect::<Vec<_>>();
+    while let Some(value) = pending.pop() {
+        if named.insert(value)
+            && let Node::Sum { terms, .. } = state.node(value)
+        {
+            pending.extend(terms.iter().map(|(value, _)| *value));
         }
     }
     named
 }
 
 /// Whether inputs whose facts name `named` read the measure `value`: a fact
-/// names it, or a value it is computed from by a storage row's offset, a
-/// write's condition or a join.
+/// names it, or a value it is computed from by a sum, a write's condition or
+/// a join.
 pub(super) fn reads_measure(state: &State<'_>, named: &HashSet<ValueId>, value: ValueId) -> bool {
     let mut seen = HashSet::new();
     let mut pending = vec![value];
@@ -221,7 +221,7 @@ pub(super) fn reads_measure(state: &State<'_>, named: &HashSet<ValueId>, value: 
             continue;
         }
         match state.node(value) {
-            Node::Offset { value, .. } => pending.push(*value),
+            Node::Sum { terms, .. } => pending.extend(terms.iter().map(|(value, _)| *value)),
             Node::Cond { then, otherwise, .. } => pending.extend([*then, *otherwise]),
             Node::Select { arms, .. } => pending.extend(arms),
             _ => {}
@@ -566,13 +566,15 @@ impl Said {
                 relates: self.relates(state, value),
                 ..Below::default()
             },
-            // A constant or an offset is said of whatever type it is noted at.
+            // A constant or a sum is said of whatever type it is noted at.
             (
                 Node::Constant(_)
                 | Node::ConstGeneric(_)
                 | Node::DerivedConst(_)
-                | Node::Offset { .. }
-                | Node::Iteration(_),
+                | Node::Sum { .. }
+                | Node::Iteration(_)
+                | Node::InIteration { .. }
+                | Node::Binder(_),
                 _,
             ) => Below {
                 says: true,
