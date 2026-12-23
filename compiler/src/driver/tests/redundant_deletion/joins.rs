@@ -207,7 +207,7 @@ fn moves(body: &[Stmt]) -> bool {
 fn agree(bodies: &[Vec<Stmt>]) {
     let mut source = String::from("fn hold(handle: Shared<u64>) -> r: u64 pure waits {\n  let seen = 0_u64;\n  atomic count = &handle {\n    set seen = count^;\n  }\n  return seen;\n}\n\n");
     for (index, body) in bodies.iter().enumerate() {
-        source.push_str(&format!("fn f{index}(x: u64) -> r: u64 pure waits contract {{\n  requires x < 8_u64;\n}} {{\n  let kept = shared_new::<u64>(value: 0_u64);\n  let y = x;\n"));
+        source.push_str(&format!("fn case_{index}(x: u64) -> r: u64 pure waits contract {{\n  requires x < 8_u64;\n}} {{\n  let kept = shared_new::<u64>(value: 0_u64);\n  let y = x;\n"));
         body.iter().for_each(|stmt| stmt.write(&mut source));
         source.push_str("}\n\n");
     }
@@ -227,7 +227,7 @@ fn agree(bodies: &[Vec<Stmt>]) {
     let wrong = bodies
         .iter()
         .enumerate()
-        .filter(|(index, body)| found[format!("f{index}").as_str()] != moves(body))
+        .filter(|(index, body)| found[format!("case_{index}").as_str()] != moves(body))
         .map(|(_, body)| {
             let mut text = String::new();
             body.iter().for_each(|stmt| stmt.write(&mut text));
