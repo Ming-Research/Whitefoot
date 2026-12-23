@@ -365,14 +365,28 @@ fn range_routes(
     };
     let called = formed.kind == RecordKind::CallRequirement;
     let entry_values = !values.is_empty() && values.iter().all(|value| entry_held(state, *value, 0));
-    let requirement = if called && written && entry_values && states(obligation) {
+    // The goal as written serves only where each parameter it names and passes
+    // by value still holds what it held at entry: a requirement's `n` is the
+    // entry's, not the value the body has since assigned.
+    let mut named_at_entry = true;
+    if called && written && entry_values {
+        for name in range_text::free_names(obligation) {
+            let own = |parameter: &&crate::semantic::model::CheckedParameter| {
+                parameter.name == name && parameter.mode == CheckedMode::Own
+            };
+            if walk.context.function.parameters.iter().any(|parameter| own(&parameter)) {
+                named_at_entry &= holds_entry(walk, state, point, name)?;
+            }
+        }
+    }
+    let requirement = if called && written && entry_values && named_at_entry && states(obligation) {
         Some(obligation.to_owned())
     } else {
         clause_at_entry(walk, state, formed, roots)?.filter(|text| states(text))
     };
     if let Some(requirement) = requirement {
         routes.push(words::add_requirement(&requirement));
-    } else if let Some((callee, declarations)) = restatement(walk, state, formed, roots)? {
+    } else if let Some((callee, declarations)) = restatement(walk, state, point, formed)? {
         routes.push(words::restate_requirement(&callee, &declarations));
     }
     if written
@@ -401,6 +415,27 @@ fn range_routes(
     Ok(routes)
 }
 
+/// Whether `name` is a parameter whose value, a reference's referent, is at
+/// `point` the one held where the body was entered.
+fn holds_entry(walk: &Walk<'_>, state: &mut State<'_>, point: Point, name: &str) -> Result<bool, StateFailure> {
+    let parameters = &walk.context.function.parameters;
+    let (Some(position), Some(entry)) = (parameters.iter().position(|parameter| parameter.name == name), entry_point(state))
+    else {
+        return Ok(false);
+    };
+    let (Ok(ordinal), Some(mode)) = (u32::try_from(position), parameters.get(position).map(|held| held.mode)) else {
+        return Ok(false);
+    };
+    let whole = Read {
+        root: Root::Parameter(ordinal),
+        steps: if mode == CheckedMode::Own { Vec::new() } else { vec![ReadStep::Referent] },
+        version: Version::AtPoint,
+        domain: DomainSide::HoldsWhereDefined,
+    };
+    let held = (Binder::Body { at: entry, results: None }).resolve(state, &whole)?;
+    Ok(held.is_some() && held == (Binder::Body { at: point, results: None }).resolve(state, &whole)?)
+}
+
 /// The callee whose range requirement `formed` is a goal of, and the
 /// declarations that restate it in this function's contract
 /// [`range_text::restated`], where its text names a definition instead of
@@ -410,10 +445,10 @@ fn range_routes(
 fn restatement(
     walk: &Walk<'_>,
     state: &mut State<'_>,
+    point: Point,
     formed: &Formed,
-    roots: &ClauseRoots,
 ) -> Result<Option<(String, Vec<String>)>, StateFailure> {
-    let (Some((contract, call, written)), Some(entry)) = (called_clause(walk, state, formed), entry_point(state)) else {
+    let Some((contract, call, written)) = called_clause(walk, state, formed) else {
         return Ok(None);
     };
     let Some(passed) = range_text::arguments(&written) else {
@@ -435,31 +470,11 @@ fn restatement(
     // An argument states the same in this contract where it is a literal, or
     // names a parameter whose value at the call is the one held at entry.
     let mut restating = Vec::new();
-    for (position, (label, argument)) in passed.iter().enumerate() {
-        if argument.starts_with(|first: char| first.is_ascii_digit() || first == '\'') {
-            restating.push(*label);
-            continue;
-        }
+    for (label, argument) in &passed {
         let place = argument.strip_prefix('&').or_else(|| argument.strip_prefix("move ")).unwrap_or(argument);
-        let parameter = parameters.iter().position(|parameter| parameter.name == place);
-        let read = roots
-            .iter()
-            .find(|(root, _, _)| *root == Root::Parameter(u32::try_from(position).unwrap_or(u32::MAX)))
-            .map(|(_, _, read)| *read);
-        let (Some(parameter), Some(read)) = (parameter, read) else {
-            continue;
-        };
-        let (Ok(ordinal), Some(mode)) = (u32::try_from(parameter), parameters.get(parameter).map(|held| held.mode)) else {
-            continue;
-        };
-        let whole = Read {
-            root: Root::Parameter(ordinal),
-            steps: if mode == CheckedMode::Own { Vec::new() } else { vec![ReadStep::Referent] },
-            version: Version::AtPoint,
-            domain: DomainSide::HoldsWhereDefined,
-        };
-        let held = (Binder::Body { at: entry, results: None }).resolve(state, &whole)?;
-        if held.is_some() && held == state.read_root(read, &[], &[])? {
+        if argument.starts_with(|first: char| first.is_ascii_digit() || first == '\'')
+            || holds_entry(walk, state, point, place)?
+        {
             restating.push(*label);
         }
     }

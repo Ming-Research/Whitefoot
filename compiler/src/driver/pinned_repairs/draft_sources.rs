@@ -564,7 +564,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "REL-6",
         sentences: &[
-            "\n  mechanical_fix: change what reaches `need(v: v, n: n)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `forall small(k in 0_u64..v^.len): v^[k] < \u{2039}the value d7 that the callee's contract defines\u{203a}` holds there, or change the operation or clause that poses it\n",
+            "\n  mechanical_fix: change what reaches `need(v: v, n: n)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that forall small(k in 0_u64..v^.len): v^[k] < \u{2039}the value d7 that the callee's contract defines\u{203a} holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
   define d0 = n + n;
