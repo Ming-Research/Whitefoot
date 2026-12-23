@@ -109,3 +109,22 @@ contradiction, so every obligation in a problem that names the tag is proved.
 [STATE-2] states no fact for a type with no variant, [DER-1] reads as an empty
 range, and the Lean model gives no fact. No value of the type can be made, so
 the accepted subscript is never reached. The contradiction did not pass a join.
+
+## Downstream functions a stated read would reject
+
+If forming `&s[i]` reads `s[i].len` and forming `&s.all` reads `s.len`, a
+function is newly rejected when it forms one through a reference parameter and
+its row covers neither. The sources of three programs were searched for
+`Segments`, `box_segments_filled` and `.all` in their `.wf` files, at the main
+commits of 2026-12-13, the newest ones at hand.
+
+| Program | Commit | Formations | Newly rejected |
+| --- | --- | --- | --- |
+| Firn-wf | 4ae418e0d | none, no `Segments` | none |
+| Halo-wf | 6be1efed8 | none, no `Segments` | none |
+| Snowghost-wf | 906f23487 | five `&s[i]`, no `&s.all` | none |
+
+The five are in `level_index` and `cascade_levels`, one of each in
+`renderer/proto/style/shapes.wf` and in `renderer/style/levels.wf`. Each
+`Segments` is a local value of the function, so the read adds nothing to its
+row [EFF-2]. This was found by reading, not by compiling.
