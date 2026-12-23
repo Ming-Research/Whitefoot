@@ -987,7 +987,7 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
           intro m hm
           refine hm1 m ?_
           unfold Names.absorb
-          simp only [if_true]
+          simp only [ite_true]
           exact hm
         rcases os with _ | ⟨o, _ | ⟨o', os⟩⟩
         · exact hnil (List.mem_singleton.2 rfl)
@@ -1002,7 +1002,7 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
           · exact (hnil (List.mem_flatMap.2 ⟨none, h1, List.mem_singleton.2 rfl⟩)).elim
           · exact hways w (List.mem_flatMap.2 ⟨some m, h1, hw⟩)
         unfold Names.absorb at hm1 hdef
-        simp only [Bool.true_eq_false, if_false] at hm1 hdef
+        simp only [Bool.true_eq_false, ite_false] at hm1 hdef
         unfold Names.single at hm1 hdef
         cases hone : oneOf ms with
         | some x =>
@@ -1010,7 +1010,7 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
           exact hno x (hm1 x (List.mem_singleton.2 rfl)) (hside x (oneOf_some hone).1)
         | none =>
           rw [hone] at hm1 hdef
-          simp only [if_true] at hm1 hdef
+          simp only [ite_true] at hm1 hdef
           obtain ⟨ns, hns, hd⟩ := any_opened T hd2 ms
           have hsrc := hdef _ hd
           have ht := hm1 _ (List.mem_singleton.2 rfl)

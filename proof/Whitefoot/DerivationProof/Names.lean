@@ -262,8 +262,9 @@ theorem same_holds {J : Interp} : ∀ {k c : Comb}, k.same c = true → (combHol
   | .alone _, .odd _ _, h => absurd (show false = true from h) (by decide)
 
 theorem known_some {n : Names} {c : Comb} {k : Comb × Atom} (h : n.known c = some k) :
-    k ∈ n.keys ∧ k.1.same c = true :=
-  ⟨List.mem_of_find?_eq_some h, List.find?_some (p := fun q => q.1.same c) h⟩
+    k ∈ n.keys ∧ k.1.same c = true := by
+  have h' : n.keys.find? (fun q => q.1.same c) = some k := h
+  exact ⟨List.mem_of_find?_eq_some h', List.find?_some h'⟩
 
 /-- A value that is 0 where `P` holds and 1 where it does not. -/
 theorem says {x : Int} {P : Prop} (h : (x = 0 ∧ P) ∨ (x = 1 ∧ ¬ P)) :
@@ -510,9 +511,9 @@ theorem odd_spec {n : Names} {J : Interp} (h : OK I n0 n J) {a b : Atom} (ha : a
     exact ⟨J, Agree.refl _ _, Nat.le_refl _, h, h1, h4, h5.trans (same_holds hs)⟩
   | none =>
     obtain ⟨x, y, hx, hsum, q, hq, hqt, hqa, hqb⟩ := odd_values ta tb
-    have hN : n.next < n.next + 2 := by omega
-    have hN1 : n.next + 1 < n.next + 2 := by omega
-    have hle : n.next ≤ n.next + 2 := by omega
+    have hN : n.next < n.next + 2 := Nat.lt_succ_of_lt (Nat.lt_succ_self _)
+    have hN1 : n.next + 1 < n.next + 2 := Nat.lt_succ_self _
+    have hle : n.next ≤ n.next + 2 := Nat.le_add_right _ _
     have hA2 := agree_upd (upd J n.next x) (n.next + 1) y
     have hA : Agree n.next J (upd (upd J n.next x) (n.next + 1) y) :=
       (agree_upd J n.next x).trans (hA2.mono (Nat.le_succ _))
@@ -607,15 +608,16 @@ theorem oneOf_some {α : Type} [BEq α] [LawfulBEq α] {ms : List α} {l : α} (
   cases ms with
   | nil => simp [oneOf] at h
   | cons x rest =>
-    unfold oneOf at h
-    split at h
-    · rename_i hr
-      cases h
-      refine ⟨List.mem_cons_self, fun m hm => ?_⟩
-      rcases List.mem_cons.1 hm with rfl | hm
-      · rfl
-      · exact beq_iff_eq.1 (List.all_eq_true.1 hr m hm)
-    · cases h
+    have h' : (if rest.all (· == x) = true then some x else none) = some l := h
+    by_cases hr : rest.all (· == x) = true
+    · rw [if_pos hr] at h'
+      have hx : x = l := Option.some.inj h'
+      refine ⟨hx ▸ List.mem_cons_self, fun m hm => ?_⟩
+      rcases List.mem_cons.1 hm with hm | hm
+      · exact hm.trans hx
+      · exact (beq_iff_eq.1 (List.all_eq_true.1 hr m hm)).trans hx
+    · rw [if_neg hr] at h'
+      cases h'
 
 theorem oneOf_of {α : Type} [BEq α] [LawfulBEq α] {ms : List α} {l : α} (hl : l ∈ ms)
     (h : ∀ m ∈ ms, m = l) : oneOf ms = some l := by
@@ -679,9 +681,9 @@ theorem absorb_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) {r : (Bool × List Lit
   unfold Names.absorb
   by_cases hd : k = dis
   · subst hd
-    simp only [if_true]
+    simp only [ite_true]
     exact ⟨J, Agree.refl _ _, Nat.le_refl _, h, hr⟩
-  · simp only [hd, if_false]
+  · simp only [hd, ite_false]
     obtain ⟨J', hA, hle, hO, hl, hiff⟩ := single_spec hT h hr
     exact ⟨J', hA, hle, hO, Row.one dis hl hiff⟩
 
@@ -867,7 +869,8 @@ theorem cases_spec (hT : ∀ a ∈ T, a < n0 ∧ TV I a) : ∀ (cs : List (List 
     ∀ n J, OK I n0 n J → Out I n0 n J (Names.cases T cs n)
       (fun J' N out => (∀ c ∈ out, LB N c) ∧ (Has I cs → Has J' out))
   | [], _, n, J, h =>
-    ⟨J, Agree.refl _ _, Nat.le_refl _, h, fun _ hl => absurd hl List.not_mem_nil, fun h1 => h1⟩
+    ⟨J, Agree.refl _ _, Nat.le_refl _, h, fun _ hl => absurd hl List.not_mem_nil,
+      fun ⟨_, hc, _⟩ => absurd hc List.not_mem_nil⟩
   | c :: cs, hb, n, J, h => by
     obtain ⟨J1, hA1, hle1, hO1, hb1, hi1⟩ := conj_spec hT c (hb c List.mem_cons_self) n J h
     obtain ⟨J2, hA2, hle2, hO2, hb2, hi2⟩ :=
@@ -1116,9 +1119,9 @@ theorem absorb_keeps (T : List Atom) (dis : Bool) (r : (Bool × List Lit) × Nam
     Keeps r.2 (Names.absorb T dis r).2 := by
   unfold Names.absorb
   by_cases hd : r.1.1 = dis
-  · simp only [hd, if_true]
+  · simp only [hd, ite_true]
     exact Keeps.refl _
-  · simp only [hd, if_false]
+  · simp only [hd, ite_false]
     exact single_keeps T _ _ _
 
 theorem both_keeps (T : List Atom) (dis : Bool) {f g : Names → (Bool × List Lit) × Names}
@@ -1253,9 +1256,9 @@ theorem absorb_fit (T : List Atom) (dis : Bool) {q : Bool × List (Option Lit)}
   subst hk
   unfold plainAbsorb Names.absorb
   by_cases hd : k' = dis
-  · simp only [hd, if_true]
+  · simp only [hd, ite_true]
     exact h
-  · simp only [hd, if_false]
+  · simp only [hd, ite_false]
     cases ho : oneOf os with
     | none => exact Fit.any _
     | some o =>
@@ -1301,10 +1304,10 @@ theorem may_absorb {J : Interp} {r : Bool × List (Option Lit)} (h : May J r) (d
   obtain ⟨k, os⟩ := r
   unfold plainAbsorb
   by_cases hd : k = dis
-  · simp only [hd, if_true]
+  · simp only [hd, ite_true]
     subst hd
     exact h
-  · simp only [hd, if_false]
+  · simp only [hd, ite_false]
     have hone : ∀ o, optHolds J o → May J (dis, [o]) := fun o ho =>
       ⟨fun _ => ⟨o, List.mem_singleton.2 rfl, ho⟩, fun _ x hx => by rw [List.mem_singleton.1 hx]; exact ho⟩
     cases ho : oneOf os with
