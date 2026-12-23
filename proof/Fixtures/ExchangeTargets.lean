@@ -112,7 +112,7 @@ private def judged (L : Lowered) : List Bool :=
     | some b => (List.range b.nodes.length).flatMap fun j =>
       match nodeAt? cells L.prog L.pr fn j with
       | some (c, a, node) => node.evs.filterMap fun
-        | .swap p q => some (judgeOp11 (exchangeOf c a p q)).accepts
+        | .swap p q => some (judgeOp11 (exchangeOf c ((b.placeTy cells p).any cells.copy) a p q)).accepts
         | _ => none
       | none => []
 
@@ -179,7 +179,7 @@ private def entrySwap (inside : Bool) : String :=
   let (s, formed) := evStep c (entryState c.body) (.formEntries "entries" ⟨.binding "m", []⟩ set 7)
   let e := Ev.swap (entry 8) (entry 9)
   s!"\nentries, set inside {inside}: formed {formed.length} step {(evStep c s e).2.map (·.rule)} apart {argumentsApart c s e} " ++
-  s!"op11 {(judgeOp11 (exchangeOf c s (entry 8) (entry 9))).accepts} " ++
+  s!"op11 {(judgeOp11 (exchangeOf c false s (entry 8) (entry 9))).accepts} " ++
   s!"old {(accessRejection c (writeEffect c s (entry 8)) (entry 9)).isNone}"
 
 end

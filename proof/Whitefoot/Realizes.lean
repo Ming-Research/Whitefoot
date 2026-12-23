@@ -582,29 +582,17 @@ neither target is possibly a proper ancestor of the other [OP-11]. -/
 def exchangeTargetsApart (c : Ctx Ty) (st : AState Ty) (p q : RPlace Ty) : Bool :=
   (exchangePairs st p q).all fun x => judgeLoc c.tc c.proves x.1 x.2 != .overlap
 
-/-- Whether an exchange's first write reaches no proper prefix of a target of
-the reference its second operand goes through, so that its second write still
-selects the place its read selected. A write of a primitive place ends no
-reference [REF-2]. A key set that selects the reference is not asked about: an
-exchange has no body that uses the entries after its first write [EFF-5]. -/
-def exchangeHeld (c : Ctx Ty) (st : AState Ty) (p q : RPlace Ty) : Bool :=
-  ((c.body.placeTy c.tc p).map c.tc.primitive).getD false ||
-  match (holderOf c q).bind fun r => st.holders.find? (·.name == r) with
-  | some h => (resolve st p).all fun w => h.targets.all fun t => !mayProperPrefix c.tc c.proves w t
-  | none => true
-
-/-- Whether an exchange's targets are equal or disjoint in every possible
-pair, and its first write leaves the target of its second operand's reference
-in place. Chapter 7 judges both operands of an exchange in the state before
-it (`evStep`). Every other event passes. -/
+/-- Whether an exchange's targets are equal or disjoint in every possible pair
+[OP-11]. Chapter 7 judges both operands of an exchange in the state before it
+(`evStep`). Every other event passes. -/
 def exchangeKept (c : Ctx Ty) (st : AState Ty) : Ev Ty → Bool
-  | .swap p q => exchangeTargetsApart c st p q && exchangeHeld c st p q
+  | .swap p q => exchangeTargetsApart c st p q
   | _ => true
 
 /-- Whether every argument of an event that consumes its place is apart, by
 the one overlap judgment [OWN-7], from every other argument's place or
-target, each resolved in the state before the event, and whether an exchange
-keeps the reference of its second operand (`exchangeKept`). -/
+target, each resolved in the state before the event, and whether an exchange's
+targets are equal or disjoint (`exchangeKept`). -/
 def argumentsApart (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
   let sel : List (Bool × List (Loc Ty)) := (e.argPlaces c).map fun (k, q) => (k, resolve st q)
   let pairApart := fun (i j : Nat) =>
@@ -615,7 +603,7 @@ def argumentsApart (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
     exchangeKept c st e
 
 /-- Whether the arguments of every call and update of a node's events are
-apart and every exchange keeps the reference of its second operand
+apart and the targets of every exchange are equal or disjoint
 (`argumentsApart`). -/
 def nodeArgsApart (c : Ctx Ty) : AState Ty → List (Ev Ty) → Bool
   | _, [] => true
@@ -623,19 +611,18 @@ def nodeArgsApart (c : Ctx Ty) : AState Ty → List (Ev Ty) → Bool
 
 /-- Whether every call and update of every reached node of a program keeps
 each argument that consumes its place apart from the places and targets of
-its other arguments, and every exchange's first write keeps valid the
-reference its second operand goes through. The first is the part of
+its other arguments, and every possible pair of an exchange's targets is equal
+or disjoint. The first is the part of
 [EFF-5]'s comparison of a call's accesses in pairs, a consumption counting as
 a write [EXEC-3], that a run needs: an argument consuming a place another
 argument reads or names leaves that argument, or the callee through it, a
 place that holds no value, an update's target included, whose old value its
-first argument takes [OP-12]. The second is the part of [OP-11]'s exclusion
-of a possible ancestor exchanged with its descendant that a run needs: a
-first write that ends the second operand's reference may remove the place the
-second write goes to. It is a premise of `RealizesProgram`, read over
+first argument takes [OP-12]. The second is [OP-11]'s exclusion of a possible
+ancestor exchanged with its descendant: a first write above the second target
+would remove the place the second write goes to. It is a premise of `RealizesProgram`, read over
 chapter 7's view; once #762 reads that view and chapter 9's from one program,
-the first is EFF-5's judgment of the same program (part L6's `eff5Check`) and
-the second follows from OP-11's (part L5's `judgeOp11`). -/
+the first is EFF-5's judgment of the same program (part L6's `eff5Check`); the
+second is what `programOp11` finds where it admits every exchange. -/
 def programArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with

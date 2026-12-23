@@ -438,31 +438,11 @@ private theorem direct_location {a : AState Ty} {p : RPlace Ty} (nd : .deref ∉
     | cons first rest => cases first <;> first | rfl | exact (nd List.mem_cons_self).elim
   | _ => rfl
 
-omit [DecidableEq Ty] in
-private theorem suffix_extend {l : Loc Ty} {steps : List (StepR Ty)} (hl : l.suffixResolved)
-    (nd : .deref ∉ steps) : (l.extend steps).suffixResolved := by
-  cases l with
-  | path => trivial
-  | cover a t ss =>
-    intro mem
-    rcases List.mem_append.mp mem with mem | mem
-    · exact hl mem
-    · exact nd mem
-
-private theorem selects_of_selected {tc : TypeCells Ty} {val : Valuation} {now : Store} {act : ActId}
-    {G : TargetMap} {l : Loc Ty} {x : Sel} (h : RowComparison.Selected tc val now act G l x)
-    (suffix : l.suffixResolved) : l.selectsUnder tc val now act G x := by
-  have nd : .deref ∉ l.known.steps := fun m => h.resolved _ m rfl
-  refine ⟨by simpa [RPlace.hasDeref] using nd, h.holds, ?_⟩
-  cases l with
-  | path => trivial
-  | cover a t suf => exact ⟨suffix, h.mapped⟩
-
 /-- A whole binding selects the binding. -/
 theorem binding_selects {tc : TypeCells Ty} {val : Valuation} {now : Store} {act : ActId}
     {G : TargetMap} (y : String) :
     (bindingLoc (Ty := Ty) y).selectsUnder tc val now act G (.one (Place.binding act y)) :=
-  selects_of_selected (RowComparison.direct (G := G) (p := ⟨.binding y, []⟩) (by simp) rfl) trivial
+  RowComparison.selects_of_selected (RowComparison.direct (G := G) (p := ⟨.binding y, []⟩) (by simp) rfl) trivial
 
 /-- The location a witness names selects what its reference holds. -/
 private theorem holder_selected {tc : TypeCells Ty} {val : Valuation} {now : Store} {rt : Root → Option Ty}
@@ -501,6 +481,21 @@ private theorem holder_selected {tc : TypeCells Ty} {val : Valuation} {now : Sto
   exact ⟨old, ks, by rw [stored, written], oldSel,
     mapped w.loc below paths.known (by rw [places, base]; exact holds), paths.suffix⟩
 
+omit [DecidableEq Ty] in
+/-- A fresh resolution through a reference walks the steps written after its
+referent step from what the reference's binding selects. -/
+private theorem held_fold {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty}
+    {act : ActId} {r : String} {steps : List (StepR Ty)} {old sel : Sel} {ks : List Place}
+    {refs : List (String × Option Sel)} (ref : c.body.isRef r = true)
+    (stored : now.root? (.binding act r) = some (old.capture ks))
+    (lookup : refs.lookup r = none ∨ refs.lookup r = some (some old))
+    (fresh : RowEdit.fresh c val entry now rt act refs ⟨.binding r, .deref :: steps⟩ = some sel) :
+    steps.foldl (fun o b => o.bind fun x => RowEdit.freshStep c.tc val now rt x b) (some old) = some sel := by
+  have oldSel : (old.capture ks).sel? = some old := by cases old <;> rfl
+  rcases lookup with missing | captured
+  · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, missing, stored, oldSel] using fresh
+  · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, captured] using fresh
+
 /-- The selection of an access at a written place: a location of the place's
 resolution in the state `a` selects, in the store `now`, what the place's
 fresh resolution selects, given the witness of the reference the place goes
@@ -531,7 +526,7 @@ theorem place_selects {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     rw [unheld_resolution hh, roots] at fresh
     have hd : .deref ∉ p.steps := fresh_no_deref _ _ fresh
     exact ⟨.path p, by simp [direct_location hd],
-      selects_of_selected (RowComparison.direct hd (RowEdit.fresh_fold _ _ fresh)) trivial⟩
+      RowComparison.selects_of_selected (RowComparison.direct hd (RowEdit.fresh_fold _ _ fresh)) trivial⟩
   | some r =>
     obtain ⟨h, found, w, hw⟩ := holder r hh
     have member := List.mem_of_find?_eq_some found
@@ -539,14 +534,11 @@ theorem place_selects {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     obtain ⟨old, ks, stored, oldSel, selected, suffix⟩ := holder_selected good member hw
     rw [named] at stored
     obtain ⟨steps, rfl, ref⟩ := RowBinding.holder_shape hh
-    have fold : steps.foldl (fun o b => o.bind fun x => RowEdit.freshStep c.tc val now rt x b)
-        (some old) = some sel := by
-      rcases lookup _ _ _ rfl stored with missing | captured
-      · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, missing, stored, oldSel] using fresh
-      · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, captured] using fresh
+    have fold := held_fold ref stored (lookup _ _ _ rfl stored) fresh
     have nd := fresh_no_deref _ _ fold
     refine ⟨w.loc.extend steps, ?_,
-      selects_of_selected (selected.extend nd (RowEdit.fresh_fold _ _ fold)) (suffix_extend suffix nd)⟩
+      RowComparison.selects_of_selected (selected.extend nd (RowEdit.fresh_fold _ _ fold))
+        (RowComparison.suffix_extend suffix nd)⟩
     simpa [resolve, found] using (List.mem_map.mpr ⟨w.loc, hw.1.2.2.1, rfl⟩ :
       w.loc.extend steps ∈ h.targets.map (·.extend steps))
 
@@ -885,8 +877,8 @@ private theorem nodeArgs_split (c : Ctx Ty) : ∀ (pre : List (Ev Ty)) (st : ASt
     exact nodeArgs_split c xs _ e post h.2
 
 theorem answers_read {c : Ctx Ty} {h : Holder Ty} {sa : SAccess Ty} (read : sa.kind = .read) :
-    ∀ l' ∈ sa.locs, RowEditAccess.Answers c h sa l' :=
-  fun _ _ => RowEditAccess.Answers.of_passed (evs := []) (by simp)
+    ∀ l' ∈ sa.locs, ∀ reach, RowEditAccess.Answers c h sa l' reach :=
+  fun _ _ _ => RowEditAccess.Answers.of_passed (evs := []) (by simp)
     (RowEditEvents.AnswersIn.of_read (e := .join) read)
 
 omit [DecidableEq Ty] in
@@ -1483,6 +1475,13 @@ def Carried (d : RowContext C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) (h : Holder
   h ∈ (d.captures pre).input.holders ∧ h.invalid = none ∧
     h ∈ (evStep d.context (d.captures pre).input e).1.holders ∧ h.name ∉ refWrites e
 
+/-- `RowEditAccess.Reaches` in the store before access `j` of the event after
+`pre`. -/
+def ReachesAt (d : RowContext C P Ty) (pre : List (Ev Ty)) (j : Nat) (h : Holder Ty)
+    (s : List (StepR Ty)) : Prop :=
+  ∀ t, d.snapshot ((d.captures pre).accesses + j) = some t →
+    RowEditAccess.Reaches d.R.tc (d.R.val d.m d.f) t d.f.act h s
+
 /-- A holder the access theorems carry across the first `n` accesses of the
 event `e` after `pre`: valid before the event, one the event writes no
 reference to and an end take keeps, with the judgment's answers for each of
@@ -1494,7 +1493,7 @@ def Passes (d : RowContext C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) (n : Nat) (h
     (∀ p dest, e = .pop p dest → h ∈ (evStep d.context (d.captures pre).input e).1.holders) ∧
     ∀ j < n, ∀ sa, (evAccesses d.context (d.captures pre).input pre.length e)[j]? = some sa →
       (∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none) →
-      ∀ l' ∈ sa.locs, RowEditAccess.Answers d.context h sa l'
+      ∀ l' ∈ sa.locs, RowEditAccess.Answers d.context h sa l' (ReachesAt d pre j h)
 
 variable {d : RowContext C P Ty} {G : TargetMap}
 
@@ -1515,9 +1514,9 @@ theorem passes_of {pre : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess T
     {h : Holder Ty} (member : h ∈ (d.captures pre).input.holders) (valid : h.invalid = none)
     (free : h.name ∉ refWrites e)
     (popKept : ∀ p dest, e = .pop p dest → h ∈ (evStep d.context (d.captures pre).input e).1.holders)
-    (answers : ∀ y ∈ left, ∀ l' ∈ y.locs, RowEditAccess.Answers d.context h y l') :
+    (answers : ∀ y ∈ left, ∀ l' ∈ y.locs, ∀ reach, RowEditAccess.Answers d.context h y l' reach) :
     Passes d pre e left.length h := by
-  refine ⟨member, valid, free, popKept, fun j hj y hy _ => answers y ?_⟩
+  refine ⟨member, valid, free, popKept, fun j hj y hy _ l' hl' => answers y ?_ l' hl' _⟩
   rw [inside, List.getElem?_append_left hj] at hy
   exact List.mem_of_getElem? hy
 
@@ -1543,27 +1542,19 @@ theorem args_apart_at {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs
   rw [(d.capturePositions pre).2.2.1]
   exact nodeArgs_split d.context pre d.input e post aj
 
-/-- An exchange's first write reaches no proper prefix of a target of the
-reference its second operand goes through (`exchangeHeld`). -/
+/-- OP-11's premise at an exchange: no possible pair of its targets overlaps
+(`exchangeTargetsApart`). -/
 theorem exchange_kept_at {pre post : List (Ev Ty)} {p q : RPlace Ty}
-    (events : d.node.evs = pre ++ .swap p q :: post) {r : String} {h : Holder Ty}
-    (hr : holderOf d.context q = some r)
-    (found : (d.captures pre).input.holders.find? (·.name == r) = some h)
-    (np : ¬ RowEditEvents.Prim d.context p) :
-    ∀ w ∈ resolve (d.captures pre).input p, ∀ t ∈ h.targets,
-      mayProperPrefix d.context.tc d.context.proves w t = false := by
+    (events : d.node.evs = pre ++ .swap p q :: post) :
+    ∀ l ∈ resolve (d.captures pre).input p, ∀ m ∈ resolve (d.captures pre).input q,
+      judgeLoc d.context.tc d.context.proves l m ≠ .overlap := by
   have a := args_apart_at events
   unfold argumentsApart at a
-  have k := (Bool.and_eq_true_iff.mp a).2
-  simp only [exchangeKept, Bool.and_eq_true] at k
-  have e := k.2
-  unfold exchangeHeld at e
-  rw [Bool.or_eq_true] at e
-  rcases e with prim | e
-  · exact absurd prim np
-  · simp only [hr, Option.bind_some, found] at e
-    intro w hw t ht
-    simpa using List.all_eq_true.mp (List.all_eq_true.mp e w hw) t ht
+  have k : exchangeTargetsApart d.context (d.captures pre).input p q = true := (Bool.and_eq_true_iff.mp a).2
+  intro l hl m hm
+  have pair := List.all_eq_true.mp k (l, m)
+    (List.mem_flatMap.mpr ⟨l, hl, List.mem_map.mpr ⟨m, hm, rfl⟩⟩)
+  simpa [bne] using pair
 
 /-- Every claim access before an access records a value with no targets. -/
 theorem access_claims (x : RowAccess d.toRowRun) :
@@ -1578,12 +1569,72 @@ theorem access_claims (x : RowAccess d.toRowRun) :
   simp only [hc, Bool.not_true, Bool.false_or, Bool.and_eq_true] at all
   exact all.1
 
+/-- The accesses of an event lie among those of the row. -/
+theorem event_accesses_le {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs = pre ++ e :: post) :
+    (d.captures pre).accesses + (evAccesses d.context (d.captures pre).input pre.length e).length ≤
+      (RowEvent.accesses d.events).length := by
+  obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre
+  rw [d.toRowRun.access_count, events, splitAt (e :: post), hi, hn, List.length_append]
+  simp only [nodeAccessesFrom, List.length_append]
+  omega
+
+/-- A read at a place written through a reference shows that the steps after
+its referent step reach a place, in the store before the next access: the
+read's own fresh resolution walks them from what the reference selects, and a
+read leaves the store. -/
+theorem read_reaches {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess Ty)}
+    {sa : SAccess Ty} (events : d.node.evs = pre ++ e :: post)
+    (inside : evAccesses d.context (d.captures pre).input pre.length e = left ++ sa :: right)
+    (read : sa.kind = .read) {q : RPlace Ty} (hq : sa.place = some q) {steps : List (StepR Ty)}
+    {h : Holder Ty} (shape : q = ⟨.binding h.name, .deref :: steps⟩) (ref : d.context.body.isRef h.name = true) :
+    ReachesAt d pre (left.length + 1) h steps := by
+  intro t ht y hy
+  have total := event_accesses_le events
+  rw [inside, List.length_append, List.length_cons] at total
+  obtain ⟨x, count⟩ := d.toRowRun.access_at ((d.captures pre).accesses + left.length) (by omega)
+  have atEvent : x.atEvent pre e sa := ⟨post, left, right, events, inside, count⟩
+  have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
+  have matched := facts.2.1
+  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
+  have next := x.snapshot_after
+  rw [count, x.advance.read_store (matched.1.1.1.trans read), Nat.add_assoc] at next
+  obtain rfl : t = x.before := Option.some.inj (ht.symm.trans next)
+  obtain ⟨sel, _, here, fresh, _⟩ := facts.2.2.2.1 q hq
+  subst shape
+  obtain ⟨ks, stored⟩ : ∃ ks, x.before.root? (.binding d.f.act h.name) = some (y.capture ks) := by
+    cases found : x.before.root? (.binding d.f.act h.name) with
+    | none => rw [found] at hy; cases hy
+    | some held =>
+      rw [found] at hy
+      cases held with
+      | owned v => cases hy
+      | ref z ks => cases hy; exact ⟨ks, rfl⟩
+      | range b es ks => cases hy; exact ⟨ks, rfl⟩
+  have fold := held_fold ref stored
+    (RowBinding.prefix_newest x.path (access_claims x) d.f.act h.name stored) fresh
+  exact ⟨fresh_no_deref _ _ fold, sel, RowEdit.fresh_fold _ _ fold, List.ne_nil_of_mem here⟩
+
+private theorem before_last {α : Type} {A : List α} {a b c y : α} {j : Nat}
+    (h : (A ++ [a, b, c])[j]? = some y) : y ∈ A ∨ y = a ∨ y = b ∨ (y = c ∧ j = A.length + 2) := by
+  rcases Nat.lt_or_ge j A.length with lt | ge
+  · rw [List.getElem?_append_left lt] at h
+    exact .inl (List.mem_of_getElem? h)
+  · rw [List.getElem?_append_right ge] at h
+    obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le ge
+    rw [Nat.add_sub_cancel_left] at h
+    match k, h with
+    | 0, h => exact .inr (.inl (Option.some.inj h).symm)
+    | 1, h => exact .inr (.inr (.inl (Option.some.inj h).symm))
+    | 2, h => exact .inr (.inr (.inr ⟨(Option.some.inj h).symm, rfl⟩))
+    | k + 3, h => simp at h
+
 /-- The reference a non-read access at a written place goes through is one
 the access theorems carry up to the access: an atomic update's target and an
 exchange's first write follow reads only, an assignment's write follows the
 uses of its operands, which leave that reference valid [OWN-1, REF-2], and an
-exchange's second write follows its first, which the argument premise keeps
-off every proper prefix of the reference's targets (`exchangeHeld`). A
+exchange's second write follows its first, which OP-11's premise keeps equal to
+or apart from each place the second operand may name, so that it removes no
+place the reference selects (`RowComparison.noProper_of_reached`). A
 consumption of an operand goes through no reference (`unheld_of_consumed`). -/
 theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess Ty)}
     {sa : SAccess Ty} (events : d.node.evs = pre ++ e :: post)
@@ -1641,7 +1692,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         rw [hl, List.append_nil] at hy
         rcases List.mem_append.mp hy with hy | hy
         · rcases List.mem_append.mp hy with hy | hy
-          · intro l' hl'
+          · intro l' hl' _
             exact RowEditAccess.Answers.of_passed passed
               (RowEditEvents.leaves_cert d.context _ .join s.leaves evsU infoU y hy l' hl')
           · exact answers_read (RowEditEvents.allRead_resolveAccesses _ _ _ y hy)
@@ -1649,7 +1700,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
           · simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
             rcases hy with rfl | rfl
             · exact answers_read rfl
-            · intro l' hl'
+            · intro l' hl' _
               have hnone := facts.machine _ (RowEditEvents.machine_tempName "old" pre.length)
               exact RowEditAccess.Answers.of_passed (evs := []) (by simp)
                 (RowEditEvents.untyped_binder_cert (e := .join) (fun t h => by rw [hnone] at h; cases h)
@@ -1684,7 +1735,6 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         | ref q => exact nonread (RowEditEvents.allRead_resolveAccesses _ _ _ sa m)
   by_cases hs : ∃ p q, e = .swap p q
   · obtain ⟨p, q, rfl⟩ := hs
-    have keptFirst := (facts.keptSwap p q rfl).1
     simp only [evAccesses] at inside
     rcases split_or inside.symm with mem | ⟨c', hl, hy⟩
     · rcases List.mem_append.mp mem with m | m <;>
@@ -1711,32 +1761,33 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         obtain ⟨rfl, rfl, rfl, rfl, _⟩ := hy
         cases hp
         obtain ⟨h, found, valid⟩ := held_valid (swap_second_checked clean) hr
-        have answered : ∃ evs : List (InvEv (Loc Ty) String),
-            (∀ ev ∈ evs, ∀ l ∈ h.targets, invalidates (staticRel d.context) ev l = false) ∧
-              RowEditEvents.WriteInfo d.context (d.captures pre).input p evs := by
-          by_cases prim : RowEditEvents.Prim d.context p
-          · exact ⟨[], by simp, fun np => absurd prim np⟩
-          · refine ⟨(resolve (d.captures pre).input p).map .write, fun ev hev l hl => ?_,
-              fun _ w hw => List.mem_map.mpr ⟨w, hw, rfl⟩⟩
-            obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hev
-            simpa [invalidates, staticRel] using exchange_kept_at events hr found prim w hw l hl
-        obtain ⟨e1, passed, w1⟩ := answered
-        refine ⟨h, found, passes_of inside0 (List.mem_of_find?_eq_some found) valid
-          (by simp [refWrites, Ev.boundRefs])
-          (fun _ _ he => by cases he) ?_⟩
-        intro y hy
-        rw [hl] at hy
-        rcases List.mem_append.mp hy with hy | hy
-        · rcases List.mem_append.mp hy with hy | hy <;>
-            exact answers_read (RowEditEvents.allRead_resolveAccesses _ _ _ y hy)
-        · simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
-          rcases hy with rfl | rfl | rfl
-          · exact answers_read rfl
-          · exact answers_read rfl
-          · intro l' hl'
-            exact RowEditAccess.Answers.of_passed passed
-              (RowEditEvents.place_cert (e := .join) _ rfl (fun l hl => hl) (Or.inl rfl) w1
-                keptFirst l' hl')
+        have member := List.mem_of_find?_eq_some found
+        have named : h.name = r := by simpa using List.find?_some found
+        obtain ⟨steps, shape, ref⟩ := RowBinding.holder_shape hr
+        refine ⟨h, found, member, valid, by simp [refWrites, Ev.boundRefs], fun _ _ he => by cases he,
+          fun j hj y hy _ l' hl' => ?_⟩
+        rw [inside0, List.getElem?_append_left hj, hl] at hy
+        rcases before_last hy with hy | rfl | rfl | ⟨rfl, rfl⟩
+        · refine answers_read ?_ l' hl' _
+          rcases List.mem_append.mp hy with hy | hy <;>
+            exact RowEditEvents.allRead_resolveAccesses _ _ _ y hy
+        · exact answers_read rfl l' hl' _
+        · exact answers_read rfl l' hl' _
+        · refine ⟨fun _ => .inr (.inl ⟨steps, ?_, fun l mem => ?_⟩), fun w => by simp at w⟩
+          · have reached := read_reaches (h := h) (steps := steps) events
+              (sa := ⟨.read, resolve (d.captures pre).input q, false, some q⟩)
+              (left := (resolveAccesses d.context (d.captures pre).input p ++
+                resolveAccesses d.context (d.captures pre).input q) ++
+                  [⟨.read, resolve (d.captures pre).input p, false, some p⟩])
+              (right := [⟨.write, resolve (d.captures pre).input p, false, some p⟩,
+                ⟨.write, resolve (d.captures pre).input q, false, some q⟩])
+              (by simp only [evAccesses, List.append_assoc, List.cons_append, List.nil_append]) rfl rfl
+              (by rw [named]; exact shape) (by rw [named]; exact ref)
+            rw [List.length_append] at reached
+            exact reached
+          · refine exchange_kept_at events l' hl' _ ?_
+            simpa [resolve, shape, found] using
+              (List.mem_map.mpr ⟨l, mem, rfl⟩ : l.extend steps ∈ h.targets.map (·.extend steps))
       · simp at hy
   by_cases hpop : ∃ b x, e = .pop b x
   · obtain ⟨b, x, rfl⟩ := hpop
@@ -1865,7 +1916,18 @@ theorem access_edit {pre : List (Ev Ty)} {e : Ev Ty} {post : List (Ev Ty)}
   have here : (evAccesses d.context (d.captures pre).input pre.length e)[left.length]? = some sa := by
     rw [inside, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl
-  have answers := answersAll left.length (Nat.lt_succ_self _) sa here
+  have snap : d.snapshot ((d.captures pre).accesses + left.length) = some x.before := by
+    rw [← count]
+    exact x.path.storeBefore
+  have answers : (∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none) →
+      ∀ l' ∈ sa.locs, RowEditAccess.AnswersAt d x h sa l' := by
+    intro popOnly l' hl'
+    obtain ⟨write, consume⟩ := answersAll left.length (Nat.lt_succ_self _) sa here popOnly l' hl'
+    refine ⟨fun w => ?_, consume⟩
+    rcases write w with m | ⟨steps, reach, pairs⟩ | rest
+    · exact .inl m
+    · exact .inr (.inl ⟨steps, reach x.before snap, pairs⟩)
+    · exact .inr (.inr rest)
   have named : h.name ∉ e.boundRefs := fun m => free (List.mem_append_left _ m)
   by_cases pop : ∃ p dest, e = .pop p dest ∧ sa.kind ≠ .read ∧ sa.place ≠ none
   · obtain ⟨p, dest, he, nonread, place⟩ := pop
@@ -1923,12 +1985,7 @@ theorem walk (ob : Obligations d G) {pre : List (Ev Ty)} {e : Ev Ty} {post : Lis
       ∀ t, d.snapshot ((d.captures pre).accesses + k) = some t →
         ∀ h, Passes d pre e k h → ∃ w, WitnessIn d G t h w := by
   have prefixFacts := (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary
-  have total : (d.captures pre).accesses + (evAccesses d.context (d.captures pre).input pre.length e).length ≤
-      (RowEvent.accesses d.events).length := by
-    obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre
-    rw [d.toRowRun.access_count, events, splitAt (e :: post), hi, hn, List.length_append]
-    simp only [nodeAccessesFrom, List.length_append]
-    omega
+  have total := event_accesses_le events
   intro k
   induction k with
   | zero =>

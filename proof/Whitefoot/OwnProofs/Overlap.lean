@@ -2793,46 +2793,49 @@ theorem ov_inv2_transparent {o₁ o₂ : Option Sel} (h : Inv2 o₁ o₂) {a b :
       exact .inl ⟨rfl, trivial⟩
   · exact .inr (.inr ⟨ov_apart_fold ha hd₁ hd₂ [a] [b], ov_step_deep hd₁ a, ov_step_deep hd₂ b⟩)
 
-/-- The judgment's walk of two step lists where it says equal or disjoint:
-each pair of machine places the two folds select is one place or does not
-overlap. -/
-theorem ov_walk2 (hwf : rangesWellFormed st = true) (r : SRoot) :
-    ∀ (as bs pa pb : List (StepR Ty)) (same : Bool),
-      judgeSteps tc pr ⟨r, pa⟩ as bs same = .sameOrDisjoint →
-      Inv2 (concretize tc val st act ⟨r, pa⟩) (concretize tc val st act ⟨r, pb⟩) →
-      EqOrApart (concretize tc val st act ⟨r, pa ++ as⟩) (concretize tc val st act ⟨r, pb ++ bs⟩) := by
+/-- The judgment's walk of two step lists where it says one place, or equal or
+disjoint, from two starts `Inv2` relates: each pair of machine places the two
+folds select is one place or does not overlap. -/
+theorem ov_walk2From (hwf : rangesWellFormed st = true) :
+    ∀ (as bs : List (StepR Ty)) (base : RPlace Ty) (same : Bool) (o₁ o₂ : Option Sel),
+      (judgeSteps tc pr base as bs same = .same ∨ judgeSteps tc pr base as bs same = .sameOrDisjoint) →
+      Inv2 o₁ o₂ →
+      EqOrApart (as.foldl (ovStep tc val st) o₁) (bs.foldl (ovStep tc val st) o₂) := by
   intro as
   induction as with
   | nil =>
-    intro bs pa pb same hj hinv
+    intro bs base same o₁ o₂ hj hinv
     cases bs with
-    | nil =>
-      simp only [List.append_nil]
-      exact ov_inv2_final hinv
+    | nil => exact ov_inv2_final hinv
     | cons b bs => simp [judgeSteps] at hj
   | cons a as ih =>
-    intro bs pa pb same hj hinv
+    intro bs base same o₁ o₂ hj hinv
     cases bs with
     | nil => simp [judgeSteps] at hj
     | cons b bs =>
-      have ea : pa ++ a :: as = pa ++ [a] ++ as := by simp
-      have eb : pb ++ b :: bs = pb ++ [b] ++ bs := by simp
-      rw [ea, eb]
-      cases hsj : stepJudge tc pr ⟨r, pa⟩ a b with
+      rw [List.foldl_cons, List.foldl_cons]
+      cases hsj : stepJudge tc pr base a b with
       | identical =>
         have hab := ov_identical hsj
         simp only [judgeSteps, hsj] at hj
-        refine ih bs (pa ++ [a]) (pb ++ [b]) same hj ?_
-        rw [ov_conc_snoc, ov_conc_snoc, ← hab]
+        refine ih bs _ same _ _ hj ?_
+        rw [← hab]
         exact ov_inv2_identical hwf hinv a
       | transparent =>
         obtain ⟨t, i, j, hshape, _, _⟩ := ov_transparent hsj
         simp only [judgeSteps, hsj] at hj
-        refine ih bs (pa ++ [a]) (pb ++ [b]) false hj ?_
-        rw [ov_conc_snoc, ov_conc_snoc]
-        exact ov_inv2_transparent hinv hshape
+        exact ih bs _ false _ _ hj (ov_inv2_transparent hinv hshape)
       | separates => simp [judgeSteps, hsj] at hj
       | overlaps => simp [judgeSteps, hsj] at hj
+
+/-- `ov_walk2From` for two paths of one root. -/
+theorem ov_walk2 (hwf : rangesWellFormed st = true) (r : SRoot)
+    (as bs pa pb : List (StepR Ty)) (same : Bool)
+    (hj : judgeSteps tc pr ⟨r, pa⟩ as bs same = .sameOrDisjoint)
+    (hinv : Inv2 (concretize tc val st act ⟨r, pa⟩) (concretize tc val st act ⟨r, pb⟩)) :
+    EqOrApart (concretize tc val st act ⟨r, pa ++ as⟩) (concretize tc val st act ⟨r, pb ++ bs⟩) := by
+  rw [ov_conc_append, ov_conc_append]
+  exact ov_walk2From hwf as bs _ same _ _ (.inr hj) hinv
 
 theorem ov_same_steps : ∀ (as bs : List (StepR Ty)) (base : RPlace Ty) (same : Bool),
     judgeSteps tc pr base as bs same = .same → same = true ∧ as = bs := by
