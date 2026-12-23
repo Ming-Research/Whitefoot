@@ -725,9 +725,11 @@ const fn step_shapes_agree(left: PlaceStep, right: PlaceStep) -> bool {
                 field: right_field,
             },
         ) => left_variant == right_variant && left_field == right_field,
-        // An index or a range step is exactly what a loop-carried rebinding
-        // may move, so two of them agree in shape whatever they captured.
+        // An index, a range or a selection of entries is exactly what a
+        // loop-carried rebinding may move, so two of them agree in shape
+        // whatever they captured.
         (PlaceStep::Index(_), PlaceStep::Index(_))
+        | (PlaceStep::Entries(_), PlaceStep::Entries(_))
         | (PlaceStep::Page(_), PlaceStep::Page(_))
         | (PlaceStep::Range(_), PlaceStep::Range(_)) => true,
         (PlaceStep::Part(left), PlaceStep::Part(right)) => matches!(
@@ -1577,13 +1579,14 @@ impl<'unit> Checker<'_, 'unit> {
                 .and_then(|local| local.reference.as_ref()),
         );
         if let Some(CheckedPlaceStep::Subscript(index)) = path.last()
-            && matches!(ty, CheckedType::Entries { .. })
-            && let CheckedExpression::BorrowAddressed { root: keys, .. } = &index.offset
+            && index.selects_entries()
         {
+            let keys = crate::semantic::places::named_place(&index.offset)
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             let key_place = ResolvedPlace {
                 atomic_aliases: Vec::new(),
                 root: keys.root,
-                path: keys.path.iter().map(CheckedPlaceStep::place_step).collect(),
+                path: keys.steps.into_iter().chain(keys.suffix).collect(),
             };
             // [SHARE-2] the entries follow the set, and what the reference
             // the set is reached through follows.
@@ -2274,6 +2277,8 @@ impl<'unit> Checker<'_, 'unit> {
             PlaceStep::Index(captured) => self
                 .captured_parameter(captured, bindings)
                 .map(CheckedEffectStep::Index),
+            // A row spells no key set, so the path ends at the map.
+            PlaceStep::Entries(_) => None,
             PlaceStep::Range(range) => self
                 .captured_parameter(range.start, bindings)
                 .zip(self.captured_parameter(range.end, bindings))
