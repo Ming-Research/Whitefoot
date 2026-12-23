@@ -116,7 +116,7 @@ pub(super) fn resting(
     candidate: Loop,
 ) -> Option<Resting> {
     let nest = Nest { program, body, tree, granted, candidate };
-    if nest.invariants(candidate).is_empty() {
+    if nest.invariants(candidate.region, candidate.id).is_empty() {
         return None;
     }
     let Some(read) = &body.sourced else {
@@ -145,7 +145,8 @@ impl Nest<'_, '_> {
             .collect::<Vec<_>>();
         let mut members = around.iter().map(|outer| outer.region).collect::<Vec<_>>();
         members.push(candidate.region);
-        let mut iteration = iteration(self.program, self.body, read, &members, &[])?;
+        let kept_after = self.kept_after(read, &members)?;
+        let mut iteration = iteration(self.program, self.body, read, &members, &kept_after)?;
         if let Some(open) = self.obligation(&mut iteration)? {
             return Ok(Some(open));
         }
@@ -155,7 +156,8 @@ impl Nest<'_, '_> {
             }
             // The certificate's own loop is judged alone too [PAR-3].
             let members = members.iter().copied().chain([region]).collect::<Vec<_>>();
-            let verdict = apart::judge(self.program, self.body, self.tree, (region, id), (&members, &[]));
+            let kept_after = self.kept_after(read, &members)?;
+            let verdict = apart::judge(self.program, self.body, self.tree, (region, id), (&members, &kept_after));
             if let Some(resting) = self.separation(region, verdict) {
                 return Ok(Some(resting));
             }
@@ -172,32 +174,45 @@ impl Nest<'_, '_> {
 
     /// The loops judged alone where the certificate of `outer` is judged with
     /// every permission taken: the permitted loops around it, itself and
-    /// those inside it, the candidate among them; and the header invariants of
-    /// those inside it that the iterations around each derive themselves.
+    /// those inside it, the candidate among them; and their invariants kept
+    /// once their loop has ended.
     fn together(&self, read: &Sourced, outer: Loop) -> Result<(Vec<IrRegionId>, Vec<NodePath>), StateFailure> {
         let related = |inner: &Loop| {
             inner.region == outer.region
                 || self.tree.within(inner.region, outer.region)
                 || self.tree.within(outer.region, inner.region)
         };
-        let mut members = self.granted.iter().copied().filter(related).collect::<Vec<_>>();
-        members.push(self.candidate);
-        members.sort_by_key(|member| member.region.0);
+        let mut members = self.granted.iter().copied().filter(related).map(|member| member.region).collect::<Vec<_>>();
+        members.push(self.candidate.region);
+        members.sort_by_key(|member| member.0);
+        let kept_after = self.kept_after(read, &members)?;
+        Ok((members, kept_after))
+    }
+
+    /// The header invariants of the loops of `members` that hold once their
+    /// loop has ended: those that the iterations of `members` around it
+    /// derive themselves. What holds after a loop with none around it is no
+    /// matter of an iteration of `members`.
+    fn kept_after(&self, read: &Sourced, members: &[IrRegionId]) -> Result<Vec<NodePath>, StateFailure> {
         let mut kept_after = Vec::new();
-        for member in &members {
-            let own = self.invariants(*member);
-            if own.is_empty() || !self.tree.within(member.region, outer.region) {
+        for (region, id) in self.tree.counted_loops() {
+            if !members.contains(&region) {
                 continue;
             }
+            let own = self.invariants(region, id);
             let around = members
                 .iter()
-                .map(|around| around.region)
-                .filter(|around| self.tree.within(member.region, *around))
+                .copied()
+                .filter(|around| self.tree.within(region, *around))
                 .collect::<Vec<_>>();
-            let withheld = iteration(self.program, self.body, read, &around, &[])?.withheld;
+            if own.is_empty() || around.is_empty() {
+                continue;
+            }
+            // The loops around come first, so what holds after each is listed.
+            let withheld = iteration(self.program, self.body, read, &around, &kept_after)?.withheld;
             kept_after.extend(own.into_iter().filter(|site| !withheld.contains(site)));
         }
-        Ok((members.iter().map(|member| member.region).collect(), kept_after))
+        Ok(kept_after)
     }
 
     /// What `verdict`, of the certificate of `region`'s loop judged without
@@ -227,10 +242,11 @@ impl Nest<'_, '_> {
             .any(|statement| site.components().starts_with(statement.components()))
     }
 
-    /// The node each header invariant of `counted` is written at.
-    fn invariants(&self, counted: Loop) -> Vec<NodePath> {
+    /// The node each header invariant of the loop `id` of `region` is written
+    /// at.
+    fn invariants(&self, region: IrRegionId, id: CheckedLoopId) -> Vec<NodePath> {
         let function = &self.body.function;
-        let Some(node) = self.tree.node(counted.region) else {
+        let Some(node) = self.tree.node(region) else {
             return Vec::new();
         };
         let recorded = function
@@ -239,13 +255,13 @@ impl Nest<'_, '_> {
             .filter(|record| {
                 obligations::kind(function, record) == RecordKind::HeaderInvariant
                     && record.site.components().starts_with(node.components())
-                    && !self.inside(counted.region, &record.site)
+                    && !self.inside(region, &record.site)
             })
             .map(|record| record.site.clone());
         let ranges = function
             .range_facts
             .loops
-            .get(&counted.id)
+            .get(&id)
             .into_iter()
             .flat_map(|range| range.invariants.iter().map(|clause| clause.node.clone()));
         recorded.chain(ranges).collect()

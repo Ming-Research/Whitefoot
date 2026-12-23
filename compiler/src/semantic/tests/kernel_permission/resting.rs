@@ -829,6 +829,30 @@ fn a_fact_of_the_state_before_the_innermost_loop_denies_no_permission() {
     assert_granted(KEPT_BETWEEN, "carried", &[true, false, true]);
 }
 
+/// [PAR-1, PAR-3] nor does it where the certificate of a loop inside the
+/// innermost of them rests on that fact: at `y` of 8 one iteration's second
+/// write would meet the next one's first.
+#[test]
+fn a_fact_of_the_state_before_the_innermost_loop_keeps_a_certificate_inside_it() {
+    let certified = "        let own = box_array_filled::<u64>(count: 64_u64, value: 0_u64);\n        for (\n          m in 0_u64..4_u64,\n          apart(p, q) {\n          }\n        ) {\n          let at = m * 8_u64;\n          let far = at +wrap y;\n          if at < 64_u64 {\n            set own.inner[at] = m;\n          }\n          if far < 64_u64 {\n            set own.inner[far] = m;\n          }\n        }\n";
+    let source = replaced(KEPT_BETWEEN, "        let v = data^[y];\n", certified);
+    let source = replaced(&source, ", data: &[u64]", "");
+    let source = replaced(&source, ", reads(data)", "");
+    let source = replaced(&source, "  requires 5_u64 <= data^.len;\n", "");
+    assert_granted(&source, "carried", &[true, false, true, true]);
+}
+
+/// [PAR-1] nor where a further permitted loop lies between: what holds after
+/// the loop of `j` is found with what holds after the loops around it.
+#[test]
+fn a_fact_kept_under_two_permitted_loops_denies_no_permission() {
+    let start = KEPT_BETWEEN.find("    let y = 0_u64;\n").expect("the outer loop's body is written");
+    let end = KEPT_BETWEEN.find("  }\n  return 0_u64;\n").expect("the outer loop ends");
+    let within = KEPT_BETWEEN[start..end].lines().map(|line| format!("  {line}\n")).collect::<String>();
+    let source = format!("{}    for (h in 0_u64..2_u64) {{\n{within}    }}\n{}", &KEPT_BETWEEN[..start], &KEPT_BETWEEN[end..]);
+    assert_granted(&source, "carried", &[true, true, false, true]);
+}
+
 /// [STATE-5, PAR-1, PAR-3] the inner loop's body never completes, so in order
 /// it writes at `base` alone, and overlapped anywhere in its range. Stated at
 /// its header, `j == 0` separates the outer iterations and is no fact of the
