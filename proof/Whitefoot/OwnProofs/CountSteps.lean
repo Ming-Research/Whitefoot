@@ -590,8 +590,11 @@ theorem start : Count R (fun _ => 0) (Machine.start R.code : Machine P) := by
   · rw [binding] at root
     cases root
   · rw [storeHandles_start]
-    simp [Machine.start, Machine.outstanding, Machine.obj?, hands, part, mark, heldCount, Mode.begun]
-    split <;> rfl
+    first
+    | rfl
+    | (simp [Machine.start, Machine.outstanding, Machine.obj?, hands, part, mark, heldCount, Mode.begun, claimed,
+        kids, awaited]; done)
+    | (simp [Machine.start, Machine.outstanding, Machine.obj?, hands, part, mark, heldCount, Mode.begun]; rfl)
   · rw [state] at h
     cases h
   · rw [List.mem_singleton.mp hy]
