@@ -1,0 +1,703 @@
+//! [PAR-1, PAR-2, PAR-3] a permission that rests on what a member before
+//! establishes is none: an obligation of an iteration, or the separation of
+//! its accesses, that only a header invariant gives. Where one loop is inside
+//! another, the two are taken together only where neither rests on what an
+//! iteration before one of them establishes.
+
+use super::{MAIN, assert_holds, assert_overlaps, function, judged, kind, report};
+
+/// Each counted loop of `name` in source order: whether it is granted, and
+/// the function's report with the active checker's outcome. Some programs
+/// here the active checker rejects, so every inventory is read.
+fn loops(source: &str, name: &str) -> (Vec<bool>, String) {
+    let (outcome, groups) = judged(&format!("{source}{MAIN}"));
+    let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+    let (_, permissions) = function(&functions, name);
+    let granted = permissions.loops.iter().map(|counted| kind(&counted.verdict) == "granted").collect();
+    (granted, format!("the active checker's outcome is {outcome}:\n{}", report(&functions, name)))
+}
+
+/// The loops of `name` granted are those of `expected`.
+fn assert_granted(source: &str, name: &str, expected: &[bool]) {
+    let (granted, shown) = loops(source, name);
+    assert_eq!(granted, expected, "{shown}");
+}
+
+/// The outermost loop of `name` has no permission, and the report says why in
+/// the words `reason`.
+fn assert_rests(source: &str, name: &str, reason: &str) {
+    let (granted, shown) = loops(source, name);
+    assert!(!granted[0], "{shown}");
+    assert!(shown.contains(reason), "{reason}: {shown}");
+}
+
+fn replaced(source: &str, from: &str, to: &str) -> String {
+    let changed = source.replace(from, to);
+    assert_ne!(changed, source, "{from} is written in the program");
+    changed
+}
+
+/// The inner loop's `low` places its read within the four elements of the outer
+/// iteration, and nothing else does: `at` is only below a million where it is
+/// read.
+const INNER_SEPARATES: &str = r#"fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= 1000000_u64;
+  requires steps <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    if k < 1_u64 {
+      let total = 0_u64;
+      for (
+        j in 0_u64..steps,
+        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
+      ) {
+        if 0_u64 < j {
+          let before = j - 1_u64;
+          let at = seen^[before];
+          if at < 1000000_u64 {
+            let p = base + at;
+            if p < out^.len {
+              let v = out^[p];
+              set total = total +wrap v;
+            }
+          }
+        }
+        let near = seen^[j];
+        if near >= 4_u64 {
+          loop @spin {
+            let idle = 0_u64;
+          }
+        }
+      }
+      if base < out^.len {
+        set out^[base] = total;
+      }
+    }
+  }
+  return 0_u64;
+}
+"#;
+
+/// The same one loop deeper, where the invariant of either inner loop places
+/// the read.
+const EITHER_SEPARATES: &str = r#"fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= 1000000_u64;
+  requires steps <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    let total = 0_u64;
+    for (
+      i in 0_u64..steps,
+      invariant forall mid(x in 0_u64..i): seen^[x] < 4_u64
+    ) {
+      for (
+        j in 0_u64..steps,
+        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
+      ) {
+        if 0_u64 < i {
+          if 0_u64 < j {
+            let at = seen^[0_u64];
+            if at < 1000000_u64 {
+              let p = base + at;
+              if p < out^.len {
+                let v = out^[p];
+                set total = total +wrap v;
+              }
+            }
+          }
+        }
+        let near = seen^[j];
+        if near >= 4_u64 {
+          loop @spin {
+            let idle = 0_u64;
+          }
+        }
+      }
+      let here = seen^[i];
+      if here >= 4_u64 {
+        loop @halt {
+          let idle = 0_u64;
+        }
+      }
+    }
+  }
+  return 0_u64;
+}
+"#;
+
+/// Either loop's invariant gives the bound of `data^[at]`, once each of the two
+/// has had an iteration before.
+const TWO_LAYERS: &str = r#"fn both(n: u64, seen: &[u64], data: &[u64]) -> result: u64 reads(seen), reads(data) contract {
+  requires n <= seen^.len;
+} {
+  for (
+    k in 0_u64..n,
+    invariant forall outer(x in 0_u64..k): seen^[x] < data^.len
+  ) {
+    for (
+      j in 0_u64..n,
+      invariant forall inner(y in 0_u64..j): seen^[y] < data^.len
+    ) {
+      if 0_u64 < k {
+        if 0_u64 < j {
+          let at = seen^[0_u64];
+          let v = data^[at];
+        }
+      }
+      let near = seen^[j];
+      if near >= data^.len {
+        loop @spin {
+          let idle = 0_u64;
+        }
+      }
+    }
+    let here = seen^[k];
+    if here >= data^.len {
+      loop @spin {
+        let idle = 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
+"#;
+
+/// Either outer loop's invariant makes the elements the certified loop writes at
+/// distinct.
+const THREE: &str = r#"fn deep(n: u64, order: &[u64]) -> result: u64 reads(order) contract {
+  requires n <= order^.len;
+} {
+  for (
+    p in 0_u64..n,
+    invariant forall one(x in 0_u64..p, y in 0_u64..x): order^[x] != order^[y]
+  ) {
+    for (
+      q in 0_u64..n,
+      invariant forall two(x in 0_u64..q, y in 0_u64..x): order^[x] != order^[y]
+    ) {
+      let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+      if 2_u64 <= p {
+        if 2_u64 <= q {
+          for (
+            k in 0_u64..2_u64,
+            apart(i, j) {
+            }
+          ) {
+            let at = order^[k];
+            if at < 16_u64 {
+              set own.inner[at] = k;
+            }
+          }
+        }
+      }
+      let near = order^[q];
+      for (
+        z in 0_u64..q,
+        invariant forall fresh(y in 0_u64..z): near != order^[y]
+      ) {
+        let other = order^[z];
+        if near == other {
+          loop @spin {
+            let idle = 0_u64;
+          }
+        }
+      }
+    }
+    let here = order^[p];
+    for (
+      z in 0_u64..p,
+      invariant forall fresh(y in 0_u64..z): here != order^[y]
+    ) {
+      let other = order^[z];
+      if here == other {
+        loop @spin {
+          let idle = 0_u64;
+        }
+      }
+    }
+  }
+  return 0_u64;
+}
+"#;
+
+/// The outer loop never completes an iteration, and the bound of `seen^[k]`'s
+/// value follows from the inner loop's `low` or, at the first value of `k`
+/// alone, from the requirement.
+const ONCE_NESTED: &str = r#"fn once(count: u64, n: u64, seen: &[u64], data: &[u64]) -> result: u64 reads(seen), reads(data) contract {
+  requires n <= seen^.len;
+  requires forall first(x in 0_u64..1_u64): seen^[x] < data^.len;
+} {
+  for (k in 0_u64..count) {
+    for (
+      j in 0_u64..n,
+      invariant forall low(x in 0_u64..j): seen^[x] < data^.len
+    ) {
+      if k < j {
+        let at = seen^[k];
+        let v = data^[at];
+      }
+      let near = seen^[j];
+      if near >= data^.len {
+        loop @halt {
+          let idle = 0_u64;
+        }
+      }
+    }
+    loop @spin {
+      let idle = 0_u64;
+    }
+  }
+  return 0_u64;
+}
+"#;
+
+/// The certificate of the loop of `k` needs the outer loop's `distinct`, which
+/// the outer iterations before establish.
+const NESTED_CERTIFICATE: &str = r#"fn nested(count: u64, order: &[u64]) -> result: u64 reads(order) contract {
+  requires count <= order^.len;
+} {
+  for (
+    p in 0_u64..count,
+    invariant forall distinct(x in 0_u64..p, y in 0_u64..x): order^[x] != order^[y]
+  ) {
+    let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+    for (
+      k in 0_u64..p,
+      apart(i, j) {
+        use distinct(i, j);
+        use distinct(j, i);
+      }
+    ) {
+      let at = order^[k];
+      if at < 16_u64 {
+        set own.inner[at] = k;
+      }
+    }
+    let here = order^[p];
+    for (
+      q in 0_u64..p,
+      invariant forall fresh(y in 0_u64..q): here != order^[y]
+    ) {
+      let other = order^[q];
+      if here == other {
+        loop @spin {
+          let idle = 0_u64;
+        }
+      }
+    }
+  }
+  return 0_u64;
+}
+"#;
+
+/// `both` writes `pair[at]` and `pair[1]`, apart only where `at` is 0. Only the
+/// loop's `low` says so.
+const ALIAS: &str = r#"fn both(a: &u64, b: &u64) -> result: unit writes(a), writes(b) {
+  set a^ = 1_u64;
+  set b^ = 2_u64;
+  return unit;
+}
+
+fn trail(count: u64, seen: &[u64]) -> result: u64 reads(seen) contract {
+  requires count <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    invariant forall low(x in 0_u64..k): seen^[x] < 1_u64
+  ) {
+    let pair = box_array_filled::<u64>(count: 2_u64, value: 0_u64);
+    if 0_u64 < k {
+      let before = k - 1_u64;
+      let at = seen^[before];
+      if at < 2_u64 {
+        both(a: &pair.inner[at], b: &pair.inner[1_u64]);
+      }
+    }
+    let here = seen^[k];
+    if here >= 1_u64 {
+      loop @spin {
+        let idle = 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
+"#;
+
+/// `Zeroes` holds zeros alone, which `v` is by the loop's `low` alone.
+const CONSTRUCTED: &str = r#"struct Zeroes {
+  cells: Array<u64, 1>;
+  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+}
+
+fn built(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= seen^.len;
+  requires count <= out^.len;
+} {
+  for (
+    k in 0_u64..count,
+    invariant forall low(x in 0_u64..k): seen^[x] == 0_u64
+  ) {
+    if 0_u64 < k {
+      let before = k - 1_u64;
+      let v = seen^[before];
+      let cells = array_filled::<u64, 1>(value: v);
+      let zeroes = Zeroes(cells: cells);
+      set out^[k] = zeroes.cells[0_u64];
+    }
+    let here = seen^[k];
+    if here != 0_u64 {
+      loop @spin {
+        let idle = 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
+"#;
+
+/// The value is a zero of its own.
+const CONSTRUCTED_ALONE: &str = r#"struct Zeroes {
+  cells: Array<u64, 1>;
+  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+}
+
+fn built(count: u64, out: &[u64]) -> result: u64 writes(out) contract {
+  requires count <= out^.len;
+} {
+  for (k in 0_u64..count) {
+    let cells = array_filled::<u64, 1>(value: 0_u64);
+    let zeroes = Zeroes(cells: cells);
+    set out^[k] = zeroes.cells[0_u64];
+  }
+  return 0_u64;
+}
+"#;
+
+/// An invariant that no obligation of the body needs.
+const RANGE_KEPT: &str = r#"fn kept(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= seen^.len;
+  requires count <= out^.len;
+} {
+  for (
+    k in 0_u64..count,
+    invariant forall low(x in 0_u64..k): seen^[x] < 9_u64
+  ) {
+    let here = seen^[k];
+    if here >= 9_u64 {
+      loop @spin {
+        let idle = 0_u64;
+      }
+    }
+    set out^[k] = here;
+  }
+  return 0_u64;
+}
+"#;
+
+/// The call's requirement follows from the loop's range.
+const CALLED_ALONE: &str = r#"fn same(k: u64, done: u64) -> result: u64 pure contract {
+  requires k <= done;
+  ensures result == k;
+  ensures result <= done;
+} {
+  return k;
+}
+
+fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k,
+    apart(i, j) {
+    }
+  ) {
+    let at = same(k: k, done: count);
+    invariant here: at == k;
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+"#;
+
+/// Each iteration writes within its own four elements, by the inner loop's
+/// `small`, which the iteration derives itself. Its `bounded` says nothing of the
+/// writes.
+const KEPT_INNER: &str = r#"fn trail(count: u64, limit: u64, out: &[u64]) -> result: unit writes(out) contract {
+  requires count <= 1000_u64;
+  requires limit <= 9_u64;
+} {
+  for (
+    k in 0_u64..count,
+    invariant bounded: limit <= 9_u64,
+    apart(i, j) {
+    }
+  ) {
+    let base = k * 4_u64;
+    let y = 0_u64;
+    for (
+      r in 0_u64..4_u64,
+      invariant small: y <= r
+    ) {
+      let at = base +wrap y;
+      if at < out^.len {
+        set out^[at] = k;
+      }
+      set y = y +wrap 1_u64;
+    }
+  }
+  return unit;
+}
+"#;
+
+/// The same with a header invariant that every iteration carries on.
+const KEPT_INNER_COUNTED: &str = r#"fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) contract {
+  requires count <= 1000_u64;
+} {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done <= k,
+    apart(i, j) {
+    }
+  ) {
+    let base = k * 4_u64;
+    let y = 0_u64;
+    for (
+      r in 0_u64..4_u64,
+      invariant small: y <= r
+    ) {
+      let at = base +wrap y;
+      if at < out^.len {
+        set out^[at] = k;
+      }
+      set y = y +wrap 1_u64;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+"#;
+
+/// `goal` in an iteration that `at < data^.len` holds in by the loop's `low`
+/// alone.
+fn looked(goal: &str) -> String {
+    format!(
+        "fn need(at: u64, most: u64) -> result: u64 pure contract {{\n  requires at < most;\n}} {{\n  return at;\n}}\n\nfn looked(count: u64, seen: &[u64], data: &[u64], out: &[u64]) -> result: u64 reads(seen), reads(data), writes(out) contract {{\n  requires count <= seen^.len;\n  requires count <= out^.len;\n}} {{\n  for (\n    k in 0_u64..count,\n    invariant forall low(x in 0_u64..k): seen^[x] < data^.len\n  ) {{\n    if 0_u64 < k {{\n      let before = k - 1_u64;\n      let at = seen^[before];\n{goal}      set out^[k] = v;\n    }}\n    let here = seen^[k];\n    if here >= data^.len {{\n      loop @spin {{\n        let idle = 0_u64;\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
+    )
+}
+
+/// [PAR-1] an obligation that only the loop's header invariant derives rests
+/// on the iterations before, whatever kind it is. No proof of the last body
+/// uses the invariant.
+#[test]
+fn a_loop_whose_obligation_rests_on_its_header_invariant_is_not_granted() {
+    for (goal, reason) in [
+        ("      let v = data^[at];\n", "the bound of a subscript"),
+        ("      let v = at + 1_u64;\n", "the domain of an operation"),
+        ("      let v = need(at: at, most: data^.len);\n", "a requirement of a call"),
+        ("      invariant mid: at < data^.len;\n      let v = data^[at];\n", "a local invariant"),
+    ] {
+        assert_rests(&looked(goal), "looked", reason);
+    }
+    assert_granted(&looked("      let v = at;\n"), "looked", &[true]);
+}
+
+/// [PAR-1, INV-2] the invariant of a type is owed where a value is built.
+#[test]
+fn a_construction_resting_on_the_header_invariant_is_not_granted() {
+    assert_rests(CONSTRUCTED, "built", "an invariant of a type");
+    assert_granted(CONSTRUCTED_ALONE, "built", &[true]);
+}
+
+/// [PAR-1, INV-1] an inner loop's invariant is an obligation of the iteration
+/// around it. `behind` holds at the inner loop's next round because
+/// `k <= done`, which only the outer loop's `counted` gives; at or below `k`
+/// it holds in every iteration.
+#[test]
+fn an_inner_invariant_resting_on_the_loop_around_it_leaves_that_loop_not_granted() {
+    let source = |limit: &str| {
+        format!(
+            "fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) contract {{\n  requires count <= out^.len;\n}} {{\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k\n  ) {{\n    let y = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: y <= {limit}\n    ) {{\n      set y = k;\n    }}\n    set out^[k] = k;\n    set done = done +wrap 1_u64;\n  }}\n  return done;\n}}\n"
+        )
+    };
+    assert_rests(&source("done"), "trail", "an invariant of an inner loop");
+    let (granted, shown) = loops(&source("k"), "trail");
+    assert!(granted[0], "{shown}");
+}
+
+/// [PAR-1, EFF-5] two reference arguments of one call are apart in the
+/// iteration that makes it, or its loop has no permission.
+#[test]
+fn a_call_whose_arguments_are_apart_by_the_header_invariant_alone_is_not_granted() {
+    assert_rests(ALIAS, "trail", "are not proved apart");
+    let guarded = replaced(ALIAS, "at < 2_u64", "at < 1_u64");
+    let required = replaced(
+        ALIAS,
+        "  requires count <= seen^.len;\n",
+        "  requires count <= seen^.len;\n  requires forall small(x in 0_u64..count): seen^[x] < 1_u64;\n",
+    );
+    for source in [&guarded, &required] {
+        assert_granted(source, "trail", &[true]);
+    }
+}
+
+/// [PAR-1, STATE-5] in order the only iteration that runs is at the lower
+/// endpoint, as `first` says, so the bound is proved; overlapped, the
+/// iteration at 1 reads outside `data`.
+#[test]
+fn a_loop_that_never_completes_and_states_its_first_value_is_not_granted() {
+    assert_rests(
+        "fn first(count: u64, data: &[u64]) -> result: u64 reads(data) contract {\n  requires 1_u64 <= data^.len;\n} {\n  for (\n    k in 0_u64..count,\n    invariant first: k == 0_u64\n  ) {\n    let v = data^[k];\n    loop @spin {\n      let idle = 0_u64;\n    }\n  }\n  return 0_u64;\n}\n",
+        "first",
+        "the bound of a subscript",
+    );
+}
+
+/// [PAR-1] a header invariant nothing rests on costs no permission.
+#[test]
+fn a_loop_that_needs_no_header_invariant_keeps_its_permission() {
+    assert_granted(RANGE_KEPT, "kept", &[true]);
+    assert_granted(CALLED_ALONE, "trail", &[true]);
+}
+
+/// [PAR-1] an obligation that either of two loops' invariants derives rests
+/// on neither loop's iterations alone, and on those of the two together: the
+/// outer loop keeps its permission.
+#[test]
+fn an_obligation_either_loops_invariant_derives_leaves_the_outer_loop_granted() {
+    assert_granted(TWO_LAYERS, "both", &[true, false]);
+    assert_granted(ONCE_NESTED, "once", &[true, false]);
+}
+
+/// [PAR-1, PAR-3] the same for a certificate: one that either outer loop's
+/// invariant proves is taken together with one of the two, and one that the
+/// outer loop's alone proves leaves that loop without a permission. The loops
+/// after them hold `fresh`, which nothing inside them needs.
+#[test]
+fn an_inner_certificate_and_the_loops_it_rests_on_are_not_all_granted() {
+    let (granted, shown) = loops(THREE, "deep");
+    assert_eq!(granted[..3], [true, false, true], "{shown}");
+    let (granted, shown) = loops(NESTED_CERTIFICATE, "nested");
+    assert_eq!(granted[..2], [false, true], "{shown}");
+    assert!(shown.contains("does not hold without what the members before establish"), "{shown}");
+}
+
+/// [PAR-1, PAR-3] the outer certificate holds by an inner loop's invariant,
+/// which the inner iterations before establish: the outer loop keeps its
+/// permission and the loop it rests on has none. Where a branch of the
+/// iteration gives the bound every loop is granted.
+#[test]
+fn an_outer_certificate_keeps_its_permission_over_the_inner_loop_it_rests_on() {
+    let local = replaced(
+        INNER_SEPARATES,
+        "if at < 1000000_u64 {\n",
+        "if at < 1000000_u64 {\n            invariant small: at < 4_u64;\n",
+    );
+    let guarded = replaced(INNER_SEPARATES, "if at < 1000000_u64 {", "if at < 4_u64 {");
+    let middle = "      i in 0_u64..steps,\n      invariant forall mid(x in 0_u64..i): seen^[x] < 4_u64\n";
+    let inner = "        j in 0_u64..steps,\n        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64\n";
+    for (source, expected) in [
+        (INNER_SEPARATES, &[true, false][..]),
+        (&local, &[true, false]),
+        (&guarded, &[true, true]),
+        (EITHER_SEPARATES, &[true, true, false]),
+        (&replaced(EITHER_SEPARATES, middle, "      i in 0_u64..steps\n"), &[true, true, false]),
+        (&replaced(EITHER_SEPARATES, inner, "        j in 0_u64..steps\n"), &[true, false, true]),
+    ] {
+        assert_granted(source, "spread", expected);
+    }
+}
+
+/// [PAR-1] a loop's invariants hold after it, where its iterations have all
+/// completed: a certificate that rests on one there, or a bound, takes no
+/// permission from either loop. Without the invariant nothing bounds `y`.
+#[test]
+fn an_invariant_read_after_its_loop_rests_on_no_iteration_before() {
+    let source = |invariant: &str| {
+        format!(
+            "fn settled(count: u64, data: &[u64], out: &[u64]) -> result: u64 reads(data), writes(out) contract {{\n  requires count <= 1000_u64;\n}} {{\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let base = k * 8_u64;\n    let y = 0_u64;\n    for (r in 0_u64..4_u64{invariant}) {{\n      set y = y +wrap 1_u64;\n    }}\n    let at = base +wrap y;\n    if at < out^.len {{\n      set out^[at] = k;\n    }}\n  }}\n  return 0_u64;\n}}\n"
+        )
+    };
+    let kept = source(", invariant small: y <= r");
+    assert_granted(&kept, "settled", &[true, true]);
+    let bounded = replaced(&kept, "  requires count <= 1000_u64;\n", "  requires count <= 1000_u64;\n  requires 5_u64 <= data^.len;\n");
+    let bounded = replaced(&bounded, "= k;\n", "= data^[y];\n");
+    assert_granted(&bounded, "settled", &[true, true]);
+    let (granted, shown) = loops(&source(""), "settled");
+    assert!(!granted[0], "{shown}");
+}
+
+/// [PAR-2, PAR-3] an inner invariant that each outer iteration derives itself
+/// separates the outer iterations.
+#[test]
+fn a_certificate_resting_on_an_inner_invariant_the_iteration_derives_holds() {
+    for source in [KEPT_INNER, KEPT_INNER_COUNTED] {
+        assert_holds(source, "trail");
+    }
+}
+
+/// `v` is `goal` by the loop's own `low` where `own`, and by the requirement
+/// where not. `form` is an operation whose domain says the same of `v`.
+fn formed(items: &str, goal: &str, form: &str, own: bool) -> String {
+    let (requires, header) = if own {
+        (String::new(), format!("    invariant forall low(x in 0_u64..k): seen^[x] {goal},\n"))
+    } else {
+        (format!("  requires forall low(x in 0_u64..count): seen^[x] {goal};\n"), String::new())
+    };
+    format!(
+        "{items}fn trail(count: u64, seen: &[u64], order: &[u64], out: &[u64]) -> result: u64 reads(seen), reads(order), writes(out) contract {{\n  requires count <= seen^.len;\n  requires count <= 1000_u64;\n  requires 9_u64 <= order^.len;\n{requires}}} {{\n  for (\n    k in 0_u64..count,\n{header}    apart(i, j) {{\n    }}\n  ) {{\n    if 0_u64 < k {{\n      let before = k - 1_u64;\n      let v = seen^[before];\n{form}    }}\n    let here = seen^[k];\n    let good = here {goal};\n    if good {{\n      let idle = 0_u64;\n    }} else {{\n      loop @spin {{\n        let idle = 0_u64;\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
+    )
+}
+
+/// [PAR-1, PAR-2] what an operation's domain says of its operands is a fact of
+/// the iteration only where the iteration derives the domain itself. Each form
+/// follows from the header invariant alone and would separate the writes; by
+/// the requirement the same program's certificate holds.
+#[test]
+fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
+    let wide = "      let base = k * 4294967296_u64;\n      let at = base +wrap v;\n      if at < out^.len {\n        set out^[at] = k;\n      }\n";
+    let near = |form: &str| {
+        format!("      if v <= 1_u64 {{\n{form}        let at = k +wrap v;\n        if at < out^.len {{\n          set out^[at] = k;\n        }}\n      }}\n")
+    };
+    let checked = "fn checked(value: u64) -> result: u64 pure contract {\n  requires value <= 9_u64;\n  ensures value <= 9_u64;\n} {\n  return value;\n}\n\n";
+    let taken = "        let own = slots_new::<u64, 4>();\n        for (\n          r in 0_u64..v,\n          invariant grown: own.len == r\n        ) {\n          place_back(window: &own, value: r);\n        }\n        let popped = take_back(window: &own);\n";
+    let mut failures = Vec::new();
+    for (what, items, goal, form) in [
+        ("a difference", "", "<= 9_u64", format!("      let rest = 9_u64 - v;\n{wide}")),
+        ("a conversion", "", "<= 9_u64", format!("      let narrow = cvt::<u64, u8>(v);\n{wide}")),
+        ("a range", "", "<= 9_u64", format!("      let part = &order^[v..9_u64];\n      let n = part^.len;\n{wide}")),
+        ("a call", checked, "<= 9_u64", format!("      let same = checked(value: v);\n{wide}")),
+        ("a product", "", "<= 9_u64", format!("      let big = v * 4294967296_u64;\n{wide}")),
+        ("a remainder", "", "== 1_u64", near("        let rest = 5_u64 % v;\n")),
+        ("a taken element", "", "== 1_u64", near(taken)),
+    ] {
+        for own in [true, false] {
+            let (granted, shown) = loops(&formed(items, goal, &form, own), "trail");
+            if granted[0] == own {
+                failures.push(format!("{what}, by the header invariant {own}: {shown}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    assert_overlaps(&formed("", "<= 9_u64", wide, true), "trail");
+}
