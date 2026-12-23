@@ -21,7 +21,7 @@ coarser boundaries besides chapter 9's own (`coarseCallsOk`), and a program
 that passes chapter 9 and not these is outside what is proved.
 `Fixtures/TwoViews.lean` shows such calls. #1891 gives chapter 7's rows
 positions, after which neither limit is needed. A program with a function of
-several results is outside too (`signaturesAgree`).
+several results is outside too (`signaturesAgree`), until #1891.
 -/
 
 namespace Kernel
@@ -259,7 +259,7 @@ def functionsAll (ok : Nat → Body T → Fn T K → Bool) : Bool :=
 /-- The parameters, distinct by name, and the result types are the same.
 Chapter 7's body records at most one result (`Body.result`), so a program with
 a function that declares several [FN-1] has no two views that agree and is
-outside what is proved. No item removes this limit yet. -/
+outside what is proved. #1891 removes this limit. -/
 def signaturesAgree : Bool :=
   functionsAll bodies prog vm fun _ b f =>
     decide (f.boundary.params.map (·.name)).Nodup && decide (b.params = f.boundary.bodyParams) &&
@@ -469,8 +469,8 @@ def constantsUnwritten (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool
 node in both, and both give the symbols captured there one value. The reading
 of a program (#762) owes the first two clauses, of the layout and the map it
 gives. The third is a condition on the choice of `Witness.ownVal` and
-`Witness.callVal`: the composition of the chapters' premises (#1875) owes one
-valuation that meets both chapters' statements. -/
+`Witness.callVal`: #1880 owes one valuation that meets both
+chapters' statements. -/
 def RunsAgree {P : Type} (vm : ViewMap) (nodeOf : P → Option (Nat × Nat)) (r : Realization T P)
     (val : Machine P → Frame P → Valuation) : Prop :=
   (∀ pt fn j, nodeOf pt = some (fn, j) → r.site pt = some (vm.name fn, vm.node fn j)) ∧

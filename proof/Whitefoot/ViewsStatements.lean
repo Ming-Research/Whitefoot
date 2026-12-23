@@ -52,7 +52,7 @@ gives: the bodies' form and names, `measuresKept`, the entry, each step of a
 running frame, what the store owes to two places held apart
 (`CutEntriesApart`, #1891 and #814), and what a run keeps. #1897 owes
 `measuresKept`: it is stricter than TYPE-2, and no statement speaks of a
-program that refers to a measure. -/
+program that refers to a measure. #1225 owes the entry's node with the steps. -/
 def RealizesRest {C P T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=

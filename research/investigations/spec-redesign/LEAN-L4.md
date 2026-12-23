@@ -15828,7 +15828,7 @@ acceptance:
 | Premise | What it says | Owner |
 |---|---|---|
 | `ViewsAgree` | the two views describe one program | #762 |
-| `RunsAgree` | a point is one node in both views, and both give its captured symbols one value; taken by both halves of `RowCoverHyp` | the nodes, #762; one valuation that meets both chapters' statements, #1875 |
+| `RunsAgree` | a point is one node in both views, and both give its captured symbols one value; taken by both halves of `RowCoverHyp` | the nodes, #762; one valuation that meets both chapters' statements, #1880 |
 | `coarseCallsOk`, `RowAloneSeparates` | the limit: EFF-5 accepts each call at two coarser rows, and a row holds apart alone what it holds apart with the requirements | #1891 removes it |
 | `CallsRead` | each call is a written one GRAM-8, TYPE-5, OP-12 and WAIT-3 accept | #762 |
 | `otherEventsTyped` | the events that are neither calls nor returns are typed; three conditions are on the places a formation or a selection through a reference selects | #762; the three, #508 |
@@ -15842,7 +15842,7 @@ acceptance:
 
 A program with a function of several results [FN-1] is outside the limit as
 well: chapter 7's body records at most one (`Body.result`), so
-`signaturesAgree` holds of no such program. No item removes this yet.
+`signaturesAgree` holds of no such program. #1891 removes this too.
 
 `FormedBefore` is taken because chapter 9 reads a path's places in the store before
 the step, while the realization forms each location in the store its access

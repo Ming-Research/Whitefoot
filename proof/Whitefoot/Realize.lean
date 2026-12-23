@@ -718,8 +718,8 @@ def EntryReferentsApart [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     r.placeHeld m fr fn b.entry p = true → r.placeHeld m fr fn b.entry q = true →
     ∀ x ∈ r.selAt m fr fn b.entry p, ∀ y ∈ r.selAt m fr fn b.entry q, x.overlaps y = false
 
-/-- Owed by the reading of a body (#762) and part L4 [SHARE-2, WAIT-1]: at a
-running frame no path rooted at a reference parameter of its function selects
+/-- Owed by #1225, from the reading of a body (#762) and part L4 [SHARE-2,
+WAIT-1]: at a running frame no path rooted at a reference parameter of its function selects
 a place that a path rooted at the state an atomic statement of the function
 opens selects, neither path with a referent step (`besideOpened`). It speaks
 of no other state root: a parameter may name a state its caller opened. Part
