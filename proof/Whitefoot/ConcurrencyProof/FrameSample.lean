@@ -109,7 +109,7 @@ theorem afterRow_strand (m : Machine P) (y : StrandId) (t : Store) (evs : List R
 theorem afterRow_counts (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) (o : StrandId) :
     (afterRow m y t evs).counts o = m.counts o := by
   unfold afterRow
-  rw [noteClaims_counts, StepWalk.counts_emit]
+  rw [Strands.noteClaims_counts, StepWalk.counts_emit]
   rfl
 
 theorem emit_members (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).members = m.members := by
@@ -123,6 +123,11 @@ theorem afterRow_members (m : Machine P) (y : StrandId) (t : Store) (evs : List 
     (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
   rw [e]
   exact emit_members _ _ _
+
+/-- Counting the claims of accesses makes no event. -/
+theorem claims_trace (xs : List Access) (m : Machine P) : (m.noteClaims xs).trace = m.trace := by
+  obtain ⟨os, e⟩ := noteClaims_objects xs m
+  rw [e]
 
 /-- A claim of a one-word cell's word changes no count of handles. -/
 theorem noteClaims_handles : ∀ (xs : List Access) (m : Machine P) (o : ObjId),
@@ -140,13 +145,13 @@ theorem noteClaims_handles : ∀ (xs : List Access) (m : Machine P) (o : ObjId),
          | some ob =>
            by_cases e : o = w
            · subst e
-             simp [JoinChildWalk.obj?_setObj_self, ho]
+             simp [ChildWalk.obj?_setObj_self, ho]
            · simp only [obj?_setObj_other m _ e])
 
 theorem afterRow_handles (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) (o : ObjId) :
     ((afterRow m y t evs).obj? o).map (·.handles == 0) = (m.obj? o).map (·.handles == 0) := by
   unfold afterRow
-  rw [noteClaims_handles, JoinChildWalk.obj?_emit]
+  rw [noteClaims_handles, ChildWalk.obj?_emit]
   rfl
 
 section Row
@@ -347,8 +352,8 @@ theorem row (h : Pair Z A T o m n [] m n) (hy : T y) {r : StrandReach} {code : R
       Pair Z A T o m n (evs.map RowEvent.toEvKind) (afterRow m y t evs) (afterRow n y u evs) := by
   obtain ⟨u, run', ta, ua, keep⟩ := rowAlike code run fun z hz => h.agree.places _ (named z hz)
   have p := (h.silent (h.agree.stores ta ua keep) rfl rfl).emit hy (evs.map RowEvent.toEvKind)
-  exact ⟨u, run', p.silent (p.agree.noteClaims (RowEvent.accesses evs)) (noteClaims_trace _ _)
-    (noteClaims_trace _ _)⟩
+  exact ⟨u, run', p.silent (p.agree.noteClaims (RowEvent.accesses evs)) (claims_trace _ _)
+    (claims_trace _ _)⟩
 
 /-- The whole conclusion of the frame of reads, from two steps built side by
 side that create no object. -/
