@@ -1047,6 +1047,7 @@ theorem stepsOfAreOwnedParts : StepsOfAreOwnedParts := by
       simp only [partsStepTys, declFieldTys] <;>
         (try cases inv.declOf (Ty.named d ts cs fs)) <;>
         simp [Decl.allFields, Carry.map_flatMap, PartStep.ty, Function.comp_def]
+  | run b e => cases b <;> rfl
   | _ => rfl
 
 end Kernel

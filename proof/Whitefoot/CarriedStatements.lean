@@ -65,13 +65,14 @@ def followedStepTys (inv : Inventory) (t : Ty) : List Ty :=
   | _ => ownedStepTys inv t
 
 /-- The steps `stepsOf` gives a nominal L3 type reach the types its Parts
-cell gives (`followedStepTys`), in order; a run's one step reaches its
-element; and no other type has a step. -/
+cell gives (`followedStepTys`), in order; the one step of a segment, a run
+of elements side by side, reaches its element; and no other type has a step,
+the run of pages a `&Run<T>` names among them. -/
 def StepsOfAreOwnedParts : Prop :=
   ∀ (inv : Inventory) (t : Ty), (stepsOf inv t).map PartStep.ty =
     match t with
     | .named .. => followedStepTys inv t
-    | .run _ e => [e]
+    | .run false e => [e]
     | _ => []
 
 /-! ## The limit on carried invariants

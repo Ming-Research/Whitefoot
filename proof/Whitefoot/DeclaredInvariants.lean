@@ -167,6 +167,7 @@ def CarryInputs.ofDeclared (base : RelSetting) (toL3 : base.Ty → Ty) (ofL3 : T
   declares U := (tbl.at (toL3 U)).map (·.measures base U)
   instances := instances
   present := present
+  isRun U := (toL3 U).isRun
 
 /-! ## The carried set in part L8's setting -/
 
@@ -238,7 +239,7 @@ this one list. -/
 def CarryInputs.stateSetting (base : StateSetting) (inp : CarryInputs base.toRelSetting) : StateSetting :=
   { base with
     Carried := Lifted base.Ty
-    carries := carried base.toRelSetting inp
+    carries := carriedAtPosition base.toRelSetting inp
     carriedClause := Lifted.clause }
 
 /-! ## The limit's verdict -/
@@ -250,6 +251,13 @@ result's. -/
 def boundaryTypes (σ : RelSetting) (ctx : PlaceCtx σ) : List (String × σ.Ty) :=
   (ctx.params.flatMap fun (x, ty) => (x, ty) :: ((σ.referent ty).map fun U => (x, U)).toList) ++
     if ctx.supplied then [] else ctx.results
+
+/-- The types at a function's boundary whose limit is judged: those of
+`boundaryTypes` but for the run a range reference names, which carries nothing
+(`carriedAtPosition`). -/
+def limitPositions {base : RelSetting} (inp : CarryInputs base) (ctx : PlaceCtx inp.setting) :
+    List (String × base.Ty) :=
+  (boundaryTypes inp.setting ctx).filter fun q => !inp.isRun q.2
 
 -- spec INV-2 966c859c9222ee67
 -- spec INV-2 21ab60044be41602
@@ -269,7 +277,7 @@ def CarryLimitRejection.allowance {Ty : Type} (r : CarryLimitRejection Ty) : Nat
   carryFactor * r.refusal.ways
 
 /-- The first position, in order, whose type is over the limit. The
-positions are a function's boundary (`boundaryTypes`), each formation of a
+positions are a function's boundary (`limitPositions`), each formation of a
 value and each atomic statement's state, with the type at each. No budget
 enters: `decideCarryLimit` ends on its own. -/
 def carryLimitRejection {base : RelSetting} (inp : CarryInputs base) :
