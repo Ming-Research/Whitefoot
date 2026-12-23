@@ -32,7 +32,7 @@ fn nested_holds(outer: &ConcurrentHashMap<ConcurrentHashMap<u64>>, key: &[u8], v
 
 fn raise(map: &ConcurrentHashMap<u64>, key: &[u8]) -> result: unit reads(key), writes(map) {
   doc "Adds one to the value under the key, which writes no entry itself.";
-  match &map^[key] {
+  match map^[key] {
     Some(value: v) => {
       set v^ = v^ +wrap 1_u64;
     }
@@ -49,14 +49,14 @@ fn by_two_keys(state: Shared<State>, first: u64) -> result: unit pure waits {
   let turn = first;
   for @turns (round in 0_u64..100_u64) {
     atomic s = &state when holds(slot: &s^.turns[a], value: turn) {
-      match &s^.turns[a] {
+      match s^.turns[a] {
         Some(value: v) => {
           set v^ = v^ +wrap 1_u64;
         }
         None() => {
         }
       }
-      match &s^.turns[b] {
+      match s^.turns[b] {
         Some(value: v) => {
           set v^ = v^ +wrap 1_u64;
         }
