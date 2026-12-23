@@ -375,7 +375,8 @@ the recorded and carried bounds, under the same ceiling. They are the same at al
 28,851 of `kernel_corpus`, the chains and the other suites below. The bounds of
 each join are also computed with no ceiling: they are the same at every join of
 the three programs, and differ at 1 join of the ledger walk, the one of the
-case past the ceiling, and at 3 of the suites. Running the search twice also gives the same
+case past the ceiling, and at 3 of the suites,
+all in the two tests that lower the ceiling (run 51388113547). Running the search twice also gives the same
 bounds. The three tests of nested structs are left out here, since the listing
 itself takes work exponential in their declarations.
 
@@ -478,8 +479,8 @@ The same run gives the greatest counts in the programs:
 An earlier run of these counts, 51366115360, read the atoms of problems with a
 range clause alone and is not used.
 
-A build with the ceiling removed fails each of the five tests made for it, and
-main's compiler refuses the case at place 512 and accepts the row's (run
+A build with the ceiling removed fails each of the five tests made for it and the
+check of the repair pairs (runs 51383513047 and 51388113547), and main's compiler refuses the case at place 512 and accepts the row's (run
 51383509886).
 
 Defects put in the checker one at a time, over the 72 cases kept. The row of the
