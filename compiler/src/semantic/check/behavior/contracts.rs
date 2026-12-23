@@ -864,6 +864,7 @@ impl<'unit> DeclarationInventory<'unit> {
             range_facts: Default::default(),
             body: None,
             reference_origins: Vec::new(),
+            reference_key_sets: Vec::new(),
             body_disposition: Default::default(),
             allocates: false,
             call_separations: Vec::new(),

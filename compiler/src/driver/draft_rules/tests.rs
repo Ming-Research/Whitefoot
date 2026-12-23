@@ -12,6 +12,8 @@ mod constants;
 mod contract_subscript_corners;
 mod corners;
 mod joined_references;
+mod map_key_sets;
+mod nested_map_key_sets;
 mod nested_subscripts;
 mod postcondition_subscripts;
 mod range_clauses;
