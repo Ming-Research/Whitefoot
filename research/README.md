@@ -266,6 +266,10 @@ the work-branch and merge boundary.
   the programs whose permitted loops raced or read out of bounds because a
   proof used what earlier iterations establish, the cause, and the downstream
   ledgers before and after.
+- [How many cases, levels and paths the new checker meets](investigations/checker-case-counts/README.md):
+  the case splits, the depth of case trials each proof needs, the sizes of the
+  problems and the paths references hold, over the corpus, the downstream
+  programs and the growth shapes, for the bounds of #1749 and #1750.
 
 Open research questions and evidence links are in [ideas](../docs/ideas.md);
 known compiler defects and implementation costs are on the

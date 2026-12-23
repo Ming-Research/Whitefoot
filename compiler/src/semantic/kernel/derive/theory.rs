@@ -719,6 +719,8 @@ fn eliminate_part(
         }
         current.insert(inequality, why);
     }
+    #[cfg(test)]
+    super::census::inequalities(current.0.len());
     current.settle_alone(keep, trail.as_deref_mut())?;
     loop {
         // The atom with the fewest products, least identity first.
@@ -774,6 +776,8 @@ fn eliminate_part(
             trail.push((atom, upper.into_iter().chain(lower).map(|(_, bound, _)| bound).collect()));
         }
         current = next;
+        #[cfg(test)]
+        super::census::inequalities(current.0.len());
     }
     // What is left names `keep` alone: a * t + b <= 0, a bound -b / a on t,
     // kept as a fraction with a positive denominator.

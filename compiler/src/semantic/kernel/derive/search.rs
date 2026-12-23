@@ -309,6 +309,14 @@ impl<'p> Branch<'p> {
         })
     }
 
+    /// Whether a join's choice names a value the literals reach.
+    fn is_near(&self, choice: &Choice) -> bool {
+        choice
+            .join
+            .as_ref()
+            .is_some_and(|join| join.names.iter().any(|name| self.reached.contains(name)))
+    }
+
     fn holds(&self, case: &[Literal]) -> bool {
         case.iter().all(|literal| matches!(self.truth(literal), Some((true, _))))
     }
@@ -352,6 +360,9 @@ struct Run<'p> {
     points: bool,
     /// Every two reads that are an item, where closed items are tried too.
     closed: Option<Vec<(AtomId, AtomId)>>,
+    /// What a count of the levels asks for beside the rule.
+    #[cfg(test)]
+    counted: counted::Counted,
 }
 
 impl Problem {
@@ -438,6 +449,8 @@ impl Problem {
             follow: true,
             points: true,
             closed: None,
+            #[cfg(test)]
+            counted: counted::Counted::default(),
         }
     }
 }
@@ -710,11 +723,7 @@ impl<'p> Run<'p> {
         for position in 0..self.joins.len() {
             let index = self.joins[position];
             let choice = &problem.choices[index];
-            let near = choice
-                .join
-                .as_ref()
-                .is_some_and(|join| join.names.iter().any(|name| branch.reached.contains(name)));
-            if near && !branch.decided[index] && self.settle_choice(branch, index, choice, true)? {
+            if branch.is_near(choice) && !branch.decided[index] && self.settle_choice(branch, index, choice, true)? {
                 self.work.decided_by_probes += 1;
                 return Ok(true);
             }
@@ -728,7 +737,15 @@ impl<'p> Run<'p> {
         self.settle(branch)?;
         let mut trying = 1;
         while trying <= level {
+            #[cfg(test)]
+            if self.counted.out {
+                return Ok(());
+            }
             if self.follow && self.has_open_end(branch) {
+                #[cfg(test)]
+                {
+                    self.counted.ended |= depth == 0;
+                }
                 return Ok(());
             }
             trying = if self.try_items(branch, trying, depth)? { 1 } else { trying + 1 };
@@ -756,6 +773,11 @@ impl<'p> Run<'p> {
                     continue;
                 }
                 self.work.trials += 1;
+                #[cfg(test)]
+                if self.work.trials > self.counted.most {
+                    self.counted.out = true;
+                    return Ok(false);
+                }
                 let mut child = branch.child();
                 let tried = child
                     .add(case, &resting, &mut self.work)
@@ -834,8 +856,13 @@ impl<'p> Run<'p> {
     fn items(&self, branch: &Branch<'p>, first: bool) -> Vec<Item> {
         let problem = self.problem;
         let mut items = Vec::new();
+        #[cfg(test)]
+        let joins = self.counted.joins;
+        #[cfg(not(test))]
+        let joins = false;
         for (index, choice) in problem.choices.iter().enumerate() {
-            if choice.join.is_none() && (!branch.decided[index] || self.closed.is_some()) {
+            let tried = choice.join.is_none() || (joins && branch.is_near(choice));
+            if tried && (!branch.decided[index] || self.closed.is_some()) {
                 items.push(Item {
                     source: Source::Choice(index),
                     cases: choice.alternatives.clone(),
@@ -1011,3 +1038,8 @@ impl<'p> Run<'p> {
         pairs
     }
 }
+
+#[cfg(test)]
+mod counted;
+#[cfg(test)]
+pub(crate) use counted::AtLevel;

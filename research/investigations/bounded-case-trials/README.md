@@ -3,9 +3,12 @@
 Question: what does DER-1 step 4 cost, and what does it still prove, when each
 open item's cases are tried at most k levels deep instead of split in full?
 These are counts and profiles of a prototype on 2026-12-22 and 2026-12-23,
-never merged, but for the last sections, from *The rule as built* on, which are of the rule as the draft
-and the new checker have it. The levels and paths of every program are counted
-by #1751; its counts, not these, fix k.
+never merged, but for the last sections, from *The rule as built* on, which are
+of the rule as the draft and the new checker have it. The levels and paths of
+every program were first counted by #1751
+([checker-case-counts](../checker-case-counts/README.md)); the count that fixes
+k is in [Levels and work under the rule as
+built](#levels-and-work-under-the-rule-as-built).
 
 ## The prototype
 
@@ -174,9 +177,18 @@ the first, and without the first two, and solved every set of at most 30 atoms
 again whole: over the corpus, 165612 of 168000 decisions and 650394 sets, 66578
 of the decisions refuted, with no difference.
 
-The integer point the plan put before the trials is not built. It would only
-answer open problems sooner, and in the prototype following one branch down
-already answered 17048 of Snowghost's 17109; the trials decide the rest.
+Integer points answer sooner too. A branch keeps up to eight points at which
+every literal it holds is true and equal subscripts read equal values. The
+theory step finds no set contradictory that such a point satisfies, so a
+premise or a case true at one of them is not asked of it. A point a new
+literal makes false is moved by one atom, and where that fails one is read off
+the elimination that left the set consistent. Every premise left open was
+asked again in each trial before: in
+`range5-pos-level-cascade` 62227 theory calls became 6042. The answers of each
+function of the six targets below are the same with and without the points
+(runs 51366262283, 51384919476 and 51392969063), and the tests in
+`compiler/src/semantic/kernel/derive/tests/levels.rs` decide random problems
+both ways.
 
 ## What each part of the rule changes
 
@@ -271,3 +283,70 @@ What each came from:
   than on main. A goal with two ways to fail now solves its facts once and adds each way,
   three calls, where main solved the facts with each way, two; this reading of the
   difference is from the code, not a measurement.
+
+## Levels and work under the rule as built
+
+Counted by #1751's study over the rule as built (run 51366262283, commit
+1045103c9). The level of a problem is the least number of nested trials that
+proves it. A unit is a case, a program or a downstream graph, by the greatest
+level of its problems. No level is unknown.
+
+| Target | Units at level 0, 1, 2, 3 |
+| --- | --- |
+| conformance | 1506, 49, 3, 0 |
+| draft cases and ledger | 1360, 51, 4, 1 |
+| `tests/programs` | 136, 2, 0, 0 |
+| Firn, Halo | every problem at 0 |
+| Snowghost | 17 problems at 1, the rest at 0 |
+
+The one unit at level 3 is
+`der1-neg-four-distinct-values-in-three-need-a-third-trial`, written to be
+rejected at two. So k = 2 loses no existing program, and against main no
+function has fewer proofs.
+
+With only range facts' instances tried, and not a function result's `when`
+clause, every level is the same but one:
+`der1-pos-a-routed-postcondition-of-each-variant`, written for that clause, is
+at level 1 with all conditional facts and not proved with range facts alone.
+Trying them all costs no existing program a level.
+
+A near join's choice nested as well would prove one more function, Halo's
+`move_results` (`lib/halo/vm/calls.wf`, lines 55 and 58), which Firn builds
+too; #1751 found the same one.
+
+No elimination that began with 50 inequalities or more grew beyond its own
+number; the most held at once was 212.
+
+### Work
+
+One judgment of each function's fact sources and permission. Main is its rule
+at commit 12e0aaaa9 (run 51366260697), built is run 51392969063 of commit
+81e2f6707. The two-round ceiling cases and `wfgrep.wf` are left out, since
+main did not finish the first in 3000 s.
+
+| Target | Main: calls, literals | Built |
+| --- | --- | --- |
+| conformance | 41488, 1772432 | 44797, 657494 |
+| draft cases and ledger | 44652, 2234030 | 48265, 722492 |
+| `tests/programs` | 15491, 246967 | 12841, 175286 |
+| Firn | 20112, 550488 | 15592, 131270 |
+| Halo | 12451, 360514 | 10011, 89555 |
+| Snowghost | 91158, 11502551 | 78428, 992182 |
+
+The built side's draft row also holds 791 decisions of cases this work added.
+
+Calls grow on the first two targets, by 8% each, and literals fall everywhere.
+The growth is one goal in each of three functions, which both suites hold: `cascade` of
+`range5-pos-level-cascade` (2043 calls on main, 6042 built),
+`range5-neg-parent-read-without-depth` (1987, 5958) and
+`range3-neg-grouping-not-fresh` (3127, 3381). Main splits such a goal in full
+along one path, which backjumps end early. The trials ask each of its 64 to 96
+open items at the root, and those of each trial again, before any case is left
+alone. Their literals fall by a third to four fifths. Snowghost's
+`level_index` has the same shape, about 2030 calls on main and 5800 built.
+
+None of these takes longer. On one machine, alternating the two builds four
+times (run 51388474564, commit 1e0efca53, before the last change of the
+settling), the medians were 38.7 s on main and 38.6 s built for conformance,
+31.9 s and 31.6 s for the draft's cases, 6.8 s and 6.7 s for the programs, the
+check of each program with the current checker included.
