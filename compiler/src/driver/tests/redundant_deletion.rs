@@ -126,7 +126,7 @@ fn test_repair(inputs: &[SourceInput<'_>], check: Check<'_>, site: Span, keep: b
                     .iter()
                     .map(|path| span_of(&view, path))
                     .collect(),
-                delays_block_end: redundancy::delays_block_end(&mut state, &form.form, &condition, keep)
+                delays_block_end: redundancy::delays_block_end(&mut state, &form.form, &form.function, &condition, keep)
                     .expect("the released types are declared"),
             };
         }

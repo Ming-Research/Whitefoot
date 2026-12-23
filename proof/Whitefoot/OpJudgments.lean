@@ -448,7 +448,8 @@ delivers; `lastAlone` that only its last statement does, and that this
 statement is a delivery or a form the binding can take [GIVE-1, GRAM-7];
 `workingRelease` that some binding of the branch's block is released at the
 block's end by a release that does work [TYPE-12, STOR-3]; and `endJoin` that
-the block's end joins a strand the block started [WAIT-3]. -/
+a strand the block started is joined at the block's end, or before its last
+statement only because that statement delivers to the binding [WAIT-3]. -/
 structure KeptBranch where
   inEnclosing : Bool := false
   binds : Bool := false
@@ -457,12 +458,11 @@ structure KeptBranch where
   workingRelease : Bool := false
   endJoin : Bool := false
 
--- spec OP-5 f18a527eae63a0d2
+-- spec OP-5 24b949c4312e42d3
 /-- Whether the deletion alone, with nothing written in its place, leaves an
 admitted form that does what the program did: it leaves a block or a link of
 the chain, or it leaves statements that deliver what the binding needs and
-delays neither a release that does work nor a join to the end of the
-enclosing block. -/
+delays neither a release that does work nor a join. -/
 def KeptBranch.deletes (k : KeptBranch) : Bool :=
   !k.inEnclosing || ((!k.binds || !k.delivers || k.lastAlone) && !k.workingRelease && !k.endJoin)
 

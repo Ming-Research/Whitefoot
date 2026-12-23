@@ -18,6 +18,8 @@
 //! The compiler's tests supply the relation each branch edge publishes
 //! [STATE-2] through the stand-in's implementation of [`EdgeRelations`].
 
+use std::collections::BTreeSet;
+
 use super::certificate::Outcome as Certificate;
 use super::certificate::recording::NotPosed as CertificateNotPosed;
 use super::certificate::rejection::{Condition as CertificateCondition, Prf1, Rejection};
@@ -140,7 +142,7 @@ pub(crate) struct Repair<S> {
     pub(crate) then_unreachable: Vec<S>,
     /// Whether the deletion delays, to the end of the enclosing block, a
     /// release that does work or a join of a started strand, which the kept
-    /// branch's block makes at its end. The condition is then decided and not redundant [OP-5]: the
+    /// branch's block makes at its end or on delivery. The condition is then decided and not redundant [OP-5]: the
     /// request carries nothing out and lists the test.
     pub(crate) delays_block_end: bool,
 }
@@ -282,7 +284,7 @@ pub(crate) fn condition(
                 repair: Repair {
                     deletion,
                     then_unreachable: then_unreachable(form, at, keep),
-                    delays_block_end: delays_block_end(state, form, at, keep)?,
+                    delays_block_end: delays_block_end(state, form, function, at, keep)?,
                 },
             })));
         }
@@ -435,50 +437,83 @@ fn earlier_link(form: &IrFunction, link: usize) -> Option<(usize, IrBlockId)> {
         .then_some((outer, fork))
 }
 
-/// Whether `block`, which leaves the arm `kept`, ends by joining a strand that
-/// a statement of the arm's own block started [WAIT-3]. The await stands in
-/// the starting statement's region, with the binding of its result, and what
-/// follows it at the block's end is releases, proofs and other such awaits.
-fn joins_at_end(form: &IrFunction, block: IrBlockId, kept: usize) -> bool {
-    let source = &form.blocks[block.index()];
-    let awaited = source
-        .instructions
+/// [WAIT-3] whether deleting the test of `at` and keeping the arm `kept` delays
+/// the join of a strand that a statement of the arm's own block started. A
+/// join at the block's end is delayed. So is one before a statement that joins
+/// only because it delivers to the binding of a value `if`: with the test
+/// deleted that statement is the binding's own value and leaves no block. A
+/// join before a statement that names the started call's binding, or that
+/// leaves by another edge, stays where it is.
+fn delays_join(form: &IrFunction, function: &CheckedFunction, at: &Condition, kept: usize) -> bool {
+    let regions = &form.analysis.regions;
+    form.blocks
         .iter()
-        .zip(&source.origins)
-        .filter(|(instruction, origin)| {
+        .flat_map(|block| block.instructions.iter().zip(&block.origins))
+        .filter(|(instruction, _)| {
             matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { .. }))
-                && form.analysis.regions[origin.statement.index()].parent.map(|parent| parent.index()) == Some(kept)
         })
-        .map(|(_, origin)| origin.statement)
+        .map(|(_, origin)| origin.statement.index())
+        .filter(|start| regions[*start].parent.map(|parent| parent.index()) == Some(kept))
+        .any(|start| {
+            let plan = regions[start].node.and_then(|node| {
+                let statement = &form.analysis.nodes[node.index()];
+                function.waiting.context_awaits.iter().find(|plan| plan.statement == *statement)
+            });
+            // A join with no plan is taken to be delayed: the test is then
+            // listed and nothing is deleted.
+            plan.is_none_or(|plan| {
+                plan.before.is_none() || (at.value && !plan.named && delivers_alone(form, at.region, start))
+            })
+        })
+}
+
+/// Whether the first statement after `start` in its block that has an edge
+/// out of the block has edges to the join of the link `link` and no other.
+fn delivers_alone(form: &IrFunction, link: usize, start: usize) -> bool {
+    let regions = &form.analysis.regions;
+    let siblings = (start + 1..regions.len())
+        .filter(|index| regions[*index].parent == regions[start].parent)
         .collect::<Vec<_>>();
-    source
-        .instructions
-        .iter()
-        .zip(&source.origins)
-        .rev()
-        .take_while(|(instruction, origin)| {
-            awaited.contains(&origin.statement)
-                || matches!(
-                    instruction,
-                    IrInstruction::Analysis(IrAnalysisInstruction::Release { .. } | IrAnalysisInstruction::Proof(_))
-                )
-        })
-        .any(|(instruction, _)| {
-            matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { .. }))
-        })
+    let joins = joins(form, link);
+    for (position, statement) in siblings.iter().enumerate() {
+        let mut within = region_blocks(&regions[*statement]);
+        // The block the next statement starts in ends by an edge of that one.
+        if let Some(next) = siblings.get(position + 1) {
+            within.remove(&regions[*next].entry.0);
+        }
+        let mut leaves = false;
+        for block in &within {
+            match &form.blocks[*block as usize].terminator {
+                IrTerminator::Return { .. } => return false,
+                IrTerminator::Jump { target, .. } if joins.contains(&target.0) => leaves = true,
+                IrTerminator::Jump { target, .. }
+                    if !within.contains(&target.0)
+                        && siblings.get(position + 1).is_none_or(|next| regions[*next].entry != *target) =>
+                {
+                    return false;
+                }
+                _ => {}
+            }
+        }
+        if leaves {
+            return true;
+        }
+    }
+    false
 }
 
 /// [OP-5, STOR-3, TYPE-12, WAIT-3] whether deleting the test of the condition
 /// and keeping its `keep` branch delays a release that does work or a join:
 /// the deletion leaves the branch's statements in the enclosing block, and an
 /// edge from the branch to what follows the whole statement releases a
-/// binding the branch's own block declares, or joins, after that block's last
-/// statement, a strand the block started. A later link keeps its branch as a
+/// binding the branch's own block declares, or a strand that block started is
+/// joined there or on delivery ([`delays_join`]). A later link keeps its branch as a
 /// block of its chain, and a branch that returns, or leaves for a loop,
 /// releases and joins where it does today.
 pub(crate) fn delays_block_end(
     state: &mut State<'_>,
     form: &IrFunction,
+    function: &CheckedFunction,
     at: &Condition,
     keep: bool,
 ) -> Result<bool, StateFailure> {
@@ -487,6 +522,9 @@ pub(crate) fn delays_block_end(
     };
     if earlier_link(form, at.region).is_some() {
         return Ok(false);
+    }
+    if delays_join(form, function, at, kept) {
+        return Ok(true);
     }
     // The bindings a statement of the kept block itself declares.
     let mut declared = Vec::new();
@@ -509,9 +547,6 @@ pub(crate) fn delays_block_end(
         }
     }
     for block in continuing(form, at.region, kept) {
-        if joins_at_end(form, block, kept) {
-            return Ok(true);
-        }
         for (index, instruction) in form.blocks[block.index()].instructions.iter().enumerate() {
             let IrInstruction::Analysis(IrAnalysisInstruction::Release { place }) = instruction else {
                 continue;
@@ -563,23 +598,8 @@ fn completes(form: &IrFunction, link: usize, arm: usize) -> bool {
 /// The blocks of the arm region `arm` of the link region `link` that jump to
 /// the link's join.
 fn continuing(form: &IrFunction, link: usize, arm: usize) -> Vec<IrBlockId> {
-    let regions = &form.analysis.regions;
-    let blocks = |region: &IrRegion| {
-        std::iter::once(region.entry.0)
-            .chain(region.blocks.clone())
-            .collect::<std::collections::BTreeSet<_>>()
-    };
-    let in_arms = regions
-        .iter()
-        .filter(|region| region.kind == IrRegionKind::Arm && region.parent.map(|parent| parent.index()) == Some(link))
-        .flat_map(blocks)
-        .collect::<std::collections::BTreeSet<_>>();
-    let joins = regions[link]
-        .blocks
-        .clone()
-        .filter(|block| !in_arms.contains(block))
-        .collect::<std::collections::BTreeSet<_>>();
-    blocks(&regions[arm])
+    let joins = joins(form, link);
+    region_blocks(&form.analysis.regions[arm])
         .into_iter()
         .filter(|block| {
             matches!(
@@ -588,6 +608,27 @@ fn continuing(form: &IrFunction, link: usize, arm: usize) -> Vec<IrBlockId> {
             )
         })
         .map(IrBlockId)
+        .collect()
+}
+
+/// The blocks a region's instructions may stand in.
+fn region_blocks(region: &IrRegion) -> BTreeSet<u32> {
+    std::iter::once(region.entry.0).chain(region.blocks.clone()).collect()
+}
+
+/// The blocks of the link region `link` that lie in none of its arms: the
+/// ones its completing arms jump to.
+fn joins(form: &IrFunction, link: usize) -> BTreeSet<u32> {
+    let regions = &form.analysis.regions;
+    let in_arms = regions
+        .iter()
+        .filter(|region| region.kind == IrRegionKind::Arm && region.parent.map(|parent| parent.index()) == Some(link))
+        .flat_map(region_blocks)
+        .collect::<BTreeSet<_>>();
+    regions[link]
+        .blocks
+        .clone()
+        .filter(|block| !in_arms.contains(block))
         .collect()
 }
 
