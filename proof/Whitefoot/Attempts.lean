@@ -13,11 +13,14 @@ and never that an attempted access is defined. A completed row that makes no
 claim and realizes its node meets it (`attempts_of_realized`), so it adds
 nothing about the rows `RealizesProgram` already judges.
 
-The other premises here are read of what no row shows: which place each read
-of an atomic statement's guard names (`GuardsReadTheirPlaces`), that a
-transfer is reached only from a self-tail call (`transfersFollowTailCalls`),
-and that the roots and subscripts of a program's places, a guard's included,
-name bindings the state holds (`programPlacesNamed`).
+The other premises here are read of what no row shows: whether an atomic
+statement's header is read-only as its handle is, and which place each read of
+its guard names (`HeadersMatchTheirStatements`); that a statement on a
+read-only handle writes nothing of its state (`readOnlyStatesKept`); that a
+transfer is reached only from a self-tail call (`transfersFollowTailCalls`);
+that the roots and subscripts of a program's places, a guard's included, name
+bindings the state holds (`programPlacesNamed`); and that a result no binding
+receives owns nothing (`resultsReceived`).
 -/
 
 namespace Kernel
@@ -188,7 +191,7 @@ def RowsAttemptTheirNode (R : Realized C P Ty) : Prop :=
 
 end
 
-/-! ## The reads of an atomic statement's guard -/
+/-! ## An atomic statement's header -/
 
 /-- Whether `check` holds of each read an evaluation of a guard's test
 attempts, given the reads before it, and of a reason the test gives itself.
@@ -207,6 +210,12 @@ def Test.attemptsAll (holding : List ObjId) (check : Test → List Access → Bo
 
 section
 variable {Ty : Type} [DecidableEq Ty]
+
+/-- Whether a node's atomic statement names a read-only handle [SHARE-1]. -/
+def readOnlyStatement (c : Ctx Ty) (node : Node Ty) : Bool :=
+  match node.evs with
+  | [.atomicBegin _ h _] => (c.body.placeTy c.tc h).any c.tc.readOnly
+  | _ => false
 
 /-- The reads the guard of a node's atomic statement makes at the point, in
 order: for each place it reads, those that resolve it, then its own, in the
@@ -240,14 +249,15 @@ end
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- Each read the guard of a begun atomic statement attempts at the point,
-completed or stuck, is the next one its statement's guard makes
-(`guardRealizes`): a guard is evaluated once its strand owes nothing, has read
-the guard's one-word cells, and no other statement holds the object
-(`atomicStep`). `controlMatches` does not read the header a begin carries, so
-`RealizesProgram` does not compare a guard; part L2's construct table owes
-this. -/
-def GuardsReadTheirPlaces (R : Realized C P Ty) : Prop :=
+/-- The header of a begun atomic statement is its statement's: at the point it
+is read-only exactly where the statement's handle is [SHARE-2], and each read
+its guard attempts there, completed or stuck, is the next one the statement's
+guard makes (`guardRealizes`). A guard is evaluated once its strand owes
+nothing, has read the guard's one-word cells, and no other statement holds the
+object (`atomicStep`); every step of the block comes after it.
+`controlMatches` does not read the header a begin carries, so
+`RealizesProgram` compares neither; part L2's construct table owes this. -/
+def HeadersMatchTheirStatements (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId)
     (h : Atomic) (seen : List (Held × Nat)) (next : P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
     (node : Node Ty),
@@ -255,12 +265,12 @@ def GuardsReadTheirPlaces (R : Realized C P Ty) : Prop :=
     st.pending = [] → st.mode = .atomic o h seen next → h.words[seen.length]? = none →
     m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
     R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
-    (h.test (seen.map (·.1))).attemptsAll [o]
+    h.readOnly = readOnlyStatement c node ∧ (h.test (seen.map (·.1))).attemptsAll [o]
       (guardRealizes c R.prog R.nodeOf st.frames (R.val m f) m.store f.act a node) m.store [] = true
 
 end
 
-/-! ## The form of a program's transfers and places -/
+/-! ## The form of a program's transfers, places, states and results -/
 
 section
 variable {Ty : Type}
@@ -288,19 +298,69 @@ def Ev.captures (e : Ev Ty) : List Sym :=
 
 variable [DecidableEq Ty]
 
+/-- Whether none of the accesses reads one of the bindings `xs` after an
+earlier one consumed it. -/
+def readsKept (xs : List String) : List (SAccess Ty) → Bool
+  | [] => true
+  | a :: as =>
+    (a.kind != .consume || xs.all fun x => !(a.locs.any fun l => l.root == .binding x) ||
+      as.all fun b => b.kind != .read || !b.locs.contains (bindingLoc x)) && readsKept xs as
+
 /-- Whether each place an event of a reached node names, or its guard reads,
 is rooted at a binding or a named constant, and each captured value it is
-resolved with is read from a binding live then [OWN-17]. Chapter 7's analysis
+resolved with is read from a binding live then: live before the event, and
+consumed by no earlier access of it [OWN-17]. Chapter 7's analysis
 judges a place's own root and not the binding a subscript's value is read
 from, and no place of a guard. That no write is of a constant [CONST-2] is
 `rowsCover`'s. Part L2's construct table gives a program this form once #762
 reads both views of it from one source. -/
 def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
-  programEvsAll tc pr prog fun _ b _ st e =>
+  programEvsAll tc pr prog fun _ b c st e =>
     ((e.places ++ e.guardPlaces).all fun p => match p.root with
       | .binding _ | .constant _ => true
       | _ => false) &&
-    e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.live.contains s.2
+    (e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.live.contains s.2) &&
+    readsKept (e.captures.filterMap fun i => (b.syms.find? (·.1 == i)).map (·.2)) (evAccesses c st 0 e)
+
+/-- Whether a body's atomic statement with the binding `x` names a read-only
+handle. -/
+def Body.readsOnly (tc : TypeCells Ty) (b : Body Ty) (x : String) : Bool :=
+  b.nodes.any fun node => node.evs.any fun
+    | .atomicBegin y h _ => y == x && (b.placeTy tc h).any tc.readOnly
+    | _ => false
+
+/-- Whether no reached event writes or consumes a part of the state of a
+statement on a read-only handle: by an access of its own, by a callee's
+`writes` entry substituted at the call, or by the result an update's callee
+returns to its target [SHARE-2, EFF-5]. Chapter 7's analysis does not judge
+it. Part L2's construct table gives a program this form once #762 reads both
+views of it from one source, since chapter 12's judgment of the statement
+refuses such a write. -/
+def readOnlyStatesKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
+  programEvsAll tc pr prog fun _ b c st e =>
+    let kept := fun (l : Loc Ty) => match l.root with
+      | .state x => !b.readsOnly tc x
+      | _ => true
+    (evAccesses c st 0 e).all (fun acc => acc.kind == .read || acc.locs.all kept) &&
+    (match e.calledRow prog with
+     | some (sub, _) => sub.all fun (_, k, p) => k != .writes || (resolve st p).all kept
+     | none => true) &&
+    (match e with
+     | .update p .. => (resolve st p).all kept
+     | _ => true)
+
+/-- Whether each call whose result no binding receives is of a function that
+declares none or one of a primitive type, whose values own nothing; and
+whether a function that declares no result returns none. An expression
+statement releases its call's results [STOR-3], so the construct table gives
+a result of another type a binding and its release; and a return gives what
+the signature declares [FN-1], from which a caller or a start knows what it
+receives. `callsTyped` compares a result only where a binding receives it. -/
+def resultsReceived (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
+  prog.all fun b => b.nodes.all fun node => node.evs.all fun
+    | .call f _ _ none false => ((prog[f]?).bind Body.result).all tc.primitive
+    | .ret (some _) _ => b.result.isSome
+    | _ => true
 
 end
 

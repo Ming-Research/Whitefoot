@@ -316,7 +316,8 @@ theorem unadmittedStopsExcluded : UnadmittedStopsExcluded := by
 /-- Chapter 7 excludes its reasons once its three open groups do. -/
 theorem ownershipStepsProgress_of (rows : RowStopsExcluded) (handles : HandleStopsExcluded)
     (releases : ReleaseStopsExcluded) : OwnershipStepsProgress := by
-  intro C P Ty _ _ R real holds consts free attempt guards transfers named keep walks starts edges owners
+  intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep walks
+    starts edges owners
     m s why path step owned
   have reach : R.Reached m := ⟨real, holds, path, consts⟩
   have premises : R.premises m := ⟨real, holds, path, ExitHistory.recording reach, free m path, consts⟩
@@ -324,9 +325,10 @@ theorem ownershipStepsProgress_of (rows : RowStopsExcluded) (handles : HandleSto
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g hg =>
     ⟨step, owned, site, hsite, hg⟩
   cases hg : siteGroup site why with
-  | rows => exact rows C P Ty R m s why premises attempt guards transfers named (stop _ hg)
+  | rows => exact rows C P Ty R m s why premises attempt headers transfers named states (stop _ hg)
   | handles => exact handles C P Ty R m s why premises attempt keep walks starts (stop _ hg)
-  | releases => exact releases C P Ty R m s why premises attempt keep walks starts edges owners (stop _ hg)
+  | releases => exact releases C P Ty R m s why premises attempt headers states results keep walks starts edges owners
+      (stop _ hg)
   | machine => exact machineStopsExcluded C P R.code R.env m s why path (stop _ hg)
   | unadmitted => exact unadmittedStopsExcluded C P Ty R m s why premises (stop _ hg)
 

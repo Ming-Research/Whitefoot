@@ -15953,18 +15953,35 @@ an attempt is defined.
 - `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is
   its node's next, in its place, its kind and the value a write stores, and no
   reason the row gives itself is chapter 7's.
-- `GuardsReadTheirPlaces`: each read of an atomic statement's guard is its
-  statement's next. `controlMatches` does not read the header of a begin, so
-  nothing compared them before.
+- `HeadersMatchTheirStatements`: an atomic statement's header is read-only
+  exactly where its handle is (`TypeCells.readOnly`), and each read of its guard
+  is the statement's next. `controlMatches` does not read the header of a begin,
+  so nothing compared them before.
+- `readOnlyStatesKept`: a statement on a read-only handle writes and consumes
+  nothing of its state, by its own accesses, a callee's row or an update's
+  result. The machine does not admit such a write, and chapter 7's analysis does
+  not judge it.
+- `resultsReceived`: a call whose result no binding receives is of a function
+  that declares none or one of a primitive type, and a function that declares
+  no result returns none. A copy type would not do: `fitsTy` lets a value of a
+  type with parts carry an allocation. `callsTyped` compares a result only where
+  a binding receives it. The code of `Rows.lean` gives an expression statement's
+  call no destination whatever its result, so it is stuck at the return of one
+  that owns something; it has to give such a result a binding and its release.
 - `transfersFollowTailCalls`: a transfer is reached only from a self-tail
   call. `tailCallsTransfer` says the converse.
 - `programPlacesNamed`: a place an event names or its guard reads is rooted at
   a binding or a constant, and the binding a captured subscript is read from is
-  live. The analysis judges a place's own root and not a subscript's binding,
-  and no place of a guard, so without this the first access of a place, or a
-  guard's read, can be of a dead binding (`guardSubscript` in
+  live, before the event and after the event's earlier accesses. The analysis
+  judges a place's own root and not a subscript's binding, and no place of a
+  guard, so without this the first access of a place, or a guard's read, can be of a dead binding (`guardSubscript` in
   `proof/Fixtures/OwnershipStuckRows.lean`). That no write is of a constant
   follows from `rowsCover` and is not asked again.
+
+`proof/Fixtures/OwnershipStopsTesting.lean` has stuck codes that one of
+`HeadersMatchTheirStatements`, `readOnlyStatesKept`, `resultsReceived` and
+`programPlacesNamed` alone refuses, and the same programs without the fault,
+which meet every premise and stop nowhere.
 
 **How far the first is checked.** It is not too strict: a completed row that
 makes no claim and realizes its node meets it (`attempts_of_realized`,
@@ -16020,6 +16037,9 @@ tail control, #1890 for overlapped members.
   would show only when the construct table is proved.
 - The comparison inside `RealizesProgram`. Every theorem that takes the
   relation would be checked again, and most do not need it.
+- The conditions on headers, states and results inside `controlMatches` and
+  `evTyped`. Every theorem that takes the relation would take them too, and the
+  parallel proofs would have to be checked again.
 - An induction of its own for the argument temporaries. It repeats the case
   split over the machine's steps.
 

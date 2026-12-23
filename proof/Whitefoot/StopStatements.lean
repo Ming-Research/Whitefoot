@@ -229,13 +229,17 @@ rows and guards attempt what their nodes and statements do, each access of a
 row and each read of a guard is of a place that exists, holds a value where
 it is read or consumed, and admits it, and no row gives a reason of chapter
 7's itself. The analysis judges a transfer where a self-tail call leaves its
-arguments (`transfersFollowTailCalls`) and a place by its root and its
-captured subscripts, and no place of a guard (`programPlacesNamed`). -/
+arguments (`transfersFollowTailCalls`), a place by its root and not its
+captured subscripts, and no place of a guard (`programPlacesNamed`), and no
+write under a read-only handle (`readOnlyStatesKept`), which the machine
+does not admit. -/
 def RowStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String),
-    R.premises m → RowsAttemptTheirNode R → GuardsReadTheirPlaces R → transfersFollowTailCalls R.prog = true →
-    programPlacesNamed R.tc R.pr R.prog = true → ¬ StopsAt R.code R.env m s why .rows
+    R.premises m → RowsAttemptTheirNode R → HeadersMatchTheirStatements R →
+    transfersFollowTailCalls R.prog = true →
+    programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
+    ¬ StopsAt R.code R.env m s why .rows
 
 /-- EXEC-2: in a realized run each step that shares an object or ends a
 handle of one, by a release or by the completion of an atomic statement,
@@ -253,12 +257,17 @@ def HandleStopsExcluded : Prop :=
 owes is of a place that admits its consumption and holds a value; a return
 leaves no value whose release does work, in its activation or among results
 no destination receives; and each place a result, a creation or a share is
-written to exists and admits the write. -/
+written to exists and admits the write. A result no destination receives owns
+nothing by the callee's signature (`resultsReceived`), and an update's result
+lands in the state of no statement on a read-only handle
+(`HeadersMatchTheirStatements`, `readOnlyStatesKept`). -/
 def ReleaseStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String),
-    R.premises m → RowsAttemptTheirNode R → RowsKeepHandles R → ExitsWalkTheirType R →
-    StartsWalkTheirType R → EdgeInputs R → programReleasesOwners R.tc R.pr R.prog = true → ¬ StopsAt R.code R.env m s why .releases
+    R.premises m → RowsAttemptTheirNode R → HeadersMatchTheirStatements R →
+    readOnlyStatesKept R.tc R.pr R.prog = true → resultsReceived R.tc R.prog = true → RowsKeepHandles R →
+    ExitsWalkTheirType R → StartsWalkTheirType R → EdgeInputs R →
+    programReleasesOwners R.tc R.pr R.prog = true → ¬ StopsAt R.code R.env m s why .releases
 
 /-- EXEC-2: in an execution of any code, an owed end of life is of an object
 that was created, whose creation gave its walk, and whose life has not
@@ -286,9 +295,10 @@ def OwnershipStepsProgress : Prop :=
     ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val →
     constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true →
     RaceFreeRuns R.code R.env →
-    RowsAttemptTheirNode R → GuardsReadTheirPlaces R → transfersFollowTailCalls R.prog = true →
-    programPlacesNamed R.tc R.pr R.prog = true → RowsKeepHandles R → ExitsWalkTheirType R →
-    StartsWalkTheirType R → EdgeInputs R → programReleasesOwners R.tc R.pr R.prog = true →
+    RowsAttemptTheirNode R → HeadersMatchTheirStatements R → transfersFollowTailCalls R.prog = true →
+    programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
+    resultsReceived R.tc R.prog = true → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
+    EdgeInputs R → programReleasesOwners R.tc R.pr R.prog = true →
     StopsExcluded R.code R.env .ownership
 
 end Kernel

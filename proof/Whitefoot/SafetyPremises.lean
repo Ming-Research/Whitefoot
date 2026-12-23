@@ -112,13 +112,17 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   node's next (`RowsAttemptTheirNode`). `RealizesProgram` says so of the rows
   that complete (`attempts_of_realized`) and nothing of a stuck one. The
   construct table's rows owe it as they owe `realizes` (part L2, #1225).
-- `guards`: each read an atomic statement's guard attempts is its
-  statement's next (`GuardsReadTheirPlaces`; part L2, #1225).
-- `transfers`, `named` and `owners`: the bodies' transfers follow self-tail
-  calls, their places and their guards' name bindings the state holds, and
-  their edges leave no owner to a return or a scope's end. Each is decided on
+- `headers`: an atomic statement's header is read-only as its handle is, and
+  each read its guard attempts is its statement's next
+  (`HeadersMatchTheirStatements`; part L2, #1225).
+- `transfers`, `named`, `states`, `results` and `owners`: the bodies'
+  transfers follow self-tail calls, their places and their guards' name
+  bindings the state holds, their statements on a read-only handle write
+  nothing of its state, a result no binding receives owns nothing, and their
+  edges leave no owner to a return or a scope's end. Each is decided on
   the bodies and is of the form the construct table gives them (part L2,
-  #762).
+  #762); `states` also needs chapter 12's judgment of those statements read on
+  these bodies (#1877).
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
@@ -134,9 +138,11 @@ structure OwnershipPremises : Prop where
   constants : constantsHeld (R.cells src) (R.bodies src)
     (Machine.start (R.code src) : Machine SourcePt).store = true
   attempts : RaceFreeRuns (R.code src) env → RowsAttemptTheirNode (w.realized src env)
-  guards : RaceFreeRuns (R.code src) env → GuardsReadTheirPlaces (w.realized src env)
+  headers : RaceFreeRuns (R.code src) env → HeadersMatchTheirStatements (w.realized src env)
   transfers : transfersFollowTailCalls (R.bodies src) = true
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
+  states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
+  results : resultsReceived (R.cells src) (R.bodies src) = true
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
   handles : RaceFreeRuns (R.code src) env → RowsKeepHandles (w.realized src env)
   walks : RaceFreeRuns (R.code src) env → ExitsWalkTheirType (w.realized src env)

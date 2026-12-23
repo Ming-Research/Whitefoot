@@ -169,8 +169,9 @@ def attemptsAt (L : Lowered) (m : Machine Pt) (val : ActId → Sym → Nat := fu
       | none => false
     | _, _, _ => true
 
-/-- Whether each guard evaluated at `m` reads its statement's places
-(`GuardsReadTheirPlaces`), under the numbers of the symbols. -/
+/-- Whether the header of each guard evaluated at `m` is read-only as its
+handle is and reads its statement's places
+(`HeadersMatchTheirStatements`), under the numbers of the symbols. -/
 def guardsAt (L : Lowered) (m : Machine Pt) : Bool :=
   m.strands.all fun st =>
     match st.pending, st.mode, st.frames with
@@ -178,7 +179,7 @@ def guardsAt (L : Lowered) (m : Machine Pt) : Bool :=
       match nodeAt? cells L.prog L.pr f.point.1 f.point.2 with
       | some (c, a, node) =>
         h.words[seen.length]?.isSome ||
-          (h.test (seen.map (·.1))).attemptsAll [o]
+          h.readOnly == readOnlyStatement c node && (h.test (seen.map (·.1))).attemptsAll [o]
             (guardRealizes c L.prog (fun p => some p) st.frames Sym.own m.store f.act a node) m.store []
       | none => false
     | _, _, _ => true
@@ -359,7 +360,7 @@ def guardSubscript (live : Bool) : Lowered :=
   (false, some (some (1, 2), noConsumption))
 #eval expectEq "transfer after a tail call" (transfersFollowTailCalls selfTransfer.low.prog) true
 
--- `GuardsReadTheirPlaces` refuses a guard that reads another place than its
+-- `HeadersMatchTheirStatements` refuses a guard that reads another place than its
 -- statement's and accepts one that reads its statement's.
 #eval expectEq "guards" ([guardReading "missing", guardReading "h", guardReading "v"].map verdict)
   [(some "a guard reads a place that does not exist, holds no value or does not admit it", true, false),

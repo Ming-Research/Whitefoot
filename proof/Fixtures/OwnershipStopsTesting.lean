@@ -38,9 +38,11 @@ def missed (L : Lowered) : List String :=
      ("statementsLive", ms.all statementObjectsLiveB),
      ("no race", ms.all fun m => m.record && !racesE m.trace.toList),
      ("RowsAttemptTheirNode", (OwnStops.unattempted L 60 (Machine.start L) []).isEmpty),
-     ("GuardsReadTheirPlaces", ms.all (guardsAt L)),
+     ("HeadersMatchTheirStatements", ms.all (guardsAt L)),
      ("transfersFollowTailCalls", transfersFollowTailCalls L.prog),
      ("programPlacesNamed", programPlacesNamed cells L.pr L.prog),
+     ("readOnlyStatesKept", readOnlyStatesKept cells L.pr L.prog),
+     ("resultsReceived", resultsReceived cells L.prog),
      ("programReleasesOwners", programReleasesOwners cells L.pr L.prog),
      ("releaseInputsFormed", releaseInputsFormed L.prog)]
   let ofRun := ["realizes", "CapturesKept", "ApartGround", "JoinsTakeUnboundStarts", "RowsKeepHandles",
@@ -51,10 +53,12 @@ def missed (L : Lowered) : List String :=
 
 /-! ## The suspects -/
 
-/-- An atomic statement whose block runs `block`, with its header's
-`readOnly` as given. No relation compares that field with the handle's type. -/
-def inStatement (readOnly : Bool) (block : List (Ev T)) (rest : OwnProgram T := []) : Lowered :=
-  { prog := { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+/-- An atomic statement on a handle of the given type whose block runs
+`block`, with its header's `readOnly` as given. -/
+def inStatement (readOnly : Bool) (block : List (Ev T)) (rest : OwnProgram T := []) (handle : T := "Shared") :
+    Lowered :=
+  { prog := { result := some "Status",
+              locals := [("h", handle, .own), ("v", "u64", .ref), ("x", "u64", .own)],
               nodes := [
                 nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
                 nd [.atomicBegin "v" (B "h") []] [2],
@@ -68,22 +72,27 @@ def inStatement (readOnly : Bool) (block : List (Ev T)) (rest : OwnProgram T := 
       | ctl => ctl)] }
 
 /-- The block assigns the state, `set v^ = 2_u64;`. -/
-def assignsState (readOnly : Bool) : Lowered :=
-  inStatement readOnly [.assign (via "v") (.leaf (lit (u 2))), .scopeExit []]
+def assignsState (readOnly : Bool) (handle : T := "Shared") : Lowered :=
+  inStatement readOnly [.assign (via "v") (.leaf (lit (u 2))), .scopeExit []] [] handle
 
 /-- The block updates the state in place, `set v^ = same(v^);`, whose return
 writes it. -/
-def updatesState (readOnly : Bool) : Lowered :=
+def updatesState (readOnly : Bool) (handle : T := "Shared") : Lowered :=
   inStatement readOnly [.update (via "v") 1 [] []]
     [{ params := [("x", "u64", .own)], result := some "u64",
-       nodes := [nd [.ret (some (.leaf (bare (B "x")))) none] []] }]
+       nodes := [nd [.ret (some (.leaf (bare (B "x")))) none] []] }] handle
+
+/-- The block copies the state of a read-only handle. -/
+def readsState : Lowered :=
+  inStatement true [.init "x" (.leaf (bare (via "v"))), .scopeExit [["x"]]] [] "SharedRead"
 
 /-- A call whose first argument consumes the binding the second argument's
-subscript is read from, or another one. The binding is no integer: nothing
-asks the type of a captured value's binding. -/
+subscript is read from, or another one. The binding is no integer, which the
+analysis would refuse to consume. -/
 def movesSubscript (moved : String) : Lowered :=
   { prog := [
-      { locals := [("a", "Slots<u64>", .own), ("i", "Box<u64>", .own), ("j", "Box<u64>", .own)],
+      { result := some "Status",
+        locals := [("a", "Slots<u64>", .own), ("i", "Box<u64>", .own), ("j", "Box<u64>", .own)],
         syms := [(0, "i")],
         nodes := [
           nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
@@ -93,6 +102,7 @@ def movesSubscript (moved : String) : Lowered :=
           nd [.scopeExit [["a", "i", "j"]]] [5],
           nd [retStatus 0] []] },
       { params := [("b", "Box<u64>", .own), ("n", "u64", .own)],
+        result := some "unit",
         nodes := [nd [.scopeExit [["b", "n"]]] [1], nd [retUnit] []] }] }
 
 /-- A function that returns a box, declaring its result or not. -/
@@ -103,7 +113,8 @@ def makesBox (declared : Bool) : Body T :=
 /-- A call of it whose result no destination receives, or `x` does. -/
 def callsForBox (declared : Bool) (dest : Option String) : Lowered :=
   { prog := [
-      { locals := [("x", "Box<u64>", .own)],
+      { result := some "Status",
+        locals := [("x", "Box<u64>", .own)],
         nodes := [
           nd [.call 1 [] [] dest false] [1],
           nd [.scopeExit [["x"]]] [2],
@@ -114,7 +125,8 @@ def callsForBox (declared : Bool) (dest : Option String) : Lowered :=
 the start carries no walk for one. -/
 def startsForBox (declared : Bool) : Lowered :=
   { prog := [
-      { nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
+      { result := some "Status",
+        nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
       makesBox declared] }
 
 def suspects : List (String × Lowered) :=
@@ -123,12 +135,15 @@ def suspects : List (String × Lowered) :=
    ("a subscript's binding consumed by an earlier operand", movesSubscript "i"),
    ("a call that drops an owned result", callsForBox true none),
    ("a call that drops a result its callee does not declare", callsForBox false none),
-   ("a start of a function that returns a result it does not declare", startsForBox false)]
+   ("a start of a function that returns a result it does not declare", startsForBox false),
+   ("a read-only handle, a block that assigns the state", assignsState true "SharedRead"),
+   ("a read-only handle, a block that updates the state", updatesState true "SharedRead")]
 
 /-- The same programs without the fault. -/
 def sound : List (String × Lowered) :=
   [("assigns", assignsState false), ("updates", updatesState false), ("subscript", movesSubscript "j"),
-   ("result received", callsForBox true (some "x")), ("start", startsForBox true)]
+   ("result received", callsForBox true (some "x")), ("start", startsForBox true),
+   ("read-only handle", readsState)]
 
 /-- The codes stuck for a reason of chapter 7's that miss no premise. -/
 def stuckWithPremises (codes : List (String × Lowered)) : List String :=
@@ -143,14 +158,21 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
 -- The faultless programs meet every premise and stop nowhere, so a suspect
 -- fails for its fault alone.
 #eval expectEq "the faultless programs" (sound.map fun (_, L) => ((OwnStops.stop L).map (·.1), missed L))
-  (List.replicate 5 (none, []))
+  (List.replicate 6 (none, []))
 
 -- Each suspect is stuck where its fault says.
 #eval expectEq "the suspects' stops" (suspects.map fun (_, L) => (OwnStops.stop L).map fun (why, site) =>
     (why, reprStr site))
   [some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret),
    some (noRead, reprStr StopSite.row), some (whyResultReleaseWork, reprStr StopSite.ret),
-   some (whyResultReleaseWork, reprStr StopSite.ret), some (whyResultReleaseWork, reprStr StopSite.ret)]
+   some (whyResultReleaseWork, reprStr StopSite.ret), some (whyResultReleaseWork, reprStr StopSite.ret),
+   some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret)]
+
+-- One premise alone refuses each suspect, so without it the suspect is a
+-- counterexample.
+#eval expectEq "the premise that refuses each suspect" (suspects.map fun (_, L) => missed L)
+  [["HeadersMatchTheirStatements"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"], ["resultsReceived"],
+   ["resultsReceived"], ["resultsReceived"], ["readOnlyStatesKept"], ["readOnlyStatesKept"]]
 
 -- A code a premise refuses is stuck and not listed.
 #eval expectNone "a refused code listed" (stuckWithPremises [("reads a missing binding", readsMissing)])

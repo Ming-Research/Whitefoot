@@ -130,9 +130,10 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why) := by
   have own : StopsExcluded (R.code src) env .ownership :=
     owned SiteCode SourcePt R.OwnTy (w.realized src env) (h.ownership.realizes free accepts.ownership)
-      (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.guards free)
-      h.ownership.transfers h.ownership.named (h.ownership.handles free) (h.ownership.walks free)
-      (h.ownership.starts free) (h.ownership.edges free) h.ownership.owners
+      (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.headers free)
+      h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
+      (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
+      h.ownership.owners
   have ctx : StopsExcluded (R.code src) env .contexts := contextStopsExcluded choice h.contexts free
   intro m reach s why stuck
   cases owner : stuckOwner why with

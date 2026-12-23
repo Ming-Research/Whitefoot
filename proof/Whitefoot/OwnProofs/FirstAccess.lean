@@ -1111,7 +1111,7 @@ theorem firstAccessesDefined (frames : FramesAgree) : FirstAccessesDefined := by
       have names := RowOwners.evs_check _ named body atNode input split
       simp only [fold] at accept names
       simp only [Bool.and_eq_true, List.all_eq_true] at names
-      obtain ⟨roots, captured⟩ := names
+      obtain ⟨⟨roots, captured⟩, _⟩ := names
       have cover := real.2.2.2.2.2.1
       unfold rowsCover at cover
       have rows := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp cover).2 body atNode input split
