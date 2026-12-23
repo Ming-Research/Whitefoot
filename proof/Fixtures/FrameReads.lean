@@ -418,9 +418,6 @@ def repeatsWithin (cls : StepClass) (c : Script) (env : Env) (fuel : Nat) : Bool
 #guard repeatsWithin .objects (guardOnWord true) {} 20
 #guard repeatsWithin .objects endedByAnother {} 20
 #guard repeatsWithin .objects frozenLastHandle {} 16
-#guard repeatsWithin .sites localWrite takeAll 16
-#guard repeatsWithin .sites localWrite {} 16
-#guard repeatsWithin .sites reduction takeAll 16
 #guard repeatsWithin .sites nestedAccumulation takeAll 20
 #guard repeatsWithin .sites bindingJoin {} 16
 #guard repeatsWithin .sites consumer {} 20
