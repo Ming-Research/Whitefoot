@@ -730,19 +730,25 @@ impl<'t> CheckerNames<'t> {
             functions,
             supplied,
             declared: {
-                let declarations = types.declarations.resolved.declarations();
-                let mut records = HashMap::<_, Vec<_>>::new();
-                for record in declarations.iter().filter(|record| record.role() == DeclarationRole::Function) {
-                    let origin = record.origin();
-                    let declared = records.entry((record.module(), record.spelling())).or_default();
-                    declared.push((origin.node().clone(), origin.coordinate().source()));
-                }
+                let resolved = &types.declarations.resolved;
+                let interfaces = resolved
+                    .interface_functions()
+                    .iter()
+                    .filter_map(|function| Some((function.definition()?, function.declaration())))
+                    .collect::<HashMap<_, _>>();
                 functions
                     .iter()
                     .map(|checked| {
-                        let record = declarations.get(checked.function.declaration.index());
-                        let named = record.and_then(|record| records.get(&(record.module(), record.spelling())));
-                        named.cloned().unwrap_or_default()
+                        let definition = checked.function.declaration;
+                        [Some(definition), interfaces.get(&definition).copied()]
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|id| resolved.declaration(id))
+                            .map(|record| {
+                                let origin = record.origin();
+                                (origin.node().clone(), origin.coordinate().source())
+                            })
+                            .collect()
                     })
                     .collect()
             },
