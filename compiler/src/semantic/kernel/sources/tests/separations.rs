@@ -234,13 +234,13 @@ fn entries_after_a_write_of_a_key_set_are_judged_with_work_that_grows_with_the_j
 }
 
 #[test]
-fn a_page_beside_next_is_judged_with_work_that_grows_with_the_joins() {
+fn a_page_after_a_call_on_another_window_is_judged_with_work_that_grows_with_the_joins() {
     grows_with_the_joins(&Growing {
-        name: "a page beside a window's `next` [EFF-5, WIN-2]",
+        name: "a page after a call that shortens another window [REF-2, OP-10]",
         leaf: "window: Box<Paged<u64>>;",
-        beside: "fn add(window: &Paged<u64>, run: &[u64]) -> result: unit reads(run), writes(window.next), writes(window.len) contract {\n  requires window^.len < window^.cap;\n} {\n  if run^.len > 0_u64 {\n    let value = run^[0_u64];\n    place_back(window: window, value: value);\n  }\n  return unit;\n}\n",
+        beside: "fn drop_last(window: &Paged<u64>) -> result: unit writes(window.last), writes(window.len) contract {\n  requires window^.len > 0_u64;\n} {\n  let old = take_back(window: window);\n  return unit;\n}\n",
         parameters: "",
         row: "",
-        last: "  if CHOSEN^.window.inner.pages.len > 0_u64 {\n    if OTHER.window.inner.len < OTHER.window.inner.cap {\n      let page = &CHOSEN^.window.inner.pages[0_u64];\n      add(window: &OTHER.window.inner, run: page);\n    }\n  }\n  return 0_u64;\n",
+        last: "  if CHOSEN^.window.inner.pages.len > 0_u64 {\n    if OTHER.window.inner.len > 0_u64 {\n      let page = &CHOSEN^.window.inner.pages[0_u64];\n      drop_last(window: &OTHER.window.inner);\n      let again = &page^[0_u64..0_u64];\n    }\n  }\n  return 0_u64;\n",
     });
 }
