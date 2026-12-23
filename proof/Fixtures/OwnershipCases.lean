@@ -1088,15 +1088,15 @@ def earlyExitProg : OwnProgram T := [{
 /-! ## Calls whose arguments are apart
 
 `RealizesProgram` requires every call and update to keep an argument that
-consumes its place apart from its other arguments, and every exchange to keep
-valid the reference its second operand goes through (`programArgsApart`, the
-parts of EFF-5's comparison and of OP-11's exclusion a run needs). Chapter 7
+consumes its place apart from its other arguments, the part of EFF-5's
+comparison a run needs, and every possible pair of an exchange's targets to be
+equal or disjoint, as OP-11 does (`programArgsApart`). Chapter 7
 alone accepts the two programs below, and EFF-5 refuses them; their runs read
 a place an argument consumed. `probeAncestorExchange` (`OwnershipProbes.lean`)
 is an exchange chapter 7 alone accepts and OP-11 refuses. -/
 
 /-- The accepted cases whose calls do not keep a consumed argument apart, or
-whose exchanges end the reference of their second operand. -/
+whose exchanges have a target that may be a proper ancestor of the other. -/
 def unapart : List String :=
   (cases.filter fun c => c.kind == "accept" && !programArgsApart cells c.low.pr c.low.prog).map
     fun c => c.id.getD "probe"

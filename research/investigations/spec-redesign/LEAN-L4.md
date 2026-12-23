@@ -5314,7 +5314,10 @@ names the cover of `pair` and no reference variable is live there. Node
 formation refuses exactly its two backedge nodes, (0, 5) and (0, 6). Its
 other program premises hold. With the referent step on both backedges
 the program is still accepted, realizes every step and keeps ownership
-at (0, 4).
+at (0, 4). #1471 made the exchange's other operand a third handle `z`,
+since a cover of `slots` may be `slots.1` or hold it and [OP-11] refuses
+that pair. The exchange is now node 5, the backedges are nodes 6 and 7,
+and each check gives the result it gave.
 
 Proving the binding clause found one more gap. An exchange writes into
 existing storage, yet no premise typed its places. An exchange at a field
@@ -7470,6 +7473,52 @@ of `RealizesProgram`. For the corrected negative fixture require
 `premisesMissed` alone omits the judgment, program form and argument
 apartness that `missesOnly` also checks.
 
+#### The targets of an exchange (#1471)
+
+[OP-11] refuses an exchange for three reasons. Each was put to the model on
+`f31d387e8` and to a prototype
+([run 51280778111](https://github.com/Ming-Research/Whitefoot/actions/runs/51280778111)):
+
+| Refused exchange | On `f31d387e8` | Now |
+|---|---|---|
+| operands of two types, places apart | chapter 6 reports TYPE-5 condition 4; `callsTyped` fails | the same |
+| a copy type, as two `u64` | no layer: `judgeOp11` had the rule and no program supplied its input | `exchangeCopy` judges the written type at its bound; `programOp11` refuses |
+| a possible proper ancestor | the argument premise refused it only where the first write ends a reference the second operand goes through | the argument premise and `programOp11` refuse it in either order |
+
+The old premise asked whether the first write's static effect ends the second
+operand's reference. That admits `swap(x.w[0], x)`, whose first target lies
+below the second, and `swap(x, x.w[0])` written directly, which goes through no
+reference. It also refuses `swap(a, &b^.1)` for two reference parameters whose
+row writes `a` and `b.1`: the depths below two parameters are unknown, so `a`
+might be above `b` itself, though the caller has shown it apart from `b.1`.
+[OP-11] admits that exchange, so the premise did not follow from it.
+
+The premise is now `exchangeTargetsApart`: each location the first operand may
+name against each the second may name, none judged `.overlap` by `judgeLoc`.
+`judgeOp11` reads the same pairs (`exchangeOf`), and `judgeOp11_accepts` shows
+that it admits an exchange exactly where the type is no copy type and the
+premise holds. In `RowShares.lean` the first write is then equal to or apart
+from every place the second operand selects, so it is a proper prefix of none
+of them and the second operand's witness passes it.
+
+[Run 51290906650](https://github.com/Ming-Research/Whitefoot/actions/runs/51290906650)
+put `ExchangeRuns.lean` and `OwnershipProbes.lean` on the model of
+`f771919ba`. The premise held for seven of the nine ancestry exchanges and for
+`swap(cursor, root.inner)` through a loop's cursor, and refused only
+`besideParam`, the exchange with `b^.1`, among the legal ones. Each of these is
+a failed check there.
+
+**For #762.** `programOp11` (`ExchangeOf.lean`) gives [OP-11]'s verdict at
+every exchange a program's analysis reaches, with its function, node and event.
+It takes the copy answer at each point, which `exchangeCopy` gives from the
+source declaration, so an instance of a generic at `u64` is not asked again.
+The descriptions in `Fixtures/ExchangeTargets.lean` each make a source program
+and a chapter 7 body over one inventory, and are the first cases to compare a
+translation of bodies with. They hold straight-line exchanges of parameters.
+Branches, loops and formed references are still written by hand
+(`ExchangeRuns.lean`), and the exchange of a map entry is judged and not run,
+since the machine fixtures lower no map.
+
 #### The second address of an exchange (#1403)
 
 The [proof job on `8aceaec41`](https://github.com/Ming-Research/Whitefoot/actions/runs/49827987221/job/153528042313)
@@ -7892,7 +7941,8 @@ an access's written steps hold no referent step. The other findings are these:
 - The exchange. It checks both holders before either write (`evStep`,
   `References.lean:554`). [OP-11] is judged only by L5's `judgeOp11`
   (`OpJudgments.lean:631`), and no L4 premise reads it. So nothing in L4 keeps
-  the second write's holder through the first write.
+  the second write's holder through the first write. #1471 made [OP-11]'s
+  relation the premise ([above](#the-targets-of-an-exchange-1471)).
 
 **The atomic begin.** `evStep` binds the statement's binding by `bindRef`
 (`References.lean:595`), and `Ev.boundRefs` does not list it
@@ -7940,10 +7990,10 @@ event that the event writes no reference to (`Passes`):
   event, and `rowEditShares` follows from it. The written place's holder,
   valid after the operands' uses, is carried across them to the write
   (`held_passes`).
-- The exchange. Under the answer to item 1334's question `exchange-order`
-  (option 1), `argumentsApart` requires that the first write's static effect
-  leave valid the reference the second operand goes through (`exchangeKept`),
-  the part of [OP-11]'s exclusion of possible ancestry a run needs. The
+- The exchange. `argumentsApart` requires every possible pair of the two
+  targets to be equal or disjoint (`exchangeKept`), as [OP-11] does. The proof
+  derives that the first write keeps the second operand's reference
+  ([below](#the-targets-of-an-exchange-1471)). The
   accepted case `op11-pos-swap-same-place-admission`, transcribed as
   `swapSamePlace`, meets it, and `probeAncestorExchange`, the shape of
   `op11-neg-wildcard-ancestor-exchange`, is accepted by chapter 7 and fails

@@ -6574,49 +6574,53 @@ def boxBeforeUpdate : Lowered :=
 Two backedges bind `r` to different fields. With the referent step they
 contribute a cover of `slots`. Without it they contribute a cover of
 `pair`, the reference variable. The run takes the exit on the first
-visit, with `r` still naming field 0. As for `headSwap`, supply the row
-for the exchange. Vary only the destination of its first write. -/
+visit, with `r` still naming field 0. The exchange is with `z`, another
+binding: a cover of `slots` may equal or hold `slots.1`, so an exchange with
+that field would miss the argument premise too [OP-11]. As for `headSwap`,
+supply the row for the exchange. Vary only the destination of its first
+write. -/
 
 def swapThroughCover (throughRef writeBinding : Bool) : Lowered :=
   let field := fun i => if throughRef then via "pair" [.field i] else at_ "pair" [.field i]
   { prog := [{
-      locals := [("x", "Shared", .own), ("y", "Shared", .own), ("slots", "RingSlots", .own),
+      locals := [("x", "Shared", .own), ("y", "Shared", .own), ("z", "Shared", .own), ("slots", "RingSlots", .own),
         ("pair", "RingSlots", .ref), ("r", "Shared", .ref)],
       nodes := [
         nd [.share "x" (.leaf (lit (u 0))) "u64"] [1],
         nd [.share "y" (.leaf (lit (u 1))) "u64"] [2],
+        nd [.share "z" (.leaf (lit (u 2))) "u64"] [3],
         nd [.init "slots" (.agg false 0 [mv (B "x"), mv (B "y")]),
-          .formRef "pair" (B "slots"), .formRef "r" (at_ "slots" [.field 0])] [3],
-        nd [] [4, 5, 6],
-        nd [.swap (via "r") (at_ "slots" [.field 1])] [7],
-        nd [.formRef "r" (field 0)] [] (some 3),
-        nd [.formRef "r" (field 1)] [] (some 3),
-        nd [.scopeExit [["x", "y", "slots", "pair", "r"]]] [8],
+          .formRef "pair" (B "slots"), .formRef "r" (at_ "slots" [.field 0])] [4],
+        nd [] [5, 6, 7],
+        nd [.swap (via "r") (B "z")] [8],
+        nd [.formRef "r" (field 0)] [] (some 4),
+        nd [.formRef "r" (field 1)] [] (some 4),
+        nd [.scopeExit [["x", "y", "z", "slots", "pair", "r"]]] [9],
         nd [retStatus 0] []] }],
-    patch := [((0, 4), fun _ =>
+    patch := [((0, 5), fun _ =>
       let root := Place.binding ([], 0)
       let p := (root "slots").below [0]
-      let q := (root "slots").below [1]
+      let q := root "z"
       let dest := if writeBinding then root "pair" else p
       .read (root "r") fun _ => .read p fun a => .read q fun b =>
-        .write dest b (.write q a (.finish (.goto (0, 7)))))] }
+        .write dest b (.write q a (.finish (.goto (0, 8)))))] }
 
 def coverWritesBinding : Lowered := swapThroughCover false true
 
 #guard (let good := swapThroughCover true false
         premisesHold good && realizedThroughout (checkRun good) &&
-          agreesIn good (0, 4) (fun _ s => s) && rowOwnership good (0, 4) == some true)
+          agreesIn good (0, 5) (fun _ s => s) && rowOwnership good (0, 5) == some true)
 #eval expectEq "a cover of the referent cannot write the reference binding"
-  (firstUnrealized (swapThroughCover true true)) (some "function 0 node 4")
-#guard agreesIn coverWritesBinding (0, 4) (fun _ s => s)
-#guard rowOwnership coverWritesBinding (0, 4) == some false
-#guard rowOwnership (swapThroughCover false false) (0, 4) == some true
-#guard (match stepAt coverWritesBinding (0, 4), coverWritesBinding.prog[0]? with
+  (firstUnrealized (swapThroughCover true true)) (some "function 0 node 5")
+#guard agreesIn coverWritesBinding (0, 5) (fun _ s => s)
+#guard rowOwnership coverWritesBinding (0, 5) == some false
+#guard rowOwnership (swapThroughCover false false) (0, 5) == some true
+#guard (match stepAt coverWritesBinding (0, 5), coverWritesBinding.prog[0]? with
   | some (m, f, .ok store _ ctl), some b =>
     let pair := Place.binding f.act "pair"
     let slots := Place.binding f.act "slots"
-    match m.store.get? pair, m.store.get? (slots.below [1]), store.get? pair,
-        ((analyzeBody cells (coverWritesBinding.pr 0) b).pass.ins[4]?).bind id with
+    match m.store.get? pair, m.store.get? (Place.binding f.act "z"), store.get? pair,
+        ((analyzeBody cells (coverWritesBinding.pr 0) b).pass.ins[5]?).bind id with
     | some (.ref p), some (.owned (.handle o)), some (.owned (.handle o')), some st =>
       p == slots && o == o' && !ctl.releasedPlaces.contains pair &&
         (resolve st (via "r")).any fun
@@ -6629,21 +6633,21 @@ def coverWritesBinding : Lowered := swapThroughCover false true
 -- The exchange's write must be at a place `r^` selects (`accessHeld`),
 -- and the binding `pair` is none.
 #eval expectEq "the write of the reference binding" (firstUnrealized coverWritesBinding)
-  (some "function 0 node 4")
+  (some "function 0 node 5")
 -- The analysis holds no reference variable live, so the header's summary
 -- of `r`, a cover of `pair`, also holds `r` invalid there [REF-1] and the
 -- exchange through it is refused; node formation refuses the two
 -- projections themselves, and the typing of formations refuses their roots,
 -- a reference variable with no referent step (`slotRootTyped` in `callsTyped`).
 #eval expectEq "field projections without the referent step on both backedges"
-  (rejectionsOf coverWritesBinding, validAt coverWritesBinding 0 3 "r",
+  (rejectionsOf coverWritesBinding, validAt coverWritesBinding 0 4 "r",
     programArgsApart cells coverWritesBinding.pr coverWritesBinding.prog &&
       premisesMissed coverWritesBinding == ["callsTyped"] && coverWritesBinding.prog.all Body.edgesFormed &&
       scopesClosed cells coverWritesBinding.pr coverWritesBinding.prog &&
       resultsLandDead cells coverWritesBinding.pr coverWritesBinding.prog &&
       rowsOnRefParams coverWritesBinding.prog,
     unformedNodes coverWritesBinding)
-  (["REF-2 at node 4"], false, true, [(0, 5), (0, 6)])
+  (["REF-2 at node 5"], false, true, [(0, 6), (0, 7)])
 
 /-! ### An exchange at a field of an undeclared binding [OP-11]
 
