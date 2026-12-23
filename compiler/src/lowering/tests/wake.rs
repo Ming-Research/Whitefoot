@@ -1233,7 +1233,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
   writes_below(map: move second);
   writes_in_a_callee(map: move third);
   guarded_write(map: move fourth);
-  let entry = guarded_entry_read(map: move fifth);
+  let single = guarded_entry_read(map: move fifth);
   guarded_entry_write(map: move map);
   return std::process::exit_status(code: 0_u8);
 }

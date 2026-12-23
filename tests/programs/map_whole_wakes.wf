@@ -85,7 +85,8 @@ fn through_a_borrow(map: Shared<ConcurrentHashMap<u64>>, first: u64) -> result: 
 }
 
 fn empty(map: &ConcurrentHashMap<u64>) -> result: Bool reads(map) {
-  return map_count::<u64>(map: map) == 0_u64;
+  let count = map_count::<u64>(map: map);
+  return count == 0_u64;
 }
 
 fn await_value(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
