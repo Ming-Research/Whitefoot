@@ -1272,9 +1272,8 @@ allows. So members and other strands produce host effects interleaved in any
 way with an independent member, also while an earlier one has not completed
 or never completes, and the overlapped execution has no other observable
 after a member that does not reach its continuation: its starter never
-passes the site's join. The model reads [PAR-2]'s "observables" there as
-the state's, which the join publishes, and host effects as [HOST-1] orders
-them. -/
+passes the site's join. [PAR-2]'s state-place observables are the state the
+join publishes. -/
 def HostEffectsFollowSharedState : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P),
@@ -1295,10 +1294,11 @@ def UntouchedLate {P : Type} (m : Machine P) (o : ObjId) : Prop :=
   (∀ st ∈ m.strands, o ∉ st.holding) ∧ ¬ AfterIncomplete m o.1 ∧
     ∀ e ∈ m.trace.toList, e.kind = .handleEnd o → ¬ AfterIncomplete m e.origin
 
--- spec PAR-2 990e7d6da77b309f
+-- spec PAR-2 320dc70688834397
 /-- [PAR-2]: when one member of a taken site does not reach its continuation,
-the overlapped execution has the observables the in-order execution has
-before that point and none after it. A final execution of the permitted
+the overlapped execution has the state-place observables the in-order
+execution has before that point and none after it, and the host effects of
+the other members follow [HOST-1]. A final execution of the permitted
 choice whose inputs' orders name every ordered effect it took [EXEC-7], which
 the host has not terminated (`HostTerminated`), and in which member `y` of a
 taken site has not completed, is matched, under an environment that reorders
@@ -1309,9 +1309,8 @@ starter never passes the site's join, so no later statement observes what
 later members wrote. Its history is the in-order one's merged with host
 effects `late` of origins after a member that has not completed, which the
 in-order execution never reaches, rearranged only as `HostOrderAdmits`
-allows: the model reads "observables" here as the state's, and host effects
-as [HOST-1] orders them, which lets an independent member's host effects
-come while an earlier member never completes. -/
+allows, since [HOST-1] lets an independent member's host effects come while
+an earlier member never completes. -/
 def NonCompletingIteration : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) (y : StrandId) (k : MemberKey) (st : Strand P),

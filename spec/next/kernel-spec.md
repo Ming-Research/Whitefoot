@@ -2096,7 +2096,7 @@ Both iterations are judged in the loop's state after its endpoints are evaluated
 An iteration's obligations, and the disjointness of its accesses, are derived [PAR-1] in that state, with the binder within its range and no fact another iteration establishes, so the loop's header invariants [REL-6], which hold at an iteration because the iterations before it completed, derive none of them.
 Every endpoint is still evaluated once, before any iteration, and the binder still takes each value of the range once; a permission changes only the order in which iterations execute and how each accumulated cell's contributions are combined [PAR-4].
 A counted loop inside an iteration is judged by this rule on its own; no rule joins two ranges into one iteration space.
-When one iteration does not reach its continuation, the overlapped execution has the observables the in-order execution has before that point and none after it.
+When one iteration does not reach its continuation, the overlapped execution has the state-place observables the in-order execution has before that point and none after it, and the host effects of the other iterations follow [HOST-1].
 Rejection: none.
 
 [PAR-3] A counted loop that carries a separation certificate owes, as a required obligation that holds or rejects, that for any two distinct values of its binder within its range each pair of accesses of the two iterations of which at least one writes is disjoint or a pair of accumulating accesses of one cell [PAR-1].
