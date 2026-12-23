@@ -35,6 +35,8 @@ the work-branch and merge boundary.
 - [Decision workflow investigation](investigations/decision-workflow/DESIGN.md):
   external practices, the constitutional reassessment and index migration,
   and the evidence still needed to assess the selected workflow.
+- [Merge conflicts between concurrent works](investigations/merge-conflicts/README.md):
+  which files conflict when main is merged into a work, and which layouts avoid it.
 - [Places and progress](investigations/places-and-progress/DESIGN.md)
   [plans a Lean proof from one concurrent program to reusable rules](investigations/places-and-progress/PROOF.md)
   and [predicts that program's behaviour from the draft alone](investigations/places-and-progress/PREDICTION.md).
