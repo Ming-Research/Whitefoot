@@ -177,3 +177,31 @@ of the decisions refuted, with no difference.
 The integer point the plan put before the trials is not built. It would only
 answer open problems sooner, and in the prototype following one branch down
 already answered 17048 of Snowghost's 17109; the trials decide the rest.
+
+## What each part of the rule changes
+
+Run 51347016190 (commit 2d997a5b4) decided every refuted problem of the
+conformance corpus and the draft ledger again with one part left out: without
+the parity equalities, and without the instances as items. Both walks passed
+with the whole rule. Two problems of the corpus and 580 of the ledger, those
+over 200 atoms, were not decided again.
+
+| Walk | Problems | Refuted at level 0, 1, 2 |
+| --- | --- | --- |
+| conformance corpus | 141500 | 46406, 258, 6 |
+| draft ledger | 30500 | 27876, 119, 5 |
+
+Every problem whose level changes is of a case written for the part or named as
+its target; no other verdict or level moves.
+
+| Case | Whole rule | Without parity | Without instances as items |
+| --- | --- | --- | --- |
+| `range5-pos-children-fresh-values`, two problems | 1 | 1 | open |
+| `der1-pos-a-guarded-range-fact-after-one-arm-writes` | 1 | 1 | open |
+| `der1-pos-a-routed-postcondition-of-each-variant` | 1 | 1 | open |
+| `der1-pos-an-exclusive-or-of-eight-in-two-associations` | 0 | open | 0 |
+| `der1-pos-an-exclusive-or-requirement-in-two-associations` | 0 | 1 | 0 |
+
+Naming combinations cannot be left out of the checker as built. Both walks
+judge with it and no ledger entry or case changed its verdict because of it;
+the prototype multiplied combinations out and found the same greatest level, 2.
