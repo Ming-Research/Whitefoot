@@ -35,16 +35,8 @@ jobs:
       matrix:
         include:
           - { name: join-only, target: files, dir: research/investigations/checker-case-counts/join-only }
-          - { name: cases, target: conformance next programs, skip: "rel6-pos-instances,rel6-neg-instances", flips: yes }
-          - { name: firn-0, target: firn, pin: firn-test, shard: 0/3, flips: yes }
-          - { name: firn-1, target: firn, pin: firn-test, shard: 1/3, flips: yes }
-          - { name: firn-2, target: firn, pin: firn-test, shard: 2/3, flips: yes }
-          - { name: halo-0, target: halo, pin: halo-e2e, shard: 0/3, flips: yes }
-          - { name: halo-1, target: halo, pin: halo-e2e, shard: 1/3, flips: yes }
-          - { name: halo-2, target: halo, pin: halo-e2e, shard: 2/3, flips: yes }
-          - { name: snowghost-0, target: snowghost, pin: snowghost, shard: 0/3, flips: yes }
-          - { name: snowghost-1, target: snowghost, pin: snowghost, shard: 1/3, flips: yes }
-          - { name: snowghost-2, target: snowghost, pin: snowghost, shard: 2/3, flips: yes }
+          - { name: halo-2, target: halo, pin: halo-e2e, shard: 2/3, flips: yes, function: move_results }
+          - { name: halo-2-invariant, target: halo, pin: halo-e2e, shard: 2/3, flips: yes, function: move_results, patch: yes }
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the compiler dependencies
@@ -57,9 +49,23 @@ jobs:
         run: |
           source_dir=$(python3 -B .github/measure-firn.py source "${{ matrix.pin }}")
           echo "WHITEFOOT_CENSUS_SOURCE=$source_dir" >> "$GITHUB_ENV"
+      # Whether one invariant proves the one function that nested joins still
+      # add: the pinned source with the line added.
+      - name: Add the invariant to the pinned source
+        if: matrix.patch != ''
+        run: |
+          python3 -I - "$WHITEFOOT_CENSUS_SOURCE/lib/halo/vm/calls.wf" <<'PATCH'
+          import sys
+          path = sys.argv[1]
+          text = open(path).read()
+          old = "      set filled = room;\n    }\n"
+          assert text.count(old) == 1
+          open(path, "w").write(text.replace(old, old + "    invariant fits: filled <= room;\n"))
+          PATCH
       - name: Count (release profile)
         env:
           WHITEFOOT_CENSUS_SHARD: ${{ matrix.shard }}
+          WHITEFOOT_CENSUS_FUNCTION: ${{ matrix.function }}
         run: |
           export WHITEFOOT_CENSUS_SKIP="${{ matrix.skip }}" WHITEFOOT_CENSUS_ONLY="${{ matrix.only }}"
           [ -z "${{ matrix.trials }}" ] || export WHITEFOOT_CENSUS_TRIALS="${{ matrix.trials }}"

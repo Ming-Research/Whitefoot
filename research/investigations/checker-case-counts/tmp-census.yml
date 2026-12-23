@@ -70,9 +70,23 @@ jobs:
         run: |
           source_dir=$(python3 -B .github/measure-firn.py source "${{ matrix.pin }}")
           echo "WHITEFOOT_CENSUS_SOURCE=$source_dir" >> "$GITHUB_ENV"
+      # Whether one invariant proves the one function that nested joins still
+      # add: the pinned source with the line added.
+      - name: Add the invariant to the pinned source
+        if: matrix.patch != ''
+        run: |
+          python3 -I - "$WHITEFOOT_CENSUS_SOURCE/lib/halo/vm/calls.wf" <<'PATCH'
+          import sys
+          path = sys.argv[1]
+          text = open(path).read()
+          old = "      set filled = room;\n    }\n"
+          assert text.count(old) == 1
+          open(path, "w").write(text.replace(old, old + "    invariant fits: filled <= room;\n"))
+          PATCH
       - name: Count (release profile)
         env:
           WHITEFOOT_CENSUS_SHARD: ${{ matrix.shard }}
+          WHITEFOOT_CENSUS_FUNCTION: ${{ matrix.function }}
         run: |
           export WHITEFOOT_CENSUS_SKIP="${{ matrix.skip }}" WHITEFOOT_CENSUS_ONLY="${{ matrix.only }}"
           [ -z "${{ matrix.trials }}" ] || export WHITEFOOT_CENSUS_TRIALS="${{ matrix.trials }}"
