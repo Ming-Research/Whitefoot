@@ -131,7 +131,7 @@ pub(crate) fn judge(
 /// facts at `point`, and the first pair met that does not, where the answer
 /// is no proof.
 fn decide(
-    walk: &Walk<'_>,
+    walk: &mut Walk<'_>,
     state: &mut State<'_>,
     derivation: &mut dyn Derivation,
     point: Point,
@@ -167,7 +167,12 @@ fn decide(
         (true, None) => Outcome::Open { undecided: Vec::new() },
     };
     let open = match open {
-        Some((pair, failing)) => Some(open_pair(walk, state, posed.at, pair, failing)?),
+        Some((pair, failing)) => {
+            // A contract read's position may be a value only the callee's
+            // clauses read, which has their text over the arguments.
+            payloads::name_called_reads(walk, state, posed.at, Some((posed.at.block.index(), posed.at.index)))?;
+            Some(open_pair(walk, state, posed.at, pair, failing)?)
+        }
         None => None,
     };
     Ok((outcome, open))

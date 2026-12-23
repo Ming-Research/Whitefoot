@@ -122,7 +122,7 @@ pub(crate) fn payload(
         Outcome::Open { .. } => Disposition::Unproved,
         Outcome::OverCeiling(ceiling) => Disposition::OverCeiling(*ceiling),
     };
-    name_called_reads(walk, state, point, formed)?;
+    name_called_reads(walk, state, point, formed.guarded)?;
     let walk = &*walk;
     let (rule, place) = match formed.kind {
         RecordKind::Bounds => ("OP-4", None),
@@ -452,15 +452,18 @@ fn called_clause<'c, 'f>(
     if formed.kind != RecordKind::CallRequirement {
         return None;
     }
-    let (call, written) = guarded_call(walk, state, formed)?;
+    let (call, written) = guarded_call(walk, state, formed.guarded?)?;
     let contract = walk.context.contracts.requirement(call.callee, formed.relation.as_ref()?)?;
     let complete = range_text::arguments(&written)?.len() == call.arguments.len();
     complete.then_some((contract, call, written))
 }
 
-/// The call `formed` is owed at, with its text.
-fn guarded_call<'f>(walk: &Walk<'_>, state: &State<'f>, formed: &Formed) -> Option<(&'f IrAnalysisCall, String)> {
-    let (block, index) = formed.guarded?;
+/// The call at the instruction `index` of `block`, with its text.
+fn guarded_call<'f>(
+    walk: &Walk<'_>,
+    state: &State<'f>,
+    (block, index): (usize, usize),
+) -> Option<(&'f IrAnalysisCall, String)> {
     let form = state.form();
     let IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }) =
         form.blocks.get(block)?.instructions.get(index)?
@@ -711,19 +714,22 @@ pub(crate) fn name_reads(
     Ok(())
 }
 
-/// Keeps, for a goal of the call `formed` guards, the text of each value the
-/// callee's requirements read, at `point`, where the call is: the callee's
-/// own text with the arguments in the place of its parameters [REL-3]. The
-/// caller need not read such a value, and [`spell`] then has no text of its
-/// own for it [DIAG-1].
-fn name_called_reads(
+/// Keeps, for a goal of the call at the instruction `guarded`, the text of
+/// each value the callee's requirements read, at `point`, where the call is:
+/// the callee's own text with the arguments in the place of its parameters
+/// [REL-3]. The caller need not read such a value, and [`spell`] then has no
+/// text of its own for it [DIAG-1].
+pub(crate) fn name_called_reads(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     point: Point,
-    formed: &Formed,
+    guarded: Option<(usize, usize)>,
 ) -> Result<(), StateFailure> {
     // A function-kind formal's requirements are not in the contract table.
-    let Some((call, written)) = guarded_call(walk, state, formed).filter(|(call, _)| call.formal_effects.is_none()) else {
+    let Some((call, written)) = guarded
+        .and_then(|guarded| guarded_call(walk, state, guarded))
+        .filter(|(call, _)| call.formal_effects.is_none())
+    else {
         return Ok(());
     };
     let Some(arguments) = range_text::arguments(&written).filter(|written| written.len() == call.arguments.len()) else {

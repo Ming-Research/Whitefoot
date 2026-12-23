@@ -59,7 +59,7 @@ fn the_audit_reports_a_lost_answer_and_an_unrecorded_judgment() {
         let defects = audit(&mut state, &form.function, &lost).expect("the audit runs").defects;
         assert_eq!(
             defects,
-            [format!("record {index} of kind {wanted:?} is neither answered nor listed")],
+            [format!("record {index} of kind {wanted:?} is not answered: None")],
         );
 
         let judgments = separations::judgments(&form.function, record).expect("a question about places").to_vec();
