@@ -270,7 +270,7 @@ impl FunctionEmitter<'_, '_> {
         // destination: a waiting call's result then lives only in the place
         // its binding takes over, but an await's result keeps a slot of its
         // own, which the definition's save stores the value into.
-        let emitted = self.output.type_name(self.program, ty)?;
+        let emitted = self.first_class_type_name(ty)?;
         let value = self.value_name(result);
         writeln!(
             self.output,

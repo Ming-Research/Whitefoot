@@ -169,7 +169,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             if self.is_memory_only(ty)? {
                 return self.copy_into_result(result, ty, &format!("%{address}"));
             }
-            let llvm = self.output.type_name(self.program, ty)?;
+            let llvm = self.first_class_type_name(ty)?;
             return writeln!(
                 self.output,
                 "  {} = load {llvm}, ptr %{address}{}",

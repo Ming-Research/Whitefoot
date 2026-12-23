@@ -23,6 +23,7 @@ mod handler_words;
 mod indexed;
 mod indexed_blocks;
 mod integer;
+mod memory_only;
 mod operations;
 mod paged;
 mod parallel;
@@ -338,7 +339,7 @@ fn emit_module(
     let owner_scopes = storage_alias::OwnerScopePlan::new(program);
     // The one inventory of this program's types that every release helper
     // and cleanup of this emission reads.
-    let cleanup = CleanupPlan::new(program)?;
+    let cleanup = CleanupPlan::new(program, target)?;
     let mut thunks = ParallelThunks::default();
     let refusal_clones = if program.sequential_compute_refusal() {
         sequential_clone_set(program)
@@ -1256,7 +1257,9 @@ impl FunctionFramePlan {
                     .ok_or(BackendFailure::InvalidIr)?
                     .parameters();
                 for position in
-                    union_enums::edge_snapshot_positions(program, storage, parameters, arguments)?
+                    union_enums::edge_snapshot_positions(
+                        target, program, storage, parameters, arguments,
+                    )?
                 {
                     let (parameter, ty) = parameters[position];
                     let key = FunctionSlot::EdgeSnapshot(parameter);

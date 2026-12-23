@@ -41,7 +41,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             return Err(BackendFailure::InvalidIr);
         }
         {
-            let emitted_type_1 = self.output.type_name(self.program, ty)?;
+            let emitted_type_1 = self.first_class_type_name(ty)?;
             writeln!(
                 self.output,
                 "  {} = load {}, ptr {}{}{}",

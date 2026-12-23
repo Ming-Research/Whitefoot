@@ -428,15 +428,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         }
     }
 
-    fn zero_value_at(&mut self, ty: IrType, destination: &str) -> Result<(), BackendFailure> {
-        let llvm = self.output.type_name(self.program, ty)?;
-        writeln!(
-            self.output,
-            "  store {llvm} zeroinitializer, ptr {destination}"
-        )
-        .map_err(|_| BackendFailure::TextEmission)
-    }
-
     /// Retain the ordinary zero initializer except for active fields with
     /// window storage. Construction writes every active field immediately
     /// afterwards, copying its headers and initialized elements, so clearing
@@ -547,8 +538,16 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             let address = self.next_temporary()?;
             writeln!(
                 self.output,
-                "  %{address} = getelementptr inbounds i8, ptr {destination}, i64 {start}\n  store [{bytes} x i8] zeroinitializer, ptr %{address}, align 1"
+                "  %{address} = getelementptr inbounds i8, ptr {destination}, i64 {start}"
             )?;
+            if bytes > crate::target::TRANSFER_MAX_BYTES {
+                self.zero_memory(&format!("%{address}"), &bytes.to_string())?;
+            } else {
+                writeln!(
+                    self.output,
+                    "  store [{bytes} x i8] zeroinitializer, ptr %{address}, align 1"
+                )?;
+            }
         }
         Ok(())
     }
@@ -746,6 +745,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         // source another transfer of this edge overwrites is first copied to
         // its own frame snapshot.
         let snapshots = union_enums::edge_snapshot_positions(
+            self.target,
             self.program,
             &self.storage,
             &parameters,
@@ -1289,7 +1289,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             return self.copy_storage(ty, address, &destination);
         }
         {
-            let emitted_type_1 = self.output.type_name(self.program, ty)?;
+            let emitted_type_1 = self.first_class_type_name(ty)?;
             writeln!(
                 self.output,
                 "  {} = load {}, ptr {address}{}",
