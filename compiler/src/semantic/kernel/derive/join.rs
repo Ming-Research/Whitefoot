@@ -23,7 +23,8 @@
 //!   input states, the fork's state not stating it, over values that all
 //!   exist at the fork, an integer selection's equality among them.
 //! - The relative forms of a part other than a measure are the comparisons
-//!   that an input states between the value it passes and values at the fork that no join made ([`parts::fork_form`]).
+//!   that an input states between the value it passes and values at the fork that no join made ([`parts::fork_form`]), or values that
+//!   other parts of the same joined value pass ([`parts::pair_form`]).
 //!
 //! A form F's supremum in an input is the least c for which the theory step
 //! finds F >= c + 1 contradictory with the input's facts connected to F, the
@@ -732,7 +733,11 @@ fn candidates(
         for arm in place.holder.map_or(remaining, |holder| holders[holder].remaining.as_slice()) {
             let held = place.holder.map_or(&[][..], |holder| holding[holder][*arm].as_slice());
             for (terms, _) in inputs.facts[*arm].iter().chain(held).flat_map(stated) {
-                if let Some(form) = parts::fork_form(state, place, *arm, &terms, at_fork) {
+                let forms = [
+                    parts::fork_form(state, place, *arm, &terms, at_fork),
+                    parts::pair_form(state, places, place, *arm, &terms, at_fork),
+                ];
+                for form in forms.into_iter().flatten() {
                     push_held(place.holder, form, false, Kind::Relative, None);
                 }
             }

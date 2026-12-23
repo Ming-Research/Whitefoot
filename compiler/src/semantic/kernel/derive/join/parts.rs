@@ -511,6 +511,43 @@ pub(super) fn fork_form(
     )
 }
 
+/// The form a comparison an input states gives a part where it names values
+/// that other parts of the same joined value pass there: each of these in
+/// place of the value it passes, the first part in order where several pass
+/// one, and the part itself in place of its own.
+pub(super) fn pair_form(
+    state: &State<'_>,
+    places: &[Place],
+    place: &Place,
+    arm: usize,
+    terms: &Terms,
+    at_fork: &HashSet<ValueId>,
+) -> Option<Vec<(ValueId, Num)>> {
+    let passed = own_value(place, arm, terms)?;
+    let mut others = 0;
+    let mut form = Vec::with_capacity(terms.len());
+    for (value, coefficient) in terms {
+        let other = (*value != passed).then(|| {
+            places.iter().find(|other| {
+                other.root == place.root
+                    && (other.holder.is_none() || other.holder == place.holder)
+                    && other.arms.get(arm) == Some(value)
+            })
+        });
+        let named = match other {
+            None => place.value,
+            Some(Some(other)) => {
+                others += 1;
+                other.value
+            }
+            Some(None) if plain_at_fork(state, *value, at_fork) => *value,
+            Some(None) => return None,
+        };
+        form.push((named, coefficient.clone()));
+    }
+    (others > 0).then_some(form)
+}
+
 /// The value the input `arm` passes for the part, where the comparison names
 /// it with the coefficient 1 or -1.
 fn own_value(place: &Place, arm: usize, terms: &Terms) -> Option<ValueId> {
