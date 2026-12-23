@@ -140,6 +140,43 @@ fn a_payload_read_back_has_no_interval_of_the_written_value() {
 ");
 }
 
+/// [STATE-4] `inner` has its payload's bound from its own join, where one
+/// input is built with the payload and the other as `Absent`. The next join
+/// passes `inner` beside that same `Absent`, so only `inner` counts there.
+#[test]
+fn a_built_payload_s_bound_passes_a_second_join_beside_another_variant() {
+    accepts(&["enum Held {
+  Found(index: u32);
+  Absent();
+}
+
+fn probe(left: Bool, flag: Bool, x: u32) -> result: u32 pure contract {
+  requires x <= 100_u32;
+} {
+  let empty = Held::Absent();
+  let inner = if left {
+    give Held::Found(index: x);
+  } else {
+    give empty;
+  }
+  let selected = if flag {
+    give empty;
+  } else {
+    give inner;
+  }
+  match selected {
+    Found(index: at) => {
+      let square = at * at;
+      return square;
+    }
+    Absent() => {
+      return 0_u32;
+    }
+  }
+}
+"]);
+}
+
 /// [STATE-4, OP-17] what a checked row states of its `Ok` bounds the payload by 101 and
 /// 200, so the square is at most 40,000.
 #[test]
