@@ -239,7 +239,11 @@ enum Met {
 fn meets(own: PlaceStep, new: Step) -> Met {
     let selects = matches!(
         own,
-        PlaceStep::Index(_) | PlaceStep::Page(_) | PlaceStep::Range(_) | PlaceStep::Part(_)
+        PlaceStep::Index(_)
+            | PlaceStep::Entries(_)
+            | PlaceStep::Page(_)
+            | PlaceStep::Range(_)
+            | PlaceStep::Part(_)
     );
     let same = match (own, new) {
         (PlaceStep::Descendant(_), _) | (_, Step::Tail(_)) => return Met::Below,

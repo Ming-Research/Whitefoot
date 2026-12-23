@@ -1,7 +1,7 @@
 //! [PAR-1, SHARE-2] the ways a statement reaches a map's entries that the
 //! statement tests of the parent module leave out, each beside a write: the
-//! key set held in a field or a box, consumed or replaced whole, named by a
-//! reference rebound since, selected by an index changed since, or itself an
+//! key set held in a field or a box or named under a subscript, consumed or
+//! replaced whole, named by a reference rebound since, selected by an index changed since, or itself an
 //! entry another key set selects; and the entries used in a guarded call,
 //! written, or reached through a payload or a range.
 //!
@@ -94,7 +94,7 @@ const fn row(
 const TOTAL_FILL: (&str, &str) = ("total(", "fill(");
 
 /// The rows both checkers judge alike.
-pub(in super::super) const ROWS: [Row; 25] = [
+pub(in super::super) const ROWS: [Row; 28] = [
     row("field_set", "total", ("total(", "fill_bag("), false, "fn field_set(m: &ConcurrentHashMap<u8>, bag: &Bag) -> result: u64 reads(m), writes(bag) {
   let entries = &m^[bag^.keys];
   let count = total(entries: entries);
@@ -209,6 +209,29 @@ pub(in super::super) const ROWS: [Row; 25] = [
   let entries = &m^[chosen^];
   let count = total(entries: entries);
   fill(keys: &sets^[1_u64]);
+  return count;
+}"),
+    row("set_under_a_subscript", "total", TOTAL_FILL, false, "fn set_under_a_subscript(m: &ConcurrentHashMap<u8>, sets: &[KeySet]) -> result: u64 reads(m), writes(sets) contract {
+  requires 2_u64 <= sets^.len;
+} {
+  let entries = &m^[sets^[0_u64]];
+  let count = total(entries: entries);
+  fill(keys: &sets^[0_u64]);
+  return count;
+}"),
+    row("set_under_another_subscript", "total", TOTAL_FILL, true, "fn set_under_another_subscript(m: &ConcurrentHashMap<u8>, sets: &[KeySet]) -> result: u64 reads(m), writes(sets) contract {
+  requires 2_u64 <= sets^.len;
+} {
+  let entries = &m^[sets^[0_u64]];
+  let count = total(entries: entries);
+  fill(keys: &sets^[1_u64]);
+  return count;
+}"),
+    row("written_before_the_formation", "fill", ("fill(", "total("), false, "fn written_before_the_formation(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), writes(sets) contract {
+  requires 2_u64 <= sets^.len;
+} {
+  fill(keys: &sets^[0_u64]);
+  let count = total(entries: &m^[sets^[0_u64]]);
   return count;
 }"),
     row("inherited_set", "total", TOTAL_FILL, false, "fn inherited_set(m: &ConcurrentHashMap<u8>, outer: &ConcurrentHashMap<KeySet>, keys: &KeySet) -> result: u64 reads(m), reads(outer), writes(keys) {
