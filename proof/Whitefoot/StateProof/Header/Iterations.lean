@@ -646,8 +646,7 @@ theorem setAt_inRange (o : Owned) (i : Nat) (rest : Path) (y : Option Owned) (t 
   cases hs : o.setAt (i :: rest) y with
   | none => rfl
   | some b =>
-    obtain ⟨tg, h1, h2⟩ := setAt_tag hs
-    exact inRange_tag t h2 h1
+    exact (inRange_tag t (setAt_tag hs)).symm
 
 theorem overlayPart_inRange (o x : Owned) (i : Nat) (k : Owned → Owned → Owned) (t : σ.Ty) :
     inTypeRange σ (.owned (overlayPart o x i k)) t = inTypeRange σ (.owned o) t := by
@@ -683,7 +682,7 @@ theorem overlayAt_inRange {t : σ.Ty} (projected : Bool) (o x : Owned) (ty : σ.
           rw [List.isEmpty_iff.1 hempty] at hxp
           simp only [Owned.at?, Option.some.injEq] at hxp
           rw [hxp] at hx
-          exact (inRange_tag t rfl rfl).trans hx
+          exact Eq.trans (inRange_tag t (Or.inl ⟨_, rfl, rfl⟩)) hx
         · rename_i hne
           obtain ⟨j, tail, hcons⟩ := List.exists_cons_of_ne_nil (l := pre) fun hnil => hne (by rw [hnil]; rfl)
           rw [hcons]

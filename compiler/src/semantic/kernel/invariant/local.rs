@@ -3,19 +3,25 @@
 //! next point on once derived. One with a written certificate is derived
 //! with its steps instead (`certificate::judge`): it holds where its
 //! certificate holds, and the walk keeps the certificate's verdict.
+//!
+//! The bound of each subscript the invariant reads is owed at the same
+//! point, before the invariant [REL-3, REL-4, REL-6]. A certificate's own
+//! judgment owes those its comparison steps read [PRF-1], so its verdict
+//! answers their records; one with no verdict leaves them unanswered.
 
 use super::super::certificate::recording::NotPosed;
 use super::super::certificate::{self, Outcome as Certificate, Target};
 use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Relation};
-use super::super::sources::contracts::{Binder, Contract};
+use super::super::sources::contracts::{Binder, Contract, owed_reads, relation_bounds};
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{Formed, RecordKind};
 use super::super::sources::{Certified, Claim, Goal, Slot, Unsupported, Walk, payloads};
 use super::super::state::facts::Fact;
 use super::super::state::{Point, State, StateFailure};
 use crate::NodePath;
-use crate::semantic::SemanticRule;
+use crate::semantic::obligations::OwedIn;
+use crate::semantic::{RelationPlace, SemanticRule};
 
 /// Answers the local invariant record `record` owed at `point`, and adds
 /// its relation from the next point where it is derived.
@@ -41,8 +47,15 @@ pub(crate) fn record(
             return Ok(());
         }
     };
+    let binder = Binder::Body { at: point, results: None };
+    for (read, subscript) in owed_reads(function, contract, RelationPlace::LocalInvariant, &entry.site) {
+        let formed = relation_bounds(walk, state, &binder, RelationPlace::LocalInvariant, contract, subscript, &[])?;
+        if let Some(answer) = walk.answered(state, derivation, point, read, formed)? {
+            walk.sources.answers[read as usize] = Slot::One(Box::new(answer));
+        }
+    }
     let (claim, fact) = match relation {
-        FormedRelation::Plain(relation) => match (Binder::Body { at: point, results: None }).instance(state, relation)? {
+        FormedRelation::Plain(relation) => match binder.instance(state, relation)? {
             Ok(instance) => {
                 payloads::name_reads(walk, state, point, &contract.reads)?;
                 (Claim::Relation(instance.clone()), Fact::Relation(instance))
@@ -81,7 +94,16 @@ pub(crate) fn record(
     // certificate.
     let (outcome, payload) = if entry.rule == SemanticRule::Prf1 {
         match certified(walk, state, derivation, point, record, (&entry.site, contract), &formed)? {
-            Some(answered) => answered,
+            Some(answered) => {
+                for (slot, record) in walk.sources.answers.iter_mut().zip(&function.obligations) {
+                    if record.owed_in == OwedIn::CertificateStep
+                        && record.site.components().starts_with(entry.site.components())
+                    {
+                        *slot = Slot::Certified;
+                    }
+                }
+                answered
+            }
             None => return Ok(()),
         }
     } else {

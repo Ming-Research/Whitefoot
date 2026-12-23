@@ -378,6 +378,12 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       rw [hr] at hv
       have hargs : args.mapM (contentValue memo) = args.mapM (contentValue memo') := listMapM_congr args hv
       simp only [nodeContent, hargs]
+    | construct tag fields =>
+      have hr : (⟨nm, .val (.construct tag fields), ty⟩ : SNode σ).reads = fields.map (·.2) := rfl
+      rw [hr] at hv
+      have hfields : (fields.map (·.2)).mapM (contentValue memo) = (fields.map (·.2)).mapM (contentValue memo') :=
+        listMapM_congr _ hv
+      simp only [nodeContent, hfields]
     | read ver path =>
       have hr : (⟨nm, .val (.read ver path), ty⟩ : SNode σ).reads = ver :: path.subscripts := rfl
       rw [hr] at hm ht
@@ -1980,29 +1986,45 @@ theorem setAt_shape {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned}
         exact ⟨rfl, rfl⟩
   all_goals simp [Owned.setAt] at h
 
+/-- Two values of one variant, or two key-set or map contents. A type's range
+tells neither pair apart. -/
+def SameVariant (a b : Owned) : Prop :=
+  (∃ t, a.tag? = some t ∧ b.tag? = some t) ∨ ∃ m n, a = .keyed m ∧ b = .keyed n
+
 /-- A value one of whose parts is set keeps its variant. -/
 theorem setAt_tag {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned} (h : a.setAt (i :: rest) x = some b) :
-    ∃ t, a.tag? = some t ∧ b.tag? = some t := by
+    SameVariant a b := by
   have h1 := (setAt_shape h).1
   cases a
-  case agg hp tg ps => exact ⟨tg, rfl, h1.symm⟩
+  case agg hp tg ps => exact Or.inl ⟨tg, rfl, h1.symm⟩
+  case keyed s =>
+    simp only [Owned.setAt] at h
+    repeat' split at h
+    all_goals
+      first
+      | contradiction
+      | obtain ⟨_, rfl, _⟩ := Sparse.set_spec h
+        exact Or.inr ⟨_, _, rfl, rfl⟩
   all_goals simp [Owned.setAt] at h
 
 /-- The range of a type tells no two values of one variant apart. -/
-theorem inRange_tag {σ : StateSetting} (ty : σ.Ty) {a b : Owned} {t : Nat} (ha : a.tag? = some t)
-    (hb : b.tag? = some t) : inTypeRange σ (.owned a) ty = inTypeRange σ (.owned b) ty := by
-  cases a
-  case agg _ ta _ =>
-    cases b
-    case agg _ tb _ =>
-      have h1 : ta = t := Option.some.inj ha
-      have h2 : tb = t := Option.some.inj hb
-      subst h1
-      subst h2
-      unfold inTypeRange
-      rcases σ.range ty with _ | ⟨lo, hi⟩ <;> rcases σ.variants ty with _ | (_ | ⟨_, _⟩) <;> rfl
-    all_goals simp [Owned.tag?] at hb
-  all_goals simp [Owned.tag?] at ha
+theorem inRange_tag {σ : StateSetting} (ty : σ.Ty) {a b : Owned} (h : SameVariant a b) :
+    inTypeRange σ (.owned a) ty = inTypeRange σ (.owned b) ty := by
+  rcases h with ⟨t, ha, hb⟩ | ⟨m, n, rfl, rfl⟩
+  · cases a
+    case agg _ ta _ =>
+      cases b
+      case agg _ tb _ =>
+        have h1 : ta = t := Option.some.inj ha
+        have h2 : tb = t := Option.some.inj hb
+        subst h1
+        subst h2
+        unfold inTypeRange
+        rcases σ.range ty with _ | ⟨lo, hi⟩ <;> rcases σ.variants ty with _ | (_ | ⟨_, _⟩) <;> rfl
+      all_goals simp [Owned.tag?] at hb
+    all_goals simp [Owned.tag?] at ha
+  · unfold inTypeRange
+    rcases σ.range ty with _ | ⟨lo, hi⟩ <;> rcases σ.variants ty with _ | (_ | ⟨_, _⟩) <;> rfl
 
 /-- What `formalAgreement` asks of the contents of a referent that is no
 range. -/

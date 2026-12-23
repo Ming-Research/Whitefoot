@@ -786,9 +786,9 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
             rw [g2, h2]
             obtain ⟨i, rest, he⟩ := List.exists_cons_of_ne_nil hq
             rw [he] at h3 g3
-            obtain ⟨_, t1, t2⟩ := setAt_tag h3
-            obtain ⟨_, t3, t4⟩ := setAt_tag g3
-            exact ⟨rfl, (inRange_tag ty t4 t3).trans hv0, (inRange_tag ty t2 t1).trans hc0⟩
+            have t1 := setAt_tag h3
+            have t3 := setAt_tag g3
+            exact ⟨rfl, (inRange_tag ty t3).symm.trans hv0, (inRange_tag ty t1).symm.trans hc0⟩
     | some mode =>
       rw [hmo] at hl hpart hmode hagree
       simp only [Option.isSome_some, ↓reduceIte] at hl hpart hagree

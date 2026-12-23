@@ -293,7 +293,7 @@ is of a variant. -/
 theorem shape_put {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p h = some t)
     (hc : p.covers z = false) :
     ownedAt t z = ownedAt s z ∨ ∃ a b, ownedAt s z = some a ∧ ownedAt t z = some b ∧
-      a.tag? = b.tag? ∧ a.partCount = b.partCount ∧ ∃ tg, a.tag? = some tg ∧ b.tag? = some tg := by
+      a.tag? = b.tag? ∧ a.partCount = b.partCount ∧ SameVariant a b := by
   cases ho : p.overlaps z with
   | false => exact Or.inl (by simp only [ownedAt, get?_put_apart hw ho])
   | true =>
@@ -352,11 +352,11 @@ theorem inRange_put {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p 
     (hc : p.covers z = false) (ty : σ.Ty) : (ownedAt t z).isSome = (ownedAt s z).isSome ∧
       (ownedAt t z).all (fun w => inTypeRange σ (.owned w) ty) =
         (ownedAt s z).all (fun w => inTypeRange σ (.owned w) ty) := by
-  rcases shape_put hw hc with he | ⟨a, b, ha, hb, _, _, _, h1, h2⟩
+  rcases shape_put hw hc with he | ⟨a, b, ha, hb, _, _, h1⟩
   · rw [he]
     exact ⟨rfl, rfl⟩
   · rw [ha, hb]
-    exact ⟨rfl, inRange_tag ty h2 h1⟩
+    exact ⟨rfl, (inRange_tag ty h1).symm⟩
 
 /-- An observation of a content that is no range's has a part, whatever its
 path meets. -/
