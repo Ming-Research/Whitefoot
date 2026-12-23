@@ -1,5 +1,6 @@
 import Whitefoot.Contract
 import Whitefoot.RelRead
+import Whitefoot.State
 import Fixtures.Provisional
 import WhitefootProof.Interpreter
 
@@ -13,10 +14,11 @@ and `fragmentSetting` gives the relation language what the fragment's types
 give it: integer types, `Bool` with its two variants, and `Array<T, N>` with
 its slots `0` to `N - 1` and its `len` measure, in the older model's types,
 which stand in for part L3's as the provisional parameters do. The fragment
-has no references, no named consts and no operation rows in its relations, so
+has no named consts and no operation rows in its relations, so
 those parts of the setting are empty, and every reference is valid. Its cases
-declare no struct or enum; `fragmentSettingOf` also takes the ones a source
-declares (`typeDeclsOf`), for the state monitor's own programs. A `let` declares no type, so the type of each
+have no references and declare no struct or enum; `fragmentSettingOf` also takes the ones a source
+declares (`typeDeclsOf`), and the setting has the types of references (`refTy`) and of runs of
+elements (`runTy`), for the state monitor's own programs. A `let` declares no type, so the type of each
 binding is the type of its initializer. `Runs.lean` uses these to judge the
 formation of every relation of the fragment's accept and run cases and to
 evaluate each owed instance during their runs.
@@ -90,6 +92,22 @@ def TypeDecls.payloadField (d : TypeDecls) : Whitefoot.Ty → String → String 
   | .named [e], v, f => ((d.enums.lookup e).bind fun vs => vs.lookup v).bind fun fs => fieldAmong fs f
   | _, _, _ => none
 
+/-- The type of a run of elements of an integer type, which the fragment's
+types do not have: what a reference `&[T]` refers to [REF-4]. No type's name
+is `[]`. -/
+def runTy (t : Whitefoot.IntTy) : Whitefoot.Ty :=
+  .named ["[]", ((intTyNames.find? (·.2 == t)).map (·.1)).getD ""]
+
+/-- The element type of a run's type. -/
+def runElement : Whitefoot.Ty → Option Whitefoot.IntTy
+  | .named ["[]", e] => List.lookup e intTyNames
+  | _ => none
+
+/-- The element type of a type a subscript selects in: an array's or a run's. -/
+def elementTy : Whitefoot.Ty → Option Whitefoot.IntTy
+  | .array t _ => some t
+  | ty => runElement ty
+
 /-- The type of a reference to a value of a type, which the fragment's types
 do not have: the referent's name after `&`, which begins no type's name. -/
 def refTy : Whitefoot.Ty → Option Whitefoot.Ty
@@ -135,19 +153,17 @@ def fragmentSettingOf (d : TypeDecls) : RelSetting where
   payloadField := d.payloadField
   accessible _ _ := true
   referent := referentTy
-  element
-    | .array t _ => some (.int t)
-    | _ => none
+  element ty := (elementTy ty).map Whitefoot.Ty.int
+  slotsPath ty := if (runElement ty).isSome then [] else [Layout.slots]
   slot
     | .array _ n, _, z =>
       if decide (0 ≤ z) && decide (z < (n : Int)) then some z.toNat else none
-    | _, _, _ => none
-  hasMeasure ty m :=
-    match ty with
-    | .array _ _ => m == "len"
-    | _ => false
+    | ty, w, z =>
+      if (runElement ty).isSome && decide (0 ≤ z) && decide (z.toNat < w.partCount) then some z.toNat else none
+  hasMeasure ty m := (elementTy ty).isSome && m == "len"
   measure
     | .array _ n, "len", _ => some (n : Int)
+    | ty, "len", w => if (runElement ty).isSome then some (Int.ofNat w.partCount) else none
     | _, _, _ => none
   History := Unit
   refValid _ _ := true
@@ -214,14 +230,22 @@ def typeDeclsOf (tree : Tree) : TypeDecls :=
     reads := (effects "reads").map fun (f, es) => (f, (es.map (·.1)).eraseDups) }
 
 /-- The parameters a `fn_decl` node declares, with their types; a reference
-to a type `refTy` has no reference type of by the name of no type. -/
+to a run of integers by the run's type, and one to a type `refTy` has no
+reference type of by the name of no type. -/
 def paramTys (decl : Tree) : List (String × Whitefoot.Ty) :=
   match decl.kids.find? (·.prod == "param_list") with
   | some pl =>
     (pl.kids.filter (·.prod == "param")).filterMap fun p =>
       match p.kids with
       | .leaf x :: rest =>
-        if hasLeaf rest "&" then some (x.text, ((typeAmong rest).bind refTy).getD (.named ["reference"]))
+        let referent := typeAmong rest
+        let referent :=
+          if hasLeaf rest "[" then
+            match referent with
+            | some (.int t) => some (runTy t)
+            | _ => none
+          else referent
+        if hasLeaf rest "&" then some (x.text, (referent.bind refTy).getD (.named ["reference"]))
         else (typeAmong rest).map (x.text, ·)
       | _ => none
   | none => []
@@ -234,14 +258,15 @@ def resultTys (decl : Tree) : List (String × Whitefoot.Ty) :=
     | _ => none
 
 /-- The type a place step selects from a type: an element, a field, a
-payload field or a reference's referent. -/
+payload field, a reference's referent or a run of elements. -/
 def stepTy (d : TypeDecls) (t : Whitefoot.Ty) (s : Tree) : Option Whitefoot.Ty :=
   match t, s.kids with
   | _, [.leaf o, .leaf f] => if o.text == "." then (d.field t f.text).map (·.2) else none
   | _, [.leaf o, .leaf v, .leaf _, .leaf f] =>
     if o.text == "." then (d.payloadField t v.text f.text).map (·.2) else none
   | _, [.leaf o] => if o.text == "^" then referentTy t else none
-  | .array e _, .leaf o :: _ => if o.text == "[" then some (.int e) else none
+  | t, .leaf o :: more =>
+    if o.text == "[" then (elementTy t).map fun e => if hasNode more "range_tail" then runTy e else .int e else none
   | _, _ => none
 
 /-- The type of an atom, given the types of the bindings in scope by source

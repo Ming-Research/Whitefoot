@@ -13,7 +13,7 @@ of an atom, a place or an expression in the state, in the order the rows make
 their steps (`withAtom`, `withPlace`, `withSteps`, `withExpr`): a literal, the
 read of a place, its subscript offsets first, field and payload steps being
 steps of its path, a consuming read, a reference's
-formation, an operation row named by its spelling with the type arguments its
+formation, to a place or to a run of elements after both its endpoints [REF-4], an operation row named by its spelling with the type arguments its
 call writes, and a construction from its fields' values. A place reached through a
 reference binding whose referent root the code knows reads that root. Through
 any other reference it is read, and referred to again, by the reference's

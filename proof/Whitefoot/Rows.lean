@@ -26,8 +26,8 @@ edge after it, and 14 for the joins of a return after them.
 What the later parts own enters as parameters (`Params`): the value of an
 operation table row (part L5), what a callee resolves to (part L13), the
 places an edge releases, the walks for those places and unbound results,
-the path step of a field selection, and the subscript cell of a base
-(part L4), the outcome a
+the path step of a field selection, and the subscript cell of a base, by which
+a borrow of a run of elements finds them too (part L4), the outcome a
 `propagate` operand gives (part L6, [ERR-3]) and whether an atomic statement's
 handle is read-only (part L3). A row reads through a reference by
 `derefStep`, which part L4 gives

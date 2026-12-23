@@ -20,9 +20,10 @@ the ranges of the fragment's integer types, the provisional rows'
 (`Provisional.lean`) values as the rows' Result values, the exact `+` and
 `-` rows' result facts, the comparison rows, the truth rows, and the stand-in
 theory step and derivation of `Whitefoot/IntervalTheory.lean`. The fragment's cases have
-one strand and no references, so no version here is written through a reference
-or by a call's effect row, and no header has a binder; `Runs.lean` reports
-such kinds as zero.
+one strand and no references, so none of their versions is written through a reference
+or by a call's effect row, and none of their headers has a binder; `Runs.lean` reports
+such kinds as zero. The setting has references, to a run of elements among
+them, for the programs of `DeclaredPlaces.lean` and `PartEdges.lean`.
 -/
 
 namespace Fixture
@@ -47,7 +48,7 @@ private def integerTyped (t : Whitefoot.IntTy) : Owned → Bool
   | _ => false
 
 /-- An array has the declared length and a value of its element type in every
-slot; a declared struct or enum a value of its type for each field of the
+slot; a run a value of it in every part; a declared struct or enum a value of its type for each field of the
 struct or of the variant its tag names. `fuel` bounds the nesting. -/
 def srcTypedIn (d : TypeDecls) : Nat → Owned → Whitefoot.Ty → Bool
   | 0, _, _ => false
@@ -61,6 +62,10 @@ def srcTypedIn (d : TypeDecls) : Nat → Owned → Whitefoot.Ty → Bool
     | .unit, .unit => true
     | w, .array t n => w.arraySlots.any fun ps =>
       ps.length == n && ps.toList.all fun p => p.any (integerTyped t)
+    | w, .named ["[]", e] =>
+      match w, List.lookup e intTyNames with
+      | .agg false 0 ps, some t => ps.toList.all fun p => p.any (integerTyped t)
+      | _, _ => false
     | w, .named [n] =>
       match d.structs.lookup n, d.enums.lookup n with
       | some fs, _ => tagOf w == some 0 && holds fs
@@ -83,11 +88,31 @@ def rowApply (r : String) (ws : List Owned) : Option Owned :=
   let (row, targs) := rowKeyParts r
   (operation row targs ws).toOption
 
+/-- The cells by which a run of an array's elements is formed [REF-4]: the
+elements in the order of their offsets, one slot each. -/
+def arrayCells : TypeCells Whitefoot.Ty where
+  copy _ := false
+  dropStatus _ := .unavailable
+  fields _ := []
+  variants _ := []
+  elem ty := (elementTy ty).map Whitefoot.Ty.int
+  window _ := false
+  subscript _ := directSubscript
+  rangeKind ty := (elementTy ty).map fun _ => .contiguous
+  pageSize _ := 0
+  segmentExtent _ _ _ := none
+  segmented _ := false
+  handle _ := false
+  primitive _ := false
+  releaseAction _ := false
+  word := .int .u64
+
 /-- What chapter 11 reads of the fragment and of the types a source declares,
 beside part L7's `fragmentSettingOf`. -/
 def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
   { toRelSetting := fragmentSettingOf d
     truth := Whitefoot.Ty.bool
+    rangeCells := some arrayCells
     typed := fun w ty => srcTyped w ty d
     range := srcRange
     rowCmp := cmpOfRow
@@ -160,6 +185,7 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
   let relsOf := fun (f : SourceFn) => ((rels.lookup f.name).map (·.2)).getD []
   let entry := fun (f : SourceFn) => (rels.lookup f.name).map fun (fi, ws) =>
     ({ fn := fi.fn.name, params := fi.params.map (fun (x, ty) => (x, ty, (referentTy ty).isSome)), contract := contractOf fi ws,
+       ranges := fi.params.filterMap fun (x, ty) => ((referentTy ty).bind runElement).map fun _ => (x, .contiguous),
        ctx := {} } : EntrySig (sourceStateSettingOf d))
   let statusTy := Whitefoot.Ty.named ["std", "process", "ExitStatus"]
   let exitStatus : DeclaredFn (sourceStateSettingOf d) :=

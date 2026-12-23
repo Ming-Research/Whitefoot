@@ -3883,6 +3883,10 @@ makes its steps:
   state a root of its own (`Act.atomic`), forms the binding's reference to
   it and adds the guard's fact; a `set` through the binding writes through
   the reference; the block's end (phase 7) ends the state's scope;
+- a statement that leaves an atomic block before its end: the edge that
+  evaluates its value and ends the block's bindings, the statement's
+  completion (phase 12), which ends the state's scope, and the leaving
+  statement's own edge from there (phase 13) [SHARE-2, STOR-3];
 - a `match` whose every arm is a variant, an integer literal or `else`: one
   edge for each arm, with the arm's fact (`Act.arm`). An arm's payload
   binders read their payloads from the scrutinee's own place, so that a
@@ -3894,25 +3898,37 @@ makes its steps:
 A place's steps are a field, an enum's payload field, each a step of the
 path, or a subscript, whose offset is read first.
 
+A borrow of a run of elements, `&v[lo..hi]`, evaluates its base, then `lo`,
+then `hi`, and forms the reference with its length `hi - lo`
+(`Act.formRange`) [REF-4]. A part of another run, `&part^[lo..hi]`, names
+that run as its parent. The act states the root and the path the storage lies
+at, so the parent's must be known: a part of a run has no edge where the
+parent was bound by a delivery, where its reference is bound again, or where
+it lies below a subscript. An arrival lists each run its edge forms with the
+state that forms it (`Arrive.formed`), and its elements are computed from the
+base and the endpoints there (`Wit.withRuns`), so that the comparison with
+what the machine stored sees a wrong range. The reference to one element of a
+run held by a binding of the function, `&part^[i]`, forms no reference the
+state admits, as `refPart` asks for a reference to one place.
+
 A call of a declared function, a function of the source or one the rows
 carry out as an operation, such as `std::process::exit_status`, is a call
 [CALL-6]: its arguments' acts, then its continuation, its result a value of
 its own. `Act.row` is used only for the operation table's rows. A `match`
-with an arm that names a constant, a delivery that leaves an atomic block, a
+with an arm that names a constant, a
 propagation, a result list, a whole-statement starting call, a return that
-joins started contexts (phase 9) and an atomic statement whose guard calls a
+joins started contexts and an atomic statement whose guard calls a
 declared function have no edge. Neither has a statement, a delivery among
 them, with one of these expressions:
-- a reference to a run of elements, such as `&v[1_u64..3_u64]`;
+- a part of a run whose place is not known, as above;
 - an object's creation or share, except as the right side of a `let`, such as
   `give shared_share::<State>(shared: &g);`;
 - the exchange, `swap(first: &p, second: &q)`.
 
-The rows themselves end outside the model where an edge leaves an atomic block
-before its end (`leavingAtomic`), at a reference to a run of elements, and at
+The rows themselves end outside the model at
 an object's creation or share outside a `let`, so a run gives nothing to
-compare such an edge with. They do carry out the exchange: only the symbolic
-code lacks its acts (`exprActs`).
+compare such an edge with. They do carry out the exchange and every part of a
+run: only the symbolic code lacks their acts (`exprActs`, `runSource`).
 
 A place reached through a reference is written, read or referred to again by
 the reference's value (`Act.through`, `Act.readThrough`, `Act.refPart`),

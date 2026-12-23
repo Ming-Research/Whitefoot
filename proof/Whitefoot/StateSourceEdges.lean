@@ -15,8 +15,7 @@ root that holds each, but for what the call writes. Production by production:
 * a `let` whose initializer is a conditional or a `match`, with that form's
   edges, and each delivery to it from inside, which binds the initializer's
   name and goes on after it [GIVE-1]. A delivery whose expression creates or
-  shares an object or forms a reference to a run of elements has none, as the
-  rows end there outside the model;
+  shares an object has none, as the rows end there outside the model;
 * a `set` of a binding, of an element or through a reference, its value a
   call's result at phase 1 where the call enters a function of the source,
   or written as the call returns where it is an in-place update [OP-12];
@@ -42,7 +41,8 @@ A call of a declared function is a call [CALL-6] whichever way the rows
 carry it out: its arguments' acts, then the call's continuation, its result
 a value of its own. Every other form has no edge, and neither has any
 statement whose expression is the exchange [OP-11], which the rows carry out
-and `exprActs` gives no acts. After an edge's other
+and `exprActs` gives no acts, or takes a run of elements of another run whose
+root and path the code does not know (`runSource`) [REF-4]. After an edge's other
 acts, each root that leaves scope on it leaves the state [STATE-3].
 -/
 
