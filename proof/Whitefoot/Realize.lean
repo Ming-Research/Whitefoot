@@ -58,6 +58,22 @@ def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (
     (i : Nat) (a : CodePath) : List Place :=
   (r.states fn i).places (r.val m fr) m.store fr.act (r.targets m fr) a
 
+/-- Whether path `a` meets, at frame `fr` of machine `m` and node `i` of
+function `fn`, the conditions under which OWN-7's judgment speaks of its
+places: it resolves, its subscripts, ranges and shapes are within bounds in
+the machine's store (`Loc.heldAt`), and, where it names a loop-header summary,
+the summary's current target is one (`Loc.targetHeld`). -/
+def Realization.standsAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
+    (i : Nat) (a : CodePath) : Bool :=
+  ((r.states fn i).resolve a).any fun l =>
+    l.heldAt (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) &&
+      l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr)
+
+/-- `RPlace.heldAt` at frame `fr` of machine `m`, at node `i` of `fn`. -/
+def Realization.placeHeld [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
+    (i : Nat) (p : RPlace T) : Bool :=
+  p.heldAt (r.states fn i).tc (r.val m fr) m.store fr.act
+
 /-- The reasons a step is not defined that chapter 9's judgments exclude,
 each defined once beside the machine's other reasons (`Interpreter.lean`) and
 spelled nowhere else, so that part L2's rows and this realization name the
@@ -582,26 +598,61 @@ def ChildrenJoinedBeforeLeave [Code C P] (c : C) (env : Env) : Prop :=
     stepStrand c env m s ≠ .stop (.stuck whyReturnUnjoined) ∧
     stepStrand c env m s ≠ .stop (.stuck whyTailUnjoined)
 
-/-- Owed by part L4 [OWN-7], read through chapter 9's view: where OWN-7's
-judgment (`judge`) proves two paths disjoint at a node over the state's own
-answers (`Realization.states`), no place one names at a running frame there
-overlaps a place the other names. It is part L4's `OverlapSound` for chapter
-9's nodes, over the same places and valuation (`Realization.placesAt`). The
+/-- OWN-7's judgment read through chapter 9's view, at one machine: where it
+proves two paths disjoint at a node over the state's own answers
+(`Realization.states`), no place one names at a running frame there overlaps
+a place the other names, for paths that meet the conditions of part L4's
+`OverlapSound` in the machine's store (`Realization.standsAt`). A subscript
+past its base's length may select, through a ring's slot map, the slot of
+another offset, so the verdict says nothing of a path without them. The
 node's whole answer is the state's with the function's row and requirements
-answering whether two different roots are apart
-(`(r.states fn i).withRow`, `rowApart`), which is true by this premise
-together with part L6's `RowApartSound`.
+answering whether two different roots are apart (`(r.states fn i).withRow`,
+`rowApart`), which is true by this together with part L6's `RowApartSound`.
 
-To derive this premise, #762 must relate `BodyView` to L4's `Body` through
-L13's record view. L4's `OverlapSound` needs `heldWellFormed` from its frame
-invariant and `LawfulCells` from L3 through `RealizesProgram`. It also needs
-`boundsHold` and `shapedAlong` in the current store for both resolved paths.
-This premise quantifies over every pair the resolver lets `judge` separate,
-so the common reading must establish those conditions for each such pair. -/
-def ResolvedOverlapSound [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
+`resolvedOverlapAt` (`ViewsProof/Overlap.lean`) proves it of each machine at
+which the type cells are lawful, the state's answers are true
+(`AnswersHoldAt`) and the references the running frames' stores hold are well
+formed (`ReferencesHeldAt`). The last is a conjunct of part L4's frame
+invariant, which is proved by induction over an execution with the answers
+true at each machine before it; so the induction that proves the answers of
+`rowApart` true takes this statement of one machine, not of all. -/
+def ResolvedOverlapSoundAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) (m : Machine P) :
+    Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).disjoint a b = true →
+    r.standsAt m fr fn i a = true → r.standsAt m fr fn i b = true →
     ∀ p ∈ r.placesAt m fr fn i a, ∀ q ∈ r.placesAt m fr fn i b, p.overlaps q = false
+
+/-- `ResolvedOverlapSoundAt` of every machine of an execution. -/
+def ResolvedOverlapSound [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) : Prop :=
+  ∀ m : Machine P, ResolvedOverlapSoundAt c env r m
+
+/-- The state's own answers at a running frame's node are true in the
+machine's store (`Query.holds`), parts L8 and L9. -/
+def AnswersHoldAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (q : Query T),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).pr q = true →
+    q.holds (r.states fn i).tc (r.val m fr) m.store fr.act = true
+
+/-- Owed by part L4's frame invariant (#814): at each running frame, the
+references the store holds are well formed for its activation
+(`heldWellFormed`). -/
+def ReferencesHeldAt [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P), RunningFrame c env m s st fr →
+    heldWellFormed m.store fr.act = true
+
+/-- Owed by part L4's frame invariant (#814): each loop-header summary that a
+running frame's node names (`BodyView.pathsAt`) has its current target under
+its known prefix (`Loc.targetHeld`), as part L4's `targetsShared` says of the
+reference variable's own locations. Steps appended below a summary keep its
+target, so the paths a call's row substitutes have it too. -/
+def CoverTargetsHeld [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
+    Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
+    (b : BodyView T) (a : CodePath) (l : Loc T),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
+    a ∈ b.pathsAt i → (r.states fn i).resolve a = some l →
+    l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) = true
 
 /-- Owed by part L4, the effect-cover lemma [EFF-2] (its `EffectCover`),
 read through chapter 9's view, over the same accesses and guard: every
@@ -629,7 +680,8 @@ invocation inputs [PROG-3], as chapter 9's proofs read it; part L14 states
 that condition of the arguments themselves (`EntryMeets`, `Safety.lean`). In
 the entry's first activation, at
 its body's entry node, two places the entry's row and contract hold apart
-(`rowApart`) select no overlapping places. It is the base of
+(`rowApart`) select no overlapping places, where their subscripts, ranges and
+shapes are within bounds (`Realization.placeHeld`). It is the base of
 `RowApartSound`'s induction over activations: every other activation is
 begun by a step, at a call node by a call, a start or a self-tail transfer,
 whose node judged its arguments [EFF-5], and at another node by an
@@ -644,6 +696,7 @@ def EntryReferentsApart [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     (b : BodyView T) (p q : RPlace T),
     RunningFrame c env m s st fr → fr.act = ([], 0) → r.site fr.point = some (fn, b.entry) →
     prog.fn? fn = some f → f.body = some b → rowApart f.boundary (r.states fn b.entry) p q = true →
+    r.placeHeld m fr fn b.entry p = true → r.placeHeld m fr fn b.entry q = true →
     ∀ x ∈ r.selAt m fr fn b.entry p, ∀ y ∈ r.selAt m fr fn b.entry q, x.overlaps y = false
 
 /-- Owed by the reading of a body (#762) and part L4 [SHARE-2, WAIT-1]: at a

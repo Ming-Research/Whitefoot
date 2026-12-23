@@ -46,10 +46,10 @@ of the root's type, part L3's; the written form is `EffStep` (`Effects.lean`).
 A bare root names the whole state its parameter supplies, and a path of
 fields only that substate.
 
-`below head variable` is no written step: it is the unknown descendant of
+`below head holder` is no written step: it is the unknown descendant of
 [REF-1]'s loop-header summary `R.**`. The steps before it are the summary's
 known prefix, and those after it the suffix a checked projection keeps below
-the current target of reference variable `variable`, the target it had as
+the current target of reference variable `holder`, the target it had as
 control last arrived at loop head `head`: part L4's `Loc.cover`. -/
 inductive RStep where
   | field (name : String)
@@ -59,7 +59,7 @@ inductive RStep where
   | page (pos : String)
   | index (pos : String)
   | range (lo hi : String)
-  | below (head : Nat) (variable : String)
+  | below (head : Nat) (holder : String)
   deriving DecidableEq, Repr
 
 namespace RStep
@@ -140,6 +140,42 @@ def Loc.select {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (
     (targets : Nat × String → Option Sel) : Loc T → Option Sel
   | .path p => concretize tc val st act p
   | .cover _ t suffix => suffix.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) (targets t)
+
+/-- Whether every step of a list, each taken in turn from what the steps
+before it select, starting at `sel`, meets the offset bound [OP-4, REF-4] and
+the shape conditions (`Sel.stepShaped`) of the selection it steps from. -/
+def stepsHeld {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) :
+    Sel → List (StepR T) → Bool
+  | _, [] => true
+  | sel, s :: ss =>
+    sel.stepBound tc val st s && sel.stepShaped tc val st s &&
+      match selStep tc val st sel s with
+      | some x => stepsHeld tc val st x ss
+      | none => true
+
+/-- Whether a resolved place holds no referent step [REF-1] and its
+subscripts, ranges and shapes are within bounds in a store (`boundsHold`,
+`shapedAlong`), the conditions part L4's `OverlapSound` asks of a place. -/
+def RPlace.heldAt {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
+    (p : RPlace T) : Bool :=
+  !p.hasDeref && boundsHold tc val st act p && shapedAlong tc val st act p
+
+/-- `RPlace.heldAt` of a location: of an exact path, and, of a loop-header
+summary, of its known prefix and of its suffix from the current target. -/
+def Loc.heldAt {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) : Loc T → Bool
+  | .path p => p.heldAt tc val st act
+  | .cover a t suffix =>
+    a.heldAt tc val st act && !suffix.contains .deref && (targets t).all fun sel => stepsHeld tc val st sel suffix
+
+/-- Whether a loop-header summary has a current target: a well-formed
+selection within what its known prefix selects, the meaning of `R.**`
+[REF-1]. An exact path has none to ask of. -/
+def Loc.targetHeld {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) : Loc T → Bool
+  | .path _ => true
+  | .cover a t _ =>
+    (targets t).any fun sel => sel.wellFormed && locSelects tc val st act (.cover a t []) sel.places sel.base?
 
 /-- The machine places a path names at the point, in activation `act` of a
 store, under the valuation of its captured positions and the activation's
@@ -329,6 +365,18 @@ structure BodyView (T : Type) where
 /-- The node a body numbers `i`. -/
 def BodyView.node {T : Type} (b : BodyView T) (i : Nat) : NodeView T :=
   b.nodes.getD i .other
+
+/-- The paths node `i` of a body names: those it contributes, and those its
+call names, its reference arguments', the places its by-value arguments
+consume or read, and the key sets its arguments depend on. -/
+def BodyView.pathsAt {T : Type} (b : BodyView T) (i : Nat) : List CodePath :=
+  (b.contributes i).map (·.path) ++
+    match (b.node i).callSite? with
+    | some site =>
+      site.args.flatMap (fun
+        | .ref paths => paths
+        | .byValue _ place offsets _ => place.toList ++ offsets) ++ site.selectors.map (·.2)
+    | none => []
 
 /-- Whether a body's vertices are numbered below its count (`vertices`): its
 entry is, and so is every target of `succ` of a vertex below the count. The
