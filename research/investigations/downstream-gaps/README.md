@@ -72,6 +72,27 @@ The three `Bounds` whose length had no value (`afe_attr_at`,
 `element_attr_value_is`, `snapshot_element_attributes`) are answered since main at
 `ca1877160` (run 51292611463).
 
+### Who has each remaining record
+
+"The follow-up" is the item that repeats this comparison once #1704, #1664, #1754
+and #1800 are merged ("合入后重做下游比对并补齐剩下的少证"). A row is *measured* where a run
+over the program itself shows the record gone with that item's change, and
+*inferred* where only a minimal program, or the likeness of the code, says so.
+
+| Records | Count | Item | Ground |
+|---|---:|---|---|
+| Snowghost, one value placed after a growth | 23 not proved | #1754 | measured (run 51278640089) |
+| Snowghost, `push` to `reconstruct_active_formatting_elements` above | 15 not proved | #1664 | inferred: the `12-*` programs, not run over Snowghost |
+| Snowghost, the certificate of `match_all` | 1 not proved | #480, the switch: delete the step | inferred: `12-const-no-step` |
+| Snowghost, steps the draft's grammar does not have | 11 unanswered | #480, the switch: rewrite | inferred: `12-decimal-no-step` for ten, the grammar for `relocate`'s |
+| Firn, the log no shorter than at entry | 8 not proved | #1754 | inferred: the names are of its own list |
+| Firn, two objects in one `atomic` | 21 not proved | #480, the switch: rewrite the program | inferred: SHARE-2 |
+| Firn and Halo, `move_results` | 2 each | the follow-up: hand the rewrite to the programs | inferred: the `09-*` programs, not run over either |
+| Firn, `answer_call` and `answer_call_entries` | 2 not proved | the follow-up: trace them | no cause known |
+| Five loops of four Snowghost functions | 5 loops | #1800 | measured with a trial change (run 51303138099); to be confirmed with #1800's own |
+| `log_accept_error` and `sha1hex` (Firn), `store_transparency` (Snowghost) | 3 loops | #480 | measured with those facts given (run 51292611463) |
+| `sha1hex` (Halo) | 1 loop | #480 | inferred: the same loop as Firn's |
+
 ## Loop permissions
 
 Counted loops the two checkers permit, on main at `e0f3b521f` (run 51278640517).
@@ -88,11 +109,12 @@ Only the active checker permits:
 
 - `log_accept_error`, `run_config_set` (Firn), `sha1hex` (Firn and Halo),
   `store_transparency` (Snowghost): the permission is judged without what calls
-  and `atomic` guards establish. Judged with those facts Firn keeps 1 and
-  Snowghost 5 (run 51292611463). #480 owns that change.
-- `build_filters` (twice), `collect_stage`, `match_all`, `match_elements`
-  (Snowghost): the called function also reads the length of what it accumulates
-  into. PAR-4 as drafted refuses this for `&Box<Array<T>>`
+  and `atomic` guards establish. Judged with those facts Firn keeps 1
+  (`run_config_set`, since permitted) and Snowghost 5 (run 51292611463). #480 owns
+  that change.
+- Five loops of four functions, `build_filters` (two), `collect_stage`, `match_all`
+  and `match_elements` (Snowghost): the called function also reads the length of
+  what it accumulates into. PAR-4 as drafted refuses this for `&Box<Array<T>>`
   (`07-marks-through-call`), whose length is a place. For a slice the length is
   the reference's own (MSR-1) and refusing is a fault (`07-marks-through-slice`).
   With that read left out of the summary, no loop is only the active checker's
@@ -162,6 +184,28 @@ the theory rose from 172,370 to 173,296 (0.54%) and literals from 5,438,240 to
   be done now (`09-move-invariant-after-first`, `09-move-imin-filled`,
   `09-move-imin-copied`).
 - An `atomic` over an object and the store's `meta`: bind one object.
+
+## Running the comparisons again
+
+Both are jobs of `.github/workflows/downstream-compare.yml`, started for one
+program at a time on the branch that holds the compiler to judge:
+
+```
+gh workflow run downstream-compare.yml --ref <branch> -f program=firn
+```
+
+with `halo` and `snowghost` for the other two. The job `compare` judges the
+obligations and `loops` the loop permissions. The rows are the `SHORTCUT STUDY`
+lines of each job's log, which name every record that only one checker grants, with
+why. Each took under six minutes with its build (run 51320958353). The other jobs
+time the derivation and are not needed here. The job `loops` can be started this
+way only once it is on main; a work of the engine, which cannot start a workflow by
+hand, copies the two jobs into a `tmp-<name>.yml` that starts on `wf-try/**`.
+
+To judge a change not merged yet, merge its branch into a side commit and run
+there. #1754's conflicts with #1704 are in `derive/join.rs`, `sources/branches.rs` and
+`kernel_derive/probes.rs`; #1800's only in `ledger/t1.jsonl`, where both sides' lines
+stay. The minimal programs of the `08-*` group are to be run once #1664 is in.
 
 ## Limits
 
