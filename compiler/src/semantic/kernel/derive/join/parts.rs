@@ -1,8 +1,8 @@
 //! The parts of a joined value a join bounds, and their forms relative to
 //! other values [STATE-4].
 //!
-//! A part is an integer reached from a joined value through struct fields and
-//! at most one enum's payload, or a measure outside a payload. A payload's
+//! A part is an integer or a measure reached from a joined value through
+//! struct fields, `Box` contents and at most one enum's payload. A payload's
 //! part has a holder, the enum value and the variant that has it: its bounds
 //! are over the inputs whose holder may be of that variant, and hold where the
 //! joined holder is.
@@ -90,14 +90,10 @@ fn may_be(state: &State<'_>, value: ValueId, variant: u32) -> bool {
     false
 }
 
-/// Whether the path leads to a part [STATE-4]: an integer below struct fields
-/// and at most one enum's payload, or a measure outside a payload.
+/// Whether the path leads to a part [STATE-4]: every integer and measure
+/// below a joined value, in at most one enum's payload.
 fn is_part(path: &[Step]) -> bool {
-    let payloads = path.iter().filter(|step| matches!(step, Step::Payload { .. })).count();
-    match path.last() {
-        Some(Step::Measure(_)) => payloads == 0,
-        _ => payloads <= 1 && !path.contains(&Step::Deref),
-    }
+    path.iter().filter(|step| matches!(step, Step::Payload { .. })).count() <= 1
 }
 
 /// The order of the parts [STATE-4]: step by step, the fields as declared,
@@ -397,8 +393,8 @@ pub(super) fn places(
                 None => None,
             };
             let measure = matches!(path.last(), Some(Step::Measure(_)));
-            let whole = (!measure).then_some(*root);
-            if places.iter().any(|place| place.value == value && place.root == whole && place.holder == holder) {
+            let known = |place: &Place| place.value == value && place.root == Some(*root) && place.holder == holder;
+            if places.iter().any(known) {
                 continue;
             }
             let considered = holder.map_or(inputs.remaining, |holder| holders[holder].remaining.as_slice());
@@ -426,7 +422,7 @@ pub(super) fn places(
                 truth: false,
                 range: Some(range),
                 holder,
-                root: whole,
+                root: Some(*root),
             });
         }
     }

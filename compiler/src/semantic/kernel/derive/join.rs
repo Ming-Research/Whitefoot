@@ -22,8 +22,9 @@
 //! - An arm form is a comparison other than a disequality that a remaining
 //!   input states, the fork's state not stating it, over values that all
 //!   exist at the fork, an integer selection's equality among them.
-//! - The relative forms of a part other than a measure are the comparisons
-//!   that an input states between the value it passes and values at the fork that no join made ([`parts::fork_form`]), or values that
+//! - The relative forms of a part or a container's own measure are the
+//!   comparisons that an input states between the value it passes and values
+//!   at the fork that no join made ([`parts::fork_form`]), or values that
 //!   other parts of the same joined value pass ([`parts::pair_form`]).
 //!
 //! A form F's supremum in an input is the least c for which the theory step
@@ -91,8 +92,8 @@ struct Place {
     /// The enum value whose payload has the place, by its place among the
     /// join's holders.
     holder: Option<usize>,
-    /// The joined value the place is a part of, `None` for a binding's own
-    /// integer or truth value and a measure, which take no relative form.
+    /// The joined value the place is a part or a measure of, `None` for a
+    /// binding's own integer or truth value, which takes no relative form.
     root: Option<ValueId>,
 }
 
@@ -530,7 +531,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
         let Some(value) = state.value_at(entry, root, &[])? else {
             continue;
         };
-        joined.push((value, x0, false));
+        joined.push((value, x0, None));
         wholes.push((value, x0));
         for measure in state.root_measures(root, &MEASURES)? {
             let path = [Step::Measure(measure)];
@@ -538,9 +539,9 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
                 Some(end) => state.value_at(end, root, &path)?,
                 None => None,
             };
-            if let Some(value) = state.value_at(entry, root, &path)? {
+            if let Some(measured) = state.value_at(entry, root, &path)? {
                 at_fork.extend(x0);
-                joined.push((value, x0, true));
+                joined.push((measured, x0, Some(value)));
             }
         }
     }
@@ -548,12 +549,12 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
     // referent has.
     let references = state.parameter_references(join)?;
     for (value, reference) in state.parameter_values(join)?.into_iter().zip(references) {
-        joined.push((value, None, false));
+        joined.push((value, None, None));
         if !reference {
             wholes.push((value, None));
         }
     }
-    for (value, x0, measure) in joined {
+    for (value, x0, measured) in joined {
         let Node::Select { join: selected, arms } = state.node(value).clone() else {
             continue;
         };
@@ -561,7 +562,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
         // a fact of a remaining input names the value that input passes. The
         // state forms a value, its type noted, wherever one is asked for, a
         // read after the join included, so a type tells no read apart.
-        if measure
+        if measured.is_some()
             && !remaining.iter().any(|arm| {
                 arms.get(*arm)
                     .is_some_and(|passed| facts[*arm].iter().any(|fact| fact.values().contains(passed)))
@@ -590,7 +591,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
                 truth,
                 range,
                 holder: None,
-                root: None,
+                root: measured,
             }),
         }
     }
