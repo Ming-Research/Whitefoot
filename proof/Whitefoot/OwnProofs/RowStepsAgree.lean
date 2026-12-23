@@ -5,13 +5,13 @@ import Whitefoot.OwnProofs.ShareStep
 /-!
 # The row steps that keep the invariant (#1514)
 
-The statements of `OwnProofs/Interface.lean` about one kind of row step each:
-a step to the next node, a self transfer, a creation, a step that leaves
-scopes and a call (`callEntryAgrees_of_obligations`, `CallSteps.lean`). `otherStrandsAgree` gives the frames of every strand but the stepping
-one, and `RowControl.allAgree_of_others` joins them with the stepping strand's.
-Its waiting frames keep their agreement over the row
-(`suspendedFramesAgree`), and `next_agrees` carries its running frame along the
-edge the step takes.
+The statements of `OwnProofs/Interface.lean` about one kind of row step each: a
+step to the next node, a self transfer, a creation, a step that leaves scopes
+and a call (`callEntryAgrees_of_obligations`, `CallSteps.lean`).
+`otherStrandsAgree` gives the frames of every strand but the stepping one, and
+`RowControl.allAgree_of_others` joins them with the stepping strand's. Its
+waiting frames keep their agreement over the row (`suspendedFramesAgree`), and
+`next_agrees` carries its running frame along the edge the step takes.
 
 A creation writes the running frame's store twice after the row. The first
 write is at the new object's state, which no frame reads
