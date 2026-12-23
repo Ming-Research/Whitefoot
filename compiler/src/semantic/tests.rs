@@ -29,6 +29,7 @@
 mod aggregate_postconditions;
 mod analysis_form;
 mod apart_alone;
+mod apart_alone_sources;
 mod arithmetic_obligations;
 mod arrays;
 mod atomic_reads;

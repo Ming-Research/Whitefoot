@@ -1,0 +1,333 @@
+//! Further sources of a fact one iteration does not have [RANGE-5, PAR-2],
+//! beside those `apart_alone` covers, and further loops that keep theirs.
+
+use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
+
+use super::super::loop_permission::{LoopDenial, LoopVerdict};
+use super::super::permission::FunctionPermissions;
+use super::with_semantics;
+
+const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+
+/// The permissions of `name` in the accepted program `source`.
+fn permissions(source: &str, name: &str) -> FunctionPermissions {
+    let source = format!("{source}{MAIN}");
+    with_semantics(source.as_bytes(), |outcome| match outcome {
+        SemanticOutcome::Complete(program) => program
+            .data
+            .permission
+            .named(name)
+            .expect("a checked function has permissions")
+            .clone(),
+        other => panic!("expected acceptance, got {other:?}\n{source}"),
+    })
+}
+
+/// The certificate of `source` is rejected for two accesses left overlapping.
+fn not_apart(source: &str) {
+    let source = format!("{source}{MAIN}");
+    with_semantics(source.as_bytes(), |outcome| {
+        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+            panic!(
+                "expected a RANGE-5 rejection, accepted: {}\n{source}",
+                matches!(outcome, SemanticOutcome::Complete(_))
+            );
+        };
+        assert_eq!(issue.rule(), SemanticRule::Range5, "{issue:?}\n{source}");
+        assert!(
+            matches!(issue.kind(), SemanticIssueKind::UndischargedApart { .. }),
+            "{issue:?}"
+        );
+    });
+}
+
+fn permitted(permissions: &FunctionPermissions, position: usize) {
+    let judged = &permissions.loops[position];
+    assert_eq!(judged.verdict, LoopVerdict::PermittedEligible, "{judged:?}");
+}
+
+fn rests_on_another(permissions: &FunctionPermissions, position: usize) {
+    let judged = &permissions.loops[position];
+    assert!(
+        matches!(
+            judged.verdict,
+            LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration { .. })
+        ),
+        "{judged:?}"
+    );
+}
+
+/// A certified loop whose body runs `before` and then writes the element
+/// `order^[k]` names, which nothing keeps apart from another iteration's.
+fn scattered(before: &str, write: &str) -> String {
+    format!(
+        "fn trail(count: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {{
+  requires count <= order^.len;
+}} {{
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k,
+    apart(i, j) {{
+    }}
+  ) {{
+{before}    let at = order^[k];
+    if at < out^.len {{
+{write}    }}
+    set done = done +wrap 1_u64;
+  }}
+  return done;
+}}
+"
+    )
+}
+
+const WRITE: &str = "      set out^[at] = k;\n";
+
+/// `done - k` has a value only where `counted` holds. In an execution that
+/// starts with `done` at zero it would be `0 - k`, and the range of its type
+/// then says `k` is zero in both executions.
+///
+/// Reference: RANGE-5's definition of what a certificate shows. With `order`
+/// holding one slot twice, two iterations write one element of `out`, so the
+/// certificate is false.
+#[test]
+fn a_result_defined_only_through_earlier_iterations_separates_nothing() {
+    not_apart(&scattered("", WRITE));
+    not_apart(&scattered(
+        "    let spare = done - k;\n    let low = imin(spare, 5_u64);\n",
+        WRITE,
+    ));
+}
+
+/// The same difference, stored and read back.
+#[test]
+fn a_stored_result_defined_only_through_earlier_iterations_separates_nothing() {
+    let guarded = "      if held <= 5_u64 {\n        set out^[at] = k;\n      }\n";
+    let stored = |value: &str| {
+        format!(
+            "    let cells = array_filled::<u64, 1>(value: 0_u64);\n    set cells[0_u64] = {value};\n    let held = cells[0_u64];\n"
+        )
+    };
+    not_apart(&scattered(&stored("k"), guarded));
+    not_apart(&scattered(&stored("done - k"), guarded));
+}
+
+/// A difference one iteration defines by itself leaves writes at the binder
+/// apart.
+#[test]
+fn a_result_one_iteration_defines_keeps_its_certificate() {
+    let source = scattered(
+        "    let spare = count - k;\n    let low = imin(spare, 5_u64);\n",
+        "      set out^[k] = low;\n",
+    )
+    .replace("if at < out^.len", "if k < out^.len");
+    permitted(&permissions(&source, "trail"), 0);
+}
+
+/// Every requirement of a call counts, not only the first.
+#[test]
+fn one_unproved_requirement_beside_a_proved_one_keeps_what_a_call_ensures_out() {
+    let source = |second: &str| {
+        let scattered = scattered(
+            &format!(
+                "    let slot = pick(k: k, most: count, done: {second});\n    invariant here: slot == k;\n"
+            ),
+            "      set out^[slot] = k;\n",
+        )
+        .replace("if at < out^.len", "if slot < out^.len");
+        format!(
+            "fn pick(k: u64, most: u64, done: u64) -> result: u64 pure contract {{
+  requires k <= most;
+  requires k <= done;
+  ensures result == k;
+}} {{
+  return k;
+}}
+
+{scattered}"
+        )
+    };
+    not_apart(&source("done"));
+    permitted(&permissions(&source("count"), "trail"), 0);
+}
+
+/// The inner loop drops `behind`, keeps `small`, leaves by a `break` and
+/// repeats by a `continue`: what the dropped round recorded must not remain,
+/// and `small` still separates the write after the loop.
+#[test]
+fn an_invariant_kept_beside_a_dropped_one_separates_after_a_break() {
+    let source = "fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) contract {
+  requires count <= 1000_u64;
+} {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k,
+    apart(i, j) {
+    }
+  ) {
+    let base = k * 4_u64;
+    let y = 0_u64;
+    let z = 0_u64;
+    loop @walk (
+      invariant behind: z <= done,
+      invariant small: y <= 3_u64
+    ) {
+      if 3_u64 <= y {
+        break;
+      }
+      set y = y +wrap 1_u64;
+      set z = k;
+      continue @walk;
+    }
+    let at = base +wrap y;
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+";
+    permitted(&permissions(source, "trail"), 0);
+    // Without `small` nothing bounds `y`, so nothing separates the writes.
+    not_apart(&source.replace(
+        "      invariant behind: z <= done,\n      invariant small: y <= 3_u64\n",
+        "      invariant behind: z <= done\n",
+    ));
+}
+
+/// The body's obligation, in each form [RANGE-2] leaves to the range
+/// judgment, that only the loop's own range header invariant proves.
+#[test]
+fn every_obligation_left_to_the_range_judgment_rests_on_a_range_invariant() {
+    let source = |goal: &str| {
+        format!(
+            "fn need(at: u64, most: u64) -> result: u64 pure contract {{
+  requires at < most;
+}} {{
+  return at;
+}}
+
+fn looked(count: u64, seen: &[u64], data: &[u64], out: &[u64]) -> result: u64 reads(seen), reads(data), writes(out) contract {{
+  requires count <= seen^.len;
+  requires count <= out^.len;
+}} {{
+  for (
+    k in 0_u64..count,
+    invariant forall low(x in 0_u64..k): seen^[x] < data^.len
+  ) {{
+    if 0_u64 < k {{
+      let before = k - 1_u64;
+      let at = seen^[before];
+{goal}      set out^[k] = v;
+    }}
+    let here = seen^[k];
+    if here >= data^.len {{
+      loop @spin {{
+        let idle = 0_u64;
+      }}
+    }}
+  }}
+  return 0_u64;
+}}
+"
+        )
+    };
+    for goal in [
+        "      let v = data^[at];\n",
+        "      let v = at + 1_u64;\n",
+        "      let v = need(at: at, most: data^.len);\n",
+        "      invariant mid: at < data^.len;\n      let v = data^[at];\n",
+    ] {
+        rests_on_another(&permissions(&source(goal), "looked"), 0);
+    }
+    // No proof of this body uses the invariant.
+    permitted(&permissions(&source("      let v = at;\n"), "looked"), 0);
+}
+
+/// `near` alone keeps the two ranges of `own` apart, once `p` is at least 1.
+const STAMPS: &str = "fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {
+  let n = part^.len;
+  for (i in 0_u64..n) {
+    set part^[i] = value;
+  }
+  return unit;
+}
+
+fn nested(count: u64, a: u64, b: u64) -> result: u64 pure contract {
+  requires a <= 16_u64;
+  requires b <= 15_u64;
+  requires count <= 1000_u64;
+  requires a <= b + 1_u64;
+} {
+  for (
+    p in 0_u64..count,
+    invariant near: p + a <= b + 1_u64
+  ) {
+    if p >= 1_u64 {
+BODY    }
+    let reached = p + a;
+    if reached > b {
+      loop @spin {
+        let idle = 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
+";
+
+/// [PAR-1] a run overlaps every two of its members, so the separation of the
+/// first and the third counts although they are not adjacent.
+#[test]
+fn a_separation_of_two_members_that_are_not_adjacent_refuses_the_loop() {
+    let source = STAMPS.replace(
+        "BODY",
+        "      let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+      let other = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+      stamp(part: &own.inner[0_u64..a], value: 1_u64);
+      stamp(part: &other.inner[0_u64..16_u64], value: 2_u64);
+      stamp(part: &own.inner[b..16_u64], value: 3_u64);
+",
+    );
+    let judged = permissions(&source, "nested");
+    assert!(
+        judged.runs.iter().any(|run| run
+            .sites
+            .iter()
+            .filter(|site| site.callee_name == "stamp")
+            .count()
+            == 3),
+        "{judged:?}"
+    );
+    rests_on_another(&judged, 0);
+}
+
+/// The pair stands in a loop inside, which has no invariant of its own: that
+/// loop is permitted, and the one whose invariant separates the pair is not.
+#[test]
+fn a_separation_in_a_loop_inside_refuses_only_the_loop_whose_invariant_proves_it() {
+    let source = STAMPS.replace(
+        "BODY",
+        "      for (q in 0_u64..2_u64) {
+        let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+        stamp(part: &own.inner[0_u64..a], value: 1_u64);
+        stamp(part: &own.inner[b..16_u64], value: 2_u64);
+      }
+",
+    );
+    let judged = permissions(&source, "nested");
+    assert!(
+        judged
+            .pairs
+            .iter()
+            .any(|pair| pair.first.callee_name == "stamp"
+                && pair.second.callee_name == "stamp"
+                && pair.verdict.is_eligible()),
+        "{judged:?}"
+    );
+    rests_on_another(&judged, 0);
+    permitted(&judged, 1);
+}
