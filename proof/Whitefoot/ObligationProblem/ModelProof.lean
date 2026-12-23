@@ -330,13 +330,17 @@ theorem key_lt {k : Key} {a : Der.Atom} (h : E.key k = .ok a) : a < E.keys.lengt
   exact (List.getElem?_eq_some_iff.1 h1).1
 
 /-- A list's atom has its key's value. -/
+theorem Base.key_at (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {M : List (String × Option Held)}
+    {J : Interp} (hJ : Below E f v M J) {k : Key} {a : Der.Atom} (h : E.keys[a]? = some k) :
+    J.val a = keyVal E f v M J.val k := by
+  have hlt : a < localBase := Nat.lt_of_lt_of_le (List.getElem?_eq_some_iff.1 h).1 B.few
+  rw [hJ.val a hlt, Env.val_key B.ordered f v M h]
+  have h2 := List.all_eq_true.1 B.ordered (k, a) (List.mk_mem_zipIdx_iff_getElem?.2 h)
+  exact keyVal_congr (i := a) h2 fun b hb => (hJ.val b (Nat.lt_trans hb hlt)).symm
+
 theorem Base.key_val (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {M : List (String × Option Held)}
     {J : Interp} (hJ : Below E f v M J) {k : Key} {a : Der.Atom} (h : E.key k = .ok a) :
-    J.val a = keyVal E f v M J.val k := by
-  have hlt : a < localBase := Nat.lt_of_lt_of_le (key_lt h) B.few
-  rw [hJ.val a hlt, Env.val_ok B.ordered f v M h]
-  have h2 := List.all_eq_true.1 B.ordered (k, a) (List.mk_mem_zipIdx_iff_getElem?.2 (key_ok h))
-  exact keyVal_congr (i := a) h2 fun b hb => (hJ.val b (Nat.lt_trans hb hlt)).symm
+    J.val a = keyVal E f v M J.val k := B.key_at hJ (key_ok h)
 
 theorem ver_mem {f : RelFrame σ.toRelSetting} {M : List (String × Option Held)} {J : Interp}
     (hJ : Below E f v M J) {k : VerKey} {n : Nat} (h : E.ver k = .ok n) : J.mem n = verMem E v M k := by
@@ -959,5 +963,613 @@ theorem Base.fields_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSet
         rw [ver_mem hJ hw]
         exact B.construct_at hn hb hk ha r
     · exact B.fields_hold hJ hn hb js rest (k + 1) ds' hrest hds d hdm
+
+theorem concrete_ne {L : Labels} {idx : String → Int} : ∀ {path : SPath} {p : List PathVal},
+    concrete L idx path = some p → path ≠ [] → p ≠ []
+  | [], _, _, h => absurd rfl h
+  | .index x :: rest, p, h, _ => by
+    simp only [concrete] at h
+    obtain ⟨q, _, rfl⟩ := Option.map_eq_some_iff.1 h
+    exact List.cons_ne_nil _ _
+  | .field f :: rest, p, h, _ => by
+    simp only [concrete] at h
+    split at h
+    · cases h
+      exact List.cons_ne_nil _ _
+    · cases h
+  | .payload u f :: rest, p, h, _ => by
+    simp only [concrete] at h
+    split at h
+    · cases h
+      exact List.cons_ne_nil _ _
+    · cases h
+
+theorem named_ty (laws : StateLaws σ) {x : String} {ty : σ.Ty} (h : (E.st.tyOf x).any (σ.sameTy ty) = true) :
+    E.st.tyOf x = some ty := by
+  cases hx : E.st.tyOf x with
+  | none => rw [hx] at h; cases h
+  | some t =>
+    rw [hx] at h
+    rw [laws.same_ty _ _ h]
+
+/-- What a write below a version's root changes, where the version it makes
+has a value. -/
+theorem Base.written (B : Base E v entry now hist) {name old : String} {place : SPath} {w : WriteKind} {ty : σ.Ty}
+    (hn : (⟨name, .ver (.write old place w), ty⟩ : SNode σ) ∈ E.st.nodes) {w1 : Owned}
+    (hw : contentValue (evalAll σ v E.st) name = some w1) (hne : place ≠ []) :
+    ∃ (o1 : Owned) (ty' el : σ.Ty) (t : Path) (y : Option Owned),
+      contentValue (evalAll σ v E.st) old = some o1 ∧ E.st.tyOf old = some ty' ∧
+      walkPath σ (contentIndex (evalAll σ v E.st)) o1 ty' place = some (t, el) ∧ o1.setAt t y = some w1 ∧
+      ∀ x, w = .value x → ∃ yv, y = some yv ∧ contentValue (evalAll σ v E.st) x = some yv := by
+  have h := (Growing.node_content B.wf v hn).symm.trans (Growing.contentValue_some hw)
+  have h' : nodeContent σ v (evalAll σ v E.st) E.st.tyOf ⟨name, .ver (.write old place w), ty⟩ =
+      some (.owned w1) := h
+  have hem : place.isEmpty = false := by
+    cases place with
+    | nil => exact absurd rfl hne
+    | cons _ _ => rfl
+  simp only [nodeContent, hem, Bool.false_eq_true, ↓reduceIte] at h'
+  split at h'
+  · next o ty' h1 h2 =>
+    split at h'
+    · next t el y h3 h4 =>
+      obtain ⟨w2, h5, h6⟩ := rel_map_some h'
+      cases h6
+      refine ⟨o, ty', el, t, some y, h1, h2, h3, h5, fun x hx => ?_⟩
+      subst hx
+      exact ⟨y, rfl, Growing.contentValue_of h4⟩
+    · next t el h3 h4 =>
+      cases w with
+      | value x => cases h'
+      | effect =>
+        obtain ⟨w2, h5, h6⟩ := rel_map_some h'
+        cases h6
+        exact ⟨o, ty', el, t, none, h1, h2, h3, h5, fun x hx => by cases hx⟩
+      | consumed =>
+        obtain ⟨w2, h5, h6⟩ := rel_map_some h'
+        cases h6
+        exact ⟨o, ty', el, t, none, h1, h2, h3, h5, fun x hx => by cases hx⟩
+    · cases h'
+  · cases h'
+
+theorem writtenTr_ok (laws : StateLaws σ) {ty : σ.Ty} {place : SPath} {w : WriteKind} {w' : Der.WVal}
+    (h : writtenTr E ty place w = .ok w') : w' = .own ∨ ∃ y n t, w = .value y ∧ w' = .read n [] ∧
+      E.ver (.node y) = .ok n ∧ pathTy σ ty place = some t ∧ E.st.tyOf y = some t := by
+  cases w with
+  | value y =>
+    unfold writtenTr at h
+    split at h
+    · next hy =>
+      obtain ⟨n, hn, h⟩ := bind_ok h
+      have h1 := pure_ok h
+      cases ht : pathTy σ ty place with
+      | none => rw [ht] at hy; cases hy
+      | some t =>
+        rw [ht] at hy
+        exact Or.inr ⟨y, n, t, rfl, h1.symm, hn, rfl, named_ty laws hy⟩
+    · cases h
+      exact Or.inl rfl
+  | effect => cases h; exact Or.inl rfl
+  | consumed => cases h; exact Or.inl rfl
+
+/-- The definition of a version a write makes. -/
+theorem Base.write_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) {name old : String} {place : SPath} {w : WriteKind} {ty : σ.Ty}
+    (hn : (⟨name, .ver (.write old place w), ty⟩ : SNode σ) ∈ E.st.nodes)
+    (ho : (E.st.tyOf old).any (σ.sameTy ty) = true) {self o : Nat} {p : List Der.Step} {w' : Der.WVal}
+    (hself : E.ver (.node name) = .ok self) (hp : pathTr E place = .ok p) (hold : E.ver (.node old) = .ok o)
+    (hw : writtenTr E ty place w = .ok w') (js : List Der.Join) :
+    Der.VerDef.holds J self js (.write o p w') := by
+  have hc := B.pathTr_val hJ hp
+  have hty := named_ty B.laws ho
+  refine write_holds (fun q h1 h2 => ?_) (fun ver path rest he => ?_) (fun a he => ?_)
+  · rw [ver_mem hJ hself, ver_mem hJ hold]
+    show E.mem v (evalAll σ v E.st) name q = E.mem v (evalAll σ v E.st) old q
+    cases hv : contentValue (evalAll σ v E.st) name with
+    | none =>
+      refine (congrFun (B.mem_fallback hn hv) q).trans ?_
+      simp only [fallback, Env.copyOf, Option.filter_none, stepsOf_concrete hc, h1, Bool.false_eq_true, ↓reduceIte]
+    | some w1 =>
+      have hne : place ≠ [] := by
+        intro he
+        subst he
+        have h3 : ([] : List PathVal) = p.map (Der.Step.val J.val) := Option.some.inj hc
+        rw [← h3] at h1
+        exact Bool.noConfusion (show true = false from h1)
+      obtain ⟨o1, ty', el, t, y, h3, h4, h5, h6, _⟩ := B.written hn hv hne
+      rw [hty] at h4
+      cases h4
+      refine (B.mem_content hn hv q).trans ?_
+      rw [B.mem_named h3 hty]
+      exact leaf_put_apart B.laws B.labels _ q o1 w1 y ty el t
+        (walk_reach (fun y z hy => B.index hy) place _ o1 ty el t hc h5) h6 h1 h2
+  · subst he
+    rcases writtenTr_ok B.laws hw with h | ⟨y, n, t, rfl, h, hy, hpt, hyt⟩
+    · cases h
+    · cases h
+      rw [ver_mem hJ hself, ver_mem hJ hy]
+      show E.mem v (evalAll σ v E.st) name (p.map (Der.Step.val J.val) ++ rest) = E.mem v (evalAll σ v E.st) y rest
+      cases hv : contentValue (evalAll σ v E.st) name with
+      | none =>
+        refine (congrFun (B.mem_fallback hn hv) _).trans ?_
+        simp only [fallback, Env.copyOf, Option.filter_none, stepsOf_concrete hc, prefix_append, ↓reduceIte,
+          List.drop_left]
+      | some w1 =>
+        by_cases hne : place = []
+        · subst hne
+          have h3 : ([] : List PathVal) = p.map (Der.Step.val J.val) := Option.some.inj hc
+          rw [← h3]
+          have h4 : contentIn (evalAll σ v E.st) y = some (.owned w1) :=
+            (Growing.node_content B.wf v hn).symm.trans (Growing.contentValue_some hv)
+          cases (show some ty = some t from hpt)
+          exact (B.mem_content hn hv rest).trans (B.mem_named (Growing.contentValue_of h4) hyt rest).symm
+        · obtain ⟨o1, ty', el, u, yo, h3, h4, h5, h6, h7⟩ := B.written hn hv hne
+          obtain ⟨yv, rfl, h8⟩ := h7 y rfl
+          rw [hty] at h4
+          cases h4
+          have h9 := walk_ty _ _ _ _ _ h5
+          rw [hpt] at h9
+          cases h9
+          refine (B.mem_content hn hv _).trans ?_
+          rw [B.mem_named h8 hyt]
+          exact leaf_put B.laws _ rest o1 w1 yv ty t u (concrete_ne hc hne)
+            (walk_reach (fun y z hy => B.index hy) place _ o1 ty t u hc h5) h6
+  · subst he
+    rcases writtenTr_ok B.laws hw with h | ⟨_, _, _, _, h, _⟩ <;> cases h
+
+/-! ### Joined and conditional versions -/
+
+theorem fold_ge {α : Type} {f : Nat → α → Nat} (hf : ∀ n a, n ≤ f n a) : ∀ (l : List α) (n : Nat), n ≤ l.foldl f n
+  | [], n => Nat.le_refl n
+  | a :: l, n => Nat.le_trans (hf n a) (fold_ge hf l (f n a))
+
+theorem fold_mem {α : Type} {f : Nat → α → Nat} (hf : ∀ n a, n ≤ f n a) {k : Nat} {a : α} (ha : ∀ n, k ≤ f n a) :
+    ∀ (l : List α) (n : Nat), a ∈ l → k ≤ l.foldl f n
+  | b :: l, n, h => by
+    rcases List.mem_cons.1 h with rfl | h
+    · exact Nat.le_trans (ha n) (fold_ge hf l _)
+    · exact fold_mem hf ha l _ h
+
+theorem arity_inputs (n : Nat) (is : List Nat) : n ≤ is.foldl (fun k i => max k (i + 1)) n :=
+  fold_ge (fun k i => Nat.le_max_left k (i + 1)) is n
+
+theorem arity_joined {name j : String} {ins : List String} {ty : σ.Ty}
+    (h : (⟨name, .ver (.joined j ins), ty⟩ : SNode σ) ∈ E.st.nodes) : ins.length ≤ E.arity j := by
+  unfold Env.arity
+  refine Nat.le_trans ?_ (fold_ge (fun n e => ?_) E.st.joins _)
+  · refine fold_mem (fun n m => ?_) (fun n => ?_) E.st.nodes 0 h
+    · dsimp only
+      split
+      · split
+        · exact Nat.le_max_left _ _
+        · exact Nat.le_refl _
+      · exact Nat.le_refl _
+    · dsimp only
+      rw [if_pos (beq_self_eq_true j)]
+      exact Nat.le_max_right _ _
+  · split
+    · exact arity_inputs n _
+    · exact Nat.le_refl _
+
+theorem arity_recorded {c : Cond} {j : String} {is : List Nat} {i : Nat} (h : (c, j, is) ∈ E.st.joins)
+    (hi : i ∈ is) : i < E.arity j := by
+  unfold Env.arity
+  refine fold_mem (k := i + 1) (fun n e => ?_) (fun n => ?_) E.st.joins _ h
+  · dsimp only
+    split
+    · exact arity_inputs n _
+    · exact Nat.le_refl _
+  · dsimp only
+    rw [if_pos (beq_self_eq_true j)]
+    exact fold_mem (fun k i => Nat.le_max_left k (i + 1)) (fun k => Nat.le_max_right k (i + 1)) is n hi
+
+/-- A join's selector is an input's number exactly where that input was
+taken. -/
+theorem joinVal_iff {j : String} {i : Nat} (hi : i < E.arity j) : E.joinVal v j = i ↔ v.took j = some i := by
+  unfold Env.joinVal
+  cases h : v.took j with
+  | none =>
+    dsimp only
+    constructor
+    · intro h1; omega
+    · intro h1; cases h1
+  | some k =>
+    dsimp only
+    split
+    · next hk => simp
+    · next hk =>
+      constructor
+      · intro h1; omega
+      · intro h1
+        cases h1
+        exact absurd hi hk
+
+theorem joinVal_le (j : String) : E.joinVal v j ≤ E.arity j := by
+  unfold Env.joinVal
+  split
+  · split
+    · omega
+    · exact Nat.le_refl _
+  · exact Nat.le_refl _
+
+theorem tr_mapM_at {α β : Type} {g : α → Tr σ β} : ∀ {xs : List α} {ws : List β}, xs.mapM g = .ok ws →
+    ws.length = xs.length ∧ ∀ {i : Nat} {w : β}, ws[i]? = some w → ∃ x, xs[i]? = some x ∧ g x = .ok w
+  | [], ws, h => by
+    rw [List.mapM_nil] at h
+    cases pure_ok h
+    exact ⟨rfl, fun hw => by simp at hw⟩
+  | y :: xs, ws, h => by
+    rw [List.mapM_cons] at h
+    obtain ⟨w0, hw, h⟩ := bind_ok h
+    obtain ⟨ws', hws, h⟩ := bind_ok h
+    cases pure_ok h
+    obtain ⟨h1, h2⟩ := tr_mapM_at hws
+    refine ⟨by simp [h1], fun {i w} hi => ?_⟩
+    cases i with
+    | zero =>
+      have he : w0 = w := by simpa using hi
+      subst he
+      exact ⟨y, by simp, hw⟩
+    | succ i =>
+      obtain ⟨x, h3, h4⟩ := h2 (i := i) (by simpa using hi)
+      exact ⟨x, by simpa using h3, h4⟩
+
+/-- Two names of one type with one content hold the same integers. -/
+theorem Base.same_mem (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {w : Owned}
+    (hw : contentValue (evalAll σ v E.st) n.name = some w) {y : String}
+    (hy : contentIn (evalAll σ v E.st) y = some (.owned w)) (ht : (E.st.tyOf y).any (σ.sameTy n.ty) = true) :
+    E.mem v (evalAll σ v E.st) n.name = E.mem v (evalAll σ v E.st) y := by
+  funext q
+  rw [B.mem_content hn hw, B.mem_named (Growing.contentValue_of hy) (named_ty B.laws ht)]
+
+theorem Base.joined_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) {name j : String} {ins : List String} {ty : σ.Ty}
+    (hn : (⟨name, .ver (.joined j ins), ty⟩ : SNode σ) ∈ E.st.nodes)
+    (ht : (ins.all fun y => (E.st.tyOf y).any (σ.sameTy ty)) = true) {self a : Nat} {ws : List Nat}
+    (hself : E.ver (.node name) = .ok self) (ha : E.key (.join j) = .ok a)
+    (hws : ins.mapM (fun y => E.ver (.node y)) = .ok ws) {js : List Der.Join} (hjs : ∀ jn ∈ js, jn.id = jn.sel) :
+    Der.VerDef.holds J self js (.joined a (ws.map some)) := by
+  intro jn hjn hid i v' hsel hv' q
+  rw [← hjs jn hjn, hid, B.key_val hJ ha] at hsel
+  have hsel' : E.joinVal v j = i := Int.ofNat.inj hsel
+  rw [List.getElem?_map] at hv'
+  obtain ⟨u, hu, he⟩ := Option.map_eq_some_iff.1 hv'
+  cases he
+  obtain ⟨y, hy, hver⟩ := (tr_mapM_at hws).2 hu
+  have hlt : i < E.arity j := Nat.lt_of_lt_of_le (List.getElem?_eq_some_iff.1 hy).1 (arity_joined hn)
+  have htook := (joinVal_iff hlt).1 hsel'
+  rw [ver_mem hJ hself, ver_mem hJ hver]
+  show E.mem v (evalAll σ v E.st) name q = E.mem v (evalAll σ v E.st) y q
+  cases hv : contentValue (evalAll σ v E.st) name with
+  | none =>
+    refine (congrFun (B.mem_fallback hn hv) q).trans ?_
+    simp only [fallback, Env.copyOf, Option.filter_none, htook, Option.bind_some, hy]
+  | some w =>
+    have h1 : nodeContent σ v (evalAll σ v E.st) E.st.tyOf ⟨name, .ver (.joined j ins), ty⟩ = some (.owned w) :=
+      (Growing.node_content B.wf v hn).symm.trans (Growing.contentValue_some hv)
+    simp only [nodeContent, htook, hy] at h1
+    exact congrFun (B.same_mem hn hv h1 (List.all_eq_true.1 ht y (List.mem_of_getElem? hy))) q
+
+theorem Base.cond_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) {name chosen other : String} {c : Cond} {choice : Option TargetChoice}
+    {ty : σ.Ty} (hn : (⟨name, .ver (.cond c choice chosen other), ty⟩ : SNode σ) ∈ E.st.nodes)
+    (ht : ([chosen, other].all fun y => (E.st.tyOf y).any (σ.sameTy ty)) = true) {self a new o : Nat} {k : Nat}
+    (hself : E.ver (.node name) = .ok self) (ha : E.key (.select name) = .ok a)
+    (hnew : E.ver (.node chosen) = .ok new) (ho : E.ver (.node other) = .ok o)
+    {js : List Der.Join} (hjs : ∀ jn ∈ js, jn.id = jn.sel) :
+    Der.VerDef.holds J self js (.joined a (some new :: List.replicate k (some o))) := by
+  intro jn hjn hid i v' hsel hv' q
+  rw [← hjs jn hjn, hid, B.key_val hJ ha] at hsel
+  have hsel' : E.selectVal v (evalAll σ v E.st) name = i := Int.ofNat.inj hsel
+  have hnode : E.st.node? name = some ⟨name, .ver (.cond c choice chosen other), ty⟩ := node?_of_mem B.names hn
+  simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at ht
+  -- the version named, and whether the condition holds there
+  have key : ∃ y, E.ver (.node y) = .ok v' ∧ (E.st.tyOf y).any (σ.sameTy ty) = true ∧
+      (if v.holds c && choiceHolds (evalAll σ v E.st) choice then chosen else other) = y := by
+    simp only [Env.selectVal, hnode] at hsel'
+    cases hb : v.holds c && choiceHolds (evalAll σ v E.st) choice with
+    | true =>
+      rw [hb] at hsel'
+      have h0 : i = 0 := hsel'.symm
+      subst h0
+      have he : new = v' := by simpa using hv'
+      subst he
+      exact ⟨chosen, hnew, ht.1, rfl⟩
+    | false =>
+      rw [hb] at hsel'
+      simp only [Bool.false_eq_true, ↓reduceIte] at hsel'
+      subst hsel'
+      rw [List.getElem?_cons_succ] at hv'
+      have h1 := List.mem_of_getElem? hv'
+      have h2 := List.eq_of_mem_replicate h1
+      cases h2
+      exact ⟨other, ho, ht.2, rfl⟩
+  obtain ⟨y, hver, hyt, hy⟩ := key
+  rw [ver_mem hJ hself, ver_mem hJ hver]
+  show E.mem v (evalAll σ v E.st) name q = E.mem v (evalAll σ v E.st) y q
+  cases hv : contentValue (evalAll σ v E.st) name with
+  | none =>
+    refine (congrFun (B.mem_fallback hn hv) q).trans ?_
+    simp only [fallback, Env.copyOf, Option.filter_none]
+    rw [← hy]
+    split <;> rfl
+  | some w =>
+    have h1 : nodeContent σ v (evalAll σ v E.st) E.st.tyOf ⟨name, .ver (.cond c choice chosen other), ty⟩ =
+        some (.owned w) := (Growing.node_content B.wf v hn).symm.trans (Growing.contentValue_some hv)
+    have h2 : contentIn (evalAll σ v E.st) y = some (.owned w) := by
+      rw [← hy, ← h1]
+      simp only [nodeContent]
+      split <;> rfl
+    exact congrFun (B.same_mem hn hv h2 hyt) q
+
+/-- Each definition the problem gives a version holds, where every join's
+number is its selector. -/
+theorem Base.vers_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) {js : List Der.Join} (hjs : ∀ jn ∈ js, jn.id = jn.sel)
+    {n : SNode σ} (hn : n ∈ E.st.nodes) {ds : List (Nat × Der.VerDef)} (h : verTr E n = .ok ds) :
+    ∀ d ∈ ds, Der.VerDef.holds J d.1 js d.2 := by
+  unfold verTr at h
+  obtain ⟨self, hself, h⟩ := bind_ok h
+  cases hc : E.copyOf n with
+  | some c =>
+    rw [hc] at h
+    dsimp only at h
+    obtain ⟨ver, hver, h⟩ := bind_ok h
+    obtain ⟨p, hp, h⟩ := bind_ok h
+    cases pure_ok h
+    intro d hd
+    cases List.mem_singleton.1 hd
+    refine write_holds (fun q h1 _ => Bool.noConfusion (show true = false from h1)) (fun ver' path rest he => ?_)
+      (fun a he => by cases he)
+    cases he
+    rw [ver_mem hJ hself, ver_mem hJ hver]
+    exact B.copy hn hc (B.pathTr_val hJ hp) rest
+  | none =>
+    rw [hc] at h
+    obtain ⟨name, kind, ty⟩ := n
+    dsimp only at h hself
+    split at h
+    · next tag fields =>
+      split at h
+      · next hb => exact B.fields_hold hJ hn hb js fields 0 ds rfl h
+      · cases h
+    · next old place w =>
+      split at h
+      · next ho =>
+        obtain ⟨p, hp, h⟩ := bind_ok h
+        obtain ⟨o, hold, h⟩ := bind_ok h
+        obtain ⟨w', hw, h⟩ := bind_ok h
+        cases pure_ok h
+        intro d hd
+        cases List.mem_singleton.1 hd
+        exact B.write_hold hJ hn ho hself hp hold hw js
+      · cases h
+    · next j ins =>
+      split at h
+      · next ht =>
+        obtain ⟨a, ha, h⟩ := bind_ok h
+        obtain ⟨ws, hws, h⟩ := bind_ok h
+        cases pure_ok h
+        intro d hd
+        cases List.mem_singleton.1 hd
+        exact B.joined_hold hJ hn ht hself ha hws hjs
+      · cases h
+    · next c choice chosen other =>
+      split at h
+      · next ht =>
+        rw [Bool.and_eq_true] at ht
+        obtain ⟨a, ha, h⟩ := bind_ok h
+        obtain ⟨new, hnew, h⟩ := bind_ok h
+        obtain ⟨o, ho, h⟩ := bind_ok h
+        cases pure_ok h
+        intro d hd
+        cases List.mem_singleton.1 hd
+        exact B.cond_hold hJ hn ht.2 hself ha hnew ho hjs
+      · cases h
+    · cases pure_ok h
+      intro d hd
+      cases hd
+
+/-! ## Joins -/
+
+theorem tookTr_ok {t : Took} {l : Lit} (h : tookTr E t = .ok l) :
+    ∃ a, E.key (.join t.join) = .ok a ∧ l = .eq (Affine.var a - Affine.ofConst (t.input : Int)) := by
+  unfold tookTr at h
+  cases ha : E.key (.join t.join) with
+  | error m => rw [ha] at h; cases h
+  | ok a =>
+    rw [ha] at h
+    cases h
+    exact ⟨a, rfl, rfl⟩
+
+/-- An input taken holds as its selector equality exactly where the selector
+is its number. -/
+theorem Base.took_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting}
+    {M : List (String × Option Held)} {J : Interp} (hJ : Below E f v M J) {t : Took} {l : Lit}
+    (h : tookTr E t = .ok l) : Lit.holds J l ↔ E.joinVal v t.join = t.input := by
+  obtain ⟨a, ha, rfl⟩ := tookTr_ok h
+  have h1 : J.val a = (E.joinVal v t.join : Int) := B.key_val hJ ha
+  simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var, Der.Affine.eval_ofConst, h1]
+  omega
+
+theorem tr_mapM_mem {α β : Type} {g : α → Tr σ β} {xs : List α} {ws : List β} (h : xs.mapM g = .ok ws)
+    {w : β} (hw : w ∈ ws) : ∃ x ∈ xs, g x = .ok w := by
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hw
+  obtain ⟨x, h1, h2⟩ := (tr_mapM_at h).2 hi
+  exact ⟨x, List.mem_of_getElem? h1, h2⟩
+
+/-- The literals of a condition's inputs hold together exactly where each was
+taken. -/
+theorem Base.case_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting}
+    {M : List (String × Option Held)} {J : Interp} (hJ : Below E f v M J) {c : Cond} {ls : List Lit}
+    (h : c.mapM (tookTr E) = .ok ls) (hc : E.caseHolds v c = true) : ∀ l ∈ ls, Lit.holds J l := by
+  intro l hl
+  obtain ⟨t, ht, h1⟩ := tr_mapM_mem h hl
+  have h2 := List.all_eq_true.1 hc t ht
+  exact (B.took_holds hJ h1).2 (beq_iff_eq.1 h2)
+
+theorem holds_iff {c : Cond} (hc : (c.all fun t => decide (t.input < E.arity t.join)) = true) :
+    v.holds c = E.caseHolds v c := by
+  unfold SValuation.holds Env.caseHolds
+  rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
+  constructor
+  · intro h t ht
+    exact beq_iff_eq.2 ((joinVal_iff (of_decide_eq_true (List.all_eq_true.1 hc t ht))).2 (beq_iff_eq.1 (h t ht)))
+  · intro h t ht
+    exact beq_iff_eq.2 ((joinVal_iff (of_decide_eq_true (List.all_eq_true.1 hc t ht))).1 (beq_iff_eq.1 (h t ht)))
+
+theorem getD_of {α : Type} {l : List α} {i : Nat} {x d : α} (h : l[i]? = some x) : l.getD i d = x := by
+  rw [List.getD_eq_getElem?_getD, h]
+  rfl
+
+/-- The way a conditional version was made is one of its cases, and holds. -/
+theorem select_case {M : List (String × Option Held)} {x : String} (h : E.selectCases x ≠ []) :
+    ∃ c, (E.selectCases x)[E.selectVal v M x]? = some c ∧ E.caseHolds v c = true := by
+  cases hn : E.st.node? x with
+  | none => exact absurd (by simp only [Env.selectCases, hn]) h
+  | some n =>
+    obtain ⟨name, kind, ty⟩ := n
+    cases kind with
+    | val sv => exact absurd (by simp only [Env.selectCases, hn]) h
+    | ver w =>
+      cases w with
+      | cond c choice chosen other =>
+        by_cases hc : (c.all fun t => decide (t.input < E.arity t.join)) = true
+        · have hs : E.selectCases x = c :: ((c.flatMap fun t => (List.range (E.arity t.join + 1)).filterMap fun i =>
+              if i == t.input then none else some [⟨t.join, i⟩]) ++ (if choice.isSome then [[]] else [])) := by
+            simp only [Env.selectCases, hn, hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          have hv : E.selectVal v M x = if v.holds c && choiceHolds M choice then 0
+              else (E.selectCases x).tail.findIdx (E.caseHolds v) + 1 := by
+            simp only [Env.selectVal, hn]
+          rw [hv]
+          cases hb : v.holds c && choiceHolds M choice with
+          | true =>
+            rw [Bool.and_eq_true] at hb
+            refine ⟨c, ?_, ?_⟩
+            · rw [hs]
+              rfl
+            · rw [← holds_iff hc]
+              exact hb.1
+          | false =>
+            have hex : ∃ d ∈ (E.selectCases x).tail, E.caseHolds v d = true := by
+              rw [hs, List.tail_cons]
+              cases hh : v.holds c with
+              | true =>
+                rw [hh, Bool.true_and] at hb
+                have h1 : choice.isSome = true := by
+                  cases choice with
+                  | none => cases hb
+                  | some _ => rfl
+                exact ⟨[], List.mem_append_right _ (by rw [h1]; exact List.mem_singleton.2 rfl), rfl⟩
+              | false =>
+                rw [holds_iff hc] at hh
+                unfold Env.caseHolds at hh
+                rw [List.all_eq_false] at hh
+                obtain ⟨t, ht, h1⟩ := hh
+                refine ⟨[⟨t.join, E.joinVal v t.join⟩], List.mem_append_left _ (List.mem_flatMap.2 ⟨t, ht,
+                  List.mem_filterMap.2 ⟨E.joinVal v t.join, List.mem_range.2 ?_, ?_⟩⟩), ?_⟩
+                · have := joinVal_le (E := E) (v := v) t.join
+                  omega
+                · rw [if_neg h1]
+                · simp only [Env.caseHolds, List.all_cons, List.all_nil, beq_self_eq_true, Bool.and_true]
+            obtain ⟨d, hd, hd'⟩ := hex
+            have hlt := List.findIdx_lt_length_of_exists ⟨d, hd, hd'⟩
+            refine ⟨(E.selectCases x).tail[(E.selectCases x).tail.findIdx (E.caseHolds v)], ?_,
+              List.findIdx_getElem (w := hlt)⟩
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            rw [← List.getElem?_tail, List.getElem?_eq_getElem hlt]
+        · exact absurd (by simp only [Env.selectCases, hn, hc, Bool.not_false, ↓reduceIte]) h
+      | _ => exact absurd (by simp only [Env.selectCases, hn]) h
+
+theorem joinTr_id {fs : List (List Lit × Lit)} {a : Nat} {k : Key} {jn : Der.Join}
+    (h : joinTr E fs a k = .ok (some jn)) : jn.id = jn.sel := by
+  cases k with
+  | join j => unfold joinTr at h; cases h; rfl
+  | select x =>
+    unfold joinTr at h
+    obtain ⟨cs, _, h⟩ := bind_ok h
+    have h1 := pure_ok h
+    split at h1
+    · cases h1
+    · cases h1
+      rfl
+  | _ => cases h
+
+/-- Each join took one of its cases. -/
+theorem Base.join_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting}
+    {J : Interp} (hJ : Below E f v (evalAll σ v E.st) J) {fs : List (List Lit × Lit)} {a : Nat} {k : Key}
+    (hk : E.keys[a]? = some k) {jn : Der.Join} (h : joinTr E fs a k = .ok (some jn)) : jn.holds J := by
+  cases k with
+  | join j =>
+    unfold joinTr at h
+    cases h
+    have hle := joinVal_le (E := E) (v := v) j
+    refine ⟨E.joinVal v j, ?_, B.key_at hJ hk, ?_, fun val hval => by cases hval⟩
+    · simp only [List.length_map, List.length_range]
+      omega
+    · intro l hl
+      rw [getD_of (by rw [List.getElem?_map, List.getElem?_range (by omega)]; rfl)] at hl
+      rw [if_pos] at hl
+      · cases hl
+      · rw [List.all_eq_true]
+        intro is his
+        obtain ⟨e, he, rfl⟩ := List.mem_map.1 his
+        obtain ⟨he, hf⟩ := List.mem_filter.1 he
+        rw [Bool.and_eq_true] at hf
+        obtain ⟨c, j', is⟩ := e
+        have hj : j' = j := beq_iff_eq.1 hf.2
+        subst hj
+        have hc : c = [] := List.isEmpty_iff.1 hf.1
+        subst hc
+        obtain ⟨i, hi, htook⟩ := B.chooses _ he rfl
+        rw [(joinVal_iff (arity_recorded he hi)).2 htook]
+        simpa using hi
+  | select x =>
+    unfold joinTr at h
+    obtain ⟨cs, hcs, h⟩ := bind_ok h
+    have h1 := pure_ok h
+    split at h1
+    · cases h1
+    · next hne =>
+      cases h1
+      have hlen := (tr_mapM_at hcs).1
+      have hne' : E.selectCases x ≠ [] := by
+        intro he
+        rw [he] at hlen
+        exact hne (by rw [List.length_eq_zero_iff.1 hlen]; rfl)
+      obtain ⟨c, h2, h3⟩ := select_case (E := E) (v := v) (M := evalAll σ v E.st) hne'
+      have hlt := (List.getElem?_eq_some_iff.1 h2).1
+      rw [← hlen] at hlt
+      obtain ⟨c', h4, h5⟩ := (tr_mapM_at hcs).2 (List.getElem?_eq_getElem hlt)
+      rw [h2] at h4
+      cases h4
+      refine ⟨E.selectVal v (evalAll σ v E.st) x, hlt, B.key_at hJ hk, ?_, fun val hval => by cases hval⟩
+      intro l hl
+      rw [getD_of (List.getElem?_eq_getElem hlt)] at hl
+      exact B.case_holds hJ h5 h3 l hl
+  | _ => cases h
+
+/-- A condition's literals hold together exactly where the condition does. -/
+theorem Base.cond_iff (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting}
+    {M : List (String × Option Held)} {J : Interp} (hJ : Below E f v M J) {c : Cond} {ls : List Lit}
+    (h : condTr E c = .ok ls) : (∀ l ∈ ls, Lit.holds J l) ↔ v.holds c = true := by
+  unfold condTr at h
+  split at h
+  · next hc =>
+    rw [holds_iff hc]
+    refine ⟨fun hl => ?_, fun hh => B.case_holds hJ h hh⟩
+    unfold Env.caseHolds
+    rw [List.all_eq_true]
+    intro t ht
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 ht
+    have hlen := (tr_mapM_at h).1
+    have hlt : i < ls.length := by
+      rw [hlen]
+      exact (List.getElem?_eq_some_iff.1 hi).1
+    obtain ⟨t', h1, h2⟩ := (tr_mapM_at h).2 (List.getElem?_eq_getElem hlt)
+    rw [hi] at h1
+    cases h1
+    exact beq_iff_eq.2 ((B.took_holds hJ h2).1 (hl _ (List.getElem_mem hlt)))
+  · cases h
 
 end Kernel.ObligationProblem

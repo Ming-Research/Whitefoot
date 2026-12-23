@@ -277,7 +277,7 @@ theorem no_through {t : Term} (h1 : ∀ u, t ≠ .deref u) (h2 : ∀ u, t ≠ .e
       · unfold constRead at h
         split at h
         · dsimp only at h
-          split at h <;> cases h
+          split at h <;> split at h <;> cases h
         · cases h
   | entry u => exact h2 u rfl
   | deref u => exact h1 u rfl
@@ -342,15 +342,17 @@ theorem val_of_read {t : Term} (h2 : ∀ u, t ≠ .entry u) {e : Bool} {c : Curs
   | name x =>
     simp only [readAt] at h
     simp only [evalVal]
-    split at h
-    · cases h
-    · next hb =>
-      rw [hb]
+    cases hb : List.lookup x f.bound with
+    | some z =>
+      simp only [hb] at h
+      cases h
+    | none =>
+      simp only [hb] at h
       dsimp only
-      split at h
-      · next e' he =>
-        rw [he]
-        cases h
+      cases hl : f.lookup x with
+      | some e' =>
+        simp only [hl, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, _, _⟩ := h
         dsimp only
         cases hh : e'.held with
         | owned v =>
@@ -359,8 +361,8 @@ theorem val_of_read {t : Term} (h2 : ∀ u, t ≠ .entry u) {e : Bool} {c : Curs
           rfl
         | ref _ _ => rw [hh] at hw; cases hw
         | range _ _ _ => rw [hh] at hw; cases hw
-      · next hl =>
-        rw [hl]
+      | none =>
+        simp only [hl] at h
         dsimp only
         rw [h]
         simp only [hw, Option.map_some]
@@ -406,8 +408,8 @@ theorem measureRels_hold (laws : StateLaws σ) (hT : ∀ x a b, f.tyOf x = some 
     rw [hrd] at hz
     obtain ⟨z', hm, he⟩ := rel_map_some (show (c.measure σ.toRelSetting ty' m).map Val.int = _ from hz)
     cases he
-    have h3 := read_ty hT u false ty _ hty hrd
-    rw [RelSubst.read_type f u false c ty' e hrd] at h3
+    have h3 := read_ty hT _ false ty _ hty hrd
+    rw [RelSubst.read_type f _ false c ty' e hrd] at h3
     cases h3
     have hth := no_through (fun w he => h1 w he) (fun w he => h2 w he) hrd
     have hv : ∃ w, c.value? = some w ∧ σ.measure ty m w = some z := by
@@ -417,7 +419,7 @@ theorem measureRels_hold (laws : StateLaws σ) (hT : ∀ x a b, f.tyOf x = some 
       | value w => exact rel_bind_some hm
       | place s q => exact rel_bind_some hm
     obtain ⟨w, hw, hmz⟩ := hv
-    exact laws.measures ty m u (.measure u m) f w z (val_of_read (fun w he => h2 w he) hrd hw) hmz hz' r hr
+    exact laws.measures ty m _ (.measure _ m) f w z (val_of_read (fun w he => h2 w he) hrd hw) hmz hz' r hr
   · cases hr
 
 theorem measuresIn_mem {l : List Term} {p : Term × String} (h : p ∈ measuresIn l) : Term.measure p.1 p.2 ∈ l := by

@@ -1,5 +1,6 @@
 import Whitefoot.ObligationProblem.RelProof
 import Whitefoot.StateProof.Bounds.Places
+import Whitefoot.DerivationProof.Elaborate
 
 /-!
 # The values of a problem's atoms and versions at an arrival
@@ -280,7 +281,7 @@ theorem keyVal_congr {E : Env σ} {f : RelFrame σ.toRelSetting} {v : SValuation
   cases k with
   | read n p =>
     simp only [keyVal]
-    rw [Der.path_congr fun a ha => h a (by simpa using List.all_eq_true.1 hk a ha)]
+    rw [Der.Elaborate.path_congr fun a ha => h a (by simpa using List.all_eq_true.1 hk a ha)]
   | _ => rfl
 
 /-- Each atom of an ordered list has its key's value. -/

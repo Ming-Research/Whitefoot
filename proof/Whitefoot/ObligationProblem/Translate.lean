@@ -727,6 +727,16 @@ def Env.selectCases (E : Env σ) (x : String) : List Cond :=
       if i == t.input then none else some [⟨t.join, i⟩]) ++ (if choice.isSome then [[]] else []))
   | _ => []
 
+/-- What a write puts at a place of a version of a type: a node's content where
+the node has the place's type, and otherwise a value nothing is said of. -/
+def writtenTr (E : Env σ) (ty : σ.Ty) (place : SPath) : WriteKind → Tr σ WVal
+  | .value y =>
+    if (pathTy σ ty place).any fun t => (E.st.tyOf y).any (σ.sameTy t) then do
+      let v ← E.ver (.node y)
+      return .read v []
+    else .ok .own
+  | _ => .ok .own
+
 /-- What a node's definition says of its content, where that has a form of a
 version's definition of the problem. -/
 def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
@@ -744,12 +754,7 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
     if (E.st.tyOf old).any (σ.sameTy n.ty) then do
       let p ← pathTr E place
       let o ← E.ver (.node old)
-      let w ← match w with
-        | .value y =>
-          if (pathTy σ n.ty place).any fun t => (E.st.tyOf y).any (σ.sameTy t) then do
-            pure (WVal.read (← E.ver (.node y)) [])
-          else pure WVal.own
-        | _ => pure WVal.own
+      let w ← writtenTr E n.ty place w
       return [(self, .write o p w)]
     else .error .none
   | .ver (.joined j ins) =>
