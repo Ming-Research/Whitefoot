@@ -1196,10 +1196,6 @@ theorem atomic_point (read : h.words[seen.length]? = none) : atomicStep m st x h
   rw [read]
   rfl
 
-theorem goto_id (st : Strand P) (next : P) : (Strand.goto st next).id = st.id := by
-  unfold Strand.goto
-  split <;> rfl
-
 theorem any_same {α : Type} {f g : α → Bool} : ∀ {l : List α}, (∀ z ∈ l, f z = g z) → l.any f = l.any g
   | [], _ => rfl
   | z :: l, same => by
@@ -1291,7 +1287,7 @@ theorem repeats_atomic (rm : Reaches c env.unordered (Machine.start c) m)
           refine repeats_from rm rn here hn turn ag
             ((goes_emit m (.atomicEffect x :: reads.map EvKind.access)).set _ ?_).begins
             (fun k hk => (plain k hk).2) (fun z hz => absurd rfl ((plain _ hz).1 z)) ?_
-          · exact goto_id _ _
+          · exact StepWalk.goto_id _ _
           · rintro _ n₁ ⟨_, rfl, rfl⟩
             exact there
         | false =>
