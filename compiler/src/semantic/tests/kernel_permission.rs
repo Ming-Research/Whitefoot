@@ -205,16 +205,18 @@ fn a_loop_and_a_write_through_the_cursor_it_moved_are_not_apart() {
 /// [PAR-1, REF-1, OWN-7] a statement after a loop that goes through the range
 /// or the element the loop moved reads that variable, which the loop writes.
 /// One that names its element itself stays apart where it selects another
-/// field, at every subscript.
+/// field, at every subscript, and not where it selects the field the loop
+/// writes: an iteration may have written that element.
 #[test]
 fn a_loop_and_a_write_at_the_subscript_it_moved_are_not_apart() {
     let functions = concrete(
-        "struct Row {\n  first: u64;\n  second: u64;\n}\n\nfn slide(items: &[u64]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let r = &items^[0_u64..4_u64];\n    for (i in 0_u64..2_u64) {\n      if 1_u64 < r^.len {\n        set r^[1_u64] = 7_u64;\n      }\n      set r = &items^[i..4_u64];\n    }\n    if 0_u64 < r^.len {\n      set r^[0_u64] = 1_u64;\n    }\n  }\n  return unit;\n}\n\nfn fields(items: &[Row]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let q = &items^[0_u64];\n    for (i in 0_u64..2_u64) {\n      set q^.first = 7_u64;\n      set q = &items^[i];\n    }\n    set q^.second = 1_u64;\n  }\n  return unit;\n}\n\nfn named(items: &[Row]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let q = &items^[0_u64];\n    for (i in 0_u64..2_u64) {\n      set q^.first = 7_u64;\n      set q = &items^[i];\n    }\n    set items^[0_u64].second = 1_u64;\n  }\n  return unit;\n}\n",
+        "struct Row {\n  first: u64;\n  second: u64;\n}\n\nfn slide(items: &[u64]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let r = &items^[0_u64..4_u64];\n    for (i in 0_u64..2_u64) {\n      if 1_u64 < r^.len {\n        set r^[1_u64] = 7_u64;\n      }\n      set r = &items^[i..4_u64];\n    }\n    if 0_u64 < r^.len {\n      set r^[0_u64] = 1_u64;\n    }\n  }\n  return unit;\n}\n\nfn fields(items: &[Row]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let q = &items^[0_u64];\n    for (i in 0_u64..2_u64) {\n      set q^.first = 7_u64;\n      set q = &items^[i];\n    }\n    set q^.second = 1_u64;\n  }\n  return unit;\n}\n\nfn named(items: &[Row]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let q = &items^[0_u64];\n    for (i in 0_u64..2_u64) {\n      set q^.first = 7_u64;\n      set q = &items^[i];\n    }\n    set items^[0_u64].second = 1_u64;\n  }\n  return unit;\n}\n\nfn element(items: &[Row]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let q = &items^[0_u64];\n    for (i in 0_u64..2_u64) {\n      set q^.first = 7_u64;\n      set q = &items^[i];\n    }\n    set items^[0_u64].first = 1_u64;\n  }\n  return unit;\n}\n",
     );
     for (name, second, expected) in [
         ("slide", "if 0_u64 < r^.len", "Refuted"),
         ("fields", "set q^.second", "Refuted"),
         ("named", "set items^[0_u64].second", "granted"),
+        ("element", "set items^[0_u64].first", "Open"),
     ] {
         assert_eq!(after_loop(&functions, name, second), expected, "{}", report(&functions, name));
     }
