@@ -168,7 +168,7 @@ def rd (p : Path') : FootAccess Path' := { use := .read, place := some p }
 a measure, which `reached` says its writes may change, and whose `forward`
 passes the referent on to `mark`. -/
 def markingJudges (reached : Bool) (second : String := "k") : Judges Path' :=
-  { pathJudges with
+  { (pathJudges) with
     body := fun
       | "mark" => [.measureRead reached, .oldRead true, .mark "k" true]
       | "forward" => [.call "mark"]

@@ -226,8 +226,8 @@ def keySite (offset : Ty) : SubscriptSite :=
 /-- A condition the basis decides true, whose deletion leaves `kept` of the
 branch it selects. -/
 def decidedCondition (kept : Kept) : Condition :=
-  let isTrue : Rel := .cmp .eq (.lit 8 false 0) (.lit 8 false 0)
-  { ty := Ty.bool, decides := fun r => r.beq isTrue, trueEdge := isTrue,
+  { ty := Ty.bool, decides := fun | .cmp .eq _ _ => true | _ => false,
+    trueEdge := .cmp .eq (.lit 8 false 0) (.lit 8 false 0),
     falseEdge := .cmp .ne (.lit 8 false 0) (.lit 8 false 0), kept := fun _ => kept }
 
 def redundantAt (kept : Kept) : Bool :=
