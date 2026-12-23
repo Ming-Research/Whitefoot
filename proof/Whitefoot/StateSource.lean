@@ -15,8 +15,9 @@ read of a place, its subscript offsets first, field and payload steps being
 steps of its path, a consuming read, a reference's
 formation, an operation row named by its spelling with the type arguments its
 call writes, and a construction from its fields' values. A place reached through a
-reference binding whose referent root the code knows reads that root, and a
-write of it is a write through the reference.
+reference binding whose referent root the code knows reads that root. Through
+any other reference it is read, and referred to again, by the reference's
+value. A write of either is a write through the reference (`Act.through`).
 -/
 
 namespace Kernel
@@ -134,7 +135,8 @@ def wildPath (steps : List Tree) : Option SPath := steps.mapM wildStep
 
 mutual
 /-- The acts that put an atom's value in the state, named `name`, with the
-value's name: a literal; a borrow, the formation of a reference to its place;
+value's name: a literal; a borrow, the formation of a reference to its place,
+below another reference where that is how it is reached;
 a `move`'s read, which then leaves its binding without a value; a place's
 read. A `move` out of a proper part of a binding has none here: a read and a
 consumption of the part leave the root, at the next arrival, a value with a
@@ -153,9 +155,11 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
     | [.node "borrow_expr" [_, p]] =>
       do
         let (as, q) ← placeActs rd name fuel p
-        let root ← q.root
         let ty ← rd.exprTy (.node "expr" [a])
-        return (as ++ [.form name root q.path ty none], name)
+        let form ← match q.root with
+          | some root => some (Act.form (σ := σ) name root q.path ty none)
+          | none => q.through.map fun ref => Act.refPart name ref q.path ty
+        return (as ++ [form], name)
     | [.node "borrow_expr" _] => none
     | [.leaf _, p] =>
       (placeActs rd name fuel p).bind fun (as, q) =>
@@ -294,14 +298,15 @@ def exprActs {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (
   | _ => none
 
 /-- The write a `set` target makes of the value `v`: of its root along its
-path, or through the reference it is reached through. -/
+path, or through the reference it is reached through, whose value gives the
+root [STATE-3]. -/
 def targetActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (name v : String) (p : Tree) : Option (List (Act σ)) :=
   do
     let (as, q) ← placeActs rd name fuel p
-    let root ← q.root
-    return as ++ [match q.through with
-      | some r => Act.through r q.path (.value v) name
-      | none => Act.write root q.path (.value v) name]
+    let act ← match q.through with
+      | some r => some (Act.through (σ := σ) r q.path (.value v) name)
+      | none => q.root.map fun root => Act.write root q.path (.value v) name
+    return as ++ [act]
 
 /-! ## Calls -/
 
@@ -366,12 +371,14 @@ def updateActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : Declare
     (nm : String → String) (result site ver : String) : Option (List (Act σ) × CallInfo σ × Act σ) := do
   let old := nm s!"argument {u.param}"
   let (as, q) ← placeActs rd old fuel u.place
-  let root ← q.root
+  let (take, put) ← match q.root, q.through with
+    | some root, none => some (Act.read (σ := σ) old root q.path, Act.write root q.path (.value result) ver)
+    | some root, some r => some (.read old root q.path, .through r q.path (.value result) ver)
+    | none, some r => some (.readThrough old r q.path, .through r q.path (.value result) ver)
+    | none, none => none
   let (acts, info) ← callInfoBy (fun name a =>
-    if name == old then some (as ++ [.read old root q.path], old) else atomActs rd name fuel a) dc nm result site
-  return (acts, info, match q.through with
-    | some r => .through r q.path (.value result) ver
-    | none => .write root q.path (.value result) ver)
+    if name == old then some (as ++ [take], old) else atomActs rd name fuel a) dc nm result site
+  return (acts, info, put)
 
 /-! ## Roots the code knows -/
 

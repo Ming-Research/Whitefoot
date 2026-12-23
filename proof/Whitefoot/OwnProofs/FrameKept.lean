@@ -140,18 +140,14 @@ variable {Ty : Type} [DecidableEq Ty] {k : Limits} {tc : TypeCells Ty} {val : Va
   {rt rt' : Root → Option Ty} {s t : Store} {tr tr' : History} {b : Body Ty} {act : ActId} {a : AState Ty}
   {L L' : List Place}
 
-/-- What a valid reference selected in the first store it selects in the
-second, where the edits are in no binding that may hold a reference. -/
-theorem known_after (law : LawfulCells tc) (chain : Chain k tc rt s t)
-    (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
+/-- Edits in no binding that may hold a reference are in none a reference is
+read through: its own, an entry copy or an open statement's. -/
+theorem still_read (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
     (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.MayHoldRef b x)
-    {z : Holder Ty} (resolved : ∀ l ∈ z.targets, Joins.Resolved l) {w : RowSelection Ty}
-    (known : w.Known tc val act s rt b z) (targets : ∀ q ∈ w.targets, k.kept q)
-    (base : ∀ q ∈ w.held.base, k.kept (q.below [Layout.slots])) : w.Known tc val act t rt b z := by
+    {z : Holder Ty} {w : RowSelection Ty} (resolved : Joins.Resolved w.loc)
+    (known : w.Known tc val act s rt b z) : ∀ n ∈ readThrough z.name w.loc.root, k.still (.binding act n) := by
   obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
   have here := still _ (.inl ⟨u, decl⟩)
-  have resolved := resolved w.loc known.2.2.1
-  refine chain.known law (fun bad => resolved _ bad rfl) ?_ targets base known
   intro n hn
   cases lr : w.loc.root with
   | binding x =>
@@ -174,6 +170,17 @@ theorem known_after (law : LawfulCells tc) (chain : Chain k tc rt s t)
     · obtain ⟨_, sel⟩ := ReferenceNames.selects_some known.2.1
       obtain ⟨q, ks, held⟩ := state_held resolved known.2.2.2.1 lr sel
       exact still _ (named _ q ks held)
+
+/-- What a valid reference selected in the first store it selects in the
+second, where the edits are in no binding that may hold a reference. -/
+theorem known_after (law : LawfulCells tc) (chain : Chain k tc rt s t)
+    (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
+    (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.MayHoldRef b x)
+    {z : Holder Ty} (resolved : ∀ l ∈ z.targets, Joins.Resolved l) {w : RowSelection Ty}
+    (known : w.Known tc val act s rt b z) (targets : ∀ q ∈ w.targets, k.kept q)
+    (base : ∀ q ∈ w.held.base, k.kept (q.below [Layout.slots])) : w.Known tc val act t rt b z := by
+  have resolved := resolved w.loc known.2.2.1
+  exact chain.known law (fun bad => resolved _ bad rfl) (still_read still named resolved known) targets base known
 
 /-- What a chain of edits from the store `s` to `t` must respect for the
 activation `act` of body `b`, which agrees with its state `a` in `s` but at the

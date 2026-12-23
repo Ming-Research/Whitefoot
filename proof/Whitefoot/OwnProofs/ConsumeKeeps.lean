@@ -2024,33 +2024,17 @@ theorem releaseOfBindingKeepsFrames : ReleaseOfBindingKeepsFrames := by
   exact ConsumeKeeps.allAgree_release hfrom' hp hnr hpart
     (ConsumeKeeps.rootUnheld_binding hO hreach hend hst hfr ⟨x, hx, h1, h2, hpart, hat⟩)
 
-/-- The release of the root of an object keeps every strand's frames in
-agreement, under the valuation of the machine before the step: the object's
-life has ended, no strand holds it, and the frames select only the states
-their strands hold (`StateRootsHeld`). -/
-def ReleaseOfObjectKeepsFrames : Prop :=
-  ExitStackOrigins → StateRootsHeld →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
-    (st : Strand P) (p : Place) (walk : Owned → List ObjId) (tail : List Pending),
-    R.StepFrom m s st m' → st.pending = Pending.release p walk :: tail →
-    (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) → (R.valuedAt m).AllAgree m'
-
-theorem releaseOfObjectKeepsFrames : ReleaseOfObjectKeepsFrames := by
-  intro hO hS C P Ty _ _ R m m' s st p walk tail hfrom hp ⟨k, o, hpo⟩
-  have hfrom' := hfrom
-  obtain ⟨hreach, _, hst, hstep, _⟩ := hfrom
-  obtain ⟨n, e, hs, _⟩ := ConsumeKeeps.stepBy_commit hstep
-  obtain ⟨hend, _⟩ := stepStrand_next_shape hs
-  have hnr : ConsumeKeeps.NoRef p.root m.store := by
-    intro v hv
-    subst hpo
-    exact StackOrder.object_owned hreach (show m.store.get? ⟨k.root o, []⟩ = some v from hv)
-  have hpart : p.path ≠ [] → ∃ q ∈ pendingPlaces tail, q.root = p.root := by
-    intro h
-    subst hpo
-    exact absurd rfl h
-  refine ConsumeKeeps.allAgree_release hfrom' hp hnr hpart ?_
-  subst hpo
+/-- The root of an object whose release a strand owes first holds no
+reference, and no frame reads it: the object's life has ended, no strand holds
+it, and the frames select only the states their strands hold. -/
+theorem ConsumeKeeps.object_unheld {C P Ty : Type} [Code C P] [DecidableEq Ty] (hO : ExitStackOrigins)
+    (hS : StateRootsHeld) {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
+    {walk : Owned → List ObjId} {tail : List Pending} (hreach : R.Reached m) (hend : m.ended = none)
+    (hst : m.strand? s = some st) {k : ObjKind} {o : ObjId}
+    (hp : st.pending = Pending.release ⟨k.root o, []⟩ walk :: tail) :
+    ConsumeKeeps.NoRef (k.root o) m.store ∧ ConsumeKeeps.RootUnheld R m s (k.root o) := by
+  refine ⟨fun v hv =>
+    StackOrder.object_owned hreach (show m.store.get? ⟨k.root o, []⟩ = some v from hv), ?_⟩
   cases k with
   | shared =>
     refine ConsumeKeeps.rootUnheld_state hO hS hreach hend ?_
@@ -2070,6 +2054,27 @@ theorem releaseOfObjectKeepsFrames : ReleaseOfObjectKeepsFrames := by
     exact ConsumeKeeps.rootUnheld_inaccessible hO hreach hend (fun a h => h) (fun a n h => nomatch h)
   | word =>
     exact ConsumeKeeps.rootUnheld_inaccessible hO hreach hend (fun a h => h) (fun a n h => nomatch h)
+
+/-- The release of the root of an object keeps every strand's frames in
+agreement, under the valuation of the machine before the step: the object's
+life has ended, no strand holds it, and the frames select only the states
+their strands hold (`StateRootsHeld`). -/
+def ReleaseOfObjectKeepsFrames : Prop :=
+  ExitStackOrigins → StateRootsHeld →
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (p : Place) (walk : Owned → List ObjId) (tail : List Pending),
+    R.StepFrom m s st m' → st.pending = Pending.release p walk :: tail →
+    (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) → (R.valuedAt m).AllAgree m'
+
+theorem releaseOfObjectKeepsFrames : ReleaseOfObjectKeepsFrames := by
+  intro hO hS C P Ty _ _ R m m' s st p walk tail hfrom hp ⟨k, o, hpo⟩
+  have hfrom' := hfrom
+  obtain ⟨hreach, _, hst, hstep, _⟩ := hfrom
+  obtain ⟨n, e, hs, _⟩ := ConsumeKeeps.stepBy_commit hstep
+  obtain ⟨hend, _⟩ := stepStrand_next_shape hs
+  subst hpo
+  obtain ⟨hnr, hu⟩ := ConsumeKeeps.object_unheld hO hS hreach hend hst hp
+  exact ConsumeKeeps.allAgree_release hfrom' hp hnr (fun h => absurd rfl h) hu
 
 /-- The end of an object's life, which `PendingHeadOrigin` says has no
 receiver, keeps every strand's frames in agreement, under the valuation of

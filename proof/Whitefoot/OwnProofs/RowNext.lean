@@ -1410,7 +1410,8 @@ private theorem arg_not_bound (j : Nat) : tempName "arg" j ∉ d.c.body.boundNam
     rw [← he, ov_isEntryName] at other
     cases other
 
-private theorem cleared (hi : i < d.c.body.params.length) :
+/-- The row takes what each argument temporary held. -/
+theorem cleared (hi : i < d.c.body.params.length) :
     d.store.root? (.binding d.act (tempName "arg" i)) = none := by
   rcases (d.effects (.binding d.act (tempName "arg" i))).2 with ⟨_, no⟩ | ⟨empty, _⟩ | ⟨y, hy, eq, _⟩
   · obtain ⟨u, hu, he⟩ := d.consumes hi
@@ -1428,6 +1429,7 @@ private theorem logged (hp : (x, t, .ref) ∈ d.c.body.params) {h : Held}
   · cases eq
     exact log t hp h hh ts ht
 
+/-- A root outside the activation keeps what it held. -/
 theorem outside_root {q : Place} (ho : outsideAct d.act q = true) :
     d.store.root? q.root = d.m.store.root? q.root := by
   rcases (d.effects q.root).2 with ⟨eq, _⟩ | ⟨_, j, eq⟩ | ⟨y, _, eq, _⟩

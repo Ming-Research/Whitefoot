@@ -133,6 +133,50 @@ theorem reads_typed (h : Reads tc v s rt act G q l) :
   | none => simp [ht] at key
   | some t => exact ⟨t, rfl, by simpa [ht] using key⟩
 
+/-- A location selects the same key set in a store that agrees at every typed
+root and at what the location's root reads. -/
+theorem reads_store {u : Store} (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+    (root : rootSel u act l.known.root = rootSel s act l.known.root) (reads : Reads tc v s rt act G q l) :
+    Reads tc v u rt act G q l := by
+  obtain ⟨known, holds⟩ := RowBinding.known_eq same root (deref_free reads.known) reads.typed reads.selects
+  refine ⟨reads.known, reads.suffix, holds, known, typedBelow_store same (suffix_resolved reads) reads.below, ?_⟩
+  rw [RowBinding.address_eq same]
+  exact reads.key
+
+/-- A location selects the same key set under root types that agree at the
+key set's root. -/
+theorem reads_retype {rt' : Root → Option Ty}
+    (rooted : ∀ z, rootSel s act l.known.root = some z → Rooted (selRoot z) z)
+    (agree : rt' q.root = rt q.root) (reads : Reads tc v s rt act G q l) : Reads tc v s rt' act G q l := by
+  refine ⟨reads.known, reads.suffix, reads.selects, ?_,
+    typedBelow_root (suffix_resolved reads) (q0 := q) (.inl (by simp [Held.targets])) agree reads.below, ?_⟩
+  · rw [knownTyped_root (deref_free reads.known) rooted reads.selects (q0 := q)
+      (.inl (List.mem_singleton_self q)) agree]
+    exact reads.typed
+  · have key := reads.key
+    unfold RowEdit.addressTy at key ⊢
+    rw [agree]
+    exact key
+
+/-- A location selects the same key set in a store, and under root types, that
+agree at the key set's root and at what the location's root reads. -/
+theorem reads_on {u : Store} {rt' : Root → Option Ty} (wf : rangesWellFormed s = true)
+    (same : u.root? q.root = s.root? q.root) (types : rt' q.root = rt q.root)
+    (root : rootSel u act l.known.root = rootSel s act l.known.root) (reads : Reads tc v s rt act G q l) :
+    Reads tc v u rt' act G q l := by
+  classical
+  let rt0 : Root → Option Ty := fun r => if r = q.root then rt r else none
+  have here : rt0 q.root = rt q.root := ite_eq_left rfl
+  have rooted : ∀ z, rootSel s act l.known.root = some z → Rooted (selRoot z) z := fun _ hz => start_rooted wf hz
+  have before := reads_retype (rt' := rt0) rooted here reads
+  have after := reads_store (u := u) (fun r some => by
+    by_cases eq : r = q.root
+    · rw [eq]
+      exact same
+    · rw [show rt0 r = none from ite_eq_right eq] at some
+      cases some) root before
+  exact reads_retype (fun z hz => rooted z (root.symm.trans hz)) (types.trans here.symm) after
+
 omit [DecidableEq Ty] in
 /-- A place whose root has no type covers no typed place. -/
 theorem untyped_misses {a : Place} {t : Ty} (untyped : rt a.root = none)

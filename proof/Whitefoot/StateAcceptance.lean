@@ -38,7 +38,7 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
         let stmt := s.stmt
         let edges := c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []
         let tests := p.phase == testPhase prm src scope stmt
-        let outcomes : Option (List Nat) := match stmt.prod, p.phase with
+        let outcomes : Option (List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
           | "for_stmt", 2 => some [0, 1]
           | "if_stmt", _ => if tests then some [0, 1] else none
           | "match_stmt", _ => if tests then some (List.range (armsOf stmt).length) else none
@@ -80,24 +80,20 @@ def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c
     | _ => pending) written
 
 /-- Check the source projection against the targets that `callReadMap`
-actually writes [CALL-6, STATE-3]. Each outgoing edge must supply the
-new version from that root before any header values. The source witness
-currently records only unconditional writes of whole roots. -/
+actually writes [CALL-6, STATE-3]. Each outgoing edge must record the write,
+whose roots the arrival finds by the reference's value (`writtenRoots`). A
+write of a selection, or through a reference to a run, is not recorded. -/
 private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : CallInfo σ) : Bool :=
   let writes := callWrites σ info st.canon
   if writes.isEmpty then true
   else
     let edges := c.arrivals.flatMap fun (key, es) => if SPt.of key.1 == p then es else []
     !edges.isEmpty && writes.zipIdx.all fun ((ref, row), i) =>
-      match st.targetsOf st.nodes.length ref with
-      | [t] =>
-        t.cond.isEmpty && t.path.isEmpty && t.capture == .plain && t.projection.isNone &&
-          row.path.isEmpty && row.selection == .whole && row.suffix.isEmpty &&
-          edges.all fun e =>
-            let owns := e.owns.take (e.headerStart.getD e.owns.length)
-            e.result == some info.result &&
-              owns.lookup (State.writtenVersion (info.writeName i) 0) == some t.root
-      | _ => false
+      let targets := st.targetsOf st.nodes.length ref
+      row.selection == .whole && !targets.isEmpty &&
+        (targets.all fun t => t.capture == .plain && t.projection.isNone) &&
+        edges.all fun e => e.result == some info.result &&
+          e.writes.any fun (ver, r) => ver == info.writeName i && st.canon r == ref
 
 /-- A continuation supplies a usable caller state only if its argument
 acts are formed, the evaluated arguments match the declaration and
