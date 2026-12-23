@@ -1034,6 +1034,11 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
                 let Ok(permissions) = &function.permissions else {
                     continue;
                 };
+                for counted in &permissions.loops {
+                    if !counted.probe.is_empty() {
+                        println!("OBL {} {} old {:?} {}", case_name(case), function.function, old.get(&function.key(&counted.node, "PAR-2")), counted.probe);
+                    }
+                }
                 let judged = permissions
                     .pairs
                     .iter()
