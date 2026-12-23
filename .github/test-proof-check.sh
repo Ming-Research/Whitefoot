@@ -29,6 +29,7 @@ cat > "$work/bin/lake" <<'STANDIN'
 stage="$*"
 echo "$stage" >> "$FAKE_LAKE_LOG"
 stage=${stage#--no-build }
+stage=${stage% --wfail}
 if [ "$stage" = build ]; then
     # Lake writes a module's setup file before it builds the module and its
     # trace once the module has passed.
@@ -156,10 +157,11 @@ chmod +x "$work/nosudo/sudo"
 with_sudo=$PATH
 PATH=$work/nosudo:$PATH
 
-# Every stage passes: six stages in order, no failed-stages line, status 0.
+# Every stage passes: six stages in order, the build one failing on any warning,
+# no failed-stages line, status 0.
 : > "$FAKE_LAKE_LOG"
 FAKE_LAKE_FAILS= bash "$script" "$work/logs-ok" > "$work/ok.txt" 2>&1 || fail "a check whose stages pass exited non-zero"
-[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build,exe theorems,exe conformance,exe runs,exe syntax," ] \
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,exe theorems,exe conformance,exe runs,exe syntax," ] \
     || fail "the stages did not run in order: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 [ "$(cat "$work/logs-ok/stages")" = "proof-coverage 0
 proof-build-unestimated 0
@@ -173,20 +175,21 @@ proof-syntax 0" ] || fail "the stages file of a passing check is wrong"
 # where set, is the build stage's alone, and with it unset every stage keeps the
 # limit it inherits (proof.yml sets neither, so its stages keep run-check.pl's
 # default).
+mkdir -p proof/.lake/build/lib/lean proof/.lake/build/ir
 limits() {
     # limits FILE: the limit each stage's start line printed, in stage order.
     sed -n 's/^== START \(proof-[a-z-]*\) (limit \([0-9]*\)s).*/\1=\2/p' "$1" | tr '\n' ' '
 }
 : > "$FAKE_LAKE_LOG"
-WHITEFOOT_CHECK_TIMEOUT=900 WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 \
+WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_CHECK_TIMEOUT=900 WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 \
     || fail "a check with a build limit exited non-zero"
 [ "$(limits "$work/limit.txt")" = "proof-coverage=900 proof-build-unestimated=1260 proof-theorems=900 proof-conformance=900 proof-runs=900 proof-syntax=900 " ] \
     || fail "the build limit did not reach the build stage alone: $(limits "$work/limit.txt")"
-WHITEFOOT_CHECK_TIMEOUT=900 FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 \
+WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_CHECK_TIMEOUT=900 FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 \
     || fail "a check with no build limit exited non-zero"
 [ "$(limits "$work/limit.txt")" = "proof-coverage=900 proof-build-unestimated=900 proof-theorems=900 proof-conformance=900 proof-runs=900 proof-syntax=900 " ] \
     || fail "a build with no limit of its own did not keep the inherited limit: $(limits "$work/limit.txt")"
-FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 || fail "a check with no limit exited non-zero"
+WHITEFOOT_PROOF_CACHE=restored FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 || fail "a check with no limit exited non-zero"
 [ "$(limits "$work/limit.txt")" = "proof-coverage=1800 proof-build-unestimated=1800 proof-theorems=1800 proof-conformance=1800 proof-runs=1800 proof-syntax=1800 " ] \
     || fail "a check with no limit set did not keep run-check.pl's default: $(limits "$work/limit.txt")"
 
@@ -197,10 +200,25 @@ printf '%s\n' 'cpu fast  Test Fast CPU' 'label fast macos windows' \
     'proof-build-unestimated 200 200 200' 'proof-theorems 200 200 200' > "$work/margin-budgets"
 printf 'model name\t: Test Fast CPU\n' > "$work/margin-cpuinfo"
 : > "$FAKE_LAKE_LOG"
-WHITEFOOT_TIME_BUDGET_FILE=$work/margin-budgets WHITEFOOT_CPUINFO=$work/margin-cpuinfo WHITEFOOT_CHECK_TIMEOUT=10 \
+WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_TIME_BUDGET_FILE=$work/margin-budgets WHITEFOOT_CPUINFO=$work/margin-cpuinfo WHITEFOOT_CHECK_TIMEOUT=10 \
     FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 || fail "a check with a budgeted build exited non-zero"
 [ "$(limits "$work/limit.txt")" = "proof-coverage=10 proof-build-unestimated=500 proof-theorems=10 proof-conformance=10 proof-runs=10 proof-syntax=10 " ] \
     || fail "the build stage alone was not given its budget's margin: $(limits "$work/limit.txt")"
+
+# With nothing restored and no estimate the build stage is given at least
+# 2400 s: a shorter limit, the build's own or the inherited one, is raised to
+# it, a longer one stands, and the other stages keep theirs.
+rm -rf proof/.lake
+for given in "WHITEFOOT_CHECK_TIMEOUT=900 WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 900 2400" \
+    "WHITEFOOT_CHECK_TIMEOUT=900 WHITEFOOT_PROOF_BUILD_TIMEOUT=3000 900 3000" \
+    "WHITEFOOT_CHECK_TIMEOUT=900 WHITEFOOT_PROOF_BUILD_TIMEOUT= 900 2400"; do
+    read -r -a case_words <<< "$given"
+    env "${case_words[0]}" "${case_words[1]}" FAKE_LAKE_FAILS= bash "$script" "$work/logs-floor" > "$work/floor.txt" 2>&1 \
+        || fail "a check with nothing restored exited non-zero"
+    other=${case_words[2]}
+    [ "$(limits "$work/floor.txt")" = "proof-coverage=$other proof-build-unestimated=${case_words[3]} proof-theorems=$other proof-conformance=$other proof-runs=$other proof-syntax=$other " ] \
+        || fail "the limit of a build with nothing restored and no estimate is wrong for $given: $(limits "$work/floor.txt")"
+done
 
 # The workflows set WHITEFOOT_PROOF_CACHE=restored after restoring the kept
 # Lake build directory: the build stage then runs under its own label (here the
@@ -939,13 +957,13 @@ last_line=$(wc -l < "$work/bad.txt")
 # After a build that finished with failures (status 1) no later stage builds
 # again what failed; after one that was stopped, here with the status of a
 # killed process, the later stages finish the build.
-[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build,--no-build exe theorems,--no-build exe conformance,--no-build exe runs,--no-build exe syntax," ] \
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,--no-build exe theorems,--no-build exe conformance,--no-build exe runs,--no-build exe syntax," ] \
     || fail "the stages after a failed build built again: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 : > "$FAKE_LAKE_LOG"
 status=0
 FAKE_LAKE_FAILS= FAKE_LAKE_BUILD_STATUS=137 bash "$script" "$work/logs-stopped" > "$work/stopped.txt" 2>&1 || status=$?
 [ "$status" -eq 1 ] || fail "a check whose build was stopped exited $status, not 1"
-[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build,exe theorems,exe conformance,exe runs,exe syntax," ] \
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,exe theorems,exe conformance,exe runs,exe syntax," ] \
     || fail "the stages after a stopped build did not finish it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 
 # Which kept build a check starts from (.github/proof-sources.pl select), over a
