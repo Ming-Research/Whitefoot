@@ -15,6 +15,7 @@ fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
     }
   ) {
     let at = same(k: k, done: count);
+    invariant here: at == k;
     if at < out^.len {
       set out^[at] = k;
     }

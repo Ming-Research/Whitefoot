@@ -408,6 +408,7 @@ fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
     }
   ) {
     let at = same(k: k, done: count);
+    invariant here: at == k;
     if at < out^.len {
       set out^[at] = k;
     }
@@ -436,6 +437,7 @@ fn trail(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writ
     }
   ) {
     let at = settled(n: k, seen: seen);
+    invariant here: at == k;
     if at < out^.len {
       set out^[at] = k;
     }

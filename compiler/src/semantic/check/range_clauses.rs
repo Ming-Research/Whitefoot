@@ -681,7 +681,7 @@ impl Checker<'_, '_> {
                             if *other_write { "write" } else { "read" },
                             spell(other)
                         );
-                        if unproved.is_empty() && calls.is_empty() {
+                        if unproved.is_empty() {
                             (
                                 pair,
                                 "add `use` steps whose instances separate the two accesses, or remove `apart` to leave the loop sequential",
@@ -698,10 +698,10 @@ impl Checker<'_, '_> {
                                 .collect::<Vec<_>>();
                             pair.push_str("; one iteration by itself does not prove ");
                             pair.push_str(&named.join(", nor "));
-                            let repair = if unproved.is_empty() {
-                                super::repairs::APART_UNPROVED_REQUIREMENT
-                            } else {
+                            let repair = if calls.is_empty() {
                                 super::repairs::APART_UNPROVED_INVARIANT
+                            } else {
+                                super::repairs::APART_UNPROVED_REQUIREMENT
                             };
                             (pair, repair)
                         }

@@ -108,8 +108,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
-    // The writes are apart by what `same` ensures, and only `counted` gives
-    // what it requires.
+    // `here` rests on what `same` ensures, and only `counted` gives what
+    // `same` requires.
     RepairPair {
         name: "apart-call-requirement-through-the-header.wf",
         rejected: br#"fn same(k: u64, done: u64) -> result: u64 pure contract {
@@ -128,6 +128,7 @@ fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
     }
   ) {
     let at = same(k: k, done: done);
+    invariant here: at == k;
     if at < out^.len {
       set out^[at] = k;
     }
@@ -142,8 +143,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "RANGE-5",
         sentences: &[
-            "\n  mechanical_fix: call each function whose requirements one iteration by itself does not prove with arguments for which it proves them, from the iteration's own values, or remove `apart` to leave the loop sequential\n",
-            "; one iteration by itself does not prove what `same(k: k, done: done)` (line 16) requires\n",
+            "\n  mechanical_fix: call each function whose requirements one iteration by itself does not prove with arguments for which it proves them, and state each invariant so that it proves it, from the iteration's own values, or remove `apart` to leave the loop sequential\n",
+            ", nor what `same(k: k, done: done)` (line 16) requires\n",
         ],
         repaired: &[
             br#"fn same(k: u64, done: u64) -> result: u64 pure contract {
@@ -162,6 +163,7 @@ fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
     }
   ) {
     let at = same(k: k, done: k);
+    invariant here: at == k;
     if at < out^.len {
       set out^[at] = k;
     }
@@ -188,6 +190,7 @@ fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
     invariant counted: done == k
   ) {
     let at = same(k: k, done: done);
+    invariant here: at == k;
     if at < out^.len {
       set out^[at] = k;
     }
