@@ -1058,15 +1058,12 @@ theorem shaped_end (split : d.node.evs = pre) (cut : d.boundary pre s prior) : B
       exact mem_of_guard hz
     · cases hz
 
-/-- The first boundary's store is the row's. -/
-theorem start_store (cut : d.boundary [] s prior) : s = d.m.store := by
-  have here : d.snapshot (d.captures []).accesses = some s :=
-    (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
+/-- The first boundary is the row's start. -/
+theorem start_cut (cut : d.boundary [] s prior) : s = d.m.store ∧ prior = [] := by
   obtain ⟨_, count, row, path, _⟩ := cut
-  have same := path.same_cut d.f.point
+  exact path.same_cut d.f.point
     (RowPrefix.entry (r := d.st.reach) (start := Code.rowAt d.R.code d.f.point d.f.act)
       (initial := d.m.store)) (by rw [count]; rfl)
-  exact same.1
 
 end Row
 
@@ -1074,7 +1071,7 @@ end Row
 entry. -/
 theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeStart := by
   intro C P Ty _ _ d s prior cut
-  obtain rfl := start_store cut
+  obtain ⟨rfl, _⟩ := start_cut cut
   have agrees := d.agrees
   simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agrees
   have live := agrees.1.1.1.1.1
