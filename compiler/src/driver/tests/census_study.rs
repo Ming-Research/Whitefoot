@@ -29,7 +29,7 @@ use crate::semantic::model::CheckedFunction;
 use crate::{CompilerLimits, RuleSet, SourceInput};
 
 /// The most lines listed for one kind of exception.
-const LISTED: usize = 200;
+const LISTED: usize = 2000;
 
 /// What the study keeps of every function it judged.
 #[derive(Default)]

@@ -32,21 +32,13 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          # The shapes are small problems, so their levels are tried further.
-          - { name: shapes, target: shapes, trials: 2000000 }
+          # What the full run at ead9659bd did not finish or cut short.
           - { name: cases, target: conformance next programs, skip: "rel6-pos-instances,rel6-neg-instances,wfgrep" }
-          # The slow ones, with few case trials for the ceiling cases.
-          - { name: next-slow, target: next, only: "rel6-pos-instances,rel6-neg-instances", trials: 50 }
-          - { name: programs-slow, target: programs, only: wfgrep }
-          - { name: firn-0, target: firn, pin: firn-test, shard: 0/3 }
-          - { name: firn-1, target: firn, pin: firn-test, shard: 1/3 }
-          - { name: firn-2, target: firn, pin: firn-test, shard: 2/3 }
-          - { name: halo-0, target: halo, pin: halo-e2e, shard: 0/3 }
-          - { name: halo-1, target: halo, pin: halo-e2e, shard: 1/3 }
-          - { name: halo-2, target: halo, pin: halo-e2e, shard: 2/3 }
-          - { name: snowghost-0, target: snowghost, pin: snowghost, shard: 0/3 }
-          - { name: snowghost-1, target: snowghost, pin: snowghost, shard: 1/3 }
-          - { name: snowghost-2, target: snowghost, pin: snowghost, shard: 2/3 }
+          - { name: next-ceiling, target: next, only: "rel6-pos-instances-at,rel6-neg-instances-past", trials: 50 }
+          - { name: shapes-plain, target: shapes, only: plain-read }
+          - { name: shapes-write-4, target: shapes, only: write-read-4, trials: 200 }
+          - { name: shapes-write-5, target: shapes, only: write-read-5, trials: 200 }
+          - { name: shapes-reslices, target: shapes, only: reslices }
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the compiler dependencies
