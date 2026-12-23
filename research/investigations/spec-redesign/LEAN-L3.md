@@ -5126,20 +5126,24 @@ literal argument holds its value. In `NegativeConst`
 (`Fixtures/RootArgumentsProbe.lean`) the interface record writes `const base:
 i32 = -1_i32;` and `fn f<const n: i32, const q: Counter<n + least>>()`, the
 definition `Counter<n + low>`, and `least` and `low` are two aliases of
-`base`. MOD-15 finds one header and no judgment of the module reports
-anything, but the two types of `q` hold `.named "least"` and `.named "low"`.
-With `base` at 1 they are equal. The guards passed on `8d05ed8cf` ([run
+`base`. At `8d05ed8cf` MOD-15 found one header and no judgment of the module
+reported anything, but the two types of `q` held `.named "least"` and
+`.named "low"`. With `base` at 1 they were equal. The guards passed there
+([run
 51097503361](https://github.com/Ming-Research/Whitefoot/actions/runs/51097503361)).
-No instance of `f` is accepted: the const lies outside `u64` [CONST-1].
+
+**That counterexample is gone since #1738.** CONST-1 condition 4 now judges a
+term outside `u64` at the const argument that writes it, beside a const
+generic too. The module of `NegativeConst` is refused at both headers, so it
+no longer passes the modules premise, and the fixture's guards state those
+two reports.
 
 **The statement now speaks of integer types.** At each position one of the two
 has a const parameter of an integer type exactly when the other has one of the
 same type. Its one reader, `Facts.constInteger`, already holds that the
 receiver of a supplied argument is an integer type, so it loses nothing.
-Giving a const below zero its value or its identity in `CArg` would also
-remove the counterexample. It was not done: `CArg` is read by most of the
-merged const proofs, and the wider statement would need two related written
-types of any form to elaborate alike, for a fact nothing reads.
+The statement stays narrow after #1738: the wider one would need two related
+written types of any form to elaborate alike, for a fact nothing reads.
 
 **The proof.** An integer type elaborates only from one primitive token
 (`prim_of_int`), which MOD-15's normal form keeps and every scope reads alike.
@@ -6447,6 +6451,11 @@ correct treatment of the forwarded name, respectively.
   `ConstSuccess` would demand an evaluation that cannot be supplied.
   A name that belongs to the input must never be resolved again using
   a file that happens to receive that input [MOD-4].
+
+Since #1738 CONST-1 also refuses `neg + n` in the module that writes it.
+The guards on `separate` state that report. `mixed` now passes `n - 2` at
+`n = 1`, whose terms lie in `u64`, so its module still passes and only the
+instance fails.
 
 **Scope.** The architect chose nine parts in answer to `split` on
 #1265. The first part owns the corrections, their regression cases,
@@ -7829,8 +7838,12 @@ a literal vector `ρ`, with `constQuestions` empty there.
   declaration itself, and for an introduced interface the forwarded
   binders (`constants_forwards`), as many as `introducedConstCount` says.
 - `ConstNameValues` gives each name of the argument a value. A name stays
-  `.named` only where its value is negative, and then evaluates to a fault.
-- So the substitution is a literal or a fault (`op_shape`). A symbolic
+  `.named` only where its value is negative, and the empty `WrittenReports`
+  excludes that, for a symbolic argument too (`written_noName`, #1738).
+- So each term's substitution is a literal (`term_shape`), and the
+  argument's is a literal or an operation that evaluates to a fault
+  (`op_shape`). The faults left are those of an operation and of a value
+  outside the receiver's range. A symbolic
   argument's fault would be a question of the empty `constQuestions`
   (`local_failure`), and a closed one's a report of the empty
   `WrittenReports`. `evaluates` then gives the literal in the

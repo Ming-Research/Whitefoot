@@ -520,9 +520,8 @@ L3.InterfaceHeadsAgree L3 proved L3.interfaceHeadsAgree
 L3.InterfaceConstsAgree L3 proved L3.interfaceConstsAgree
 L3.InterfaceGroupsQuiet L3 proved L3.interfaceGroupsQuiet
 # The integer const parameter types of that interface declaration and of the
-# definition, position by position, under MOD-15 (#1552). Types that are no
-# integer type can differ in the alias of a const below zero
-# (`NegativeConst` in Fixtures/RootArgumentsProbe.lean, #1658).
+# definition, position by position, under MOD-15 (#1552). Its users read no
+# other type (#1658).
 BoundaryConstTypes L3 proved boundaryConstTypes
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
