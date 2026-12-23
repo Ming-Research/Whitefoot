@@ -9,6 +9,7 @@ mod carried_limit;
 mod carried_limit_corners;
 mod changed_places;
 mod constants;
+mod contract_subscript_corners;
 mod corners;
 mod joined_references;
 mod nested_subscripts;
