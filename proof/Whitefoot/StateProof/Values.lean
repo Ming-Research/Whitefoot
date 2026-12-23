@@ -838,7 +838,7 @@ theorem slot_read (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {v : 
   obtain ⟨nm, kind, nty⟩ := n
   dsimp only at hk
   subst hk
-  simp only [nodeContent, Option.bind_eq_bind, Option.bind_some, hh, hV, ha] at hnc
+  simp only [nodeContent, RangeSource.read, Option.bind_eq_bind, Option.bind_some, hh, hV, ha] at hnc
   obtain ⟨u', hat, he⟩ := Option.map_eq_some_iff.1 hnc
   cases he
   exact slot_held hw hof hty hf hm hread (fun y hy => canon_of_has hw (hsubs y hy)) hrt hh hV ha hat
@@ -1296,7 +1296,7 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
   have hfr : st.fresh name = true := hf'.1.1.1.1.1.1
   have hfl : st.fresh len = true := hf'.1.1.1.1.1.2
   have hne : name ≠ len := bne_iff_ne.1 hf'.1.1.1.1.2
-  have hev : st.termReadsValues e = true := hf'.1.2
+  have hev : st.termReadsValues (st.canonTerm e) = true := hf'.1.2
   have hwT := perform_wf hT hl hw hf
   have hw' := hwT.2
   have hsub := hwT.1.1.1
@@ -1305,7 +1305,7 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
   cases hv : st.rootVer root with
   | none =>
     have hp : st.perform (.formRange name len root path ty sel e) = st := by
-      show st.formRange name len root path ty sel e = st
+      show st.formRange name len root path ty sel (st.canonTerm e) = st
       unfold State.formRange
       rw [hv]
     rw [hp]
@@ -1313,8 +1313,8 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
   | some ver =>
     obtain ⟨svr, hp⟩ : ∃ svr, st.perform (.formRange name len root path ty sel e) =
         ((st.addValue name svr ty).addValue len .own (σ.int 64 false)).addFact s!"{name}:formation" []
-          (.rel (.cmp .eq (.name len) e)) .formation := by
-      show ∃ svr, st.formRange name len root path ty sel e = _
+          (.rel (.cmp .eq (.name len) (st.canonTerm e))) .formation := by
+      show ∃ svr, st.formRange name len root path ty sel (st.canonTerm e) = _
       unfold State.formRange
       rw [hv]
       exact ⟨_, rfl⟩

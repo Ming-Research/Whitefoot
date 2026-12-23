@@ -36,7 +36,7 @@ it goes on too, or where its expression enters a function or makes an object
 first, as does the join of the calls its activation started (phase 9). The
 release that ends an activation (phase 4) has none, and every other point
 must continue. -/
-def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
+def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
     List SourcePt :=
   let entered := (src.fns.map entryOf ++ c.arrivals.map (·.1.2)).eraseDups
   entered.filter fun p =>
@@ -92,7 +92,7 @@ by the rows owe a check here only if their declaration has requirements or
 type invariants at its boundary.
 Match each occurrence once by caller, position and resolved callee, a
 statement that moves a part calling from its second row. -/
-def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
+def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
     List (SPt × String) :=
   let written : List (SPt × String) := src.fns.flatMap fun f =>
     (fnPositions f).flatMap fun pos =>
@@ -115,8 +115,8 @@ def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : 
 
 /-- Check the source projection against the targets that `callReadMap`
 actually writes [CALL-6, STATE-3]. Each outgoing edge must record the write,
-whose roots the arrival finds by the reference's value (`writtenRoots`). A
-write of a selection, or through a reference to a run, is not recorded. -/
+whose roots the arrival finds by the reference's value (`writtenRoots`), one
+root for each of its targets. A write of a selection is not recorded. -/
 private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : CallInfo σ) : Bool :=
   let writes := callWrites σ info st.canon
   if writes.isEmpty then true
@@ -125,7 +125,6 @@ private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : Ca
     !edges.isEmpty && writes.zipIdx.all fun ((ref, row), i) =>
       let targets := st.targetsOf st.nodes.length ref
       row.selection == .whole && !targets.isEmpty &&
-        (targets.all fun t => t.capture == .plain && t.projection.isNone) &&
         edges.all fun e => e.result == some info.result &&
           e.writes.any fun (ver, r) => ver == info.writeName i && st.canon r == ref
 

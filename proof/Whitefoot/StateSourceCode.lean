@@ -15,7 +15,8 @@ computed by the library's rules (`stateAtEntry`, `State.perform`, `join`,
 `header`, `callContinuation`, `State.localInvariant`).
 
 Each edge also says how an arrival over it sets its activation's valuation
-(`Arrive`). It gives the join input, the call's result and each value of
+(`Arrive`). It gives the join input, the call's result, each run of elements
+it forms and each other value of
 its own with the root whose place then holds it, marking where a header's
 values begin.
 -/
@@ -84,11 +85,25 @@ def HeaderInfo.owns (h : HeaderInfo) : List (String × String) :=
   (h.writes.map (·.1)).eraseDups.map (fun r => (h.name ++ " " ++ r, r)) ++
     (h.counted.toList.map fun b => (b.value, b.root))
 
+/-- A reference to a run that an edge forms [REF-4], by its name, the name of
+its length, and the edge's source with the acts that form it. -/
+structure RunFormed (σ : StateSetting) where
+  name : String
+  length : String
+  input : SPt × List (Act σ)
+
+/-- The runs a list of acts from a point forms, in order. -/
+def runsFormed {σ : StateSetting} (p : SPt) (acts : List (Act σ)) : List (RunFormed σ) :=
+  acts.filterMap fun
+    | .formRange name length _ _ _ _ _ => some { name, length, input := (p, acts) }
+    | _ => none
+
 /-- An arrival records its source, the edge it takes among its source's
 (`choice`: which way a conditional went, which arm a `match` took), the join
 input and the result the callee returns. `owns` pairs each other value the
 edge makes with the root that holds it, but for what its call wrote
-(`writes`). These include object handles, starting calls' results at their
+(`writes`) and the runs it forms (`formed`), whose contents the state's own
+operands give. These include object handles, starting calls' results at their
 joins, atomic statements' states, header versions and counted binders. `reads`
 covers local invariants up to the header and the header's own batch. `afterHeader` covers
 the local invariants that follow it. -/
@@ -105,6 +120,8 @@ structure Arrive (σ : StateSetting) where
   the reference value the callee writes through, whose paths give the roots
   written. -/
   writes : List (String × String) := []
+  /-- The references to runs the edge forms [REF-4]. -/
+  formed : List (RunFormed σ) := []
   /-- The point after the edge's call, before anything else the edge passes.
   Its state has each reference value `writes` names. -/
   called : Option SPt := none
@@ -166,7 +183,7 @@ def commonPosPrefix : List SPos → SPos
 /-- The point where a join's inputs fork: the innermost statement that holds
 every input's source, at the phase where it tests its value for a conditional
 or a `match` (`testPhase`). -/
-def forkOf (prm : Params) (src : Source) (f : SourceFn) (srcs : List SourcePt) : Option SPt :=
+def forkOf (prm : RowParams) (src : Source) (f : SourceFn) (srcs : List SourcePt) : Option SPt :=
   let pre := commonPosPrefix (srcs.map (·.pos))
   let pos := if pre.length % 2 == 1 then pre else pre.dropLast
   if pos.isEmpty then srcs.head?.map SPt.of
@@ -308,7 +325,7 @@ structure FnCode (σ : StateSetting) where
 arises, its headers' next-header inputs, how an arrival over each edge from a
 point its runs reach sets the valuation, its join points and each machine
 point's predecessors. -/
-def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
+def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
     FnCode σ :=
   match sp.entry f with
   | none => {}
@@ -316,7 +333,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
     let inv := sp.localInvariant f
     let (e0, passed0) := entryWith f
     let pts : List SourcePt := (fnPositions f).flatMap fun pos =>
-      (List.range (afterPartMove + 1)).map fun phase => { fn := f.name, pos, phase }
+      (List.range 15).map fun phase => { fn := f.name, pos, phase }
     let all := pts.flatMap (symEdgesOf prm sp src f)
     let live := reachable e0 all
     let edges := all.filter fun e => live.contains e.src
@@ -389,7 +406,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
           -- A joining step receives its result in the binding's root
           -- (in `owns`), without returning from a call on this strand.
           result := if e.src.phase == 5 then none else e.call.map fun (c : SymCall σ) => c.info.result,
-          owns := e.owns,
+          owns := e.owns, formed := runsFormed (SPt.of e.src) e.acts,
           writes := e.call.toList.flatMap fun c =>
             (callWrites σ c.info).zipIdx.filterMap fun ((ref, row), i) =>
               if row.selection == .whole then some (c.info.writeName i, ref) else none,
@@ -424,7 +441,7 @@ def topo {σ : StateSetting} (table : List (SPt × Into σ SPt)) : List SPt :=
 
 /-- The symbolic code of a source, under the rows' parameters and what the
 parts that type and judge it give. -/
-def srcCode {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) : SrcCode σ :=
+def srcCode {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) : SrcCode σ :=
   let parts := src.fns.map (buildFn prm sp src)
   let table := parts.flatMap (·.table)
   { table, nexts := parts.flatMap (·.nexts), order := topo table, arrivals := parts.flatMap (·.arrivals),

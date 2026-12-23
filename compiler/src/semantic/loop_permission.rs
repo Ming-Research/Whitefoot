@@ -142,9 +142,9 @@ use super::model::{
 };
 use super::permission::{
     CallProjection, Footprint, PermissionRun, Program, argument_places, binding_read_projection,
-    call_projection, collect_consumed_places, collect_operand_reads, container_steps, field_steps,
-    key_places, match_referents, place_offsets, set_target_place, target_offsets,
-    visit_read_bindings,
+    call_projection, collect_consumed_places, collect_operand_reads, container_steps, entered_maps,
+    field_steps, key_places, match_referents, named_binding, place_offsets, set_target_place,
+    target_offsets, visit_read_bindings,
 };
 use super::places::{CaptureId, CapturedTerm, CapturedValue, PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, UnprovedSeparations};
 use super::range_facts::CheckedCertifiedLoop;
@@ -338,6 +338,9 @@ pub(crate) enum LoopDenial {
     /// Condition 2: a written or read place outside the families the rule
     /// admits.
     SharedWrite { argument: NodePath },
+    /// Condition 2: each iteration forms a reference to write entries of one
+    /// map that outlives it, which may add an entry and free another.
+    EntersMap { statement: NodePath },
     /// Condition 3, fail closed: a place this judgment cannot resolve. An
     /// unresolved element overlaps every place, so it denies.
     UnresolvedWrite { argument: NodePath },
@@ -381,7 +384,7 @@ impl LoopDenial {
             | Self::ManyAccumulators { .. }
             | Self::AccumulatorRead { .. }
             | Self::IndexedReduction { .. } => 1,
-            Self::SharedWrite { .. } | Self::BodyForm { .. } => 2,
+            Self::SharedWrite { .. } | Self::EntersMap { .. } | Self::BodyForm { .. } => 2,
             Self::UnresolvedWrite { .. } => 3,
             Self::Exit { .. } => 4,
             Self::WaitingCall { .. } => 5,
@@ -773,6 +776,13 @@ struct CertifiedElementWrite {
     statement: NodePath,
 }
 
+/// One map in which a statement of the body forms a reference to entries that
+/// may be written through [`entered_maps`].
+struct EnteredMap {
+    map: ResolvedPlace,
+    statement: NodePath,
+}
+
 /// One source read occurrence and the places reached by that spelling.
 ///
 /// The binding remains condition 1's accumulator identity. The resolved
@@ -893,6 +903,7 @@ struct Survey<'check, 'run> {
     /// The start of each range and the selection of each borrow of map
     /// entries that the body forms, which the next iteration forms again.
     formed: Vec<CaptureId>,
+    entered_maps: Vec<EnteredMap>,
     form: Option<&'static str>,
     /// A control edge that leaves the counted loop's iteration sequence.
     exit: Option<&'static str>,
@@ -936,6 +947,7 @@ impl<'check, 'run> Survey<'check, 'run> {
             element_reads: Vec::new(),
             range_references: Vec::new(),
             formed: Vec::new(),
+            entered_maps: Vec::new(),
             form: None,
             exit: None,
         }
@@ -1394,6 +1406,7 @@ impl<'check, 'run> Survey<'check, 'run> {
                     });
             }
         }
+        self.record_key_set_reads(target.binding());
         for write in footprint.writes {
             self.record_written_place(&write.place);
         }
@@ -1908,6 +1921,7 @@ impl<'check, 'run> Survey<'check, 'run> {
         if let Some(argument) = &footprint.unresolved {
             self.unresolved.get_or_insert(argument.clone());
         }
+        self.record_key_set_reads(target.binding());
         let affine_map = self.proven_affine_map(target);
         for write in &footprint.writes {
             self.record_written_place(&write.place);
@@ -2227,6 +2241,19 @@ impl<'check, 'run> Survey<'check, 'run> {
         }
     }
 
+    /// Notes each map in which `expression` forms a writable reference to
+    /// entries, except a map only this iteration reaches.
+    fn record_entered_maps(&mut self, expression: &CheckedExpression) {
+        for map in entered_maps(expression) {
+            if !self.is_iteration_own(&map) {
+                self.entered_maps.push(EnteredMap {
+                    map,
+                    statement: self.cite.clone(),
+                });
+            }
+        }
+    }
+
     /// Retains every ordinary source read occurrence and the proved-map
     /// detail of each direct element read.
     ///
@@ -2242,6 +2269,9 @@ impl<'check, 'run> Survey<'check, 'run> {
     /// condition 2 and *widen* permission.
     fn record_reads(&mut self, expression: &CheckedExpression) {
         let (expression, projection) = binding_read_projection(expression);
+        if let Some(binding) = named_binding(expression) {
+            self.record_key_set_reads(binding);
+        }
         match expression {
             CheckedExpression::RangeOf { captured, .. } => {
                 self.formed.push(captured.start.capture);
@@ -2268,6 +2298,8 @@ impl<'check, 'run> Survey<'check, 'run> {
                     .any(|update| update.call == *call.call && update.argument == position)
                 {
                     self.record_reads(argument);
+                } else if let Some(binding) = named_binding(argument) {
+                    self.record_key_set_reads(binding);
                 }
             }
             return;
@@ -2318,6 +2350,7 @@ impl<'check, 'run> Survey<'check, 'run> {
                 }
             }
             CheckedExpression::BorrowAddressed { root, .. } => {
+                self.record_entered_maps(expression);
                 if let Some(binding) = root.binding() {
                     self.reads.push(ReadOccurrence {
                         binding,
@@ -2524,6 +2557,30 @@ impl<'check, 'run> Survey<'check, 'run> {
     fn record_key_reads(&mut self, offset: &CheckedExpression) {
         if let Some(places) = key_places(self.places, offset) {
             self.record_referent_reads(offset, places);
+        }
+    }
+
+    /// The key sets a reference variable the body names depends on, which the
+    /// statement naming it reads [PAR-1, SHARE-2]. One formed in the body adds
+    /// none here: the statement of the same iteration that formed it reads
+    /// them, with the element map of the subscript that names its own key set,
+    /// or names the reference it was formed through.
+    fn record_key_set_reads(&mut self, binding: BindingId) {
+        if self.introduced.contains(&binding) {
+            return;
+        }
+        for place in self.places.reference_key_sets(binding) {
+            let PlaceRoot::Binding(root) = place.root else {
+                continue;
+            };
+            self.reads.push(ReadOccurrence {
+                binding: root,
+                places: vec![place.clone()],
+                carrier: None,
+                measure: false,
+                page_descriptor: false,
+                element_measure: false,
+            });
         }
     }
 
@@ -2988,6 +3045,9 @@ impl<'check, 'run> Survey<'check, 'run> {
         if let Some(denial) = self.certified_coverage() {
             return Some(denial);
         }
+        if let Some(denial) = self.entered_map_coverage() {
+            return Some(denial);
+        }
         if let Some(argument) = &self.unresolved {
             return Some(LoopDenial::UnresolvedWrite {
                 argument: argument.clone(),
@@ -3176,6 +3236,24 @@ impl<'check, 'run> Survey<'check, 'run> {
             }
         }
         None
+    }
+
+    /// Forming a reference to write entries may change the whole map, so no
+    /// two iterations do it at the same time. A loop that writes nothing of
+    /// the map only looks its entries up, since the lowering makes a borrow
+    /// of storage the loop does not write read-only.
+    fn entered_map_coverage(&self) -> Option<LoopDenial> {
+        let oracle = UnprovedSeparations;
+        self.entered_maps
+            .iter()
+            .find(|entered| {
+                self.written_places
+                    .iter()
+                    .any(|written| self.places.overlaps(&oracle, written, &entered.map))
+            })
+            .map(|entered| LoopDenial::EntersMap {
+                statement: entered.statement.clone(),
+            })
     }
 
     /// Condition 1: the body carries at most one value across iterations, and

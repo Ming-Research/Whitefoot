@@ -1,4 +1,4 @@
-import Fixtures.ConcurrencyLemmas
+import Fixtures.FrameReads
 import Fixtures.HostSteps
 
 /-!
@@ -6,12 +6,16 @@ import Fixtures.HostSteps
 
 `StepLabel.Independent` says which two steps may be exchanged. Each script
 here has two steps that the inputs, the object a guard waits for, or the end
-of a binding's scope order, and safe code (`Good`) reaches them.
+of a binding's scope order, and safe code reaches them. The label tells apart
+those of the last two kinds, which its first form did not. Two host effects
+of which the inputs allow only one are still independent by it, and
+`StepsExchangeDiamond` says nothing of such steps: it asks that the host's
+termination has come at no place the two take.
 -/
 
 namespace Probe.ExchangeCounterexamples
 
-open Kernel Probe Probe.Concurrency Probe.ConcurrencyLemmas
+open Kernel Probe Probe.Concurrency Probe.ConcurrencyLemmas Probe.FrameReads
 
 /-- Whether safe code reaches a machine at which `test` holds. -/
 def safelyReaches (c : Script) (env : Env) (fuel : Nat) (test : Env → Machine Pt → Bool) : Bool :=
@@ -24,9 +28,27 @@ one host effect. -/
 def oneHostEffect : Env :=
   { inputs := { hostOutcome := outcomes, termination := some (1, status 9) }, overlap := fun _ _ => true }
 
+/-- Two independent steps at `m` that each make a host effect. -/
+def twoHostSteps (c : Script) (u : Env) (m : Machine Pt) (clear : Bool) : Bool :=
+  let steps := stepsFrom c u m
+  steps.any fun (a, ma) => steps.any fun (b, mb) =>
+    a != b && (stepEvents m ma).any Event.host && (stepEvents m mb).any Event.host &&
+      independentB (stepLabelOf m ma a) (stepLabelOf m mb b) && terminationClear u m ma mb == clear
+
 -- Each member's host effect is allowed; after either one the other is not.
-#guard safelyReaches twoHosts oneHostEffect 16 fun u m => !diamondAt twoHosts u m
-#guard !safelyReaches twoHosts oneHostEffect 16 fun u m => !sequenceAt twoHosts u m
+-- So the diamond fails of all independent steps, and holds of those between
+-- which the termination does not come.
+#guard safelyReaches twoHosts oneHostEffect 16 fun u m => !diamondBy independentB twoHosts u m (terminated := true)
+#guard safelyReaches twoHosts oneHostEffect 16 fun u m => twoHostSteps twoHosts u m false
+#guard !safelyReaches twoHosts oneHostEffect 16 fun u m => twoHostSteps twoHosts u m true
+#guard exchangesHold twoHosts oneHostEffect 16
+
+/-- The same after two host effects: the two members' come before it. -/
+def twoHostEffects : Env :=
+  { oneHostEffect with inputs := { hostOutcome := outcomes, termination := some (2, status 9) } }
+
+#guard safelyReaches twoHosts twoHostEffects 16 fun u m => twoHostSteps twoHosts u m true
+#guard exchangesHold twoHosts twoHostEffects 16
 
 /-! ## A guard read again beside a statement on its object -/
 
@@ -58,11 +80,12 @@ def guardBesideStatement : Script := ⟨[
 
 -- Both may be next: the guard's step that reads the word again, which makes no
 -- event, and the point of the context's statement. After the point the guard
--- waits for the object.
-#guard safelyReaches guardBesideStatement {} 24 fun u m => !diamondAt guardBesideStatement u m
+-- waits for the object. The first form of independence admits the two.
+#guard safelyReaches guardBesideStatement {} 24 fun u m => !diamondBy firstIndependent guardBesideStatement u m
 -- The guard reads the word again after the context's statement has ended, and
 -- cannot before.
-#guard safelyReaches guardBesideStatement {} 24 fun u m => !sequenceAt guardBesideStatement u m
+#guard safelyReaches guardBesideStatement {} 24 fun u m => !sequenceBy firstIndependent guardBesideStatement u m
+#guard exchangesHold guardBesideStatement {} 24
 
 /-! ## The end of a binding's scope beside its activation's return -/
 
@@ -79,22 +102,25 @@ def foreignScopeEnd : Script := ⟨[
 ]⟩
 
 -- The call's return names the binding only where no scope exit has.
-#guard safelyReaches foreignScopeEnd {} 14 fun u m => !diamondAt foreignScopeEnd u m
-#guard safelyReaches foreignScopeEnd {} 14 fun u m => !sequenceAt foreignScopeEnd u m
-#guard safelyReaches foreignScopeEnd {} 14 fun u m => !frameRepeatsAt foreignScopeEnd u m
+#guard safelyReaches foreignScopeEnd {} 14 fun u m => !diamondBy firstIndependent foreignScopeEnd u m
+#guard safelyReaches foreignScopeEnd {} 14 fun u m => !sequenceBy firstIndependent foreignScopeEnd u m
+#guard safelyReaches foreignScopeEnd {} 14 fun u m =>
+  let steps := stepsFrom foreignScopeEnd u m
+  steps.any fun (a, ma) => steps.any fun (_, n) =>
+    firstReadsAgree u m n ma a.concerns && !repeatsB foreignScopeEnd u m ma n a
+#guard exchangesHold foreignScopeEnd {} 14
 
-/-! ## Independent steps whose reads `ReadsAgree` does not match -/
+/-! ## Independent steps whose reads the first form did not match -/
 
-/-- Pairs of independent steps at `m`, the second of which leaves something
-`ReadsAgree` compares for the first unequal. -/
-def unreadPairs (c : Script) (u : Env) (m : Machine Pt) : Nat :=
-  let steps := stepsFrom c u m
-  (steps.flatMap fun (a, ma) => steps.filter fun (b, mb) =>
-    a != b && independentB (stepLabelOf m ma a) (stepLabelOf m mb b) && !readsAgreeB u m mb ma a.concerns).length
-
--- A started context's own step changes its record, which `ReadsAgree` compares
--- for every step of the frame that started it.
-#guard safelyReaches foreignScopeEnd {} 14 fun u m => unreadPairs foreignScopeEnd u m != 0 && diamondAt foreignScopeEnd u m
+-- A started context's own step changes its record, which the first form of
+-- `ReadsAgree` compares for every step of the frame that started it, so it
+-- says nothing of two steps that exchange. `exchangesHold` checks that
+-- `ReadsAgree` holds of every two independent steps (`readsKeptAt`).
+#guard safelyReaches foreignScopeEnd {} 14 fun u m =>
+  let steps := stepsFrom foreignScopeEnd u m
+  diamondAt foreignScopeEnd u m && steps.any fun (a, ma) => steps.any fun (b, mb) =>
+    a != b && independentB (stepLabelOf m ma a) (stepLabelOf m mb b) &&
+      !firstReadsAgree u m mb ma a.concerns && readsAgreeB u m mb ma a.concerns
 
 /-! ## Read-back at the ends of an execution -/
 

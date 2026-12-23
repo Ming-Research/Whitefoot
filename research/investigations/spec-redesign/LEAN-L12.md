@@ -162,7 +162,7 @@ one exists.
 | `RowsStayLocalIn` (`RowSources`, `LocalTo`) | each executed row names places selected before that row. A word starts without handles. A claim leaves it unchanged or installs a value without handles or references. Inputs and both kinds of host result deliver values. | L4 supplies `rootSel` and location and reference facts (REF-1, REF-3, WAIT-3). L1 supplies values (EXEC-7, HOST-2). L2 and L3 supply the creation and claim rows for the opaque verdict (SHARE-3 and the appendix's DecisionCell operations). | a waiting host outcome is checked on delivery |
 | `Control.handleSelected` in `RowSources` | a share or the beginning of an atomic statement reads a handle for its target. The atomic target must be a live shared object with a positive count before the statement begins. | L2 gives the operand reads (GRAM-13, SHARE-2), L4 their selections (REF-1, SHARE-1) and L1 the target identity and count (EXEC-2). | applies to actual rows in every context and to isolated shares in `SoloRow` |
 | `HandleSources` (`SelectsHandle`, `ReadIn`), `Machine.guardWordSource` | a frozen read, word read or claim follows concrete reads of its handle sources, including intermediate frozen fields. The header selects each guard word. At every actual read or retry the frame still selects a handle for that word and the object has the right kind, is live and has positive count. | L2 and L4 supply the selections and handle validity (GRAM-13, REF-1, SHARE-1, SHARE-2, SHARE-3). L1 supplies the object record (EXEC-2). | applies in every context, including rows outside members, guard tests and isolated rows. The concurrent realization still owes these facts. |
-| `HandlesCountedIn` (`handlesHeld`) | every machine the execution at hand passed | L4 (EXEC-2's count of handles) | `countHandles_of_suspended` proves `Realized.CountHandles` for the realized fragment under [block H's premises](LEAN-L4.md#block-hs-parts) |
+| `HandlesCountedIn` (`handlesHeld`) | every machine the execution at hand passed | L4 (EXEC-2's count of handles) | `countHandles` proves `Realized.CountHandles` for every realized program under [block H's premises](LEAN-L4.md#block-hs-parts) |
 | `CellsLawfulIn` (`AccRow.Lawful` at a type, `Family.Holds`) | each site the execution at hand passes | L3 (OP-17) and L5 (the rows' values) | none |
 | `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, together | none |
 | `OrdersCover` | the machine at hand | EXEC-7: the inputs of an execution are exactly its orders; part L1's `InputsDetermineContexts` takes it too | an input, given by nothing |
@@ -195,6 +195,12 @@ The source parts still owe their discharge in L14. Section 4 of
 a step (item 823).
 `LEAN-L12-PROOF.md`, section 7, names the block that proves each of the
 rest, and `theorems.txt` groups the rows by block.
+
+`MembersNeverWait` says that no overlapped member comes to a step that waits
+(`Control.waits`), where the choice overlaps only what is permitted, the
+sites passed are faithful and each step named only its frame's places
+(`ConcurrencyProof/MembersNeverWait.lean`). Part L14 takes it to exclude the
+stop `whyMemberHost`.
 
 The five place statements are premises of `memberPlacesStable_of` in
 `ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in
