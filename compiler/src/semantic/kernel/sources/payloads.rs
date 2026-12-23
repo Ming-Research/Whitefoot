@@ -372,6 +372,8 @@ fn range_routes(
     };
     if let Some(requirement) = requirement {
         routes.push(words::add_requirement(&requirement));
+    } else if entry_values && let Some((callee, declarations)) = restatement(walk, state, formed) {
+        routes.push(words::restate_requirement(&callee, &declarations));
     }
     if written
         && called
@@ -399,6 +401,33 @@ fn range_routes(
     Ok(routes)
 }
 
+/// The callee whose range requirement `formed` is a goal of, and the
+/// declarations that restate it in this function's contract, where its text
+/// names a definition instead of writing it out, so that no other route
+/// writes the clause [`range_text::restated`]. The restated clause binds no
+/// name of a parameter, and no clause of the function has its name.
+fn restatement(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<(String, Vec<String>)> {
+    let (contract, call, written) = called_clause(walk, state, formed)?;
+    let passed = range_text::arguments(&written)?;
+    let clause = &contract.spelling;
+    if !range_text::at_call(clause, &contract.names, &passed).1 {
+        return None;
+    }
+    let parameters = walk.context.function.parameters.iter().map(|parameter| parameter.name.as_str()).collect::<Vec<_>>();
+    let (contracts, function) = (walk.context.contracts, walk.context.function.id);
+    let own = || contracts.requirements(function).iter().chain(contracts.postconditions(function));
+    let name = range_text::clause_name(clause);
+    if range_text::bound_names(clause).iter().any(|bound| parameters.contains(bound))
+        || own().any(|other| range_text::clause_name(&other.spelling) == name)
+    {
+        return None;
+    }
+    let mut taken = parameters.clone();
+    taken.extend(own().flat_map(|other| &other.names).map(|(name, _)| name.as_str()));
+    let declarations = range_text::restated(clause, &contract.names, &passed, &parameters, &taken)?;
+    Some((walk.context.names.functions.get(&call.callee)?.clone(), declarations))
+}
+
 /// The text of a range clause's goal, or of `atom`, a condition of one of
 /// its endpoints: as the clause writes it, and at a call with the arguments
 /// in the place of the callee's parameters [REL-3].
@@ -410,7 +439,7 @@ fn clause_text(walk: &Walk<'_>, state: &State<'_>, formed: &Formed, atom: Option
         return text.to_owned();
     }
     let called = called_clause(walk, state, formed).and_then(|(contract, _, written)| {
-        Some(range_text::at_call(text, &contract.names, &range_text::arguments(&written)?))
+        Some(range_text::at_call(text, &contract.names, &range_text::arguments(&written)?).0)
     });
     called.unwrap_or_else(|| described("the callee's range clause"))
 }
@@ -501,7 +530,7 @@ fn clause_at_entry(
         .enumerate()
         .map(|(position, (name, _))| (*name, named.get(&position).unwrap_or(&unread).as_str()))
         .collect::<Vec<_>>();
-    let text = range_text::at_call(&contract.spelling, &contract.names, &arguments);
+    let text = range_text::at_call(&contract.spelling, &contract.names, &arguments).0;
     Ok((!text.contains(DESCRIBED_OPEN)).then_some(text))
 }
 
