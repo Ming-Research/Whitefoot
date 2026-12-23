@@ -1,0 +1,9 @@
+fn probe(xs: &[Option<u64>]) -> result: unit reads(xs) contract {
+  requires forall one(j in 0_u64..xs^.len) when xs^[j] is Some: xs^[j] is None;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
