@@ -1,0 +1,34 @@
+fn drop_last(window: &Paged<u64>) -> result: unit writes(window.last), writes(window.len) contract {
+  requires window^.len > 0_u64;
+  ensures window^.len + 1_u64 == entry(window)^.len;
+} {
+  let old = take_back(window: window);
+  return unit;
+}
+
+fn fill(from: &[u64], into: &Paged<u64>) -> result: unit reads(from), writes(into.next), writes(into.len) contract {
+  requires into^.len < into^.cap;
+  requires 0_u64 < from^.len;
+} {
+  place_back(window: into, value: from^[0_u64]);
+  return unit;
+}
+
+fn probe(window: &Paged<u64>) -> result: u64 writes(window) contract {
+  requires 2_u64 <= window^.len;
+  requires window^.len + 1_u64 < window^.cap;
+  requires window^.pages.len > 0_u64;
+} {
+  let page = &window^.pages[0_u64];
+  place_back(window: window, value: 3_u64);
+  if 0_u64 < page^.len {
+    if window^.len < window^.cap {
+      fill(from: page, into: window);
+    }
+  }
+  return page^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

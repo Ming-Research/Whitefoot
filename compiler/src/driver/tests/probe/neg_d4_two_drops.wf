@@ -1,0 +1,29 @@
+fn drop_last(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.len) contract {
+  requires window^.len > 0_u64;
+  ensures window^.len + 1_u64 == entry(window)^.len;
+} {
+  let old = take_back(window: window);
+  return unit;
+}
+
+fn push(window: &Slots<u64, 8>) -> result: unit writes(window.next), writes(window.len) contract {
+  requires window^.len < window^.cap;
+  ensures window^.len == entry(window)^.len + 1_u64;
+} {
+  place_back(window: window, value: 7_u64);
+  return unit;
+}
+
+fn probe(window: &Slots<u64, 8>, k: u64) -> result: u64 writes(window) contract {
+  requires k + 1_u64 < window^.len;
+  requires window^.len > 1_u64;
+} {
+  let e = &window^[k];
+  drop_last(window: window);
+  drop_last(window: window);
+  return e^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

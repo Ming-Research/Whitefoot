@@ -1,0 +1,23 @@
+struct Item {
+  link: Option<Box<u64>>;
+}
+
+fn probe(items: &Slots<Item, 4>, i: u64, j: u64) -> result: u64 writes(items) contract {
+  requires i < items^.len;
+  requires j < items^.len;
+  requires i != j;
+} {
+  match items^[i].link {
+    Some(value: held) => {
+      set items^[j].link = None<Box<u64>>();
+      return held^.inner;
+    }
+    None() => {
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -5,19 +5,25 @@
 
 use std::path::Path;
 
+use super::super::draft_rules::check_under;
 use super::check;
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::sources::Slot;
 use crate::semantic::kernel::state::recording::Recording;
-use crate::{CompilerLimits, SourceInput};
+use crate::{CompilerLimits, RuleSet, SourceInput};
 
 /// Each question of `kind` in `source`, by whether the new checker proves
 /// it, `None` where it is not answered, and the active checker's refusal.
-fn answers(name: &str, source: &[u8], kind: &str) -> (Vec<Option<bool>>, Option<String>) {
+pub(super) fn answers(name: &str, source: &[u8], kind: &str) -> (Vec<Option<bool>>, Option<String>) {
+    answers_under(name, source, kind, RuleSet::Active)
+}
+
+/// [`answers`] where the check judges `source` under `rules`.
+pub(super) fn answers_under(name: &str, source: &[u8], kind: &str, rules: RuleSet) -> (Vec<Option<bool>>, Option<String>) {
     let relations = Relations::start();
     let recording = Recording::judging_sources();
-    let refusal = check(&[SourceInput::new(name, source)], CompilerLimits::default())
+    let refusal = check_under(&[SourceInput::new(name, source)], CompilerLimits::default(), rules)
         .err()
         .map(|failure| failure.to_string());
     let (records, _) = recording.finish();
