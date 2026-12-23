@@ -137,6 +137,41 @@ variable {Ty : Type} [DecidableEq Ty] {k : Limits} {tc : TypeCells Ty} {val : Va
   {rt rt' : Root → Option Ty} {s t : Store} {tr tr' : History} {b : Body Ty} {act : ActId} {a : AState Ty}
   {L L' : List Place}
 
+/-- What a valid reference selected in the first store it selects in the
+second, where the edits are in no binding that may hold a reference. -/
+theorem known_after (law : LawfulCells tc) (chain : Chain k tc rt s t)
+    (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
+    (named : ∀ x q, s.root? (.binding act x) = some (.ref q) → ReferenceNames.MayHoldRef b x)
+    {z : Holder Ty} (resolved : ∀ l ∈ z.targets, Joins.Resolved l) {w : RowSelection Ty}
+    (known : w.Known tc val act s rt b z) (targets : ∀ q ∈ w.targets, k.kept q)
+    (base : ∀ q ∈ w.held.base, k.kept (q.below [Layout.slots])) : w.Known tc val act t rt b z := by
+  obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
+  have here := still _ (.inl ⟨u, decl⟩)
+  have resolved := resolved w.loc known.2.2.1
+  refine chain.known law (fun bad => resolved _ bad rfl) ?_ targets base known
+  intro n hn
+  cases lr : w.loc.root with
+  | binding x =>
+    simp only [lr, readThrough, List.mem_singleton] at hn
+    rw [hn]
+    exact here
+  | constant c =>
+    simp only [lr, readThrough, List.mem_singleton] at hn
+    rw [hn]
+    exact here
+  | refParam x =>
+    simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
+    rcases hn with rfl | rfl
+    · exact here
+    · exact still _ (.inr (.inl ⟨x, rfl⟩))
+  | state x =>
+    simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
+    rcases hn with rfl | rfl
+    · exact here
+    · obtain ⟨_, sel⟩ := ReferenceNames.selects_some known.2.1
+      obtain ⟨q, held⟩ := state_held resolved known.2.2.2.1 lr sel
+      exact still _ (named _ q held)
+
 /-- What a chain of edits from the store `s` to `t` must respect for the
 activation `act` of body `b`, which agrees with its state `a` in `s` but at the
 places `L`, to agree with it in `t` but at `L'`. The declared types of the
@@ -352,38 +387,6 @@ private theorem references (old : refsTyped tc s rt b act a = true) : refsTyped 
       obtain rfl := Option.some.inj (known.1.symm.trans root)
       exact kept q (by simpa [known.2.1] using hq)
 
-/-- What a valid reference selected in the first store it selects in the
-second. -/
-private theorem knownAfter {z : Holder Ty} (mem : z ∈ a.holders) {w : RowSelection Ty}
-    (known : w.Known tc val act s rt b z) (targets : ∀ q ∈ w.targets, k.kept q)
-    (base : ∀ q ∈ w.held.base, k.kept (q.below [Layout.slots])) : w.Known tc val act t rt b z := by
-  obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
-  have still := h.still _ (h.ref_dead (.inl ⟨u, decl⟩))
-  have resolved := h.resolved z mem w.loc known.2.2.1
-  refine h.chain.known h.law (fun bad => resolved _ bad rfl) ?_ targets base known
-  intro n hn
-  cases lr : w.loc.root with
-  | binding x =>
-    simp only [lr, readThrough, List.mem_singleton] at hn
-    rw [hn]
-    exact still
-  | constant c =>
-    simp only [lr, readThrough, List.mem_singleton] at hn
-    rw [hn]
-    exact still
-  | refParam x =>
-    simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
-    rcases hn with rfl | rfl
-    · exact still
-    · exact h.still _ (h.machine _ (Creation.entry_machine x))
-  | state x =>
-    simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
-    rcases hn with rfl | rfl
-    · exact still
-    · obtain ⟨_, sel⟩ := ReferenceNames.selects_some known.2.1
-      obtain ⟨q, held⟩ := state_held resolved known.2.2.2.1 lr sel
-      exact h.still _ (h.ref_dead (h.named _ q held))
-
 /-- The frame agrees with its state in the second store. -/
 theorem agrees (old : frameAgrees tc val s tr rt b act L [] a = true) :
     frameAgrees tc val t tr' rt' b act L' [] a = true := by
@@ -407,7 +410,8 @@ theorem agrees (old : frameAgrees tc val s tr rt b act L [] a = true) :
     obtain rfl := Option.some.inj (known.1.symm.trans root)
     obtain rfl := Option.some.inj (known.2.1.symm.trans targets)
     obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
-    have known' := h.knownAfter mem known (fun q hq => (keptTargets q hq).1) keptBase
+    have known' := known_after h.law h.chain (fun x ref => h.still x (h.ref_dead ref)) h.named
+      (h.resolved z mem) known (fun q hq => (keptTargets q hq).1) keptBase
     have typedZ : bindingTyped tc s rt act u z.name = true := by
       have was := List.all_eq_true.mp typedParts.2 z mem
       simpa [valid, holderTyped, decl] using was

@@ -165,7 +165,7 @@ private theorem Realized.StepFrom.resumeCarried (h : R.StepFrom m s st m')
 
 /-- At return only symbols still captured at the resume node are
 needed for the new head. Every older frame continues to wait. -/
-private theorem Realized.StepFrom.resumeVal (h : R.StepFrom m s st m')
+theorem Realized.StepFrom.resumeVal (h : R.StepFrom m s st m')
     (hs : st.frames = f :: g :: fs) (hi : Installed m' (g :: fs))
     (ha : (R.valuedAt m).FrameAgreesAt m' (g :: fs) g [] [])
     (hw : (R.valuedAt m).SuspendedAgree m' (g :: fs) [] g fs) : R.AllAgree m' := by
@@ -351,7 +351,7 @@ theorem updateEntryApart_of_sequential (boundaries : RowBoundaryWitnesses)
 omit [Code C P] [DecidableEq Ty] in
 /-- The same lookup equality applies when pushing a frame and when
 dropping it. Roots of the top activation are the only exception. -/
-private theorem topRootTy (hseq : R.prog.sequential = true) (g : Frame P) (fs : List (Frame P))
+theorem topRootTy (hseq : R.prog.sequential = true) (g : Frame P) (fs : List (Frame P))
     (st : Store) (r : Root) (ho : ∀ x, r ≠ .binding g.act x) :
     R.rootTy (g :: fs) st r = R.rootTy fs st r := by
   cases r with
@@ -495,7 +495,7 @@ theorem Realized.StepFrom.callBelow {entry resume : P} {args : List (String × H
 
 /-- Pop the callee before writing a result. The caller and its callers
 still allow exactly the same pending destinations as before the pop. -/
-private theorem Realized.StepFrom.afterDrop {r : List Owned} {y : Machine P}
+theorem Realized.StepFrom.afterDrop {r : List Owned} {y : Machine P}
     (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true) (hw : SuspendedFramesAgree)
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: g :: fs)
     (hr : R.result m st f = .ok store evs (.ret r))
@@ -688,7 +688,7 @@ private theorem localWrites (u : Store) (act : ActId) (name : String) (v : Owned
 
 /-- A return writes an owned value. Even for a nested target, the
 binding that changes therefore holds an owned value afterwards. -/
-private theorem resultRoot {u v : Store} {d : Place} {w : Owned}
+theorem resultRoot {u v : Store} {d : Place} {w : Owned}
     (put : u.put d (some (.owned w)) = some v) :
     ∃ z, v = u.setRoot d.root (some (.owned z)) := by
   simp only [Store.put] at put
@@ -719,7 +719,7 @@ private theorem EarlierRefs.writeValid {n : Nat} {u : Store} {tr : History} {d :
     (fun q hq => other q (bound.2 q hq)) s a
 
 omit [Code C P] [DecidableEq Ty] in
-private theorem resultTrace {ended : Machine P} {d : Place}
+theorem resultTrace {ended : Machine P} {d : Place}
     (recOn : ended.record = true)
     (trace : m'.trace = (ended.emit s [.access { kind := .write, place := d }]).trace) :
     m'.trace = ended.trace.push ⟨s, Creation.written d, ended.originOf s, false⟩ := by

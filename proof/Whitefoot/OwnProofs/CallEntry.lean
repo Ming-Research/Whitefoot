@@ -2277,6 +2277,16 @@ private theorem earlier_windows (c : Ctx Ty) (a : AState Ty) (ws : List (RPlace 
   simp only [callWindow, endWindowRefs]
   exact (Joins.fold_inv (EarlierSources a) h (fun _ ha _ _ => ha.invalidate _ _ _)).recordWrite _
 
+omit [DecidableEq Ty] in
+private theorem EarlierSources.trans {a a' : AState Ty} (h : EarlierSources sa a) (h' : EarlierSources a a') :
+    EarlierSources sa a' :=
+  ⟨fun x hx => h.live x (h'.live x hx), fun g hg hv => h.valid g (h'.valid g hg hv) hv,
+    fun x => (h'.targets x).trans (h.targets x)⟩
+
+private theorem earlier_call (c : Ctx Ty) (sa : AState Ty) (written : List (Arg Ty)) (ws : List (RPlace Ty)) :
+    EarlierSources sa (callStep c sa written ws none).1 :=
+  ((earlier_sources c sa written).trans (earlier_writes c _ ws)).trans (earlier_windows c _ ws)
+
 private theorem survivesCall {g : Holder Ty} {ws : List (RPlace Ty)} {dest : Option String}
     (hg : g ∈ (callStep c sa written ws dest).1.holders) (hv : g.invalid = none) :
     g ∈ sa.holders ∧ ∀ p ∈ ws, PassedWrite c sa p g := by
@@ -2341,11 +2351,7 @@ theorem survivesUpdate {g : Holder Ty} {p : RPlace Ty} {fn : Nat}
     (ok : (evStep c sa (.update p fn written ws)).2 = [])
     (hg : g ∈ (evStep c sa (.update p fn written ws)).1.holders) (hv : g.invalid = none) :
     g ∈ sa.holders ∧ PassedWrite c sa p g := by
-  let input := (written.foldl (checkActual c) (sa, [])).1
-  let output := ws.foldl (writeEffect c) input
-  have same : resolve (callStep c sa written ws none).1 p = resolve sa p :=
-    ((earlier_windows c output ws).resolve_eq p).trans
-      (((earlier_writes c input ws).resolve_eq p).trans ((earlier_sources c sa written).resolve_eq p))
+  have same : resolve (callStep c sa written ws none).1 p = resolve sa p := (earlier_call c sa written ws).resolve_eq p
   have survives := survivesEvent (e := .update p fn written ws) (fn := fn) (ws := ws) rfl ok hg hv
   refine ⟨survives.1, ?_⟩
   have after : g ∈ (writeEffect c (callStep c sa written ws none).1 p).holders := by
@@ -3423,6 +3429,78 @@ private theorem writeKeepsLive {name : String} (hl : name ∈ sa.live) (c : Ctx 
   split
   · exact hl
   · exact Joins.fold_inv (fun s : AState Ty => name ∈ s.live) hl (fun _ h _ _ => h)
+
+/-- An accepted update leaves live the binding its target is in: the target is
+accessed again after the arguments are used and the callee's writes are done. -/
+theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
+    (ok : (evStep c sa (.update p fn written ws)).2 = []) (live : LiveTargets.TargetsLive sa)
+    (refs : ∀ g ∈ sa.holders, c.body.isRef g.name = true) {l : Loc Ty} (loc : l ∈ resolve sa p)
+    (nd : l.known.hasDeref = false) {y : String} (root : l.root = .binding y) (own : c.body.isOwn y = true) :
+    y ∈ (evStep c sa (.update p fn written ws)).1.live := by
+  have earlier := earlier_call c sa written ws
+  have targets : LiveTargets.TargetsLive (callStep c sa written ws none).1 :=
+    (LiveTargets.TrackedLive.call live.tracked c written ws none).all
+  have again : accessRejection c (callStep c sa written ws none).1 p = none := by
+    simp only [evStep] at ok
+    split at ok
+    · cases ok
+    · split at ok
+      · simp at ok
+      · assumption
+  have step : (evStep c sa (.update p fn written ws)).1 = writeEffect c (callStep c sa written ws none).1 p := by
+    simp only [evStep] at ok ⊢
+    split at ok
+    · cases ok
+    · simp only [again]
+  rw [step]
+  refine writeKeepsLive ?_ c p
+  generalize (callStep c sa written ws none).1 = a at earlier targets again
+  rw [← earlier.resolve_eq p] at loc
+  have parts : namesPart p = false := by
+    cases h : namesPart p with
+    | false => rfl
+    | true => simp [accessRejection, h] at again
+  obtain ⟨proot, steps⟩ := p
+  have direct : l = .path ⟨proot, steps⟩ → y ∈ a.live := by
+    rintro rfl
+    have proot : proot = .binding y := root
+    subst proot
+    have plain : steps.contains StepR.deref = false := nd
+    have held : holderOf c ⟨.binding y, steps⟩ = none := by
+      unfold holderOf
+      split
+      · rename_i eq
+        have eq : steps = _ := eq
+        rw [eq] at plain
+        simp at plain
+      · rfl
+    have top : ownRoot c ⟨.binding y, steps⟩ = some y := by
+      simp only [ownRoot, own, plain, Bool.not_false, Bool.and_self, ↓reduceIte]
+    simpa [accessRejection, parts, held, deadUseRejection, top] using again
+  unfold resolve at loc
+  split at loc
+  · rename_i r rest hr he
+    have hr : proot = .binding r := hr
+    have he : steps = .deref :: rest := he
+    subst hr he
+    split at loc
+    · rename_i g found
+      obtain ⟨t, ht, rfl⟩ := List.mem_map.mp loc
+      have old := earlier.targets r
+      rw [found, Option.map_some] at old
+      obtain ⟨g', found', _⟩ := Option.map_eq_some_iff.mp old.symm
+      have name : g'.name = r := by simpa using List.find?_some found'
+      have ref := refs g' (List.mem_of_find?_eq_some found')
+      rw [name] at ref
+      have held : holderOf c (⟨.binding r, .deref :: rest⟩ : RPlace Ty) = some r := by simp [holderOf, ref]
+      have valid : g.invalid = none := by
+        cases hg : g.invalid with
+        | none => rfl
+        | some w => simp [accessRejection, parts, held, found, hg] at again
+      rw [LiveTargets.root_extend] at root
+      exact targets g (List.mem_of_find?_eq_some found) valid t ht y root
+    · exact direct (List.mem_singleton.mp loc)
+  · exact direct (List.mem_singleton.mp loc)
 
 private theorem callKeepsLive {name : String} (hl : name ∈ sa.live)
     (hn : ∀ q, Arg.own (.use q .move) ∈ written → ownRoot c q ≠ some name)

@@ -43,7 +43,7 @@ private theorem typed_callee [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnPro
       simp [evTyped, hb] at ht
     | _ => cases hc
 
-private theorem call_not_transfer [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
+theorem call_not_transfer [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
     {node : Node Ty} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
     (hf : nodeFormed c a node.evs = true) (he : node.evs.getLast? = some e)
     (hcall : e.callee = some (fa, ws)) : node.transfers = false := by

@@ -320,7 +320,7 @@ theorem root_suffix (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+
 /-- Of a place typed by the lower frames the whole stack gives the same type
 of its root. -/
 theorem suffix_root (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+ st.frames) {tc : TypeCells Ty}
-    {t : Ty} {q : Place} (typed : typedAt tc m.store (R.rootTy gs m.store) t q = true) :
+    {u : Store} {t : Ty} {q : Place} (typed : typedAt tc u (R.rootTy gs m.store) t q = true) :
     R.rootTy st.frames m.store q.root = R.rootTy gs m.store q.root := by
   by_cases const : ∃ c, q.root = .constant c
   · obtain ⟨c, root⟩ := const
@@ -602,6 +602,24 @@ theorem own_typed {x : String} {t : Ty} (decl : b.decl? x = some (t, .own)) (s :
     typedAt d.R.tc s (startTy d) t (Place.binding g.act x) = true := by
   simp [typedAt, Place.binding, h.own_type decl, typeUnder, Place.covers]
 
+/-- A binding declared for a value of a primitive type has no typed place
+strictly inside it. -/
+theorem primitive_whole {x : String} {u t : Ty} (decl : b.decl? x = some (u, .own))
+    (prim : d.R.tc.primitive u = true) (root : q.root = .binding g.act x) {s : Store}
+    (typed : typedAt d.R.tc s (startTy d) t q = true) : q = Place.binding g.act x := by
+  have address := CallFill.address_of_typed (fun c eq => by rw [root] at eq; cases eq) typed
+  have whole := CallFill.address_of_typed (fun c eq => by cases eq) (h.own_typed decl s)
+  have no := RowEditAccess.primitive_no_proper prim whole address
+  obtain ⟨r, path⟩ := q
+  have root : r = .binding g.act x := root
+  subst root
+  cases path with
+  | nil => rfl
+  | cons i l =>
+    rw [RowEditClass.proper_of_prefix (a := Place.binding g.act x) (q := ⟨.binding g.act x, i :: l⟩) rfl
+      (Nat.zero_lt_succ _) List.nil_prefix] at no
+    cases no
+
 /-- A place the frame above saves for its return is left ready. -/
 theorem dest_left (hq : q ∈ above.dests) {t : Ty}
     (typed : typedAt d.R.tc d.m.store (d.R.rootTy (g :: rest) d.m.store) t q = true) : Left d q := by
@@ -637,17 +655,7 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
     obtain ⟨t', fit, typedO⟩ := entry_end d mem
     have addressO := CallFill.address_of_typed (fun c eq => by rw [oroot] at eq; cases eq) typedO
     have addressQ := CallFill.address_of_typed (fun c eq => by cases eq) (h.own_typed decl d.store)
-    have same : o = Place.binding g.act x := by
-      have no := RowEditAccess.primitive_no_proper prim addressQ addressO
-      obtain ⟨root, path⟩ := o
-      have oroot : root = .binding g.act x := oroot
-      subst oroot
-      cases path with
-      | nil => rfl
-      | cons i l =>
-        rw [RowEditClass.proper_of_prefix (a := Place.binding g.act x) (q := ⟨.binding g.act x, i :: l⟩) rfl
-          (Nat.zero_lt_succ _) List.nil_prefix] at no
-        cases no
+    have same : o = Place.binding g.act x := h.primitive_whole decl prim oroot typedO
     rw [same] at addressO fit
     obtain rfl := Option.some.inj (addressO.symm.trans addressQ)
     have law := lawful d.toRowRun
@@ -730,6 +738,28 @@ theorem holder_no_begin {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.inval
   have no : false = true := Held.allStates_at one (.inl hq) state
   cases no
 
+/-- No location of a reference of the frame reads through a reference. -/
+theorem resolved : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l := by
+  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 h.waits.body
+  have ins := Realized.ins_of_stateAt h.waits.body h.waits.state
+  rw [(pass.atNode h.waits.inside).before] at ins
+  have here := (pass.goodAt h.waits.inside).1
+  rw [Option.some.inj (Option.some.inj ins)] at here
+  exact fun z mem l hl => (here.holders.paths z mem l hl).known
+
+/-- What a valid reference of the frame selects it selects after the row as
+well. -/
+theorem known_after (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true)
+    {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) : ∃ w : RowSelection Ty,
+      w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d) b z ∧
+        w.Known d.R.tc (d.R.val d.m g) g.act d.store (startTy d) b z := by
+  obtain ⟨G, share⟩ := share
+  obtain ⟨w, known, _⟩ := RowShares.witness_of_shared share mem valid
+  obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
+  exact ⟨w, known, WaitingKept.known_after (lawful d.toRowRun) (chain d) (fun x ref => h.still (h.ref_dead ref))
+    (fun x q root => reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) root rfl)
+    (h.resolved z mem) known keptTargets keptBase⟩
+
 /-- The edits of the row respect what the frame must keep. -/
 theorem carries (left : ∀ q ∈ L, Left d q)
     (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true)
@@ -756,13 +786,7 @@ theorem carries (left : ∀ q ∈ L, Left d q)
     entries := fun x row v root z hz => h.entry_kept rows wf row root hz
     entryTypes := fun i x u param v root z hz =>
       end_types fun o state => h.entry_no_begin param root hz state
-    resolved := by
-      obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 h.waits.body
-      have ins := Realized.ins_of_stateAt h.waits.body h.waits.state
-      rw [(pass.atNode h.waits.inside).before] at ins
-      have here := (pass.goodAt h.waits.inside).1
-      rw [Option.some.inj (Option.some.inj ins)] at here
-      exact fun z mem l hl => (here.holders.paths z mem l hl).known
+    resolved := h.resolved
     named := fun x q root => reference_name d.reached d.running h.suf h.waits.point h.waits.body
       (ts := [q]) root rfl
     known := by

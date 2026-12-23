@@ -149,12 +149,12 @@ theorem rangesWellFormed_of_frameAgrees {tc : TypeCells Ty} {val : Valuation} {s
   simp only [Bool.and_eq_true] at hE
   exact hE.2
 
-/-- The node a scope exit's row runs is an ordinary one, and has an output state. -/
-theorem scopeExit_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
-    {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent}
-    {ends : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+/-- The node of a row whose control is no jump is an ordinary one, and has an
+output state. -/
+theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store evs (.scopeExit ends rs n)) {fn j : Nat} {b : Body Ty}
+    (res : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n) {fn j : Nat} {b : Body Ty}
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) :
     ∃ node o, b.nodes[j]? = some node ∧ node.transfers = false ∧ R.outAt fn j = some o := by
   obtain ⟨fn', j', pt, hz⟩ := realizes_at reach.1 run
@@ -175,10 +175,26 @@ theorem scopeExit_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine 
       have single := SelfTransfer.singleton reach.1.2.2.2.1 hb hnd formed ht
       simp only [stepActs, Bool.and_eq_true] at acts
       have control := acts.2
-      simp [controlMatches, single, nodeReleases, nodeReleasesFrom, Ev.goesOn, Ev.endsStep] at control
+      unfold controlMatches at control
+      generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) input node.evs = pair at control
+      obtain ⟨_, _⟩ := pair
+      cases ctl <;> try simp [single] at control
+      case create kind walk value dest n => cases kind <;> simp at control
+      case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
+      case goto n => exact (plain n rfl).elim
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
   exact ⟨node, _, hnd, ordinary, Realized.outAt_of (R := R) hb (pass.atNode lt).after⟩
+
+/-- The node a scope exit's row runs is an ordinary one, and has an output state. -/
+theorem scopeExit_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent}
+    {ends : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs (.scopeExit ends rs n)) {fn j : Nat} {b : Body Ty}
+    (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) :
+    ∃ node o, b.nodes[j]? = some node ∧ node.transfers = false ∧ R.outAt fn j = some o :=
+  row_node reach run res (fun _ h => by cases h) hn hb
 
 /-- Whether a waiting call can install its result at a place reads the store
 only under the place's root. -/
