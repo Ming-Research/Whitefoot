@@ -2681,18 +2681,29 @@ fn bump(x: &u64) -> result: unit writes(x) {
   return unit;
 }
 
-fn moved_key(m: &ConcurrentHashMap<u8>, a: &Array<u8, 2>, b: &Array<u8, 2>) -> result: unit reads(a), writes(m), writes(b) {
+fn poke(out: &u8) -> result: unit writes(out) {
+  set out^ = 98_u8;
+  return unit;
+}
+
+fn moved_key(m: &ConcurrentHashMap<u8>, a: &[u8], b: &[u8]) -> result: unit reads(a), writes(m), writes(b) contract {
+  requires 1_u64 <= a^.len;
+  requires 1_u64 <= b^.len;
+} {
   let first = a^[0_u64];
   let key = &a^[0_u64..1_u64];
   set key = &b^[0_u64..1_u64];
-  spell(out: b);
+  poke(out: &b^[0_u64]);
   set m^[key] = None<u8>();
   return unit;
 }
 
-fn beside_key(m: &ConcurrentHashMap<u8>, a: &Array<u8, 2>, b: &Array<u8, 2>) -> result: unit reads(a), writes(m), writes(b) {
+fn beside_key(m: &ConcurrentHashMap<u8>, a: &[u8], b: &[u8]) -> result: unit reads(a), writes(m), writes(b) contract {
+  requires 1_u64 <= a^.len;
+  requires 1_u64 <= b^.len;
+} {
   let key = &a^[0_u64..1_u64];
-  spell(out: b);
+  poke(out: &b^[0_u64]);
   set m^[key] = None<u8>();
   return unit;
 }
@@ -2719,8 +2730,8 @@ fn own_count(m: &ConcurrentHashMap<u8>, r: &Request) -> result: u64 reads(m), wr
 /// Whether the two statements of each function of [`KEYED_STATEMENTS`] may
 /// overlap, by how each begins, under both checkers.
 pub(super) const KEYED_STATEMENT_VERDICTS: [(&str, &str, &str, bool); 5] = [
-    ("moved_key", "spell(", "set m^", false),
-    ("beside_key", "spell(", "set m^", true),
+    ("moved_key", "poke(", "set m^", false),
+    ("beside_key", "poke(", "set m^", true),
     ("store_first", "set m^", "spell(", false),
     ("own_keys", "fill(", "let found", false),
     ("own_count", "bump(", "let found", true),

@@ -98,6 +98,9 @@ fn main() -> status: std::process::ExitStatus pure {
     return std::process::exit_status(code: 4_u8);
   }
   let ys = array_filled::<u64, 5>(value: 20_u64);
+  if window.cap <= window.len {
+    return std::process::exit_status(code: 9_u8);
+  }
   store_after_growth(window: &window, xs: &ys[0_u64..5_u64]);
   if ys[3_u64] != 88_u64 {
     return std::process::exit_status(code: 7_u8);
