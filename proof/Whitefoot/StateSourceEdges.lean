@@ -106,13 +106,15 @@ private def targetOfActs {σ : StateSetting} (referent : String → Option (Stri
 
 /-- The places the call on an edge changes [STATE-3, STATE-5], its references
 resolved at the edge's source, or nothing for one whose place the code
-does not know. A write through a reference to a run is taken as one of the
+does not know, each with the reference value and the row it changes below
+it. A write through a reference to a run is taken as one of the
 place the run lies in. -/
-def SymEdge.changes {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) : List (Option (String × ChangedPlace)) :=
+def SymEdge.changes {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) :
+    List ((String × RowRegion) × Option (String × ChangedPlace)) :=
   e.call.toList.flatMap fun c =>
-    (callChanges σ c.info).map fun (r, row) => do
+    (callChanges σ c.info).map fun (r, row) => ((r, row), do
       let (root, path) ← targetOfActs (fun r => (referentPlaceAt f e.src.pos r).map fun p => (p.root, p.path)) e.acts r
-      return (root, ← row.changed path)
+      return (root, ← row.changed path))
 
 -- spec CALL-6 0e3e423fa1cd6bb3
 /-- What the call `e` that `spawn` starts is given, with the acts that evaluate

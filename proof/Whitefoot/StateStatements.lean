@@ -868,7 +868,7 @@ def HeaderSummariesAgree : Prop :=
     (a : ArrivalAt σ) (v : SValuation),
     ArrivesAtHeader σ entering h nexts input a v →
     let st := headerSummaries entering h
-    (∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.summaryName r :: h.summaryInputNames entering r ts,
+    (∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.summaryName r :: h.choiceNames r ts,
       st.has key = true) ∧
     ∃ w, HeaderInputs σ entering h a v w ∧ SummaryFrom σ entering input h v w a ∧
       (∀ r ∈ st.roots, h.summaries.any (·.1 == r.1) = true →

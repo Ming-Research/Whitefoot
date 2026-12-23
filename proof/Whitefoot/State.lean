@@ -456,13 +456,36 @@ def RangeSource.relative (src : RangeSource) (base : Option Place)
     guard (i < es.length)
     return [i]
 
+/-- Translate a selected physical descendant back to version coordinates.
+A plain reference forwarded from within a range can itself point below
+one of the enclosing capture's slots. -/
+def RangeSource.versionPath (src : RangeSource) (base : Option Place)
+    (parent : Option Held) (p : Place) : Option Path := do
+  match src.projection with
+  | none => src.relative base parent p
+  | some _ =>
+    let some (.range _ es _) := parent | none
+    let q ← es.find? fun q => q.covers p
+    return es.idxOf q :: p.path.drop q.path.length
+
 /-- Resolve an offset once, before walking the suffix in the requested
 version. The two paths end in the same suffix. As a walked path does
 (`walkPath`), the version's path names a part the version has, which may
-hold no value. -/
+hold no value. The capture is a run, whose offset the path begins with, or a
+reference to one place, which the path continues. -/
 def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
     (base : Option Place) (parent capture : Option Held) (ty : Option σ.Ty)
     (version : Option Owned) (path : SPath) : Option (Place × Path) := do
+  if let some (.ref p _) := capture then
+    let q ← src.versionPath base parent p
+    let el ← ty.bind σ.referent
+    let w ← version
+    if path.isEmpty then
+      guard (q.isEmpty || (w.setAt q none).isSome)
+      return (p, q)
+    let child ← w.at? q
+    let (tail, _) ← walkPath σ idx child el path
+    return (⟨p.root, p.path ++ tail⟩, q ++ tail)
   let .index x :: rest := path | none
   let z ← idx x
   guard (0 ≤ z)
@@ -744,18 +767,6 @@ def physicalObservation (h : Held) (part : ObservedPart) : Option Place :=
   | .range _ es _, i :: rest => es[i]?.map fun p => ⟨p.root, p.path ++ rest⟩
   | _, _ => none
 
-/-- Translate a selected physical descendant back to version coordinates.
-A plain reference forwarded from within a range can itself point below
-one of the enclosing capture's slots. -/
-def RangeSource.versionPath (src : RangeSource) (base : Option Place)
-    (parent : Option Held) (p : Place) : Option Path := do
-  match src.projection with
-  | none => src.relative base parent p
-  | some _ =>
-    let some (.range _ es _) := parent | none
-    let q ← es.find? fun q => q.covers p
-    return es.idxOf q :: p.path.drop q.path.length
-
 /-- Evaluate a row selector using only the position bindings supplied to
 the call. The terminal parts are the actual places of the effect. -/
 def RowRegion.parts (σ : StateSetting) (r : RowRegion) (idx : String → Option Int)
@@ -937,9 +948,10 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     match ts.find? (RefTarget.selected v memo) with
     | some t =>
       if t.capture != .plain then
-        match v.own n.name with
-        | some (.range b es ks) => some (.range b es ks)
-        | _ => none
+        match v.own n.name, t.capture.mode? with
+        | some (.range b es ks), some _ => some (.range b es ks)
+        | some (.ref p ks), none => some (.ref p ks)
+        | _, _ => none
       else if let some ref := t.projection then
         let src : RangeSource := ⟨t.root, ref, some ref⟩
         let cap := contentIn memo ref
@@ -983,7 +995,12 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
       | .effect => ownedOf (v.own n.name)
     let (_, q) ← src.address σ (contentIndex memo) (v.place src.root)
       parent cap (tyOf src.ref) (some w) path
-    (w.setAt q put).map Held.owned
+    if q.isEmpty then
+      match wk with
+      | .consumed => none
+      | .value x => contentIn memo x
+      | .effect => v.own n.name
+    else (w.setAt q put).map Held.owned
   | .ver (.region old before src row) =>
     src.applyRegion σ row (row.positions.map fun x => (x, contentIndex memo x))
       (v.place src.root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref)

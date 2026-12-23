@@ -89,7 +89,9 @@ structure ReadUse where
 abbrev RangeMode := RangeKind
 
 /-- An interval uses the values of its two endpoints at formation. A
-subrange also records the earlier selection it slices. -/
+subrange also records the earlier selection it slices. A loop's header knows
+a run, or a place at or below a known one, only as the reference its holder
+has in the iteration (`saved`), with the kind of the run where it is one. -/
 inductive Capture where
   | plain
   | formal (mode : RangeMode)
@@ -97,6 +99,7 @@ inductive Capture where
   | page (index : String)
   | segment (index : String)
   | all
+  | saved (mode : Option RangeMode)
   deriving DecidableEq, Repr
 
 def Capture.positions : Capture → List String
@@ -114,6 +117,7 @@ def Capture.mode? : Capture → Option RangeMode
   | .plain => none
   | .interval mode .. | .formal mode => some mode
   | .page _ | .segment _ | .all => some .contiguous
+  | .saved mode => mode
 
 def Capture.canonical (f : String → String) : Capture → Capture
   | .interval mode lo hi parent => .interval mode (f lo) (f hi) (parent.map f)
@@ -199,17 +203,49 @@ def FormalReads.rows (d : FormalReads) := d.reads ++ d.writes
 the target delivered by a live binding has a capture at this name. -/
 abbrev TargetChoice := String
 
-/-- Range selectors after the ordinary storage path. A cover retains
-its anchor and any finite suffix used to reach a further selection. -/
+/-- The selection of a run, as a step below the place the run lies in. -/
 inductive RangeStep where
-  | range | page | segment | segAll | cover
+  | range | page | segment | segAll
   deriving DecidableEq, Repr
+
+/-- One step of a location's shape: a step of a storage path, whose subscript
+is `"*"`, or the selection of a run. -/
+inductive ShapeStep where
+  | place (s : SStep)
+  | run (s : RangeStep)
+  deriving DecidableEq, Repr
+
+/-- What a loop's header says of where its holder may refer below one root
+[REF-1]: one static shape, or every place at or below a known prefix
+(`cover`). `mode` is the kind of run the holder refers to, where it refers to
+one. -/
+structure HeaderLoc where
+  root : String
+  steps : List ShapeStep
+  cover : Bool := false
+  mode : Option RangeMode := none
+  deriving DecidableEq, Repr
+
+/-- The storage path at the start of a shape: the place itself where the shape
+selects no run, and otherwise the place the first run lies in. -/
+def HeaderLoc.path (l : HeaderLoc) : SPath :=
+  l.steps.takeWhile (fun s => match s with | .place _ => true | .run _ => false) |>.filterMap fun
+    | .place s => some s
+    | .run _ => none
+
+/-- Whether the path alone gives the place. -/
+def HeaderLoc.plain (l : HeaderLoc) : Bool :=
+  !l.cover && l.mode.isNone && l.steps.all fun
+    | .place _ => true
+    | .run _ => false
 
 def choiceReads (choice : Option TargetChoice) := choice.toList
 
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
 root of the state, the version that root had where the reference was formed,
-whose content the path's steps select their parts in, and the path. -/
+whose content the path's steps select their parts in, and the path. The path
+is the place of a run where the target is one (`capture`), and of a saved
+reference a known prefix of its place. -/
 structure RefTarget where
   cond : Cond
   root : String
@@ -220,12 +256,6 @@ structure RefTarget where
   mapping the logical first step to a physical place. -/
   projection : Option String := none
   choice : Option TargetChoice := none
-  /-- A header replaces a subrange's parent with an opaque capture.
-  Keep the resolved selector steps leading to it for later headers. -/
-  parentSteps : Option (List RangeStep) := none
-  /-- On a header's source description, L4's cover at this range
-  also admits further slices below it [REF-1]. -/
-  coversSlices : Bool := false
   deriving DecidableEq, Repr
 
 def RefTarget.operands (t : RefTarget) : List String :=

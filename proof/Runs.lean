@@ -913,7 +913,8 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
             | _ => false
           -- The call's result and the values the edge makes hold before the
           -- relations on the way are read; the header's own values only after
-          -- its batch, read in the state at the end of the incoming edge; and
+          -- its batch, read in the state at the end of the incoming edge, which
+          -- also gives its summaries their references; and
           -- the join's input once every read on the way is made.
           let (edgeOwns, headerOwns) := match x.headerStart with
             | some i => (x.owns.take i, x.owns.drop i)
@@ -929,7 +930,10 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
             (w.set false run.name (formed.map (·.1))).set false run.length (formed.map (·.2))) w
           let w := (edgeOwns ++ writtenRoots state x).foldl setOwn w
           let (cv, w) := checkReads c cv act dst w store entry e.reads
+          let passed := let (a, v) := w.atPoint c act dst store entry
+            x.summaryValues state a v
           let w := headerOwns.foldl setOwn w
+          let w := passed.foldl (fun (w : Witness) (n, h) => w.set false n h) w
           let (cv, w) := checkReads c cv act dst w store entry e.afterHeader
           let w := match x.join with
             | some (j, i) => w.setTook j i

@@ -129,4 +129,41 @@ def Wit.withRuns {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ
     | some (h, n) => { w with own := (run.name, h) :: (run.length, n) :: own }
     | none => { w with own }) w
 
+/-- What the header an edge passes takes from the arrival for its summaries:
+each holder's reference, the choice of its root and the value of each opaque
+subscript [REF-1], as the state the edge brings there gives them under the
+valuation `v`, read before the header's own values change. A name with no
+value at the arrival has none. -/
+def Arrive.summaryValues {σ : StateSetting} (x : Arrive σ) (state : SPt → Option (State σ)) (a : ArrivalAt σ)
+    (v : SValuation) : List (String × Option Held) :=
+  match x.passes with
+  | none => []
+  | some (h, p, acts) =>
+    if h.summaries.isEmpty then []
+    else
+      match state p with
+      | none => []
+      | some st =>
+        let input := st.applyAll acts
+        let w := h.withSummaries input a v
+        (h.summaries.flatMap fun (r, ls) => h.summaryName r :: h.choiceNames r ls).map (fun n => (n, w.own n)) ++
+          h.indices.map fun key => (key, h.indexValues input v key)
+
+/-- The witness after an edge, whose values are set in the order the edge
+makes them: the runs it forms, its own values and its call's writes, then
+what the header it passes takes from the state it brings there, and the
+header's own values. `value` is the valuation the arrival `a` reads under a
+witness, `held` what the store holds of a root. -/
+def Wit.after {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ)) (st : State σ) (x : Arrive σ)
+    (a : ArrivalAt σ) (value : Wit → SValuation) (held : String → Option Held) : Wit :=
+  let edge := x.headerStart.getD x.owns.length
+  let w := witnessOver state st (w.withRuns state value a.store x) { x with owns := x.owns.take edge } held
+  let passed := x.summaryValues state a (value w)
+  let w := witnessOver state st w { x with owns := x.owns.drop edge, writes := [] } held
+  passed.foldl (fun w (n, h) =>
+    let own := w.own.filter fun p => p.1 != n
+    { w with own := match h with
+        | some h => (n, h) :: own
+        | none => own }) w
+
 end Kernel

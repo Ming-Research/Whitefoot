@@ -837,15 +837,20 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     | some r => contentIn memo r
     | none => some (.ref p)
   let some parent := base | return false
+  let src := st.rangeSource t.root ""
+  let known := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
   match h with
   | .ref q _ =>
-    return t.capture == .plain && (pathTy σ baseTy t.path).any (σ.sameTy ty) &&
-      selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
+    if t.capture == .plain then
+      return (pathTy σ baseTy t.path).any (σ.sameTy ty) &&
+        selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
+    return t.capture.mode?.isNone && ((st.projectionOf t.root).isSome || known.any (·.covers q)) &&
+      (src.versionPath (some p) (some parent) q).isSome
   | .range b es _ =>
-    let src := st.rangeSource t.root ""
-    let array := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
-    return t.capture != .plain && decide es.Nodup && (σ.element ty).isSome &&
-      array == some b && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
+    return t.capture.mode?.isSome && decide es.Nodup && (σ.element ty).isSome &&
+      (match t.capture with
+       | .saved _ => known.any (·.covers b)
+       | _ => known == some b) && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
       es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
         (src.relative (some p) (some parent) q).isSome
   | _ => return false
@@ -1170,55 +1175,16 @@ taken before the loop. -/
 def TookKept {σ : StateSetting} (st : State σ) (prev a : ArrivalAt σ) : Prop :=
   ∀ j, st.namesJoin j = true → a.took j = prev.took j
 
-/-- REF-4 fixes the page's extent when it is formed. The current
-descriptor checks that this extent is still within the window and
-that its slots still correspond in order. A later append can fill
-the rest of the page without changing this capture. -/
-def savedPage {Ty : Type} (tc : TypeCells Ty) (ty : Ty) (s : Store) (base : Place)
-    (index : Option Int) (saved : Held) : Bool := Id.run do
-  let some k := index | return false
-  let .range b es _ := saved | return false
-  let some (n, head, cap) := descriptor s base | return false
-  let width := tc.pageSize ty
-  let lo := k.toNat * width
-  let hi := lo + es.length
-  return b == base && decide (0 ≤ k ∧ 0 < es.length ∧ es.length ≤ width ∧ hi ≤ n ∧ n ≤ cap) &&
-    es == slotPlaces (tc.subscript ty) base head cap (offsets lo hi)
-
-/-- Compare the incoming ordered capture with the selected descriptor.
-A formal range keeps its entry capture, including the base when empty. -/
-def summaryRange (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (t : RefTarget) (saved : Held) : Bool := Id.run do
-  if let .formal _ := t.capture then
-    let some d := st.formal? t.root | return false
-    return sameHeld (a.capture d) (some saved)
-  let some tc := σ.rangeCells | return false
-  let some ty := st.versionType t.root t.path | return false
-  let base := if t.path.isEmpty then v.place t.root else placeAtPath σ st v t.root t.path
-  let some b := base | return false
-  let memo := evalAll σ v st
-  if let .page i := t.capture then
-    return savedPage tc ty a.store b (contentIndex memo i) saved
-  return sameHeld (selectionAt tc a.store b ty (contentIn memo) t.capture) (some saved)
-
-/-- The same normalized target may occur under several source guards.
-Any selected source can provide its exact position and its cover. -/
-def HeaderInfo.enablesKey (h : HeaderInfo) (r : String) (sources : List RefTarget) (key : String) : Bool :=
-  (h.expandShapes r sources).any fun t => h.choiceName r t == key
-
-/-- An inner header inherits the choices in the entering state. -/
-def HeaderInfo.enabled {σ : StateSetting} (h : HeaderInfo) (st : State σ)
-    (v : SValuation) (r : String) (ts : List RefTarget) (key : String) : Bool :=
-  h.enablesKey r (st.summaryTargets ts v (evalAll σ v st)) key
-
-/-- The holder keeps its capture even when REF-2 has ended its use.
-Only a live holder must select a unique enabled target and resolve it
-in both the header versions and the current physical store. -/
+/-- The holder keeps its reference even when REF-2 has ended its use.
+Only a live holder must select a unique target and resolve it
+in both the header versions and the current physical store. A saved
+reference is the one the arrival brings, the holder's content, and lies at or
+below the place its target's path gives (`targetAt`). -/
 def summaryAgreement (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : SValuation)
     (a : ArrivalAt σ) : Bool :=
   let s := headerSummaries st h
   let memo := evalAll σ v s
-  h.summaries.all fun (r, ts) => Id.run do
+  h.summaries.all fun (r, _) => Id.run do
     let name := h.summaryName r
     let some p := a.place r | return false
     let some actual := a.store.get? p | return false
@@ -1231,53 +1197,47 @@ def summaryAgreement (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : S
     let [t] := selected | return false
     let some key := t.choice | return false
     let some saved := contentIn memo key | return false
-    if !h.enabled st v r ts key || !saved.same actual then return false
-    if !(t.path.subscripts ++ t.capture.positions).all (fun x => match contentIn memo x with
+    if !saved.same actual then return false
+    if !t.path.subscripts.all (fun x => match contentIn memo x with
       | some (.owned (.int 64 false z)) => typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false)
       | _ => false) then return false
     if !targetAt σ s v a.store t actual ty then return false
-    if t.capture != .plain then return summaryRange σ s v a t saved
+    if t.capture != .plain then return true
     return sameHeld (some actual)
       (nodeContent σ v memo s.tyOf { name, kind := .val (.ref [t]), ty := refTy })
 
 def SummaryHolds (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt σ) : Prop :=
   summaryAgreement σ st h v a = true
 
-/-- A selector name can be shared by repeated descriptions. Every
-active occurrence must supply the same operand, even on a back edge
-where the source itself uses the previous header's input names. -/
-def HeaderInfo.selectorValues {σ : StateSetting} (h : HeaderInfo) (st : State σ)
-    (r : String) (ts active : List RefTarget)
-    (memo : List (String × Option Held)) : List (String × Option Held) :=
-  let values := active.flatMap fun t =>
-    ((h.captureAt r t).operands.zip t.capture.operands).map fun (key, x) => (key, contentIn memo x)
-  let (positions, parents) := h.selectorNames st r ts
-  (positions ++ parents).map fun key =>
-    let candidates := ((values.filter (·.1 == key)).map Prod.snd).eraseDups
-    (key, match candidates with | [value] => value | _ => none)
+/-- The targets the incoming state's reference of the holder `r` selects at
+the arrival. -/
+def incomingTargets {σ : StateSetting} (input : State σ) (v : SValuation) (r : String) : List RefTarget :=
+  ((input.rootVer r).toList.flatMap (input.targetsVia v.holds input.nodes.length)).filter
+    (RefTarget.selected v (evalAll σ v input))
 
 /-- Read the incoming symbolic target before replacing any header
-inputs. Clear every unused choice, including a previous iteration's.
-Two formal roots can have the same place but different identities. -/
-def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (st input : State σ)
+inputs. The choice of its root holds the reference the incoming state gives
+the holder, and every other choice is cleared, a previous iteration's
+included. Two formal roots can have the same place but different identities. -/
+def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (input : State σ)
     (a : ArrivalAt σ) (v : SValuation) : SValuation :=
-  let memo := evalAll σ v input
-  let entering := evalAll σ v st
-  v.supply (h.summaries.flatMap fun (r, ts) =>
-    let actual := (a.place r).bind a.store.get?
+  v.supply (h.summaries.flatMap fun (r, ls) =>
     let live := (a.place r).any fun p => σ.refValid a.history p.root
-    let incoming := (input.rootVer r).toList.flatMap (input.targetsVia v.holds input.nodes.length)
-    let resolved := input.summaryTargets incoming v memo
-    let sources := st.summaryTargets ts v entering
-    let active := resolved.flatMap (h.arriving r sources)
-    let keys := (active.map (h.choiceName r)).eraseDups
-    let saved := match actual with
-      | some (.range ..) => (input.rootVer r).bind (contentIn memo)
-      | _ => actual
-    let selectors := h.selectorValues st r ts (if live then active else []) memo
-    let choices := (h.choiceNames st r ts).map fun key =>
-      (key, if live && keys == [key] && h.enablesKey r sources key then saved else none)
-    (h.summaryName r, actual) :: (selectors ++ choices))
+    let saved := (input.rootVer r).bind (contentIn (evalAll σ v input))
+    let roots := if live then (incomingTargets input v r).map (·.root) else []
+    (h.summaryName r, (a.place r).bind a.store.get?) ::
+      ls.map fun l => (h.choiceName r l.root, if roots == [l.root] then saved else none))
+
+/-- The value each opaque subscript of a holder's location has at the
+arrival: the one at the same position of the incoming target's path. -/
+def HeaderInfo.indexValues {σ : StateSetting} (h : HeaderInfo) (input : State σ) (v : SValuation) (key : String) :
+    Option Held :=
+  h.summaries.findSome? fun (r, ls) => ls.findSome? fun l =>
+    (incomingTargets input v r).findSome? fun t =>
+      if t.root == l.root then
+        (((h.indexPath r l.root l.path).subscripts.zip t.path.subscripts).lookup key).bind
+          (contentIn (evalAll σ v input))
+      else none
 
 /-- What an arrival's store holds of a root, as the root's versions hold it:
 an ordinary root's content, or what the store holds at the places a formal's
@@ -1298,7 +1258,7 @@ def HeaderInfo.rootValues {σ : StateSetting} (h : HeaderInfo) (st : State σ) (
 chosen paths. It cannot reassign entering operands or join decisions. -/
 def HeaderInfo.atArrival {σ : StateSetting} (h : HeaderInfo) (st input : State σ) (a : ArrivalAt σ)
     (v : SValuation) (indices : String → Option Held) : SValuation :=
-  (h.withSummaries st input a v).supply (h.rootValues st a ++ h.indices.map fun key => (key, indices key))
+  (h.withSummaries input a v).supply (h.rootValues st a ++ h.indices.map fun key => (key, indices key))
 
 /-- L4 witnesses the offsets afresh at each arrival. -/
 def SummaryInputs (σ : StateSetting) (st input : State σ) (h : HeaderInfo) (v : SValuation)
@@ -1310,8 +1270,8 @@ descriptions name the same physical place. -/
 def SummaryFrom (σ : StateSetting) (st input : State σ) (h : HeaderInfo) (v w : SValuation)
     (a : ArrivalAt σ) : Prop :=
   SummaryHolds σ st h w a ∧
-    ∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.summaryInputNames st r ts,
-      w.own key = (h.withSummaries st input a v).own key
+    ∀ r ls, (r, ls) ∈ h.summaries → ∀ key ∈ h.choiceNames r ls,
+      w.own key = (h.withSummaries input a v).own key
 
 /-- A transfer may add new inputs, without reassigning any of the
 values that were live before it. -/

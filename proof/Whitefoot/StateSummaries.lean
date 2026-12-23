@@ -1,0 +1,74 @@
+import Whitefoot.StateCode
+
+/-!
+# Where a loop's header says a rebound reference may refer (part L8)
+
+A reference variable the loop rebinds has at the header one location for each
+root it may refer below [REF-1]: a static shape, or every place at or below a
+known prefix. This file joins those locations and reads them from a state's
+reference values, whatever aliases, joins and parts gave them. The rounds
+that settle the locations of a function's headers are in
+`StateSourceCode.lean`.
+-/
+
+namespace Kernel
+
+/-- A storage path's steps in a shape, each subscript standing for any
+value. -/
+def SPath.shape (p : SPath) : List ShapeStep :=
+  p.map fun
+    | .index _ => .place (.index "*")
+    | s => .place s
+
+/-- The longest common prefix of two shapes. -/
+def commonShape : List ShapeStep → List ShapeStep → List ShapeStep
+  | a :: as, b :: bs => if a == b then a :: commonShape as bs else []
+  | _, _ => []
+
+/-- Join one location to a holder's: the first of a root is its location, a
+location of the same static shape keeps that shape, and any other gives every
+place at or below the longest common prefix, which can then only shorten
+[REF-1]. -/
+def joinLoc (ls : List HeaderLoc) (l : HeaderLoc) : List HeaderLoc :=
+  if ls.any (·.root == l.root) then
+    ls.map fun d =>
+      if d.root != l.root || (!d.cover && !l.cover && d.steps == l.steps) then d
+      else { d with steps := commonShape d.steps l.steps, cover := true }
+  else ls ++ [l]
+
+/-- The storage path of a location below its root, without the steps that
+select a run: an element of a run is an element of the place the run lies
+in. -/
+def HeaderLoc.storage (l : HeaderLoc) : SPath :=
+  l.steps.filterMap fun
+    | .place s => some s
+    | .run _ => none
+
+/-- The locations of a reference value of the state, over every path to the
+point. A target a header saved has the location that header gives its choice
+(`known`), and a part of a run is below the locations of the run. The
+nesting of runs, each older than its part, is at most the number given. -/
+def State.locations {σ : StateSetting} (st : State σ) (known : String → Option HeaderLoc) :
+    Nat → String → List HeaderLoc
+  | 0, _ => []
+  | n + 1, x => (st.targetsOf st.nodes.length x).flatMap fun t =>
+    let below := fun (l : HeaderLoc) =>
+      if l.cover then { l with mode := t.capture.mode? }
+      else { l with steps := l.steps ++ t.capture.steps.map .run, mode := t.capture.mode? }
+    match t.capture, t.capture.parent? with
+    | .saved _, _ => (t.choice.bind known).toList
+    | _, some parent => ((st.locations known n parent).filter (·.root == t.root)).map below
+    | _, none => [below { root := t.root, steps := t.path.shape }]
+
+/-- The location a header gives one of its choices. -/
+def HeaderInfo.locOf (h : HeaderInfo) (choice : String) : Option HeaderLoc :=
+  h.summaries.findSome? fun (r, ls) => ls.find? fun l => h.choiceName r l.root == choice
+
+/-- What a change of `row` below a reference at the location changes: the
+row's place below the location's, or all of the known prefix. -/
+def HeaderLoc.changed (l : HeaderLoc) (row : RowRegion) : Option (String × ChangedPlace) :=
+  if l.cover then some (l.root, { path := l.path })
+  else (row.changed l.storage).map fun c =>
+    (l.root, { c with path := c.path.map fun | .index _ => SStep.index "*" | step => step })
+
+end Kernel
