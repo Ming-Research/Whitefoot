@@ -24,10 +24,12 @@ root that holds each, but for what the call writes. Production by production:
   phase 1 where the statement makes an object or its call enters a function
   of the source, or written as the call returns where it is an in-place
   update [OP-12];
-* an expression statement. A call it starts goes on with the statement after
+* an expression statement; one that makes a handle keeps it in a hidden slot
+  and releases it on an edge of its own [STOR-3]. A call it starts goes on with the statement after
   it. These edges describe the starter, not a product of every strand's
   states;
-* a `return` of one value or of a list, with the join of the calls the
+* a `return` of one value or of a list, whose expressions have an edge each
+  where one of them makes a handle, with the join of the calls the
   activation started as whole statements (phase 9, or phase 14 where the
   return is out of an atomic block) and the consumption of each value it
   releases;
@@ -486,10 +488,14 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       | some dc, _ => callEdge 0 (if dc.enters then resume else next) dc [] none
       | none, some _ => startEdge resume (.node "expr" [c])
       | none, none =>
+        if (objectOf prm src (.node "expr" [c])).isSome then
+          objectEdge (some ((pt.pos, 15), [])) (.node "expr" [c]) (nm0 "result") "%result" []
+        else
         match exprActs prm sp src rd σ.truth fuel (nm "value") (.node "expr" [c]) with
         | some (acts, _) => edge 0 next acts none []
         | none => []
     | [] => []
+  | "expr_stmt", 15 => edge 0 again [] none []
   | "expr_stmt", 1 => edge 0 next [] none []
   | "return_stmt", 0 =>
     match s.kids.filter (·.prod == "expr") with
@@ -508,7 +514,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       match es.zipIdx.mapM fun (e, i) => exprActs prm sp src rd σ.truth fuel (nm s!"value {i}") e with
       | some parts => returning 0 (parts.flatMap (·.1))
       | none => []
-  | "return_stmt", 1 => returning 0 []
+  | "return_stmt", 1 | "return_stmt", 17 => returning 0 []
   | "if_stmt", 0 =>
     let blocks := (blocksOf form).length
     match expr? form with
@@ -630,11 +636,48 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | _, _ => []
   | _, _ => []
 
+/-- The edge of one expression of a result list that makes a handle, as
+`listRow` makes its steps: the expression's value, a handle it makes held by
+its hidden slot; or, where it moves a part, first the end of the part's owner,
+then the value over the values that edge held [WIN-3]. -/
+def listEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (pt : SourcePt) (rd : ActReads σ) (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) : List (SymEdge σ) :=
+  let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
+  let value := fun (rd : ActReads σ) (e : Tree) (leaves : List (Act σ)) =>
+    let edge := fun (acts : List (Act σ)) (owns : List (String × String)) =>
+      mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) (acts ++ leaves) none owns
+    match objectOf prm src e with
+    | some (_, [a]) =>
+      match atomActs rd (nm "argument") fuel a, rd.exprTy e with
+      | some (acts, _), some ty => edge (acts ++ [.own (nm "object") ty]) [(nm "object", s!"%list{i}")]
+      | _, _ => []
+    | some _ => []
+    | none =>
+      match exprActs prm sp src rd σ.truth fuel (nm "value") e with
+      | some (acts, _) => edge acts []
+      | none => []
+  match es[i]? with
+  | none => []
+  | some e =>
+    match partMove? rd.names (.node "return_stmt" [e]) with
+    | none => value rd e []
+    | some m =>
+      let held := m.names pt.pos
+      if second then
+        value { rd with names := held ++ rd.names, exprTy := fun e => rd.exprTy (m.written fuel e) }
+          ((rowExprs m.stmt).headD e) (held.map fun (_, r) => .leave r)
+      else
+        match prm.remaining pt ([], 0) m.ended, partMoveActs rd fuel pt.pos m nm with
+        | some _, some acts => mkEdge f pt [] 0 (some ((pt.pos, 20 + 2 * i + 1), [])) acts none []
+        | _, _ => []
+
 /-- The edges of a point's row, as `sourceRowWith` makes its steps. A
 statement that moves a part has one edge to its second row, which ends the
 part's owner, and that row's edges are the statement's over the held values.
 They name their values as phase 0 does, for phase 1 and a join to read, and
-the bindings that held values leave the state on them [WIN-3, STATE-3]. -/
+the bindings that held values leave the state on them [WIN-3, STATE-3]. A
+return whose result list makes a handle has one edge or two for each
+expression (`listEdges`). -/
 def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (pt : SourcePt) : List (SymEdge σ) :=
   match stmtAt f.body pt.pos with
@@ -645,6 +688,9 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
     let fuel := s.tokens.length * 4 + 8
     let rd : ActReads σ :=
       { names := scope, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos }
+    if let some (es, i, second) := listStage? prm src s pt.phase then
+      listEdges prm sp src f pt rd fuel es i second
+    else
     match partMove? scope s with
     | none => stmtEdges prm sp src f pt s rd fuel
     | some m =>
