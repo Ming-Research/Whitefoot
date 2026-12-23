@@ -42,7 +42,6 @@ mod constants;
 mod edges;
 mod invariants;
 mod one;
-mod probe_1767;
 mod reads;
 mod soundness;
 mod spawn;

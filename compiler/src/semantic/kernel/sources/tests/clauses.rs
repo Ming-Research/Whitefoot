@@ -18,7 +18,7 @@ use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State};
 use crate::semantic::model::IntegerType;
 
-pub(super) fn one() -> One {
+fn one() -> One {
     One::new(Shortcuts::On)
 }
 
