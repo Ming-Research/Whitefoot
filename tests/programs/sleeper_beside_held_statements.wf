@@ -8,7 +8,7 @@ alias instant_reached = std::time::instant_reached;
 alias nanoseconds_from = std::time::nanoseconds_from;
 alias now = std::time::now;
 
-const names: Array<u8, 1> =[97_u8];
+const names: Array<u8, 2> =[97_u8, 98_u8];
 
 struct Wake {
   late: u64;
@@ -67,6 +67,28 @@ fn add_entry(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
   return unit;
 }
 
+fn add_entries(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let free = &names[1_u64..2_u64];
+  let held = &names[0_u64..1_u64];
+  let keys = key_set_new(capacity: 2_u64);
+  key_set_insert(keys: &keys, key: free);
+  key_set_insert(keys: &keys, key: held);
+  atomic slots = &map[keys] {
+    for @each (index in 0_u64..slots^.len) {
+      set slots^[index] = Some<u64>(value: 3_u64);
+    }
+  }
+  return unit;
+}
+
+fn count_entries(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let count = 0_u64;
+  atomic all = &map {
+    set count = map_count::<u64>(map: all);
+  }
+  return unit;
+}
+
 fn add_object(target: Shared<u64>) -> result: unit pure waits {
   atomic count = &target {
     set count^ = count^ +wrap 1_u64;
@@ -110,7 +132,11 @@ fn run(shape: u64, drivers: u64, clock: &Clock, wake: &Shared<Wake>) -> result: 
   let holder_clock = std::time::clock_share(clock: clock);
   let holder_begun = decision_cell_share(cell: &begun);
   let holder_stop = decision_cell_share(cell: &stop);
-  if shape == 0_u64 {
+  let entry_held = shape != 1_u64;
+  if shape == 2_u64 {
+    set entry_held = False();
+  }
+  if entry_held {
     let holder_map = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
     spawn hold_entry(map: move holder_map, clock: move holder_clock, begun: move holder_begun, stop: move holder_stop, limit: limit);
   } else {
@@ -147,6 +173,16 @@ fn run(shape: u64, drivers: u64, clock: &Clock, wake: &Shared<Wake>) -> result: 
         let second_held = shared_share::<u64>(shared: &target);
         let second_high = shared_share::<u64>(shared: &high);
         spawn add_pair(first: move second_held, second: move second_high);
+      } else if shape == 3_u64 {
+        let first_set = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+        spawn add_entries(map: move first_set);
+        let second_set = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+        spawn add_entries(map: move second_set);
+      } else if shape == 4_u64 {
+        let first_whole = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+        spawn count_entries(map: move first_whole);
+        let second_whole = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+        spawn count_entries(map: move second_whole);
       } else {
         let first_only = shared_share::<u64>(shared: &target);
         spawn add_object(target: move first_only);
@@ -159,7 +195,7 @@ fn run(shape: u64, drivers: u64, clock: &Clock, wake: &Shared<Wake>) -> result: 
 }
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
-  doc "Runs one shape, chosen by the number of arguments: a held map entry with none, a held object that other statements need beside another object with one, and a held object alone with two. The exit status is the sleeper's lateness in milliseconds, 250 for 250 ms or more, and 251 for a run whose computing statement had not begun in time. One context computes and the others wait at their statements or for the clock, so the sleeper is on time at every driver count where each waiting statement gives its thread back.";
+  doc "Runs one shape, chosen by the number of arguments: a held map entry with none, a held object that other statements need beside another object with one, a held object alone with two, and a held map entry that other statements need among a key set's with three or with the whole map with four. The exit status is the sleeper's lateness in milliseconds, 250 for 250 ms or more, and 251 for a run whose computing statement had not begun in time. One context computes and the others wait at their statements or for the clock, so the sleeper is on time at every driver count where each waiting statement gives its thread back.";
   let Inputs(args: args, drivers: drivers, cwd: cwd_directory, handles: handles, clock: clock, ..) = move inputs;
   let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
   std::fs::close_directory_write(factory: &handles, directory: move cwd_write);

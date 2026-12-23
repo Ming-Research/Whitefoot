@@ -1,0 +1,111 @@
+alias Clock = std::time::Clock;
+alias ExitStatus = std::process::ExitStatus;
+alias Inputs = std::process::Inputs;
+alias Instant = std::time::Instant;
+alias exit_status = std::process::exit_status;
+alias instant_after = std::time::instant_after;
+alias instant_reached = std::time::instant_reached;
+alias nanoseconds_from = std::time::nanoseconds_from;
+alias now = std::time::now;
+
+struct Wake {
+  late: u64;
+  woken: u64;
+}
+
+fn restate(map: Shared<ConcurrentHashMap<u64>>, at: u64, stop: DecisionCell, clock: Clock, limit: Instant) -> result: unit pure waits {
+  doc "Begins one short statement after another on a map entry of its own until stop is decided or limit has passed.";
+  let bytes = array_filled::<u8, 256>(value: 0_u8);
+  let low = at % 128_u64;
+  let end = low + 1_u64;
+  let key = &bytes[0_u64..end];
+  let open = Open();
+  loop @run {
+    for @batch (turn in 0_u64..1024_u64) {
+      atomic slot = &map[key] {
+        set slot^ = Some<u64>(value: turn);
+      }
+    }
+    let verdict = decision_cell_read(cell: &stop);
+    if verdict != open {
+      break @run;
+    }
+    let reached = now(clock: &clock);
+    if instant_reached(deadline: limit, instant: reached) {
+      break @run;
+    }
+  }
+  return unit;
+}
+
+fn run(drivers: u64, clock: &Clock, wake: &Shared<Wake>) -> result: unit reads(wake), writes(clock) waits {
+  doc "Starts a sleeper due in 50 ms and then more contexts than the runtime has threads for, each of which begins statements on a map entry of its own for up to two seconds.";
+  let stop = decision_cell_new();
+  let map = shared_map_new::<u64>(capacity: 256_u64);
+  let origin = now(clock: clock);
+  let limit = instant_after(instant: origin, nanoseconds: 2000000000_u64);
+  let due = instant_after(instant: origin, nanoseconds: 50000000_u64);
+  let sleeper_clock = std::time::clock_share(clock: clock);
+  let sleeper_wake = shared_share::<Wake>(shared: wake);
+  let sleeper_stop = decision_cell_share(cell: &stop);
+  spawn sleep_and_record(clock: move sleeper_clock, due: due, wake: move sleeper_wake, stop: move sleeper_stop);
+  for @loops (index in 0_u64..drivers) {
+    for @each (turn in 0_u64..4_u64) {
+      let at = index *wrap 4_u64;
+      let own = at +wrap turn;
+      let loop_map = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+      let loop_stop = decision_cell_share(cell: &stop);
+      let loop_clock = std::time::clock_share(clock: clock);
+      spawn restate(map: move loop_map, at: own, stop: move loop_stop, clock: move loop_clock, limit: limit);
+    }
+  }
+  return unit;
+}
+
+fn sleep_and_record(clock: Clock, due: Instant, wake: Shared<Wake>, stop: DecisionCell) -> result: unit pure waits {
+  doc "Sleeps until due, records how many nanoseconds late its first step after that is, and decides stop so that the computation ends.";
+  let never = std::time::cancel_never();
+  let slept = std::time::sleep_until(deadline: due, cancel: &never);
+  std::time::close_cancel_watch(watch: move never);
+  let first = now(clock: &clock);
+  let late = nanoseconds_from(earlier: due, later: first);
+  atomic record = &wake {
+    set record^.late = late;
+    set record^.woken = 1_u64;
+  }
+  let winner = claim_written(cell: &stop);
+  return unit;
+}
+
+fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  doc "Every context but one begins map statements without end; each statement is a wait [WAIT-2], so the sleeper beside them is on time at every driver count. The exit status is its lateness in milliseconds, 250 for 250 ms or more.";
+  let Inputs(drivers: drivers, cwd: cwd_directory, handles: handles, clock: clock, ..) = move inputs;
+  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
+  std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
+  std::fs::close_directory(factory: &handles, directory: move cwd);
+  let start = Wake(late: 0_u64, woken: 0_u64);
+  let wake = shared_new::<Wake>(value: start);
+  run(drivers: drivers, clock: &clock, wake: &wake);
+  let woken = 0_u64;
+  let late = 0_u64;
+  atomic record = &wake {
+    set woken = record^.woken;
+    set late = record^.late;
+  }
+  if woken == 0_u64 {
+    return exit_status(code: 250_u8);
+  }
+  let millis = late / 1000000_u64;
+  if millis >= 250_u64 {
+    return exit_status(code: 250_u8);
+  }
+  let narrowed = cvt.checked::<u64, u8>(millis);
+  match narrowed {
+    Ok(value: small) => {
+      return exit_status(code: small);
+    }
+    Err(error: overflowed) => {
+      return exit_status(code: 250_u8);
+    }
+  }
+}

@@ -322,6 +322,83 @@ fn a_sleeper_wakes_beside_statements_waiting_for_a_second_held_object() {
     require_sleeper_beside_held_statements("held second object", &[b"pair"]);
 }
 
+/// The statements that wait need the held map entry and another entry
+/// together, through a key set.
+#[test]
+fn a_sleeper_wakes_beside_statements_waiting_for_a_key_set() {
+    require_sleeper_beside_held_statements("held key of a set", &[b"a", b"b", b"c"]);
+}
+
+/// The statements that wait need the whole map, whose one entry is held.
+#[test]
+fn a_sleeper_wakes_beside_statements_waiting_for_a_whole_map() {
+    require_sleeper_beside_held_statements("whole map", &[b"a", b"b", b"c", b"d"]);
+}
+
+/// Statements on other keys of a map go on while one computes holding an
+/// entry, although the map's table must move to hold the keys they add.
+/// `arguments` picks whether another statement waits for the held entry.
+fn require_other_keys_beside_a_held_entry(name: &str, arguments: &[&[u8]]) {
+    let program = build_program(&compile_program("keys_beside_held_entry.wf"));
+    let failures = ["1", "2"]
+        .into_iter()
+        .filter_map(|drivers| {
+            require(
+                &format!("{name}, {drivers} driver(s)"),
+                4,
+                HANDOFF_LIMIT_MS,
+                Judged::Every,
+                || {
+                    program.run_with_settings_and_arguments(
+                        None,
+                        &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")],
+                        arguments,
+                    )
+                },
+                |_| true,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_map_grows_beside_a_held_entry() {
+    require_other_keys_beside_a_held_entry("growing map", &[]);
+}
+
+#[test]
+fn other_keys_go_on_beside_a_statement_waiting_for_a_held_entry() {
+    require_other_keys_beside_a_held_entry("other keys", &[b"waiter"]);
+}
+
+/// Each atomic statement is a wait [WAIT-2], one on a map entry too, so
+/// contexts that begin such statements without end give their driver to a
+/// sleeper that is due.
+#[test]
+fn a_sleeper_wakes_beside_contexts_that_only_begin_map_statements() {
+    let program = build_program(&compile_program("sleeper_beside_map_statements.wf"));
+    let failures = ["1", "2"]
+        .into_iter()
+        .filter_map(|drivers| {
+            require(
+                &format!("map statements, {drivers} driver(s)"),
+                4,
+                HANDOFF_LIMIT_MS,
+                Judged::Every,
+                || {
+                    program.run_with_settings(
+                        None,
+                        &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")],
+                    )
+                },
+                |_| true,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// The statements that wait need the held object alone. This shape parks, so
 /// it separates a runtime that loses its threads to the two shapes above from
 /// one that fails beside any computing block.
