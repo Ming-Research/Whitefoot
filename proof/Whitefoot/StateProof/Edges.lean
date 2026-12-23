@@ -1180,7 +1180,7 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
     | slots old src path wk =>
       have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
       simp only [nodeContent, h]
-    | region old src row =>
+    | region old before src row =>
       have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
       simp only [nodeContent, h]
     | _ => rfl
@@ -1897,7 +1897,7 @@ theorem placementFresh_parts {st : State σ} {root : String} (h : st.placementFr
   | ver vr =>
     cases vr with
     | slots _ src _ _ => exact source src.root h' hm
-    | region _ src _ => exact source src.root h' hm
+    | region _ _ src _ => exact source src.root h' hm
     | _ => cases hm
 
 theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)
