@@ -162,7 +162,7 @@ and takes a parallel part's statement as a premise.
 | 4a (item 921), the corrections and the fits | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowEstablished.lean`, `Fixtures/Lowering.lean`, the affected proofs and fixtures | the four corrections of "Block D's new bindings and owners after a row (#921)" below, the harness's check of each of part 4's statements, `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, and `RowHeldWellFormed` (conjunct 9) from `RowPrefixReferences` | part 5c4c3's `RowPrefixReferences` |
 | 4b (items 1013 and 1515), owners and entry holders | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `OwnProofs/RowEntryHolder.lean`, `OwnProofs/RowPrefixBindings.lean`, `References.lean`, `Realizes.lean` | `rowOwnersLive` covers the binding roots and pending destination (#1013). `rowEntryHolder` recovers the same valid holder on entry when the row has no binding record for it (#1515). | 4a, B's lemmas and part 5c4c2's `RowPrefixBindings` |
 | 4c (items 1516, 1579 and 1580), the last binding | `Realizes.lean`, `WalkRealizes.lean`, `OwnProofs/Interface.lean`, their consumers and fixtures | Item 1516 supplies the shared state premises, both statements and the instance proofs. Item 1579 proves `RowLastBinding` conditionally, from `RowSharingInduction` and `RowFormedPlacesPresent` ("Block D's last binding of a valid holder (#1579)" below); item 1611 drops its `FramesDistinct` premise, which main proves. Item 1580 proves occupancy at a binding from the occupancy of each event boundary (`RowOccupied.occupied_of_boundary`, `rowBindingOccupied_of_boundaries`); `RowBindingOccupied` stays open until the boundary statement is proved. | Both proofs follow item 1516 and can use 4a and part 5c4c2's `RowPrefixBindings` independently. |
-| 4c, written values and the boundary statements (item 1611) | `Ownership.lean`, `Realizes.lean`, `SecondCaseBodies.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowOccupied.lean`, `OwnProofs/RowFormed.lean`, `OwnProofs/RowLastBinding.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, the fixtures | Event typing types the values an initialization, an assignment and a creation write (`srcTyped`), and realization checks that the code writes the source's value (`writesMatchSources`), an operation chapter 7 does not model (`Src.op`) a value of its result type; `EntryInnerFilled` speaks of reached parameters; the open statements below and `RowFormed.rowFormedPlacesPresent_of_boundaries`; `RowLastBinding.rowLastBinding_at` per access, with `FramesDistinct` proved | 4c's merged proofs |
+| 4c, written values and the boundary statements (item 1611) | `Ownership.lean`, `Realizes.lean`, `SecondCaseBodies.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowOccupied.lean`, `OwnProofs/RowFormed.lean`, `OwnProofs/RowLastBinding.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, the fixtures | Event typing types the values an initialization, an assignment and a creation write (`srcTyped`), and realization checks that the code writes the source's value (`writesMatchSources`), an operation chapter 7 does not model (`Src.op`) a value of its result type; `EntryInnerFilled` speaks of reached parameters; the open statements below; `RowLastBinding.rowLastBinding_at` per access, with `FramesDistinct` proved | 4c's merged proofs |
 | 4c, entry occupancy (item 1636) | `OwnProofs/EntryOccupancy.lean` | `entryOccupancyKept` proves `EntryOccupancyKept`; `entryInnerFilled` gives the narrowed `EntryInnerFilled` at every event boundary of a row, from the same equality and the entry's fits ("Entry occupancy: the proof (#1636)" below) | none; it uses `rowsApartHeld` on entry, 5c4d's access facts and 5c4e's witnesses, all merged |
 | 4c, the shape at each boundary (item 1637) | `Realizes.lean`, `OwnProofs/FitEdit.lean`, `OwnProofs/RowWrites.lean`, `OwnProofs/RowReads.lean`, `OwnProofs/RowKeeps.lean`, `OwnProofs/RowShape.lean`, `OwnProofs/RowFormed.lean`, affected proofs and fixtures | `rowShapeStep` proves `RowShapeStep` (`BoundaryShaped`: live own-mode bindings, reached entry targets and the open state); `rowShapeStart_of_openState` proves `RowShapeStart` from the open `OpenStateShapedOnEntry`; realization compares every value a step writes with what its event gives it ("The shape at each event boundary (#1637)" below) | item 1611's statements, `BoundarySelected` and `BoundaryOccupied` at the boundary as premises, `openStateRootTyped` (#1620) |
 | 4c, existence at a formation (item 1638) | `OwnProofs/FormedFit.lean`, `OwnProofs/RowFormedStep.lean`, `OwnProofs/RowFormed.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipHeldFit.lean` | `rowFormedStep` proves `RowFormedStep`; the boundary clauses exempt the pending destination only after the node's last event ("Existence at a formation (#1638)" below) | item 1611's statements, `BoundaryShaped` and `BoundarySelected` at the event's start as premises, `openStateRootTyped` (#1620) |
@@ -193,7 +193,7 @@ and takes a parallel part's statement as a premise.
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
 | 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied` (part 4c) and `ValidRootsLive` and the harness's checks of both | none |
 | 6c2a (item 1518), state sources and occupancy statements | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/Interface.lean`, `Fixtures/OwnershipHeldFit.lean` | The state source check shared with 4d, its projections and the two occupancy statements | none |
-| 6c2b (item 1575), occupancy at a selected place | `OwnProofs/` | `RowSelectedOccupied` for projection from a binding, a reached target or the state of an open statement, and `RowBoundarySelected`, the selection and occupancy of each holder valid at an event boundary, which the call proof (#930) reads before the call's event | 4b's proved `rowEntryHolder`, 4c's `RowLastBinding` and `RowBindingOccupied`, 5b's `RowInvalidationSound` and 6b's `RowSelectionKept` |
+| 6c2b (item 1575), occupancy at a selected place | `OwnProofs/RowBoundary.lean` | `rowBoundarySelected_of` gives `RowBoundarySelected`, the selection and occupancy of each holder valid at an event boundary, which the call proof (#930) reads before the call's event; at the row's end it gives `RowSelectedOccupied`; the same induction gives `RowBindingOccupied`, `RowFormedPlacesPresent` and `RowLastBinding` ("What a valid reference selects at each event boundary (#1575)" below) | 6b's `RowSelectionKept`, proved for sequential programs, and `OpenStateShapedOnEntry` |
 | 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/RowOuterEntry.lean` | `RowOuterEntryOccupied` for restoring the shape of a containing value | 4b's proved `rowEntryHolder`, 5c4c2's `RowPrefixBindings`, 5c4c3's `RowPrefixReferences`, and, for the slot from the row's entry to its end, 4c's entry occupancy (item 1636) |
 | 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `rowHeldFit_of_occupied` gives `RowHeldFit`, the shape of what a valid holder selects at the row's end, from the premises listed here with 4a's fits, 6c3's `validRootsLive` and the constants' fit; `rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations` | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, and `OpenStateRootTyped` (proved by item #1620); `RowOwners.dest_holds` keeps the holes clear of a storage's slots component (#1647) |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
@@ -1410,7 +1410,9 @@ only those the row reaches, so removing the row leaves them as they are
 (`isolate`, `stateSourceInputs`).
 
 Item 1518 supplies the shared conditions and the two statements.
-Items 1575 and 1576 prove obligations 1 and 2 above. Item 1577 uses
+Items 1575 and 1576 prove obligations 1 and 2 above, the first from two
+premises ("What a valid reference selects at each event boundary (#1575)"
+below). Item 1577 uses
 their statements for obligation 3. All three can proceed independently
 after the statements merge. The comparisons establish no general
 occupancy or fit theorem.
@@ -1845,7 +1847,7 @@ every known step (`Loc.boundedAt` in `RowSelected`), so the slot is filled
 whatever `r1` held. For a cover the known prefix stops above the slot and
 nothing bounds what lies below it, so the occupancy of `r1`'s slot in the
 incoming snapshot is a premise. That is the boundary clause of #930's
-`RowBoundarySelected`, which #1575 proves, and #1575 uses the binding case to
+`RowBoundarySelected`, whose proof (#1575) uses the binding case to
 carry it from one event to the next. Taking it as the premise of this proof
 and proving `RowBindingOccupied` outright would be circular; the architect chose
 to prove the step from the boundary clause (question `occupancy-source`,
@@ -3964,7 +3966,7 @@ and `07df8d619`
    prove.
 3. A formation through a reference variable `z` needs `z`'s target to exist
    and hold a value at the event's start. That is the holder clause of #930's
-   `RowBoundarySelected`, which #1575 proves from part 4c. The precedent of
+   `RowBoundarySelected`, proved in #1575. The precedent of
    #1580 (decision `l4-occupancy-at-a-binding-follows-the-boundary-clause`)
    applies: prove the step from the boundary clause at the event's start, and
    the statement from every boundary.
@@ -4101,8 +4103,9 @@ the ring `p.1`, meets every premise and has no finding. `popBesideParts`, a row
 and probe (i) misses `refArgsApart` alone; both are reported at the boundary
 after the take.
 
-**What stays open.** `RowBindingOccupied` lacks only `BoundaryOccupied`, the
-clause on valid holders (#1575), and the composition (#1577).
+**What stays open.** `RowBindingOccupied` lacked only `BoundaryOccupied`, the
+clause on valid holders. #1575 proves that clause and composes the two, from
+`RowSelectionKept` and `OpenStateShapedOnEntry`.
 
 ### The shape at each event boundary (#1637)
 
@@ -4225,7 +4228,7 @@ induction over the event's accesses keeps them so:
   `rowEntryTargetsFit`, `openStateFit`).
 
 **What stays open.** `OpenStateShapedOnEntry`, and with it `RowShapeStart`.
-`RowFormedPlacesPresent` still waits for `BoundarySelected` (#1575).
+`RowFormedPlacesPresent` rests on it too, and on `RowSelectionKept` (#1575).
 
 ### Existence at a formation (#1638)
 
@@ -4233,9 +4236,10 @@ induction over the event's accesses keeps them so:
 `OwnProofs/RowFormedStep.lean`, has the type `RowFormedStep` and takes no
 premise: `OpenStateRootTyped`, the one open statement its plan expected to
 take, is proved by #1620. `RowFormedPlacesPresent` stays open. It follows
-once every event boundary is shaped and selected
-(`rowFormedPlacesPresent_of_boundaries`). #1637 proves the first from
-`OpenStateShapedOnEntry`, and #1575 is to prove the second.
+where the boundary before each event is shaped and selected. #1575 proves
+both there (`RowBoundary.boundary_sound`) and composes them with this step
+(`rowFormedPlacesPresent_of`), from `OpenStateShapedOnEntry` and
+`RowSelectionKept`.
 
 **The pending destination is exempt only after the node's last event.** At
 #1611 `BoundaryShaped` exempted the row's pending destination at every
@@ -4259,11 +4263,13 @@ clause says nothing of its value. Where the destination is itself reached
 through a parameter or lies in the open statement's state, the entry target's
 or the state's own fit answers. Where it lies in an object's state that a
 binding of a closed statement still names, an answer needs a run invariant
-that relates saved bindings to closed statements, which no merged result
-gives. `BoundarySelected` therefore also states the fit with the boundary's
+that relates saved bindings to closed statements. #1638 had none; #1144 has
+since proved that no frame below one that holds a statement's binding has a
+statement open (`OpenBelow.callers_closed`), which #1575 uses. `BoundarySelected` therefore also states the fit with the boundary's
 own holes (`boundarySelectionHoles`). The addition holds something only
 before the last event: after it the two lists are the same, and
-`RowSelected` gives it. #1575 proves it with the rest of the clause.
+`RowSelected` gives it. #1575 proves it with the rest of the clause
+(`BoundarySound.fits`).
 `boundaryFindings` checks it at every boundary of the fixtures' runs. No
 expectation of an earlier fixture changed, and a reference to a constant that
 is short of one of its type's parts is reported at both boundaries of the row
@@ -4295,6 +4301,80 @@ roots have no declared type, so the boundary's facts hold in the store before
 the record. `formed_present` states the fit outside the activation without the
 pending destination, which is what `BoundarySelected` asks of the new
 reference at the next boundary.
+
+### What a valid reference selects at each event boundary (#1575)
+
+**What is proved.** `OwnProofs/RowBoundary.lean` proves, for any row context,
+from `RowSelectionKept` and `OpenStateShapedOnEntry` alone:
+
+| Theorem | Statement |
+|---|---|
+| `rowBoundarySelected_of` | `RowBoundarySelected` |
+| `rowSelectedOccupied_of` | `RowSelectedOccupied`, at the row's last boundary |
+| `rowBindingOccupied_of` | `RowBindingOccupied`, through #1580's lemma |
+| `rowFormedPlacesPresent_of` | `RowFormedPlacesPresent`, through #1638's step |
+| `rowLastBinding_of'` | `RowLastBinding`, through #1611's composition |
+
+The five stay open in `theorems.txt` until both premises are proved.
+`RowSelectionKept` is proved for sequential programs
+(`rowSelectionKept_of_sequential`).
+
+**The induction.** `boundary_sound` goes over the prefixes of the node's
+events. At each boundary it has the shape (`BoundaryShaped`) and, for each
+valid reference, one selection that is `RowSelected`, has every qualifying
+slot filled and, where the node begins no statement, fits outside the
+activation but at `rowEntryTargets` (`Sound`). The fit gives
+`BoundarySelected` at each boundary with an event after it
+(`BoundarySound.fits`). The three have to go together: the shape's step reads the occupancy
+of the boundary before it, and a formation through a reference reads that
+reference's fit and occupancy.
+- At the start, the frame's agreement gives the selection with no exempt
+  place. A slot that holds a value under a place that fits is counted filled
+  (`EntryOccupancy.filled_of_fit`), with the binding, the entry target, the
+  constant or the open state above it as that place. Only the open state needs
+  a premise.
+- A reference the event binds starts at its binding, from
+  `RowFormedStep.rowFormedStep`, `RowLastBinding.rowLastBinding_at` and
+  `RowOccupied.occupied_of_boundary`.
+- Any other reference was valid at the boundary before (`holder_before`), and
+  each access carries its selection (`step_sound`).
+
+**Occupancy over one access.** `filled_kept` does not ask how the slot was
+selected, or in which storage. `slotFilled` reads the storage's type and three
+words. A write at or above the storage ends the reference, and one of its
+words is written by nothing but the length write of an end take
+(`EntryOccupancy.word_write`), whose window is no proper prefix of what a
+surviving reference selects (`RowPop.window_noProper_selected`). So explicit
+subscripts, inherited and re-sliced ranges, rings, pages and segments are one
+case.
+
+**Fit over one access.** `RowKept.fit_held` is one lemma for sequential and
+concurrent programs. It takes the set of roots at which every write of the row
+lies under a reached entry target (`Covered`). For
+`rowSelectionKept_of_sequential` these are the bindings of other activations.
+Here they also contain each object's state that no statement binding of the
+body selected when the row started (`Foreign`); `WriteSource.write_origin`
+covers the writes there. A valid reference to any other state is under the
+open state, which is exempt, or an entry target's. No statement binding of a
+frame selects a state its entry targets select (`OpenBelow.binder_unnamed`): a
+frame below would have a statement open, against `OpenBelow.callers_closed`.
+
+**The converse from records to stored targets was not needed.** The plan
+expected a run invariant that a recorded entry target is the stored one. The
+argument above reads both sides in the trace's records, so none was added.
+
+**The open state needs its premise** (observation 5351). `deadBinder`
+(`Fixtures/OwnershipState.lean`) meets every premise and runs with no finding.
+A forward predecessor no path reaches binds only `r`, so inside the statement
+its binding `v` is invalid and `r` is valid. A loop rebinds `r` from a slot of
+the state's first storage to one of its second, so `r` has a cover of the whole
+state, which checks no subscript. In a store whose first storage has length
+zero and a value in slot zero, the frame agrees on entry, `targetsShared` holds
+and the row realizes its node, while the occupancy clause fails and so does the
+state's shape. With length one all of them hold. With one storage instead of two
+the rebinding keeps the path's shape, so the header keeps a path, whose bound
+excludes the store
+([run 51202441221](https://github.com/Ming-Research/Whitefoot/actions/runs/51202441221)).
 
 ### Covered field types and reference-arm variants (#1523)
 
@@ -9919,7 +9999,7 @@ derivation does not prove apart (`depthsUnknown`). The callee's entry still
 reads the reference it passed. Five row statements took survival to the
 row's end. Under the architect's answer to call-boundary-selection, they
 now take survival up to a later event boundary (`RowAccess.SurvivesTo`),
-and `RowBoundarySelected`, which #1575 proves, gives each holder valid
+and `RowBoundarySelected` (`rowBoundarySelected_of`, #1575) gives each holder valid
 at an event boundary its selection and occupancy there.
 
 **The passed holders before the call.** `RowContext.passedReady`
@@ -9959,8 +10039,7 @@ own agreement. The running frame's agreement at the row's start has the
 fact, through the fit of the holder that passed `y`. The plan widened
 `RowBoundarySelected` instead: for each selected target outside the
 activation, every place of `rowEntryTargets` strictly inside it is filled
-at the boundary. The inferred route for #1575 is recorded with the
-statement in `theorems.txt`.
+at the boundary. `RowBoundary.inner_entry` proves that clause (#1575).
 
 **The entry-window carry (plan_doubts v32, doubt D).** An update whose
 destination is a reached entry target E, outside the activation, needs E's
@@ -10072,12 +10151,13 @@ statements' premises are not met.
 reference valid on entry, selecting a slot under the open atomic
 statement's state through a loop-header summary, has its slot counted
 filled at the row's first boundary, given that `fitsIn` reads no state and
-`openStateFit` reads only the row's exit. The row's context has the fact.
-The analysis binds the atomic binding to the whole state
+`openStateFit` reads only the row's exit. The row's context has the fact
+where the analysis holds the statement's binding valid. The analysis binds the atomic binding to the whole state
 (`References.lean`, `atomicBegin`). A write or update through it ends no
 reference to the state itself (`writeEffect`, the `update` arm of
 `evStep`). So the binding is a valid holder on entry to the nodes inside
-its statement. `RowRun.agrees` is `frameAgrees` with no holes
+its statement, unless a join takes it from a forward predecessor that does not
+bind it (`OpenBinderDeadPredecessor.lean`, #1648). `RowRun.agrees` is `frameAgrees` with no holes
 (`Interface.lean`), and its holder clause asks `heldFits` of that binding:
 the whole state is of its type's shape. A window's shape counts every slot
 that holds a value filled. A consumption of the whole state ends the
@@ -10087,7 +10167,10 @@ inferred from the definitions. `stateEntryShape` (`OwnershipState.lean`)
 checks the instance: at the call inside `stateOverSlot`'s statement, the
 store `slotInputs` builds, with slot 1 holding a value outside the window,
 fails both the running frame's agreement on entry and the binding's
-`heldFits`. No new premise is needed.
+`heldFits`. Where the join makes the binding invalid, a reference into the
+state can stay valid, and nothing in the context asks for the state's shape:
+`deadBinder` in the same file is such a program (#1575, below). So the
+statement needs `OpenStateShapedOnEntry`.
 
 #### The update's destination: walks, constants and argument layout (#930)
 
