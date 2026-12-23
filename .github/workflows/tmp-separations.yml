@@ -26,6 +26,46 @@ jobs:
       - name: Clippy
         run: |
           status=0
-          perl .github/run-check.pl tmp-clippy cargo clippy --manifest-path compiler/Cargo.toml --all-targets --locked --offline -- -D warnings > "$RUNNER_TEMP/clippy.log" 2>&1 || status=1
+          perl .github/run-check.pl tmp-clippy cargo clippy --manifest-path compiler/Cargo.toml --all-targets --keep-going --locked --offline -- -D warnings > "$RUNNER_TEMP/clippy.log" 2>&1 || status=1
           grep -E -A16 '^(error|warning)' "$RUNNER_TEMP/clippy.log" | head -c 45000 || true
+          exit $status
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/fast-cache
+        with:
+          role: tests
+      - name: Fetch
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Build
+        run: |
+          if ! perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --test corpus --no-run --locked --offline > "$RUNNER_TEMP/build.log" 2>&1; then
+            grep -E -c '^error' "$RUNNER_TEMP/build.log"
+            exit 1
+          fi
+      - name: Semantic tests
+        if: "!cancelled()"
+        run: |
+          status=0
+          perl .github/run-check.pl tmp-kernel cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --locked --offline -- semantic:: --skip seeded_closures --skip generated_flows > "$RUNNER_TEMP/kernel.log" 2>&1 || status=1
+          grep -E '^test result|^test .*FAILED' "$RUNNER_TEMP/kernel.log" || true
+          grep -E -A8 'panicked at' "$RUNNER_TEMP/kernel.log" | cut -c1-900 | head -c 20000 || true
+          exit $status
+      - name: Corpus walks
+        if: "!cancelled()"
+        run: |
+          status=0
+          perl .github/run-check.pl tmp-corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --locked --offline -- kernel_corpus --nocapture > "$RUNNER_TEMP/corpus.log" 2>&1 || status=1
+          grep -E '^test result|^test .*(FAILED|ok)|^separations' "$RUNNER_TEMP/corpus.log" || true
+          grep -E -A60 'panicked at' "$RUNNER_TEMP/corpus.log" | cut -c1-900 | head -c 30000 || true
+          exit $status
+      - name: Ledger
+        if: "!cancelled()"
+        run: |
+          status=0
+          perl .github/run-check.pl tmp-ledger cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --test corpus --locked --offline -- conformance::adapter::ledger --nocapture > "$RUNNER_TEMP/ledger.log" 2>&1 || status=1
+          grep -E '^test result|^test .*(FAILED|ok)' "$RUNNER_TEMP/ledger.log" || true
+          grep -E -A60 'panicked at' "$RUNNER_TEMP/ledger.log" | cut -c1-600 | head -c 14000 || true
           exit $status
