@@ -1,5 +1,6 @@
 import Lean
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.Prelude.MapRows
 import Whitefoot.Walk
 
 /-!
@@ -91,6 +92,7 @@ structure TRow where
   primitive : Bool := false
   releaseAction : Bool := false
   state : Option String := none
+  keyed : Bool := false
 
 /-- The types the fixtures name, each the type of a case it transcribes. -/
 def rows : List TRow := [
@@ -169,6 +171,8 @@ def rows : List TRow := [
   { name := "WindowRecord", fields := ["u64", "u64", "u64", "Cell"] },
   { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
   { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
+  { name := "Option<u8>", copy := true, variants := [[], ["u8"]] },
+  { name := "Map<u8>", elem := some "Option<u8>", keyed := true, releaseAction := true },
   { name := "WinNode", fields := ["Slots<WinNode>"] },
   { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous }]
 
@@ -200,6 +204,7 @@ def cells : TypeCells T where
   releaseAction t := (row t).releaseAction
   word := "u64"
   state t := (row t).state
+  keyed t := (row t).keyed
 
 /-! ## Values -/
 
@@ -352,6 +357,14 @@ def stepRow (b : Body T) (act : ActId) (sel : Sel) (s : StepR T) (k : Sel → Ro
     withSym b act p fun n => withWords q [Layout.len] fun lens =>
       let bsz := cells.pageSize t
       withShape t q fun h c => k (.elems q (slotsAt t q h c (offsets (n * bsz) (min ((n + 1) * bsz) (lens.getD 0 0)))))
+  | .one q, .key i =>
+    match b.syms.find? (·.1 == i) with
+    | some (_, x) =>
+      .read (Place.binding act x) fun bytes => .mapEntry (.ref q) bytes fun entry =>
+        match entry with
+        | .ref e _ => k (.one e)
+        | _ => .outside "a key that names no entry"
+    | none => .outside "a key captured from no reference"
   | _, _ => .outside "a step this lowering does not resolve"
 
 /-- The steps of a place resolved at run time. -/
@@ -682,9 +695,18 @@ def valOf (vals : Vals) (act : ActId) (s : Sym) : Nat :=
 def nodeSyms (node : Node T) : List Sym :=
   (node.evs.flatMap Ev.places).flatMap fun p =>
     p.steps.flatMap fun
-      | .index _ i | .segment _ i | .page _ i => [i]
+      | .index _ i | .key i | .segment _ i | .page _ i => [i]
       | .range _ lo hi => [lo, hi]
       | _ => []
+
+/-- The value of a symbol captured from a binding that holds `h`: a number's
+own value, or the code of the bytes a key's reference names [OP-4]. -/
+def symValue (s : Store) : Held → Nat
+  | .range _ ps _ => Sparse.index (ps.filterMap fun p =>
+      match s.get? p with
+      | some (.owned v) => Prelude.KeySet.byte (some v)
+      | _ => none)
+  | h => natOf h
 
 /-- The values of the symbols the step of a frame at node `j` reads now. -/
 def readSyms (L : Lowered) (m : Machine Pt) (vals : Vals) (act : ActId) (fn j : Nat) : Vals :=
@@ -694,7 +716,7 @@ def readSyms (L : Lowered) (m : Machine Pt) (vals : Vals) (act : ActId) (fn j : 
       match b.syms.find? (·.1 == s) with
       | some (_, x) =>
         match m.store.get? (Place.binding act x) with
-        | some h => ((act, s), natOf h) :: vs.filter (·.1 != (act, s))
+        | some h => ((act, s), symValue m.store h) :: vs.filter (·.1 != (act, s))
         | none => vs
       | none => vs) vals
   | _, _ => vals
