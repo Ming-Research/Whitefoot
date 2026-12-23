@@ -154,12 +154,14 @@ variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f
   {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P} {fn j : Nat}
   {b : Body Ty} {node : Node Ty}
 
-/-- A self transfer's row keeps every range reference well formed. -/
-theorem transfer_ranges (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+/-- The row of a self transfer goes to a node and holds what its event passes
+(`SelfTransfer.TransferRow`). -/
+theorem transfer_row (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store evs ctl) (point : R.nodeOf f.point = some (fn, j))
-    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (transfers : node.transfers = true)
-    (old : rangesWellFormed m.store = true) :
-    rangesWellFormed store = true ∧ node.evs = [.transfer fn b.params.length] := by
+    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (transfers : node.transfers = true) :
+    node.evs = [.transfer fn b.params.length] ∧ (∃ n, ctl = .goto n) ∧
+      ∃ d : SelfTransfer.TransferRow P Ty, d.c = ctxAt R.tc (R.pr fn) b j ∧ R.stateAt fn j = some d.a ∧
+        d.val = R.val m f ∧ d.m = m ∧ d.act = f.act ∧ d.store = store := by
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
@@ -174,7 +176,7 @@ theorem transfer_ranges (reach : R.Reached m) (run : RunningFrame R.code R.env m
   rw [atNode] at hn
   obtain rfl := Option.some.inj hn
   have single := SelfTransfer.singleton reach.1.2.2.2.1 body atNode formed transfers
-  refine ⟨?_, single⟩
+  refine ⟨single, ?_⟩
   have checked := acts
   simp only [stepActs, Bool.and_eq_true] at checked
   have control := checked.2
@@ -185,8 +187,19 @@ theorem transfer_ranges (reach : R.Reached m) (run : RunningFrame R.code R.env m
   case create kind walk value dest n => cases kind <;> simp at control
   case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
   case goto n =>
-    exact (SelfTransfer.TransferRow.ofStep R s j reach.1 (ExitHistory.recording reach) body transfers single res
-      acts leaves).ranges old
+    exact ⟨⟨n, rfl⟩, SelfTransfer.TransferRow.ofStep R s j reach.1 (ExitHistory.recording reach) body transfers
+      single res acts leaves, rfl, Realized.stateAt_of body hi, rfl, rfl, rfl, rfl⟩
+
+/-- A self transfer's row keeps every range reference well formed. -/
+theorem transfer_ranges (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs ctl) (point : R.nodeOf f.point = some (fn, j))
+    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (transfers : node.transfers = true)
+    (old : rangesWellFormed m.store = true) :
+    rangesWellFormed store = true ∧ node.evs = [.transfer fn b.params.length] := by
+  obtain ⟨single, _, d, _, _, _, before, _, after⟩ := transfer_row reach run res point body atNode transfers
+  refine ⟨?_, single⟩
+  rw [← after]
+  exact d.ranges (by rw [before]; exact old)
 
 /-- The waiting frames keep their agreement across a self transfer's row. -/
 theorem transfer (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)

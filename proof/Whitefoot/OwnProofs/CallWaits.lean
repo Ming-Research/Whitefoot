@@ -2167,17 +2167,18 @@ private theorem RowContext.sharedAtCut (d : RowContext C P Ty) (boundaries : Row
     exact ⟨qual, w.loc, member, ⟨holds, known⟩, below⟩
 
 /-- A reference argument reaches the callee with every key set it depends on
-live. Each was live at the boundary before the call's event
-(`RowBoundarySelected`), and the call's own accesses clear only what it
+live. Each was live at the boundary before the call's event (`backed`), and the call's own accesses clear only what it
 consumes, which covers none of them: a key set of an argument of the caller
 lies outside the activation (`RowKeySets.entry_apart`), and the call compared
 every other one with what it consumes [EFF-5, PRE-1]. -/
 private theorem CheckedCall.argumentKeysLive
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
-    (boundaries : RowBoundaryWitnesses) (selectedAt : RowBoundarySelected)
+    (boundaries : RowBoundaryWitnesses)
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
     (body : d.R.prog[fa]? = some cb) (cut : d.boundary d.node.evs.dropLast before prior)
+    (backed : ∀ g ∈ (d.captures d.node.evs.dropLast).input.holders, g.invalid = none →
+      ∃ w, RowSelected d.toRowRun g before prior w ∧ selectorRootsLive before w.held = true)
     (good : Joins.Good (fun _ => True) (stateBeforeLast d.context d.input d.node.evs))
     {i : Nat} {p : RPlace Ty} {v : Held} {t : Ty} (actual : (callActuals e)[i]? = some (.ref p))
     (typed : TypedArgument d.context t p)
@@ -2229,7 +2230,7 @@ private theorem CheckedCall.argumentKeysLive
     have hg' : g ∈ (d.captures d.node.evs.dropLast).input.holders := by
       rw [stEq]
       exact hg
-    obtain ⟨w, sel, _, _, live⟩ := (selectedAt C P Ty d _ _ _ cut).2 g hg' hv
+    obtain ⟨w, sel, live⟩ := backed g hg' hv
     obtain rfl : held = w.held := Option.some.inj (held0.symm.trans sel.root)
     have events : d.node.evs = d.node.evs.dropLast ++ [e] := split_last last
     have hp : d.node.evs.dropLast <+: d.node.evs := ⟨[e], events.symm⟩
@@ -2321,7 +2322,9 @@ theorem CheckedCall.valuesAtCall {G : TargetMap} {fresh : ActId}
     ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args := by
   rw [Realized.rootTy_store seq _ d.store before]
   refine h.values bind ?_ (fun i p t v actual typed arg =>
-    h.argumentKeysLive (d := d) boundaries selectedAt last callee body cut good actual typed arg)
+    h.argumentKeysLive (d := d) boundaries last callee body cut (fun g hg hv => by
+      obtain ⟨w, sel, _, _, live⟩ := (selectedAt C P Ty d _ _ _ cut).2 g hg hv
+      exact ⟨w, sel, live⟩) good actual typed arg)
   intro i name p t v actual param typed arg
   obtain ⟨formed, path⟩ := h.argumentBefore (d := d) last callee body cut actual param typed arg
   have ref := h.reference facts.cells roots
@@ -2449,6 +2452,28 @@ private theorem RowContext.checkedCall (d : RowContext C P Ty) {entry resume : P
   simp only [body, Option.map_some, Option.getD_some] at names
   obtain ⟨fresh, free⟩ := unused_act d.store
   exact ⟨⟨fresh, free, boundNames_nodup namesOk mem, names, copies, bound_not_arg namesOk mem⟩, checked⟩
+
+/-- Each value a call passes has its key sets live after the call's row, where
+each valid reference's were at the boundary before the call's event [PRE-1]. -/
+theorem RowContext.argumentKeys (d : RowContext C P Ty) {entry resume : P} {bindings : List (String × Held)}
+    {dests : List Place} (ctl : d.ctl = .call entry bindings dests resume)
+    (backed : ∀ before prior, d.boundary d.node.evs.dropLast before prior →
+      ∀ g ∈ (d.captures d.node.evs.dropLast).input.holders, g.invalid = none →
+        ∃ w, RowSelected d.toRowRun g before prior w ∧ selectorRootsLive before w.held = true) :
+    ∀ n v, (n, v) ∈ bindings → selectorRootsLive d.store v = true := by
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have ctrl := acts.2
+  rw [ctl] at ctrl
+  obtain ⟨_, fa, e, ws, _, _, _, last, callee, _⟩ :=
+    callEdge (R := d.R) (m := d.m) (f := d.f) d.atNode ctrl
+  obtain ⟨_, _, _, typed, _⟩ := d.reached.1
+  obtain ⟨cb, body⟩ := typed_callee (typed_last_event typed d.body d.atNode last) callee
+  obtain ⟨⟨fresh, bind⟩, call⟩ := d.checkedCall ctl last callee body
+  obtain ⟨_, before, prior, _, cut, good, _⟩ := d.sharedBeforeLast RowShares.rowBoundaryWitnesses last
+  exact call.passedKeys bind fun i p v t actual typed arg =>
+    call.argumentKeysLive (d := d) RowShares.rowBoundaryWitnesses last callee body cut (backed before prior cut)
+      good actual typed arg
 
 /-- A structural write a callee may make through its row is a proper prefix
 of no selection of a holder that survives the call. The call checks REF-2's

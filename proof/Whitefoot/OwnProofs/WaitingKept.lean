@@ -481,6 +481,14 @@ structure Here (d : RowContext C P Ty) (callers : List (Frame P)) (above g : Fra
   apart : ∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above (g :: rest) p
   structural : ∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) above (g :: rest) p
 
+/-- A place shorter than a key set's slots that covers them covers the set. -/
+private theorem above_slots {x y : Place} (cover : x.covers (y.below [Layout.slots]) = true)
+    (lt : x.path.length < (y.below [Layout.slots]).path.length) : x.covers y = true := by
+  rcases EntryOccupancy.cover_one cover with over | eq
+  · exact over
+  · rw [eq] at lt
+    exact (Nat.lt_irrefl _ lt).elim
+
 namespace Here
 
 variable (h : Here d callers above g rest fn r b a)
@@ -609,6 +617,47 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
       cases no
     · exact off (by rw [← (ov_covers_iff.mp (ov_covers_trans hit over)).1]; exact named)
 
+/-- A key set an argument of the frame was passed with is kept [PRE-1]: it is
+apart from what the frame may write, and so from what the running row does. -/
+theorem entry_key_kept {y : Place} (entry : EntryKey d.m.store b g.act y) (passed : entryKeysApart d.m.store b g.act)
+    (foot : Foot d.R (g :: rest) y.root) : (limits d).kept (y.below [Layout.slots]) := by
+  obtain ⟨away, clear⟩ := passed y entry
+  refine ⟨h.outside foot, .inl fun p covered _ x cover lt hit => ?_⟩
+  have top := ov_covers_trans hit (above_slots cover lt)
+  rcases h.apart p covered with ⟨w, hw, over⟩ | off
+  · have wy := ov_covers_trans over top
+    have wroot : y.root = w.root := (ov_covers_iff.mp wy).1
+    have cov := (h.waits.allows w hw).1
+    unfold coverHeld at cov
+    rcases Bool.or_eq_true_iff.mp cov with own | under
+    · cases hr : w.root with
+      | binding act n =>
+        simp only [hr, beq_iff_eq] at own
+        subst own
+        simp [outsideAct, wroot, hr] at away
+      | state o =>
+        simp only [hr] at own
+        obtain ⟨n, label⟩ := label_of_binder own
+        obtain ⟨x', _, e, saved, he⟩ := entry
+        obtain ⟨ts', targets⟩ : ∃ ts', e.targets = some ts' := by
+          cases e with
+          | owned o => simp [Held.selectors] at he
+          | ref | range => exact ⟨_, rfl⟩
+        obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt d.reached _ e ts' saved targets
+        obtain ⟨u, hu, opened⟩ := named_open d.reached d.running h.suf (o := o)
+          (.inl ⟨x'.1, k, ts', e.support, last, .inr ⟨y, he, wroot.trans hr⟩⟩)
+        exact (List.pairwise_cons.mp h.order.opened).1 u hu
+          ⟨fn, r, b, n, h.waits.point, h.waits.body, label⟩ opened
+      | constant c => simp [hr] at own
+      | frozen o => rw [wroot, hr] at foot; exact foot
+      | word o => rw [wroot, hr] at foot; exact foot
+    · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp under
+      obtain ⟨e, he, writes, selected⟩ := written_entry h.waits.unprepared hq
+      have no := clear e he writes q selected
+      rw [ov_covers_trans hc wy] at no
+      cases no
+  · exact off (by rw [← (ov_covers_iff.mp top).1]; exact foot)
+
 /-- Each key set a valid reference of the frame depends on is kept [PRE-1]. One
 its own arguments were passed with is apart from what the frame may write; one
 a dependency of the variable selects has a key set's type, and no place the
@@ -621,53 +670,11 @@ theorem key_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = no
   have foot : Foot d.R (g :: rest) y.root :=
     holder_foot d.reached d.running h.suf h.waits.point h.waits.body h.waits.state mem valid root ht (.inr ⟨y, hy, rfl⟩)
   have out : Outside d (y.below [Layout.slots]).root := h.outside foot
-  have above : ∀ x : Place, x.covers (y.below [Layout.slots]) = true →
-      x.path.length < (y.below [Layout.slots]).path.length → x.covers y = true := by
-    intro x cover lt
-    rcases EntryOccupancy.cover_one cover with over | eq
-    · exact over
-    · rw [eq] at lt
-      exact (Nat.lt_irrefl _ lt).elim
   rcases keys z mem valid v root y hy with entry | ⟨dep, _, _, val, _, reads⟩
-  · obtain ⟨away, clear⟩ := passed y entry
-    refine ⟨out, .inl fun p covered _ x cover lt hit => ?_⟩
-    have top := ov_covers_trans hit (above x cover lt)
-    rcases h.apart p covered with ⟨w, hw, over⟩ | off
-    · have wy := ov_covers_trans over top
-      have wroot : y.root = w.root := (ov_covers_iff.mp wy).1
-      have cov := (h.waits.allows w hw).1
-      unfold coverHeld at cov
-      rcases Bool.or_eq_true_iff.mp cov with own | under
-      · cases hr : w.root with
-        | binding act n =>
-          simp only [hr, beq_iff_eq] at own
-          subst own
-          simp [outsideAct, wroot, hr] at away
-        | state o =>
-          simp only [hr] at own
-          obtain ⟨n, label⟩ := label_of_binder own
-          obtain ⟨x', _, e, saved, he⟩ := entry
-          obtain ⟨ts', targets⟩ : ∃ ts', e.targets = some ts' := by
-            cases e with
-            | owned o => simp [Held.selectors] at he
-            | ref | range => exact ⟨_, rfl⟩
-          obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt d.reached _ e ts' saved targets
-          obtain ⟨u, hu, opened⟩ := named_open d.reached d.running h.suf (o := o)
-            (.inl ⟨x'.1, k, ts', e.support, last, .inr ⟨y, he, wroot.trans hr⟩⟩)
-          exact (List.pairwise_cons.mp h.order.opened).1 u hu
-            ⟨fn, r, b, n, h.waits.point, h.waits.body, label⟩ opened
-        | constant c => simp [hr] at own
-        | frozen o => rw [wroot, hr] at foot; exact foot
-        | word o => rw [wroot, hr] at foot; exact foot
-      · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp under
-        obtain ⟨e, he, writes, selected⟩ := written_entry h.waits.unprepared hq
-        have no := clear e he writes q selected
-        rw [ov_covers_trans hc wy] at no
-        cases no
-    · exact off (by rw [← (ov_covers_iff.mp top).1]; exact foot)
+  · exact h.entry_key_kept entry passed foot
   · obtain ⟨t, typed, key⟩ := RowKeyEdits.reads_typed (KeySets.reads_iff.mp reads)
     refine ⟨out, .inr ⟨.inr (.inr ⟨y, t, rfl, typed, key⟩), fun p entry _ x cover lt hit => ?_⟩⟩
-    have top := ov_covers_trans hit (above x cover lt)
+    have top := ov_covers_trans hit (above_slots cover lt)
     rcases h.structural p entry with ⟨o, ho, over⟩ | off
     · have no := (h.protects mem valid root ho).2.2 y hy
       rw [ov_covers_trans over top] at no

@@ -42,7 +42,9 @@ boundary before the event.
   (`start_keys`), and the arguments' stay held through the row
   (`entry_keys`).
 
-`RowSelectionKept` and `EntryKeySetsHeldOnEntry` are premises.
+`RowSelectionKept` is a premise, and so is that the key sets the arguments were
+passed with are held when the row starts (`EntryKeySetsHeld`), which
+`EntryKeys` proves by induction over the run.
 -/
 
 namespace Kernel
@@ -392,16 +394,16 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
 
 /-- The key sets the arguments were passed with are held at every event
 boundary, since they are when the row starts. -/
-theorem entry_keys (keys : EntryKeySetsHeldOnEntry) (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store}
+theorem entry_keys (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.store) {pre : List (Ev Ty)} {s : Store}
     {prior : List RowEvent} (cut : d.boundary pre s prior) : EntryKeySetsHeld d s := by
   obtain ⟨_, _, start⟩ := d.toRowRun.boundary_exists [] ⟨d.node.evs, rfl⟩
   obtain ⟨rfl, rfl⟩ := RowShape.start_cut start
-  exact RowShape.entry_keys_kept start cut (keys C P Ty d)
+  exact RowShape.entry_keys_kept start cut keys
 
 /-- The key sets a reference valid when the row starts depends on are held
 then, since its referent fits, and none is in a reference variable: each is an
 argument's or one a dependency selects at a typed place (`keysShared`). -/
-theorem start_keys (keys : EntryKeySetsHeldOnEntry) (d : RowContext C P Ty) {h : Holder Ty}
+theorem start_keys (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.store) {h : Holder Ty}
     (mem : h ∈ d.input.holders) (valid : h.invalid = none) {w : RowSelection Ty}
     (selected : RowSelected d.toRowRun h d.m.store [] w)
     (fit : heldFits d.R.tc d.m.store [] d.b h.name w.held = true) : KeySetsHeld d d.m.store w.held := by
@@ -412,7 +414,7 @@ theorem start_keys (keys : EntryKeySetsHeldOnEntry) (d : RowContext C P Ty) {h :
     · cases fit
   obtain ⟨G, shared⟩ := d.shared
   rcases shared.2.1 h mem valid w.held selected.root q hq with ⟨p, hp, held, root, member⟩ | ⟨_, _, _, v, _, reads⟩
-  · exact (keys C P Ty d p hp held root).2 q member y t decl eq
+  · exact (keys p hp held root).2 q member y t decl eq
   · obtain ⟨u, typed, _⟩ := RowKeyEdits.reads_typed (KeySets.reads_iff.mp reads)
     obtain ⟨T, hT⟩ := root_typed typed
     rw [eq] at hT
@@ -420,10 +422,10 @@ theorem start_keys (keys : EntryKeySetsHeldOnEntry) (d : RowContext C P Ty) {h :
     cases decl
 
 /-- A reference valid when the row starts has a sound selection then. -/
-theorem start_sound (keys : EntryKeySetsHeldOnEntry) (d : RowContext C P Ty) {h : Holder Ty}
+theorem start_sound (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.store) {h : Holder Ty}
     (mem : h ∈ d.input.holders) (valid : h.invalid = none) : ∃ w, Sound d h w d.m.store [] := by
   obtain ⟨w, selected, fit⟩ := selected_on_entry d h mem valid
-  exact ⟨w, selected, start_keys keys d mem valid selected fit, fun _ _ => RowFormedStep.heldFits_mono (by simp) fit,
+  exact ⟨w, selected, start_keys d keys mem valid selected fit, fun _ _ => RowFormedStep.heldFits_mono (by simp) fit,
     start_filled d mem valid selected⟩
 
 /-- After its last binding a reference has a sound selection, where the
@@ -609,7 +611,7 @@ theorem BoundarySound.occupied (B : BoundarySound d pre s prior) : RowOccupied.B
   obtain ⟨w, chosen, _, _, filled⟩ := B.selected g gm valid
   exact ⟨w.held, w.targets, chosen.root, chosen.places, filled⟩
 
-theorem BoundarySound.fits (keys : EntryKeySetsHeldOnEntry) (B : BoundarySound d pre s prior)
+theorem BoundarySound.fits (keys : EntryKeySetsHeld d d.m.store) (B : BoundarySound d pre s prior)
     (split : d.node.evs = pre ++ e :: post)
     (cut : d.boundary pre s prior) : BoundarySelected d pre s prior := by
   intro g gm valid
@@ -632,11 +634,11 @@ theorem BoundarySound.fits (keys : EntryKeySetsHeldOnEntry) (B : BoundarySound d
     have here : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
     rw [here] at gm
     obtain ⟨w, chosen, fit⟩ := selected_on_entry d g gm valid
-    exact ⟨w, chosen, start_keys keys d gm valid chosen fit, fun _ => RowFormedStep.heldFits_mono (by simp) fit⟩
+    exact ⟨w, chosen, start_keys d keys gm valid chosen fit, fun _ => RowFormedStep.heldFits_mono (by simp) fit⟩
 
 /-- Every event boundary of the row is sound, by induction over the node's
 events. -/
-theorem boundary_sound (kept : RowSelectionKept) (keys : EntryKeySetsHeldOnEntry) (d : RowContext C P Ty) :
+theorem boundary_sound (kept : RowSelectionKept) (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.store) :
     ∀ n (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent), pre.length = n → d.boundary pre s prior →
       BoundarySound d pre s prior := by
   intro n
@@ -648,7 +650,7 @@ theorem boundary_sound (kept : RowSelectionKept) (keys : EntryKeySetsHeldOnEntry
     obtain ⟨rfl, rfl⟩ := RowShape.start_cut cut
     have here : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
     rw [here] at mem
-    exact start_sound keys d mem valid
+    exact start_sound d keys mem valid
   rw [List.concat_eq_append] at len cut ⊢
   obtain ⟨⟨post, whole⟩, _⟩ := id cut
   have split : d.node.evs = pre0 ++ e :: post := by rw [← whole]; simp
@@ -689,7 +691,7 @@ theorem boundary_sound (kept : RowSelectionKept) (keys : EntryKeySetsHeldOnEntry
     (fun x lo hi before tail at' free => by
       have survives : x.SurvivesTo h := ⟨_, s, prior, cut, mem, valid, tail, at', free⟩
       by_cases binds : BindsRoot (.binding d.f.act h.name) x.added
-      · exact bound_sound d split cut0 B0.shaped (entry_keys keys d cut0) fits0 x (by omega) (by omega)
+      · exact bound_sound d split cut0 B0.shaped (entry_keys d keys cut0) fits0 x (by omega) (by omega)
           (fun pre' s' prior' cut' le => occupied pre' s' prior' cut' (by omega)) survives binds
       · obtain ⟨w, sound⟩ := before (x.added ++ tail) (at'.trans (List.append_assoc _ _ _)) (by
           rintro ⟨ts, base, record⟩
@@ -738,69 +740,5 @@ theorem inner_entry (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {pr
 end Boundaries
 
 end RowBoundary
-
-open RowBoundary
-
-/-- At each event boundary each valid reference has a selection, whose slots
-the descriptors count as filled. -/
-theorem rowBoundarySelected_of (kept : RowSelectionKept) (keys : EntryKeySetsHeldOnEntry) :
-    RowBoundarySelected := by
-  intro C P Ty _ _ d pre s prior cut
-  refine ⟨fun t ht out filled => entryOccupancyKept C P Ty d pre s prior cut t ht out filled,
-    fun h mem valid => ?_⟩
-  obtain ⟨w, selected, held, _, filled⟩ := (boundary_sound kept keys d _ pre s prior rfl cut).selected h mem valid
-  exact ⟨w, selected, filled, inner_entry d cut mem valid selected, held.1⟩
-
-/-- The last boundary is the row's end, where the binding alone decides what
-a selection holds. -/
-theorem rowSelectedOccupied_of (kept : RowSelectionKept) (keys : EntryKeySetsHeldOnEntry) :
-    RowSelectedOccupied := by
-  intro C P Ty _ _ d h w mem valid selected _ entries q hq qualifies _ _
-  have final : h ∈ (d.captures d.node.evs).input.holders := by
-    rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
-    exact mem
-  obtain ⟨w', selected', _, _, filled⟩ :=
-    (boundary_sound kept keys d _ _ _ _ rfl d.finalBoundary).selected h final valid
-  have held : w.held = w'.held := Option.some.inj (selected.root.symm.trans selected'.root)
-  have targets : w.targets = w'.targets := by
-    have places := selected.places
-    rw [held, selected'.places] at places
-    exact (Option.some.inj places).symm
-  exact .inr (filled q (by rw [← targets]; exact hq) qualifies)
-
-/-- At the row's end the key sets of every valid holder's reference are
-backed. -/
-theorem rowSelectorRootsLive_of (kept : RowSelectionKept) (keys : EntryKeySetsHeldOnEntry) : RowSelectorRootsLive := by
-  intro C P Ty _ _ d h w mem valid selected
-  have final : h ∈ (d.captures d.node.evs).input.holders := by
-    rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
-    exact mem
-  obtain ⟨w', selected', held, _⟩ :=
-    (boundary_sound kept keys d _ _ _ _ rfl d.finalBoundary).selected h final valid
-  rw [Option.some.inj (selected.root.symm.trans selected'.root)]
-  exact held.1
-
-/-- What a last binding selects is counted filled. -/
-theorem rowBindingOccupied_of (kept : RowSelectionKept) (keys : EntryKeySetsHeldOnEntry) :
-    RowBindingOccupied :=
-  RowOccupied.rowBindingOccupied_of_boundaries fun _ _ _ _ _ d pre s prior cut =>
-    ⟨(boundary_sound kept keys d _ pre s prior rfl cut).occupied, entryInnerFilled d cut⟩
-
-/-- The places a formation selects exist, and fit outside the activation. -/
-theorem rowFormedPlacesPresent_of (kept : RowSelectionKept) (keys : EntryKeySetsHeldOnEntry) :
-    RowFormedPlacesPresent := by
-  intro C P Ty _ _ d x
-  obtain ⟨pre, e, sa, post, left, right, events, inside, count⟩ := x.positions.1
-  obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, events.symm⟩
-  have B := boundary_sound kept keys d _ pre s prior rfl cut
-  have next := RowShares.accesses_event d.toRowRun pre e
-  have len := congrArg List.length inside
-  simp only [List.length_append, List.length_cons] at len
-  exact RowFormedStep.rowFormedStep C P Ty d pre e post s prior events cut B.shaped (entry_keys keys d cut)
-    (B.fits keys events cut) x (by omega) (by omega)
-
-/-- The last binding of a surviving reference gives its selection. -/
-theorem rowLastBinding_of' (kept : RowSelectionKept) (keys : EntryKeySetsHeldOnEntry) : RowLastBinding :=
-  RowLastBinding.rowLastBinding_of rowSharingInduction (rowFormedPlacesPresent_of kept keys)
 
 end Kernel
