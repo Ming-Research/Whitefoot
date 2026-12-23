@@ -95,9 +95,7 @@ theorem decided {inv : Inventory} {q : PlaceQuestion} {u : Ty} (h : judgeType9 i
     (eq : q.placed = .value u) : decidePlacement inv u q.site = true := by
   cases e : (placeSumAt inv u q.site).refused with
   | none => simp [decidePlacement, e]
-  | some w =>
-    obtain ⟨x, site⟩ := w
-    simp [judgeType9, firstReject, eq, e] at h
+  | some w => simp [judgeType9, firstReject, eq, misplacedAt, e] at h
 
 theorem holdsAt (decides : PlacementDecides) {inv : Inventory} (decls : Declarations inv)
     {q : PlaceQuestion} {u : Ty} (h : judgeType9 inv [q] = .accept) (eq : q.placed = .value u)

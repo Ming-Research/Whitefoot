@@ -885,6 +885,7 @@ Rejection: none.
 The places are a binding, a value parameter, a result, a field, a payload field, an element, an entry, the content of a cell, the state of a shared object, the value of a frozen object, an operand of an exchange [OP-11] and a const item [CONST-2], and a form's type parameter takes the place its Parts cell gives the part of that type [OWN-15]: a field, a payload field, an element, an entry, the content of a cell, the state of a shared object or the value of a frozen object.
 A reference kind takes no place [TYPE-8], so a reference may name a referent of any type.
 A move of a value whose type takes only the content of a cell is refused at the consumed place, since the moved value would take a place that is not a cell's content.
+The type reported is the type itself where its own cell refuses the place, and otherwise the first refused part, its parts taken in declared order and each part's own parts before the next part.
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [TYPE-9] at the complete `type`, at the complete `targ` for a written type argument, at the complete `call` for a type argument its operand supplies, or at the complete consumed `place` for a move, payload the type, the place it would take and the places its Placement cell admits, with a repair [DIAG-5].
 
