@@ -8,10 +8,15 @@ with the call's arguments for the callee's parameters, derived by the one
 derivation in the state at the call [REL-6, DER-1]. Part L8's symbolic code
 records each call at its continuation point (`Into.continuation`): the
 call's point, the acts that evaluate its arguments, and what the call is
-given. `callRejections` checks the requirements of those continuations,
+given. A call that `spawn` starts owes them at its start, where the starting
+strand evaluates the arguments [WAIT-3]. The code records it there
+(`SrcCode.starts`). Its join is a continuation too, which only gives a
+binding statement the result and the postconditions [CALL-6]: by then the
+state may know more than it did at the start, such as what another join gave.
+`callRejections` checks the requirements of these calls (`SrcCode.owedCalls`),
 and after them the type invariants each callee's parameters carry [REL-3].
 Before using it for source acceptance, check the flow into each reachable
-point and match source calls against continuations. An incomplete
+point and match source calls against the same list. An incomplete
 projection gives no source verdict.
 -/
 
@@ -21,36 +26,68 @@ variable {σ : StateSetting}
 
 /-- Points where the symbolic projection stops short [STATE-1, STATE-4].
 Start with every function entry and follow the destinations of the
-reachable edges recorded by `buildFn`. Each needs a state. A return
-ends the path, every other point must continue, and a test needs an edge for
-each outcome, both of a conditional and every arm of a `match`, even when
-two of them go to the same point. A conditional and a `match` test their
-value at `testPhase`. -/
+reachable edges recorded by `buildFn`. Each needs a state. A test needs an
+edge for each outcome, both of a conditional and every arm of a `match`, even
+when two of them go to the same point. A conditional and a `match` test their
+value at `testPhase`. A propagation, from the point that has its operand's
+value, needs the edge of a success, and that of a failure where the return
+the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
+it goes on too, or where its expression enters a function or makes an object
+first, as does the join of the calls its activation started (phase 9). The
+release that ends an activation (phase 4) has none, and every other point
+must continue. -/
 def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
     List SourcePt :=
   let entered := (src.fns.map entryOf ++ c.arrivals.map (·.1.2)).eraseDups
   entered.filter fun p =>
     if (states.lookup (SPt.of p)).isNone then true
     else
-      match (src.fn? p.fn).bind (fun f => (stmtAt f.body p.pos).map (scopeAt f p.pos, ·)) with
+      match (src.fn? p.fn).bind (fun f => (stmtAt f.body p.pos).map (f, ·)) with
       | none => true
-      | some (scope, s) =>
+      | some (f, s) =>
         let stmt := s.stmt
+        let scope := scopeAt f p.pos
         let edges := c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []
         let tests := p.phase == testPhase prm src scope stmt
+        -- The second row of a statement that moves a part is its phase-0 row.
+        let own := if p.phase == afterPartMove then 0 else p.phase
+        let ends := p.phase == 0 && (partMove? scope stmt).isSome
+        let goesOn := (leavesVia prm f { p with phase := own }).isSome
         let outcomes : Option (List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
+          | _, 4 => some []
+          | _, 9 => some (if goesOn then [0] else [])
           | "for_stmt", 2 => some [0, 1]
           | "if_stmt", _ => if tests then some [0, 1] else none
           | "match_stmt", _ => if tests then some (List.range (armsOf stmt).length) else none
+          | "let_stmt", _ => (propagated? stmt).bind fun e =>
+              if p.phase != valuePhase prm src scope stmt (some e) then none else some (if goesOn then [0, 1] else [0])
+          | "return_stmt", _ =>
+              let first := own == 0 && (stmt.kids.filter (·.prod == "expr")).any fun e =>
+                (callOf prm src e).isSome || (objectOf prm src e).isSome
+              if ends then none else some (if goesOn || first then [0] else [])
           | _, _ => none
         match outcomes with
         | some ks => !(ks.all fun k => edges.any (·.choice == some k))
-        | none => stmt.prod != "return_stmt" && edges.isEmpty
+        | none => edges.isEmpty
 
-/-- Calls missing from the order that `callRejections` visits [REL-3, REL-6].
+/-- Every continuation of a symbolic code, in the code's order: its point, the
+acts that evaluate the call's arguments and what the call is given. -/
+def SrcCode.continuations (c : SrcCode σ) : List (SPt × List (Act σ) × CallInfo σ) :=
+  c.order.filterMap fun q =>
+    match SymCode.into c q with
+    | .continuation p before info _ => some (p, before, info)
+    | _ => none
+
+/-- Every call that owes its callee's requirements, where it owes them
+[REL-3, REL-6]: each continuation of an ordinary call, then each start of a
+call. The continuation at a start's join (phase 5) owes nothing. -/
+def SrcCode.owedCalls (c : SrcCode σ) : List (SPt × List (Act σ) × CallInfo σ) :=
+  c.continuations.filter (·.1.phase != 5) ++ c.starts
+
+/-- Calls missing from the list that `callRejections` visits [REL-3, REL-6].
 Read the sites from each statement's own syntax, independently of the
-edges that argument evaluation can project. A function needs a continuation
-even when its declaration could not be read. Operations executed directly
+edges that argument evaluation can project. A call of a function has to be
+listed even when its declaration could not be read. Operations executed directly
 by the rows owe a check here only if their declaration has requirements or
 type invariants at its boundary.
 Match each occurrence once by caller, position and resolved callee, a
@@ -73,11 +110,8 @@ def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : 
                   !(invariantPositions σ.toRelSetting d.ctx).isEmpty) then some (p, row) else none
             | .unresolved why => some (p, why)
             | _ => none
-  c.order.foldl (fun (pending : List (SPt × String)) q =>
-    match SymCode.into c q with
-    | .continuation p _ info _ =>
-      pending.erase ({ p with phase := if p.phase == afterPartMove then 0 else p.phase }, info.callee)
-    | _ => pending) written
+  c.owedCalls.foldl (fun (pending : List (SPt × String)) (p, _, info) =>
+    pending.erase ({ p with phase := if p.phase == afterPartMove then 0 else p.phase }, info.callee)) written
 
 /-- Check the source projection against the targets that `callReadMap`
 actually writes [CALL-6, STATE-3]. Each outgoing edge must record the write,
@@ -97,16 +131,14 @@ private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : Ca
 
 /-- A continuation supplies a usable caller state only if its argument
 acts are formed, the evaluated arguments match the declaration and
-the arrival records each substituted write [CALL-6]. -/
+the arrival records each substituted write [CALL-6]. The same is asked of
+a start, which writes nothing: WAIT-3 passes every argument by value. -/
 def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt × String) :=
-  c.order.filterMap fun q =>
-    match SymCode.into c q with
-    | .continuation p before info _ =>
-      let formed := (states.lookup p).any fun st =>
-        let here := st.applyAll before
-        st.actsFormed before && info.argumentsFormed here && writesRecorded c p here info
-      if formed then none else some (p, info.callee)
-    | _ => none
+  (c.continuations ++ c.starts).filterMap fun (p, before, info) =>
+    let formed := (states.lookup p).any fun st =>
+      let here := st.applyAll before
+      st.actsFormed before && info.argumentsFormed here && writesRecorded c p here info
+    if formed then none else some (p, info.callee)
 
 /-- The caller's view and the terms substituted at the call [REL-3, REL-6].
 `State.valuesFor` reads binding names. Give each nonliteral a fresh binding
@@ -158,14 +190,10 @@ def callRejection (derives : State σ → Obligation → Bool) (here : Option (S
     (info.owed (info.contract.params.map fun x => .name ("%unpassed " ++ x))).head?.map
       fun o => { site := info.site, obligation := o }
 
-/-- The REL-6 rejections of every call of a symbolic code, in the code's
-order: each call whose callee's requirements are not all derived in its
-caller's state names the first that is not. -/
-def callRejections {C P : Type} [BEq P] [SymCode C P σ] (c : C) (derives : State σ → Obligation → Bool) :
-    List Rejection6 :=
-  (SymCode.order c).filterMap fun q =>
-    match SymCode.into c q with
-    | .continuation p before info _ => callRejection derives (stateAt c derives p) before info
-    | _ => none
+/-- The REL-6 rejections of every call of a symbolic code that owes
+requirements (`SrcCode.owedCalls`): each call whose callee's requirements are
+not all derived in its caller's state names the first that is not. -/
+def callRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List Rejection6 :=
+  c.owedCalls.filterMap fun (p, before, info) => callRejection derives (stateAt c derives p) before info
 
 end Kernel
