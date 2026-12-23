@@ -2721,7 +2721,7 @@ theorem Refs.named (refs : Refs c env m) (reach : Reaches c env (Machine.start c
 
 /-- A strand's record after a step is the one the step set, one that it left,
 or one that it started. -/
-theorem Moved.found {L : List (Strand P)} {t : Store} {x X : Strand P} {new gone : List ActId}
+theorem Moved.found {t : Store} {x X : Strand P} {new gone : List ActId}
     {B : List (Strand P)} (h : Moved m n.strands t x X new gone B) (nd : (m.strands.map (·.id)).Nodup)
     {u : StrandId} {y : Strand P} (look : n.strand? u = some y) :
     y = X ∨ m.strand? u = some y ∨ (y ∈ B ∧ y.id = u) := by

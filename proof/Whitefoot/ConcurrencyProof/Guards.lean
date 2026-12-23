@@ -81,7 +81,7 @@ theorem trans (h : Log q m u) (k : Log q u n) : Log q m n := by
 /-- An operation that touches none of what a log reads. -/
 theorem same (trace : n.trace = m.trace) (record : n.record = m.record) (objects : n.objects = m.objects)
     (strands : n.strands = m.strands) : Log q m n := by
-  refine ⟨record, fun f => by rw [strands]; exact f, fun _ => ⟨[], ?_, fun _ _ h => by cases h, fun w ob look => ?_⟩⟩
+  refine ⟨record, fun f => by rw [strands]; exact f, fun _ => ⟨[], ?_, fun _ _ h => (by cases h), fun w ob look => ?_⟩⟩
   · unfold kinds
     rw [trace, List.append_nil]
   · refine ⟨ob, ?_, .inl rfl⟩
@@ -129,6 +129,9 @@ theorem set {X : Strand P} (fx : Fine X) : Log q m (m.setStrand X) := by
   · exact fx
   · exact f y old
 
+/-- The same after other operations, so that the record set is known first. -/
+theorem put {X : Strand P} (h : Log q m u) (fx : Fine X) : Log q m (u.setStrand X) := h.trans (set fx)
+
 theorem born {z : Strand P} (trace : n.trace = m.trace) (record : n.record = m.record)
     (objects : n.objects = m.objects) (strands : n.strands = m.strands ++ [z]) (fz : Fine z) : Log q m n := by
   refine ⟨record, fun f y hy => ?_, (same (q := q) (n := { n with strands := m.strands }) trace record objects rfl).log⟩
@@ -153,7 +156,7 @@ theorem write {p : Place} {v : Held} (ok : lifecycleWrite m y hs p v = .ok n) : 
   split at ok
   · rename_i t _ _
     cases ok
-    refine (same (n := { m with store := t }) rfl rfl rfl rfl).trans (emit _ _ fun _ k hk => ?_)
+    refine (same (m := m) (n := { m with store := t }) rfl rfl rfl rfl).trans (emit _ _ fun _ k hk => ?_)
     obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
     cases e <;> rfl
   · cases ok
@@ -249,7 +252,7 @@ theorem complete : ∀ {os : List ObjId} {m : Machine P} {ps : List Pending},
 /-- Accesses and other events that are no effect, over another store. -/
 theorem stores (t : Store) (y : StrandId) (ks : List EvKind) (no : ∀ k ∈ ks, isPoint k = false) :
     Log q m (({ m with store := t } : Machine P).emit y ks) :=
-  (same (n := { m with store := t }) rfl rfl rfl rfl).trans (emit y ks fun _ => no)
+  (same (m := m) (n := { m with store := t }) rfl rfl rfl rfl).trans (emit y ks fun _ => no)
 
 theorem close {h d : Place} {ps : List Pending} (ok : Kernel.close m y hs h d = .ok (n, ps)) : Log q m n := by
   simp only [Kernel.close] at ok
@@ -533,13 +536,14 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
     exact .set (run_fine run)
   case call entry args dests resume =>
     cases h
-    exact ((Log.stores _ _ _ (Log.args _ _)).trans (.same rfl rfl rfl rfl)).trans (.set (run_fine run))
+    refine Log.put ?_ (by exact run_fine run)
+    exact (Log.stores _ _ _ (Log.args _ _)).trans (.same rfl rfl rfl rfl)
   case ret results =>
     split at h
     · cases h
     split at h
     · cases h
-      exact (Log.same (n := { m with ended := some _ }) rfl rfl rfl rfl).trans (.one _ _ rfl)
+      exact (Log.same (m := m) (n := { m with ended := some _ }) rfl rfl rfl rfl).trans (.one _ _ (by rfl))
     cases fs with
     | nil =>
       simp only [List.isEmpty_nil, Bool.and_true, ↓reduceIte] at h
@@ -575,8 +579,8 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
       split at h
       · rename_i hw
         cases h
-        exact (((Log.emit _ _ fun _ => Log.exit _ _).trans (.same rfl rfl rfl rfl)).trans
-          (.pairs hw)).trans (.set (run_fine run))
+        refine Log.put (Log.trans ?_ (.pairs hw)) (by exact run_fine run)
+        exact (Log.emit _ _ fun _ => Log.exit _ _).trans (.same rfl rfl rfl rfl)
       · cases h
   case tail entry args rel =>
     split at h
@@ -584,14 +588,15 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
     split at h
     · cases h
     cases h
-    exact ((Log.stores _ _ _ (Log.args _ _)).trans (.same rfl rfl rfl rfl)).trans (.set (run_fine run))
+    refine Log.put ?_ (by exact run_fine run)
+    exact (Log.stores _ _ _ (Log.args _ _)).trans (.same rfl rfl rfl rfl)
   case start entry args dest next walk =>
     cases h
-    refine Log.trans (Log.trans (.born rfl rfl rfl rfl (run_fine (by rfl))) (.emit _ _ fun _ k hk => ?_))
-      (.set (run_fine run))
-    rcases List.mem_cons.mp hk with rfl | later
-    · rfl
-    · exact Log.args _ _ k later
+    refine Log.put (Log.trans ?_ (.emit _ _ fun _ k hk => ?_)) (by exact run_fine run)
+    · exact .born rfl rfl rfl rfl (run_fine rfl)
+    · rcases List.mem_cons.mp hk with rfl | later
+      · rfl
+      · exact Log.args _ _ k later
   case join next =>
     cases h
     exact .set (.of fun _ _ _ _ e => by cases e)
@@ -614,7 +619,8 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
     split at h
     · rename_i hc
       cases h
-      exact ((Log.create hc).trans (.same rfl rfl rfl rfl)).trans (.set (run_fine run))
+      refine Log.put ?_ (by exact run_fine run)
+      exact (Log.create hc).trans (.same rfl rfl rfl rfl)
     · cases h
   case share o dest next =>
     split at h
@@ -666,14 +672,15 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
         split at h
         · rename_i hw
           cases h
-          exact (((Log.same (n := m.setCounts _ _) rfl rfl rfl rfl).trans (.one _ _ rfl)).trans
-            ((Log.pairs hp).trans (.write hw))).trans (.set (run_fine run))
+          refine Log.put (Log.trans (Log.trans ?_ (.pairs hp)) (.write hw)) (by exact run_fine run)
+          exact (Log.same (m := m) (n := m.setCounts _ _) rfl rfl rfl rfl).trans (.one _ _ (by rfl))
         · cases h
   case input dest next =>
     split at h
     · rename_i hw
       cases h
-      exact ((Log.write hw).trans (.same rfl rfl rfl rfl)).trans (.set (run_fine run))
+      refine Log.put ?_ (by exact run_fine run)
+      exact (Log.write hw).trans (.same rfl rfl rfl rfl)
     · cases h
   case endExecution fn args status =>
     split at h
@@ -705,7 +712,8 @@ theorem pendingLog {p : Pending} (fs : Fine st) (h : pendingStep m st p = .next 
     split at h
     · cases h
     · cases h
-      exact ((Log.emit _ _ fun _ => Log.exit _ _).trans (.same rfl rfl rfl rfl)).trans (.set fs)
+      refine Log.put ?_ (by exact fs)
+      exact (Log.emit _ _ fun _ => Log.exit _ _).trans (.same rfl rfl rfl rfl)
 
 /-- A strand's step adds no effect of an atomic statement, or is the point of
 one: its guard was true on the store and on the values read, every word of it
@@ -722,7 +730,8 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
   cases hp : x.pending with
   | cons p ps =>
     rw [hp] at h
-    exact .inl (pendingLog (st := { x with steps := x.steps + 1, pending := ps }) fx h)
+    dsimp only at h
+    exact .inl (pendingLog (by exact fx) h)
   | nil =>
     rw [hp] at h
     cases hm : x.mode with
@@ -736,7 +745,7 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
         split at h
         · cases h
         · rename_i t evs ctl run
-          exact .inl ((rowLog x.id run).trans (controlLog (by exact hm) (by exact frames) h))
+          exact .inl ((rowLog x.id run).trans (controlLog (by first | exact hm | rfl) (by exact frames) h))
     | joining ids cells next =>
       rw [hm] at h
       dsimp only at h
@@ -747,12 +756,12 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
           split at h
           · rename_i hj
             cases h
-            refine .inl ((((Log.emit _ _ fun _ k hk => ?_).trans (.reduceAll hr)).trans (.results hj)).trans
-              (((Log.emit _ _ fun _ k hk => ?_).trans (.same rfl rfl rfl rfl)).trans
-                (.set (goto_fine next (by rfl)))))
+            refine .inl (Log.put ?_ (by exact goto_fine next rfl))
+            refine Log.trans (((Log.emit _ _ fun _ k hk => ?_).trans (.reduceAll hr)).trans (.results hj)) ?_
             · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
               rfl
-            · obtain ⟨_, _, mem⟩ := List.mem_flatMap.mp hk
+            · refine (Log.emit _ _ fun _ k hk => ?_).trans (.same rfl rfl rfl rfl)
+              obtain ⟨_, _, mem⟩ := List.mem_flatMap.mp hk
               exact Log.exit _ _ k mem
           · cases h
         · cases h
@@ -863,7 +872,7 @@ theorem sourceLog (fine : ∀ y ∈ m.strands, Fine y) {src : StepSource} (step 
       rw [← e]
       unfold kinds Machine.markHost
       simp only [Array.toList_append, Array.toList_map, List.map_append, List.map_map]
-      show List.map (·.kind) _ ++ List.map (·.kind) _ = _
+      show List.map (fun e : Event => e.kind) _ ++ List.map (fun e : Event => e.kind) _ = _
       rw [← List.map_append, ← Array.toList_append, Array.extract_append_extract]
       simp
   | terminate =>
@@ -916,7 +925,7 @@ theorem evalTest_same {hs : List ObjId} {s t : Store}
     simp only [evalTest] at run ⊢
     split at run
     · cases run
-    · rename_i h noWord dfd get
+    · rename_i h dfd get noWord
       obtain ⟨mem, more⟩ := ih h run same
       have here : t.get? p = some h :=
         same { kind := .read, place := p } (mem _ (List.mem_append_right _ (List.mem_singleton.mpr rfl))) h get
@@ -928,13 +937,16 @@ theorem evalTest_same {hs : List ObjId} {s t : Store}
           cases path with
           | nil =>
             have e : t.root? r = some _ := here
-            simp only [Store.placeExists, List.length_nil, List.range_zero, List.all_nil, Bool.and_true]
-            exact roots r (by rw [e]; rfl)
+            have whole := roots r (by rw [e]; rfl)
+            unfold Store.placeExists
+            show (t.rootExists r && true) = true
+            rw [whole]
+            rfl
           | cons i path =>
             unfold Store.get? at here
             dsimp only at here
             split at here
-            · rename_i e _
+            · rename_i e
               cases e
             · obtain ⟨_, _, no⟩ := Option.map_eq_some_iff.mp here
               cases no
@@ -946,14 +958,9 @@ theorem evalTest_same {hs : List ObjId} {s t : Store}
         simp [Store.holds, here]
       refine ⟨fun a ha => mem a (List.mem_append_left _ ha), ?_⟩
       rw [dfd', here]
-      split
-      · rename_i w e _ _
-        exact absurd e (noWord w)
-      · rename_i e
-        cases e
-        exact more
-      · rename_i no _
-        exact absurd rfl (no _ rfl)
+      cases root : p.root with
+      | word w => exact absurd root (noWord w)
+      | _ => exact more
     · cases run
   | result v =>
     intro acc run _
@@ -972,16 +979,16 @@ open Guards in
 /-- [SHARE-3]: a statement takes effect at a step at which its guard is true. -/
 theorem guardHoldsAtEffect : GuardHoldsAtEffect := by
   intro C P _ c env m m' s o reach step mem
-  have rec : m.record = true := (FrameReach.struct_reaches reach).inv.record
+  have recorded : m.record = true := (FrameReach.struct_reaches reach).inv.record
   obtain ⟨n, e, raw⟩ := stepBy_next step
   have kind : EvKind.atomicEffect o ∈ (stepEvents m n).map (·.kind) := by
     rw [ReplaySteps.commitOf step raw] at mem
     exact List.mem_map.mpr ⟨_, mem, rfl⟩
   rcases strandLog (fine_reaches reach) raw with all | ⟨_, x, o', a, seen, next, reads, look, mode, len, ok, added⟩
-  · obtain ⟨ks, eq, no, _⟩ := all.log rec
+  · obtain ⟨ks, eq, no, _⟩ := all.log recorded
     rw [step_kinds eq] at kind
     exact absurd (no rfl _ kind) (by simp [isPoint])
-  · rw [step_kinds (added rec)] at kind
+  · rw [step_kinds (added recorded)] at kind
     rcases List.mem_cons.mp kind with same | read
     · cases same
       exact ⟨x, a, seen, next, reads, look, mode, len, ok⟩
