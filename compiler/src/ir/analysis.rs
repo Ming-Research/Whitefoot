@@ -25,7 +25,7 @@ use crate::semantic::model::{
     CheckedSourceProof, CheckedTargetDomainObligation, CheckedType, CheckedValue, FunctionId,
     NominalId,
 };
-use crate::semantic::{CheckedPlaceRoot, CheckedResolvedPlace};
+use crate::semantic::{CheckedPlaceRoot, CheckedPlaces};
 
 /// Which stage of the one IR a function is in [`super::IrFunction::phase`].
 ///
@@ -301,6 +301,8 @@ pub struct IrAnalysisTables {
     pub(crate) regions: Vec<IrRegion>,
     /// Indexed by the actual header block.
     pub(crate) loops: std::collections::BTreeMap<u32, LoopInputs>,
+    /// The return statement that ends each exit block.
+    pub(crate) returns: std::collections::BTreeMap<u32, IrNodeId>,
     /// Source nodes, interned per function.
     pub(crate) nodes: Vec<NodePath>,
 }
@@ -314,6 +316,7 @@ impl IrAnalysisTables {
             && self.places.is_empty()
             && self.regions.is_empty()
             && self.loops.is_empty()
+            && self.returns.is_empty()
     }
 }
 
@@ -446,7 +449,7 @@ pub enum IrAnalysisInstruction {
         writable: Option<bool>,
         /// The places a write through the path may reach, where the checked
         /// tree resolves them at the formation [OWN-7]; empty elsewhere.
-        write_places: Vec<CheckedResolvedPlace>,
+        write_places: CheckedPlaces,
     },
     /// A reference variable takes a new path [REF-1].
     Rebind {

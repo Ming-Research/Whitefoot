@@ -1030,6 +1030,7 @@ fn the_first_atom_not_derived_is_the_residual_s_first_part() {
         outcome: Derived::Open { undecided: Vec::new() },
         residual,
         endpoint: None,
+        conclusion: None,
     };
     let first = |target: &Target, residual: Vec<Relation<ValueId>>| Rel6::of(target, "same", &open(residual)).first_atom;
     assert_eq!(first(&target, vec![parts[1].clone()]), "c == d");

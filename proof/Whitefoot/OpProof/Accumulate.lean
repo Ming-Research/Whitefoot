@@ -138,7 +138,7 @@ theorem ofTy?_int {t : Ty} {it : IntTy} (h : NumTy.ofTy? t = some (.int it)) : t
 /-- The combination `Family.ofRow` gives a row: its value at the two
 operands, and the first operand where it has none. -/
 def rowComb (row : ScalarRow) (o : Op) (x y : Owned) : Owned :=
-  (row.eval NanRule.canonical o [] [x, y]).getD x
+  (row.eval o [] [x, y]).getD x
 
 /-- The family a row gives, from the row its family selects at `(t, t)` and
 its identity there. -/
@@ -158,9 +158,9 @@ theorem ofRow_of {inv : Inventory} {o : Op} {t rt : Ty} {row : ScalarRow} {e : O
     | simp [hbeq, hid, rowComb]
 
 theorem int2Total_eval {o o' : Op} {v : IntTy → Int → Int → Int} {fs : FactCtx → List ResultFact}
-    {ident : IntTy → Option Int} {n : NanRule} {targs : List Ty} {t : IntTy} {a b : Int}
+    {ident : IntTy → Option Int} {targs : List Ty} {t : IntTy} {a b : Int}
     (ha : t.mem a = true) (hb : t.mem b = true) :
-    (int2Total o v fs ident).eval n o' targs [t.val a, t.val b] = some (t.val (v t a b)) := by
+    (int2Total o v fs ident).eval o' targs [t.val a, t.val b] = some (t.val (v t a b)) := by
   have hd : (int2Total o v fs ident).decode o' targs [t.val a, t.val b] = some (t, a, b) :=
     int2?_val ha hb
   unfold ScalarRow.eval
@@ -655,7 +655,7 @@ theorem rowBool2_admits (inv : Inventory) (o : Op) :
   | some rt => rw [h] at hd; exact ⟨rt, rfl, Option.some.inj hd⟩
 
 theorem rowBool2_isSome (o : Op) (p q : Bool) :
-    (rowBool2.eval NanRule.canonical o [] [Owned.bool p, Owned.bool q]).isSome = true := by
+    (rowBool2.eval o [] [Owned.bool p, Owned.bool q]).isSome = true := by
   cases p <;> cases q <;> first | rfl | simp [ScalarRow.eval, rowBool2, boolOf?, Owned.bool]
 
 /-- A family of `rowBool2` whose combination is a Boolean operation with an
