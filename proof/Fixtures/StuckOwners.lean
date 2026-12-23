@@ -1,0 +1,81 @@
+import Whitefoot.StuckOwners
+
+/-!
+# Every stuck reason has an owner
+
+The reasons are read out of the source text of the files that give them, so
+a reason added there without an entry in `stopTable` fails here. A reason is
+the string literal after `.stuck`, `.outside` or `.error`, or the value of a
+`String` definition; of an interpolated one, the text with its names
+replaced by `x`.
+-/
+
+namespace Kernel.StuckOwnersTest
+
+/-- The files whose steps give reasons: the interpreter, the rows and what
+they call. -/
+def sources : List String :=
+  [include_str "../Whitefoot/Interpreter.lean", include_str "../Whitefoot/Step.lean",
+   include_str "../Whitefoot/Objects.lean", include_str "../Whitefoot/Rows.lean",
+   include_str "../Whitefoot/Forward.lean", include_str "../Whitefoot/SourceSites.lean",
+   include_str "../Whitefoot/OpTable.lean", include_str "../Whitefoot/ArrayRows.lean"]
+
+/-- The literal a text begins with, after white space and parentheses: its
+characters, each interpolated part replaced by `x`. -/
+def literal? (text : List Char) : Option String :=
+  let text := text.dropWhile fun c => c.isWhitespace || c == '('
+  let go (interpolated : Bool) (cs : List Char) : String := Id.run do
+    let mut out := ""
+    let mut depth := 0
+    for c in cs do
+      if depth > 0 then
+        if c == '}' then depth := depth - 1
+      else if c == '"' then return out
+      else if interpolated && c == '{' then
+        depth := 1
+        out := out.push 'x'
+      else out := out.push c
+    return out
+  match text with
+  | '"' :: cs => some (go false cs)
+  | 's' :: '!' :: '"' :: cs => some (go true cs)
+  | _ => none
+
+/-- The reasons a source text gives. -/
+def reasonsOf (text : String) : List String :=
+  [".stuck", ".outside", ".error", "String :="].flatMap fun mark =>
+    ((text.splitOn mark).drop 1).filterMap fun rest => literal? (rest.toList.take 300)
+
+def reasons : List String := (sources.flatMap reasonsOf).eraseDups
+
+def unowned (whys : List String) : List String := whys.filter fun why => (stuckOwner why).isNone
+
+-- Every reason in those files has an owner.
+#guard unowned reasons == ([] : List String)
+
+-- The scan reads literals, definitions and interpolated texts.
+#guard reasons.contains whyReturnRef
+#guard reasons.contains "a second end of life of an object"
+#guard reasons.contains "no row of x takes these operands"
+#guard reasons.contains (domainFailureText "x")
+
+-- A reason with no entry is reported, in either form.
+#guard unowned (reasonsOf "| none => .outside \"a step of no kind\"") == ["a step of no kind"]
+#guard unowned (reasonsOf "def whyNew : String :=\n  \"a new reason\"") == ["a new reason"]
+
+/-- The text of a table entry, its name replaced by `x`. -/
+def textOf : ReasonText → String
+  | .exact t => t
+  | .around b a => b ++ "x" ++ a
+
+-- Every entry of the table is a reason those files give, and none is listed
+-- for two parts.
+#guard ((stopTable.flatMap (·.2)).map textOf).filter (fun t => !reasons.contains t) == ([] : List String)
+#guard (stopTable.flatMap (·.2)).eraseDups.length == (stopTable.flatMap (·.2)).length
+
+-- The name of a domain failure is its operation's, whatever it is.
+#guard stuckOwner (domainFailureText "/") == some .operations
+#guard stuckOwner "no function main" == some .form
+#guard stuckOwner "no function of the site" == some .contexts
+
+end Kernel.StuckOwnersTest

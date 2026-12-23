@@ -18,9 +18,9 @@ fact is held once: the tokens MOD-15 compares are rendered from the written
 types (`TyW.toks`), and the local names TYPE-6 and MOD-4 read are written by
 one walk (`DeclView.localDecls`).
 
-Sites are positions in the bound unit (DIAG-1, part L14): a record and a byte
-span in it. Which rejection a check reports among several is DIAG-4's choice
-(part L14), which `Select` in `Composition.lean` stands for.
+Sites are positions in the bound unit (DIAG-1): a record and a byte
+span in it. Which rejection a check reports among several is DIAG-4's choice,
+which `Select` in `Composition.lean` stands for.
 -/
 
 namespace Kernel
@@ -933,7 +933,7 @@ structure Params where
 /-! ## Rejections -/
 
 /-- The stages of DIAG-4 in their order, the target stage left out: it adds
-no source rejection. DIAG-4 (part L14) orders rejections by them. -/
+no source rejection. DIAG-4 orders rejections by them. -/
 inductive Stage where
   | graphFormation
   | segmentDerivation
@@ -970,7 +970,7 @@ structure Rejection where
   site : Site
   payload : List String := []
   /-- What the rule states of the repair the rejection carries, when its
-  Rejection line names one; DIAG-5 selects its alternatives (part L14). -/
+  Rejection line names one; DIAG-5 selects its alternatives. -/
   repair : Option String := none
   deriving Repr, BEq, DecidableEq, Inhabited
 

@@ -1,0 +1,214 @@
+import Whitefoot.Safety
+import Whitefoot.StuckOwners
+import Whitefoot.CallStatements
+import Whitefoot.OwnStatements
+import Whitefoot.StateStatements
+
+/-!
+# What the safety statement still takes (part L14)
+
+`Safety.lean` states the three theorems over a reader and names no proof
+device. Their proof composes the chapters' statements, and each of those
+speaks through a map between two views of the program, a valuation of a run
+or a relation between the code and a view. A `Witness` holds the maps and
+valuations; one structure per chapter holds what its statements take of the
+code, the reader and the witness, and says for each field which part owes
+it. `ChaptersGiveSafety` (`SafetyProof.lean`) concludes the three theorems
+from them for one program.
+
+These are conditions of the proof and none of acceptance: a program that
+meets no premise here is accepted all the same, and its safety is then not
+yet proved.
+
+A premise about runs takes that no machine of an execution has a race
+(`RaceFreeRuns`), since what a value or a fact is after a race no chapter
+says. `racesExcluded` proves it from chapter 12's premises first, which take
+it only of the machine before each step.
+-/
+
+namespace Kernel
+
+/-! ## The maps between the views -/
+
+/-- What a proof about one program under one environment chooses: where the
+points of the code stand in chapter 7's bodies, whose nodes are numbered
+apart from chapter 9's (`PointLayout`); the values of the symbols each of the
+two judgments captured, at each frame; how a value of a type shows its
+variant; and the places each view of an overlap site stands for. -/
+structure Witness (R : Reader) where
+  nodeOf : SourcePt → Option (Nat × Nat)
+  ownVal : Machine SourcePt → Frame SourcePt → Valuation
+  callVal : Machine SourcePt → Frame SourcePt → Valuation
+  variantOf : R.CallTy → Owned → Option String
+  okTag : Nat
+  errTag : Nat
+  denotes : Denotes R.OverlapPlace
+
+/-- Chapter 9's realization of the reader's layout under a witness. -/
+def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Realization R.CallTy SourcePt where
+  site := (R.layout src).site
+  entry := (R.layout src).entry
+  supplied := (R.layout src).supplied
+  states := R.nodeStates src
+  val := w.callVal
+  variantOf := w.variantOf
+  okTag := w.okTag
+  errTag := w.errTag
+
+section Runs
+
+variable {C P : Type} [Code C P]
+
+/-- No machine an execution of the code reaches has a race. -/
+def RaceFreeRuns (c : C) (env : Env) : Prop :=
+  ∀ m : Machine P, Reaches c env (Machine.start c) m → ¬ Race m.trace
+
+/-- No strand of an execution of the code is stuck for a reason the given
+part excludes. -/
+def StopsExcluded (c : C) (env : Env) (owner : StopOwner) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (why : String), Reaches c env (Machine.start c) m →
+    stepStrand c env m s = .stop (.stuck why) → stuckOwner why ≠ some owner
+
+end Runs
+
+variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
+
+/-! ## Chapter 7 -/
+
+/-- What chapter 7's statements take (part L4).
+
+- `realizes`: the code realizes the accepted bodies, `RealizesProgram`. The
+  construct table's rows owe it (part L2, #1225): they do not meet it yet,
+  as `Fixtures/RowsAgainstRealization.lean` shows on the first case. Its
+  conjuncts on the bodies alone follow from other judgments once both views
+  are read from one program (#762): `programArgsApart` and `refArgsApart`
+  from EFF-5, `tailArgsFromParams` from FN-10, `rowsCover` from EFF-1,
+  `writesFromRows` from EFF-2 (part L6), and `callsTyped` from FN-1 (parts L3
+  and L6) and GRAM-8 (part L2). `accepted` is acceptance's, so the field
+  takes it. `StatementObjectsLive` is part L12's `HeldObjectsLive` where the
+  handles are counted.
+- `holds`: what the state answers of a body's paths is true (parts L8 and
+  L9; `ProvesHoldsOfCover` gives it where the answers are the states').
+- `constants`: the code gives each named constant a value of its declared
+  type (part L3) [CONST-2].
+- `stops`: no row of code that realizes the bodies is stuck for a reason of
+  chapter 7's. No statement of part L4 says it: `stepRealizes` is true of a
+  row that is not defined, so it does not follow from `realizes`. -/
+structure OwnershipPremises : Prop where
+  realizes : RaceFreeRuns (R.code src) env → accepted (R.cells src) (R.answers src) (R.bodies src) = true →
+    RealizesProgram (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
+  holds : RaceFreeRuns (R.code src) env →
+    ProvesHolds (R.code src) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+  constants : constantsHeld (R.cells src) (R.bodies src)
+    (Machine.start (R.code src) : Machine SourcePt).store = true
+  stops : RaceFreeRuns (R.code src) env →
+    RealizesProgram (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal →
+    ProvesHolds (R.code src) env (R.cells src) (R.answers src) w.nodeOf w.ownVal →
+    constantsHeld (R.cells src) (R.bodies src) (Machine.start (R.code src) : Machine SourcePt).store = true →
+    StopsExcluded (R.code src) env .ownership
+
+/-! ## Chapter 9 -/
+
+/-- What `CallStepsProgress` takes beside what acceptance, the trusted base
+and the other chapters give (part L6).
+
+- `realizes`: the code realizes the calls, `RealizesCalls` (part L2, #1225;
+  the map between the two views' nodes, #762). It admits no end of an
+  overlapped member yet, so no program in which a member completes meets it.
+- `structural`: the code's control follows the bodies' graphs (part L2).
+- `values` and `exact`: values are of their types and a type's values are
+  its integers and variants (part L3). -/
+structure CallPremises : Prop where
+  realizes : RaceFreeRuns (R.code src) env →
+    RealizesCalls (R.code src) env (R.functions src) (w.realization src)
+  structural : ControlCellsStructural (R.code src) (R.functions src) (w.realization src)
+  values : RaceFreeRuns (R.code src) env →
+    ValuesWellTyped (R.code src) (R.functions src) (w.realization src) env
+  exact : TypeValuesExact (w.realization src)
+
+/-! ## Chapters 8, 10 and 11 -/
+
+/-- What `StepStaysCovered` and `DescribedRunsCovered` take beside
+acceptance (part L8), and what chapter 8 concludes from covered states.
+
+- `laws`: the operation table, the theory step and the type properties meet
+  the laws the states read (parts L3, L5 and L9).
+- `sound`: the one derivation is sound (part L9).
+- `formed`: the symbolic code read from the source is formed (part L8).
+- `describes`: that symbolic code describes the construct table's code: each
+  machine row is its symbolic step's acts (parts L2 and L5). Its proof needs
+  that the reads of an entry's clauses are available in the entry's frame
+  (`ReadUse.available`) and where each return selects its value from
+  (`ReturnSelectionSource`), which no statement gives yet.
+- `stops`: where every ready strand is covered, each applied row's domain
+  and each subscript's bound holds, since acceptance derived its obligation
+  (parts L5 and L8). -/
+structure StatePremises : Prop where
+  laws : StateLaws (R.setting src)
+  sound : DerivesSound (R.setting src) (R.derives src)
+  formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)
+  describes : RaceFreeRuns (R.code src) env →
+    Describes (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of
+  stops : RaceFreeRuns (R.code src) env →
+    CoveredRuns (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of →
+    StopsExcluded (R.code src) env .operations
+
+/-! ## Chapter 12 -/
+
+/-- What `ChapterTwelveRaceFree` takes beside the trusted base (part L12).
+
+- `separation`: what the judges separate is apart (part L9 for the
+  derivation, part L10 for a certificate's steps).
+- `faithful`: a step from a machine whose trace has no race reaches one
+  whose execution is faithful to the sites and views: the effect cover of
+  its trace (parts L4 and L6), the sites and the places its frames name
+  (parts L2 and L4), and the count of handles on the store
+  (`HandlesCountedIn`), which no statement of part L4 gives yet.
+- `stops`: contexts are joined, statements are begun on live objects and
+  members are the sites' (part L12). No statement of part L12 says yet that
+  an overlapped member never makes a waiting host call (`whyMemberHost`).
+
+That every start passes only values is proved of the code itself
+(`siteCode_startArgsAreValues`), so it is no premise. -/
+structure ContextPremises : Prop where
+  separation : SeparationSound (R.judges src) (R.views src) w.denotes
+  faithful : ∀ (m m' : Machine SourcePt) (from_ : StepSource),
+    Reaches (R.code src) env (Machine.start (R.code src)) m → ¬ Race m.trace →
+    stepAt (R.code src) env m from_ = some m' →
+    StepsFaithful (R.code src) env (R.judges src) (R.views src) w.denotes m'
+  stops : RaceFreeRuns (R.code src) env → StopsExcluded (R.code src) env .contexts
+
+/-! ## The other reasons a row gives -/
+
+/-- What excludes the reasons that no statement about runs speaks of.
+
+- `form`: each row reads a tree of the grammar and names the resolver gave
+  (parts L2 and L13).
+- `typing`: each operand has its declared type (part L3).
+- `modeled`: the program reaches no row the construct table's code leaves
+  out (`StopOwner.unmodeled`). It is false of an accepted program that uses
+  one of those forms, and goes away as each row is written; no part excludes
+  such a reason. `stopTable` lists them.
+- `named`: no other reason is reached. The rows' own reasons are all in the
+  table (`Fixtures/StuckOwners.lean`); an operation or a forwarding outcome
+  the reader supplies may give a text of its own (`Params`). -/
+structure RowPremises : Prop where
+  form : StopsExcluded (R.code src) env .form
+  typing : RaceFreeRuns (R.code src) env → StopsExcluded (R.code src) env .typing
+  modeled : StopsExcluded (R.code src) env .unmodeled
+  named : ∀ (m : Machine SourcePt) (s : StrandId) (why : String),
+    Reaches (R.code src) env (Machine.start (R.code src)) m →
+    stepStrand (R.code src) env m s = .stop (.stuck why) → stuckOwner why ≠ none
+
+/-- What each chapter's statements take of one program under one
+environment. -/
+structure ChapterPremises : Prop where
+  ownership : OwnershipPremises w src env
+  calls : CallPremises w src env
+  states : StatePremises (R := R) src env
+  contexts : ContextPremises w src env
+  rows : RowPremises (R := R) src env
+
+end Kernel

@@ -616,10 +616,11 @@ program's, with host effects ordered by HOST-1, which stands apart in L12.
   `family`, `outside ID HASH reason`, `skip ID reason`, marks `-- spec ID
   HASH` in the model) and adds `pending ID Lk`, a rule not yet modeled, owned
   by part Lk. The new library's list names every family of the new
-  specification from the first L item on, so every rule has a `rule`, `skip`
-  or `pending Lk` entry. Today's list names one family, OP, and the other
-  rules pass unlisted; the new list does not allow that, or what remains to
-  model would not show.
+  specification from the first L item on, so every rule had a `rule`, `skip`
+  or `pending Lk` entry while the model was written. The active list names one
+  family, OP, and the other rules pass unlisted; the new list does not allow
+  that. With every part written it takes only `rule` entries, and each line
+  outside has its reason.
 - The theorem table `proof/Whitefoot/theorems.txt` has one line per
   statement: `STATEMENT PART proved THEOREM` or `STATEMENT PART open`. Each
   statement is a `Prop` definition; a `proved` theorem's type is exactly that

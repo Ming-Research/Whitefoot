@@ -37,6 +37,7 @@ structure Occurrence where
 
 -- spec OP-17 78a2458a55974ee2
 -- spec OP-17 d37ddd7e3d13193e
+-- spec ERR-4 d527f0d024ccb63f
 /-- The obligation an occurrence owes: a row with a domain predicate owes its
 positive domain atom, that predicate with the row's selected type arguments
 and its operand values in order [REL-1]; a row with no domain predicate owes
