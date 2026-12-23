@@ -204,7 +204,8 @@ theorem decls_agree {β : Type} {G : DeclView → List β} (reads : ∀ d, G (ow
   exact h
 
 theorem uses_agree : a.usesIn m = b.usesIn m := by
-  have written : a.uses = b.uses := congrArg RecordView.uses same
+  have written : (a.forModule m).uses = (b.forModule m).uses := congrArg RecordView.uses same
+  change a.uses = b.uses at written
   unfold RecordView.usesIn
   have typed : (a.decls.flatMap fun d => (d.typingIn m).uses) = b.decls.flatMap fun d => (d.typingIn m).uses :=
     decls_agree same fun d => by rw [typing_own]
