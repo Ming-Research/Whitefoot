@@ -15,36 +15,42 @@
 # table in it. The header and separator rows of the two tables count in no
 # block, and their data rows count in their own block and in no rule's.
 #
-# Every block has exactly one of these entries:
+# Every block has exactly one entry:
 #
 #   rule ID              every line of the block is marked by a
 #                        `-- spec ID HASH` comment above the definition under
 #                        Whitefoot/ that formalizes it, or listed outside
-#   skip ID REASON       the block is left outside the model as a whole
-#   pending ID Lk        the block is not modeled yet; part Lk of the model,
-#                        L1 to L14 (SKELETON.md, "The Lean model"), owns it
 #
-# and a line of a `rule` block may be listed as
+# The check refuses a block left out as a whole or put off, so the list has no
+# `skip` and no `pending` entry. A line of a block may be listed as
 #
 #   outside ID HASH REASON
 #
-# only when it states nothing of the machine's behavior (`Rejection: none.`);
-# when it is the sentence stating the stage that judges the rule's rejection
-# [DIAG-4], which decides which rejection is reported and no verdict, and
-# which part L14's model of rejections reads; when another rule owns its whole
-# content, which the reason names with its part; or when it only attributes a
-# rejection that a marked sentence already decides, saying which rule a
-# rejection cites, where, with what payload or expected terminals, or which of
-# several defects comes first, so that it changes no verdict and no run
-# (#352's conclusion leaves diagnostics outside the proof's target). Appendix
-# B's host modules (PRE-2) have a further ground, the owner's choice that the
-# model has one host call layer: a host module's declaration text is read by
-# the grammar, type and module rules of parts L2, L3 and L13, and what it says
-# the host produces, or which histories it permits, is an input of the
-# execution that the trusted base constrains [HOST-3, SCOPE-3] and on which no
-# statement of the model depends, so each such line is listed outside with that
-# reason. Every rule or table row a chapter adds needs its entry here in the
-# same change (spec/next/README.md).
+# on one of these grounds only:
+#
+# - it states nothing of the machine's behavior (`Rejection: none.`);
+# - it is the sentence stating the stage that judges the rule's rejection
+#   [DIAG-4], which decides which rejection is reported and no verdict;
+# - another rule owns its whole content, which the reason names with its part;
+# - it only attributes, orders or repairs a rejection that a marked sentence
+#   already decides, saying which rule a rejection cites, where, with what
+#   payload or expected terminals, or which of several defects comes first, so
+#   that it changes no verdict and no run (#352's conclusion leaves diagnostics
+#   outside the proof's target);
+# - it says what the compiler or its tools do before, after or beside an
+#   execution, which the trusted base holds correct [SCOPE-3] and which is no
+#   step of the machine (`compiler:`);
+# - it is about the document itself and names no program, verdict or step.
+#
+# Appendix B's host modules (PRE-2) have a further ground, the owner's choice
+# that the model has one host call layer: a host module's declaration text is
+# read by the grammar, type and module rules of parts L2, L3 and L13, and what
+# it says the host produces, or which histories it permits, is an input of the
+# execution that the trusted base constrains [HOST-3, SCOPE-3]: the safety
+# statement's condition takes the permitted histories (`HostPermits`), and no
+# other statement of the model depends on them, so each such line is listed
+# outside with that reason. Every rule or table row a chapter adds needs its
+# entry here in the same change (spec/next/README.md).
 # Lines starting with `#` are comments.
 
 # Chapter 2, the execution model: part L1.
@@ -99,14 +105,14 @@ outside GRAM-4 85f24da71067893e invariant_stmt, header_invariant and affine_expr
 outside GRAM-4 07dbfaafb59d01dd attribution only: changes no verdict and no run, the rule, place and payload of a rejection
 outside GRAM-5 a8a3094bdca5e321 the relation and range clause productions are REL-1's (part L7)
 outside GRAM-5 f16f7b7482d1839e attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GRAM-6 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside GRAM-6 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside GRAM-6 595e144dae7127c9 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
 outside GRAM-7 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside GIVE-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside GIVE-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside GIVE-1 197bfd1110839707 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GIVE-2 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside GIVE-2 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside GIVE-2 4feca2621745bc6e attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GRAM-8 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside GRAM-8 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside GRAM-8 1c8ef6fcc678a1f9 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
 outside GRAM-9 6bf965a1695c9b6e attribution only: changes no verdict and no run, the forbidden start a derivation failure cites
 outside GRAM-9 35606fc7f623c223 attribution only: changes no verdict and no run, the forbidden-start table
@@ -116,25 +122,44 @@ outside GRAM-9 8305264c8228b2ad attribution only: changes no verdict and no run,
 outside GRAM-9 2033bcb9ffd1e7f7 attribution only: changes no verdict and no run, a row of the forbidden-start table
 outside GRAM-9 ec90bd2db6c83065 attribution only: changes no verdict and no run, a row of the forbidden-start table
 outside GRAM-9 b2a2161f56514b3f attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GRAM-12 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside GRAM-12 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside GRAM-12 fa1d9425984296d9 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GRAM-14 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside GRAM-14 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside GRAM-14 48e748c84fee0918 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
 outside GRAM-13 14958679fb5a8680 the attribution and projection of declared effects are EFF-2's (part L6), and allocation and release contribute none by STOR-8 (part L1)
 outside GRAM-13 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside EX-1 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Chapter 1, scope, trusted base and the safety statement: part L14.
-pending SCOPE-1 L14
-pending SCOPE-2 L14
-pending SCOPE-3 L14
-pending SAFE-1 L14
-pending SAFE-2 L14
-pending SAFE-3 L14
-pending CAP-1 L14
-pending ERR-4 L14
-pending EFF-4 L14
-pending META-2 L14
+rule SCOPE-2
+rule SCOPE-3
+rule SAFE-1
+rule SAFE-2
+rule SAFE-3
+rule CAP-1
+rule ERR-4
+rule EFF-4
+rule SCOPE-1
+rule META-2
+
+# Lines of chapter 1 that state nothing of the machine's behavior, whose whole
+# content another rule owns, or that are about the document or the compiler.
+outside SCOPE-1 68c1d9aaa27e985d a statement about the document, true of the rules taken together: it names no program, verdict or step
+outside SCOPE-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside SCOPE-2 eec05a087c24d722 what gives the state a fact is STATE-2's (part L8), and no source form states one unchecked by the grammar of chapter 3 (part L2)
+outside SCOPE-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside SCOPE-3 5a3421540bb68c4f compiler: when an obligation is discharged is the order of the compiler's work; the obligations are the judgments of `Reader.Accepts` and STOR-6's (part L14)
+outside SCOPE-3 22066480ad7a757c what a strand does at exhaustion is EXEC-8's (part L1)
+outside SCOPE-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside SAFE-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside SAFE-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside SAFE-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside CAP-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside ERR-4 3d423160aadf37b5 compiler: an obligation of the target stage gives no verdict; what it owes is STOR-6's (part L14)
+outside ERR-4 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EFF-4 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside META-2 45039e1aa3a59c10 a statement about the document, true of the rules taken together: it names no program, verdict or step
+outside META-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Chapter 3, lexical structure and canonical form, and chapter 4, the grammar
 # and the construct table: part L2.
@@ -192,10 +217,10 @@ outside PROG-1 53e87809fe712882 Rejection: none. states no behavior of the machi
 outside PROG-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside PROG-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside MOD-2 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside PROG-3 48c5d3950837d64d the call ABI, result transfer and an engine's internal waiting are BUILD-1's (part L14)
+outside PROG-3 48c5d3950837d64d compiler: the call ABI, result transfer and an engine's internal waiting are the build's [BUILD-1]
 outside PROG-3 f26b7ce99796df4d what lies outside the source outcome guarantee is SCOPE-3's (part L14)
-outside PROG-5 db3f4a4a35fc5d87 a rejection's repair is DIAG-5's (part L14)
-outside MOD-13 7ab9d78becf7dede a rejection's repair is DIAG-5's (part L14)
+outside PROG-5 db3f4a4a35fc5d87 attribution only: changes no verdict and no run, a rejection's repair [DIAG-5]
+outside MOD-13 7ab9d78becf7dede attribution only: changes no verdict and no run, a rejection's repair [DIAG-5]
 outside MOD-1 aed80c78e7b11cc7 a graph record's derivation and canonical stages are GRAM-2's and FORM-2's (part L2)
 outside MOD-3 e91cad480b9ee40c constant dependencies are CONST-2's (part L3), group expansion and finite instantiation FN-3's and FN-6's (part L3), and layout STOR-6's (part L14)
 
@@ -247,12 +272,12 @@ outside TYPE-6 af858b76a8c02f23 the visibility table's separator row states no b
 outside TYPE-6 aee264c37c7f7e3b a range clause's variables and name are visible as REL-3 gives, whose scope is part L7's; the record view holds no range clause
 outside FN-2 cd850362ce81f1a6 forming and judging each relation at an instance, its arguments substituted, is REL-5's and REL-6's judgment (part L7)
 outside FN-2 d8772834b9ec7243 whether an instance is uninhabited is STATE-1's judgment (part L8)
-outside FN-5 a55773cd6adbea3c what the checked program keeps of an instantiation is DIAG-2's record (part L14)
+outside FN-5 a55773cd6adbea3c compiler: what the checked program keeps of an instantiation [DIAG-2]
 outside FN-5 0abb84bc5559849b a template's hypothesis of a formal contract and a call's use of postconditions are CALL-6's (part L8)
 outside OP-9 c50d7c477109f9a3 allocator and address-index representability are STOR-6's (part L14), heap exhaustion the trusted base's resource failure, SCOPE-3's (part L14) and STOR-8's (part L1)
 outside OP-9 fbf20e397805d219 what is not program execution, target-layout and resource failure among it, is SCOPE-3's (part L14)
 outside OP-9 53e87809fe712882 Rejection: none.
-outside OP-16 49ade45bca04ef04 lowering is no step of the machine; what lowering may read is STOR-6's (part L14)
+outside OP-16 49ade45bca04ef04 compiler: lowering is no step of the machine, and what it may read is the compiler's [DIAG-2]
 outside OP-16 53e87809fe712882 Rejection: none.
 outside CONST-2 9fb3bc8527b0a1fd which consts an arm label or a relation admits is GRAM-12's (part L2) and REL-1's (part L7)
 
@@ -285,21 +310,21 @@ outside OWN-15 53e87809fe712882 Rejection: none. states no behavior of the machi
 outside OWN-7 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside WIN-1 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside WIN-2 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside OWN-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside OWN-16 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside OWN-17 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside OWN-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside OWN-16 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside OWN-17 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside OWN-13 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside OWN-11 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside LIV-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside PROV-6 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside PROV-7 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside WIN-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside WIN-4 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside OWN-11 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside LIV-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside PROV-6 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside PROV-7 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside WIN-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside WIN-4 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside STOR-3 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside REF-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside REF-2 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside REF-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside REF-4 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside REF-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside REF-2 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside REF-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside REF-4 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside OWN-9 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside OWN-8 53e87809fe712882 Rejection: none. states no behavior of the machine
 
@@ -430,21 +455,162 @@ outside PAR-2 53e87809fe712882 Rejection: none. states no behavior of the machin
 outside PAR-4 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside HOST-1 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside SHARE-3 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside PAR-3 21ab60044be41602 the stage that judges a rule is DIAG-4's (part L14); it changes no verdict
-outside WAIT-3 21ab60044be41602 the stage that judges a rule is DIAG-4's (part L14); it changes no verdict
-outside SHARE-1 21ab60044be41602 the stage that judges a rule is DIAG-4's (part L14); it changes no verdict
-outside SHARE-2 21ab60044be41602 the stage that judges a rule is DIAG-4's (part L14); it changes no verdict
+outside PAR-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside WAIT-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside SHARE-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside SHARE-2 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 
-# Chapter 13, rejections, diagnostics and checked compilation: part L14,
-# which states STOR-6's statement and whose check reads that the rejection
-# model, the diagnostics and BUILD-1 change no verdict and no run.
-pending DIAG-1 L14
-pending DIAG-4 L14
-pending DIAG-5 L14
-pending DIAG-3 L14
-pending BUILD-1 L14
-pending DIAG-2 L14
-pending STOR-6 L14
+# Chapter 13, rejections, diagnostics and checked compilation: part L14.
+# Its statements are STOR-6's (`TargetLayout.lean`), the conditions a source
+# bundle's records meet [BUILD-1] and that acceptance takes every judgment
+# [DIAG-4] (`Safety.lean`); the rest reports, repairs or compiles.
+rule DIAG-1
+rule DIAG-4
+rule DIAG-5
+rule DIAG-3
+rule BUILD-1
+rule DIAG-2
+rule STOR-6
+
+# DIAG-1's lines.
+outside DIAG-1 8cdc89a1ddd1a2ed attribution only: changes no verdict and no run, the form of a rejection: its rule, location and payload
+outside DIAG-1 24567a989e8b0c3c attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 2b8d2b6ecb4f097d attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 ae6f1a650c104708 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 bf9c11dab7e3d484 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 e06bd61d7c6405de attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 d3b26ede5f9edb92 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 bced66011650c756 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 cfe2881ba1fdee18 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 43d1af67c4b25db8 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 a9e09955ee28b246 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 de5321dda0acd9d0 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 6203051acd3cba22 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 af858b76a8c02f23 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 1ef1cc9aed3e73ce attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 d46ea844a150fe5c attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 8889177a7495e621 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 115a18a526b9fd2f attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 6e1efb450875124f attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 e43a892d88f18172 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 5eb1ad9ac7bfae94 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 ecbaecf0364bdc98 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 c9facf66aa1157cb attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 ce48bab0edaa1340 attribution only: changes no verdict and no run, the stages that locate a rejection by bytes
+outside DIAG-1 dc24e396c348329c attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 8f98fc243ad5c6fd attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 337e212c5f6a9b7d attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 b83092e82ab0042d attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 dc6fbac7d5600201 attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 1f6042f2fbb7ef0c attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 e555cc218b7acf66 attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 e8ea320467459799 attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 c518bd48ac14e32f attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 d16c0d23ea4e9a10 attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 12885357e496937c attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 0ffa3f8afd38ab9a attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 daf8fae1d61b2239 attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 bdcff07dce0d2052 attribution only: changes no verdict and no run, that one input gives one report; a verdict is a function of the program in the model (`Modules.check`, `Reader.Accepts`)
+outside DIAG-1 6776396b652376cf attribution only: changes no verdict and no run, what of a report two implementations share
+outside DIAG-1 66644ba3471a1dd9 compiler: a failure of the compiler, the target or a resource gives no verdict
+outside DIAG-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+
+# DIAG-4's lines. That nothing is accepted unless every judgment succeeds is
+# marked at `Reader.Accepts`.
+outside DIAG-4 46db8362657627f7 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 9da125c2140338b8 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 49d54cc9ff9bfeb6 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 acb901b0b053cac4 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 962ca4cb83dd2990 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 276d06d243f2145a attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 7b3d1d4a80c6a2ce attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 1ae7eaaaad5e616b attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 652cc27fdc8c1b8c attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 6060ca33cf93afd8 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 16e4a8ae21080131 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 b1c41c7c1978d41a attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 d72f8a64b60801ff attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 16e8999f2a7f6819 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 34899d74c6ae37fd compiler: the target stage follows acceptance and adds no rejection
+outside DIAG-4 883896686660b52c attribution only: changes no verdict and no run, the stage a rule's text names
+outside DIAG-4 de4a2cf5b0085fe3 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 c1a0b2dfae1bc25e attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 a34e0b25158a24ab attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 4f807fe06e1056a3 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 32a71b7dc086b9cf attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 042ae9de87b7299f attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 7a55047e8a443e40 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 65677f9de1467aa6 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 6054330d261906e3 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 e9900bf1bd563304 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 fa24780e7db943b4 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 d29e6094ab899d11 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 d9d53e7d83f1166c compiler: the target stage follows acceptance and adds no rejection
+outside DIAG-4 53e87809fe712882 Rejection: none. states no behavior of the machine
+
+# DIAG-5's and DIAG-3's lines.
+outside DIAG-5 88e1c9b469bbcdab attribution only: changes no verdict and no run, the repair a rejection carries
+outside DIAG-5 2b32920aea9b7edc attribution only: changes no verdict and no run, the repair a rejection carries
+outside DIAG-5 07c1ddeb9e125a60 attribution only: changes no verdict and no run, the repair a rejection carries
+outside DIAG-5 0c7e2501e2b9622f attribution only: changes no verdict and no run, the repair a rejection carries
+outside DIAG-5 e956a9e753d9188c attribution only: changes no verdict and no run, the repair a rejection carries
+outside DIAG-5 6f3fd1871c7145cf attribution only: changes no verdict and no run, the repair a rejection carries
+outside DIAG-5 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside DIAG-3 5d29846a1d577bc2 compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 d2cc4fc14f4555fe compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 aad7e3f05c340b5c compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 ca1a8855c5205efd compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 39990e1dc27c5931 compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 9956e3299041bbe0 compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+
+# BUILD-1's lines.
+outside BUILD-1 ebc09bf7c763400d a supplied definition is SCOPE-3's (part L14), the entry a build selects PROG-3's and MOD-9's (part L13), and what the build does with the returned value is outside the execution
+outside BUILD-1 9384e41c36ba63ea compiler: a request that rewrites sources, outside acceptance; the rendering is FORM-2's (part L2)
+outside BUILD-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+
+# DIAG-2's lines, all of the compiler's own state and its lowering.
+outside DIAG-2 79702b66ba335d9a compiler: what checking publishes and lowering reads
+outside DIAG-2 f651d9ef769958cd compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 a1661b998a0c50f4 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 2cfba6bb06e378cd compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 c17c68f90f411ff6 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 1d3c595d09690c41 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 ee8f688226c0af02 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 0386ae0850773227 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 83f80e7492dac5ff compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 360662ad7a83e9a4 compiler: lowering adds no check; every obligation is discharged by a judgment of `Reader.Accepts`
+outside DIAG-2 3efb92899d28f89a compiler: a proof-only form has no code
+outside DIAG-2 f73fcb0a885ab860 compiler: where lowering discharges STOR-6's obligations (part L14)
+outside DIAG-2 06fd96b0ba0bc762 compiler: what optimization facts leave unchanged
+outside DIAG-2 5477c2619e1a0011 compiler: what lowering gives the backend
+outside DIAG-2 00071f75201563c7 compiler: what lowering gives the backend
+outside DIAG-2 e5fdbf2e466c0372 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 bcfd147d92988ae4 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 0bd2efe959afb3d0 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 4d63fd778fec76dc compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 e14622e03ed7cd80 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 278db8ba29a55990 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 bb84ed7df89671f2 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 b88828c273a8ee6b compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 e2f3b4838f0d69ce compiler: no form of the language reports a failed proof, and EFF-4 (part L14) says no execution ends by one
+outside DIAG-2 2ca24da27ab729d4 compiler: the channels of other failures
+outside DIAG-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+
+# STOR-6's lines. What qualification gives is stated in `TargetLayout.lean`;
+# how the compiler computes a layout and stops is its own.
+outside STOR-6 9973c5d7afd716af compiler: when target layout is judged, after acceptance
+outside STOR-6 01bbd7368efdc1dc compiler: target layout replaces no source judgment
+outside STOR-6 645bd02b120022b5 compiler: when the compiler selects the target
+outside STOR-6 32ce177cef5f6efd compiler: which layouts the compiler computes
+outside STOR-6 bcf85ababb0201d6 compiler: which layouts the compiler computes
+outside STOR-6 002542bd16269897 compiler: it stops at a layout it cannot represent
+outside STOR-6 91ce4fdca5efb59e compiler: it stops where a fact is not established
+outside STOR-6 cbd29640189c7d85 compiler: a stop is no rejection and no run
+outside STOR-6 0598ff18e344e7b7 compiler: stack capacity is not judged; its exhaustion is EXEC-8's (part L1)
+outside STOR-6 d8be60e1da2cb509 compiler: a limit of a tool or a target gives no verdict
+outside STOR-6 b7a4dc95010a8bd9 exhaustion is the trusted base's, SCOPE-3's (part L14), and what it does EXEC-8's (part L1)
+outside STOR-6 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # The appendices, each rule by the part whose subject it states: appendix A's
 # prelude, declarations every module receives, part L13; appendix B's host

@@ -116,7 +116,7 @@ theorem of_guard_some {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option
   by_cases hp : p
   · exact hp
   · unfold guard at h
-    rw [if_neg hp] at h
+    rw [ite_eq_right hp] at h
     have h' : (none : Option Unit) = some u := h
     cases h'
 

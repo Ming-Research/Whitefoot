@@ -239,7 +239,7 @@ start and makes no shared access gives no step taken there one.
   - L12's `MemberReordering` also keeps the host's writes and termination,
     and its fixtures' explorer tries the host's steps too.
 - **L2.** L2 merged first, and L6 aligned with its rows: L2's forwarding
-  row is `propagateCont` over its parameter `Params.outcome`, L6's
+  row is `propagateCont` over its parameter `RowParams.outcome`, L6's
   `forwardOutcome`; its rows name the stuck reasons `Interpreter.lean`
   defines; and `NodeRealized` takes the forms L2's rows have. A return, the
   forwarding construct and a match evaluate their operand by any form

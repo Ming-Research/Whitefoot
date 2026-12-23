@@ -47,6 +47,9 @@ pub(crate) struct OwnAccess {
     /// The reference variable of several places the access may go through,
     /// with the steps below what the variable names.
     pub(crate) through: Option<(BindingId, Vec<PlaceStep>)>,
+    /// The reference variable of several places whose key set the access may
+    /// read [SHARE-2].
+    pub(crate) key_set_of: Option<BindingId>,
 }
 
 /// What a binding used as an access's root names.
@@ -263,6 +266,10 @@ fn own_access(places: &PlaceMap, named: &[BindingId], written: bool, place: &Res
             (path.root == place.root).then(|| (*binding, below.to_vec()))
         })
     });
+    let key_set_of = named
+        .iter()
+        .copied()
+        .find(|binding| !written && places.reference_key_sets(*binding).contains(place));
     OwnAccess {
         written,
         roots: std::iter::once(place.root)
@@ -278,5 +285,6 @@ fn own_access(places: &PlaceMap, named: &[BindingId], written: bool, place: &Res
             (_, path) => path.to_vec(),
         },
         through,
+        key_set_of,
     }
 }

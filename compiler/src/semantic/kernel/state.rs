@@ -22,6 +22,7 @@
 pub(crate) mod accesses;
 pub(crate) mod compare;
 pub(crate) mod constants;
+mod dependencies;
 pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
@@ -96,6 +97,13 @@ impl Point {
     }
 }
 
+/// How an atomic statement took hold of a state.
+struct HeldIn {
+    statement: IrRegionId,
+    /// The key or the key set that selected the state in a shared map.
+    key: Option<IrValueId>,
+}
+
 /// The state of one analysis-phase function under its program's callee
 /// rows and type declarations.
 pub(crate) struct State<'f> {
@@ -105,8 +113,8 @@ pub(crate) struct State<'f> {
     /// The storage roots that name a run of elements: those of the
     /// function's range-reference parameters [REF-4].
     runs: HashSet<IrRootId>,
-    /// The atomic statement that holds each root that is a held state.
-    held_in: HashMap<IrRootId, IrRegionId>,
+    /// The hold of each root that is a state an atomic statement holds.
+    held_in: HashMap<IrRootId, HeldIn>,
     graph: graph::Graph,
     values: values::Values,
     classes: HashMap<IrValueId, ValueId>,
@@ -205,8 +213,8 @@ impl<'f> State<'f> {
                 .iter()
                 .flat_map(|block| block.instructions.iter().zip(&block.origins))
                 .filter_map(|(instruction, origin)| match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { held, .. }) => {
-                        Some((held.root, origin.statement))
+                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { held, key, .. }) => {
+                        Some((held.root, HeldIn { statement: origin.statement, key: *key }))
                     }
                     _ => None,
                 })

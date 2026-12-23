@@ -154,7 +154,7 @@ only through steps its type supplies (`firstUnsupplied`), has no earlier entry
 of its category that comes after it (`Entry.after`) and appears once in its
 category; then no entry in written order is covered by another entry of the
 row, reported with the first covering entry in written order. -/
-def eff1Check {T : Type} [TypeSys T] (params : List (Param T)) (row : EffRow) : Option Eff1Fail :=
+def eff1Check {T : Type} [TypeSys T] (params : List (BoundaryParam T)) (row : EffRow) : Option Eff1Fail :=
   let refParams := (params.filter fun p => p.mode != .owned).map (·.name)
   let idx := List.range row.length
   let fails : List Eff1Fail := idx.filterMap fun (i : Nat) =>

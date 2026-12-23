@@ -1213,7 +1213,7 @@ impl FunctionEmitter<'_, '_> {
                     .find(|(parameter, _)| *parameter == value)
                     .map_or(value, |(_, argument)| *argument);
                 let slot = self.entry_slot(FunctionSlot::Spill(value))?;
-                let ty = self.output.type_name(self.program, ty)?;
+                let ty = self.first_class_type_name(ty)?;
                 let operand = self.value_name(source);
                 writeln!(self.output, "  store {ty} {operand}, ptr {slot}")
                     .map_err(|_| BackendFailure::TextEmission)?;

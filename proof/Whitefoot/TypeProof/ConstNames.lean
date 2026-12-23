@@ -803,7 +803,7 @@ private theorem step_cases (inv : Inventory) (env : ConstEnv) (c : ConstItem) :
   cases h1 : env.any (·.1 == c.name) with
   | true =>
     left
-    simp only [step, h1, eq_self_iff_true, ↓reduceIte]
+    simp only [step, h1, ↓reduceIte]
   | false =>
     cases h2 : c.value.idents.all (fun x => env.any (·.1 == x)) with
     | false =>
@@ -814,10 +814,10 @@ private theorem step_cases (inv : Inventory) (env : ConstEnv) (c : ConstItem) :
       | ok v =>
         right
         refine ⟨rfl, v, ?_⟩
-        simp only [step, h1, h2, h3, Bool.false_eq_true, eq_self_iff_true, ↓reduceIte]
+        simp only [step, h1, h2, h3, Bool.false_eq_true, ↓reduceIte]
       | error e =>
         left
-        simp only [step, h1, h2, h3, Bool.false_eq_true, eq_self_iff_true, ↓reduceIte]
+        simp only [step, h1, h2, h3, Bool.false_eq_true, ↓reduceIte]
 
 private theorem foldl_grows (inv : Inventory) : ∀ (l : List ConstItem) (env : ConstEnv),
     ∃ T, l.foldl (step inv) env = env ++ T ∧

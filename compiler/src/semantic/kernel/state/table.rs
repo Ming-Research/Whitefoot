@@ -504,11 +504,11 @@ impl State<'_> {
         if !matches!(instruction, IrAnalysisInstruction::Write { .. } | IrAnalysisInstruction::Call { .. }) {
             return false;
         }
-        self.held_in.get(&root).is_some_and(|statement| {
+        self.held_in.get(&root).is_some_and(|held| {
             instruction
                 .new_contents()
                 .iter()
-                .any(|write| write.root != root && self.held_in.get(&write.root) == Some(statement))
+                .any(|write| write.root != root && self.held_in.get(&write.root).is_some_and(|other| other.statement == held.statement))
         })
     }
 

@@ -51,6 +51,7 @@ theorem rootTy_none (reach : R.Reached m) {r : Root} (hr : BR R m r) {st : Stran
 
 /-! ## The binders of a body and its labels -/
 
+omit [DecidableEq Ty] in
 theorem foldlM_binder : ∀ (es : List (Ev Ty)) (o : Option String) (x : String),
     es.foldlM (fun o e => Ev.openAfter o e) o = some (some x) →
     o = some x ∨ ∃ e ∈ es, ∃ h g, e = Ev.atomicBegin x h g
@@ -94,6 +95,7 @@ theorem foldlM_binder : ∀ (es : List (Ev Ty)) (o : Option String) (x : String)
             exact Or.inl (e1.symm.trans h1)
       · exact Or.inr ⟨e', List.mem_cons_of_mem _ he', hh⟩
 
+omit [DecidableEq Ty] in
 /-- A node whose label names an open statement names a binder of the body. -/
 theorem label_binder {b : Body Ty} : ∀ (j : Nat), j < b.nodes.length → ∀ x : String,
     (b.opensOnEntry[j]?).bind id = some (some x) → x ∈ b.atomicBinders := by
@@ -136,6 +138,7 @@ theorem label_binder {b : Body Ty} : ∀ (j : Nat), j < b.nodes.length → ∀ x
 
 /-! ## What the accesses of a transfer name -/
 
+omit [DecidableEq Ty] in
 theorem accessesMatch_mem {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
     {dests : List Place} {as : List Access} :
     ∀ {ss : List (SAccess Ty)} {before : Nat → Option Store},
@@ -177,6 +180,7 @@ theorem transfer_place (c : Ctx Ty) (st : AState Ty) (k fn n : Nat) :
   · split at hsa <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hsa <;>
       first | (subst hsa; rfl) | (rcases hsa with rfl | rfl <;> rfl)
 
+omit [DecidableEq Ty] in
 /-- A machine access that writes or consumes and matches a static access that
 names a whole binding is at that binding of the activation. -/
 theorem whole_of_match {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
