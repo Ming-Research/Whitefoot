@@ -13,6 +13,8 @@ mod constants;
 mod contract_subscript_corners;
 mod corners;
 mod joined_references;
+mod lock_units;
+mod map_overlap;
 mod map_key_sets;
 mod nested_map_key_sets;
 mod nested_subscripts;
@@ -27,7 +29,7 @@ mod variants;
 
 use super::{check_under, compile_under};
 use crate::{
-    CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet,
+    CompilationFailure, CompilationStage, CompilerLimits, RuleSet,
     SourceInput,
 };
 
@@ -509,7 +511,7 @@ fn draft_rules_place_a_map_as_an_ordinary_value() {
     // of a shared state, a local, an Option payload, a Box, another map's
     // entry and a frozen object. The active rules stop it at its first
     // `map_new`.
-    let every_position = include_str!("map_values.wf");
+    let every_position = include_str!("../../../../tests/programs/next/map_values.wf");
     assert_accepted(every_position, RuleSet::Draft);
     let (failure, at) = rejected(every_position, RuleSet::Active);
     assert_eq!(failure.kind_name(), Some("UnresolvedUse"), "{failure}");
@@ -721,28 +723,11 @@ fn a_draft_check_leaves_the_active_cache_alone() {
         .expect("the active verdict is unchanged after the draft check");
 }
 
-/// [TYPE-9] lowering builds a map only as a shared object's state or a
-/// reference's referent: a draft program with a map in a field stops there
-/// as an unsupported capability, and a program both rule sets form alike
-/// lowers to the same module under each.
+/// [SHARE-2] a program both rule sets form alike lowers to the same module
+/// under each.
 #[test]
-fn lowering_stops_at_a_draft_map_and_emits_the_same_module_otherwise() {
+fn a_program_without_a_map_emits_the_same_module_under_both_rule_sets() {
     let limits = CompilerLimits::default();
-    let failure = compile_under(
-        &[SourceInput::new(
-            "draft.wf",
-            format!("{STORE_WITH_A_MAP_FIELD}{MAIN_MAKING_THE_STORE}").as_bytes(),
-        )],
-        limits,
-        RuleSet::Draft,
-    )
-    .expect_err("this lowering builds no map in a field");
-    assert_eq!(
-        failure.kind(),
-        CompilationFailureKind::Unsupported,
-        "{failure}"
-    );
-    assert_eq!(failure.stage(), CompilationStage::Lowering, "{failure}");
     let common = "fn main() -> status: std::process::ExitStatus pure waits {
   let state = shared_new::<u64>(value: 5_u64);
   let seen = 0_u64;
@@ -763,7 +748,13 @@ fn lowering_stops_at_a_draft_map_and_emits_the_same_module_otherwise() {
     let draft = compile_under(&inputs, limits, RuleSet::Draft)
         .expect("the draft's rules compile the program")
         .into_string();
-    assert!(active == draft, "the two modules differ");
+    let differing = active
+        .lines()
+        .zip(draft.lines())
+        .filter(|(active, draft)| active != draft)
+        .take(3)
+        .collect::<Vec<_>>();
+    assert!(active == draft, "the two modules differ, first in {differing:#?}");
 }
 
 const ENTRY_MATCHED_THROUGH_A_REFERENCE: &str = "const names: Array<u8, 1> =[97_u8];

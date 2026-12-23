@@ -2618,6 +2618,7 @@ mod indexed_goal_kill_tests {
             range_facts: Default::default(),
             body: None,
             reference_origins: Vec::new(),
+            entry_reference_statements: Vec::new(),
             reference_key_sets: Vec::new(),
             body_disposition: Default::default(),
             allocates: false,
@@ -2876,6 +2877,7 @@ mod range_argument_kill_tests {
                 .iter()
                 .map(|places| sets.all(places))
                 .collect(),
+            entry_reference_statements: Vec::new(),
             reference_key_sets: Vec::new(),
             body_disposition: Default::default(),
             allocates: false,
