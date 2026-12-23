@@ -1073,7 +1073,7 @@ const := ("[0-9]+" | IDENT) (infix_op ("[0-9]+" | IDENT))?
 A const argument is written for a const parameter [GRAM-2], a constant capacity among them, the argument of a form whose Measures cell holds `len constant` or `cap constant` [TYPE-12]; P names that parameter's integer type.
 A decimal literal in it is bare and read as a value of the unsigned integer type of width 64 [TYPE-1], and a name in it is an in-scope const generic, an interface's const binder [FN-3] or a top-level named const [CONST-2]: its lookup admits those classes and is this rule's [TYPE-6].
 It is at most one operation over two terms, the shape that [GRAM-6] fixes for expressions, so composition is by a named const or a forwarded const parameter, with no precedence, associativity or parentheses; its operator is one of the five bare arithmetic spellings, since constant evaluation has no runtime overflow mode.
-It is evaluated at instantiation [FN-2], exactly over the unsigned integer type of width 64, under the policy named `const-reject`: a term or an operation whose mathematical value lies outside that type's range, or whose divisor is zero, is rejected. The policy creates no obligation [DER-1], admits no `defined` mode word [OP-7], executes no runtime check and contributes no effect.
+It is evaluated exactly over the unsigned integer type of width 64, each judgment at the place that condition 4 gives it, under the policy named `const-reject`: a term or an operation whose mathematical value lies outside that type's range, or whose divisor is zero, is rejected. The policy creates no obligation [DER-1], admits no `defined` mode word [OP-7], executes no runtime check and contributes no effect.
 Inside a generic template an unevaluated const argument is symbolic, and two symbolic ones are identical exactly when their operation and ordered terms are identical, with no commutation, folding or reassociation; so a const parameter forwards through the one operation, as a capacity `n` or `n * 2` forwarded as a type argument, and each concrete instance evaluates it to one value.
 A const generic's value therefore lies in its written type's range at every instance, and no instance wraps or truncates it.
 The rejected conditions:
@@ -1081,7 +1081,7 @@ The rejected conditions:
 1. a name whose lookup fails, in the resolution stage, at the use, with [TYPE-6]'s lookup payload;
 2. an operator with a mode word, in the semantic stage, at the operator;
 3. a name declared with another type than P, in the semantic stage, at the const argument;
-4. a value outside the range of the unsigned integer type of width 64, a zero divisor, or a value outside the closed range of P [FORM-7], in the semantic stage, where `const-reject` judges it: at the const argument for one that names no const generic and no interface const binder, and at the type argument of the concrete instantiation [FN-2] that evaluates a symbolic one.
+4. a value outside the range of the unsigned integer type of width 64, a zero divisor, or a value outside the closed range of P [FORM-7], in the semantic stage, where `const-reject` judges it: the value of a literal or a named const at the const argument that writes it, and an operation's value, its divisor and the range of P at the const argument for one that names no const generic and no interface const binder, and at the type argument of the concrete instantiation [FN-2] that evaluates a symbolic one.
 
 Rejection: [CONST-1] at the failed condition's site, payload the condition, the spelling, and for a value the value and the range it leaves.
 
