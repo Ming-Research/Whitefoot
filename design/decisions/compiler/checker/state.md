@@ -29,6 +29,7 @@ In the new checker, a read through the reference just written is defined as the 
 - rejected: an agent proposed making the value read back the written value itself; the architect rejected it for the owner, because the judgment that opens no definition would call a condition redundant that it leaves open, and a program the rules accept would be refused.
 - rejected: an agent proposed merging equal values level by level and counting the distinct ones; the architect rejected it for the owner, because it keeps a second way to compute a read, counts otherwise than the draft, and still misses some equal values.
 - rejected: an agent proposed leaving a read unopened until a proof reaches it, then opening it level by level; the architect rejected it for the owner, because the steps between are further atoms and put some problems over the ceiling that are within it today.
+- rejected: an agent proposed that a rule reading an interval take the written value's for a value read back, so that a product of it is proved; the architect rejected it for the owner, because the draft's rule for intervals, which opens no definition, would have to change.
 
 ### decision reference-places-have-no-ceiling
 The new checker puts no limit of its own on how many places a reference may name.
