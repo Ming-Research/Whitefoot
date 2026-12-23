@@ -469,7 +469,10 @@ RawExchangeSources L3 open
 # #515 TypeProof/PreludeSignatures.lean proves it for the 47 records.
 PreludeSignatureTypes L3 proved preludeSignatureTypes
 
-# #1271, piece 11's part 6: ViewOf
+# #1271, piece 11's part 6: ViewOf. TypeProof/ViewSources.lean gives
+# viewSources_of, whose one open premise is ExpandedArguments. For a single
+# program L3.ViewProof.viewOf_of_constructions gives the view from
+# ModulesPass, ExternalResults and ConstructionKnown at its declarations.
 ViewSources L3 open
 
 # #1272 TypeProof/Roots.lean, piece 11's part 7. successfulRootsHold_of_parts
@@ -1289,7 +1292,6 @@ ShiftPowerBounds L5 proved shiftPowerBounds
 DomainQueriesAgree L5 proved domainQueriesAgree
 CheckedRowsAgree L5 proved checkedRowsAgree
 NearestAgreesWithExact L5 proved nearestAgreesWithExact
-TableFixedNanBits L5 proved tableFixedNanBits
 ResolutionUnique L5 proved resolutionUnique
 ExchangeSamePlaceUnchanged L5 proved exchangeSamePlaceUnchanged
 
@@ -1309,7 +1311,6 @@ ResultFactsSoundRest L5 proved resultFactsSoundRest
 
 # #863 OpProof/Values.lean
 ResultsInResultType L5 proved resultsInResultType
-NanRuleAffectsOnlyNanBits L5 proved nanRuleAffectsOnlyNanBits
 
 # #859 OpProof/Rounding.lean
 RoundIsRounding L5 proved roundIsRounding

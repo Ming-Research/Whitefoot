@@ -122,7 +122,7 @@ theorem alias_declared (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hf : f
 
 /-- A path that resolves to a declaration names one of the unit's. -/
 theorem path_declared (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hf : f ∈ p.recordsOf m)
-    {q : Path} (hq : q.root = Root.here ∨ q ∈ (p.view f).references) {r : DeclRef}
+    {q : Path} (hq : q.root = Root.here ∨ q ∈ (p.view f).references m) {r : DeclRef}
     (h : resolvePath pr p m f dom q = some (.decl r d)) : DeclaredIn p u.modules dom r := by
   have inside := path_selected hu hm hf hq h
   unfold resolvePath at h
