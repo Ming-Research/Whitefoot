@@ -154,6 +154,10 @@ structure SrcCode (σ : StateSetting) where
   arrivals : List ((SourcePt × SourcePt) × List (Arrive σ))
   joins : List (SourcePt × String) := []
   predecessors : List (SourcePt × List SourcePt) := []
+  /-- Each call a reachable point starts [WAIT-3]: the point, the acts that
+  evaluate its arguments and what it is given. A start changes nothing the
+  caller knows, so no point's state arises from it. -/
+  starts : List (SPt × List (Act σ) × CallInfo σ) := []
   /-- The local invariants before each function's first point. -/
   entryReads : List (String × List (ReadSite σ)) := []
 
@@ -314,6 +318,7 @@ structure FnCode (σ : StateSetting) where
   arrivals : List ((SourcePt × SourcePt) × List (Arrive σ)) := []
   joins : List (SourcePt × String) := []
   preds : List (SourcePt × List SourcePt) := []
+  starts : List (SPt × List (Act σ) × CallInfo σ) := []
   entryReads : List (String × List (ReadSite σ)) := []
 
 /-- The symbolic code of one function: its points with how each state
@@ -413,6 +418,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
       arrivals := grouped,
       joins := (joined.filterMap (·.2.2)).map fun (q, j, _) => (q, j),
       preds := headerParts.map (·.2.2.2) ++ joined.map (·.2.1),
+      starts := edges.filterMap fun e => e.start.map (SPt.of e.src, ·),
       entryReads := [(f.name, localReads entryVs)] }
 
 /-- The points in an order in which each follows the points its state is
@@ -440,6 +446,7 @@ def srcCode {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
   let table := parts.flatMap (·.table)
   { table, nexts := parts.flatMap (·.nexts), order := topo table, arrivals := parts.flatMap (·.arrivals),
     joins := parts.flatMap (·.joins), predecessors := parts.flatMap (·.preds),
+    starts := parts.flatMap (·.starts),
     entryReads := parts.flatMap (·.entryReads) }
 
 instance {σ : StateSetting} : SymCode (SrcCode σ) SPt σ where

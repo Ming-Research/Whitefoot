@@ -11,7 +11,10 @@ evaluates its value and ends the block's bindings, completes the statement,
 then ends the statement's binding and the scopes around it (`Rows.lean`,
 phases 12 to 14). Each program here runs to the status its text gives by the
 draft, and the symbolic code covers every machine of the run, under the
-first case's typing.
+first case's typing. A failure propagated out of the block, a call's or a
+binding's, runs under the fragment's typing, which has the enum it takes
+apart. Where the function starts a call as a whole statement, the return joins
+it after the completion.
 
 Two executions of one program have a context that waits for the object. In
 the second the root context stands just after the completion while the
@@ -19,10 +22,8 @@ context changes the state. The state table must then no longer have the
 object's state: two controls that keep it, one without the scope end and one
 that takes the outer scopes' exit before the completion, fail there.
 
-A failure propagated out of the block, and a return in a function that starts
-a call as a whole statement, run on the machine alone, as does the
-conformance case `share-pos-exits-release-the-object`: the symbolic code has
-no edge for a propagation, for such a start or for the joins of a return.
+The conformance case `share-pos-exits-release-the-object` runs on the machine
+alone: neither typing has the prelude's generic `Result` it declares.
 -/
 
 namespace LeavingAtomic
@@ -46,6 +47,23 @@ private def mainOf (body : List String) (before : List String := []) : String :=
     "  let cell = shared_new::<u8>(value: 3_u8);"] ++ body ++ ["}"])
 
 private def sameLines : List String := ["fn same(x: u8) -> result: u8 pure {", "  return x;", "}", ""]
+
+/-- A return out of an atomic block in a function whose later statement
+starts a call as a whole statement: it joins, with nothing started. -/
+private def returnBeforeStart : String := mainOf (before := ["fn idle() -> result: unit pure waits {", "  return unit;", "}", ""])
+  ["  atomic value = &cell {", "    return std::process::exit_status(code: 3_u8);", "  }", "  spawn idle();",
+   "  return std::process::exit_status(code: 1_u8);"]
+
+/-- A return out of an atomic block in a function that started a call as a
+whole statement. -/
+private def returnAfterStart : String := mainOf
+  (before := ["fn put(cell: Shared<u8>) -> result: unit pure waits {", "  atomic value = &cell {", "    set value^ = 8_u8;", "  }",
+    "  return unit;", "}", ""])
+  ["  let handle = shared_share::<u8>(shared: &cell);", "  spawn put(cell: move handle);", "  atomic value = &cell {",
+   "    let code = 2_u8;", "    return std::process::exit_status(code: code);", "  }",
+   "  return std::process::exit_status(code: 1_u8);"]
+
+private def startHandles : List (String × String) := [("put", "cell"), ("main", binderName "cell" [0])]
 
 private def trials : List Trial := [
   { what := "a break", status := 0, text := FirstCaseProbe.leavingProgram "break" },
@@ -83,7 +101,9 @@ private def trials : List Trial := [
   { what := "a return with nothing to release", status := 4, handles := [("end_handle", "cell")],
     text := mainOf (before := ["fn end_handle(cell: Shared<u8>) -> result: unit pure {", "  return unit;", "}", ""])
       ["  atomic value = &cell {", "    end_handle(cell: move cell);", "    return std::process::exit_status(code: 4_u8);", "  }",
-       "  return std::process::exit_status(code: 1_u8);"] }]
+       "  return std::process::exit_status(code: 1_u8);"] },
+  { what := "a return before a start", status := 3, text := returnBeforeStart },
+  { what := "a return after a start", status := 2, text := returnAfterStart, handles := startHandles }]
 
 /-- What a run of a program is compared by: its source, its machine code and
 its symbolic code. -/
@@ -248,22 +268,20 @@ private def exitBeforeCompletion (sym : SrcCode σ1) : Option (SrcCode σ1) := d
       | some sym => found "the exit before the completion" sym
       | none => ["the completion or the exit has no acts"]
 
-private def returning : Option Coded :=
-  (trials.find? (·.what == "a return")).bind fun t => codedOf t.text t.handles
-
 /-- Without the edge from any of its points, a return out of an atomic block
 is listed as stopping short there. -/
-private def edgeMissing (phase : Nat) : List String :=
-  match returning with
-  | none => ["the text derives no tree"]
+private def edgeMissing (what : String) (pos : SPos) (phase : Nat) : List String :=
+  match (trials.find? (·.what == what)).bind fun t => codedOf t.text t.handles with
+  | none => [s!"{what}: no program, or its text derives no tree"]
   | some c =>
-    let p := sp "main" [1, 0, 1] phase
+    let p := sp "main" pos phase
     let sym := { c.sym with arrivals := c.sym.arrivals.filter (·.1.1 != p) }
-    problem (c.sym.arrivals.any (·.1.1 == p) && (stopsShort c sym).contains p) s!"phase {phase}: {reprStr (stopsShort c sym)}"
+    problem (c.sym.arrivals.any (·.1.1 == p) && (stopsShort c sym).contains p)
+      s!"{what}, phase {phase}: {reprStr (stopsShort c sym)}"
 
-#eval expectNone "a return without an edge is listed" ([0, 12, 13].flatMap edgeMissing)
-
-/-! ## On the machine alone -/
+#eval expectNone "a return without an edge is listed" <|
+  [0, 12, 13, 9].flatMap (edgeMissing "a return" [1, 0, 1]) ++
+    [0, 12, 13, 14, 9].flatMap (edgeMissing "a return before a start" [1, 0, 0])
 
 /-- The first case's parameters with the provisional resolution of the
 prelude's variants and of a propagation's outcome. -/
@@ -275,21 +293,73 @@ private def withVariants (handles : List (String × String)) : Params :=
       | c => c
     outcome := Fixture.outcome }
 
-/-- A failure leaves the block by `propagate`; a later statement on the same
-object then takes effect and reads what the block wrote. -/
-private def propagates : String := mainOf
-  (before := ["fn tried(cell: Shared<u8>, given: Result<u8, unit>) -> result: Result<u8, unit> pure waits {",
-    "  atomic value = &cell {", "    set value^ = 6_u8;", "    let inner = propagate given;", "    set value^ = inner;", "  }",
-    "  return Ok<u8, unit>(value: 1_u8);", "}", ""])
-  ["  let handle = shared_share::<u8>(shared: &cell);", "  let bad = Err<u8, unit>(error: unit);",
-   "  let made = tried(cell: move handle, given: bad);", "  let seen = 0_u8;",
-   "  atomic value = &cell {", "    set seen = value^;", "  }", "  let code = match made {", "    Ok(value: v) => {", "      give v;",
-   "    }", "    Err(error: e) => {", "      give seen;", "    }", "  }", "  return std::process::exit_status(code: code);"]
+/-! ## A failure propagated out of the block [ERR-3] -/
+
+/-- A run of `tried`, which writes 6 to the object, propagates the outcome
+`checked` gives for `n`, of the call itself or of a binding, and writes the
+payload; `main` then reads the object and tells a failure by 9. The run ends
+with 0 where the two are `seen` and `code`. -/
+private structure Tried where
+  n : Nat
+  seen : Nat
+  code : Nat
+  ofCall : Bool
+  starts : Bool
+
+private def Tried.what (t : Tried) : String :=
+  s!"a propagated {if t.ofCall then "call" else "binding"} from {t.n}{if t.starts then ", after a start" else ""}"
+
+private def Tried.text (t : Tried) : String := DeclaredPlaces.sumDecl ++ textOf (
+  ["fn checked(n: u64) -> made: Sum pure {", "  if n == 0_u64 {", "    let o = Overflow();", "    return Err(error: o);", "  }",
+    "  return Ok(value: n);", "}", "", "fn idle() -> result: unit pure waits {", "  return unit;", "}", "",
+    "fn tried(cell: Shared<u64>, n: u64) -> made: Sum pure waits {", "  let given = checked(n: n);"] ++
+  (if t.starts then ["  spawn idle();"] else []) ++
+  ["  atomic value = &cell {", "    set value^ = 6_u64;",
+    s!"    let inner = propagate {if t.ofCall then "checked(n: n)" else "given"};", "    set value^ = inner;", "  }",
+    "  return Ok(value: 1_u64);", "}", "",
+    "fn main() -> status: std::process::ExitStatus pure waits {", "  let cell = shared_new::<u64>(value: 3_u64);",
+    "  let handle = shared_share::<u64>(shared: &cell);", s!"  let made = tried(cell: move handle, n: {t.n}_u64);",
+    "  let seen = 0_u64;", "  atomic value = &cell {", "    set seen = value^;", "  }", "  let code = match made {",
+    "    Ok(value: v) => {", "      give v;", "    }", "    Err(error: e) => {", "      give 9_u64;", "    }", "  }",
+    s!"  if seen == {t.seen}_u64 \{", s!"    if code == {t.code}_u64 \{", "      return std::process::exit_status(code: 0_u8);",
+    "    }", "  }", "  return std::process::exit_status(code: 1_u8);", "}"])
+
+private def tried : List Tried :=
+  [(false, false), (false, true), (true, false), (true, true)].flatMap fun (ofCall, starts) =>
+    [{ n := 0, seen := 6, code := 9, ofCall, starts }, { n := 4, seen := 4, code := 1, ofCall, starts }]
+
+private def triedParams : Params := withVariants [("tried", "cell"), ("main", binderName "cell" [0])]
+
+/-- What fails of STATE-1 along a program's run, and of its symbolic code
+beside it, where the edges from the point `without`, if any, are gone. -/
+private def Tried.problems (t : Tried) (without : Option SourcePt := none) : List String × List String :=
+  match DeclaredPlaces.treeOf t.text with
+  | none => (["the text derives no tree"], [])
+  | some tree =>
+    let src := readSource tree
+    let c := DeclaredPlaces.symOf tree none triedParams
+    let c := { c with arrivals := c.arrivals.filter fun a => some a.1.1 != without }
+    (DeclaredPlaces.runProblemsOf { source := src, params := triedParams }
+        ({ src, sym := c, derives := Fixture.srcDerives, hist := fun _ => (), referent := referentBinding } :
+          FactsSpec (Fixture.sourceStateSettingOf (Fixture.typeDeclsOf tree))),
+      DeclaredPlaces.codeProblems triedParams src c Fixture.srcDerives)
 
 #eval expectNone "a failure propagated out of an atomic block" <|
-  let prm := withVariants [("tried", "cell"), ("main", binderName "cell" [0])]
-  let o := runText propagates prm
-  problem (endsWith o 6) (shown o)
+  tried.flatMap fun t =>
+    let (run, code) := t.problems
+    (run.take 2 ++ code).map (s!"{t.what}: " ++ ·)
+
+-- Without its edge from any of its points, a propagated failure is found by
+-- the run's comparison and by the check of the code.
+#eval expectNone "a propagated failure without an edge is found" <|
+  match tried.find? fun t => t.n == 0 && t.ofCall && t.starts with
+  | none => ["no such program"]
+  | some t => [1, 12, 13, 14, 9].flatMap fun phase =>
+      let (run, code) := t.problems (some (sp "tried" [2, 0, 1] phase))
+      problem (!run.isEmpty) s!"phase {phase}: the run finds nothing" ++
+        problem (code.any (·.startsWith s!"tried at {([2, 0, 1] : SPos)}, phase {phase}: ")) s!"phase {phase}: {code}"
+
+/-! ## On the machine alone -/
 
 /-- The case `share-pos-exits-release-the-object` of `tests/conformance`,
 whose manifest gives the status 0. -/
@@ -322,20 +392,13 @@ private def exitsRelease : String := textOf [
   let o := runText exitsRelease (withVariants [("main", binderName "cell" [0])])
   problem (endsWith o 0) (shown o)
 
-/-- A return out of an atomic block in a function that started a call as a
-whole statement. -/
-private def returnsAfterStart : String := mainOf
-  (before := ["fn put(cell: Shared<u8>) -> result: unit pure waits {", "  atomic value = &cell {", "    set value^ = 8_u8;", "  }",
-    "  return unit;", "}", ""])
-  ["  let handle = shared_share::<u8>(shared: &cell);", "  spawn put(cell: move handle);", "  atomic value = &cell {",
-   "    let code = 2_u8;", "    return std::process::exit_status(code: code);", "  }",
-   "  return std::process::exit_status(code: 1_u8);"]
+/-! ## The order of a return's exits, its join and its release -/
 
 -- The return completes the statement and ends its binding, then joins once
 -- and releases the handle once.
 #eval expectNone "a return that joins after an atomic block" <|
-  let prm := releasing [("put", "cell"), ("main", binderName "cell" [0])]
-  let o := runText returnsAfterStart prm
+  let prm := releasing startHandles
+  let o := runText returnAfterStart prm
   let root := (traceOf o).filter (·.strand == [])
   let ends := fun (x : String) (e : Event) => match e.kind with
     | .scopeEnd rs => rs.any fun
@@ -345,7 +408,7 @@ private def returnsAfterStart : String := mainOf
   let consumes := fun (e : Event) => match e.kind with
     | .access { kind := .consume, place := { root := .binding _ x, path := [] }, .. } => x == binderName "cell" [0]
     | _ => false
-  let points := rootArrivals returnsAfterStart prm
+  let points := rootArrivals returnAfterStart prm
   let at_ := fun (phase : Nat) => sp "main" [3, 0, 1] phase
   problem (endsWith o 2) (shown o) ++
     problem (inOrder points [at_ 0, at_ 12, at_ 13, at_ 14, at_ 9, at_ 4]) s!"main arrives at {reprStr points}" ++
@@ -353,14 +416,5 @@ private def returnsAfterStart : String := mainOf
       rootEvent (.join [0]), consumes]) "the exits, the join and the release are not in order" ++
     problem ((root.filter (rootEvent (.join [0]))).length == 1 && (root.filter consumes).length == 1)
       "the return does not join once and release once"
-
-/-- The same function with the start after the statement: the return reaches
-its joins, for which the symbolic code has no edge. -/
-private def returnsBeforeStart : Option Coded :=
-  codedOf (mainOf (before := ["fn idle() -> result: unit pure waits {", "  return unit;", "}", ""])
-    ["  atomic value = &cell {", "    return std::process::exit_status(code: 0_u8);", "  }", "  spawn idle();",
-     "  return std::process::exit_status(code: 1_u8);"]) [("main", binderName "cell" [0])]
-
-#guard returnsBeforeStart.any fun c => stopsShort c c.sym == [sp "main" [1, 0, 0] 14]
 
 end LeavingAtomic

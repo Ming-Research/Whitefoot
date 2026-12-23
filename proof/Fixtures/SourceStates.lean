@@ -12,8 +12,9 @@ STATE-1 at every arrival of the runs of its cases. What the library reads of
 typing, declarations and relations comes from the fragment's readers:
 `FnInfo`'s types, `exprTy`, and `fnRelations` for each function's contract,
 its loops' header invariants and its invariant statements. The declared
-functions are the source's functions of one result and the host function
-`std::process::exit_status`.
+functions are the source's functions and the host function
+`std::process::exit_status`. What a call of a function of several results
+gives has a struct type with the results as its fields (`callTy`).
 
 The setting extends part L7's `fragmentSetting` with what chapter 11 reads:
 the ranges of the fragment's integer types, the provisional rows'
@@ -23,7 +24,8 @@ theory step and derivation of `Whitefoot/IntervalTheory.lean`. The fragment's ca
 one strand and no references, so none of their versions is written through a reference
 or by a call's effect row, and none of their headers has a binder; `Runs.lean` reports
 such kinds as zero. The setting has references, to a run of elements among
-them, for the programs of `DeclaredPlaces.lean` and `PartEdges.lean`.
+them, for the programs of `DeclaredPlaces.lean` and `PartEdges.lean`, and
+handles of shared objects for `LeavingAtomic.lean`.
 -/
 
 namespace Fixture
@@ -48,7 +50,7 @@ private def integerTyped (t : Whitefoot.IntTy) : Owned → Bool
   | _ => false
 
 /-- An array has the declared length and a value of its element type in every
-slot; a run a value of it in every part; a declared struct or enum a value of its type for each field of the
+slot; a run a value of it in every part; a `Shared` is a handle; a declared struct or enum a value of its type for each field of the
 struct or of the variant its tag names. `fuel` bounds the nesting. -/
 def srcTypedIn (d : TypeDecls) : Nat → Owned → Whitefoot.Ty → Bool
   | 0, _, _ => false
@@ -66,6 +68,8 @@ def srcTypedIn (d : TypeDecls) : Nat → Owned → Whitefoot.Ty → Bool
       match w, List.lookup e intTyNames with
       | .agg false 0 ps, some t => ps.toList.all fun p => p.any (integerTyped t)
       | _, _ => false
+    | .handle _, .named ["Shared", e] => (List.lookup e intTyNames).isSome
+    | _, .named ["Shared", _] => false
     | w, .named [n] =>
       match d.structs.lookup n, d.enums.lookup n with
       | some fs, _ => tagOf w == some 0 && holds fs
@@ -122,7 +126,10 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     measureFacts := srcMeasureFacts
     constBounds := fun _ => none
     rowPaths := fun f x => if ((d.reads.lookup f).getD []).contains x then [{ path := [] }] else []
-    rowWrites := fun f => ((d.writes.lookup f).getD []).map fun (x, p) => (x, { path := p.map SStep.field })
+    -- The exchange writes both of its places [OP-11].
+    rowWrites := fun f =>
+      if f == "swap" then [("first", { path := [] }), ("second", { path := [] })]
+      else ((d.writes.lookup f).getD []).map fun (x, p) => (x, { path := p.map SStep.field })
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := IntervalTheory.contra (fragmentSettingOf d)
@@ -145,20 +152,29 @@ def litTy : Owned → Option Whitefoot.Ty
   | .unit => some .unit
   | _ => none
 
-/-- Each single-result function of the source with its result's type. -/
+/-- Each function of the source with the type of what a call of it gives. -/
 def resultsOf (fis : List FnInfo) : List (String × Whitefoot.Ty) :=
-  fis.filterMap fun fi =>
-    match fi.results with
-    | [(_, ty)] => some (fi.fn.name, ty)
-    | _ => none
+  fis.filterMap fun fi => (callTy fi.fn.name fi.results).map (fi.fn.name, ·)
+
+/-- The name a contract gives what a call returns: the function's one
+result's, or for a list a name no source writes. -/
+def resultName (fi : FnInfo) : String :=
+  match fi.fn.results with
+  | [r] => r
+  | _ => "(results)"
 
 /-- A function's contract as a call reads it: its requirements and its
-postconditions with their measures read, a routed postcondition left out. -/
+postconditions with their measures read, a routed postcondition left out. A
+postcondition of a function of several results reads each as a field of what
+the call returns. -/
 def contractOf (fi : FnInfo) (ws : List Written) : Contract :=
-  { params := fi.fn.params, result := fi.fn.results.headD "",
+  let inList : List (String × Term) := match fi.fn.results with
+    | [] | [_] => []
+    | rs => rs.map fun r => (r, .field (.name (resultName fi)) r)
+  { params := fi.fn.params, result := resultName fi,
     requires := (ws.filter fun w => w.place == PlaceKind.requirement).filterMap (·.resolved),
     ensures := (ws.filter fun w => w.place == PlaceKind.postcondition).filterMap fun w =>
-      w.resolved.map fun s => ({ route := none, body := s } : Ensures) }
+      w.resolved.map fun s => ({ route := none, body := s.substMany inList } : Ensures) }
 
 /-- A loop's header invariants, their measures read. -/
 def headerInvs (rels : List Written) (q : SPos) : List HeaderInvariant :=
@@ -177,8 +193,8 @@ def localInv (rels : List Written) (pos : SPos) : Option LocalInvariant :=
 
 /-- What the library's symbolic code reads of a fragment source, each
 function's relations read once: its entry, its declared functions, typing
-by `FnInfo`'s binding types and `exprTy`, and its relations. The fragment has
-no shared objects, and its cases no references. -/
+by `FnInfo`'s binding types and `exprTy`, and its relations. The fragment's
+cases have no shared objects and no references. -/
 def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
     SourceStateParams (sourceStateSettingOf d) :=
   let rels : List (String × FnInfo × List Written) := fis.map fun fi => (fi.fn.name, fi, fnRelations fi)
@@ -191,21 +207,25 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
   let exitStatus : DeclaredFn (sourceStateSettingOf d) :=
     { params := ["code"], contract := { params := ["code"], result := "result", requires := [], ensures := [] },
       resultTy := statusTy, ctx := { params := [("code", Whitefoot.Ty.int .u8)], results := [("result", statusTy)] } }
+  let exchange := fun (ty : Whitefoot.Ty) => (refTy ty).map fun ref =>
+    ({ params := ["first", "second"],
+       contract := { params := ["first", "second"], result := "result", requires := [], ensures := [] },
+       resultTy := .unit,
+       ctx := { params := [("first", ref), ("second", ref)], results := [("result", .unit)] } } :
+      DeclaredFn (sourceStateSettingOf d))
   let declared := fun (name : String) =>
     if name == "std::process::exit_status" then some exitStatus
     else
-      (rels.lookup name).bind fun (fi, ws) =>
-        match fi.results with
-        | [(_, ty)] =>
-          some ({ params := fi.fn.params, contract := contractOf fi ws, resultTy := ty,
-                  ctx := { params := fi.params, results := fi.results } } : DeclaredFn (sourceStateSettingOf d))
-        | _ => none
+      (rels.lookup name).bind fun (fi, ws) => (callTy fi.fn.name fi.results).map fun ty =>
+        ({ params := fi.fn.params, contract := contractOf fi ws, resultTy := ty,
+           ctx := { params := fi.params, results := [(resultName fi, ty)] } } : DeclaredFn (sourceStateSettingOf d))
   { entry, declared, litTy,
     exprTy := fun f pos e => (rels.lookup f.name).bind fun (fi, _) => exprTy src (resultsOf fis) (fi.scopeTys pos) e d,
     refOf := refTy,
-    stateOf := fun _ => none,
+    stateOf := sharedState,
     headerInvariants := fun f q => headerInvs (relsOf f) q,
-    localInvariant := fun f pos => localInv (relsOf f) pos }
+    localInvariant := fun f pos => localInv (relsOf f) pos,
+    exchange }
 
 /-- The symbolic code of a source, its functions read by `fnInfos`. -/
 def srcCode (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) : SrcCode (sourceStateSettingOf d) :=
