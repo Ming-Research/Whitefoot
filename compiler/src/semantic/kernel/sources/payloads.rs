@@ -44,8 +44,8 @@ use crate::semantic::kernel::state::{
     Evaluated, Point, State, StateFailure, integer_range, truth_tag,
 };
 use crate::semantic::model::{
-    CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedParameter, CheckedType, CheckedValue, FloatType,
-    FunctionId, IntegerType,
+    CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedParameter, CheckedType, CheckedValue,
+    FloatType, FunctionId, IntegerType,
 };
 
 /// Where a value a read or an operation gave comes from.
