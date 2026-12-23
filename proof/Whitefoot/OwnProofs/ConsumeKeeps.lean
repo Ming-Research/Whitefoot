@@ -179,7 +179,8 @@ theorem heldWellFormed_release {d : Root} {s s' : Store} (h : Released d s s') {
 
 /-! ## What a held value and a reference avoid -/
 
-/-- A held value selects nothing under `d`. -/
+/-- A held value selects nothing under `d`, and depends on no key set under
+`d`. -/
 abbrev HeldAvoids (d : Root) : Held → Prop := StrandLocal.HeldIn (· ≠ d)
 
 /-- The places a reference selects, its base and the key sets it depends on
