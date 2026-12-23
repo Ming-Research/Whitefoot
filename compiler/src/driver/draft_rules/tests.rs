@@ -7,6 +7,7 @@ use std::ops::Range;
 
 mod carried_limit;
 mod carried_limit_corners;
+mod carried_positions;
 mod changed_places;
 mod constants;
 mod corners;
