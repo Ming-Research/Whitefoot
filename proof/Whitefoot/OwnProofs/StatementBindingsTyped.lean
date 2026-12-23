@@ -13,7 +13,7 @@ of every machine a realized run reaches (`bindersTyped_reached`): each such
 binding is declared a reference to a type the object was created at, and two
 bindings that name one object are declared alike.
 
-The start of a run holds no reference. A step that begins no statement writes
+No reference of a run's start selects an object's state. A step that begins no statement writes
 no reference into a statement binding (`Back`): a row keeps the bindings it
 does not begin (`BinderSet.row_keeps`); a return, creation, further handle,
 release, end of life or join writes only values that hold no reference

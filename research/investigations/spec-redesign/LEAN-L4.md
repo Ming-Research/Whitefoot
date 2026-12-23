@@ -1264,7 +1264,8 @@ two such bindings that name one object are declared alike. The induction is
 over the run's steps (`reaches_invariant`), following the step cases of
 `hold_step`:
 
-* the start's store holds only constants;
+* a reference of the start's store is an argument of the entry, and none
+  selects an object's state (`StartState.no_state`);
 * a step leaves each frame's activation at a node of the same function, or
   pushes a frame whose activation no store root had (a call's next count, by
   `PlaceFrame.Bounds.number`; a start's child, by `Bounds.child`) and whose
