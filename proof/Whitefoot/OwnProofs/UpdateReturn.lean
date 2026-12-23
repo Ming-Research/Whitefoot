@@ -198,7 +198,7 @@ theorem carries {val : Valuation} {b : Body Ty} {act : ActId} {a : AState Ty} {L
     (clear : ∀ z ∈ a.holders, z.invalid = none → ∀ w, s.root? (.binding act z.name) = some w →
       w.selectsInside q = false)
     (quiet : ∀ p ∈ L, ∀ x, p.root = .binding act x → ∀ w, t.get? p = some w → w.releaseWork = false) :
-    Carries (around q) tc val rt rt s t tr tr' b act a (q :: L) L where
+    WaitingKept.Carries (around q) tc val rt rt s t tr tr' b act a (q :: L) L where
   law := h.law
   chain := h.chain
   nd := h.nd
@@ -499,6 +499,218 @@ theorem below : ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame 
         (place.down h.waits (fun w hw => (h.waits.allows w hw).1) h.order) same' settled' older
 
 end After
+
+/-! ## The caller -/
+
+namespace After
+variable (k : After d (g :: rest) y m' q ty v) (h : Here d (g :: rest) above g rest fn r b a)
+  (src : Source b g.act a.live d.m.store q)
+include k h src
+
+/-- A binding of the caller that holds the place written is live. -/
+theorem source_dead (wf : heldWellFormed d.m.store g.act = true) {x : String} (out : x ∉ a.live) :
+    q.root ≠ .binding g.act x := by
+  intro root
+  rcases src with ⟨e, _, _, z, hz, cover⟩ | ⟨x', root', live⟩ | ⟨o, root'⟩
+  · cases held : d.m.store.root? (.binding g.act (entryName e.path.param)) with
+    | none =>
+      rw [held, heldRowPlaces_none] at hz
+      cases hz
+    | some w =>
+      rw [held] at hz
+      obtain ⟨t, ht, rfl⟩ := heldRowPlaces_target hz
+      exact ov_entry_outside (Bool.and_eq_true_iff.mp wf).1 _ held t ht x
+        ((ov_covers_iff.mp cover).1.symm.trans root)
+  · obtain ⟨_, rfl⟩ := Root.binding.inj (root.symm.trans root')
+    refine out (live ?_)
+    obtain ⟨u, typed, _⟩ := typed_binding root k.write.typed
+    rw [root] at typed
+    cases decl : b.decl? x with
+    | none => simp [Realized.rootTy, stackRootTy, h.waits.point, h.waits.body, decl] at typed
+    | some w =>
+      obtain ⟨t, mode⟩ := w
+      cases mode <;> simp [Realized.rootTy, stackRootTy, h.waits.point, h.waits.body, decl] at typed
+      simp [Body.isOwn, decl]
+  · rw [root] at root'
+    cases root'
+
+/-- No entry target the caller's row reaches lies strictly inside the place
+written. -/
+theorem source_entries (apart : rowsApartHeld d.m.store b g.act = true)
+    (wf : heldWellFormed d.m.store g.act = true) {x : String} (row : b.inRow x = true) {w : Held}
+    (root : d.m.store.root? (.binding g.act (entryName x)) = some w) {z : Place} (hz : z ∈ w.targets.getD []) :
+    Protected q z := by
+  rcases src with ⟨e, he, writes, t, ht, cover⟩ | ⟨x', root', _⟩ | ⟨o, root'⟩
+  · exact EntriesTyped.entry_protected apart wf row root hz he writes ht cover
+  · exact EntriesTyped.protect_apart fun same =>
+      ov_entry_outside (Bool.and_eq_true_iff.mp wf).1 x root z hz x' (same.symm.trans root')
+  · obtain ⟨_, _, eq⟩ := k.write.root
+    rw [root'] at eq
+    cases eq
+
+omit k in
+/-- The place written is under one the caller may write, or in no root the
+frames below it name. -/
+theorem source_apart (state : ∀ o, q.root ≠ .state o) : WaitingWrites.Apart d.R d.m id g rest q := by
+  rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, root, _⟩ | ⟨o, root⟩
+  · exact .inl ⟨z, ⟨fn, r, b, h.waits.point, h.waits.body, WriteSource.entry_place he writes hz⟩, cover⟩
+  · refine .inr fun foot => ?_
+    rw [root] at foot
+    obtain ⟨z, hz, _, le⟩ := foot
+    exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt le ((List.pairwise_cons.mp h.order.acts).1 z hz).2)
+  · exact (state o root).elim
+
+end After
+
+/-! ## The return -/
+
+variable {R : Realized C P Ty} {m n : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
+  {store : Store} {evs : List RowEvent}
+
+/-- The callee returns to a caller that waits at an update: the result is
+written to the place the update saved, and every frame agrees after it. -/
+theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb b : Body Ty} {node : Node Ty}
+    {prev : Machine P} {sid : StrandId} {caller : Strand P} {site : Frame P} {post : Store}
+    {events : List RowEvent} {entry : P} {args : List (String × Held)} {p : RPlace Ty} {as : List (Arg Ty)}
+    {ws : List (RPlace Ty)} (h : R.StepFrom m s st n) (hseq : R.prog.sequential = true) (hp : st.pending = [])
+    (hm : st.mode = .run) (hs : st.frames = f :: g :: fs) (hr : R.result m st f = .ok store evs (.ret [v]))
+    (hd : f.dests = [q]) (hfn : R.nodeOf f.point = some (fn, j)) (hcb : R.prog[fn]? = some cb)
+    (hpt : R.nodeOf g.point = some (fi, next)) (hed : next ∈ node.succ ∨ node.back = some next)
+    (hb : R.prog[fi]? = some b) (hn : b.nodes[k]? = some node)
+    (hrun : RunningFrame R.code R.env prev sid caller site) (hsp : R.nodeOf site.point = some (fi, k))
+    (hact : site.act = g.act) (hres : R.result prev caller site = .ok post events (.call entry args [q] g.point))
+    (kept : CallScope.EntriesFrom prev.store m.store g.act)
+    (last : node.evs.getLast? = some (.update p fa as ws)) : R.AllAgree n := by
+  obtain ⟨installed, control⟩ := h.returnControl hseq hp hm hs hr
+  rcases control with ⟨discard, _⟩ | ⟨q', v', hq, hv, put, trace, _⟩
+  · rw [hd] at discard
+    cases discard
+  obtain rfl := (List.cons.inj (hq.symm.trans hd)).1
+  obtain rfl := (List.cons.inj hv).1
+  have reach := h.1
+  have run := h.running hp hm hs
+  have before := h.beforeRow hp hm hs
+  obtain ⟨node', input, output, atNode, ordinary, state, out⟩ :=
+    ExitOthers.row_node reach run hr (fun _ e => by cases e) hfn hcb
+  have agrees : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) cb f.act [] [] input =
+      true := by
+    obtain ⟨fn', j', b', a', point', body', state', agree⟩ := before.1
+    rw [hfn] at point'
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+    rw [hcb] at body'
+    obtain rfl := Option.some.inj body'
+    rw [state] at state'
+    obtain rfl := Option.some.inj state'
+    exact agree
+  let d : RowContext C P Ty :=
+    { R, m, strand := s, st, f, fn, j, b := cb, node := node', input, output, store, events := evs
+      ctl := .ret [v], reached := reach, running := run, point := hfn, body := hcb, atNode, ordinary, state, out
+      result := hr, agrees, shares := Realized.shares_of_running h.2.2.2.2 run hfn hcb state }
+  let ended := (m.afterRow st.id store evs).emit st.id (activationEnd (m.afterRow st.id store evs) f.act)
+  let y := { ended with store := store.dropActivation f.act }
+  obtain ⟨⟨o, track⟩, head, pending, older⟩ :=
+    h.afterDrop hseq (y := y) suspendedFramesAgree hp hm hs hr rfl rfl
+  rw [hd] at head pending older
+  obtain ⟨fr, r, bg, a, here, share, L, agree⟩ :=
+    callers_here (d := d) (callers := g :: fs) (above := f) (g := g) (rest := fs) hs h.2.2.2.2 before.2
+      (by rw [← hs]; exact List.suffix_refl _)
+  have point : R.nodeOf g.point = some (fr, r) := here.waits.point
+  rw [hpt] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  have body : R.prog[fi]? = some bg := here.waits.body
+  rw [hb] at body
+  obtain rfl := Option.some.inj body
+  have parts : rowsApartHeld m.store b g.act = true ∧ heldWellFormed m.store g.act = true := by
+    unfold frameAgrees at agree
+    simp only [Bool.and_eq_true] at agree
+    exact ⟨agree.1.2.1.1, agree.1.2.2⟩
+  have src : Source b g.act a.live m.store q' :=
+    site_source reach hrun hsp hb hn hed hact hres kept last here.waits.state
+      fun _ _ param row => entry_reference agree param row
+  obtain ⟨⟨fr, r, bg, a', point, body, state', clear⟩, ready⟩ := pending
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point body state'
+  obtain ⟨fa', ja, ba, t, pointA, bodyA, result, position⟩ := ready q' List.mem_cons_self
+  have pointA : R.nodeOf f.point = some (fa', ja) := pointA
+  rw [hfn] at pointA
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj pointA)
+  have bodyA : R.prog[fn]? = some ba := bodyA
+  rw [hcb] at bodyA
+  obtain rfl := Option.some.inj bodyA
+  have position : pendingPosition R.tc y.store (R.rootTy (g :: fs) y.store) t q' = true := position
+  have typed := (Bool.and_eq_true_iff.mp position).1
+  obtain ⟨t', v', result', hv', fit, _⟩ := h.received hseq hp hm hs hr hfn hcb hq
+  obtain rfl := Option.some.inj (result.symm.trans result')
+  obtain rfl := (List.cons.inj hv').1
+  have fixed : ∀ c, q'.root ≠ .constant c := by
+    rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, root, _⟩ | ⟨o, root⟩
+    · intro c root
+      obtain ⟨_, _, _, stack⟩ := reach.stack hseq h.2.2.1
+      rw [hs, StackBelow] at stack
+      have old := before.2
+      rw [Realized.SuspendedAgree] at old
+      exact writesNotConstant reach fs _ g _ old.2.2.2 stack.2.2.2 _ _ _ hpt hb z
+        (WriteSource.entry_place he writes hz) c ((ov_covers_iff.mp cover).1.symm.trans root)
+    · intro c eq
+      rw [root] at eq
+      cases eq
+    · intro c eq
+      rw [root] at eq
+      cases eq
+  have binding : ∃ i x, q'.root = .binding i x := by
+    obtain ⟨u, some, _⟩ := typed_walk typed fixed
+    cases root : q'.root with
+    | binding i x => exact ⟨i, x, rfl⟩
+    | constant c => exact (fixed c root).elim
+    | state o =>
+      rw [root, RowKept.state_untyped hseq] at some
+      cases some
+    | word o =>
+      rw [root] at some
+      cases some
+    | frozen o =>
+      rw [root] at some
+      cases some
+  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
+  have clean : Reachability.Clean store := by
+    have exec := hr
+    unfold Realized.result at exec
+    exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1⟩ exec
+  have wf' := reachableWellFormed C P R.code R.env n (reach.2.2.1.tail (s := .strand s) h.2.2.2.1)
+  obtain ⟨fr, r, bg, a', point, body, state', agreeY⟩ := head
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point body state'
+  have agreeY : frameAgrees R.tc (R.val m g) y.store y.trace (R.rootTy (g :: fs) y.store) bg g.act [q'] [] a' =
+      true := agreeY
+  have recOn : ended.record = true := by
+    simp [ended, Machine.emit, afterRow_record h.2.1.1]
+  have after : After d (g :: fs) y n q' t v :=
+    { sequential := hseq
+      stack := hs
+      shares := h.2.2.2.2
+      before := before.2
+      store := rfl
+      nd := (clean.drop f.act).1
+      write :=
+        { law := lawful d.toRowRun
+          put
+          root := binding
+          position
+          fit
+          ranges := ExitOthers.rangesWellFormed_of_frameAgrees agreeY
+          nd := wf'.2.1
+          recorded := fun x w ts held targets => (track.refs x w ts held targets).2
+          trace := ⟨st.id, ended.originOf st.id, resultTrace (m' := n) (s := st.id) (d := q') recOn trace⟩ } }
+  have dead : ∀ x, x ∉ a'.live → q'.root ≠ .binding g.act x := fun _ out => after.source_dead here src parts.2 out
+  have same : SameMachine y.store n.store g.act := fun x special =>
+    after.write.root_kept (dead x (here.machine_dead special))
+  refine h.resumeVal hs installed ⟨_, _, _, _, point, body, state', ?_⟩ ?_
+  · exact after.frame here share dead
+      (fun _ row _ root _ hz => after.source_entries here src parts.1 parts.2 row root hz)
+      (fun z mem valid w root => by simpa using clear z mem valid w root) (fun _ mem => by cases mem) agreeY
+  · exact after.below fs [] g ((List.suffix_cons f _).trans (by rw [← hs]; exact List.suffix_refl _))
+      (After.source_apart here src fun o eq => by
+        obtain ⟨_, _, root⟩ := binding
+        rw [eq] at root
+        cases root) same (fun _ mem => by cases mem) older
 
 end UpdateReturn
 end Kernel
