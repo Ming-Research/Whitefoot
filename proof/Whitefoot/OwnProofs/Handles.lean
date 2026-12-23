@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.StartStore
 import Whitefoot.Concurrency
 
 /-!

@@ -20,6 +20,7 @@ import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowPrefixes
 import Whitefoot.OwnProofs.SlotOfFit
+import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.Store
@@ -309,20 +310,6 @@ theorem entry_holder {b : Body Ty} {h : Holder Ty}
     rcases List.mem_append.mp hg with hm | hm
     · exact ha _ (List.mem_filter.mp hm).1
     · exact ⟨x, t, hp, List.mem_singleton.mp hm⟩
-
-theorem bound_name_cases {b : Body Ty} {x : String} (hx : x ∈ b.boundNames) :
-    (∃ t, (x, t, BindMode.own) ∈ b.params) ∨
-      ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) := by
-  rcases List.mem_append.mp hx with hp | hs
-  · obtain ⟨⟨y, t, mode⟩, hm, rfl⟩ := List.mem_map.mp hp
-    cases mode with
-    | own => exact .inl ⟨t, hm⟩
-    | ref => exact .inr ⟨y, t, hm, .inl rfl⟩
-  · obtain ⟨⟨y, t, mode⟩, hm, rfl⟩ := List.mem_map.mp hs
-    obtain ⟨hp, hm⟩ := List.mem_filter.mp hm
-    have he : mode = .ref := beq_iff_eq.mp hm
-    subst mode
-    exact .inr ⟨y, t, hp, .inr rfl⟩
 
 /-- Neither an ordinary parameter nor a saved entry copy can be
 mistaken for an argument temporary of a self transfer. -/

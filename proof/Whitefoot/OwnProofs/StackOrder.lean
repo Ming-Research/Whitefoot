@@ -1333,11 +1333,39 @@ private theorem stacks_set {cnt : StrandId → Counts} {xs ys : List (Strand P)}
 private def Inv (m : Machine P) : Prop :=
   Refs m.store ∧ ∀ x ∈ m.strands, Stack m.counts x
 
-private theorem inv_start [Code C P] (c : C) : Inv (Machine.start c : Machine P) := by
+private theorem inv_start [Code C P] (c : C)
+    (shared : ∀ (i : Nat) x, (Code.entryStart (P := P) c).objects[i]? = some x → x.kind = .shared) :
+    Inv (Machine.start c : Machine P) := by
   refine ⟨?_, ?_⟩
   · intro r v hv ts ht
-    obtain ⟨_, _, _, rfl, rfl⟩ := Machine.start_root_mem0 hv
-    cases ht
+    obtain ⟨x, rfl, _⟩ := Machine.start_reference hv ht
+    have older : ∀ q : Place, q ∈ ts ∨ q ∈ v.support.places →
+        Before (Code.entryStart (P := P) c).act q.root ∧
+          outsideAct (Code.entryStart (P := P) c).act q = true := by
+      intro q hq
+      have admits := Machine.start_admits hv ht hq
+      cases root : q.root with
+      | binding a y =>
+        obtain ⟨rfl, mem⟩ := EntryStart.admits_binding admits root
+        rw [EntryStart.act_of_caller mem]
+        refine ⟨⟨rfl, Nat.zero_le _⟩, ?_⟩
+        simp [outsideAct, root]
+      | constant y => exact ⟨True.intro, by simp [outsideAct, root]⟩
+      | state o => rw [root] at admits; exact admits.elim
+      | word o => rw [root] at admits; exact admits.elim
+      | frozen o =>
+        rw [root] at admits
+        obtain ⟨i, y, _, get, kind⟩ := admits
+        rw [shared i y get] at kind
+        cases kind
+    refine ⟨_, x, rfl, ⟨fun q hq => (older q (.inl hq)).1, fun b hb => (older b (.inr ?_)).1⟩,
+      fun q hq => (older q (.inr (List.mem_append_right _ hq))).1,
+      fun _ => ⟨List.all_eq_true.mpr fun q hq => (older q (.inl hq)).2,
+        List.all_eq_true.mpr fun q hq => (older q (.inr hq)).2⟩⟩
+    exact List.mem_append_left _ (by
+      show b ∈ v.base.toList
+      rw [show v.base = some b from hb]
+      exact List.mem_singleton_self _)
   · intro x hx
     simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
@@ -1886,7 +1914,8 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
       · exact stacks_set rfl old (stk'.top hfr hf' rfl rfl rfl hres)
 
 private theorem reached {m : Machine P} (h : R.Reached m) : Inv m := by
-  refine reaches_invariant Inv (inv_start R.code) ?_ h.2.2.1
+  refine reaches_invariant Inv
+    (inv_start R.code fun i x get => ((StartState.realized h.1).objects i x get).1) ?_ h.2.2.1
   intro m m' src hrm inv step
   have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches hrm (FrameStep.inv_start R.code)) step
   have hr : R.Reached m := ⟨h.1, h.2.1, hrm, h.2.2.2⟩

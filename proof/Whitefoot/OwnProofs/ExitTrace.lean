@@ -530,9 +530,15 @@ private theorem Kept.strand (h : Kept m) (reach : R.Reached m) {e : List Effect}
 private theorem kept (reach : R.Reached m) : Kept m := by
   refine reaches_invariant Kept ?_ ?_ reach.2.2.1
   · refine ⟨rfl, ?_⟩
-    intro r x ts hx ht
-    obtain ⟨_, w, _, _, rfl⟩ := Machine.start_root?_some0 hx
-    simp [Held.targets] at ht
+    have plain : Logged (StartState.before (P := P) R.code) (StartState.prepared (P := P) R.code).trace := by
+      intro r x ts hx ht
+      rw [StartState.before_plain (EntryStart.mem_of_lookup hx)] at ht
+      cases ht
+    have bound := plain.args (s := []) (a := (StartState.prepared (P := P) R.code).originOf [])
+      (Code.entryStart (P := P) R.code).act (Code.entryStart (P := P) R.code).args
+    rw [StartState.store_eq, StartState.trace_eq]
+    simp only [Machine.emit, show (StartState.prepared (P := P) R.code).record = true from rfl, ↓reduceIte]
+    exact bound
   intro x y src path h step
   cases src with
   | host => exact (Strands.StrandsShape.no_production (reached_strands reach.1 path) step).elim

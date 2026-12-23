@@ -984,6 +984,13 @@ theorem Machine.start_selects [Code C P] {c : C} {record : Bool} {r : Root} {h :
     rw [ht] at hp
     exact List.mem_append.mp hp
 
+/-- The start binds each argument in the entry's activation. -/
+theorem Machine.start_arg [Code C P] {c : C} {record : Bool} {x : String} {v : Held}
+    (arg : (x, v) ∈ (Code.entryStart (P := P) c).args) :
+    (Machine.start c record : Machine P).store.root? (.binding (Code.entryStart (P := P) c).act x) = some v :=
+  EntryStart.lookup_of_mem (Machine.start_roots_nodup c record)
+    (List.mem_append_left _ (EntryStart.mem_of_holds (.arg arg)))
+
 /-- Every root of the start's store exists. -/
 theorem Machine.start_rootExists [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
     (mem : (r, h) ∈ (Machine.start c record : Machine P).store.roots) :

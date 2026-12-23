@@ -1024,12 +1024,6 @@ theorem row_holds {es : List RowEvent} {ctl : Control P} (reach : R.Reached m)
 
 /-! ## The records of an activation not yet begun -/
 
-/-- A trace has no last binding before the first step. -/
-theorem start_unrecorded (c : C) (r : Root) : lastBind (Machine.start c : Machine P).trace r = none := by
-  first
-    | rfl
-    | simp [Machine.start, Machine.startAt, emptyStart, startEvents, bindEvents, lastBind]
-
 private theorem pending_silent {p : Pending} (step : pendingStep m st p = .next n e) :
     Silent m.trace n.trace := by
   cases p with
@@ -1195,7 +1189,9 @@ private theorem step_quiet (reach : R.Reached m) (step : stepStrand R.code R.env
 theorem unrecorded (reach : R.Reached m) : ∀ a, ¬ FrameStep.Allocated m a → Unrecorded m.trace a := by
   refine reaches_invariant (fun x => ∀ a, ¬ FrameStep.Allocated x a → Unrecorded x.trace a) ?_ ?_
     reach.2.2.1
-  · exact fun a _ name => start_unrecorded R.code (.binding a name)
+  · refine fun a no name => StartState.unrecorded (fun eq => no ?_) name
+    rw [eq]
+    exact (FrameStep.inv_start R.code).acts _ (EntryStart.act_mem _)
   intro x y src path k step a no name
   have inv := FrameStep.inv_reaches path (FrameStep.inv_start R.code)
   have rel := FrameStep.stepAt_rel inv step

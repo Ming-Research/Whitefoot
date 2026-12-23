@@ -3605,12 +3605,15 @@ structure EntryArguments (tc : TypeCells Ty) (s : Store) (rt : Root → Option T
 caller does [PROG-3]: each binding of the entry's caller has a type and a
 value of it; each object is a shared one, the only kind of object the
 statements of this part speak of, with a state of its type and the walk of
-that type [STOR-3]; and the arguments meet what a call of the entry's
+that type [STOR-3]; the binding's name is none the machine gives a binding of
+its own (`machineName`), which the implementation is free to choose, since no
+rule observes it; and the arguments meet what a call of the entry's
 function checks (`EntryArguments`). -/
 structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
     (nodeOf : NodeMap P Ty) : Prop where
   typed : ∀ x t, nodeOf.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller
   caller : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → ∃ t, nodeOf.caller x = some t ∧ fitsTy tc t v = true
+  named : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → machineName x = false
   objects : ∀ i x, (Code.entryStart c).objects[i]? = some x →
     x.kind = .shared ∧ ∃ t, nodeOf.object i = some t ∧ fitsTy tc t x.value = true ∧ x.walk = releaseWalk tc t
   args : ∀ b, prog[0]? = some b → EntryArguments tc (Machine.start c).store
@@ -3627,6 +3630,7 @@ theorem EntryRealized.empty {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} 
     EntryRealized c tc prog nodeOf where
   typed x t h := by rw [untyped x] at h; cases h
   caller x v h := by rw [start] at h; cases h
+  named x v h := by rw [start] at h; cases h
   objects i x h := by rw [start] at h; simp at h
   args b hb := by
     have none : b.params = [] := by simpa [hb] using params
@@ -3679,6 +3683,17 @@ def CreatedAs {C P : Type} [Code C P] (c : C) (env : Env) (prog : OwnProgram Ty)
     node.evs.getLast? = some (.share x src t) ∧
     o = (f.origin, (before.counts f.origin).creations) ∧ stepBy c env before s = some next ∧
     Reaches c env next m
+
+/-- A further step of the execution keeps what an object was created as. -/
+theorem CreatedAs.later {C P : Type} [Code C P] {c : C} {env : Env} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap P Ty} {m m' : Machine P} {o : ObjId} {t : Ty} {src : StepSource}
+    (h : CreatedAs c env prog nodeOf m o t) (step : stepAt c env m src = some m') :
+    CreatedAs c env prog nodeOf m' o t := by
+  rcases h with start | ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, e, run, row,
+    point, body, hnode, share, key, taken, path⟩
+  · exact .inl start
+  · exact .inr ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, e, run, row, point, body,
+      hnode, share, key, taken, path.tail step⟩
 
 /-- At a begin, take the actual control's object and the bindings in
 the store left by this row. The object need not be available yet. -/

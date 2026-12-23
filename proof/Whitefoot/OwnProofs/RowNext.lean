@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.RowSteps
+import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.RelProofs

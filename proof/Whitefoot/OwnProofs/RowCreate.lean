@@ -751,11 +751,34 @@ theorem safe_reached {R : Realized C P Ty} (hseq : R.prog.sequential = true)
   refine reaches_invariant Safe ?_ ?_ reach
   · refine ⟨rfl, ?_, ?_⟩
     · simp [Machine.start, Machine.startAt, Strand.writes, Strand.reach, StrandReach.writeHolding, Jobs]
-    · intro o _
-      refine ⟨Machine.start_root?_state _ _ o, ?_⟩
-      intro r x ts hx ht
-      obtain ⟨_, w, _, _, rfl⟩ := Machine.start_root?_some0 hx
-      simp [Held.targets] at ht
+    · intro o absent
+      have missing : (Machine.start R.code : Machine P).obj? o = none := by
+        cases h : (Machine.start R.code : Machine P).obj? o with
+        | none => rfl
+        | some b => exact absurd (EntryStart.mem_of_lookup h) (absent b)
+      have root := Machine.start_root?_object (k := .shared) missing
+      have plain : Tracked o (StartState.before (P := P) R.code) (StartState.prepared (P := P) R.code).trace := by
+        refine ⟨?_, fun r x ts hx ht => ?_⟩
+        · cases held : (StartState.before (P := P) R.code).root? (.state o) with
+          | none => rfl
+          | some v =>
+            have mem := StartState.before_kept (record := true) (EntryStart.mem_of_lookup held)
+            have found := Store.root?_of_mem (Machine.start_roots_nodup R.code) mem
+            exact absurd (found.symm.trans root) (by simp)
+        · rw [StartState.before_plain (EntryStart.mem_of_lookup hx)] at ht
+          cases ht
+      have bound := plain.bindArgs (s := []) (a := (StartState.prepared (P := P) R.code).originOf [])
+        (Code.entryStart (P := P) R.code).act (Code.entryStart (P := P) R.code).args (by
+          rintro ⟨x, v⟩ arg ts ht
+          have get := Machine.start_arg (record := true) arg
+          exact ⟨fun q hq => StartState.no_state get ht (.inl hq) o, fun q hq =>
+            StartState.no_state get ht (.inr (List.mem_append_left _ (by
+              show q ∈ v.base.toList
+              rw [hq]
+              exact List.mem_singleton_self _))) o⟩)
+      rw [StartState.store_eq, StartState.trace_eq]
+      simp only [Machine.emit, show (StartState.prepared (P := P) R.code).record = true from rfl, ↓reduceIte]
+      exact bound
   intro x y src path h step
   cases src
   case host =>

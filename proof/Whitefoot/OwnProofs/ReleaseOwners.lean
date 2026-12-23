@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Handles
+import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.Joins
 import Std.Data.String.ToNat
@@ -561,13 +562,21 @@ private theorem ordinary_decl {prog : OwnProgram Ty} (hn : namesFormed prog = tr
 
 private theorem typed_ordinary {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {frames : List (Frame P)} {t : Ty} {p : Place} (hn : namesFormed prog = true)
+    (hc : ∀ x t, nodeOf.caller x = some t → machineName x = false)
     (ht : typedAt tc store (stackRootTy prog nodeOf frames store) t p = true) : Ordinary p.root := by
   intro act x hx
   unfold typedAt at ht
   rw [hx] at ht
   simp only [stackRootTy] at ht
   cases hf : frames.find? (·.act == act) with
-  | none => simp [hf] at ht
+  | none =>
+    simp only [hf, NodeMap.callerTy] at ht
+    split at ht
+    · rename_i t' found
+      split at found
+      · exact hc x t' found
+      · cases found
+    · cases ht
   | some g =>
     cases hp : nodeOf g.point with
     | none => simp [hf, hp] at ht
@@ -581,7 +590,9 @@ private theorem typed_ordinary {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
         | none => simp [hf, hp, hb, hd] at ht
 
 private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
-    {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
+    {frames : List (Frame P)} (hn : namesFormed prog = true)
+    (hc : ∀ x t, nodeOf.caller x = some t → machineName x = false)
+    (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
     {x : String} (hx : b.inRow x = true) {q : Place}
     (hq : q ∈ heldTargets store (.binding act (entryName x))) : Ordinary q.root := by
@@ -599,7 +610,7 @@ private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
       have eq : q = p := by simpa [he, Held.targets] using hq
       subst q
       simp only [hi, hx, Bool.not_true, Bool.false_or, bindingTyped, he] at hty
-      exact typed_ordinary hn (Bool.and_eq_true_iff.mp hty).1
+      exact typed_ordinary hn hc (Bool.and_eq_true_iff.mp hty).1
     | range base es =>
       have mem : q ∈ es := by simpa [he, Held.targets] using hq
       simp only [hi, hx, Bool.not_true, Bool.false_or, bindingTyped, he] at hty
@@ -608,14 +619,16 @@ private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
       | none => simp [hel] at held
       | some u =>
         simp only [hel] at held
-        exact typed_ordinary hn (List.all_eq_true.mp held q mem)
+        exact typed_ordinary hn hc (List.all_eq_true.mp held q mem)
 
 /-- A row check rules out a residual dereference. Thus even a cover can
 reach a reserved root only if the static location names it directly. The
 location may select in a store `w` that holds `store`'s entry binding for a
 reference parameter it is rooted at. -/
 private theorem selected_root {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
-    {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
+    {frames : List (Frame P)} (hn : namesFormed prog = true)
+    (hc : ∀ x t, nodeOf.caller x = some t → machineName x = false)
+    (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
     {pr : Query Ty → Bool} {l : Loc Ty} {p : Place} {w : Store}
     (hu : underRow tc pr b.row true l = true) (hc : concretizesB tc val w act l p = true)
@@ -664,7 +677,15 @@ private theorem selected_root {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
       | none => rfl
       | some v => cases v <;> rfl
     rw [← heq] at hroot
-    exact .inl (entry_ordinary hn entries ht hx hroot)
+    exact .inl (entry_ordinary hn hc entries ht hx hroot)
+
+/-- A binding of the entry's caller has no name of the machine's. -/
+private theorem caller_names (hr : R.Reached m) :
+    ∀ x t, R.nodeOf.caller x = some t → machineName x = false := by
+  intro x t typed
+  have entry := StartState.realized hr.1
+  obtain ⟨v, mem⟩ := entry.typed x t typed
+  exact entry.named x v mem
 
 /-! ## Names written in the source -/
 
@@ -737,7 +758,7 @@ private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
   unfold stateBeforeLast at hl
   rw [he, drop_last] at hl
   have hrow := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hu).2 l hl
-  rcases selected_root names entries ht hrow hs (fun _ _ => rfl) with h | ⟨x, hx, heq⟩
+  rcases selected_root names (caller_names hr) entries ht hrow hs (fun _ _ => rfl) with h | ⟨x, hx, heq⟩
   · exact h
   · intro act y hy
     rw [heq] at hy
@@ -1008,7 +1029,7 @@ private theorem recorded_write {dest : List Place} {before : Nat → Option Stor
         m.store.root? (.binding f.act (entryName x)) := fun x h => by
     rw [Joins.known_root, h]
     exact Store.root?_setRoot_self _ _ _
-  rcases selected_root names entries ht hu hc hentry with h | ⟨x, hx, he⟩
+  rcases selected_root names (caller_names hr) entries ht hu hc hentry with h | ⟨x, hx, he⟩
   · exact .inl h
   obtain ⟨pre, e, post, k, hevs, hacc⟩ := access_event c hz
   have hg := good_before hr hb hj ha hevs
@@ -2331,30 +2352,46 @@ end
 
 /-! ## Every prefix of the execution -/
 
-omit [DecidableEq Ty] in
-private theorem valid_start (R : Realized C P Ty) : Valid R (Machine.start R.code) := by
+private theorem valid_start (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
+    Valid R (Machine.start R.code) := by
+  have names : namesFormed R.prog = true := real.2.2.2.2.2.2.2.2.1
+  have point : R.nodeOf (Code.entry R.code) = some (0, 0) := real.2.2.2.2.2.2.2.2.2.2.1
+  have callee := callee_names (R := R) names point (StartState.names real)
+  -- a binding of the start with a name of the machine's is an argument
+  have argument : ∀ a x, ¬ Written x → (Machine.start R.code : Machine P).store.root? (.binding a x) ≠ none →
+      a = (Code.entryStart (P := P) R.code).act ∧ x ∈ (Code.entryStart (P := P) R.code).args.map Prod.fst := by
+    intro a x reserved held
+    cases get : (Machine.start R.code : Machine P).store.root? (.binding a x) with
+    | none => exact absurd get held
+    | some h =>
+      rcases Machine.start_root?_some get with here | ⟨_, _, _, eq, _⟩
+      · rcases here.binding rfl with ⟨act, arg⟩ | ⟨_, v, _, mem⟩
+        · exact ⟨act, List.mem_map_of_mem (f := Prod.fst) arg⟩
+        · exact absurd ((StartState.realized real).named x v mem) reserved
+      · cases eq
   intro _ st he
   simp only [Machine.start, Machine.startAt, List.cons.injEq] at he
   obtain rfl := he.1
   refine ⟨rfl, rfl, by simp [SafePending], ⟨?_, ?_, ?_, ?_, ?_⟩, ?_⟩
-  · exact EntryStart.act_mem _
+  · intro g hg
+    obtain rfl := List.mem_singleton.mp hg
+    exact EntryStart.act_mem _
   · simp
   · simp [SafeDest]
   · intro a x h
-    exact absurd (Machine.start_root?_none0 (fun _ e => by cases e)) h
-  · intro g _ fn j b _ _
-    unfold Entries
+    obtain ⟨rfl, _⟩ := argument a _ (entry_reserved x) h
+    exact EntryStart.act_mem _
+  · intro g hg fn j b hn hb
+    obtain rfl := List.mem_singleton.mp hg
     intro x h hx
-    rw [Machine.start_root?_none0 (fun _ e => by cases e)] at hx
-    cases hx
-  · unfold Ready
-    intro a i h
-    exact absurd (Machine.start_root?_none0 (fun _ e => by cases e)) h
+    exact callee.entries fn j b hn hb x (argument _ _ (entry_reserved x) (by rw [hx]; simp)).2
+  · intro a i h
+    exact absurd (argument a _ (arg_reserved i) h).2 (callee.noArg i)
 
 private theorem valid_reached (hseq : R.prog.sequential = true) (wf : ReachableWellFormed)
     (row : RowEventsAgree) (frames : R.ReachableFrames)
     (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m) : Valid R m := by
-  refine reaches_invariant (Valid R) (valid_start R) ?_ hr.2.2.1
+  refine reaches_invariant (Valid R) (valid_start hr.1) ?_ hr.2.2.1
   intro y y' src hy ih step
   have reached : R.Reached y := ⟨hr.1, hr.2.1, hy, hr.2.2.2⟩
   obtain ⟨x, hsts, mode, _⟩ := reached_shape hseq hr.1 hy
