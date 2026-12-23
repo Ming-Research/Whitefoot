@@ -653,6 +653,7 @@ import Whitefoot.Match
 import Whitefoot.Judge
 import Whitefoot.Host
 import Whitefoot.Realize
+import Whitefoot.Renaming
 import Whitefoot.CallStatements
 import Whitefoot.Problem
 import Whitefoot.Theory
@@ -893,6 +894,7 @@ import Whitefoot.TypeProof.ConstPaths
 import Whitefoot.TypeProof.ForwardedTokens
 import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.ConstExpansions
+import Whitefoot.TypeProof.ConstReceivers
 import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles

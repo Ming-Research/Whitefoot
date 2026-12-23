@@ -166,34 +166,12 @@ theorem expansion_headers (h : Expands sc pt s ws xs) :
     intro _ _ a ha r xs sub
     exact (forwarded_none ha sub).elim
 
-private theorem pure_result (x : Option CalleeIs) :
-    (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl
-
-private theorem prelude_callee {cx : TCtx} {c : CallW} {n : String}
+private theorem prelude_header {cx : TCtx} {c : CallW} {n : String}
     (h : (Id.run ((resolveCallee cx pt c).run {})).1 = some (.prelude n)) :
     (functionHeader cx.sc (.prel n)).isSome = true := by
-  simp only [resolveCallee] at h
-  split at h
-  · cases hl : lookup cx.sc (typeCalleeUse c.callee pt c.member c.site) with
-    | error miss =>
-      simp only [typeCallee, hl] at h
-      split at h <;> change none = some (CalleeIs.prelude n) at h <;> cases h
-    | ok x =>
-      simp only [typeCallee, hl, pure_result] at h
-      repeat' split at h
-      all_goals cases h
-  · split at h
-    · split at h <;> simp only [pure_result] at h <;> cases h
-    · split at h <;> simp only [pure_result] at h <;> cases h
-    next name md cls hl =>
-      simp only [pure_result] at h
-      cases h
-      have lex := lexical rfl rfl hl
-      exact prelude_known (prelude_row lex.1 lex.2.1)
-    · simp only [pure_result] at h; cases h
-    · split at h
-      · simp only [pure_result] at h; cases h
-      · split at h <;> change none = some (CalleeIs.prelude n) at h <;> cases h
+  obtain ⟨_, _, found⟩ := ApplicationReports.prelude_callee h
+  have lex := lexical rfl rfl found
+  exact prelude_known (prelude_row lex.1 lex.2.1)
 
 private theorem group_fields {g : Modules.Generic} (h : groupScope sc g = some (r, src)) :
     src.pr = sc.pr ∧ src.l3 = sc.l3 ∧ src.p = sc.p := by
@@ -232,7 +210,7 @@ private theorem call_headers (v : InUnit u sc) (call : Call sc s a) : FunctionHe
     obtain ⟨_, args, hx, rfl⟩ := ht
     intro r xs sub
     cases sub with
-    | self => exact prelude_callee he
+    | self => exact prelude_header he
     | function _ _ y _ mem sub => exact expansion_headers hx v hw y mem r xs sub
   · contradiction
 
