@@ -287,6 +287,23 @@ pub fn nominal_type(spelling: &str) -> String {
     format!("%wf.t.{hex}")
 }
 
+/// Compiles `next/<name>` of the program corpus, a program of the redesigned
+/// language, under the draft's rules.
+#[cfg(unix)]
+pub fn compile_draft_program(name: &str, overlap: OverlapLowering) -> whitefoot::LlvmModule {
+    let path = format!("next/{name}");
+    let source = read_program(&path);
+    sanitized(crate::support::timed("whitefoot-compile", || {
+        whitefoot::compile_with_overlap_under(
+            &[SourceInput::new(&path, &source)],
+            CompilerLimits::default(),
+            overlap,
+            whitefoot::RuleSet::Draft,
+        )
+        .unwrap_or_else(|failure| panic!("{path} must compile under the draft's rules: {failure}"))
+    }))
+}
+
 pub fn compile_program(name: &str) -> whitefoot::LlvmModule {
     compile_programs(&[name])
 }

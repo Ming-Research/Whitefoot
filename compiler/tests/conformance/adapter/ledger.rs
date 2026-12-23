@@ -12,8 +12,11 @@
 //! cited id mapped through the rule map, since the compiler cites the active
 //! specification's ids and a target cites the draft's. A rule the draft
 //! defines and the active specification does not, which the compiler cites
-//! only under the draft's rules, is compared as itself. A `run` target is
-//! compared as acceptance, since lowering does not change before the switch.
+//! only under the draft's rules, is compared as itself. A `run` target whose
+//! program makes a map with `map_new` is built with the draft's lowering of
+//! maps, sequentially and with the `--par` one, and run, and each exit status
+//! is compared. Every other `run` target is compared as acceptance: its program
+//! holds no map, so the draft's lowering is the active one, which the walk runs.
 //! A stop as unsupported under the draft's rules is counted and listed and
 //! fails nothing until the switch, which needs the count to be zero.
 
@@ -22,14 +25,15 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use whitefoot::{
-    CompilationFailure, CompilerLimits, ModuleEntry, ModuleProgramFailure, RuleSet, SourceInput,
-    check_module_entry_under, check_module_program_under, check_under, discover_module_sources,
-    form_module_program_graph,
+    CompilationFailure, CompilerLimits, ModuleEntry, ModuleProgramFailure, OverlapLowering, RuleSet,
+    SourceInput, check_module_entry_under, check_module_program_under, check_under,
+    compile_with_overlap_under, discover_module_sources, form_module_program_graph,
 };
 
 use super::super::corpus::{self, DiagnosticCoordinate, Expectation, Span, Verdict};
 use super::super::json::{self, Value};
-use super::failure_verdict;
+use super::{execute, failure_verdict};
+use crate::support::sanitized;
 
 /// Each active rule id's destinations in the draft: the distinct `new` of its
 /// rows that do not retire, a `keep` row's being the id itself
@@ -227,6 +231,7 @@ fn matched(target: &Expectation, span: Option<Span>, reached: &Verdict, map: &Ru
     };
     let verdict = match (target, reached) {
         (Expectation::Accept | Expectation::Run(_), Verdict::Accept) => true,
+        (Expectation::Run(status), Verdict::Run(reached)) => status == reached,
         (Expectation::Reject(rule), Verdict::Reject(reached)) => {
             reached.len() == 1 && cites(reached[0].rule.as_ref(), rule)
         }
@@ -291,10 +296,45 @@ fn reach_under_draft(entry: &Entry) -> Verdict {
     } else {
         corpus::corpus_directory().join("cases")
     };
-    match check_under_draft(&directory, &entry.id) {
-        Ok(()) => Verdict::Accept,
-        Err(failure) => failure_verdict(&failure),
+    if let Err(failure) = check_under_draft(&directory, &entry.id) {
+        return failure_verdict(&failure);
     }
+    match &entry.target {
+        Some((Expectation::Run(_), _)) => run_with_maps(&directory, &entry.id),
+        _ => Verdict::Accept,
+    }
+}
+
+/// The exit status of the case `id` in `directory`, built under the draft's
+/// rules, where its program makes a map; acceptance for one that makes none.
+/// The sequential and the parallel build must reach one status.
+fn run_with_maps(directory: &Path, id: &str) -> Verdict {
+    let Ok(source) = std::fs::read(directory.join(format!("{id}.wf"))) else {
+        return Verdict::Accept;
+    };
+    if !String::from_utf8_lossy(&source).contains("= map_new::<") {
+        return Verdict::Accept;
+    }
+    let logical = format!("{id}.wf");
+    let inputs = [SourceInput::new(&logical, &source)];
+    let run = |overlap| {
+        match compile_with_overlap_under(&inputs, CompilerLimits::default(), overlap, RuleSet::Draft) {
+            Ok(module) => execute(&sanitized(module), None),
+            // The case is accepted, so a stop here is no source verdict.
+            Err(failure) => Verdict::Stopped(format!("the {overlap:?} build failed: {failure}")),
+        }
+    };
+    let sequential = run(OverlapLowering::Off);
+    if !matches!(sequential, Verdict::Run(_)) {
+        return sequential;
+    }
+    let parallel = run(OverlapLowering::OnWithCallGrain);
+    if parallel != sequential {
+        return Verdict::Stopped(format!(
+            "the --par build reached {parallel:?}, the ordinary build {sequential:?}"
+        ));
+    }
+    sequential
 }
 
 /// The source check of the case `id` in `directory` under the draft's rules:
@@ -453,6 +493,24 @@ fn the_ledger_reaches_its_target_under_the_draft_rules() {
         report.failures.len(),
         report.failures.join("\n")
     );
+}
+
+/// A map program is run and held to the exit status its target names.
+#[test]
+fn a_map_program_with_another_exit_status_misses_its_target() {
+    let entries = ledger();
+    let mut entry = entries
+        .into_iter()
+        .find(|entry| entry.id == "share-pos-map-as-the-state-one-object")
+        .expect("the ledger has the case");
+    let map = rule_map();
+    assert_eq!(entry.target, Some((Expectation::Run(6), None)));
+    let report = judge(&[&entry], &map, reach_under_draft);
+    assert!(report.failures.is_empty(), "{report:?}");
+    entry.target = Some((Expectation::Run(5), None));
+    let report = judge(&[&entry], &map, reach_under_draft);
+    assert_eq!(report.failures.len(), 1, "{report:?}");
+    assert!(report.failures[0].contains("reached Run(6)"), "{report:?}");
 }
 
 const FIXTURE_MAP: &str = "old\tpart\tdisposition\tnew\titem\tnote
