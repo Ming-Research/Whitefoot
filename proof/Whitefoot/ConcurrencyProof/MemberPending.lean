@@ -73,6 +73,26 @@ theorem endHandlesOk (s : StrandId) :
       omega
     exact ⟨n, p₁ ++ p₂, by simp only [endHandles, first, rest]⟩
 
+/-- A place that holds a value can be left holding none. -/
+theorem clearRuns {s : Store} {p : Place} {held : Held} (get : s.get? p = some held) :
+    ∃ s', s.put p none = some s' := by
+  obtain ⟨r, path⟩ := p
+  cases path with
+  | nil => exact ⟨_, Store.put_root s r none⟩
+  | cons i rest =>
+    cases root : s.root? r with
+    | none => simp [Store.get?, root] at get
+    | some h =>
+      cases h with
+      | ref q => simp [Store.get?, root] at get
+      | range b es => simp [Store.get?, root] at get
+      | owned v =>
+        simp only [Store.get?, root] at get
+        obtain ⟨w, part, _⟩ := Option.map_eq_some_iff.mp get
+        obtain ⟨v', cleared⟩ := Option.isSome_iff_exists.mp
+          (StateProof.setAt_of_at (List.cons_ne_nil i rest) part)
+        exact ⟨s.setRoot r (some (.owned v')), by simp only [Store.put, root, cleared, Option.map_some]⟩
+
 /-- A release's walk names no object more often than the object counts
 handles: the walk visits the value's own handles, which the store holds. -/
 theorem walkBound {m : Machine P} {p : Place} {walk : Owned → List ObjId} {v : Owned} {store : Store}
@@ -477,7 +497,8 @@ theorem Near.cleanup {u : Machine P} (facts : MemberFacts c env J V den T m) (li
       show _ = (pend ++ ys).filter (Pending.programPlace (commit nn e))
       rw [List.filter_append, ReplayCleanup.filterNone cleaned.queued, List.nil_append, kept, near.queue, old]
     · intro p retained stable
-      have before : MemberRetained u n t p := retainedSolo (t := t) cleaned.progress rfl retained
+      have before : MemberRetained u n t p := retainedSolo (t := t)
+        (t₁ := { t with steps := t.steps + 1, pending := pend ++ ys }) cleaned.progress rfl retained
       exact StorePut.agrees_trans (near.agree p before stable)
         (StorePut.agrees_symm (cleaned.agrees (retainedLive (fun _ r => r.2) heldN before)))
   · have less := cleaned.less F.inv.dead cover
@@ -574,7 +595,8 @@ theorem Near.both {m₁ n₁ : Machine P} (near : Near c env m y st start n t)
       filterTail invN lifeN (List.mem_of_find?_eq_some near.look) owesN countedN]
     exact tails
   · intro p retained stable
-    have solo : MemberRetained m₁ n t p := retainedSolo (t := t) lifeN rfl retained
+    have solo : MemberRetained m₁ n t p := retainedSolo (t := t)
+      (t₁ := { t with steps := t.steps + 1, pending := pn ++ ts }) lifeN rfl retained
     exact edit p (near.agree p (OtherStep.retained_back lifeM solo) (outsideBack stepM stable))
 
 /-! ## The actual step -/
@@ -633,7 +655,7 @@ theorem actualCleanup (facts : MemberFacts c env J V den T m) (mem : st ∈ m.st
           (Store.put_root _ _ _) z
 
 /-- The bindings of an activation below the member agree. -/
-theorem bindingAgrees (facts : MemberFacts c env J V den T m) (hist : MemberHistory c env start m y k st)
+theorem bindingAgrees (hist : MemberHistory c env start m y k st)
     (near : Near c env m y st start n t) {a : ActId} (own : y <+: a.1) (name : String) :
     PlaceAgrees m.store n.store (Place.binding a name) := by
   obtain ⟨before, s, reached, step, _⟩ := hist.birth
@@ -677,7 +699,9 @@ theorem cleanupGoes (facts : MemberFacts c env J V den T m) (live : m.ended = no
   obtain ⟨pend, strands, cleaned⟩ := ReplayCleanup.cleanedStep (inv.owes st mem)
     (by rw [owes]; exact List.mem_cons_self) calm skip hstep
   refine ⟨n', e, hstep, fun step => ⟨pend ++ rest, n, t, nextLook look rfl strands, ?_, ?_⟩⟩
-  · exact near.actual step inv look heldM counted owes skip (ReplaySteps.pendingCounts hstep) cleaned
+  · have counts : ∀ o, (commit n' e).counts o = m.counts o :=
+      fun o => ReplaySteps.pendingCounts (n := n') hstep o
+    exact near.actual step inv look heldM counted owes skip counts cleaned
   · exact near.completed.symm.trans active
 
 /-- A place the run alone releases as the program's, under its own reach. -/
@@ -701,10 +725,8 @@ theorem releaseStorage (owes : OtherStep.Owes n t) {p : Place} {walk : Owned →
     | frozen o => simp [hr] at adm
     | word o => simp [hr] at adm
 
-/-- The program release at the head of both queues. `cleared` says when a
-place can be left holding no value. -/
-theorem releaseGoes (cleared : ∀ (s : Store) (p : Place), s.placeExists p = true → ∃ s', s.put p none = some s')
-    (facts : MemberFacts c env J V den T m) (live : m.ended = none)
+/-- The program release at the head of both queues. -/
+theorem releaseGoes (facts : MemberFacts c env J V den T m) (live : m.ended = none)
     (birth : MemberStart c env m y k start) (look : m.strand? y = some st) (active : st.completed = false)
     (member : st.member = true) (near : Near c env m y st start n t)
     (needs : ∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p)
@@ -727,23 +749,37 @@ theorem releaseGoes (cleared : ∀ (s : Store) (p : Place), s.placeExists p = tr
   have same := needs p need
   have getM : m.store.get? p = some held := (same.2 p (ov_covers_refl p)).trans getN
   have existsM : m.store.placeExists p = true := same.1.trans existsN
-  obtain ⟨store, putM⟩ := cleared m.store p existsM
+  obtain ⟨store, putM⟩ := clearRuns getM
   obtain ⟨n', e, hstepM⟩ := actualRelease facts mem member owesM getM putM
     { st with steps := st.steps + 1, pending := rest }
   obtain ⟨_, pm, _, putM', strandsM, endsM, _⟩ := releasedStep hstepM
   refine ⟨n', e, hstepM, fun stepM => ⟨pm ++ rest, commit nn eN,
     { t with steps := t.steps + 1, pending := pn ++ ts }, nextLook look rfl strandsM, ?_, activeN⟩⟩
+  have countsM : ∀ o, (commit n' e).counts o = m.counts o :=
+    fun o => ReplaySteps.pendingCounts (n := n') hstepM o
+  have countsN : ∀ o, (commit nn eN).counts o = n.counts o :=
+    fun o => ReplaySteps.pendingCounts (n := nn) hstepN o
   exact near.both stepM stepN inv F.inv look (actualHeld facts live mem active).2
     (soloHeld facts live birth near.alone near.look activeN).2 owesM owesN tails
-    (nextLook near.look rfl strandsN) endsM endsN (ReplaySteps.pendingCounts hstepM)
-    (ReplaySteps.pendingCounts hstepN)
+    (nextLook near.look rfl strandsN) endsM endsN countsM countsN
     (fun q agree => ReplayRows.agreesPut agree putM' putN existsM existsN)
 
-/-- The drop at the head of both queues. `dropped` says that ending one
-activation on both sides keeps the agreement at a place. -/
-theorem dropGoes (dropped : ∀ (s t : Store) (a : ActId) (p : Place), PlaceAgrees s t p →
-      PlaceAgrees (s.dropActivation a) (t.dropActivation a) p)
-    (facts : MemberFacts c env J V den T m) (live : m.ended = none)
+/-- Ending one activation in both stores keeps their agreement at a place: its
+own bindings are gone from both, and every other root stays as it was. -/
+theorem dropAgrees {s u : Store} (a : ActId) {p : Place} (agree : PlaceAgrees s u p) :
+    PlaceAgrees (s.dropActivation a) (u.dropActivation a) p := by
+  by_cases own : ∃ name, p.root = .binding a name
+  · obtain ⟨name, root⟩ := own
+    apply ReplayEdits.agrees_of_root
+    · rw [root, FrameStep.root?_drop_self, FrameStep.root?_drop_self]
+    · rw [root, ReplayEdits.rootExists_dropped, ReplayEdits.rootExists_dropped]
+  · have other : ∀ name, p.root ≠ .binding a name := fun name root => own ⟨name, root⟩
+    exact ReplayEdits.agrees_left (FrameStep.root?_drop_other _ _ other) (ReplayEdits.rootExists_drop _ _ other)
+      (ReplayEdits.agrees_right (FrameStep.root?_drop_other _ _ other) (ReplayEdits.rootExists_drop _ _ other)
+        agree)
+
+/-- The drop at the head of both queues. -/
+theorem dropGoes (facts : MemberFacts c env J V den T m) (live : m.ended = none)
     (hist : MemberHistory c env start m y k st) (look : m.strand? y = some st)
     (active : st.completed = false) (near : Near c env m y st start n t)
     {a : ActId} {rest ts : List Pending} (owesM : st.pending = .drop a :: rest)
@@ -763,28 +799,31 @@ theorem dropGoes (dropped : ∀ (s t : Store) (a : ActId) (p : Place), PlaceAgre
     (ReplayCleanup.birthSafe birth).2).1
   obtain ⟨nn, eN, hstepN, stepN⟩ := ReplayCleanup.owedExists F.live near.look activeN owesN F.defined
   have clean := workAgrees (Reachability.reached facts.reached).1.1 safeN.1.1
-    (fun name => (bindingAgrees facts hist near own name).2 _ (ov_covers_refl _)) (dropClean hstepN)
+    (fun name => (bindingAgrees hist near own name).2 _ (ov_covers_refl _)) (dropClean hstepN)
   obtain ⟨n', e, hstepM⟩ := dropRuns (st := { st with steps := st.steps + 1, pending := rest }) clean
   refine ⟨n', e, hstepM, fun stepM => ⟨[] ++ rest, commit nn eN,
     { t with steps := t.steps + 1, pending := [] ++ ts }, nextLook look rfl (dropStrands hstepM framesM), ?_,
     activeN⟩⟩
+  have countsM : ∀ o, (commit n' e).counts o = m.counts o :=
+    fun o => ReplaySteps.pendingCounts (n := n') hstepM o
+  have countsN : ∀ o, (commit nn eN).counts o = n.counts o :=
+    fun o => ReplaySteps.pendingCounts (n := nn) hstepN o
   refine near.both stepM stepN inv F.inv look (actualHeld facts live mem active).2
     (soloHeld facts live birth near.alone near.look activeN).2 owesM owesN tails
     (nextLook near.look rfl (dropStrands hstepN framesN)) (fun q hq => by cases hq) (fun q hq => by cases hq)
-    (ReplaySteps.pendingCounts hstepM) (ReplaySteps.pendingCounts hstepN) fun q agree => ?_
+    countsM countsN fun q agree => ?_
   show PlaceAgrees n'.store nn.store q
   rw [(ReplayCleanup.dropFacts hstepM).1, (ReplayCleanup.dropFacts hstepN).1]
-  exact dropped _ _ a q agree
+  exact dropAgrees a agree
 
 end
 
 end PendingStep
 
 open PendingStep in
-theorem memberPendingTransfers_of
-    (cleared : ∀ (s : Store) (p : Place), s.placeExists p = true → ∃ s', s.put p none = some s')
-    (dropped : ∀ (s t : Store) (a : ActId) (p : Place), PlaceAgrees s t p →
-      PlaceAgrees (s.dropActivation a) (t.dropActivation a) p) : MemberPendingTransfers := by
+/-- The step a member owes is defined and takes both executions to a next
+position. -/
+theorem memberPendingTransfers : MemberPendingTransfers := by
   intro C P Q _ c env J V den T m facts y k st queued start n member taken live pos active needs
   have owing : st.pending ≠ [] := queued
   obtain ⟨t, look, ⟨frames, done, reach, queue, head, mode, run, _, isMember, memberN, result, resultN⟩,
@@ -808,19 +847,19 @@ theorem memberPendingTransfers_of
         | release p walk =>
           have programN : Pending.programPlace n (.release p walk) = true :=
             head _ (by rw [owesN]; rfl)
-          exact releaseGoes cleared facts live pos.birth pos.strand active isMember near needs owes owesN
+          exact releaseGoes facts live pos.birth pos.strand active isMember near needs owes owesN
             programN tails
         | drop a =>
           have hist := memberLineage C P Q c env J V den T m facts y k st start member taken live
             pos.strand active pos.birth
-          exact dropGoes dropped facts live hist pos.strand active near owes owesN tails
+          exact dropGoes facts live hist pos.strand active near owes owesN tails
     obtain ⟨n', e, hstep, post⟩ := goes
     have raw := (stepStrand_pending (c := c) live pos.strand active room owes).trans hstep
     refine ⟨n', e, raw, fun turn => ?_⟩
     have step : stepBy c env m y = some (commit n' e) := by
       simp only [stepBy, raw, turn, ↓reduceIte]
     obtain ⟨pend, n₁, t₁, look₁, near₁, active₁⟩ := post step
-    obtain ⟨n₂, t₂, near₂, head₂⟩ := settle facts live pos.birth (n₁.objects.map Prod.fst) _ n₁ t₁ near₁
+    obtain ⟨n₂, t₂, near₂, head₂⟩ := PendingStep.settle facts live pos.birth (n₁.objects.map Prod.fst) _ n₁ t₁ near₁
       active₁ (fun _ ho => ReplayOwed.keyOf ho) (Nat.le_refl _)
     obtain ⟨before, s, reached, first, path, fresh, born, _⟩ := pos.birth
     exact ⟨_, .inl ⟨n₂, near₂.position
