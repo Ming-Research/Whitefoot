@@ -108,9 +108,9 @@ may remove elements keeps a reference whose bound its postconditions prove
 outright. No verdict changed.
 
 The Lean model of the draft ended every reference at such a call. It now asks
-for the bound after it, for an element and a range reference. A page reference
-still ends there, because the model's page step does not hold the extent
-captured at formation (`callKeeps` in `proof/Whitefoot/References.lean`).
+for the bound after it, for an element and a range reference, and since #1812
+for a page reference, whose captured extent must still be filled (`callKeeps`
+in `proof/Whitefoot/References.lean`).
 
 ## The product of two elements (item 17)
 

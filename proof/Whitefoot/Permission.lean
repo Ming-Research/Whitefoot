@@ -438,8 +438,11 @@ inductive SiteView (Q : Type) where
   | loop (iteration : Member Q)
   | certified (l : CertifiedLoop Q)
 
+-- spec CAP-1 2d45c3cc982a80df
+-- spec CAP-1 3e8f7e47c0675666
 /-- Whether the judgment permits a site's members to be executed
-overlapped. -/
+overlapped. No other judgment gives a permission: a shared object among the
+members' accesses is judged as they are and adds none [CAP-1]. -/
 def SiteView.permits (J : Judges Q) : SiteView Q → Bool
   | .run ms => J.runPermits ms
   | .loop it => J.loopPermits it
