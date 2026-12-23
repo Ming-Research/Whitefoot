@@ -89,6 +89,6 @@ most (the soundness decisions' additions are read on the file as it was):
 
 ## After
 
-To be counted by a follow-up item, over a window of the same length (14 days)
+To be counted by item #1813, over a window of the same length (14 days)
 starting at the merge of #1802. The number of merges will differ, so compare
 conflicting merges per merge replayed (before: 467 of 4,487).
