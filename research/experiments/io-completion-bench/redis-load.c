@@ -162,14 +162,16 @@ int main(int argc, char **argv) {
                 fail("the server ended a connection");
             }
             connection->received += (size_t)got;
-            if (connection->received < expected_bytes) {
-                continue;
-            }
-            if (connection->received != expected_bytes
-                || memcmp(connection->reply, expected, expected_bytes) != 0) {
+            /* Compared as it arrives: a wrong reply shorter than the right one
+             * would otherwise be waited on for ever. */
+            if (connection->received > expected_bytes
+                || memcmp(connection->reply, expected, connection->received) != 0) {
                 fprintf(stderr, "redis-load: a wrong reply to %s: %.*s\n", argv[2],
                         (int)connection->received, connection->reply);
                 return 1;
+            }
+            if (connection->received < expected_bytes) {
+                continue;
             }
             answered++;
             if (asked < requests) {
