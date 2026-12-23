@@ -185,6 +185,7 @@ import Whitefoot.StateProof.Invariant
 import Whitefoot.StateProof.Compose
 import Whitefoot.StateProof.Described
 import Whitefoot.StateProof.Untouched
+import Whitefoot.StateProof.RunConstants
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
@@ -240,6 +241,7 @@ import Whitefoot.FirstCaseState
 import Whitefoot.IntervalTheory
 import Whitefoot.ObligationProblem.Theory
 import Whitefoot.ObligationProblem.Leaf
+import Whitefoot.ObligationProblem.Translate
 import Whitefoot.ArrayRows
 import Whitefoot.SecondCase
 import Whitefoot.SecondCaseState
@@ -698,6 +700,16 @@ import Whitefoot.DerivationProof.Setwise
 import Whitefoot.DerivationProof.Compose
 import Whitefoot.ObligationProblem.TheoryProof
 import Whitefoot.ObligationProblem.LeafProof
+import Whitefoot.ObligationProblem.TermProof
+import Whitefoot.ObligationProblem.RelProof
+import Whitefoot.ObligationProblem.MeasureProof
+import Whitefoot.ObligationProblem.Interp
+import Whitefoot.ObligationProblem.ModelProof
+import Whitefoot.ObligationProblem.FactProof
+import Whitefoot.ObligationProblem.ClauseProof
+import Whitefoot.ObligationProblem.ValuesProof
+import Whitefoot.ObligationProblem.Derives
+import Whitefoot.ObligationProblem.DerivesProof
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Written
 import Whitefoot.Modules.Graph

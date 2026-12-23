@@ -52,6 +52,8 @@ import Fixtures.Relations
 import Fixtures.States
 import Fixtures.SourceStates
 import Fixtures.ObligationProblems
+import Fixtures.DerivedObligations
+import Fixtures.SourcedReads
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
 import Fixtures.RelationCorners

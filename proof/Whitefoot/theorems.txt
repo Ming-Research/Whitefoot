@@ -1063,6 +1063,12 @@ DerCeilingIsProblemSize L9 proved derCeilingIsProblemSize
 DerBasisSound L9 proved derBasisSound
 DerBasisWithinDerivation L9 proved derBasisWithinDerivation
 
+# #1205 ObligationProblem/: the derivation of a state's obligations, and the
+# theory step and least bound part L8's settings take
+TheoryFieldsSound L9 proved theoryFieldsSound
+ValueDerivationSound L9 proved valueDerivationSound
+StateDerivationSound L9 proved stateDerivationSound
+
 # #514 Concurrency.lean, ConcurrencyLemmas.lean, ConcurrencyProof/Observables.lean
 AccumulationRecombines L12 proved accumulationRecombines
 AccumulationAnyTree L12 proved accumulationAnyTree
