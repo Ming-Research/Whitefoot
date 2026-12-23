@@ -359,6 +359,97 @@ fn built(value: u64) -> result: u64 pure {
 }
 "#;
 
+/// `same` requires `k <= done`, which only `counted` gives, and ensures it.
+const CALLED: &str = r#"fn same(k: u64, done: u64) -> result: u64 pure contract {
+  requires k <= done;
+  ensures result == k;
+  ensures result <= done;
+} {
+  return k;
+}
+
+fn trail(count: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {
+  requires count <= order^.len;
+} {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k,
+    apart(i, j) {
+    }
+  ) {
+    let low = same(k: k, done: done);
+    invariant near: k <= done;
+    let at = order^[k];
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+"#;
+
+/// The same function called where the binder's range gives its requirement.
+const CALLED_ALONE: &str = r#"fn same(k: u64, done: u64) -> result: u64 pure contract {
+  requires k <= done;
+  ensures result == k;
+  ensures result <= done;
+} {
+  return k;
+}
+
+fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k,
+    apart(i, j) {
+    }
+  ) {
+    let at = same(k: k, done: count);
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+"#;
+
+/// `settled` requires a range fact that only the header's `low` gives.
+const CALLED_RANGE: &str = r#"fn settled(n: u64, seen: &[u64]) -> result: u64 pure contract {
+  requires n <= seen^.len;
+  requires forall zero(x in 0_u64..n): seen^[x] == 0_u64;
+  ensures result == n;
+} {
+  return n;
+}
+
+fn trail(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    invariant forall low(x in 0_u64..k): seen^[x] == 0_u64,
+    apart(i, j) {
+    }
+  ) {
+    let at = settled(n: k, seen: seen);
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    let here = seen^[k];
+    if here != 0_u64 {
+      loop @spin {
+        let idle = 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
+"#;
+
 #[test]
 fn an_inner_loops_invariant_proved_from_earlier_iterations_separates_nothing() {
     let range = INNER_AFFINE.replace(
@@ -590,4 +681,30 @@ fn arithmetic_this_checker_lacks_matters_only_where_the_certificate_fails() {
             UnsupportedSemanticFeature::RangeArithmetic
         );
     });
+}
+
+#[test]
+fn what_a_call_ensures_is_a_fact_only_where_one_iteration_proves_its_requirements() {
+    let pair = not_apart(CALLED);
+    assert!(pair.contains("k <= done"), "{pair}");
+    // The same call ahead of a loop inside, whose invariant would then hold
+    // on its backedge.
+    let (same, _) = CALLED.split_once("fn trail").expect("the callee is first");
+    let inner = format!("{same}{INNER_AFFINE}").replace(
+        "    let y = 0_u64;\n",
+        "    let low = same(k: k, done: done);\n    let y = 0_u64;\n",
+    );
+    assert!(inner.contains("let low"));
+    let pair = not_apart(&inner);
+    assert!(pair.contains("y <= done"), "{pair}");
+    not_apart(CALLED_RANGE);
+    permitted(&permissions(CALLED_ALONE, "trail"), 0);
+    // One iteration has the range fact where the function requires it.
+    let required = CALLED_RANGE
+        .replace(
+            "  requires count <= seen^.len;\n",
+            "  requires count <= seen^.len;\n  requires forall known(x in 0_u64..seen^.len): seen^[x] == 0_u64;\n",
+        );
+    assert_ne!(required, CALLED_RANGE);
+    permissions(&required, "trail");
 }
