@@ -1918,7 +1918,7 @@ fn a_range_reference_over_a_frame_resident_window_reaches_its_own_slots() {
         })
         .expect("range formation must address the window's first inline slot");
     fn gep_base(line: &str) -> &str {
-        line.split_once("ptr ")
+        line.split_once(", ptr ")
             .and_then(|(_, suffix)| suffix.split_once(',').map(|(base, _)| base))
             .expect("window GEP must carry one base pointer")
     }
