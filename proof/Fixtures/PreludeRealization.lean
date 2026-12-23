@@ -69,8 +69,11 @@ private theorem invokes (params : f.boundary.params = [param]) :
     Code.rowAt (code f q ks (.resume 0)) (.source 0) a =
       .finish (control q ks (Place.binding a "handle")) := by
   change (share f (.resume 0)).invoke [actual q ks] (Place.binding a "handle") (.source 1) = _
+  have h : (share f (.resume 0)).modes = [("shared", PassMode.ref)] := by
+    change f.boundary.params.map _ = _
+    rw [params]
+    rfl
   unfold Definition.invoke
-  have h : (share f (.resume 0)).fn.boundary.params = [param] := params
   rw [h]
   rfl
 

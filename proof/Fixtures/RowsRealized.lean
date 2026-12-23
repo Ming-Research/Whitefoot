@@ -79,7 +79,8 @@ def boolExpr (b : Bool) : Lean.Expr :=
 /-- The term of a function of a source. -/
 def fnExpr (f : SourceFn) : Lean.Expr :=
   Lean.mkAppN (Lean.mkConst ``SourceFn.mk) #[Lean.mkStrLit f.name, stringsExpr f.params, stringsExpr f.results,
-    listExpr (Lean.mkConst ``Tree) (f.body.map treeExpr), boolExpr f.waits, stringsExpr f.refParams]
+    listExpr (Lean.mkConst ``Tree) (f.body.map treeExpr), boolExpr f.waits, stringsExpr f.refParams,
+    stringsExpr f.rangeParams]
 
 /-- The term of a source. -/
 def sourceExpr (s : Source) : Lean.Expr :=

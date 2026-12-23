@@ -4,6 +4,7 @@ import Whitefoot.Interpreter
 import Whitefoot.TypeCells
 import Whitefoot.Interface.Deref
 import Whitefoot.Float
+import Whitefoot.Places
 import Std.Data.HashMap
 
 /-!
@@ -39,7 +40,8 @@ namespace Kernel
 
 /-- A function of a source: its name, its parameters' names in order, its
 results' names and the statements of its body; whether it declares `waits`
-[WAIT-1], and its reference parameters, those written with `&`. -/
+[WAIT-1]; its reference parameters, those written with `&`; and those among
+them of either range-reference kind [TYPE-8]. -/
 structure SourceFn where
   name : String
   params : List String
@@ -47,7 +49,14 @@ structure SourceFn where
   body : List Tree
   waits : Bool := false
   refParams : List String := []
+  rangeParams : List String := []
   deriving Inhabited
+
+/-- A function's parameters in order, each with how it receives its
+argument [FN-1]. -/
+def SourceFn.modes (f : SourceFn) : List (String × PassMode) :=
+  f.params.map fun x =>
+    (x, if f.rangeParams.contains x then .rangeRef else if f.refParams.contains x then .ref else .owned)
 
 /-- A source read from its derivation tree: its aliases, each a name and the
 path it stands for; its functions; each enum with its variants and their
@@ -69,6 +78,13 @@ def leafTexts (kids : List Tree) : List String :=
     | .leaf t => some t.text
     | .node _ _ => none
 
+/-- Whether a `param` node writes a range-reference kind [TYPE-8]: a run of
+elements in brackets, or the prelude's `Run`, the one form whose reference is
+a run that may cross page boundaries. -/
+def writesRange (p : Tree) : Bool :=
+  hasLeaf p.kids "&" &&
+    (hasLeaf p.kids "[" || ((p.kids.find? (·.prod == "type")).bind fun t => t.tokens.head?).any (·.text == "Run"))
+
 /-- The function a `fn_decl` node declares. -/
 def readFn (n : Tree) : SourceFn :=
   let kids := n.kids
@@ -81,10 +97,12 @@ def readFn (n : Tree) : SourceFn :=
   let params : List String := paramNodes.filterMap fun p => (firstLeaf? p.kids).map (·.text)
   let refParams : List String := paramNodes.filterMap fun p =>
     if hasLeaf p.kids "&" then (firstLeaf? p.kids).map (·.text) else none
+  let rangeParams : List String := paramNodes.filterMap fun p =>
+    if writesRange p then (firstLeaf? p.kids).map (·.text) else none
   let results := (kids.filter (·.prod == "result_binding")).filterMap fun r =>
     (firstLeaf? r.kids).map (·.text)
   { name, params, results, body := ((bracedBlocks kids).headD []).filter (·.prod == "stmt"),
-    waits := hasLeaf kids "waits", refParams }
+    waits := hasLeaf kids "waits", refParams, rangeParams }
 
 /-- The name a field or payload field node declares: the IDENT before its
 `:`. -/
@@ -1320,6 +1338,31 @@ def objectOf (prm : Params) (src : Source) (e : Tree) : Option (ObjectOp × List
 /-- Go on from named argument values. -/
 def withArgs {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) (as : List (String × Tree)) (k : List (String × Held) → Row Q) : Row Q :=
   withAtoms prm src act scope fuel (as.map (·.2)) fun hs => k ((as.map (·.1)).zip hs)
+
+/-- What a call binds to its callee's parameters [FN-1, REF-1]: each
+argument's value to its parameter, in order, and each reference as well to
+the binding a path rooted at the parameter reads (`entryName`); or why the
+values are not one for each parameter in its mode. The second list holds the
+references. -/
+def passArgs : List (String × PassMode) → List Held → Except String (List (String × Held) × List (String × Held))
+  | [], [] => .ok ([], [])
+  | (x, mode) :: ps, h :: hs =>
+    match passArgs ps hs with
+    | .error why => .error why
+    | .ok (args, entries) =>
+      match mode, h with
+      | .owned, .owned _ => .ok ((x, h) :: args, entries)
+      | .ref, .ref _ _ => .ok ((x, h) :: args, (entryName x, h) :: entries)
+      | .rangeRef, .range _ _ _ => .ok ((x, h) :: args, (entryName x, h) :: entries)
+      | _, _ => .error "an argument whose value is not of its parameter's mode"
+  | _, _ => .error "a call whose arguments are not one for each parameter"
+
+/-- Go on with the bindings of a call: its parameters' in order, then those
+of the references passed, which keeps the k-th argument the k-th binding. -/
+def withPassed {Q : Type} (ps : List (String × PassMode)) (hs : List Held) (k : List (String × Held) → Row Q) : Row Q :=
+  match passArgs ps hs with
+  | .ok (args, entries) => k (args ++ entries)
+  | .error why => .outside why
 
 /-- The first point of a function, with what the walk to it passes. -/
 def entryWith (g : SourceFn) : SourcePt × List Passed :=
