@@ -344,7 +344,7 @@ gives:
 | `range1-neg-variant-integer-operand`, `range1-neg-variant-undeclared` | REL-5, condition 2 | ledger |
 | `range2-neg-bool-guard-undefined-payload` | REL-5, condition 5 | ledger |
 | `ent3-neg-integer-earlier-arm-equality`, `ent3-neg-integer-value-fact-in-else`, `range3-neg-integer-selection-after-write`, `range3-neg-variant-wrong-variant` | REL-6 (the active checker cites INV-1, whose rows include REL-6) | ledger |
-| the 14 `range3-neg-*` of DER-1 and the two `share1-neg-frozen-range-*` | REL-6 | `research/investigations/spec-redesign/T8-LEDGER-PENDING.md` and `T7-TARGETS.md`: the active derivation cites RANGE-3, whose one row maps it to DER-1 |
+| the 14 `range3-neg-*` of DER-1 and the two `share1-neg-frozen-range-*` | REL-6, but accept for `range3-neg-unchanged-copied-window`, whose copy gives each element its content back [MSR-3] | ledger since item 1664, but for `range3-neg-helper-length-only` and `share1-neg-frozen-range-type-invariant`, which owe a type invariant with a range clause (item 1103): `research/investigations/spec-redesign/T8-LEDGER-PENDING.md` and `T7-TARGETS.md` |
 | `range1-neg-unchanged-guard`, `-ordinary-relation`, `-whole-window` | REL-6 | `T8-LEDGER-PENDING.md`: REL-5 forms them, the instance is not derived, and the active checker's RANGE-1 still stops them |
 | `range1-neg-unchanged-entry-rooted`, `-measure` | accept | `T8-LEDGER-PENDING.md`: REL-5 forms them and the instance is derived |
 

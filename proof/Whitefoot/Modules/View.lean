@@ -18,9 +18,9 @@ fact is held once: the tokens MOD-15 compares are rendered from the written
 types (`TyW.toks`), and the local names TYPE-6 and MOD-4 read are written by
 one walk (`DeclView.localDecls`).
 
-Sites are positions in the bound unit (DIAG-1, part L14): a record and a byte
-span in it. Which rejection a check reports among several is DIAG-4's choice
-(part L14), which `Select` in `Composition.lean` stands for.
+Sites are positions in the bound unit (DIAG-1): a record and a byte
+span in it. Which rejection a check reports among several is DIAG-4's choice,
+which `Select` in `Composition.lean` stands for.
 -/
 
 namespace Kernel
@@ -683,7 +683,6 @@ structure DeclView where
   body : Bool := false
   /-- A function declaration ends in its `doc` entry. -/
   doc : Bool := false
-  generic : Bool := false
   variants : List String := []
   fields : List FieldView := []
   header : Sig := {}
@@ -722,6 +721,9 @@ structure DeclView where
   stmts : List StmtW := []
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Whether the declaration writes a generic list. -/
+def DeclView.generic (d : DeclView) : Bool := !d.header.generics.isEmpty
 
 /-- No results are available for a module that has not typed this declaration. -/
 def DeclView.typingIn (d : DeclView) (m : ModId) : DeclTyping :=
@@ -941,7 +943,7 @@ structure Params where
 /-! ## Rejections -/
 
 /-- The stages of DIAG-4 in their order, the target stage left out: it adds
-no source rejection. DIAG-4 (part L14) orders rejections by them. -/
+no source rejection. DIAG-4 orders rejections by them. -/
 inductive Stage where
   | graphFormation
   | segmentDerivation
@@ -978,7 +980,7 @@ structure Rejection where
   site : Site
   payload : List String := []
   /-- What the rule states of the repair the rejection carries, when its
-  Rejection line names one; DIAG-5 selects its alternatives (part L14). -/
+  Rejection line names one; DIAG-5 selects its alternatives. -/
   repair : Option String := none
   deriving Repr, BEq, DecidableEq, Inhabited
 

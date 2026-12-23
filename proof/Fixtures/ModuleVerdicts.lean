@@ -184,7 +184,7 @@ private def leafI : FileId := leafM.interfaceFile
 
 private def structAt (f : FileId) (name : String) (fields : List (String × TyW)) (a : Nat)
     (modifier : Modifier := .none) (gs : List Generic := []) : DeclView :=
-  { kind := .struct, name, isPublic := isInterface f, modifier, generic := !gs.isEmpty, header := { generics := gs },
+  { kind := .struct, name, isPublic := isInterface f, modifier, header := { generics := gs },
     site := ⟨f, a, a + 9⟩,
     fields := (Modules.indexed fields).map fun (i, n, ty) =>
       { name := n, ty, site := ⟨f, a + 10 + 20 * i, a + 25 + 20 * i⟩ } }

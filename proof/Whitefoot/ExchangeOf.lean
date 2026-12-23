@@ -16,7 +16,7 @@ variable {Ty : Type} [DecidableEq Ty] [Repr Ty]
 /-- The exchange `swap p q` as OP-11 judges it in the state before it. -/
 def exchangeOf (c : Ctx Ty) (copy : Bool) (st : AState Ty) (p q : RPlace Ty) : Exchange :=
   { copy, first := reprStr p
-    pairs := (exchangePairs st p q).map fun x => ⟨reprStr x.1, reprStr x.2, judgeLoc c.tc c.proves x.1 x.2⟩ }
+    pairs := (exchangePairs st p q).map fun x => ⟨reprStr x.1, reprStr x.2, exchangeVerdict c.tc c.proves x.1 x.2⟩ }
 
 /-- OP-11 admits an exchange exactly where its operands' type is no copy type
 and every possible pair of its targets is equal or disjoint, which is part
