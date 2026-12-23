@@ -302,11 +302,11 @@ fn a_restatement_beside_an_alias_of_a_function_of_a_definitions_name_is_accepted
 /// body is `body`, and the verdict with the offered declarations in the
 /// contract of both of its records [MOD-7].
 #[track_caller]
-fn public_caller(row: &str, body: &str) -> (String, Option<String>) {
+fn public_caller(header: &str, row: &str, body: &str) -> (String, Option<String>) {
     let graph = crate::form_module_graph(
         SourceInput::new(
             "modules.wfg",
-            b"pkg::lib: [];\npkg: [pkg::lib, std::process];\n\nentry app = pkg::main;\n",
+            b"pkg::lib: [std::process];\npkg: [pkg::lib, std::process];\n\nentry app = pkg::main;\n",
         ),
         CompilerLimits::default(),
     )
@@ -322,7 +322,7 @@ fn public_caller(row: &str, body: &str) -> (String, Option<String>) {
             format!(" contract {{\n  {}\n}}", contract.join("\n  "))
         };
         let head = format!("fn relay(v: &[u64], n: u64) -> result: unit {row}{block}");
-        let interface = format!("{declared}\npublic {head} doc \"Forwards to need.\";\n");
+        let interface = format!("{header}{declared}\npublic {head} doc \"Forwards to need.\";\n");
         let implementation = format!("{callee}{head} {{\n{body}  return unit;\n}}\n");
         let records: Vec<(&str, &[u8])> = vec![
             ("lib/module.wfm", interface.as_bytes()),
@@ -343,14 +343,14 @@ fn public_caller(row: &str, body: &str) -> (String, Option<String>) {
 /// and it is accepted in both records.
 #[test]
 fn a_restatement_in_a_public_caller_is_accepted() {
-    repaired(public_caller("pure", CALL));
+    repaired(public_caller("", "pure", CALL));
 }
 
 /// [INV-1] the invariants of a public caller's body are declared in its
 /// implementation record, not in its interface record.
 #[test]
 fn a_restatement_in_a_public_caller_does_not_redeclare_a_loop_invariant() {
-    never_wrong(public_caller("reads(v)", &format!(
+    never_wrong(public_caller("", "reads(v)", &format!(
         "  for (\n    i in 0_u64..v^.len,\n    invariant forall small(k in 0_u64..i): v^[k] <= v^[k]\n  ) {{\n    let got = v^[i];\n  }}\n{CALL}"
     )));
 }
@@ -386,4 +386,11 @@ fn a_restatement_does_not_redeclare_a_result_binder_after_a_parameters_contract(
     never_wrong(integer_result(
         "<fn f(x: u64) -> out: u64 pure contract {\n  requires x < 4_u64;\n}>",
     ));
+}
+
+/// [MOD-4, TYPE-6] a public caller's contract stands in the interface record
+/// too, where that record's aliases are visible.
+#[test]
+fn a_restatement_in_a_public_caller_does_not_redeclare_an_alias_of_its_interface() {
+    never_wrong(public_caller("alias d3 = std::process;\n\n", "pure", CALL));
 }
