@@ -403,7 +403,11 @@ def firstAt (c : String) : TyW := tyN "S0" [tyN c [tyN "T"]]
 
 /-- `g<T>` constructs `S0<c<T>>` for each `c` in `cs`. -/
 def constructs (cs : List String) : Program :=
-  wrappers [caller "g" oneType (cs.map fun c => (here "S0", [tyN c [tyN "T"]])) 1000]
+  wrappers [fnDef "g" rootMain 1000 1001
+    ((Modules.indexed cs).map fun (i, c) =>
+      let at_ (x y : Nat) := mainAt (1010 + 10 * i + x) (1010 + 10 * i + y)
+      letCall s!"v{i}" { callW (here "S0") (at_ 3 8) with bare := [tyN c [tyN "T"]] } (at_ 2 9))
+    { u8Sig with generics := oneType }]
 
 /-- `interface I<T>` has the member `run`, with a parameter of type `S0<c<T>>`
 for each `c` in `cs`, and `g<interface I<T>>` introduces it. -/
@@ -447,13 +451,13 @@ def beyondAt (s : Site) (d : DeclRef) : List (Stage × Site × List String × Na
 -- FN-6 comes first: it reports the growing recursion, and FN-12 does not.
 #guard
   let grow := single [caller "grow" oneType [(here "grow", [tyN "Option" [tyN "T"]])] 0]
-  reported grow == [] && (moduleReports fixtureParams l3Fixture grow).any fun x => x.2.rule == "FN-6"
+  reported grow == [] && (moduleReports fixtureParams l3Fixture grow rootMod).any fun x => x.2.rule == "FN-6"
 
 /-- `levels n` as a source bundle. -/
 def bundled (n : Nat) : Program :=
-  bundleProgram rootMain { items := (List.range (n + 1)).map fun i =>
-    .decl (caller s!"f{i}" oneType (if i = n then [] else
-      ["Option", "Box"].map fun c => (here s!"f{i + 1}", [tyN c [tyN "T"]])) (100 * i)) }
+  let level (i : Nat) := caller s!"f{i}" oneType (if i = n then [] else
+    ["Option", "Box"].map fun c => (here s!"f{i + 1}", [tyN c [tyN "T"]])) (100 * i)
+  bundleProgram rootMain { items := (List.range (n + 1)).map fun i => .decl (level i) }
 
 #guard reported (bundled 8) == [] && reported (bundled 9) == beyondAt (mainAt 0 1) (level 9)
 

@@ -171,8 +171,8 @@ theorem checked {pr : Modules.Params} {l3 : L3Params} {sel : Select}
   have inv := six _ List.mem_cons_self
   have res := six _ (List.mem_cons_of_mem _ List.mem_cons_self)
   have sem := six _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-  have limit : ExpansionLimit.reports pr l3 p m = [] :=
-    six _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+  have limit := six (ExpansionLimit.judgment pr l3) (by simp [chapter6Judgments])
+  simp only [ExpansionLimit.judgment] at limit
   let i := read p m
   have staged := allStages (ReportStages.checks pr l3 i.program m (i.inventory pr l3) i.nominals i.order) res sem
   exact ⟨member, aliases, access, prefixes, inv, (clean_iff _).mpr staged, limit⟩
