@@ -3,7 +3,7 @@
 Question: what does DER-1 step 4 cost, and what does it still prove, when each
 open item's cases are tried at most k levels deep instead of split in full?
 These are counts and profiles of a prototype on 2026-12-22 and 2026-12-23,
-never merged, but for the last two sections, which are of the rule as the draft
+never merged, but for the last sections, from *The rule as built* on, which are of the rule as the draft
 and the new checker have it. The levels and paths of every program are counted
 by #1751; its counts, not these, fix k.
 
@@ -205,3 +205,69 @@ its target; no other verdict or level moves.
 Naming combinations cannot be left out of the checker as built. Both walks
 judge with it and no ledger entry or case changed its verdict because of it;
 the prototype multiplied combinations out and found the same greatest level, 2.
+
+## The program shapes and slow cases, before and after
+
+Each program is checked once with every judgment of the new checker recorded:
+the state, its fact sources three times over, the redundancy judgments and the
+permission. *Main* is main at 33ee89e5d, run 51351774860; *built* is
+run 51355358619 of commit 3acc1b9a6; *not asked* is run 51359911646 of commit
+90f4c574e, which leaves out the question whether the whole state is
+contradictory, a question only test builds ask after each proved goal. A
+literal counts once in each theory call. Times are single runs on GitHub's
+runners, which differ among themselves by a third or more, so only the large
+differences among them mean anything.
+
+| Program | Main: calls, literals, time | Built | Not asked |
+| --- | --- | --- | --- |
+| 32 `if`s in a row, each arm one sum | 9244, 1414165, 1.3 s | 9308, 769607, 1.4 s | 5276, 244021, 0.6 s |
+| 64 | 26716, 10172789, 9.4 s | 26844, 5017031, 10.4 s | 10588, 945077, 3.1 s |
+| 128 | 86236, 76985397, 91.1 s | 86492, 35740871, 109.5 s | 21212, 3717301, 18.4 s |
+| 64 sums in a row | 1542, 125824, 0.2 s | 2054, 141120, 0.2 s | 1926, 128640, 0.2 s |
+| 128 | 3078, 497408, 0.6 s | 4102, 552576, 0.8 s | 3846, 503040, 0.5 s |
+| 64 carried invariants | 392, 82816, 1.2 s | 266, 42496, 0.1 s | 264, 41856, 0.1 s |
+| 128 | 776, 329472, 9.4 s | 522, 166912, 0.3 s | 520, 165632, 0.2 s |
+| 256 | 1544, 1314304, 79.2 s | 1034, 661504, 1.0 s | 1032, 658944, 0.6 s |
+| 1024 | not run | 8, 0, 0.05 s | 8, 0, 0.05 s |
+| write through one 3-level reference, read through another | 2792, 317866, 0.2 s | 2460, 31696, 0.1 s | the same |
+| 4 levels | 6972, 1841530, 0.9 s | 6464, 85974, 0.3 s | the same |
+| 5 levels | 17928, 10733666, 5.4 s | 17204, 224244, 1.0 s | the same |
+| `wfgrep.wf` | 113773, 24484574, 36.4 s | 114015, 1208718, 5.5 s | 47429, 637420, 3.0 s |
+| `rel6-pos-instances-at-the-ceiling` | 72474, 42833326, 25.6 s | 6166, 2811266, 6.4 s | 5142, 2352764, 3.4 s |
+| `rel6-neg-instances-past-the-ceiling` | 71448, 41973794, 24.5 s | 6168, 2826024, 5.7 s | 5144, 2367522, 3.0 s |
+| `rel6-pos-instances-of-two-rounds-at-the-ceiling` | not run; not done in 35 minutes (O6021) | 15773982, 48516306, 420 s | 4638, 729478, 4.3 s |
+| `rel6-neg-instances-of-two-rounds-past-the-ceiling` | not run; not done in 35 minutes (O6021) | 15777568, 48534474, 418 s | 2588, 730680, 1.7 s |
+
+Under the draft's rules as the ledger judges them, the two `pos` ceiling cases
+take 1.2 s and 3.6 s (run 51355352654).
+
+What each came from:
+
+- **Carried invariants (O5890's neighbour, 434 GB at 1024).** Two causes. Each
+  obligation formed the point's problem again and searched its facts in a
+  list; obligations at one point now share both. And one elimination went over
+  all inequalities for each unknown, though the invariants share none; each
+  part that shares no unknown with the rest is now eliminated by itself, which
+  brought 256 invariants from 44.1 s (run 51351773286) to 1.0 s. More than 256
+  are over DER-2's ceiling on the instances of one fact, so 1024 ends at once.
+  The 434 GB itself was not reproduced.
+- **`if`s in a row (O2917).** Not the joins' bounds, as was guessed: every join
+  bounds the same four forms, whatever its place in the row. The literals grow 5.7 to
+  7.1 times per doubling as built and at most 4 times with the question about
+  the whole state left out, which probes every join before the point at every
+  proved goal. A production build does not ask it. What remains is each
+  point's facts read once for each of its operations.
+- **Intervals (O2900).** Their number grows with the operations and not faster:
+  1692, 3420, 6876, 13788 for the rows of `if`s. Each still reads every fact at
+  its point, over the problem the point's obligations share; reading only the
+  connected ones would need one answer for each point on whether the rest is
+  contradictory. That was not built.
+- **The facts copied for each query (O2901).** Taken once for each point and
+  state, held by the count tests in `kernel_derive/shared_facts.rs`.
+- **Two-round instances.** All but 4.3 s of the 420 s is the same question
+  about the whole state: at each of its goals, tens of thousands of pairs of
+  reads are found compatible one at a time.
+- **Sums in a row** take a third more calls and about a tenth more literals
+  than on main. A goal with two ways to fail now solves its facts once and adds each way,
+  three calls, where main solved the facts with each way, two; this reading of the
+  difference is from the code, not a measurement.
