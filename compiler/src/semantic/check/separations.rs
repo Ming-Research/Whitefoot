@@ -281,13 +281,18 @@ fn beside_each(
         .enumerate()
         .flat_map(|(at, pairs)| pairs.into_iter().map(move |pair| (at, pair)))
         .collect::<Vec<_>>();
-    pairs.sort_by(|(at, one), (after, other)| {
-        let order = |(left, right): &(OrderedPath, OrderedPath)| match outer {
-            Side::Left => left.order.clone(),
-            Side::Right => right.order.clone(),
-        };
-        (order(one), at).cmp(&(order(other), after))
-    });
+    // The pairs with one other set are already in the outer set's order.
+    if pairs.last().is_some_and(|(at, _)| *at > 0) {
+        fn order((left, right): &(OrderedPath, OrderedPath), outer: Side) -> &[u32] {
+            match outer {
+                Side::Left => &left.order,
+                Side::Right => &right.order,
+            }
+        }
+        pairs.sort_by(|(at, one), (after, other)| {
+            (order(one, outer), at).cmp(&(order(other, outer), after))
+        });
+    }
     pairs
         .into_iter()
         .map(|(at, (left, right))| (at, left.path.place, right.path.place))
