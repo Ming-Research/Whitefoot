@@ -1,4 +1,4 @@
-fn below<T: copy, U: copy>(x: u64) -> r: unit pure contract {
+fn below<T: Int, U: Int>(x: u64) -> r: unit pure contract {
   define low = 0_U;
   requires low <= low;
 } {
