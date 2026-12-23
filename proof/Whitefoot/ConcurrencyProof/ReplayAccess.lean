@@ -151,7 +151,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
       unfold Strand.origin
       rw [hfr]
     have R := (FrameStep.frameWalk c env.solo z).controls (FrameStep.Rel.refl relU.now) lookM hfr ctlT tid
-      hp rfl originM rfl modeT rfl (fun _ hall => own_execRow_finishes _ hall rowT) active
+      hp rfl originM rfl modeT rfl (fun _ hall => own_execRow_finishes _ hall rowT) active hp modeT
     rw [eqU]
     exact R.trace
   obtain ⟨sameCtl, stores, accesses, words⟩ := rowMatched frk given path pos step invU.record rowT checked
