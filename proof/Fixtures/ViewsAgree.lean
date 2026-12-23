@@ -120,7 +120,9 @@ def Both.acceptedByBoth (x : Both) : Bool :=
 def Both.derived (x : Both) : List (String × Bool) :=
   [("programArgsApart", programArgsApart cells x.pr x.low.prog), ("refArgsApart", refArgsApart cells x.pr x.low.prog),
     ("tailArgsFromParams", tailArgsFromParams cells x.pr x.low.prog), ("rowsCover", rowsCover cells x.pr x.low.prog),
-    ("callsTyped", callsTyped cells x.low.prog)]
+    ("callsTyped", callsTyped cells x.low.prog),
+    ("writtenStructural", writtenStructural cells x.pr x.low.prog),
+    ("constantsKept", constantsKept cells x.pr x.low.prog), ("constArgsUnwritten", constArgsUnwritten x.prog)]
 
 /-- What a positive case shows, empty where all of it holds. -/
 def Both.failures (x : Both) : List String :=

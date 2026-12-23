@@ -845,6 +845,35 @@ constant. -/
 def ConstArgsUnwritten (prog : Prog T K) : Prop :=
   constArgsUnwritten prog = true
 
+/-- The const items a call passes to reference parameters its callee's row
+writes. -/
+def constWritesAt (prog : Prog T K) (site : CallSite) : List String :=
+  match boundaryOf prog site.callee with
+  | none => []
+  | some g =>
+    (List.range site.args.length).flatMap fun k =>
+      match site.args[k]?, g.params[k]? with
+      | some (.ref paths), some p =>
+        if g.row.any fun e => e.root == p.name && e.cat == .writes then
+          paths.filterMap fun x => match x.root with
+            | .constant c => some c
+            | _ => none
+        else []
+      | _, _ => []
+
+/-- The const items the arguments of a program's calls write: the part of
+`ConstProgram.writes` CONST-2's judgment reads from its call nodes. -/
+def constWritesOf (prog : Prog T K) : List String :=
+  prog.flatMap fun f =>
+    match f.body with
+    | none => []
+    | some b =>
+      b.nodes.flatMap fun n =>
+        match n with
+        | .call site _ => constWritesAt prog site
+        | .tail site _ => constWritesAt prog site
+        | _ => []
+
 /-- The points of the code of the functions a call of `callee` may run
 (`fnReach`): those the layout places at a node of one, and those of one whose
 definition the build supplies (`Realization.supplied`). -/

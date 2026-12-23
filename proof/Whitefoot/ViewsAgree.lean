@@ -323,13 +323,13 @@ def nodesAgree : Bool :=
 
 /-- Whether an access chapter 7 reads at a location is one chapter 9's node
 contributes, a write a written one. A location under a reference parameter is
-one a contributed path resolves to, or, for a read of a descriptor word a step
-makes on its way [OP-4], one below a contributed path. -/
+one a contributed path of its root resolves to, or, for a read of a descriptor
+word a step makes on its way [OP-4], one below a contributed path. -/
 def OverlapAt.sameAccess (o : OverlapAt T) (contributed : List PathAccess) (write : Bool) (l : Loc T) : Bool :=
   !l.known.hasDeref &&
     match l.root with
-    | .refParam _ => contributed.any fun a => (!write || a.write) && (o.resolve a.path == some l ||
-        (!write && l.known.steps.getLast?.any StepR.isMeasure &&
+    | .refParam _ => contributed.any fun a => (!write || a.write) && a.path.root == l.root &&
+        (o.resolve a.path == some l || (!write && l.known.steps.getLast?.any StepR.isMeasure &&
           match o.resolve { a.path with steps := staticSteps a.path.steps } with
           | some (.path w) => w.root == l.root && w.steps.isPrefixOf l.known.steps
           | _ => false))
@@ -411,6 +411,42 @@ structure ViewsAgree [ContractReads K] : Prop where
   raw : ∀ k j p q, (states (vm.name k) (vm.node k j)).pr (.apart p q) = false
 
 end Clauses
+
+/-! ## What typing gives of a write
+
+Neither chapter judges these; chapter 6's typing of the source does (#762). -/
+
+/-- The written place an event writes, a callee's substituted `writes` entry,
+an update's target and an end take's window included, with what it resolves to
+in the state before the event. -/
+def writtenPlaces (bodies : OwnProgram T) (c : Ctx T) (st : AState T) (e : Ev T) : List (RPlace T × List (Loc T)) :=
+  (evAccesses c st 0 e).filterMap (fun a => if a.kind == .read then none else a.place.map (·, a.locs)) ++
+    (match e.calledRow bodies with
+     | some (sub, _) => sub.filterMap fun (_, k, p) => if k == .writes then some (p, Kernel.resolve st p) else none
+     | none => []) ++
+    match e with
+    | .update p .. | .pop p _ => [(p, Kernel.resolve st p)]
+    | _ => []
+
+/-- Whether each written place with parts resolves to locations whose known
+prefixes all have parts: what holds a place with parts has parts, and a
+location has the type of the path it resolves [TYPE-12, REF-1]. -/
+def writtenStructural (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) : Bool :=
+  programEvsAll tc pr bodies fun _ b c st e =>
+    (writtenPlaces bodies c st e).all fun (p, ls) => !b.structural tc p || ls.all fun l =>
+      (List.range (l.known.steps.length + 1)).all fun k => b.structural tc (l.known.take k)
+
+/-- Whether no event writes a named constant itself [SET-1]. A callee's writes
+are CONST-2's (`ConstArgsUnwritten`). -/
+def constantsKept (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) : Bool :=
+  programEvsAll tc pr bodies fun _ _ c st e =>
+    let kept := fun (l : Loc T) => match l.root with
+      | .constant _ => false
+      | _ => true
+    (evAccesses c st 0 e).all (fun a => a.kind == .read || a.locs.all kept) &&
+      match e with
+      | .update p .. => (Kernel.resolve st p).all kept
+      | _ => true
 
 /-- The two views describe one execution: the point a frame runs at is one
 node in both, and both give the symbols captured there one value. -/

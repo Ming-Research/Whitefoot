@@ -71,6 +71,7 @@ theorem stepJudge_comm {base base' : RPlace T} {a b : StepR T} (ha : a.isPart = 
       obtain rfl := one t u rfl rfl
       simp only [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?, indexPair]
       rw [provedNe_comm pr j i]
+      rfl
     | range u lo hi =>
       obtain rfl := one t u rfl rfl
       rfl
@@ -91,6 +92,7 @@ theorem stepJudge_comm {base base' : RPlace T} {a b : StepR T} (ha : a.isPart = 
       obtain rfl := one t u rfl rfl
       simp only [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?, indexPair]
       rw [provedNe_comm pr j i]
+      rfl
     | index u k =>
       obtain rfl := one t u rfl rfl
       rfl
@@ -111,6 +113,7 @@ theorem stepJudge_comm {base base' : RPlace T} {a b : StepR T} (ha : a.isPart = 
       obtain rfl := one t u rfl rfl
       simp only [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?]
       rw [provedNe_comm pr j i]
+      rfl
     | index u k =>
       obtain rfl := one t u rfl rfl
       rfl
@@ -131,6 +134,7 @@ theorem stepJudge_comm {base base' : RPlace T} {a b : StepR T} (ha : a.isPart = 
       obtain rfl := one t u rfl rfl
       simp only [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?]
       rw [rangesApart_comm pr lo' hi' lo hi]
+      rfl
     | index u k =>
       obtain rfl := one t u rfl rfl
       rfl
