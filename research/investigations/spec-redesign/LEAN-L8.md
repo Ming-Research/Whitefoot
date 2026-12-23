@@ -3882,7 +3882,9 @@ makes its steps:
 - a propagation, tested at the point that has the operand's value: edge 0
   knows a success, reads its payload in the same way and binds it; edge 1
   knows a failure and goes where the return it makes goes (`leavesVia`), and
-  is missing where that return ends the activation at once [ERR-3];
+  is missing where that return ends the activation at once [ERR-3]. Inside an
+  atomic block both are missing, since the row of a failure ends outside the
+  model there, and `incompleteFlow` names the point;
 - `set` of a binding, of a part of one, and of a place reached through any
   reference, whether or not the code knows the root it refers to;
 - an object's creation or share as the value of a `set` or a `return`, which
