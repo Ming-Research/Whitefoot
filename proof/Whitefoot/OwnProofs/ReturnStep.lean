@@ -76,7 +76,7 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
     (old : frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy d.st.frames d.store) b g.act L [] a = true) :
     frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy callers d.store) b g.act L [] a = true := by
   rw [RowShares.boundary_types d quiet d.finalBoundary] at old
-  have carries : Carries unedited d.R.tc (d.R.val d.m g) (startTy d) (d.R.rootTy callers d.store) d.store d.store
+  have carries : WaitingKept.Carries unedited d.R.tc (d.R.val d.m g) (startTy d) (d.R.rootTy callers d.store) d.store d.store
       tr tr b g.act a L L :=
     { law := RowEdits.lawful d.toRowRun
       chain := .refl
@@ -235,7 +235,7 @@ private theorem result_agrees (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ct
       d.R.stateAt fi next = some a →
       (∀ x u, (x, u, BindMode.ref) ∈ b.params → b.inRow x = true →
         ∃ w ts, d.m.store.root? (.binding g.act (entryName x)) = some w ∧ w.targets = some ts) →
-      Source b g.act a.live (StateHeld.Opened d.R g) d.m.store q) :
+      UpdateReturn.Source b g.act a.live (StateHeld.Opened d.R g) d.m.store q) :
     (d.R.valuedAt d.m).FrameAgreesAt m' (g :: fs) g [] [] ∧
       (d.R.valuedAt d.m).SuspendedAgree m' (g :: fs) [] g fs := by
   obtain ⟨head, pending, older⟩ := popped stack ctl before nd
@@ -423,7 +423,7 @@ private theorem last_agrees {results : List Owned} (h : R.StepFrom m s st m') (h
   obtain ⟨X, strands, id, stack, _⟩ := StepShares.last_return step live
   rw [Machine.afterRow_strands] at strands
   have strands : (commit m1 e).strands = Strands.setL m.strands X := strands
-  have id : X.id = s := id.trans (ExitOthers.strand_id h.2.2.1)
+  have id : X.id = s := (show X.id = st.id from id).trans (ExitOthers.strand_id h.2.2.1)
   refine (RowControl.allAgree_of_others otherStrandsAgree h (SharesKept.own_strand h strands id) (fun _ => ?_)
     fun _ t x old new => ?_).2 live
   · rw [stack]
