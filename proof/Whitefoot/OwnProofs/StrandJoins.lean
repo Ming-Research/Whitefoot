@@ -223,6 +223,7 @@ theorem Joins.replace {xs extra : List (Strand P)} {st st' : Strand P} {gone : L
     · exact h.walk y old open_ w hw
     · exact (alone y new).2.2.2 w hw
 
+omit [Code C P] [DecidableEq Ty] in
 /-- One strand is replaced by one with the same strands to join, that has not
 completed and keeps the result and the function it began with. -/
 theorem Joins.keep {xs : List (Strand P)} {st st' : Strand P} (h : Joins R xs)

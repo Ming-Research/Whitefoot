@@ -5549,8 +5549,12 @@ int main(int argc, char **argv) {
         holds_move_amounts(0, PATIENCE);
         holds_move_amounts(1, PATIENCE);
         holds_move_amounts(1, 0);
-        holds_move_amounts(0, UINT64_MAX);
-        holds_move_amounts(1, UINT64_MAX);
+        /* Holds of keys that share a hash can wait for each other, which
+         * only patience that runs out ends. */
+        if (!SHARED_HASHES) {
+            holds_move_amounts(0, UINT64_MAX);
+            holds_move_amounts(1, UINT64_MAX);
+        }
         holds_across_maps();
     }
     if (ENTRY_TESTS && WORD_TESTS) {

@@ -121,13 +121,14 @@ mkdir "$work/proof-scope"
     printf 'fixture\n' > "$fixture"
     git add -- "$fixture"
     git_as_test commit -q -m 'change the first concurrent case'
+    mkdir .github
+    cp "$(dirname "$script")/merge-base.sh" .github/
     WHITEFOOT_LOT_MANIFEST= GITHUB_OUTPUT="$work/proof-scope.out" bash -e "$work/proof-scope.sh"
 
     base=$(git rev-parse refs/remotes/origin/main)
     head=$(git rev-parse HEAD)
     tail=$(git_as_test commit-tree 'HEAD^{tree}' -p "$base" -p "$head" -m 'land the work')
     git checkout -q --detach "$tail"
-    mkdir .github
     cp "$(dirname "$script")/lot_manifest.py" .github/
     manifest=$(jq -cn --arg base "$base" --arg head "$head" --arg tail "$tail" \
         '{version:1, base:$base, works:[{work:1, item:1, head:$head, commit:$tail}], tail:$tail}')

@@ -815,6 +815,7 @@ private theorem CalledBy.mono {p q : Store → ActId → Prop} {fn : Option Nat}
     exact ⟨m, s, st, f, store, evs, entry, args, run, act, res, callee,
       weaken g List.mem_cons_self _ entries⟩
 
+omit [DecidableEq Ty] in
 private theorem CalledBy.keep {fn : Option Nat} {dests : List Place} {rest : List (Frame P)}
     (h : CalledBy R (EntriesRecorded u t) fn dests rest)
     (hk : ∀ g ∈ rest, FrameSteps.Holds u t v t' g.act) : CalledBy R (EntriesRecorded v t') fn dests rest := by
@@ -1099,6 +1100,7 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f g : Frame P} {fs : List (Frame P)}
   {store : Store} {evs : List RowEvent}
 
+omit [DecidableEq Ty] in
 /-- The activations of a stack's frames decrease. -/
 private theorem StackBelow.order : ∀ {now : Store} {n : Nat} {frames : List (Frame P)}, StackBelow R now n frames →
     frames.Pairwise (fun f g => g.act.2 < f.act.2)

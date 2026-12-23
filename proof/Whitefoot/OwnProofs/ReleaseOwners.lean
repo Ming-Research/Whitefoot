@@ -2818,6 +2818,7 @@ private theorem joining_keeps (old : ∀ z ∈ m.strands, Sound R m.store z) (ow
     · cases h
   · cases h
 
+omit [Code C P] in
 /-- A strand that waits at an atomic statement's begin changes no store
 until the statement's block runs. -/
 private theorem atomic_keeps (old : ∀ z ∈ m.strands, Sound R m.store z) (mine : Sound R m.store st)

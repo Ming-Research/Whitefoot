@@ -773,7 +773,7 @@ theorem walks (o : ObjId) : mab.walk? o = mba.walk? o :=
     (fun d => ObjectBirths.created A.record.1 A.step (.inr d)) (fun d => A.creates (.inr d))
     (fun ⟨e, he, k⟩ => (A.created e he o k).2)
     (fun d => ObjectBirths.created B.record.1 B.step (.inr d)) (fun d => B.creates (.inr d))
-    (fun ⟨e, he, k⟩ => (B.created e he o k).2) fun hA hB => (created_apart A B use hA hB).elim
+    (fun ⟨e, he, k⟩ => (B.created e he o k).2) fun hA hB => (created_apart use hA hB).elim
 
 theorem objects (o : ObjId) : mab.obj? o = mba.obj? o := by
   cases ho : m.obj? o with
@@ -793,7 +793,7 @@ theorem objects (o : ObjId) : mab.obj? o = mba.obj? o := by
       (B := ∃ e ∈ stepEvents m mb, e.kind = .create o) (fun d => madeA (by rwa [ho] at d))
       (A.creates_only ho fun here e he u k => ?_) (fun ⟨e, he, k⟩ => (A.created e he o k).1)
       (fun d => madeB (by rwa [ho] at d)) (B.creates_only ho fun here e he u k => ?_)
-      (fun ⟨e, he, k⟩ => (B.created e he o k).1) fun hA hB => (created_apart A B use hA hB).elim
+      (fun ⟨e, he, k⟩ => (B.created e he o k).1) fun hA hB => (created_apart use hA hB).elim
     · obtain ⟨e', he', k'⟩ := madeB here
       exact absurd (use e he e' he' o u false k (by rw [k']; rfl)).2 (by simp)
     · obtain ⟨e', he', k'⟩ := madeA here
