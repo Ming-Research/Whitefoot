@@ -21,7 +21,7 @@ const FORMS: [(usize, &str, &str); 14] = [
     (3, "requires", "wrapped"),
     (2, "requires", "wide"),
     (9, "requires", "2_u64 * d2"),
-    (5, "requires", "2_u64 * (i + d0)"),
+    (5, "requires", "2_u64 *(i + d0)"),
     (1, "ensures", "result"),
     (4, "ensures", "entry(r)^.low"),
     (4, "ensures", "entry(r^.low)"),
@@ -55,14 +55,16 @@ fn sum(nodes: usize) -> String {
     text
 }
 
-/// Whether the draft refuses the program of `clauses` for its nodes; any
-/// other verdict is of another question.
+/// Whether the draft refuses the program of `clauses` for its nodes; a later
+/// verdict is of another question, and a refusal of its text or grammar is a
+/// fault of the program here.
 fn too_many(clauses: &str) -> bool {
     match judge(&program(clauses), RuleSet::Draft) {
         Ok(()) => false,
         Err(failure) => {
             let text = format!("{failure}\n");
-            assert_ne!(failure.rule_id(), None, "{clauses}{text}");
+            let rule = failure.rule_id().unwrap_or_else(|| panic!("{clauses}{text}"));
+            assert!(!rule.starts_with("FORM-") && !rule.starts_with("GRAM-"), "{clauses}{text}");
             assert!(!text.contains("reason: ") || text.contains("reason: TooManyNodes"), "{clauses}{text}");
             text.contains("reason: TooManyNodes")
         }

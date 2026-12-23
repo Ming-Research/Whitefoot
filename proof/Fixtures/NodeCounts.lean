@@ -31,7 +31,7 @@ def src : String :=
   "  requires wrapped <= i;\n" ++
   "  requires wide <= i;\n" ++
   "  requires 2_u64 * d2 <= i;\n" ++
-  "  requires 2_u64 * (i + d0) <= i;\n" ++
+  "  requires 2_u64 *(i + d0) <= i;\n" ++
   "  requires bnot(below);\n" ++
   "  requires i +defined i;\n" ++
   "  ensures result <= i;\n" ++
