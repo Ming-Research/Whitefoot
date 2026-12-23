@@ -25,13 +25,16 @@ namespace LeavingAtomicTesting
 open Kernel FirstCaseCorners
 
 /-- The first case's parameters with a release of each handle named, by
-function and binding, and the provisional variants, outcomes and part moves. -/
+function and binding, and the provisional operations, places, variants,
+outcomes and part moves. -/
 private def paramsOf (handles : List (String × String)) : Params :=
   { releasing handles with
     callee := fun src path =>
       match firstCaseParams.callee src path with
       | .unresolved _ => Fixture.callee src path
       | c => c
+    operation := Fixture.params.operation
+    subscript := Fixture.params.subscript
     outcome := Fixture.outcome
     step := Fixture.params.step
     remaining := Fixture.params.remaining }
