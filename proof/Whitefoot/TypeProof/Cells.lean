@@ -46,6 +46,12 @@ private theorem primitive_not_handle (inv : Inventory) (t : Ty) (hp : rowPrimiti
   split <;> try rfl
   all_goals simp_all [rowPrimitive]
 
+private theorem primitive_not_keySet (inv : Inventory) (t : Ty) (hp : rowPrimitive t = true) :
+    (rowOf inv t).measures.contains .bytesBounded = false := by
+  unfold rowOf
+  split <;> try rfl
+  all_goals simp_all [rowPrimitive]
+
 private theorem slotCell_injective (slots : SlotMapInjective) (r : TypeRow) (h c n : Nat)
     (hn : n ≤ c) : SlotsInjective ((slotCell r).slot h c) n := by
   simp only [slotCell]
@@ -116,6 +122,15 @@ private theorem checkedExtent_setAt_slots (lengths : Owned → Option (List Nat)
         WinFacts.get?_set?_ne ps Layout.slots _ ps' Layout.len put (by decide),
         WinFacts.get?_set?_ne ps Layout.slots _ ps' Layout.cap put (by decide)]
     simp only [checkedExtent, metadata_eq, total]
+  | keyed s =>
+    have hs : ∃ t, v' = .keyed t := by
+      simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at edit
+      split at edit <;> try contradiction
+      split at edit <;> try contradiction
+      obtain ⟨t, eq, _⟩ := Sparse.set_spec edit
+      exact ⟨_, eq⟩
+    obtain ⟨t, rfl⟩ := hs
+    simp [checkedExtent, storedTotal]
   | _ => simp [Owned.setAt] at edit
 
 /-- Removing the first length shifts all later boundaries by the same
@@ -195,6 +210,6 @@ theorem rowCellsLawful_of_bounds (slots : SlotMapInjective) (bounds : ExtentBoun
     · intro v v' j path w edit i
       exact checkedExtent_setAt_slots lengths edit i
   · intro t hp
-    exact primitive_not_handle inv t hp
+    exact ⟨primitive_not_handle inv t hp, primitive_not_keySet inv t hp⟩
 
 end Kernel

@@ -54,7 +54,7 @@ theorem formalAgreement_store {st : State σ} {d : FormalReads} {memo : List (St
     (hk : ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName root) = some ty →
       observedEach st d memo entry ty (captureContents now' h) =
         observedEach st d memo entry ty (captureContents now h) ∧
-      ((∀ b es, h ≠ .range b es) → observedEach st d memo entry ty (captureContents now h) ≠ [] →
+      ((∀ b es ks, h ≠ .range b es ks) → observedEach st d memo entry ty (captureContents now h) ≠ [] →
         (captureContents now' h).isSome = (captureContents now h).isSome ∧
         ∀ t : σ.Ty, (captureContents now' h).all (fun w => inTypeRange σ (.owned w) t) =
           (captureContents now h).all (fun w => inTypeRange σ (.owned w) t)))
@@ -79,7 +79,7 @@ theorem formalAgreement_store {st : State σ} {d : FormalReads} {memo : List (St
         · cases c
           case range => exact h
           all_goals
-            obtain ⟨h1, h2⟩ := hshape (fun _ _ h => nomatch h) hne
+            obtain ⟨h1, h2⟩ := hshape (fun _ _ _ h => nomatch h) hne
             dsimp only at h ⊢
             rw [h1, h2 cur]
             exact h
@@ -93,7 +93,7 @@ theorem rootAgreement_store {st : State σ} {memo : List (String × Option Held)
       | some d => ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName root) = some ty →
           observedEach st d memo entry ty (captureContents now' h) =
             observedEach st d memo entry ty (captureContents now h) ∧
-          ((∀ b es, h ≠ .range b es) → observedEach st d memo entry ty (captureContents now h) ≠ [] →
+          ((∀ b es ks, h ≠ .range b es ks) → observedEach st d memo entry ty (captureContents now h) ≠ [] →
             (captureContents now' h).isSome = (captureContents now h).isSome ∧
             ∀ t : σ.Ty, (captureContents now' h).all (fun w => inTypeRange σ (.owned w) t) =
               (captureContents now h).all (fun w => inTypeRange σ (.owned w) t)))
@@ -272,6 +272,19 @@ theorem setAt_above : ∀ (q : Path) (i : Nat) (rest : Path) (w w' : Owned) (x :
           exact ⟨a, b, by simp only [Owned.at?, hchild, h1], by simp only [Owned.at?, hnew, h2], h3⟩
         next => cases h
       next => cases h
+    case keyed m =>
+      have hne : (q ++ i :: rest).isEmpty = false := by cases q <;> rfl
+      simp only [List.cons_append, Owned.setAt, hne, Bool.false_eq_true, ↓reduceIte] at h
+      split at h
+      next child hchild =>
+        split at h
+        next changed hchanged =>
+          obtain ⟨m', rfl, same⟩ := Sparse.set_spec h
+          obtain ⟨a, b, h1, h2, h3⟩ := setAt_above q i rest child changed x hchanged
+          have hnew : m'.get k = some changed := by rw [same, ite_eq_left rfl]
+          exact ⟨a, b, by simp only [Owned.at?, hchild, h1], by simp only [Owned.at?, hnew, h2], h3⟩
+        next => cases h
+      next => cases h
     all_goals simp [Owned.setAt] at h
 
 /-- A put that is not at or above a place keeps whether the place holds an
@@ -280,7 +293,7 @@ is of a variant. -/
 theorem shape_put {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p h = some t)
     (hc : p.covers z = false) :
     ownedAt t z = ownedAt s z ∨ ∃ a b, ownedAt s z = some a ∧ ownedAt t z = some b ∧
-      a.tag? = b.tag? ∧ a.partCount = b.partCount ∧ ∃ tg, a.tag? = some tg ∧ b.tag? = some tg := by
+      a.tag? = b.tag? ∧ a.partCount = b.partCount ∧ SameVariant a b := by
   cases ho : p.overlaps z with
   | false => exact Or.inl (by simp only [ownedAt, get?_put_apart hw ho])
   | true =>
@@ -339,11 +352,11 @@ theorem inRange_put {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p 
     (hc : p.covers z = false) (ty : σ.Ty) : (ownedAt t z).isSome = (ownedAt s z).isSome ∧
       (ownedAt t z).all (fun w => inTypeRange σ (.owned w) ty) =
         (ownedAt s z).all (fun w => inTypeRange σ (.owned w) ty) := by
-  rcases shape_put hw hc with he | ⟨a, b, ha, hb, _, _, _, h1, h2⟩
+  rcases shape_put hw hc with he | ⟨a, b, ha, hb, _, _, h1⟩
   · rw [he]
     exact ⟨rfl, rfl⟩
   · rw [ha, hb]
-    exact ⟨rfl, inRange_tag ty h2 h1⟩
+    exact ⟨rfl, (inRange_tag ty h1).symm⟩
 
 /-- An observation of a content that is no range's has a part, whatever its
 path meets. -/
@@ -838,9 +851,9 @@ end Projected
 an element's or below one. -/
 theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option Held}
     (hw : s.put p h = some t) (idx : String → Option Int) (obs : ObservationPath) (b : Place) (es : List Place)
-    {ty el : σ.Ty} (he : σ.element ty = some el)
+    {ks : List Place} {ty el : σ.Ty} (he : σ.element ty = some el)
     (H : ∀ part ∈ observePath σ idx obs [] ty (some (projectRange s es)) true, ∀ z,
-      physicalObservation (.range b es) part = some z → PartApart p z part) :
+      physicalObservation (.range b es ks) part = some z → PartApart p z part) :
     observePath σ idx obs [] ty (some (projectRange t es)) true =
       observePath σ idx obs [] ty (some (projectRange s es)) true := by
   have hcount : (projectRange t es).partCount = (projectRange s es).partCount := by
@@ -855,7 +868,7 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
       simp only [Option.bind_some, List.append_nil]
   have under : ∀ (rest : ObservationPath) (i : Nat) (el' : σ.Ty),
       (∀ part ∈ observePath σ idx rest [i] el' ((projectRange s es).at? [i]) false, ∀ z,
-        physicalObservation (.range b es) part = some z → PartApart p z part) →
+        physicalObservation (.range b es ks) part = some z → PartApart p z part) →
       observePath σ idx rest [i] el' ((projectRange t es).at? [i]) false =
         observePath σ idx rest [i] el' ((projectRange s es).at? [i]) false := by
     intro rest i el' hu
@@ -887,7 +900,7 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
     simp only [hv]
   | cons step rest =>
     have index : ∀ i, (∀ part ∈ observePath σ idx (.index i :: rest) [] ty (some (projectRange s es)) true, ∀ z,
-          physicalObservation (.range b es) part = some z → PartApart p z part) →
+          physicalObservation (.range b es ks) part = some z → PartApart p z part) →
         observePath σ idx (.index i :: rest) [] ty (some (projectRange t es)) true =
           observePath σ idx (.index i :: rest) [] ty (some (projectRange s es)) true := by
       intro i hi
@@ -899,7 +912,7 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
         rw [under rest i.toNat el fun part hm => hi part (List.mem_cons_of_mem _ hm)]
       · rfl
     have stored : ∀ k, (∀ part ∈ storedParts σ idx rest [] ty (some (projectRange s es)) true k, ∀ z,
-          physicalObservation (.range b es) part = some z → PartApart p z part) →
+          physicalObservation (.range b es ks) part = some z → PartApart p z part) →
         storedParts σ idx rest [] ty (some (projectRange t es)) true k =
           storedParts σ idx rest [] ty (some (projectRange s es)) true k := by
       intro k hk
@@ -911,7 +924,7 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
         rw [under rest k el fun part hm => hk part (List.mem_cons_of_mem _ hm)]
       · rfl
     have selected : ∀ sel k, (∀ part ∈ selectedParts σ idx rest [] ty (some (projectRange s es)) true sel k, ∀ z,
-          physicalObservation (.range b es) part = some z → PartApart p z part) →
+          physicalObservation (.range b es ks) part = some z → PartApart p z part) →
         selectedParts σ idx rest [] ty (some (projectRange t es)) true sel k =
           selectedParts σ idx rest [] ty (some (projectRange s es)) true sel k := by
       intro sel k hk
@@ -997,7 +1010,7 @@ theorem captured_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option
     refine observe_put laws hw idx obs [] ty q' fun part hp s' hs => H part hp _ ?_
     have hs' : part.path = s' := hs
     simp only [physicalObservation, hs']
-  | range b es =>
+  | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true] at hct
     have hm : mode.isSome = true := hct.1.1.1
     rw [hm] at H ⊢
@@ -1093,8 +1106,8 @@ theorem readsKept_put (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ
     case refine_2 =>
       cases c with
       | owned _ => cases hct
-      | range b es => exact absurd rfl (hnr b es)
-      | ref q' =>
+      | range b es ks => exact absurd rfl (hnr b es ks)
+      | ref q' ks =>
         have hm : d.mode.isSome = false := by
           simp only [captureTyped, Bool.and_eq_true] at hct
           rw [Option.isNone_iff_eq_none.1 hct.1.1]
@@ -1105,9 +1118,9 @@ theorem readsKept_put (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ
         obtain ⟨path, hpath, rfl⟩ := List.mem_map.1 hparts
         obtain ⟨part, hpm⟩ := List.exists_mem_of_ne_nil _ (observePath_ne
           (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) hm path [] ty
-          (captureContents a.store (.ref q')))
+          (captureContents a.store (.ref q' ks)))
         have h2 := (hap part ⟨_, ⟨path, hpath, rfl⟩, hpm⟩).2
-        have hz : physicalObservation (.ref q') part = some ⟨q'.root, q'.path ++ part.path⟩ := by
+        have hz : physicalObservation (.ref q' ks) part = some ⟨q'.root, q'.path ++ part.path⟩ := by
           simp only [physicalObservation]
         rw [hz] at h2
         have hcov : p.covers ⟨q'.root, q'.path ++ part.path⟩ = false := by

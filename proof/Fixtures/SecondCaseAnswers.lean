@@ -1,5 +1,6 @@
 import Whitefoot.CertStatements
 import Whitefoot.SecondCaseOwnership
+import Whitefoot.OwnProofs.Common
 import Fixtures.SecondCasePrefixes
 
 /-!
@@ -53,11 +54,22 @@ private theorem checked (run : RunningFrame secondCaseLowered env m s strand f)
   cases hb'
   exact hq
 
+/-- An answer of the walk names no identity of a key set, so it holds
+whatever values those take (`KeyVals`). -/
+private theorem unkeyed {store : Store} {act : ActId} {val v : Valuation} {offset : Sym} {base : RPlace String}
+    (h : ((offset :: base.steps.flatMap StepR.syms).all fun i => !i.keyed) = true) (keys : KeyVals val v) :
+    v offset = val offset ∧ lenOf secondCaseCells v store act base = lenOf secondCaseCells val store act base := by
+  have all : ∀ i ∈ offset :: base.steps.flatMap StepR.syms, v i = val i := fun i hi =>
+    keys i (by simpa using List.all_eq_true.mp h i hi)
+  refine ⟨all _ List.mem_cons_self, ?_⟩
+  unfold lenOf
+  rw [concretize_congr base fun i hi => all i (List.mem_cons_of_mem _ hi)]
+
 /-- Independent of the interpretation of the obligation: use only the
-last conjunct of the test, evaluated on the actual machine. -/
+operands and the last conjunct of the test, evaluated on the actual machine. -/
 theorem direct (env : Env) :
     ProvesHolds secondCaseLowered env secondCaseCells secondCasePr some valuation := by
-  intro m s strand f fn j run point q yes
+  intro m s strand f fn j run point v keys q yes
   have hp : f.point = (fn, j) := Option.some.inj point
   obtain ⟨prior, ex⟩ := ReadyArrivalsProof.execution_of_reaches run.1
   obtain ⟨st, a, _, _, h⟩ := arrival run ex
@@ -66,7 +78,14 @@ theorem direct (env : Env) :
   unfold checkQuestion at hq
   split at hq
   · cases hq
-  · exact (Bool.and_eq_true_iff.mp hq).2
+  · obtain ⟨before, holds⟩ := Bool.and_eq_true_iff.mp hq
+    have read := (Bool.and_eq_true_iff.mp before).2
+    cases q with
+    | ltLen offset base =>
+      simp only [boundOperands, Bool.and_eq_true] at read
+      obtain ⟨hi, hl⟩ := unkeyed (store := m.store) (act := f.act) read.2 keys
+      simpa only [Query.holds, hi, hl] using holds
+    | _ => simp [boundOperands] at read
 
 private theorem bound_eq (h : isBound o = true) :
     o = .entails [] (.rel (.cmp .lt (.name "i") (.lit 64 false 4))) := by
@@ -123,24 +142,26 @@ theorem operands (run : RunningFrame secondCaseLowered env m s strand f)
     o = .entails [] (.rel (.cmp .lt (.name "i") (.lit 64 false 4))) ∧
     ∃ offset base, q = .ltLen offset base ∧
       evalInt secondCaseRelSetting (a.frameOf st) (.name "i") = some (Int.ofNat (valuation m f offset)) ∧
-      lenOf secondCaseCells (valuation m f) m.store f.act base = some 4 := by
+      lenOf secondCaseCells (valuation m f) m.store f.act base = some 4 ∧
+      ((offset :: base.steps.flatMap StepR.syms).all fun i => !i.keyed) = true := by
   have h := checked run ex aligned hb yes
   rw [← aligned_node run ex aligned] at ho
   obtain ⟨he, _, _, hm⟩ := translation h ho
   refine ⟨he, ?_⟩
   cases q <;> simp only [boundOperands, Bool.and_eq_true, beq_iff_eq] at hm
-    <;> first | contradiction | exact ⟨_, _, rfl, hm⟩
+    <;> first | contradiction | exact ⟨_, _, rfl, hm.1.1, hm.1.2, hm.2⟩
 
 theorem agrees (env : Env) :
     QueryAgrees reading secondCaseLowered env some secondCaseStateAt secondCaseProg
       secondCasePr secondCaseCells valuation := by
-  intro m s strand f run prior ex fn j st a aligned b q o hb yes ho holds
-  obtain ⟨rfl, offset, base, rfl, hi, hlen⟩ := operands run ex aligned hb yes ho
+  intro m s strand f run prior ex fn j st a aligned b q o hb yes ho holds v keys
+  obtain ⟨rfl, offset, base, rfl, hi, hlen, names⟩ := operands run ex aligned hb yes ho
+  obtain ⟨sameOffset, sameLength⟩ := unkeyed (store := m.store) (act := f.act) names keys
   have cmp : Holds secondCaseRelSetting (a.frameOf st)
       (.rel (.cmp .lt (.name "i") (.lit 64 false 4))) := holds (by simp)
   have lt : Int.ofNat (valuation m f offset) < 4 :=
     of_decide_eq_true ((holds_cmp_ints (op := .lt) hi (evalInt_lit (b := 64) (s := false) (z := 4))).mp cmp)
-  simp only [Query.holds, hlen, decide_eq_true_eq]
+  simp only [Query.holds, sameOffset, sameLength, hlen, decide_eq_true_eq]
   apply Int.ofNat_lt.mp
   exact lt
 

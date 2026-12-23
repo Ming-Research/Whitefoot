@@ -9,16 +9,14 @@ open Modules (DeclRef Site TyW Inst)
 
 def functionHeader (sc : NameScope) : DeclRef → Option (List Kind)
   | .decl m n => (boundaryScope sc.pr sc.l3 sc.p (.decl m n)).map header
-  | .prel n =>
-    if sc.l3.exchange n then some [.ty]
-    else (sc.l3.prelSig n).map fun sig =>
-      (expandParams (preludeScope sc.pr sc.l3 n sig) sig.generics).map kindOf
+  | .prel n => (sc.l3.prelSig n).map fun sig =>
+    (expandParams (preludeScope n sig) sig.generics).map kindOf
 
-/-- OP-10 supplies the exchange parameter only at a direct call.
+/-- OP-10 supplies the window and exchange parameters only at direct calls.
 Both a raw function argument and a binding entry use the PRE-1 header. -/
 def directHeader (sc : NameScope) (r : DeclRef) : Option (List Kind) :=
   match r with
-  | .prel n => if sc.l3.exchange n then some [] else functionHeader sc r
+  | .prel n => if Prelude.implicitHeader n then some [] else functionHeader sc r
   | _ => functionHeader sc r
 
 def fitsNominal (sc : NameScope) (id : DeclId) (xs : List Argument) : Bool :=
