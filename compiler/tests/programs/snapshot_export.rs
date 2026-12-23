@@ -161,8 +161,8 @@ fn capture_exports_the_pairs_of_a_hash_map_value() {
     // The program puts keys 1 to 5, each with its key plus 100, then removes
     // key 3, so its slot holds a deleted marker; the export skips it and
     // holds exactly the other four. Key 2's f64 is a NaN that arithmetic made
-    // at run time, and both fields of key 4 are that NaN with its sign changed:
-    // each is written as the one NaN of its type [SNAP-2].
+    // at run time, and key 4's fields are that NaN after sign changes and a
+    // conversion: each is written as the one NaN of its type [SNAP-2].
     let expected = BTreeMap::from([
         (1, (101.0_f32.to_bits(), 101.0_f64.to_bits())),
         (2, (102.0_f32.to_bits(), 0x7ff8_0000_0000_0000)),

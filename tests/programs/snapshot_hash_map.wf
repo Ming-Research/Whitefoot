@@ -143,7 +143,8 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
   let infinity = fdiv.strict(count_wide, 0.0_f64);
   let nan = fsub.strict(infinity, infinity);
   let turned = fneg(nan);
-  let turned_narrow = cvt.nearest::<f64, f32>(turned);
+  let converted = cvt.nearest::<f64, f32>(turned);
+  let turned_narrow = fneg(converted);
   let pairs = hash_map_new::<u64, Reading, ceiling>(capacity: 8_u64);
   for (key in 1_u64..6_u64) {
     let number = key +wrap 100_u64;
