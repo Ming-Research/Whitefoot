@@ -2079,8 +2079,9 @@ fn a_certificate_leaves_out_a_join_input_the_basis_finds_contradictory() {
 const TRAILING_JOINED: &str = "fn trail(count: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {\n  requires count <= order^.len;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: y <= done\n    ) {\n      let at = k;\n      if 0_u64 < y {\n        set at = order^[k];\n      }\n      if at < out^.len {\n        set out^[at] = k;\n      }\n      set y = k;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
 
 /// `NEVER_RETURNS` inside a loop of the iteration, its call contradictory only
-/// with `y <= k`, which the invariants give through `done`.
-const TRAILING_NEVER: &str = "fn pick(low: u64, high: u64) -> r: u64 pure contract {\n  ensures r > low;\n  ensures r <= high;\n} {\n  if low < high {\n    return high;\n  }\n  loop {\n    continue;\n  }\n}\n\nfn trail(count: u64, w: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {\n  requires count <= order^.len;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: y <= done,\n      invariant level: done <= k\n    ) {\n      let before = k *wrap w;\n      let z = k;\n      if order^[k] > 5_u64 {\n        set z = pick(low: k, high: y);\n      }\n      let after = z *wrap w;\n      let at = k;\n      if before != after {\n        set at = order^[k];\n      }\n      if at < out^.len {\n        set out^[at] = k;\n      }\n      set y = k;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
+/// with `y <= k`. A pass keeps that through `u <= done` and the header's
+/// `done == k`, so an iteration by itself does not.
+const TRAILING_NEVER: &str = "fn pick(low: u64, high: u64) -> r: u64 pure contract {\n  ensures r > low;\n  ensures r <= high;\n} {\n  if low < high {\n    return high;\n  }\n  loop {\n    continue;\n  }\n}\n\nfn trail(count: u64, w: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {\n  requires count <= order^.len;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = 0_u64;\n    let u = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: u <= done,\n      invariant within: y <= k\n    ) {\n      let before = k *wrap w;\n      let z = k;\n      if order^[k] > 5_u64 {\n        set z = pick(low: k, high: y);\n      }\n      let after = z *wrap w;\n      let at = k;\n      if before != after {\n        set at = order^[k];\n      }\n      if at < out^.len {\n        set out^[at] = k;\n      }\n      set y = u;\n      set u = k;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
 
 /// [PAR-1, PAR-2, STATE-4] a join leaves no input out on the word of an
 /// invariant that rests on earlier iterations. Judged alone an iteration has
@@ -2106,7 +2107,7 @@ fn a_certificate_keeps_a_join_input_that_only_a_withheld_invariant_contradicts()
     let (outcome, _) = judged(&format!("{plain}{MAIN}"));
     assert_eq!(outcome, "accepted", "the invariants hold in order: {plain}");
     assert_overlaps(TRAILING_NEVER, "trail");
-    let alone = TRAILING_NEVER.replace("invariant behind: y <= done,", "invariant behind: y <= k,");
+    let alone = TRAILING_NEVER.replace("invariant behind: u <= done,", "invariant behind: u <= k,");
     assert_ne!(alone, TRAILING_NEVER);
     assert_holds(&alone, "trail");
 }
