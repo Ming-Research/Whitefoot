@@ -447,7 +447,7 @@ private theorem cleanHeader (cx : TCtx) :
     Clean (headerFaults cx) (∀ fl ∈ cx.sc.d.fields, FieldOK cx fl) := by
   unfold headerFaults
   refine cleanRight fun _ => cleanRight fun _ => cleanLeft ?_ (fun _ => ?_)
-  · refine cleanIndexed (cleanLoop (P := fun y => FieldOK cx y.2) ?_ ?_ ?_)
+  · refine cleanIndexed (cleanLoop (P := fun y : Nat × FieldView => FieldOK cx y.2) ?_ ?_ ?_)
     · intro fl b
       repeat' first | with_reducible exact growsForm | grow_step
     · intro fl b
@@ -499,8 +499,8 @@ private theorem cleanOwnedHeader (cx : TCtx) :
   all_goals
     unfold headerFaults
     first
-    | refine cleanLeft (cleanIndexed (cleanLoop (P := fun y => OwnedOK cx y.2) ?_ ?_ ?_)) (fun _ => ?_)
-    | refine cleanRight fun _ => cleanLeft (cleanIndexed (cleanLoop (P := fun y => OwnedOK cx y.2) ?_ ?_ ?_)) (fun _ => ?_)
+    | refine cleanLeft (cleanIndexed (cleanLoop (P := fun y : Nat × Modules.Param => OwnedOK cx y.2) ?_ ?_ ?_)) (fun _ => ?_)
+    | refine cleanRight fun _ => cleanLeft (cleanIndexed (cleanLoop (P := fun y : Nat × Modules.Param => OwnedOK cx y.2) ?_ ?_ ?_)) (fun _ => ?_)
     · intro x y
       repeat' first | with_reducible exact growsForm | grow_step
     · intro x y
@@ -559,7 +559,7 @@ private theorem cleanParameters (cx : TCtx) :
     cleanRight fun _ => cleanLeft ?_ (fun _ => by
       repeat' first | with_reducible exact growsForm | grow_step)⟩
   all_goals
-    refine cleanIndexed (cleanLoop (P := fun y => ParameterOK cx y.2) ?_ ?_ ?_)
+    refine cleanIndexed (cleanLoop (P := fun y : Nat × Modules.Param => ParameterOK cx y.2) ?_ ?_ ?_)
     · intro p b
       repeat' first | with_reducible exact growsForm | grow_step
     · intro p b
