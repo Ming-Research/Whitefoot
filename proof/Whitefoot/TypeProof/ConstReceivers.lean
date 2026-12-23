@@ -39,10 +39,10 @@ theorem dedup_prefix (ys : List Found) : ∀ acc : List Found, ∃ zs,
     intro acc
     rw [List.foldl_cons]
     by_cases h : acc.any (·.key == y.key) = true
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       obtain ⟨zs, e, all⟩ := ih acc
       exact ⟨zs, e, fun z hz => ⟨List.mem_cons_of_mem _ (all z hz).1, (all z hz).2⟩⟩
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       obtain ⟨zs, e, all⟩ := ih (acc ++ [y])
       refine ⟨y :: zs, by rw [e]; simp, ?_⟩
       intro z hz
@@ -72,8 +72,8 @@ theorem dedup_one {x : Found} {ys : List Found} {as : List DeclClass} (adm : as.
       simp at apart
     · rw [no] at bad
       cases bad
-  rw [first, List.filter_append, none]
-  simp [adm]
+  rw [first, List.filter_append, none, List.append_nil, List.filter_cons, List.filter_nil]
+  rw [ite_eq_left adm]
 
 theorem cons_of_all {α : Type} {L : List α} {c : α} (mem : c ∈ L) (all : ∀ c' ∈ L, c' = c) :
     ∃ ys, L = c :: ys ∧ ∀ y ∈ ys, y = c := by
@@ -175,16 +175,14 @@ theorem Listed.alias_local (S : Listed pr l3 p m f d) {x : Modules.LocalName} (h
     List.any_eq_true.mpr ⟨_, hloc, by simp only [name, has, beq_self_eq_true, Bool.and_true]⟩
   unfold Modules.aliasCollision at coll
   dsimp only at coll
+  rw [any] at coll
   split at coll
   · cases coll
   split at coll
   · cases coll
   split at coll
   · cases coll
-  split at coll
   · cases coll
-  rename_i no
-  exact no any
 
 /-- Conditions 3 and 5 of TYPE-6 on a declaration's local name. -/
 theorem Listed.free (S : Listed pr l3 p m f d) {l : LocalDecl} (mem : l ∈ localsOf d) (sort : l.sort ≠ .result) :
@@ -564,7 +562,7 @@ theorem Listed.agrees (S : Listed pr l3 p m f d) {dom : Modules.Domain} {q : Mod
         refine List.mem_append_left _ (List.mem_filterMap.mpr ⟨x, List.mem_filter.mpr ⟨mem, spelled⟩, ?_⟩)
         rw [inDom]
       exact ⟨_, _, res, S.callable_lookup res func pt s⟩
-    · rw [if_pos (by rfl)] at recv
+    · rw [ite_eq_left (by rfl)] at recv
       obtain ⟨decl, found, _⟩ := recv
       have cls : DeclClass.nominalType ∈ targetClasses pr l3 (.prelude n .typeName) := by
         show DeclClass.nominalType ∈ prelClasses pr l3 n
