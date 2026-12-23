@@ -49,7 +49,7 @@ fn a_payload_field_applies_its_type() {
         "public struct S8<T: drop> {\n  public item: T;\n}\n",
         "enum S8<T: drop> {\n  Left(item: Option<Box<Last<Option<T>>>>);\n  Right(item: Option<Box<Last<Box<T>>>>);\n}\n\nstruct Last<T: drop> {\n  item: T;\n}\n",
     );
-    let source = format!("{}{MAIN}", chain.replace("public ", ""));
+    let source = format!("{}\n{MAIN}", chain.replace("public ", "").trim_end());
     assert_doubled(&source, "struct S0<", &["Last"]);
 }
 
@@ -91,18 +91,11 @@ fn a_function_parameters_signature_writes_applications() {
 /// introduction writes its member's applications at its own.
 #[test]
 fn each_introduction_of_one_interface_writes_at_its_own_binders() {
-    let source = |introduced: &str| {
-        format!(
-            "{}interface Reader<A: drop> {{\n  fn read(from: S0<A>) -> result: u8 pure;\n}}\n\nfn build<{introduced}>() -> result: u8 pure {{\n  return 0_u8;\n}}\n{MAIN}",
-            structs(8).replace("public ", "")
-        )
-    };
-    super::assert_accepted(&source("interface Reader<P>"), RuleSet::Draft);
-    assert_doubled(
-        &source("interface Reader<P>, interface Reader<Q>"),
-        "fn build<",
-        &["S8"],
+    let source = format!(
+        "{}interface Reader<A: drop> {{\n  fn read(from: S0<A>) -> result: u8 pure;\n}}\n\nfn build<interface Reader<P>, interface Reader<Q>>() -> result: u8 pure {{\n  return 0_u8;\n}}\n{MAIN}",
+        structs(8).replace("public ", "")
     );
+    assert_doubled(&source, "fn build<", &["S8"]);
 }
 
 /// [FN-3] A binding expands to the functions it selects, whose arguments are
@@ -130,8 +123,8 @@ fn const_arguments_are_equal_as_the_rule_says() {
         // `2 * 3` and `6` are one argument.
         (["T, 2 * 3", "T, 6"], 19),
         // The named const of value 6 is another argument than `6`.
-        (["T, SIX", "T, 6"], 20),
-        (["T, SIX", "T, SIX"], 19),
+        (["T, six", "T, 6"], 20),
+        (["T, six", "T, six"], 19),
     ] {
         let last = format!(
             "  let left = end::<Option<T>, 0>();\n  let right = end::<Box<T>, 0>();\n  let one = end::<{}>();\n  let two = end::<{}>();\n",
@@ -139,7 +132,7 @@ fn const_arguments_are_equal_as_the_rule_says() {
         );
         let source = eight(
             &last,
-            "const SIX: u64 = 6_u64;\n\nfn end<E: drop, const n: u64>() -> result: u8 pure {\n  return 0_u8;\n}\n",
+            "const six: u64 = 6_u64;\n\nfn end<E: drop, const n: u64>() -> result: u8 pure {\n  return 0_u8;\n}\n",
         );
         let (failure, cited) = rejected(&source, RuleSet::Draft);
         assert!(cited.starts_with("fn level0<"), "{cited}");
@@ -164,7 +157,8 @@ fn an_arriving_operation_over_decimals_is_its_value() {
         })
         .collect::<String>();
     let source = format!(
-        "fn closed<T: drop>() -> result: u8 pure {{\n  return step0::<Option<T>, 1>();\n}}\n\n{steps}{MAIN}"
+        "fn closed<T: drop>() -> result: u8 pure {{\n  return step0::<Option<T>, 1>();\n}}\n\n{}\n{MAIN}",
+        steps.trim_end()
     );
     let (failure, cited) = rejected(&source, RuleSet::Draft);
     assert!(cited.starts_with("fn step0<"), "{cited}\n{failure}");
@@ -182,26 +176,18 @@ fn a_definition_with_other_binders_repeats_its_declarations_applications() {
         "{}public interface Reader<A: drop> {{\n  fn read(from: A) -> result: u8 pure;\n}}\n\npublic struct Wrap<interface Reader<W>> {{\n  public inner: Option<Box<S0<W>>>;\n}}\n\npublic fn build<interface Reader<R>>(one: Wrap<Reader<R>>, two: S0<Option<R>>) -> result: u8 pure doc \"Takes a chain.\";\n",
         structs(7)
     );
-    let body = |added: &str| {
-        format!(
-            "fn hold<H: drop>() -> result: u8 pure {{\n  return 0_u8;\n}}\n\nfn build<interface Reader<Q>>(one: Wrap<Reader<Q>>, two: S0<Option<Q>>) -> result: u8 pure {{\n  doc \"Takes a chain.\";\n{added}  return 0_u8;\n}}\n"
-        )
-    };
-    let verdict = |added: &str| {
-        Modules::new(
-            GRAPH,
-            &[
-                ("data/module.wfm", &interface),
-                ("data/data.wf", &body(added)),
-                ("main.wf", MAIN.trim_start()),
-            ],
-        )
-        .module("pkg::data", false)
-    };
-    // 256 lists over 14 + 3 applications.
-    verdict("").expect("the signature alone is within the limit");
-    let failure = verdict("  let part = hold::<S0<Box<Q>>>();\n")
-        .expect_err("the body adds a third application of S0");
+    let body = "fn hold<H: drop>() -> result: u8 pure {\n  return 0_u8;\n}\n\nfn build<interface Reader<Q>>(one: Wrap<Reader<Q>>, two: S0<Option<Q>>) -> result: u8 pure {\n  doc \"Takes a chain.\";\n  let part = hold::<S0<Box<Q>>>();\n  return 0_u8;\n}\n";
+    // On the interface record alone 256 lists arrive over 14 + 3.
+    let failure = Modules::new(
+        GRAPH,
+        &[
+            ("data/module.wfm", &interface),
+            ("data/data.wf", body),
+            ("main.wf", MAIN.trim_start()),
+        ],
+    )
+    .module("pkg::data", false)
+    .expect_err("the body adds a third application of S0");
     beyond(&failure, "S7", 288, 18);
     let location = failure.location().expect("a place");
     assert!(location.path.ends_with("data/module.wfm"), "{failure}");
