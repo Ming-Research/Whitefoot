@@ -384,6 +384,12 @@ fn a_restatement_does_not_redeclare_a_result_binder_after_a_parameters_contract(
     never_wrong(integer_result(PARAMETER_WITH_CONTRACT, &["ensures d3 == 0_u64;"]));
 }
 
+/// [FN-9, RANGE-1] a range postcondition is such a clause.
+#[test]
+fn a_restatement_does_not_redeclare_a_result_binder_beside_a_range_postcondition() {
+    never_wrong(integer_result("", &["ensures forall kept(k in 0_u64..v^.len): v^[k] == v^[k];"]));
+}
+
 /// [FN-9] with no clause to name it in, a result's name is free.
 #[test]
 fn a_restatement_beside_a_result_binder_no_clause_can_name_is_accepted() {
