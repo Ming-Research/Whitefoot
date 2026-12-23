@@ -469,7 +469,7 @@ impl State<'_> {
                     return Err(StateFailure(format!("content {} is no analysis result", content.0)));
                 };
                 if self.reaches_states_held_together(root, instruction) {
-                    return Ok(Looked::Value(self.fresh(content, path)));
+                    return Ok(Looked::Value(self.fresh(content, path)?));
                 }
                 match instruction {
                     IrAnalysisInstruction::EntryContent { root, .. } => {
