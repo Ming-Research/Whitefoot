@@ -6,10 +6,11 @@ import Fixtures.HostSteps
 
 `StepLabel.Independent` says which two steps may be exchanged. Each script
 here has two steps that the inputs, the object a guard waits for, or the end
-of a binding's scope order, and safe code (`Good`) reaches them. The label
-tells apart those of the last two kinds, which its first form did not; two
-host effects of which the inputs allow only one are still independent by it
-(#832).
+of a binding's scope order, and safe code reaches them. The label tells apart
+those of the last two kinds, which its first form did not. Two host effects
+of which the inputs allow only one are still independent by it, and
+`StepsExchangeDiamond` says nothing of such steps: it asks that the host's
+termination has come at no place the two take.
 -/
 
 namespace Probe.ExchangeCounterexamples
@@ -27,9 +28,27 @@ one host effect. -/
 def oneHostEffect : Env :=
   { inputs := { hostOutcome := outcomes, termination := some (1, status 9) }, overlap := fun _ _ => true }
 
+/-- Two independent steps at `m` that each make a host effect. -/
+def twoHostSteps (c : Script) (u : Env) (m : Machine Pt) (clear : Bool) : Bool :=
+  let steps := stepsFrom c u m
+  steps.any fun (a, ma) => steps.any fun (b, mb) =>
+    a != b && (stepEvents m ma).any Event.host && (stepEvents m mb).any Event.host &&
+      independentB (stepLabelOf m ma a) (stepLabelOf m mb b) && terminationClear u m ma mb == clear
+
 -- Each member's host effect is allowed; after either one the other is not.
-#guard safelyReaches twoHosts oneHostEffect 16 fun u m => !diamondAt twoHosts u m
-#guard !safelyReaches twoHosts oneHostEffect 16 fun u m => !sequenceAt twoHosts u m
+-- So the diamond fails of all independent steps, and holds of those between
+-- which the termination does not come.
+#guard safelyReaches twoHosts oneHostEffect 16 fun u m => !diamondBy independentB twoHosts u m (terminated := true)
+#guard safelyReaches twoHosts oneHostEffect 16 fun u m => twoHostSteps twoHosts u m false
+#guard !safelyReaches twoHosts oneHostEffect 16 fun u m => twoHostSteps twoHosts u m true
+#guard exchangesHold twoHosts oneHostEffect 16
+
+/-- The same after two host effects: the two members' come before it. -/
+def twoHostEffects : Env :=
+  { oneHostEffect with inputs := { hostOutcome := outcomes, termination := some (2, status 9) } }
+
+#guard safelyReaches twoHosts twoHostEffects 16 fun u m => twoHostSteps twoHosts u m true
+#guard exchangesHold twoHosts twoHostEffects 16
 
 /-! ## A guard read again beside a statement on its object -/
 
