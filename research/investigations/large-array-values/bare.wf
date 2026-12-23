@@ -1,0 +1,23 @@
+struct S {
+  tag: u64;
+  pad: Array<u64, @N@>;
+}
+
+fn make(value: u64) -> result: S pure {
+  let pad = array_filled::<u64, @N@>(value: value);
+  return S(tag: value, pad: move pad);
+}
+
+fn pass(a: Array<u64, @N@>) -> result: Array<u64, @N@> pure {
+  return move a;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let a = array_filled::<u64, @N@>(value: 1_u64);
+  let c = pass(a: move a);
+  let seen = c[5_u64];
+  if seen == 0_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

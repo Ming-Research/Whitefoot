@@ -1,0 +1,25 @@
+# Temporary (#1850): where compile time grows with the length of an array passed by value; removed before merge.
+name: tmp-1850
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          sh .github/host-toolchain.sh start sanitizers
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc > "$RUNNER_TEMP/b" 2>&1 || { grep -A12 '^error' "$RUNNER_TEMP/b" | head -150; exit 1; }
+          sh .github/host-toolchain.sh wait sanitizers | tail -2
+      - name: Probes
+        run: |
+          clang="/usr/lib/llvm-$(cat .github/llvm-major)/bin/clang"
+          [ -x "$clang" ] || clang=clang
+          "$clang" --version | head -1
+          perl .github/run-check.pl tmp-probes sh research/investigations/large-array-values/probe.sh compiler/target/gate/whitefootc "$clang" "$RUNNER_TEMP"
