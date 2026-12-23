@@ -259,7 +259,7 @@ private theorem target (p : Modules.Program) (n : ModId) (f : FileId) (a : Alias
     | variant =>
       dsimp only
       cases Modules.aliasDecl p n f dst (a.path.comps.dropLast.getLast?.getD "") [.typeName] <;>
-        simp only [Option.map_some, Option.map_none, DeclView.untyped] <;>
+        simp only [Option.map_some, Option.map_none, DeclView.untyped, DeclView.generic] <;>
         repeat' first | rfl | split
 
 private theorem collision (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
