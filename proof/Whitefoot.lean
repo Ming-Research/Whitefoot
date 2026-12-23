@@ -775,6 +775,7 @@ import Whitefoot.TypeProof.InputCalls
 import Whitefoot.TypeProof.RecursionGraph
 import Whitefoot.TypeProof.RecursionReads
 import Whitefoot.TypeProof.RecursionSources
+import Whitefoot.TypeProof.ExpansionModules
 import Whitefoot.TypeProof.InputDeclState
 import Whitefoot.TypeProof.InputDeclReports
 import Whitefoot.TypeProof.InputArgumentReports

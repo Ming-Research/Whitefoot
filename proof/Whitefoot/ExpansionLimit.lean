@@ -3,12 +3,12 @@ import Whitefoot.TypeLayers
 
 /-! # The limit on generic expansion
 
-FN-6 makes the instances of a program finitely many. This limit makes their
-number a polynomial in what is written. For a declaration and a source
-declaration it leads to, it compares two counts: the different argument
-vectors that arrive there, and the different written applications on the
-way. `factor` is the number of vectors one written application may stand
-for at one declaration.
+FN-6 makes the instances of a program finitely many. This limit makes the
+number that one module's input generates a polynomial in what that input
+writes. For a declaration and a source declaration it leads to, it compares
+two counts: the different argument vectors that arrive there, and the
+different written applications on the way. `factor` is the number of vectors
+one written application may stand for at one declaration.
 
 The nodes are the source functions, structs and enums. A prelude
 declaration writes no application, so it is no node. An application is open
@@ -377,24 +377,48 @@ def refusal (ts judged : List Template) : Option Report :=
     | .ok _ => none
     | .error b => some (report written g b)
 
-/-- The records a module's verdict reads: its own, and the interface records
+/-- The nodes that the interface records of `ms` declare. A name's
+interface record and its definition are two records of one node. -/
+def interfaceTemplates (pr : Params) (l3 : L3Params) (p : Program) (ms : List ModId) : List Template :=
+  (templates pr l3 p ms).filter fun t => Modules.isInterface t.2.f
+
+/-- What a module's input holds: its own records, and the interface records
 of the modules it may read. -/
 def moduleTemplates (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : List Template :=
   let i := ModuleInput.read p m
-  templates pr l3 i.program (m :: i.interfaces)
+  templates pr l3 i.program [m] ++ interfaceTemplates pr l3 i.program i.interfaces
 
-/-- The module's own declarations, which its verdict judges. -/
+/-- The module's own declarations. -/
 def ownTemplates (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : List Template :=
   templates pr l3 (ModuleInput.read p m).program [m]
 
-def moduleRefusal (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : Option Report :=
+/-- The part of a module's verdict that every reader of its interface can
+repeat: the declarations of its interface record, on interface records
+alone. The bodies are left out because a body can raise an allowance, and a
+reader of the interface does not see it. -/
+def interfaceRefusal (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : Option Report :=
+  let i := ModuleInput.read p m
+  refusal (interfaceTemplates pr l3 i.program (m :: i.interfaces))
+    (interfaceTemplates pr l3 i.program [m])
+
+/-- All the module's declarations, on everything its input holds. -/
+def wholeRefusal (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : Option Report :=
   refusal (moduleTemplates pr l3 p m) (ownTemplates pr l3 p m)
 
-/-- Composition judges the declarations of every selected module on the
-whole graph. It judges what a module's verdict does too, since the module's
-smaller graph has the smaller allowance. -/
-def compositionRefusal (pr : Params) (l3 : L3Params) (p : Program) : Option Report :=
-  let ts := templates pr l3 p p.unitModules
-  refusal ts ts
+/-- The limit's verdict on a module. No other judgment applies the limit:
+composition does not count, and the growth that a chain of modules builds
+through their bodies is judged nowhere. -/
+def moduleRefusal (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : Option Report :=
+  match interfaceRefusal pr l3 p m with
+  | some r => some r
+  | none => wholeRefusal pr l3 p m
+
+/-- The limit on the declarations of the interface records `m` reads. A
+check of `m` runs it before it expands any instance, since an instance of
+`m` can enter those declarations. A refusal is the verdict of the module
+that declares its origin and none on `m`. -/
+def readsRefusal (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : Option Report :=
+  let i := ModuleInput.read p m
+  refusal (moduleTemplates pr l3 p m) (interfaceTemplates pr l3 i.program i.interfaces)
 
 end Kernel.L3.ExpansionLimit

@@ -3,18 +3,19 @@ import Whitefoot.TypeProof.Dependencies
 
 /-! # Statements about the limit on generic expansion
 
-The search decides the limit for any graph, so the same theorems serve a
-module's verdict and composition. The last two apply it to the terms a
-program generates. None reads FN-6's judgment. -/
+The search decides the limit for any graph. The later statements are about
+one module: what its input generates, what its verdict reads, and how a
+reader of its interface repeats the verdict. None reads FN-6's judgment. No
+statement bounds a whole program. -/
 
 namespace Kernel
 
 namespace L3.ExpansionLimit
 
-open Modules (Params Program DeclRef)
+open Modules (Params Program ModId DeclRef)
 open WrittenGraph (Template edgesOf distinct)
 
-/-! ## What the instances of a program are counted by -/
+/-! ## What the instances of a module's input are counted by -/
 
 /-- The closed applications of source declarations that the records write. -/
 def closedApplications (ts : List Template) : List (DeclRef × List Argument) :=
@@ -67,22 +68,39 @@ def preludeApplications (ts : List Template) : List (DeclRef × Argument) :=
     ((ArgumentTable.order ((Discovery.uses FullArguments.read sc).map Prod.snd)).filter isPrelude).map
       fun a => (r, a))
 
+/-- The terms that the declarations of `ts` generate: the rules of
+`Generated`, for these records alone. Each term is read in its record's own
+scope. A function's constants and signature are read in each record of its
+name, where `Generated` chooses the definition or the interface record. -/
+inductive GeneratedFrom (ts : List Template) : Argument → Prop where
+  | seed (r sc) : (r, sc) ∈ ts → sc.d.kind = .func → GeneratedFrom ts (.function r (parameters sc))
+  | nominal (m n sc) : (.decl m n, sc) ∈ ts → (sc.d.kind = .struct ∨ sc.d.kind = .enum) →
+      GeneratedFrom ts (.nominal (.program m n) (parameters sc))
+  | use (r sc xs s a b) : (r, sc) ∈ ts → GeneratedFrom ts (.function r xs) →
+      Use sc s a → substitute xs a = some b → GeneratedFrom ts b
+  | constant (r sc xs a b) : (r, sc) ∈ ts → GeneratedFrom ts (.function r xs) →
+      ConstantItem sc a → substitute [] a = some b → GeneratedFrom ts b
+  | signature (r sc xs a b) : (r, sc) ∈ ts → GeneratedFrom ts (.function r xs) →
+      SignatureItem sc a → substitute xs a = some b → GeneratedFrom ts b
+  | field (m n sc xs s a b) : (.decl m n, sc) ∈ ts → GeneratedFrom ts (.nominal (.program m n) xs) →
+      Use sc s a → substitute xs a = some b → GeneratedFrom ts b
+  | part (a b) : GeneratedFrom ts a → Subterm a b → GeneratedFrom ts b
+
 /-- A generated application of a source declaration to its arguments. -/
-def SourceInstance (pr : Params) (l3 : L3Params) (p : Program) (x : DeclRef × List Argument) : Prop :=
+def SourceInstance (ts : List Template) (x : DeclRef × List Argument) : Prop :=
   ∃ m n, x.1 = .decl m n ∧
-    (Generated pr l3 p (.function (.decl m n) x.2) ∨ Generated pr l3 p (.nominal (.program m n) x.2))
+    (GeneratedFrom ts (.function (.decl m n) x.2) ∨ GeneratedFrom ts (.nominal (.program m n) x.2))
 
 /-- `cs` holds the source applications in the types of the constants the
-program reads. `WrittenUsesFinite` makes them finitely many. -/
-def ConstantApplications (pr : Params) (l3 : L3Params) (p : Program)
-    (cs : List (DeclRef × List Argument)) : Prop :=
-  ∀ r sc a m n xs, ScopeOf pr l3 p r sc → ConstantItem sc a →
+records read. `WrittenUsesFinite` makes them finitely many. -/
+def ConstantApplications (ts : List Template) (cs : List (DeclRef × List Argument)) : Prop :=
+  ∀ t ∈ ts, ∀ a m n xs, ConstantItem t.2 a →
     (Subterm a (.function (.decl m n) xs) ∨ Subterm a (.nominal (.program m n) xs)) →
     (.decl m n, xs) ∈ cs
 
 /-- `ds` holds the prelude applications in those types. -/
-def ConstantPreludes (pr : Params) (l3 : L3Params) (p : Program) (ds : List Argument) : Prop :=
-  ∀ r sc a t, ScopeOf pr l3 p r sc → ConstantItem sc a → Subterm a t → isPrelude t = true → t ∈ ds
+def ConstantPreludes (ts : List Template) (ds : List Argument) : Prop :=
+  ∀ t ∈ ts, ∀ a b, ConstantItem t.2 a → Subterm a b → isPrelude b = true → b ∈ ds
 
 end L3.ExpansionLimit
 
@@ -142,40 +160,56 @@ def ExpansionLocal : Prop :=
       (es'.filter fun e => holds (reached es g) e.src) →
     search es' g start = search es g start
 
+/-- Equal comparison views give equal verdicts [MOD-8]. The view holds the
+module's own records and the interface records it may read, so no change to
+another module's body changes either result. -/
+def ExpansionReadsInterfaces : Prop :=
+  ∀ pr l3 p q m, Modules.ScopeView.of Modules.closureScope p m =
+      Modules.ScopeView.of Modules.closureScope q m →
+    moduleRefusal pr l3 p m = moduleRefusal pr l3 q m ∧ readsRefusal pr l3 p m = readsRefusal pr l3 q m
+
+/-- The check of the interfaces a module reads refuses exactly when the
+interface part of one of those modules' verdicts does. So it never refuses a
+module whose own verdict accepts, although the reader sees no body. -/
+def ExpansionInterfacesAgree : Prop :=
+  ∀ pr l3 p m, L3.SourceFormat p → m ∈ p.unitModules →
+    (readsRefusal pr l3 p m = none ↔
+      ∀ n ∈ (L3.ModuleInput.read p m).interfaces, interfaceRefusal pr l3 p n = none)
+
 open L3 L3.WrittenGraph in
-/-- Within the limit, every source instance of a program starts at a
-declaration's own parameters or at a closed application and is carried from
-there by open ones. The starts number at most the records and the closed
-applications, and each leads to at most `factor` vectors for each open
-application at each target. So a list of the bound's length holds every
-source instance, each one an entry reaches included, with the calls made
-through function parameters. -/
+/-- Within the limit, every source instance that a module's input generates
+starts at a kept declaration's own parameters or at a closed application and
+is carried from there by open ones. The starts number at most the records
+and the closed applications, and each leads to at most `factor` vectors for
+each open application at each target. So a list of the bound's length holds
+every such instance.
+
+Every count is of `m`'s input. A program whose levels lie in the bodies of
+different modules has no such bound: each module is within the limit, and
+the instances of the whole program can double at each level. -/
 def ExpansionCoversInstances : Prop :=
-  ∀ pr l3 p cs, L3.Formed pr l3 p → compositionRefusal pr l3 p = none →
-    ConstantApplications pr l3 p cs → argumentsFit (templates pr l3 p p.unitModules) cs = true →
-    let ts := templates pr l3 p p.unitModules
+  ∀ pr l3 p m cs, moduleRefusal pr l3 p m = none → readsRefusal pr l3 p m = none →
+    let ts := moduleTemplates pr l3 p m
     let es := applications ts
-    (∀ x, SourceInstance pr l3 p x → ∃ o ∈ starts ts cs, ∃ q, Trace es o.1 o.2 q x.1 x.2) ∧
+    ConstantApplications ts cs → argumentsFit ts cs = true →
+    (∀ x, SourceInstance ts x → ∃ o ∈ starts ts cs, ∃ q, Trace es o.1 o.2 q x.1 x.2) ∧
     ∃ found : List (Modules.DeclRef × List Argument),
       found.length ≤ (ts.length + (distinct (closedApplications ts ++ cs)).length) *
         (1 + factor * (distinct es).length * (targets es).length) ∧
-      (∀ x, SourceInstance pr l3 p x → x ∈ found) ∧
-      ∀ u, Modules.boundUnit p = .ok u → ∀ r, L3.Entry pr l3 p r → ∀ i, L3.Reachable pr l3 p r i →
-        ∀ m n, i.fn = .decl m n → (i.fn, i.args) ∈ found
+      ∀ x, SourceInstance ts x → x ∈ found
 
-open L3 L3.WrittenGraph in
-/-- A prelude declaration writes no application, so each prelude instance is
-one that a source declaration writes, at an instance of that declaration, or
-one in a constant's type. This needs no limit of its own. -/
+open L3 in
+/-- A prelude declaration writes no application, so each prelude instance
+that a module's input generates is one that a kept declaration writes, at an
+instance of that declaration, or one in a constant's type. This needs no
+limit of its own, and bounds no whole program either. -/
 def ExpansionBoundsPrelude : Prop :=
-  ∀ pr l3 p ds, L3.Formed pr l3 p → ConstantPreludes pr l3 p ds →
+  ∀ pr l3 p m ds, let ts := moduleTemplates pr l3 p m
+    ConstantPreludes ts ds →
     ∀ sources : List (Modules.DeclRef × List Argument),
-      (∀ x, SourceInstance pr l3 p x → x ∈ sources) →
+      (∀ x, SourceInstance ts x → x ∈ sources) →
       ∃ found : List Argument,
-        found.length ≤ sources.length *
-          (preludeApplications (templates pr l3 p p.unitModules)).length + ds.length ∧
-        (∀ a, Generated pr l3 p a → isPrelude a = true → a ∈ found) ∧
-        ∀ u, Modules.boundUnit p = .ok u → ∀ r, L3.Entry pr l3 p r → ∀ i, L3.Reachable pr l3 p r i →
-          ∀ n, i.fn = .prel n → .function i.fn i.args ∈ found
+        found.length ≤ sources.length * (preludeApplications ts).length + ds.length ∧
+        ∀ a, GeneratedFrom ts a → isPrelude a = true → a ∈ found
 
 end Kernel

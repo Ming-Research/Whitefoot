@@ -1,11 +1,11 @@
 import Whitefoot.TypeProof.Arguments
-import Whitefoot.TypeProof.Calls
 import Whitefoot.TypeProof.ExpansionLimit
+import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.GraphEdges
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.WrittenUses
 
-/-! # The limit bounds the instances of a program
+/-! # The limit bounds the instances of a module's input
 
 Every generated application starts at a declaration's own parameters or at a
 closed application, and open applications carry it on. A trace from closed
@@ -14,8 +14,8 @@ search found for the parameters bound those of every closed start. -/
 
 namespace Kernel.L3.ExpansionLimit
 
-open Modules (DeclRef Params Program Site)
-open WrittenGraph (Template templates edgesOf distinct mem_distinct)
+open Modules (DeclRef Site)
+open WrittenGraph (Template edgesOf distinct mem_distinct)
 open GeneratedProof (Head Names)
 
 /-! ## Two substitutions are one -/
@@ -393,21 +393,19 @@ theorem from_starts (within : Within ts ts) (fit : Fit ts cs) :
 
 /-! ## How a generated application is built -/
 
-variable {pr : Params} {l3 : L3Params} {p : Program}
-
 /-- Each application in a generated term is a declaration at its own
 parameters, or a written application at an instance of its writer, or one in
 a constant's type. -/
-inductive Built (pr : Params) (l3 : L3Params) (p : Program) : Head → List Argument → Prop where
-  | own (d : Head) (r : DeclRef) (sc : NameScope) : ScopeOf pr l3 p r sc → Names d r →
-      Built pr l3 p d (parameters sc)
+inductive Built (ts : List Template) : Head → List Argument → Prop where
+  | own (d : Head) (r : DeclRef) (sc : NameScope) : (r, sc) ∈ ts → Names d r →
+      Built ts d (parameters sc)
   | written (c d : Head) (r : DeclRef) (sc : NameScope) (s : Site) (a : Argument)
-      (xs zs ys : List Argument) : Built pr l3 p c xs → Generated pr l3 p (c.term xs) →
-      ScopeOf pr l3 p r sc → Names c r → Use sc s a → Subterm a (d.term zs) →
-      substituteList xs zs = some ys → Built pr l3 p d ys
+      (xs zs ys : List Argument) : Built ts c xs → GeneratedFrom ts (c.term xs) →
+      (r, sc) ∈ ts → Names c r → Use sc s a → Subterm a (d.term zs) →
+      substituteList xs zs = some ys → Built ts d ys
   | constant (d : Head) (r : DeclRef) (sc : NameScope) (a : Argument) (zs ys : List Argument) :
-      ScopeOf pr l3 p r sc → ConstantItem sc a → Subterm a (d.term zs) →
-      substituteList [] zs = some ys → Built pr l3 p d ys
+      (r, sc) ∈ ts → ConstantItem sc a → Subterm a (d.term zs) →
+      substituteList [] zs = some ys → Built ts d ys
 
 private theorem parameter_plain {sc : NameScope} {x : Argument} {d : Head} {ys : List Argument}
     (hx : x ∈ parameters sc) (hp : Subterm x (d.term ys)) : False := by
@@ -415,8 +413,8 @@ private theorem parameter_plain {sc : NameScope} {x : Argument} {d : Head} {ys :
   cases hk : q.kind <;> rw [hk, Argument.formal] at hp <;> cases d <;> cases hp
 
 private theorem names_own {c d : Head} {r : DeclRef} {sc : NameScope} {ys : List Argument}
-    (hr : ScopeOf pr l3 p r sc) (hn : Names c r) (hp : Subterm (c.term (parameters sc)) (d.term ys)) :
-    Built pr l3 p d ys := by
+    (hr : (r, sc) ∈ ts) (hn : Names c r) (hp : Subterm (c.term (parameters sc)) (d.term ys)) :
+    Built ts d ys := by
   generalize ht : d.term ys = t at hp
   cases c with
   | function f =>
@@ -436,96 +434,74 @@ private theorem names_own {c d : Head} {r : DeclRef} {sc : NameScope} {ys : List
       subst ht
       exact (parameter_plain hx hq).elim
 
-theorem Built.selected {d : Head} {ys : List Argument} (h : Built pr l3 p d ys) :
-    GeneratedProof.SelectedHead p d := by
-  cases h with
-  | own _ r sc hr hn =>
-    rintro m n rfl
-    cases hn
-    obtain ⟨hm, eq⟩ := GeneratedProof.scope_name hr
-    rw [(Modules.DeclRef.decl.inj eq).1]
-    exact hm
-  | written c _ r sc s a xs zs _ _ _ hr _ hu hw _ =>
-    exact GeneratedProof.selected_source hr (.inl ⟨s, hu⟩) hw
-  | constant _ r sc a zs _ hr hc hw _ =>
-    exact GeneratedProof.selected_source hr (.inr hc) hw
-
 private theorem built_image {c : Head} {r : DeclRef} {sc : NameScope} {s : Site} {a b : Argument}
-    {xs : List Argument} (gen : Generated pr l3 p (c.term xs))
-    (ih : ∀ d ys, Subterm (c.term xs) (Head.term d ys) → Built pr l3 p d ys)
-    (hr : ScopeOf pr l3 p r sc) (hn : Names c r) (hu : Use sc s a) (hs : substitute xs a = some b) :
-    ∀ d ys, Subterm b (Head.term d ys) → Built pr l3 p d ys := by
+    {xs : List Argument} (gen : GeneratedFrom ts (c.term xs))
+    (ih : ∀ d ys, Subterm (c.term xs) (Head.term d ys) → Built ts d ys)
+    (hr : (r, sc) ∈ ts) (hn : Names c r) (hu : Use sc s a) (hs : substitute xs a = some b) :
+    ∀ d ys, Subterm b (Head.term d ys) → Built ts d ys := by
   intro d ys hp
   rcases GeneratedProof.origin (d := d) (ys := ys) hp rfl hs with ⟨v, hv, inside⟩ | ⟨zs, hw, hz⟩
   · exact ih d ys (GeneratedProof.trans (GeneratedProof.child c hv) inside)
   · exact .written c d r sc s a xs zs ys (ih c xs (.self _)) gen hr hn hu hw hz
 
-theorem built (formed : Formed pr l3 p) {t : Argument} (h : Generated pr l3 p t) :
-    ∀ d ys, Subterm t (Head.term d ys) → Built pr l3 p d ys := by
+theorem built {t : Argument} (h : GeneratedFrom ts t) :
+    ∀ d ys, Subterm t (Head.term d ys) → Built ts d ys := by
   induction h with
   | seed r sc hr _ => exact fun d ys hp => names_own (c := .function r) hr (.function r) hp
   | nominal m n sc hr _ =>
     exact fun d ys hp => names_own (c := .nominal (.program m n)) hr (.nominal m n) hp
   | use r sc xs s a b hr gen hu hs ih =>
     exact built_image (c := .function r) gen ih hr (.function r) hu hs
+  | signature r sc xs a b hr gen item hs ih =>
+    exact built_image (c := .function r) gen ih hr (.function r) (signatureUse item) hs
   | field m n sc xs s a b hr gen hu hs ih =>
     exact built_image (c := .nominal (.program m n)) gen ih hr (.nominal m n) hu hs
   | part a b _ hp ih => exact fun d ys hq => ih d ys (GeneratedProof.trans hp hq)
-  | inferred i s a gen hi ih =>
-    have selected := (ih (.function i.fn) i.args (.self _)).selected
-    cases hi with
-    | constant sc _ source c _ hd hm item hs =>
-      have hr := GeneratedProof.definition_scope selected hd
-      intro d ys hp
-      rcases GeneratedProof.origin (d := d) (ys := ys) hp rfl hs with ⟨v, hv, _⟩ | ⟨zs, hw, hz⟩
-      · cases hv
-      · exact .constant d i.fn sc c zs ys hr ⟨s, source, hm, item⟩ hw hz
-    | signature sc c _ hb item hs =>
-      have hr := GeneratedProof.boundary_scope selected hb
-      obtain ⟨o, hu⟩ := ((writtenUsesFinite pr l3 p formed).2 i.fn sc hr).2.2 c item
-      exact built_image (c := .function i.fn) gen ih hr (.function i.fn) hu hs
+  | constant r sc xs a b hr _ item hs _ =>
+    intro d ys hp
+    rcases GeneratedProof.origin (d := d) (ys := ys) hp rfl hs with ⟨v, hv, _⟩ | ⟨zs, hw, hz⟩
+    · cases hv
+    · exact .constant d r sc a zs ys hr item hw hz
 
 /-! ## Source instances -/
 
 private theorem names_eq {d : Head} {r y : DeclRef} (h : Names d r) (g : Names d y) : r = y := by
   cases h <;> cases g <;> rfl
 
-private theorem template_of {r : DeclRef} {sc : NameScope} (h : ScopeOf pr l3 p r sc) :
-    (r, sc) ∈ templates pr l3 p p.unitModules :=
-  WrittenGraph.mem_templates_of h (GeneratedProof.scope_name h).1
+/-- Each record is of a source declaration. -/
+def Sources (ts : List Template) : Prop := ∀ t ∈ ts, ∃ m n, t.1 = .decl m n
 
-theorem covered (constants : ConstantApplications pr l3 p cs) {d : Head} {ys : List Argument}
-    (h : Built pr l3 p d ys) : ∀ m n, Names d (.decl m n) →
-    ∃ o ∈ starts (templates pr l3 p p.unitModules) cs,
-      ∃ q, Trace (applications (templates pr l3 p p.unitModules)) o.1 o.2 q (.decl m n) ys := by
+theorem covered (named : Sources ts) (constants : ConstantApplications ts cs) {d : Head}
+    {ys : List Argument} (h : Built ts d ys) : ∀ m n, Names d (.decl m n) →
+    ∃ o ∈ starts ts cs, ∃ q, Trace (applications ts) o.1 o.2 q (.decl m n) ys := by
   induction h with
   | own d r sc hr hn =>
     intro m n hy
     cases names_eq hn hy
-    exact ⟨_, List.mem_append_left _ (List.mem_map.mpr ⟨_, template_of hr, rfl⟩), [], .start⟩
+    exact ⟨_, List.mem_append_left _ (List.mem_map.mpr ⟨_, hr, rfl⟩), [], .start⟩
   | written c d r sc s a xs zs ys _ _ hr hn hu hw hz ih =>
     intro m n hy
-    have hr' := hr
-    obtain ⟨_, name⟩ := GeneratedProof.scope_name hr'
-    subst name
+    obtain ⟨k, name, eq⟩ := named _ hr
+    have eq : r = .decl k name := eq
+    subst eq
     obtain ⟨o, ho, q, tr⟩ := ih _ _ hn
     obtain ⟨u, located⟩ := written_iff_located.mp (GeneratedProof.written_of_part hu hw hy)
     have edge := WrittenGraph.mem_edgesOf.mpr located
     cases closed : closedArgs zs with
     | true =>
       rw [GeneratedProof.substList_closed xs zs closed] at hz
-      have mem := mem_closedApplication (template_of hr) edge rfl closed
+      have mem := mem_closedApplication hr edge rfl closed
       refine ⟨(.decl m n, ys), List.mem_append_right _ (List.mem_filterMap.mpr
         ⟨(.decl m n, zs), mem_distinct.mpr (List.mem_append_left _ mem), ?_⟩), [], .start⟩
       dsimp only
       rw [hz]
       rfl
     | false =>
-      exact ⟨o, ho, _, .step q _ xs ys tr (mem_openApplication (template_of hr) edge rfl closed) hz⟩
+      exact ⟨o, ho, _, .step q _ xs ys tr (mem_openApplication hr edge rfl closed) hz⟩
   | constant d r sc a zs ys hr hc hw hz =>
     intro m n hy
     have mem : (Modules.DeclRef.decl m n, zs) ∈ cs := by
-      apply constants r sc a m n zs hr hc
+      apply constants (r, sc) hr a m n zs hc
       cases hy with
       | function => exact .inl hw
       | nominal => exact .inr hw
@@ -535,20 +511,37 @@ theorem covered (constants : ConstantApplications pr l3 p cs) {d : Head} {ys : L
     rw [hz]
     rfl
 
-theorem source_covered (formed : Formed pr l3 p) (constants : ConstantApplications pr l3 p cs)
-    {x : DeclRef × List Argument} (h : SourceInstance pr l3 p x) :
-    ∃ o ∈ starts (templates pr l3 p p.unitModules) cs,
-      ∃ q, Trace (applications (templates pr l3 p p.unitModules)) o.1 o.2 q x.1 x.2 := by
+theorem source_covered (named : Sources ts) (constants : ConstantApplications ts cs)
+    {x : DeclRef × List Argument} (h : SourceInstance ts x) :
+    ∃ o ∈ starts ts cs, ∃ q, Trace (applications ts) o.1 o.2 q x.1 x.2 := by
   obtain ⟨m, n, eq, gen | gen⟩ := h
   · rw [eq]
-    exact covered constants (built formed gen (.function (.decl m n)) x.2 (.self _)) m n (.function _)
+    exact covered named constants (built gen (.function (.decl m n)) x.2 (.self _)) m n (.function _)
   · rw [eq]
-    exact covered constants (built formed gen (.nominal (.program m n)) x.2 (.self _)) m n (.nominal m n)
+    exact covered named constants (built gen (.nominal (.program m n)) x.2 (.self _)) m n (.nominal m n)
+
+theorem templates_named {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    {ms : List Modules.ModId} {t : Template} (h : t ∈ WrittenGraph.templates pr l3 p ms) :
+    ∃ m n, t.1 = .decl m n := by
+  simp only [WrittenGraph.templates, List.mem_flatMap, List.mem_filterMap] at h
+  obtain ⟨m, _, ⟨f, d⟩, _, h⟩ := h
+  try dsimp only at h
+  split at h
+  · cases h
+    exact ⟨_, _, rfl⟩
+  · contradiction
+
+theorem module_named {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : Modules.ModId} :
+    Sources (moduleTemplates pr l3 p m) := by
+  intro t ht
+  rcases List.mem_append.mp ht with h | h
+  · exact templates_named h
+  · exact templates_named (List.mem_filter.mp h).1
 
 /-! ## Prelude instances -/
 
 private theorem mem_preludeApplications {r : DeclRef} {sc : NameScope} {s : Site} {a : Argument}
-    {d : Head} {zs : List Argument} {ts : List Template} (ht : (r, sc) ∈ ts) (hu : Use sc s a)
+    {d : Head} {zs : List Argument} (ht : (r, sc) ∈ ts) (hu : Use sc s a)
     (hw : Subterm a (d.term zs)) (hd : isPrelude (d.term zs) = true) :
     (r, d.term zs) ∈ preludeApplications ts := by
   refine mem_distinct.mpr (List.mem_flatMap.mpr ⟨(r, sc), ht, List.mem_map.mpr ⟨d.term zs, ?_, rfl⟩⟩)
@@ -565,70 +558,73 @@ private theorem term_image {d : Head} {xs zs ys : List Argument} (h : substitute
     substitute xs (d.term zs) = some (d.term ys) := by
   cases d <;> simp only [Head.term] <;> rw [substitute, h] <;> rfl
 
-private theorem source_of {c : Head} {r : DeclRef} {sc : NameScope} {xs : List Argument}
-    (hr : ScopeOf pr l3 p r sc) (hn : Names c r) (gen : Generated pr l3 p (c.term xs)) :
-    SourceInstance pr l3 p (r, xs) := by
-  obtain ⟨_, name⟩ := GeneratedProof.scope_name hr
-  subst name
+private theorem source_of (named : Sources ts) {c : Head} {r : DeclRef} {sc : NameScope}
+    {xs : List Argument} (hr : (r, sc) ∈ ts) (hn : Names c r) (gen : GeneratedFrom ts (c.term xs)) :
+    SourceInstance ts (r, xs) := by
+  obtain ⟨m, n, eq⟩ := named _ hr
+  have eq : r = .decl m n := eq
+  subst eq
   refine ⟨_, _, rfl, ?_⟩
   cases hn with
   | function => exact .inl gen
   | nominal => exact .inr gen
 
-theorem prelude_covered {sources : List (DeclRef × List Argument)} {ds : List Argument}
-    (constants : ConstantPreludes pr l3 p ds) (all : ∀ x, SourceInstance pr l3 p x → x ∈ sources)
-    {d : Head} {ys : List Argument} (hd : isPrelude (d.term ys) = true) (h : Built pr l3 p d ys) :
-    (∃ x ∈ sources, ∃ w ∈ preludeApplications (templates pr l3 p p.unitModules),
-      substitute x.2 w.2 = some (d.term ys)) ∨
+theorem prelude_covered (named : Sources ts) {sources : List (DeclRef × List Argument)}
+    {ds : List Argument} (constants : ConstantPreludes ts ds)
+    (all : ∀ x, SourceInstance ts x → x ∈ sources) {d : Head} {ys : List Argument}
+    (hd : isPrelude (d.term ys) = true) (h : Built ts d ys) :
+    (∃ x ∈ sources, ∃ w ∈ preludeApplications ts, substitute x.2 w.2 = some (d.term ys)) ∨
     ∃ a ∈ ds, substitute [] a = some (d.term ys) := by
   cases h with
   | own _ r sc hr hn =>
-    obtain ⟨_, name⟩ := GeneratedProof.scope_name hr
-    subst name
+    obtain ⟨m, n, eq⟩ := named _ hr
+    have eq : r = .decl m n := eq
+    subst eq
     cases hn <;> cases hd
   | written c _ r sc s a xs zs _ _ gen hr hn hu hw hz =>
-    exact .inl ⟨(r, xs), all _ (source_of hr hn gen), (r, d.term zs),
-      mem_preludeApplications (template_of hr) hu hw (prelude_head hd), term_image hz⟩
+    exact .inl ⟨(r, xs), all _ (source_of named hr hn gen), (r, d.term zs),
+      mem_preludeApplications hr hu hw (prelude_head hd), term_image hz⟩
   | constant _ r sc a zs _ hr hc hw hz =>
-    exact .inr ⟨d.term zs, constants r sc a _ hr hc hw (prelude_head hd), term_image hz⟩
+    exact .inr ⟨d.term zs, constants (r, sc) hr a _ hc hw (prelude_head hd), term_image hz⟩
+
+/-! ## The two checks together judge every kept declaration -/
+
+theorem moduleRefusal_none {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    {m : Modules.ModId} : moduleRefusal pr l3 p m = none ↔
+      interfaceRefusal pr l3 p m = none ∧ wholeRefusal pr l3 p m = none := by
+  unfold moduleRefusal
+  cases interfaceRefusal pr l3 p m <;> simp
+
+theorem module_within {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : Modules.ModId}
+    (accepted : moduleRefusal pr l3 p m = none) (reads : readsRefusal pr l3 p m = none) :
+    Within (moduleTemplates pr l3 p m) (moduleTemplates pr l3 p m) := by
+  intro t ht
+  rcases List.mem_append.mp ht with h | h
+  · exact refusal_none.mp (moduleRefusal_none.mp accepted).2 t h
+  · exact refusal_none.mp reads t h
 
 end L3.ExpansionLimit
 
 open L3 L3.ExpansionLimit L3.GeneratedProof
 
 theorem expansionCoversInstances : ExpansionCoversInstances := by
-  intro pr l3 p cs formed accepted constants fits
+  intro pr l3 p m cs accepted reads
   dsimp only
-  have within := refusal_none.mp accepted
-  have cover := fun x (h : SourceInstance pr l3 p x) => source_covered formed constants h
-  obtain ⟨found, len, all⟩ := from_starts within (fit_of fits)
-  have source : ∀ x, SourceInstance pr l3 p x → x ∈ found := by
-    intro x h
-    obtain ⟨o, ho, tr⟩ := cover x h
-    exact all o ho x tr
-  refine ⟨cover, found, len, source, ?_⟩
-  intro u hu r entry i reach m n eq
-  have gen := (Kernel.callsCovered pr l3 p u formed hu r entry).1 i reach
-  exact source _ ⟨m, n, eq, .inl (by rw [← eq]; exact gen)⟩
+  intro constants fits
+  have cover := fun x (h : SourceInstance (moduleTemplates pr l3 p m) x) =>
+    source_covered module_named constants h
+  obtain ⟨found, len, all⟩ := from_starts (module_within accepted reads) (fit_of fits)
+  refine ⟨cover, found, len, fun x h => ?_⟩
+  obtain ⟨o, ho, tr⟩ := cover x h
+  exact all o ho x tr
 
 theorem expansionBoundsPrelude : ExpansionBoundsPrelude := by
-  intro pr l3 p ds formed constants sources all
-  let written := preludeApplications (L3.WrittenGraph.templates pr l3 p p.unitModules)
-  have cover : ∀ a, Generated pr l3 p a → isPrelude a = true →
-      a ∈ sources.flatMap (fun x => written.filterMap fun w => substitute x.2 w.2) ++
-        ds.filterMap (substitute []) := by
-    intro a gen prelude
-    have found : ∃ (d : Head) (ys : List Argument), a = d.term ys := by
-      cases a with
-      | function r ys => exact ⟨.function r, ys, rfl⟩
-      | nominal i ys => exact ⟨.nominal i, ys, rfl⟩
-      | _ => cases prelude
-    obtain ⟨d, ys, rfl⟩ := found
-    rcases prelude_covered constants all prelude (built formed gen d ys (.self _)) with
-      ⟨x, hx, w, hw, eq⟩ | ⟨b, hb, eq⟩
-    · exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨x, hx, List.mem_filterMap.mpr ⟨w, hw, eq⟩⟩)
-    · exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨b, hb, eq⟩)
-  refine ⟨_, ?_, cover, ?_⟩
+  intro pr l3 p m ds
+  dsimp only
+  intro constants sources all
+  let written := preludeApplications (moduleTemplates pr l3 p m)
+  refine ⟨sources.flatMap (fun x => written.filterMap fun w => substitute x.2 w.2) ++
+    ds.filterMap (substitute []), ?_, fun a gen prelude => ?_⟩
   · have each : ∀ xs : List (Modules.DeclRef × List Argument),
         (xs.flatMap fun x => written.filterMap fun w => substitute x.2 w.2).length ≤
           xs.length * written.length := by
@@ -641,9 +637,15 @@ theorem expansionBoundsPrelude : ExpansionBoundsPrelude := by
         omega
     rw [List.length_append]
     exact Nat.add_le_add (each sources) (List.length_filterMap_le _ _)
-  · intro u hu r entry i reach n eq
-    refine cover _ ((Kernel.callsCovered pr l3 p u formed hu r entry).1 i reach) ?_
-    rw [eq]
-    rfl
+  · have found : ∃ (d : Head) (ys : List Argument), a = d.term ys := by
+      cases a with
+      | function r ys => exact ⟨.function r, ys, rfl⟩
+      | nominal i ys => exact ⟨.nominal i, ys, rfl⟩
+      | _ => cases prelude
+    obtain ⟨d, ys, rfl⟩ := found
+    rcases prelude_covered module_named constants all prelude (built gen d ys (.self _)) with
+      ⟨x, hx, w, hw, eq⟩ | ⟨b, hb, eq⟩
+    · exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨x, hx, List.mem_filterMap.mpr ⟨w, hw, eq⟩⟩)
+    · exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨b, hb, eq⟩)
 
 end Kernel

@@ -697,25 +697,26 @@ theorem ok_of_within (h : WithinLimit es g start) : ∃ s, search es g start = .
     rw [List.length_map, w.count, eq] at le
     omega
 
-private theorem trace_sub {es' p : List Application} (sub : ∀ e, e ∈ es → e ∈ es')
-    (h : Trace es g start p d ys) : Trace es' g start p d ys :=
-  trace_mono (fun e he _ => sub e he) h
-
-private theorem leads_sub {es' : List Application} {e : Application} (sub : ∀ e, e ∈ es → e ∈ es')
-    (h : Leads es g d e) : Leads es' g d e :=
-  ⟨sub e h.1, step_mono sub h.2.1, step_mono sub h.2.2⟩
-
-private theorem within_sub {es' : List Application} (same : ∀ e, e ∈ es' ↔ e ∈ es)
-    (h : WithinLimit es' g start) : WithinLimit es g start := by
+/-- The limit at `g` reads only the applications whose writers `g` reaches. -/
+theorem within_reached {es' : List Application}
+    (keep : ∀ e ∈ es, Walk (Step es) g e.src → e ∈ es')
+    (back : ∀ e ∈ es', Walk (Step es') g e.src → e ∈ es)
+    (h : WithinLimit es g start) : WithinLimit es' g start := by
+  have leads : ∀ {xs ys : List Application}, (∀ e ∈ xs, Walk (Step xs) g e.src → e ∈ ys) →
+      ∀ {d e}, Leads xs g d e → Leads ys g d e := by
+    rintro xs ys sub d e ⟨he, front, rest⟩
+    exact ⟨sub e he front, walk_mono sub front,
+      walk_mono (fun a ha w => sub a ha (joinWalk (walkEnd front ⟨e, he, rfl, rfl⟩) w)) rest⟩
   intro d vs ws hv arrive hw mem
   refine h d vs ws hv (fun v hv => ?_) hw fun e => ?_
   · obtain ⟨p, ne, t⟩ := arrive v hv
-    exact ⟨p, ne, trace_sub (fun e => (same e).mpr) t⟩
-  · exact (mem e).trans ⟨leads_sub fun e => (same e).mpr, leads_sub fun e => (same e).mp⟩
+    exact ⟨p, ne, trace_mono back t⟩
+  · exact (mem e).trans ⟨leads back, leads keep⟩
 
 theorem within_congr {es' : List Application} (same : ∀ e, e ∈ es' ↔ e ∈ es) :
     WithinLimit es' g start ↔ WithinLimit es g start :=
-  ⟨within_sub same, within_sub fun e => (same e).symm⟩
+  ⟨within_reached (fun e h _ => (same e).mp h) fun e h _ => (same e).mpr h,
+    within_reached (fun e h _ => (same e).mpr h) fun e h _ => (same e).mp h⟩
 
 theorem ok_iff : (∃ s, search es g start = .ok s) ↔ WithinLimit es g start :=
   ⟨fun ⟨_, h⟩ => within_of_ok h, ok_of_within⟩

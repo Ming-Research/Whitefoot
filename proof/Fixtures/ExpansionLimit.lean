@@ -142,11 +142,18 @@ def single (ds : List DeclView) : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] { rows := [row [] []] }
     [(rootMain, { items := ds.map .decl }), (rootIface, {})]
 
-def inModule (p : Program) (m : ModId := rootMod) : Option (DeclRef × DeclRef × Nat × Nat) :=
-  (moduleRefusal fixtureParams l3Fixture p m).map fun r => (r.origin, r.target, r.allowance, r.routes.length)
+def brief (r : Report) : DeclRef × DeclRef × Nat × Nat := (r.origin, r.target, r.allowance, r.routes.length)
 
-def inComposition (p : Program) : Option (DeclRef × DeclRef × Nat × Nat) :=
-  (compositionRefusal fixtureParams l3Fixture p).map fun r => (r.origin, r.target, r.allowance, r.routes.length)
+/-- The module's own verdict. -/
+def inModule (p : Program) (m : ModId := rootMod) : Option (DeclRef × DeclRef × Nat × Nat) :=
+  (moduleRefusal fixtureParams l3Fixture p m).map brief
+
+/-- The check of the interfaces the module reads. -/
+def inReads (p : Program) (m : ModId := rootMod) : Option (DeclRef × DeclRef × Nat × Nat) :=
+  (readsRefusal fixtureParams l3Fixture p m).map brief
+
+/-- What the module's input holds. -/
+def input (p : Program) (m : ModId := rootMod) := moduleTemplates fixtureParams l3Fixture p m
 
 /-- The open applications that `writer` writes. -/
 def open_ (p : Program) (writer : String) : List (DeclRef × List Argument) :=
@@ -161,9 +168,8 @@ def levels (n : Nat) (second : TyW := tyN "Box" [tyN "T"]) : Program :=
       (if i = n then [] else [(next, [tyN "Option" [tyN "T"]]), (next, [second])]) (100 * i)
 
 #guard open_ (levels 8) "f0" == [(level 1, [over "Option" [T]]), (level 1, [over "Box" [T]])]
-#guard inModule (levels 8) == none && inComposition (levels 8) == none
+#guard inModule (levels 8) == none
 #guard inModule (levels 9) == some (level 0, level 9, 288, 289)
-#guard inComposition (levels 9) == some (level 0, level 9, 288, 289)
 -- Closing one of the two calls leaves one open application at each level.
 #guard inModule (levels 9 (tyN "Box" [tyP "u8"])) == none
 
@@ -175,6 +181,11 @@ def levels (n : Nat) (second : TyW := tyN "Box" [tyN "T"]) : Program :=
       | some (_, es) => es.map (·.2) == (List.range 9).map fun i => mainAt (100 * i + 3) (100 * i + 8)
       | none => false
   | none => false
+
+-- A recursion whose argument grows has no last vector, and the search stops
+-- at the 17th. A check judges FN-6 first, which reports this program.
+#guard inModule (single [caller "grow" oneType [(here "grow", [tyN "Option" [tyN "T"]])] 0]) ==
+  some (node "grow", node "grow", 16, 17)
 
 /-- `g<T>` calls `pick::<T, k>` for 17 values of `k`. -/
 def records : Program :=
@@ -200,7 +211,7 @@ def preludeCalls : Program :=
 
 -- A prelude function is no node, so its instances have no allowance. Each
 -- is one of the applications the program writes.
-#guard inModule preludeCalls == none && inComposition preludeCalls == none
+#guard inModule preludeCalls == none
 #guard open_ preludeCalls "g" == []
 
 /-- `g<T>` calls `outer::<fn inner::<fn leaf::<T>>>`. -/
@@ -226,7 +237,7 @@ def linkBody (i : Nat) : FileId := ([s!"m{i}"], "body.wf")
 
 /-- Modules `m0` to `mn`, each depending on the next, and the root module,
 which depends on `m0`. -/
-def links (n : Nat) (iface body : Nat → List DeclView) : Program :=
+def links (n : Nat) (iface body : Nat → List DeclView) (root : List DeclView := []) : Program :=
   let is := List.range (n + 1)
   let items (ds : List DeclView) : RecordView := { items := ds.map .decl }
   moduleProgram ([] :: is.map fun i => [s!"m{i}"])
@@ -234,21 +245,23 @@ def links (n : Nat) (iface body : Nat → List DeclView) : Program :=
     { rows := is.reverse.map (fun i => row [s!"m{i}"] (if i = n then [] else [pkgP [s!"m{i + 1}"]])) ++
         [row [] [pkgP ["m0"]]] }
     (is.flatMap (fun i => [(linkIface i, items (iface i)), (linkBody i, items (body i))]) ++
-      [(rootMain, items []), (rootIface, items [])])
+      [(rootMain, items root), (rootIface, items [])])
 
 /-- The two arguments `Option<T>` and `Box<T>` for the name `n` of the
 module after `mi`. -/
 def nextTwice (i : Nat) (n : String) : List TyW :=
   ["Option", "Box"].map fun c => [.name (pkgP [s!"m{i + 1}", n]) 1, .name (here c) 1, .name (here "T") 0]
 
+/-- `public struct name<T>` with one field of each type in `tys`. -/
+def structOf (name : String) (f : FileId) (a : Nat) (tys : List TyW) : DeclView :=
+  { kind := .struct, name, isPublic := true, generic := true, header := { generics := oneType },
+    site := ⟨f, a, a + 5⟩
+    fields := (Modules.indexed tys).map fun (j, t) =>
+      { name := s!"x{j}", isPublic := true, ty := t, site := ⟨f, a + 10 * j + 10, a + 10 * j + 18⟩ } }
+
 /-- `mi` declares `public struct S<T>` with two fields of the next `S`. -/
-def structLinks (n : Nat) : Program :=
-  links n (fun i =>
-    [{ kind := .struct, name := "S", isPublic := true, generic := true, header := { generics := oneType },
-       site := ⟨linkIface i, 0, 5⟩
-       fields := if i = n then [] else (Modules.indexed (nextTwice i "S")).map fun (j, t) =>
-         { name := s!"x{j}", isPublic := true, ty := t, site := ⟨linkIface i, 10 * j + 10, 10 * j + 18⟩ } }])
-    fun _ => []
+def structLinks (n : Nat) (root : List DeclView := []) : Program :=
+  links n (fun i => [structOf "S" (linkIface i) 0 (if i = n then [] else nextTwice i "S")]) (fun _ => []) root
 
 def linkDecl (i : Nat) (n : String) : DeclRef := .decl (linkMod i) n
 
@@ -257,21 +270,84 @@ def linkDecl (i : Nat) (n : String) : DeclRef := .decl (linkMod i) n
 #guard inModule (structLinks 8) (linkMod 0) == none
 #guard inModule (structLinks 9) (linkMod 0) == some (linkDecl 0 "S", linkDecl 9 "S", 288, 289)
 #guard inModule (structLinks 9) (linkMod 1) == none
-#guard inComposition (structLinks 8) == none
 
-/-- `mi` declares `public fn f<T>()`, whose body calls the next `f` twice. -/
-def functionLinks (n : Nat) : Program :=
+/-- The root module's `g` calls `h::<m0::S<u8>>`. -/
+def usesStruct (n : Nat) : Program :=
+  structLinks n [caller "g" [] [(here "h", [.name (pkgP ["m0", "S"]) 1 :: tyP "u8"])] 0, caller "h" oneType [] 100]
+
+-- The root module writes no open application and its own verdict accepts.
+-- Its instance of `S` enters `m0`'s declarations, whose instances double at
+-- each level, so the check of the interfaces it reads comes before any
+-- expansion. That check is also a premise of `ExpansionCoversInstances`.
+#guard
+  let closed := closedApplications (input (usesStruct 9))
+  closed.length == 2 && closed.contains (linkDecl 0 "S", [.int 8 false]) &&
+    closed.contains (node "h", [.nominal (.program (linkMod 0) "S") [.int 8 false]])
+#guard inModule (usesStruct 9) == none
+#guard inReads (usesStruct 9) == some (linkDecl 0 "S", linkDecl 9 "S", 288, 289)
+#guard inReads (usesStruct 8) == none
+
+/-- `mi` declares `public fn f<T>()`, whose body calls the next `f` at each
+of `args i`. -/
+def functionLinks (n : Nat) (args : Nat → List String := fun _ => ["Option", "Box"]) : Program :=
   let header : DeclView → DeclView := fun d => { d with isPublic := true, body := false, stmts := [] }
   links n (fun i => [header (caller "f" oneType [] 0 (linkIface i))]) fun i =>
     [caller "f" oneType (if i = n then [] else
-      ["Option", "Box"].map fun c => (pkgP [s!"m{i + 1}", "f"], [tyN c [tyN "T"]])) 0 (linkBody i)]
+      (args i).map fun c => (pkgP [s!"m{i + 1}", "f"], [tyN c [tyN "T"]])) 0 (linkBody i)]
 
--- No module reads another's bodies, so only composition sees the chain.
-#guard (List.range 10).all fun i => inModule (functionLinks 9) (linkMod i) == none
-#guard inComposition (functionLinks 8) == none
-#guard match inComposition (functionLinks 9) with
-  | some (g, d, 288, 289) => g == linkDecl 0 "f" && d == linkDecl 9 "f"
-  | _ => false
+-- Every module of this chain is accepted, though 512 instances of the last
+-- `f` follow from one of the first. This is a known cost of not counting at
+-- composition: no module reads another's bodies, so none sees the chain.
+#guard (List.range 10).all fun i =>
+  inModule (functionLinks 9) (linkMod i) == none && inReads (functionLinks 9) (linkMod i) == none
+#guard inModule (functionLinks 9) == none && inReads (functionLinks 9) == none
+
+/-- `m1`'s body calls the next `f` once, and in `functionLinks 9` twice. -/
+def once : Program := functionLinks 9 fun i => if i = 1 then ["Option"] else ["Option", "Box"]
+
+-- `m1`'s input changes with its body. `m0`'s input and results do not.
+#guard (applications (input once (linkMod 1))).length == 1 &&
+  (applications (input (functionLinks 9) (linkMod 1))).length == 2
+#guard applications (input once (linkMod 0)) == applications (input (functionLinks 9) (linkMod 0)) &&
+  inModule once (linkMod 0) == inModule (functionLinks 9) (linkMod 0) &&
+  inReads once (linkMod 0) == inReads (functionLinks 9) (linkMod 0)
+
+/-! ## The interface part -/
+
+/-- The root interface declares a chain of eight levels from `S0` to `S8`,
+and `public fn f<T>(a: S0<Option<T>>, b: S0<Box<T>>)` where `withF` holds.
+The body of `f` calls `h::<S8<Array<T, k>>>` for 15 values of `k`. -/
+def raisedByBody (withF : Bool) : Program :=
+  let chain := (List.range 9).map fun i =>
+    structOf s!"S{i}" rootIface (100 * i) (if i = 8 then [] else
+      ["Option", "Box"].map fun c => tyN s!"S{i + 1}" [tyN c [tyN "T"]])
+  let takes : DeclView → DeclView := fun d => { d with
+    isPublic := true
+    header := { d.header with params :=
+      [{ name := "a", ty := tyN "S0" [tyN "Option" [tyN "T"]] }, { name := "b", ty := tyN "S0" [tyN "Box" [tyN "T"]] }] } }
+  let calls := (List.range 15).map fun k => (here "h", [tyN "S8" [tyN "Array" [tyN "T", cTerm (.num k)]]])
+  let declared := { takes (caller "f" oneType [] 1000 rootIface) with body := false, stmts := [] }
+  moduleProgram [[]] [rootMain, rootIface, graphFile] { rows := [row [] []] }
+    [(rootMain, { items := (if withF then [takes (caller "f" oneType calls 0), caller "h" oneType [] 500] else []).map .decl }),
+     (rootIface, { items := (chain ++ if withF then [declared] else []).map .decl })]
+
+def part (refused : Params → L3Params → Program → ModId → Option Report) (p : Program) :=
+  (refused fixtureParams l3Fixture p rootMod).map brief
+
+-- The chain alone carries 256 vectors to `S8` against an allowance of 256.
+#guard inModule (raisedByBody false) == none
+-- The signature of `f` doubles them to 512, against 288. The body adds 15
+-- applications and 15 vectors, 527 against 528. A reader of the interface
+-- sees the first count alone, so the module's verdict refuses it too.
+#guard part interfaceRefusal (raisedByBody true) == some (node "f", node "S8", 288, 289)
+#guard part wholeRefusal (raisedByBody true) == none
+#guard inModule (raisedByBody true) == some (node "f", node "S8", 288, 289)
+#guard
+  let es := applications (input (raisedByBody true))
+  match search es (node "f") [T] with
+  | .ok s => (vectorsAt (node "S8") s.found).length == 527 &&
+      allowance (allowances (searched es (node "f"))) (node "S8") == 528
+  | .error _ => false
 
 /-- `data` declares `interface I`, `make<T>` and `binding B : I { run =
 make::<u8>; }`. The root module's `g<T>` calls `outer::<B>` and `make::<T>`,
@@ -293,25 +369,24 @@ def boundElsewhere : Program :=
 -- The binding supplies `make::<u8>`, a closed application, so `g` is charged
 -- with the call that carries its own parameter and with no other.
 #guard open_ boundElsewhere "g" == [(.decl dataMod "make", [T])]
-#guard inModule boundElsewhere == none && inComposition boundElsewhere == none
+#guard inModule boundElsewhere == none && inReads boundElsewhere == none
 
 /-! ## What the instances are counted by -/
 
-def whole (p : Program) := L3.WrittenGraph.templates fixtureParams l3Fixture p p.unitModules
-
 -- The condition of `ExpansionCoversInstances` holds of these programs, and
 -- fails where an application leaves out an argument.
-#guard [levels 8, records, behindClosed, preludeCalls, nestedActual, structLinks 8, functionLinks 8,
-  boundElsewhere].all fun p => argumentsFit (whole p) []
-#guard !argumentsFit (whole (single [caller "g" oneType [(here "h", [])] 0, caller "h" oneType [] 100])) []
+#guard [levels 8, records, behindClosed, preludeCalls, nestedActual, usesStruct 8, functionLinks 9,
+  boundElsewhere, raisedByBody false].all fun p => argumentsFit (input p) []
+#guard argumentsFit (input (structLinks 8) (linkMod 0)) [] && argumentsFit (input (functionLinks 9) (linkMod 0)) []
+#guard !argumentsFit (input (single [caller "g" oneType [(here "h", [])] 0, caller "h" oneType [] 100])) []
 
 -- `g`'s call of `h` at `u8` is the one closed application, so the instances
 -- start at the three declarations and there.
-#guard closedApplications (whole behindClosed) == [(node "h", [.int 8 false])]
-#guard starts (whole behindClosed) [] ==
+#guard closedApplications (input behindClosed) == [(node "h", [.int 8 false])]
+#guard starts (input behindClosed) [] ==
   [(node "g", [T]), (node "h", [T]), (node "leaf", [T]), (node "h", [.int 8 false])]
 
 -- The 40 calls and the 40 types they apply `frozen_new` to.
-#guard (preludeApplications (whole preludeCalls)).length == 80
+#guard (preludeApplications (input preludeCalls)).length == 80
 
 end Kernel.Modules.Fixtures.ExpansionLimit

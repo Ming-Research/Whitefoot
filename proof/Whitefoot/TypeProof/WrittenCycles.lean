@@ -455,7 +455,7 @@ private theorem use_named (res : LookupExtendsResolve) (h : Use sc s a) : Named 
     rw [he] at ht
     exact .nominal ht (expands_named res hx)
 
-private theorem written_from (res : LookupExtendsResolve) (h : Written sc s (.decl n name) xs) :
+theorem written_from (res : LookupExtendsResolve) (h : Written sc s (.decl n name) xs) :
     Along sc.p sc.m n := by
   obtain ⟨a, hu, hf | ⟨_, _, eq, hn⟩⟩ := h
   · cases (use_named res hu).subterm hf with
