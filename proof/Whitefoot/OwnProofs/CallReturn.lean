@@ -625,7 +625,7 @@ theorem Realized.StepFrom.returnControl {r : List Owned} (h : R.StepFrom m s st 
        ∃ d v, f.dests = [d] ∧ r = [v] ∧ dropped.put d (some (.owned v)) = some m'.store ∧
          m'.trace = (ended.emit st.id [.access { kind := .write, place := d }]).trace ∧
          ∃ fn j t, R.nodeOf f.point = some (fn, j) ∧ fitsTy R.tc t v = true ∧
-           R.ResultSite g fn d t) := by
+           R.ResultSite m.store g fn d t) := by
   let row := m.afterRow st.id store evs
   let ended := row.emit st.id (activationEnd row f.act)
   let dropped := store.dropActivation f.act

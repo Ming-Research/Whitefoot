@@ -657,11 +657,11 @@ private theorem Realized.StepFrom.callDestination {fn j fa : Nat} {b cb : Body T
 holder rooted at a local binding names a binding the state holds live: the
 settled pass gives it on entry to the node (`LiveTargets.pass_live`, #1013),
 and every event before the last keeps it (`LiveTargets.TargetsLive.events`). -/
-theorem Realized.StepFrom.targetsBeforeLast (h : R.StepFrom m s st m') {fn j : Nat} {b : Body Ty}
+theorem Realized.Reached.targetsBeforeLast (h : R.Reached m) {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) :
     LiveTargets.TargetsLive (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) := by
-  obtain ⟨hacc, hform, _, htyped, _⟩ := h.1.1
+  obtain ⟨hacc, hform, _, htyped, _⟩ := h.1
   obtain ⟨hj, -⟩ := List.getElem?_eq_some_iff.mp hn
   obtain ⟨ex, hp⟩ := Joins.final_pass hacc hform hb
   have ins := Realized.ins_of_stateAt hb ha
@@ -689,7 +689,7 @@ theorem Realized.StepFrom.liveBeforeLast (h : R.StepFrom m s st m') {fn j : Nat}
     ∀ g ∈ (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs).holders, g.invalid = none →
       ∀ r ∈ g.targets, ∀ name, r.root = .binding name →
         name ∈ (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs).live :=
-  fun g hg hv r hr name hroot => h.targetsBeforeLast hb hn ha g hg hv r hr name hroot
+  fun g hg hv r hr name hroot => h.1.targetsBeforeLast hb hn ha g hg hv r hr name hroot
 
 theorem noteClaims_ended : ∀ (accs : List Access) (n : Machine P),
     (n.noteClaims accs).ended = n.ended

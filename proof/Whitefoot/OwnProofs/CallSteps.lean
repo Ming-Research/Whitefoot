@@ -498,7 +498,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
       (fun E hole out => ctx.entryTarget hseq row dests hole out (same E.root (outside_root out)))
       (fun H hH out => by rw [dests H hH] at out; cases out)
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
-    (h.targetsBeforeLast hb hn ha) facts shared passed
+    (h.1.targetsBeforeLast hb hn ha) facts shared passed
   have values := CheckedCall.valuesAtCall (d := ctx) call hseq he hc hcb cut good shared facts bind roots
   have head := h.calleeFrame hseq hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb hag values
     bind outside (CheckedCall.entryApart (d := ctx) call boundaries he hc hcb sub bind)
@@ -615,7 +615,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
       simp only [rowHoles, List.nil_append, List.mem_flatMap]
       exact ⟨(e.path.param, u, .ref), decl, by simpa [inRow, heldTargets, hr] using hy⟩
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
-    (h.targetsBeforeLast hb hn ha) facts shared passed
+    (h.1.targetsBeforeLast hb hn ha) facts shared passed
   have values := CheckedCall.valuesAtCall (d := ctx) call hseq he hc hcb cut good shared facts bind roots
   have head := h.calleeFrame hseq hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb hag values
     bind outside (CheckedCall.entryApart (d := ctx) call boundaries he hc hcb sub bind)
@@ -652,7 +652,7 @@ theorem returnAgrees_of_obligations (hw : SuspendedFramesAgree) (hu : UpdateRetu
     · exact returnAgrees_discard hw h hseq hp hm hs hr hd
     subst hv
     obtain ⟨fi, k, next, b, node, prev, sid, caller, site, post, events, entry, args, hpt, hed, hb, hn,
-      hrun, hsp, hact, hres, kind⟩ := site
+      hrun, hsp, hact, hres, _, kind⟩ := site
     rcases kind with ⟨as, ws, name, he, decl, rfl⟩ | ⟨p, as, ws, he, ty, lay, var, sel⟩
     · exact h.bindingReturn hseq hw hp hm hs hr hd hpt hb hn hed he decl fit
     · exact hu C P Ty R m m' s st f g fs store evs v d fn j fi k next t b node prev sid caller site post events

@@ -1465,33 +1465,49 @@ section
 variable [Code C P] {R : Realized C P Ty}
 
 /-- A non-root frame's destination and the point where its caller waits
-come from one execution of the caller's row. The root frame saves nothing
-and runs the program's entry function. -/
-private def SavedBy (R : Realized C P Ty) (fn : Option Nat) (dests : List Place) :
+come from one execution of the caller's row. Each reference an entry binding
+of the caller holds in `now` was there when that row started. The root frame
+saves nothing and runs the program's entry function. -/
+private def SavedBy (R : Realized C P Ty) (now : Store) (fn : Option Nat) (dests : List Place) :
     List (Frame P) → Prop
   | [] => dests = [] ∧ fn = some 0
   | g :: _ =>
     ∃ m s st f store evs entry args,
       RunningFrame R.code R.env m s st f ∧ f.act = g.act ∧
       R.result m st f = .ok store evs (.call entry args dests g.point) ∧
-      (R.nodeOf entry).map Prod.fst = fn
+      (R.nodeOf entry).map Prod.fst = fn ∧ CallScope.EntriesFrom m.store now g.act
 
 /-- Each frame belongs to the one origin and is newer than every caller. -/
-def StackBelow (R : Realized C P Ty) : Nat → List (Frame P) → Prop
+def StackBelow (R : Realized C P Ty) (now : Store) : Nat → List (Frame P) → Prop
   | _, [] => True
   | n, f :: fs => f.origin = [] ∧ f.act.2 < n ∧
-    SavedBy R ((R.nodeOf f.point).map Prod.fst) f.dests fs ∧ StackBelow R f.act.2 fs
+    SavedBy R now ((R.nodeOf f.point).map Prod.fst) f.dests fs ∧ StackBelow R now f.act.2 fs
 
-private theorem StackBelow.advance {n : Nat} {f : Frame P} {fs : List (Frame P)} {p : P}
-    (h : StackBelow R n (f :: fs))
+/-- The record of the calls survives a change of the store that gives no
+waiting frame's entry binding a reference. -/
+private theorem StackBelow.keep {now next : Store} : ∀ {n : Nat} {fs : List (Frame P)}, StackBelow R now n fs →
+    (∀ g ∈ fs.tail, CallScope.EntriesFrom now next g.act) → StackBelow R next n fs
+  | _, [], _, _ => True.intro
+  | _, [f], h, _ => by
+    simp only [StackBelow] at h ⊢
+    exact h
+  | _, f :: g :: fs, h, kept => by
+    rw [StackBelow] at h ⊢
+    obtain ⟨origin, lt, ⟨m, s, st, site, store, evs, entry, args, run, act, res, fn, held⟩, rest⟩ := h
+    exact ⟨origin, lt, ⟨m, s, st, site, store, evs, entry, args, run, act, res, fn,
+        held.trans (kept g List.mem_cons_self)⟩,
+      StackBelow.keep rest fun x hx => kept x (List.mem_of_mem_tail hx)⟩
+
+private theorem StackBelow.advance {now : Store} {n : Nat} {f : Frame P} {fs : List (Frame P)} {p : P}
+    (h : StackBelow R now n (f :: fs))
     (hp : (R.nodeOf p).map Prod.fst = (R.nodeOf f.point).map Prod.fst) :
-    StackBelow R n ({ f with point := p } :: fs) := by
+    StackBelow R now n ({ f with point := p } :: fs) := by
   simp only [StackBelow] at h ⊢
   rw [hp]
   exact h
 
-private theorem StackBelow.pop {n : Nat} {f : Frame P} {fs : List (Frame P)}
-    (h : StackBelow R n (f :: fs)) : StackBelow R n fs := by
+private theorem StackBelow.pop {now : Store} {n : Nat} {f : Frame P} {fs : List (Frame P)}
+    (h : StackBelow R now n (f :: fs)) : StackBelow R now n fs := by
   cases fs with
   | nil => exact True.intro
   | cons g gs =>
@@ -1499,7 +1515,7 @@ private theorem StackBelow.pop {n : Nat} {f : Frame P} {fs : List (Frame P)}
     obtain ⟨_, hf, _, hg, hlt, hcall, hrest⟩ := h
     exact ⟨hg, Nat.lt_trans hlt hf, hcall, hrest⟩
 
-theorem StackBelow.lt {n : Nat} {fs : List (Frame P)} (h : StackBelow R n fs) :
+theorem StackBelow.lt {now : Store} {n : Nat} {fs : List (Frame P)} (h : StackBelow R now n fs) :
     ∀ f ∈ fs, f.act.2 < n := by
   induction fs generalizing n with
   | nil => simp
@@ -1513,8 +1529,8 @@ theorem StackBelow.lt {n : Nat} {fs : List (Frame P)} (h : StackBelow R n fs) :
 def frameCuts (fs : List (Frame P)) : List Nat :=
   fs.map fun f => f.act.2
 
-private theorem StackBelow.cuts {n : Nat} {fs : List (Frame P)} {f : Frame P}
-    (h : StackBelow R n (f :: fs)) : ∀ k ∈ frameCuts (f :: fs), k ≤ f.act.2 := by
+private theorem StackBelow.cuts {now : Store} {n : Nat} {fs : List (Frame P)} {f : Frame P}
+    (h : StackBelow R now n (f :: fs)) : ∀ k ∈ frameCuts (f :: fs), k ≤ f.act.2 := by
   intro k hk
   change k ∈ f.act.2 :: frameCuts fs at hk
   rcases List.mem_cons.mp hk with rfl | hk
@@ -1527,13 +1543,13 @@ private theorem StackBelow.cuts {n : Nat} {fs : List (Frame P)} {f : Frame P}
 private def CallStack (R : Realized C P Ty) (m : Machine P) : Prop :=
   ∃ st : Strand P, StoreBelow (m.counts []).acts m.store (frameCuts st.frames) ∧
     m.strands = [st] ∧ st.id = [] ∧ st.redirect = [] ∧ st.mode = .run ∧
-      StackBelow R (m.counts []).acts st.frames
+      StackBelow R m.store (m.counts []).acts st.frames
 
 private theorem CallStack.set {m : Machine P} {st x : Strand P}
     (hb : StoreBelow (m.counts []).acts m.store (frameCuts st.frames))
     (hs : m.strands = [x]) (hx : x.id = [])
     (hi : st.id = []) (hd : st.redirect = []) (hm : st.mode = .run)
-    (hf : StackBelow R (m.counts []).acts st.frames) : CallStack R (m.setStrand st) :=
+    (hf : StackBelow R m.store (m.counts []).acts st.frames) : CallStack R (m.setStrand st) :=
   ⟨st, hb, by simp [Machine.setStrand, hs, hx, hi], hi, hd, hm, hf⟩
 
 private theorem KeepsBound.remove (m : Machine P) (s : StrandId) (a : ActId) :
@@ -1548,19 +1564,20 @@ private theorem KeepsBound.lastReturn (m : Machine P) (s : StrandId) (a : ActId)
   · exact .refl m
   · exact KeepsBound.remove m s a
 
-private theorem CallStack.pending {m u : Machine P} {st x : Strand P} {p : Pending} {e : List Effect}
+private theorem CallStack.pending [DecidableEq Ty] {m u : Machine P} {st x : Strand P} {p : Pending}
+    {e : List Effect} (reach : R.Reached m)
     (hb : StoreBelow (m.counts []).acts m.store (frameCuts st.frames))
     (hs : m.strands = [x]) (hx : x.id = [])
     (hi : st.id = []) (hd : st.redirect = []) (hm : st.mode = .run)
-    (hf : StackBelow R (m.counts []).acts st.frames) (h : pendingStep m st p = .next u e) :
+    (hf : StackBelow R m.store (m.counts []).acts st.frames) (h : pendingStep m st p = .next u e) :
     CallStack R u := by
-  have install (v : Machine P) (hk : KeepsBound m v) (ps : List Pending) :
-      CallStack R (v.setStrand { st with pending := ps }) := by
+  have install (v : Machine P) (hk : KeepsBound m v) (steps : StackOrder.Plain m.store v.store)
+      (ps : List Pending) : CallStack R (v.setStrand { st with pending := ps }) := by
     refine CallStack.set ?_ (hk.strands.trans hs) hx hi hd hm ?_
     · rw [hk.count]
       exact hk.store hb
     · rw [hk.count]
-      exact hf
+      exact hf.keep fun g _ => .plain steps g.act
   cases p with
   | release q walk =>
     cases hr : release walk m st.id q with
@@ -1569,7 +1586,7 @@ private theorem CallStack.pending {m u : Machine P} {st x : Strand P} {p : Pendi
       obtain ⟨v, pend⟩ := res
       simp only [pendingStep, hr] at h
       cases h
-      exact install v (KeepsBound.released hr) _
+      exact install v (KeepsBound.released hr) (StackOrder.Plain.release .refl hr) _
   | endOfLife o r =>
     cases hr : endOfLife m st.id o r with
     | error err => simp [pendingStep, hr] at h
@@ -1577,7 +1594,7 @@ private theorem CallStack.pending {m u : Machine P} {st x : Strand P} {p : Pendi
       obtain ⟨v, pend⟩ := res
       simp only [pendingStep, hr] at h
       cases h
-      exact install v (KeepsBound.lifeEnd hr) _
+      exact install v (KeepsBound.lifeEnd hr) (StackOrder.life_plain reach hr) _
   | drop act =>
     simp only [pendingStep] at h
     split at h
@@ -1588,7 +1605,9 @@ private theorem CallStack.pending {m u : Machine P} {st x : Strand P} {p : Pendi
       · rw [hk.count]
         exact hk.store hb
       · rw [hk.count]
-        exact hf
+        refine hf.keep fun g _ => .plain ?_ g.act
+        simp only [Machine.dropActivation_store, Machine.emit_store]
+        exact .drop .refl act
 
 end
 
@@ -1635,37 +1654,41 @@ private theorem CallStack.control {m u : Machine P} {st x : Strand P} {f : Frame
     (hb : StoreBelow (m.counts []).acts m.store (frameCuts (f :: fs))) (hs : m.strands = [x])
     (hx : x.id = []) (hd : x.redirect = []) (hm : x.mode = .run) (hfs : x.frames = f :: fs)
     (hi : st.id = []) (hdr : st.redirect = []) (hmode : st.mode = .run)
-    (hf : StackBelow R (m.counts []).acts (f :: fs))
+    (hf : StackBelow R m.store (m.counts []).acts (f :: fs))
     (hrun : RunningFrame R.code R.env before sid x f)
     (hr : R.result before x f = .ok store evs ctl) (hn : R.nodeOf f.point = some (fn, j))
     (hgo : ContinuesIn R.nodeOf fn ctl)
     (hargs : ∀ entry args dests resume, ctl = .call entry args dests resume →
       ∀ z ∈ args, SelectionBelow (m.counts []).acts z.2.sel?)
+    (kept : ∀ entry args dests resume, ctl = .call entry args dests resume →
+      CallScope.EntriesFrom before.store m.store f.act)
     (h : applyControl R.env m st f fs ctl accs eff = .next u e) : CallStack R u := by
   have ho : f.origin = [] := by rw [StackBelow] at hf; exact hf.1
   have advance (p : P) (hp : (R.nodeOf p).map Prod.fst = some fn) :
-      StackBelow R (m.counts []).acts ({ f with point := p } :: fs) :=
+      StackBelow R m.store (m.counts []).acts ({ f with point := p } :: fs) :=
     hf.advance (by rw [hn]; exact hp)
-  have install (v : Machine P) (y : Strand P) (hk : KeepsBound m v) (hy : y.id = [])
+  have install (v : Machine P) (y : Strand P) (hk : KeepsBound m v)
+      (steps : StackOrder.Plain m.store v.store) (hy : y.id = [])
       (hyd : y.redirect = []) (hym : y.mode = .run)
-      (hyf : StackBelow R (m.counts []).acts y.frames)
+      (hyf : StackBelow R m.store (m.counts []).acts y.frames)
       (sub : ∀ k ∈ frameCuts y.frames, k ∈ frameCuts (f :: fs)) : CallStack R (v.setStrand y) := by
     refine CallStack.set ?_ (hk.strands.trans hs) hx hy hyd hym ?_
     · rw [hk.count]
       exact (hk.store hb).restrict sub
     · rw [hk.count]
-      exact hyf
-  have same (v : Machine P) (hk : KeepsBound m v) : CallStack R v := by
+      exact hyf.keep fun g _ => .plain steps g.act
+  have same (v : Machine P) (hk : KeepsBound m v) (steps : StackOrder.Plain m.store v.store) :
+      CallStack R v := by
     refine ⟨x, ?_, hk.strands.trans hs, hx, hd, hm, ?_⟩
     · rw [hk.count, hfs]
       exact hk.store hb
     · rw [hk.count, hfs]
-      exact hf
+      exact hf.keep fun g _ => .plain steps g.act
   cases ctl
   case goto p =>
     simp only [applyControl] at h
     cases h
-    exact install _ _ (.refl m) hi hdr hmode (advance p hgo) (fun _ hx => hx)
+    exact install _ _ (.refl m) .refl hi hdr hmode (advance p hgo) (fun _ hx => hx)
   case call entry args dests resume =>
     simp only [applyControl, ho] at h
     cases h
@@ -1676,20 +1699,36 @@ private theorem CallStack.control {m u : Machine P} {st x : Strand P} {f : Frame
       exact (KeepsBound.emit v st.id (bindEvents act args)).store
         (hb.bind [] args older (hargs _ _ _ _ rfl))
     · simp only [Machine.setCounts, Machine.emit_strands, hs]
-    · refine ⟨rfl, Nat.lt_succ_self _, ?_, ?_⟩
-      · exact ⟨before, sid, x, f, store, evs, entry, args, hrun, rfl, hr, rfl⟩
-      · simpa only [ho] using advance resume hgo
+    · have fresh (g : Frame P) (hg : g ∈ f :: fs) (more : List (String × Held)) : CallScope.EntriesFrom m.store
+          (bindArgs m.store ([], (m.counts []).acts) more) g.act := by
+        refine .bind (fun eq => ?_) more
+        have lt := hf.lt g hg
+        rw [eq] at lt
+        exact Nat.lt_irrefl _ lt
+      refine ⟨rfl, Nat.lt_succ_self _, ?_, ?_⟩
+      · refine ⟨before, sid, x, f, store, evs, entry, args, hrun, rfl, hr, rfl, ?_⟩
+        change CallScope.EntriesFrom before.store
+          (({ m with store := bindArgs m.store ([], (m.counts []).acts) args } : Machine P).emit st.id
+            (bindEvents ([], (m.counts []).acts) args)).store f.act
+        rw [Machine.emit_store]
+        exact (kept _ _ _ _ rfl).trans (fresh f List.mem_cons_self args)
+      · change StackBelow R (({ m with store := bindArgs m.store ([], (m.counts []).acts) args } : Machine P).emit
+          st.id (bindEvents ([], (m.counts []).acts) args)).store (m.counts []).acts _
+        rw [Machine.emit_store]
+        have moved := (advance resume hgo).keep fun g hg => fresh g (List.mem_cons_of_mem _ hg) args
+        simpa only [ho] using moved
   case ret result =>
+    have steps := StackOrder.ret_store .refl h
     cases fs with
     | nil =>
       simp only [applyControl] at h
       repeat' split at h
       all_goals cases h
       all_goals first
-        | (apply same; refine KeepsBound.trans ?_ (KeepsBound.emit _ _ _); exact ⟨rfl, rfl, id⟩)
-        | exact install _ _ (KeepsBound.lastReturn _ _ _) hi hdr hmode True.intro
+        | (refine same _ (KeepsBound.trans ?_ (KeepsBound.emit _ _ _)) steps; exact ⟨rfl, rfl, id⟩)
+        | exact install _ _ (KeepsBound.lastReturn _ _ _) steps hi hdr hmode True.intro
             (fun _ hx => List.mem_cons_of_mem _ hx)
-        | exact install _ _ (KeepsBound.write (by assumption)) hi hdr hmode True.intro
+        | exact install _ _ (KeepsBound.write (by assumption)) steps hi hdr hmode True.intro
             (fun _ hx => List.mem_cons_of_mem _ hx)
     | cons g rest =>
       have hk := KeepsBound.remove m st.id f.act
@@ -1697,22 +1736,26 @@ private theorem CallStack.control {m u : Machine P} {st x : Strand P} {f : Frame
       repeat' split at h
       all_goals cases h
       all_goals first
-        | exact install _ _ (hk.trans (KeepsBound.writes ite_owned (by assumption))) hi hdr hmode hf.pop
+        | exact install _ _ (hk.trans (KeepsBound.writes ite_owned (by assumption))) steps hi hdr hmode hf.pop
             (fun _ hx => List.mem_cons_of_mem _ hx)
-        | exact install _ _ (hk.trans (KeepsBound.writes zip_owned (by assumption))) hi hdr hmode hf.pop
+        | exact install _ _ (hk.trans (KeepsBound.writes zip_owned (by assumption))) steps hi hdr hmode hf.pop
             (fun _ hx => List.mem_cons_of_mem _ hx)
         | exact install _ _ (hk.trans (KeepsBound.writes (fun _ hx => by cases hx) (by assumption)))
-            hi hdr hmode hf.pop (fun _ hx => List.mem_cons_of_mem _ hx)
-        | exact install _ _ hk hi hdr hmode hf.pop (fun _ hx => List.mem_cons_of_mem _ hx)
-        | (apply same; refine KeepsBound.trans ?_ (KeepsBound.emit _ _ _); exact ⟨rfl, rfl, id⟩)
+            steps hi hdr hmode hf.pop (fun _ hx => List.mem_cons_of_mem _ hx)
+        | exact install _ _ hk steps hi hdr hmode hf.pop (fun _ hx => List.mem_cons_of_mem _ hx)
+        | (refine same _ (KeepsBound.trans ?_ (KeepsBound.emit _ _ _)) steps; exact ⟨rfl, rfl, id⟩)
   case scopeExit ends rel p =>
     simp only [applyControl] at h
     split at h
     · cases h
-      refine install _ _ ?_ hi hdr hmode (advance p hgo) (fun _ hx => hx)
-      split
-      · exact .refl m
-      · exact .emit m _ _
+      refine install _ _ ?_ ?_ hi hdr hmode (advance p hgo) (fun _ hx => hx)
+      · split
+        · exact .refl m
+        · exact .emit m _ _
+      · split
+        · exact .refl
+        · rw [Machine.emit_store]
+          exact .refl
     · cases h
   case create k w v d p =>
     cases k
@@ -1722,8 +1765,11 @@ private theorem CallStack.control {m u : Machine P} {st x : Strand P} {f : Frame
       · rename_i v' hc
         cases h
         have hk := KeepsBound.creation hc
-        refine install _ _ ?_ hi hdr hmode ?_ (fun _ hx => hx)
+        refine install _ _ ?_ ?_ hi hdr hmode ?_ (fun _ hx => hx)
         · exact ⟨hk.strands, rfl, hk.store⟩
+        · change StackOrder.Plain m.store v'.store
+          refine .put_plain ?_ (create_ok_store hc) (fun _ e => by cases e; rfl)
+          exact .put_plain .refl (Store.put_root _ _ _) (fun _ e => by cases e; rfl)
         · simpa only [ho] using advance p hgo
       · cases h
     all_goals exact False.elim hgo
@@ -1732,8 +1778,8 @@ private theorem CallStack.control {m u : Machine P} {st x : Strand P} {f : Frame
 variable [DecidableEq Ty]
 
 private theorem reached_callStack {m : Machine P} (hseq : R.prog.sequential = true)
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hr : Reaches R.code R.env (Machine.start R.code) m) : CallStack R m := by
+    (reached : R.Reached m) : CallStack R m := by
+  obtain ⟨hreal, hproves, hr, hconst⟩ := reached
   refine reaches_invariant (CallStack R) ?_ ?_ hr
   · refine ⟨_, ⟨?_, ?_, ?_, ?_⟩, rfl, rfl, rfl, rfl, ?_⟩
     · intro a ha
@@ -1754,6 +1800,7 @@ private theorem reached_callStack {m : Machine P} (hseq : R.prog.sequential = tr
       simp [hreal.2.2.2.2.2.2.2.2.2.2.1]
   · intro m m' src hrm inv hstep
     obtain ⟨st, hb, hsts, hid, hd, hm, hf⟩ := inv
+    have reach : R.Reached m := ⟨hreal, hproves, hrm, hconst⟩
     cases src with
     | host x => exact (RunShape.no_production hsts hm hstep).elim
     | terminate =>
@@ -1784,7 +1831,7 @@ private theorem reached_callStack {m : Machine P} (hseq : R.prog.sequential = tr
     cases hp : st.pending with
     | cons p ps =>
       rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-      exact CallStack.pending (st := { st with steps := st.steps + 1, pending := ps })
+      exact CallStack.pending reach (st := { st with steps := st.steps + 1, pending := ps })
         hb hsts hid hid hd hm hf hss
     | nil =>
       rw [stepStrand_row hend hs hcomp hexh hp hm] at hss
@@ -1813,14 +1860,22 @@ private theorem reached_callStack {m : Machine P} (hseq : R.prog.sequential = tr
             simp only [Machine.counts, hor]
           refine CallStack.control (m := m.afterRow st.id store evs)
             (st := { st with frames := f :: fs, steps := st.steps + 1 })
-            ?_ (hstr.trans hsts) hid hd hm hfs hid hd hm ?_ hrun hex hn hgo ?_ hss
+            ?_ (hstr.trans hsts) hid hd hm hfs hid hd hm ?_ hrun hex hn hgo ?_ ?_ hss
           · rw [hc, hst]
             exact hpost
-          · rw [hc]
-            exact hf
+          · rw [hc, hst]
+            refine hf.keep fun g hg => .row reach hrun hex fun eq => ?_
+            have older := hf
+            rw [StackBelow] at older
+            have lt := older.2.2.2.lt g hg
+            rw [eq] at lt
+            exact Nat.lt_irrefl _ lt
           · rintro entry args dests resume rfl
             rw [hc]
             exact hpost.refs.call hlt ha.2 (stepLeaves_parts hl).callArgsMatch
+          · rintro entry args dests resume rfl
+            rw [hst]
+            exact .calls reach hrun hex
 
 end
 
@@ -1832,17 +1887,17 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
 theorem Realized.Reached.stack (h : R.Reached m) (hseq : R.prog.sequential = true)
     (hs : m.strand? s = some st) :
     StoreBelow (m.counts []).acts m.store (frameCuts st.frames) ∧ st.id = [] ∧ st.redirect = [] ∧
-      StackBelow R (m.counts []).acts st.frames := by
-  obtain ⟨x, hb, hx, hi, hd, _, hf⟩ := reached_callStack (R := R) hseq h.1 h.2.2.1
+      StackBelow R m.store (m.counts []).acts st.frames := by
+  obtain ⟨x, hb, hx, hi, hd, _, hf⟩ := reached_callStack (R := R) hseq h
   rw [RunShape.strand_eq hx hs]
   exact ⟨hb, hi, hd, hf⟩
 
 /-- The frames of a stack have distinct activations, so a frame is the
 first of the stack with its own. -/
-private theorem StackBelow.find : ∀ {n : Nat} {frames : List (Frame P)}, StackBelow R n frames →
+private theorem StackBelow.find : ∀ {now : Store} {n : Nat} {frames : List (Frame P)}, StackBelow R now n frames →
     ∀ g ∈ frames, frames.find? (·.act == g.act) = some g
-  | _, [], _, g, hg => by cases hg
-  | _, x :: xs, stack, g, hg => by
+  | _, _, [], _, g, hg => by cases hg
+  | _, _, x :: xs, stack, g, hg => by
     rw [StackBelow] at stack
     rcases List.mem_cons.mp hg with rfl | hg
     · simp
@@ -1857,8 +1912,8 @@ private theorem StackBelow.find : ∀ {n : Nat} {frames : List (Frame P)}, Stack
 
 /-- The root frame runs the program's entry, which takes no parameter, so
 its row has no entry and it writes nothing through a reference. -/
-private theorem StackBelow.bottomWrites {n : Nat} {above : Frame P} (h : R.Reached m)
-    (stack : StackBelow R n [above]) {fa ja : Nat} {ba : Body Ty}
+private theorem StackBelow.bottomWrites {now : Store} {n : Nat} {above : Frame P} (h : R.Reached m)
+    (stack : StackBelow R now n [above]) {fa ja : Nat} {ba : Body Ty}
     (point : R.nodeOf above.point = some (fa, ja)) (body : R.prog[fa]? = some ba) :
     writeEntryPlaces m.store ba above.act = [] := by
   rw [StackBelow] at stack
@@ -1881,8 +1936,8 @@ private theorem StackBelow.bottomWrites {n : Nat} {above : Frame P} (h : R.Reach
 
 /-- The declared type of a binding of a stack's frame is its own
 function's declaration, an owned one. -/
-private theorem rootTy_owner {frames : List (Frame P)} {n : Nat} {store : Store}
-    (whole : StackBelow R n frames) {g : Frame P} (hg : g ∈ frames) {fn k : Nat} {b : Body Ty}
+private theorem rootTy_owner {now : Store} {frames : List (Frame P)} {n : Nat} {store : Store}
+    (whole : StackBelow R now n frames) {g : Frame P} (hg : g ∈ frames) {fn k : Nat} {b : Body Ty}
     (point : R.nodeOf g.point = some (fn, k)) (body : R.prog[fn]? = some b) {y : String} {t : Ty}
     (hr : R.rootTy frames store (.binding g.act y) = some t) : b.decl? y = some (t, .own) := by
   have find := StackBelow.find whole g hg
@@ -2045,14 +2100,14 @@ slot. The root frame writes nothing (`StackBelow.bottomWrites`), so the walk
 ends at the frame that owns the slot's storage. Its live binding fits but at
 the results the frames above it save, none of which covers the slot, so its
 window counts the slot filled (`slotOfFit`). -/
-private theorem ownerSlot (h : R.Reached m) {frames : List (Frame P)} {n : Nat}
+private theorem ownerSlot (h : R.Reached m) {now : Store} {frames : List (Frame P)} {n : Nat}
     {base : Place} {j : Nat} {u : Ty} {act : ActId} {y : String}
-    (whole : StackBelow R n frames) (root : base.root = .binding act y)
+    (whole : StackBelow R now n frames) (root : base.root = .binding act y)
     (storage : RowEdit.storageAt R.tc m.store (R.rootTy frames m.store) base = some u)
     (value : (m.store.get? (base.below [Layout.slots, j])).isSome = true) :
     ∀ (callers : List (Frame P)) (holes : List Place) (above : Frame P) (k : Nat),
       (∀ g ∈ callers, g ∈ frames) →
-      R.SuspendedAgree m frames holes above callers → StackBelow R k (above :: callers) →
+      R.SuspendedAgree m frames holes above callers → StackBelow R now k (above :: callers) →
       (∀ d ∈ holes, d.covers (base.below [Layout.slots, j]) = false) →
       ∀ fa ja ba, R.nodeOf above.point = some (fa, ja) → R.prog[fa]? = some ba →
       ∀ q ∈ writeEntryPlaces m.store ba above.act, q.covers (base.below [Layout.slots, j]) = true →
@@ -2186,9 +2241,9 @@ private theorem ownerSlot (h : R.Reached m) {frames : List (Frame P)} {n : Nat}
 down the waiting frames, such a write would be covered by a write of the
 frame below (`coverHeld`), and the root frame writes nothing
 (`StackBelow.bottomWrites`) [CONST-2]. -/
-theorem writesNotConstant (h : R.Reached m) {frames : List (Frame P)} :
+theorem writesNotConstant (h : R.Reached m) {now : Store} {frames : List (Frame P)} :
     ∀ (callers : List (Frame P)) (holes : List Place) (above : Frame P) (k : Nat),
-      R.SuspendedAgree m frames holes above callers → StackBelow R k (above :: callers) →
+      R.SuspendedAgree m frames holes above callers → StackBelow R now k (above :: callers) →
       ∀ fa ja ba, R.nodeOf above.point = some (fa, ja) → R.prog[fa]? = some ba →
       ∀ q ∈ writeEntryPlaces m.store ba above.act, ∀ c, q.root ≠ .constant c := by
   intro callers
@@ -2302,13 +2357,15 @@ theorem Realized.StepFrom.callFresh {entry resume : P} {args : List (String × H
     exact hn hlt'
 
 /-- The saved destination is the one passed by a real call of this
-function, with this resume point. A return cannot redirect that place. -/
+function, with this resume point. A return cannot redirect that place. The
+references the caller's entry bindings hold are those its row started with. -/
 theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true) (hs : st.frames = f :: g :: fs) :
     (∀ p, st.reached p = p) ∧ (∀ u ∈ g :: fs, u.act ≠ f.act) ∧
     ∃ prev sid caller site post events entry args,
       RunningFrame R.code R.env prev sid caller site ∧ site.act = g.act ∧
       R.result prev caller site = .ok post events (.call entry args f.dests g.point) ∧
-      (R.nodeOf entry).map Prod.fst = (R.nodeOf f.point).map Prod.fst := by
+      (R.nodeOf entry).map Prod.fst = (R.nodeOf f.point).map Prod.fst ∧
+      CallScope.EntriesFrom prev.store m.store g.act := by
   obtain ⟨_, _, hd, hf⟩ := h.1.stack hseq h.2.2.1
   rw [hs, StackBelow] at hf
   refine ⟨?_, ?_, hf.2.2.1⟩
@@ -2361,8 +2418,10 @@ theorem callEdge {entry resume : P} {args : List (String × Held)} {dests : List
 
 /-- Recover the receiving place from the actual call of `fn`. In an
 update the selection and its variant checks belong to the calling
-row, even if a later write changes the store used to interpret the path. -/
-def Realized.ResultSite (R : Realized C P Ty) (g : Frame P) (fn : Nat) (d : Place) (t : Ty) : Prop :=
+row, even if a later write changes the store used to interpret the path. Each
+reference an entry binding of the caller holds in `now` is the one it held
+where that row started. -/
+def Realized.ResultSite (R : Realized C P Ty) (now : Store) (g : Frame P) (fn : Nat) (d : Place) (t : Ty) : Prop :=
   ∃ (fi k next : Nat) (b : Body Ty) (node : Node Ty),
   ∃ prev sid caller site post events entry args,
     R.nodeOf g.point = some (fi, next) ∧ (next ∈ node.succ ∨ node.back = some next) ∧
@@ -2370,6 +2429,7 @@ def Realized.ResultSite (R : Realized C P Ty) (g : Frame P) (fn : Nat) (d : Plac
     b.nodes[k]? = some node ∧ RunningFrame R.code R.env prev sid caller site ∧
     R.nodeOf site.point = some (fi, k) ∧ site.act = g.act ∧
     R.result prev caller site = .ok post events (.call entry args [d] g.point) ∧
+    CallScope.EntriesFrom prev.store now g.act ∧
     ((∃ as ws name, node.evs.getLast? = some (.call fn as ws (some name) false) ∧
         b.decl? name = some (t, .own) ∧ d = Place.binding g.act name) ∨
      (∃ p as ws, node.evs.getLast? = some (.update p fn as ws) ∧
@@ -2381,8 +2441,8 @@ def Realized.ResultSite (R : Realized C P Ty) (g : Frame P) (fn : Nat) (d : Plac
 private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
     (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true) (hs : st.frames = f :: g :: fs)
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some cb)
-    (hd : f.dests = [d]) : ∃ t, cb.result = some t ∧ R.ResultSite g fn d t := by
-  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hrun, hact, hr, heq⟩ :=
+    (hd : f.dests = [d]) : ∃ t, cb.result = some t ∧ R.ResultSite m.store g fn d t := by
+  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hrun, hact, hr, heq, kept⟩ :=
     h.returnSite hseq hs
   obtain ⟨fi, k, hsite, hz⟩ := realizes_at h.1.1 hrun
   unfold Realized.result at hr
@@ -2430,7 +2490,7 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
             have htu : t = u := beq_iff_eq.mp hty.2.1
             subst u
             refine ⟨t, rfl, fi, k, next, b, node, prev, sid, caller, site, post, events, entry, args,
-              hresume, edge, hbody, hnode, hrun, hsite, hact, hr, .inl ⟨eargs, writes, name, he, hdecl, ?_⟩⟩
+              hresume, edge, hbody, hnode, hrun, hsite, hact, hr, kept, .inl ⟨eargs, writes, name, he, hdecl, ?_⟩⟩
             rw [hdest, hact]
   · rename_i p i eargs writes he
     simp only [Bool.and_eq_true] at hh
@@ -2448,7 +2508,7 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
       rw [hi] at he
       obtain ⟨⟨⟨hlayout, hresult⟩, _⟩, _⟩ := hty
       refine ⟨t, beq_iff_eq.mp hresult, fi, k, next, b, node, prev, sid, caller, site, post, events,
-        entry, args, hresume, edge, hbody, hnode, hrun, hsite, hact, hr,
+        entry, args, hresume, edge, hbody, hnode, hrun, hsite, hact, hr, kept,
         .inr ⟨p, eargs, writes, he, hp, hlayout, hvariant, hsel⟩⟩
   · cases hh
 
@@ -2492,7 +2552,7 @@ theorem Realized.StepFrom.received {fn j : Nat} {cb : Body Ty} {d : Place} {r : 
     (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true) (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: g :: fs) (hr : R.result m st f = .ok store evs (.ret r))
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some cb) (hd : f.dests = [d]) :
-    ∃ t v, cb.result = some t ∧ r = [v] ∧ fitsTy R.tc t v = true ∧ R.ResultSite g fn d t := by
+    ∃ t v, cb.result = some t ∧ r = [v] ∧ fitsTy R.tc t v = true ∧ R.ResultSite m.store g fn d t := by
   obtain ⟨t, ht, hsite⟩ := savedResult h hseq hs hn hb hd
   obtain ⟨v, hv, hfit⟩ := h.returnValue hp hm hs hr hn hb ht
   exact ⟨t, v, ht, hv, hfit, hsite⟩
