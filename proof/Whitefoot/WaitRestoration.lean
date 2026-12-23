@@ -262,9 +262,11 @@ structure ModelAgreement {C P : Type} [Code C P] (c : C) (view : Judgment P)
     ∀ st' f', m'.strand? s = some st' → f' ∈ st'.frames → f'.act = f.act → f'.point = b →
     ∀ p, view.stable f.point b p →
       keepsPlace meaning m.store m'.store f.act p
-  /-- Starting a guard or a host wait can perform row accesses while the
-  active frame remains at the same point. The duties at that point stay
-  with it through these steps and any steps before it advances. -/
+  /-- Starting a guard can perform row accesses while the active frame
+  remains at the same point, and the end of a host wait writes the outcome
+  while its frame, which the call moved to the point it resumes at, remains
+  there. The duties at that point stay with it through these steps and any
+  steps before it advances. -/
   pausedStable : ∀ (env : Env) m m' s, Reaches c env.unordered (Machine.start c) m →
     stepBy c env.unordered m s = some m' →
     ∀ st f st' f', m.strand? s = some st → st.frames.head? = some f →
