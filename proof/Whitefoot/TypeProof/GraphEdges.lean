@@ -96,7 +96,7 @@ private theorem visitList_source (as xs : List Argument) (h : b ∈ visitList as
     · exact .inr ⟨x, List.mem_cons_of_mem a hx, sub⟩
 end
 
-private theorem mem_order (head : Head) (ys : List Argument) :
+theorem mem_order (head : Head) (ys : List Argument) :
     head.term ys ∈ order xs ↔ ∃ a ∈ xs, Subterm a (head.term ys) := by
   constructor
   · intro h
