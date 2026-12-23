@@ -1217,16 +1217,12 @@ theorem qualified_congr {b : Body Ty} {name : String} {held : Held}
       cases mode
       all_goals first | rfl | exact eq t z hs
 
-/-- The known path's typing, under root types that agree but at state roots,
-of a location selecting targets none of which is state; its root is no
-statement binding's. -/
-theorem knownTyped_rt {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
+/-- A location that selects a place resolves its known path from a selection
+under that place's root. -/
+theorem known_root {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
     (nd : .deref ∉ l.known.steps) (wf : rangesWellFormed s = true)
-    (holds : locHolds tc val s act l ts base = true)
-    (outside : ∀ q, (q ∈ ts ∨ base = some q) → ∀ o, q.root ≠ .state o)
-    {q0 : Place} (hq0 : q0 ∈ ts ∨ base = some q0)
-    (agree : ∀ r, (∀ o, r ≠ .state o) → rt' r = rt r) :
-    l.knownTyped tc val s rt' act = l.knownTyped tc val s rt act ∧ ∀ x, l.known.root ≠ .state x := by
+    (holds : locHolds tc val s act l ts base = true) {q0 : Place} (hq0 : q0 ∈ ts ∨ base = some q0) :
+    ∃ z0, rootSel s act l.known.root = some z0 ∧ Rooted (selRoot z0) z0 ∧ q0.root = selRoot z0 := by
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
   cases hz : rootSel s act l.known.root with
@@ -1242,18 +1238,37 @@ theorem knownTyped_rt {act : ActId} {l : Loc Ty} {ts : List Place} {base : Optio
       exact (not_enclosed hq0 encl).elim
     | some fin =>
       rw [hc] at encl
-      have hf : Rooted (selRoot z0) fin := fold_rooted _ r0 nd hc
-      have eq : q0.root = selRoot z0 := enclosed_root hf encl hq0
-      have ns : ∀ o, selRoot z0 ≠ .state o := fun o e => outside q0 hq0 o (eq.trans e)
-      refine ⟨?_, ?_⟩
-      · unfold Loc.knownTyped
-        rw [hz]
-        exact basesTyped_rt (agree _ ns) _ r0 nd
-      · intro x hx
-        rw [hx] at hz
-        simp only [rootSel] at hz
-        split at hz <;> cases hz
-        exact ns _ rfl
+      exact ⟨z0, rfl, r0, enclosed_root (fold_rooted _ r0 nd hc) encl hq0⟩
+
+/-- The known path's typing, under root types that agree at the root of a
+place the location selects. -/
+theorem knownTyped_root {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
+    (nd : .deref ∉ l.known.steps) (wf : rangesWellFormed s = true)
+    (holds : locHolds tc val s act l ts base = true) {q0 : Place} (hq0 : q0 ∈ ts ∨ base = some q0)
+    (agree : rt' q0.root = rt q0.root) :
+    l.knownTyped tc val s rt' act = l.knownTyped tc val s rt act := by
+  obtain ⟨z0, hz, r0, eq⟩ := known_root nd wf holds hq0
+  unfold Loc.knownTyped
+  rw [hz]
+  exact basesTyped_rt (by rw [← eq]; exact agree) _ r0 nd
+
+/-- The known path's typing, under root types that agree but at state roots,
+of a location selecting targets none of which is state; its root is no
+statement binding's. -/
+theorem knownTyped_rt {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
+    (nd : .deref ∉ l.known.steps) (wf : rangesWellFormed s = true)
+    (holds : locHolds tc val s act l ts base = true)
+    (outside : ∀ q, (q ∈ ts ∨ base = some q) → ∀ o, q.root ≠ .state o)
+    {q0 : Place} (hq0 : q0 ∈ ts ∨ base = some q0)
+    (agree : ∀ r, (∀ o, r ≠ .state o) → rt' r = rt r) :
+    l.knownTyped tc val s rt' act = l.knownTyped tc val s rt act ∧ ∀ x, l.known.root ≠ .state x := by
+  refine ⟨knownTyped_root nd wf holds hq0 (agree _ (outside q0 hq0)), ?_⟩
+  obtain ⟨z0, hz, _, eq⟩ := known_root nd wf holds hq0
+  intro x hx
+  rw [hx] at hz
+  simp only [rootSel] at hz
+  split at hz <;> cases hz
+  exact outside q0 hq0 _ eq
 
 /-- The typing below a cover's target identity, likewise. -/
 theorem typedBelow_rt {G : TargetMap} {l : Loc Ty} {held : Held} (suffix : l.suffixResolved)
@@ -1362,6 +1377,41 @@ theorem witness_store {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty
   rw [qualified_congr (u := u) (s := s) (rt' := rt) (rt := rt)
     (fun t z _ => RowBinding.selection_type_eq same z t)]
   exact qualified
+
+/-- What a reference selects, in a store that agrees at every typed root and at
+the activation's bindings, under root types that agree where it selects. -/
+theorem known_moved {act : ActId} {b : Body Ty} {h : Holder Ty} {w : RowSelection Ty}
+    (hw : w.Known tc val act s rt b h) (nd : .deref ∉ w.loc.known.steps) (wf : rangesWellFormed s = true)
+    (agree : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → rt' q.root = rt q.root)
+    (same : ∀ r, (rt' r).isSome = true → u.root? r = s.root? r)
+    (own : ∀ x, u.root? (.binding act x) = s.root? (.binding act x)) : w.Known tc val act u rt' b h := by
+  obtain ⟨stored, targets, member, holds, qualified, known⟩ := hw
+  obtain ⟨q0, hq0⟩ : ∃ q, q ∈ w.targets ∨ w.held.base = some q := by
+    cases hh : w.held with
+    | owned v => rw [hh] at targets; cases targets
+    | ref p =>
+      rw [hh] at targets
+      exact ⟨p, .inl (by rw [← Option.some.inj targets]; exact List.mem_singleton_self _)⟩
+    | range b' es => exact ⟨b', .inr rfl⟩
+  have root : rootSel u act w.loc.known.root = rootSel s act w.loc.known.root := by
+    cases w.loc.known.root <;> simp only [rootSel, own]
+  rw [← knownTyped_root (rt' := rt') nd wf holds hq0 (agree q0 hq0)] at known
+  obtain ⟨known', holds'⟩ := RowBinding.known_eq same root nd known holds
+  refine ⟨by rw [own]; exact stored, targets, member, holds', ?_, known'⟩
+  rw [qualified_congr (u := u) (s := s) (rt' := rt') (rt := rt) fun t z hz => ?_]
+  · exact qualified
+  · rw [RowBinding.selection_type_eq same z t]
+    refine selectionTyped_rt ?_ t
+    cases hh : w.held with
+    | owned v => rw [hh] at hz; cases hz
+    | ref p =>
+      rw [hh] at hz targets
+      cases hz
+      exact agree p (.inl (by rw [← Option.some.inj targets]; exact List.mem_singleton_self _))
+    | range b' es =>
+      rw [hh] at hz
+      cases hz
+      exact agree b' (.inr (by rw [hh]; rfl))
 
 /-- A witness of a reference that selects no state, carried to a store that
 changes only the binding `n` of its activation, a binding no root type
