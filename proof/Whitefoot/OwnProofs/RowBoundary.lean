@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.OpenBelow
+import Whitefoot.OwnProofs.OpenStateShaped
 import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.OwnProofs.RowInvalidation
 import Whitefoot.OwnProofs.RowOuterEntry
@@ -34,7 +35,7 @@ boundary before the event.
   written, which an end take alone does, and an end take keeps no reference
   under its window (`RowPop.window_noProper_selected`).
 
-`RowSelectionKept` and `OpenStateShapedOnEntry` are premises.
+`RowSelectionKept` is a premise.
 -/
 
 namespace Kernel
@@ -307,10 +308,10 @@ theorem step_sound (kept : RowSelectionKept) (d : RowContext C P Ty) (x : RowAcc
     fun noBegin out => fit_kept d noBegin x survives free selected out (fit noBegin out),
     fun q hq qual => filled_kept d x survives free selected keep hq (filled q hq qual)⟩
 
-/-- Each slot a reference valid when the row starts selects is filled then,
-where the open statement's state has its shape: the slot holds a value, and
-the binding, the entry target or the state above it fits its type. -/
-theorem start_filled (openShape : OpenStateShapedOnEntry) (d : RowContext C P Ty) {h : Holder Ty}
+/-- Each slot a reference valid when the row starts selects is filled then:
+the slot holds a value, and the binding, the entry target or the open
+statement's state above it fits its type. -/
+theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
     (mem : h ∈ d.input.holders) (valid : h.invalid = none) {w : RowSelection Ty}
     (selected : RowSelected d.toRowRun h d.m.store [] w) : Filled d d.m.store w := by
   intro q hq qual
@@ -372,7 +373,7 @@ theorem start_filled (openShape : OpenStateShapedOnEntry) (d : RowContext C P Ty
       have label := OpenStateRootTyped.label_of_open hb
       have binder := BinderSet.label_binder d.j (List.getElem?_eq_some_iff.mp d.atNode).1 x label
       obtain ⟨T, declared⟩ := RowEditEvents.atomic_ref d.toRowRun binder
-      have shape := openShape C P Ty d x T _ hb declared found
+      have shape := openStateShapedOnEntry C P Ty d x T _ hb declared found
       have last := openStateRootTyped C P Ty d x T _ hb declared hs
       have first : RowKept.startTy d (.state o) = some T :=
         (congrFun (RowShares.boundary_types d (OpenStateRootTyped.open_no_begin d label) d.finalBoundary)
@@ -380,11 +381,11 @@ theorem start_filled (openShape : OpenStateShapedOnEntry) (d : RowContext C P Ty
       exact whole T (by rw [proot]; exact first) (by rw [proot]; exact shape)
 
 /-- A reference valid when the row starts has a sound selection then. -/
-theorem start_sound (openShape : OpenStateShapedOnEntry) (d : RowContext C P Ty) {h : Holder Ty}
+theorem start_sound (d : RowContext C P Ty) {h : Holder Ty}
     (mem : h ∈ d.input.holders) (valid : h.invalid = none) : ∃ w, Sound d h w d.m.store [] := by
   obtain ⟨w, selected, fit⟩ := selected_on_entry d h mem valid
   exact ⟨w, selected, fun _ _ => RowFormedStep.heldFits_mono (by simp) fit,
-    start_filled openShape d mem valid selected⟩
+    start_filled d mem valid selected⟩
 
 /-- After its last binding a reference has a sound selection, where the
 boundary before the binding's event is shaped and selected and the boundaries
@@ -570,7 +571,7 @@ theorem BoundarySound.fits (B : BoundarySound d pre s prior) (split : d.node.evs
 
 /-- Every event boundary of the row is sound, by induction over the node's
 events. -/
-theorem boundary_sound (kept : RowSelectionKept) (openShape : OpenStateShapedOnEntry) (d : RowContext C P Ty) :
+theorem boundary_sound (kept : RowSelectionKept) (d : RowContext C P Ty) :
     ∀ n (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent), pre.length = n → d.boundary pre s prior →
       BoundarySound d pre s prior := by
   intro n
@@ -578,11 +579,11 @@ theorem boundary_sound (kept : RowSelectionKept) (openShape : OpenStateShapedOnE
   | ind n ih =>
   intro pre s prior len cut
   rcases List.eq_nil_or_concat pre with rfl | ⟨pre0, e, rfl⟩
-  · refine ⟨RowShape.rowShapeStart_of_openState openShape C P Ty d s prior cut, fun h mem valid => ?_⟩
+  · refine ⟨rowShapeStart C P Ty d s prior cut, fun h mem valid => ?_⟩
     obtain ⟨rfl, rfl⟩ := RowShape.start_cut cut
     have here : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
     rw [here] at mem
-    exact start_sound openShape d mem valid
+    exact start_sound d mem valid
   rw [List.concat_eq_append] at len cut ⊢
   obtain ⟨⟨post, whole⟩, _⟩ := id cut
   have split : d.node.evs = pre0 ++ e :: post := by rw [← whole]; simp
@@ -677,24 +678,24 @@ open RowBoundary
 
 /-- At each event boundary each valid reference has a selection, whose slots
 the descriptors count as filled. -/
-theorem rowBoundarySelected_of (kept : RowSelectionKept) (openShape : OpenStateShapedOnEntry) :
+theorem rowBoundarySelected_of (kept : RowSelectionKept) :
     RowBoundarySelected := by
   intro C P Ty _ _ d pre s prior cut
   refine ⟨fun t ht out filled => entryOccupancyKept C P Ty d pre s prior cut t ht out filled,
     fun h mem valid => ?_⟩
-  obtain ⟨w, selected, _, filled⟩ := (boundary_sound kept openShape d _ pre s prior rfl cut).selected h mem valid
+  obtain ⟨w, selected, _, filled⟩ := (boundary_sound kept d _ pre s prior rfl cut).selected h mem valid
   exact ⟨w, selected, filled, inner_entry d cut mem valid selected⟩
 
 /-- The last boundary is the row's end, where the binding alone decides what
 a selection holds. -/
-theorem rowSelectedOccupied_of (kept : RowSelectionKept) (openShape : OpenStateShapedOnEntry) :
+theorem rowSelectedOccupied_of (kept : RowSelectionKept) :
     RowSelectedOccupied := by
   intro C P Ty _ _ d h w mem valid selected _ entries q hq qualifies _ _
   have final : h ∈ (d.captures d.node.evs).input.holders := by
     rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
     exact mem
   obtain ⟨w', selected', _, filled⟩ :=
-    (boundary_sound kept openShape d _ _ _ _ rfl d.finalBoundary).selected h final valid
+    (boundary_sound kept d _ _ _ _ rfl d.finalBoundary).selected h final valid
   have held : w.held = w'.held := Option.some.inj (selected.root.symm.trans selected'.root)
   have targets : w.targets = w'.targets := by
     have places := selected.places
@@ -703,18 +704,18 @@ theorem rowSelectedOccupied_of (kept : RowSelectionKept) (openShape : OpenStateS
   exact .inr (filled q (by rw [← targets]; exact hq) qualifies)
 
 /-- What a last binding selects is counted filled. -/
-theorem rowBindingOccupied_of (kept : RowSelectionKept) (openShape : OpenStateShapedOnEntry) :
+theorem rowBindingOccupied_of (kept : RowSelectionKept) :
     RowBindingOccupied :=
   RowOccupied.rowBindingOccupied_of_boundaries fun _ _ _ _ _ d pre s prior cut =>
-    ⟨(boundary_sound kept openShape d _ pre s prior rfl cut).occupied, entryInnerFilled d cut⟩
+    ⟨(boundary_sound kept d _ pre s prior rfl cut).occupied, entryInnerFilled d cut⟩
 
 /-- The places a formation selects exist, and fit outside the activation. -/
-theorem rowFormedPlacesPresent_of (kept : RowSelectionKept) (openShape : OpenStateShapedOnEntry) :
+theorem rowFormedPlacesPresent_of (kept : RowSelectionKept) :
     RowFormedPlacesPresent := by
   intro C P Ty _ _ d x
   obtain ⟨pre, e, sa, post, left, right, events, inside, count⟩ := x.positions.1
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, events.symm⟩
-  have B := boundary_sound kept openShape d _ pre s prior rfl cut
+  have B := boundary_sound kept d _ pre s prior rfl cut
   have next := RowShares.accesses_event d.toRowRun pre e
   have len := congrArg List.length inside
   simp only [List.length_append, List.length_cons] at len
@@ -722,7 +723,7 @@ theorem rowFormedPlacesPresent_of (kept : RowSelectionKept) (openShape : OpenSta
     (by omega) (by omega)
 
 /-- The last binding of a surviving reference gives its selection. -/
-theorem rowLastBinding_of' (kept : RowSelectionKept) (openShape : OpenStateShapedOnEntry) : RowLastBinding :=
-  RowLastBinding.rowLastBinding_of rowSharingInduction (rowFormedPlacesPresent_of kept openShape)
+theorem rowLastBinding_of' (kept : RowSelectionKept) : RowLastBinding :=
+  RowLastBinding.rowLastBinding_of rowSharingInduction (rowFormedPlacesPresent_of kept)
 
 end Kernel

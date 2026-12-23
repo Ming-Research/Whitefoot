@@ -54,7 +54,7 @@ theorem nameFacts_of {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt 
   rw [hv, hp] at hheld
   dsimp only at hheld
   cases hs : a.store.get? p with
-  | none => rw [hs] at hheld; cases hheld
+  | none => simp [hs] at hheld
   | some h =>
     unfold RootAgreement at hag
     rw [formal?_of_name hr] at hag
