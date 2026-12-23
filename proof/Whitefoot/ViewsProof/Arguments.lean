@@ -319,7 +319,12 @@ theorem rooted_args {self : Boundary T K} {site : CallSite} {facts : TailFacts} 
       have one := List.any_eq_false.mp sel s hs
       try dsimp only at one
       rw [eq, beq_self_eq_true, Bool.true_and] at one
-      exact root (by simpa using one)
+      have flip : ∀ {b : Bool}, ¬(!b) = true → b = true := by
+        intro b h
+        cases b with
+        | true => rfl
+        | false => exact absurd rfl h
+      exact root (flip one)
 
 omit [ContractReads K] in
 theorem stepwise_root {o : OverlapAt T} {a : CodePath} (h : o.stepwise a = true) {l : Loc T}
@@ -504,7 +509,8 @@ theorem refArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : 
           rw [Bool.not_eq_true']
           obtain ⟨y, hy, argy, write, resy⟩ := effect_of eff hr' hm'
           unfold accessesAt at acc
-          rw [show (ctxAt tc (pr fn) b j).node = j from rfl, ca.view] at acc
+          have view : viewAt prog states vm fn j = some (f, v, n, o) := ca.view
+          rw [show (ctxAt tc (pr fn) b j).node = j from rfl, view] at acc
           have target := List.all_eq_true.mp (Bool.and_eq_true_iff.mp acc).2 l hl
           have named := (Bool.and_eq_true_iff.mp target).2
           rw [ca.makes, Option.bind_some] at named
