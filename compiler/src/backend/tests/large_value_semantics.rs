@@ -179,7 +179,9 @@ fn main() -> status: std::process::ExitStatus pure {
     return std::process::exit_status(code: 2_u8);
   }
   set b = make(seed: 2_u64);
-  swap(first: &a, second: &b);
+  let spare = a;
+  set a = b;
+  set b = spare;
 ";
     main += &expect(3, "a", 2);
     main += &expect(4, "b", 1);
@@ -212,7 +214,9 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     main += &expect(12, "t", 21);
     main += "  let couple = Couple(left: p, right: q);
-  swap(first: &couple.left, second: &couple.right);
+  let outgoing = couple.left;
+  set couple.left = couple.right;
+  set couple.right = outgoing;
 ";
     main += &expect(13, "couple.left", 21);
     main += &expect(14, "couple.right", 20);
@@ -223,7 +227,9 @@ fn main() -> status: std::process::ExitStatus pure {
   let five = make(seed: 5_u64);
   set row[1_u64] = five;
   set row[2_u64] = row[1_u64];
-  swap(first: &row[0_u64], second: &row[1_u64]);
+  let zeroth = row[0_u64];
+  set row[0_u64] = row[1_u64];
+  set row[1_u64] = zeroth;
   let early = row[2_u64];
   set row[2_u64] = make(seed: 6_u64);
 ";
@@ -376,10 +382,8 @@ fn main() -> status: std::process::ExitStatus pure {
   if moved.len != 2_u64 {
     return std::process::exit_status(code: 22_u8);
   }
-  if 1_u64 < moved.len {
-    if moved[1_u64] != 12_u64 {
-      return std::process::exit_status(code: 23_u8);
-    }
+  if moved[1_u64] != 12_u64 {
+    return std::process::exit_status(code: 23_u8);
   }
   let full = array_filled::<u64, @N@>(value: 4_u64);
   set full[2_u64] = 8_u64;
