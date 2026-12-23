@@ -23,7 +23,7 @@ fn owned_descents(levels: usize, names: &[&str], body: &str) -> String {
 /// 2.5 times the work at two levels more.
 #[test]
 fn one_place_is_read_after_an_exchange_or_a_call_through_a_descent_with_work_that_grows_with_its_levels() {
-    for (what, statement) in [("an exchange", "swap(first: q0, second: other)"), ("a call", "renew(one: q0)")] {
+    for (what, statement) in [("an exchange", "swap(first: q0, second: other)"), ("a call", "renew(one: q0);\n  set other^.f = 1_u64")] {
         let mut before = None;
         for levels in [4, 6, 8] {
             let place = vec!["a"; levels].join(".");
@@ -42,34 +42,43 @@ fn one_place_is_read_after_an_exchange_or_a_call_through_a_descent_with_work_tha
     }
 }
 
-/// [OP-17, STATE-3] the `Ok` of a checked addition gives its exact sum. The
-/// addition is written through a reference both of whose arms name one place,
-/// or to one of two places that hold it already, so whichever arm was taken
-/// the value matched is that addition's result and the goal holds.
+/// [OP-17, CALL-6, STATE-3] what holds of a result where it is `Ok` holds of
+/// it where it is read through a reference: the exact sum of a checked
+/// addition, the operand of a checked conversion, and the postcondition of a
+/// call routed by `Ok`. The result is written through a reference both of
+/// whose arms name one place, or to one of two places that hold it already,
+/// so whichever arm was taken the value matched is that result.
 #[test]
-fn a_checked_result_written_through_a_joined_reference_gives_its_sum_where_it_is_ok() {
+fn a_result_written_through_a_joined_reference_gives_its_facts_where_it_is_ok() {
+    let results = [
+        ("a checked addition", "k +checked 2_u64", "k +checked 1_u64", "x == k + 2_u64"),
+        ("a checked conversion", "cvt.checked::<u64, u8>(k)", "cvt.checked::<u64, u8>(n)", "x <= 7_u8"),
+        ("a routed postcondition", "limited(value: k)", "limited(value: n)", "x <= 9_u64"),
+    ];
     let mut faults = Vec::new();
-    for (what, setup) in [
-        ("no reference", "  let sum = k +checked 2_u64;\n  let a = sum;\n  let q = &a;\n"),
-        (
-            "two arms of one place",
-            "  let sum = k +checked 2_u64;\n  let a = k +checked 1_u64;\n  let q = &a;\n  if n > 1_u64 {\n    set q = &a;\n  }\n  set q^ = sum;\n",
-        ),
-        (
-            "two places that hold it",
-            "  let sum = k +checked 2_u64;\n  let a = sum;\n  let b = sum;\n  let q = &a;\n  if n > 1_u64 {\n    set q = &b;\n  }\n  set q^ = sum;\n",
-        ),
-    ] {
-        let items = format!(
-            "fn probe(n: u64, k: u64) -> result: unit pure {{\n{setup}  match q^ {{\n    Ok(value: w) => {{\n      let x = w^;\n      invariant same: x == k + 2_u64;\n    }}\n    Err(error: e) => {{\n    }}\n  }}\n  return unit;\n}}\n"
-        );
-        let posed = Posed::of(&items, "probe");
-        let mut state = posed.kept.state().expect("the state forms");
-        let _ = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
-        let (point, goal) = posed.goal(&mut state, "same");
-        let outcome = judge(&mut state, point, &goal).expect("judged").outcome;
-        if outcome != Outcome::Proved {
-            faults.push(format!("{what}: {outcome:?}"));
+    for (what, given, other, goal) in results {
+        for (where_, setup) in [
+            ("no reference", "  let a = sum;\n  let q = &a;\n".to_owned()),
+            (
+                "two arms of one place",
+                format!("  let a = {other};\n  let q = &a;\n  if n > 1_u64 {{\n    set q = &a;\n  }}\n  set q^ = sum;\n"),
+            ),
+            (
+                "two places that hold it",
+                "  let a = sum;\n  let b = sum;\n  let q = &a;\n  if n > 1_u64 {\n    set q = &b;\n  }\n  set q^ = sum;\n".to_owned(),
+            ),
+        ] {
+            let items = format!(
+                "fn limited(value: u64) -> result: Result<u64, unit> pure contract {{\n  ensures when Ok(value: payload): payload <= 9_u64;\n}} {{\n  if value <= 9_u64 {{\n    return Ok<u64, unit>(value: value);\n  }}\n  return Err<u64, unit>(error: unit);\n}}\n\nfn probe(n: u64, k: u64) -> result: unit pure contract {{\n  requires k < 8_u64;\n}} {{\n  let sum = {given};\n{setup}  match q^ {{\n    Ok(value: w) => {{\n      let x = w^;\n      invariant same: {goal};\n    }}\n    Err(error: e) => {{\n    }}\n  }}\n  return unit;\n}}\n"
+            );
+            let posed = Posed::of(&items, "probe");
+            let mut state = posed.kept.state().expect("the state forms");
+            let _ = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+            let (point, goal) = posed.goal(&mut state, "same");
+            let outcome = judge(&mut state, point, &goal).expect("judged").outcome;
+            if outcome != Outcome::Proved {
+                faults.push(format!("{what}, {where_}: {outcome:?}"));
+            }
         }
     }
     assert!(faults.is_empty(), "{faults:#?}");
