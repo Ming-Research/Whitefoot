@@ -1046,7 +1046,7 @@ theorem passes_apart (names : ∀ p ∈ c.body.params, machineName p.1 = false) 
   refine Carry.pairwise_flatMap_of (R := (· < ·)) ?_ ?_ List.pairwise_lt_range
   · intro i _
     unfold passAccesses
-    rcases hp : c.body.params[i]? with _ | ⟨x, t, mode⟩ <;> try simp only [hp]
+    rcases hp : c.body.params[i]? with _ | ⟨x, t, mode⟩ <;> try simp only
     · refine .cons (fun _ _ _ kind _ => by simp at kind) (.cons (fun _ h => by cases h) .nil)
     · cases mode with
       | own => refine .cons (fun _ _ _ kind _ => by simp at kind) (.cons (fun _ h => by cases h) .nil)
@@ -1136,7 +1136,8 @@ theorem transfer_stored {P : Type} {r : StrandReach} {start : Row P} {initial fi
           · exact ⟨h, one, pass.1.1.2⟩
           · exact ⟨k, three, (beq_iff_eq.mp held.1.2) ▸ held.1.1.2⟩
   obtain ⟨last, whole⟩ := finishes ok
-  have same := kept (q := .binding act y) point (.step path move) whole [] (by simp)
+  have same := kept (events := events) (q := .binding act y) point (.step path move) whole []
+    (List.append_nil events).symm
     (by
       rw [split]
       simp only [RowEvent.accesses, List.filterMap_append, List.length_append]
