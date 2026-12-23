@@ -1,0 +1,56 @@
+# compare-firn on the NUC: the two levels of depth 16, and two server CPUs
+
+Readings of 2026-12-22 for item #1747, taken on the NUC (4 physical cores, CPUs
+`n` and `n+4` siblings) with the `firn-test` image that the compiler of
+5f13021c4 builds. They were exploratory: no rejection criterion was written
+before them. Each is a temporary probe inside a `compare-firn` request, in the
+`measure.yml` run named; the probe scripts are in the commits named.
+
+## Where the measurement cannot run its default
+
+`measure/compare-firn` asks `place` for the server's CPUs and four client CPUs
+off the core of CPU 0. For two server CPUs the NUC has two such client CPUs, so
+the default request fails after timing the one-CPU pieces (run 50514543431, on
+item #159: "too few physical cores for 2 server CPUs").
+
+## The two levels at depth 16, one server CPU
+
+`set-d16-c1` reads either about 1.11 or about 1.20 million requests/s; the
+server's CPU time per request is about 0.89 or 0.84 us.
+
+| run (commit) | what ran | readings |
+| --- | --- | --- |
+| 51128675388 (7e78554df) | probe-driven runs, same server, no ASLR | all 60 low |
+| 51149475760 (1f0145eb) | probe-driven runs with other processes waking | all 60 low |
+| 51163186540 (8829b756) | the script itself, and probe-driven runs, 20 each, interleaved | both levels in every variant: low 11, 3, 2 (script, three variants), 3 and 7 (probe) of 20 |
+| 51190626031 (10954428) | 3, 16 and 50 connections a client | 3 connections: 21 of 24 low; 16 and 50: no higher, wider spread |
+| 51194741057 (6c0d6f93) | hardware counts of the server's threads | all 100 low; 3.11 GHz, 2842 cycles a request |
+| 51197552142 (ab8588db) | the other cores held awake by idle-priority spinners | plain: all low at 3.12 GHz; spinners: 192,000 requests/s, so no test of anything |
+
+Seen: the level changes from one run to the next with the same image and
+script, and the share of low runs differs from one job to another, from a few in
+twenty to all. In run 51190626031 the threads' context switches and the clients'
+were alike on both levels.
+
+Not found: the cause. A guess, not confirmed: the clock. The low readings were
+taken at 3.11 GHz, the rate with all four cores active, and the same cycles at
+about 3.35 GHz would give the high level; no high run was read with its clock.
+The NUC's clock cannot be fixed without root.
+
+## Two server CPUs: server on CPUs 1 and 2, clients on 3, 7, 0 and 4
+
+Run 51149475760, two runs each, 3 to 50 connections a client. "server busy" is
+server CPU time over wall time and two CPUs; "client busy" is the busiest
+client's CPU time over its wall time.
+
+| piece | server busy | client busy | requests/s |
+| --- | --- | --- | --- |
+| set-d1, get-d1 | 77 to 91 % | 98 to 100 % | 161,000 to 170,000 |
+| mset-d1 | 95 to 98 % | 100 % | 157,000 to 169,000 |
+| set-d16, get-d16 | 99 % | 99 to 100 % | 2.13 to 2.35 million |
+| mset-d16 | 99 to 100 % | 51 to 67 % | 635,000 to 712,000 |
+
+At depth 1 the server waits for the clients. At depth 16 the server is busy all
+the time; for GET and SET the clients are too, so a faster server could not show
+its whole gain there. In run 51128675388 the four clients of `mset-d16` with two
+server CPUs ended 0.85 to 1.6 s apart.
