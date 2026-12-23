@@ -569,7 +569,7 @@ theorem range_index (hL : StateLaws σ) {z : Int} {rest : ObservationPath} {ty :
     rw [stepIndex_plain z _ _ e2 (by intro s' hd h'; cases h')]
     simp only [plainIndex, hpe, Cursor.value?]
     by_cases hz : 0 ≤ z ∧ z.toNat < ps.length
-    · rw [if_pos hz] at hS
+    · rw [ite_eq_left hz] at hS
       cases hk : σ.slot (σ.projectionTy ty) (.agg false 0 ps) z with
       | none => rw [hk] at hS; cases hS
       | some k =>
@@ -583,16 +583,16 @@ theorem range_index (hL : StateLaws σ) {z : Int} {rest : ObservationPath} {ty :
           · rw [h0] at hk'
             simp at hk'
         have hz' : 0 ≤ z ∧ z.toNat < es.length := by rw [← hlen]; exact hz
-        rw [if_pos hz']
+        rw [ite_eq_left hz']
         simp only [hsp.1, hsp.2, Cursor.part, List.nil_append]
         cases (Owned.agg false 0 ps).at? [z.toNat] <;> rfl
-    · rw [if_neg hz] at hS
+    · rw [ite_eq_right hz] at hS
       have hk : σ.slot (σ.projectionTy ty) (.agg false 0 ps) z = none := by
         cases hk : σ.slot (σ.projectionTy ty) (.agg false 0 ps) z with
         | none => rfl
         | some k => rw [hk] at hS; cases hS
       have hz' : ¬ (0 ≤ z ∧ z.toNat < es.length) := by rw [← hlen]; exact hz
-      rw [if_neg hz']
+      rw [ite_eq_right hz']
       simp [hk]
   -- The source's subscript of the range's referent.
   have src : stepIndex σ.toRelSetting z (.through s (.range b es ks), ty, e1) =
@@ -600,7 +600,7 @@ theorem range_index (hL : StateLaws σ) {z : Int} {rest : ObservationPath} {ty :
         (ownedAt s (es[z.toNat]?.getD b)).map fun w => (Cursor.place s (es[z.toNat]?.getD b), el, e1)
       else none := by
     by_cases hz : 0 ≤ z ∧ z.toNat < es.length
-    · rw [if_pos hz]
+    · rw [ite_eq_left hz]
       have hget : es[z.toNat]? = some es[z.toNat] := List.getElem?_eq_getElem hz.2
       have hz0 : decide (0 ≤ z) = true := by simp [hz.1]
       have hmem : es[z.toNat] ∈ es := List.getElem_mem hz.2
@@ -617,7 +617,7 @@ theorem range_index (hL : StateLaws σ) {z : Int} {rest : ObservationPath} {ty :
           simp [this]
         | ref q => simp [ownedAt, hg] at ho
         | range q qs => simp [ownedAt, hg] at ho
-    · rw [if_neg hz]
+    · rw [ite_eq_right hz]
       by_cases h0 : 0 ≤ z
       · have hn : es[z.toNat]? = none := List.getElem?_eq_none (by omega)
         simp [stepIndex, he, derefStep, hn]
@@ -628,7 +628,7 @@ theorem range_index (hL : StateLaws σ) {z : Int} {rest : ObservationPath} {ty :
   simp only [Option.bind_some]
   rw [src, tgt]
   by_cases hz : 0 ≤ z ∧ z.toNat < es.length
-  · rw [if_pos hz, if_pos hz]
+  · rw [ite_eq_left hz, ite_eq_left hz]
     have hget : es[z.toNat]? = some es[z.toNat] := List.getElem?_eq_getElem hz.2
     have hcount : (projectRange s es).partCount = (Owned.agg false 0 ps).partCount := by
       rw [StateProof.projectRange_count]
@@ -680,7 +680,7 @@ theorem range_index (hL : StateLaws σ) {z : Int} {rest : ObservationPath} {ty :
         cases (Owned.agg false 0 ps).at? [z.toNat] <;> rfl
       rw [c1, c2, ← hpr]
       exact hobs'
-  · rw [if_neg hz, if_neg hz]
+  · rw [ite_eq_right hz, ite_eq_right hz]
     exact ⟨[], ty, obsRel_none _ _ _⟩
 
 /-! ## Reads of a root's value -/
