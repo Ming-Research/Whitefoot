@@ -148,11 +148,18 @@ import Whitefoot.StateProof.Bounds.Join
 import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Header.Binder
+import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
+import Whitefoot.StateProof.CallWrites.Observed
+import Whitefoot.StateProof.CallWrites.Mixed
+import Whitefoot.StateProof.CallWrites.Places
+import Whitefoot.StateProof.CallWrites.Fold
+import Whitefoot.StateProof.CallWrites.Roots
+import Whitefoot.StateProof.CallWrites
 import Whitefoot.StateProof.ExitView
 import Whitefoot.StateProof.Exit
 import Whitefoot.StateProof.Invariant
@@ -466,6 +473,7 @@ import Whitefoot.OwnProofs.ExitQueue
 import Whitefoot.OwnProofs.ExitPending
 import Whitefoot.OwnProofs.ExitTrace
 import Whitefoot.OwnProofs.ExitLanding
+import Whitefoot.OwnProofs.FrameKept
 import Whitefoot.OwnProofs.FrameSteps
 import Whitefoot.OwnProofs.ExitFrames
 import Whitefoot.OwnProofs.ExitHistory
@@ -492,6 +500,10 @@ import Whitefoot.OwnProofs.CallFill
 import Whitefoot.OwnProofs.CallPosition
 import Whitefoot.OwnProofs.CallProjection
 import Whitefoot.OwnProofs.CallReplay
+import Whitefoot.OwnProofs.CallEntry
+import Whitefoot.OwnProofs.CallHistory
+import Whitefoot.OwnProofs.CallWaits
+import Whitefoot.OwnProofs.CallReturn
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.RowEntries
@@ -549,6 +561,8 @@ import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.WaitingWrites
 import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.OwnProofs.Suspended
+import Whitefoot.OwnProofs.UpdateTarget
+import Whitefoot.OwnProofs.UpdateReturn
 import Whitefoot.OwnProofs.OpenStateShaped
 import Whitefoot.Numeric
 import Whitefoot.Float

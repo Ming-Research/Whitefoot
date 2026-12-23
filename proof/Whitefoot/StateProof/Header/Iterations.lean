@@ -32,7 +32,7 @@ namespace StateProof
 namespace Iterations
 
 open Growing
-open HeaderSummary (versionName versionName_inj versionStep)
+open HeaderSummary (versionName versionName_inj)
 
 variable {σ : StateSetting}
 
