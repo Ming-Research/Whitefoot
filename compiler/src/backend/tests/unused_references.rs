@@ -259,6 +259,10 @@ fn touch(x: &u64) -> result: unit pure {
   return unit;
 }
 
+fn peek(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
 fn inside(r: &Two, out: &[u64]) -> result: unit writes(out) {
   let count = out^.len;
   for (i in 0_u64..count) {
@@ -291,7 +295,7 @@ fn owned(out: &[u64]) -> result: unit writes(out) {
 fn through(r: &Two, count: u64) -> result: u64 reads(r.b.inner) {
   let total = 0_u64;
   for (i in 0_u64..count) {
-    let seen = r^.b.inner;
+    let seen = peek(x: &r^.b.inner);
     let mixed = seen +wrap i;
     set total = total +wrap mixed;
   }
