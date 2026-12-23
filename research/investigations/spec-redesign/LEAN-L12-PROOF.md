@@ -1975,7 +1975,7 @@ names and leaves `X` open (section 8).
 | F2 | 825 | `ConcurrencyProof/FrameObjects.lean` | `FrameRepeatsObjects`: creation, share, close, scope exit, the beginning and end of an atomic statement, an owed release or end of life, and the steps of a begun statement | nothing | yes |
 | F3 | 826 | `ConcurrencyProof/FrameSites.lean` | `FrameRepeatsSites`: an overlap site under either choice, a start, a join, and the step of a strand that is joining | nothing | yes |
 | W | 1197 | `ConcurrencyProof/StepWalk.lean`, `ConcurrencyProof/FrameStep.lean` | `FrameWrites` and `FrameRecords` whole, proved, by one walk over every kind of step that `ConcurrencyProof/MemberRestrict.lean` shares | nothing | yes, once, in `StepWalk.lean` |
-| I | 827 | `ConcurrencyProof/Invariants.lean` | `MembersJoinedByStarter`, `HolderPrefixesMembers`, `ReferencesStayInContext`, `HeldObjectsLive` | `FrameWrites`, `FrameRecords`, `FrameRepeats`; `ReachableWellFormed`, `CreationFresh` (part L1) | yes |
+| I | 827 | `ConcurrencyProof/HeldLive.lean`, `ConcurrencyProof/Invariants.lean` | `MembersJoinedByStarter`, `HolderPrefixesMembers`, `ReferencesStayInContext`, `HeldObjectsLive`, all proved | nothing | yes, once, in `HeldLive.lean`; `ReferencesStayInContext` takes the ordinary run's invariant (`MemberOrdinaryControl.lean`) |
 | G1 | 828 | `ConcurrencyProof/Guards.lean` | `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites` | the frame statements | yes |
 | G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `AtomicExclusive`; `FrozenNeverChanges` is proved in `MemberObjectPlaces.lean` (#1130) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | R1 | 830 | `ConcurrencyProof/Separation.lean` | `StartedStrandIsolated`, `PermissionSeparates` | the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
@@ -3545,8 +3545,8 @@ the proof needed besides the statements of #1130:
   `Contributions` pairs with the varied one. #1168 left it open; #1629
   proves it without premises in `ConcurrencyProof/SoloHeld.lean`, from
   the ordinary run's invariant at the member's launch and the member's
-  own steps, borrowing neither of #827's open `HeldObjectsLive` and
-  `HolderPrefixesMembers`.
+  own steps. The liveness of held objects across a step is one fact there
+  and in `HeldObjectsLive` (`ConcurrencyProof/HeldLive.lean`, #827).
 - *The child's launch.* The child's clause of `JoinLaunch.stack` now also
   says that the child owes nothing at its launch, which the child's record
   along its run starts from; it only strengthens a conclusion.

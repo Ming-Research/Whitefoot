@@ -11412,7 +11412,7 @@ Four forms of that fact were compared.
 
 The second form is chosen. It is the sentence of [SHARE-2] "The object
 stays live until the statement completes" and the conclusion of L12's
-open `HeldObjectsLive`, which derives it from `HandlesCountedIn`. It
+`HeldObjectsLive`, which derives it from `HandlesCountedIn`. It
 reads no references, analysis, store, trace or pending work. The fact
 it leaves to the proof holds by the machine's definitions. `endOfLife`
 clears the life flag before it queues the root's release, and no step
@@ -11443,10 +11443,11 @@ result destinations, starts and joins and the walk of a potentially
 modified shared state. The count argument in [block H](#handles-at-termination-1039)
 uses the sequential fragment's one-handle bound. `Realized.CountHandles`
 also needs `ReachableFrames`, the agreement this induction is to prove.
-The open L12 statement `HeldObjectsLive` requires `HandlesCountedIn`
+L12's `HeldObjectsLive`, proved by #827, requires `HandlesCountedIn`
 throughout the prefix and concludes the chosen liveness. This is the way
-to discharge the premise for a lowering that is not walked. Neither result
-is available here, so the premise is an input of `RealizesProgram`.
+to discharge the premise for a lowering that is not walked. That lowering's
+handle count is not available here, so the premise is an input of
+`RealizesProgram`.
 For the first concurrent case the walk's test at each machine checks it.
 
 Another implementation of [EXEC-2] could refuse any ordinary end that
