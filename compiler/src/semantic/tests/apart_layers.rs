@@ -297,7 +297,7 @@ fn a_certified_loop_that_yields_takes_nothing_from_the_loop_inside_it() {
     assert_eq!(loops(&judged), [true, true, false], "{judged:?}");
 }
 
-const SPLIT: &str = "fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {
+const STAMP: &str = "fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {
   let n = part^.len;
   for (i in 0_u64..n) {
     set part^[i] = value;
@@ -305,7 +305,9 @@ const SPLIT: &str = "fn stamp(part: &[u64], value: u64) -> result: unit writes(p
   return unit;
 }
 
-fn ordered(low: u64, high: u64) -> result: u64 pure contract {
+";
+
+const SPLIT: &str = "fn ordered(low: u64, high: u64) -> result: u64 pure contract {
   ensures result == low;
   ensures result <= high;
 } {
@@ -329,7 +331,7 @@ fn split(a: u64, b: u64, end: u64, part: &[u64]) -> result: u64 writes(part) con
 fn a_pair_two_arms_deep_yields_to_the_run_around_both() {
     let source = |required: &str, before: &str| {
         format!(
-            "{CALLEES}{SPLIT}{required}}} {{
+            "{CALLEES}{STAMP}{SPLIT}{required}}} {{
   let first = {before};
   match sort_n(n: a) {{
     Ok(value: good) => {{
@@ -365,20 +367,16 @@ fn a_pair_two_arms_deep_yields_to_the_run_around_both() {
     assert!(eligible(&judged, ["stamp", "stamp"]), "{judged:?}");
 }
 
-/// `a <= b` is what the function requires, so the two ranges are apart with no
-/// fact of `settled`, which only says that its result is `a` and below 4.
-#[test]
-fn a_pair_in_an_arm_a_requirement_separates_keeps_its_overlap() {
-    let judged = permissions(
+/// The two calls of `stamp` in an arm of a match after `before`, in a
+/// function that also requires `required`.
+fn stamped_in_an_arm(required: &str, before: &str, stamps: &str) -> FunctionPermissions {
+    permissions(
         &format!(
-            "{CALLEES}{SPLIT}  requires a <= b;
-}} {{
-  let first = settled(value: a);
+            "{CALLEES}{STAMP}{SPLIT}{required}}} {{
+  let first = {before};
   match sort_n(n: a) {{
     Ok(value: good) => {{
-      stamp(part: &part^[0_u64..a], value: 1_u64);
-      stamp(part: &part^[b..end], value: 2_u64);
-    }}
+{stamps}    }}
     Err(error: bad) => {{
       let none = bad;
     }}
@@ -388,7 +386,70 @@ fn a_pair_in_an_arm_a_requirement_separates_keeps_its_overlap() {
 "
         ),
         "split",
+    )
+}
+
+const PAIR: &str = "      stamp(part: &part^[0_u64..a], value: 1_u64);
+      stamp(part: &part^[b..end], value: 2_u64);
+";
+
+/// `a <= b` is what the function requires, so the two ranges are apart with no
+/// fact of the call before the match: of `settled`, which only says that its
+/// result is `a` and below 4, or of `ordered`, which says the same again.
+#[test]
+fn a_pair_in_an_arm_a_requirement_separates_keeps_its_overlap() {
+    for (before, callee) in [
+        ("settled(value: a)", "settled"),
+        ("ordered(low: a, high: b)", "ordered"),
+    ] {
+        let judged = stamped_in_an_arm("  requires a <= b;\n", before, PAIR);
+        assert!(overlap(&judged, [callee, "sort_n"]), "{judged:?}");
+        assert!(eligible(&judged, ["stamp", "stamp"]), "{judged:?}");
+    }
+}
+
+/// The same where a condition around the pair says it, which every execution
+/// of the pair has tested itself.
+#[test]
+fn a_pair_in_an_arm_a_condition_around_it_separates_keeps_its_overlap() {
+    let judged = stamped_in_an_arm(
+        "",
+        "settled(value: a)",
+        "      if a <= b {
+        stamp(part: &part^[0_u64..a], value: 1_u64);
+        stamp(part: &part^[b..end], value: 2_u64);
+      }
+",
     );
     assert!(overlap(&judged, ["settled", "sort_n"]), "{judged:?}");
+    assert!(eligible(&judged, ["stamp", "stamp"]), "{judged:?}");
+}
+
+/// The invariant says that `low` is `a`, so a proof of `a <= b` may pass
+/// through it, although the function requires `a <= b`.
+#[test]
+fn a_pair_a_requirement_separates_keeps_its_overlap_in_a_loop_with_an_invariant() {
+    let judged = permissions(
+        &format!(
+            "{CALLEES}{STAMP}fn nested(a: u64, b: u64) -> result: u64 pure contract {{
+  requires a <= b;
+  requires b <= 16_u64;
+}} {{
+  let low = settled(value: a);
+  for (
+    p in 0_u64..8_u64,
+    invariant same: low == a
+  ) {{
+    let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+    stamp(part: &own.inner[0_u64..a], value: 1_u64);
+    stamp(part: &own.inner[b..16_u64], value: 2_u64);
+  }}
+  return low;
+}}
+"
+        ),
+        "nested",
+    );
+    assert_eq!(loops(&judged), [true], "{judged:?}");
     assert!(eligible(&judged, ["stamp", "stamp"]), "{judged:?}");
 }

@@ -31,6 +31,10 @@ use super::{
 };
 use crate::NodePath;
 
+mod withheld;
+
+pub(super) use withheld::{WalkSoFar, Withheld};
+
 /// Where one statement's walk began.
 pub(super) struct StatementMark {
     pub(super) path: NodePath,
@@ -1219,6 +1223,22 @@ impl<'a> Judgment<'a> {
     }
 
     fn items_of(&self, id: DerivationId) -> (Vec<Item<'a>>, Vec<DerivationId>) {
+        Sources {
+            ledger: self.ledger,
+            invariants: &self.invariants,
+        }
+        .items_of(id)
+    }
+}
+
+/// What a derivation node says of where its facts come from.
+struct Sources<'l, 'i> {
+    ledger: &'l DerivationLedger,
+    invariants: &'i HashMap<FlowEventId, InvariantSource>,
+}
+
+impl<'l> Sources<'l, '_> {
+    fn items_of(&self, id: DerivationId) -> (Vec<Item<'l>>, Vec<DerivationId>) {
         let mut items = Vec::new();
         let mut references = Vec::new();
         self.node_items(id, &mut |item| items.push(item), &mut |reference| {
@@ -1233,7 +1253,7 @@ impl<'a> Judgment<'a> {
     fn node_items(
         &self,
         id: DerivationId,
-        item: &mut dyn FnMut(Item<'a>),
+        item: &mut dyn FnMut(Item<'l>),
         reference: &mut dyn FnMut(DerivationId),
     ) {
         let ledger = self.ledger;
@@ -1348,7 +1368,7 @@ impl<'a> Judgment<'a> {
 
     /// The item one event stands for. The match is exhaustive over the
     /// event kinds.
-    fn event_item(&self, event: FlowEventId, item: &mut dyn FnMut(Item<'a>)) {
+    fn event_item(&self, event: FlowEventId, item: &mut dyn FnMut(Item<'l>)) {
         let Some(kind) = self.event_kind(event) else {
             item(Item::Invariant(None, event));
             return;

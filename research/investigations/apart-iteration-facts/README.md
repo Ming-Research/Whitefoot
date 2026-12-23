@@ -175,6 +175,12 @@ certificate at most eight times, whatever the nesting. Past that, a layer
 keeps its permission only if the first question, which withholds every layer
 at once, left nothing open in it.
 
+A pair's separation often has several proofs. Where the one found uses a fact
+of a layer around the pair, the compiler looks once for one that uses neither
+such a fact nor one an earlier statement of the pair's own block establishes.
+A pair whose every proof uses a fact of its own block can therefore lose its
+permission to a fact of a layer around it that another proof would not need.
+
 ### Permissions of real programs
 
 The three programs under [Programs that lose a
