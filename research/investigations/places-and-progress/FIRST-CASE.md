@@ -629,6 +629,30 @@ writes `cell`'s state from inside `run`.
   211 s before (commit `b21bbbb21`); the caveat about restored builds above
   holds, so this bounds the added test only loosely.
 
+#### The relay program: distinct states (item #1209)
+
+Written before the run.
+
+- **Question.** Can the kernel check `RelayWaitingChildKept` when each
+  distinct state is taken once, at a cost a proof build can carry on every
+  run? A state is the machine with its trace reduced to its external history
+  and every strand's count of steps reset (`Machine.forget`), compared by
+  `Machine.sameKeyB`, with the functions the code fixes put back before each
+  test and step (`Machine.fixUp`).
+- **Comparison.** Two probes, `RelayKeysCount.lean` and
+  `RelayKeysKernel.lean`, run as modules of `proof/Fixtures/` in one fast
+  `proof` check. The first gathers the states natively and counts them and
+  their steps, and checks at all 104 628 machines of the walk that a step
+  from the reduced machine records the events the step itself does. Where
+  gathering needs at most 1 000 states, the second has the kernel gather and
+  check them with the walk's own test (`relayNode`), by `decide +kernel`,
+  between two readings of the process's peak memory.
+- **Criterion.** The check over distinct states is taken if the kernel
+  accepts it in at most 60 s with the process at or below 4 GiB, the limits
+  the walk's own criterion and the first case's closures were held to, and
+  the events agree at every machine. Otherwise the numbers decide between a
+  smaller state and splitting the check over modules.
+
 ## What other items use of this work
 
 | Item | Uses | Dependency |
