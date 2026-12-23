@@ -434,6 +434,7 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
     let mut random = Lcg(1765);
     let mut told = std::collections::BTreeMap::<&str, [usize; 4]>::new();
     let mut whole = 0;
+    let (mut contained, mut not_contained, mut separated) = (0, 0, 0);
     for case in 0..6000 {
         let sets = Arc::new(PlaceSets::default());
         let [(left, one), (right, other)] = references(&mut random, &sets);
@@ -582,6 +583,31 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
             counts[2] += usize::from(!refused.is_empty());
             counts[3] += usize::from(walked(rule, &left.lacking, &right.lacking) != found);
         }
+        // Containment is not a kind of overlap: an empty run is separate from
+        // itself and still contains itself.
+        for (one, other) in [(&left, &right), (&left, &left), (&right, &left)] {
+            let pairs = one
+                .list
+                .iter()
+                .flat_map(|one| other.list.iter().map(move |other| (one, other)))
+                .filter(|(one, other)| one.contains(other))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                one.set.contains(&other.set),
+                !pairs.is_empty(),
+                "case {case}: {:?} beside {:?}",
+                one.list,
+                other.list
+            );
+            contained += usize::from(!pairs.is_empty());
+            not_contained += usize::from(pairs.is_empty());
+            separated += usize::from(
+                !pairs.is_empty()
+                    && !pairs
+                        .iter()
+                        .any(|(one, other)| places_overlap(&UnprovedSeparations, one, other)),
+            );
+        }
         for one in &left.list {
             for other in &right.list {
                 let wrong = places_overlap(&UnprovedSeparations, one, other)
@@ -602,6 +628,8 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
         );
         assert!(name == "window boundary" || open >= 100, "{name}: {open}");
     }
+    eprintln!("contained {contained}, not {not_contained}, only in a separate pair {separated}");
+    assert!(contained >= 100 && not_contained >= 100 && separated >= 20);
     assert!(whole > 0, "a depth in whole levels is told apart");
 }
 

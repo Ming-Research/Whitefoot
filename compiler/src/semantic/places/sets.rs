@@ -13,7 +13,7 @@ use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::compare::{Comparison, KeptRoot, KeptStep, Meeting};
+use super::compare::{Comparison, Containment, KeptRoot, KeptStep, Meeting};
 use super::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
 };
@@ -595,6 +595,23 @@ impl Places {
     /// Whether some place of this set may overlap one of `other` [OWN-7].
     pub(crate) fn overlaps(&self, other: &Self, comparison: &Comparison<'_>) -> bool {
         self.any(other, comparison, |_| true)
+    }
+
+    /// Whether some place of this set contains one of `other`
+    /// [`ResolvedPlace::contains`]. This is not a question of overlap: no
+    /// step's values separate a place from itself.
+    pub(crate) fn contains(&self, other: &Self) -> bool {
+        let (Some((sets, left)), Some((_, right))) = (&self.0, &other.0) else {
+            return false;
+        };
+        let kept = sets.kept();
+        let fold = Containment {
+            aliases: &kept.aliases,
+        };
+        let mut pairing = Pairing::new(&kept.graph, &fold, *left, *right);
+        let contained = !pairing.ends().is_empty();
+        counted::pairs(pairing.met());
+        contained
     }
 
     /// The first place of `outer`'s set, in its order, that stands with some

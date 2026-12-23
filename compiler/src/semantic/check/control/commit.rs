@@ -23,7 +23,6 @@ use crate::syntax::NodeId;
 use crate::{DeclarationId, Production, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 
 use super::super::super::model::{CheckedMode, CheckedSetTarget, CheckedStatement};
-use super::super::super::places::compare::{Comparison, Known, Meeting};
 use super::super::super::places::{PlaceRoot, Places, ResolvedPlace};
 use super::super::expressions::{MutationTarget, ResolvedPlaceSet, WIN3_LINEAR_TARGET};
 use super::super::references::{InvalidationEvent, RequiredReferent};
@@ -64,14 +63,9 @@ impl<'unit> Checker<'_, 'unit> {
         node: NodeId,
     ) -> Result<(), CheckStop> {
         let targets = &self.body.commit_read_outs;
-        let spent = targets.iter().any(|target| {
-            target.read_out
-                && target.place.members.any(
-                    places,
-                    &Comparison::of(Known::OneState),
-                    Meeting::left_contains,
-                )
-        });
+        let spent = targets
+            .iter()
+            .any(|target| target.read_out && target.place.members.contains(places));
         if spent {
             return self.types.declarations.issue_node(
                 SemanticRule::Own1,

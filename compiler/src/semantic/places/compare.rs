@@ -402,7 +402,7 @@ impl Meeting {
 
     /// Whether the left path provably selects the storage of the right path
     /// or one that contains it [`ResolvedPlace::contains`].
-    pub(crate) fn left_contains(self) -> bool {
+    fn left_contains(self) -> bool {
         self.same && self.longer != Longer::Left
     }
 
@@ -445,6 +445,47 @@ impl Meeting {
 pub(crate) struct KeptRoot {
     pub(crate) root: PlaceRoot,
     pub(super) aliases: u32,
+}
+
+/// [`ResolvedPlace::roots_overlap`] of two kept roots.
+fn roots_overlap(aliases: &[Vec<BindingId>], left: KeptRoot, right: KeptRoot) -> bool {
+    let aliased = |of: KeptRoot, root: PlaceRoot| match root {
+        PlaceRoot::Binding(binding) => aliases
+            .get(of.aliases as usize)
+            .is_some_and(|set| set.contains(&binding)),
+        PlaceRoot::Constant(_) => false,
+    };
+    left.root == right.root || aliased(left, right.root) || aliased(right, left.root)
+}
+
+/// The pairs of which the left path contains the right one
+/// [`ResolvedPlace::contains`]. No step separates a pair here: a path contains
+/// itself also through a run whose literal ends make it empty, which
+/// [`separation`] tells apart from itself.
+pub(super) struct Containment<'k> {
+    pub(super) aliases: &'k [Vec<BindingId>],
+}
+
+impl Fold for Containment<'_> {
+    type Root = KeptRoot;
+    type Step = KeptStep;
+    type State = ();
+
+    fn roots(&self, left: KeptRoot, right: KeptRoot) -> Option<()> {
+        roots_overlap(self.aliases, left, right).then_some(())
+    }
+
+    fn both(&self, (): (), left: KeptStep, right: KeptStep) -> Option<()> {
+        steps_provably_same(left.step, right.step).then_some(())
+    }
+
+    fn left_on(&self, (): (), _step: KeptStep) -> Option<()> {
+        None
+    }
+
+    fn right_on(&self, (): (), _step: KeptStep) -> Option<()> {
+        Some(())
+    }
 }
 
 impl Comparison<'_> {
@@ -519,15 +560,7 @@ impl Fold for Comparison<'_> {
     type State = Meeting;
 
     fn roots(&self, left: KeptRoot, right: KeptRoot) -> Option<Meeting> {
-        let aliases = |of: KeptRoot, root: PlaceRoot| match root {
-            PlaceRoot::Binding(binding) => self
-                .aliases
-                .get(of.aliases as usize)
-                .is_some_and(|set| set.contains(&binding)),
-            PlaceRoot::Constant(_) => false,
-        };
-        (left.root == right.root || aliases(left, right.root) || aliases(right, left.root))
-            .then_some(Meeting::START)
+        roots_overlap(self.aliases, left, right).then_some(Meeting::START)
     }
 
     fn both(&self, above: Meeting, left: KeptStep, right: KeptStep) -> Option<Meeting> {
