@@ -531,8 +531,10 @@ theorem repeats_call [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowE
     rw [← same]
   · rw [noHost] at hi
     exact absurd hi (Nat.not_lt_zero _)
-  · exact ((emit_members _ _ _).trans (afterRow_members _ _ _ _)).trans (List.append_nil _).symm
-  · exact ((emit_members _ _ _).trans (afterRow_members _ _ _ _)).trans (List.append_nil _).symm
+  · rw [List.append_nil]
+    exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
+  · rw [List.append_nil]
+    exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
   · intro x hx
     rcases List.mem_append.mp hx with h | h
     · exact (row_plain h).1 x rfl
@@ -819,8 +821,10 @@ theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List Row
     rw [← same]
   · rw [noHost] at hi
     exact absurd hi (Nat.not_lt_zero _)
-  · exact ((emit_members _ _ _).trans (afterRow_members _ _ _ _)).trans (List.append_nil _).symm
-  · exact ((emit_members _ _ _).trans (afterRow_members _ _ _ _)).trans (List.append_nil _).symm
+  · rw [List.append_nil]
+    exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
+  · rw [List.append_nil]
+    exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
   · intro x hx
     rcases List.mem_append.mp hx with h | h
     · exact (row_plain h).1 x rfl
