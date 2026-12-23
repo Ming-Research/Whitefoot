@@ -98,7 +98,8 @@ def main():
         # conflict, the frozen design log's aside. It takes every conflict in
         # a part's research record as gone, which is its upper bound.
         union = ("proof/Whitefoot.lean", "proof/Fixtures.lean")
-        rewrites = {THEOREMS: sorted_apart, SOUNDNESS: without_divisions}
+        # The theorem table goes away: no shared file is left to conflict.
+        rewrites = {SOUNDNESS: without_divisions}
         remaining = counted = 0
         for parents, files in merges:
             files = [f for f in files if f != "design/log.md"]
@@ -108,7 +109,7 @@ def main():
             base = git("merge-base", *parents).strip()
 
             def stays(name):
-                if name in union or name.startswith("tests/conformance/next/ledger/"):
+                if name in union or name == THEOREMS or name.startswith("tests/conformance/next/ledger/"):
                     return False
                 if name.startswith("research/investigations/spec-redesign/LEAN-"):
                     return False

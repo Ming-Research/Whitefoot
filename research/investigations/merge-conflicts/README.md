@@ -39,11 +39,17 @@ Other layouts, replayed on the same conflicts:
 | soundness decisions as they were | 30 |
 | without the decisions on how proof work was divided | 13 |
 
-Under the planned layouts (import lists and verdict ledger merged by union,
-sorted theorem table, one record file per piece of proof work, no decisions on
-work division) 288 of the 439 conflicting merges not solely about the frozen
-log would remain. Taking every conflict in the records as gone is an upper
-bound on the gain.
+The planned layouts are import lists and verdict ledger merged by union, no
+theorem table (the check derives which statements are proved and each open one
+has a file of its own under `proof/Whitefoot/open/`), one record file per piece
+of proof work and no decisions on work division. Under them 287 of the 439
+conflicting merges not solely about the frozen log would remain. Taking every
+conflict in the records as gone is an upper bound on the gain.
+
+Marking open statements in their Lean source instead was not taken: the files
+that hold most of them are imported by 180 to 430 of the 1,034 modules, so each
+proof would edit a file that large parts of the model rebuild from (the rebuild
+itself not measured).
 
 Most of what remains is concurrent edits of the same proof definitions.
 Giving each declaration its own file would have left 29 of 31 conflicts in
