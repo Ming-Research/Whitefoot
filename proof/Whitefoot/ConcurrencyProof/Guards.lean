@@ -1103,7 +1103,7 @@ theorem guardChangesOnlyByWrites : GuardChangesOnlyByWrites := by
   · rfl
   · rw [test']
     dsimp only
-    rw [if_neg]
+    rw [ite_eq_right]
     intro claimed
     obtain ⟨⟨p, v, k⟩, hz, bad⟩ := List.any_eq_true.mp claimed
     obtain ⟨i, ob, root, found, eq⟩ := counted p v k hz
