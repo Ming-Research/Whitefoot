@@ -99,8 +99,9 @@ fn an_exclusive_or_is_one_value_in_every_association() {
             for (from, to) in [(true, false), (false, true)] {
                 let same = judged(state, point, &[odd(&sides, from)], &odd(&sides, to));
                 assert_eq!((&same.outcome, same.work.trials), (&Outcome::Proved, 0), "{count} sides");
-                let denied = judged(state, point, &[Relation::Not(Box::new(odd(&sides, from)))], &odd(&sides, to));
-                assert_eq!((&denied.outcome, denied.work.trials), (&Outcome::Refuted, 0), "{count} sides");
+                let [denied, other] = [from, to].map(|left| Relation::Not(Box::new(odd(&sides, left))));
+                let even = judged(state, point, &[denied], &other);
+                assert_eq!((&even.outcome, even.work.trials), (&Outcome::Proved, 0), "{count} sides, denied");
             }
         }
         for count in [3, 4, 6] {

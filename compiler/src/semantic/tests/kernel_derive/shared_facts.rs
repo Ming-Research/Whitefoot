@@ -64,7 +64,7 @@ fn a_call_that_owes_carried_invariants_takes_its_facts_once() {
         let (kept, _) = checked(&carrying(depth), "probe");
         let mut state = kept.state().expect("the state forms");
         let (sources, _) = kept.judged(&mut state, Shortcuts::On).expect("the sources form");
-        assert!(!sources.answers.is_empty());
+        assert!(sources.draft_only.len() >= 1 << depth, "{} goals at depth {depth}", sources.draft_only.len());
         (state.judged.taken, state.judged.problems)
     });
     for (name, counts) in [("facts", counts.map(|count| count.0)), ("problems", counts.map(|count| count.1))] {
