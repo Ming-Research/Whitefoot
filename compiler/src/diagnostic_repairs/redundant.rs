@@ -101,7 +101,7 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
             )
         }
         RedundantWords::LostCall { condition, keep, later, value } => format!(
-            "`{condition}` {} here, and deleting the test alone would delete its call: {}, as `let held = {condition};`, and test `held` instead; that test can then be deleted alone",
+            "`{condition}` {} here, and deleting the test alone would delete its call: {}, as `let answer = {condition};`, and test `answer` instead; that test can then be deleted alone",
             if keep { "always holds" } else { "never holds" },
             if later {
                 "write this `else if` as an `else` block whose first statement binds the call's result"

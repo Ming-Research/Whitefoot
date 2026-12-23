@@ -109,31 +109,31 @@ fn the_repair_of_a_condition_that_calls_a_function_is_pinned() {
     };
     assert_eq!(
         words(false, false),
-        "`take_one(queue: &q)` always holds here, and deleting the test alone would delete its call: bind the call's result in front of the `if`, as `let held = take_one(queue: &q);`, and test `held` instead; that test can then be deleted alone"
+        "`take_one(queue: &q)` always holds here, and deleting the test alone would delete its call: bind the call's result in front of the `if`, as `let answer = take_one(queue: &q);`, and test `answer` instead; that test can then be deleted alone"
     );
     assert_eq!(
         words(false, true),
-        "`take_one(queue: &q)` always holds here, and deleting the test alone would delete its call: bind the call's result in front of the `let`, as `let held = take_one(queue: &q);`, and test `held` instead; that test can then be deleted alone"
+        "`take_one(queue: &q)` always holds here, and deleting the test alone would delete its call: bind the call's result in front of the `let`, as `let answer = take_one(queue: &q);`, and test `answer` instead; that test can then be deleted alone"
     );
     assert_eq!(
         words(true, false),
-        "`take_one(queue: &q)` always holds here, and deleting the test alone would delete its call: write this `else if` as an `else` block whose first statement binds the call's result, as `let held = take_one(queue: &q);`, and test `held` instead; that test can then be deleted alone"
+        "`take_one(queue: &q)` always holds here, and deleting the test alone would delete its call: write this `else if` as an `else` block whose first statement binds the call's result, as `let answer = take_one(queue: &q);`, and test `answer` instead; that test can then be deleted alone"
     );
     for (written, last, expected) in [
         (
-            "  let held = take_one(queue: &q);\n  if held {\n    set q = 1_u64;\n  }\n",
+            "  let answer = take_one(queue: &q);\n  if answer {\n    set q = 1_u64;\n  }\n",
             0,
-            "  let held = take_one(queue: &q);\n  set q = 1_u64;\n",
+            "  let answer = take_one(queue: &q);\n  set q = 1_u64;\n",
         ),
         (
-            "  let held = take_one(queue: &q);\n  let got = if held {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  set q = got;\n",
+            "  let answer = take_one(queue: &q);\n  let got = if answer {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  set q = got;\n",
             0,
-            "  let held = take_one(queue: &q);\n  let got = 1_u64;\n  set q = got;\n",
+            "  let answer = take_one(queue: &q);\n  let got = 1_u64;\n  set q = got;\n",
         ),
         (
-            "  if flag {\n    set q = 1_u64;\n  } else {\n    let held = take_one(queue: &q);\n    if held {\n      set q = 2_u64;\n    }\n  }\n",
+            "  if flag {\n    set q = 1_u64;\n  } else {\n    let answer = take_one(queue: &q);\n    if answer {\n      set q = 2_u64;\n    }\n  }\n",
             1,
-            "  if flag {\n    set q = 1_u64;\n  } else {\n    let held = take_one(queue: &q);\n    set q = 2_u64;\n  }\n",
+            "  if flag {\n    set q = 1_u64;\n  } else {\n    let answer = take_one(queue: &q);\n    set q = 2_u64;\n  }\n",
         ),
     ] {
         let source = takes(written);
