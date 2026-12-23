@@ -756,6 +756,8 @@ also reach finals with incomplete members.
 | `Final`, `MembersComplete` at finals | executions the host did not terminate | With every order open, `overlapCaseEnds` and `overlapCaseMembersReturn` (#1228) prove status 0 and completion. With any orders and no exhaustion, `overlapCaseTakenFinals` and `overlapCaseInOrderFinals` (#1259) prove the corresponding completion and return clauses. |
 | `OrdersCover` | no final under orders all open: the end is a host effect, which an empty order does not name; finals under `endsIn` | proved under orders that name one host effect and one end (#1259: `overlapCaseOrdersCover`) |
 | `StepsFaithful` (`CoveredIn`, `SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn`), `¬ Race` | every reached machine | `overlapCaseStepsFaithful` and `overlapCaseSafe` supply these facts to `overlapCaseTakenFaithful`, which also requires `NoExhaustion`, `OrdersCover` and `¬ HostTerminated`. |
+| `ChoiceFaithful` | every execution under a choice that takes no more sites, whatever its orders | proved with `NoExhaustion` (`overlapCaseChoiceFaithful`), from `overlapCaseMemberFacts`, which holds under every such environment |
+| `Machine.Settled` | every final the host did not terminate | proved with `NoExhaustion` (`overlapCaseSettled`) |
 | `ObligationsSound`, `MemberFacts` (`names`, `sites`, `resources`) | run at every machine and every isolated run from a taken member's start | proved under every environment (#1259: `overlapCaseObligationsSound`, `overlapCaseMemberFacts`), with no walk of a member's runs alone |
 | `CellsLawfulIn`, `CellsAccumulate` | no site lists a cell | proved for every `SiteCode` by `siteCode_cellsLawfulIn` and `siteCode_cellsAccumulate` in [SourceRowsProof.lean](../../../proof/Whitefoot/SourceRowsProof.lean). Only [`siteRow`](../../../proof/Whitefoot/SourceSites.lean) produces an overlap control. `siteRow_finishes` proves that its cell list is empty. |
 | `StartArgsAreValues` | no row of the case starts a call | proved for every `SiteCode` by `siteCode_startArgsAreValues`, including programs with `spawn`. The starting row checks that each argument is an owned value [WAIT-3]. The proof covers all points and stores, including those outside the walks. |
@@ -833,7 +835,9 @@ the build, and no other did.
 #1259 proves the premise table's per-machine rows on the case: eight closed
 statements of part L14 in `proof/Whitefoot/OverlapCasePremises.lean`, each
 over every environment, and part L1's `OpenOrdersAllowEveryStep`, which the
-route needs (`proof/Whitefoot/OpenOrders.lean`).
+route needs (`proof/Whitefoot/OpenOrders.lean`). Item 833 added
+`OverlapCaseChoiceFaithful` and `OverlapCaseSettled` when it corrected the
+statements that compare results.
 
 | Statement | What it says of the case |
 | --- | --- |
@@ -844,6 +848,8 @@ route needs (`proof/Whitefoot/OpenOrders.lean`).
 | `OverlapCaseTakenFinals` | with no exhaustion, a final machine under any orders that the host did not terminate has every taken member completed and every member returned |
 | `OverlapCaseOrdersCover` | orders naming one host effect and one end cover every reached machine |
 | `OverlapCaseMemberFacts` | `MemberFacts` at every reached machine, with no exhaustion |
+| `OverlapCaseChoiceFaithful` | `ChoiceFaithful` under every environment with no exhaustion |
+| `OverlapCaseSettled` | with no exhaustion, a final machine under any orders that the host did not terminate is past the join of every taken site and leaves no strand owing a step |
 | `OverlapCaseTakenFaithful` | `TakenFaithful` at every reached machine its orders cover and the host did not terminate, with no exhaustion |
 
 `proof/Whitefoot/OverlapCaseTrees.lean` applies `PermissionKeepsInOrder` and

@@ -704,9 +704,10 @@ by an execution that overlaps nothing under the same environment, with the
 same end and history as the history shows it; where no strand that is not late
 at its last machine has a step left, that one is final, holds the same state
 of every object no strand holds, and the same store where every taken site is
-past its join and no strand owes a step (`Machine.Settled`). Both take the members' premises of every execution that takes no
-more sites (`ChoiceFaithful`), since each speaks of two choices and its proof
-passes through those between them; neither speaks of the execution piece 2
+past its join and no strand owes a step (`Machine.Settled`). Both take the
+members' premises of every execution that takes no more sites
+(`ChoiceFaithful`), since each speaks of two choices and its proof passes
+through those between them; neither speaks of the execution piece 2
 rearranges. -/
 def SerialMatchesInOrder : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
