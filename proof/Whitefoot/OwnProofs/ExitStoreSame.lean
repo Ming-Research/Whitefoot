@@ -3,13 +3,14 @@ import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.Strands
 
 /-!
-# What the steps outside a row leave of a reference-valued root (#1584)
+# What the steps outside a row leave of a root (#1584)
 
-A root that holds a reference changes only when it is written whole or its
-activation ends or begins. A write of a place under it fails (`Store.put`). So a
-lifecycle write, a release, a return's writes and a join's writes keep such a
-root when none of them is at the root itself, and the end or beginning of an
-activation keeps it when it is another activation.
+A write leaves a root what it holds when it is at another root, or when the root
+holds a reference and the write is of a place under it, which fails (`Store.put`):
+the written place spares the root (`Spares`). So a lifecycle write, a release, a
+return's writes and a join's writes keep a root every place they write spares, and
+the end or beginning of an activation keeps it when it is no binding of that
+activation.
 -/
 
 namespace Kernel
@@ -19,94 +20,105 @@ open RootKept
 
 variable {P : Type}
 
-/-- A write keeps a root that holds a reference, unless it is a write of the
-root itself. -/
-theorem put_spare {s t : Store} {p : Place} {w : Option Held} {r : Root} {q : Place}
-    (h : s.put p w = some t) (hr : s.root? r = some (.ref q)) (hne : p.path = [] → p.root ≠ r) :
-    Same r s t := by
+/-- A write of place `p` leaves root `r` what it holds in store `s`: the place is
+at another root, or it is under `r` and `r` holds a reference. -/
+def Spares (s : Store) (r : Root) (p : Place) : Prop :=
+  p.root = r → p.path ≠ [] ∧ ∃ q, s.root? r = some (.ref q)
+
+/-- A place at another root. -/
+theorem Spares.other {s : Store} {r : Root} {p : Place} (h : p.root ≠ r) : Spares s r p :=
+  fun e => absurd e h
+
+/-- A place that is not the whole of a root that holds a reference. -/
+theorem Spares.under {s : Store} {r : Root} {p q : Place} (hr : s.root? r = some (.ref q))
+    (hne : p.path = [] → p.root ≠ r) : Spares s r p :=
+  fun e => ⟨fun whole => hne whole e, q, hr⟩
+
+theorem Spares.keep {s t : Store} {r : Root} {p : Place} (h : Spares s r p) (same : Same r s t) :
+    Spares t r p := fun e => by
+  obtain ⟨part, q, hr⟩ := h e
+  exact ⟨part, q, Eq.trans (show t.root? r = s.root? r from same) hr⟩
+
+theorem put_spare {s t : Store} {p : Place} {w : Option Held} {r : Root}
+    (h : s.put p w = some t) (hp : Spares s r p) : Same r s t := by
   by_cases e : p.root = r
-  · subst e
-    cases hp : p.path with
-    | nil => exact absurd rfl (hne hp)
+  · obtain ⟨part, q, hr⟩ := hp e
+    subst e
+    cases path : p.path with
+    | nil => exact absurd path part
     | cons i is =>
-      simp only [Store.put, hp, hr] at h
+      simp only [Store.put, path, hr] at h
       cases w with
       | none => simp at h
       | some w' => cases w' <;> simp at h
   · exact put_same h e
 
-/-- The machine a lifecycle write leaves: its store is the first store with the
-write, whatever store the machine had before the write. -/
-theorem lw_trans {m m0 m' : Machine P} {s : StrandId} {holding : List ObjId} {dest : Place} {v : Held}
-    {r : Root} {q : Place} (hs : Same r m.store m0.store)
-    (h : lifecycleWrite m0 s holding dest v = .ok m') (hr : m.store.root? r = some (.ref q))
-    (hne : dest.path = [] → dest.root ≠ r) : Same r m.store m'.store := by
-  have hr0 : m0.store.root? r = some (.ref q) := Eq.trans (show m0.store.root? r = m.store.root? r from hs) hr
+/-- The store a lifecycle write leaves is the machine's store with the write. -/
+theorem lifecycleWrite_put {m m' : Machine P} {s : StrandId} {holding : List ObjId} {dest : Place}
+    {v : Held} (h : lifecycleWrite m s holding dest v = .ok m') :
+    m.store.put dest (some v) = some m'.store := by
   simp only [lifecycleWrite] at h
   split at h
   · rename_i t hd hp
     cases h
-    have s1 : Same r m0.store t := put_spare hp hr0 hne
     rw [Machine.emit_store]
-    exact hs.trans s1
+    exact hp
   · cases h
 
 theorem lifecycleWrite_same {m m' : Machine P} {s : StrandId} {holding : List ObjId} {dest : Place}
-    {v : Held} {r : Root} {q : Place} (h : lifecycleWrite m s holding dest v = .ok m')
-    (hr : m.store.root? r = some (.ref q)) (hne : dest.path = [] → dest.root ≠ r) :
-    Same r m.store m'.store :=
-  lw_trans (Same.refl _ _) h hr hne
+    {v : Held} {r : Root} (h : lifecycleWrite m s holding dest v = .ok m')
+    (hp : Spares m.store r dest) : Same r m.store m'.store :=
+  put_spare (lifecycleWrite_put h) hp
 
-theorem writePairs_same {s : StrandId} {holding : List ObjId} {r : Root} {q : Place} :
+/-- A lifecycle write after a step that keeps the root. -/
+theorem lw_trans {m m0 m' : Machine P} {s : StrandId} {holding : List ObjId} {dest : Place} {v : Held}
+    {r : Root} (hs : Same r m.store m0.store) (h : lifecycleWrite m0 s holding dest v = .ok m')
+    (hp : Spares m.store r dest) : Same r m.store m'.store :=
+  hs.trans (lifecycleWrite_same h (hp.keep hs))
+
+theorem writePairs_same {s : StrandId} {holding : List ObjId} {r : Root} :
     ∀ (pairs : List (Place × Held)) (m u : Machine P), writePairs m s holding pairs = .ok u →
-      m.store.root? r = some (.ref q) → (∀ pv ∈ pairs, pv.1.path = [] → pv.1.root ≠ r) →
-      Same r m.store u.store
-  | [], m, u, h, _, _ => by
+      (∀ pv ∈ pairs, Spares m.store r pv.1) → Same r m.store u.store
+  | [], m, u, h, _ => by
     simp only [writePairs] at h
     cases h
     exact Same.refl _ _
-  | (p, v) :: rest, m, u, h, hr, hne => by
+  | (p, v) :: rest, m, u, h, hp => by
     cases h1 : lifecycleWrite m s holding p v with
     | error e => simp [writePairs, h1] at h
     | ok m1 =>
       simp only [writePairs, h1] at h
-      have s1 : Same r m.store m1.store := lifecycleWrite_same h1 hr (hne (p, v) List.mem_cons_self)
-      have hr1 : m1.store.root? r = some (.ref q) :=
-        Eq.trans (show m1.store.root? r = m.store.root? r from s1) hr
-      exact s1.trans (writePairs_same rest m1 u h hr1
-        (fun pv hpv => hne pv (List.mem_cons_of_mem _ hpv)))
+      have s1 : Same r m.store m1.store := lifecycleWrite_same h1 (hp (p, v) List.mem_cons_self)
+      exact s1.trans (writePairs_same rest m1 u h
+        (fun pv hpv => (hp pv (List.mem_cons_of_mem _ hpv)).keep s1))
 
+/-- A creation writes the new object's root and the destination. -/
 theorem create_same {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId} {kind : ObjKind}
-    {walk : Owned → List ObjId} {value : Owned} {dest : Place} {r : Root} {q : Place}
-    (h : create m s holding o kind walk value dest = .ok m') (hr : m.store.root? r = some (.ref q))
-    (hb : ∃ a x, r = Root.binding a x) (hne : dest.path = [] → dest.root ≠ r) :
-    Same r m.store m'.store := by
+    {walk : Owned → List ObjId} {value : Owned} {dest : Place} {r : Root}
+    (h : create m s holding o kind walk value dest = .ok m') (new : r ≠ kind.root o)
+    (hp : Spares m.store r dest) : Same r m.store m'.store := by
   simp only [create] at h
-  refine lw_trans ?_ h hr hne
+  refine lw_trans ?_ h hp
   rw [Machine.emit_store]
-  obtain ⟨a, x, rfl⟩ := hb
-  refine setRoot_same _ _ ?_
-  cases kind <;> simp [ObjKind.root]
+  exact setRoot_same _ _ new
 
 theorem share_same {m u : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId} {dest : Place}
-    {r : Root} {q : Place} (h : Kernel.share m s holding o dest = .ok u)
-    (hr : m.store.root? r = some (.ref q)) (hne : dest.path = [] → dest.root ≠ r) :
+    {r : Root} (h : Kernel.share m s holding o dest = .ok u) (hp : Spares m.store r dest) :
     Same r m.store u.store := by
   simp only [Kernel.share] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | exact lw_trans (by rw [Machine.emit_store]; exact Same.refl _ _) h hr hne
+    | exact lw_trans (by rw [Machine.emit_store]; exact Same.refl _ _) h hp
 
 /-- A release writes only the place it releases. -/
 theorem release_same {walk : Owned → List ObjId} {m u : Machine P} {pend : List Pending} {p : Place}
-    {sid : StrandId} {r : Root} {q : Place} (h : Kernel.release walk m sid p = .ok (u, pend))
-    (hr : m.store.root? r = some (.ref q)) (hne : p.path = [] → p.root ≠ r) :
-    Same r m.store u.store := by
+    {sid : StrandId} {r : Root} (h : Kernel.release walk m sid p = .ok (u, pend))
+    (hs : Spares m.store r p) : Same r m.store u.store := by
   unfold Kernel.release at h
   split at h
   · rename_i v t hg hp
-    have ht : Same r m.store t := put_spare hp hr hne
+    have ht : Same r m.store t := put_spare hp hs
     repeat' split at h
     all_goals first
       | (rw [RootsExist.handles h]; simp only [Machine.emit_store]; exact ht)
@@ -124,27 +136,24 @@ theorem endOfLife_none_store {m u : Machine P} {pend : List Pending} {sid : Stra
 
 /-- A join writes each joined strand's result to the place it names, and the
 joined strands' first activations end. -/
-theorem joinResults_same {s : StrandId} {sr : StrandReach} {r : Root} {q : Place} :
+theorem joinResults_same {s : StrandId} {sr : StrandReach} {r : Root} :
     ∀ (ids : List StrandId) (m u : Machine P), joinResults m s sr ids = .ok u →
-      m.store.root? r = some (.ref q) →
       (∀ i ∈ ids, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
-        (d.redirectBy sr.redirect).path = [] → (d.redirectBy sr.redirect).root ≠ r) →
+        Spares m.store r (d.redirectBy sr.redirect)) →
       Same r m.store u.store
-  | [], m, u, h, _, _ => by
+  | [], m, u, h, _ => by
     simp only [joinResults] at h
     cases h
     exact Same.refl _ _
-  | i :: ids, m, u, h, hr, hne => by
+  | i :: ids, m, u, h, hp => by
     simp only [joinResults] at h
     have rest : ∀ (m1 : Machine P), Same r m.store m1.store → m1.strands = m.strands →
         joinResults m1 s sr ids = .ok u → Same r m.store u.store := by
       intro m1 s1 hst hj
-      have hr1 : m1.store.root? r = some (.ref q) :=
-        Eq.trans (show m1.store.root? r = m.store.root? r from s1) hr
-      refine s1.trans (joinResults_same ids m1 u hj hr1 ?_)
+      refine s1.trans (joinResults_same ids m1 u hj ?_)
       intro j hj' x hx hxj d hd
       rw [hst] at hx
-      exact hne j (List.mem_cons_of_mem _ hj') x hx hxj d hd
+      exact (hp j (List.mem_cons_of_mem _ hj') x hx hxj d hd).keep s1
     cases hx : m.strand? i with
     | none =>
       simp only [hx] at h
@@ -166,8 +175,8 @@ theorem joinResults_same {s : StrandId} {sr : StrandReach} {r : Root} {q : Place
           | error err => (simp only [h3] at h) <;> cases h
           | ok m3 =>
             simp only [h3] at h
-            exact rest m3 (lifecycleWrite_same h3 hr
-              (hne i List.mem_cons_self x xm xi d hd)) (lifecycleWrite_strands h3) h
+            exact rest m3 (lifecycleWrite_same h3
+              (hp i List.mem_cons_self x xm xi d hd)) (lifecycleWrite_strands h3) h
 
 theorem foldDrop_same {r : Root} : ∀ (acts : List ActId) (s : Store),
     (∀ a ∈ acts, ∀ y, r ≠ Root.binding a y) → Same r s (acts.foldl Store.dropActivation s)

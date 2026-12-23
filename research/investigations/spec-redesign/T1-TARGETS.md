@@ -27,11 +27,8 @@ first: 228 reject, 156 accept and 104 run cases; none cites a SNAP or HOLD rule.
 317 + 35 + 136 = 488, as this item wrote them. `t1.jsonl` also held 16 `new-case` entries whose verdict the draft
 compiler reaches, and section 4 held 15 new-case lines it did not reach (their sources are in
 `tests/conformance/next/cases/`). Since #796, `t1.jsonl` also holds the 16 ready lines its new checker reaches (10
-existing cases, 6 new cases), and 10 of its entries the new checker does not reach yet are in
-`NEW-CHECKER-PENDING.md` until a later work brings them back; an eleventh, `ent6-pos-field-image-call-result`, reached
-its target in #796's fourth judgment of them (fast run 48118630365), and a twelfth,
-`call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths`, in its fifth (fast run 48140916108), and both are back
-in `t1.jsonl`.
+existing cases, 6 new cases). Twelve of its entries were out of the ledger while the new checker did not reach them, and
+all are back.
 
 ### The section 6 kinds
 
@@ -172,6 +169,24 @@ active verdict a function keeps where the new checker does not decide it (`compi
 | `ent2-neg-counted-subscript-endpoint`, `ent2-neg-writable-field-below-subscript-endpoint`, `ent2-neg-element-offset-readonly-field-endpoint` | reject [ENT-2] `InvalidCountedEndpoint`, before any checker | the draft's front end dropping the active endpoint restriction [STATE-5] |
 
 The `C5` row's three `ent5-neg-grow-*` cases keep RANGE-3 (C6).
+
+### A bare `Bool` in a contract
+
+REL-2 admits a truth value in a relation only as the operand of a variant atom, and #1715 made the draft's rules
+refuse a bare one at REL-5. The six `ent4-*` entries of `t1.jsonl` and `pre1-pos-prelude-enums` of `t8.jsonl` have that
+target. Each of the lines below is one of those cases with `is True` written, and keeps its point and its former
+verdict. The active grammar has no `is` in these clauses, so the draft front end reaches them at the switch (C13,
+#480); the last line belongs in `t8.jsonl`.
+
+```jsonl
+{"id": "ent4-neg-origin-join-is-true", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["DER-1", "OP-17", "REL-6", "REL-1", "REL-2"], "class": "new-case", "why": "ent4-neg-origin-join with its bare `Bool` written with `is True` [REL-1, REL-2]. One reaching input writes the place the saved comparison read, so after the join a bound on its present value does not prove the saved truth value."}
+{"id": "ent4-neg-origin-refuted-is-true", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["DER-1", "REL-6", "REL-1", "REL-2"], "class": "new-case", "why": "ent4-neg-origin-refuted with its bare `Bool` written with `is True` [REL-1, REL-2]. The branch gives the negation of the saved comparison, so the requirement that it is True is refuted."}
+{"id": "ent4-neg-origin-write-is-true", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["DER-1", "OP-17", "REL-6", "REL-1", "REL-2"], "class": "new-case", "why": "ent4-neg-origin-write with its bare `Bool` written with `is True` [REL-1, REL-2]. The comparison was saved before the write, and what is known of the value after it proves nothing about the saved truth value."}
+{"id": "ent4-pos-origin-affine-child-is-true", "target": {"kind": "accept"}, "rules": ["DER-1", "OP-17", "REL-6", "REL-1", "REL-2"], "class": "new-case", "why": "ent4-pos-origin-affine-child with its bare `Bool` written with `is True` [REL-1, REL-2]. The requirement that a saved comparison is not True follows from the affine bounds of its operands."}
+{"id": "ent4-pos-origin-boolean-is-true", "target": {"kind": "accept"}, "rules": ["DER-1", "STATE-2", "REL-6", "REL-1", "REL-2"], "class": "new-case", "why": "ent4-pos-origin-boolean with its bare `Bool` written with `is True` [REL-1, REL-2]. A stronger bound learned later proves the saved comparison, so the truth value is True."}
+{"id": "ent4-pos-origin-nested-is-true", "target": {"kind": "accept"}, "rules": ["DER-1", "STATE-2", "REL-6", "REL-1", "REL-2"], "class": "new-case", "why": "ent4-pos-origin-nested with its bare `Bool` written with `is True` [REL-1, REL-2]. A copied comparison joined with a true one by `band` is True once the stronger bound is known, and the requirement states its parts through definitions."}
+{"id": "pre1-pos-prelude-enums-is-true", "target": {"kind": "run", "exit": 7}, "rules": ["PRE-1", "REL-1", "REL-2", "REL-6"], "class": "new-case", "why": "pre1-pos-prelude-enums with its bare `Bool` written with `is True` [REL-1, REL-2]: the prelude's enums are used with no declaration in the unit, and the checked sum is the exit status."}
+```
 
 What each block gives: C4 states that a value keeps its facts when it moves ([STATE-3], [STATE-4]) and the
 state's fact sources ([STATE-2], [STATE-5], [STATE-6]); C3 is the one derivation ([DER-1]); C5 is the relation
@@ -571,7 +586,7 @@ and the same differing cases on 0c264c192, the merge of main's certificate judgi
 
 Every difference rejects a case whose target accepts or runs; none accepts what its target rejects.
 
-- In `NEW-CHECKER-PENDING.md`, with the fact the new checker does not derive: `ent2-pos-borrowed-page-length-after-append`,
+- Back in `t1.jsonl`, once the new checker derived the fact each missed: `ent2-pos-borrowed-page-length-after-append`,
   `msr4-pos-shift-quotient-product-bound`,
   `msr4-pos-narrow-shift-quotient-product-bound`, `msr5-pos-two-measure-clause`,
   `msr5-pos-measures-through-owned-transfers`, `msr3-pos-entry-written-reference-ensures`,
@@ -579,7 +594,8 @@ Every difference rejects a case whose target accepts or runs; none accepts what 
 - Back in `t1.jsonl`: `ent6-pos-field-image-call-result`, which differed on the commits above and reaches its target on
   80b6e022a (fast run 48118630365) and on aa40dddf0 (fast run 48119944058), the commit before #796 changed the fact sources' questions of contradiction.
   Also back, since a computed truth value is what it states in the new checker: `ent4-pos-origin-boolean`,
-  `ent4-pos-origin-nested` and `ent4-pos-origin-affine-child`.
+  `ent4-pos-origin-nested` and `ent4-pos-origin-affine-child`, whose target is REL-5 now that a contract tests a `Bool`
+  only with `is` ("A bare `Bool` in a contract").
 - Back in `t1.jsonl`: `call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths`, which reaches its target on
   0c7c9f03d (fast run 48140916108), after a range's `len` stopped being renewed by a write through the range, and not on
   9d4e5c46f, the commit before that change (fast run 48143352947).

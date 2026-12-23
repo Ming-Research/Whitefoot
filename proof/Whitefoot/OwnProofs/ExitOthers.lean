@@ -282,7 +282,7 @@ the store well formed. -/
 theorem otherExitStacksAgree_of_holding (hold : AtomicStackHolds) (states : StateRootsHeld)
     (row : RowEventsAgreeShared) : OtherExitStacksAgree := by
   intro C P Ty _ _ R m m' s st f callers store evs es rs n hstep hp hmode hfr res hend' t other hne hother'
-  obtain ⟨reach, agree, hs, step, share⟩ := hstep
+  obtain ⟨reach, agree, hs, step, share, history⟩ := hstep
   have hend : m.ended = none := by
     obtain ⟨u, e, hu⟩ := stepBy_next step
     exact (stepStrand_next_shape hu).1
@@ -346,7 +346,7 @@ theorem otherExitStacksAgree_of_holding (hold : AtomicStackHolds) (states : Stat
   obtain ⟨node, o, hnode, ordinary, ho⟩ := ExitOthers.scopeExit_node reach run res hn hb
   have shares := Realized.shares_of_running share run hn hb hst
   have rowOut := row C P Ty R m s st f fn j b node a o store evs (.scopeExit es rs n) reach run hn hb
-    hnode ordinary hst ho hagS shares res
+    hnode ordinary hst ho hagS shares history res
   have hrangeNew : rangesWellFormed store = true := ExitOthers.rangesWellFormed_of_frameAgrees rowOut
   have hrange : rangesWellFormed m'.store = rangesWellFormed m.store := by
     rw [hstore, hrangeNew, hrangeOld]
