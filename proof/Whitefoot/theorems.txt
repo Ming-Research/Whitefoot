@@ -458,12 +458,10 @@ RawExchangeSources L3 open
 # #515 TypeProof/PreludeSignatures.lean proves it for the 47 records.
 PreludeSignatureTypes L3 proved preludeSignatureTypes
 
-# #1271, piece 11's part 6: ViewOf. TypeProof/ViewSources.lean gives
-# viewSources_of from ExpandedArguments, now proved; no theorem without
-# premises applies it yet. For a single
-# program L3.ViewProof.viewOf_of_constructions gives the view from
-# ModulesPass, ExternalResults and ConstructionKnown at its declarations.
-ViewSources L3 open
+# #1271, piece 11's part 6: ViewOf. For a single program,
+# L3.ViewProof.viewOf_accepted in TypeProof/ViewSources.lean gives the view
+# from ModulesPass and ExternalResults.
+ViewSources L3 proved viewSources
 
 # #1272 TypeProof/Roots.lean, piece 11's part 7. successfulRootsHold_of_parts
 # derives SuccessfulRootsHold from the following six open statements.

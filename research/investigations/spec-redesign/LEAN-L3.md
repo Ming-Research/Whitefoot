@@ -340,7 +340,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1328 | `InitializerValues.lean`, `ModuleResolution.lean` | Part 4c, `moduleResolutionSources_of_inventory` gives `ModuleResolutionSources` | `InventoryConditionsGiveOnce` of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
 | 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources` |
-| 11 #1271 | `Views.lean`, `ValueSources.lean`, `ViewSources.lean` | Part 6: [`viewOf_of`](#the-proof-of-the-view) proves `ViewOf` for one accepted program, `viewOf_of_constructions` from a check of its written constructions, and `viewSources_of` gives `ViewSources` | 2 (`ExpandedArguments`) for `ViewSources`, and no open statement for one program |
+| 11 #1271 | `Views.lean`, `ValueSources.lean`, `ViewSources.lean` | Part 6: [`viewOf_of`](#the-proof-of-the-view) proves `ViewOf` for one accepted program, `viewOf_accepted` proves its application checks, and `viewSources` proves `ViewSources` | None |
 | 11 #1272 | `Roots.lean` | Part 7, first item. Repair the judgments, state the input conditions and prove the implication to `SuccessfulRootsHold` given the [six statements](#successful-roots-1272) | The six statements of part 7 |
 | 12 #1060 | `Graph.lean`, `GraphEdges.lean`, `GraphSites.lean`, `GraphPaths.lean` | [Written graph](#the-written-graph-1060), `writtenEdges` proves `WrittenEdges` including rejection sites | Merged reader and discovery lemmas, no other statement assumed |
 | 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
@@ -2921,20 +2921,14 @@ declarations. No statement about other programs enters.
   argument that entry stands for. TYPE-6 makes the binding of a name
   unique, so a memo hit gives the argument of the occurrence that asks.
 
-`viewOf_of_constructions` replaces `UnitApplications` by `ConstructionKnown`
-at each declaration of the unit, since #1415 proves the other application
-checks. `ConstructionKnown` is decidable for a given program: it asks
-whether each construction the declaration writes names a nominal with a
-header. `Fixtures/ViewSources.lean` runs that check on a program whose
-`main` calls `g::<u8>()`, proves its other two premises and derives its
+`viewOf_accepted` proves `UnitApplications` from the modules' reports by
+`expandedArguments`, which holds since TYPE-5's condition 8 rejects
+`Run::v()`, a construction that names no header
+([above](#kinds-and-scope-of-the-arguments-1415)). `viewSources` proves
+`ViewSources` with it. `ScopeTypeSources`, `ModuleVerdictSources` and the
+const statements are no premises of it. `Fixtures/ViewSources.lean` proves
+both premises for a program whose `main` calls `g::<u8>()` and derives its
 `ViewOf` with no hypothesis left.
-
-`viewSources_of` gives `ViewSources` from `ExpandedArguments`.
-`expandedArguments` now proves that premise, since TYPE-5's condition 8
-rejects `Run::v()`, a construction that names no header
-([above](#kinds-and-scope-of-the-arguments-1415)); no theorem without
-premises applies `viewSources_of` yet. `ScopeTypeSources`,
-`ModuleVerdictSources` and the const statements are no premises of it.
 
 ### Typing under a change of entries (#1268)
 
