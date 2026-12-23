@@ -86,7 +86,7 @@ theorem entryArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
   have ecov := kept_entries_cov fmt h e he
   have tcov : ∀ w ∈ e.targs, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t :=
     fun w hw => entry_items_cov fmt h he w (List.mem_append_right _ hw)
-  have hx := (args_agree P.L fmt sp h none e.site tcov).1
+  have hx := argumentKinds_onto P.L fmt sp h none e.site tcov
   unfold entryArgumentFaults
   dsimp only
   rw [fnArgTarget_onto P.L fmt sp h ecov none e.site e.qualifier]
@@ -152,7 +152,7 @@ theorem rawArgFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
   obtain ⟨qualifier, items, tail⟩ := trip
   dsimp only at items_cov ⊢
   have hxa := (args_agree P.L fmt sp h pt site items_cov).1
-  rw [hxa, fnArgTarget_onto P.L fmt sp h cov pt site qualifier]
+  rw [hxa, argumentKinds_onto P.L fmt sp h pt site items_cov, fnArgTarget_onto P.L fmt sp h cov pt site qualifier]
   cases ht : fnArgTarget sc q pt site qualifier with
   | error miss =>
     dsimp only

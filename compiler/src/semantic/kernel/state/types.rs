@@ -6,7 +6,7 @@ use super::super::relation::Parts;
 use super::{StateFailure, truth_tag};
 use super::values::{Step, ValueId};
 use crate::semantic::model::{
-    CheckedConst, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, DerivedConst,
+    CheckedConst, CheckedConstant, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, DerivedConst,
     IntegerType, MeasureCell, MeasuredKind,
 };
 
@@ -34,13 +34,16 @@ impl Named {
     }
 }
 
-/// The program's type declarations a path's steps select through.
+/// The program's declarations a state reads: the types a path's steps select
+/// through, and the constants.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Types<'f> {
     pub(crate) nominals: &'f [CheckedNominal],
     pub(crate) elements: &'f [CheckedType],
     /// The const expressions over const generics, by their id.
     pub(crate) derived_consts: &'f [DerivedConst],
+    /// The named constants, by their id [CONST-2].
+    pub(crate) constants: &'f [CheckedConstant],
 }
 
 impl Types<'_> {
@@ -108,6 +111,18 @@ impl Types<'_> {
                 })
             )
         )
+    }
+
+    /// Whether one reference may name both: places of one type, or a run of
+    /// elements and an `Entries` parameter's storage of the same elements,
+    /// which is such a run [SHARE-2]. A step names the same below either.
+    pub(super) fn one_referent(&self, left: Named, right: Named) -> bool {
+        let run = |named: Named| match named {
+            Named::Run(element) => Some(element),
+            Named::Value(CheckedType::Entries { element }) => self.element_type(element),
+            Named::Value(_) | Named::Tag(_) => None,
+        };
+        left == right || run(left).is_some_and(|element| run(right) == Some(element))
     }
 
     /// What `step` names below `at`, where `named` gives what a key, or the

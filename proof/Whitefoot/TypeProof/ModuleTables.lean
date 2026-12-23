@@ -22,7 +22,7 @@ open FixedPoint (FieldParams)
 
 /-- Both inventories give one declaration to the identity a type names. -/
 def Head (a b : Inventory) (t : Ty) : Prop :=
-  ∀ d ts cs, t = .named d ts cs → a.find? d = b.find? d
+  ∀ d ts cs fs, t = .named d ts cs fs → a.find? d = b.find? d
 
 section Head
 variable {a b : Inventory} {t : Ty} (h : Head a b t)
@@ -30,7 +30,7 @@ include h
 
 theorem rowOf_eq : rowOf a t = rowOf b t := by
   cases t with
-  | named d ts cs => simp only [rowOf, h d ts cs rfl]
+  | named d ts cs fs => simp only [rowOf, h d ts cs fs rfl]
   | int bits s =>
     by_cases h8 : bits = 8
     · subst h8; first | rfl | simp [rowOf]
@@ -49,7 +49,7 @@ theorem rowOf_eq : rowOf a t = rowOf b t := by
 
 theorem declOf_eq : a.declOf t = b.declOf t := by
   cases t with
-  | named d ts cs => exact h d ts cs rfl
+  | named d ts cs fs => exact h d ts cs fs rfl
   | int => rfl
   | float => rfl
   | unit => rfl
@@ -60,20 +60,20 @@ theorem modifierOf_eq : a.modifierOf t = b.modifierOf t := by
   unfold Inventory.modifierOf
   rw [declOf_eq h]
 
-theorem declFieldTys_eq (ts : List Ty) (cs : List CArg) :
-    declFieldTys a t ts cs = declFieldTys b t ts cs := by
+theorem declFieldTys_eq (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
+    declFieldTys a t ts cs fs = declFieldTys b t ts cs fs := by
   unfold declFieldTys
   rw [declOf_eq h]
 
-theorem partsStepTys_eq (ts : List Ty) (cs : List CArg) (c : PartsCell) :
-    partsStepTys a t ts cs c = partsStepTys b t ts cs c := by
-  cases c <;> first | rfl | exact declFieldTys_eq h ts cs
+theorem partsStepTys_eq (ts : List Ty) (cs : List CArg) (fs : List FnTy) (c : PartsCell) :
+    partsStepTys a t ts cs fs c = partsStepTys b t ts cs fs c := by
+  cases c <;> first | rfl | exact declFieldTys_eq h ts cs fs
 
 theorem ownedStepTys_eq : ownedStepTys a t = ownedStepTys b t := by
   cases t with
-  | named d ts cs =>
-    show partsStepTys a (.named d ts cs) ts cs (rowOf a (.named d ts cs)).parts =
-      partsStepTys b (.named d ts cs) ts cs (rowOf b (.named d ts cs)).parts
+  | named d ts cs fs =>
+    show partsStepTys a (.named d ts cs fs) ts cs fs (rowOf a (.named d ts cs fs)).parts =
+      partsStepTys b (.named d ts cs fs) ts cs fs (rowOf b (.named d ts cs fs)).parts
     rw [rowOf_eq h, partsStepTys_eq h]
   | int => rfl
   | float => rfl
@@ -120,7 +120,7 @@ theorem excludesConst_eq : excludesConst a t = excludesConst b t := by
 
 theorem placeStepTys_eq : placeStepTys a t = placeStepTys b t := by
   cases t with
-  | named d ts cs => simp only [placeStepTys, rowOf_eq h, declFieldTys_eq h]
+  | named d ts cs fs => simp only [placeStepTys, rowOf_eq h, declFieldTys_eq h]
   | int => rfl
   | float => rfl
   | unit => rfl
@@ -173,8 +173,8 @@ variable {rel : DeclId → Prop}
 private theorem namedInList_eq (ts : List Ty) : Ty.namedInList ts = ts.flatMap Ty.namedIn := by
   induction ts <;> simp [Ty.namedInList, *]
 
-theorem known_named {d : DeclId} {ts : List Ty} {cs : List CArg} :
-    Known rel (.named d ts cs) ↔ rel d ∧ ∀ t ∈ ts, Known rel t := by
+theorem known_named {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} :
+    Known rel (.named d ts cs fs) ↔ rel d ∧ ∀ t ∈ ts, Known rel t := by
   constructor
   · intro h
     refine ⟨h d (by simp [Ty.namedIn]), fun t ht id hid => h id ?_⟩
@@ -200,13 +200,13 @@ theorem known_param (j : Nat) : Known rel (.param j) := known_leaf rfl
 
 theorem known_option (opt : rel (.prelude "Option")) {v : Ty} (hv : Known rel v) :
     Known rel (Ty.option v) := by
-  show Known rel (.named (.prelude "Option") [v] [])
+  show Known rel (.named (.prelude "Option") [v] [] [])
   refine known_named.mpr ⟨opt, fun t ht => ?_⟩
   rw [List.mem_singleton.mp ht]
   exact hv
 
-theorem known_subst {σ : List Ty} {ρ : List CArg} (args : ∀ u ∈ σ, Known rel u) :
-    ∀ t : Ty, Known rel t → Known rel (t.subst σ ρ) := by
+theorem known_subst {σ : List Ty} {ρ : List CArg} {φ : List FnTy} (args : ∀ u ∈ σ, Known rel u) :
+    ∀ t : Ty, Known rel t → Known rel (t.subst σ ρ φ) := by
   intro t
   induction t using tyInduction with
   | int b s => intro h; exact h
@@ -219,7 +219,7 @@ theorem known_subst {σ : List Ty} {ρ : List CArg} (args : ∀ u ∈ σ, Known 
     cases e : σ[j]? with
     | none => exact known_param j
     | some u => exact args u (List.mem_of_getElem? e)
-  | named d ts cs ih =>
+  | named d ts cs fs ih =>
     intro h
     obtain ⟨hd, hs⟩ := known_named.mp h
     rw [Ty.subst, substList_eq_map]
@@ -253,9 +253,9 @@ theorem known_withArgs : ∀ t : Ty, Known rel t → ∀ x ∈ t.withArgs, Known
     change x ∈ [Ty.param j] at hx
     rw [List.mem_singleton.mp hx]
     exact h
-  | named d ts cs ih =>
+  | named d ts cs fs ih =>
     intro h x hx
-    change x ∈ Ty.named d ts cs :: Ty.withArgsList ts at hx
+    change x ∈ Ty.named d ts cs fs :: Ty.withArgsList ts at hx
     rw [withArgsList_eq] at hx
     rcases List.mem_cons.mp hx with rfl | hx
     · exact h
@@ -273,7 +273,7 @@ theorem known_target {f : Field} (h : Known rel f.ty) {j : DeclId}
   unfold LayoutSearch.targets at hj
   obtain ⟨x, hx, e⟩ := List.mem_filterMap.mp hj
   cases x with
-  | named i ts cs =>
+  | named i ts cs fs =>
     cases e
     exact (known_named.mp (known_withArgs f.ty h _ hx)).1
   | int => cases e
@@ -287,7 +287,7 @@ theorem known_element {inv : Inventory} {t e : Ty} (ht : Known rel t)
   unfold elementType at he
   generalize (rowOf inv t).parts = c at he
   cases t with
-  | named d ts cs =>
+  | named d ts cs fs =>
     cases ts with
     | nil => cases c <;> cases he
     | cons x xs =>
@@ -352,7 +352,7 @@ theorem Agree.keys_iff {i : DeclId} (hi : rel i) (c : Cap) : (i, c) ∈ keys a �
   rw [mem_keys, mem_keys, h.rows i hi]
 
 theorem Agree.head {t : Ty} (ht : Known rel t) : Head a b t := by
-  rintro d ts cs rfl
+  rintro d ts cs fs rfl
   exact h.find (known_named.mp ht).1
 
 theorem Agree.arc {i j : DeclId} (hi : rel i) (arc : LayoutSearch.Arc a i j) : rel j := by
@@ -364,14 +364,14 @@ theorem Agree.arc {i j : DeclId} (hi : rel i) (arc : LayoutSearch.Arc a i j) : r
     obtain ⟨f, hf, hj⟩ := List.mem_flatMap.mp arc
     exact known_target (h.fields i hi d found f hf) hj
 
-theorem Agree.partsKnown {d : DeclId} {ts : List Ty} {cs : List CArg}
-    (ht : Known rel (.named d ts cs)) (c : PartsCell) :
-    ∀ u ∈ partsStepTys a (.named d ts cs) ts cs c, Known rel u := by
+theorem Agree.partsKnown {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (ht : Known rel (.named d ts cs fs)) (c : PartsCell) :
+    ∀ u ∈ partsStepTys a (.named d ts cs fs) ts cs fs c, Known rel u := by
   obtain ⟨hd, args⟩ := known_named.mp ht
-  have fields : ∀ u ∈ declFieldTys a (.named d ts cs) ts cs, Known rel u := by
+  have fields : ∀ u ∈ declFieldTys a (.named d ts cs fs) ts cs fs, Known rel u := by
     intro u hu
     unfold declFieldTys at hu
-    cases found : a.declOf (.named d ts cs) with
+    cases found : a.declOf (.named d ts cs fs) with
     | none => rw [found] at hu; cases hu
     | some decl =>
       rw [found] at hu
@@ -386,7 +386,7 @@ theorem Agree.partsKnown {d : DeclId} {ts : List Ty} {cs : List CArg}
 
 theorem Agree.ownedKnown {t : Ty} (ht : Known rel t) : ∀ u ∈ ownedStepTys a t, Known rel u := by
   cases t with
-  | named d ts cs => exact h.partsKnown ht _
+  | named d ts cs fs => exact h.partsKnown ht _
   | int => intro u hu; cases hu
   | float => intro u hu; cases hu
   | unit => intro u hu; cases hu
@@ -398,7 +398,7 @@ theorem Agree.stateKnown {t : Ty} (ht : Known rel t) : ∀ u ∈ stateStepTys a 
   unfold stateStepTys at hu
   generalize (rowOf a t).drop = c at hu
   cases t with
-  | named d ts cs =>
+  | named d ts cs fs =>
     cases c <;> first | exact (known_named.mp ht).2 u (List.mem_of_mem_take hu) | cases hu
   | int => cases c <;> cases hu
   | float => cases c <;> cases hu
@@ -420,13 +420,13 @@ theorem Agree.stepsKnown (P : Follow) (hP : P ∈ [copyFollow, dropFollow, eqFol
 
 theorem Agree.placeKnown {t : Ty} (ht : Known rel t) : ∀ p ∈ placeStepTys a t, Known rel p.1 := by
   cases t with
-  | named d ts cs =>
+  | named d ts cs fs =>
     obtain ⟨_, args⟩ := known_named.mp ht
     have fields := h.partsKnown ht .fieldsOwned
     have take : ∀ u ∈ ts.take 1, Known rel u := fun u hu => args u (List.mem_of_mem_take hu)
     intro p hp
     simp only [placeStepTys] at hp
-    generalize (rowOf a (.named d ts cs)).parts = c at hp
+    generalize (rowOf a (.named d ts cs fs)).parts = c at hp
     cases c <;> first
       | (obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hp; exact fields v hv)
       | (obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hp; exact take v hv)
@@ -554,18 +554,18 @@ theorem sumTy_eq (P : Follow) (hit : ∀ t, Head a b t → P.hitAt a t = P.hitAt
   induction t using tyInduction with
   | int bits s =>
     intro _
-    rw [sumTy, sumTy, hit (.int bits s) (fun _ _ _ x => by cases x)]
+    rw [sumTy, sumTy, hit (.int bits s) (fun _ _ _ _ x => by cases x)]
   | float bits =>
     intro _
-    rw [sumTy, sumTy, hit (.float bits) (fun _ _ _ x => by cases x)]
+    rw [sumTy, sumTy, hit (.float bits) (fun _ _ _ _ x => by cases x)]
   | unit =>
     intro _
-    rw [sumTy, sumTy, hit .unit (fun _ _ _ x => by cases x)]
+    rw [sumTy, sumTy, hit .unit (fun _ _ _ _ x => by cases x)]
   | param j => intro _; rw [sumTy, sumTy]
   | run p e _ =>
     intro _
-    rw [sumTy, sumTy, hit (.run p e) (fun _ _ _ x => by cases x)]
-  | named d ts cs ih =>
+    rw [sumTy, sumTy, hit (.run p e) (fun _ _ _ _ x => by cases x)]
+  | named d ts cs fs ih =>
     intro ht
     obtain ⟨hd, args⟩ := known_named.mp ht
     have hargs : ts.map (sumTy P a S) = ts.map (sumTy P b T) :=
@@ -662,30 +662,30 @@ theorem placeSums_eq {S T : PlaceTable} (same : ∀ i c, rel i → S.get (i, c) 
   | int bits s =>
     intro _
     have own : ownPlaceSum a (.int bits s) = ownPlaceSum b (.int bits s) :=
-      funext (ownPlaceSum_eq (t := .int bits s) (fun _ _ _ x => by cases x))
+      funext (ownPlaceSum_eq (t := .int bits s) (fun _ _ _ _ x => by cases x))
     rw [placeSums, placeSums, own]
   | float bits =>
     intro _
     have own : ownPlaceSum a (.float bits) = ownPlaceSum b (.float bits) :=
-      funext (ownPlaceSum_eq (t := .float bits) (fun _ _ _ x => by cases x))
+      funext (ownPlaceSum_eq (t := .float bits) (fun _ _ _ _ x => by cases x))
     rw [placeSums, placeSums, own]
   | unit =>
     intro _
     have own : ownPlaceSum a .unit = ownPlaceSum b .unit :=
-      funext (ownPlaceSum_eq (t := .unit) (fun _ _ _ x => by cases x))
+      funext (ownPlaceSum_eq (t := .unit) (fun _ _ _ _ x => by cases x))
     rw [placeSums, placeSums, own]
   | param j => intro _; rw [placeSums, placeSums]
   | run p e _ =>
     intro _
     have own : ownPlaceSum a (.run p e) = ownPlaceSum b (.run p e) :=
-      funext (ownPlaceSum_eq (t := .run p e) (fun _ _ _ x => by cases x))
+      funext (ownPlaceSum_eq (t := .run p e) (fun _ _ _ _ x => by cases x))
     rw [placeSums, placeSums, own]
-  | named d ts cs ih =>
+  | named d ts cs fs ih =>
     intro ht
     obtain ⟨hd, args⟩ := known_named.mp ht
     have hargs : ts.map (placeSums a S) = ts.map (placeSums b T) :=
       List.map_congr_left fun x hx => ih x hx (args x hx)
-    have own : ownPlaceSum a (.named d ts cs) = ownPlaceSum b (.named d ts cs) :=
+    have own : ownPlaceSum a (.named d ts cs fs) = ownPlaceSum b (.named d ts cs fs) :=
       funext (ownPlaceSum_eq (h.head ht))
     rw [placeSums, placeSums, placesMap, placesMap, hargs, same d _ hd, own]
 
@@ -741,7 +741,7 @@ theorem layout_agree (walks : LayoutSearch.Agreement) (reports : LayoutReports.A
     (sites : LayoutReports.CorrespondOn left right a xs) :
     LayoutReports.faults left a xs = LayoutReports.faults right b xs :=
   layoutFaultsAgree walks reports (relevant := rel) ⟨fun _ hi => h.find hi, fun _ hi _ arc => h.arc hi arc⟩
-    rfl (fun t ht _ _ _ path => (known_named.mp (h.reachKnown (starts t ht) path)).1)
+    rfl (fun t ht _ _ _ _ path => (known_named.mp (h.reachKnown (starts t ht) path)).1)
     (fun t ht _ path => layoutFieldSteps_eq (h.head (h.reachKnown (starts t ht) path))) sites
 
 end Places
@@ -820,7 +820,7 @@ theorem inventoryAgreement_of (s : Sources pr l3 p m) : InventoryAgreement pr l3
   items := s.items
   arguments t ht := known_withArgs (rel := key p m) t ht
   elements _ ht _ he := known_element (rel := key p m) ht he
-  fields id ts cs ht d found f hf := by
+  fields id ts cs fs ht d found f hf := by
     obtain ⟨hid, args⟩ := (known_named (rel := key p m)).mp ht
     exact known_subst args _ (s.agree.fields id hid d ((s.agree.find hid).trans found) f hf)
 

@@ -34,8 +34,7 @@ proofs", says what each piece proves and what it may take.
 namespace Kernel
 namespace StateProof
 
-open Growing (has_of_mem val_content fresh_parts typeFacts_names wf_canon contentValue_some FactTrue
-  rootAgreement_grow coversUnder_grow)
+open Growing (val_content fresh_parts wf_canon canon_of_has contentValue_some FactTrue rootAgreement_grow coversUnder_grow)
 open ValueActs (fresh_ne_entry evalVal_termOf)
 open Extend (foldl_inv addNode_known addNode_names)
 
@@ -49,12 +48,16 @@ theorem coversExcept_none {st : State σ} {a : ArrivalAt σ} {v : SValuation}
   ⟨h.1, h.2.1, h.2.2.1, fun r hr => h.2.2.2.1 r hr rfl, h.2.2.2.2⟩
 
 /-- A formal referent's agreement reads the current store only through its
-observations. -/
+observations, and through what `ReadsKept` compares beside them. -/
 theorem formalAgreement_store {st : State σ} {d : FormalReads} {memo : List (String × Option Held)}
     {entry now now' : Store} {root ver : String} {p : Place}
     (hk : ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName root) = some ty →
       observedEach st d memo entry ty (captureContents now' h) =
-        observedEach st d memo entry ty (captureContents now h))
+        observedEach st d memo entry ty (captureContents now h) ∧
+      ((∀ b es, h ≠ .range b es) → observedEach st d memo entry ty (captureContents now h) ≠ [] →
+        (captureContents now' h).isSome = (captureContents now h).isSome ∧
+        ∀ t : σ.Ty, (captureContents now' h).all (fun w => inTypeRange σ (.owned w) t) =
+          (captureContents now h).all (fun w => inTypeRange σ (.owned w) t)))
     (h : formalAgreement st d memo entry now root ver p = true) :
     formalAgreement st d memo entry now' root ver p = true := by
   unfold formalAgreement at h ⊢
@@ -68,8 +71,18 @@ theorem formalAgreement_store {st : State σ} {d : FormalReads} {memo : List (St
       | none => simp [hc, ht, hu] at h
       | some cur =>
         simp only [hc, ht, hu] at h ⊢
-        rw [hk c ty hc ht]
-        exact h
+        obtain ⟨hobs, hshape⟩ := hk c ty hc ht
+        rw [hobs]
+        by_cases hne : observedEach st d memo entry ty (captureContents now c) = []
+        · rw [hne] at h ⊢
+          cases c <;> exact h
+        · cases c
+          case range => exact h
+          all_goals
+            obtain ⟨h1, h2⟩ := hshape (fun _ _ h => nomatch h) hne
+            dsimp only at h ⊢
+            rw [h1, h2 cur]
+            exact h
 
 /-- A root's agreement with the stores reads the current store only where
 `ReadsKept` compares it. -/
@@ -79,7 +92,11 @@ theorem rootAgreement_store {st : State σ} {memo : List (String × Option Held)
       | none => now'.get? p = now.get? p
       | some d => ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName root) = some ty →
           observedEach st d memo entry ty (captureContents now' h) =
-            observedEach st d memo entry ty (captureContents now h))
+            observedEach st d memo entry ty (captureContents now h) ∧
+          ((∀ b es, h ≠ .range b es) → observedEach st d memo entry ty (captureContents now h) ≠ [] →
+            (captureContents now' h).isSome = (captureContents now h).isSome ∧
+            ∀ t : σ.Ty, (captureContents now' h).all (fun w => inTypeRange σ (.owned w) t) =
+              (captureContents now h).all (fun w => inTypeRange σ (.owned w) t)))
     (h : RootAgreement st memo entry now root ver p) : RootAgreement st memo entry now' root ver p := by
   unfold RootAgreement at h ⊢
   cases hf : st.formal? root with
@@ -210,6 +227,7 @@ theorem readsKept_off {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} (hc
     simp only [hf] at hag
     intro h ty hcap hty
     rw [captureContents_same hz (formalAgreement_capture hag hcap hty).1]
+    exact ⟨rfl, fun _ _ => ⟨rfl, fun _ => rfl⟩⟩
 
 /-- A put at a new root's place, apart from every root's, keeps what the
 state reads. -/
@@ -257,11 +275,12 @@ theorem setAt_above : ∀ (q : Path) (i : Nat) (rest : Path) (w w' : Owned) (x :
     all_goals simp [Owned.setAt] at h
 
 /-- A put that is not at or above a place keeps whether the place holds an
-owned value, the value's tag and its number of parts. -/
+owned value, the value's tag and its number of parts, and a value it changes
+is of a variant. -/
 theorem shape_put {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p h = some t)
     (hc : p.covers z = false) :
     ownedAt t z = ownedAt s z ∨ ∃ a b, ownedAt s z = some a ∧ ownedAt t z = some b ∧
-      a.tag? = b.tag? ∧ a.partCount = b.partCount := by
+      a.tag? = b.tag? ∧ a.partCount = b.partCount ∧ ∃ tg, a.tag? = some tg ∧ b.tag? = some tg := by
   cases ho : p.overlaps z with
   | false => exact Or.inl (by simp only [ownedAt, get?_put_apart hw ho])
   | true =>
@@ -288,13 +307,15 @@ theorem shape_put {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p h 
       | nil =>
         obtain ⟨x, u, u', _, hroot, hx, rfl⟩ := put_part (show s.put ⟨pr, i :: rest⟩ h = some t from hw)
         exact ⟨u, u', by simp only [ownedAt, Store.get?, hroot],
-          by simp only [ownedAt, Store.get?, Store.root?_setRoot_self], setAt_shape hx⟩
+          by simp only [ownedAt, Store.get?, Store.root?_setRoot_self], (setAt_shape hx).1, (setAt_shape hx).2,
+          setAt_tag hx⟩
       | cons k zp =>
         obtain ⟨x, u, u', _, hroot, hx, rfl⟩ :=
           put_part (show s.put ⟨pr, k :: (zp ++ i :: rest)⟩ h = some t from hw)
         obtain ⟨a, b, h1, h2, h3⟩ := setAt_above (k :: zp) i rest u u' x hx
         exact ⟨a, b, by simp only [ownedAt, Store.get?, hroot, h1, Option.map_some],
-          by simp only [ownedAt, Store.get?, Store.root?_setRoot_self, h2, Option.map_some], setAt_shape h3⟩
+          by simp only [ownedAt, Store.get?, Store.root?_setRoot_self, h2, Option.map_some], (setAt_shape h3).1,
+          (setAt_shape h3).2, setAt_tag h3⟩
 
 theorem shape_put_none {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p h = some t)
     (hc : p.covers z = false) (hs : ownedAt s z = none) : ownedAt t z = none := by
@@ -306,11 +327,60 @@ theorem shape_put_none {s t : Store} {p z : Place} {h : Option Held} (hw : s.put
 theorem shape_put_some {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p h = some t)
     (hc : p.covers z = false) {a : Owned} (hs : ownedAt s z = some a) :
     ∃ b, ownedAt t z = some b ∧ a.tag? = b.tag? ∧ a.partCount = b.partCount := by
-  rcases shape_put hw hc with he | ⟨a', b, ha, hb, h1, h2⟩
+  rcases shape_put hw hc with he | ⟨a', b, ha, hb, h1, h2, _⟩
   · exact ⟨a, he.trans hs, rfl, rfl⟩
   · rw [hs] at ha
     cases ha
     exact ⟨b, hb, h1, h2⟩
+
+/-- A put that is not at or above a place keeps the types whose range the
+place's content lies in. -/
+theorem inRange_put {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p h = some t)
+    (hc : p.covers z = false) (ty : σ.Ty) : (ownedAt t z).isSome = (ownedAt s z).isSome ∧
+      (ownedAt t z).all (fun w => inTypeRange σ (.owned w) ty) =
+        (ownedAt s z).all (fun w => inTypeRange σ (.owned w) ty) := by
+  rcases shape_put hw hc with he | ⟨a, b, ha, hb, _, _, _, h1, h2⟩
+  · rw [he]
+    exact ⟨rfl, rfl⟩
+  · rw [ha, hb]
+    exact ⟨rfl, inRange_tag ty h2 h1⟩
+
+/-- An observation of a content that is no range's has a part, whatever its
+path meets. -/
+theorem observePath_ne (idx : String → Option Int) {projected : Bool} (hp : projected = false) :
+    ∀ (obs : ObservationPath) (path : Path) (ty : σ.Ty) (w : Option Owned),
+      observePath σ idx obs path ty w projected ≠ [] := by
+  subst hp
+  intro obs
+  induction obs with
+  | nil =>
+    intro path ty w
+    simp [observePath]
+  | cons step rest ih =>
+    intro path ty w
+    cases step with
+    | missing => simp only [observePath] <;> exact List.cons_ne_nil _ _
+    | field f =>
+      simp only [observePath] <;> repeat' split
+      all_goals first
+        | exact ih _ _ _
+        | exact List.cons_ne_nil _ _
+    | payload vn f =>
+      simp only [observePath] <;> repeat' split
+      all_goals exact List.cons_ne_nil _ _
+    | measure m =>
+      simp only [observePath, Bool.false_eq_true, ↓reduceIte] <;>
+        exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _)
+    | index z =>
+      simp only [observePath] <;> split
+      · refine List.append_ne_nil_of_right_ne_nil _ ?_
+        split <;> exact List.cons_ne_nil _ _
+      · exact List.cons_ne_nil _ _
+    | every =>
+      simp only [observePath] <;> exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _)
+    | group sel =>
+      simp only [observePath] <;> refine List.append_ne_nil_of_right_ne_nil _ ?_
+      split <;> exact List.cons_ne_nil _ _
 
 theorem ownedAt_put {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p h = some t)
     (ho : p.overlaps z = false) : ownedAt t z = ownedAt s z := by
@@ -342,24 +412,25 @@ def payloadParts (σ : StateSetting) (idx : String → Option Int) (rest : Obser
     if tag.isSome && indexIn vn vs == tag then observePath σ idx rest (vp ++ [i]) el (a.at? [i]) false else []
   | _, _ => []
 
-/-- The offsets a group selects. -/
+/-- The positions a group selects: an interval's offsets, any other
+selector's slots. -/
 def groupAt (σ : StateSetting) (idx : String → Option Int) (ty : σ.Ty) (a : Owned) :
     SRowSelection → Option (List Nat)
   | .interval lo hi => do
     let l ← idx lo
     let h ← idx hi
     if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
-  | sel => σ.rowOffsets ty a sel idx
+  | sel => σ.rowSlots ty a sel idx
 
-/-- The descriptors a group's offsets depend on. -/
+/-- The descriptors a group's positions depend on. -/
 def groupDeps (σ : StateSetting) (ty : σ.Ty) (vp : Path) (a : Owned) : SRowSelection → List ObservedPart
   | .interval _ _ => []
-  | sel => depParts σ ty vp a (.offsets sel)
+  | sel => depParts σ ty vp a (.rowSlots sel)
 
-/-- What follows a group, given its offsets. -/
-def offsetParts (vp : Path) (at_ : Int → List ObservedPart) : Option (List Nat) → List ObservedPart
+/-- What follows a group, given its positions. -/
+def groupParts (vp : Path) (at_ : Nat → List ObservedPart) : Option (List Nat) → List ObservedPart
   | none => [{ path := vp, support := true, typed := false }]
-  | some offs => { path := vp, support := true } :: offs.flatMap fun i => at_ (Int.ofNat i)
+  | some offs => { path := vp, support := true } :: offs.flatMap at_
 
 section Steps
 
@@ -417,11 +488,11 @@ theorem obs_every (a : Owned) : observePath σ idx (.every :: rest) vp ty (some 
 
 theorem obs_group (sel : SRowSelection) (a : Owned) :
     observePath σ idx (.group sel :: rest) vp ty (some a) false =
-      groupDeps σ ty vp a sel ++ offsetParts vp
-        (fun z => observePath σ idx (.index z :: rest) vp ty (some a) false) (groupAt σ idx ty a sel) := by
+      groupDeps σ ty vp a sel ++
+        groupParts vp (selectedParts σ idx rest vp ty (some a) false sel) (groupAt σ idx ty a sel) := by
   cases hg : groupAt σ idx ty a sel <;> cases sel <;> dsimp only [groupAt] at hg <;>
-    simp only [observePath, depParts, groupDeps, offsetParts, hg, Bool.false_eq_true, ↓reduceIte,
-      Option.bind_some] <;> rfl
+    simp only [observePath, depParts, groupDeps, groupParts, selectedParts, storedParts, absentPart, hg,
+      Bool.false_eq_true, ↓reduceIte, Option.bind_some] <;> rfl
 
 /-- An observation of a place with no value lists the place itself. -/
 theorem observe_none (step : ObservationStep) :
@@ -619,6 +690,23 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
             have hu := under (σ.toRelSetting.slotPath ty k) el
               (partsApart_mono hi fun _ hx => List.mem_append_right _ (List.mem_cons_of_mem _ hx))
             simp only [slotParts, hu]
+      have stored : ∀ k, PartsApart p vp z (storedParts σ idx rest vp ty (some a) false k) →
+          storedParts σ idx rest vp ty (some b) false k = storedParts σ idx rest vp ty (some a) false k := by
+        intro k hk
+        cases he : σ.element ty with
+        | none => rw [stored_none idx rest vp ty (some b) false k he, stored_none idx rest vp ty (some a) false k he]
+        | some el =>
+          rw [stored_whole idx rest vp ty el a k he] at hk
+          have hu := under (σ.toRelSetting.slotPath ty k) el
+            (partsApart_mono hk fun _ hx => List.mem_cons_of_mem _ hx)
+          rw [stored_whole idx rest vp ty el b k he, stored_whole idx rest vp ty el a k he, hu]
+      have selected : ∀ sel k, PartsApart p vp z (selectedParts σ idx rest vp ty (some a) false sel k) →
+          selectedParts σ idx rest vp ty (some b) false sel k =
+            selectedParts σ idx rest vp ty (some a) false sel k := by
+        intro sel k hk
+        cases sel with
+        | interval lo hi => exact index _ hk
+        | whole | measure _ | page _ | segment _ | window _ | all => exact stored k hk
       cases step with
       | missing => simp only [observePath]
       | field f =>
@@ -674,7 +762,7 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
           cases sel with
           | interval lo hi => exact ⟨rfl, rfl⟩
           | whole | measure _ | page _ | segment _ | window _ | all =>
-            obtain ⟨hl, hd⟩ := deps_put laws hw hs ht tag size (.offsets _) hdeps
+            obtain ⟨hl, hd⟩ := deps_put laws hw hs ht tag size (.rowSlots _) hdeps
             exact ⟨Eq.symm (hl.2 idx), hd⟩
         rw [obs_group, obs_group, hg.1, hg.2]
         congr 1
@@ -682,9 +770,9 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
         | none => rfl
         | some offs =>
           rw [ho] at H
-          simp only [offsetParts]
+          simp only [groupParts]
           congr 1
-          exact flatMap_same _ fun i hi => index _ (partsApart_mono H fun _ hx =>
+          exact flatMap_same _ fun i hi => selected sel i (partsApart_mono H fun _ hx =>
             List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hx⟩)))
 
 /-! ## A range's projection across a put -/
@@ -738,10 +826,11 @@ theorem pobs_every (a : Owned) : observePath σ idx (.every :: rest) [] ty (some
 
 theorem pobs_group (sel : SRowSelection) (a : Owned) :
     observePath σ idx (.group sel :: rest) [] ty (some a) true =
-      offsetParts [] (fun z => observePath σ idx (.index z :: rest) [] ty (some a) true)
+      groupParts [] (selectedParts σ idx rest [] ty (some a) true sel)
         (groupAt σ idx (σ.projectionTy ty) a sel) := by
   cases hg : groupAt σ idx (σ.projectionTy ty) a sel <;> cases sel <;> dsimp only [groupAt] at hg <;>
-    simp only [observePath, offsetParts, hg, ↓reduceIte, Option.bind_some] <;> rfl
+    simp only [observePath, groupParts, selectedParts, storedParts, absentPart, hg, ↓reduceIte,
+      Option.bind_some] <;> rfl
 
 end Projected
 
@@ -809,6 +898,26 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
         rw [ite_eq_left hc] at hi
         rw [under rest i.toNat el fun part hm => hi part (List.mem_cons_of_mem _ hm)]
       · rfl
+    have stored : ∀ k, (∀ part ∈ storedParts σ idx rest [] ty (some (projectRange s es)) true k, ∀ z,
+          physicalObservation (.range b es) part = some z → PartApart p z part) →
+        storedParts σ idx rest [] ty (some (projectRange t es)) true k =
+          storedParts σ idx rest [] ty (some (projectRange s es)) true k := by
+      intro k hk
+      rw [stored_range idx rest ty el _ k he] at hk
+      rw [stored_range idx rest ty el _ k he, stored_range idx rest ty el _ k he, hcount]
+      split
+      · rename_i hc
+        rw [ite_eq_left hc] at hk
+        rw [under rest k el fun part hm => hk part (List.mem_cons_of_mem _ hm)]
+      · rfl
+    have selected : ∀ sel k, (∀ part ∈ selectedParts σ idx rest [] ty (some (projectRange s es)) true sel k, ∀ z,
+          physicalObservation (.range b es) part = some z → PartApart p z part) →
+        selectedParts σ idx rest [] ty (some (projectRange t es)) true sel k =
+          selectedParts σ idx rest [] ty (some (projectRange s es)) true sel k := by
+      intro sel k hk
+      cases sel with
+      | interval lo hi => exact index _ hk
+      | whole | measure _ | page _ | segment _ | window _ | all => exact stored k hk
     cases step with
     | missing => simp only [observePath]
     | field f =>
@@ -856,15 +965,15 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
         cases sel with
         | interval lo hi => rfl
         | whole | measure _ | page _ | segment _ | window _ | all =>
-          exact laws.projection_offsets ty el _ _ _ idx he hcount
+          exact laws.projection_row_slots ty el _ _ _ idx he hcount
       rw [pobs_group, pobs_group, hg]
       cases ho : groupAt σ idx (σ.projectionTy ty) (projectRange s es) sel with
       | none => rfl
       | some offs =>
         rw [ho] at H
-        simp only [offsetParts]
+        simp only [groupParts]
         congr 1
-        exact flatMap_same _ fun i hi => index _ fun part hm =>
+        exact flatMap_same _ fun i hi => selected sel i fun part hm =>
           H part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hm⟩))
 
 /-- An observation through a capture across a put that leaves each part, at
@@ -980,6 +1089,46 @@ theorem readsKept_put (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ
     unfold protectedApart at hap
     simp only [hacap, hcur, observed, observedEach, hidx, List.all_eq_true, List.mem_flatten, List.mem_map,
       Bool.and_eq_true] at hap
+    refine ⟨?_, fun hnr hne => ?_⟩
+    case refine_2 =>
+      cases c with
+      | owned _ => cases hct
+      | range b es => exact absurd rfl (hnr b es)
+      | ref q' =>
+        have hm : d.mode.isSome = false := by
+          simp only [captureTyped, Bool.and_eq_true] at hct
+          rw [Option.isNone_iff_eq_none.1 hct.1.1]
+          rfl
+        obtain ⟨parts, hparts⟩ := List.exists_mem_of_ne_nil _ hne
+        unfold observedEach at hparts
+        dsimp only at hparts
+        obtain ⟨path, hpath, rfl⟩ := List.mem_map.1 hparts
+        obtain ⟨part, hpm⟩ := List.exists_mem_of_ne_nil _ (observePath_ne
+          (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) hm path [] ty
+          (captureContents a.store (.ref q')))
+        have h2 := (hap part ⟨_, ⟨path, hpath, rfl⟩, hpm⟩).2
+        have hz : physicalObservation (.ref q') part = some ⟨q'.root, q'.path ++ part.path⟩ := by
+          simp only [physicalObservation]
+        rw [hz] at h2
+        have hcov : p.covers ⟨q'.root, q'.path ++ part.path⟩ = false := by
+          have h' : (if part.prefixOnly = true then !p.covers ⟨q'.root, q'.path ++ part.path⟩
+            else !(Place.mk q'.root (q'.path ++ part.path)).overlaps p) = true := h2
+          split at h'
+          · simpa using h'
+          · rw [overlaps_comm] at h'
+            have h'' : p.overlaps ⟨q'.root, q'.path ++ part.path⟩ = false := by simpa using h'
+            unfold Place.overlaps at h''
+            exact (Bool.or_eq_false_iff.1 h'').1
+        have hz0 : p.covers q' = false := by
+          cases hcq : p.covers q' with
+          | false => rfl
+          | true =>
+            obtain ⟨hr1, hpre⟩ := covers_iff.1 hcq
+            have h3 : p.covers ⟨q'.root, q'.path ++ part.path⟩ = true :=
+              covers_iff.2 ⟨hr1, hpre.trans (List.prefix_append _ _)⟩
+            rw [hcov] at h3
+            cases h3
+        exact ⟨(inRange_put hw hz0 ty).1, fun ty' => (inRange_put hw hz0 ty').2⟩
     unfold observedEach
     dsimp only
     apply List.map_congr_left
@@ -1031,7 +1180,7 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
     | slots old src path wk =>
       have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
       simp only [nodeContent, h]
-    | region old src row =>
+    | region old before src row =>
       have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
       simp only [nodeContent, h]
     | _ => rfl
@@ -1212,12 +1361,6 @@ theorem arm_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {s : S
   exact fun _ => ⟨fun _ => hf f hm hall, fun ht => by rw [hsrc] at ht; cases ht⟩
 
 /-! ## A branch's edge -/
-
-/-- A name a well-formed state has stands for itself. -/
-theorem canon_of_has {st : State σ} (hw : st.WellFormed = true) {x : String} (h : st.has x = true) :
-    st.canon x = x := by
-  obtain ⟨n, hn, rfl⟩ := node_of_has h
-  exact wf_canon hw n hn
 
 /-- The root of the frame of a state's values a value with a content gives. -/
 theorem value_entry {st : State σ} (hw : st.WellFormed = true) (v : SValuation) (entry now : Store)
@@ -1754,7 +1897,7 @@ theorem placementFresh_parts {st : State σ} {root : String} (h : st.placementFr
   | ver vr =>
     cases vr with
     | slots _ src _ _ => exact source src.root h' hm
-    | region _ src _ => exact source src.root h' hm
+    | region _ _ src _ => exact source src.root h' hm
     | _ => cases hm
 
 theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)
@@ -1961,7 +2104,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
       apply AddsFacts.foldl
       intro s x hxm
       obtain ⟨t, i⟩ := x
-      exact AddsFacts.addFact s _ _ _ _ _ fun _ => typeFacts_names _ _ _ (mem_of_mem_zipIdx hxm)
+      exact AddsFacts.addFact s _ _ _ _ _ fun _ => typeFacts_names (mem_of_mem_zipIdx hxm)
     refine htypes.trans (AddsFacts.foldl _ _ ?_ _)
     intro s x _
     obtain ⟨c, i⟩ := x

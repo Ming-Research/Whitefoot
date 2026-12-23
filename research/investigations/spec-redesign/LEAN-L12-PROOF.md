@@ -195,7 +195,8 @@ give the count in the store. For the fragment admitted by `controlMatches`,
 `countHandles_of_suspended` (item 1038). Its conclusion supplies
 `StepsFaithful.counted` without assuming race freedom. It takes reachable
 machine and frame agreement facts, including `SuspendedFramesAgree` for
-return destinations, and L2's `RowsKeepHandles` and `ExitsWalkTheirType`.
+return destinations with the second invariant (`Realized.AllShare`) at
+every reached machine, and L2's `RowsKeepHandles` and `ExitsWalkTheirType`.
 The proof uses the fragment's bound of one handle per object. Sharing
 existing objects and starting strands are outside this fragment.
 
@@ -204,6 +205,29 @@ first written (PR693): `SeparationSound` now takes the views and admits the
 relations of a certificate's steps only at the site of the loop that carries
 the certificate, and `CertificateGivesDisjointness` reads it so. The
 corrected statements take it in that form.
+
+**Accesses judged where both are made (#1753).** PAR-1 judges two accesses
+with the facts each member itself establishes up to its access, the
+conditions of its branches included, and none of a member before it. An
+invariant of a loop inside the member, or what a call in it ensures, is such a
+fact only where the obligations it rests on are derived so too: an inner
+invariant that only the judged loop's header invariant preserves is false of
+the iteration run alone, and with it as a fact the derivation would call two
+writes of one element disjoint, which `SeparationSound` excludes. It speaks of
+every site launched, one inside a member executed overlapped included, so a
+fact that a member before the enclosing one establishes proves nothing there,
+which PAR-1 now says. The
+places `SeparationSound` speaks of are then those each member reaches when
+run alone from the launch, which `Denotes` states; its statement and those
+that take it are as they were. `SoloAccessesApart.lean` proves what this
+gives of the machine (`SoloAccessesApart`): accesses of two different
+members' runs alone from a taken launch, one of them a write, do not overlap
+where no cell of the site covers both. It takes `SeparationSound`,
+`ObligationsSound`, `PermittedChoice` and `SitesFaithfulIn`, and no fact of
+a member before either. `Fixtures/SoloMembers.lean` shows, for members apart
+from the machine, that an interleaving then makes no other accesses, so that
+none conflict and no member is stuck. For the machine that step remains
+`PermissionSeparates`' and `ChapterTwelveRaceFree`'s, both open.
 
 **Orders and histories.** `MemberReordering` and `HostOrderAdmits` exchange
 adjacent entries `a`, `b` when one executes for a member of a taken site and
@@ -2447,7 +2471,8 @@ both members' own storage are covered by the views of the two members
 (`ObligationsSound`, taken at the key `JoinAvailable.children` gives, since a
 solo run from the launch does not depend on the key that names its position)
 and kept apart by `SeparationSound` under the site's pair judgment, as
-`Ordinary.differentRuns` does for an actual write; its `permittedPairs`,
+`Ordinary.differentRuns` does for an actual write (`viewsApart`, which
+`SoloAccessesApart.lean` also uses); its `permittedPairs`,
 `differentRoots`, `sameView` and `notOtherRoot` are no longer private for it.
 
 The statement of `ChildSources` was not enough and gains two fields, both
@@ -2536,9 +2561,10 @@ is no object. `JoinInputs.cuts` uses the same lemma at a later cut.
 lines) walks the child's run alone from the actual launch with the child's
 reach fixed, and `JoinChildSources.lean` proves `own`, `held`, `kept` and
 `cells` from it and composes `memberChildSources`; the theorem table marks
-`MemberChildSources` proved. The walk is its own case split over a step, in
-the form of `ReplayChildWrites.lean`'s `keepStep` (#1170), whose lifecycle and
-trace lemmas it reuses; `ChildLocal.walk` (#1596) is not extended but read at
+`MemberChildSources` proved. The walk splits a step with #1600's `stepSplit`
+and `rowSplit`, treats the steps the child owes itself, in the form of
+`ReplayChildWrites.lean`'s `keepStep` (#1170), whose trace lemmas it reuses,
+and reads the controls from the two shared splits; `ChildLocal.walk` (#1596) is not extended but read at
 every machine of the run for `Ordinary.State`. Its invariant (`Walk`):
 - each event after the launch is no access, an access at a place the child's
   redirects give whose object state the child's reach holds (`Good`), the
@@ -2559,7 +2585,7 @@ The child's record at the launch comes from `Launch.childRecord`
 member, holds no statement, reaches the starter's holding through `within`,
 and its redirects are the site's cells to its copies ahead of the starter's
 redirects. A control that does not wait and ends no atomic statement keeps the
-reach (`controlSourced`); a return that would discard results needing release
+reach (`controlSourced`, from `controlEvents` and `controlOwes`); a return that would discard results needing release
 stops a member; a creation's identity `(f.origin, creations)` names no object
 of the launch (`absentAt`, from `ObjectPlaces.Valid.bound`). Then `own` splits
 the redirects at the copies (`redirect_split`, `ownOf`), `held` reads `Good` or
@@ -3435,9 +3461,14 @@ on commit 985cb15c0). What they prove:
 - *The events of the actual-copy run.* `stepKinds` shows that a step of a
   strand that runs rows, at a machine where its rows have `SoloRow`,
   appends a row's accesses and quiet events only (`quiet`: no close, no
-  read, no claim): `controlAdds` takes each control that does not wait and
-  ends no atomic statement, `returnAdds` the return and `pendingAdds` the
-  steps a strand owes. The only `.close` event comes from `close`
+  read, no claim): `controlEvents` lists what each control that does not
+  wait and ends no atomic statement appends (`ControlKind`), its return in
+  `returnEvents`, and `controlAdds` reads from it that those events are
+  quiet; `pendingAdds` takes the steps a strand owes. `controlFine`,
+  `controlFresh` and `controlSourced` read the same split. For the steps a
+  control queues, `controlQueue`, `controlFresh` and `controlSourced` read
+  `controlOwes` (`ChildQueue.lean`), so a new control is treated once in
+  each. The only `.close` event comes from `close`
   (`Objects.lean` line 301), a waiting control, and a shared access is a
   read or claim of a word (`Access.shared`, `Store.lean` line 141), so a
   shared access is always one of a row's. `actualEvents` proves by

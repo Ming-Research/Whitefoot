@@ -12,7 +12,7 @@ while each raw function consumes a token from its enclosing list.
 namespace Kernel.L3.ExpansionMemo
 
 open Modules (DeclRef DeclView Site TyW)
-open BindingProjection (project NoFunctions)
+open BindingProjection (NoFunctions)
 
 variable {sc src dst : NameScope} {pt : Point} {s : Site} {d : Nat}
   {stack : List BindingKey} {m m' : BindingMemo} {k : BindingKey}
@@ -31,17 +31,17 @@ private def Complete (stack : List BindingKey) (sc : NameScope) (pt : Point) (s 
   ∀ d, Path sc stack d → Reads d sc pt s stack ws xs ∧ Binds d sc pt s stack ws xs
 
 private theorem projected (h : NoFunctions xs) :
-    Done ((project xs).map TArg.toXArg) xs := by
+    Done (xs.filterMap Argument.toXArg) xs := by
   induction xs with
   | nil => exact Done.nil
   | cons a xs ih =>
     have head := h a List.mem_cons_self
     have tail := ih (fun x hx => h x (List.mem_cons_of_mem _ hx))
-    have one : Done ((project [a]).map TArg.toXArg) [a] := by
+    have one : Done ([a].filterMap Argument.toXArg) [a] := by
       cases a <;> first | exact (head rfl).elim | exact ⟨⟨rfl, rfl, rfl⟩, by
-        simp [project, BindingProjection.column, typePart, TArg.toXArg, Resolved]⟩
-    change Done ((project ([a] ++ xs)).map TArg.toXArg) ([a] ++ xs)
-    rw [BindingProjection.project_append, List.map_append]
+        simp [Argument.toXArg, typePart, Resolved]⟩
+    change Done (([a] ++ xs).filterMap Argument.toXArg) ([a] ++ xs)
+    rw [List.filterMap_append]
     exact one.append tail
 
 /-! ## Binding entries -/
@@ -95,8 +95,12 @@ private theorem binding (loc : scopeOf sc r b = some src)
       obtain ⟨out, last, resolve, good, done⟩ := resume.finish (Nat.lt_succ_self _) mid inv
       have result := (projected (BindingProjection.no_functions kinds)).append (done.mark r)
       refine ⟨_, _, ?_, good.leave loc fresh body result, result⟩
+      have full : bindingApplication src b = some (xs.filterMap Argument.toXArg) := by
+        simp only [bindingApplication, written, (FullArguments.reads.exactly _ _ _ _ _).mpr args,
+          Option.bind_eq_bind, Option.bind_some]
+        <;> rfl
       apply publish prev
-      simp only [loc, app, Except.toOption]
+      simp only [loc, app, Except.toOption, full]
       rw [run_bind expand]
       simp only [run_bind resolve]
       rfl
@@ -225,18 +229,18 @@ private theorem complete (h : Avoids stack sc pt s items xs) : Complete stack sc
     refine ⟨Reads.pure (by simp [expandItemAt, read] <;> rfl) (Done.const a), ?_⟩
     intro q r b eq
     cases eq
-  | atom S sc pt s w t a plain read _ part =>
+  | atom S sc pt s w t a plain read named part =>
     intro d _
-    refine ⟨Reads.pure (atom plain read) (Done.ty part), ?_⟩
+    refine ⟨Reads.pure (atom plain (elab_of_atom named part read)) (Done.ty part), ?_⟩
     intro q r b eq group
     obtain rfl := (List.cons.inj eq).1
     rw [plain q 0 [] rfl] at group
     cases group
-  | nominal S sc pt s q n rest items d ts cs xs plain take read sub =>
+  | nominal S sc pt s q n rest items d ts cs fs xs plain take read sub =>
     intro depth _
-    obtain ⟨rfl, rfl⟩ := BindingProjection.nominal_type plain take read (BindingProjection.parsed sub s)
-    have isType : typePart (.nominal d xs) = some (.named d (typeParts xs) (constants xs)) := rfl
-    refine ⟨Reads.pure (by simp [expandItemAt, plain, read] <;> rfl) (Done.ty isType), ?_⟩
+    have isType : typePart (.nominal d xs) = some (.named d (typeParts xs) (constants xs) (fnParts xs)) := rfl
+    have full := elab_nominal plain take read sub
+    refine ⟨Reads.pure (by simp [expandItemAt, plain, full] <;> rfl) (Done.ty isType), ?_⟩
     intro q' r b eq group
     cases eq
     rw [plain] at group

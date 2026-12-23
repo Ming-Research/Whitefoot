@@ -52,6 +52,7 @@ import Fixtures.RenderLexChecks
 import Fixtures.Rows
 import Fixtures.RowsRealized
 import Fixtures.Invariants
+import Fixtures.CarriedLimit
 import Fixtures.Types
 import Fixtures.TypesTesting
 import Fixtures.Lowering
@@ -72,6 +73,8 @@ import Fixtures.Chapter6
 import Fixtures.ConstSources
 import Fixtures.ConstNames
 import Fixtures.Chapter6Testing
+import Fixtures.NominalFunctions
+import Fixtures.NominalFunctionsTesting
 import Fixtures.LayoutCycles
 import Fixtures.RecursionInputs
 import Fixtures.ExpansionLimit
@@ -98,6 +101,7 @@ import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
+import Fixtures.WrittenValuesTesting
 import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipTesting
@@ -119,6 +123,7 @@ import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
 import Fixtures.OpenBinderWriteThroughParam
+import Fixtures.OpenStatesFit
 import Fixtures.DraftReferenceGaps
 import Fixtures.DraftReferenceGapsTesting
 import Fixtures.StateRootsHeld
@@ -138,10 +143,15 @@ import Fixtures.JoinHandlePositions
 import Fixtures.JoinOrderParts
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
+import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.OpCounterexamples
 import Fixtures.SegmentCounterexamples
 import Fixtures.OpFactTesting
 import Fixtures.SuffixCounterexamples
 import Fixtures.ProgramNames
+import Fixtures.SoloMembers
+import Fixtures.HeaderFunctionArguments
+import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
+import Fixtures.DeclaredPlacesTesting

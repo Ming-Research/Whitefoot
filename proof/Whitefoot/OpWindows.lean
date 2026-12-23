@@ -30,11 +30,11 @@ inductive WinShape where
 /-- The shape of a window type: `Slots<T, n>`, `Slots<T>`, `Ring<T, n>`,
 `Ring<T>` or `Paged<T>`. -/
 def shapeOf : Ty → Option WinShape
-  | .named (.prelude "Slots") [_] [_] => some .slotsConst
-  | .named (.prelude "Slots") [_] [] => some .slots
-  | .named (.prelude "Ring") [_] [_] => some .ringConst
-  | .named (.prelude "Ring") [_] [] => some .ring
-  | .named (.prelude "Paged") [_] [] => some .paged
+  | .named (.prelude "Slots") [_] [_] _ => some .slotsConst
+  | .named (.prelude "Slots") [_] [] _ => some .slots
+  | .named (.prelude "Ring") [_] [_] _ => some .ringConst
+  | .named (.prelude "Ring") [_] [] _ => some .ring
+  | .named (.prelude "Paged") [_] [] _ => some .paged
   | _ => none
 
 /-- Whether a shape is a ring, whose head the rows keep or move. -/
@@ -44,12 +44,12 @@ def WinShape.isRing : WinShape → Bool
 
 /-- A window type's element type. -/
 def winElem : Ty → Option Ty
-  | .named _ (e :: _) _ => some e
+  | .named _ (e :: _) _ _ => some e
   | _ => none
 
 /-- The content type of a `Box<X>`. -/
 def boxContent : Ty → Option Ty
-  | .named (.prelude "Box") [x] [] => some x
+  | .named (.prelude "Box") [x] [] _ => some x
   | _ => none
 
 /-- A cell's content, `Box`'s one part. -/
@@ -71,13 +71,17 @@ structure WinResult where
   allocates : List Nat := []
 
 -- spec OP-17 f301ab36dc6c541e
+-- spec OP-17 8747302e03387aa7
 /-- A data row of the operation table called through its record. `shapes` are
 the shapes its Operand types cell admits at the window parameter, and `boxed`
 says that the operand is a cell whose content is the window, as growth's box
 is. A window marked left is read before the step and holds the row's content
 after it, a window marked consumed is consumed by the step (`consumes`); w,
 dst and src are the windows' contents before the step and w', dst' and src'
-after it, the names the Result facts' relations give them. -/
+after it, the names the Result facts' relations give them. `domain` and
+`domRel` state the condition the row is defined under, which is its record's
+requirements [PRE-1]: the call owes those, as every call owes its callee's
+(part L7's `owedAtCall`, REL-6), and nothing further for the row. -/
 structure WindowRow where
   op : WinOp
   shapes : List WinShape

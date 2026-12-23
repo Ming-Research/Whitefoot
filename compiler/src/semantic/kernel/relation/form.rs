@@ -20,7 +20,7 @@ use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, Integer
 use super::super::number::Num;
 use super::super::state::truth_tag;
 use super::{
-    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Formed, FormationFailure, Limit, Linear,
+    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Formed, FormationFailure, Limit, Linear, Meaning,
     NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version,
     Written, WrittenComparison, bound, compare, equality_parts,
 };
@@ -60,6 +60,10 @@ pub(crate) trait Env {
     /// The parts value equality compares in a value of `ty`, or
     /// [`Parts::Opaque`] where `ty` is not an equality type [OP-16].
     fn parts(&self, ty: CheckedType) -> Parts;
+    /// Whether a truth value written alone states a relation, true where it
+    /// is `True`: the active rules admit one [FN-8], and the draft's name its
+    /// variant with `is` [REL-2].
+    fn admits_bare_truth(&self) -> bool;
     /// The number of the variant `variant` names in `ty`.
     fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Unanswered>;
     /// What a call in a relation denotes, over operands of the formed types
@@ -78,8 +82,6 @@ pub(crate) enum Unanswered {
     /// A rule the draft defines before REL-5 rejects the form at this node
     /// [DIAG-4].
     Preceded(&'static str),
-    /// A compiler limit, never a source verdict.
-    Unsupported(Limit),
     /// The environment's own state broke an invariant: a compiler failure,
     /// never a source verdict.
     Malformed,
@@ -165,23 +167,44 @@ pub(crate) enum Connective {
     Not,
 }
 
-/// Forms the relation written at `node`: a `clause_expr`, a `range_clause`,
-/// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
-/// certificate step's `use_premise` comparison [PRF-1].
-pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, FormationFailure> {
-    form_with_text(node, env, &mut None, &mut Vec::new())
+/// What a formation keeps of a relation beside its normalized form.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct WrittenText {
+    /// A type invariant's integer comparison as DER-1 writes it, before
+    /// normalization, for repetition against a comparison step [PRF-1].
+    pub(crate) type_bound: Option<Box<Bound<Read>>>,
+    /// Each value of the present state the relation reads through a name of
+    /// its scope, with its text as written, a name of its own `define`s
+    /// expanded.
+    pub(crate) reads: Vec<(Read, String)>,
+    /// Each name of the relation's scope that is no parameter's, result's or
+    /// binding's, and what it stands for.
+    pub(crate) names: Vec<(String, Meaning)>,
+    /// Each subscript the relation's reads form, its `define`s' included.
+    pub(crate) subscripts: Vec<Subscript>,
 }
 
-/// Also keep a type invariant's integer comparison as DER-1 writes it,
-/// before normalization, for repetition against a comparison step [PRF-1];
-/// and in `reads` each value of the present state the relation reads through
-/// a name of its scope, with its text as written, a name of its own `define`s
-/// expanded.
+/// One subscript of a relation's read, which owes its bound [REL-4] even
+/// where the normalized relation no longer holds the read.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Subscript {
+    /// The suffix that writes it.
+    pub(crate) node: NodePath,
+    /// The read it subscripts, and that read's text.
+    pub(crate) base: Read,
+    pub(crate) base_text: String,
+    pub(crate) offset: Linear<Read>,
+    pub(crate) offset_text: String,
+}
+
+/// Forms the relation written at `node`: a `clause_expr`, a `range_clause`,
+/// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
+/// certificate step's `use_premise` comparison [PRF-1]; and keeps in `text`
+/// what a payload or a read's bound needs of it.
 pub(crate) fn form_with_text(
     node: NodeId,
     env: &dyn Env,
-    type_bound: &mut Option<Box<Bound<Read>>>,
-    reads: &mut Vec<(Read, String)>,
+    text: &mut WrittenText,
 ) -> Result<Formed<Read>, FormationFailure> {
     let mut former = Former::new(env);
     let formed = former
@@ -192,18 +215,22 @@ pub(crate) fn form_with_text(
     if former.binder.is_some() && !former.binder_read {
         return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
     }
-    *type_bound = former.written_bound.map(Box::new);
-    *reads = former.reads;
+    *text = WrittenText {
+        type_bound: former.written_bound.map(Box::new),
+        reads: former.reads,
+        names: former.names,
+        subscripts: former.subscripts,
+    };
     Ok(formed)
 }
 
 /// One value a named certificate step writes [PRF-2]: an affine integer
 /// sum at its integer type, or a non-integer value read through its
-/// projections.
+/// projections, with the atom that writes it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Operand {
     Integer(Linear<Read>, CheckedType),
-    Place(Read, CheckedType),
+    Place(Read, CheckedType, NodePath),
 }
 
 /// A named step owes its arguments' reads at the step, even where the
@@ -212,6 +239,18 @@ pub(crate) enum Operand {
 pub(crate) struct Arguments {
     pub(crate) values: Vec<Operand>,
     pub(crate) checks: Vec<ReadCheck<Read>>,
+}
+
+impl Arguments {
+    /// The atom of the first value from position `first` on that is no
+    /// integer, `first` being that of the value written for a range fact's
+    /// first bound variable, which is an integer [REL-3].
+    pub(crate) fn non_integer(&self, first: usize) -> Option<&NodePath> {
+        self.values.iter().skip(first).find_map(|value| match value {
+            Operand::Place(_, _, node) => Some(node),
+            Operand::Integer(..) => None,
+        })
+    }
 }
 
 /// Forms the values `atoms` of a named certificate step, in order, each as
@@ -289,7 +328,6 @@ impl Failure {
             kind: match answer {
                 Unanswered::Refused(reason) => FailureKind::Refused(reason),
                 Unanswered::Preceded(rule) => FailureKind::Preceded(rule),
-                Unanswered::Unsupported(limit) => FailureKind::Unsupported(limit),
                 Unanswered::Malformed => FailureKind::Malformed,
             },
         }
@@ -409,6 +447,8 @@ struct Former<'env> {
     written_bound: Option<Bound<Read>>,
     /// Each place the relation reads, with its text as written.
     reads: Vec<(Read, String)>,
+    names: Vec<(String, Meaning)>,
+    subscripts: Vec<Subscript>,
 }
 
 impl<'env> Former<'env> {
@@ -426,6 +466,8 @@ impl<'env> Former<'env> {
             binder_read: false,
             written_bound: None,
             reads: Vec::new(),
+            names: Vec::new(),
+            subscripts: Vec::new(),
         }
     }
 
@@ -433,7 +475,7 @@ impl<'env> Former<'env> {
     fn written_value(&mut self, node: NodeId) -> Formation<Operand> {
         match self.atom(node)? {
             Value::Integer(sum, ty) => Ok(Operand::Integer(sum.linear(), ty)),
-            Value::Place(read, ty) => Ok(Operand::Place(read, ty)),
+            Value::Place(read, ty) => Ok(Operand::Place(read, ty, self.tree().path(node)?.clone())),
             // A truth value is no value a step writes [REL-2].
             Value::Relation(_) => Err(Failure::refused(node, Refusal::NotAValue)),
         }
@@ -566,18 +608,29 @@ impl Former<'_> {
                 return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
             };
             let operands = vec![self.expression(*left)?, self.expression(*right)?];
-            let value = self.infix_applied(node, operator, operands)?;
-            return self.truth(node, value);
+            let value = self.infix_applied(node, operator, &expressions, operands)?;
+            return self.stated(node, value);
         }
         let [expression] = expressions.as_slice() else {
             return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
         };
         let value = self.expression(*expression)?;
+        self.stated(*expression, value)
+    }
+
+    /// The relation the form at `node` states as a clause or as a truth
+    /// row's operand: a relation, a row's truth result or, where a bare truth
+    /// value is admitted, a read of a `Bool` value.
+    fn stated(&mut self, node: NodeId, value: Value) -> Formation<Relation<Read>> {
+        let bare = matches!(&value, Value::Place(read, CheckedType::Bool) if !matches!(read.root, Root::Apply(_)));
+        if bare && !self.env.admits_bare_truth() {
+            return Err(Failure::refused(node, Refusal::BareTruth));
+        }
         self.truth(node, value)
     }
 
-    /// A Bool-valued clause: a domain query, or a Bool value, which holds
-    /// where it is `True`.
+    /// A Bool value as the relation that holds where it is `True`: one formed
+    /// as a relation, or a read of its tag.
     fn truth(&mut self, node: NodeId, value: Value) -> Formation<Relation<Read>> {
         match value {
             Value::Relation(relation) => Ok(relation),
@@ -1038,22 +1091,24 @@ impl Former<'_> {
             None => Vec::new(),
         };
         let mut operands = Vec::with_capacity(atoms.len());
-        for atom in atoms {
-            operands.push(self.atom(atom)?);
+        for atom in &atoms {
+            operands.push(self.atom(*atom)?);
         }
         let types = operands.iter().map(Value::ty).collect::<Vec<_>>();
         let form = self
             .env
             .call(node, &types)
             .map_err(|answer| Failure::unanswered(node, answer))?;
-        self.applied(node, form, operands)
+        self.applied(node, form, &atoms, operands)
     }
 
-    /// An infix operation's value over its formed operands.
+    /// An infix operation's value over its formed operands, written at
+    /// `written`.
     fn infix_applied(
         &mut self,
         node: NodeId,
         operator: NodeId,
+        written: &[NodeId],
         operands: Vec<Value>,
     ) -> Formation<Value> {
         let types = operands.iter().map(Value::ty).collect::<Vec<_>>();
@@ -1061,11 +1116,17 @@ impl Former<'_> {
             .env
             .infix(operator, &types)
             .map_err(|answer| Failure::unanswered(node, answer))?;
-        self.applied(node, form, operands)
+        self.applied(node, form, written, operands)
     }
 
-    /// The value `form` denotes over `operands`.
-    fn applied(&mut self, node: NodeId, form: CallForm, operands: Vec<Value>) -> Formation<Value> {
+    /// The value `form` denotes over `operands`, written at `written`.
+    fn applied(
+        &mut self,
+        node: NodeId,
+        form: CallForm,
+        written: &[NodeId],
+        operands: Vec<Value>,
+    ) -> Formation<Value> {
         match form {
             CallForm::Widening(ty) => match <[Value; 1]>::try_from(operands) {
                 Ok([Value::Integer(sum, _)]) => Ok(Value::Integer(sum, ty)),
@@ -1089,8 +1150,8 @@ impl Former<'_> {
             }
             CallForm::Connective(connective) => {
                 let mut formed = Vec::with_capacity(operands.len());
-                for operand in operands {
-                    formed.push(self.truth(node, operand)?);
+                for (operand, at) in operands.into_iter().zip(written) {
+                    formed.push(self.stated(*at, operand)?);
                 }
                 let relation = match (connective, <[Relation<Read>; 2]>::try_from(formed)) {
                     (Connective::And, Ok(both)) => Relation::And(both.into()),
@@ -1195,9 +1256,16 @@ impl Former<'_> {
                 if !entry {
                     self.note_read(place, following, &value)?;
                 }
+                let text = match &value {
+                    Value::Integer(sum, _) => sum.as_constant().map(|constant| format!("{constant}_{}", ty.name())),
+                    _ => None,
+                };
+                self.note_name(pbase, Meaning::Constant(text))?;
                 Ok(value)
             }
             Name::Define(expression) => {
+                let text = self.tree().source_spelling(expression)?;
+                self.note_name(pbase, Meaning::Define(text))?;
                 if self.defines.contains(&expression) {
                     return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
                 }
@@ -1241,6 +1309,16 @@ impl Former<'_> {
         {
             let text = self.tree().source_spelling(place)?;
             self.reads.push((read, text));
+        }
+        Ok(())
+    }
+
+    /// Keeps what the name `pbase` stands for, where the name is one of the
+    /// relation's own scope and no parameter's or result's.
+    fn note_name(&mut self, pbase: NodeId, meaning: Meaning) -> Formation<()> {
+        let name = self.tree().source_spelling(pbase)?;
+        if !self.names.iter().any(|(noted, _)| *noted == name) {
+            self.names.push((name, meaning));
         }
         Ok(())
     }
@@ -1298,11 +1376,12 @@ impl Former<'_> {
             .tree()
             .first_child_with(tail, Production::Atom)?
             .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
+        let written = [left, right];
         let left = self.atom(left)?;
         let right = self.atom(right)?;
         if let Some(compare) = self.tree().first_child_with(tail, Production::CompareOp)? {
-            let written = self.written(compare)?;
-            let parts = self.compared(expression, left, written, right)?;
+            let operator = self.written(compare)?;
+            let parts = self.compared(expression, left, operator, right)?;
             return Ok(Value::Relation(self.joined(parts)));
         }
         let operator = self
@@ -1318,7 +1397,7 @@ impl Former<'_> {
             b"+" => Some(Num::ONE),
             b"-" => Some(Num::from(-1_i128)),
             b"*" => None,
-            _ => return self.infix_applied(expression, operator, vec![left, right]),
+            _ => return self.infix_applied(expression, operator, &written, vec![left, right]),
         };
         let (left, ty) = self.integer_value(expression, left)?;
         let (right, _) = self.integer_value(expression, right)?;
@@ -1369,6 +1448,7 @@ impl Former<'_> {
                     continue;
                 }
                 (StepForm::Element(element), Some(offset)) => {
+                    self.note_subscript(pbase, &suffixes[..position], suffix, &read, &offset)?;
                     read.steps.push(Step::Index(offset));
                     selected = element;
                 }
@@ -1454,6 +1534,42 @@ impl Former<'_> {
         self.env.const_field(declaration, &fields).map(Sum::constant)
     }
 
+    /// Keeps the subscript `suffix` of `base`, once for a `define` named
+    /// more than once.
+    fn note_subscript(
+        &mut self,
+        pbase: NodeId,
+        prefix: &[NodeId],
+        suffix: NodeId,
+        base: &Read,
+        offset: &Linear<Read>,
+    ) -> Formation<()> {
+        let tree = self.tree();
+        let PlaceSuffix::Index { offset: written } = tree.place_suffix(suffix)? else {
+            return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
+        };
+        let subscript = Subscript {
+            node: tree.path(suffix)?.clone(),
+            base: base.clone(),
+            base_text: self.selected_text(pbase, prefix)?,
+            offset: offset.clone(),
+            offset_text: tree.source_spelling(written)?,
+        };
+        if !self.subscripts.contains(&subscript) {
+            self.subscripts.push(subscript);
+        }
+        Ok(())
+    }
+
+    /// The text of the place `pbase` with the suffixes `prefix`.
+    fn selected_text(&self, pbase: NodeId, prefix: &[NodeId]) -> Formation<String> {
+        let mut text = self.tree().source_spelling(pbase)?;
+        for &part in prefix {
+            text.push_str(&self.tree().source_spelling(part)?);
+        }
+        Ok(text)
+    }
+
     /// Record the domain atoms while their source names are available.
     /// A definition can contribute the base and its use further suffixes.
     fn check_selection(&mut self, pbase: NodeId, prefix: &[NodeId], suffix: NodeId, read: &Read) -> Formation<()> {
@@ -1461,10 +1577,7 @@ impl Former<'_> {
             return Ok(());
         };
         let tree = self.tree();
-        let mut base = tree.source_spelling(pbase)?;
-        for &part in prefix {
-            base.push_str(&tree.source_spelling(part)?);
-        }
+        let base = self.selected_text(pbase, prefix)?;
         let name = match tree.place_suffix(suffix)? {
             PlaceSuffix::Index { offset } => tree.source_spelling(offset)?,
             PlaceSuffix::Member(member) => {
@@ -1520,11 +1633,11 @@ fn product(node: NodeId, left: &Sum<Read>, right: &Sum<Read>) -> Formation<Sum<R
 
 impl Sum<Read> {
     /// Whether every term of the sum is a const generic the instance does not
-    /// fix, so that the sum is a constant expression [REL-2].
+    /// fix or a const expression over such, so that the sum is a constant expression [REL-2].
     fn names_only_const_generics(&self) -> bool {
         self.terms
             .keys()
-            .all(|read| matches!(read.root, Root::ConstGeneric(..)) && read.steps.is_empty())
+            .all(|read| matches!(read.root, Root::ConstGeneric(..) | Root::DerivedConst(..)) && read.steps.is_empty())
     }
 }
 

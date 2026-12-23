@@ -273,7 +273,7 @@ impl<'unit> DeclarationInventory<'unit> {
                             repairs::counted_element_invariant(
                                 &outcome.name,
                                 element,
-                                &failure.extent,
+                                Some(&failure.extent),
                             )
                         }
                         _ => repairs::loop_invariant_formation(&outcome.name),
@@ -567,6 +567,17 @@ impl<'unit> TypeContext<'unit> {
     /// The issue one undischarged record reports: its rule selects the kind,
     /// and the record with the judgment that answered it fill it in.
     pub(super) fn undischarged_issue(
+        &self,
+        function: &CheckedFunction,
+        record: &ObligationRecord,
+        answer: RecordAnswer,
+    ) -> Result<SemanticIssue, CheckStop> {
+        let issue = self.answered_issue(function, record, answer)?;
+        self.cited(record, issue)
+    }
+
+    /// [`Self::undischarged_issue`] as the active rules cite it.
+    fn answered_issue(
         &self,
         function: &CheckedFunction,
         record: &ObligationRecord,

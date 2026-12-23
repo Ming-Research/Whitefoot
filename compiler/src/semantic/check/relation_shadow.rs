@@ -5,7 +5,7 @@
 //!
 //! While a test records, or while the unit is judged under the draft's rules
 //! [`crate::RuleSet::Draft`], each site of the active checker forms its
-//! relation a second time through [`kernel::relation::form`] just before its
+//! relation a second time through [`kernel::relation::form_with_text`] just before its
 //! own formation. A test's recording keeps both outcomes, and each
 //! requirement and postcondition formed is kept in the unit's contract
 //! table, its clause's first formation. Under the draft's
@@ -31,14 +31,14 @@ use crate::{
 use super::super::entailment::integer_value;
 use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
-use super::super::kernel::certificate::recording::{TypeInvariantName, WrittenCertificate};
+use super::super::kernel::certificate::recording::{NoFact, TypeInvariantName, WrittenCertificate};
 use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
-    Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Limit, Literal, Name,
-    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
-    WrittenComparison, form, form_atoms, form_with_text, written_comparison,
+    Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name,
+    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Subscript, Sum, Unanswered, Version,
+    WrittenComparison, WrittenText, form_atoms, form_with_text, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
@@ -203,13 +203,12 @@ impl Checker<'_, '_> {
         if !draft && !recording::active() {
             return None;
         }
-        let formed_at = |site: &RelationSite<'_>, bound: &mut _, reads: &mut _| {
-            form_with_text(node, &Environment { types: &*self.types, site }, bound, reads)
+        let formed_at = |site: &RelationSite<'_>, text: &mut _| {
+            form_with_text(node, &Environment { types: &*self.types, site }, text)
         };
-        let mut type_bound = None;
-        let mut reads = Vec::new();
-        let new = formed_at(&site, &mut type_bound, &mut reads);
-        self.keep_contract(&site, node, selector, &new, (type_bound.as_deref(), &reads));
+        let mut text = WrittenText::default();
+        let new = formed_at(&site, &mut text);
+        self.keep_contract(&site, node, selector, &new, &text);
         let draft = if draft && self.at_symbolic_instance(&site) {
             self.draft_rejection(site.site, &new)
         } else {
@@ -221,9 +220,9 @@ impl Checker<'_, '_> {
             let elsewhere = Site::ALL
                 .into_iter()
                 .filter(|other| *other != site.site)
-                .map(|other| (other, formed_at(&RelationSite { site: other, ..site }, &mut None, &mut Vec::new())))
+                .map(|other| (other, formed_at(&RelationSite { site: other, ..site }, &mut WrittenText::default())))
                 .collect();
-            Some(self.recorded_relation(site, node, new, type_bound, elsewhere))
+            Some(self.recorded_relation(site, node, new, text.type_bound, elsewhere))
         } else {
             None
         };
@@ -267,7 +266,7 @@ impl Checker<'_, '_> {
         node: NodeId,
         selector: Option<&CheckedPostconditionSelector>,
         new: &Result<Formed<Read>, FormationFailure>,
-        (type_bound, reads): (Option<&Bound<Read>>, &[(Read, String)]),
+        text: &WrittenText,
     ) {
         let tree = &self.types.declarations.tree;
         let Ok(path) = tree.path(node) else {
@@ -280,8 +279,11 @@ impl Checker<'_, '_> {
             result_list,
             spelling: relation_spelling(tree, node),
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
-            type_bound: type_bound.cloned().map(Box::new),
-            reads: reads.to_vec(),
+            unformed: new.as_ref().err().map(NoFact::of),
+            type_bound: text.type_bound.clone(),
+            reads: text.reads.clone(),
+            names: text.names.clone(),
+            subscripts: text.subscripts.clone(),
         };
         let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
         let clause = match site.site {
@@ -352,7 +354,7 @@ impl Checker<'_, '_> {
     /// each concrete instance, where a form its use does not admit makes that
     /// instance inactive, owed nowhere and holding nowhere [REL-3]: a refusal
     /// there is no rejection.
-    fn at_symbolic_instance(&self, site: &RelationSite<'_>) -> bool {
+    pub(super) fn at_symbolic_instance(&self, site: &RelationSite<'_>) -> bool {
         site.function.is_none_or(|function| {
             let Some(template) = self
                 .types
@@ -425,7 +427,7 @@ impl Checker<'_, '_> {
                 binding: pending.map(|read| read.binding.clone()),
                 declared_at: pending.map(|read| read.declaration.clone()),
                 join: pending.map(|read| read.join.clone()),
-                mechanical_fix: super::repairs::relation_not_formed(reason).to_owned(),
+                mechanical_fix: super::repairs::relation_not_formed(reason).map(str::to_owned),
             },
         );
         Some(DraftStop {
@@ -475,15 +477,20 @@ fn relation_spelling(tree: &SyntaxView<'_>, node: NodeId) -> String {
 
 impl Checker<'_, '_> {
     /// The new formation of the relation at `node` in `site`'s environment,
-    /// recorded nowhere: a certificate step's comparison [PRF-1].
-    pub(super) fn form_in(&self, site: RelationSite<'_>, node: NodeId) -> Result<Formed<Read>, FormationFailure> {
-        form(
-            node,
-            &Environment {
-                types: &*self.types,
-                site: &site,
-            },
-        )
+    /// recorded nowhere, and each subscript it reads: a certificate step's
+    /// comparison [PRF-1].
+    pub(super) fn form_in(
+        &self,
+        site: RelationSite<'_>,
+        node: NodeId,
+    ) -> (Result<Formed<Read>, FormationFailure>, Vec<Subscript>) {
+        let mut text = WrittenText::default();
+        let environment = Environment {
+            types: &*self.types,
+            site: &site,
+        };
+        let formed = form_with_text(node, &environment, &mut text);
+        (formed, text.subscripts)
     }
 
     /// A certificate step's comparison at `node`, its operator as written
@@ -850,9 +857,8 @@ impl Environment<'_, '_> {
     /// affine sum over the const generics it names. A derived argument, such
     /// as `M + 1` passed on by a generic caller, is formed from the symbolic
     /// const operation the checker interned for it; a product of two
-    /// symbolic consts, a quotient or a remainder is not affine, a compiler
-    /// limit of this formation's instance and no source verdict, since the
-    /// written relation names a const generic [REL-2].
+    /// symbolic consts, a quotient or a remainder is not affine, so the sum
+    /// names that operation itself, one value wherever it is read [CONST-1].
     fn const_value(&self, value: CheckedConst, ty: IntegerType) -> Result<Sum<Root>, Unanswered> {
         Ok(match value {
             CheckedConst::Value(value) => Sum::constant(Num::from(integer_value(ty, value))),
@@ -883,13 +889,9 @@ impl Environment<'_, '_> {
                     ConstOperation::Multiply => match (left.as_constant(), right.as_constant()) {
                         (Some(scale), _) => right.scaled(scale),
                         (_, Some(scale)) => left.scaled(scale),
-                        (None, None) => {
-                            return Err(Unanswered::Unsupported(Limit::DerivedConstArgument));
-                        }
+                        (None, None) => Sum::term(Root::DerivedConst(id, ty)),
                     },
-                    ConstOperation::Divide | ConstOperation::Remainder => {
-                        return Err(Unanswered::Unsupported(Limit::DerivedConstArgument));
-                    }
+                    ConstOperation::Divide | ConstOperation::Remainder => Sum::term(Root::DerivedConst(id, ty)),
                 }
             }
         })
@@ -957,7 +959,7 @@ impl Env for Environment<'_, '_> {
 
     fn version(&self, root: &Root, entry: bool) -> Option<Version> {
         match (self.site.site, root) {
-            (_, Root::Bound(_) | Root::ConstGeneric(..) | Root::Const(_)) => {
+            (_, Root::Bound(_) | Root::ConstGeneric(..) | Root::DerivedConst(..) | Root::Const(_)) => {
                 (!entry).then_some(Version::AtPoint)
             }
             (Site::Requires, _) => (!entry).then_some(Version::Entry),
@@ -1282,9 +1284,18 @@ impl Env for Environment<'_, '_> {
                 nominals: &self.types.nominals,
                 elements: &self.types.elements,
                 derived_consts: &self.types.derived_consts,
+                constants: &self.types.checked_constants,
             }
             .parts(ty),
         }
+    }
+
+    // The switch to the draft's rules (#480) makes this always false: it
+    // drops the method, writes `is True` in the fixtures that state a bare
+    // truth value, `kernel/sources/tests/truths.rs` among them, and adds the
+    // refusal's repair (`repairs::relation_not_formed`).
+    fn admits_bare_truth(&self) -> bool {
+        self.types.declarations.rule_set() == crate::RuleSet::Active
     }
 
     /// V's number, where the operand's type has variants and V is one of

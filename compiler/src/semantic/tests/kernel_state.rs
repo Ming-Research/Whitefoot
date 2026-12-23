@@ -19,13 +19,14 @@ use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     DomainSide, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
 };
-use crate::semantic::kernel::state::accesses::{Access, AccessKind, Accessed};
-use crate::semantic::kernel::state::compare::{Meet, Overlap, SidedOverlap, compare, compare_sides};
+use crate::semantic::kernel::state::accesses::{Access, AccessKind};
+use crate::semantic::kernel::state::compare::{Meet, Overlap, compare, position};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
 use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
 use crate::semantic::kernel::state::{Point, State, truth_tag};
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedStatement, CheckedType};
+use crate::semantic::place_graph::{Position, counted};
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
     SeparationOracle, WindowPart, places_overlap,
@@ -543,6 +544,48 @@ fn a_descent_through_joins_grows_with_its_places() {
     assert!(many.0 <= 10 * few.0, "values: {} at 6 levels, {} at 9", few.0, many.0);
 }
 
+/// A loop that writes through a reference that took one of two fields at each
+/// of `levels` levels before it.
+fn written_descent(levels: usize) -> String {
+    let (types, rest) = descents(levels)
+        .split_once("fn descents")
+        .map(|(types, rest)| (types.to_owned(), rest.to_owned()))
+        .expect("the types come first");
+    let body = rest
+        .split_once(&format!("let q{levels} = root;"))
+        .map(|(_, body)| body.replace("  set q0^ = 5_u64;\n", "  for (i in 0_u64..n) {\n    set q0^ = i;\n  }\n"))
+        .expect("the descent starts at the root");
+    format!("{types}struct Top {{\n  below: T{levels};\n  other: u64;\n}}\n\nfn written_descent(root: &Top, n: u64) -> result: unit writes(root.below) {{\n  let q{levels} = &root^.below;{body}")
+}
+
+/// [STATE-5] finding what a loop writes through a descent formed before it,
+/// and that it leaves a field beside the descent alone, grows with the
+/// descent's levels and not with its paths.
+#[test]
+fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
+    let mut before = None;
+    for levels in [4, 6, 8] {
+        let mut work = 0;
+        with_state_of(&written_descent(levels), "written_descent", |kept, state| {
+            let top = root(&kept.form, storage(parameter(&kept.function, "root")));
+            let at = return_point(&kept.form);
+            counted::take();
+            let resolved = state.parts_resolved();
+            let other = state.value_at(at, top, &[Step::Field(1)]).expect("a value");
+            work = state.parts_resolved() - resolved + counted::take().pairs;
+            assert_eq!(other, state.entry_value(top, &[Step::Field(1)]).expect("a value"), "the loop keeps it");
+            let below = state.value_at(at, top, &vec![Step::Field(0); levels + 1]).expect("a value").expect("held");
+            assert!(matches!(state.node(below), Node::Header { .. }), "the loop writes it: {:?}", state.node(below));
+        });
+        eprintln!("{levels} levels: {work}");
+        assert!(work > 0, "the loop's writes are found at {levels} levels");
+        if let Some(before) = before {
+            assert!(2 * work <= 5 * before, "{work} at {levels} levels, {before} at two fewer");
+        }
+        before = Some(work);
+    }
+}
+
 /// Loops nested deeper settle in rounds that grow with the depth, since an
 /// inner loop is not solved again from its start for each outer round.
 #[test]
@@ -575,8 +618,12 @@ fn unknown_steps_overlap_all_but_what_a_prefix_or_a_suffix_separates() {
     assert_eq!(compare(&[Step::Field(0)], &below(0, one, 0)), certain(Meet::Prefix));
     assert_eq!(compare(&below(0, one, 0), &[Step::Field(0)]), certain(Meet::Below(1)));
     assert_eq!(
-        compare_sides(&below(0, one, 0), &below(0, one, 1), &|_| false),
-        SidedOverlap::Possible,
+        position(Step::Tail(one), Step::Tail(one), &|_| false, |_, _| Err("no condition is asked")),
+        Ok(Position::Meet {
+            surely: false,
+            on: false,
+            over: false
+        }),
         "two iterations' unknown steps are not one place"
     );
 }
@@ -760,18 +807,12 @@ fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
             vec![
                 Access {
                     kind: AccessKind::Read,
-                    place: Accessed::Path {
-                        root: s,
-                        path: vec![Step::Field(1)],
-                    },
+                    place: state.accessed(s, &[Step::Field(1)]),
                     argument: Some(0),
                 },
                 Access {
                     kind: AccessKind::Write,
-                    place: Accessed::Path {
-                        root: t,
-                        path: vec![Step::Field(0)],
-                    },
+                    place: state.accessed(t, &[Step::Field(0)]),
                     argument: Some(1),
                 },
             ],
@@ -1928,6 +1969,34 @@ fn growth_keeps_the_length_and_the_elements_and_renews_the_capacity() {
         assert_ne!(capacity_after, capacity_before, "cell^.inner.cap: {:?}", state.node(capacity_after));
         assert_eq!(state.validate(), Ok(()));
     });
+}
+
+/// A loop whose iterations grow a cell keeps, at its header, the length and
+/// the elements the cell had on entering it, as the row itself keeps them
+/// (decision growth-keeps-filled-facts); another write of the same loop
+/// still renews what it writes.
+#[test]
+fn a_loop_that_grows_a_cell_keeps_what_no_other_write_of_it_reaches() {
+    let push = "    if cell^.inner.len < cell^.inner.cap {\n      place_back(window: &cell^.inner, value: k);\n    }\n";
+    let store = "    if k < cell^.inner.len {\n      set cell^.inner[k] = 7_u64;\n    }\n";
+    for (also, length_kept, element_kept) in [("", true, true), (push, false, false), (store, true, false)] {
+        let items = format!(
+            "fn widen(cell: &Box<Slots<u64>>, capacity: u64, rounds: u64, k: u64) -> result: u64 writes(cell) contract {{\n  requires capacity >= cell^.inner.cap;\n}} {{\n  for (\n    round in 0_u64..rounds,\n    invariant admitted: capacity >= cell^.inner.cap\n  ) {{\n    grow(cell: cell, capacity: capacity);\n{also}  }}\n  return k;\n}}\n"
+        );
+        with_state_of(&items, "widen", |kept, state| {
+            let cell = root(&kept.form, storage(parameter(&kept.function, "cell")));
+            let k = parameter_value(kept, state, "k");
+            let exit = return_point(&kept.form);
+            let mut entered = |step: Step| {
+                let value = state.value_at(exit, cell, &[Step::Deref, step]).expect("a value").expect("cell holds a value");
+                matches!(state.node(value), Node::Entry { .. })
+            };
+            assert_eq!(entered(Step::Measure(CheckedMeasure::Length)), length_kept, "the length after `{also}`");
+            assert_eq!(entered(Step::Index(k)), element_kept, "the element after `{also}`");
+            assert!(!entered(Step::Measure(CheckedMeasure::Capacity)), "the capacity after `{also}`");
+            assert_eq!(state.validate(), Ok(()));
+        });
+    }
 }
 
 /// [REF-1, STATE-1] a reference the loop rebinds names, at its write in the

@@ -55,14 +55,30 @@ theorem init_reads (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m 
       source := fun hf => by rw [hty] at hf; cases hf
       typed := fun _ x hx => ?_
       callee := fun hf => by rw [hty] at hf; cases hf
-      targs := ?_
+      targs := by
+        rw [targs]
+        exact (args_agree P.L fmt sp h none c.site (items := []) fun w hw => nomatch hw).1
       bare := bareAgree
+      targsKinds := by
+        rw [targs]
+        exact argumentKinds_onto P.L fmt sp h none c.site (items := []) fun w hw => nomatch hw
+      bareKinds := argumentKinds_onto P.L fmt sp h none c.site icov
+      targsJudged := by
+        rw [targs]
+        exact judgedArgs_onto P.L fmt sp h none c.site (items := []) fun w hw => nomatch hw
+      targsJudgedKnown := by
+        intro xs hx
+        rw [targs] at hx
+        obtain ⟨n, f, d, ret, rfl⟩ := h
+        exact judged_known P.C P.L ret (items := []) (fun w hw => nomatch hw) xs hx
       targsKnown := ?_
-      bareKnown := ?_ }
+      bareKnown := ?_
+      targsRead := by
+        rw [targs]
+        exact read_onto P.L fmt sp h fun w hw => nomatch hw
+      bareRead := read_onto P.L fmt sp h icov }
   · obtain ⟨n, f, d, ret, rfl⟩ := h
     exact typed_reads P.C P.L P.E P.hm ret cov hx
-  · rw [targs]
-    exact (args_agree P.L fmt sp h none c.site (items := []) fun w hw => nomatch hw).1
   · intro xs hx
     rw [targs] at hx
     obtain ⟨n, f, d, ret, rfl⟩ := h
@@ -86,7 +102,7 @@ theorem initializerArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} 
   apply flatMap_congr'
   intro c hc
   have CR := init_reads P h hc
-  have bareAgree := (args_agree P.L fmt sp h none c.site (init_cov fmt h hc)).1
+  have bareAgree := argumentKinds_onto P.L fmt sp h none c.site (init_cov fmt h hc)
   have e1 : resolveCallee (TCtx.of (onto (read p m).program sc) ((read p m).inventory pr l3)) none c =
       resolveCallee (InputTyping.lift (onto (read p m).program sc) ((read p m).inventory pr l3)
         (TCtx.of sc (Inventory.ofProgram pr l3 p))) none c := by
@@ -111,19 +127,41 @@ theorem initializerArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} 
 
 /-! ## TYPE-8 -/
 
+theorem form_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point) (s : Site)
+    {w : Modules.TyW} (cov : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
+    formTy (onto (read p m).program sc) pt s w = formTy sc pt s w := by
+  simp only [formTy, ty_onto P.L P.C.source (supply P.C.source P.hm) h pt s cov,
+    shape_onto P.L P.C.source h pt s cov]
+
+theorem covered_form_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId} {f : FileId}
+    {d : DeclView} (h : retained p m n f d) {pt : Point} {w : Modules.TyW} {s : Site}
+    (cov : ∀ tok ∈ w, Covered (NameScope.of pr l3 p n f d) tok) {t : Ty}
+    (ok : formTy (NameScope.of pr l3 p n f d) pt s w = .ok t) : ModuleTables.Known (key p m) t := by
+  unfold formTy at ok
+  cases e : elabTy (NameScope.of pr l3 p n f d) pt s w with
+  | ok u =>
+    rw [e] at ok
+    cases ok
+    exact covered_written_known C L h cov e
+  | error r =>
+    rw [e] at ok
+    cases r with
+    | none => exact covered_shape_known C L h cov ok
+    | some => cases ok
+
 /-- One written item's TYPE-8 reports. -/
 def judge8 (sc : NameScope) (inv : Inventory) (position : Option String)
     (item : Point × Modules.TyW × Site) : List Staged :=
-  match elabTy sc item.1 item.2.2 item.2.1 with
+  match formTy sc item.1 item.2.2 item.2.1 with
   | .ok t => (type8Faults inv position item.2.2 t).map fun r => (Modules.Stage.semantic, r)
   | .error _ => []
 
 theorem covered_args_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId} {f : FileId}
     {d : DeclView} (h : retained p m n f d) {pt : Point} {s : Site} {inside : Bool} {k : Nat}
     {w : Modules.TyW} (cov : ∀ tok ∈ w, Covered (NameScope.of pr l3 p n f d) tok) {xs : List TArg}
-    {rest : Modules.TyW} (ok : elabArgs (NameScope.of pr l3 p n f d) pt s inside k w = .ok (xs, rest)) :
+    {rest : Modules.TyW} (ok : shapeArgs (NameScope.of pr l3 p n f d) pt s inside k w = .ok (xs, rest)) :
     ArgsKnown (key p m) xs := by
-  unfold elabArgs at ok
+  unfold shapeArgs at ok
   obtain ⟨⟨⟨xs', rest'⟩, memo'⟩, hr, e⟩ := map_ok ok
   cases e
   exact (covered_items_known C L h (w.length + 1) inside k w cov [] (fun _ h => nomatch h) _ _ _ hr).1
@@ -140,13 +178,13 @@ theorem judge8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
     exact P.reads ret
   unfold judge8
   dsimp only
-  rw [ty_onto P.L fmt h pt site cov]
-  cases he : elabTy sc pt site w with
+  rw [form_onto P h pt site cov]
+  cases he : formTy sc pt site w with
   | error _ => rfl
   | ok t =>
     have known : ModuleTables.Known (key p m) t := by
       obtain ⟨n, f, d, ret, rfl⟩ := h
-      exact covered_written_known P.C P.L ret (fun tok ht => tokCov_covered rfl (cov tok ht)) he
+      exact covered_form_known P.C P.L ret (fun tok ht => tokCov_covered rfl (cov tok ht)) he
     dsimp only
     rw [InputInventory.type8Faults_eq R.inv known position site]
 
@@ -168,13 +206,13 @@ theorem fault8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
       let (items, _) ← takeItems (w.length + 1) 1 w
       let item ← items.head?
       let site := ((onto (read p m).program sc).d.sitesAt root tok parent).argument
-      let .ok t := elabTy (onto (read p m).program sc) none site item | none
+      let .ok t := formTy (onto (read p m).program sc) none site item | none
       type8Fault ((read p m).inventory pr l3) "type argument" site t : Option Modules.Rejection) =
     (do
       let (items, _) ← takeItems (w.length + 1) 1 w
       let item ← items.head?
       let site := (sc.d.sitesAt root tok parent).argument
-      let .ok t := elabTy sc none site item | none
+      let .ok t := formTy sc none site item | none
       type8Fault (Inventory.ofProgram pr l3 p) "type argument" site t : Option Modules.Rejection) := by
   have fmt := P.C.source
   have R : Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
@@ -196,13 +234,13 @@ theorem fault8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
       simp only [Option.bind_some]
       have icov : ∀ t ∈ item, TokCov sc.f (p.view sc.f) t := fun t ht =>
         cov t ((take_sub _ _ _ htk).2 item (List.mem_of_mem_head? hh) t ht)
-      rw [ty_onto P.L fmt h none _ icov]
-      cases he : elabTy sc none (sc.d.sitesAt root tok parent).argument item with
+      rw [form_onto P h none _ icov]
+      cases he : formTy sc none (sc.d.sitesAt root tok parent).argument item with
       | error _ => dsimp only
       | ok t =>
         have known : ModuleTables.Known (key p m) t := by
           obtain ⟨n, f, d, ret, rfl⟩ := h
-          exact covered_written_known P.C P.L ret (fun tok ht => tokCov_covered rfl (icov tok ht)) he
+          exact covered_form_known P.C P.L ret (fun tok ht => tokCov_covered rfl (icov tok ht)) he
         simp only [InputInventory.type8Fault_eq R.inv known]
 
 theorem nested8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) (root : Nat)
@@ -253,13 +291,13 @@ theorem signatureType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
   generalize Inventory.ofProgram pr l3 p = ib at R nested ⊢
   unfold signatureType8Faults
   dsimp only
-  rw [ty_onto P.L fmt h none parent cov]
-  cases he : elabTy sc none parent w with
+  rw [form_onto P h none parent cov]
+  cases he : formTy sc none parent w with
   | error _ => dsimp only
   | ok t =>
     have known : ModuleTables.Known (key p m) t := by
       obtain ⟨n, f, d, ret, rfl⟩ := h
-      exact covered_written_known P.C P.L ret (fun tok ht => tokCov_covered rfl (cov tok ht)) he
+      exact covered_form_known P.C P.L ret (fun tok ht => tokCov_covered rfl (cov tok ht)) he
     dsimp only
     have outer : (position.bind fun pos => type8Fault ia pos
         ((onto (read p m).program sc).d.sitesAt root 0 parent).argument t).toList =
@@ -286,7 +324,7 @@ theorem constType8At_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
   generalize Inventory.ofProgram pr l3 p = ib at R ⊢
   unfold constType8At
   rw [args_onto P.L fmt h none site false 1 cov]
-  cases he : elabArgs sc none site false 1 w with
+  cases he : shapeArgs sc none site false 1 w with
   | error _ => dsimp only
   | ok r =>
     obtain ⟨xs, tail⟩ := r

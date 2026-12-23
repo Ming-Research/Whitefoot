@@ -1,7 +1,7 @@
 # The new checker's missing fact sources (item 891)
 
-Which facts the new checker does not derive for the 79 lines of
-[`NEW-CHECKER-PENDING.md`](../spec-redesign/NEW-CHECKER-PENDING.md), which draft
+Which facts the new checker does not derive for the 79 ledger lines that were
+out of the ledger because it did not reach their targets, which draft
 rule gives each, and whether ten reports written against the active checker
 (O367, O370, O371, O381, O385, O412, O422, O423, O427, O428) still hold under
 the draft's rules. The verdicts below are measurements of 2026-12-21; the
@@ -52,13 +52,11 @@ target. The misses have eight causes.
 | H. Variants across joins and routed results: a constructed variant's tag is no fact, a join whose remaining inputs each hold another variant still selects an exit (`sources/contracts.rs` `may_hold` reads only a construction), a checked integer conversion's `Ok` edge does not publish `z == a`, and a payload bound a routed postcondition gives does not reach an operation's interval (confirmed by item 1654, section "Cause H", and `z == a` by item 1652, the last section; item 1653 made a constructed variant's tag a constant) | STATE-3, STATE-4, REL-5, OP-17's `cvt.checked` row | payloads of the record | `ent5-pos-enum-copy-value-delivery`, `ent5-pos-enum-move-value-delivery`, `fn9-neg-result-empty-forward`, `fn9-pos-result-conditional-joins`, `fn9-pos-result-value-transport`, `fn9-pos-routed-ok-struct-payload-match`, `fn9-pos-routed-ok-struct-payload-propagate`, `op6-pos-checked-integer-evidence` (8) |
 
 The two lines `op14-neg-free-empty-nonempty-window` and
-`prov6-neg-an-empty-run-release-needs-a-proof` are rejections at the right
-site: the new checker cites REL-6, the target OP-14. The draft states the
-domain twice: the appendix's `free_empty` record requires `window.len ==
-0_u64`, owed at a call by REL-6, which is the rule
-`op10-neg-place-back-full-window`'s target cites for `place_back`; and OP-14's
-own text says "that its length is zero is the row's domain [OP-17]". Which
-rule cites it is the draft's choice.
+`prov6-neg-an-empty-run-release-needs-a-proof` were rejections at the right
+site under another rule than their target's: the new checker cites REL-6, and
+the target cited OP-14, since the draft stated the domain twice. Item 1715
+states it once, as the requirement of `free_empty`'s record [OP-17, PRE-1],
+so the targets are REL-6 and both lines are in `t5.jsonl`.
 
 ## The reports
 
@@ -68,7 +66,7 @@ rule cites it is the draft's choice.
 | O370, a rebound reference and its target | Not reproduced: the guard through the rebound holder proves the call through the target, and the reverse; the ready lines `fn8-neg-guard-through-rebound-local-holder` and `fn8-neg-old-holder-guard-through-original-target` reach their accept targets; `fn8-neg-guard-before-holder-rebinding`, `fn8-neg-guard-on-one-target-of-joined-holder` and `inv1-pos-header-invariant-through-rebound-reference` (the `walk` the report names) keep theirs. The disjunctive form, ready line `fn8-neg-disjunctive-guard-through-rebound-alias`, was rejected by cause G and reaches its target since that is fixed | `rebind-guard-target-call-holder` accepted |
 | O371, a reference that names one of two windows | Reproduced at the time of the probes: the new checker resolved a call's reference argument only when it named one place, so the record was unanswered and the active rejection (`FN-8`) stood. Since #1655 a write or read through the reference is decided for the window each branch names (`state/targets.rs` `fold`), and `state3-pos-write-through-joined-reference-keeps-each-window` is accepted; one full window is still refused | `joined-slots-place-back` rejected at FN-8; `joined-slots-one-full` rejected |
 | O381, a ring moved into a box | The draft gives no fact through `box_new`, which has no postcondition [STATE-3: a call's result is a value of its own], so the rejection is the draft's; `box_ring_new` publishes the boxed ring's empty length | `boxed-ring-length-zero` rejected; `box-ring-new-length-zero`, `unboxed-ring-length-zero` accepted |
-| O385, call arguments resolved by a function-wide inventory | The new checker reads each argument's paths at the call (`state/accesses.rs` `argument_rows` reads the reference's value at that point), and its parallel permission reads the same state's accesses; only the IR's list of roots a call may write falls back to every published origin where the flow shows none (`analysis_form/roots.rs` `current_roots`). A reference with several targets is O371's, answered by #1655 | code |
+| O385, call arguments resolved by a function-wide inventory | The new checker reads each argument's paths at the call (`state/accesses.rs` `row_accesses` resolves the reference's value at that point to its places, through `argument_naming` and `named_node`), and its parallel permission reads the same state's accesses; only the IR's list of roots a call may write falls back to every published origin where the flow shows none (`analysis_form/roots.rs` `current_roots`). A reference with several targets is O371's, answered by #1655 | code |
 | O412, an effect row naming one segment | Not reproduced: `writes(s[k])` and `writes(values.inner[item])` are admitted, and a fact about another segment survives the call | `segment-row-one-segment`, `boxed-segment-row-one-segment` accepted |
 | O422, a field's bound written back | Not reproduced: an element's field (`ent6-neg-field-image-element-field`, accept), an integer reference `p^` and a box's content field keep a requirement's bound through the write back; a write of another element at an unproved index refutes it | `reference-integer-bound-write-back`, `box-content-field-bound` accepted; `element-field-bound-other-write` rejected |
 | O423, a field difference or product | Not reproduced: `span.end - span.start` under a requirement, through a reference, under a guard and under a type invariant, and `stride * header^.height` under two bounds, are accepted; a write of the field and a write through a local reference to it refute the difference | the six `field-*` probes as their targets |
@@ -91,13 +89,38 @@ target reach it and 10 have none: `call4-pos-indexed-writable-set-result`,
 `type11-pos-nested-inner-outer`, `type11-pos-received-value-sealed` and
 `const2-neg-enum-const-with-a-window-payload` reach theirs.
 
-Eighteen with a reject target are accepted by the draft front end: six
+Eighteen with a reject target were accepted by the draft front end: six
 `prf1-pos-*` lines whose PRF-1 target is the redundancy judgment, eleven
 `type11-neg-*` lines whose functions keep the active verdict, and
-`ent5-neg-loop-head-sibling-element-measure`, whose target reasons from ENT-5
-that a loop's write of `rows^[1_u64]` overlaps `rows^[2_u64].len` at the
-header, while STATE-5 takes "each subscript standing for any of its values",
-and the constant 1 has the one value 1.
+`ent5-neg-loop-head-sibling-element-measure`. The new checker did not answer
+the subscript of that case's requirement `rows^[2_u64].len >= 1_u64`, so
+`probe` kept the active verdict. With the same fact given by an `if` instead,
+the new checker decided `probe` and rejected the inner read at OP-4
+(run 51118687017): its loop header already keeps no fact of a place written at
+another constant subscript, as STATE-5 states and decision
+`head-kill-without-facts` chose.
+
+The new checker now answers the subscripts a function's own requirements read,
+each in the entry state after the earlier requirements, and that line is in the
+ledger with those whose target is REL-6 at a relation's subscript (item 1656).
+It also answers those a loop header invariant reads, at each input of the
+header before the invariant, those a local invariant reads, at its point, and
+those a certificate's comparison step reads, with the certificate, and a read
+through a page selector has a value (item 1669). A function whose
+postcondition reads a subscript still keeps the active verdict, since the walk
+forms no goal for that bound.
+
+Answering an invariant's subscript made the new checker decide
+`ent5-pos-grow-loop-filled-measure`, a counted loop that grows a cell each
+iteration, and reject it (run 51180242529): the growth row writes the whole
+cell, so by the text of STATE-5 the header knew neither the cell's length nor
+its elements. The owner's decision `growth-keeps-filled-facts` keeps both, and
+refused proving them again in the loop. The checker's header therefore treats
+a growth as writing the capacity alone, as the state after the row does, while
+any other write of the loop renews what it writes; the row's effects, which
+decide reference validity and parallel permission, stay the whole cell. The
+draft's STATE-5 and its Lean model do not say so yet; a separate item states it
+there.
 
 ## Cause H: variants and routed bounds through joins (item 1654)
 
@@ -117,12 +140,17 @@ an input holds that input's facts. The new checker on main reads it so. With
 the prototype the seven lines of this cause reach their targets, and the whole
 ledger walk passes (run 51057051259).
 
-A type invariant owed at an exit gets no such relations. The draft front end
-takes these verdicts from the active checker, so no ledger case can tell the
-two apart: a joined enum whose payload carries an invariant, with and without
-a written `ensures` of it, is accepted with the relations given there (run
-51058719667) and without them (run 51058716245), and one with a broken payload
-is rejected as FN-9 in both.
+A type invariant one variant's payload carries is published in the same
+form, its relation under that variant, and an exit's goal of it assumes what
+holds of the value under the variant, so each input of a joined value gives it
+(#1669). An invariant through two payload steps, a subscript or a range of its
+own stays a clause and gets no such relations. The draft front end takes these
+verdicts from the active checker, so no ledger case can tell the two apart: a
+joined enum whose payload carries an invariant, with and without a written
+`ensures` of it, is accepted with the relations given there (run 51058719667)
+and without them (run 51058716245), and one with a broken payload is rejected
+as FN-9 in both. The kernel test
+`a_joined_values_payload_keeps_its_types_invariant` shows the difference.
 
 Through two joins there are two situations:
 

@@ -7,7 +7,8 @@
 //! atomic hold or a join's parameter. The state adds the layer below: the
 //! value a content holds at a path, looked up on demand from how the content
 //! was defined (`table`), every rule that asks whether two paths overlap
-//! reading one comparison (`compare`), and each instruction's accesses
+//! reading one comparison of steps (`compare`), the places several
+//! references name being nodes of one graph, and each instruction's accesses
 //! (`accesses`), which a loop header's write set and the overlap permission
 //! both read. Facts name values, never places, so
 //! a write changes the table and no fact. A value the rules cannot relate to
@@ -19,6 +20,7 @@
 
 pub(crate) mod accesses;
 pub(crate) mod compare;
+pub(crate) mod constants;
 pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
@@ -43,18 +45,19 @@ pub(crate) use table::{fixed_measure, fixed_measure_const};
 pub(crate) use types::Types;
 
 use facts::Fact;
-use values::{Node, Path, ValueId};
+use values::{Node, Path, Step, ValueId};
 
 use super::truth::Stated;
 use super::super::entailment::EntailmentCallee;
 use super::super::model::{
-    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, FunctionId, IntegerType,
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId, FunctionId, IntegerType,
 };
 use crate::DeclarationId;
 use crate::ir::{
     IrBlockId, IrCheckedType, IrConstant, IrFunction, IrIntegerOperation, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::place_graph::{PlaceGraph, PlaceId};
 
 /// Why a state cannot be formed or fails its own checks: a defect of the
 /// analysis phase or of the state, never a property of the program.
@@ -106,8 +109,14 @@ pub(crate) struct State<'f> {
     /// join's inputs, which a test holds to the number of joins.
     #[cfg(test)]
     pub(crate) joined_paths_formed: usize,
-    /// The paths each loop header's loop writes of a root.
-    loop_written: HashMap<(usize, IrRootId), Option<Vec<Path>>>,
+    /// The places a rule compares, each shared by the references that name it
+    /// (`targets`).
+    places: PlaceGraph<IrRootId, Step>,
+    /// The places each reference value names, by how their subscripts are
+    /// given.
+    reference_nodes: HashMap<(ValueId, table::Subscripts), Option<targets::Placed>>,
+    /// The places each loop header's loop writes where it may reach a root.
+    loop_written: HashMap<(usize, IrRootId), Option<Vec<PlaceId>>>,
     /// The places each loop header's references may name, solved together
     /// once one is asked for.
     descriptions: Option<targets::Descriptions>,
@@ -139,9 +148,12 @@ pub(crate) struct State<'f> {
     truths: HashMap<ValueId, Rc<Stated>>,
     /// Whether the fact sources publish into this state [`State::note_sources`].
     sourced: bool,
-    /// The one constant each value a declaration or a literal gives is,
-    /// where no operation row states it [CONST-2, FORM-5].
+    /// The one constant each value a literal gives is,
+    /// where no operation row states it [FORM-5].
     constants: HashMap<ValueId, CheckedValue>,
+    /// The bounds the declarations give each read of a named constant asked
+    /// for [`State::declared_bounds`].
+    declared_bounds: HashMap<ValueId, Option<(i128, i128)>>,
 }
 
 impl<'f> State<'f> {
@@ -168,6 +180,8 @@ impl<'f> State<'f> {
             below_joins: HashMap::new(),
             #[cfg(test)]
             joined_paths_formed: 0,
+            places: PlaceGraph::default(),
+            reference_nodes: HashMap::new(),
             loop_written: HashMap::new(),
             descriptions: None,
             #[cfg(test)]
@@ -183,6 +197,7 @@ impl<'f> State<'f> {
             truths: HashMap::new(),
             sourced: false,
             constants: HashMap::new(),
+            declared_bounds: HashMap::new(),
         };
         let modes = &callees
             .get(function.0 as usize)
@@ -201,6 +216,15 @@ impl<'f> State<'f> {
             }
         }
         Ok(state)
+    }
+
+    /// The places this state's rules compare.
+    pub(crate) const fn places(&self) -> &PlaceGraph<IrRootId, Step> {
+        &self.places
+    }
+
+    pub(crate) const fn places_mut(&mut self) -> &mut PlaceGraph<IrRootId, Step> {
+        &mut self.places
     }
 
     pub(crate) fn node(&self, value: ValueId) -> &Node {
@@ -356,7 +380,6 @@ impl<'f> State<'f> {
     /// The name of the variant `tag` selects of a value of `ty`, and whether
     /// it has no fields: `True` and `False` for `Bool`, an enum's declared
     /// variant; none for any other type.
-    #[cfg_attr(not(test), expect(dead_code, reason = "only the redundancy judgments spell a selected variant, and only the compiler's tests reach them"))]
     pub(crate) fn variant(&self, ty: CheckedType, tag: u32) -> Option<(String, bool)> {
         match ty {
             CheckedType::Bool => Some(((if tag == truth_tag(true) { "True" } else { "False" }).to_owned(), true)),
@@ -494,7 +517,7 @@ impl<'f> State<'f> {
             (Some(IrOperation::Constant(IrConstant::Float { bits, .. })), Some(CheckedType::Float(ty))) => {
                 Some(CheckedValue::Float { ty, bits: *bits })
             }
-            _ => self.constants.get(&value).cloned(),
+            _ => self.constants.get(&value).cloned().or_else(|| self.declared_float(value)),
         }
     }
 
@@ -506,18 +529,25 @@ impl<'f> State<'f> {
         Ok(value)
     }
 
-    /// The value of a type's const argument: a written constant, or at the
+    /// The value the const expression `id` over const generics is, `ty` being
+    /// the type its terms are declared with: one value wherever it is read,
+    /// two of them one value exactly when their operation and ordered terms
+    /// are the same [CONST-1].
+    pub(crate) fn derived_const(&mut self, id: DerivedConstId, ty: IntegerType) -> Result<ValueId, StateFailure> {
+        let value = self.values.intern(Node::DerivedConst(id));
+        self.values.note_type(value, CheckedType::Integer(ty))?;
+        Ok(value)
+    }
+
+    /// The value of a const argument or of a term of one, `ty` being the type
+    /// the argument's terms are declared with: a written constant, or at the
     /// symbolic instance the one value its const generic or its const
     /// expression over const generics is [CONST-1, MSR-6].
-    pub(crate) fn const_argument(&mut self, argument: CheckedConst) -> Result<ValueId, StateFailure> {
+    pub(crate) fn const_argument(&mut self, argument: CheckedConst, ty: IntegerType) -> Result<ValueId, StateFailure> {
         match argument {
             CheckedConst::Value(constant) => Ok(self.values.intern(Node::Constant(i128::from(constant)))),
-            CheckedConst::Parameter(declaration) => self.const_generic(declaration, IntegerType::U64),
-            CheckedConst::Derived(id) => {
-                let value = self.values.intern(Node::DerivedConst(id));
-                self.values.note_type(value, CheckedType::Integer(IntegerType::U64))?;
-                Ok(value)
-            }
+            CheckedConst::Parameter(declaration) => self.const_generic(declaration, ty),
+            CheckedConst::Derived(id) => self.derived_const(id, ty),
         }
     }
 
@@ -564,6 +594,12 @@ impl<'f> State<'f> {
             Some(graph::Def::Parameter { .. }) => true,
             None => false,
         }
+    }
+
+    /// The source node of the instruction at `point`.
+    pub(crate) fn site(&self, point: Point) -> Option<crate::NodePath> {
+        let node = self.form.blocks.get(point.block.index())?.origins.get(point.index)?.node;
+        self.form.analysis.nodes.get(node.index()).cloned()
     }
 
     /// Where `value` is defined: its block and, for an instruction, its index.
