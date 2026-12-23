@@ -123,13 +123,13 @@ def exitStatusValue (c : Int) : Owned := .agg false 0 (.full (.int 8 false c) .n
 /-- The parameters the rows of the first case run with, each standing in for
 the part that will give it. -/
 def firstCaseParams : Params where
-  -- Part L5's operation table (`tableOperation`, the canonical NaN rule),
+  -- Part L5's operation table (`tableOperation`),
   -- and the row of the host function `std::process::exit_status`, which
   -- appendix B declares [HOST-1]: an exit status reporting its `u8` code.
   operation := fun row targs xs =>
     match row, targs, xs with
     | "std::process::exit_status", [], [.int 8 false c] => .ok (exitStatusValue c)
-    | _, _, _ => tableOperation NanRule.canonical row targs xs
+    | _, _, _ => tableOperation row targs xs
   -- PRE-1 gives the object operation. For this program the only created
   -- state is a u64, so its release walk ends no handles.
   callee := fun src path =>

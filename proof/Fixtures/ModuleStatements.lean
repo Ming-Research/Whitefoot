@@ -72,7 +72,7 @@ private theorem declared_iff {p : Program} {ms : List ModId} {r : DeclRef} :
 
 /-- `CallArgumentsDeclared` as a test. -/
 private def argumentsDeclared (p : Program) (ms : List ModId) : Bool :=
-  ms.all fun m => (p.recordsOf m).all fun f => (p.view f).decls.all fun d => d.calls.all fun c =>
+  ms.all fun m => (p.recordsOf m).all fun f => (p.view f).decls.all fun d => (d.typingIn m).calls.all fun c =>
     match c.callee with
     | .func _ _ fns => (FnArg.refsList fns).all (declared p ms)
     | _ => true
@@ -135,7 +135,7 @@ private def bundleOf (items : List ItemView) : Program :=
     records := [(rootMain, { items })] }
 
 private def fnItem (name : String) (calls : List CallView) : ItemView :=
-  .decl { kind := .func, name, body := true, calls, site := default }
+  .decl { kind := .func, name, body := true, typing := [(rootMod, { calls })], site := default }
 
 -- The selected entry names no function of its module.
 #guard undefinedReached (bundleOf []) (entry "main")

@@ -21,7 +21,9 @@ The derivation runs to completion, and only the problem's size is bounded: more 
 - rejected: an agent proposed ceilings on the branches a derivation opens and the inequalities one elimination holds; the owner rejected it, because both count work that depends on the split and elimination order, so two checkers could accept differently.
 
 ### decision tighten-literals-then-rational
-The theory tightens each inequality a literal forms over the integers, and then asks only for a rational solution.
+The draft's theory tightens each inequality a literal forms over the integers, a bound whose end a `!=` excludes included, then asks only for a rational solution; the active one skips excluded ends.
+- replaced: tightening an inequality only by the common divisor of its coefficients, in the draft and the new derivation, was on main; the overseer changed it for the owner, because the natural form of growing a full container was refused and a writer had to know to write `< 1` for `== 0`.
+- rejected: an agent proposed treating only the ends of a type's range as strict where a `!=` excludes them; the overseer rejected it for the owner, because it is a special case and still gives no strict bound from `x >= 4` and `x != 4`.
 - rejected: an agent proposed tightening at every elimination step; the owner rejected it, because elimination that also tightens what it derives refutes some sets in one order and not another, an order the specification does not state.
 
 ### decision integer-equality-solving
@@ -82,12 +84,13 @@ A range postcondition may conclude `P unchanged` for an element projection roote
 - rejected: an agent proposed expanding executable equality into projections, or a two-sided element relocation relation; the owner rejected it, because a generic append helper must keep facts about elements that own boxes and have no value equality.
 
 ### decision unchanged-by-whole-selection-read
-An `unchanged` conclusion is proved by equality of an abstract whole-selection read at its exit and entry versions; any write reaching an owned descendant makes that read unknown.
+`unchanged` is equality of whole-selection reads: the active judgment proves none after a write in the selection, the draft one assigned its entry value whole, but none after a write to a part of it.
 - rejected: an agent proposed comparing every field value; the owner rejected it, because the version derivation can then certify that no overlapping write happened without a new theory.
-- rejected: an agent proposed treating restored equal contents as untouched storage; the owner rejected it, because an element written and then restored must stay unproved.
+- rejected: an agent proposed having the active judgment treat restored equal contents as untouched storage; the owner rejected it, because an element written and then restored must stay unproved.
+- replaced: counting any write as a change, for the draft too, an array copied and assigned back included, was on main; the owner changed it, because it needs a rule of its own to tell a write from a change and refuses safe programs whose contents are equal.
 
 ### decision caller-expands-unchanged-lazily
-At the caller, an imported `unchanged` conclusion defines only the existing reads of its exit selection, within the two instantiation rounds and shared ceilings.
+At the caller, the active judgment's `unchanged` conclusion defines only the existing reads of its exit selection, within two instantiation rounds and shared ceilings; the new derivation defines none.
 - rejected: an agent proposed expanding every possible projection at once, or adding instantiation rounds; the owner rejected it, because a caller needs only the projections it reads, and a generic instance's projections follow its element type.
 
 ### decision range-type-invariants
@@ -107,6 +110,11 @@ In a generic function a range clause is formed at the symbolic instance, type-pa
 - rejected: an agent proposed refusing range clauses over a type parameter's values; the owner rejected it, because the fill constructors' contents would then stay a rule of their own.
 - rejected: an agent proposed a bound that admits only integer types; the owner rejected it, because a generic container's elements need not be integers, and value equality keeps `result[k] == value` meaningful for every equality type.
 - rejected: an agent proposed a rule only for the fill constructors, their elements taken as copies of the value; the owner rejected it, because a user's generic function stating `result[k] == value` would still say nothing for a struct.
+
+### decision range-clauses-judged-at-symbolic-instances
+The draft's rules judge all a range clause owes at a generic function's symbolic instance too, not at concrete ones only: a call's requirement, a loop invariant, a postcondition and its selected exit.
+- rejected: an agent proposed asking a range postcondition for a selected exit at concrete instances only; the architect rejected it for the owner, because FN-2 makes such a judgment at every instance and REL-5 condition 7 names no kind of postcondition apart.
+- rejected: an agent proposed judging all of these at concrete instances only; the overseer rejected it for the owner, because a wrong clause would be reported only when someone used the function at a concrete type, and the draft would need a second rule that sets `forall` apart.
 
 ### decision range-judgment-discharges-leftovers
 In a function with range facts, an ordinary comparison obligation that ordinary entailment leaves open is proved by the range judgment at the same point, and rejected only if that fails too.

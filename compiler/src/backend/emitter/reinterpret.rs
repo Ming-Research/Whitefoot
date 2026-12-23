@@ -1,3 +1,4 @@
+use super::floating::canonical_nan_bits;
 use super::*;
 
 impl FunctionEmitter<'_, '_> {
@@ -15,7 +16,7 @@ impl FunctionEmitter<'_, '_> {
         {
             return Err(BackendFailure::InvalidIr);
         }
-        let opcode = match (source_type, destination_type) {
+        match (source_type, destination_type) {
             (
                 IrType::Integer {
                     width: source_width,
@@ -51,21 +52,31 @@ impl FunctionEmitter<'_, '_> {
                     width: destination_width,
                     ..
                 },
-            ) if source_width == destination_width && matches!(source_width, 32 | 64) => "bitcast",
+            ) if source_width == destination_width && matches!(source_width, 32 | 64) => {}
             _ => return Err(BackendFailure::InvalidIr),
-        };
-        {
-            let emitted_type_1 = self.output.type_name(self.program, source_type)?;
-            let emitted_type_3 = self.output.type_name(self.program, destination_type)?;
-            writeln!(
-                self.output,
-                "  {} = {opcode} {} {} to {}",
-                self.value_name(result),
-                emitted_type_1,
-                self.value_name(value),
-                emitted_type_3
-            )
         }
+        let source_ty = self.output.type_name(self.program, source_type)?;
+        let destination_ty = self.output.type_name(self.program, destination_type)?;
+        let result = self.value_name(result);
+        let value = self.value_name(value);
+        let IrType::Float { width } = source_type else {
+            return writeln!(
+                self.output,
+                "  {result} = bitcast {source_ty} {value} to {destination_ty}"
+            )
+            .map_err(|_| BackendFailure::TextEmission);
+        };
+        // [OP-8] A float type has one NaN, whatever bits the arithmetic that
+        // made it left, so its encoding is chosen here, where bits are read.
+        // The select is on the integer: a float select or a canonicalizing
+        // float operation could be simplified back to the operand.
+        let bits = self.next_temporary()?;
+        let nan = self.next_temporary()?;
+        let nan_bits = canonical_nan_bits(width)?;
+        writeln!(
+            self.output,
+            "  %{bits} = bitcast {source_ty} {value} to {destination_ty}\n  %{nan} = fcmp uno {source_ty} {value}, {value}\n  {result} = select i1 %{nan}, {destination_ty} {nan_bits}, {destination_ty} %{bits}"
+        )
         .map_err(|_| BackendFailure::TextEmission)
     }
 }
