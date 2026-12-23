@@ -269,6 +269,9 @@ impl Run<'_> {
     fn saturate(&mut self, branch: &mut Branch, depth: usize, others: bool) -> Option<Tags> {
         let problem = self.problem;
         let order = self.probe_order();
+        // A guard entailed once stays so, since the units only grow here, and
+        // the instances of one clause share their guards.
+        let mut entailed = BTreeMap::new();
         loop {
             if let Some(core) = self.contradiction(&branch.units) {
                 return Some(core);
@@ -338,7 +341,7 @@ impl Run<'_> {
                     continue;
                 }
                 let rule = &problem.rules[index];
-                if let Some(because) = self.entailment(&branch.units, &rule.guards, depth) {
+                if let Some(because) = self.entailment(&branch.units, &rule.guards, depth, &mut entailed) {
                     branch.units.extend(Unit::resting_on(&rule.conclusions, &because));
                     for literal in &rule.conclusions {
                         branch.reached.extend(literal.atoms());
@@ -354,10 +357,28 @@ impl Run<'_> {
     }
 
     /// The splits the units' entailment of every guard rests on, or `None`
-    /// when one guard is not entailed.
-    fn entailment(&mut self, units: &[Unit], guards: &[Literal], depth: usize) -> Option<Tags> {
+    /// when one guard is not entailed. `entailed` keeps each guard found
+    /// entailed by some of the units, with its splits. The units are
+    /// consistent, so a comparison of constants is entailed where it is true.
+    fn entailment<'g>(
+        &mut self,
+        units: &[Unit],
+        guards: &'g [Literal],
+        depth: usize,
+        entailed: &mut BTreeMap<&'g Literal, Tags>,
+    ) -> Option<Tags> {
         let mut because = Tags::default();
         for guard in guards {
+            match guard.constant_truth() {
+                Some(true) => continue,
+                Some(false) => return None,
+                None => {}
+            }
+            if let Some(known) = entailed.get(guard) {
+                because.union(known);
+                continue;
+            }
+            let mut rests = Tags::default();
             for negation in guard.negation() {
                 let mut with = units.to_vec();
                 with.push(Unit {
@@ -365,8 +386,10 @@ impl Run<'_> {
                     tags: Tags::single(depth),
                 });
                 let core = self.contradiction(&with)?;
-                because.union(&core.without(depth));
+                rests.union(&core.without(depth));
             }
+            because.union(&rests);
+            entailed.insert(guard, rests);
         }
         Some(because)
     }

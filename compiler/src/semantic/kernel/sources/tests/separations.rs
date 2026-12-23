@@ -96,49 +96,6 @@ struct Growing {
     last: &'static str,
 }
 
-const GROWING: &[Growing] = &[
-    Growing {
-        name: "two arguments of a call [EFF-5]",
-        leaf: "value: u64;",
-        beside: "fn put(first: &L0, second: &L0) -> result: unit writes(first), writes(second) {\n  set first^.value = 1_u64;\n  set second^.value = 2_u64;\n  return unit;\n}\n",
-        parameters: "",
-        row: "",
-        last: "  put(first: CHOSEN, second: &OTHER);\n  return 0_u64;\n",
-    },
-    Growing {
-        name: "a reference after a write [REF-2]",
-        leaf: "value: u64;",
-        beside: "",
-        parameters: "",
-        row: "",
-        last: "  let kept = &CHOSEN^.value;\n  set OTHER = L0(value: 0_u64);\n  let again = &kept^;\n  return 0_u64;\n",
-    },
-    Growing {
-        name: "the places of an exchange [OP-11]",
-        leaf: "value: u64;\n  next: Option<Box<L0>>;",
-        beside: "",
-        parameters: "",
-        row: "",
-        last: "  let parent = &OTHER;\n  match parent^.next {\n    Some(value: child) => {\n      swap(first: CHOSEN, second: &child^.inner);\n    }\n    None() => {\n    }\n  }\n  return 0_u64;\n",
-    },
-    Growing {
-        name: "entries after a write of a key set [REF-2, SHARE-2]",
-        leaf: "keys: KeySet;",
-        beside: "const names: Array<u8, 2> =[97_u8, 98_u8];\n",
-        parameters: "m: &ConcurrentHashMap<u8>, ",
-        row: "reads(m), ",
-        last: "  let entries = &m^[CHOSEN^.keys];\n  key_set_insert(keys: &OTHER.keys, key: &names[0_u64..1_u64]);\n  return entries^.len;\n",
-    },
-    Growing {
-        name: "a page beside a window's `next` [EFF-5, WIN-2]",
-        leaf: "window: Box<Paged<u64>>;",
-        beside: "fn add(window: &Paged<u64>, run: &[u64]) -> result: unit reads(run), writes(window.next), writes(window.len) contract {\n  requires window^.len < window^.cap;\n} {\n  if run^.len > 0_u64 {\n    let value = run^[0_u64];\n    place_back(window: window, value: value);\n  }\n  return unit;\n}\n",
-        parameters: "",
-        row: "",
-        last: "  if CHOSEN^.window.inner.pages.len > 0_u64 {\n    if OTHER.window.inner.len < OTHER.window.inner.cap {\n      let page = &CHOSEN^.window.inner.pages[0_u64];\n      add(window: &OTHER.window.inner, run: page);\n    }\n  }\n  return 0_u64;\n",
-    },
-];
-
 impl Growing {
     /// The program whose reference passes `levels` joins of two elements,
     /// each apart from the other place at the last level.
@@ -209,22 +166,81 @@ impl Growing {
 /// grow with the joins a reference passes, and not with its paths, which
 /// double at each join; the judgments grow with the events and the
 /// references held at them.
-#[test]
-fn a_judgment_grows_with_the_joins_and_not_with_the_paths() {
-    let mut failures = Vec::new();
-    for growing in GROWING {
-        let counts = [4_usize, 6, 8].map(|levels| growing.counted(levels));
-        eprintln!("{}: {counts:?} at 4, 6 and 8 levels", growing.name);
-        for two in counts.windows(2) {
-            let (fewer, more) = (two[0], two[1]);
+fn grows_with_the_joins(growing: &Growing) {
+    let mut before: Option<Counted> = None;
+    for levels in [4, 6, 8] {
+        let counted = growing.counted(levels);
+        eprintln!("{} at {levels} levels: {counted:?}", growing.name);
+        if let Some(fewer) = before {
             let within = |fewer: usize, more: usize| fewer > 0 && 2 * more <= 5 * fewer;
-            if !within(fewer.pairs, more.pairs)
-                || !within(fewer.problems, more.problems)
-                || !within(fewer.judgments, more.judgments)
-            {
-                failures.push(format!("{}: {fewer:?}, then {more:?} two levels on", growing.name));
-            }
+            assert!(
+                within(fewer.pairs, counted.pairs)
+                    && within(fewer.problems, counted.problems)
+                    && within(fewer.judgments, counted.judgments),
+                "{} at {levels} levels: {counted:?} after {fewer:?} at two fewer",
+                growing.name
+            );
         }
+        before = Some(counted);
     }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn two_arguments_of_a_call_are_judged_with_work_that_grows_with_the_joins() {
+    grows_with_the_joins(&Growing {
+        name: "two arguments of a call [EFF-5]",
+        leaf: "value: u64;",
+        beside: "fn put(first: &L0, second: &L0) -> result: unit writes(first), writes(second) {\n  set first^.value = 1_u64;\n  set second^.value = 2_u64;\n  return unit;\n}\n",
+        parameters: "",
+        row: "",
+        last: "  put(first: CHOSEN, second: &OTHER);\n  return 0_u64;\n",
+    });
+}
+
+#[test]
+fn a_reference_after_a_write_is_judged_with_work_that_grows_with_the_joins() {
+    grows_with_the_joins(&Growing {
+        name: "a reference after a write [REF-2]",
+        leaf: "value: u64;",
+        beside: "",
+        parameters: "",
+        row: "",
+        last: "  let kept = &CHOSEN^.value;\n  set OTHER = L0(value: 0_u64);\n  let again = &kept^;\n  return 0_u64;\n",
+    });
+}
+
+#[test]
+fn an_exchange_is_judged_with_work_that_grows_with_the_joins() {
+    grows_with_the_joins(&Growing {
+        name: "the places of an exchange [OP-11]",
+        leaf: "value: u64;\n  next: Option<Box<L0>>;",
+        beside: "",
+        parameters: "",
+        row: "",
+        last: "  let parent = &OTHER;\n  match parent^.next {\n    Some(value: child) => {\n      swap(first: CHOSEN, second: &child^.inner);\n    }\n    None() => {\n    }\n  }\n  return 0_u64;\n",
+    });
+}
+
+#[test]
+fn entries_after_a_write_of_a_key_set_are_judged_with_work_that_grows_with_the_joins() {
+    grows_with_the_joins(&Growing {
+        name: "entries after a write of a key set [REF-2, SHARE-2]",
+        leaf: "keys: KeySet;",
+        beside: "const names: Array<u8, 2> =[97_u8, 98_u8];\n",
+        parameters: "m: &ConcurrentHashMap<u8>, ",
+        row: "reads(m), ",
+        last: "  let entries = &m^[CHOSEN^.keys];\n  key_set_insert(keys: &OTHER.keys, key: &names[0_u64..1_u64]);\n  return entries^.len;\n",
+    });
+}
+
+#[test]
+fn a_page_beside_next_is_judged_with_work_that_grows_with_the_joins() {
+    grows_with_the_joins(&Growing {
+        name: "a page beside a window's `next` [EFF-5, WIN-2]",
+        leaf: "window: Box<Paged<u64>>;",
+        beside: "fn add(window: &Paged<u64>, run: &[u64]) -> result: unit reads(run), writes(window.next), writes(window.len) contract {\n  requires window^.len < window^.cap;\n} {\n  if run^.len > 0_u64 {\n    let value = run^[0_u64];\n    place_back(window: window, value: value);\n  }\n  return unit;\n}\n",
+        parameters: "",
+        row: "",
+        last: "  if CHOSEN^.window.inner.pages.len > 0_u64 {\n    if OTHER.window.inner.len < OTHER.window.inner.cap {\n      let page = &CHOSEN^.window.inner.pages[0_u64];\n      add(window: &OTHER.window.inner, run: page);\n    }\n  }\n  return 0_u64;\n",
+    });
 }

@@ -117,6 +117,17 @@ The tallies of sections 2 and 3 predate the move (`FAMILY-VERDICTS.md`). #842 al
 reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cases below and the redesigned target of
 `fn9-neg-enum-generic-nondata-instance` wait here, each row saying for what.
 
+#1664 let the new checker decide functions with range clauses. Four lines then reached their targets and moved into
+`t3.jsonl`, their rows deleted below: `inv1-neg-false-target-with-range-fact`,
+`inv1-neg-header-invariant-moving-index-write`, `range3-neg-written-err-propagated-route` and
+`type11-pos-measure-read-sealed`.
+Seven that the later recheck of over-strict reports left waiting moved too:
+`op4-pos-an-element-length-through-a-range`,
+`der1-pos-a-call-writes-a-sibling-field-in-one-range`, `rel6-neg-a-call-writes-the-field-of-a-range-fact` and the two
+`state5-*-a-rebound-cursor-*` lines, and `inv2-pos-a-field-invariant-gives-a-range-requirement` with its control
+`rel6-neg-a-field-invariant-too-weak-for-a-range-requirement`, whose type invariant has no range clause (run
+51303130671).
+
 #1656 cites REL-6 for a subscript a contract or an invariant reads whose bound is not derived, and OP-4 for one the body
 evaluates. Ten lines of section 4.1 with target REL-6 then reached it: `fn8-neg-formal-requirement-place-unbounded-subscript`,
 eight `fn9-neg-*` lines whose postcondition reads a subscript, and `inv1-neg-a-subscript-inside-an-invariant-owes-its-bound`.
@@ -134,7 +145,7 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 `rel6-neg-a-derived-const-argument-*`), a header invariant's subscript (`rel4-pos-a-header-invariant-reads-a-fixed-row`)
 and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 
-### 4.1 Cases of the manifest (30)
+### 4.1 Cases of the manifest (27)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -151,10 +162,8 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `fn9-neg-scaled-result-field-relation` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-an-affine-factor-is-not-a-measure-former` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-box-content-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `inv1-neg-false-target-with-range-fact` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `inv1-neg-forward-proof-name` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-before-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-head-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `inv1-neg-header-invariant-moving-index-write` | `renumbered` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `inv1-neg-header-name-after-loop` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-len-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `prf1-neg-explicit-factor-one` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
@@ -167,13 +176,12 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `prf1-pos-scaled-certificate-after-exhaustion` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-after-exhaustion` | C8 redundancy (the basis of C3) |
 | `prf1-pos-three-weighted-premises` | `now-redundant` | removed, replaced by `prf1-pos-three-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
-| `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (106)
+### 4.2 New cases (99)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
-| `der1-pos-a-call-writes-a-sibling-field-in-one-range` | `new-case` | accept | waits for #1664 |
+| `der1-pos-a-caller-keeps-a-field-of-an-unchanged-element` | `new-case` | accept | the new checker rejects at [REL-6]: DER-1 opens no unchanged atom into the reads below it; waits for #1825 |
 | `eff5-neg-ordinary-element-contract-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
 | `eff5-neg-ordinary-element-selector-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
 | `eff5-pos-ordinary-element-contract-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
@@ -215,7 +223,7 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `inv1-neg-arena-invariant-step-names-no-first-value` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-loop-range-invariant-name-after-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-loop-range-invariant-name-before-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
-| `inv1-pos-a-header-invariant-over-a-reference-payload` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) and #1664 for the range fact |
+| `inv1-pos-a-header-invariant-over-a-reference-payload` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) |
 | `inv1-pos-concrete-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-generic-arena-invariant-automatic` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
@@ -223,9 +231,7 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `inv2-neg-a-broken-element-at-the-exit` | `new-case` | reject REL-6 | waits for #1103 |
 | `inv2-neg-clear-of-a-broken-element` | `new-case` | reject REL-6 | waits for #1103 |
 | `inv2-neg-one-of-two-fields-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103 |
-| `inv2-neg-segment-element-broken-handed-on-whole` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103; the derivation also gives no answer yet for a range clause over storage a write has replaced part of (`compiler/src/semantic/kernel/derive/problem/clauses.rs`) |
-| `inv2-pos-a-field-invariant-gives-a-range-requirement` | `new-case` | accept | waits for #1664 and #1103 |
-| `op4-pos-an-element-length-through-a-range` | `new-case` | accept | waits for #1664 |
+| `inv2-neg-segment-element-broken-handed-on-whole` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103 |
 | `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
 | `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel1-pos-a-struct-equality-postcondition` | `new-case` | accept | the active formation refuses a non-integer postcondition at [FN-9]; waits for the switch (item 480) |
@@ -242,10 +248,6 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `rel3-pos-a-later-postcondition-after-a-generic-route` | `new-case` | accept | the active formation refuses the routed postcondition over a `copy` parameter at [FN-9]; waits for the switch (item 480) |
 | `rel3-pos-an-option-route-at-a-bool-instance` | `new-case` | run 0 | the active formation refuses the routed postcondition at [FN-9]; waits for the switch (item 480) |
 | `rel4-pos-a-page-length-in-an-ensures` | `new-case` | accept | waits for the subscript of a postcondition, which the new checker does not answer yet; the active stop PageLengthPostcondition does not reach a function the new checker decides |
-| `rel6-neg-a-call-writes-the-field-of-a-range-fact` | `new-case` | reject REL-6 | waits for #1664 |
-| `rel6-neg-a-field-invariant-too-weak-for-a-range-requirement` | `new-case` | reject REL-6 | waits for #1664 and #1103 |
-| `state5-neg-a-rebound-cursor-writes-the-elements-of-a-fact` | `new-case` | reject REL-6 | waits for #1664 |
-| `state5-pos-a-rebound-cursor-keeps-other-range-facts` | `new-case` | accept | waits for #1664 |
 | `type11-neg-atomic-recursive-value` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-construction-operand-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-container-element-broken-across-iterations` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
@@ -271,7 +273,6 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `type11-pos-joined-reference-store-restores` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-joined-reference-swap-write-restored` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-loop-reference-restored` | `new-case` | run 3 | C7 invariants (INV-2) with C3 |
-| `type11-pos-measure-read-sealed` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-option-payload-field` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-reference-two-targets-restored` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-release-broken` | `new-case` | accept | C7 invariants (INV-2) with C3 |

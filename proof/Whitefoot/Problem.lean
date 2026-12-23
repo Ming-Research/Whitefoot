@@ -269,7 +269,7 @@ def ofCmp : Cmp → Affine → Affine → Lit
   | .eq, a, b => .eq (a - b)
   | .ne, a, b => .ne (a - b)
 
--- spec DER-1 55ec96b00ee54fdb
+-- spec DER-1 8ea1024bbf85ab15
 /-- A variant atom: the tag of a value, an integer read whose type's range
 is the numbers of its variants, compared with the variant's number `k`;
 `e is not V` where `pos` is false. -/
@@ -333,7 +333,7 @@ structure Schema where
   reads : List Read := []
   family : Option Atom := none
 
--- spec DER-1 0d84e0db94317d13
+-- spec DER-1 071a9aaaaa86a3cf
 /-- A truth value that is the result of a comparison row, a domain query row
 or a truth row [OP-17], by its tag, with the numbers of the variants `True`
 and `False` and the relation the value states [STATE-2]. -/

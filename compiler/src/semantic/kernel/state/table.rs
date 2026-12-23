@@ -22,13 +22,16 @@
 //! two as the state after the row (`StorageRow::changes`); it keeps no slot
 //! for the third, since a header's subscript stands for any offset [STATE-5].
 
+use std::collections::HashMap;
+
 use super::accesses::{AccessKind, Accessed};
-use super::compare::{Meet, Overlap, compare, may_overlap};
+use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
 use super::graph::Def;
 use super::rows::StorageRow;
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
 use super::types::Named;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
+use super::super::number::Num;
 use super::{Point, State, StateFailure};
 use crate::IrOperation;
 use crate::ir::{
@@ -80,15 +83,6 @@ enum Written {
 
 /// The paths a write writes, each with what it leaves there.
 type Writes = Vec<(Path, Written)>;
-
-/// Whether `writes` give `path` a value that is nothing it held before.
-fn renews(path: &[Step], writes: &[(Path, Written)]) -> bool {
-    writes.iter().any(|(written, _)| match compare(path, written) {
-        Overlap::Disjoint => false,
-        Overlap::Possible => true,
-        Overlap::Meet { conditions, meet } => conditions.is_empty() || meet == Meet::Prefix,
-    })
-}
 
 /// A reference argument a call writes through.
 struct WrittenArgument {
@@ -431,11 +425,9 @@ impl State<'_> {
         })
     }
 
-    fn fresh(&mut self, content: IrValueId, path: &[Step]) -> ValueId {
-        self.values.intern(Node::Fresh {
-            content,
-            path: path.to_vec(),
-        })
+    fn fresh(&mut self, content: IrValueId, path: &[Step]) -> Result<ValueId, StateFailure> {
+        let path = self.element_path(path)?;
+        Ok(self.values.intern(Node::Fresh { content, path }))
     }
 
     fn aggregate(&mut self, content: IrValueId, path: &[Step]) -> ValueId {
@@ -450,10 +442,7 @@ impl State<'_> {
         // A freed binder is one iteration's value, as a loop header's binder
         // is, and not the value the entry binds [PAR-2].
         if self.freed_binder == Some(content) {
-            return Ok(Looked::Value(self.values.intern(Node::Header {
-                content,
-                path: path.to_vec(),
-            })));
+            return Ok(Looked::Value(self.header_value(content, path)?));
         }
         let form = self.form;
         let root = self
@@ -486,10 +475,8 @@ impl State<'_> {
                 };
                 match instruction {
                     IrAnalysisInstruction::EntryContent { root, .. } => {
-                        Ok(Looked::Value(self.values.intern(Node::Entry {
-                            root: *root,
-                            path: path.to_vec(),
-                        })))
+                        let path = self.element_path(path)?;
+                        Ok(Looked::Value(self.values.intern(Node::Entry { root: *root, path })))
                     }
                     IrAnalysisInstruction::Write { place, value, .. } => {
                         self.written(content, root, previous, (point, *place), *value, path)
@@ -501,7 +488,7 @@ impl State<'_> {
                         let value = self.class(*value)?;
                         Ok(Looked::Value(self.sub(value, path.to_vec())?))
                     }
-                    IrAnalysisInstruction::Hold { .. } => Ok(Looked::Value(self.fresh(content, path))),
+                    IrAnalysisInstruction::Hold { .. } => Ok(Looked::Value(self.fresh(content, path)?)),
                     _ => Err(StateFailure(format!(
                         "content {} is defined by an instruction that writes no root",
                         content.0
@@ -522,19 +509,19 @@ impl State<'_> {
         path: &[Step],
     ) -> Result<Looked, StateFailure> {
         let Some(naming) = self.place_naming(place, point, usize::MAX)? else {
-            return Ok(Looked::Value(self.fresh(content, path)));
+            return Ok(Looked::Value(self.fresh(content, path)?));
         };
         if let Some(targets) = self.placed(std::slice::from_ref(&naming))? {
             return match self.written_at(content, root, previous, &targets, value, path)? {
                 Some(looked) => Ok(looked),
-                None => Ok(Looked::Value(self.fresh(content, path))),
+                None => Ok(Looked::Value(self.fresh(content, path)?)),
             };
         }
         let namings = vec![naming];
         let Some(nodes) = self.written_nodes(root, &namings, &[])? else {
-            return Ok(Looked::Value(self.fresh(content, path)));
+            return Ok(Looked::Value(self.fresh(content, path)?));
         };
-        let fold = self.write_fold(content, root, path, &nodes, &[]);
+        let fold = self.write_fold(content, root, path, &nodes, &[])?;
         if fold.above {
             return Ok(Looked::Value(fold.aggregate));
         }
@@ -549,7 +536,7 @@ impl State<'_> {
         })?;
         Ok(match self.folded(left, &fold) {
             Some(looked) => looked,
-            None => Looked::Value(self.fresh(content, path)),
+            None => Looked::Value(self.fresh(content, path)?),
         })
     }
 
@@ -563,14 +550,17 @@ impl State<'_> {
         path: &[Step],
         nodes: &[PlaceId],
         entries: &'e [RawPath],
-    ) -> WriteFold<'e> {
+    ) -> Result<WriteFold<'e>, StateFailure> {
         self.count_conditions();
-        WriteFold {
+        // A slice's element lies above what is written below its slot in the
+        // base [REF-4].
+        let above = self.read_forms(path)?.iter().any(|form| self.lies_above(root, form, nodes));
+        Ok(WriteFold {
             path: self.places.path(root, path),
             aggregate: self.aggregate(content, path),
-            above: self.lies_above(root, path, nodes),
+            above,
             entries,
-        }
+        })
     }
 
     /// What a fold that gave `left` says of its path; `None` where it gave no
@@ -614,11 +604,11 @@ impl State<'_> {
     }
 
     /// `previous`'s value at `path`, where there is a previous content.
-    fn through(&mut self, content: IrValueId, previous: Option<IrValueId>, path: &[Step]) -> Looked {
-        match previous {
+    fn through(&mut self, content: IrValueId, previous: Option<IrValueId>, path: &[Step]) -> Result<Looked, StateFailure> {
+        Ok(match previous {
             Some(previous) => Looked::Through(previous),
-            None => Looked::Value(self.fresh(content, path)),
-        }
+            None => Looked::Value(self.fresh(content, path)?),
+        })
     }
 
     /// The value `looked` says `path` holds.
@@ -632,8 +622,25 @@ impl State<'_> {
 
     /// The value `path` held before `content`.
     fn kept(&mut self, content: IrValueId, previous: Option<IrValueId>, path: &[Step]) -> Result<ValueId, StateFailure> {
-        let looked = self.through(content, previous, path);
+        let looked = self.through(content, previous, path)?;
         self.looked(looked, path)
+    }
+
+    /// Whether `writes` give `path` a value that is nothing it held before,
+    /// as [`Self::apply`] compares them.
+    fn renews(&mut self, path: &[Step], writes: &[(Path, Written)]) -> Result<bool, StateFailure> {
+        for (written, _) in writes {
+            let read = self.read_beside(path, written)?;
+            let renewed = match compare(&read, written) {
+                Overlap::Disjoint => false,
+                Overlap::Possible => true,
+                Overlap::Meet { conditions, .. } => conditions.is_empty(),
+            };
+            if renewed {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Writes at exact paths, all reading what `path` held before them:
@@ -645,26 +652,29 @@ impl State<'_> {
         path: &[Step],
         writes: Writes,
     ) -> Result<Looked, StateFailure> {
-        let outcomes = writes
-            .iter()
-            .map(|(written, _)| compare(path, written))
-            .collect::<Vec<_>>();
+        let mut outcomes = Vec::with_capacity(writes.len());
+        let mut reads = Vec::with_capacity(writes.len());
+        for (written, _) in &writes {
+            let read = self.read_beside(path, written)?;
+            outcomes.push(compare(&read, written));
+            reads.push(read);
+        }
         if outcomes.iter().all(|outcome| *outcome == Overlap::Disjoint) {
             return Ok(match before {
                 Some(before) => Looked::Value(before),
-                None => self.through(content, previous, path),
+                None => self.through(content, previous, path)?,
             });
         }
         if outcomes.contains(&Overlap::Possible) {
-            return Ok(Looked::Value(self.fresh(content, path)));
+            return Ok(Looked::Value(self.fresh(content, path)?));
         }
         if outcomes.iter().any(|outcome| {
             matches!(
                 outcome,
                 Overlap::Meet {
+                    conditions,
                     meet: Meet::Prefix,
-                    ..
-                }
+                } if conditions.is_empty()
             )
         }) {
             return Ok(Looked::Value(self.aggregate(content, path)));
@@ -678,7 +688,12 @@ impl State<'_> {
             (None, Some(before)) => Some(before),
             (None, None) => Some(self.kept(content, previous, path)?),
         };
-        for ((_, written), outcome) in writes.into_iter().zip(outcomes).skip(replaced.unwrap_or(0)) {
+        for (((_, written), outcome), read) in writes
+            .into_iter()
+            .zip(outcomes)
+            .zip(reads)
+            .skip(replaced.unwrap_or(0))
+        {
             let Overlap::Meet { conditions, meet } = outcome else {
                 continue;
             };
@@ -687,17 +702,20 @@ impl State<'_> {
                 continue;
             }
             let below = match meet {
-                Meet::Equal => Some(path.len()),
+                Meet::Equal => Some(read.len()),
                 Meet::Below(position) => Some(position),
                 Meet::Prefix | Meet::Stop => None,
             };
             let then = match (below, written) {
-                (Some(position), Written::Value(written)) => self.sub(written, path[position..].to_vec())?,
+                // Above the written place where the subscripts agree, and
+                // what the path held before where they do not [STATE-3].
+                _ if meet == Meet::Prefix => self.aggregate(content, path),
+                (Some(position), Written::Value(written)) => self.sub(written, read[position..].to_vec())?,
                 (Some(position), Written::Held(old, mut held)) => {
-                    held.extend_from_slice(&path[position..]);
+                    held.extend_from_slice(&read[position..]);
                     self.counted_leaf(old, held)?
                 }
-                (_, Written::New) | (None, _) => self.fresh(content, path),
+                (_, Written::New) | (None, _) => self.fresh(content, path)?,
             };
             value = Some(match value {
                 Some(otherwise) => self.conditional(conditions, then, otherwise),
@@ -706,7 +724,7 @@ impl State<'_> {
         }
         Ok(Looked::Value(match value {
             Some(value) => value,
-            None => self.fresh(content, path),
+            None => self.fresh(content, path)?,
         }))
     }
 
@@ -762,7 +780,7 @@ impl State<'_> {
         let Some(nodes) = self.written_nodes(root, &namings, &[])? else {
             return Ok(declared);
         };
-        let fold = self.write_fold(content, root, path, &nodes, &[]);
+        let fold = self.write_fold(content, root, path, &nodes, &[])?;
         let left = self.fold(namings, &fold, &mut |state, arm| match arm {
             Arm::Places(targets) => state.split_at((root, old), targets, index, path, renewed).map(Some),
             Arm::Apart => Ok(Some(renewed)),
@@ -788,14 +806,17 @@ impl State<'_> {
             Some(window) if target.0 == root => window,
             _ => return Ok(renewed),
         };
+        let read = self.read_beside(path, &window)?;
         let Overlap::Meet {
             mut conditions,
             meet: Meet::Below(position),
-        } = compare(path, &window)
+        } = compare(&read, &window)
         else {
             return Ok(renewed);
         };
-        let Step::Index(slot) = path[position] else {
+        // An element of a slice is the source's [REF-4].
+        let below = self.element_path(&read[position..])?;
+        let Some(Step::Index(slot)) = below.first().copied() else {
             return Ok(renewed);
         };
         // What a source that never meets the path keeps is not read.
@@ -818,7 +839,7 @@ impl State<'_> {
         path: &[Step],
     ) -> Result<Looked, StateFailure> {
         let Some(written) = self.written_arguments(call, root)? else {
-            return Ok(Looked::Value(self.fresh(content, path)));
+            return Ok(Looked::Value(self.fresh(content, path)?));
         };
         let namings = written.iter().map(|(_, naming)| naming.clone()).collect::<Vec<_>>();
         if let Some(targets) = self.placed(&namings)? {
@@ -826,7 +847,7 @@ impl State<'_> {
             for ((position, _), target) in written.iter().zip(&targets) {
                 match self.row_writes(call, *position, root, target, previous)? {
                     Some(paths) => writes.extend(paths),
-                    None => return Ok(Looked::Value(self.fresh(content, path))),
+                    None => return Ok(Looked::Value(self.fresh(content, path)?)),
                 }
             }
             return self.apply(content, (previous, None), path, writes);
@@ -844,7 +865,7 @@ impl State<'_> {
                 None => None,
             };
             let Some((nodes, entries)) = nodes else {
-                return Ok(Looked::Value(self.fresh(content, path)));
+                return Ok(Looked::Value(self.fresh(content, path)?));
             };
             arguments.push(WrittenArgument {
                 position,
@@ -870,13 +891,13 @@ impl State<'_> {
         known: &mut [Option<Looked>],
     ) -> Result<Looked, StateFailure> {
         let Some((last, before)) = arguments.split_last() else {
-            return Ok(self.through(content, previous, path));
+            return self.through(content, previous, path);
         };
         if let Some(looked) = known[before.len()] {
             return Ok(looked);
         }
         let of = (content, root, previous);
-        let fold = self.write_fold(content, root, path, &last.nodes, &last.entries);
+        let fold = self.write_fold(content, root, path, &last.nodes, &last.entries)?;
         // An argument that cannot meet the path leaves it to the others.
         let looked = if self.apart(&last.namings, &fold)? {
             self.after_arguments(of, call, path, before, known)?
@@ -891,7 +912,7 @@ impl State<'_> {
                     }
                     _ => Vec::new(),
                 };
-                let held = if renews(path, &writes) {
+                let held = if state.renews(path, &writes)? {
                     None
                 } else {
                     match state.after_arguments(of, call, path, before, known)? {
@@ -905,7 +926,7 @@ impl State<'_> {
             })?;
             match self.folded(left, &fold) {
                 Some(looked) => looked,
-                None => Looked::Value(self.fresh(content, path)),
+                None => Looked::Value(self.fresh(content, path)?),
             }
         };
         known[before.len()] = Some(looked);
@@ -983,27 +1004,12 @@ impl State<'_> {
         self.leaf(content, path)
     }
 
-    pub(super) fn zero(&mut self) -> ValueId {
-        let zero = self.values.intern(Node::Constant(0));
-        let _ = self
-            .values
-            .note_type(zero, CheckedType::Integer(IntegerType::U64));
-        zero
+    pub(super) fn zero(&mut self) -> Result<ValueId, StateFailure> {
+        self.subscript_constant(0)
     }
 
-    pub(super) fn offset(&mut self, value: ValueId, by: i64) -> Result<ValueId, StateFailure> {
-        let (value, by) = match self.values.node(value) {
-            Node::Offset { value: inner, by: first } => (*inner, first.saturating_add(by)),
-            _ => (value, by),
-        };
-        if by == 0 {
-            return Ok(value);
-        }
-        let offset = self.values.intern(Node::Offset { value, by });
-        if let Some(ty) = self.values.ty(value) {
-            self.values.note_type(offset, ty)?;
-        }
-        Ok(offset)
+    pub(super) fn offset(&mut self, value: ValueId, by: i128) -> Result<ValueId, StateFailure> {
+        self.sum(&[(value, Num::ONE)], &Num::from(by))
     }
 
     /// A storage row's new content at `path`, where its Result value cell
@@ -1042,7 +1048,7 @@ impl State<'_> {
         let Some(nodes) = self.written_nodes(root, &namings, &[])? else {
             return Ok(None);
         };
-        let fold = self.write_fold(content, root, path, &nodes, &[]);
+        let fold = self.write_fold(content, root, path, &nodes, &[])?;
         let left = self.fold(namings, &fold, &mut |state, arm| match arm {
             Arm::Places(targets) if targets.iter().any(|(target, _)| *target == root) => {
                 match state.stored_at(row, (content, root, previous), point, (call, targets), path)? {
@@ -1134,9 +1140,10 @@ impl State<'_> {
                 let Some(old) = previous.filter(|_| window_root == root) else {
                     return Ok(None);
                 };
-                let looked = match compare(path, &window) {
+                let read = self.read_beside(path, &window)?;
+                let looked = match compare(&read, &window) {
                     Overlap::Disjoint => Looked::Through(old),
-                    Overlap::Possible => Looked::Value(self.fresh(content, path)),
+                    Overlap::Possible => Looked::Value(self.fresh(content, path)?),
                     // What a row over no part of the path shifts is not read.
                     Overlap::Meet { conditions, .. }
                         if conditions.iter().any(|condition| never_holds(&self.values, condition)) =>
@@ -1146,9 +1153,9 @@ impl State<'_> {
                     Overlap::Meet { conditions, meet } => {
                         let then = match meet {
                             Meet::Equal | Meet::Prefix => self.aggregate(content, path),
-                            Meet::Stop => self.fresh(content, path),
+                            Meet::Stop => self.fresh(content, path)?,
                             Meet::Below(position) => {
-                                self.shifted(row, (content, old), (&path[..position], &path[position..]), call)?
+                                self.shifted(row, (content, old), (&read[..position], &read[position..]), call)?
                             }
                         };
                         if conditions.is_empty() {
@@ -1173,6 +1180,7 @@ impl State<'_> {
         (window, rest): (&[Step], &[Step]),
         call: &IrAnalysisCall,
     ) -> Result<ValueId, StateFailure> {
+        let rest = &self.element_path(rest)?[..];
         let mut full = window.to_vec();
         full.extend_from_slice(rest);
         let index = match rest.first() {
@@ -1184,13 +1192,13 @@ impl State<'_> {
                     None => word == CheckedMeasure::Length,
                 };
                 return if renewed {
-                    Ok(self.fresh(content, &full))
+                    self.fresh(content, &full)
                 } else {
                     self.counted_leaf(old, full)
                 };
             }
             Some(Step::Index(index)) => *index,
-            _ => return Ok(self.fresh(content, &full)),
+            _ => return self.fresh(content, &full),
         };
         let below = rest[1..].to_vec();
         let at = |index: ValueId| {
@@ -1230,7 +1238,7 @@ impl State<'_> {
                 let placed = argument(1)?;
                 let placed = self.class(placed)?;
                 let placed = self.sub(placed, below.clone())?;
-                let zero = self.zero();
+                let zero = self.zero()?;
                 let before = self.offset(index, -1)?;
                 let moved = self.counted_leaf(old, at(before))?;
                 Ok(self.conditional(vec![Condition::Equal(index, zero)], placed, moved))
@@ -1255,10 +1263,16 @@ impl State<'_> {
     ) -> Result<Looked, StateFailure> {
         let untouched = match self.loop_writes(block, root)? {
             Some(writes) => {
-                let read = self.places.path(root, path);
-                writes
+                let forms = self.read_forms(path)?;
+                let reads = forms
                     .iter()
-                    .all(|written| !may_overlap(&mut self.places, read, *written))
+                    .map(|form| self.places.path(root, form))
+                    .collect::<Vec<_>>();
+                writes.iter().all(|written| {
+                    reads
+                        .iter()
+                        .any(|read| !may_overlap(&mut self.places, *read, *written))
+                })
             }
             None => false,
         };
@@ -1276,10 +1290,13 @@ impl State<'_> {
                 return Ok(Looked::Value(first));
             }
         }
-        Ok(Looked::Value(self.values.intern(Node::Header {
-            content,
-            path: path.to_vec(),
-        })))
+        Ok(Looked::Value(self.header_value(content, path)?))
+    }
+
+    /// The value one iteration starts with at `path`.
+    fn header_value(&mut self, content: IrValueId, path: &[Step]) -> Result<ValueId, StateFailure> {
+        let path = self.element_path(path)?;
+        Ok(self.values.intern(Node::Header { content, path }))
     }
 
     /// The places an instruction of `header`'s loop changes through an access
@@ -1301,6 +1318,7 @@ impl State<'_> {
     fn find_loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
         let form = self.form;
         let mut writes = Vec::new();
+        let mut named = HashMap::new();
         for block in self.graph.bodies[header].clone() {
             for (index, instruction) in form.blocks[block].instructions.iter().enumerate() {
                 let IrInstruction::Analysis(instruction) = instruction else {
@@ -1335,6 +1353,7 @@ impl State<'_> {
                     }
                     match access.place {
                         Accessed::Places { node, .. } => {
+                            let node = in_bases(&mut self.places, node, &mut named);
                             for below in &changed {
                                 let node = below.iter().fold(node, |at, step| self.places.step(at, *step));
                                 if !writes.contains(&node) {
@@ -1533,21 +1552,18 @@ impl State<'_> {
             full
         };
         match node {
-            Node::Entry { root, path: base } => Ok(self.values.intern(Node::Entry {
-                root,
-                path: joined(&base),
-            })),
+            Node::Entry { root, path: base } => {
+                let path = self.element_path(&joined(&base))?;
+                Ok(self.values.intern(Node::Entry { root, path }))
+            }
             Node::Leaf { content, path: base } | Node::Header { content, path: base } => {
                 self.leaf(content, joined(&base))
             }
-            Node::Fresh { content, path: base } => Ok(self.values.intern(Node::Fresh {
-                content,
-                path: joined(&base),
-            })),
-            Node::Sub { value, path: base } => Ok(self.values.intern(Node::Sub {
-                value,
-                path: joined(&base),
-            })),
+            Node::Fresh { content, path: base } => self.fresh(content, &joined(&base)),
+            Node::Sub { value, path: base } => {
+                let path = self.element_path(&joined(&base))?;
+                Ok(self.values.intern(Node::Sub { value, path }))
+            }
             Node::Cond {
                 conditions,
                 then,
@@ -1594,12 +1610,14 @@ impl State<'_> {
             }
             Node::Opaque(_)
             | Node::Operation { .. }
-            | Node::Offset { .. }
+            | Node::Sum { .. }
             | Node::Constant(_)
             | Node::ConstGeneric(_)
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
             | Node::Iteration(_)
+            | Node::InIteration { .. }
+            | Node::Binder(_)
             | Node::Target { .. }
             | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
             #[cfg(test)]
@@ -1648,6 +1666,11 @@ impl State<'_> {
         fixed_measure_const(ty, measure)
             .map(|constant| self.const_argument(constant, IntegerType::U64))
             .transpose()
+    }
+
+    /// The root `content` is a version of.
+    pub(crate) fn content_root(&self, content: IrValueId) -> Option<IrRootId> {
+        self.graph.content_roots.get(&content).copied()
     }
 
     /// The content `root` holds at `point`.

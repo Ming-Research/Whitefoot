@@ -43,6 +43,9 @@ pub(crate) enum RecordKind {
     RangeFormation(u8),
     /// [REL-3] one written requirement of the callee, owed at the call.
     CallRequirement,
+    /// [REL-4] the reads in the ranges of one of the function's own range
+    /// requirements, owed at its entry.
+    RangeEndpoints,
     /// [REL-6] one postcondition, owed at each exit.
     Postcondition,
     /// [REL-3, INV-2] a type invariant a callee's parameter carries, owed at
@@ -89,6 +92,7 @@ impl RecordKind {
             | Self::ConversionDomain
             | Self::RangeFormation(_)
             | Self::CallRequirement
+            | Self::RangeEndpoints
             | Self::Postcondition
             | Self::HeaderInvariant
             | Self::LocalInvariant
@@ -130,6 +134,10 @@ pub(crate) enum DraftKind {
     /// no record for it: a part's invariant lifted to its path, or one a
     /// type carries at a site the active checker does not owe it at.
     CarriedInvariant,
+    /// [REL-4] the reads in the ranges of the function's own range
+    /// requirement, owed at its entry after its earlier requirements, which
+    /// the active checker judges nowhere.
+    RangeEndpoints,
     /// [REL-3] a callee's range requirement, owed at the call, which the
     /// active checker's range judgment judges with no record.
     RangeRequirement,
@@ -137,16 +145,22 @@ pub(crate) enum DraftKind {
     /// owed at each input of its header in its loop's batch, which the
     /// active checker's range judgment judges with no record.
     RangeHeaderInvariant,
+    /// [REL-3, REL-6] the function's own range postcondition, owed at each
+    /// exit its route selects, which the active checker's range judgment
+    /// judges with no record.
+    RangePostcondition,
 }
 
 /// The draft obligations the active checker forms no record for, which the
 /// walk forms as it reaches them until the switch to the new checker
 /// records them.
-pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 4] = [
+pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 6] = [
     DraftKind::RequirementReads,
     DraftKind::CarriedInvariant,
+    DraftKind::RangeEndpoints,
     DraftKind::RangeRequirement,
     DraftKind::RangeHeaderInvariant,
+    DraftKind::RangePostcondition,
 ];
 
 /// One record's key in the draft's ledger: DIAG-2's terminal-root identity
@@ -171,6 +185,8 @@ pub(crate) struct Formed {
     pub(crate) site: Option<NodePath>,
     /// The clause, as written, for a contract's goal.
     pub(crate) clause: Option<String>,
+    /// The node a range clause's goal is formed from, which no record names.
+    pub(crate) relation: Option<NodePath>,
     /// The draft-only goals forming this one reached.
     pub(crate) drafts: Vec<(DraftKind, Formed)>,
 }
@@ -351,6 +367,7 @@ pub(crate) fn record_goal(
         | RecordKind::CarriedPostcondition
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant
+        | RecordKind::RangeEndpoints
         | RecordKind::CallSeparation
         | RecordKind::ExchangeSeparation
         | RecordKind::ReferencePreservation
@@ -455,6 +472,7 @@ fn domain_goal(
             guarded: Some((block, index)),
             site: Some(site),
             clause: None,
+            relation: None,
             drafts: Vec::new(),
         }));
     }
@@ -574,6 +592,7 @@ fn bounds_goal(
         guarded: Some((point.block.index(), index)),
         site: Some(site),
         clause: None,
+        relation: None,
         drafts: Vec::new(),
     }))
 }
@@ -641,6 +660,7 @@ fn range_goal(
         guarded: Some((point.block.index(), index)),
         site: Some(site),
         clause: None,
+        relation: None,
         drafts: Vec::new(),
     }))
 }
