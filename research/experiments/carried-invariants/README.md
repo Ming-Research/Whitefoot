@@ -8,7 +8,7 @@ observes the checker on the same family of types.
 
 The [focused workflow](https://github.com/Ming-Research/Whitefoot/blob/de2ce9dc1bfbed98a35d394e63148ec514e45a4f/.github/workflows/tmp-carry-extract.yml)
 at `de2ce9dc1` gives the commands for [run 50572053863](https://github.com/Ming-Research/Whitefoot/actions/runs/50572053863).
-Request `tmp-carry-extract.yml` at that revision through `run_tests`.
+To repeat it, run those commands by hand at that revision on a Linux host.
 The extraction job includes the pilot, the altered observations
 and duplicate lift, the small graphs, the boundary programs, the pinned
 compositions and the independent deep samples. The model job checks
@@ -18,7 +18,8 @@ have separate measurement revisions.
 
 ### Reproduce the proof and binding controls
 
-Request `tmp-carry-observations.yml` at `7af3a209f` and `d17ca43e7`.
+The controls ran as `tmp-carry-observations.yml` at `7af3a209f` and
+`d17ca43e7`; a repeat runs its commands by hand.
 The same [trial script](https://github.com/Ming-Research/Whitefoot/blob/d17ca43e707178e2f436515b7b7cf1eecbfa0176/.github/test-carry-observations.sh)
 checks the original calibration row and the freshly extracted indexed
 store before altering each. The [results](../../investigations/carried-invariants/README.md#two-substitutions-that-preserve-counts)
@@ -306,8 +307,8 @@ array type, a cycle a prefix blocks, and three subscripts.
 
 ## Retrieval routes
 
-A deterministic reading needs no measurement. A temporary workflow on a
-GitHub machine prints it to the log, which the engine returns. An
+A deterministic reading needs no measurement: [prepare.sh](prepare.sh), run by
+hand on a Linux host, writes it to the report. An
 elapsed reading on the NUC needs a measurement request with
 `publish_details=yes`. [prepare.sh](prepare.sh) writes the report to
 `$MEASURE_SCRATCH/../details/carry-pilot-base-prepare.txt`, which the
