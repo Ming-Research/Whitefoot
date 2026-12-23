@@ -2394,7 +2394,7 @@ private def PassedWrite (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (g : Holder
 
 private abbrev callWindow (c : Ctx Ty) : AState Ty → RPlace Ty × Ty × WindowChange → AState Ty :=
   fun s (x, w, k) => endWindowRefs c s x w fun xl t =>
-    callKeeps c k xl t
+    callKeeps c s k xl t
 
 private theorem earlier_windows (c : Ctx Ty) (a : AState Ty) (ws : List (RPlace Ty)) :
     EarlierSources a ((windowChanges c ws).foldl (callWindow c) a) := by

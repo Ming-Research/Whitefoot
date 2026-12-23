@@ -376,6 +376,7 @@ private theorem callee_cases {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
     exact .inr ⟨p, actuals, rfl⟩
   | _ => cases h
 
+omit [Code C P] in
 /-- An ordinary call saves exactly its declared result binding, if any. -/
 private theorem callDests {fn j fa : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     {actuals : List (Arg Ty)} {writes : List (RPlace Ty)} {name : Option String}

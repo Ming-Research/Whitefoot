@@ -687,6 +687,7 @@ def keepsPathTests (strand origin : StrandId) (a : Access) (w : RowSelection Ty)
   | some inv => !(w.targets.any (invalidates machineRel inv)) && !(w.held.base.any (rangePathEnds inv))
   | none => true
 
+omit [DecidableEq Ty] in
 theorem keepsPathTests_of_keepsTests {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
     (h : keepsTests strand origin a w = true) : keepsPathTests strand origin a w = true := by
   unfold keepsTests at h

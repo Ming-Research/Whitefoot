@@ -1531,6 +1531,7 @@ theorem bound_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AllBound (
       | refine AllBound.cons ?_ ?_
       | split
 
+omit [DecidableEq Ty] in
 theorem bound_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) : AllBound (leafAccesses c st l) := by
   cases l with
   | lit => exact .nil

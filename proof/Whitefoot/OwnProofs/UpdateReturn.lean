@@ -68,6 +68,7 @@ omit [DecidableEq Ty] in
 theorem still_around {r : Root} (ne : q.root ≠ r) : (around q).still r :=
   .inl (ov_overlaps_of_root ne)
 
+omit [DecidableEq Ty] in
 /-- No step of a storage's type ends at its slots component. -/
 theorem slots_untyped {o : Place} {T A : Ty} (storage : RowEdit.storageAt tc s rt o = some T)
     (address : RowEdit.addressTy tc s rt (o.below [Layout.slots]) = some A) : False := by
@@ -645,7 +646,7 @@ theorem below : ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame 
         have typed := typed
         rw [k.low_types h.low] at typed ⊢
         rw [k.types out]
-        exact suffix_root d.reached h.strand h.suf typed
+        exact suffix_root d.reached (Here.strand (d := d)) h.suf typed
       have safe := (settled' p (List.mem_append_right _ hp)).1
       refine Bool.and_eq_true_iff.mpr ⟨k.write.chain.typed safe typed, ?_⟩
       rw [← filled_root eq, k.write.chain.filled safe, filled_root eq]
