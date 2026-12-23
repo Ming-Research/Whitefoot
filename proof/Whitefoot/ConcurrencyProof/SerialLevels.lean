@@ -115,7 +115,7 @@ def LevelSite.lower (o : LevelSite P) (n : Machine P) : Option (Machine P) :=
 members of every site that an origin of length `L` reached executed in order:
 no strands, and no site of theirs taken. -/
 def Machine.lower (n : Machine P) (L : Nat) (os : List (LevelSite P)) : Option (Machine P) :=
-  (os.foldlM (fun r o => o.lower r) n).map fun r =>
+  (os.foldlM (fun r (o : LevelSite P) => o.lower r) n).map fun r =>
     { r with
       strands := r.strands.filter fun st => !n.levelMember L st.id
       members := r.members.map fun (y, k) => (y, { k with taken := k.taken && k.origin.length != L }) }
