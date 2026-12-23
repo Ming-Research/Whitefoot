@@ -553,6 +553,7 @@ import Whitefoot.OwnProofs.SharesKept
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
+import Whitefoot.OwnProofs.StepSharesCalls
 import Whitefoot.OwnProofs.StepSharesWaits
 import Whitefoot.Numeric
 import Whitefoot.Float

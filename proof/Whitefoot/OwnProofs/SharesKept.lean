@@ -524,11 +524,13 @@ theorem others_keep (reach : R.Reached m) (step : stepBy R.code R.env m s = some
 
 /-! ## A control edge -/
 
-/-- The frame at the end of an edge has its targets shared, where those of
-the node's output state that stay valid across it are. -/
+/-- The frame at the end of an edge, first on the stack after the step or
+left waiting there by a call, has its targets shared, where those of the
+node's output state that stay valid across it are. -/
 theorem edge_lands (reach : R.Reached m) (step : stepBy R.code R.env m s = some m') {t t' : StrandId}
-    {o o' : Strand P} {f' : Frame P} {callers rest : List (Frame P)} (ho : m.strand? t = some o)
-    (ho' : m'.strand? t' = some o') (before : o.frames = f :: callers) (after : o'.frames = f' :: rest)
+    {o o' : Strand P} {f' : Frame P} {callers : List (Frame P)} (ho : m.strand? t = some o)
+    (ho' : m'.strand? t' = some o') (before : o.frames = f :: callers)
+    (after : (∃ rest, o'.frames = f' :: rest) ∨ ∃ g0 rest, o'.frames = g0 :: rest ∧ f' ∈ rest)
     (act : f'.act = f.act) {fn j k : Nat} {b : Body Ty} {node : Node Ty} {out : AState Ty} {G : TargetMap}
     (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (left : R.outAt fn j = some out)
     (next : R.nodeOf f'.point = some (fn, k)) (edge : k ∈ node.succ ∨ node.back = some k)
@@ -542,8 +544,15 @@ theorem edge_lands (reach : R.Reached m) (step : stepBy R.code R.env m s = some 
   obtain ⟨a, state⟩ : ∃ a, R.stateAt fn k = some a :=
     ⟨_, Realized.stateAt_of (R := R) body (pass.atNode inside).before⟩
   have mem : f ∈ o.frames := by rw [before]; exact List.mem_cons_self
-  obtain ⟨carry, layouts⟩ := (capturesKept_of_realizes reach.1 m m' s t t' o o' f f' reach.2.2.1 step ho mem
-    ho' act).1 rest after fn k b a next body (Realized.ins_of_stateAt body state)
+  have kept := capturesKept_of_realizes reach.1 m m' s t t' o o' f f' reach.2.2.1 step ho mem ho' act
+  have ins := Realized.ins_of_stateAt body state
+  obtain ⟨carry, layouts⟩ :
+      CapturesCarried R.tc (reboundAt b k) a (R.val m f) (R.val m' f') m'.store f'.act ∧
+        HeaderLayouts R.tc (reboundAt b k) a (R.val m' f') m'.store
+          (stackRootTy R.prog R.nodeOf o'.frames m'.store) f'.act := by
+    rcases after with ⟨rest, after⟩ | ⟨g0, rest, after, waits⟩
+    · exact kept.1 rest after fn k b a next body ins
+    · exact kept.2.1 callers g0 rest before after waits fn k b a next body ins
   refine ⟨fn, k, b, a, TargetIdentities.renew k m'.store f'.act G, next, body, state, ?_⟩
   exact TargetIdentities.edge_shares reach.1.1 reach.1.2.1 body atNode edge left state carry wf layouts
     (by rw [act]; exact shared a state)
@@ -964,8 +973,8 @@ theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm
     rw [stack] at mem'
     rcases List.mem_cons.mp mem' with rfl | hg
     · obtain ⟨G, shared⟩ := after.top
-      refine ⟨edge_lands (G := G) reach hfrom.2.2.2.1 hfrom.2.2.1 own hfr stack rfl at'.body at'.atNode at'.left
-        next edge wf (each_shared ?_), ?_⟩
+      refine ⟨edge_lands (G := G) reach hfrom.2.2.2.1 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) rfl at'.body
+        at'.atNode at'.left next edge wf (each_shared ?_), ?_⟩
       · rw [stored, types]
         exact shared
       · intro fn' j' b' point body i x t param held z root sel

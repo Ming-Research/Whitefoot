@@ -204,7 +204,8 @@ theorem moved_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
   intro g mem
   rw [stack] at mem
   rcases List.mem_cons.mp mem with rfl | hg
-  · refine ⟨edge_lands (G := G) hfrom.1 hfrom.2.2.2.1 hfrom.2.2.1 own hfr stack act body atNode left next edge wf
+  · refine ⟨edge_lands (G := G) hfrom.1 hfrom.2.2.2.1 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) act body atNode left next edge
+    wf
       fun a state y hy valid kept => ?_, ?_⟩
     · rw [types]
       refine shared_of_witnesses fun y' mem' _ => ?_
