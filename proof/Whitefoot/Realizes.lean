@@ -580,7 +580,7 @@ def exchangePairs (st : AState Ty) (p q : RPlace Ty) : List (Loc Ty × Loc Ty) :
 /-- Whether OWN-7 shows every possible pair equal or disjoint, so that
 neither target is possibly a proper ancestor of the other [OP-11]. -/
 def exchangeTargetsApart (c : Ctx Ty) (st : AState Ty) (p q : RPlace Ty) : Bool :=
-  (exchangePairs st p q).all fun x => judgeLoc c.tc c.proves x.1 x.2 != .overlap
+  (exchangePairs st p q).all fun x => exchangeVerdict c.tc c.proves x.1 x.2 != .overlap
 
 /-- Whether an exchange's targets are equal or disjoint in every possible pair
 [OP-11]. Chapter 7 judges both operands of an exchange in the state before it
@@ -2403,7 +2403,7 @@ def captureSelectors (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureSt
     | _ => inherited p
   | _, _ => []
 
--- spec PRE-1 ceeb7ea59a9e33a2
+-- spec PRE-1 9bbe4bdafe57ebd3
 /-- Resolve the selecting set in the same snapshot as the map. The
 capture symbol must encode exactly the keys at the recorded read. -/
 def formationReads (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
