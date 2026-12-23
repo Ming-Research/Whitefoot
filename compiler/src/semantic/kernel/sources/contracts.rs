@@ -1405,3 +1405,60 @@ pub(crate) fn exit_goal(
         drafts: Vec::new(),
     })))
 }
+
+/// Temporary (#1774): prints what the one derivation finds of each subscript
+/// a postcondition reads, at the exit `point`.
+#[cfg(test)]
+pub(crate) fn probe_1774(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    point: Point,
+    record: u32,
+    value: IrValueId,
+) -> Result<(), StateFailure> {
+    if std::env::var_os("PROBE_1774").is_none() {
+        return Ok(());
+    }
+    let function = walk.context.function;
+    let Some(ObligationSubject::Postcondition { relation_ordinal }) =
+        function.obligations.get(record as usize).map(|record| &record.subject)
+    else {
+        return Ok(());
+    };
+    let Some(postcondition) = function.postconditions.get(*relation_ordinal as usize) else {
+        return Ok(());
+    };
+    let selector = &postcondition.selector;
+    if selector.generated {
+        return Ok(());
+    }
+    let returned = state.class(value)?;
+    let Some(contract) = walk.context.contracts.postcondition(function.id, &selector.block) else {
+        return Ok(());
+    };
+    let results = Results::of(contract, returned);
+    let Some(result) = results.result(state, selector.ordinal)? else {
+        return Ok(());
+    };
+    let mut assuming = Vec::new();
+    if let Some(route) = selector.route {
+        if !may_hold(state, point, result, route.tag)? {
+            eprintln!("PROBE  exit {point:?} not selected");
+            return Ok(());
+        }
+        assuming.push(Fact::Selection { value: result, selected: Selected::Tag(route.tag) });
+        assuming.extend(super::branches::where_variant(walk, state, point, result, route.tag)?);
+    }
+    let binder = Binder::Body { at: point, results: Some(results) };
+    for subscript in &contract.subscripts {
+        match relation_bounds(walk, state, &binder, RelationPlace::Postcondition, contract, subscript, &assuming)? {
+            Ok(formed) => {
+                let judged = derivation.judge(state, point, &formed.goal)?;
+                eprintln!("PROBE  exit {point:?} bound of {}[{}] => {:?}", subscript.base_text, subscript.offset_text, judged.map(|judged| judged.outcome));
+            }
+            Err(why) => eprintln!("PROBE  exit {point:?} bound of {}[{}] unsupported {why:?}", subscript.base_text, subscript.offset_text),
+        }
+    }
+    Ok(())
+}

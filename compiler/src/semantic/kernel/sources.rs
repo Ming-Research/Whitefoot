@@ -884,6 +884,8 @@ impl<'c> Walk<'c> {
         if !matches!(self.sources.answers.get(record as usize), Some(Slot::Exits(_))) {
             return Ok(());
         }
+        #[cfg(test)]
+        contracts::probe_1774(self, state, derivation, point, record, value)?;
         let answer = match contracts::exit_goal(self, state, point, record, value)? {
             Ok(None) => ExitAnswer::NotSelected { point },
             Ok(Some(formed)) => {
@@ -1203,6 +1205,37 @@ impl<'c> Walk<'c> {
     /// The sources, each record of this block's kinds answered or listed.
     fn finish(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
         self.collect(state)?;
+        #[cfg(test)]
+        if std::env::var_os("PROBE_1774").is_some() {
+            let function = self.context.function;
+            for (index, record) in function.obligations.iter().enumerate() {
+                if let ObligationSubject::Source {
+                    family:
+                        crate::semantic::entailment::ObligationFamily::CallSeparation(query)
+                        | crate::semantic::entailment::ObligationFamily::ExchangeSeparation(query)
+                        | crate::semantic::entailment::ObligationFamily::AtomicTargetSeparation(query)
+                        | crate::semantic::entailment::ObligationFamily::ReferencePreservation(query),
+                    ..
+                } = record.subject
+                {
+                    let separation = &function.call_separations[query as usize];
+                    let active = function.entailment.answers.get(index).copied().flatten().map(|answer| answer.discharged(&function.entailment));
+                    eprintln!(
+                        "SEPARATION\t{}\t{}\t{}\t{:?}\t{active:?}\t{}\t{}\t{}\tcontract={} window={}\t{:?}",
+                        self.context.names.function,
+                        obligations::path_text(&record.site),
+                        record.rule.id(),
+                        separation.occasion,
+                        separation.reference_use.as_ref().map_or("-", |used| used.event),
+                        separation.left_spelling,
+                        separation.right_spelling,
+                        separation.contract_indices.len(),
+                        separation.window.is_some(),
+                        separation.positions,
+                    );
+                }
+            }
+        }
         if !self.sources.unselected.is_empty() && Self::uninhabited(state, derivation)? {
             self.sources.unselected.clear();
         }
