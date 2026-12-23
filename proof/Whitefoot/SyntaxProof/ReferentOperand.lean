@@ -421,7 +421,11 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : Params) (sr
         (assign prm src act pi (edge mk prm info fn act pt.pos 0 [] pi.next)) := by
   have call : callOf prm src e = none := by simp only [callOf, kids]
   have update : updateOf prm src pi.stmt = none := by simp only [updateOf, he, Option.bind_some, call]
-  simp only [sourceRowWith, ordinary, hf, hi, moves]
+  have stage : listStage? prm src pi.stmt pt.phase = none := by
+    unfold listStage?
+    rw [kind]
+    rfl
+  simp only [sourceRowWith, ordinary, hf, hi, stage, moves]
   simp only [stmtRow, phase, kind, update, he, call, beq_self_eq_true, ↓reduceIte]
   rfl
 

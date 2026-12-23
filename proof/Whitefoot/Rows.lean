@@ -20,8 +20,11 @@ join point of a starting call a binding statement binds and the edge after
 its join site's joins [WAIT-3], 7 and 8 for an atomic statement's end and
 the edge after it, 9 for a return after the joins of the contexts its
 activation started, `afterPartMove` for a statement that moves a part
-once the binding it ends is released [WIN-3], and 16 for a self-tail
-transfer after the joins of the contexts its activation started [FN-10].
+once the binding it ends is released [WIN-3], 16 for a self-tail
+transfer after the joins of the contexts its activation started [FN-10],
+and, for a return whose result list holds a call, 20 and up for its
+expressions, each one or two rows, and 17 for the return of their values
+[GRAM-13].
 
 What the later parts own enters as parameters (`Params`): the value of an
 operation table row (part L5), what a callee resolves to (part L13), the
@@ -1465,6 +1468,15 @@ def tailRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
       .finish (.tail (mk (entryWith f).1 (entryWith f).2) args
         (prm.release pt act (pointScopeBy info f pt.pos pt.phase)))
 
+/-- The hidden slot of the result of expression `i` of a result list. -/
+def listSlot (act : ActId) (i : Nat) : Place := Place.binding act s!"%list{i}"
+
+/-- Go on from the values of `n` slots of a result list from slot `i`,
+consumed in order. -/
+def takeList {Q : Type} (act : ActId) : Nat → Nat → (List Held → Row Q) → Row Q
+  | 0, _, k => k []
+  | n + 1, i, k => .consume (listSlot act i) fun h => takeList act n (i + 1) fun hs => k (h :: hs)
+
 /-- Where to resume after a call, a run of calls, a whole-statement start or
 an object operation. When the edge ends bindings, phase 1 takes it after
 the operation has finished writing any result. -/
@@ -1869,6 +1881,10 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
     | [] => .outside "an expression statement with no call"
   | "return_stmt", ph =>
     let es := s.kids.filter (·.prod == "expr")
+    let returnAll : List Held → Row Q := fun hs =>
+      match ownedAll hs with
+      | some vs => returnWith (.owned (packResults vs))
+      | none => .outside "a result list holding a reference waits for part L4"
     if ph == 0 || ph == 16 then
       match es with
       | [e] =>
@@ -1878,14 +1894,8 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
           else if ph == 0 && startsWhole f.body then .finish (.join (mk { pt with phase := 16 } []))
           else tailRow mk prm src info pt act scope fuel f as
         | none => evalThen e returnWith
-      | _ =>
-        if es.any (fun e => (callOf prm src e).isSome) then
-          .outside "a result list holding a call waits for part L13"
-        else
-          withExprs prm src act scope fuel es fun hs =>
-            match ownedAll hs with
-            | some vs => returnWith (.owned (packResults vs))
-            | none => .outside "a result list holding a reference waits for part L4"
+      | _ => withExprs prm src act scope fuel es returnAll
+    else if ph == 17 then takeList act es.length 0 returnAll
     else resumed returnWith
   | "give_stmt", ph =>
     match enclosingInit f.body pt.pos, expr? s with
@@ -1986,17 +1996,56 @@ def holdAll {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List
 /-- The first row of a statement that moves a part: its operands' values,
 then the release of what is left of the bindings it ends [WIN-3]. -/
 def holdRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (pt : SourcePt) (act : ActId)
-    (pi : PosInfo) (m : PartMove) : Row Q :=
+    (pi : PosInfo) (m : PartMove) (second : Nat := afterPartMove) : Row Q :=
   match prm.remaining pt act m.ended with
   | none => .outside "what is left of a binding a part moves out of waits for part L4"
   | some rest => holdAll prm src act pi.scope pi.fuel pt.pos m.held
-      (.finish (.scopeExit [] rest (mk { pt with phase := afterPartMove } [])))
+      (.finish (.scopeExit [] rest (mk { pt with phase := second } [])))
+
+/-- The stage of a return whose result list holds a call at a phase, with the
+list's expressions: which of them it evaluates, and whether at the second of
+two rows, once a part's owner is released [WIN-3]. Phase 0 begins the list,
+and expression `i`'s rows are at 20 + 2 * i and the phase after it. A
+statement with one expression, or whose expressions enter no function, has
+no stage. -/
+def listStage? (prm : Params) (src : Source) (s : Tree) (ph : Nat) : Option (List Tree × Nat × Bool) :=
+  if s.prod == "return_stmt" then
+    let es := s.kids.filter (·.prod == "expr")
+    if 2 ≤ es.length && es.any (fun e => (callOf prm src e).isSome) then
+      if ph = 0 then some (es, 0, false)
+      else if 20 ≤ ph then some (es, (ph - 20) / 2, (ph - 20) % 2 == 1)
+      else none
+    else none
+  else none
+
+/-- One expression of a result list that holds a call [GRAM-13]: its value
+goes to its own hidden slot, written by the row or by the callee's return,
+and the next expression follows, after the last the return of them all. An
+expression that moves a part first ends the part's owner, as a statement
+does, so what an earlier expression reads is still there when it reads it
+[WIN-3]. -/
+def listRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (pt : SourcePt) (act : ActId)
+    (pi : PosInfo) (es : List Tree) (i : Nat) (second : Bool) : Row Q :=
+  match es[i]? with
+  | none => .outside "a result list's stage past its expressions"
+  | some e =>
+    let next : Q := mk { pt with phase := if i + 1 < es.length then 20 + 2 * (i + 1) else 17 } []
+    let value : List (String × String) → Tree → Row Q := fun scope e =>
+      match callOf prm src e with
+      | some (g, as) => callRow mk prm src act scope pi.fuel g as (some (listSlot act i)) (some next)
+      | none => withExpr prm src act scope pi.fuel e fun h => .write (listSlot act i) h (.finish (.goto next))
+    match partMove? pi.scope (.node "return_stmt" [e]) with
+    | none => value pi.scope e
+    | some m =>
+      if second then value (m.names pt.pos ++ pi.scope) ((rowExprs m.stmt).headD e)
+      else holdRow mk prm src pt act pi m (20 + 2 * i + 1)
 
 /-- The row at an ordinary source point [GRAM-13]. A member entry first needs
 its site to select the saved caller and redirect the successor. A statement
 that moves a part out of a binding takes the row that ends the binding and
 goes on at `afterPartMove` with its own phase-0 row, over the values that row
-holds [WIN-3]. -/
+holds [WIN-3]. A return whose result list holds a call takes a stage for each
+expression (`listRow`). -/
 def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Row Q :=
   match pt.caller, src.fn? pt.fn with
@@ -2006,13 +2055,16 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
     match info f pt.pos with
     | none => .outside whyNormalExit
     | some pi =>
-      match partMove? pi.scope pi.stmt with
-      | none => stmtRow mk prm src info pt act f pi
-      | some m =>
-        if pt.phase = 0 then holdRow mk prm src pt act pi m
-        else
-          stmtRow mk prm src info { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase } act f
-            { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }
+      match listStage? prm src pi.stmt pt.phase with
+      | some (es, i, second) => listRow mk prm src pt act pi es i second
+      | none =>
+        match partMove? pi.scope pi.stmt with
+        | none => stmtRow mk prm src info pt act f pi
+        | some m =>
+          if pt.phase = 0 then holdRow mk prm src pt act pi m
+          else
+            stmtRow mk prm src info { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase } act f
+              { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }
 
 /-- The row at a point of a source's code, for an activation, with plain
 points. -/
