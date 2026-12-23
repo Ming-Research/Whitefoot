@@ -297,3 +297,93 @@ fn a_restatement_beside_another_files_alias_of_a_definitions_name_is_accepted() 
 fn a_restatement_beside_an_alias_of_a_function_of_a_definitions_name_is_accepted() {
     repaired(across_modules("alias d3 = pkg::lib::need;\n\n", None, "d3"));
 }
+
+/// The call of `need` from the public `relay` of `need`'s own module, whose
+/// body is `body`, and the verdict with the offered declarations in the
+/// contract of both of its records [MOD-7].
+#[track_caller]
+fn public_caller(body: &str) -> (String, Option<String>) {
+    let graph = crate::form_module_graph(
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg::lib: [];\npkg: [pkg::lib, std::process];\n\nentry app = pkg::main;\n",
+        ),
+        CompilerLimits::default(),
+    )
+    .expect("the graph forms");
+    let callee = need("u64", &doubled(8, "n + n", "+"), "d7");
+    let declared = callee
+        .replace("fn need", "public fn need")
+        .replace("{\n  return unit;\n}\n\n", "doc \"Requires every element below a sum.\";\n");
+    let verdict = |contract: &[String]| {
+        let block = if contract.is_empty() {
+            String::new()
+        } else {
+            format!(" contract {{\n  {}\n}}", contract.join("\n  "))
+        };
+        let head = format!("fn relay(v: &[u64], n: u64) -> result: unit reads(v){block}");
+        let interface = format!("{declared}\npublic {head} doc \"Forwards to need.\";\n");
+        let implementation = format!("{callee}{head} {{\n{body}  return unit;\n}}\n");
+        let records: Vec<(&str, &[u8])> = vec![
+            ("lib/module.wfm", interface.as_bytes()),
+            ("lib/need.wf", implementation.as_bytes()),
+            ("module.wfm", super::ROOT_INTERFACE),
+            ("main.wf", MAIN.as_bytes()),
+        ];
+        let inputs = super::module_inputs(&graph, &records);
+        crate::driver::check_module_program_under(&graph, &inputs, CompilerLimits::default(), RuleSet::Draft)
+            .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
+    };
+    let rejection = verdict(&[]);
+    assert!(rejection.contains("REL-6"), "the call owes the requirement: {rejection}");
+    (rejection.clone(), offered(&rejection).map(|declarations| verdict(&declarations)))
+}
+
+/// The control of the case below: a public caller is offered the restatement,
+/// and it is accepted in both records.
+#[test]
+fn a_restatement_in_a_public_caller_is_accepted() {
+    repaired(public_caller(CALL));
+}
+
+/// [INV-1] the invariants of a public caller's body are declared in its
+/// implementation record, not in its interface record.
+#[test]
+fn a_restatement_in_a_public_caller_does_not_redeclare_a_loop_invariant() {
+    never_wrong(public_caller(&format!(
+        "  for (\n    i in 0_u64..v^.len,\n    invariant forall small(k in 0_u64..i): v^[k] <= v^[k]\n  ) {{\n    let got = v^[i];\n  }}\n{CALL}"
+    )));
+}
+
+/// The call of `need` from a caller returning a `u64` under the name `d3`,
+/// whose generic list is `generics`.
+#[track_caller]
+fn integer_result(generics: &str) -> (String, Option<String>) {
+    let callee = sum_callee();
+    let source = |contract: &[String]| {
+        let block = if contract.is_empty() {
+            String::new()
+        } else {
+            format!(" contract {{\n  {}\n}}", contract.join("\n  "))
+        };
+        format!("{callee}fn relay{generics}(v: &[u64], n: u64) -> d3: u64 pure{block} {{\n{CALL}  return 0_u64;\n}}\n\n{MAIN}")
+    };
+    let rejection = said(&source(&[]));
+    assert!(rejection.contains("REL-6"), "the call owes the requirement: {rejection}");
+    (rejection.clone(), offered(&rejection).map(|declarations| said(&source(&declarations))))
+}
+
+/// [TYPE-6] an integer result's binder and a definition.
+#[test]
+fn a_restatement_does_not_redeclare_an_integer_result_binder() {
+    never_wrong(integer_result(""));
+}
+
+/// The same where a function parameter's own contract stands before the
+/// caller's result in the declaration.
+#[test]
+fn a_restatement_does_not_redeclare_a_result_binder_after_a_parameters_contract() {
+    never_wrong(integer_result(
+        "<fn f(x: u64) -> out: u64 pure contract {\n  requires x < 4_u64;\n}>",
+    ));
+}
