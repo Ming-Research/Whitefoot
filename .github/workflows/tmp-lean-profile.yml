@@ -1,0 +1,90 @@
+# Temporary (#1820): where the time of each Lean module goes. Deleted before
+# the merge.
+name: tmp-lean-profile
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lean
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
+          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none > /dev/null
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          fail-on-cache-miss: true
+      - name: Profile
+        working-directory: proof
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          lake --version > /dev/null
+          if [ "$SHARD" = 0 ]; then
+            cp .lake/build/ir/Whitefoot/OwnProofs/RowBinding.setup.json /tmp/s.json
+            python3 - <<'PY'
+          import json
+          s = json.load(open('/tmp/s.json'))
+          print({k: (len(v) if hasattr(v, '__len__') and not isinstance(v, str) else v) for k, v in s.items()}, str(s)[-900:])
+          PY
+            rm .lake/build/lib/lean/Whitefoot/OwnProofs/RowBinding.*
+            lake build -v Whitefoot.OwnProofs.RowBinding 2>&1 | cut -c1-900 | tail -12
+          fi
+          cat > one.sh <<'SH'
+          m=$1; mode=$2; f=${m//.//}
+          setup=.lake/build/ir/$f.setup.json
+          w=$(mktemp -d)
+          if [ "$mode" = nolib ]; then
+            python3 -c "import json,sys; s=json.load(open(sys.argv[1])); s['dynlibs']=[]; s['plugins']=[]; json.dump(s,open(sys.argv[2],'w'))" "$setup" "$w/s.json"
+            setup=$w/s.json
+          fi
+          /usr/bin/time -o "$w/t" -f '%e %U %S %M' lean "$f.lean" -o "$w/o.olean" -i "$w/o.ilean" -c "$w/o.c" --setup "$setup" -Dprofiler=true -Dprofiler.threshold=1500 > "$w/out" 2>&1
+          rc=$?
+          python3 - "$m" "$mode" "$rc" "$w" <<'PY'
+          import re, sys, os
+          m, mode, rc, w = sys.argv[1:]
+          out = open(w + '/out', errors='replace').read()
+          head, _, tail = out.partition('cumulative profiling times:')
+          sec = lambda s: float(s[:-2]) / 1000 if s.endswith('ms') else float(s[:-1])
+          cats = [(k.strip(), sec(v)) for k, v in re.findall(r'^\t(.+?) (\S+m?s)$', tail, re.M)]
+          cats = [(k, v) for k, v in cats if v >= .05]
+          size = os.path.getsize(w + '/o.c') if os.path.exists(w + '/o.c') else 0
+          print('P', m, mode, rc, open(w + '/t').read().split('\n')[-2], size, ';'.join(f'{k}={v:.2f}' for k, v in cats), flush=True)
+          for line in re.findall(r'^(\S+?:\d+:\d+: .*? took \S+)', head, re.M)[:12]: print('  D', m, line[-150:], flush=True)
+          if rc != '0': print(out[:300])
+          PY
+          rm -rf "$w"
+          SH
+          python3 - > list <<'PY'
+          import os
+          out = []
+          for d, _, fs in os.walk('.'):
+              if '.lake' in d: continue
+              for f in fs:
+                  if f.endswith('.lean') and f != 'lakefile.lean':
+                      stem = os.path.relpath(os.path.join(d, f), '.')[:-5]
+                      a, b = f'.lake/build/ir/{stem}.setup.json', f'.lake/build/lib/lean/{stem}.trace'
+                      if os.path.exists(a) and os.path.exists(b): out.append((os.stat(a).st_mtime - os.stat(b).st_mtime, stem.replace('/', '.')))
+                      else: out.append((-20, stem.replace('/', '.')))
+          out.sort()
+          k = int(os.environ['SHARD'])
+          for i, (_, m) in enumerate(out):
+              if i % 6 == k:
+                  print(m, 'full')
+                  if (i // 6) % 6 == 0: print(m, 'nolib')
+          PY
+          wc -l list
+          xargs -P 4 -L 1 bash one.sh < list
