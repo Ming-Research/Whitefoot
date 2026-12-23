@@ -1138,7 +1138,7 @@ impl State<'_> {
         {
             reference.added = self
                 .given(reference.header, &reference.continuing, &mut formed)?
-                .map(|given| self.joined(added, given));
+                .map(|given| self.common_places(added, given));
         }
         #[cfg(test)]
         {
@@ -1146,7 +1146,7 @@ impl State<'_> {
         }
         let described = match (entering, reference.added.clone()) {
             (Some(entering), Some(added)) => self
-                .joined(entering, added)
+                .common_places(entering, added)
                 .into_iter()
                 .map(|common| self.described_place(reference.content, common))
                 .collect::<Result<Option<Vec<_>>, _>>()?,
@@ -1381,7 +1381,7 @@ impl State<'_> {
     /// What the places of both have in common below each root [REF-1]: one
     /// shape where each has it, and otherwise the longest common prefix of
     /// their steps' kinds.
-    fn joined(&self, mut known: Vec<Common>, given: Vec<Common>) -> Vec<Common> {
+    fn common_places(&self, mut known: Vec<Common>, given: Vec<Common>) -> Vec<Common> {
         for new in given {
             let Some(old) = known.iter_mut().find(|old| old.root == new.root) else {
                 known.push(new);
