@@ -130,6 +130,11 @@ TransfersExtend L8 proved transfersExtend
 # #903 StateProof/Exit.lean
 ExitDerivedGivesReturn L8 proved exitDerivedGivesReturn
 
+# #1104 StateProof/CarriedOwed.lean: what a call and an exit derive for the type
+# invariants gives InvariantsAtEntry and InvariantsAtReturn
+CallDerivedGivesInvariants L8 proved callDerivedGivesInvariants
+ExitDerivedGivesInvariants L8 proved exitDerivedGivesInvariants
+
 # #893 StateProof/Compose.lean: each statement the pieces #894, #895, #898 to
 # #902 and #904 prove under another piece's statement, proved once the
 # implications compose (research/investigations/spec-redesign/LEAN-L8.md)
@@ -215,6 +220,11 @@ CarryLimitDecides L11 proved carryLimitDecides
 CarryWorkBounded L11 proved carryWorkBounded
 CarryLimitTotal L11 proved carryLimitTotal
 ForkCarries L11 proved forkCarries
+# #1104 DeclaredInvariantProofs.lean: the limit's verdict over positions, and the
+# identity of a carried obligation at a function's boundary
+CarryLimitRejectionDecides L11 proved carryLimitRejectionDecides
+BoundaryTypesCarry L11 proved boundaryTypesCarry
+CarriedPositionsDistinct L11 proved carriedPositionsDistinct
 TableNamesDistinct L3 proved tableNamesDistinct
 EveryTypeOneRow L3 proved everyTypeOneRow
 CellsCommuteWithSubstitution L3 proved cellsCommuteWithSubstitution
@@ -270,6 +280,26 @@ AllCallTargetsSelected L3 proved allCallTargetsSelected
 InstancesFinite L3 proved instancesFinite
 # Composed by acceptedClosureEnds_of_parts from the entry walks and the L3 sources below.
 AcceptedClosureEnds L3 open
+# #1094 ExpansionLimitStatements.lean: the limit on generic expansion in one
+# module's verdict, proved in TypeProof/ExpansionLimit.lean. None takes a
+# premise about FN-6, and none bounds a whole program.
+ExpansionWalkExact L3 proved expansionWalkExact
+ExpansionRefusalWitness L3 proved expansionRefusalWitness
+ExpansionWalkBounded L3 proved expansionWalkBounded
+ExpansionLocal L3 proved expansionLocal
+# TypeProof/ExpansionModules.lean. ExpansionInterfacesAgree takes SourceFormat,
+# the record shape the reader gives, and a module of the bound unit.
+ExpansionReadsInterfaces L3 proved expansionReadsInterfaces
+ExpansionInterfacesAgree L3 proved expansionInterfacesAgree
+# TypeProof/ExpansionCover.lean. Both are about the terms of one module's
+# input. ExpansionCoversInstances takes acceptance by moduleRefusal and
+# readsRefusal, and argumentsFit, a decidable condition on the written
+# applications: the kinds of FN-2 and FN-3, which ArgumentKindsAndScope
+# (open) states of a checked program, and one header for the records of one
+# name (MOD-7). Each takes a list that holds the applications in constants'
+# types, which WrittenUsesFinite makes finite.
+ExpansionCoversInstances L3 proved expansionCoversInstances
+ExpansionBoundsPrelude L3 proved expansionBoundsPrelude
 ConstArgInRange L3 proved constArgInRange
 ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 # #1063 TypeProof/ModuleInputCompose.lean.
@@ -430,8 +460,8 @@ RawExchangeSources L3 open
 # The prelude half of RowsInDomain, which ScopeTypeSources assumes: every
 # PRE-1 signature, read in its own scope, writes types of that scope's
 # domain. Its Fixtures/TypeInterface.lean fixture proves the operation half.
-# Open for the 47 records (#766).
-PreludeSignatureTypes L3 open
+# #515 TypeProof/PreludeSignatures.lean proves it for the 47 records.
+PreludeSignatureTypes L3 proved preludeSignatureTypes
 
 # #1271, piece 11's part 6: ViewOf
 ViewSources L3 open
@@ -490,9 +520,8 @@ L3.InterfaceHeadsAgree L3 proved L3.interfaceHeadsAgree
 L3.InterfaceConstsAgree L3 proved L3.interfaceConstsAgree
 L3.InterfaceGroupsQuiet L3 proved L3.interfaceGroupsQuiet
 # The integer const parameter types of that interface declaration and of the
-# definition, position by position, under MOD-15 (#1552). Types that are no
-# integer type can differ in the alias of a const below zero
-# (`NegativeConst` in Fixtures/RootArgumentsProbe.lean, #1658).
+# definition, position by position, under MOD-15 (#1552). Its users read no
+# other type (#1658).
 BoundaryConstTypes L3 proved boundaryConstTypes
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
@@ -711,21 +740,26 @@ RowBoundaryWitnesses L4 proved RowShares.rowBoundaryWitnesses
 RowKeepsSharing L4 proved RowShares.rowKeepsSharing
 RowCoversApart L4 proved RowShares.rowCoversApart
 RowCallApart L4 proved rowCallApart
-# Part 5c5, OwnProofs/StepShares.lean
-OwedStepShares L4 open
-GotoStepShares L4 open
-ScopeExitStepShares L4 open
-CreateStepShares L4 open
-CallEntryShares L4 open
-ReturnShares L4 open
-OtherStepsShare L4 open
-StartStepShares L4 open
-JoinStepShares L4 open
-# #1223 the steps that share a handle and begin and complete an atomic
-# statement (OwnProofs/Interface.lean)
-ShareStepShares L4 open
-AtomicBeginStepShares L4 open
-AtomicEndStepShares L4 open
+# Part 5c5 (#1235), of every program: OwnProofs/StepShares.lean (an edge),
+# StepSharesBinds.lean (a creation, a further handle, a start),
+# StepSharesCalls.lean, StepSharesReturns.lean, StepSharesWaits.lean (a join,
+# an atomic begin, a waiting strand) and StepSharesOwed.lean.
+# SharesReached.lean gives both invariants at every reached machine from the
+# frame invariant's step obligations that stay open below.
+OwedStepShares L4 proved owedStepShares
+GotoStepShares L4 proved gotoStepShares
+ScopeExitStepShares L4 proved scopeExitStepShares
+CreateStepShares L4 proved createStepShares
+CallEntryShares L4 proved callEntryShares
+ReturnShares L4 proved returnShares
+OtherStepsShare L4 proved otherStepsShare
+StartStepShares L4 proved startStepShares
+JoinStepShares L4 proved joinStepShares
+# The steps that share a handle and begin and complete an atomic statement,
+# stated by #1223
+ShareStepShares L4 proved shareStepShares
+AtomicBeginStepShares L4 proved atomicBeginStepShares
+AtomicEndStepShares L4 proved atomicEndStepShares
 
 # #1136 OwnProofs/RowKept.lean, block D, part 6b.
 # rowSelectionKept_of_sequential gives RowSelectionKept for each sequential
@@ -914,18 +948,36 @@ OwedDropAgrees L4 proved owedDropAgrees
 # #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
 # and joins no strand (otherStepsAgree_of_sequential); #1221 made it a
 # statement about the step of a strand that joins, and #1223 about the steps
-# of a strand whose atomic statement has begun
+# of a strand whose atomic statement has begun. #1811 proves it for every
+# program
 OtherStepsAgree L4 open
 HostStepsAgree L4 proved hostStepsAgree
 HostStepsShare L4 proved hostStepsShare
 
-# #1221 the steps that start and join a strand (OwnProofs/Interface.lean)
+# What a step of one strand, of whatever kind, does to the others
+# (OwnProofs/Interface.lean). #1514 proves it.
+OtherStrandsAgree L4 open
+
+# #1221 the steps that start and join a strand (OwnProofs/Interface.lean).
+# #1799 startStepAgrees_of_obligations (OwnProofs/StartStep.lean) gives the
+# start from RowEventsAgreeShared and OtherStrandsAgree, for every program.
+# #1514 proves the two premises, and #1811 closes the row.
 StartStepAgrees L4 open
+# #1799 joinStepAgrees_of_obligations (OwnProofs/RowStatements.lean) gives this
+# from OtherStrandsAgree, for every program. #1514 proves the premise, and
+# #1811 closes the row.
 JoinStepAgrees L4 open
 
 # #1223 the steps that share a handle and begin and complete an atomic
-# statement (OwnProofs/Interface.lean)
+# statement (OwnProofs/Interface.lean).
+# #1799 shareStepAgrees_of_obligations (OwnProofs/ShareStep.lean) gives the
+# share from RowEventsAgreeShared and OtherStrandsAgree, for every program.
+# #1514 proves the two premises, and #1811 closes the row.
 ShareStepAgrees L4 open
+# #1799 atomicBeginStepAgrees_of_obligations and
+# atomicEndStepAgrees_of_obligations (OwnProofs/RowStatements.lean) give these
+# from RowEventsAgreeShared and OtherStrandsAgree, for every program. #1514
+# proves the two premises, and #1811 closes the rows.
 AtomicBeginStepAgrees L4 open
 AtomicEndStepAgrees L4 open
 
@@ -948,7 +1000,7 @@ UpdateReturnAgrees L4 proved updateReturnAgrees
 # Block F's part 4 shares #931's argument and resume-edge corrections.
 # #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_push and its
 # general corollary updateEntryApart_of_selections. #930 CallReturn.lean
-# proves updateEntryApart_of_sequential from RowBoundaryWitnesses.
+# proves updateEntryApart_of_sequential for every sequential program.
 # The remaining programs belong to #1514.
 UpdateEntryApart L4 open
 # #1146 OwnProofs/StackOrder.lean, earlier activations and their references and destinations
@@ -1002,7 +1054,8 @@ ReleaseWalkOrder L4 proved releaseWalkOrder
 # (#1221).
 ReleasedExactlyOnce L4 open
 
-# #814 FramesAgree from the obligations above (framesAgree_of_obligations, OwnProofs/Interface.lean)
+# #814 FramesAgree from the obligations above that stay open
+# (framesAgree_of_agreeing, OwnProofs/SharesReached.lean)
 FramesAgree L4 open
 
 # #798 DerivationProof/Solve.lean
@@ -1206,34 +1259,35 @@ MemberPrefixesMatch L12 open
 # #822 supplies their proofs and registers the exact-type theorem.
 TakenMemberStepsDefined L12 open
 
-Prelude.InventoryAgreement L13 open
+Prelude.InventoryAgreement L13 proved Prelude.inventoryAgreement
 Prelude.ConstructorEncoding L13 proved Prelude.constructorEncoding
 Prelude.EntryStorage L13 proved Prelude.entryStorage
 Prelude.SelectionEncoding L13 proved Prelude.selectionEncoding
 Prelude.SelectorAgreement L13 proved Prelude.selectorAgreement
 Prelude.ExchangeAgreement L13 proved Prelude.exchangeAgreement
-Prelude.LinkedEntriesConfined L13 open
+Prelude.LinkedEntriesConfined L13 proved Prelude.linkedEntriesConfined
 FirstCasePrelude.BindingsAgree L13 proved FirstCasePrelude.bindings_agree
 
-Modules.ModuleVerdictReadsOnlyInterfaces L13 open
-Modules.Ch5JudgmentsReadNamedInterfaces L13 open
-Modules.StdVerdictIndependentOfProgram L13 open
-Modules.ProgramOrdinalsStable L13 open
+Modules.ModuleVerdictReadsOnlyInterfaces L13 proved Modules.moduleVerdictReadsOnlyInterfaces
+Modules.Ch5JudgmentsReadNamedInterfaces L13 proved Modules.ch5JudgmentsReadNamedInterfaces
+Modules.StdVerdictIndependentOfProgram L13 proved Modules.stdVerdictIndependentOfProgram
+Modules.ProgramOrdinalsStable L13 proved Modules.programOrdinalsStable
 # #1416 Graph rows of the formed bound unit, including selected library modules.
 # #1672 Modules/Acyclic.lean proves it from graph formation.
 Modules.AcceptedGraphAcyclic L13 proved Modules.acceptedGraphAcyclic
-Modules.PackageOrderNoRepeat L13 open
-Modules.LabelsDistinct L13 open
+Modules.PackageOrderNoRepeat L13 proved Modules.packageOrderNoRepeat
+Modules.LabelsDistinct L13 proved Modules.labelsDistinct
 Modules.OneDirectoryOnePackage L13 proved Modules.oneDirectoryOnePackage
-Modules.ResolutionAtMostOne L13 open
-Modules.PublicSignatureVisibleToClients L13 open
+Modules.ResolutionAtMostOne L13 proved Modules.resolutionAtMostOne
+Modules.PublicSignatureVisibleToClients L13 proved Modules.publicSignatureVisibleToClients
 Modules.CorrespondenceEquivalence L13 proved Modules.correspondenceEquivalence
-Modules.ComposedClosureDefined L13 open
-Modules.NoHeapClosureSound L13 open
-Modules.NoHeapReportUsesHeap L13 open
-Modules.EntriesIndependent L13 open
+# Part L3's typing owes its premise CallArgumentsDeclared.
+Modules.ComposedClosureDefined L13 proved Modules.composedClosureDefined
+Modules.NoHeapClosureSound L13 proved Modules.noHeapClosureSound
+Modules.NoHeapReportUsesHeap L13 proved Modules.noHeapReportUsesHeap
+Modules.EntriesIndependent L13 proved Modules.entriesIndependent
 Modules.ClosedWorld L13 proved Modules.closedWorld
-Modules.GraphMeaningOrderFree L13 open
+Modules.GraphMeaningOrderFree L13 proved Modules.graphMeaningOrderFree
 
 # #507 OpStatements.lean
 RowsDefinedOnDomain L5 proved rowsDefinedOnDomain

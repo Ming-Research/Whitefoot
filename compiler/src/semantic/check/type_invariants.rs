@@ -265,7 +265,7 @@ impl<'unit> Checker<'_, 'unit> {
             results: Vec::new(),
             result_list: None,
             effects_node: invariant,
-            declared_effects: EffectSet::default(),
+            declared_effects: EffectRow::default(),
             contract_reads: None,
             waits: false,
             held_parameters: Vec::new(),
@@ -294,7 +294,7 @@ impl<'unit> Checker<'_, 'unit> {
         )?;
         let binding = BindingId(0);
         let mut bindings =
-            HashMap::from([(binder.id(), Checker::parameter_local(&parameter, binding)?)]);
+            HashMap::from([(binder.id(), self.types.parameter_local(&parameter, binding)?)]);
         let mut body = BodyChecker::default();
         let condition = {
             let mut attempt = Checker::new(
@@ -717,7 +717,8 @@ impl<'unit> Checker<'_, 'unit> {
 impl Checker<'_, '_> {
     /// [TYPE-11] each struct construction a `const` initializer writes owes
     /// its struct's type invariants over the written field values, which
-    /// decide it exactly. Judged once the invariants are formed, since an
+    /// decide it exactly, and forms a value whose type is within the carrying
+    /// limit [INV-2]. Judged once the invariants are formed, since an
     /// invariant may name a constant.
     pub(super) fn judge_constant_invariants(&self, items: &[NodeId]) -> Result<(), CheckStop> {
         if self.types.type_invariants.is_empty() {
@@ -778,6 +779,7 @@ impl Checker<'_, '_> {
         for (child, child_value) in nested.iter().zip(nested_values) {
             self.judge_constant_value(*child, child_value)?;
         }
+        self.types.judge_constant_limit(node, value.ty())?;
         let CheckedValue::Struct {
             ty: CheckedType::Nominal(nominal),
             ..

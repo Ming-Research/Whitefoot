@@ -85,7 +85,7 @@ use super::super::model::{
     CheckedMatchSelection, CheckedMatchType, CheckedMeasure, CheckedMode, CheckedNominalKind,
     CheckedNumericType, CheckedPlaceStep, CheckedProofMultiplicity, CheckedProofUseSource,
     CheckedRangeSource, CheckedSetTarget, CheckedStatement, CheckedType, CheckedValue, FloatType,
-    IntegerType, MeasureCell, MeasuredKind, SubscriptedTerm,
+    IntegerType, MeasureCell, MeasuredKind,
 };
 use super::super::permission::{PermissionSeparationProof, PermissionSeparationQuery};
 use super::super::places::{
@@ -128,6 +128,33 @@ use super::{
     ReboundBinding, SourceProofCertificateFailure, SourceProofCheck, SourceProofOutcome,
     VerifiedPostconditionSummaryRef, fragment_type, overflow_conjuncts_for_values,
 };
+
+/// Which requirement a call goal judges: its clause, the parameter a type
+/// invariant is taken over [TYPE-11], and the variant field of that parameter
+/// a routed one is.
+struct RequirementIdentity {
+    clause: crate::NodePath,
+    subject: Option<u32>,
+    route: Option<super::super::postcondition::PayloadRoute>,
+}
+
+impl RequirementIdentity {
+    fn of(requirement: &crate::semantic::goal::CheckedCallRequirement) -> Self {
+        Self {
+            clause: requirement.requires_clause.clone(),
+            subject: requirement.subject,
+            route: None,
+        }
+    }
+
+    fn routed(requirement: &super::super::postcondition::CheckedRoutedRequirement) -> Self {
+        Self {
+            clause: requirement.clause.clone(),
+            subject: Some(requirement.subject),
+            route: Some(requirement.route),
+        }
+    }
+}
 
 /// One [ENT-5] kill event gathered from a statement or expression.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1592,6 +1619,10 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
             }
         },
     );
+    // [TYPE-11] so are the type invariants a construction owes, in the same
+    // judgment. An edge leaving an atomic statement owes them too, but no
+    // loop or run holding an atomic statement overlaps.
+    let range_constructions = function.range_facts.constructions.keys().cloned().collect();
     AnalysisRun {
         diagnostic_contradiction: analyzer
             .input
@@ -1615,6 +1646,7 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
             invariant_events: analyzer.vocabulary.invariant_events,
             source_proof_derivations: analyzer.output.source_proof_derivations,
             range_calls,
+            range_constructions,
         },
         derivations: analyzer.vocabulary.derivations,
         inventory,
@@ -2573,6 +2605,7 @@ mod indexed_goal_kill_tests {
             parameters: Vec::new(),
             result_mode: CheckedMode::Own,
             result: CheckedType::Unit,
+            result_nodes: Vec::new(),
             declared_state_writes: Vec::new(),
             declared_state_reads: Vec::new(),
             requirements: Vec::new(),
@@ -2788,6 +2821,7 @@ mod range_argument_kill_tests {
     ) -> R {
         let constant_ids = HashMap::new();
         let const_parameter_types = HashMap::new();
+        let sets = std::sync::Arc::<crate::semantic::places::PlaceSets>::default();
         let captured_places = crate::semantic::places::CapturedPlaceTable::default();
         let context = EntailmentContext {
             source_spellings: &HashMap::new(),
@@ -2824,6 +2858,7 @@ mod range_argument_kill_tests {
             parameters: Vec::new(),
             result_mode: CheckedMode::Own,
             result: CheckedType::Unit,
+            result_nodes: Vec::new(),
             declared_state_writes: Vec::new(),
             declared_state_reads: Vec::new(),
             requirements: Vec::new(),
@@ -2834,7 +2869,10 @@ mod range_argument_kill_tests {
             postconditions: Vec::new(),
             range_facts: Default::default(),
             body: None,
-            reference_origins,
+            reference_origins: reference_origins
+                .iter()
+                .map(|places| sets.all(places))
+                .collect(),
             body_disposition: Default::default(),
             allocates: false,
             call_separations: Vec::new(),

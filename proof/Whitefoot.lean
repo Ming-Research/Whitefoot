@@ -36,6 +36,12 @@ import Whitefoot.Prelude.Boundary
 import Whitefoot.Prelude.Storage
 import Whitefoot.Prelude.Supplied
 import Whitefoot.Prelude.Statements
+import Whitefoot.Prelude.ReadData
+import Whitefoot.Prelude.ReadBytes
+import Whitefoot.Prelude.ReadTokens
+import Whitefoot.Prelude.ReadItems
+import Whitefoot.Prelude.ReadProof
+import Whitefoot.Prelude.Linked
 import Whitefoot.SyntaxProof.Lowered
 import Whitefoot.SyntaxProof.Embedded
 import Whitefoot.SyntaxProof.FloatInterval
@@ -173,6 +179,7 @@ import Whitefoot.StateProof.CallWrites.Roots
 import Whitefoot.StateProof.CallWrites
 import Whitefoot.StateProof.ExitView
 import Whitefoot.StateProof.Exit
+import Whitefoot.StateProof.CarriedOwed
 import Whitefoot.StateProof.Invariant
 import Whitefoot.StateProof.Compose
 import Whitefoot.StateProof.Described
@@ -192,6 +199,9 @@ import Whitefoot.CarriedLimitDecide
 import Whitefoot.CarriedLimitCompletion
 import Whitefoot.CarriedLimitCosts
 import Whitefoot.CarriedLimitProofs
+import Whitefoot.DeclaredInvariants
+import Whitefoot.DeclaredInvariantStatements
+import Whitefoot.DeclaredInvariantProofs
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Rearrange
@@ -450,7 +460,10 @@ import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.SelectorIdentities
+import Whitefoot.OwnProofs.KeySetCalls
 import Whitefoot.OwnProofs.KeySetEdges
+import Whitefoot.OwnProofs.KeySetEdits
+import Whitefoot.OwnProofs.KeySetHeads
 import Whitefoot.OwnProofs.RowKeyEdits
 import Whitefoot.OwnProofs.RowKeySets
 import Whitefoot.OwnProofs.RowComparison
@@ -589,9 +602,23 @@ import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.WaitingWrites
 import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.OwnProofs.Suspended
+import Whitefoot.OwnProofs.RowControl
+import Whitefoot.OwnProofs.RowStatements
+import Whitefoot.OwnProofs.StartStep
+import Whitefoot.OwnProofs.ShareStep
 import Whitefoot.OwnProofs.UpdateTarget
 import Whitefoot.OwnProofs.UpdateReturn
 import Whitefoot.OwnProofs.OpenStateShaped
+import Whitefoot.OwnProofs.SharesKept
+import Whitefoot.OwnProofs.SharesBound
+import Whitefoot.OwnProofs.SharesReached
+import Whitefoot.OwnProofs.StepShares
+import Whitefoot.OwnProofs.StepSharesBinds
+import Whitefoot.OwnProofs.StepSharesCalls
+import Whitefoot.OwnProofs.StepSharesOwed
+import Whitefoot.OwnProofs.SavedKeys
+import Whitefoot.OwnProofs.StepSharesReturns
+import Whitefoot.OwnProofs.StepSharesWaits
 import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.Numeric
 import Whitefoot.Float
@@ -654,6 +681,11 @@ import Whitefoot.Modules.Composition
 import Whitefoot.Modules.Statements
 import Whitefoot.Modules.Acyclic
 import Whitefoot.Modules.ClosedWorld
+import Whitefoot.Modules.HeapComponents
+import Whitefoot.Modules.GraphFacts
+import Whitefoot.Modules.Locality
+import Whitefoot.Modules.ResolutionProof
+import Whitefoot.Modules.CompositionProof
 import Whitefoot.Names
 import Whitefoot.TypeShapes
 import Whitefoot.BindingKeys
@@ -758,8 +790,13 @@ import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.GraphPaths
+import Whitefoot.ExpansionLimit
+import Whitefoot.ExpansionLimitStatements
+import Whitefoot.TypeProof.ExpansionTable
+import Whitefoot.TypeProof.ExpansionLimit
 import Whitefoot.TypeProof.GraphSites
 import Whitefoot.TypeProof.GraphEdges
+import Whitefoot.TypeProof.ExpansionCover
 import Whitefoot.TypeProof.Graph
 import Whitefoot.TypeProof.EntryRequestTransport
 import Whitefoot.TypeProof.Cells
@@ -800,6 +837,7 @@ import Whitefoot.TypeProof.InputCalls
 import Whitefoot.TypeProof.RecursionGraph
 import Whitefoot.TypeProof.RecursionReads
 import Whitefoot.TypeProof.RecursionSources
+import Whitefoot.TypeProof.ExpansionModules
 import Whitefoot.TypeProof.InputDeclState
 import Whitefoot.TypeProof.InputDeclReports
 import Whitefoot.TypeProof.InputArgumentReports
@@ -872,6 +910,7 @@ import Whitefoot.TypeProof.BoundarySlots
 import Whitefoot.TypeProof.BoundaryTypes
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
+import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per

@@ -61,6 +61,8 @@ import Fixtures.Rows
 import Fixtures.RowsRealized
 import Fixtures.Invariants
 import Fixtures.CarriedLimit
+import Fixtures.DeclaredInvariants
+import Fixtures.CarriedOwed
 import Fixtures.Types
 import Fixtures.TypesTesting
 import Fixtures.Lowering
@@ -75,6 +77,7 @@ import Fixtures.DerivationOrderTesting
 import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.Modules
+import Fixtures.ModuleStatements
 import Fixtures.ModuleLocality
 import Fixtures.ClosureCounterexamples
 import Fixtures.Chapter6
@@ -85,6 +88,7 @@ import Fixtures.NominalFunctions
 import Fixtures.NominalFunctionsTesting
 import Fixtures.LayoutCycles
 import Fixtures.RecursionInputs
+import Fixtures.ExpansionLimit
 import Fixtures.ExtraGenericArguments
 import Fixtures.ExtraGenericArgumentsProbes
 import Fixtures.VerdictInputs
@@ -164,3 +168,5 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.DeclaredPlacesTesting
+import Fixtures.PartEdges
+import Fixtures.PartEdgesTesting
