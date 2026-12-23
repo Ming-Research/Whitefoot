@@ -2381,7 +2381,8 @@ gives a 64-bit integer value both types of that width, and a measure `len`
 of 3 at `i64` and of 9 at `u64`. So `j.len <= 4` holds on entering, where
 `j` is an `i64`, and not in the header's state, where the binder's version
 has made `j` a `u64`. The derivation derives that one clause, only in states
-where `j` is an `i64`, so it is sound. -/
+where `j` is an `i64`, so it is sound. `HeaderInfo.formedIn` now asks that a
+version the entering state gives the binder's root has the endpoints' type. -/
 
 namespace BinderRootType
 
@@ -2428,7 +2429,7 @@ def fails (st : State two) : List String := (checkCovers two st a v (fun _ => ""
   ((baseBatchState (entering i64) h).readsFor h.stated)
 #guard (fails (headerValues two deriveLen (entering i64) h)).isEmpty
 #guard (fails (header two deriveLen (entering i64) h)).any (·.startsWith "the fact")
-#guard h.formedIn (entering i64) []
+#guard !h.formedIn (entering i64) [] && h.formedIn (entering u64) []
 
 end BinderRootType
 

@@ -262,8 +262,9 @@ theorem ends_ordered {derives : State σ → Obligation → Bool} (hd : DerivesS
 
 /-- What `HeaderInfo.formedIn` gives of a counted binder: its endpoints'
 roots `rl` and `ru` hold versions of one type `tl` that has a range, the root
-of its next value holds that type in each next-header input, and an entry
-version its root has belongs to a root the entering state has. -/
+of its next value holds that type in each next-header input, an entry
+version its root has belongs to a root the entering state has, and a version
+that root has there has that type. -/
 structure CountedOk (entering : State σ) (nexts : List (State σ)) (h : HeaderInfo) (b : Counted)
     (rl ru vl vu : String) (tl : σ.Ty) : Prop where
   nameLower : entering.names.lookup b.lower = some rl
@@ -276,6 +277,7 @@ structure CountedOk (entering : State σ) (nexts : List (State σ)) (h : HeaderI
   entry : entering.has (entryVerName b.root) = true → (entering.rootVer b.root).isSome = true
   next : ∀ s ∈ nexts, s.formal? b.next = none ∧ ∃ ver, s.rootVer b.next = some ver ∧ s.tyOf ver = some tl
   apart : entering.bindingsApart [b.lower, b.upper] = true
+  root : ∀ ty, entering.versionType b.root [] = some ty → ty = tl
 
 theorem countedOk_of (hl : StateLaws σ) {entering : State σ} {nexts : List (State σ)} {h : HeaderInfo}
     (hf : h.formedIn entering nexts = true) {b : Counted} (hc : h.counted = some b) :
@@ -303,12 +305,13 @@ theorem countedOk_of (hl : StateLaws σ) {entering : State σ} {nexts : List (St
         | none => simp [hnl, hnu, htl, htu] at e2
         | some tu =>
           simp only [hnl, hnu, Option.bind_some, htl, htu, Bool.and_eq_true] at e2
-          obtain ⟨⟨r1, r2⟩, r3⟩ := e2
+          obtain ⟨⟨⟨r1, r2⟩, r5⟩, r3⟩ := e2
           have htt := hl.same_ty _ _ r2
           subst htt
           obtain ⟨vl, a1, a2⟩ := version_of_type htl
           obtain ⟨vu, a3, a4⟩ := version_of_type htu
-          refine ⟨rl, ru, vl, vu, tl, ⟨hnl, hnu, a1, a3, a2, a4, r1, fun he => ?_, fun s hs => ?_, c4⟩⟩
+          refine ⟨rl, ru, vl, vu, tl, ⟨hnl, hnu, a1, a3, a2, a4, r1, fun he => ?_, fun s hs => ?_, c4,
+            fun ty hty => ?_⟩⟩
           · rw [Bool.or_eq_true] at e1
             rcases e1 with e | e
             · exact e
@@ -326,6 +329,9 @@ theorem countedOk_of (hl : StateLaws σ) {entering : State σ} {nexts : List (St
               have htt := hl.same_ty _ _ ht
               subst htt
               exact ⟨Option.isNone_iff_eq_none.1 r4.1, version_of_type hv⟩
+          · rw [hty] at r5
+            have ht : σ.sameTy tl ty = true := r5
+            exact (hl.same_ty _ _ ht).symm
 
 /-! ## The binder and its endpoints at every arrival -/
 
