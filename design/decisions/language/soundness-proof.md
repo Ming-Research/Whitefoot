@@ -993,3 +993,13 @@ The Lean model states SAFE-1 to SAFE-3 over a `Reader` that holds only what acce
 - rejected: an agent proposed one parameter for the reading and the proofs' data; the architect rejected it for the owner, because whoever checks the guarantees would check that data too, and changing it would change the three statements and the items that depend on them.
 - rejected: an agent proposed taking the reading's faithfulness as a hypothesis; the architect rejected it for the owner, because a loose one makes the statements false of a bad reading, and a tight one hides what the construct table still owes, so it would look guaranteed.
 - rejected: an agent proposed waiting for the concrete reading of any source; the architect rejected it for the owner, because about 20 dependent items would wait with it, and whether the chapters' premises fit together would show only then.
+
+### decision safety-premises-are-listed-and-proved-in-separate-items
+One Lean item lists what gives each premise of the safety composition and corrects the premise on overlapped members' ends; seven other parts prove the premises no chapter gives.
+- rejected: an agent proposed doing every part in one item in stages; the architect rejected it for the owner, because the parts would queue, and other items would start from the wrong premise until all of it merged.
+- rejected: an agent proposed two further items, one for ownership, calls, syntax and types and one for facts and concurrency; the architect rejected it for the owner, because unrelated parts would still queue within each and each review would be larger.
+
+### decision an-overlapped-members-end-is-a-class-of-code-points
+Chapter 9's Lean realization marks where an overlapped member executes and ends as classes of the code's points, and its body views and judgments name neither.
+- rejected: an agent proposed marking the end in the body's view; an agent rejected it, because chapter 9's view would carry something its judgments must be shown to ignore.
+- rejected: an agent considered admitting a return of nothing at every node; the agent rejected it, because a function could then return without its results.

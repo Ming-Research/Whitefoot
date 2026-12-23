@@ -16,10 +16,10 @@ code, the reader and the witness, and says for each field which part owes
 it. `ChaptersGiveSafety` (`SafetyProof.lean`) concludes the three theorems
 from them for one program.
 
-Each field also names the item that owes it. #1838 goes through this list
-field by field and proves each premise no other item gives, so a field that
-names it alone has no statement of a chapter that gives it for the code and
-the reader's views yet. #762 owes every view the reader gives.
+Each field also names the item that owes it.
+`research/investigations/spec-redesign/S5-PREMISES.md` lists them conjunct by
+conjunct, with the statement that gives each where there is one. #762 owes
+every view the reader gives.
 
 These are conditions of the proof and none of acceptance: a program that
 meets no premise here is accepted all the same, and its safety is then not
@@ -96,16 +96,20 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   `writesFromRows` from EFF-2 (part L6), and `callsTyped` from FN-1 (parts L3
   and L6) and GRAM-8 (part L2). `accepted` is acceptance's, so the field
   takes it. `StatementObjectsLive` is part L12's `HeldObjectsLive` where the
-  handles are counted. #1838 owes the conjuncts from the other judgments and
-  the map between the two views' nodes.
+  handles are counted (#827, #1884). #1877 owes the conjuncts from the other
+  judgments and the map between the two views' nodes; #1891 owes the calls
+  that this chapter's rows are too coarse to separate. The relation admits no
+  overlapped run, self-tail transfer, host call, host input or end of the
+  execution, so it is false of a program that reaches one (#1888).
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
-  #762 reads and #1838 connects).
+  #762 reads and #1877 connects).
 - `constants`: the code gives each named constant a value of its declared
   type (part L3, #762) [CONST-2].
 - `stops`: no row of code that realizes the bodies is stuck for a reason of
   chapter 7's. No statement of part L4 says it: `stepRealizes` is true of a
-  row that is not defined, so it does not follow from `realizes` (#1838). -/
+  row that is not defined, so it does not follow from `realizes` (#1878
+  states what it follows from; #1893, #1894 and #1895 prove it). -/
 structure OwnershipPremises : Prop where
   realizes : RaceFreeRuns (R.code src) env → accepted (R.cells src) (R.answers src) (R.bodies src) = true →
     RealizesProgram (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
@@ -132,7 +136,7 @@ and the other chapters give (part L6).
   the witness says (part L2, #1225). The witness reads both classes from a
   point of the code, whose phase says where a member ends (#762).
 - `values` and `exact`: values are of their types and a type's values are
-  its integers and variants (part L3, #1838). -/
+  its integers and variants (part L3, #1879). -/
 structure CallPremises : Prop where
   realizes : RaceFreeRuns (R.code src) env →
     RealizesCalls (R.code src) env (R.functions src) (w.realization src)
@@ -148,18 +152,19 @@ structure CallPremises : Prop where
 acceptance (part L8), and what chapter 8 concludes from covered states.
 
 - `laws`: the operation table, the theory step and the type properties meet
-  the laws the states read (parts L3, L5 and L9, #1838).
-- `sound`: the one derivation is sound (part L9, #1838).
+  the laws the states read (parts L3 and L5, #1880; the theory's laws are
+  part L9's, #1205).
+- `sound`: the one derivation is sound (part L9, #1205).
 - `formed`: the symbolic code read from the source is formed (part L8,
-  #1838).
+  #1881).
 - `describes`: that symbolic code describes the construct table's code: each
   machine row is its symbolic step's acts (parts L2 and L5). Its proof needs
   that the reads of an entry's clauses are available in the entry's frame
   (`ReadUse.available`) and where each return selects its value from
-  (`ReturnSelectionSource`), which no statement gives yet (#1838).
+  (`ReturnSelectionSource`), which no statement gives yet (#1881).
 - `stops`: where every ready strand is covered, each applied row's domain
   and each subscript's bound holds, since acceptance derived its obligation
-  (parts L5 and L8, #1838). -/
+  (parts L5 and L8, #1881). -/
 structure StatePremises : Prop where
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
@@ -177,17 +182,18 @@ structure StatePremises : Prop where
 /-- What `ChapterTwelveRaceFree` takes beside the trusted base (part L12).
 
 - `separation`: what the judges separate is apart (part L9 for the
-  derivation, part L10 for a certificate's steps, #1838).
+  derivation, part L10 for a certificate's steps, #508).
 - `faithful`: a step from a machine whose trace has no race reaches one
   whose execution is faithful to the sites and views: the effect cover of
   its trace (parts L4 and L6), the sites and the places its frames name
-  (parts L2 and L4), and the count of handles on the store
-  (`HandlesCountedIn`), which no statement of part L4 gives yet (#1838;
-  #827 proves the liveness of held objects beside it).
+  (parts L2 and L4, #1882), and the count of handles on the store
+  (`HandlesCountedIn`), which part L4 gives (#1798); #827 proves the
+  liveness of held objects from that count.
 - `stops`: a strand stuck for a reason of chapter 12's is an overlapped
   member whose next step waits (`MemberWaits`), which `MembersNeverWait`
   excludes. So this says that contexts are joined, that statements are begun
-  on live objects, and that no row gives a text of chapter 12's of its own.
+  on live objects, and that no row gives a text of chapter 12's of its own
+  (#1882).
 
 That every start passes only values is proved of the code itself
 (`siteCode_startArgsAreValues`), so it is no premise. -/
@@ -207,16 +213,13 @@ structure ContextPremises : Prop where
 /-- What excludes the reasons that no statement about runs speaks of.
 
 - `form`: each row reads a tree of the grammar and names the resolver gave
-  (parts L2 and L13, #1838).
-- `typing`: each operand has its declared type (part L3, #1838).
+  (parts L2 and L13, #1879).
+- `typing`: each operand has its declared type (part L3, #1879).
 - `modeled`: the program reaches no row the construct table's code leaves
   out (`StopOwner.unmodeled`). It is false of an accepted program that uses
   one of those forms, and goes away as each row is written; no part excludes
   such a reason. `stopTable` lists them, each with the item that owes its
-  row. No item owes five: a `musttail` call, a call of a function whose
-  definition the build or the host supplies, a result list bound from such a
-  call or from a starting call, a returned list that holds a call, and an
-  object made as a whole statement or in such a list.
+  row.
 - `named`: no other reason is reached. The rows' own reasons are all in the
   table (`Fixtures/StuckOwners.lean`); an operation or a forwarding outcome
   the reader supplies may give a text of its own (`Params`, #762). -/

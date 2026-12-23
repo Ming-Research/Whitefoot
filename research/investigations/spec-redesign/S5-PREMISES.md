@@ -24,14 +24,14 @@ condition of acceptance.
 | `realizes`, `accepted` | acceptance; the field takes it | none |
 | `realizes`, `programFormed`, `namesFormed` | L2's construct table for the bodies the reader gives | #762 |
 | `realizes`, `measuresKept` | L6's judgment of TYPE-2 over the same program | #1877 |
-| `realizes`, `programArgsApart`, `refArgsApart` | EFF-5's judgment (`eff5Check`); no statement carries it to chapter 7's view | #1877 |
+| `realizes`, `programArgsApart`, `refArgsApart` | EFF-5's judgment (`eff5Check`); no statement carries it to chapter 7's view. Chapter 7's row keeps no subscript and no window part and also compares reference parameters no entry names, so some accepted calls do not meet them | #1877 up to that limit, #1891 beyond it |
 | `realizes`, `tailArgsFromParams` | FN-10's judgment (`fn10Check`); the same statement is missing | #1877 |
 | `realizes`, `rowsCover` | EFF-1's and EFF-2's judgments (`eff1Check`, `eff2Check`); the same | #1877 |
 | `realizes`, `writesFromRows` | the substituted row EFF-2 and EFF-5 read (`eff2Check`); the same | #1877 |
 | `realizes`, `callsTyped` | GRAM-8's argument count, L3's typing, L5's `judgeOp12`, L6's `returnCheck` and `fn10Check`; the same | #1877 |
 | `realizes`, `nodeOf` of the entry | the map between the two views' nodes | #1877 |
 | `realizes`, `entryTakesNothing` | the composition's entry takes nothing; an entry with parameters is #1824's | #1824 |
-| `realizes`, a site and `stepRealizes` at each running frame | the construct table's rows. `controlMatches` admits none of the controls `.overlap`, `.tail`, `.host`, `.input` and `.endExecution` (below) | #1876 for these controls, #1225 for the rows |
+| `realizes`, a site and `stepRealizes` at each running frame | the construct table's rows. `controlMatches` admits none of the controls `.overlap`, `.tail`, `.host`, `.input` and `.endExecution` (below) | #1876 for `.host`, `.input` and `.endExecution`, #1889 for `.tail`, #1890 for `.overlap`; #1225 for the rows |
 | `realizes`, `joinsTakeUnboundStarts` | the rows of a join | #1225 |
 | `realizes`, `apartGround` | the comparisons EFF-5 made at the caller | #1877 |
 | `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
@@ -39,7 +39,7 @@ condition of acceptance.
 | `realizes`, `LawfulCells` | L3's type property table | #762 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1877 |
 | `constants` | L3's folded constants | #762 |
-| `stops` | no statement: `stepRealizes` is true of a row that is `.stuck`, so it does not follow from `realizes` | #1878 |
+| `stops` | no statement: `stepRealizes` is true of a row that is `.stuck`, so it does not follow from `realizes` | #1878 states it in three parts and the premise on stuck rows they need; #1893, #1894 and #1895 prove them |
 
 ### Chapter 9: `CallPremises`
 
@@ -50,8 +50,9 @@ condition of acceptance.
 | `structural` | the rows' continuations. `BodyView.numbered` is the structural graph's | #1225; `numbered` #1877 |
 | `members` | the rows' points inside a member and at its end. The witness reads both classes from a point of the source: `SourcePt.phase` is `memberReturnPhase` at a member's end, and the site a point lies in says whether it is in a member | #1225 for the rows, #762 for the classes |
 | `values`, `exact` | L3's typing of values; no statement of L3 speaks of a machine's values | #1879 |
-| `ReturnsLeaveNoReleaseWork`, `DestinationsExist` | the composition derives them from chapter 7's `stops` | #1878 |
-| `ChildrenJoinedBeforeLeave` | the composition derives it from chapter 12's `stops` | #1882 |
+| `ReturnsLeaveNoReleaseWork`, `DestinationsExist` | the composition derives them from chapter 7's `stops` | none of their own |
+| `ChildrenJoinedBeforeLeave` | the composition derives it from chapter 12's `stops` | none of its own |
+| `SuppliedCodeConfined` | the composition derives it from the trusted base (`TrustedBase.supplied`) | none |
 
 ### Chapters 8, 10 and 11: `StatePremises`
 
@@ -89,7 +90,7 @@ condition of acceptance.
 | --- | --- | --- |
 | `form` | L2's recognition and L13's names, for each row | #1879 |
 | `typing` | L3's typing of each operand | #1879 |
-| `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason, #1848, #1872, #1834, #1840, #1843 and #762 among them |
+| `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason: #1834, #1843, #1848 and #762, and #1872 for what #1848 leaves |
 | `named` | the texts of the operations and outcomes the reader supplies (`Params`) | #762 |
 
 A reason is a text (`.outside why`), and `StopsExcluded` compares texts. So
@@ -124,9 +125,9 @@ owners read their conclusions, and they take these.
 
 | Item | Owns | Leaves to |
 | --- | --- | --- |
-| #1876 | `RealizesProgram` admits the five controls, and the proved theorems of chapter 7 still follow | #1225: that the rows meet it |
-| #1877 | the map between the nodes of chapter 7's and chapter 9's views, and every premise the tables give it: the two views read one program | #762: the views themselves; #508: the reads |
-| #1878 | `StopsExcluded .ownership` | #814: the statements of L4 it may use |
+| #1876 | `RealizesProgram` admits `.host`, `.input` and `.endExecution`, and the proved theorems of chapter 7 still follow | #1889: `.tail`; #1890: `.overlap`; #1225: that the rows meet the relation |
+| #1877 | the map between the nodes of chapter 7's and chapter 9's views, and every premise the tables give it: the two views read one program | #762: the views themselves; #508: the reads; #1891: calls that chapter 7's coarser row does not separate |
+| #1878 | the premise on stuck rows that `StopsExcluded .ownership` needs, and the three statements it follows from | #1893, #1894, #1895: the proofs of the three; #814: the statements of L4 they use; #1225: that the rows meet the premise |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
 | #1881 | `Describes`, `CodeFormed` and `StopsExcluded .operations`, for executions that take no overlap permission | #893: overlapped programs |
@@ -134,8 +135,8 @@ owners read their conclusions, and they take these.
 
 No premise has two of these items as its owner. `CodeFormed`,
 `ValuesWellTyped`, `TypeValuesExact`, `measuresKept` and `apartGround` were
-named by the background of none of them when this was written; the table
-gives each to the item whose other work it needs.
+named by the background of none of them on 2026-12-23; the table gives each
+to the item whose other work it needs.
 
 ## Two answers the items need
 
@@ -145,7 +146,8 @@ no case names `.overlap`, `.tail`, `.host`, `.input` or `.endExecution`. So
 `RealizesProgram` is false of the code of a program that reaches an
 overlapped run, a self-tail transfer, a host call, an input of the host or an
 end of the execution, and `OwnershipPremises.realizes` cannot be proved of
-it, whatever the rows are. #1876 admits them; #814 and #1225 come after it.
+it, whatever the rows are. #1888 admits all five, in the parts #1876, #1889 and
+#1890; #814 and #1225 come after it.
 
 **Safety needs a written value to fit its place, not to equal its source.**
 `writesMatchSources` compares the value a write leaves with its source's

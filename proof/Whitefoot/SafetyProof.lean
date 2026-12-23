@@ -17,17 +17,22 @@ It is the composition and not the safety statement, which is `NeverStuck`,
 `FactsHold` and `RaceFree` at the reader that reads every view from the
 records (#762). Three things stand between them.
 
-1. The construct table's rows do not meet `RealizesProgram` (#1225).
+1. The construct table's rows do not meet `RealizesProgram` (#1225), which
+   itself admits no overlapped run, self-tail transfer, host call, host input
+   or end of the execution (#1888).
 2. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
-   item that owes each where one does. No item owes two of them that whole
-   programs need. No row makes a tail transfer for `return musttail f(..)`.
-   None calls a function whose definition the build or the host supplies:
+   item that owes each. Whole programs need two that #1848 owes. No row makes
+   a tail transfer for `return musttail f(..)`. None calls a function whose
+   definition the build or the host supplies:
    `Rows.lean` makes no host call, takes no host input, ends no execution and
    links no definition of `Prelude/Supplied.lean`, so the trusted base's
    conditions on both speak of no step of a program yet.
 3. The statements of the chapters start an execution at `Machine.start`, so an
    entry with parameters, which `startWith` begins, is outside the
    composition (#1824).
+
+`research/investigations/spec-redesign/S5-PREMISES.md` lists what gives each
+premise of `ChapterPremises`, and the item that owes it.
 -/
 
 namespace Kernel
