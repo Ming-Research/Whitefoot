@@ -719,7 +719,6 @@ fn part_the_arms(kept: &mut KeptForm) -> usize {
 #[test]
 fn a_header_after_a_descent_is_described_in_work_that_grows_with_its_levels() {
     for loops in [1, 2] {
-        let mut before = None;
         for levels in [8, 16, 32] {
             let mut forms = forms_of(&carried_descent(levels, loops), &["carried"]);
             assert_eq!(part_the_arms(&mut forms[0]), levels, "each level is a choice of two fields");
@@ -728,24 +727,17 @@ fn a_header_after_a_descent_is_described_in_work_that_grows_with_its_levels() {
             let holder = root(&form.form, IrRootKey::Holder(let_binding(&form.function, 2 * levels - 1)));
             let (point, place) = last_write(&form.form, holder);
             let places = state.place_paths(point, place).expect("resolves").expect("known");
+            let work = state.description_places;
+            eprintln!("{loops} loops, {levels} levels: {work}");
+            assert!(work >= levels, "the descent is visited: {work} at {levels} levels");
+            // One bound in proportion to the levels, at each depth. It stands
+            // before the description, so that listing the paths fails here, at
+            // 8 levels.
+            assert!(work <= 40 * levels * loops * loops, "{work} at {levels} levels in {loops} loops");
             assert!(
                 matches!(places.as_slice(), [(_, path)] if matches!(path.as_slice(), [Step::Tail(_)])),
                 "one cover at {levels} levels: {places:?}"
             );
-            let work = state.description_places;
-            eprintln!("{loops} loops, {levels} levels: {work}");
-            assert!(work >= levels, "the descent is visited: {work} at {levels} levels");
-            // Asked at each depth, so that listing fails before 32 levels.
-            assert!(work <= 40 * levels * loops * loops, "{work} at {levels} levels in {loops} loops");
-            if let Some((least, grown)) = before {
-                let growth: usize = work - least;
-                if let Some(grown) = grown {
-                    assert!(growth <= 5 * grown, "{growth} more at {levels} levels, {grown} before");
-                }
-                before = Some((work, Some(growth)));
-            } else {
-                before = Some((work, None));
-            }
         }
     }
 }

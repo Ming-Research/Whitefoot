@@ -69,6 +69,14 @@ be: `ref2-pos-loop-entered-on-two-fields-reference-formed-again` and
 at [REF-2], has no row. After the rule every header holds one description of
 each root.
 
+Run 51415175117 left out the programs that take longest. Run 51399555226
+counted them, on `c73e2f5b6`: `wfgrep` (28 functions), and
+`rel6-pos-instances-at-the-ceiling` and `rel6-neg-instances-past-the-ceiling`
+of the draft's cases (10 functions together), have no such header, so they add
+no row. That run ended as cancelled, because its comparison of verdicts passed
+its time limit; every job whose counts are given here passed, and run
+51410309051 made the comparison.
+
 Not counted: `rel6-pos-instances-of-two-rounds-at-the-ceiling` and
 `rel6-neg-instances-of-two-rounds-past-the-ceiling`, which did not finish in
 3,000 s (run 51399555226), and three functions of the draft's cases whose
