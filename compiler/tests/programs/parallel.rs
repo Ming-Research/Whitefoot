@@ -874,42 +874,22 @@ fn map_payload_updates_preserve_absence_on_one_driver_and_on_four() {
     run_on_one_driver_and_on_four("map_payload_updates.wf", 2);
 }
 
-/// [SHARE-3, WAIT-2] a statement that holds a map whole and writes below an
-/// entry's payload wakes the guards on the map: two contexts take turns by a
-/// value they add to, each waiting for the other's write. The match stands in
+/// [SHARE-3, WAIT-2] a statement that writes a map wakes the guards on it,
+/// however it writes. In forms 0 to 3 two contexts take turns by a value they
+/// add to below an entry's payload, holding the map whole: the match stands in
 /// the block, in a callee, in a callee beside a second map, or borrows the
-/// entry. Two more forms swap the map with another and clear it. A form whose
-/// release wakes no guard stops with the runtime's report that every context
-/// waits.
+/// entry. Forms 4 and 5 swap the map with another and clear it. Forms 6 to 16
+/// write through a key set, as the target or in a map held whole; through a
+/// generic statement and a function parameter; through the second of two
+/// handles on one map, by entry and whole; before a return, a break, a give
+/// and a propagated error leave the block; and through a reference a branch
+/// chose. The release trusts the checker's write effects alone, so a form
+/// judged a read stops with the runtime's report that every context waits.
 #[test]
 fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
     let program = build_program(&compile_program("map_whole_wakes.wf"));
     let mut failed = Vec::new();
-    for form in 0..6 {
-        let arguments = vec![b"form".as_slice(); form];
-        for drivers in ["1", "4"] {
-            let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", drivers)], &arguments);
-            if output.status.code() != Some(0) {
-                failed.push(format!("form {form}, drivers {drivers}: {output:?}"));
-            }
-        }
-    }
-    assert!(failed.is_empty(), "{}", failed.join("\n"));
-}
-
-/// [SHARE-3, WAIT-2] every form a statement can write a map in wakes the
-/// guards on it: through a key set, as the target or in a map held whole;
-/// through callees, a generic statement and a function parameter; through the
-/// second of two handles on one map, by entry and whole; before a return, a
-/// break, a give and a propagated error leave the block; and through a
-/// reference a branch chose. The release trusts the
-/// checker's write effects alone, so a form judged a read leaves both
-/// contexts waiting.
-#[test]
-fn every_form_of_a_map_write_wakes_its_guards() {
-    let program = build_program(&compile_program("map_write_forms.wf"));
-    let mut failed = Vec::new();
-    for form in 0..12 {
+    for form in 0..17 {
         let arguments = vec![b"form".as_slice(); form];
         for drivers in ["1", "4"] {
             let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", drivers)], &arguments);
