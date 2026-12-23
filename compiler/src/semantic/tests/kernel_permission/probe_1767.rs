@@ -2,7 +2,7 @@
 use super::*;
 fn show(name: &str, source: &str) {
     let (outcome, groups) = judged(&format!("{source}{MAIN}"));
-    println!("PROBE ==== {name}: active {}", &outcome[..outcome.len().min(400)]);
+    println!("PROBE ==== {name}: active {}", &outcome[..outcome.len().min(900)]);
     for group in groups.iter() {
         for record in &group.functions {
             println!("PROBE -- {} (old {})", record.function, group.old.is_some());
@@ -26,6 +26,7 @@ fn formed(goal: &str, form: &str, own: bool) -> String {
     } else {
         (format!("  requires forall low(x in 0_u64..count): seen^[x] {goal};\n"), String::new())
     };
+    let not = if goal == "== 1_u64" { "!= 1_u64" } else { "> 9_u64" };
     format!("fn trail(count: u64, seen: &[u64], order: &[u64], out: &[u64]) -> result: u64 reads(seen), reads(order), writes(out) contract {{
   requires count <= seen^.len;
   requires count <= 1000_u64;
@@ -41,10 +42,8 @@ fn formed(goal: &str, form: &str, own: bool) -> String {
       let v = seen^[before];
 {form}    }}
     let here = seen^[k];
-    let good = here {goal};
-    if good {{
-      let idle = 0_u64;
-    }} else {{
+    let some = order^[0_u64];
+    if here {not} {{
       loop @spin {{
         let idle = 0_u64;
       }}
