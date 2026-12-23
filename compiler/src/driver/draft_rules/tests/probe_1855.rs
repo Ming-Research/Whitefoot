@@ -17,8 +17,8 @@ fn probe_1855() {
     let bound = "  requires at < source^.len;\n  requires source^[at].len == 1_u64;\n";
     let next = "  let n = i + 1_u64;\n  return n;\n";
     let twice = "  let n = i * 2_u64;\n  return n;\n";
-    let span = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n\n";
-    let member = |head: &str, contract: &str| format!("{span}interface Gauge {{\n  fn apply({head} pure contract {{\n{contract}  }};\n}}\n");
+    let span_type = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n\n";
+    let member = |head: &str, contract: &str| format!("{span_type}interface Gauge {{\n  fn apply({head} pure contract {{\n{contract}  }};\n}}\n");
     let programs: Vec<(&str, String)> = vec![
         ("A1 ten minus i", four("  define at = 10_u64 - i;\n", bound, zero)),
         ("A2 masked i+1", four("  define t = i + 1_u64;\n  define at = iand(t, 7_u64);\n", bound, zero)),
