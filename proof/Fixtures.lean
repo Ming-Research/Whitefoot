@@ -61,6 +61,8 @@ import Fixtures.Rows
 import Fixtures.RowsRealized
 import Fixtures.Invariants
 import Fixtures.CarriedLimit
+import Fixtures.DeclaredInvariants
+import Fixtures.CarriedOwed
 import Fixtures.Types
 import Fixtures.TypesTesting
 import Fixtures.Lowering
@@ -163,3 +165,5 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.DeclaredPlacesTesting
+import Fixtures.PartEdges
+import Fixtures.PartEdgesTesting

@@ -6,6 +6,7 @@ use super::super::model::{
     CheckedPlaceStep, CheckedRangeElementPlace, CheckedRangeRoot, CheckedRangeSource,
     CheckedSegmentSelect, CheckedSegmentSource, CheckedType, CheckedValue,
 };
+use super::super::places::{NamingForm, named_place};
 use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::Builder;
 use super::roots::Parts;
@@ -262,7 +263,7 @@ impl Builder<'_> {
                 self.read(parts, ty, node, place.root.formation.is_some())
             }
             CheckedExpression::BorrowRangeIndex { place, .. } => {
-                let parts = self.range_element_parts(place, node)?;
+                let parts = self.referent_parts(expression, node)?.ok_or(self.failure)?;
                 self.owe_at_carrier(expression)?;
                 let in_place = place.root.formation.is_some();
                 self.borrow(parts, ty, node, in_place, CheckedMode::Reference, None, Vec::new())
@@ -325,15 +326,11 @@ impl Builder<'_> {
                 }
             }
             CheckedExpression::BorrowAddressed {
-                root,
                 writable,
                 write_places,
                 ..
             } => {
-                let mut parts = self.container_parts(root, node)?;
-                if !write_places.is_empty() {
-                    parts.possible = self.exact_roots(write_places)?;
-                }
+                let parts = self.referent_parts(expression, node)?.ok_or(self.failure)?;
                 self.owe_at_carrier(expression)?;
                 self.borrow(
                     parts,
@@ -397,6 +394,43 @@ impl Builder<'_> {
                 }
             }
         }
+    }
+
+    /// The place a match on the reference `scrutinee` reads the tag of
+    /// [OWN-13, GRAM-13]; `None` for a scrutinee that is a value. A
+    /// reference whose place is not formed is the builder's failure: the
+    /// form would otherwise lose that read.
+    pub(super) fn scrutinee_referent(&mut self, scrutinee: &CheckedExpression, at: IrNodeId) -> Built<Option<Parts>> {
+        let reference = match named_place(scrutinee).map(|named| named.form) {
+            Some(NamingForm::Borrow | NamingForm::Range) => true,
+            Some(NamingForm::Binding(binding)) => self.is_holder(binding),
+            Some(NamingForm::Read) | None => false,
+        };
+        if !reference {
+            return Ok(None);
+        }
+        let node = self.expression_node(scrutinee, at)?;
+        let parts = self.referent_parts(scrutinee, node)?.ok_or(self.failure)?;
+        self.owe_at_carrier(scrutinee)?;
+        Ok(Some(parts))
+    }
+
+    /// The place a single reference names, its subscripts evaluated: a
+    /// borrow of a storage path or of a range's element, or a reference
+    /// variable; `None` for any other expression.
+    fn referent_parts(&mut self, reference: &CheckedExpression, node: IrNodeId) -> Built<Option<Parts>> {
+        Ok(Some(match reference {
+            CheckedExpression::BorrowAddressed { root, write_places, .. } => {
+                let mut parts = self.container_parts(root, node)?;
+                if !write_places.is_empty() {
+                    parts.possible = self.exact_roots(write_places)?;
+                }
+                parts
+            }
+            CheckedExpression::BorrowRangeIndex { place, .. } => self.range_element_parts(place, node)?,
+            CheckedExpression::Binding { binding, .. } if self.is_holder(*binding) => self.binding_parts(*binding, None)?,
+            _ => return Ok(None),
+        }))
     }
 
     /// The place a place expression names, its subscripts evaluated; `None`

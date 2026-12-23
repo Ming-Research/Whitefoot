@@ -131,6 +131,8 @@ pub(crate) fn payload(
         RecordKind::CarriedRequirement => ("REL-6", Some(Place::TypeInvariant(TypeSite::Call))),
         RecordKind::CarriedPostcondition => ("REL-6", Some(Place::TypeInvariant(TypeSite::Exit))),
         RecordKind::Construction => ("REL-6", Some(Place::TypeInvariant(TypeSite::Formation))),
+        // Never judged: the state models no edge that leaves the block.
+        RecordKind::AtomicExit => ("REL-6", None),
         RecordKind::HeaderInvariant => ("REL-6", Some(Place::LoopHeaderInvariant)),
         RecordKind::LocalInvariant => ("REL-6", Some(Place::LocalInvariant)),
         RecordKind::RelationBounds(RelationPlace::Requirement) => ("REL-6", Some(Place::Requirement)),
@@ -193,6 +195,7 @@ fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<Strin
         | RecordKind::Postcondition
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
+        | RecordKind::AtomicExit
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant => Some(walk.context.names.function.clone()),
         RecordKind::CallRequirement | RecordKind::CarriedRequirement => {
@@ -760,6 +763,7 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
         {
             "the value at the place a reference names".to_owned()
         }
+        Node::ReadBack { .. } | Node::OverCeiling(_) => "the value at the place a reference names".to_owned(),
         Node::Cond { .. } => "the value a storage row hands over".to_owned(),
         Node::Offset { .. } => "a length a storage row moves".to_owned(),
         Node::Operation { .. } => "the result of an operation the program applies".to_owned(),
