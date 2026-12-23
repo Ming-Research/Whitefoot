@@ -1,0 +1,172 @@
+import Fixtures.States
+import Whitefoot.ObligationProblem.Derives
+
+/-!
+# Obligations the derivation derives from a state (#1205)
+
+Each section has a state part L8's rules make, an obligation the one derivation
+derives there, and its near false neighbour, which it does not derive.
+-/
+
+namespace DerivedObligations
+
+open Kernel RelProbe StateProbe
+
+def derived (st : St) (r : Rel) : Bool :=
+  st.WellFormed && ObligationProblem.derives st (.holds .localInvariant 0 (.rel r) none)
+def derivedAll (st : St) (c : RangeClause) : Bool :=
+  st.WellFormed && ObligationProblem.derives st (.holds .localInvariant 0 (.range c) none)
+def le (a b : Term) : Rel := .cmp .le a b
+def lt (a b : Term) : Rel := .cmp .lt a b
+def ge (a b : Term) : Rel := .cmp .ge a b
+def at_ (x i : String) : Term := .index (n x) (n i)
+
+/-! ## A length a relation states and a step reads -/
+
+namespace Length
+
+def st : St := (stateAtEntry stSetting (sig [("xs", .arr u64, false)] [.rel (le (len (n "xs")) (lit 8))])).applyAll
+  [.read "vxs" "xs" [], .measure "k" "vxs" "len", .declare "m" "m" "k" "m0"]
+
+#guard derived st (le (n "m") (lit 8))
+#guard !derived st (le (n "m") (lit 7))
+#guard derived st (ge (n "m") (lit 0))
+#guard !ObligationProblem.derives st .falsum
+
+end Length
+
+/-! ## A field of a value just made, and one an `if` tests -/
+
+namespace Field
+
+def built : St := (stateAtEntry stSetting (sig [])).applyAll
+  [.lit "a" (u 6) u64, .lit "b" (u 7) u64, .lit "c" (u 0) u64,
+   .construct "p" 0 [(.field "lo", "a"), (.field "hi", "b"), (.field "secret", "c")] .pair,
+   .declare "w" "w" "p" "w0"]
+
+/-- The arm in which the field is no less than 5, or the other. -/
+def tested (arm : Bool) : St := (stateAtEntry stSetting (sig [("w", .pair, false)])).applyAll
+  [.read "lo" "w" [.field "lo"], .lit "five" (u 5) u64, .row "small" "<" ["lo", "five"] T.bool,
+   .branch "small" (!arm) "if"]
+
+#guard derived built (ge (.field (n "w") "lo") (lit 5))
+#guard !derived built (ge (.field (n "w") "lo") (lit 7))
+#guard derived (tested true) (ge (.field (n "w") "lo") (lit 5))
+#guard !derived (tested true) (ge (.field (n "w") "lo") (lit 7))
+#guard !derived (tested false) (ge (.field (n "w") "lo") (lit 5))
+
+end Field
+
+/-! ## A join -/
+
+namespace Joined
+
+def fork : St := (stateAtEntry stSetting (sig [("m", u64, false), ("c", u64, false)])).applyAll
+  [.read "vm" "m" [], .read "vc" "c" [], .lit "one" (u 1) u64, .lit "two" (u 2) u64, .lit "ten" (u 10) u64,
+   .row "small" "<" ["vm", "ten"] T.bool]
+def a : St := fork.applyAll [.branch "small" true "then", .declare "x" "x" "one" "x1", .declare "y" "y" "ten" "y1"]
+def b : St := fork.applyAll [.branch "small" false "else", .declare "x" "x" "two" "x2", .declare "y" "y" "one" "y2"]
+def st : St := join stSetting "J" fork [a, b]
+
+#guard derived st (le (n "x") (lit 2))
+#guard !derived st (le (n "x") (lit 1))
+-- Each input holds it: 11 after the first, and 3 after the second.
+#guard derived st (le (.add (n "x") (n "y")) (lit 11))
+#guard !derived st (le (.add (n "x") (n "y")) (lit 10))
+
+/-- After the join, the arm in which `x` is the first input's. -/
+def after : St := st.applyAll [.read "vx" "x" [], .row "first" "<" ["vx", "two"] T.bool, .branch "first" true "if"]
+
+-- The first input's branch fact, conditioned on the join, holds there.
+#guard derived after (lt (n "m") (lit 10))
+#guard !derived st (lt (n "m") (lit 10))
+
+end Joined
+
+/-! ## A write under another subscript -/
+
+namespace Written
+
+def st (apart : Bool) : St :=
+  let s := (stateAtEntry stSetting (sig [("xs", .arr u64, false), ("i", u64, false), ("j", u64, false)]
+    ([.rel (lt (n "j") (len (n "xs"))), .rel (lt (n "i") (len (n "xs"))), .rel (le (at_ "xs" "j") (lit 5))] ++
+      if apart then [.rel (.cmp .ne (n "i") (n "j"))] else [])))
+  s.applyAll [.read "vi" "i" [], .lit "nine" (u 9) u64, .write "xs" [.index "vi"] (.value "nine") "xs1"]
+
+#guard derived (st true) (le (at_ "xs" "j") (lit 5))
+#guard !derived (st false) (le (at_ "xs" "j") (lit 5))
+#guard derived (st false) (le (at_ "xs" "j") (lit 9))
+#guard derived (st false) (.cmp .eq (at_ "xs" "i") (lit 9))
+
+end Written
+
+/-! ## A variant -/
+
+namespace Variant
+
+def st : St := (stateAtEntry stSetting (sig [("e", .insn, false)])).applyAll
+  [.read "ve" "e" [], .arm "ve" [.variant "Jump", .variant "Branch", .variant "Halt"] 1 "arm"]
+
+#guard derived st (.isV (n "e") false "Branch")
+#guard !derived st (.isV (n "e") false "Jump")
+#guard derived st (.isV (n "e") true "Jump")
+-- The payload of the variant held is defined, and no other's.
+#guard derived st (ge (.payload (n "e") "Branch" "c") (lit 0))
+#guard !derived st (ge (.payload (n "e") "Jump" "t") (lit 0))
+
+end Variant
+
+/-! ## A computed comparison -/
+
+namespace Compared
+
+def st : St := (stateAtEntry stSetting (sig [("x", u64, false)] [.rel (le (n "x") (lit 3))])).applyAll
+  [.read "vx" "x" [], .lit "five" (u 5) u64, .lit "two" (u 2) u64, .row "lt5" "<" ["vx", "five"] T.bool,
+   .row "lt2" "<" ["vx", "two"] T.bool, .declare "b" "b" "lt5" "b0", .declare "c" "c" "lt2" "c0"]
+
+#guard derived st (.isV (n "b") false "True")
+#guard !derived st (.isV (n "c") false "True")
+
+end Compared
+
+/-! ## A range fact, a range goal and the reads of its ranges -/
+
+namespace Range
+
+def upto (hi : Term) (concl : Rel) : RangeClause :=
+  { name := "r", binders := [{ var := "k", lo := lit 0, hi }], guards := [], concl := [concl] }
+def entry : St := stateAtEntry stSetting (sig [("xs", .arr u64, false), ("i", u64, false)]
+  [.range (upto (len (n "xs")) (le (at_ "xs" "k") (lit 5))), .rel (lt (n "i") (len (n "xs")))])
+def written : St := entry.applyAll
+  [.read "vi" "i" [], .lit "one" (u 1) u64, .write "xs" [.index "vi"] (.value "one") "xs1"]
+
+#guard derived entry (le (at_ "xs" "i") (lit 5))
+#guard !derived entry (le (at_ "xs" "i") (lit 4))
+#guard derivedAll entry (upto (len (n "xs")) (le (at_ "xs" "k") (lit 6)))
+#guard !derivedAll entry (upto (len (n "xs")) (le (at_ "xs" "k") (lit 4)))
+#guard derivedAll written (upto (len (n "xs")) (le (at_ "xs" "k") (lit 5)))
+#guard !derivedAll written (upto (len (n "xs")) (le (at_ "xs" "k") (lit 4)))
+
+def owes (hi : Term) : Obligation :=
+  .scopedDefined .localInvariant 0 [{ var := "k", lo := lit 0, hi }] (at_ "xs" "k")
+
+#guard ObligationProblem.derives entry (owes (len (n "xs")))
+#guard !ObligationProblem.derives entry (owes (.add (len (n "xs")) (lit 1)))
+
+end Range
+
+/-! ## An undefined read -/
+
+namespace Undefined
+
+def st (bounded : Bool) : St := stateAtEntry stSetting (sig [("xs", .arr u64, false), ("i", u64, false)]
+  (if bounded then [.rel (lt (n "i") (len (n "xs")))] else []))
+
+#guard derived (st true) (ge (at_ "xs" "i") (lit 0))
+#guard !derived (st false) (ge (at_ "xs" "i") (lit 0))
+#guard ObligationProblem.derives (st true) (.defined .localInvariant 0 (at_ "xs" "i"))
+#guard !ObligationProblem.derives (st false) (.defined .localInvariant 0 (at_ "xs" "i"))
+
+end Undefined
+
+end DerivedObligations

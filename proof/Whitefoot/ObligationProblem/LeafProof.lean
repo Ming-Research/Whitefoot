@@ -141,24 +141,36 @@ theorem part_kept (laws : StateLaws σ) {o o' : ObservationStep} {w w' : Owned} 
     simp only [ObservationStep.part, h1]
   | _ => rfl
 
-/-- A part below a value is set in an aggregate or a map, so the value is no
-integer before or after. -/
-theorem shaped_kept {w w' : Owned} {ty : σ.Ty} {i : Nat} {rest : Path} {y : Option Owned}
-    (h : w.setAt (i :: rest) y = some w') : shaped σ w' ty = shaped σ w ty := by
-  have h1 : ∀ b s z, w ≠ .int b s z := by
-    rintro b s z rfl
-    simp [Owned.setAt] at h
-  have h2 : ∀ b s z, w' ≠ .int b s z := by
-    rintro b s z rfl
-    rcases setAt_tag h with ⟨t, _, ht⟩ | ⟨m, n, _, ht⟩
-    · cases ht
-    · cases ht
-  unfold shaped
-  congr 1
-  cases w <;> first | exact absurd rfl (h1 _ _ _) | (cases w' <;> first | exact absurd rfl (h2 _ _ _) | rfl)
+/-- A write below a value keeps the variant it holds, so whether it lies in
+its type's range. -/
+theorem range_kept {w w' : Owned} {ty : σ.Ty} {i : Nat} {rest : Path} {y : Option Owned}
+    (h : w.setAt (i :: rest) y = some w') : inTypeRange σ (.owned w') ty = inTypeRange σ (.owned w) ty := by
+  rcases setAt_tag h with ⟨t, h1, h2⟩ | ⟨m, n, h1, h2⟩
+  · cases w <;> simp only [Owned.tag?, reduceCtorEq, Option.some.injEq] at h1
+    cases w' <;> simp only [Owned.tag?, reduceCtorEq, Option.some.injEq] at h2
+    subst h1 h2
+    unfold inTypeRange
+    cases σ.range ty with
+    | some p =>
+      obtain ⟨lo, hi⟩ := p
+      rfl
+    | none =>
+      cases σ.variants ty with
+      | none => rfl
+      | some vs => cases vs <;> rfl
+  · subst h1 h2
+    unfold inTypeRange
+    cases σ.range ty with
+    | some p =>
+      obtain ⟨lo, hi⟩ := p
+      rfl
+    | none =>
+      cases σ.variants ty with
+      | none => rfl
+      | some vs => cases vs <;> rfl
 
 theorem endLeaf_kept (laws : StateLaws σ) {o : ObservationStep} {w w' : Owned} {ty el : σ.Ty} {t : Path}
-    (hp : o.part σ w ty = some (t, el)) (hk : Writes.Keeps σ ty t w w') (hs : shaped σ w' ty = shaped σ w ty)
+    (hp : o.part σ w ty = some (t, el)) (hk : Writes.Keeps σ ty t w w') (hs : inTypeRange σ (.owned w') ty = inTypeRange σ (.owned w) ty)
     (s : PathVal) : endLeaf σ L w' ty s = endLeaf σ L w ty s := by
   have hm : ∀ m, σ.measure ty m w' = σ.measure ty m w := fun m =>
     ((hk.layout (.measure m) ((Writes.step_apart laws hp).2.1 _)).2.2).symm
@@ -272,10 +284,10 @@ theorem leaf_put_apart (laws : StateLaws σ) (hL : L.Nodup) : ∀ (p q : List Pa
   | s :: p, s' :: q, w, w', y, ty, el, t, h, hw, h1, h2 => by
     obtain ⟨o, t1, el1, r, hs, hp, rfl, hc⟩ := reach_cons h hw
     have hk := Writes.keeps_of_setAt laws ty (Writes.part_ne_nil hp) hw
-    have hsh : shaped σ w' ty = shaped σ w ty := by
+    have hsh : inTypeRange σ (.owned w') ty = inTypeRange σ (.owned w) ty := by
       obtain ⟨i, rest, hi⟩ := List.exists_cons_of_ne_nil (Writes.part_ne_nil hp)
       rw [hi] at hw
-      exact shaped_kept hw
+      exact range_kept hw
     by_cases he : s = s'
     · subst he
       have h1' : isPrefix p q = false := by simpa [isPrefix] using h1
