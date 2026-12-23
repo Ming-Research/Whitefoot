@@ -39,8 +39,7 @@ The front end ran every case once under the draft's rules (the probe commits of 
 verdict. 78 differ, each for one of two causes:
 
 - 62 cases call `shared_map_new`, which the draft's prelude does not have (OP-1, `UnresolvedUse`, at the call): the
-  one-object design makes a map with `map_new`. The ledger follows the front end and the one-object design, and appendix A
-  declares `map_new` since item 1778.
+  one-object design makes a map with `map_new`. Appendix A and the SHARE-1 rule map now agree with this target.
 - 16 cases name a second target: SHARE-2 refuses it (`AtomicTargetNotShared`) at the second target.
 
 No difference came from chapter 12 against the front end: PAR-1, PAR-2 and PAR-4 reject nothing, so no PAR case has

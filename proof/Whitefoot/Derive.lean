@@ -47,6 +47,21 @@ inductive Tree where
   deriving Repr, Inhabited
 
 mutual
+/-- Whether two derivation trees are one: the same productions, and tokens
+of the same shape, bytes and span. -/
+def Tree.same : Tree → Tree → Bool
+  | .leaf a, .leaf b => a.shape == b.shape && a.text == b.text && a.start == b.start && a.stop == b.stop
+  | .node p ks, .node q ls => p == q && Tree.sameList ks ls
+  | _, _ => false
+
+/-- `Tree.same` of two lists of trees, tree by tree. -/
+def Tree.sameList : List Tree → List Tree → Bool
+  | [], [] => true
+  | a :: as, b :: bs => Tree.same a b && Tree.sameList as bs
+  | _, _ => false
+end
+
+mutual
 /-- The tokens of a node, in order. -/
 def Tree.tokens : Tree → List Tok
   | .leaf t => [t]

@@ -31,8 +31,8 @@ structure Captured (st : State σ) (u : SValuation) (a a' : ArrivalAt σ) (r : S
     some x → captureContents s c = some x
   after : ownedOf (rootContent st a' r) = captureContents a'.store c
 
-theorem path_plain {src : RangeSource} {b z : Place} {parent : Option Held} {q : Path} (hs : src.projection = none)
-    (h : src.versionPath (some b) parent z = some q) : placeOf (.ref b) q = some z := by
+theorem path_plain {src : RangeSource} {b z : Place} {ks : List Place} {parent : Option Held} {q : Path} (hs : src.projection = none)
+    (h : src.versionPath (some b) parent z = some q) : placeOf (.ref b ks) q = some z := by
   have h' : src.relative (some b) parent z = some q := by
     unfold RangeSource.versionPath at h
     rw [hs] at h
@@ -43,9 +43,9 @@ theorem path_plain {src : RangeSource} {b z : Place} {parent : Option Held} {q :
   cases hb
   exact congrArg some hz.symm
 
-theorem path_range {src : RangeSource} {b z : Place} {es : List Place} {c : String} {base : Option Place} {q : Path}
-    (hs : src.projection = some c) (h : src.versionPath base (some (.range b es)) z = some q) :
-    placeOf (.range b es) q = some z := by
+theorem path_range {src : RangeSource} {b z : Place} {es ks : List Place} {c : String} {base : Option Place} {q : Path}
+    (hs : src.projection = some c) (h : src.versionPath base (some (.range b es ks)) z = some q) :
+    placeOf (.range b es ks) q = some z := by
   unfold RangeSource.versionPath at h
   rw [hs] at h
   dsimp only at h
@@ -67,7 +67,7 @@ theorem captured_ordinary {st : State σ} {u : SValuation} {a a' : ArrivalAt σ}
     unfold State.projectionOf
     rw [hf]
     rfl
-  refine ⟨fun _ _ h => (nomatch h), fun ref z q h => ?_, fun ref s x h => ?_, ?_⟩
+  refine ⟨fun _ _ _ h => (nomatch h), fun ref z q h => ?_, fun ref s x h => ?_, ?_⟩
   · unfold pathOf at h
     rw [hu] at h
     exact path_plain (src := st.rangeSource r ref) hproj h
@@ -98,12 +98,12 @@ theorem captured_formal {st : State σ} {u : SValuation} {a a' : ArrivalAt σ} {
     cases c with
     | owned _ => cases hheld
     | range _ _ => simp [captureTyped] at hheld
-    | ref b =>
+    | ref b ks =>
       have hb : p = b := by
         simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hheld
         exact hheld.1.2
       subst hb
-      refine ⟨fun _ _ h => (nomatch h), fun ref z q h => ?_, fun ref s x h => ?_, hafter⟩
+      refine ⟨fun _ _ _ h => (nomatch h), fun ref z q h => ?_, fun ref s x h => ?_, hafter⟩
       · unfold pathOf at h
         rw [hu] at h
         exact path_plain (src := st.rangeSource r ref) hproj h
@@ -117,9 +117,9 @@ theorem captured_formal {st : State σ} {u : SValuation} {a a' : ArrivalAt σ} {
     cases c with
     | owned _ => cases hheld
     | ref _ => simp [captureTyped] at hheld
-    | range b es =>
+    | range b es ks =>
       simp only [captureTyped, Bool.and_eq_true] at hheld
-      refine ⟨fun b' es' h => ?_, fun ref z q h => ?_, fun ref s x h => ?_, hafter⟩
+      refine ⟨fun b' es' ks' h => ?_, fun ref z q h => ?_, fun ref s x h => ?_, hafter⟩
       · cases h
         exact hheld.1.2
       · unfold pathOf at h
@@ -132,7 +132,8 @@ theorem captured_formal {st : State σ} {u : SValuation} {a a' : ArrivalAt σ} {
 
 /-! ## The parts of one region -/
 
-theorem at_beyond {a : Owned} {i : Nat} (h : a.partCount ≤ i) (t : Path) : a.at? (i :: t) = none := by
+theorem at_beyond {a : Owned} (ha : a.shape.isSome = true) {i : Nat} (h : a.partCount ≤ i) (t : Path) :
+    a.at? (i :: t) = none := by
   cases a with
   | agg hp tg ps =>
     cases hg : ps.get? i with
@@ -141,13 +142,16 @@ theorem at_beyond {a : Owned} {i : Nat} (h : a.partCount ≤ i) (t : Path) : a.a
       have h1 := get?_lt ps i x hg
       have h2 : ps.length ≤ i := h
       omega
-  | _ => simp [Owned.at?]
+  | _ => simp [Owned.shape] at ha
 
 theorem alike_beyond {a b : Owned} {part : ObservedPart} {i : Nat} {t : Path} (hs : a.shape = b.shape)
-    (hi : a.partCount ≤ i) (hp : part.path = i :: t) : Alike (some a) (some b) part := by
+    (ha : a.shape.isSome = true) (hi : a.partCount ≤ i) (hp : part.path = i :: t) : Alike (some a) (some b) part := by
   have hi' : b.partCount ≤ i := by
     rw [← (shape_parts hs).2]
     exact hi
+  have hb : b.shape.isSome = true := by
+    rw [← hs]
+    exact ha
   refine ⟨fun y hy => ?_, fun _ => ?_⟩
   · rw [hp] at hy
     cases y with
@@ -155,41 +159,41 @@ theorem alike_beyond {a b : Owned} {part : ObservedPart} {i : Nat} {t : Path} (h
     | cons j y =>
       obtain ⟨u, hu⟩ := hy
       have hj : j = i := (List.cons.inj hu).1
-      rw [hj, shapeAt_some, shapeAt_some, at_beyond hi, at_beyond hi']
+      rw [hj, shapeAt_some, shapeAt_some, at_beyond ha hi, at_beyond hb hi']
   · rw [hp]
     show a.at? (i :: t) = b.at? (i :: t)
-    rw [at_beyond hi, at_beyond hi']
+    rw [at_beyond ha hi, at_beyond hb hi']
 
 /-- Two contents of a formal's capture, alike at each observed part that lies
 at a place, are observed alike. -/
 theorem region_alike (laws : StateLaws σ) {c : Held} {ty : σ.Ty} {mode : Option RangeMode} {entry : Store} {p : Place}
     (hc : captureTyped σ ty mode entry p c = true) (i : String → Option Int) (o : ObservationPath)
-    {A B : Option Owned} (hcount : ∀ b es, c = .range b es → ∃ x y, A = some x ∧ B = some y ∧ x.shape = y.shape ∧
-      x.partCount = es.length)
+    {A B : Option Owned} (hcount : ∀ b es ks, c = .range b es ks → ∃ x y, A = some x ∧ B = some y ∧ x.shape = y.shape ∧
+      x.shape.isSome = true ∧ x.partCount = es.length)
     (H : ∀ part ∈ observePath σ i o [] ty A mode.isSome, ∀ z, placeOf c part.path = some z → Alike A B part) :
     observePath σ i o [] ty B mode.isSome = observePath σ i o [] ty A mode.isSome := by
   have hm := capture_mode hc
   cases c with
   | owned _ => cases hc
-  | ref q =>
+  | ref q ks =>
     have hm' : mode.isSome = false := hm.symm
     rw [hm'] at H ⊢
     exact observe_alike_whole laws i o ty fun part hp => H part hp _ rfl
-  | range b es =>
+  | range b es ks =>
     have hm' : mode.isSome = true := hm.symm
     rw [hm'] at H ⊢
-    obtain ⟨x, y, rfl, rfl, hs, hn⟩ := hcount b es rfl
-    obtain ⟨_, _, _, hel⟩ := Iterations.range_of_mode hc hm'
+    obtain ⟨x, y, rfl, rfl, hs, ha, hn⟩ := hcount b es ks rfl
+    obtain ⟨_, _, _, _, hel⟩ := Iterations.range_of_mode hc hm'
     obtain ⟨el, hel⟩ := Option.isSome_iff_exists.1 hel
     refine observe_alike_range laws i o hel hs fun part hp hne => ?_
-    cases hz : placeOf (.range b es) part.path with
+    cases hz : placeOf (.range b es ks) part.path with
     | some z => exact H part hp z hz
     | none =>
       obtain ⟨j, t, hj⟩ := List.exists_cons_of_ne_nil hne
       rw [hj] at hz
       have hnone : es[j]? = none := Option.map_eq_none_iff.1
         (show es[j]?.map (fun p => (⟨p.root, p.path ++ t⟩ : Place)) = none from hz)
-      exact alike_beyond hs (by rw [hn]; exact List.getElem?_eq_none_iff.1 hnone) hj
+      exact alike_beyond hs ha (by rw [hn]; exact List.getElem?_eq_none_iff.1 hnone) hj
 
 /-! ## The formals of an arrival -/
 
@@ -279,7 +283,7 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
     | some d => ∀ h ty, contentIn (evalAll σ u st) d.capture = some h → st.tyOf (entryVerName r) = some ty →
         observedEach st d (evalAll σ u st) a.entry ty (captureContents a'.store h) =
           observedEach st d (evalAll σ u st) a.entry ty (captureContents a.store h) ∧
-        ((∀ b es, h ≠ .range b es) → observedEach st d (evalAll σ u st) a.entry ty (captureContents a.store h) ≠ [] →
+        ((∀ b es ks, h ≠ .range b es ks) → observedEach st d (evalAll σ u st) a.entry ty (captureContents a.store h) ≠ [] →
           (captureContents a'.store h).isSome = (captureContents a.store h).isSome ∧
           ∀ t : σ.Ty, (captureContents a'.store h).all (fun w => inTypeRange σ (.owned w) t) =
             (captureContents a.store h).all (fun w => inTypeRange σ (.owned w) t)) := by
@@ -310,15 +314,15 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
       | owned _ =>
         have hheld := F.held
         cases hheld
-      | range b es => exact absurd rfl (hnr b es)
-      | ref q =>
+      | range b es ks => exact absurd rfl (hnr b es ks)
+      | ref q ks =>
         have hmode : d.mode.isSome = false := (capture_mode F.held).symm
         obtain ⟨parts, hparts⟩ := List.exists_mem_of_ne_nil _ hne
         unfold observedEach at hparts
         dsimp only at hparts
         obtain ⟨o, ho, _⟩ := List.mem_map.1 hparts
         obtain ⟨part, hpart⟩ := List.exists_mem_of_ne_nil _ (observePath_ne
-          (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) hmode o [] ty (captureContents a.store (.ref q)))
+          (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) hmode o [] ty (captureContents a.store (.ref q ks)))
         refine C.ranged (σ := σ) (z := q) fun w hw => ?_
         obtain ⟨root, hne', h⟩ := hf w hw
         have h1 := protected_parts (placeApart_formal h hm hne' hfo) hacap F.verTy part (mem_observed hidx ho hpart)
@@ -336,11 +340,11 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
     dsimp only
     apply List.map_congr_left
     intro o ho
-    refine region_alike laws F.held _ o (fun b es he => ?_) fun part hpart z hz => ?_
+    refine region_alike laws F.held _ o (fun b es ks he => ?_) fun part hpart z hz => ?_
     · subst he
       exact ⟨_, _, rfl, rfl, by
         show some (false, 0, (projectSlots a.store es).length) = some (false, 0, (projectSlots a'.store es).length)
-        rw [projectSlots_length, projectSlots_length], projectRange_count _ _⟩
+        rw [projectSlots_length, projectSlots_length], rfl, projectRange_count _ _⟩
     · refine alike_kept C hz fun q hq => ?_
       obtain ⟨root, hne, h⟩ := hf q hq
       exact protected_parts (placeApart_formal h hm hne hfo) hacap F.verTy part (mem_observed hidx ho hpart) z hz
@@ -409,7 +413,7 @@ whole value, and the function observes what it declares it writes. -/
 theorem whole_range (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {u : SValuation}
     (hc : CoversUnder σ st a u) (hr : st.formalsRooted = true) (hs : a.sameBut a') {r o : String}
     (hm : (r, o) ∈ st.roots) {d : FormalReads} (hf : st.formal? r = some d) {p0 : Place} {c : Held} {ty : σ.Ty}
-    (F : FormalParts st d (evalAll σ u st) a.entry a.store r o p0 c ty) (hnr : ∀ b es, c ≠ .range b es) {z : Place}
+    (F : FormalParts st d (evalAll σ u st) a.entry a.store r o p0 c ty) (hnr : ∀ b es ks, c ≠ .range b es ks) {z : Place}
     (hz : placeOf c [] = some z) (hat : attributedWrite st a r z = true) (htyped : StoreTyped σ st a') {p : Owned}
     (hp : captureContents a'.store c = some p) : inTypeRange σ (.owned p) ty = true := by
   obtain ⟨hcap, hidx⟩ := formal_frame hc hr hm hf F
@@ -417,8 +421,8 @@ theorem whole_range (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} 
   | owned _ =>
     have hheld := F.held
     cases hheld
-  | range b es => exact absurd rfl (hnr b es)
-  | ref q =>
+  | range b es ks => exact absurd rfl (hnr b es ks)
+  | ref q ks =>
     have hmode : d.mode.isSome = false := (capture_mode F.held).symm
     have hz' : z = ⟨q.root, q.path ++ []⟩ := (Option.some.inj hz).symm
     rw [hz'] at hat
@@ -439,8 +443,8 @@ theorem whole_range (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} 
       obtain ⟨row, hrow, h1⟩ := List.any_eq_true.1 hat
       rw [Bool.and_eq_true] at h1
       have h2 := h1.2
-      cases hpl : row.places σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) ty (.ref q)
-          (captureContents a.store (.ref q)) with
+      cases hpl : row.places σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) ty (.ref q ks)
+          (captureContents a.store (.ref q ks)) with
       | none =>
         rw [hpl] at h2
         simp at h2
@@ -449,10 +453,10 @@ theorem whole_range (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} 
         obtain ⟨y, hy, hcov⟩ := List.any_eq_true.1
           (show ps.any (fun y => y.covers ⟨q.root, q.path ++ []⟩) = true from h2)
         have hpl' : ((guard ((row.parts σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) ty
-            (captureContents a.store (.ref q)) false).all (fun part => part.typed && part.backed) = true) :
+            (captureContents a.store (.ref q ks)) false).all (fun part => part.typed && part.backed) = true) :
               Option Unit).bind fun _ => ((row.parts σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) ty
-            (captureContents a.store (.ref q)) false).filter fun part => !part.support).mapM
-              (physicalObservation (.ref q))) = some ps := hpl
+            (captureContents a.store (.ref q ks)) false).filter fun part => !part.support).mapM
+              (physicalObservation (.ref q ks))) = some ps := hpl
         obtain ⟨_, _, hmap⟩ := Option.bind_eq_some_iff.1 hpl'
         obtain ⟨part, hpart, hphys⟩ := Extend.mapM_mem _ hmap y hy
         obtain ⟨hin, hsup⟩ := List.mem_filter.1 hpart
@@ -471,10 +475,10 @@ theorem whole_range (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} 
           refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨row, ?_, rfl⟩))
           exact List.mem_append_right _ hrow
         rw [hwhole] at hreg
-        have h3 : (captureContents a'.store (.ref q)).all (fun x => typedHeld σ (.owned x) ty) = true :=
+        have h3 : (captureContents a'.store (.ref q ks)).all (fun x => typedHeld σ (.owned x) ty) = true :=
           typed_after hs hm hf hcap hidx F.verTy htyped hreg (part :=
-            { path := [], value := captureContents a'.store (.ref q),
-              typed := (captureContents a'.store (.ref q)).all fun x => typedHeld σ (.owned x) ty })
+            { path := [], value := captureContents a'.store (.ref q ks),
+              typed := (captureContents a'.store (.ref q ks)).all fun x => typedHeld σ (.owned x) ty })
             (by rw [hmode, observe_nil]; exact List.mem_cons_self)
         rw [hp] at h3
         exact inTypeRange_of_typedHeld h3
@@ -487,8 +491,8 @@ theorem formal_after (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt �
     (hf : st.formal? r = some d) (hfS : S.formal? r = some d)
     (F : FormalParts st d (evalAll σ u st) a.entry a.store r o p c ty) (hnv : S.isVer n = true)
     (hnt : S.tyOf n = some ty) (htyped : StoreTyped σ st a')
-    (hcount : ∀ b es, c = .range b es → ∃ w, contentValue (evalAll σ u S) n = some w ∧ w.partCount = es.length)
-    (hplain : (∀ b es, c ≠ .range b es) → d.regions σ (frozenIndex st a.entry (evalAll σ u st) d) false ≠ [] →
+    (hcount : ∀ b es ks, c = .range b es ks → ∃ w, contentValue (evalAll σ u S) n = some w ∧ w.partCount = es.length)
+    (hplain : (∀ b es ks, c ≠ .range b es ks) → d.regions σ (frozenIndex st a.entry (evalAll σ u st) d) false ≠ [] →
       (contentValue (evalAll σ u S) n).isSome = (captureContents a'.store c).isSome ∧
         (contentValue (evalAll σ u S) n).all (fun w => inTypeRange σ (.owned w) ty) = true ∧
         (captureContents a'.store c).all (fun w => inTypeRange σ (.owned w) ty) = true)

@@ -49,8 +49,9 @@ def cNode (evs : List (Ev String)) (succ : List Nat) (back : Option Nat := none)
     (counted : Option String := none) : Node String :=
   { evs, succ, back, counted }
 
-/-- The four zero elements in machine storage [WIN-1]. -/
-def cZeros : Owned := .fullArray (List.replicate 4 (cU64 0))
+/-- The four zero elements `array_filled::<u64, 4>(value: 0_u64)` returns,
+in machine storage [PRE-1, WIN-1]. -/
+def cZeros : Owned := Prelude.arrayFilled 4 (cU64 0)
 
 /-- L4 reserves names beginning with `%` for the machine (`namesFormed`).
 The transcription gives the rows' hidden captures a distinct local name.

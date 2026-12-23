@@ -212,6 +212,10 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
     simp only [evAccesses]
     exact .append (.of_reads (allReads_resolve _ _ _))
       (.cons (wholeIn_binding (Or.inr (Or.inl (by simp [Ev.boundRefs])))) .nil)
+  | formEntries r m ks i =>
+    simp only [evAccesses]
+    exact .append (.append (.of_reads (allReads_resolve _ _ _)) (.of_reads (allReads_resolve _ _ _)))
+      (.cons wholeIn_read (.cons (wholeIn_binding (Or.inr (Or.inl (by simp [Ev.boundRefs])))) .nil))
   | formRange r b lo hi =>
     simp only [evAccesses]
     split
