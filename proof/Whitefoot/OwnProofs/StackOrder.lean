@@ -999,7 +999,7 @@ private theorem entries {a : ActId} {b : Body Ty} {args : List (String × Held)}
     (he : entryArgsMatch b args = true)
     (hf : ∀ v ∈ (args.take b.params.length).map Prod.snd, Bounded a v) :
     ∀ z ∈ args, Bounded a z.2 := by
-  simp only [entryArgsMatch, Bool.and_eq_true, beq_iff_eq] at he
+  simp only [entryArgsMatch, entriesPaired, Bool.and_eq_true, beq_iff_eq] at he
   have tail : ∀ y ∈ (args.drop b.params.length).map Prod.snd, Bounded a y := by
     apply copies he.2.1 he.2.2
     intro y hy

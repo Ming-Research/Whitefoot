@@ -539,7 +539,7 @@ theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.Agreed
       cases hq
     · obtain rfl := Option.some.inj last
       rfl
-  | @step m m' src run step _ _ old =>
+  | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → AllVacant x → AllVacant y := by
       intro x y hs ht all z hz

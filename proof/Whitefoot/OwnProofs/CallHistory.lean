@@ -1402,14 +1402,14 @@ private theorem ownerSlot (h : R.Reached m) {now : Store} {frames : List (Frame 
 the waiting frames from the writer, each frame either has the statement open
 that holds the object or covers the written place by one it writes itself.
 The state has the type of the open statement's binding but at the results the
-frames above that statement's frame save (`OpenStates.openFit`), and each
+frames above that statement's frame save (`Realized.OpenFit`), and each
 frame between keeps its written place apart from those. -/
 private theorem stateSlot (h : R.Reached m) {now : Store} {frames : List (Frame P)} {objects : List ObjId}
     {base : Place} {j : Nat} {u : Ty} {o : ObjId} (root : base.root = .state o)
     (storage : RowEdit.storageAt R.tc m.store (R.rootTy frames m.store) base = some u)
     (value : (m.store.get? (base.below [Layout.slots, j])).isSome = true) (ho : o ∈ objects)
-    (fits : OpenStates.StatesFit R m.store frames objects [])
-    (typed : ∀ younger g older, frames = younger ++ g :: older → ∀ t, OpenStates.OpenAs R g t →
+    (fits : R.StatesFit m.store frames objects [])
+    (typed : ∀ younger g older, frames = younger ++ g :: older → ∀ t, R.OpenAs g t →
       ∀ o ∈ objects, R.rootTy frames m.store (.state o) = some t) :
     ∀ (callers younger : List (Frame P)) (above : Frame P) (k : Nat),
       frames = younger ++ above :: callers →
@@ -1468,7 +1468,7 @@ private theorem stateSlot (h : R.Reached m) {now : Store} {frames : List (Frame 
           have label : (bg.opensOnEntry[r]?).bind id = some (some x) := label
           have binder := BinderSet.label_binder r (Pr.label_lt label) x label
           obtain ⟨t, decl⟩ := Guards.binder_ref h.1.2.2.2.1 gb binder
-          have inside : OpenStates.OpenAs R g t :=
+          have inside : R.OpenAs g t :=
             ⟨fn, r, bg, x, gpoint, gb, StateLanding.atomic_of_binder binder, label, decl⟩
           have fit := fits _ g rest next t inside o ho
           rw [List.nil_append] at fit
@@ -1618,8 +1618,9 @@ theorem RowContext.entrySlot (d : RowContext C P Ty)
   have stack := d.reached.stack ended found
   have agree := all.2 ended d.strand d.st found
   rw [Strand.awaited_run mode] at agree
-  have fits := OpenStates.openFit d.reached d.history d.st mem
-  have typed : ∀ younger g older, d.st.frames = younger ++ g :: older → ∀ t, OpenStates.OpenAs d.R g t →
+  have fits := d.history.fits d.st mem
+  rw [Strand.awaited_run mode] at fits
+  have typed : ∀ younger g older, d.st.frames = younger ++ g :: older → ∀ t, d.R.OpenAs g t →
       ∀ o ∈ d.st.holding, d.R.rootTy d.st.frames d.m.store (.state o) = some t :=
     fun younger g older split t opened o ho => OpenStates.state_type d.reached mem
       ((Hold.hold_inv d.reached).sh d.st mem) (fun _ hk => hk)

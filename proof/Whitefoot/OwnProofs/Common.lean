@@ -520,6 +520,12 @@ def AtNodes {P : Type} (nodeOf : P → Option (Nat × Nat)) (frames : List (Fram
 def Strand.atHost {P : Type} (x : Strand P) : Prop :=
   ∃ k dest writes next produced, x.mode = .host k dest writes next produced
 
+/-- Whether a control may send a value to the target of an update: a call's
+result or a host call's outcome [OP-12]. -/
+def Control.sends {P : Type} : Control P → Bool
+  | .call .. | .host .. => true
+  | _ => false
+
 /-- The shape of a machine of a realized run: one strand, in the mode that
 runs rows or at a host call, each of whose frames is at a point of a node. -/
 def RunShape {P : Type} (nodeOf : P → Option (Nat × Nat)) (m : Machine P) : Prop :=

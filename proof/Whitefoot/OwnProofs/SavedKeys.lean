@@ -464,11 +464,11 @@ theorem savedClear {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRu
     simp only [Machine.start, List.mem_singleton] at hy
     subst hy
     exact List.pairwise_singleton _ _
-  | @step m m' src run step agree share old =>
+  | @step m m' src run step agree share fits old =>
     intro ended
     have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
     have there : R.Reached m' :=
-      ⟨reach.1, reach.2.1, reaches_of_agreed (.step src run step agree share), reach.2.2.2⟩
+      ⟨reach.1, reach.2.1, reaches_of_agreed (.step src run step agree share fits), reach.2.2.2⟩
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m s = some m' := step

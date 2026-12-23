@@ -37,7 +37,7 @@ theorem allAgree_of_agreeing (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgre
     endExecutionStepAgrees hostCallStepAgrees hostResumeAgrees startShares owedStepShares gotoStepShares scopeExitStepShares
     createStepShares callEntryShares returnShares otherStepsShare startStepShares joinStepShares shareStepShares
     atomicBeginStepShares atomicEndStepShares hostStepsShare inputStepShares endExecutionStepShares hostCallStepShares
-    hostResumeShares R m hp
+    hostResumeShares stepsKeepStates R m hp
 
 /-- The frame invariant of every realized run, from its step obligations
 alone. -/

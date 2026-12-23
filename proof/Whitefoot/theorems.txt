@@ -667,7 +667,7 @@ RowFormedPlacesPresent L4 proved rowFormedPlacesPresent
 # statement has open on the row's entry fits its type. #1708
 # OwnProofs/OpenStateShaped.lean proves it by an induction over the run before
 # the row (Realized.AgreedRun), at every frame inside a statement, but at the
-# places the frames above it write on their return (OpenStates.openFit).
+# places the frames above it write on their return (OpenStates.steps_fit).
 OpenStateShapedOnEntry L4 proved openStateShapedOnEntry
 RowShapeStart L4 proved rowShapeStart
 RowShapeStep L4 proved RowShape.rowShapeStep
@@ -951,6 +951,7 @@ OwedDropAgrees L4 proved owedDropAgrees
 OtherStepsAgree L4 open
 HostStepsAgree L4 proved hostStepsAgree
 HostStepsShare L4 proved hostStepsShare
+StepsKeepStates L4 proved stepsKeepStates
 
 # #1221 the steps that start and join a strand (OwnProofs/Interface.lean).
 # #1799 startStepAgrees_of_obligations (OwnProofs/StartStep.lean) gives the

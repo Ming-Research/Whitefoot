@@ -1444,15 +1444,23 @@ def Body.atomicsFormed (b : Body Ty) : Bool :=
           (node.exitsAlone x && (backPreds b j).isEmpty &&
             (preds b j).all fun i => ((b.nodes[i]?).map (·.endsAtomic x)).getD false)
 
+/-- Whether no `writes` entry of an effect row is a second one of its path or
+is covered by another [EFF-1]. -/
+def writesUncovered (row : List RowEntry) : Bool :=
+  decide ((row.filter (·.cat == .writes)).Pairwise fun a b => a.path.param = b.path.param →
+    a.path.steps.isPrefixOf b.path.steps = false ∧ b.path.steps.isPrefixOf a.path.steps = false)
+
 /-- Whether the host functions of a program have the form of one and no
 statement starts one: such a body has no node, since a host module has no
-implementation record, and declares a result type, since the host produces a
-value for every call that completes [HOST-2]. [WAIT-3] admits a start of a
+implementation record, declares a result type, since the host produces a
+value for every call that completes [HOST-2], and has a row whose `writes`
+entries name places apart from each other (`writesUncovered`), so that the
+order in which the host writes them does not matter. [WAIT-3] admits a start of a
 host function that does not wait and takes values alone; the machine has no
 step that starts one, so this refuses it. -/
 def hostsFormed (prog : OwnProgram Ty) : Bool :=
   prog.all fun b =>
-    (b.host.isNone || (b.nodes.isEmpty && b.result.isSome)) &&
+    (b.host.isNone || (b.nodes.isEmpty && (b.result.isSome && writesUncovered b.row))) &&
       b.nodes.all fun node => node.evs.all fun
         | .start f _ _ => (prog[f]?).all fun cb => cb.host.isNone
         | _ => true
@@ -2720,15 +2728,19 @@ range base and key sets. -/
 def Held.sameRef (a b : Held) : Bool :=
   a.selectors == b.selectors && a.targets.isSome && a.targets == b.targets && a.base == b.base
 
-/-- Whether the values a call binds past its callee `cb`'s parameters are,
-in order, the references its reference parameters take: each one's entry
-target (`Body.boundNames`). A host function has no body that binds them, so
-no such call calls one. -/
-def entryArgsMatch (cb : Body Ty) (args : List (String × Held)) : Bool :=
+/-- Whether the values bound past the parameters of `cb` are, in order, the
+references its reference parameters take: each one's entry target
+(`Body.boundNames`). -/
+def entriesPaired (cb : Body Ty) (args : List (String × Held)) : Bool :=
   let n := cb.params.length
   let want := (cb.params.zip (args.take n)).filterMap fun (p, (_, h)) => if p.2.2 == .ref then some h else none
   let got := (args.drop n).map (·.2)
-  cb.host.isNone && (got.length == want.length && (got.zip want).all fun (a, b) => a.sameRef b)
+  got.length == want.length && (got.zip want).all fun (a, b) => a.sameRef b
+
+/-- Whether a call binds its callee `cb`'s entry targets (`entriesPaired`). A
+host function has no body that binds them, so no such call calls one. -/
+def entryArgsMatch (cb : Body Ty) (args : List (String × Held)) : Bool :=
+  cb.host.isNone && entriesPaired cb args
 
 /-- The value taken at the marked access, even when the row changed
 the target earlier. A consuming update passes exactly that value [OP-12]. -/
@@ -2846,7 +2858,8 @@ row lets the host write, each of which holds a value of its type
 the execution writes nothing. Any other control passes nothing; that a step's
 control is the one its node's last event gives, a call's included, is
 `controlMatches`'s. An update saves
-exactly the place selected at the call (`updateMatches`) [OP-12].
+exactly the place selected at the call (`updateMatches`), and its callee takes
+the target's value as its first, value parameter [OP-12].
 Different variants can share a field number, so check each newly selected
 payload's tag in the same store, where the enclosing enum remains present
 even after a take [STATE-2]. -/
@@ -2884,7 +2897,8 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuatio
          (hostArgs c val store act eargs args).any fun hs =>
            argsMatch c val store act sa ts eargs hs && hostWritesMatch c.tc prog store f (.owned v :: hs) writes
      | _, _ => false) &&
-      variantsProved (fun q => q.holds c.tc val store act) p
+      (variantsProved (fun q => q.holds c.tc val store act) p &&
+        (prog[f]?).any fun cb => (cb.params[0]?).any (·.2.2 == .own))
   | _, _ => true
 
 /-- Whether, after a step whose node ends with a self transfer, each reference

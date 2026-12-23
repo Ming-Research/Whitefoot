@@ -33,6 +33,10 @@ theorem hostResumeAgrees : HostResumeAgrees := by
 theorem hostResumeShares : HostResumeShares := by
   sorry
 
+theorem stepsKeepStates : StepsKeepStates := by
+  intro C P Ty _ _ R m m' src reach history step
+  exact OpenStates.steps_fit reach history step sorry sorry sorry
+
 theorem hostStepsAgree : HostStepsAgree := by
   intro C P Ty _ _ R m m' src reach history hsrc hstep
   cases src with

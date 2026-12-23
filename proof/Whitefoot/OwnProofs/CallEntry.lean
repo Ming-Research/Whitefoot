@@ -185,14 +185,14 @@ private theorem paired_refs (ps : List (String × Ty × BindMode)) (front back :
 /-- The second part of the argument list contains the very same
 references as the first, in reference-parameter order. -/
 theorem entry_pair {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
-    (hn : args.map Prod.fst = b.boundNames) (hm : entryArgsMatch b args = true)
+    (hn : args.map Prod.fst = b.boundNames) (hm : entriesPaired b args = true)
     (hp : (x, t, BindMode.ref) ∈ b.params) :
     ∃ v : Held, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.targets.isSome = true := by
   unfold Body.boundNames at hn
   have hs := split_names args _ _ hn
   rw [List.length_map] at hs
-  simp only [entryArgsMatch, Bool.and_eq_true] at hm
-  obtain ⟨he, hv⟩ := matching_refs _ _ (beq_iff_eq.mp hm.2.1) hm.2.2
+  simp only [entriesPaired, Bool.and_eq_true] at hm
+  obtain ⟨he, hv⟩ := matching_refs _ _ (beq_iff_eq.mp hm.1) hm.2
   obtain ⟨v, hf, hb, hr⟩ := paired_refs _ _ _ hs.1 hs.2 he hv hp
   refine ⟨v, ?_, ?_, hr⟩
   · rw [← List.take_append_drop b.params.length args]
@@ -270,7 +270,7 @@ private theorem entry_reference [DecidableEq Ty] (tc : TypeCells Ty) (val : Valu
     (m : Machine P) (s : StrandId) (act : ActId) (store : Store)
     {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
     (hr : m.record = true) (hd : b.boundNames.Nodup) (hn : args.map Prod.fst = b.boundNames)
-    (hm : entryArgsMatch b args = true) (hp : (x, t, BindMode.ref) ∈ b.params) :
+    (hm : entriesPaired b args = true) (hp : (x, t, BindMode.ref) ∈ b.params) :
     let st := bindArgs store act args
     ∃ (v : Held) (ts : List Place), (x, v) ∈ args ∧ v.targets = some ts ∧
       st.root? (.binding act x) = some v ∧ st.root? (.binding act (entryName x)) = some v ∧
@@ -366,7 +366,7 @@ structure EntryBindings (b : Body Ty) (store : Store) (act : ActId)
   fresh : ∀ x v, (.binding act x, v) ∉ store.roots
   distinct : b.boundNames.Nodup
   names : args.map Prod.fst = b.boundNames
-  copies : entryArgsMatch b args = true
+  copies : entriesPaired b args = true
   noArgs : ∀ x ∈ b.boundNames, x.startsWith "$arg" = false
 
 namespace EntryBindings
@@ -3723,7 +3723,7 @@ theorem checked_call {prog : OwnProgram Ty} {fn fa : Nat} {evs : List (Ev Ty)}
     (hk : argsKeepMeasures (stateBeforeLast c a evs) (callActuals e) = true)
     (hn : (evStep c (stateBeforeLast c a evs) e).2 = [])
     (hm : callArgsMatch c prog val store act a evs rows (.call entry args dests resume) = true) :
-    entryArgsMatch b args = true ∧
+    entriesPaired b args = true ∧
       e.calledRow prog = some (substRow b (callActuals e) (callOffset e), ws) ∧
       CheckedCall c val st store act (stateBeforeLast c a evs) b args (callActuals e) (callOffset e) := by
   cases e with
@@ -3738,7 +3738,7 @@ theorem checked_call {prog : OwnProgram Ty} {fn fa : Nat} {evs : List (Ev Ty)}
       simp only [evTyped, hb, Bool.and_eq_true] at ht
       simp only [callArgsMatch, he, paramTys, hb, Option.map_some, Option.getD_some,
         List.length_map, Bool.and_eq_true] at hm
-      exact ⟨hm.2, by simp [Ev.calledRow, hb, callActuals, callOffset],
+      exact ⟨(Bool.and_eq_true_iff.mp hm.2).2, by simp [Ev.calledRow, hb, callActuals, callOffset],
         ht.1.1, hk, call_actuals (ws := writes) (dest := d) hn,
         fun _ hk => False.elim (Nat.not_lt_zero _ hk), hm.1⟩
   | update p f as writes =>
@@ -3758,7 +3758,7 @@ theorem checked_call {prog : OwnProgram Ty} {fn fa : Nat} {evs : List (Ev Ty)}
       (act := act) (sa := stateBeforeLast c a evs) (written := as)
       (updateMatches c val store act a (stateBeforeLast c a evs) evs rows p dests)
       (b.params.map (fun p : String × Ty × BindMode => p.2.1)) (args.take b.params.length) hm.1.1
-    exact ⟨hm.2, by simp [Ev.calledRow, hb, callActuals, callOffset], hty, hk,
+    exact ⟨(Bool.and_eq_true_iff.mp hm.2).2, by simp [Ev.calledRow, hb, callActuals, callOffset], hty, hk,
       update_actuals hn, hu.1, hu.2.1⟩
   | _ => cases hc
 

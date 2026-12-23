@@ -1758,7 +1758,7 @@ as one it binds to a parameter. -/
 theorem entry_copies {cb : Body Ty} {args : List (String × Held)} (h : entryArgsMatch cb args = true)
     {v : Held} (hv : v ∈ (args.drop cb.params.length).map (·.2)) :
     ∃ w ∈ (args.take cb.params.length).map (·.2), w.targets = v.targets ∧ w.support = v.support := by
-  simp only [entryArgsMatch, Bool.and_eq_true, beq_iff_eq] at h
+  simp only [entryArgsMatch, entriesPaired, Bool.and_eq_true, beq_iff_eq] at h
   obtain ⟨_, len, all⟩ := h
   obtain ⟨w, hw, pair⟩ := zip_partner _ _ len hv
   have same := List.all_eq_true.mp all _ pair

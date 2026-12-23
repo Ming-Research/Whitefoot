@@ -464,6 +464,128 @@ theorem ownedFits_owned {tc : TypeCells Ty} {t : Ty} {v : Held} (h : ownedFits t
   | ref => cases h
   | range => cases h
 
+/-- The value a reference argument is passed as selects what one of the
+argument's locations does [REF-1]. -/
+theorem argsMatch_ref {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId} {sa : AState Ty} :
+    ∀ {tys : List Ty} {as : List (Arg Ty)} {vs : List Held}, argsMatch c val store act sa tys as vs = true →
+      ∀ {i : Nat} {v : Held} {ts : List Place}, vs[i]? = some v → v.targets = some ts →
+        ∃ p, as[i]? = some (.ref p) ∧ ∃ l ∈ resolve sa p, argLocHolds c.tc val store act l ts v.base = true := by
+  intro tys
+  induction tys with
+  | nil =>
+    intro as vs hm i v ts hv ht
+    cases as <;> cases vs <;> simp [argsMatch] at hm
+    simp at hv
+  | cons t tys ih =>
+    intro as vs hm i v ts hv ht
+    cases as with
+    | nil => cases vs <;> simp [argsMatch] at hm
+    | cons a as =>
+      cases vs with
+      | nil => cases a <;> simp [argsMatch] at hm
+      | cons w vs =>
+        cases i with
+        | succ i =>
+          have rest : argsMatch c val store act sa tys as vs = true := by
+            cases a with
+            | own _ => cases w <;> simp only [argsMatch, Bool.and_eq_true] at hm <;> exact hm.2
+            | ref _ =>
+              simp only [argsMatch, Bool.and_eq_true] at hm
+              exact hm.2
+          exact ih rest (i := i) hv ht
+        | zero =>
+          have eq : w = v := Option.some.inj hv
+          subst eq
+          cases a with
+          | own _ =>
+            cases w with
+            | owned _ => cases ht
+            | ref _ => simp [argsMatch] at hm
+            | range _ _ => simp [argsMatch] at hm
+          | ref p =>
+            simp only [argsMatch, ht, Bool.and_eq_true] at hm
+            obtain ⟨l, hl, holds⟩ := List.any_eq_true.mp hm.1.1.1.1.2
+            exact ⟨p, rfl, l, hl, holds⟩
+
+/-- What the relation says of a host call that ends a node with a call or an
+update of a host function: the values it passes are an update's target's
+value, for a value parameter, and those of the written arguments, in order,
+and it names the places the host function's row lets the host write
+[HOST-2, OP-12]. -/
+structure Passes (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (store : Store) (act : ActId)
+    (st0 : AState Ty) (evs : List (Ev Ty)) (rows : List RowEvent) (dest : Place) (writes : List Place)
+    (e : Ev Ty) (f : Nat) (cb : Body Ty) (eargs : List (Arg Ty)) (lead : List Owned) (vs : List Held) : Prop where
+  matched : argsMatch c val store act (stateBeforeLast c st0 evs) ((cb.params.map (·.2.1)).drop lead.length)
+    eargs vs = true
+  written : writes = (hostWriteTargets c.tc cb (lead.map Held.owned ++ vs)).map (·.1)
+  holds : ∀ y ∈ hostWriteTargets c.tc cb (lead.map Held.owned ++ vs), ∃ t v,
+    y.2 = some t ∧ store.get? y.1 = some (.owned v) ∧ fitsTy c.tc t v = true
+  kind : ((∃ ws d, e = .call f eargs ws d false) ∧ lead = []) ∨
+    ∃ p ws v t, e = .update p f eargs ws ∧ lead = [v] ∧ (cb.params.map (·.2.1))[0]? = some t ∧
+      fitsTy c.tc t v = true ∧ updateMatches c val store act st0 (stateBeforeLast c st0 evs) evs rows p [dest] v =
+        true ∧ variantsProved (fun q => q.holds c.tc val store act) p = true ∧
+      ∃ x u, cb.params[0]? = some (x, u, .own)
+
+/-- The event a host call ends its node with, the host function it calls and
+the values it passes (`Passes`). -/
+theorem host_passes {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {store : Store}
+    {act : ActId} {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
+    {n : P} (matched : controlMatches c fn prog nodeOf val st0 evs store act
+      (.host name args waits dest writes n) = true)
+    (passed : callArgsMatch c prog val store act st0 evs rows (.host name args waits dest writes n) = true) :
+    ∃ e f ws cb eargs lead vs, evs.getLast? = some e ∧ e.callee = some (f, ws) ∧ prog[f]? = some cb ∧
+      cb.host = some ⟨name, waits⟩ ∧ hostPassed c val store act e args = some (lead.map Held.owned ++ vs) ∧
+      Passes c prog val store act st0 evs rows dest writes e f cb eargs lead vs := by
+  have written : ∀ {f cb hs}, prog[f]? = some cb → hostWritesMatch c.tc prog store f hs writes = true →
+      writes = (hostWriteTargets c.tc cb hs).map (·.1) ∧ ∀ y ∈ hostWriteTargets c.tc cb hs, ∃ t v,
+        y.2 = some t ∧ store.get? y.1 = some (.owned v) ∧ fitsTy c.tc t v = true := fun hb h => by
+    simp only [hostWritesMatch, hb, Bool.and_eq_true, beq_iff_eq] at h
+    refine ⟨h.1, fun y hy => ?_⟩
+    obtain ⟨t, ty, some'⟩ := option_any (List.all_eq_true.mp h.2 y hy)
+    obtain ⟨w, held, fits⟩ := option_any some'
+    obtain ⟨v, rfl, fit⟩ := ownedFits_owned fits
+    exact ⟨t, v, ty, held, fit⟩
+  obtain ⟨_, last⟩ := controlMatches_host matched
+  have callee : ∀ {f}, hostCallee prog f name waits = true →
+      ∃ cb, prog[f]? = some cb ∧ cb.host = some ⟨name, waits⟩ := fun h => by
+    obtain ⟨cb, hb, e⟩ := option_any h
+    exact ⟨cb, hb, beq_iff_eq.mp e⟩
+  rcases last with ⟨f, eargs, ws, x, hl, hc, _⟩ | ⟨p, f, eargs, ws, hl, hc, _⟩
+  · obtain ⟨cb, hb, host⟩ := callee hc
+    have tys : paramTys prog f = cb.params.map (·.2.1) := by simp [paramTys, hb]
+    simp only [callArgsMatch, hl] at passed
+    obtain ⟨hs, given, both⟩ := option_any passed
+    obtain ⟨formed, places⟩ := Bool.and_eq_true_iff.mp both
+    obtain ⟨places, fits⟩ := written hb places
+    rw [tys] at formed
+    exact ⟨_, f, ws, cb, eargs, [], hs, hl, rfl, hb, host, given,
+      ⟨formed, places, fits, .inl ⟨⟨_, _, rfl⟩, rfl⟩⟩⟩
+  · obtain ⟨cb, hb, host⟩ := callee hc
+    have tys : paramTys prog f = cb.params.map (·.2.1) := by simp [paramTys, hb]
+    simp only [callArgsMatch, hl, tys, Bool.and_eq_true] at passed
+    obtain ⟨inner, tags, own⟩ := passed
+    obtain ⟨cb', hb', own⟩ := option_any own
+    obtain rfl := Option.some.inj (hb.symm.trans hb')
+    obtain ⟨⟨x, u, m⟩, first, own⟩ := option_any own
+    have own : m = .own := beq_iff_eq.mp own
+    subst own
+    cases params : cb.params.map (·.2.1) with
+    | nil => simp [params] at inner
+    | cons t ts =>
+      cases args with
+      | nil => simp [params] at inner
+      | cons v rest =>
+        simp only [params, Bool.and_eq_true] at inner
+        obtain ⟨hs, given, both⟩ := option_any inner.2
+        obtain ⟨formed, places⟩ := Bool.and_eq_true_iff.mp both
+        obtain ⟨places, fits⟩ := written hb places
+        exact ⟨_, f, ws, cb, eargs, [v], hs, hl, rfl, hb, host,
+          by simp only [hostPassed, given, Option.map_some, List.map_cons, List.map_nil, List.cons_append,
+            List.nil_append],
+          ⟨by rw [params]; exact formed, places, fits,
+            .inr ⟨p, ws, v, t, rfl, rfl, by rw [params]; rfl, inner.1.1, inner.1.2, tags, x, u, first⟩⟩⟩
+
 /-- The event a host call ends its node with: a call or an update of a host
 function `cb` of its name that waits or not as it does, the values `hs` it
 passes, each owned or one its own argument forms, and the places it lets the host
@@ -483,46 +605,15 @@ theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P �
       ∀ v ∈ hs, (∃ w, v = .owned w) ∨ ∃ tys eargs vs, v ∈ vs ∧
         argsMatch c val store act (stateBeforeLast c st0 evs) tys eargs vs = true ∧
         ((∃ f ws d, e = .call f eargs ws d false) ∨ ∃ p f ws, e = .update p f eargs ws) := by
-  have written : ∀ {f cb hs}, prog[f]? = some cb → hostWritesMatch c.tc prog store f hs writes = true →
-      writes = (hostWriteTargets c.tc cb hs).map (·.1) ∧ ∀ y ∈ hostWriteTargets c.tc cb hs, ∃ t v,
-        y.2 = some t ∧ store.get? y.1 = some (.owned v) ∧ fitsTy c.tc t v = true := fun hb h => by
-    simp only [hostWritesMatch, hb, Bool.and_eq_true, beq_iff_eq] at h
-    refine ⟨h.1, fun y hy => ?_⟩
-    obtain ⟨t, ty, some'⟩ := option_any (List.all_eq_true.mp h.2 y hy)
-    obtain ⟨w, held, fits⟩ := option_any some'
-    obtain ⟨v, rfl, fit⟩ := ownedFits_owned fits
-    exact ⟨t, v, ty, held, fit⟩
-  obtain ⟨_, last⟩ := controlMatches_host matched
-  have callee : ∀ {f}, hostCallee prog f name waits = true →
-      ∃ cb, prog[f]? = some cb ∧ cb.host = some ⟨name, waits⟩ := fun h => by
-    obtain ⟨cb, hb, e⟩ := option_any h
-    exact ⟨cb, hb, beq_iff_eq.mp e⟩
-  rcases last with ⟨f, eargs, ws, x, hl, hc, _⟩ | ⟨p, f, eargs, ws, hl, hc, _⟩
-  · obtain ⟨cb, hb, host⟩ := callee hc
-    simp only [callArgsMatch, hl] at passed
-    obtain ⟨hs, given, both⟩ := option_any passed
-    obtain ⟨formed, places⟩ := Bool.and_eq_true_iff.mp both
-    obtain ⟨places, fits⟩ := written hb places
-    exact ⟨_, (f, ws), cb, hs, hl, rfl, hb, host, given, places, fits,
-      fun v hv => .inr ⟨_, _, _, hv, formed, .inl ⟨_, _, _, rfl⟩⟩⟩
-  · obtain ⟨cb, hb, host⟩ := callee hc
-    simp only [callArgsMatch, hl, Bool.and_eq_true] at passed
-    have inner := passed.1
-    cases tys : paramTys prog f with
-    | nil => simp [tys] at inner
-    | cons t ts =>
-      cases args with
-      | nil => simp [tys] at inner
-      | cons v rest =>
-        simp only [tys, Bool.and_eq_true] at inner
-        obtain ⟨hs, given, both⟩ := option_any inner.2
-        obtain ⟨formed, places⟩ := Bool.and_eq_true_iff.mp both
-        obtain ⟨places, fits⟩ := written hb places
-        refine ⟨_, (f, ws), cb, .owned v :: hs, hl, rfl, hb, host,
-          by simp only [hostPassed, given, Option.map_some], places, fits, fun z hz => ?_⟩
-        rcases List.mem_cons.mp hz with rfl | hz
-        · exact .inl ⟨_, rfl⟩
-        · exact .inr ⟨_, _, _, hz, formed, .inr ⟨_, _, _, rfl⟩⟩
+  obtain ⟨e, f, ws, cb, eargs, lead, vs, hl, called, hb, host, given, all⟩ := host_passes matched passed
+  refine ⟨e, (f, ws), cb, _, hl, called, hb, host, given, all.written, all.holds, fun v hv => ?_⟩
+  rcases List.mem_append.mp hv with own | arg
+  · obtain ⟨w, _, rfl⟩ := List.mem_map.mp own
+    exact .inl ⟨w, rfl⟩
+  · refine .inr ⟨_, eargs, vs, arg, all.matched, ?_⟩
+    rcases all.kind with ⟨⟨ws, d, eq⟩, _⟩ | ⟨p, ws, _, _, eq, _⟩
+    · exact .inl ⟨f, ws, d, eq⟩
+    · exact .inr ⟨p, f, ws, eq⟩
 
 /-- What the environment gives the control a row ends with holds no reference
 [HOST-3, EXEC-7, REF-3]. -/

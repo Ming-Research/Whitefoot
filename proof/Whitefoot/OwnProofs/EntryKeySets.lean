@@ -1110,7 +1110,7 @@ theorem keysHeld {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun 
     rintro q ⟨_, _, _, _, _, p, _, v, saved, _⟩
     obtain ⟨_, _, _, root, _⟩ := Machine.start_root?_some saved
     cases root
-  | @step m m' src run step _ _ old =>
+  | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → KeysHeld R x → KeysHeld R y := by
       intro x y hs ht held z hz

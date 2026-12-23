@@ -98,7 +98,9 @@ theorem due_runs (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.s
   unfold ExitHistory.Ready at ready
   cases mode : st.mode with
   | run => rfl
-  | host => simp only [mode] at ready
+  | host k d ws n v =>
+    simp only [mode] at ready
+    exact (due ready.1).elim
   | joining ids cells p =>
     simp only [mode] at ready
     exact (due ready.1).elim
@@ -615,7 +617,7 @@ theorem counted {m₀ : Machine P} (keeps : RowsKeepHandles R) (exits : ExitsWal
       ∃ e ∈ m.trace.toList, ∃ status, e.kind = .hostTermination status) := by
   induction run with
   | start _ _ => exact .inl start
-  | @step m m' src run taken _ _ old =>
+  | @step m m' src run taken _ _ _ old =>
     have here : R.Reached m := ⟨reach.1, reach.2.1, OpenStates.reaches_of_agreed run, reach.2.2.2⟩
     cases src with
     | strand s =>
