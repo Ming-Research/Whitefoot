@@ -31,3 +31,9 @@ jobs:
               sed -n 's/.* test \([^ ]*\) \.\.\. .*/\1/p' "$log" | sed 's/.*driver::tests::kernel_corpus::/CORPUS-READER /' | grep CORPUS-READER || true
             done < "$RUNNER_TEMP/jobs"
           done
+          for run in 51423222031 51409233611 51397115797; do
+            for id in $(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=all&per_page=100" --jq '.jobs[] | select(.name | startswith("static")) | .id'); do
+              echo "== static run $run job $id"
+              gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" --allow-escape-sequences | grep -E 'model name|END repository-invariants|START repository-invariants|test-proof-check|test-run-check|host-toolchain|manual|test-gate|measure-build-cache|measure-lock|ok$' | cut -c12-200 | head -70
+            done
+          done
