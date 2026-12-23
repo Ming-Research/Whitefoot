@@ -8,10 +8,12 @@ before them. Each is a temporary probe inside a `compare-firn` request, in the
 
 ## Where the measurement cannot run its default
 
-`measure/compare-firn` asks `place` for the server's CPUs and four client CPUs
-off the core of CPU 0. For two server CPUs the NUC has two such client CPUs, so
-the default request fails after timing the one-CPU pieces (run 50514543431, on
-item #159: "too few physical cores for 2 server CPUs").
+Before the change these readings led to, `measure/compare-firn` asked `place`
+for the server's CPUs and four client CPUs off the core of CPU 0. For two server
+CPUs the NUC has two such client CPUs, so the default request failed after timing
+the one-CPU pieces (run 50514543431, on item #159: "too few physical cores for 2
+server CPUs"). The script now lets the client use CPU 0's core there and leaves
+out what the client would bound (`measure/compare-firn`, its header).
 
 ## The two levels at depth 16, one server CPU
 

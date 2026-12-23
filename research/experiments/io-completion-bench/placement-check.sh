@@ -1,9 +1,10 @@
 #!/bin/sh
 # The check of placement.sh: `place` run on a fabricated sysfs shaped like the
 # i9-14900K (CPUs 0-15 the performance cores, adjacent CPUs hyperthread
-# siblings, CPUs 16-31 efficiency cores of one CPU each), against the
-# placements the rule's own description gives. It needs python3 and a POSIX
-# shell, and measures nothing.
+# siblings, CPUs 16-31 efficiency cores of one CPU each) and on one shaped like
+# the NUC (four cores, CPUs n and n+4 siblings), against the placements the
+# rule's own description gives. It needs python3 and a POSIX shell, and measures
+# nothing.
 #
 #   sh placement-check.sh
 set -e
