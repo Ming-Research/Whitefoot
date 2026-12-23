@@ -72,10 +72,10 @@ fn a_loop_header_counts_back_edge_shapes_apart_from_entering_ones() {
     assert_eq!(greatest(&tally, "header back-edge shapes"), 2, "{:?}", tally.rows("test"));
 }
 
-/// A reference a loop rebinds between two aliases of shared state has no
-/// known place, so its header is listed rather than left out of the counts.
+/// A reference a loop rebinds between the targets of an `atomic` statement
+/// names the states the statement holds, one place at each.
 #[test]
-fn a_loop_header_it_cannot_describe_is_listed() {
+fn a_loop_header_counts_the_states_an_atomic_statement_holds() {
     let source = "fn probe(first: &Shared<u64>, second: &Shared<u64>, n: u64) -> result: u64 reads(first), reads(second) waits {
   let r = 0_u64;
   atomic a = &first^, b = &second^ {
@@ -93,19 +93,35 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
     let tally = counted(source.to_owned());
-    let listed = tally.listed.get("header reference not described").cloned().unwrap_or_default();
-    assert!(listed.iter().any(|line| line.contains("probe") && line.contains("entering place unknown")), "{:?}", tally.rows("test"));
+    assert_eq!(tally.histograms.get(&("header described places", bucket(1))), Some(&2), "{:?}", tally.rows("test"));
+    assert!(!tally.listed.contains_key("header reference not described"), "{:?}", tally.rows("test"));
 }
 
 /// The same at an ordinary join.
 #[test]
-fn a_join_reference_it_cannot_count_is_listed() {
+fn a_join_counts_the_states_an_atomic_statement_holds() {
     let tally = Arc::new(Mutex::new(Tally::default()));
     let path = repository().join("tests/conformance/cases/hold-pos-joined-held-alias.wf");
     count_unit(&tally, &Unit::Case(path, RuleSet::Active), None);
     let tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
-    let listed = tally.listed.get("join reference not counted").cloned().unwrap_or_default();
-    assert!(listed.iter().any(|line| line.contains("sample")), "{:?}", tally.rows("test"));
+    assert_eq!(tally.histograms.get(&("join places", bucket(1))), Some(&2), "{:?}", tally.rows("test"));
+    assert!(!tally.listed.contains_key("join reference not counted"), "{:?}", tally.rows("test"));
+}
+
+/// A reference whose places are not known is in no count, so its function is
+/// listed. No program here has one, so the counts are given by hand.
+#[test]
+fn a_reference_whose_places_are_not_known_is_listed() {
+    let mut tally = Tally::default();
+    let counts = Counts {
+        undescribed: BTreeMap::from([(1, vec!["entering place unknown".to_owned()])]),
+        unknown_joins: vec![3],
+        ..Counts::default()
+    };
+    tally.function("counted.wf", "probe", &counts);
+    let listed = |kind: &str| tally.listed.get(kind).cloned().unwrap_or_default();
+    assert_eq!(listed("header reference not described"), ["counted.wf: probe entering place unknown"]);
+    assert_eq!(listed("join reference not counted"), ["counted.wf: probe holder=3"]);
 }
 
 /// Paths that differ only in a subscript are one shape.
