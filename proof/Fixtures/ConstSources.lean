@@ -1,4 +1,5 @@
 import Fixtures.Chapter6
+import Fixtures.KernelRfl
 import Fixtures.VerdictInputs
 import Whitefoot.OpTable
 import Whitefoot.TypeProof.ArgumentChecks
@@ -409,7 +410,7 @@ private theorem written (valid : Bool) :
     ItemAt (context valid iface) none member.site (tyN "T") (.typeParam 0) := by
   refine ⟨[.typeParam 0], ?_, List.mem_cons_self ..⟩
   exact .atom _ _ _ (tyN "T") (.param 0) (.typeParam 0)
-    (by intro q k rest eq; cases eq; rfl) rfl (by intro _ _ _ _ h; cases h) rfl
+    (by intro q k rest eq; cases eq; kernel_rfl) (by kernel_rfl) (by intro _ _ _ _ h; cases h) rfl
 
 set_option maxRecDepth 4096 in
 example : MemberUse (context false (caller false)) (caller false).site (.typeParam 1) :=
@@ -694,18 +695,21 @@ private theorem branchFault (name : String) (n : Nat) (s : Site) :
     Kernel.typeApplicationFault (scope (branch name n)) none s (here "Box") [] =
       some (nominalRejection s (.prelude "Box") [.ty] []) := by
   have found : Kernel.lookup (scope (branch name n)) (Kernel.typeNameUse (here "Box") none s) =
-      .ok (.target (.prelude "Box" .typeName) .nominalType) := rfl
+      .ok (.target (.prelude "Box" .typeName) .nominalType) := by kernel_rfl
   have params : Kernel.nominalParams (scope (branch name n)) (here "Box") none =
-      [.ty "" .none] := rfl
+      [.ty "" .none] := by kernel_rfl
   simp only [Kernel.typeApplicationFault, found, params] <;> rfl
 
 set_option maxRecDepth 4096 in
 private theorem branchReport (name : String) (n : Nat) :
     NominalReport (argumentFaults (scope (branch name n))) (pos (branch name n))
       (.prelude "Box") [.ty] [] := by
-  refine NominalReport.of_fault (o := pos (branch name n)) (q := here "Box") (items := []) rfl
-    ⟨[.name (here "I") 1], [], [], rfl, rfl, .inl (by decide : (1 : Nat) ≠ 0), rfl, rfl,
-      boxRead (branch name n) (pos (branch name n)).site rfl rfl⟩ (branchFault name n _)
+  have plain (s : Site) : Kernel.groupTarget (scope (branch name n)) none s (here "Box") = none := by
+    kernel_rfl
+  have read := boxRead (branch name n) (pos (branch name n)).site (plain _) (by kernel_rfl)
+  exact NominalReport.of_fault (o := pos (branch name n)) (q := here "Box") (items := []) (by kernel_rfl)
+    ⟨[.name (here "I") 1], [], [], rfl, rfl, .inl (by decide : (1 : Nat) ≠ 0), plain _, rfl, read⟩
+    (branchFault name n _)
 
 example : ∀ d ∈ [left, right],
     NominalReport (argumentFaults (scope d)) (pos d) (.prelude "Box") [.ty] [] := by

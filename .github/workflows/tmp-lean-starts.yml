@@ -12,12 +12,14 @@ env:
   REPLAY: 68e389425246d8919ac60cd7c56bd9c338c41ad0
 jobs:
   faults:
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - run: bash .github/tmp-1820/faults.sh
   cache-test:
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -67,6 +69,12 @@ jobs:
           echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/budget.txt" >> "$GITHUB_ENV"
           echo "WHITEFOOT_CHECK_TIMEOUT=900" >> "$GITHUB_ENV"
           echo "WHITEFOOT_PROOF_BUILD_TIMEOUT=3000" >> "$GITHUB_ENV"
+      - name: Try one small cache write
+        run: mkdir -p probe && date > probe/date
+      - uses: actions/cache/save@v4
+        with:
+          path: probe
+          key: probe-1820-${{ github.run_id }}
       - name: Restore the newest build of main
         uses: actions/cache/restore@v4
         with:
@@ -77,10 +85,11 @@ jobs:
       - name: Time the three modules and list their slow steps
         working-directory: proof
         run: |
-          lake build Whitefoot.TypeProof.InputInventory Fixtures.TypeInterface Fixtures.ConstSources > "$RUNNER_TEMP/b.log" 2>&1 || { tail -40 "$RUNNER_TEMP/b.log"; exit 1; }
+          lake build Whitefoot.TypeProof.InputInventory Fixtures.KernelRfl Fixtures.TypeInterface Fixtures.ConstSources > "$RUNNER_TEMP/b.log" 2>&1 || { grep -A25 -E '^(error|✖)' "$RUNNER_TEMP/b.log" | head -200; tail -40 "$RUNNER_TEMP/b.log"; exit 1; }
           tail -2 "$RUNNER_TEMP/b.log"
-          for m in Whitefoot.TypeProof.InputInventory Fixtures.TypeInterface Fixtures.ConstSources; do lake env bash ../.github/tmp-1820/slow.sh "$m"; done
+          for m in Fixtures.TypeInterface Fixtures.ConstSources; do lake env bash ../.github/tmp-1820/slow.sh "$m"; done
   base:
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
@@ -266,7 +275,7 @@ jobs:
         run: |
           git config user.name trial; git config user.email trial@example.invalid
           edit() { printf '%s\n' "$2" >> "proof/$1"; git add "proof/$1"; git commit -q -m "$3"; }
-          edit "$SMALL" '-- trial: small' small
+          edit "$SMALL" 'def trial1820Small := 1' small
       - name: Choose the start (small)
         id: small
         env:
@@ -283,7 +292,7 @@ jobs:
         run: |
           git config user.name trial; git config user.email trial@example.invalid
           edit() { printf '%s\n' "$2" >> "proof/$1"; git add "proof/$1"; git commit -q -m "$3"; }
-          edit "$WIDE" '-- trial: wide' wide
+          edit "$WIDE" 'def trial1820Wide := 1' wide
           edit "$WRONG" 'theorem trial1820 : (1 : Nat) = 2 := rfl' wrong
       - name: Choose the start (bad)
         id: bad
@@ -350,8 +359,8 @@ jobs:
           git fetch --quiet --no-tags --filter=blob:none --unshallow origin "$BASE" +refs/heads/main:refs/remotes/origin/main
           git config user.name trial; git config user.email trial@example.invalid
           edit() { printf '%s\n' "$2" >> "proof/$1"; git add "proof/$1"; git commit -q -m "$3"; }
-          edit "$SMALL" '-- trial: small' small
-          edit "$WIDE" '-- trial: wide' wide
+          edit "$SMALL" 'def trial1820Small := 1' small
+          edit "$WIDE" 'def trial1820Wide := 1' wide
           edit "$WRONG" 'theorem trial1820 : (1 : Nat) = 2 := rfl' wrong
           sed -i 's/^theorem trial1820 .*/theorem trial1820 : (1 : Nat) = 1 := rfl/' "proof/$WRONG"
           git commit -qam corrected

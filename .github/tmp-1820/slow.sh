@@ -12,6 +12,7 @@ grep -m5 'error' "/tmp/$1.new.out"
 for s in $sides; do
   lean "/tmp/$1.$s.lean" -o "/tmp/$1.p.olean" --setup ".lake/build/ir/$f.setup.json" -Dprofiler=true -Dprofiler.threshold=400 > "/tmp/$1.prof" 2>&1
   echo "== $1 $s"; sed '/cumulative profiling/,$d' "/tmp/$1.prof" | grep -E ' took ' | cut -c1-220 | sort -u | head -50
+  [ "$s" = new ] || continue
   lean "/tmp/$1.$s.lean" -o "/tmp/$1.p.olean" --setup ".lake/build/ir/$f.setup.json" -Dtrace.profiler=true -Dtrace.profiler.threshold=1000 > "/tmp/$1.trace" 2>&1
   grep -E '^/tmp|\[(Kernel|Elab\.(command|step|definition\.value|async|block))\]|^ {0,14}\[' "/tmp/$1.trace" | cut -c1-200 | head -150
 done

@@ -270,8 +270,8 @@ set_option maxRecDepth 4096 in
 private theorem unknownResult (kind : String) : ¬ validSig (resultSig kind (tyN "Unknown")) := by
   intro h
   obtain ⟨t, ok, _⟩ := resultInDomain h
-  have impossible := congrArg Except.toOption ok
-  change (none : Option Ty) = some t at impossible
+  have impossible : (none : Option Ty) = some t :=
+    Eq.trans (by kernel_rfl) (congrArg Except.toOption ok)
   cases impossible
 
 example : ¬ validSig (resultSig "" (tyN "Unknown")) := unknownResult ""
@@ -1433,14 +1433,16 @@ private theorem tagOrigin (first : Bool) :
     ¬ NominalReport [nominalRejection other tagId [.ty] []] (o.atToken tok) tagId [.ty] [] := by
   intro sel o tok other
   have read (s : Site) : Expands o.sc none s [tyN "Tag"] [.nominal tagId []] := by
-    cases first <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
+    cases first <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] (by kernel_rfl) rfl
+      (by kernel_rfl) (.nil ..)
   have skip : Expands o.sc none o.parent [tyN "A"] [] := by
-    cases first <;> exact FullArguments.reads.1 _ _ _ _ _ rfl
+    cases first <;> exact FullArguments.reads.1 _ _ _ _ _ (by kernel_rfl)
   have pick : Picks o.sc o.pt o.parent o.tok sel.items 0 tok (tyN "Tag") 0 := by
     cases first with
     | false => exact .first _ _ _ _ _ (read _) (by decide)
     | true => exact .later 1 _ _ [] 0 _ _ _ skip (.first _ _ _ _ _ (read _) (by decide))
-  have plain : groupTarget o.sc o.pt o.parent (here "Tag") = none := by cases first <;> rfl
+  have plain : groupTarget o.sc o.pt o.parent (here "Tag") = none := by
+    cases first <;> kernel_rfl
   have token : NominalToken (o.atToken tok) (here "Tag") [] tagId [] := by
     let pre := [WTok.name (here "Run") 2] ++ (if first then tyN "A" else [])
     let tail := if first then [] else tyN "A"
@@ -1475,9 +1477,10 @@ private theorem tagSelected (first : Bool) :
     SelectedUse (context first (tyN "Tag")) (cat 20 50) (.nominal tagId []) tagId [] (chosen first) := by
   have read (b : Bool) :
       Expands (context b (tyN "Tag")) none (cat 20 50) [tyN "Tag"] [.nominal tagId []] := by
-    cases b <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
+    cases b <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] (by kernel_rfl) rfl
+      (by kernel_rfl) (.nil ..)
   have skip (b : Bool) : Expands (context b (tyN "Tag")) none (cat 20 50) [tyN "A"] [] := by
-    cases b <;> exact FullArguments.reads.1 _ _ _ _ _ rfl
+    cases b <;> exact FullArguments.reads.1 _ _ _ _ _ (by kernel_rfl)
   have whole : Expands (context first (tyN "Tag")) none (cat 20 50) (children first (tyN "Tag"))
       [.nominal tagId []] := by
     cases first with
@@ -2375,7 +2378,8 @@ example : elementAt [tyN "A", tyP "u8"] 2 (cat 38 40) := by
     (ifaceView "I" [] (cat 2 9))
   have empty : Expands sc none sc.d.site [tyN "A"] [] :=
     .binding sc none sc.d.site (here "A") (.decl bundleModule "A") src.d src (here "I") [] dst [] []
-      rfl rfl rfl ⟨.decl bundleModule "I", dst.d, rfl, rfl⟩ (.nil ..) rfl rfl (.nil ..)
+      (by kernel_rfl) (by kernel_rfl) rfl ⟨.decl bundleModule "I", dst.d, by kernel_rfl, by kernel_rfl⟩
+      (.nil ..) (by kernel_rfl) rfl (.nil ..)
   exact Picks.later 1 (tyN "A") [tyP "u8"] [] 0 2 (tyP "u8") 0
     empty
     (.first 2 (tyP "u8") [] [.int 8 false] 0
