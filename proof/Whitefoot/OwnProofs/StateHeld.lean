@@ -512,7 +512,7 @@ theorem call_stateless (seq : R.prog.sequential = true) (reach : R.Reached m)
     (mem : (y, v) ∈ args) (ht : v.targets = some ts) : ∀ q ∈ ts, ∀ o, q.root ≠ .state o := by
   intro q hq o root
   rcases (row_leaves atomicStackHolds reach run stack res).calls entry args dests n rfl o
-      (.inl ⟨y, v, ts, mem, ht, .inl ⟨q, hq, root⟩⟩) with ⟨_, opened⟩ | named
+      (.inl ⟨y, v, ts, mem, ht, .inl (.inl ⟨q, hq, root⟩)⟩) with ⟨_, opened⟩ | named
   · exact sequential_closed seq _ opened
   · have ready := FrameSteps.ready (heldTracking atomicStackHolds R) reach run.2.1
       (List.mem_of_find?_eq_some run.2.2.1)

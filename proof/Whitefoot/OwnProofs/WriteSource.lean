@@ -164,6 +164,10 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
     split
     · exact .append (rooted_resolve _ _ _) (.cons (fun _ => binder r) .nil)
     · exact .nil
+  | formEntries r m ks i =>
+    simp only [evAccesses]
+    exact .append (.append (rooted_resolve _ _ _) (rooted_resolve _ _ _))
+      (.cons (fun h => absurd rfl h) (.cons (fun _ => binder r) .nil))
   | read p | test p v | branch p | handle x p =>
     simp only [evAccesses]
     exact .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) .nil)
@@ -726,6 +730,10 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
     exact .append (.append (taken_resolve c a _ a p) (taken_resolve c a _ a q))
       (.cons (taken_other (by simp)) (.cons (taken_other (by simp)) (.cons (taken_other (by simp))
         (.cons (taken_other (by simp)) .nil))))
+  | formEntries r m ks i =>
+    simp only [evAccesses]
+    exact .append (.append (taken_resolve c a _ a m) (taken_resolve c a _ a ks))
+      (.cons (taken_other (by simp)) (.cons (taken_other (by simp)) .nil))
   | formRange r b lo hi =>
     simp only [evAccesses]
     split

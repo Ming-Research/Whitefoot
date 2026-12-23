@@ -840,11 +840,15 @@ def SelectedSource (σ : StateSetting) (st : State σ) (v : SValuation) (s : Sto
 
 /-- Physical sources for the names of a batch of clauses. The
 activation-entry leg, when requested, uses its entry version. The
-target is found from the *input* binding, before allocating reads. -/
+target is found from the *input* binding, before allocating reads.
+A read at a position a named constant gives also needs the two stores to
+agree on the constants: `State.positionsKept` takes the constant's value at
+entry for its value at the point. No step of an execution changes a constant
+(`reaches_keeps_constants`), so every reachable arrival has that agreement. -/
 def ReadSources (σ : StateSetting) (st : State σ) (v : SValuation)
     (a : ArrivalAt σ) (us : List ReadUse) : Prop :=
   let f := pointFrame σ st v a
-  ∀ u ∈ us, u.available σ f ∧
+  ∀ u ∈ us, ConstantsKept σ.toRelSetting a.entry a.store ∧ u.available σ f ∧
     ∀ atEntry, u.selection = some atEntry → ∀ r ver,
       st.names.lookup u.root = some r → st.rootVer r = some ver → st.readsTarget ver = true →
       ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
@@ -1372,9 +1376,10 @@ a type lies in its range and holds one of its variants, a range's least value
 is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, a measure's facts hold of the value it
 measures, an integer type has no referent, a type with elements has the
-measure `len`, the parts of a value lie apart from one another and from the
-words that give its layout, a type with elements has neither fields nor
-payload fields, and a named const's bounds hold its folded value (L3); `sameTy` is
+measure `len`, outside which a subscript selects no slot, the parts of a
+value lie apart from one another and from the words that give its layout, a
+type with elements has neither fields nor payload fields, and a named const's
+bounds hold its folded value (L3); `sameTy` is
 equality (L3); and a named const's name is a name the program writes, which
 holds none of the characters a transfer puts in each name it makes, a space,
 `#`, `?`, `^` or `&`, so no node a transfer makes has a const's name (L3). -/
@@ -1435,11 +1440,16 @@ structure StateLaws (σ : StateSetting) : Prop where
   no layout; and it gives a type with elements neither fields nor payload
   fields, so a step into such a value is an index (`layoutApart`). -/
   layout_apart : ∀ (a : Owned) (ty : σ.Ty) (s t : ObservationStep) (q : LayoutQuery), layoutApart σ a ty s t q = true
+  /-- L3 puts no word of the layout in a slot a row's selector names, so a
+  write of the slot, `next` of a window for one, changes no lookup
+  (`slotsApart`). -/
+  slots_apart : ∀ (a : Owned) (ty : σ.Ty) (sel : SRowSelection) (idx : String → Option Int) (q : LayoutQuery),
+    slotsApart σ a ty sel idx q = true
   /-- A selector admitted on a range uses the ordered capture and
-  positions. Its logical offsets cannot depend on the selected values. -/
-  projection_offsets : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,
+  positions. The elements it names cannot depend on the selected values. -/
+  projection_row_slots : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,
     σ.element ty = some el → a.partCount = b.partCount →
-    σ.rowOffsets (σ.projectionTy ty) a sel idx = σ.rowOffsets (σ.projectionTy ty) b sel idx
+    σ.rowSlots (σ.projectionTy ty) a sel idx = σ.rowSlots (σ.projectionTy ty) b sel idx
   /-- L3 supplies a logical slot map for the private projection of
   an element sequence. No fact about the base's layout follows. -/
   projection_slots : ∀ (ty el : σ.Ty), σ.element ty = some el →
@@ -1454,6 +1464,13 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- L3 gives every type with elements, the referent of a range among
   them, the measure `len` a range's element count is read as. -/
   element_len : ∀ (ty el : σ.Ty), σ.element ty = some el → σ.hasMeasure ty "len" = true
+  /-- A subscript outside the measure `len` selects no slot, and finding
+  that reads what the measure reads (L3). A position a formal widens is
+  compared at the offsets below the length alone. The value may have slots
+  past its length, which only a row names (`rowSlots`). -/
+  slot_outside : ∀ (ty el : σ.Ty) (a : Owned) (z : Int), σ.element ty = some el →
+    (∀ n, σ.measure ty "len" a = some n → ¬ (0 ≤ z ∧ z < n)) →
+    σ.slot ty a z = none ∧ σ.layoutSupport ty a (.slot z) = σ.layoutSupport ty a (.measure "len")
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
