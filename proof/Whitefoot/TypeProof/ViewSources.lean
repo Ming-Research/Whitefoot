@@ -235,7 +235,7 @@ theorem traced_supply (passed : ModulesPass pr l3 sel p u) (given : ExternalResu
         (fun d hd hs => .argument sc d hb hd hs) (.function _ _ a a mem (.self _)) proj app
     | nested parent s x req use sub => exact traced_field reach req use sub proj app
   const := fun _ _ _ h => h
-  scoped := fun h => h
+  constScoped := fun h => h
   builders := fun _ _ => traced_builders
   arg := traced_arg
   run := traced_element

@@ -36,12 +36,12 @@ its body, in a type its signature or a constant infers, in its own arguments,
 or in a field of a nominal it requests. -/
 inductive Supplier (pr : Params) (l3 : L3Params) (p : Modules.Program) (i : Instance) (b : Argument) :
     Prop where
-  | written (sc s a) : Defined pr l3 p i.fn sc → Use sc s a → substitute i.args a = some b →
-      Supplier pr l3 p i b
-  | inferred (s) : Inferred pr l3 p i s b → Supplier pr l3 p i b
-  | argument (sc) : boundaryScope pr l3 p i.fn = some sc → b ∈ i.args → Supplier pr l3 p i b
-  | nested (parent s a) : Requested pr l3 p i parent → Use parent.scope s a →
-      substitute parent.args a = some b → Supplier pr l3 p i b
+  | written (sc : NameScope) (s : Modules.Site) (a : Argument) : Defined pr l3 p i.fn sc →
+      Use sc s a → substitute i.args a = some b → Supplier pr l3 p i b
+  | inferred (s : Modules.Site) : Inferred pr l3 p i s b → Supplier pr l3 p i b
+  | argument (sc : NameScope) : boundaryScope pr l3 p i.fn = some sc → b ∈ i.args → Supplier pr l3 p i b
+  | nested (parent : NominalDemand) (s : Modules.Site) (a : Argument) : Requested pr l3 p i parent →
+      Use parent.scope s a → substitute parent.args a = some b → Supplier pr l3 p i b
 
 /-- What one accepted program and its entry give the value types: the checks
 of the program, the complete arguments of its reachable instances, and that
@@ -68,7 +68,7 @@ structure Supply (pr : Params) (l3 : L3Params) (p : Modules.Program) (start : De
     Applied (Inventory.ofProgram pr l3 p) t → Scoped 0 0 t → Q t
   const : ∀ {i sc s a}, Reachable pr l3 p start i → Defined pr l3 p i.fn sc →
     Use sc s (.constant a) → ConstScoped (Scope.ncOf sc) a → C sc i a
-  scoped : ∀ {sc i a}, C sc i a → ConstScoped (Scope.ncOf sc) a
+  constScoped : ∀ {sc i a}, C sc i a → ConstScoped (Scope.ncOf sc) a
   builders : ∀ sc i, RootRows.Builders (Inventory.ofProgram pr l3 p)
     (InstanceType pr l3 p Q sc i) (C sc i)
   arg : ∀ {id ts cs fs t}, Q (.named id ts cs fs) → t ∈ ts → Q t
@@ -814,7 +814,7 @@ theorem Reading.source (reading : Reading pr l3 p sc) (facts : Supply pr l3 p st
   have sub {u} (h : InstanceType pr l3 p Q dst callee u)
       (bound : ∀ k ∈ u.fnParams, k < (header dst).count .fn) :=
     InstanceType.call (dst := dst) (called := callee) agree args.1
-      (fun a ha => facts.scoped (args.2 a ha)) tys cs types fs
+      (fun a ha => facts.constScoped (args.2 a ha)) tys cs types fs
       (fun k hk => count ▸ bound k hk) h
   change Scope.Has (InstanceType pr l3 p Q sc i) ((paramMT dst z).subst (XArg.types xs) (XArg.consts xs) φ)
   cases eq : paramMT dst z with

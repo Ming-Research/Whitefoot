@@ -103,7 +103,7 @@ theorem Facts.supply (facts : Facts e) (applications : UnitApplications e.pr e.l
       | nested parent s x req use sub => exact facts.nested reach req use sub
     exact supplied.project proj app scope
   const := facts.constArgument
-  scoped := fun h => h.1
+  constScoped := fun h => h.1
   builders := fun _ _ => builders
   arg := Closed.arg
   run := fun {b t} h => (h.concrete.2.2.1 b t List.mem_cons_self).elim
