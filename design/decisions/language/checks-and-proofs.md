@@ -109,3 +109,13 @@ Data that only proofs read is ordinary data with no declaration of its own, and 
 - rejected: an agent proposed proof declarations on parameters, bindings and fields, erased in lowering; the owner rejected it, because every name gains a second kind to keep apart, for a saving below 1% of Snowghost's style stage (data: `research/investigations/proof-only-data/DESIGN.md`).
 - rejected: an agent proposed proof-only parameters alone; the owner rejected it, because they keep the split for parameters while the data is still computed and stored.
 - rejected: an agent proposed a logical model of ghost types, sequences, logical functions and lemmas; the owner rejected it, because the witnesses need only ordinary storage, while the model adds a second language of logical types and functions.
+
+### decision carried-invariants-are-limited-by-their-ways
+Under the draft's rules, in the Lean model and in the compiler, a type may carry each declared invariant on at most 16 nonempty paths per distinct step on a way to it.
+- rejected: an agent proposed the factor 4; the overseer rejected it for the owner, because it also refuses 20 fields of a type with 20 like parts, though it could later be raised without breaking a program (data: `research/investigations/carried-invariants/LIMIT.md`).
+- rejected: an agent proposed a fixed 256 paths for each invariant; the overseer rejected it for the owner, because it refuses a wide struct whose paths grow only with its written fields (data: `research/investigations/carried-invariants/LIMIT.md`).
+- rejected: an agent proposed no limit and proving like paths in groups; the overseer rejected it for the owner, because no grouping is known that keeps each verdict, error place and proof record, and groups split after writes can still double.
+
+### decision map-entries-carry-no-invariant
+Under the draft's rules, in the Lean model and in the compiler, a map's entries carry no type invariant, a key being no integer offset, so a value read from a map is checked before it is relied on.
+- rejected: an agent proposed carrying each entry's invariant with a bound variable over keys; the owner rejected it, because each edge leaving an atomic block would owe it for all entries, clearing a map would need a new postcondition, and checkers would reason on key equality.
