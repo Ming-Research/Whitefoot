@@ -1053,7 +1053,7 @@ DerSolveExact L9 proved derSolveExact
 # #799 DerivationProof/FM.lean
 DerFMDecidesRational L9 proved derFMDecidesRational
 
-# #801 DerivationProof/Elaborate.lean
+# #801, #1749 DerivationProof/Elaborate.lean, DerivationProof/Names.lean
 DerElaborationSound L9 proved derElaborationSound
 
 # #802 DerivationProof/Decide.lean
@@ -1062,12 +1062,12 @@ DerDecisionSound L9 proved derDecisionSound
 # #841 DerivationProof/Setwise.lean
 DerTheorySetMonotone L9 proved derTheorySetMonotone
 DerSolvedSetMonotone L9 proved derSolvedSetMonotone
-DerInertLiterals L9 proved derInertLiterals
 
 # #797 DerivationProof/Compose.lean
 DerTheorySound L9 proved derTheorySound
 DerTheoryChoiceFree L9 proved derTheoryChoiceFree
 DerContradictionMonotone L9 proved derContradictionMonotone
+DerTrialMonotone L9 proved derTrialMonotone
 DerChoiceFree L9 proved derChoiceFree
 DerOutcomesHold L9 proved derOutcomesHold
 DerContradictoryStateSound L9 proved derContradictoryStateSound

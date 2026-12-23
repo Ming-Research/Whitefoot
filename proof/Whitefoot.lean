@@ -655,6 +655,8 @@ import Whitefoot.Realize
 import Whitefoot.CallStatements
 import Whitefoot.Problem
 import Whitefoot.Theory
+import Whitefoot.Completion
+import Whitefoot.Naming
 import Whitefoot.Derivation
 import Whitefoot.DerivationStatements
 import Whitefoot.DerivationProof.Affine
@@ -662,6 +664,7 @@ import Whitefoot.DerivationProof.Solve
 import Whitefoot.DerivationProof.FM
 import Whitefoot.DerivationProof.Theory
 import Whitefoot.DerivationProof.Elaborate
+import Whitefoot.DerivationProof.Names
 import Whitefoot.DerivationProof.Decide
 import Whitefoot.DerivationProof.Choice
 import Whitefoot.DerivationProof.Setwise
@@ -948,8 +951,8 @@ closure that runs it once at each distinct key an execution reaches, which,
 when the kernel finds it true, proves cover of every execution
 (`FactsClosure.lean`); part L9 the one
 derivation of chapter 11, its ceilings and the redundancy basis
-(`Problem.lean`, `Theory.lean`, `Derivation.lean`), with the proofs of its
-statements under `DerivationProof/`; part L10 chapter 11's certificates, with
+(`Problem.lean`, `Theory.lean`, `Completion.lean`, `Naming.lean`,
+`Derivation.lean`), with the proofs of its statements under `DerivationProof/`; part L10 chapter 11's certificates, with
 what the state, the derivation and the types give them collected in
 `CertSetting` and `Scope`; part L11 the invariants a type carries, which fill
 L7's `Carried` and `carries`, with its proofs in `CarriedNames.lean` and

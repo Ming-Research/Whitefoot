@@ -269,12 +269,17 @@ def ofCmp : Cmp → Affine → Affine → Lit
   | .eq, a, b => .eq (a - b)
   | .ne, a, b => .ne (a - b)
 
--- spec DER-1 8ea1024bbf85ab15
+-- spec DER-1 abb7458329a6b5b5
 /-- A variant atom: the tag of a value, an integer read whose type's range
 is the numbers of its variants, compared with the variant's number `k`;
 `e is not V` where `pos` is false. -/
 def variantLit (tag : Atom) (k : Nat) (pos : Bool) : Lit :=
   if pos then .eq (Affine.var tag - Affine.ofConst k) else .ne (Affine.var tag - Affine.ofConst k)
+
+/-- That the truth value of tag `a` holds `True`, whose number is 0, or
+`False`, whose number is 1. -/
+def truthLit (a : Atom) (b : Bool) : Lit :=
+  .eq (Affine.var a - Affine.ofConst (if b then 0 else 1))
 
 /-- A value equality: the conjunction of its parts' comparisons, which
 [REL-1] gives (the normalization from part L7's `Rel.cmp` forms them); its
@@ -333,14 +338,12 @@ structure Schema where
   reads : List Read := []
   family : Option Atom := none
 
--- spec DER-1 071a9aaaaa86a3cf
+-- spec DER-1 5cf3eef74f0c931f
 /-- A truth value that is the result of a comparison row, a domain query row
-or a truth row [OP-17], by its tag, with the numbers of the variants `True`
-and `False` and the relation the value states [STATE-2]. -/
+or a truth row [OP-17], by its tag, with the relation the value states
+[STATE-2]. -/
 structure TruthDef where
   tag : Atom
-  yes : Nat
-  no : Nat
   stated : Lit
 
 /-- An obligation: a relation, or a range clause. -/
@@ -482,8 +485,7 @@ def Join.holds (I : Interp) (j : Join) : Prop :=
 /-- A computed truth value holds the variant `True` where the relation it
 states holds, and `False` where it does not. -/
 def TruthDef.holds (I : Interp) (t : TruthDef) : Prop :=
-  (Lit.holds I t.stated ∧ I.val t.tag = (t.yes : Int)) ∨
-    (¬ Lit.holds I t.stated ∧ I.val t.tag = (t.no : Int))
+  (Lit.holds I t.stated ∧ I.val t.tag = 0) ∨ (¬ Lit.holds I t.stated ∧ I.val t.tag = 1)
 
 /-- `I` makes the problem's state true: every fact whose condition holds,
 every join bound, every type range and every range fact; reads are the

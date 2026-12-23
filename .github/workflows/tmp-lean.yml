@@ -1,0 +1,49 @@
+# Temporary (#1749): type-checks the Lean model of chapter 11, its proofs and
+# its fixtures alone, their errors printed; removed before merge.
+name: tmp-lean
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  lean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      WHITEFOOT_CHECK_TIMEOUT: 1500
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-none
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Write the build script
+        run: |
+          cat > "$RUNNER_TEMP/build.sh" <<'EOF'
+          cd proof
+          status=0
+          perl ../.github/run-check.pl tmp-lean lake build "$@" > "$RUNNER_TEMP/lean.log" 2>&1 || status=1
+          grep -E -A28 '^(error|warning): .*\.lean' "$RUNNER_TEMP/lean.log" | head -c 60000 || true
+          grep -E 'Deriv|Naming|Compl|Theory|Problem|^Build|^- ' "$RUNNER_TEMP/lean.log" | grep -E '\([0-9.]+(s|ms)\)$|^Build|^- ' | tail -40 || true
+          exit $status
+          EOF
+      - name: Model
+        run: bash "$RUNNER_TEMP/build.sh" Whitefoot.Derivation Whitefoot.DerivationStatements
+      - name: Proofs
+        if: "!cancelled()"
+        run: bash "$RUNNER_TEMP/build.sh" Whitefoot.DerivationProof.Names Whitefoot.DerivationProof.Decide Whitefoot.DerivationProof.Choice Whitefoot.DerivationProof.Setwise Whitefoot.DerivationProof.Compose
+      - name: Fixtures
+        if: "!cancelled()"
+        run: bash "$RUNNER_TEMP/build.sh" Fixtures.Derivation Fixtures.DerivationTesting Fixtures.DerivationStatementChecks Fixtures.DerivationOrderTesting

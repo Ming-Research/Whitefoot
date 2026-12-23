@@ -4,7 +4,8 @@ import Whitefoot.DerivationStatements
 /-!
 # The proof of DER-1 steps 1 and 2
 
-The proof of `DerElaborationSound`: a valuation that makes a well-formed
+The first part of the proof of `DerElaborationSound` (the naming of the
+combinations is `Names.lean`): a valuation that makes a well-formed
 problem and its obligation's use true extends to one that makes the problem
 steps 1 and 2 complete true.
 `research/investigations/spec-redesign/LEAN-L9.md`, "The pieces of the
@@ -21,12 +22,12 @@ the invariant `Inv`, from the problem before them (`init_ext`) through every
 opening of step 2 (`openRead_ext`, `openTruth_inv`, `openValue_inv`,
 `openAll_ext`) and every
 round of step 1 (`instRound_ext`) to the completed problem
-(`elaborate_ext`). A definition and a join choice hold in the case the
+(`complete_ext`). A definition and a join choice hold in the case the
 version's definition and the join's taken case select; an instance holds
 because its range fact holds at the tuple its expressions take, which
 `bindSchema` writes as a substitution whose values are those REL-1's meaning
 gives the fact's atoms there (`bindSchema_ext`). The helpers live in
-`Kernel.Der.Elaborate`, and only the statement's theorem in `Kernel`.
+`Kernel.Der.Elaborate`.
 -/
 
 namespace Kernel.Der.Elaborate
@@ -1268,15 +1269,15 @@ theorem openTruth_inv {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model
     fun a ha => Nat.lt_of_lt_of_le (hb.2 a ha) h.le
   have hiff : t.stated.holds J ↔ t.stated.holds I := holds_agree h.agree hb.2
   have hval : J.val t.tag = I.val t.tag := h.agree.val _ hb.1
-  have hnum : ∀ n : Nat, J.val t.tag = (n : Int) →
-      (Lit.eq (Affine.var t.tag - Affine.ofConst (n : Int))).holds J := by
+  have hnum : ∀ c : Int, J.val t.tag = c →
+      (Lit.eq (Affine.var t.tag - Affine.ofConst c)).holds J := by
     intro n hn
-    show (Affine.var t.tag - Affine.ofConst (n : Int)).eval J.val = 0
+    show (Affine.var t.tag - Affine.ofConst n).eval J.val = 0
     rw [eval_var_sub_const, hn]
     omega
   refine ⟨Good.seen (Good.addDef h.good t.opened ?_ ?_) seen, h.le, h.agree⟩
   · intro cs hcs l hl a ha
-    have hv : ∀ n : Nat, ∀ b ∈ (Affine.var t.tag - Affine.ofConst (n : Int)).atoms, b < st.next :=
+    have hv : ∀ n : Int, ∀ b ∈ (Affine.var t.tag - Affine.ofConst n).atoms, b < st.next :=
       fun n b hb' => ap_sub (P := (· < st.next)) (ap_var htag) (ap_ofConst _) b hb'
     simp only [TruthDef.opened, List.mem_cons, List.not_mem_nil, or_false] at hcs
     rcases hcs with rfl | rfl
@@ -2753,9 +2754,9 @@ theorem allLits_lb {n : Nat} {st : St} (hB : Bnd n st) : LB n st.allLits := by
 
 /-- Steps 1 and 2 complete a problem made true into one made true at an
 extended valuation. -/
-theorem elaborate_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (hM : Model p I)
-    (hU : Use.Holds u p.goal I) : ∃ J, Good (elaborate p u).st J ∧ Agree p.next I J := by
-  unfold elaborate
+theorem complete_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (hM : Model p I)
+    (hU : Use.Holds u p.goal I) : ∃ J, Inv p I (complete p u).1 J := by
+  unfold complete
   rcases hinit : St.init p u with ⟨st0, schemas⟩
   obtain ⟨J0, h0, hok⟩ := init_ext hW hM hU hinit
   try dsimp only
@@ -2779,20 +2780,6 @@ theorem elaborate_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (
   have h4' := h3.ext hE4
   try dsimp only
   obtain ⟨J5, hE5⟩ := openAll_ext' hW hM h4'
-  exact ⟨J5, hE5.good, (h4'.ext hE5).agree⟩
+  exact ⟨J5, h4'.ext hE5⟩
 
 end Kernel.Der.Elaborate
-
-namespace Kernel
-
-open Der
-
-/-- DER-1 steps 1 and 2 lose no solution: a valuation that makes a
-well-formed problem and its obligation's use true extends, on the atoms the
-derivation introduces, to one that makes the completed problem true. -/
-theorem derElaborationSound : DerElaborationSound := by
-  intro p u I hW hM hU
-  obtain ⟨J, hG, hA⟩ := Der.Elaborate.elaborate_ext hW hM hU
-  exact ⟨J, hG.holds, hA.val, hA.dom, hA.mem⟩
-
-end Kernel

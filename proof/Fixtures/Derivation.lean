@@ -10,7 +10,7 @@ outcome than the one stated. They are DER-1 step 3's arithmetic, the
 exclusion gaps, the rows of chapter 11 in
 `research/investigations/spec-redesign/CHAPTER-11.md`, conformance cases
 whose verdict an obligation's outcome decides, the ceilings of DER-2 and
-the order of splits. `research/investigations/spec-redesign/LEAN-L9.md` says
+the levels and order of trials. `research/investigations/spec-redesign/LEAN-L9.md` says
 which case each problem stands in for.
 -/
 
@@ -27,16 +27,19 @@ def sc (c : Int) (e : Affine) : Affine := Affine.scale c e
 /-- The range of `u64`. -/
 def u64 : Int := 18446744073709551615
 
-/-- Three strategies: the first of each choice, the last, and the middle,
-for the equality or read pair solved next, the atom solved for, the atom
-eliminated, the item split and the join choice probed. -/
+/-- One less than a multiple of every number up to 30, so the last element of
+a list of up to 30 elements. -/
+def lastOf30 : Nat := 2329089562799
+
+/-- Three strategies: the first of each choice, the last, and one that mixes
+them, for the equality or read pair solved next, the atom solved for, the
+atom eliminated, and what a set of literals is settled by next. -/
 def sFirst : Strategy := Strategy.canon
 
-def sLast : Strategy := ⟨TheoryChoice.last, fun l => l.length - 1, fun l => l.length - 1⟩
+def sLast : Strategy := ⟨TheoryChoice.last, fun _ => lastOf30⟩
 
 def sMid : Strategy :=
-  ⟨⟨fun l => l.length / 2, fun l => l.length / 2, fun l => l.length / 2⟩, fun l => l.length / 2,
-    fun l => l.length / 2⟩
+  ⟨⟨fun l => l.length / 2, fun l => l.length / 2, fun l => l.length / 2⟩, fun ls => 7 * ls.length + 3⟩
 
 def strategies : List Strategy := [sFirst, sLast, sMid]
 
@@ -255,7 +258,7 @@ def computed (truths : List TruthDef) (bounded : Atom) : Problem :=
   { facts := [([], ofCmp .lt (v bounded) 8)], ranges := [(0, 0, u64), (1, 0, 1), (2, 0, u64)],
     truths := truths, goal := .rel (variantLit 1 1 true), next := 3 }
 
-def test9 : TruthDef := { tag := 1, yes := 1, no := 0, stated := ofCmp .lt (v 0) 9 }
+def test9 : TruthDef := { tag := 1, stated := ofCmp .lt (v 0) 9 }
 
 #guard outcome (computed [test9] 0) == some .proved
 
@@ -274,7 +277,7 @@ def test9 : TruthDef := { tag := 1, yes := 1, no := 0, stated := ofCmp .lt (v 0)
 -- `x == 8`. Atoms: 0 `x`, 1 the tag of `low`, 2 the tag of `high`.
 def oneOf (least : Affine) : Problem :=
   { facts := [], ranges := [(0, 0, u64), (1, 0, 1), (2, 0, 1)],
-    truths := [test9, { tag := 2, yes := 1, no := 0, stated := ofCmp .ge (v 0) least }],
+    truths := [test9, { tag := 2, stated := ofCmp .ge (v 0) least }],
     goal := .rel (.bxor (variantLit 1 1 true) (variantLit 2 1 true)), next := 3 }
 
 #guard outcome (oneOf 9) == some .proved
@@ -296,8 +299,8 @@ def notComputed (value : Nat) : Problem :=
 def nested (bound : Affine) : Problem :=
   { facts := [([], ofCmp .lt (v 0) 8), ([], ofCmp .lt (v 2) bound)],
     ranges := [(0, 0, u64), (1, 0, 1), (2, 0, u64), (3, 0, 1), (4, 0, 1)],
-    truths := [test9, { tag := 3, yes := 1, no := 0, stated := ofCmp .lt (v 2) 4 },
-      { tag := 4, yes := 1, no := 0, stated := .band (variantLit 1 1 true) (variantLit 3 1 true) }],
+    truths := [test9, { tag := 3, stated := ofCmp .lt (v 2) 4 },
+      { tag := 4, stated := .band (variantLit 1 1 true) (variantLit 3 1 true) }],
     goal := .rel (variantLit 4 1 true), next := 5 }
 
 #guard outcome (nested 4) == some .proved
@@ -458,7 +461,7 @@ def nearByDef : Problem :=
 def nearByTruth : Problem :=
   { nearByDef with
     reads := [], vers := [], ranges := [(4, 0, 1)],
-    truths := [{ tag := 4, yes := 1, no := 0, stated := ofCmp .ge (v 5) 0 }],
+    truths := [{ tag := 4, stated := ofCmp .ge (v 5) 0 }],
     goal := .rel (variantLit 4 1 true) }
 
 #guard outcome nearByTruth == some (.undecided [])
@@ -490,7 +493,7 @@ def nearOrder : Problem :=
 -- state's fact names it, so the problem is not well formed: the statements
 -- speak of no such problem. Probing reaches the choice only through the
 -- selector, which names no value, so the outcome would depend on the order
--- of splits. Atoms: 1 `g`, 5 `r`, 6 `i`, 7 `p`, 8 `w`, 9 an unconstrained
+-- of trials. Atoms: 1 `g`, 5 `r`, 6 `i`, 7 `p`, 8 `w`, 9 an unconstrained
 -- `h`.
 def nearSelector : Problem :=
   { facts := [([], .eq (v 0 - v 1)), ([], .bor (.eq (v 1 - 5)) (.eq (v 1 - 6))), ([], ofCmp .le (v 5) 1000)],
@@ -566,11 +569,11 @@ def nestedRead : Problem :=
 #guard outcome nestedRead == some (.undecided [])
 #guard strategies.all (fun s => !contradictoryState s nestedRead)
 
-/-! ## The order of splits -/
+/-! ## The order of trials -/
 
--- Three open items, a combination, a disequality and an exclusion: `x` is 1
+-- Three items, a combination, a disequality and an exclusion: `x` is 1
 -- or 2, `y != 0` within `0..=1`, `z` excluded from `{5}` within `4..=6`
--- (x = 0, y = 1, z = 2). Every order of splits gives one outcome.
+-- (x = 0, y = 1, z = 2). Every order gives one outcome.
 def threeItems (bound : Int) : Problem :=
   { facts := [([], .bor (.eq (v 0 - 1)) (.eq (v 0 - 2))),
               ([], .ne (v 1)), ([], .le (0 - v 1)), ([], .le (v 1 - 1)),
@@ -580,17 +583,81 @@ def threeItems (bound : Int) : Problem :=
 #guard outcome (threeItems 6) == some .proved
 #guard outcome (threeItems 7) == some (.undecided [])
 
-/-- The strategy that splits the open item at `i` while three are open, and
-the one at `j` while two are. -/
-def ordered (i j : Nat) : Strategy :=
-  ⟨TheoryChoice.first, fun l => if l.length == 3 then i else if l.length == 2 then j else 0, fun _ => 0⟩
+/-- Twelve strategies, each looking first at another of what may settle a set
+of literals. -/
+def twelveOrders : List Strategy := (List.range 12).map (fun i => ⟨TheoryChoice.first, fun _ => i⟩)
 
-/-- The six orders in which three open items can be split. -/
-def sixOrders : List Strategy :=
-  (List.range 3).flatMap (fun i => (List.range 2).map (ordered i))
+#guard twelveOrders.all (fun s => derive s (threeItems 6) == .proved)
+#guard twelveOrders.all (fun s => derive s (threeItems 7) == .undecided [])
 
-#guard sixOrders.all (fun s => derive s (threeItems 6) == .proved)
-#guard sixOrders.all (fun s => derive s (threeItems 7) == .undecided [])
+/-! ## The levels of trials -/
+
+/-- `count` integers within `1..=values`, pairwise unequal. -/
+def pigeons (count : Nat) (values : Int) : Problem :=
+  { facts := (List.range count).flatMap (fun i =>
+      [([], .le (1 - v i)), ([], .le (v i - k values))] ++
+        (List.range i).map (fun j => ([], .ne (v j - v i)))),
+    goal := .rel Lit.top, next := count }
+
+/-- Whether the state of `p` is refuted at a level. -/
+def refutedAt (n : Nat) (p : Problem) : Bool :=
+  let e := elaborate p .absent
+  (e.ctx sFirst).refutes n e.st.lits
+
+-- Three integers over two values are contradictory once two of their
+-- comparisons are assumed, and one assumed leaves the third integer both of
+-- its orders with each of the two; four over three values take three.
+#guard !refutedAt 1 (pigeons 3 2) && refutedAt 2 (pigeons 3 2)
+#guard !refutedAt 2 (pigeons 4 3) && refutedAt 3 (pigeons 4 3)
+#guard !refutedAt 2 (pigeons 3 3)
+#guard strategies.all (fun s => contradictoryState s (pigeons 3 2) && !contradictoryState s (pigeons 4 3))
+
+/-! ## What settling adds -/
+
+/-- `forall (k in 0..) when guard: a[k] <= 0`, its placeholders `base` and
+`base + 1`. -/
+def nonposWhen (base : Atom) (guard : Lit) : Schema :=
+  { vars := [⟨base, 0, none⟩], guards := [guard], concls := [(.le (v (base + 1)), [])],
+    reads := [⟨base + 1, 0, [.sub (v base)]⟩] }
+
+-- `x + y <= 1` and `x <= y` give `x <= 1/2` by elimination, which refutes
+-- `x >= 1` and is not `x <= 0`; `u + w <= 1` and `u <= w` do the same for
+-- `u`; and `x + u >= 1` has the rational solution `1/2, 1/2` alone. The
+-- instance `x <= 0 => a[0] <= 0` has its premise entailed, and with the
+-- premise a literal the set is contradictory with no trial. The mirror has
+-- an instance whose premise `x >= 1` is contradictory, so that `x <= 0` is
+-- its negation. Atoms: 0 `x`, 1 `y`, 2 `u`, 3 `w`, 4 `a[0]`.
+def halves (schemas : List Schema) : Problem :=
+  { facts := [([], .le (v 0 + v 1 - 1)), ([], .le (v 0 - v 1)), ([], .le (v 2 + v 3 - 1)), ([], .le (v 2 - v 3)),
+              ([], .le (1 - v 0 - v 2))],
+    schemas := schemas, reads := [⟨4, 0, [.sub 0]⟩], goal := .rel Lit.top, next := 12 }
+
+#guard !refutedAt 2 (halves [])
+#guard refutedAt 0 (halves [nonposWhen 10 (.le (v 0))])
+#guard refutedAt 0 (halves [nonposWhen 10 (.le (1 - v 0))])
+
+/-! ## Combinations as truth values -/
+
+/-- Each of `n` comparisons `x_i <= 0` differs from the next, and the last
+from the first. -/
+def ring (n : Nat) : Problem :=
+  { facts := (List.range n).map (fun i => ([], .bxor (.le (v i)) (.le (v ((i + 1) % n))))),
+    goal := .rel Lit.top, next := n }
+
+-- Around a ring of an odd number they cannot all differ: the sum of the
+-- parities says so with no trial. Around one of an even number they can.
+#guard [3, 5, 9].all (fun n => refutedAt 0 (ring n))
+#guard [2, 4].all (fun n => !refutedAt 2 (ring n))
+
+-- The disjunction of three comparisons proves the one of the same three in
+-- another order and nesting with no trial, as both are one truth value; and
+-- its denial is the denial of each.
+def orThree (goal : Lit) : Problem :=
+  { facts := [([], .bor (.bor (.le (v 0)) (.le (v 1))) (.le (v 2)))], goal := .rel goal, next := 3 }
+
+#guard outcome (orThree (.bor (.le (v 2)) (.bor (.le (v 1)) (.le (v 0))))) == some .proved
+#guard outcome (orThree (.bor (.le (v 0)) (.le (v 1)))) == some (.undecided [])
+#guard outcome (orThree (.band (.bnot (.le (v 0))) (.band (.bnot (.le (v 1))) (.bnot (.le (v 2)))))) == some .refuted
 
 /-! ## The problems are well formed -/
 
@@ -605,7 +672,9 @@ def problems : List (String × Problem) :=
    ("manyAtoms", manyAtoms), ("manyInstances", manyInstances), ("bothCeilings", bothCeilings),
    ("joined", joined []), ("nearByDef", nearByDef), ("nearOrder", nearOrder), ("famCond", famCond),
    ("twoJoins s == 0, s == 1", twoJoins (.eq (v 0)) (.eq (v 0 - 1))), ("famExcl", famExcl),
-   ("nestedRead", nestedRead), ("threeItems", threeItems 6)]
+   ("nestedRead", nestedRead), ("threeItems", threeItems 6),
+   ("pigeons", pigeons 4 3), ("halves", halves [nonposWhen 10 (.le (v 0))]), ("ring", ring 5),
+   ("orThree", orThree (.le (v 0)))]
 
 -- Each is well formed, so each is a problem the statements of
 -- `DerivationStatements.lean` speak of; the list names any that is not.
