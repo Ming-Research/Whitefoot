@@ -179,8 +179,8 @@ at once, left nothing open in it.
 
 The three programs under [Programs that lose a
 permission](#programs-that-lose-a-permission), at the same commits, lose none.
-Main's compiler at `b52c01704` and the amended one write the same ledger, byte
-for byte (run 51335746174):
+Main's compiler at `c19383902` and the amended one write the same ledger, byte
+for byte (run 51351776705):
 
 | program | lines | SHA-256 of the ledger |
 |---|---|---|

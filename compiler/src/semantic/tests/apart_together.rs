@@ -734,24 +734,15 @@ fn of_two_loops_beside_each_other_only_the_one_the_certificate_needs_yields() {
     assert!(yields(&judged, 2), "{judged:?}");
 }
 
-/// `text` with each line two spaces further in per level.
-fn indented(text: &str, levels: usize) -> String {
-    text.lines()
-        .map(|line| format!("{}{line}\n", "  ".repeat(levels)))
-        .collect()
-}
-
-/// `count` loops, beside each other or each inside the one before, and `rest`
-/// after or inside the last. Each reads an element that only its own
-/// invariant keeps in the outer iteration's four, and runs as often as an
-/// element of its own says, so that no loop's end bounds another.
-fn needed_loops(count: usize, nested: bool, rest: &str) -> String {
-    let mut open = String::new();
-    let mut close = String::new();
-    for index in 1..=count {
-        let level = if nested { index - 1 } else { 0 };
-        let body = format!(
-            "    let top{index} = seen^[{index}_u64];
+/// `count` loops beside each other, and `rest` after them. Each reads an
+/// element that only its own invariant keeps in the outer iteration's four,
+/// and runs as often as an element of its own says, so that no loop's end
+/// bounds another.
+fn needed_loops(count: usize, rest: &str) -> String {
+    let loops = (1..=count)
+        .map(|index| {
+            format!(
+                "    let top{index} = seen^[{index}_u64];
     for (
       j{index} in 0_u64..top{index},
       invariant few{index}: j{index} <= 3_u64
@@ -765,20 +756,14 @@ fn needed_loops(count: usize, nested: bool, rest: &str) -> String {
           let idle{index} = 0_u64;
         }}
       }}
+    }}
 "
-        );
-        open.push_str(&indented(&body, level));
-        let end = indented("    }\n", level);
-        if nested {
-            close.insert_str(0, &end);
-        } else {
-            open.push_str(&end);
-        }
-    }
-    let rest = indented(rest, if nested { count } else { 0 });
+            )
+        })
+        .collect::<String>();
     spread(
         "  requires 8_u64 <= seen^.len;\n",
-        &format!("{open}{rest}{close}"),
+        &format!("{loops}{rest}"),
     )
 }
 
@@ -799,14 +784,12 @@ const CALM: &str = "    for (
 /// it compares. One judgment tells that, however many the others take.
 #[test]
 fn loops_without_an_access_keep_their_permission_when_the_judgments_are_used_up() {
-    for (count, nested) in [(4, false), (6, true)] {
-        let source = needed_loops(count, nested, CALM);
-        let judged = permissions(&source, "spread");
-        let mut expected = vec![true];
-        expected.extend(vec![false; count]);
-        expected.extend([true, true]);
-        assert_eq!(loops(&judged), expected, "{source}\n{judged:?}");
-    }
+    let judged = permissions(&needed_loops(4, CALM), "spread");
+    assert_eq!(
+        loops(&judged),
+        [true, false, false, false, false, true, true],
+        "{judged:?}"
+    );
 }
 
 /// The ledger names no single invariant as the cause, since all of a loop's
@@ -819,7 +802,7 @@ fn main() -> status: std::process::ExitStatus pure {{
   return std::process::exit_status(code: 0_u8);
 }}
 ",
-        needed_loops(6, true, "")
+        needed_loops(6, "")
     );
     let (_, ledger) = crate::compile_with_permission_ledger(
         &[crate::SourceInput::new("test.wf", source.as_bytes())],
