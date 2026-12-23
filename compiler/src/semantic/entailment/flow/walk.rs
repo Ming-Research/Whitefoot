@@ -242,7 +242,7 @@ impl Analyzer<'_, '_> {
             if let Some(rebound) = &rebound {
                 self.judging().record_rebound_atomic_goal(
                     site,
-                    (invariant.requires_clause.clone(), invariant.subject),
+                    RequirementIdentity::of(&invariant),
                     invariant.goal.clone(),
                     rebound.clone(),
                     state,
@@ -252,7 +252,7 @@ impl Analyzer<'_, '_> {
             self.judging().judge_call_goal(
                 function,
                 site,
-                (invariant.requires_clause.clone(), invariant.subject),
+                RequirementIdentity::of(&invariant),
                 invariant.goal.clone(),
                 0,
                 (ProofContext::new(&state.facts, &state.affine), state),
