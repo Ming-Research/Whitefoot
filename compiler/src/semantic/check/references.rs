@@ -3511,13 +3511,14 @@ mod tests {
         let mut described = |places: &[ResolvedPlace], rule_set| {
             counted::take();
             // Field 1 is the readonly one.
-            let locations = loop_header_locations(&sets.all(places), rule_set, token, &mut positions, |path| {
+            let Ok(locations) = loop_header_locations(&sets.all(places), rule_set, token, &mut positions, |path| {
                 Ok(DescendantTarget {
                     readonly: path.path.last() == Some(&PlaceStep::Field(1)),
                     ..key_set_target(token)
                 })
-            })
-            .expect("no place fails");
+            }) else {
+                panic!("no place fails");
+            };
             let mut summary = LoopHolderSummary::default();
             summary.anchors.enter(locations);
             (counted::take().header, summary.anchors.description)
