@@ -272,6 +272,16 @@ private def selectionMatches (keys : Prelude.KeySet) (recorded : Place) (reverse
     refBindsMatch selectionCtx val s after act input selectionEvents es caps &&
     boundRefsHeld tc val s act after caps
 
+-- [OWN-7, PRE-1] Offsets proved distinct separate the entries of one
+-- selection, and neither those of two selections nor an entry under a key.
+private def entryAt (selection offset : Sym) : RPlace Ty :=
+  tablePath.extend [.keys selection, .index viewTy offset]
+private def separated (p q : RPlace Ty) : Bool :=
+  judge tc (fun | .ne _ _ | .lt _ _ => true | _ => false) p q == .disjoint
+#guard separated (entryAt 0 1) (entryAt 0 2)
+#guard !separated (entryAt 0 1) (entryAt 3 2)
+#guard !separated (entryAt 0 1) (tablePath.extend [.key 2])
+
 private def two : Prelude.KeySet := { keys := [[], [0,255]] }
 #guard selectionMatches two first false
 #guard selectionMatches {} first false

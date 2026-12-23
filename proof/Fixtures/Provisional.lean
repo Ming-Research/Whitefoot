@@ -1,4 +1,5 @@
 import Whitefoot.ArrayRows
+import Whitefoot.Constants
 import Whitefoot.OpTable
 import Whitefoot.Rows
 
@@ -14,8 +15,9 @@ It computes every operation of the table by part L5's rows, resolves a callee
 by the aliases and functions of the source, the prelude's variants and the few
 host and prelude functions those cases call, releases only what is left of a
 binding a part moves out of, gives a field
-its declared index and reads a propagated `Result`'s variant `Ok` as its success
-[ERR-3]. These fixture parameters stand in until those parts give the model
+its declared index, reads a propagated `Result`'s variant `Ok` as its success
+[ERR-3] and takes the source's integer consts from part L3's evaluation
+[CONST-2]. These fixture parameters stand in until those parts give the model
 its own parameters.
 -/
 
@@ -92,6 +94,24 @@ def declaredStep (src : Source) (s : FieldStep) : Option Nat :=
   | [i] => some i
   | _ => none
 
+/-- The const items a source declares of an integer type, each written as a
+literal or as the name of another const [CONST-2]. -/
+def integerConsts (src : Source) : List ConstItem :=
+  (src.decls.filter (·.prod == "const_decl")).filterMap fun d =>
+    match d.kids with
+    | [_, .leaf x, _, ty, _, .node "cvalue" [.leaf v], _] =>
+      (intSuffixes.find? (·.1 == String.join (ty.tokens.map (·.text)))).bind fun (_, bits, signed) =>
+        let value : Option CValue := match literalValue v with
+          | .ok (.int b s z) => some (.num z (.int b s))
+          | .ok _ => none
+          | .error _ => if v.shape == .lower then some (.ident v.text) else none
+        value.map fun value => ({ name := x.text, ty := .int bits signed, value } : ConstItem)
+    | _ => none
+
+/-- The value of an integer const of the source, as part L3 evaluates it. -/
+def integerConst (src : Source) (x : String) : Option Owned :=
+  ((evalConsts (Inventory.of []) [] (integerConsts src)).find? (·.1 == x)).map (·.2.2)
+
 /-- The provisional parameters. -/
 def params : Params where
   operation := operation
@@ -103,6 +123,7 @@ def params : Params where
   -- The fragment uses only direct offsets into array storage.
   subscript := fun _ _ => some directSubscript
   outcome := outcome
+  constant := integerConst
 
 /-- The code of a source under the provisional parameters. -/
 def codeOf (src : Source) : SourceCode := { source := src, params }

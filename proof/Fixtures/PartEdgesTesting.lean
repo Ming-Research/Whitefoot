@@ -6,8 +6,7 @@ import Fixtures.DeclaredPlaces
 Programs beside those of `PartEdges.lean`, each where two of these forms meet,
 or where one meets a loop, a parameter or a changed subscript. Each run is
 compared with its symbolic code at every step, and each point's transfer is
-checked to be formed in the states before it (`SrcCode.premiseProblems`), which
-`StepStaysCovered` takes as a premise and the comparison alone does not see.
+checked to be formed in the states before it and to go on (`codeProblems`).
 What a run holds is read off the draft: a reference keeps the subscript it was
 formed at and a join keeps every path [REF-1], a write changes the place it
 reaches alone [STATE-3], a call writes what its row names through each argument
@@ -35,17 +34,8 @@ private def hasRoot (text : String) (pos : SPos) (x : String) (at_ : SPos) : Boo
   (treeOf text).any fun tree =>
     ((Kernel.statesOf (symOf tree) srcDerives).lookup { fn := "main", pos }).any fun st => (st.rootVer (binderName x at_)).isSome
 
-/-- The first two points of a program whose transfers are not formed. -/
-private def unformed (text : String) : List String :=
-  match treeOf text with
-  | none => []
-  | some tree =>
-    let c := symOf tree
-    let states := Kernel.statesOf c srcDerives
-    (c.premiseProblems srcDerives fun q => states.lookup q).1.take 2
-
 private def Trial.failures (t : Trial) : List String :=
-  problems t.what t.text ++ (unformed t.text).map (s!"{t.what}: " ++ ·) ++
+  problems t.what t.text ++ unfinished t.what t.text ++
     (t.holds.filterMap fun (x, pos, n) =>
       if endHolds t.text x pos n then none else some s!"{t.what}: {x} never holds {n}") ++
     (t.stale.filterMap fun (pos, x, n) =>
