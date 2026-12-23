@@ -591,10 +591,10 @@ theorem start : Count R (fun _ => 0) (Machine.start R.code : Machine P) := by
     cases root
   · rw [storeHandles_start]
     first
-    | rfl
+    | (rfl; trace "START rfl")
     | (simp [Machine.start, Machine.outstanding, Machine.obj?, hands, part, mark, heldCount, Mode.begun, claimed,
-        kids, awaited]; done)
-    | (simp [Machine.start, Machine.outstanding, Machine.obj?, hands, part, mark, heldCount, Mode.begun]; rfl)
+        kids, awaited]; done; trace "START claimed")
+    | (simp [Machine.start, Machine.outstanding, Machine.obj?, hands, part, mark, heldCount, Mode.begun]; rfl; trace "START last")
   · rw [state] at h
     cases h
   · rw [List.mem_singleton.mp hy]

@@ -112,7 +112,7 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
     · obtain ⟨h1, h2, h3, h4, _⟩ := over y hy (rest y hy root)
       exact ⟨h1, h2, h3, h4⟩
   have unique : Unique m.store := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
-  have clean : ∀ a ∈ m.store.acts, Clean m.store a := by
+  have clean : ∀ a ∈ m.store.acts, StrandCount.Clean m.store a := by
     intro a ha
     obtain ⟨y, hy, _, cover⟩ := count.cover a ha
     rcases cover with ⟨g, hg, act⟩ | owed | ⟨_, clean⟩

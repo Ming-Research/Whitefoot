@@ -49,6 +49,7 @@ jobs:
           awk '/^error:/{p=60} /^(✔|⚠|✖|ℹ|warning:|info:)/{p=0} p>0{print; p--}' "$RUNNER_TEMP/build.txt" | cut -c1-900 | grep -vE "^ +(readOnly|completed|member|starter|redirect|within|withinReadOnly|resultTo|result|resultRelease|steps|holding|pending|mode|id)( :=|,)|:= st\.(steps|completed|result|within)" | head -900
           grep -E '^warning: Whitefoot/OwnProofs/(Strand|Count|Handle|Terminal|Return|ReleaseWalks|Handles)' "$RUNNER_TEMP/build.txt" | cut -c1-200 | head -40
           grep -A8 'depends on axioms' "$RUNNER_TEMP/build.txt" | head -20
+          grep -A1 'START' "$RUNNER_TEMP/build.txt"
           grep '^- ' "$RUNNER_TEMP/build.txt" | tail -20
           tar --zstd -cf "$RUNNER_TEMP/lake.tar.zst" -C "$GITHUB_WORKSPACE" proof/.lake
           ls -lh "$RUNNER_TEMP/lake.tar.zst"
