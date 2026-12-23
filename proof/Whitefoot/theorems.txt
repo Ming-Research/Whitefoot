@@ -542,9 +542,9 @@ RootWalksDecide L3 open
 # local literal propagation steps at a successful entry.
 # Part 2 (#1342), TypeProof/EntryConsts.lean proves entryConstChecksAt
 # for one program's declaration facts and written evaluation, including
-# pending signatures. Part 9 (#1341) applies entryConstChecks_of with
-# ConstApplicationSources (#1379), ModuleVerdictSources,
-# InventoryConditionsGiveOnce and WrittenConstsEvaluate (#1318).
+# pending signatures. entryConstChecks_of takes ConstApplicationSources
+# (#1379), ModuleVerdictSources, InventoryConditionsGiveOnce and
+# WrittenConstsEvaluate (#1318).
 EntryConstChecks L3 open
 # Part 14.4.3 (#1343), TypeProof/FunctionChecks.lean proves
 # entryFunctionChecks_of from ModuleVerdictSources.
@@ -558,7 +558,10 @@ EntryRowsRecovered L3 open
 # requestsCovered_of from ModuleVerdictSources.
 RequestsCovered L3 open
 EntryVisitsScheduled L3 proved entryVisitsScheduled
-EntryReportsExact L3 open
+# Part 14.4.9 (#1341), TypeProof/EntryReports.lean.
+EntryReportsExact L3 proved entryReportsExact
+# TypeProof/EntryComposition.lean gives entryChecksExact_of from
+# ConstructionHeaders, its one open premise.
 EntryChecksExact L3 open
 
 # #1266 TypeProof/EntryChecks.lean, piece 14's part 5
