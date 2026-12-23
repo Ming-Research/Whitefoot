@@ -51,8 +51,9 @@ theorem state_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (wr : x.a
   | own y own => cases root.symm.trans own
   | statement y binder o' here bound =>
     obtain rfl : o = o' := Root.state.inj (root.symm.trans here)
-    exact .inr ⟨y, binder, .ref ⟨.state o, []⟩, [⟨.state o, []⟩], bound, rfl,
-      .inl ⟨_, List.mem_singleton_self _, rfl⟩⟩
+    obtain ⟨ks, bound⟩ := bound
+    exact .inr ⟨y, binder, .ref ⟨.state o, []⟩ ks, [⟨.state o, []⟩], bound, rfl,
+      .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩
 
 /-- An access the row records is one of its accesses. -/
 theorem access_of (d : RowRun C P Ty) {a : Access} (mem : a ∈ RowEvent.accesses d.events) :
@@ -114,7 +115,7 @@ theorem traced_here (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
     exact .inr (.inr (.inr (.inr ⟨h, OuterEntry.valid_before d cut mem valid none, valid, held, init, q,
       by rw [places]; exact hq, ov_covers_refl q⟩)))
   · obtain ⟨tail', full⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-    exact OuterEntry.records_traced d h.name ts held.base (by rw [full]; simp [rec])
+    exact OuterEntry.records_traced d h.name ts held.support (by rw [full]; simp [rec])
       (d.toRowRun.prefix_user cut.1 mem) q hq
 
 /-- The row cannot break the fit of a traced place outside the activation
@@ -147,7 +148,7 @@ theorem guarded (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) 
     rw [places] at ht
     have origins := frameStateOrigins atomicStackHolds C P Ty d.R d.m d.strand d.st d.reached d.running.2.1
       d.running.2.2.1 d.f top d.fn d.j d.b d.input d.point d.body d.state
-    rcases origins o (.inl ⟨g, gm, gv, hg, ts, hr, places, .inl ⟨t, ht, tr⟩⟩) with
+    rcases origins o (.inl ⟨g, gm, gv, hg, ts, hr, places, .inl (.inl ⟨t, ht, tr⟩)⟩) with
       ⟨x, label, holds⟩ | recorded
     · have stack := (atomicStackHolds C P Ty d.R d.m d.strand d.st d.reached d.running.2.1
         d.running.2.2.1).1
@@ -251,7 +252,7 @@ theorem entry_exempt {name : String} {z : Place} (hz : z ∈ rowEntryTargets d.m
 incomplete. -/
 theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (before : RowSelected d.toRowRun h x.before x.prior w) (nr : x.access.kind ≠ .read)
-    (edit : RowKept.Edit x.before x.after x.access.place)
+    (edit : RowKept.Edit x.before x.after x.access.place) (keep : x.Keeps h w)
     (out : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true) :
     heldFits d.R.tc x.after (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held =
       true := by
@@ -262,7 +263,8 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
     have typed := before.typed
     rw [RowShape.types_at begins x] at typed
     refine RowKept.fit_held (h := h) (foreign_covered d) x
-      (fun z hz => entry_exempt (List.mem_append_left _ hz)) before.root typed ?_ (before.fits out)
+      (fun z hz => entry_exempt (List.mem_append_left _ hz)) before.root typed ?_
+      (RowKept.rowSelectorRootsKept C P Ty d x h w keep) (before.fits out)
     rw [before.places]
     intro q hq ty tq
     rcases guarded d begins (traced_here d x survives free before.root before.places q hq) (outs q hq) tq with
@@ -273,12 +275,10 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
   | true =>
     obtain ⟨n, p, g, only⟩ := begin_only d begins
     have place := (RowShares.begin_write d only x nr).1
-    have same : ∀ q ∈ w.targets, x.after.get? q = x.before.get? q := by
-      intro q hq
-      have apart : q.root ≠ .binding d.f.act n := by
-        intro root
-        have := outs q hq
-        simp [outsideAct, root] at this
+    have wr : x.access.writes = true := by simpa [Access.writes] using nr
+    have tests := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).1
+    have elsewhere : ∀ q : Place, q.root ≠ .binding d.f.act n → x.after.get? q = x.before.get? q := by
+      intro q apart
       have uncovered : x.access.place.covers q ≠ true := by
         intro cover
         apply apart
@@ -287,19 +287,33 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
       rcases edit.at_place uncovered with eq | ⟨_, _, l, _, _, _, addr, _⟩
       · exact eq.symm
       · exact absurd (by rw [place] at addr; exact (congrArg Place.root addr).symm) apart
+    have same : ∀ q ∈ w.targets, x.after.get? q = x.before.get? q := by
+      intro q hq
+      apply elsewhere
+      intro root
+      have := outs q hq
+      simp [outsideAct, root] at this
+    have sameKeys : ∀ q ∈ w.held.selectors, x.after.get? q = x.before.get? q := by
+      intro q hq
+      apply elsewhere
+      intro root
+      apply RowKept.selector_not_covered tests wr hq
+      rw [place]
+      exact ov_covers_iff.mpr ⟨root.symm, List.nil_prefix⟩
     have fit := before.fits out
     have places := before.places
     cases hh : w.held with
     | owned v => rw [hh] at places; cases places
-    | ref q =>
-      rw [hh] at places fit
+    | ref q ks =>
+      rw [hh] at places fit sameKeys
       have eq : [q] = w.targets := Option.some.inj places
-      exact (RowLastBinding.heldFits_congr (sel := .one q) (fun z hz => same z (by rw [← eq]; exact hz))).trans fit
-    | range base es =>
-      rw [hh] at places fit
+      exact (RowLastBinding.heldFits_congr (sel := .one q) (ks := ks)
+        (fun z hz => same z (by rw [← eq]; exact hz)) sameKeys).trans fit
+    | range base es ks =>
+      rw [hh] at places fit sameKeys
       have eq : es = w.targets := Option.some.inj places
-      exact (RowLastBinding.heldFits_congr (sel := .elems base es)
-        (fun z hz => same z (by rw [← eq]; exact hz))).trans fit
+      exact (RowLastBinding.heldFits_congr (sel := .elems base es) (ks := ks)
+        (fun z hz => same z (by rw [← eq]; exact hz)) sameKeys).trans fit
 
 end Kept
 
@@ -313,6 +327,7 @@ theorem rowSelectionKept : RowSelectionKept := by
   have tests := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).1
   have words := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).2
   obtain ⟨i, _, last, _⟩ := ExitHistory.recordedBefore x _ _ _ before.root before.places
+  have pathTests := keepsPathTests_of_keepsTests tests
   have trace := RowKept.valid (ExitHistory.recording d.reached) ⟨i, last⟩ before free tests
   have same (eq : x.before = x.after) : RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
     refine RowSelected.intro ?_ before.places before.member ?_ ?_ trace ?_ ?_ ?_ ?_
@@ -344,11 +359,11 @@ theorem rowSelectionKept : RowSelectionKept := by
   obtain ⟨_, _, after⟩ := (RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.after) d.b
     d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added
     h w law wf x.advance resolved
-    (RowKept.bindings_kept before hput words) tests).1 known classified
+    (RowKept.bindings_kept before hput words) pathTests).1 known classified
   obtain ⟨root, places, member, selection, qualified, knownAfter⟩ := after
-  have safe := fun q (m : q ∈ w.targets) => RowKept.protected_targets tests wr m
+  have safe := fun q (m : q ∈ w.targets) => RowKept.protected_targets pathTests wr m
   refine RowSelected.intro root places member selection ?_ trace ?_
-    (fits_kept survives free before nr edit) qualified knownAfter
+    (fits_kept survives free before nr edit keep) qualified knownAfter
   · exact List.all_eq_true.mpr fun q m =>
       edit.existsAt (safe q m) (List.all_eq_true.mp before.existsAt q m)
   · refine RowKept.typed_held before.root root ?_ typed

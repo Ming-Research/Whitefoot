@@ -1,4 +1,5 @@
 import Whitefoot.TypeCells
+import Whitefoot.Prelude.Maps
 import Whitefoot.PropertyTable
 
 /-!
@@ -45,6 +46,8 @@ inductive StepTag where
   | field (i : Nat)
   | payload (variant i : Nat)
   | index
+  | key
+  | keys
   | segment
   | range
   | segAll
@@ -86,6 +89,8 @@ inductive StepR (Ty : Type) where
   | field (i : Nat)
   | payload (variant i : Nat)
   | index (base : Ty) (i : Sym)
+  | key (bytes : Sym)
+  | keys (selection : Sym)
   | segment (base : Ty) (i : Sym)
   | range (base : Ty) (lo hi : Sym)
   | segAll (base : Ty)
@@ -102,6 +107,8 @@ def StepR.tag {Ty : Type} : StepR Ty → StepTag
   | .field i => .field i
   | .payload v i => .payload v i
   | .index .. => .index
+  | .key .. => .key
+  | .keys .. => .keys
   | .segment .. => .segment
   | .range .. => .range
   | .segAll _ => .segAll
@@ -204,7 +211,7 @@ end Loc
 /-- Whether a step selects slots of a storage: an index, segment, range,
 selector `all`, page or window part step. -/
 def StepR.isSlot : StepR Ty → Bool
-  | .index .. | .segment .. | .range .. | .segAll _ | .page .. | .part .. => true
+  | .index .. | .key _ | .keys _ | .segment .. | .range .. | .segAll _ | .page .. | .part .. => true
   | _ => false
 
 /-- Whether the state proves two captured values distinct. -/
@@ -275,8 +282,8 @@ def indexPair (tc : TypeCells Ty) (pr : Query Ty → Bool) (t : Ty) (i j : Sym) 
     if provedNe pr i j then .separates else .transparent
   else .overlaps
 
-/-- The base type a step that selects slots carries: an index, segment,
-range, selector `all`, page or window part step's. -/
+/-- The base type a step using a storage descriptor carries. Keyed
+selections address slots directly by the captured bytes. -/
 def StepR.baseTy? : StepR Ty → Option Ty
   | .index t _ | .segment t _ | .range t _ _ | .segAll t | .page t _ | .part t _ => some t
   | _ => none
@@ -292,7 +299,7 @@ level below it, so that an index or a range step after it selects among those
 elements and goes no deeper: a range, a page, a segment, the selector `all`
 or a window's named part [OWN-7, line 8]. -/
 def StepR.selectsElems : StepR Ty → Bool
-  | .range .. | .page .. | .segment .. | .segAll _ | .part .. => true
+  | .keys _ | .range .. | .page .. | .segment .. | .segAll _ | .part .. => true
   | _ => false
 
 /-- Whether the subscript cell of the base type a step carries, if it carries
@@ -607,6 +614,31 @@ inductive Sel where
   | one (p : Place)
   | elems (base : Place) (es : List Place)
 
+-- spec PRE-1 ceeb7ea59a9e33a2
+/-- A map subscript uses the bytes themselves, independently of a scan
+position, capacity or the presence of any other key. -/
+def Place.entry (p : Place) (key : Prelude.MapKey) : Place :=
+  p.below [Layout.slots, Sparse.index key]
+
+def Sel.entries (map : Place) (keys : Prelude.KeySet) : Sel :=
+  .elems map (keys.keys.map map.entry)
+
+/-- A captured selector fixes a list of distinct places in insertion order.
+The map remains the base even for an empty list. -/
+def entriesAt (q : Place) (code : Nat) : Option Sel :=
+  match Prelude.KeySet.capturedKeys code with
+  | none => none
+  | some keys =>
+    let es := keys.map q.entry
+    if es.Nodup then some (.elems q es) else none
+
+/-- Capture a selection or a projection through an existing reference.
+Changing from many elements to a single target retains the dependencies. -/
+def Sel.capture (sel : Sel) (keys : List Place) : Held :=
+  match sel with
+  | .one q => .ref q keys
+  | .elems base es => .range base es keys
+
 /-- The machine's places a selection holds. -/
 def Sel.places : Sel → List Place
   | .one p => [p]
@@ -704,13 +736,13 @@ def rootSel (st : Store) (act : ActId) : SRoot → Option Sel
   | .binding x => some (.one (Place.binding act x))
   | .refParam x =>
     match st.root? (.binding act (entryName x)) with
-    | some (.ref p) => some (.one p)
-    | some (.range b es) => some (.elems b es)
+    | some (.ref p _) => some (.one p)
+    | some (.range b es _) => some (.elems b es)
     | _ => none
   | .constant c => some (.one ⟨.constant c, []⟩)
   | .state x =>
     match st.root? (.binding act x) with
-    | some (.ref ⟨.state o, []⟩) => some (.one ⟨.state o, []⟩)
+    | some (.ref ⟨.state o, []⟩ _) => some (.one ⟨.state o, []⟩)
     | _ => none
 
 /-- The slot places of a window's named part, from its `len`, `head` and
@@ -747,13 +779,21 @@ and not about the reference variable's own root. -/
 def selStep (tc : TypeCells Ty) (val : Valuation) (st : Store) : Sel → StepR Ty → Option Sel
   | .one q, .deref =>
     match st.get? q with
-    | some (.ref p) => some (.one p)
-    | some (.range b es) => some (.elems b es)
+    | some (.ref p _) => some (.one p)
+    | some (.range b es _) => some (.elems b es)
     | _ => some (.one q)
   | s, .deref => some s
   | .one q, .field i => some (.one (q.below [i]))
   | .one q, .payload _ i => some (.one (q.below [i]))
   | .one q, .measure m => some (.one (q.below [m]))
+  | .one q, .key i =>
+    match st.get? q with
+    | some (.owned (.agg _ _ _)) => some (.one (q.below [Layout.slots, val i]))
+    | _ => none
+  | .one q, .keys i =>
+    match st.get? q with
+    | some (.owned (.agg _ _ _)) => entriesAt q (val i)
+    | _ => none
   | .one q, .index t i =>
     (descriptor st q).bind fun (_, h, c) =>
       (slotPlaces (tc.subscript t) q h c [val i]).head?.map Sel.one
@@ -1007,7 +1047,7 @@ def Loc.boundedAt (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
 /-- The captured symbols a step of a resolved place names: a subscript's, a
 segment's or a page's index, and a range's two ends. -/
 def StepR.syms : StepR Ty → List Sym
-  | .index _ i | .segment _ i | .page _ i => [i]
+  | .index _ i | .key i | .keys i | .segment _ i | .page _ i => [i]
   | .range _ lo hi => [lo, hi]
   | _ => []
 
@@ -1076,6 +1116,7 @@ mutual
 /-- The number of nodes of a value's tree. -/
 def Owned.size : Owned → Nat
   | .agg _ _ ps => Parts.size ps + 1
+  | .keyed s => Sparse.size s + 1
   | _ => 1
 
 /-- The number of nodes of the trees parts hold. -/
@@ -1083,6 +1124,10 @@ def Parts.size : Parts → Nat
   | .nil => 0
   | .vacant r => Parts.size r + 1
   | .full v r => Owned.size v + Parts.size r + 1
+
+def Sparse.size : Sparse → Nat
+  | .nil => 0
+  | .cell _ ps r => Parts.size ps + Sparse.size r + 1
 end
 
 /-- Whether parts, from part `i` on, are exactly one value fitting each type,
@@ -1102,6 +1147,36 @@ def slotsFitF (fit : Owned → List Path → Bool) (ps : List Path) : Nat → Pa
   | j, .vacant rest => slotsFitF fit ps (j + 1) rest
   | j, .full w rest =>
     ((pathsUnder ps j).contains [] || fit w (pathsUnder ps j)) && slotsFitF fit ps (j + 1) rest
+
+/-- The implicit default is checked once by the map case of fitsF.
+Only a pending destination can exempt a stored entry or its payload. -/
+def Sparse.fits (fit : Owned → List Path → Bool) (holes : List Path) : Sparse → Nat → Bool
+  | .nil, _ => true
+  | .cell gap ps tail, start =>
+    let below := pathsUnder holes (start + gap)
+    (below.contains [] || (match ps with
+      | .nil => false
+      | _ => fit (.agg false 1 ps) below)) && fits fit holes tail (start + gap + 1)
+
+/-- A complete map checks every logical entry, including each key outside
+the finite support. A vacant cell cannot be hidden by the default. -/
+theorem Sparse.fits_get {fit : Owned → List Path → Bool}
+    (d : fit (.agg false 0 .nil) [] = true) :
+    ∀ (s : Sparse) (start i : Nat), s.fits fit [] start = true →
+      ∃ v, s.get i = some v ∧ fit v [] = true
+  | .nil, _, _, _ => ⟨_, rfl, d⟩
+  | .cell gap ps tail, start, i, h => by
+    simp only [Sparse.fits, pathsUnder, List.filterMap_nil,
+      show ([] : List Path).contains [] = false from rfl, Bool.false_or, Bool.and_eq_true] at h
+    unfold Sparse.get
+    rw [Sparse.find?]
+    split
+    · exact ⟨_, rfl, d⟩
+    split
+    · cases ps with
+      | nil => cases h.1
+      | vacant | full => exact ⟨_, rfl, h.1⟩
+    · exact Sparse.fits_get d tail (start + gap + 1) _ h.2
 
 /-- Whether a value has the shape of type `t`, over the parts the derived
 walk visits, but at the machine paths `ps` under it, which may hold anything
@@ -1123,18 +1198,28 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
     | .float _ _ => tc.primitive t
     | .unit => tc.primitive t
     | .handle _ => tc.handle t
+    | .keyed _ => false
     | .agg _ tag parts =>
-      !tc.primitive t && !tc.handle t &&
+      !tc.primitive t && !tc.handle t && (tc.entryView t).isNone &&
       (match tc.elem t with
        | some e =>
          let sl := pathsUnder ps Layout.slots
-         windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&
+         if tc.keyed t then
+           match parts with
+           | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) .nil))) =>
+             decide (0 ≤ cap) && fitsF tc n e (.agg false 0 .nil) [] &&
+               Sparse.fits (fitsF tc n e) sl s 0
+           | _ => false
+         else windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&
            (match parts with
             | .full _ (.full _ (.full _ (.full (.agg _ _ slots) _))) => slotsFitF (fitsF tc n e) sl 0 slots
             | _ => false)
        | none =>
          match tc.variants t with
-         | [] => partsFitF (fitsF tc n) ps 0 (tc.fields t) parts
+         | [] =>
+           if tc.keySet t && (tc.fields t).isEmpty then
+             parts.wordsOnly && (Prelude.KeySet.ofOwned v).isSome
+           else partsFitF (fitsF tc n) ps 0 (tc.fields t) parts
          | vs =>
            match vs[tag]? with
            | some fs => partsFitF (fitsF tc n) ps 0 fs parts
@@ -1219,7 +1304,8 @@ def stepTy (tc : TypeCells Ty) (t : Ty) : StepR Ty → Option Ty
   | .deref => some t
   | .field i => (tc.fields t)[i]?
   | .payload v i => ((tc.variants t)[v]?).bind (·[i]?)
-  | .index _ _ => tc.elem t
+  | .index _ _ | .key _ => tc.elem t
+  | .keys _ => some t
   | .part _ _ => tc.elem t
   | .range _ _ _ => some t
   | .segAll _ => some t

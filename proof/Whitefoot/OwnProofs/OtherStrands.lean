@@ -599,7 +599,7 @@ private theorem row_ranges (hfrom : R.StepFrom m s st m') (run : RunningFrame R.
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
         reached := reach, running := run, point, body, atNode, ordinary := kind, state
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res
-        agrees, shares := Realized.shares_of_running share run point body state, history }
+        agrees, shared := Realized.shares_of_running share run point body state, history }
     have ranges : rangesWellFormed store = true :=
       ExitOthers.rangesWellFormed_of_frameAgrees
         (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs ctl reach run point body atNode kind

@@ -2902,19 +2902,18 @@ private def aRun : Modules.Path := ⟨.here, ["A", "run"]⟩
   edges.head?.any (·.dst == .prel "swap")
 
 -- FN-4 reads A while expanding the list, or A.run while resolving a raw
--- function. Give the fixture's swap the member signature for this comparison.
--- The last actual in either list disagrees with fn work() -> unit.
+-- function. The last actual in each list (box_new or the selected swap)
+-- has parameters and disagrees with fn work() -> unit.
 private def deepRefinement (group : Bool) : Bool :=
   let sc := sharedFileScope true
-  let l3 := { sc.l3 with prelSig := fun n => if n == "swap" then some u8Sig else sc.l3.prelSig n }
   let work : Generic := { name := "work", kind := "fn", fnSig := some unitSig }
   let gs := if group then [u8Formal "first", work] else [work]
-  let receiver := NameScope.of sc.pr l3 sc.p sc.m sc.f (unitDecl "f" gs 100)
+  let receiver := NameScope.of sc.pr sc.l3 sc.p sc.m sc.f (unitDecl "f" gs 100)
   let site := cat 30 40
   let args : List (TyW × Site) := if group then
       [(tyN "A", cat 20 21), (.fnArg (here "box_new") 1 :: tyP "u8", site)]
     else [([.fnArg aRun 0], site)]
-  match refineArguments { sc with l3 } receiver none args with
+  match refineArguments sc receiver none args with
   | [(.semantic, r)] => r.rule == "FN-4" && r.payload.head? == some "condition 1" && r.site == site
   | _ => false
 

@@ -1,0 +1,1197 @@
+import Whitefoot.OwnProofs.Narrowing
+import Whitefoot.OwnProofs.RowBoundary
+import Whitefoot.OwnProofs.StatementBindingsTyped
+
+/-!
+# The key sets an activation's arguments were passed with stay held (#766)
+
+A call passes a reference only with its key sets live [PRE-1], and they are
+live on entry to each later row of the activation (`entryKeySetsHeld`). It holds
+of every frame of every machine of an agreed run (`keysHeld`), by induction on
+the run, together with a second fact: no place a frame writes on its return
+covers a key set of a frame below it (`StackKeys`).
+
+* The row of a frame keeps its own arguments' key sets
+  (`RowBoundary.entry_keys`), or passes on those of its argument temporaries
+  (`SelfTransfer.Handoff.argument_keys`), and it keeps those of the frames that
+  wait below it, which are apart from all it may write
+  (`WaitingKept.Here.entry_key_kept`).
+* A call passes only live key sets (`RowContext.argumentKeys`), and the place it
+  saves for its result covers no live one: it is a binding of the calling
+  activation, or it holds no release work and a live key set is release work
+  (`dest_quiet`).
+* A return writes only that place.
+* No other step writes a root in which an argument of another strand or of a
+  waiting frame lies.
+
+The statements read off the boundary induction (`RowBoundary.boundary_sound`)
+are at the end.
+-/
+
+namespace Kernel
+namespace EntryKeys
+
+open ExitFacts BinderSet Strands ControlSame Hold StrandLocal OpenStates
+open CallScope (EntriesFrom)
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+
+/-! ## The key sets of a stack -/
+
+/-- An argument frame `g` was passed depends on key set `q`. -/
+def Key (R : Realized C P Ty) (s : Store) (g : Frame P) (q : Place) : Prop :=
+  ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ EntryKey s b g.act q
+
+/-- Place `q` holds a live key set. -/
+def Backed (s : Store) (q : Place) : Prop := selectorBacked (s.get? q) = true
+
+/-- The key sets the frames of a stack were passed are live, and no place a
+frame writes on its return covers one of a frame below it. -/
+structure StackKeys (R : Realized C P Ty) (s : Store) (gs : List (Frame P)) : Prop where
+  live : ∀ g ∈ gs, ∀ q, Key R s g q → Backed s q
+  clear : gs.Pairwise fun above g => ∀ q, Key R s g q → ∀ d ∈ above.dests, d.covers q = false
+
+/-- `StackKeys` of every strand. -/
+def KeysHeld (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ y ∈ m.strands, StackKeys R m.store y.frames
+
+omit [Code C P] [DecidableEq Ty] in
+private theorem selectors_targets {e : Held} {q : Place} (h : q ∈ e.selectors) : ∃ ts, e.targets = some ts := by
+  cases e with
+  | owned => simp [Held.selectors] at h
+  | ref | range => exact ⟨_, rfl⟩
+
+omit [Code C P] [DecidableEq Ty] in
+theorem Key.back {s t : Store} {g : Frame P} {q : Place} (came : EntriesFrom s t g.act) (h : Key R t g q) :
+    Key R s g q := by
+  obtain ⟨fn, j, b, point, body, p, hp, e, saved, he⟩ := h
+  obtain ⟨ts, ht⟩ := selectors_targets he
+  exact ⟨fn, j, b, point, body, p, hp, e, came p.1 e ts saved ht, he⟩
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A frame moved within its function was passed the same arguments. -/
+theorem Key.moved {s : Store} {f f' : Frame P} {fn j k : Nat} {q : Place} {b : Body Ty} (act : f'.act = f.act)
+    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    (point' : R.nodeOf f'.point = some (fn, k)) (h : Key R s f' q) : Key R s f q := by
+  obtain ⟨fn', j', b', at', body', entry⟩ := h
+  rw [point'] at at'
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj at')
+  rw [body] at body'
+  obtain rfl := Option.some.inj body'
+  rw [act] at entry
+  exact ⟨fn, j, b, point, body, entry⟩
+
+omit [Code C P] [DecidableEq Ty] in
+theorem Backed.same {s t : Store} {q : Place} (h : Backed s q) (same : RootKept.Same q.root s t) : Backed t q := by
+  unfold Backed at h ⊢
+  rw [StateProof.get?_of_same_root q same]
+  exact h
+
+omit [Code C P] [DecidableEq Ty] in
+theorem Backed.present {s : Store} {q : Place} (h : Backed s q) : s.root? q.root ≠ none := by
+  intro none
+  unfold Backed at h
+  obtain ⟨r, path⟩ := q
+  have none : s.root? r = Option.none := none
+  cases path <;> simp [Store.get?, none, selectorBacked] at h
+
+omit [Code C P] [DecidableEq Ty] in
+theorem StackKeys.none {s : Store} : StackKeys R s [] := ⟨fun _ h => (by cases h), List.Pairwise.nil⟩
+
+variable {s t : Store} {f f' c : Frame P} {gs : List (Frame P)}
+
+omit [Code C P] [DecidableEq Ty] in
+theorem StackKeys.tail (h : StackKeys R s (f :: gs)) : StackKeys R s gs :=
+  ⟨fun g hg => h.live g (List.mem_cons_of_mem _ hg), (List.pairwise_cons.mp h.clear).2⟩
+
+omit [Code C P] [DecidableEq Ty] in
+theorem StackKeys.below (h : StackKeys R s (f :: gs)) :
+    ∀ g ∈ gs, ∀ q, Key R s g q → ∀ d ∈ f.dests, d.covers q = false := (List.pairwise_cons.mp h.clear).1
+
+omit [Code C P] [DecidableEq Ty] in
+theorem StackKeys.push (h : StackKeys R s gs) (live : ∀ q, Key R s c q → Backed s q)
+    (clear : ∀ g ∈ gs, ∀ q, Key R s g q → ∀ d ∈ c.dests, d.covers q = false) : StackKeys R s (c :: gs) where
+  live g hg := by
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact live
+    · exact h.live g hg
+  clear := List.pairwise_cons.mpr ⟨clear, h.clear⟩
+
+/-- Another frame for the head, of the same saved places and arguments. -/
+theorem StackKeys.head (h : StackKeys R s (f :: gs)) (dests : f'.dests = f.dests)
+    (back : ∀ q, Key R s f' q → Key R s f q) : StackKeys R s (f' :: gs) :=
+  h.tail.push (fun q key => h.live f List.mem_cons_self q (back q key)) (by rw [dests]; exact h.below)
+
+/-- A change of the store that installs no reference in an entry binding and
+keeps the live key sets keeps the stack's. -/
+theorem StackKeys.keep (h : StackKeys R s gs) (came : ∀ g ∈ gs, EntriesFrom s t g.act)
+    (kept : ∀ g ∈ gs, ∀ q, Key R s g q → Backed s q → Backed t q) : StackKeys R t gs where
+  live g hg q key := kept g hg q (key.back (came g hg)) (h.live g hg q (key.back (came g hg)))
+  clear := h.clear.imp_of_mem fun {_ _} _ hb apart q key => apart q (key.back (came _ hb))
+
+/-! ## Where a key set lies -/
+
+section Places
+
+variable {st y z : Strand P} {g : Frame P} {callers : List (Frame P)} {q : Place}
+
+theorem strand_of (reach : R.Reached m) (hy : y ∈ m.strands) : m.strand? y.id = some y :=
+  strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 hy
+
+/-- A key set an argument depends on lies outside the activation it was passed
+to, in a root the activation can reach, and the frame names its object's
+state. -/
+theorem key_place (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none) (hy : y ∈ m.strands)
+    (hg : g ∈ y.frames) (key : Key R m.store g q) :
+    accessible g.act q.root ∧ outsideAct g.act q = true ∧
+      ∀ o, q.root = .state o → StateHeld.Names m.trace g o := by
+  obtain ⟨fn, j, b, point, body, entry⟩ := key
+  obtain ⟨fn', j', b', a, G, point', body', _, held⟩ := run.share live y.id y (strand_of reach hy) g hg
+  rw [point] at point'
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+  rw [body] at body'
+  obtain rfl := Option.some.inj body'
+  obtain ⟨_, _, apart⟩ := held
+  have away := (apart q entry).1
+  obtain ⟨p, _, e, saved, he⟩ := entry
+  obtain ⟨ts, ht⟩ := selectors_targets he
+  refine ⟨(StackOrder.targetsAt reach saved ht).2 q (List.mem_append_right e.base.toList he), away,
+    fun o root => ?_⟩
+  obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt reach _ e ts saved ht
+  exact .inl ⟨p.1, k, ts, e.support, last, .inr ⟨q, he, root⟩⟩
+
+theorem key_readable (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none) (hy : y ∈ m.strands)
+    (hg : g ∈ y.frames) (key : Key R m.store g q) : Readable y.id y.holding q.root := by
+  obtain ⟨near, _, names⟩ := key_place reach run live hy hg key
+  have id := ExitHistory.frame_ids reach live hy g hg
+  cases root : q.root with
+  | binding a x =>
+    rw [root] at near
+    exact near.1.trans id
+  | constant c => exact True.intro
+  | state o =>
+    exact StateHeld.named_held atomicStackHolds reach live (strand_of reach hy) g hg o (names o root)
+  | frozen o =>
+    rw [root] at near
+    exact near
+  | word o =>
+    rw [root] at near
+    exact near
+
+theorem dest_readable (reach : R.Reached m) (live : m.ended = none) (hy : y ∈ m.strands) (hg : g ∈ y.frames)
+    {d : Place} (hd : d ∈ g.dests) : Readable y.id y.holding d.root := by
+  have near := (StackOrder.destsBelow reach hy g hg d hd).1
+  have held := (stateRootsHeld C P Ty R m y.id y reach live (strand_of reach hy) g hg).1 d hd
+  have id := ExitHistory.frame_ids reach live hy g hg
+  cases root : d.root with
+  | binding a x =>
+    rw [root] at near
+    exact near.1.trans id
+  | constant c => exact True.intro
+  | state o =>
+    rw [root] at held
+    exact held
+  | frozen o =>
+    rw [root] at near
+    exact near
+  | word o =>
+    rw [root] at near
+    exact near
+
+/-- The frames of two strands can both read only constants. -/
+theorem both_read (reach : R.Reached m) (hy : y ∈ m.strands) (hz : z ∈ m.strands) (ne : y.id ≠ z.id) {r : Root}
+    (left : Readable y.id y.holding r) (right : Readable z.id z.holding r) : ∃ c, r = .constant c := by
+  cases r with
+  | binding a x => exact (ne (Eq.trans (Eq.symm left) right)).elim
+  | constant c => exact ⟨c, rfl⟩
+  | state o =>
+    exact (holdingsDisjoint reach (fun eq => ne eq.symm) (strand_of reach hy) (strand_of reach hz) o left right).elim
+  | frozen o => exact (show False from left).elim
+  | word o => exact (show False from left).elim
+
+/-- No argument of any frame depends on a key set in a binding of the
+activation at the top of a stack. -/
+theorem key_off_top (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none) (mem : st ∈ m.strands)
+    (stack : st.frames = f :: callers) (hy : y ∈ m.strands) (hg : g ∈ y.frames) (key : Key R m.store g q)
+    (x : String) : q.root ≠ .binding f.act x := by
+  intro root
+  obtain ⟨near, away, _⟩ := key_place reach run live hy hg key
+  rw [root] at near
+  have top : f ∈ st.frames := by
+    rw [stack]
+    exact List.mem_cons_self
+  have same : y.id = st.id :=
+    (ExitHistory.frame_ids reach live hy g hg).symm.trans
+      (near.1.symm.trans (ExitHistory.frame_ids reach live mem f top))
+  obtain rfl := strand_eq_of_id reach hy mem same
+  rw [stack] at hg
+  rcases List.mem_cons.mp hg with rfl | low
+  · simp [outsideAct, root] at away
+  · have order := StackOrder.activationOrder reach mem
+    rw [stack] at order
+    exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le ((List.pairwise_cons.mp order).1 g low).2 near.2)
+
+/-- No argument depends on a key set in an activation a call or a start is
+about to begin. -/
+theorem key_not_fresh (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none) (hy : y ∈ m.strands)
+    (hg : g ∈ y.frames) (key : Key R m.store g q) (o : StrandId) (x : String) :
+    q.root ≠ .binding (o, (m.counts o).acts) x ∧ q.root ≠ .binding (o ++ [(m.counts o).started], 0) x := by
+  obtain ⟨near, _, _⟩ := key_place reach run live hy hg key
+  constructor <;> intro root <;> rw [root] at near
+  · have lt := StackOrder.counted reach hy hg
+    rw [← near.1] at lt
+    exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt near.2 lt)
+  · exact id_ne_started reach hy o ((ExitHistory.frame_ids reach live hy g hg).symm.trans near.1.symm)
+
+end Places
+
+/-! ## An ordinary row -/
+
+section Row
+
+variable (d : RowContext C P Ty) {callers : List (Frame P)} {g : Frame P} {q : Place}
+
+/-- The key sets the running frame was passed are held on entry to its row,
+where they are live: they lie outside the activation. -/
+theorem entry_sets (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q) : EntryKeySetsHeld d d.m.store := by
+  intro p hp held root
+  obtain ⟨_, _, _, apart⟩ := d.shared
+  have key : ∀ q ∈ held.selectors, EntryKey d.m.store d.b d.f.act q := fun q hq => ⟨p, hp, held, root, hq⟩
+  refine ⟨List.all_eq_true.mpr fun q hq => live q ⟨d.fn, d.j, d.b, d.point, d.body, key q hq⟩,
+    fun q hq y t _ same => ?_⟩
+  have out := (apart q (key q hq)).1
+  simp [outsideAct, same] at out
+
+theorem running_live (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q) :
+    ∀ q, Key d.R d.store d.f q → Backed d.store q := by
+  have after := RowBoundary.entry_keys d (entry_sets d live) d.finalBoundary
+  rintro q ⟨fn, j, b, point, body, p, hp, e, saved, he⟩
+  rw [d.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  rw [d.body] at body
+  obtain rfl := Option.some.inj body
+  exact List.all_eq_true.mp (after p hp e saved).1 q he
+
+/-- An ordinary row writes no entry binding of its activation. -/
+theorem running_entries : EntriesFrom d.m.store d.store d.f.act := by
+  have same := d.toRowRun.boundary_invariant
+    (Q := fun v => ∀ name, v.root? (.binding d.f.act (entryName name)) =
+      d.m.store.root? (.binding d.f.act (entryName name)))
+    (fun _ => rfl) (fun x before name => (RowPrefixReferencesProof.entry_binding d x name).trans (before name))
+    d.finalBoundary
+  intro x w ts saved _
+  exact (same x).symm.trans saved
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A frame below the top of a stack has one directly above it. -/
+private theorem above_of : ∀ {l : List (Frame P)} {f g : Frame P}, g ∈ l →
+    ∃ above rest, (above :: g :: rest) <:+ (f :: l)
+  | [], _, _, h => by cases h
+  | z :: l, f, g, h => by
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨f, l, List.suffix_refl _⟩
+    · obtain ⟨above, rest, suf⟩ := above_of (f := z) h
+      exact ⟨above, rest, suf.trans (List.suffix_cons f _)⟩
+
+/-- An ordinary row keeps the key sets of the frames that wait below it. -/
+theorem waiting_kept (stack : d.st.frames = d.f :: callers) (hg : g ∈ callers) (key : Key d.R d.m.store g q)
+    (old : Backed d.m.store q) : Backed d.store q := by
+  have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
+  have hg' : g ∈ d.st.frames := by
+    rw [stack]
+    exact List.mem_cons_of_mem _ hg
+  obtain ⟨_, waiting⟩ := running_agrees d.history d.running stack
+  obtain ⟨above, rest, suf⟩ := above_of (f := d.f) hg
+  obtain ⟨fn, r, b, a, here, ⟨G, shared⟩, _⟩ := Suspended.here_at d stack callers [] d.f ⟨[], stack.symm⟩
+    (fun _ entry => .inl (WaitingWrites.entry_writes (view := id) entry))
+    (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry)) waiting suf
+  obtain ⟨_, _, passed⟩ := shared
+  obtain ⟨near, _, names⟩ := key_place d.reached d.history d.running.2.1 mem hg' key
+  have foot : WaitingWrites.Foot d.R (g :: rest) q.root := .accessible near fun o root => by
+    obtain ⟨x, hx, opened⟩ := WaitingWrites.named_open d.reached d.running here.suf (names o root)
+    exact ⟨x, List.mem_cons_of_mem _ hx, opened⟩
+  obtain ⟨fn', j', b', point, body, entry⟩ := key
+  rw [here.waits.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  rw [here.waits.body] at body
+  obtain rfl := Option.some.inj body
+  exact (WaitingKept.chain d).sameHead (here.entry_key_kept entry passed foot) (ov_covers_below q _)
+    StoreEdits.below_lt (Q := fun x => selectorBacked x = true) (fun same back => same.backed back) old
+
+/-- A place a row's control saves for a call's result, or writes itself, is a
+binding of the running activation or covers no live key set: it holds no
+release work. -/
+theorem dest_quiet {dest : Place} (hd : dest ∈ d.ctl.pendingDest) :
+    (∃ y, dest = Place.binding d.f.act y) ∨ ∀ q, Backed d.store q → dest.covers q = false := by
+  rcases RowOwners.dest_holds d hd with own | rest
+  · exact .inl own
+  refine .inr fun q back => Bool.eq_false_iff.mpr fun cover => ?_
+  obtain ⟨w, value, work⟩ := UpdateReturn.selector_work back cover
+  rcases rest with none | ⟨t, primitive, fits⟩
+  · rw [none] at value
+    cases value
+  · cases w with
+    | owned v =>
+      have quiet : v.releaseWork = false :=
+        RowOwners.primitive_quiet (RowEdits.lawful d.toRowRun) primitive (fits v value)
+      have work : v.releaseWork = true := work
+      rw [quiet] at work
+      cases work
+    | ref => cases work
+    | range => cases work
+
+/-- The references a call passes have live key sets. -/
+theorem passed_live (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q)
+    {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (ctl : d.ctl = .call entry args dests resume) : ∀ n v, (n, v) ∈ args → selectorRootsLive d.store v = true :=
+  d.argumentKeys ctl fun before prior cut g hg valid => by
+    obtain ⟨w, selected, held, _⟩ :=
+      (RowBoundary.boundary_sound d (entry_sets d live) _ _ before prior rfl cut).selected g hg valid
+    exact ⟨w, selected, held.1⟩
+
+end Row
+
+/-! ## The row of a frame -/
+
+section Rows
+
+variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
+  {evs : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
+
+/-- The row of a self transfer keeps the key sets of the frames that wait, and
+passes on those of its argument temporaries or keeps the frame's own. -/
+theorem transfer_live (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
+    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
+    (transfers : node.transfers = true) (old : StackKeys R m.store (f :: callers)) :
+    (∀ g ∈ callers, ∀ q, Key R m.store g q → Backed m.store q → Backed store q) ∧
+      ∀ q, Key R store f q → Backed store q := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
+  have exec := res
+  unfold Realized.result at exec
+  constructor
+  · intro g hg q key back
+    obtain ⟨whole, _⟩ := BinderSet.transfer_whole reach running res point body atNode transfers
+    have hg' : g ∈ st.frames := by
+      rw [stack]
+      exact List.mem_cons_of_mem _ hg
+    refine back.same (RootKept.execRow_same _ _ exec q.root fun a ha write root => ?_)
+    obtain ⟨y, place, _⟩ := whole a ha write
+    rw [place] at root
+    exact key_off_top reach run running.2.1 mem stack mem hg' key y root.symm
+  obtain ⟨⟨fn', j', b', a, point', body', state, agree⟩, _⟩ := running_agrees run running stack
+  rw [point] at point'
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+  rw [body] at body'
+  obtain rfl := Option.some.inj body'
+  obtain ⟨_, _, d, ctx, input, val, machine, act, after⟩ :=
+    Suspended.transfer_row reach running res point body atNode transfers
+  have sameInput : d.a = a := Option.some.inj (input.symm.trans state)
+  have before : frameAgrees d.c.tc d.val d.m.store d.m.trace (R.rootTy st.frames m.store) d.c.body d.act [] [] d.a =
+      true := by
+    rw [ctx, val, machine, act, sameInput]
+    exact agree
+  rintro q ⟨fn', j', b', point', body', p, hp, e, saved, he⟩
+  rw [point] at point'
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+  rw [body] at body'
+  obtain rfl := Option.some.inj body'
+  obtain ⟨ts, ht⟩ := selectors_targets he
+  have saved' : d.store.root? (.binding d.act (entryName p.1)) = some e := by
+    rw [after, act]
+    exact saved
+  rcases d.entry_refs saved' (by simp [ht]) with prior | ⟨i, y, ty, hi, temporary⟩
+  · rw [machine, act] at prior
+    have key : Key R m.store f q := ⟨fn, j, b, point, body, p, hp, e, prior, he⟩
+    have away := (key_place reach run running.2.1 mem (by rw [stack]; exact List.mem_cons_self) key).2.1
+    have same := d.outside_root (q := q) (by rw [act]; exact away)
+    rw [after, machine] at same
+    exact (old.live f List.mem_cons_self q key).same same
+  · have live := SelfTransfer.Handoff.argument_keys d before hi temporary
+    rw [after] at live
+    exact List.all_eq_true.mp live q he
+
+/-- What a row leaves for its control: the stack's key sets, held; the frame's
+entry bindings as they were, or a jump; places to write that cover no live key
+set or are the activation's own; arguments with live key sets for a call and
+without references for a start. -/
+structure RowKeys (R : Realized C P Ty) (m : Machine P) (f : Frame P) (callers : List (Frame P)) (store : Store)
+    (ctl : Control P) : Prop where
+  held : StackKeys R store (f :: callers)
+  entries : (∃ n, ctl = .goto n) ∨ EntriesFrom m.store store f.act
+  dests : ∀ dest ∈ ctl.pendingDest, (∃ y, dest = Place.binding f.act y) ∨ ∀ q, Backed store q → dest.covers q = false
+  passed : ∀ entry args dests resume, ctl = .call entry args dests resume →
+    ∀ n v, (n, v) ∈ args → selectorRootsLive store v = true
+  started : ∀ entry args dest n walk, ctl = .start entry args dest n walk → ∀ z ∈ args, z.2.targets = none
+
+theorem row_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
+    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (res : R.result m st f = .ok store evs ctl) : RowKeys R m f callers store ctl := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
+  have mine := old st mem
+  rw [stack] at mine
+  obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
+  have came : ∀ g ∈ callers, EntriesFrom m.store store g.act := fun g hg =>
+    CallScope.EntriesFrom.row reach running res (lower_act reach mem stack hg)
+  have whole : (∀ g ∈ callers, ∀ q, Key R m.store g q → Backed m.store q → Backed store q) →
+      (∀ q, Key R store f q → Backed store q) → StackKeys R store (f :: callers) := fun low top =>
+    (mine.tail.keep came low).push top fun g hg q key d hd => mine.below g hg q (key.back (came g hg)) d hd
+  cases kind : node.transfers with
+  | true =>
+    obtain ⟨low, top⟩ := transfer_live reach run running stack res rf.point rf.body rf.hn kind mine
+    obtain ⟨_, ⟨n, rfl⟩, _⟩ := Suspended.transfer_row reach running res rf.point rf.body rf.hn kind
+    exact ⟨whole low top, .inl ⟨n, rfl⟩, fun _ h => by simp [Control.pendingDest] at h,
+      fun _ _ _ _ h => (by cases h), fun _ _ _ _ _ h => (by cases h)⟩
+  | false =>
+    obtain ⟨⟨fn', j', b', a, point, body, state, agree⟩, _⟩ := running_agrees run running stack
+    rw [rf.point] at point
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+    rw [rf.body] at body
+    obtain rfl := Option.some.inj body
+    have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
+    let d : RowContext C P Ty :=
+      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+        store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
+        atNode := rf.hn, ordinary := kind, state
+        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+        history := run }
+    have live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q := mine.live f List.mem_cons_self
+    refine ⟨whole (fun g hg q key back => waiting_kept d stack hg key back) (running_live d live),
+      .inr (running_entries d), fun dest hd => dest_quiet d hd, fun entry args dests resume eq => ?_,
+      fun entry args dest n walk eq => ?_⟩
+    · exact passed_live d kept live eq
+    · have passed := StackOrder.arguments d.toRowRun
+      have eq : d.ctl = .start entry args dest n walk := eq
+      rw [eq] at passed
+      exact passed
+
+/-- A row keeps the key sets of the other strands' frames. -/
+theorem row_others (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
+    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (res : R.result m st f = .ok store evs ctl) {y : Strand P} (hy : y ∈ m.strands) (ne : y.id ≠ st.id) :
+    (∀ g ∈ y.frames, EntriesFrom m.store store g.act) ∧ StackKeys R store y.frames := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
+  have top : f ∈ st.frames := by
+    rw [stack]
+    exact List.mem_cons_self
+  have came : ∀ g ∈ y.frames, EntriesFrom m.store store g.act := fun g hg =>
+    CallScope.EntriesFrom.row reach running res fun same => ne
+      ((ExitHistory.frame_ids reach running.2.1 hy g hg).symm.trans
+        ((congrArg Prod.fst same).trans (ExitHistory.frame_ids reach running.2.1 mem f top)))
+  exact ⟨came, (old y hy).keep came fun g hg q key back =>
+    back.same (row_other reach run running stack res hy ne (key_readable reach run running.2.1 hy hg key))⟩
+
+end Rows
+
+/-! ## The control of a row -/
+
+section Controls
+
+variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
+  {evs : List RowEvent} {ctl : Control P} {M1 m₂ : Machine P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
+  {env : Env} {accs : List Access} {eff e : List Effect}
+
+/-- No control installs a reference in an entry binding of a frame there
+was. -/
+theorem control_entries (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
+      accs eff = .next m₂ e) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames) :
+    EntriesFrom u m₂.store g.act := by
+  have equal : m₂.store = M1.store → EntriesFrom u m₂.store g.act := by
+    intro eq x w ts saved _
+    rw [eq, S.hM1] at saved
+    exact saved
+  have plain : StackOrder.Plain M1.store m₂.store → EntriesFrom u m₂.store g.act := by
+    intro steps
+    rw [← S.hM1]
+    exact CallScope.EntriesFrom.plain steps _
+  cases ctl with
+  | goto n => exact equal (goto_store hss)
+  | scopeExit es rs n => exact equal (scopeExit_store hss)
+  | join n => exact equal (join_store hss)
+  | joinOne dest n => exact equal (joinOne_store hss)
+  | atomicBegin o hd n => exact equal (atomicBegin_store hss)
+  | atomicEnd n => exact equal (atomicEnd_store hss)
+  | call entry args dests resume =>
+    rw [call_store hss, S.hM1]
+    exact CallScope.EntriesFrom.bind (by rw [S.hM1c]; exact act_ne_called reach hy hg _) args
+  | start entry args dest n walk =>
+    rw [start_store hss, S.hM1]
+    exact CallScope.EntriesFrom.bind (by rw [S.hM1c]; exact act_ne_started reach hy hg _) args
+  | ret r => exact plain (StackOrder.ret_store .refl hss)
+  | share o dest n => exact plain (StatementBindings.share_plain hss)
+  | create kind w v dest n => exact plain (StatementBindings.create_plain hss)
+  | _ => exact False.elim S.rf.edge
+
+/-- A control that returns nothing writes no root in which an argument's key
+set lies. -/
+theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none)
+    (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
+      accs eff = .next m₂ e)
+    (own : (∀ entry args dests n, ctl ≠ .call entry args dests n) →
+      ∀ q ∈ ctl.pendingDest, ∃ y, q = Place.binding f.act y)
+    (noRet : ∀ r, ctl ≠ .ret r) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames) {q : Place}
+    (key : Key R m.store g q) : RootKept.Same q.root u m₂.store := by
+  have off : ∀ p ∈ ctl.pendingDest, (∀ entry args dests n, ctl ≠ .call entry args dests n) → p.root ≠ q.root := by
+    intro p hp other root
+    obtain ⟨x, rfl⟩ := own other p hp
+    exact key_off_top reach run live S.hmem S.hfr hy hg key x root.symm
+  have fresh := key_not_fresh reach run live hy hg key f.origin
+  rw [← S.hM1]
+  cases ctl with
+  | goto n => exact .of_eq (goto_store hss)
+  | scopeExit es rs n => exact .of_eq (scopeExit_store hss)
+  | join n => exact .of_eq (join_store hss)
+  | joinOne dest n => exact .of_eq (joinOne_store hss)
+  | atomicBegin o hd n => exact .of_eq (atomicBegin_store hss)
+  | atomicEnd n => exact .of_eq (atomicEnd_store hss)
+  | call entry args dests resume => exact call_same hss fun x => by rw [S.hM1c]; exact (fresh x).1
+  | start entry args dest n walk => exact start_same hss fun x => by rw [S.hM1c]; exact (fresh x).2
+  | ret r => exact (noRet r rfl).elim
+  | share o dest n =>
+    exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self fun _ _ _ _ h => nomatch h))
+  | create kind w v dest n =>
+    cases kind with
+    | shared =>
+      refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self fun _ _ _ _ h => nomatch h))
+      intro same
+      have read := key_readable reach run live hy hg key
+      rw [same, S.hM1c] at read
+      exact WaitingCreate.unheld reach (strand_of reach hy) f.origin read
+    | _ => exact False.elim S.rf.edge
+  | _ => exact False.elim S.rf.edge
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A write the machine makes is at no constant. -/
+private theorem write_root {n n' : Machine P} {sid : StrandId} {holding : List ObjId} {p : Place} {v : Held}
+    (h : lifecycleWrite n sid holding p v = .ok n') : ∀ c, p.root ≠ .constant c := by
+  intro c root
+  simp only [lifecycleWrite] at h
+  split at h
+  · rename_i t defined put
+    simp [Access.defined, Access.admitted, root] at defined
+  · cases h
+
+omit [Code C P] [DecidableEq Ty] in
+/-- Writes to places that cover no key set, but at a constant, keep it. -/
+private theorem pairs_backed {sid : StrandId} {holding : List ObjId} {q : Place} :
+    ∀ (pairs : List (Place × Held)) (n n' : Machine P), writePairs n sid holding pairs = .ok n' →
+      (∀ pv ∈ pairs, (∀ c, pv.1.root ≠ .constant c) → pv.1.covers q = false) → Backed n.store q → Backed n'.store q
+  | [], n, n', h, _, back => by
+    simp only [writePairs] at h
+    cases h
+    exact back
+  | (p, v) :: rest, n, n', h, off, back => by
+    cases h1 : lifecycleWrite n sid holding p v with
+    | error err => simp [writePairs, h1] at h
+    | ok n1 =>
+      simp only [writePairs, h1] at h
+      have miss : p.covers q = false := off (p, v) List.mem_cons_self (write_root h1)
+      have edit : RowKept.Edit n.store n1.store p := .inr ⟨_, StoreSame.lifecycleWrite_put h1⟩
+      exact pairs_backed rest n1 n' h (fun pv hpv => off pv (List.mem_cons_of_mem _ hpv))
+        ((edit.head (by rw [miss]; exact Bool.false_ne_true)).backed back)
+
+/-- The last return of a stack writes no root in which an argument's key set
+lies. -/
+theorem last_backed {r : List Owned} {q : Place} (S : Hold.RowStep R m st f [] u (.ret r) M1 fn j b node)
+    (hss : applyControl env M1 { st with frames := [f], steps := st.steps + 1 } f [] (.ret r) accs eff = .next m₂ e)
+    (away : ∀ x, q.root ≠ .binding f.act x) (back : Backed u q) : Backed m₂.store q := by
+  have last : applyControl env M1 { st with frames := [f], steps := st.steps + 1 } { f with dests := [] } [] (.ret r)
+      accs eff = .next m₂ e := by
+    first
+      | exact hss
+      | simpa only [applyControl, List.isEmpty_nil, ↓reduceIte] using hss
+  rw [← S.hM1] at back
+  exact back.same (ret_same last S.hred away fun _ h => (by cases h))
+
+/-- A return keeps each key set none of its saved places covers. -/
+theorem ret_backed {r : List Owned} {q : Place} (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none)
+    (S : Hold.RowStep R m st f callers u (.ret r) M1 fn j b node)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers (.ret r)
+      accs eff = .next m₂ e) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames)
+    (key : Key R m.store g q) (clear : ∀ d ∈ f.dests, (∀ c, d.root ≠ .constant c) → d.covers q = false)
+    (back : Backed u q) : Backed m₂.store q := by
+  have away := key_off_top reach run live S.hmem S.hfr hy hg key
+  cases callers with
+  | nil => exact last_backed S hss away back
+  | cons g' rest =>
+    rw [← S.hM1] at back
+    obtain ⟨n, wrote, rfl, _⟩ := applyControl_ret_cons hss
+    rw [setStrand_store]
+    refine pairs_backed _ _ n wrote (fun pv hpv => ?_) ?_
+    · split at hpv
+      · obtain ⟨left, _⟩ := List.of_mem_zip hpv
+        obtain ⟨d, hd, eq⟩ := List.mem_map.mp left
+        have here : ({ st with frames := f :: g' :: rest, steps := st.steps + 1 } : Strand P).reached d = d :=
+          Strand.reached_nil S.hred d
+        rw [← eq, here]
+        exact clear d hd
+      · simp at hpv
+    · rw [Machine.dropActivation_store, Machine.emit_store]
+      exact back.same (RootKept.dropActivation_same _ _ away)
+
+omit [Code C P] [DecidableEq Ty] in
+/-- What a new activation's binding holds is what it was passed. -/
+private theorem bound_value {A : ActId} {args : List (String × Held)} {n : String} {v : Held}
+    (fresh : u.root? (.binding A n) = none) (h : (bindArgs u A args).root? (.binding A n) = some v) :
+    (n, v) ∈ args := by
+  rcases bindArgs_roots u A args _ (ov_root?_mem h) with old | ⟨x, w, mem, eq⟩
+  · unfold Store.root? at fresh
+    have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp fresh) _ old
+    simp at no
+  · cases eq
+    exact mem
+
+omit [Code C P] [DecidableEq Ty] in
+/-- Replacing a strand, and perhaps adding one, where the others keep their
+key sets. -/
+theorem set_keys {st' : Strand P} {extra : List (Strand P)} (hs : m₂.strands = setL (m.strands ++ extra) st')
+    (id : st'.id = st.id) (others : ∀ y ∈ m.strands, y.id ≠ st.id → StackKeys R m₂.store y.frames)
+    (added : ∀ y ∈ extra, StackKeys R m₂.store y.frames) (own : StackKeys R m₂.store st'.frames) :
+    KeysHeld R m₂ := by
+  intro y hy
+  rw [hs] at hy
+  rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy', ne⟩
+  · exact own
+  · rcases List.mem_append.mp hy' with h | h
+    · exact others y h (by rw [← id]; exact ne)
+    · exact added y h
+
+theorem set_keys_one {st' : Strand P} (hs : m₂.strands = setL m.strands st') (id : st'.id = st.id)
+    (others : ∀ y ∈ m.strands, y.id ≠ st.id → StackKeys R m₂.store y.frames)
+    (own : StackKeys R m₂.store st'.frames) : KeysHeld R m₂ :=
+  set_keys (extra := []) (by rw [List.append_nil]; exact hs) id others (fun _ h => by cases h) own
+
+/-- A row and its control keep the key sets of every frame's arguments. -/
+theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
+    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (res : R.result m st f = .ok u evs ctl) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
+      accs eff = .next m₂ e) : KeysHeld R m₂ := by
+  have live := running.2.1
+  have base := row_keys reach run old running stack res
+  have own := dest_own (ctl := ctl) reach running res
+  have top : f ∈ st.frames := by
+    rw [stack]
+    exact List.mem_cons_self
+  have low : ∀ g ∈ callers, g ∈ st.frames := fun g hg => by
+    rw [stack]
+    exact List.mem_cons_of_mem _ hg
+  have came : ∀ g ∈ callers, EntriesFrom m.store u g.act := fun g hg =>
+    CallScope.EntriesFrom.row reach running res (lower_act reach S.hmem stack hg)
+  -- the frames of the other strands
+  have others : ∀ y ∈ m.strands, y.id ≠ st.id → StackKeys R m₂.store y.frames := by
+    intro y hy ne
+    obtain ⟨rows, held⟩ := row_others reach run old running stack res hy ne
+    refine held.keep (fun g hg => control_entries reach S hss hy hg) fun g hg q key back => ?_
+    have before := key.back (rows g hg)
+    by_cases ret : ∃ r, ctl = .ret r
+    · obtain ⟨r, rfl⟩ := ret
+      refine ret_backed reach run live S hss hy hg before (fun d hd nc => Bool.eq_false_iff.mpr fun cover => ?_) back
+      obtain ⟨c, root⟩ := both_read reach hy S.hmem ne (key_readable reach run live hy hg before)
+        (by rw [(ov_covers_iff.mp cover).1]; exact dest_readable reach live S.hmem top hd)
+      exact nc c ((ov_covers_iff.mp cover).1.symm.trans root)
+    · exact back.same (control_root reach run live S hss own (fun r eq => ret ⟨r, eq⟩) hy hg before)
+  -- the frames of this strand, where the control returns nothing
+  have stay : (∀ r, ctl ≠ .ret r) → StackKeys R m₂.store (f :: callers) := by
+    intro noRet
+    rcases base.entries with ⟨n, rfl⟩ | first
+    · rw [goto_store hss, S.hM1]
+      exact base.held
+    · have all : ∀ g ∈ f :: callers, EntriesFrom m.store u g.act := by
+        intro g hg
+        rcases List.mem_cons.mp hg with rfl | hg
+        · exact first
+        · exact came g hg
+      exact base.held.keep (fun g hg => control_entries reach S hss S.hmem (by rw [stack]; exact hg))
+        fun g hg q key back => back.same
+          (control_root reach run live S hss own noRet S.hmem (by rw [stack]; exact hg) (key.back (all g hg)))
+  have moved : (∀ r, ctl ≠ .ret r) → ∀ (f' : Frame P) (k : Nat), f'.act = f.act → f'.dests = f.dests →
+      R.nodeOf f'.point = some (fn, k) → StackKeys R m₂.store (f' :: callers) :=
+    fun noRet f' k act dests point => (stay noRet).head dests fun _ key => key.moved act S.rf.point S.rf.body point
+  cases ctl with
+  | goto n =>
+    have h2 := goto_strands hss
+    rw [S.hM1s] at h2
+    obtain ⟨_, hedge⟩ := S.rf.edge
+    obtain ⟨k, hk⟩ : ∃ k, R.nodeOf n = some (fn, k) := by
+      rcases hedge with ⟨_, _, _, zero⟩ | ⟨k, hk, _⟩
+      · exact ⟨0, zero⟩
+      · exact ⟨k, hk⟩
+    exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
+  | scopeExit es rs n =>
+    have h2 := scopeExit_out hss
+    rw [S.hM1s] at h2
+    obtain ⟨_, k, hk, _⟩ := S.rf.edge
+    exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
+  | create kind w v dest n =>
+    cases kind with
+    | shared =>
+      have h2 := ctlCreate_strands hss
+      rw [S.hM1s] at h2
+      obtain ⟨_, k, hk, _⟩ := S.rf.edge
+      exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
+    | _ => exact False.elim S.rf.edge
+  | share o dest n =>
+    have h2 := ctlShare_strands hss
+    rw [S.hM1s] at h2
+    obtain ⟨_, k, hk, _⟩ := S.rf.edge
+    exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
+  | join n =>
+    have h2 := join_strands hss
+    rw [S.hM1s] at h2
+    exact set_keys_one (st := st) h2 rfl others
+      (moved (fun _ h => nomatch h) { f with children := [] } j rfl rfl S.rf.point)
+  | joinOne dest n =>
+    obtain ⟨i, _, _, _, _, h2⟩ := joinOne_strands hss
+    rw [S.hM1s] at h2
+    exact set_keys_one (st := st) h2 rfl others
+      (moved (fun _ h => nomatch h) { f with children := f.children.filter (· != i) } j rfl rfl S.rf.point)
+  | atomicBegin o hd n =>
+    obtain ⟨_, h2⟩ := ctlAtomicBegin_strands hss
+    rw [S.hM1s] at h2
+    exact set_keys_one (st := st) h2 rfl others (stay fun _ h => nomatch h)
+  | atomicEnd n =>
+    obtain ⟨_, _, h2⟩ := atomicEnd_out hss
+    rw [S.hM1s] at h2
+    obtain ⟨⟨k, hk, _⟩, _⟩ := S.rf.edge
+    exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
+  | start entry args dest n walk =>
+    obtain ⟨started, h2, sid, frames, _, _, _⟩ := start_out hss
+    rw [S.hM1s] at h2
+    obtain ⟨_, _, k, hk, _⟩ := S.rf.edge
+    refine set_keys (st := st) (extra := [started]) h2 rfl others (fun y hy => ?_)
+      (moved (fun _ h => nomatch h) { f with point := n, children := f.children ++ [started.id] } k rfl rfl hk)
+    rw [List.mem_singleton.mp hy, frames]
+    refine StackKeys.none.push ?_ fun _ h => (by cases h)
+    rintro q ⟨_, _, _, _, _, p, _, v, saved, hq⟩
+    exfalso
+    have fresh := StatementBindings.fresh_root (A := (f.origin ++ [(M1.counts f.origin).started], 0)) reach res
+      (fun inside => by
+        have bound := (PlaceFrame.reached reach.2.2.1).2.2.child _ _ inside
+        rw [S.hM1c] at bound
+        exact Nat.lt_irrefl _ bound) (entryName p.1)
+    rw [start_store hss, S.hM1] at saved
+    have here : (bindArgs u (f.origin ++ [(M1.counts f.origin).started], 0) args).root?
+        (.binding (f.origin ++ [(M1.counts f.origin).started], 0) (entryName p.1)) = some v := by
+      rw [sid] at saved
+      exact saved
+    have quiet : v.targets = none := base.started entry args dest n walk rfl _ (bound_value fresh here)
+    obtain ⟨ts, ht⟩ := selectors_targets hq
+    rw [ht] at quiet
+    cases quiet
+  | call entry args dests resume =>
+    have h2 := call_strands hss
+    rw [S.hM1s] at h2
+    obtain ⟨_, _, k, hk, _⟩ := S.rf.edge
+    have noRet : ∀ r, Control.call entry args dests resume ≠ .ret r := fun _ h => nomatch h
+    have first : EntriesFrom m.store u f.act := by
+      rcases base.entries with ⟨_, h⟩ | first
+      · cases h
+      · exact first
+    have fresh := StatementBindings.fresh_root (A := (f.origin, (M1.counts f.origin).acts)) reach res
+      fun inside => by
+        have bound := (PlaceFrame.reached reach.2.2.1).2.2.number _ inside
+        rw [S.hM1c] at bound
+        exact Nat.lt_irrefl _ bound
+    refine set_keys_one (st := st) h2 rfl others
+      ((moved noRet { f with point := resume } k rfl rfl hk).push
+        (c := { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := dests, origin := f.origin })
+        ?_ ?_)
+    · rintro q ⟨_, _, _, _, _, p, _, v, saved, hq⟩
+      rw [call_store hss, S.hM1] at saved
+      have back : Backed u q := List.all_eq_true.mp
+        (base.passed entry args dests resume rfl _ v (bound_value (fresh (entryName p.1)) saved)) q hq
+      refine back.same ?_
+      rw [← S.hM1]
+      exact call_same hss fun x root => back.present (by rw [root]; exact fresh x)
+    · intro g hg q key dest hd
+      obtain ⟨g', hg', key'⟩ : ∃ g' ∈ f :: callers, Key R m₂.store g' q := by
+        rcases List.mem_cons.mp hg with rfl | hg
+        · exact ⟨f, List.mem_cons_self, key.moved (f' := { f with point := resume }) rfl S.rf.point S.rf.body hk⟩
+        · exact ⟨g, List.mem_cons_of_mem _ hg, key⟩
+      have mem' : g' ∈ st.frames := by
+        rw [stack]
+        exact hg'
+      have there := key'.back (control_entries reach S hss S.hmem mem')
+      rcases base.dests dest hd with ⟨x, rfl⟩ | quiet
+      · refine Bool.eq_false_iff.mpr fun cover => ?_
+        have before : Key R m.store g' q := there.back (by
+          rcases List.mem_cons.mp hg' with rfl | hg'
+          · exact first
+          · exact came g' hg')
+        exact key_off_top reach run live S.hmem stack S.hmem mem' before x (ov_covers_iff.mp cover).1
+      · exact quiet q (base.held.live g' hg' q there)
+  | ret r =>
+    cases callers with
+    | nil =>
+      rcases ret_strands hss with h2 | ⟨_, _, _, h2⟩ | ⟨_, _, _, h2⟩ | ⟨_, _, eq, _⟩
+      · rw [S.hM1s] at h2
+        intro y hy
+        rw [h2] at hy
+        by_cases same : y.id = st.id
+        · obtain rfl := strand_eq_of_id reach hy S.hmem same
+          have first : EntriesFrom m.store u f.act := by
+            rcases base.entries with ⟨_, h⟩ | first
+            · cases h
+            · exact first
+          rw [stack]
+          refine base.held.keep (fun g hg => control_entries reach S hss S.hmem (by rw [stack]; exact hg))
+            fun g hg q key back => ?_
+          obtain rfl := List.mem_singleton.mp hg
+          exact last_backed S hss (key_off_top reach run live S.hmem S.hfr S.hmem top (key.back first)) back
+        · exact others y hy same
+      · rw [S.hM1s] at h2
+        exact set_keys_one (st := st) h2 rfl others StackKeys.none
+      · rw [S.hM1s] at h2
+        exact set_keys_one (st := st) h2 rfl others StackKeys.none
+      · cases eq
+    | cons g rest =>
+      obtain ⟨n, wrote, eq, _⟩ := applyControl_ret_cons hss
+      have h2 := congrArg Machine.strands eq
+      rw [setStrand_strands, writePairs_strands wrote, Machine.dropActivation_strands, Machine.emit_strands,
+        S.hM1s] at h2
+      exact set_keys_one (st := st) h2 rfl others
+        (base.held.tail.keep (fun g' hg' => control_entries reach S hss S.hmem (low g' hg'))
+          fun g' hg' q key back => ret_backed reach run live S hss S.hmem (low g' hg') (key.back (came g' hg'))
+            (fun d hd _ => base.held.below g' hg' q key d hd) back)
+  | _ => exact False.elim S.rf.edge
+
+end Controls
+
+/-! ## The other steps of a strand -/
+
+section Waits
+
+variable {s : StrandId} {st : Strand P} {m₂ : Machine P} {e : List Effect}
+
+/-- A step that installs no reference and writes no root in which an argument's
+key set lies, and moves the stepping strand's head at most within its function,
+keeps the key sets. -/
+theorem still_keys {st' : Strand P} (old : KeysHeld R m) (mem : st ∈ m.strands)
+    (hs : m₂.strands = setL m.strands st') (id : st'.id = st.id) (plain : StackOrder.Plain m.store m₂.store)
+    (same : ∀ y ∈ m.strands, ∀ g ∈ y.frames, ∀ q, Key R m.store g q → RootKept.Same q.root m.store m₂.store)
+    (head : StackKeys R m₂.store st.frames → StackKeys R m₂.store st'.frames) : KeysHeld R m₂ := by
+  have all : ∀ y ∈ m.strands, StackKeys R m₂.store y.frames := fun y hy =>
+    (old y hy).keep (fun g _ => CallScope.EntriesFrom.plain plain g.act)
+      fun g hg q key back => back.same (same y hy g hg q key)
+  exact set_keys_one (st := st) hs id (fun y hy _ => all y hy) (head (all st mem))
+
+/-- A step a strand owes writes no root in which an argument's key set lies: it
+releases an object whose end of life is past, a binding of the strand's top
+activation or the result of a context with no frame left. -/
+theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m) (live : m.ended = none)
+    {p : Pending} {rest : List Pending} (hs : m.strand? s = some st) (hp : st.pending = p :: rest)
+    (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e) : KeysHeld R m₂ := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have id : st.id = s := ExitOthers.strand_id hs
+  have origin := pendingHeadOrigin C P Ty R m s st p rest reach live hs hp
+  -- a strand with no frame left is no strand a key set's activation belongs to
+  have gone : st.frames = [] → ∀ y ∈ m.strands, ∀ g ∈ y.frames, ∀ q, Key R m.store g q →
+      ∀ a : ActId, a.1 = s → ∀ x, q.root ≠ .binding a x := by
+    intro none y hy g hg q key a own x root
+    have near := (key_place reach run live hy hg key).1
+    rw [root] at near
+    have same : y.id = st.id :=
+      (ExitHistory.frame_ids reach live hy g hg).symm.trans (near.1.symm.trans (own.trans id.symm))
+    obtain rfl := strand_eq_of_id reach hy mem same
+    rw [none] at hg
+    cases hg
+  cases p with
+  | release q walk =>
+    cases hr : release walk m st.id q with
+    | error err => simp [pendingStep, hr] at hss
+    | ok res =>
+      obtain ⟨m₃, pend⟩ := res
+      simp only [pendingStep, hr] at hss
+      cases hss
+      have h2 := setStrand_strands m₃ { st with steps := st.steps + 1, pending := pend ++ rest }
+      rw [release_strands hr] at h2
+      refine still_keys (st := st) old mem h2 rfl (by
+        rw [setStrand_store]
+        exact StackOrder.Plain.release .refl hr) ?_ fun h => h
+      intro y hy g hg k key
+      show RootKept.Same k.root m.store m₃.store
+      refine StoreSame.release_same hr (.other fun root => ?_)
+      rcases origin with ⟨kind, o, rfl⟩ | ⟨f, callers, stack, x, bound, _⟩ | ⟨a, none, own, rfl, _⟩
+      · have read := key_readable reach run live hy hg key
+        rw [← root] at read
+        cases kind with
+        | shared =>
+          obtain ⟨ob, found, dead⟩ := ExitHistory.pendingObjectsEnded reach st mem
+            (⟨ObjKind.root .shared o, []⟩ : Place) walk .shared o (by rw [hp]; exact List.mem_cons_self) rfl
+          obtain ⟨ob', found', alive⟩ :=
+            statementObjectsLive_of_realizes reach.1 m reach.2.2.1 y hy o (.inl read)
+          rw [found] at found'
+          obtain rfl := Option.some.inj found'
+          rw [dead] at alive
+          cases alive
+        | frozen => exact read
+        | word => exact read
+      · exact key_off_top reach run live mem stack hy hg key x (root.symm.trans bound)
+      · exact gone none y hy g hg k key a own _ root.symm
+  | endOfLife o recv =>
+    obtain rfl : recv = none := origin
+    cases hr : endOfLife m st.id o none with
+    | error err => simp [pendingStep, hr] at hss
+    | ok res =>
+      obtain ⟨m₃, pend⟩ := res
+      simp only [pendingStep, hr] at hss
+      cases hss
+      have h2 := setStrand_strands m₃ { st with steps := st.steps + 1, pending := pend ++ rest }
+      rw [endOfLife_strands hr] at h2
+      refine still_keys (st := st) old mem h2 rfl (by
+        rw [setStrand_store]
+        exact StackOrder.life_plain reach hr) ?_ fun h => h
+      intro _ _ _ _ k _
+      show RootKept.Same k.root m.store m₃.store
+      exact .of_eq (StoreSame.endOfLife_none_store hr)
+  | drop act =>
+    obtain ⟨none, own, _⟩ := origin
+    simp only [pendingStep] at hss
+    split at hss
+    · cases hss
+    · cases hss
+      have h2 := setStrand_strands ((m.emit st.id (activationEnd m act)).dropActivation act)
+        { st with steps := st.steps + 1, pending := rest,
+                  completed := st.completed || (st.frames.isEmpty && rest.isEmpty) }
+      rw [Machine.dropActivation_strands, Machine.emit_strands] at h2
+      have after : ((((m.emit st.id (activationEnd m act)).dropActivation act).setStrand
+          { st with steps := st.steps + 1, pending := rest,
+                    completed := st.completed || (st.frames.isEmpty && rest.isEmpty) } : Machine P)).store =
+          m.store.dropActivation act := by
+        rw [setStrand_store, Machine.dropActivation_store, Machine.emit_store]
+      refine still_keys (st := st) old mem h2 rfl (by rw [after]; exact .drop .refl _) ?_ fun h => h
+      intro y hy g hg k key
+      rw [after]
+      exact RootKept.dropActivation_same _ _ (gone none y hy g hg k key act own)
+
+/-- A join writes the joined strands' results to a binding of the waiting
+activation and ends the joined strands' first activations. -/
+theorem joining_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m) {ids : List StrandId}
+    {next : P} {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
+    (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
+    (hm : st.mode = .joining ids [] next) (hfr : st.frames = g :: rest)
+    (hj : Joining R.tc R.prog R.nodeOf m.strands g ids next)
+    (h : stepStrand R.code R.env m s = .next m₂ e) : KeysHeld R m₂ := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have shape := (reached_inv1 reach.1 reach.2.2.1).1
+  obtain ⟨st', hstr, hid, _, _, _, hfr'⟩ := joining_out hend hs hc hx hp hm hfr h
+  have waited := joining_done hend hs hc hx hp hm h
+  have ended : ∀ i ∈ ids, ∀ y, m.strand? i = some y → y.completed = true := by
+    intro i hi y hy
+    have all : ids.find? (fun i => match m.strand? i with | some x => !x.completed | none => false) = none := waited
+    have one := List.find?_eq_none.mp all i hi
+    simp only [hy] at one
+    cases done : y.completed
+    · simp [done] at one
+    · rfl
+  obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, results, _⟩ := hj
+  refine still_keys (st := st) old mem hstr hid
+    (StackOrder.joining_store hend hs hc hx hp hm .refl (StackOrder.result_plain reach) h) ?_ fun held => ?_
+  · intro y hy g' hg' q key
+    refine joining_same hend hs hc hx hp hm (shape.2.2 st mem).redirect ?_ ?_ h
+    · intro i hi x hx' hxi d hd
+      refine .other fun root => ?_
+      have hsa : strandAt m.strands i = some x := by
+        rw [← hxi]
+        exact strand?_of_nodup shape.1 hx'
+      rcases results with ⟨_, none_⟩ | ⟨name, i0, z, _, hids, hz, hres⟩
+      · have hn := none_ i hi
+        rw [hsa] at hn
+        simp [hd] at hn
+      · obtain rfl : i = i0 := by
+          rw [hids] at hi
+          exact List.mem_singleton.mp hi
+        obtain rfl := Option.some.inj (hsa.symm.trans hz)
+        rw [hres] at hd
+        rw [← Option.some.inj hd] at root
+        exact key_off_top reach run hend mem hfr hy hg' key name root.symm
+    · intro i hi x root
+      have near := (key_place reach run hend hy hg' key).1
+      rw [root] at near
+      have own : y.id = i := (ExitHistory.frame_ids reach hend hy g' hg').symm.trans near.1.symm
+      have found : m.strand? i = some y := by
+        rw [← own]
+        exact strand_of reach hy
+      have none := (shape.2.2 y hy).done (ended i hi y found)
+      rw [none] at hg'
+      cases hg'
+  · rw [hfr] at held
+    rw [hfr']
+    exact held.head rfl fun _ key => key.moved (f' := { g with point := next }) rfl hn1 hb hn2
+
+/-- A guard and the effect of an atomic statement write nothing. -/
+theorem atomic_keys (old : KeysHeld R m) {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
+    {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
+    (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
+    (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest)
+    (hwait : AtomicWait R.prog R.nodeOf g next) (h : stepStrand R.code R.env m s = .next m₂ e) : KeysHeld R m₂ := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have store : m₂.store = m.store := StackOrder.atomic_store hend hs hc hx hp hm h
+  obtain ⟨st', hstr, hid, _, hcase⟩ := atomic_out hend hs hc hx hp hm hfr h
+  refine still_keys (st := st) old mem hstr hid (by rw [store]; exact .refl)
+    (fun _ _ _ _ _ _ => .of_eq store) fun held => ?_
+  rcases hcase with ⟨_, hfr', _⟩ | ⟨_, _, hfr', _⟩
+  · rw [hfr']
+    exact held
+  · obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, _⟩ := hwait
+    rw [hfr] at held
+    rw [hfr']
+    exact held.head rfl fun _ key => key.moved (f' := { g with point := next }) rfl hn1 hb hn2
+
+end Waits
+
+/-! ## Every machine of an agreed run -/
+
+/-- A step of a strand keeps the key sets of every frame's arguments. -/
+theorem step_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
+    {s : StrandId} {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) :
+    KeysHeld R m₂ := by
+  obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
+  cases hp : st.pending with
+  | cons p rest =>
+    rw [stepStrand_pending hend hs hcomp hexh hp] at hss
+    exact pending_keys reach run old hend hs hp hss
+  | nil =>
+    rcases shape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, _, hwait⟩
+    · rw [stepStrand_row hend hs hcomp hexh hp hmode] at hss
+      have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
+      unfold rowStep at hss
+      rw [hreach] at hss
+      cases hfr : st.frames with
+      | nil => simp [hfr] at hss
+      | cons f callers =>
+        have running : RunningFrame R.code R.env m s st f :=
+          ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
+        cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
+        | stuck why => simp [hfr, hex] at hss
+        | ok store evs ctl =>
+          have res : R.result m st f = .ok store evs ctl := hex
+          simp only [hfr, hex] at hss
+          obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
+              (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
+              M1.store = store ∧
+              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
+                callers ctl accs eff = .next m₂ e :=
+            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+              fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
+              by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
+          obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
+          have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
+            ⟨mem, hfr, hmode, shape.redirect, hp, rf,
+              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
+          exact control_keys reach run old running hfr res S hss
+    · exact joining_keys reach run old hend hs hcomp hexh hp hmode hfr hjoin hss
+    · exact atomic_keys old hend hs hcomp hexh hp hmode hfr hwait hss
+
+/-- At every machine of an agreed run the key sets each frame's arguments
+depend on are live, and no place a frame writes on its return covers one of a
+frame below it. -/
+theorem keysHeld {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) :
+    KeysHeld R m := by
+  induction run with
+  | start _ _ =>
+    intro y hy
+    simp only [Machine.start, List.mem_singleton] at hy
+    subst hy
+    refine StackKeys.none.push ?_ fun _ h => (by cases h)
+    rintro q ⟨_, _, _, _, _, p, _, v, saved, _⟩
+    obtain ⟨_, _, _, root, _⟩ := Machine.start_root?_some saved
+    cases root
+  | @step m m' src run step _ _ old =>
+    have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
+    have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → KeysHeld R x → KeysHeld R y := by
+      intro x y hs ht held z hz
+      rw [hs] at hz
+      rw [ht]
+      exact held z hz
+    cases src with
+    | strand s =>
+      have taken : stepBy R.code R.env m s = some m' := step
+      obtain ⟨u, e, hu⟩ := stepBy_next taken
+      have eq : m' = commit u e := by
+        have next := taken
+        unfold stepBy at next
+        simp only [hu] at next
+        split at next
+        · exact (Option.some.inj next).symm
+        · cases next
+      rw [eq]
+      exact carry (x := u) rfl rfl (step_keys here run old hu)
+    | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
+    | terminate =>
+      obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
+      exact carry hs ht old
+
+/-- On entry to a row the key sets each reference parameter was passed with are
+held [PRE-1]. The row keeps them (`RowShape.entry_keys_kept`), so they are held
+at each of its boundaries, which `RowFormedStep` asks. -/
+theorem entryKeySetsHeld (d : RowContext C P Ty) : EntryKeySetsHeld d d.m.store := by
+  have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
+  obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
+  exact entry_sets d ((keysHeld d.reached d.history d.st mem).live d.f (by rw [stack]; exact List.mem_cons_self))
+
+end EntryKeys
+
+open RowBoundary
+
+/-- At each event boundary each valid reference has a selection, whose slots
+the descriptors count as filled. -/
+theorem rowBoundarySelected : RowBoundarySelected := by
+  intro C P Ty _ _ d pre s prior cut
+  refine ⟨fun t ht out filled => entryOccupancyKept C P Ty d pre s prior cut t ht out filled,
+    fun h mem valid => ?_⟩
+  obtain ⟨w, selected, held, _, filled⟩ :=
+    (boundary_sound d (EntryKeys.entryKeySetsHeld d) _ pre s prior rfl cut).selected h mem valid
+  exact ⟨w, selected, filled, inner_entry d cut mem valid selected, held.1⟩
+
+/-- The last boundary is the row's end, where the binding alone decides what
+a selection holds. -/
+theorem rowSelectedOccupied : RowSelectedOccupied := by
+  intro C P Ty _ _ d h w mem valid selected _ entries q hq qualifies _ _
+  have final : h ∈ (d.captures d.node.evs).input.holders := by
+    rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
+    exact mem
+  obtain ⟨w', selected', _, _, filled⟩ :=
+    (boundary_sound d (EntryKeys.entryKeySetsHeld d) _ _ _ _ rfl d.finalBoundary).selected h final valid
+  have held : w.held = w'.held := Option.some.inj (selected.root.symm.trans selected'.root)
+  have targets : w.targets = w'.targets := by
+    have places := selected.places
+    rw [held, selected'.places] at places
+    exact (Option.some.inj places).symm
+  exact .inr (filled q (by rw [← targets]; exact hq) qualifies)
+
+/-- What a last binding selects is counted filled. -/
+theorem rowBindingOccupied : RowBindingOccupied :=
+  RowOccupied.rowBindingOccupied_of_boundaries fun _ _ _ _ _ d pre s prior cut =>
+    ⟨(boundary_sound d (EntryKeys.entryKeySetsHeld d) _ pre s prior rfl cut).occupied, entryInnerFilled d cut⟩
+
+/-- The places a formation selects exist, and fit outside the activation. -/
+theorem rowFormedPlacesPresent : RowFormedPlacesPresent := by
+  intro C P Ty _ _ d x
+  obtain ⟨pre, e, sa, post, left, right, events, inside, count⟩ := x.positions.1
+  obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, events.symm⟩
+  have B := boundary_sound d (EntryKeys.entryKeySetsHeld d) _ pre s prior rfl cut
+  have next := RowShares.accesses_event d.toRowRun pre e
+  have len := congrArg List.length inside
+  simp only [List.length_append, List.length_cons] at len
+  exact RowFormedStep.rowFormedStep C P Ty d pre e post s prior events cut B.shaped
+    (entry_keys d (EntryKeys.entryKeySetsHeld d) cut)
+    (B.fits (EntryKeys.entryKeySetsHeld d) events cut) x (by omega) (by omega)
+
+/-- The last binding of a surviving reference gives its selection. -/
+theorem rowLastBinding : RowLastBinding :=
+  RowLastBinding.rowLastBinding_of rowSharingInduction rowFormedPlacesPresent
+
+/-- What a valid reference selects at a row's end fits. -/
+theorem rowHeldFit : RowHeldFit :=
+  RowHeldFit.rowHeldFit_of_occupied rowSelectedOccupied rowOuterEntryOccupied rowEntriesTyped
+    openStateRootTyped rowBoundarySelected
+
+end Kernel
