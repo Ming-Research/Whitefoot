@@ -796,7 +796,7 @@ impl Checker<'_, '_> {
     /// limit [INV-2]. Judged once the invariants are formed, since an
     /// invariant may name a constant.
     pub(super) fn judge_constant_invariants(&self, items: &[NodeId]) -> Result<(), CheckStop> {
-        if self.types.type_invariants.is_empty() {
+        if self.types.type_invariants.is_empty() && self.types.declarations.rule_set() == crate::RuleSet::Active {
             return Ok(());
         }
         for node in self.types.declarations.constant_order(items)? {
@@ -862,6 +862,9 @@ impl Checker<'_, '_> {
         else {
             return Ok(());
         };
+        if self.unformed_type_invariant(*nominal)? {
+            return self.types.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedTypeInvariant, node);
+        }
         for clause in self
             .types
             .range_type_invariants
@@ -942,6 +945,25 @@ impl Checker<'_, '_> {
             );
         }
         Ok(())
+    }
+
+    /// Whether the struct `nominal` declares an invariant with no active
+    /// template, one of a generic struct or of a relation wider than TYPE-11's
+    /// comparison. Only the new checker judges it, and it judges no constant.
+    fn unformed_type_invariant(&self, nominal: NominalId) -> Result<bool, CheckStop> {
+        let template = self
+            .types
+            .source_nominal_instances
+            .get(nominal.0 as usize)
+            .and_then(Option::as_ref)
+            .and_then(|(template, _)| self.types.nominal_templates.get(*template));
+        let Some(template) = template else {
+            return Ok(false);
+        };
+        let declared = self.types.declarations.tree.children_with(template.node, Production::TypeInvariant)?.len();
+        let formed = self.types.type_invariants.get(&nominal).map_or(0, Vec::len)
+            + self.types.range_type_invariants.get(&nominal).map_or(0, Vec::len);
+        Ok(formed < declared)
     }
 
     /// One relation datum's mathematical value over a constant struct value
