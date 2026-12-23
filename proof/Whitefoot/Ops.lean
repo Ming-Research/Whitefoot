@@ -152,14 +152,6 @@ def spelling (o : Op) : String :=
   | none => o.base
   | some m => if o.symbolic then o.base ++ m.text else o.base ++ "." ++ m.text
 
-/-- The families that produce a NaN whose bits the table does not state, so
-that the `NanRule` picks them: the strict arithmetic, `fmin` and `fmax`,
-`frem` and the four integral roundings. -/
-def nanRow : Op → Bool
-  | .fadd | .fsub | .fmul | .fdiv | .fsqrt | .ffma | .fmin | .fmax | .frem
-  | .ffloor | .fceil | .ftrunc | .froundeven => true
-  | _ => false
-
 end Op
 
 namespace WinOp

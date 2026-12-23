@@ -53,7 +53,8 @@ contents only. A row is a function of the values its accesses give (`Row` in
 inductive Owned where
   | int (bits : Nat) (signed : Bool) (value : Int)
   /-- A float of the format of `width` bits, 32 or 64, holding its IEEE 754
-  encoding: every NaN payload and both zeros are distinct values. -/
+  encoding: the two zeros are distinct values, and the format's one NaN has
+  one encoding (`isFloatValue`, which `HasType` asks of a float). -/
   | float (width : Nat) (bits : Nat)
   | unit
   | handle (o : ObjId)

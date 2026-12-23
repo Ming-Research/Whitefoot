@@ -124,6 +124,25 @@ fn a_segments_handed_on_whole_owes_its_elements_invariant() {
     });
 }
 
+/// [INV-2, STATE-3, DER-1] a `Segments` one of whose elements was written
+/// still owes its element's invariant at every segment and offset when it is
+/// handed on whole: it is derived where the written element holds it and not
+/// where the write broke it.
+#[test]
+fn a_segments_with_a_written_element_owes_its_elements_invariant() {
+    for (value, broken) in [("0_u64", false), ("99_u64", true)] {
+        let items = format!(
+            "{LEAVES}fn take(parts: &Box<Segments<Leaf>>) -> r: unit pure {{\n  return unit;\n}}\n\nfn hand_on(parts: Box<Segments<Leaf>>) -> r: unit pure {{\n  if 1_u64 < parts.inner.len {{\n    if 1_u64 < parts.inner[1_u64].len {{\n      set parts.inner[1_u64][1_u64].v = {value};\n    }}\n  }}\n  take(parts: &parts);\n  return unit;\n}}\n"
+        );
+        with_sources_of(&items, "hand_on", &mut One::new(Shortcuts::On), |_, _, sources| {
+            assert_eq!(sources.unformed, [], "{value}: every obligation has a goal");
+            let found = open(sources).iter().map(|carried| carried.key.role.clone()).collect::<Vec<_>>();
+            let expected = if broken { vec!["carried-requires:take:0:f0/i/i".to_owned()] } else { Vec::new() };
+            assert_eq!(found, expected, "{value}");
+        });
+    }
+}
+
 /// [DIAG-2, REL-3] what a function owes at its exits is owed for its result
 /// and for a referent it writes, known by each one's node in the signature;
 /// each return answers both under the same two keys, so an answer names the
