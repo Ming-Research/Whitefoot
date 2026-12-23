@@ -4,7 +4,7 @@ import Whitefoot.Prelude.Supplied
 # A source linked with the functions that have no source body
 
 The construct table's rows (`Rows.lean`) read what a call of a function with
-no source body names from `Params.target`. This module gives that parameter
+no source body names from `RowParams.target`. This module gives that parameter
 for a source, from the selected PRE-1 instances and the host functions'
 boundaries, and links the source's rows with the supplied definitions into
 one code. Which instance each call names is part L13's, so the calls come as
@@ -50,8 +50,8 @@ def hostTarget (tc : TypeCells Ty) (fn : Fn Ty RelClause) (ends : Bool) : CallTa
   boundaryTarget tc fn (.host fn.name ((fn.boundary.row.filter (·.cat == .writes)).map (·.root)) ends)
 
 /-- The rows' parameters with the target of each call of a source. -/
-def linkedParams (prm : Params) (tc : TypeCells Ty) (apps : List Application) (fns : List (Fn Ty RelClause))
-    (calls : List ((String × Nat) × CallName)) : Params :=
+def linkedParams (prm : RowParams) (tc : TypeCells Ty) (apps : List Application) (fns : List (Fn Ty RelClause))
+    (calls : List ((String × Nat) × CallName)) : RowParams :=
   { prm with
     target := fun caller at_ =>
       match calls.lookup (caller, at_) with
@@ -63,7 +63,7 @@ def linkedParams (prm : Params) (tc : TypeCells Ty) (apps : List Application) (f
       | none => none }
 
 /-- A source's rows linked with the supplied definitions its calls name. -/
-def LinkedCode.ofSource (inv : Inventory) (inputs : Inputs) (prm : Params) (src : Source) (info : PosLookup)
+def LinkedCode.ofSource (inv : Inventory) (inputs : Inputs) (prm : RowParams) (src : Source) (info : PosLookup)
     (apps : List Application) (calls : List ((String × Nat) × CallName)) : Option (LinkedCode SourcePt) :=
   LinkedCode.ofInstances inv inputs src.entryPt apps fun defs =>
     sourceRowWith linkPoint

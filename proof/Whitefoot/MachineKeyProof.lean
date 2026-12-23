@@ -30,14 +30,14 @@ def RowsFixed [Code C P] (c : C) (hdr : P → ActId → Atomic) (W : Owned → L
 
 /-- The common-walk premise applies to each source of release functions
 in a program. Other programs may use different type walks. -/
-structure Params.Walks (prm : Params) (src : Source) (W : Owned → List ObjId) : Prop where
+structure RowParams.Walks (prm : RowParams) (src : Source) (W : Owned → List ObjId) : Prop where
   create : ∀ path k w, prm.callee src path = .object (.create k w) → w = W
   release : ∀ pt act gone, ∀ e ∈ prm.release pt act gone, e.2 = W
   remaining : ∀ pt act ended rel, prm.remaining pt act ended = some rel → ∀ e ∈ rel, e.2 = W
   resultRelease : ∀ pt f w, prm.resultRelease pt f = some w → w = W
   target : ∀ caller at_ t, prm.target caller at_ = some t → t.release = W
 
-theorem sourceRowOf_fixed {prm : Params} {src : Source} {W : Owned → List ObjId}
+theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List ObjId}
     (hw : prm.Walks src W) (info : PosLookup) (pt : SourcePt) (act : ActId) :
     RowFinishes (FixedControl (atomicHeaderBy info prm src) W pt act)
       (sourceRowOf prm src info pt act) := by
@@ -185,7 +185,7 @@ private theorem Fixed.launch (s o : StrandId) (site : Nat) (cells : List Cell) (
     apply ih
     unfold startNext
     apply Fixed.emit
-    exact h.append rfl rfl rfl rfl (by simp [ResultWalk, startBase])
+    exact h.append rfl rfl rfl rfl (by simp [ResultWalk])
 
 private theorem Fixed.inOrder (o : StrandId) (site : Nat)
     (entries : List (P × List (String × Held))) (i : Nat) (h : Fixed hdr W m) :

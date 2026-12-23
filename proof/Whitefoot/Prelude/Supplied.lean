@@ -158,7 +158,7 @@ def takeResult (a : ActId) : Row P :=
 -- spec PRE-1 93ba87aaa1cc22bf
 /-- The binding row and the supplied definition use exactly the same
 operation. Only the supplied path needs a private result and a return. -/
-def objectDefinition (fn : Fn Ty RelClause) (p : Param Ty) (op : ObjectOp)
+def objectDefinition (fn : Fn Ty RelClause) (p : BoundaryParam Ty) (op : ObjectOp)
     (entry next : P) : Definition P :=
   let first := fun a =>
     let k := fun h => op.apply h (resultPlace a) next
@@ -230,7 +230,7 @@ def scan (inputs : Inputs) (map cursor keys : Held) (limit : Option Nat)
 
 /-- The caller has evaluated the arguments. Fetch the installed bindings
 in declaration order. Take ownership of value arguments exactly once. -/
-def takeArgs (a : ActId) : List (Param Ty) → (List Held → Row P) → Row P
+def takeArgs (a : ActId) : List (BoundaryParam Ty) → (List Held → Row P) → Row P
   | [], k => k []
   | p :: ps, k =>
     let next := fun h => takeArgs a ps fun rest => k (h :: rest)
@@ -260,7 +260,7 @@ def leaving (fn : Fn Ty RelClause) (entry : P) (row : ActId → Row P) : Definit
   { fn, entry, first := row, after := some fun _ => ret .unit }
 
 /-- The supplied functions of one parameter that work on its object. -/
-def supplyObject (tc : TypeCells Ty) (fn : Fn Ty RelClause) (p : Param Ty) (entry next : P) :
+def supplyObject (tc : TypeCells Ty) (fn : Fn Ty RelClause) (p : BoundaryParam Ty) (entry next : P) :
     Option (Definition P) :=
   let walk := releaseWalk tc p.type
   match objectOp fn.name walk with

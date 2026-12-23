@@ -85,9 +85,9 @@ structure Reader where
   source : SourceProgram → Source
   /-- What the rows read of the operation table, name resolution, release,
   places and typing. -/
-  params : SourceProgram → Params
+  params : SourceProgram → RowParams
   /-- The overlap sites of the source [PAR-1, PAR-2]. -/
-  sites : SourceProgram → List Site
+  sites : SourceProgram → List SourceSite
   /-- Chapter 5: the views of the records. -/
   modules : SourceProgram → Modules.Program
   moduleParams : Modules.Params
@@ -116,7 +116,8 @@ structure Reader where
   stateParams : (p : SourceProgram) → SourceStateParams (setting p)
   derives : (p : SourceProgram) → State (setting p) → Obligation → Bool
   history : (p : SourceProgram) → Array Event → (setting p).History
-  stateRejections : (p : SourceProgram) → (SPt → Option (State (setting p))) → List Rejection
+  stateRejections : (p : SourceProgram) → (SPt → Option (State (setting p))) →
+    List PermissionRejection
   /-- Chapter 7: the type cells, the ownership bodies and the derivation's
   answers at each function's nodes. -/
   OwnTy : Type
@@ -423,7 +424,7 @@ one.
 - `host`: the host's execution histories meet appendix B, and the outcomes it
   produces its declarations [HOST-2, HOST-3]. The construct table's rows
   call the host where the reader names a host function's instance
-  (`Params.target`).
+  (`RowParams.target`).
 - `supplied` and `definitions`: each definition the build supplies implements
   its declaration [HOST-3, SCOPE-3]. The code links none of the definitions
   of `Prelude/Supplied.lean` yet: a call of one stops at the definition's

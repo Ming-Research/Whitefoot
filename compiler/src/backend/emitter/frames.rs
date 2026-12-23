@@ -303,7 +303,7 @@ impl FunctionEmitter<'_, '_> {
             self.emit_transfer(result, &symbol, &rendered)?;
         }
         if reads_back {
-            let emitted = self.output.type_name(self.program, ty)?;
+            let emitted = self.first_class_type_name(ty)?;
             writeln!(
                 self.output,
                 "  {} = load {emitted}, ptr {destination}",

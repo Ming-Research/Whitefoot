@@ -33,7 +33,7 @@ private def exitTy : Ty := hostTy "std::process::ProcessExit"
 private def statusTy : Ty := hostTy "std::process::ExitStatus"
 private def factoryTy : Ty := hostTy "std::fs::HandleFactory"
 
-private def hostFn (name : String) (params : List (Param Ty)) (results : List Ty) (writes : List String := [])
+private def hostFn (name : String) (params : List (BoundaryParam Ty)) (results : List Ty) (writes : List String := [])
     (reads : List String := []) (waits : Bool := false) : Fn Ty RelClause :=
   { name, body := none, host := true,
     boundary := { params, results, waits, requires := [], ensures := [], supplied := true,
@@ -77,7 +77,7 @@ def callee (src : Source) (path : List String) : Callee :=
 /-- The rows' parameters, releasing at each scope end the values the
 bindings `handles` hold, each a function and a binding, with the end of every
 handle in them. A whole-statement start's result is released so as well. -/
-def params (handles : List (String × String)) : Kernel.Params :=
+def params (handles : List (String × String)) : Kernel.RowParams :=
   { Fixture.params with
     callee
     step := fun src s => match s with
@@ -111,7 +111,7 @@ def namedCalls (src : Source) (noEnd : Bool) (picks : List Pick) : Option (List 
 its rows and views read. -/
 structure Linked where
   src : Source
-  prm : Kernel.Params
+  prm : Kernel.RowParams
   code : LinkedCode SourcePt
 
 /-- Link a program's text; `noEnd` takes the end of the execution off

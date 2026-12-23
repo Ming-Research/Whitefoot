@@ -183,7 +183,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      -- A field place that is a measure, such as `len` (#1843); any other is
      -- the reader's to give.
      .exact "a field place waits for part L4",
-     -- What the reader gives (`Params`, and a source whose generic functions
+     -- What the reader gives (`RowParams`, and a source whose generic functions
      -- are their instances), and the place of a named constant (#762).
      .exact "a payload field place waits for part L4",
      .exact "a subscript waits for part L4",
@@ -195,15 +195,15 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .around "the name " " is not in scope",
      .exact "array_filled's type arguments are outside the provisional rows",
      .exact "array_filled takes an element type and a count, and one value",
-     -- A call in an atomic statement's guard (#1848). The second is also given where the reader names no instance of the callee
-     -- (`Params.target`).
+     -- A call in an atomic statement's guard (#1848). The second is also given
+     -- where the reader names no instance of the callee (`RowParams.target`).
      .exact "a function call outside a call position",
      .around "no instance of " " at a call position here",
      -- The entry of a definition the build supplies, in a code that links none.
      -- `LinkedCode` enters it; the reader's code does not link (#1848).
      .exact whyUnlinked,
      -- A result list bound from a function with several results and no source
-     -- body whose instance the reader does not name (`Params.target`, #762). A
+     -- body whose instance the reader does not name (`RowParams.target`, #762). A
      -- starting call there, which WAIT-3 refuses, gives this text too.
      .exact "a result list bound from no function",
      -- An object made as a whole statement or in a result list, by a reader

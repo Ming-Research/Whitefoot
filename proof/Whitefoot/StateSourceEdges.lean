@@ -117,7 +117,7 @@ at the join, with no second evaluation. A launch that moves a part evaluates
 its arguments in the statement's second row, whose names are phase 0's
 (`symEdgesOf`). Nothing is given where the callee is not declared or takes a
 reference, which WAIT-3 does not let a started call do. -/
-def startCall {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source)
+def startCall {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     (rd : ActReads σ) (fuel : Nat) (e : Tree) (launch : String → String) (result site : String) :
     Option (List (Act σ) × CallInfo σ) := do
   let (g, args) ← spawnOf prm src e
@@ -197,7 +197,7 @@ def bindPayloads {σ : StateSetting} (m : Matched σ) (nm : String → String) (
 -- spec SHARE-2 1e6eadba342a1a2b
 /-- The edges of the row of the statement `s` at a point, as `stmtRow` makes
 its steps, its operands read by `rd`. -/
-def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (pt : SourcePt) (s : Tree) (rd : ActReads σ) (fuel : Nat) : List (SymEdge σ) :=
   let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
   let nm0 := fun (tag : String) => s!"{pt.pos}.0 {tag}"
@@ -628,7 +628,7 @@ statement that moves a part has one edge to its second row, which ends the
 part's owner, and that row's edges are the statement's over the held values.
 They name their values as phase 0 does, for phase 1 and a join to read, and
 the bindings that held values leave the state on them [WIN-3, STATE-3]. -/
-def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (pt : SourcePt) : List (SymEdge σ) :=
   match stmtAt f.body pt.pos with
   | none => []

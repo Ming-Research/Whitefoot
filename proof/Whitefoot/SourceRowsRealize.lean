@@ -80,10 +80,10 @@ private abbrev Fine (ctl : Control P → Prop) (row : Row P) : Prop :=
 
 section ends
 
-variable {ctl : Control P → Prop} {prm : Params} {src : Source} {act : ActId}
+variable {ctl : Control P → Prop} {prm : RowParams} {src : Source} {act : ActId}
   {scope : List (String × String)} {fuel : Nat}
 
-private theorem operandEnds (ctl : Control P → Prop) (prm : Params) (src : Source) (act : ActId)
+private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h, Fine ctl (k h)) → Fine ctl (withAtom prm src act scope fuel n k)) ∧
     (∀ n (k : Place → Row P), (∀ q, Fine ctl (k q)) → Fine ctl (withPlace prm src act scope fuel n k)) ∧
@@ -155,14 +155,14 @@ end ends
 
 /-- The argument atoms `as` give the values `hs` where the row begins with
 the store and events given: the evaluation, followed by nothing. -/
-def ArgsGive (reach : StrandReach) (prm : Params) (src : Source) (act : ActId) (scope : List (String × String))
+def ArgsGive (reach : StrandReach) (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
     (fuel : Nat) (as : List Tree) (store : Store) (acc : List RowEvent) (hs : List Held) : Prop :=
   ∃ (s : Store) (evs : List RowEvent),
     execRow reach (withAtoms prm src act scope fuel as fun hs => .finish (.goto hs)) store acc = .ok s evs (.goto hs)
 
 /-- An in-place update that begins with the store and events given locates
 the place `q` and gives the values `hs`, the place's own first. -/
-def UpdateGives (reach : StrandReach) (prm : Params) (src : Source) (act : ActId) (scope : List (String × String))
+def UpdateGives (reach : StrandReach) (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
     (fuel : Nat) (u : TargetUpdate) (store : Store) (acc : List RowEvent) (q : Place) (hs : List Held) : Prop :=
   ∃ (s : Store) (evs : List RowEvent),
     execRow reach (takeUpdated prm src act scope fuel u.place u.moves fun q v =>
@@ -226,7 +226,7 @@ private theorem hands {α : Type} (k : α → Row P) : OperandRelation (Hands k)
 
 section values
 
-variable {reach : StrandReach} {prm : Params} {src : Source} {act : ActId} {scope : List (String × String)}
+variable {reach : StrandReach} {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)}
   {fuel : Nat} {as : List Tree} {s s' : Store} {acc evs : List RowEvent} {c : Control P}
 
 private theorem atoms_give {k : List Held → Row P}
@@ -365,7 +365,7 @@ private theorem passed_refArgs {prog : Prog T K} {places : CodePath → List Pla
 
 /-- The binding of a parameter holds the argument at its ordinal. -/
 private theorem passed_lookup (rest : List (String × Held)) (x : String) :
-    ∀ (params : List (Param T)) (args : List (String × Held)) (i : Nat) (h : Held),
+    ∀ (params : List (BoundaryParam T)) (args : List (String × Held)) (i : Nat) (h : Held),
       args.map (·.1) = params.map (·.name) → params.findIdx? (·.name == x) = some i →
       (args.map (·.2))[i]? = some h → (args ++ rest).lookup x = some h
   | [], _, i, h, _, hi, _ => by simp at hi
@@ -438,7 +438,7 @@ theorem Prelude.suppliedTarget_describes {tc : TypeCells Ty} {app : Prelude.Appl
 
 section rows
 
-variable {mk : SourcePt → List Passed → P} {prm : Params} {src : Source} {info : PosLookup} {act : ActId}
+variable {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} {info : PosLookup} {act : ActId}
   {scope : List (String × String)} {fuel : Nat} {t : CallTarget} {as : List Tree} {dest : Place} {next : P}
   {r : Realization T P} {prog : Prog T K} {callee : Fn T K} {site : CallSite}
 
@@ -848,7 +848,7 @@ end rows
 
 section statements
 
-variable {mk : SourcePt → List Passed → P} {prm : Params} {src : Source} {info : PosLookup} {pt : SourcePt}
+variable {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} {info : PosLookup} {pt : SourcePt}
   {act : ActId} {f : SourceFn} {pi : PosInfo} {e : Tree} {as : List Tree}
 
 set_option maxHeartbeats 1000000 in

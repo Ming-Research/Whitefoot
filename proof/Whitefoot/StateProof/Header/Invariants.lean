@@ -939,7 +939,7 @@ theorem headerInvariantsCovered : HeaderInvariantsCovered := by
   refine ⟨w.supply (m.batch σ (pointFrame σ (headerValues σ derives entering h) w a)), ?_, ?_⟩
   · unfold header
     dsimp only
-    rw [if_pos (List.all_eq_true.2 (batch_derived hr _ List.mem_cons_self))]
+    rw [ite_eq_left (List.all_eq_true.2 (batch_derived hr _ List.mem_cons_self))]
     have hv' : (headerValues σ derives entering h).valuesFor
         ((h.invariants.map HeaderInvariant.stated).flatMap Stated.names).eraseDups (fun _ => none)
         (some ((h.invariants.map HeaderInvariant.stated).flatMap Stated.readUses)) = (t, m) := hv
