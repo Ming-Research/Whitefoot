@@ -63,7 +63,7 @@ theorem growAdmitted {acc ys : List RowEvent} {a : Access} {hs : List ObjId}
     (single : RowEvent.accesses ys = [a]) :
     ∀ x ∈ RowEvent.accesses (acc ++ ys), x.admitted hs = true := by
   intro x hx
-  rw [ChildWrites.accesses_append, single] at hx
+  rw [ChildEvents.accesses_append, single] at hx
   rcases List.mem_append.mp hx with hx | hx
   · exact old x hx
   · rw [List.mem_singleton.mp hx]

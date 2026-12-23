@@ -53,8 +53,10 @@ theorem Reads.agrees (h : Reads Z store store' frames) {g : Frame P} (mem : g �
     (hloc_of_eq h.walk h.same (h.own g mem) fun z _ _ => h.named g mem z.name)
     (fun _ _ _ _ _ _ _ valid => valid) old
 
+omit [DecidableEq Ty] in
 theorem Reads.types (h : Reads Z store store' frames) : R.rootTy frames store' = R.rootTy frames store :=
-  stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h.same frames h.own
+  stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h.same frames
+    fun g mem => .of_all (h.own g mem)
 
 theorem Reads.suspended (h : Reads Z x.store y.store frames) (trace : y.trace = x.trace)
     (val : ∀ g, R.val y g = R.val x g) (sub : ∀ g ∈ callers, g ∈ frames)
@@ -81,7 +83,7 @@ theorem Reads.suspended (h : Reads Z x.store y.store frames) (trace : y.trace = 
         · exact sub w (more w hw)
       have types : R.rootTy (g :: rest) y.store = R.rootTy (g :: rest) x.store :=
         stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h.same (g :: rest)
-          (fun w hw => h.own w (mine w hw))
+          (fun w hw => .of_all (h.own w (mine w hw)))
       rw [types, ExitOthers.pendingPosition_same h.same (dests above ha p hp)]
       exact position
 

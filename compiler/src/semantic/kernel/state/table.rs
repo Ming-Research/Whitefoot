@@ -13,9 +13,9 @@
 //! holds a value over that ceiling there (`reading`). A call writes its row's substituted
 //! paths with new values, or does what its storage row's Result value cell
 //! says. A rebinding changes only the reference variable; a hold renews its
-//! root. A join keeps a value every arm gives and selects by arm otherwise,
-//! and a loop header keeps the entry value of a path no write in the loop
-//! may reach. A storage row changes of the places its declared row writes only
+//! root. A join keeps a value every arm gives and selects by arm otherwise
+//! (past the ceiling, `unread`), and a loop header keeps the entry value of a
+//! path no write in the loop may reach. A storage row changes of the places its declared row writes only
 //! those its Result cells do not give unchanged [STATE-3, OP-17]: a growth the
 //! capacity, a row at a ring's front all but the capacity, and a row at an
 //! index no slot below it. A header reads the same description of the first
@@ -30,6 +30,7 @@ use super::graph::Def;
 use super::rows::StorageRow;
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
 use super::types::Named;
+use super::unread::Inputs;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::super::number::Num;
 use super::{Point, State, StateFailure};
@@ -40,9 +41,6 @@ use crate::ir::{
 };
 use crate::semantic::model::{CheckedConst, CheckedMeasure, CheckedType, CheckedValue, IntegerType, MeasureCell};
 use crate::semantic::place_graph::PlaceId;
-
-/// The places a construct may name; `None` where they are not known.
-pub(super) type Targets = Option<Vec<Target>>;
 
 /// How the subscripts of a path become values.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -384,7 +382,7 @@ impl State<'_> {
 
     /// The value or run `path` names below a storage root. A reference
     /// variable's content names neither.
-    fn place_named(&self, content: IrValueId, path: &[Step]) -> Result<Option<Named>, StateFailure> {
+    pub(super) fn place_named(&self, content: IrValueId, path: &[Step]) -> Result<Option<Named>, StateFailure> {
         let root = self
             .graph
             .content_roots
@@ -433,7 +431,7 @@ impl State<'_> {
     }
 
     /// What `content`'s definition says of `path`.
-    fn look(&mut self, content: IrValueId, path: &[Step]) -> Result<Looked, StateFailure> {
+    pub(super) fn look(&mut self, content: IrValueId, path: &[Step]) -> Result<Looked, StateFailure> {
         // A freed binder is one iteration's value, as a loop header's binder
         // is, and not the value the entry binds [PAR-2].
         if self.freed_binder == Some(content) {
@@ -453,14 +451,26 @@ impl State<'_> {
                 if self.graph.is_header(block) {
                     self.header(content, block, slot, root, path)
                 } else {
-                    let mut arms = Vec::new();
+                    let mut contents = Vec::new();
                     for edge in self.graph.arms(block) {
-                        let argument = *edge.arguments.get(slot).ok_or_else(|| {
+                        contents.push(*edge.arguments.get(slot).ok_or_else(|| {
                             StateFailure(format!("a jump to block {block} lacks an argument"))
-                        })?;
-                        arms.push(self.counted_leaf(argument, path.to_vec())?);
+                        })?);
                     }
-                    Ok(Looked::Value(self.select(block, arms)?))
+                    self.set_aside(block, &mut contents)?;
+                    // A reference variable's value says which places it
+                    // names, and is no value a problem opens.
+                    let holds_value = self.root_named(root)?.is_some();
+                    let mut inputs = Inputs::default();
+                    for argument in &contents {
+                        let value = self.counted_leaf(*argument, path.to_vec())?;
+                        if !holds_value {
+                            inputs.push(value);
+                        } else if self.gather(&mut inputs, value) {
+                            return Ok(Looked::Value(self.joined_past(block, &contents, path, inputs)?));
+                        }
+                    }
+                    Ok(Looked::Value(self.select(block, inputs.formed())?))
                 }
             }
             Some(Def::Instruction { block, index }) => {
@@ -507,6 +517,11 @@ impl State<'_> {
             return Ok(Looked::Value(self.fresh(content, path)?));
         };
         if let Some(targets) = self.placed(std::slice::from_ref(&naming))? {
+            // Of the roots the reference may name, the join's remaining
+            // inputs name another [STATE-4]: this one is not written.
+            if targets.iter().all(|(target, _)| *target != root) {
+                return self.through(content, previous, path);
+            }
             return match self.written_at(content, root, previous, &targets, value, path)? {
                 Some(looked) => Ok(looked),
                 None => Ok(Looked::Value(self.fresh(content, path)?)),
@@ -840,6 +855,10 @@ impl State<'_> {
         if let Some(targets) = self.placed(&namings)? {
             let mut writes = Vec::new();
             for ((position, _), target) in written.iter().zip(&targets) {
+                // An argument that names a place elsewhere writes nothing here.
+                if target.0 != root {
+                    continue;
+                }
                 match self.row_writes(call, *position, root, target, previous)? {
                     Some(paths) => writes.extend(paths),
                     None => return Ok(Looked::Value(self.fresh(content, path)?)),
@@ -1256,22 +1275,7 @@ impl State<'_> {
         root: IrRootId,
         path: &[Step],
     ) -> Result<Looked, StateFailure> {
-        let untouched = match self.loop_writes(block, root)? {
-            Some(writes) => {
-                let forms = self.read_forms(path)?;
-                let reads = forms
-                    .iter()
-                    .map(|form| self.places.path(root, form))
-                    .collect::<Vec<_>>();
-                writes.iter().all(|written| {
-                    reads
-                        .iter()
-                        .any(|read| !may_overlap(&mut self.places, *read, *written))
-                })
-            }
-            None => false,
-        };
-        if untouched {
+        if self.untouched(block, root, path)? {
             let mut entries = Vec::new();
             for edge in self.graph.arms(block) {
                 let argument = *edge.arguments.get(slot).ok_or_else(|| {
@@ -1292,6 +1296,25 @@ impl State<'_> {
     fn header_value(&mut self, content: IrValueId, path: &[Step]) -> Result<ValueId, StateFailure> {
         let path = self.element_path(path)?;
         Ok(self.values.intern(Node::Header { content, path }))
+    }
+
+    /// Whether no write of the loop at `block` may reach `path` below `root`.
+    pub(super) fn untouched(&mut self, block: usize, root: IrRootId, path: &[Step]) -> Result<bool, StateFailure> {
+        Ok(match self.loop_writes(block, root)? {
+            Some(writes) => {
+                let forms = self.read_forms(path)?;
+                let reads = forms
+                    .iter()
+                    .map(|form| self.places.path(root, form))
+                    .collect::<Vec<_>>();
+                writes.iter().all(|written| {
+                    reads
+                        .iter()
+                        .any(|read| !may_overlap(&mut self.places, *read, *written))
+                })
+            }
+            None => false,
+        })
     }
 
     /// The places an instruction of `header`'s loop changes through an access
@@ -1322,14 +1345,11 @@ impl State<'_> {
                 if !instruction.new_contents().iter().any(|write| write.root == root) {
                     continue;
                 }
-                // Only a rebinding or a hold gives a reference variable a new
-                // content, and neither names a place through a reference: the
-                // value of a reference reads no header's description.
+                // Only a rebinding gives a reference variable a new content, and
+                // it names no place through a reference: the value of a
+                // reference reads no header's description.
                 if matches!(form.analysis.roots[root.index()].key, IrRootKey::Holder(_))
-                    && !matches!(
-                        instruction,
-                        IrAnalysisInstruction::Rebind { .. } | IrAnalysisInstruction::Hold { .. }
-                    )
+                    && !matches!(instruction, IrAnalysisInstruction::Rebind { .. })
                 {
                     return Ok(None);
                 }
@@ -1564,8 +1584,15 @@ impl State<'_> {
                 then,
                 otherwise,
             } => {
+                let mut inputs = Inputs::default();
                 let then = self.sub(then, path.clone())?;
-                let otherwise = self.sub(otherwise, path)?;
+                if self.gather(&mut inputs, then) {
+                    return Ok(self.values.intern(Node::OverCeiling(Unread::Below { value, path })));
+                }
+                let otherwise = self.sub(otherwise, path.clone())?;
+                if self.gather(&mut inputs, otherwise) {
+                    return Ok(self.values.intern(Node::OverCeiling(Unread::Below { value, path })));
+                }
                 Ok(self.cond(conditions, then, otherwise))
             }
             Node::Select { join, arms } => {
@@ -1573,14 +1600,19 @@ impl State<'_> {
                 {
                     self.joined_paths_formed += 1;
                 }
-                let mut below = Vec::with_capacity(arms.len());
+                let mut inputs = Inputs::default();
                 for arm in arms {
-                    below.push(self.sub(arm, path.clone())?);
+                    let below = self.sub(arm, path.clone())?;
+                    if self.gather(&mut inputs, below) {
+                        return Ok(self.values.intern(Node::OverCeiling(Unread::Below { value, path })));
+                    }
                 }
-                self.select(join.index(), below)
+                self.select(join.index(), inputs.formed())
             }
             Node::ReadBack { read, .. } | Node::OverCeiling(Unread::Place(read)) => self.read_below(read, &path),
             Node::OverCeiling(Unread::Leaf { content, path: base }) => self.leaf(content, joined(&base)),
+            Node::OverCeiling(Unread::Below { value, path: base }) => self.sub(value, joined(&base)),
+            Node::OverCeiling(Unread::Joined { .. }) => self.below_joined(value, &path),
             Node::OverCeiling(Unread::Element { window, taken, below }) => {
                 Ok(self.values.intern(Node::OverCeiling(Unread::Element {
                     window,
@@ -1588,21 +1620,10 @@ impl State<'_> {
                     below: joined(&below),
                 })))
             }
-            Node::Construct {
-                variant, fields, ..
-            } => {
-                let field = match (variant, path[0]) {
-                    (None, Step::Field(field)) => Some(field),
-                    (Some(variant), Step::Payload { variant: selected, field }) if selected == variant => {
-                        Some(field)
-                    }
-                    _ => None,
-                };
-                match field.and_then(|field| fields.get(field as usize).copied()) {
-                    Some(field) => self.sub(field, path[1..].to_vec()),
-                    None => Ok(self.values.intern(Node::Sub { value, path })),
-                }
-            }
+            Node::Construct { .. } => match self.field(value, path[0]) {
+                Some(field) => self.sub(field, path[1..].to_vec()),
+                None => Ok(self.values.intern(Node::Sub { value, path })),
+            },
             Node::Opaque(_)
             | Node::Operation { .. }
             | Node::Sum { .. }
@@ -1618,6 +1639,19 @@ impl State<'_> {
             #[cfg(test)]
             Node::WaitParameter(_) => Ok(self.values.intern(Node::Sub { value, path })),
         }
+    }
+
+    /// The value `step` selects of the constructed `value`, where it has it.
+    pub(super) fn field(&self, value: ValueId, step: Step) -> Option<ValueId> {
+        let Node::Construct { variant, fields, .. } = self.node(value) else {
+            return None;
+        };
+        let field = match (variant, step) {
+            (None, Step::Field(field)) => field,
+            (Some(variant), Step::Payload { variant: selected, field }) if selected == *variant => field,
+            _ => return None,
+        };
+        fields.get(field as usize).copied()
     }
 
     /// `then` where every condition holds, and `otherwise` elsewhere: where a
@@ -1637,8 +1671,9 @@ impl State<'_> {
     }
 
     /// The value of the arm the join at `block` was reached by: the one value
-    /// where every arm gives it.
-    pub(super) fn select(&mut self, block: usize, arms: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+    /// where every arm the join does not leave out gives it [STATE-4].
+    pub(super) fn select(&mut self, block: usize, mut arms: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+        self.set_aside(block, &mut arms)?;
         if let Some(first) = arms.first().copied()
             && self.merges()
             && arms.iter().all(|arm| *arm == first)
@@ -1648,7 +1683,30 @@ impl State<'_> {
         let join = crate::ir::IrBlockId(
             u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?,
         );
+        self.selected.insert(block);
         Ok(self.values.intern(Node::Select { join, arms }))
+    }
+
+    /// Gives each arm the join at `block` leaves out what the first remaining
+    /// one gives, so that nothing it holds decides what the join gives
+    /// [STATE-4], how many values that names or how it is named (`unread`).
+    pub(super) fn set_aside<T: Copy>(&self, block: usize, arms: &mut [T]) -> Result<(), StateFailure> {
+        if !self.merges() {
+            return Ok(());
+        }
+        let join = crate::ir::IrBlockId(
+            u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?,
+        );
+        let left_out = self.left_out(join);
+        let Some(first) = (0..arms.len()).find(|arm| !left_out.contains(arm)).map(|arm| arms[arm]) else {
+            return Ok(());
+        };
+        for arm in left_out {
+            if let Some(given) = arms.get_mut(*arm) {
+                *given = first;
+            }
+        }
+        Ok(())
     }
 
     /// The value a measure of a value of `ty` is, where the type's Measures
