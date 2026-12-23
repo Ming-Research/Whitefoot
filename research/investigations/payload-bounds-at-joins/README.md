@@ -198,3 +198,16 @@ or condition that becomes redundant. Otherwise the relative forms stay with the
 lengths below a joined value, and the probe is listed among what gets no bound
 if the active checker accepts it. For Narrow the question is which of Firn's
 nine obligations it proves.
+
+## The twelfth run: a container an arm delivers
+
+Written before the run. The eleventh refused
+`own-measure-below-parameter-two-joins` in Own too, and its chains did not
+build, since both branches have to consume the container. The container in the
+probe is what a value `if` delivers, which no binding holds yet at the join, and
+the prototype took parts only of values of a declared type. So neither main nor
+any arm bounds the length of a delivered container, which STATE-4 states. This
+run forms that place in Narrow, Paths and Own, by constants in the first two and
+with the relative forms as well in Own, and repeats the eleventh's questions and
+criterion. `own-measure-below-constant-two-joins` is expected accepted in all
+three and refused in Off, and `neg-own-measure-one-wider` refused in all.
