@@ -1,4 +1,5 @@
 import Whitefoot.StopStatements
+import Whitefoot.OwnProofs.DistinctReleases
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.FormedFit
 import Whitefoot.OwnProofs.RowReads
@@ -96,7 +97,8 @@ theorem empty_of_at : ∀ (path : Path) (v : Owned) {w : Owned}, path ≠ [] →
       split at h
       · rename_i c hc
         cases rest with
-        | nil => exact ⟨_, by simp only [Owned.setAt, List.isEmpty_nil, ↓reduceIte, Sparse.set?, Sparse.pack, Option.map_some]⟩
+        | nil => exact ⟨.keyed (m.put i (some .nil)), by
+            simp only [Owned.setAt, List.isEmpty_nil, ↓reduceIte, Sparse.set?, Sparse.pack, Option.map_some]⟩
         | cons j rest =>
           obtain ⟨c', set⟩ := empty_of_at (j :: rest) c (by simp) h
           obtain ⟨qs, eq⟩ := pack_part hc set
@@ -123,7 +125,7 @@ theorem put_none {s : Store} {q : Place} (h : s.holds q = true) : ∃ t, s.put q
         | none => simp [hr, hv] at h
         | some w =>
           obtain ⟨v', set⟩ := empty_of_at (i :: rest) v (by simp) hv
-          exact ⟨_, by simp only [Store.put, hr, set, Option.map_some]⟩
+          exact ⟨s.setRoot r (some (.owned v')), by simp only [Store.put, hr, set, Option.map_some]⟩
       | ref _ => simp [hr] at h
       | range _ _ => simp [hr] at h
 
@@ -183,7 +185,6 @@ theorem word_holder (h : holderOf c p = none) (n w : Nat) :
     | rfl
     | (rename_i s rest n; cases s <;> first | rfl | exact h)
 
-omit [DecidableEq Ty] in
 /-- The word at a base cut from a place is read at a place rooted as it is. -/
 theorem word_first (through : holderOf c p = none) (parts : namesPart p = false)
     (owner : ∀ x, ownRoot c p = some x → x ∈ a.live) (plain : .deref ∉ p.steps)
@@ -212,7 +213,6 @@ theorem word_first (through : holderOf c p = none) (parts : namesPart p = false)
       · cases hx
     · cases hx
 
-omit [DecidableEq Ty] in
 theorem sym_first {i : Sym} (live : ∀ x, c.body.syms.find? (·.1 == i) = some x → x.2 ∈ a.live)
     (h : sa ∈ symRead (Ty := Ty) c.body i) : First c a sa := by
   unfold symRead at h
@@ -262,7 +262,7 @@ theorem resolve_first (fit : Fit c a p) (h : (resolveAccesses c a p).head? = som
       intro x hx
       rcases fit.root with ⟨y, hy⟩ | ⟨y, hy⟩ <;> rw [hy] at hx <;> cases hx
     simp only [through, written] at h
-    have mem := List.mem_of_mem_head? (by simpa using h)
+    have mem := List.mem_of_mem_head? (Option.mem_def.mpr h)
     rcases List.mem_append.mp mem with head | later
     · split at head
       · contradiction
@@ -312,6 +312,7 @@ theorem resolve_first (fit : Fit c a p) (h : (resolveAccesses c a p).head? = som
           rcases inside with rfl | rfl | rfl <;> exact word rfl _ _
         | _ => simp [hs] at inside
 
+omit [DecidableEq Ty] in
 /-- A place whose resolution makes no access goes through no reference
 variable. -/
 theorem through_none (h : resolveAccesses c a p = []) : holderOf c p = none := by
@@ -357,6 +358,7 @@ theorem UsedArg.back {s : AState Ty} (r : FirstEvent.Restricts a s) {x : Arg Ty}
   | own l => exact Used.back r h
   | ref p => exact ⟨r.back h.1, h.2⟩
 
+omit [DecidableEq Ty] in
 /-- A fold that rejects nothing judged each operand in a state no wider than
 its first. -/
 theorem operands {α : Type} (G : AState Ty → α → Prop)
@@ -442,6 +444,7 @@ theorem leaves_first {ls : List (Leaf Ty)} (used : ∀ l ∈ ls, Used c a l)
   obtain ⟨l, mem, h⟩ := head_flatMap h
   exact leaf_first (used l mem) (fun p sp e => named p sp (e ▸ mem)) h
 
+omit [DecidableEq Ty] in
 theorem leaf_quiet {l : Leaf Ty} (h : leafAccesses c a l = []) : ∃ v, l = .lit v := by
   cases l with
   | lit v => exact ⟨v, rfl⟩
@@ -457,7 +460,6 @@ theorem leaves_quiet : ∀ {ls : List (Leaf Ty)} (z : FirstEvent.Acc Ty), ls.fla
     obtain ⟨v, rfl⟩ := leaf_quiet one
     exact leaves_quiet (FirstEvent.leafStep c z (.lit v)) rest
 
-omit [DecidableEq Ty] in
 theorem writes_first {α : Type} {g : α → String} {xs : List α}
     (h : sa ∈ xs.map fun x => (⟨.write, [bindingLoc (g x)], false, none⟩ : SAccess Ty)) : First c a sa := by
   obtain ⟨x, _, rfl⟩ := List.mem_map.mp h
@@ -517,37 +519,16 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
       simp only [judged, List.cons_append, List.head?_cons, Option.some.injEq] at h
       subst h
       refine .at_ (by simp) through parts (fun _ x hx => ?_) (n.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩)
-      unfold targetJudgment at judged
-      simp only [hx] at judged
-      split at judged
-      · rename_i live
-        simpa using live
-      · split at judged <;> cases judged
+      exact RowOwners.displaces_live judged hx
     | reinit x =>
       simp only [judged, List.nil_append, List.head?_cons, Option.some.injEq] at h
       subst h
       have eq : p = wholeOf x := by
-        unfold targetJudgment at judged
-        split at judged
-        · rename_i y hy
-          split at judged
-          · split at judged <;> cases judged
-          · split at judged
-            · rename_i bare
-              obtain rfl := AssignTarget.reinit.inj judged
-              rcases p with ⟨r, steps⟩
-              obtain rfl : steps = [] := by simpa using bare
-              unfold ownRoot at hy
-              split at hy
-              · rename_i z hz
-                split at hy
-                · obtain rfl := Option.some.inj hy
-                  obtain rfl : r = .binding z := hz
-                  rfl
-                · cases hy
-              · cases hy
-            · cases judged
-        · split at judged <;> cases judged
+        have whole := ExitPlaces.reinit_whole judged
+        rcases p with ⟨r, steps⟩
+        cases r <;> cases steps <;> simp [RPlace.wholeBinding] at whole
+        rw [whole]
+        rfl
       rw [eq]
       exact .whole x _
     | rejected r =>
@@ -716,7 +697,7 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
       (n.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩)
     have parts := no_part ok
     unfold namesPart at parts ⊢
-    simp only [RPlace.extend, List.any_append, parts, Bool.false_or, List.any_cons, List.any_nil, Bool.or_false]
+    simp only [RPlace.extend, List.any_append, parts, List.any_cons, List.any_nil, Bool.or_false]
   | share x s t =>
     exact source (fun p sp mem => inSource mem) clean h
   | start f args x =>
@@ -783,7 +764,7 @@ theorem first_event : ∀ (es : List (Ev Ty)) (k : Nat), (nodeAccessesFrom c k a
     cases es with
     | nil => cases h
     | cons x es =>
-      simp only [List.dropLast_cons₂, List.all_cons, Bool.and_eq_true, Bool.not_eq_true'] at goes
+      simp only [List.dropLast_cons_cons, List.all_cons, Bool.and_eq_true, Bool.not_eq_true'] at goes
       cases tail : e.isTailCall with
       | true =>
         rw [exits_quiet (x :: es) _ _ (RowTail.tail_split tail [] ends).2] at h
@@ -801,6 +782,7 @@ end Static
 section Store
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {val : Valuation}
 
+omit [DecidableEq Ty] in
 /-- Each descriptor word of a storage that is there exists and holds a value. -/
 theorem word_there {q : Place} {S : Ty} {i : Nat} (good : FormedFit.Good tc s rt [] q)
     (base : RowEdit.storageAt tc s rt q = some S) (lt : i < Layout.slots) :
@@ -840,7 +822,7 @@ theorem word_there {q : Place} {S : Ty} {i : Nat} (good : FormedFit.Good tc s rt
 /-- A place resolved from a root that is there, at the type written, exists
 under that root and holds a value. -/
 theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act : ActId} {p : RPlace Ty}
-    {q0 W : Place} {sel : Sel} {acc : Access} (at_ : acc.place = W) (nw : acc.kind ≠ .write)
+    {q0 W : Place} {sel : Sel} {acc : Access} (at_ : acc.place = W)
     (through : holderOf c p = none) (parts : namesPart p = false)
     (start : rootSel (formationStore s s act p.root) act p.root = some (.one q0))
     (good : .deref ∉ p.steps → FormedFit.Good tc s rt [] q0)
@@ -965,7 +947,7 @@ theorem goes_on (starts : row.attempt r = .access acc v) (plain : acc.claim = fa
       · simp [full w]
     have root : acc.admitted holding = true := by
       unfold Access.admitted
-      rcases admits with ⟨a, x, e⟩ | ⟨x, e, k⟩ <;> simp [e, *]
+      rcases admits with ⟨a, x, e⟩ | ⟨x, e, k⟩ <;> simp [*]
     simp [there, held, root]
   cases row with
   | read p k =>
@@ -1005,6 +987,7 @@ section Frame
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
 
+omit [Code C P] in
 /-- A live binding of a running frame fits its declared type. -/
 theorem live_fit (agree : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true)
     {x : String} (live : x ∈ a.live) {t : Ty} (decl : b.decl? x = some (t, .own)) :
@@ -1014,6 +997,7 @@ theorem live_fit (agree : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy
   have here := agree.1.1.1.1.1 x live
   simpa only [decl] using here
 
+omit [DecidableEq Ty] in
 theorem own_decl {b : Body Ty} {x : String} (own : b.isOwn x = true) : ∃ t, b.decl? x = some (t, .own) := by
   unfold Body.isOwn at own
   cases hd : b.decl? x with
@@ -1023,6 +1007,7 @@ theorem own_decl {b : Body Ty} {x : String} (own : b.isOwn x = true) : ∃ t, b.
     simp [hd] at own
     exact ⟨t, by rw [own]⟩
 
+omit [DecidableEq Ty] in
 /-- A root of a running frame's own binding has a type only where the body
 declares it own. -/
 theorem decl_of_type (run : RunningFrame R.code R.env m s st f) (point : R.nodeOf f.point = some (fn, j))
@@ -1078,7 +1063,7 @@ theorem firstAccessesDefined (frames : FramesAgree) : FirstAccessesDefined := by
     simp only [Bool.and_eq_true] at fits
     obtain ⟨⟨matched, held⟩, _⟩ := fits
     have first : (nodeAccesses (ctxAt R.tc (R.pr fn) b j) a node.evs).head? = some sa := by
-      rw [← List.getElem?_zero]
+      rw [List.head?_eq_getElem?]
       exact first
     unfold nodeFormed at form
     simp only [Bool.and_eq_true] at form
@@ -1168,8 +1153,7 @@ theorem firstAccessesDefined (frames : FramesAgree) : FirstAccessesDefined := by
           subst eq
           exact List.mem_singleton.mp (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp held).1)
         · cases held
-      | held valid =>
-        rename_i x
+      | @held x valid =>
         refine bound (atBinding rfl) (fun _ => ?_)
         obtain ⟨g, found, ok⟩ := valid
         obtain ⟨v, _, root, _⟩ := holder_of_frameAgrees agree (List.mem_of_find?_eq_some found) ok
@@ -1187,24 +1171,24 @@ theorem firstAccessesDefined (frames : FramesAgree) : FirstAccessesDefined := by
           rcases root with ⟨x, hx⟩ | ⟨x, hx, rd⟩
           · have start : rootSel (formationStore m.store m.store f.act p.root) f.act p.root =
                 some (.one (Place.binding f.act x)) := by rw [hx]; rfl
-            have there := place_there law rfl rfl nw' through parts start (fun plainSteps => ?_) fresh inside held.2
+            have there := place_there law rfl rfl through parts start (fun plainSteps => ?_) fresh inside held.2
             · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
                 (.inl ⟨f.act, x, there.1⟩)
             · intro u hu
               have ty : R.rootTy st.frames m.store (.binding f.act x) = some u := by
-                simpa [RowEdit.addressTy, RowEdit.route, Place.binding] using hu
+                simpa [Realized.rootTy, RowEdit.addressTy, RowEdit.route, Place.binding] using hu
               have decl := decl_of_type run point body ty
               have own : ownRoot (ctxAt R.tc (R.pr fn) b j) p = some x := by
                 simp [ownRoot, hx, ctxAt, Body.isOwn, decl, plainSteps]
               exact ⟨binding_there prepared.1 _, live_fit agree (owner plainSteps x own) decl⟩
           · have start : rootSel (formationStore m.store m.store f.act p.root) f.act p.root =
                 some (.one ⟨.constant x, []⟩) := by rw [hx]; rfl
-            have there := place_there law rfl rfl nw' through parts start (fun _ => ?_) fresh inside held.2
+            have there := place_there law rfl rfl through parts start (fun _ => ?_) fresh inside held.2
             · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
                 (.inr ⟨x, there.1, kind.trans rd⟩)
             · intro u hu
               have ty : R.rootTy st.frames m.store (.constant x) = some u := by
-                simpa [RowEdit.addressTy, RowEdit.route] using hu
+                simpa [Realized.rootTy, RowEdit.addressTy, RowEdit.route] using hu
               exact ⟨rfl, constantsHeld_fit (constantsHeld_reached consts run.1) ty⟩
         · cases held
 

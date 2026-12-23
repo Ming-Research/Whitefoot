@@ -259,9 +259,10 @@ def jumpsToTransfer : Lowered :=
           nd [retStatus 0] []] },
       { params := [("more", "bool", .own)],
         nodes := [
-          nd [.branch (B "more")] [1, 2],
+          nd [.branch (B "more")] [1, 3],
+          nd [.scopeExit [["more"]]] [2],
           nd [.transfer 1 1] [],
-          nd [.scopeExit [["more"]]] [3],
+          nd [.scopeExit [["more"]]] [4],
           nd [retUnit] []] }] }
 
 /-- An atomic statement whose guard reads its state through its binding,
@@ -308,7 +309,7 @@ def guardReading (x : String) : Lowered :=
 -- code is stuck at the argument no call left.
 #eval expectEq "transfer after a branch" (transfersFollowTailCalls jumpsToTransfer.prog,
     (stopOf jumpsToTransfer).map fun (m, why) => ((rootFrame m).map fun (_, f) => f.point, why))
-  (false, some (some (1, 1), noConsumption))
+  (false, some (some (1, 2), noConsumption))
 #eval expectEq "transfer after a tail call" (transfersFollowTailCalls selfTransfer.low.prog) true
 
 -- `GuardsReadTheirPlaces` refuses a guard that reads another place than its
