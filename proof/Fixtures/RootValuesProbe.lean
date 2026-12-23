@@ -224,7 +224,7 @@ private def whole (arg : TyW) (bind : Bool := false) (args : List TyW := []) : P
      mainWith [stmt (if bind then .letE "x" (.atom (rd "item" itemSite)) else .call (inspectCall args))
        (cat 800 817)]]
 
-private def markerTy (a : Kernel.CArg) : Kernel.Ty := .named (.program bundleModule "Marker") [] [a]
+private def markerTy (a : Kernel.CArg) : Kernel.Ty := .named (.program bundleModule "Marker") [] [a] []
 private def sumTy := markerTy (.op "+" (.lit 2) (.lit 2))
 private def fourTy := markerTy (.lit 4)
 
@@ -241,8 +241,8 @@ private def mismatch (arg : TyW) (actual : Kernel.Ty) (args : List TyW := [])
     let cx := (Kernel.typeDecl sc (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)).2
     match (Id.run ((Kernel.resolveCallee cx (some 0) c).run {})).1,
         Kernel.writtenCallArgs cx (some 0) c.site c.targs with
-    | some (.source m f d), some (ts, cs) =>
-      let sig := Kernel.sourceSig cx m f d ts cs
+    | some (.source m f d), some (ts, cs, fs) =>
+      let sig := Kernel.sourceSig cx m f d ts cs fs
       let check := Kernel.checkArgs cx (some 0) sig.params sig.row c.args
       match (Id.run (check.run {})).2.staged with
       | [(.semantic, fault)] => matchesFault fault && matchesFault r

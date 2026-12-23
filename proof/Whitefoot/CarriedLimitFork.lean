@@ -36,9 +36,9 @@ theorem path_steps {p : List (Nat × PartStep base.Ty)} {tys : List base.Ty} {U 
     · exact Or.inl (List.mem_singleton.1 hu)
 
 theorem stepsOf_named {inv : Inventory} {t : Ty} (h : stepsOf inv t ≠ []) :
-    ∃ d ts cs, t = .named d ts cs := by
+    ∃ d ts cs fs, t = .named d ts cs fs := by
   cases t with
-  | named d ts cs => exact ⟨d, ts, cs, rfl⟩
+  | named d ts cs fs => exact ⟨d, ts, cs, fs, rfl⟩
   | _ => exact absurd rfl h
 
 /-! ## The fork -/

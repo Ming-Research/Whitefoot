@@ -2,25 +2,6 @@ import Whitefoot.Modules.Graph
 
 /-! # Package and row closure of a successfully formed graph -/
 
-namespace Kernel.Modules
-
-theorem modId_eq_of_beq {a b : ModId} (h : (a == b) = true) : a = b := by
-  rcases a with ⟨p1, q1⟩
-  rcases b with ⟨p2, q2⟩
-  have h2 : (p1 == p2 && q1 == q2) = true := h
-  simp only [Bool.and_eq_true, beq_iff_eq] at h2
-  rw [h2.1, h2.2]
-
-theorem modId_beq_refl (a : ModId) : (a == a) = true := by
-  rcases a with ⟨p1, q1⟩
-  exact (show (p1 == p1 && q1 == q1) = true by simp)
-
-instance : LawfulBEq ModId where
-  eq_of_beq h := modId_eq_of_beq h
-  rfl := modId_beq_refl _
-
-end Kernel.Modules
-
 namespace Kernel.Modules.Selection
 
 variable {p : Program} {w : Walk} {d : DirId}

@@ -311,10 +311,16 @@ program execution.
   each on the same revisions as the gate where the change touches a path its
   jobs read (`.github/change-scope.sh`), and whole on each push to `main`
   that is not an engine merge and in `weekly.yml`, which calls `gate.yml`
-  (all groups, on Linux), `io-hosts.yml` and `sanitizers.yml` on `main`'s head
+  (all groups, on Linux), `io-hosts.yml`, `sanitizers.yml` and
+  `runtime-model.yml` on `main`'s head
   and which the engine starts once a week (`start_every` of `ci.nightly` in
   `wf-agents.toml`); the engine reads its runs and says `main` is red while
   the latest fails,
+  `runtime-model.yml` in `weekly.yml` and on request, never a check of a merge
+  (GenMC, a model checker, over every execution of small clients of the
+  concurrent map and the shared objects; its header says what a failure means,
+  and a branch that changes those protocols runs it from a `tmp-` workflow whose
+  job `uses: ./.github/workflows/runtime-model.yml`),
   `map-sanitizers.yml` on every push to a PR that changes the concurrent map's
   runtime or its test (that test under AddressSanitizer and ThreadSanitizer, on
   the PR's head),
