@@ -746,3 +746,54 @@ fn a_field_passed_is_offered_in_no_clause() {
         assert!(!rejection.contains("counted loop"), "{rejection}");
     }
 }
+
+/// [TYPE-6] a variable the caller's own `requires` binds is a lexical name
+/// that a definition restated before it would be live around.
+#[test]
+fn a_restatement_does_not_redeclare_a_variable_the_callers_requirement_binds() {
+    never_wrong(restate(
+        &sum_callee(),
+        SIGNATURE,
+        &["requires forall mine(d3 in 0_u64..v^.len): v^[d3] <= v^[d3];"],
+        CALL,
+    ));
+}
+
+/// The control of the case above: a definition is not visible in the body
+/// [REL-3], so a variable a loop invariant binds may have its name.
+#[test]
+fn a_restatement_beside_a_loop_variable_of_a_definitions_name_is_accepted() {
+    let body = format!(
+        "  for (\n    i in 0_u64..v^.len,\n    invariant forall seen(d3 in 0_u64..i): v^[d3] <= v^[d3]\n  ) {{\n    let got = v^[i];\n  }}\n{CALL}"
+    );
+    repaired(restate(
+        &sum_callee(),
+        "v: &[u64], n: u64) -> result: unit reads(v)",
+        &[],
+        &body,
+    ));
+}
+
+/// [REL-6] the element passed has been assigned, so a requirement over the one
+/// held at entry would not give the call what it owes: any requirement offered
+/// is accepted as written.
+#[test]
+fn a_requirement_over_an_assigned_element_passed_is_never_wrong() {
+    let callee = "fn need(v: &[u64], n: u64) -> out: unit pure contract {\n  requires forall small(k in 0_u64..v^.len): v^[k] < n;\n} {\n  return unit;\n}\n\n";
+    let body = "  set a[0_u64] = 0_u64;\n  need(v: v, n: a[0_u64]);\n";
+    let signature = "a: Array<u64, 4>, v: &[u64]) -> result: unit pure";
+    let rejection = said(&format!("{callee}{}{MAIN}", relay(signature, &[], body)));
+    assert!(rejection.contains("REL-6"), "{rejection}");
+    let written = rejection
+        .split_once("add `requires ")
+        .and_then(|(_, rest)| rest.split_once('`'))
+        .map(|(clause, _)| format!("requires {clause}"));
+    if let Some(written) = written {
+        let applied = relay(signature, &[written], body);
+        assert_eq!(
+            said(&format!("{callee}{applied}{MAIN}")),
+            "accepted",
+            "{rejection}"
+        );
+    }
+}
