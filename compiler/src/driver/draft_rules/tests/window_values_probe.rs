@@ -1,7 +1,7 @@
 //! Temporary probe of #1886: which checker decides each window case.
 use super::judge;
 use crate::RuleSet;
-use crate::semantic::check::draft_acceptance::log::decisions;
+use crate::draft_decisions::decisions;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
