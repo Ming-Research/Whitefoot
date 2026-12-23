@@ -94,10 +94,10 @@ theorem unroot_some {c c' : Cursor} {ty ty' : τ.Ty} {e e' : Bool}
   exact ⟨h1, (Prod.mk.inj h2).1⟩
 
 theorem measure_unroot {a b : Option (ReadSoFar τ)} (m : String) (h : a.map unroot = b.map unroot) :
-    (match a with
+    (match (generalizing := false) a with
       | some (c, ty, _) => (c.measure τ ty m).map Val.int
       | none => none) =
-    match b with
+    match (generalizing := false) b with
       | some (c, ty, _) => (c.measure τ ty m).map Val.int
       | none => none := by
   cases a with
@@ -981,7 +981,7 @@ theorem parts_cover {j : String} {fork : State σ} {inputs : List (State σ)} {i
 
 end Parts
 
-open Parts in
+open StateProof.Parts in
 /-- STATE-4: each bound a join records and each form it carries holds. -/
 theorem joinBoundsHold_of (hT : TransfersExtend) : JoinBoundsHold := by
   intro σ j fork inputs i st a v laws hjf hin hi htook hcov hff hfc hcar hstores hkept
@@ -1000,7 +1000,7 @@ theorem joinBoundsHold_of (hT : TransfersExtend) : JoinBoundsHold := by
     rw [h]
     rfl
 
-open Parts in
+open StateProof.Parts in
 /-- STATE-4's join keeps an arrival covered that took an input whose state
 covers it, and the forms it carries hold. -/
 theorem joinKeepsCovered_of (hB : JoinBoundsHold) (_ : TransfersExtend) : JoinKeepsCovered := by
