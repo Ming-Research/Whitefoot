@@ -131,7 +131,7 @@ check/runtime                   35         40         30         35          40 
 # the whole corpus's budget. Set once by the rule for a new row from the job's
 # readings (research/investigations/test-economy/time-budgets.md, "The
 # completion-linux corpus stages").
-compiler/test-build-driver-count190        155        180        190        155        -      -
+compiler/test-build-driver-count 190        155        180        190        155        -      -
 compiler/test-driver-count      10         10         10         10         10         -      -
 compiler/test-busy-ring         10         10         10         10         10         -      -
 
