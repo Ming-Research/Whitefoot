@@ -191,6 +191,19 @@ fn equal_reads_of_joins_are_equal_past_the_ceiling() {
     }
 }
 
+/// A function given a window with some elements, which each of `arms` arms
+/// makes longer by one more than the arm before, the first by none; `rest`
+/// reads it after their join.
+fn longer_by_arm(arms: usize, rest: &str) -> String {
+    let mut body = String::new();
+    for more in 0..arms {
+        let start = if more == 0 { "  " } else { " else " };
+        let appends = "    place_back(window: v, value: k);\n".repeat(more);
+        let _ = write!(body, "{start}if n == {more}_u64 {{\n{appends}  }}");
+    }
+    format!("fn probe(v: &Slots<u64, 16>, n: u64, k: u64) -> result: unit writes(v) contract {{\n  requires v^.len >= 1_u64;\n  requires v^.len <= 8_u64;\n}} {{\n  let before = v^.len;\n{body}\n{rest}  return unit;\n}}\n")
+}
+
 /// [DER-2] a join that stops at the ceiling changes no goal's outcome: every
 /// problem that opens its value is over the ceiling where every input is
 /// formed.
@@ -238,28 +251,14 @@ fn stopping_at_the_ceiling_changes_no_outcome() {
             )),
         ),
     ]);
-    // A window given with some elements, longer by more in each arm: its
-    // length after the join, and the last element, whose slot is counted from
-    // the length.
-    let mut arms = String::new();
-    for more in 0..8 {
-        let _ = write!(arms, "{}if n == {more}_u64 {{\n", if more == 0 { "  " } else { " else " });
-        for _ in 0..more {
-            arms.push_str("    place_back(window: v, value: k);\n");
-        }
-        arms.push_str("  }");
-    }
-    let window = |rest: &str| {
-        format!("fn probe(v: &Slots<u64, 16>, n: u64, k: u64) -> result: unit writes(v) contract {{\n  requires v^.len >= 1_u64;\n  requires v^.len <= 8_u64;\n}} {{\n  let before = v^.len;\n{arms}\n{rest}  return unit;\n}}\n")
-    };
     programs.extend([
         (
             "lengths counted from a window's",
-            window("  let x = v^.len;\n  invariant same: x >= before;\n  invariant other: x <= 15_u64;\n"),
+            longer_by_arm(4, "  let x = v^.len;\n  invariant same: x >= before;\n  invariant other: x <= 11_u64;\n"),
         ),
         (
             "an element taken from the back",
-            window("  let x = take_back(window: v);\n  let y = v^.len;\n  invariant same: x == k;\n  invariant other: y <= 14_u64;\n"),
+            longer_by_arm(3, "  let x = take_back(window: v);\n  let y = v^.len;\n  invariant same: x == k;\n  invariant other: y <= 9_u64;\n"),
         ),
     ]);
     let mut kinds = [0; 2];
