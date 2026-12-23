@@ -249,11 +249,7 @@ theorem isV_bool (own : List (String × Decl)) {ctx : List Bound} {n : NanRule} 
         (.isV (.name x) false "True") = some b ∧
       evalRel (factSetting (Inventory.of own) ctx n lay) (factFrame (Inventory.of own) ctx n lay env)
         (.isV (.name x) false "False") = some (!b) := by
-  have hl := factFrame_lookup (inv := Inventory.of own) (ctx := ctx) (n := n) (lay := lay) x env
-  rw [h] at hl
-  have hr : readAt (factSetting (Inventory.of own) ctx n lay) (factFrame (Inventory.of own) ctx n lay env)
-      false (.name x) = some (.held (.binding ([], 0) x) (.owned (Owned.bool b)), Ty.bool, false) := by
-    simp [readAt, factFrame_bound, hl]
+  have hr := readAt_name_of (inv := Inventory.of own) (ctx := ctx) (n := n) (lay := lay) h false
   have hv : (factSetting (Inventory.of own) ctx n lay).variants Ty.bool = some ["False", "True"] :=
     variantNames_bool own
   constructor <;> simp only [evalRel, hr, hv] <;> cases b <;> rfl
