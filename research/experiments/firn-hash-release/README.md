@@ -40,8 +40,12 @@ register names; only the home calculation differs.
 ## Workloads
 
 - `hset` and `hget`: redis-benchmark against a Firn server, pipeline depth 16,
-  3-byte values, random fields among 100,000 of the one key `myhash`. An untimed
-  `HSET` run fills the key first. `hget` names its command explicitly, because
+  3-byte values, random fields among 100,000 of the one key `myhash`. One
+  redis-benchmark process with 3 connections runs on each client CPU, and the
+  processes share the requests equally. Before the timed run, 1,600,000 untimed
+  `HSET` requests fill the key and 800,000 untimed requests of the tested command
+  warm the server. The timed run makes 5,000,000 requests on the NUC and
+  3,000,000 on the Xeon. `hget` names its command explicitly, because
   `redis-benchmark -t` has no `hget` test.
 - `map put` and `map lookup`: Firn-wf's
   `research/experiments/hash-map-release`, one thread that writes or looks up a
@@ -51,19 +55,25 @@ register names; only the home calculation differs.
 ## How the setup compares with the report's
 
 The report's side was read from Firn-wf's Makefile, workflow, record and logs
-(printed by run 51201581449).
+(printed by run 51201581449). Its two ratios compare its image `head`, built with
+the new release, with its image `cross`, built with the old one from the same
+Firn and Halo sources.
 
 | | Report (run 45631892786) | Here |
 |---|---|---|
 | Build flags | `--full-lto` | `--full-lto` |
 | Pipeline depth, keys | 16, one key `myhash` | the same |
 | Server CPUs | 2 | 2 in the runs that decide; 1 in the others |
-| Client CPUs | 16, efficiency cores | 4 on the NUC |
+| Client CPUs | 16, efficiency cores | 4 on the NUC, 2 on the Xeon |
+| Client connections | not established | 3 a client CPU: 12 on the NUC, 6 on the Xeon |
+| Length of a timed run | 5 seconds | 5,000,000 requests on the NUC, 3,000,000 on the Xeon |
 | Processor | i9-14900K | i7-6770HQ (NUC), hosted Xeon 6975P-C |
-| Firn commit | the report's own | `5dcd0918ed68` |
+| Firn-wf commit | `head` `b08522afd762`, `cross` `1dddd17c1408` | `5dcd0918ed68`; M: `97b419016c67` |
 
 The report's profile puts most of its extra cycles in waiting for the key's
-lock: 84 of 107 more cycles a request for `HSET`, 77 of 92 for `HGET`. Its
+lock: 84 of 107 more cycles a request for `HSET`, 77 of 92 for `HGET`. The
+number of client CPUs and connections is part of what loads that lock, so the
+runs here do not repeat the report's load exactly. The report's
 instruction counts cannot be compared with those here. They include a kernel
 group and the lock's spinning, while the Xeon counts are of user mode with one
 server CPU.
@@ -126,7 +136,8 @@ held none.
 
 ### Hosted EPYC 9V45
 
-Three rounds of `hset` gave B at 1.008, 1.018 and 1.007 of A's rate (run
+With one server CPU, two client CPUs and 4,000,000 requests a timed run, three
+rounds of `hset` gave B at 1.008, 1.018 and 1.007 of A's rate (run
 51149100837). That run's `hget` rows are invalid, because they asked
 redis-benchmark for its missing `hget` test. The other jobs of run 51194264795
 that began the arms, `run (1)` and `run (3)`, stopped after one Firn round:
