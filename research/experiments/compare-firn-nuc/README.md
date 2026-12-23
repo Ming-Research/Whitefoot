@@ -67,3 +67,22 @@ after the other, left to right, each with its own server.
 | script, no log files | 1188 1203 1205 1215 1204 1187 1121 1197 1210 1204 1202 1196 1201 1224 1118 1205 1204 1207 1193 1203 |
 | probe | 1207 1211 1203 1216 1191 1215 1129 1221 1214 1204 1200 1189 1204 1104 1211 1175 1202 1188 1128 1207 |
 | probe, reply check | 1201 1191 1105 1122 1210 1128 1136 1195 1203 1120 1201 1210 1206 1130 1200 1206 1189 1207 1120 1212 |
+
+## What five launches a reading gives
+
+`measure/compare-firn` takes a depth-16 reading over five launches. The
+criterion, set before the computation: over the readings above, the standard
+deviation of the ratio of two readings with five launches each is at most 0.6
+of that with one. It holds. 200,000 draws with replacement; a reading of five
+launches is the harmonic mean of five rates.
+
+| launches drawn | one launch | five launches | five over one |
+| --- | --- | --- | --- |
+| each alone, from the script's 20 | 5.42 % | 2.42 % | 0.45 |
+| each alone, from all 100 | 4.71 % | 2.13 % | 0.45 |
+| five runs in a row, from all 100 | 4.71 % | 2.27 % | 0.48 |
+
+Launches are not independent: in the order they ran, a low run followed a low
+one in 12 of 26 cases and a high one in 13 of 73. The last row keeps that
+dependence, at the few seconds between the recorded runs; launches within one
+reading are closer together and may depend on each other more.

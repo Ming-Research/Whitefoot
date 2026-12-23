@@ -293,7 +293,7 @@ file = "measurement.csv"
 metrics = { wall = "s" }
 
 [ci.measure.compare-firn]
-about = """requests per second and server CPU microseconds per request of the Firn server, `firn-test` of Firn-wf at the commit `.github/measure-programs.pin` names, built by each side's compiler, against redis-benchmark: the piece `TEST-dDEPTH-cCPUS`, a test (mset, set, get) at a pipeline depth (16, 1) on 1 or 2 server CPUs, the server's CPUs on distinct physical cores and four client CPUs (`measure/compare-firn`); `arguments`: `tests=`, `depths=`, `cpus=`"""
+about = """requests per second and server CPU microseconds per request of the Firn server, `firn-test` of Firn-wf at the commit `.github/measure-programs.pin` names, built by each side's compiler, against redis-benchmark: the piece `TEST-dDEPTH-cCPUS`, a test (mset, set, get) at a pipeline depth (16, 1) on 1 or 2 server CPUs, the server's CPUs on distinct physical cores and four client CPUs (`measure/compare-firn`). A reading at depth 16 is five server launches added together, because a launch runs at one of two rates about 8 in a hundred apart (`research/experiments/compare-firn-nuc`). `client_busy` is the busiest client CPU's time over its wall time; the server's busy share of its CPUs is `rps * us_per_request / (CPUS * 1e6)`. On a host where the client needs CPU 0's core for two server CPUs, such as the NUC, depth 1 on two is left out by default and refused when asked (the client bounds the rate; comparing it takes a larger host such as the i9-14900K, with the owner's approval), and there GET and SET at depth 16 on two run with their clients busy 99 to 100 in a hundred, so a speed-up may read small, while MSET's clients have room (51 to 67 in a hundred busy). `arguments`: `tests=`, `depths=`, `cpus=`; a request naming `depths=` or `cpus=` gets every combination of its words and the defaults or is refused before anything is built"""
 workflow = "measure.yml"
 runners = ["nuc"]
 # Two server CPUs and four client CPUs at most.
@@ -308,7 +308,7 @@ inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{run
 open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
-metrics = { rps = "requests/s", us_per_request = "us" }
+metrics = { rps = "requests/s", us_per_request = "us", client_busy = "of one CPU" }
 
 [ci.measure.handoff-latency]
 about = """how long a context waits beside long computations and atomic loops, and what an uncontended atomic statement costs (item #159): the pieces `ready-1`, `ready-2`, `poll-ring-1`, `poll-noring-1`, `poll-ring-2`, `turn-1`, `own-c1`, `own-c2`, `take-c1`, `take-c2` and `firn-counts`, each side building the witness programs of its own commit with its own compiler (`measure/handoff-latency`; `research/experiments/handoff-yield-check/`); reported, not told apart, so only the first slice's rounds run; no `arguments`"""
