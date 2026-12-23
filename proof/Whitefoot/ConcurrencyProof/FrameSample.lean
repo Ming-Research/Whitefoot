@@ -172,8 +172,7 @@ theorem stepRow (going : m.ended = none) (hs : m.strand? st.id = some st) (activ
   subst active owes mode top
   simp only [Strand.reach] at row
   unfold stepStrand
-  simp only [going, hs, exhausted_unordered, Bool.false_eq_true, ↓reduceIte, rowStep, Strand.reach, row]
-    <;> rfl
+  simp only [going, hs, exhausted_unordered, Bool.false_eq_true, ↓reduceIte, rowStep, Strand.reach, row, afterRow]
 
 theorem stepAt_next {env : Env} (h : stepAt c env m (.strand s) = some m') :
     ∃ m₁ e, stepStrand c env m s = .next m₁ e ∧ stepInTurn env m s e = true ∧ m' = commit m₁ e := by
@@ -450,6 +449,11 @@ theorem called_acts : (called m st f callers k entry args dests resume).store.ac
   rw [emit_store]
   exact (bindArgs_roots _ _ _).1
 
+theorem called_mem :
+    (f.origin, k.acts) ∈ (called m st f callers k entry args dests resume).store.acts := by
+  rw [called_acts]
+  exact List.mem_cons_self
+
 theorem Pair.called {Z : Place → Prop} {A : ActId → Prop} {ks : List EvKind}
     (h : Pair Z A (· = st.id) f.origin a b ks m n) (here : (m.strand? st.id).isSome = true)
     (ha : A (f.origin, k.acts)) :
@@ -502,10 +506,8 @@ theorem repeats_call [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowE
     (k := (afterRow m st.id t evs).counts f.origin) (entry := entry) (args := args) (dests := dests)
     (resume := resume) here (born
       (by rw [afterRow_counts]; exact (FrameStep.Rel.refl (s := st.id) im).freshCall f.origin)
-      (by
-        show _ ∈ (FrameSample.called _ _ _ _ _ _ _ _ _).store.acts
-        rw [called_acts]
-        exact List.mem_cons_self))
+      (called_mem (m := afterRow m st.id t evs) (st := { st with steps := st.steps + 1 }) (callers := callers)
+        (entry := entry) (args := args) (dests := dests) (resume := resume)))
   refine q.repeats ho (stepAt_of ?_ (turnAlike (fun i hi => ?_) turn)) ?_ ?_ ?_ ?_
   · refine (stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans ?_
     show StrandStep.next (FrameSample.called (afterRow n st.id u evs) { st with steps := st.steps + 1 } f callers
@@ -680,6 +682,11 @@ theorem launched_acts : (launched m st f callers k child entry args dest next wa
   rw [emit_store]
   exact (bindArgs_roots _ _ _).1
 
+theorem launched_mem :
+    (child, 0) ∈ (launched m st f callers k child entry args dest next walk).store.acts := by
+  rw [launched_acts]
+  exact List.mem_cons_self
+
 theorem launched_child (no : m.strand? child = none) (ne : child ≠ st.id) :
     (launched m st f callers k child entry args dest next walk).strand? child =
       some (begunStrand child entry dest walk) := by
@@ -766,10 +773,9 @@ theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List Row
     (child := f.origin ++ [((afterRow m st.id t evs).counts f.origin).started]) (entry := entry) (args := args)
     (dest := dest) (next := next) (walk := walk) here (born
       (by rw [afterRow_counts]; exact (FrameStep.Rel.refl (s := st.id) im).freshChild f.origin)
-      (by
-        show _ ∈ (FrameSample.launched _ _ _ _ _ _ _ _ _ _ _).store.acts
-        rw [launched_acts]
-        exact List.mem_cons_self))
+      (launched_mem (m := afterRow m st.id t evs) (st := { st with steps := st.steps + 1 }) (f := f)
+        (callers := callers) (k := (afterRow m st.id t evs).counts f.origin) (entry := entry) (args := args)
+        (dest := dest) (next := next) (walk := walk)))
   have counts : m.counts f.origin = n.counts f.origin := by
     rw [afterRow_counts, afterRow_counts] at same
     exact same

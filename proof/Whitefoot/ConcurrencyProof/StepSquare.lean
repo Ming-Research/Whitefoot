@@ -62,7 +62,7 @@ theorem kept (reach : Reaches c env (Machine.start c) ma) (hab : stepAt c env ma
   rcases frameWrites C P c env ma mab b ⟨.binding act name, []⟩ reach hab ne with
     ⟨e', he', x, k, _, ov⟩ | ⟨act', name', eq, diff⟩
   · obtain ⟨e, he, ale⟩ := al.symm.mem he'
-    refine (spares e he).2.2.2.2.1 act hA name ?_
+    refine (spares.2 e he).2.2.2.2.1 act hA name ?_
     unfold Event.names
     rw [ale.kind k (by simp)]
     have ov : (x.place.covers ⟨.binding act name, []⟩ || Place.covers ⟨.binding act name, []⟩ x.place) = true := ov
