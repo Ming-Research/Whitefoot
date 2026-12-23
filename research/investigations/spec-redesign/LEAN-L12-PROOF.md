@@ -2096,7 +2096,7 @@ names and leaves `X` open (section 8).
 | --- | --- | --- | --- | --- | --- |
 | A | 514 | `Concurrency.lean`, `ConcurrencyLemmas.lean`, `Rearrange.lean`, `ConcurrencyProof/Observables.lean` | the corrected statements of sections 1 and 2, each with its instance first; `AccumulationRecombines`, `MarkRecombines` and `AccumulationAnyTree` over a carrier; the shared statements below, each decided on the fixtures; `frameRepeats_of` (with `frameWrites_of` and `frameRecords_of` until #1197 proved those statements whole); `Confluence.Exchanges.rearrange` and `exchanges_of`; `permissionKeepsInOrder_of`, `hostEffectsFollowSharedState_of` and `nonCompletingIteration_of` | the three pieces and `ChapterTwelveRaceFree`, for the three simulation statements; the exchange statements, for `exchanges_of` | no |
 | S | 823 | `ConcurrencyProof/Judgments.lean` | `CertificateGivesDisjointness`, `NoLinearSelfHandle`, both proved (PR708) | nothing | no |
-| F1 | 824 | `ConcurrencyProof/FrameRows.lean` | `FrameRepeatsRows`: the steps of the class of rows, a row that goes on, calls, returns, makes a host call, takes an input or ends the execution, and a strand at a host call | nothing; rests on the shared lemmas of `FrameReads.lean` | yes |
+| F1 | 824 | `ConcurrencyProof/FrameRows.lean` | `FrameRepeatsRows`, proved: the steps of the class of rows, a row that goes on, calls, makes a tail transfer, returns, makes a host call, takes an input or ends the execution, the resume of a strand at a host call, and the host's production and termination | nothing; rests on the shared lemmas of `FrameReads.lean`, on `Pair` of `FrameSample.lean` and on the count of host effects of `StepCounts.lean` | yes |
 | F | 825 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/FrameReads.lean` | the corrected `ReadsAgree`, `FrameRepeatsFor` and `StepLabel` of section 3; `FrameFromEvents`, proved; the lemmas F1 to F3 share: a row, a lifecycle write and the end of an activation taken alike, and the operations of a step that keep the agreement | nothing | yes, once, in `StepWalk.lean` |
 | F2 | 1859 | `ConcurrencyProof/FrameObjects.lean` | `FrameRepeatsObjects`: creation, share, close, scope exit, the beginning and end of an atomic statement, an owed release or end of life, and the steps of a begun statement | nothing; rests on the shared lemmas of `FrameReads.lean` | yes |
 | F3 | 826 | `ConcurrencyProof/FrameSites.lean` | `FrameRepeatsSites`: an overlap site under either choice, a start, a join, and the step of a strand that is joining | nothing; rests on the shared lemmas of `FrameReads.lean` | yes |
@@ -2106,7 +2106,7 @@ names and leaves `X` open (section 8).
 | G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `AtomicExclusive`; `FrozenNeverChanges` is proved in `MemberObjectPlaces.lean` (#1130) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | R1 | 830 | `ConcurrencyProof/Separation.lean` | `StartedStrandIsolated`, `PermissionSeparates` | the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
 | R2 | 831 | `ConcurrencyProof/RaceFree.lean` | `ChapterTwelveRaceFree` | `StartedStrandIsolated`, `PermissionSeparates`, `AtomicExclusive`, the invariants, `ReachableWellFormed`; `HappensBeforeStrict` and `FrozenNeverChanges` are proved | no (inferred) |
-| E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, as a trial of `FrameRepeatsFor` before F1 to F3, its whole conclusion for a call, a share and a start (`FrameSample.lean`), which the last of F1 to F3 deletes if none of them uses it | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
+| E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, as a trial of `FrameRepeatsFor` before F1 to F3, its whole conclusion for a call, a share and a start (`FrameSample.lean`), whose `Pair` F1 builds on | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
 | X | 832 | `ConcurrencyProof/Exchange.lean` | `StepsExchange`, `StepsExchangeDiamond`, `OrdersReadBack` | the frame statements, `FrameFromEvents` among them, `EventsStayWithTheirStrand`; the theorems of E | no (inferred) |
 | Y | 778 | set by item #778 | `AlikeRespectsSteps`, `EventsStayWithTheirStrand` | nothing | yes (inferred) |
 | M1 | 833 | `ConcurrencyProof/Serial.lean` | `SerialMatchesInOrder` (piece 1) | the frame statements, the invariants, `ReachableWellFormed` | yes |
@@ -3857,6 +3857,15 @@ these. `FrameFromEvents` is proved there whole by the walk of `StepWalk.lean`,
 which now says which activation a step drops (`Drops`) and that the events it
 appends on their own change no object (`EvKind.touchesObject`).
 
+F1's proof (#824): `FrameRows.lean` builds a step at both machines side by
+side (`FrameSample.Pair`). `controlAlike` has one case for each control of the
+class after the row, `resumeRepeats`, `produceRepeats` and `terminateRepeats`
+the steps that execute no row. Each writes only places the step's events name,
+so the agreement at those places carries the writes over. A return reads which
+values its activation holds, which `heldAlike` compares. The turn of a step
+at the second machine reads only the host's termination, at as many places as
+the step has host events (`StepCounts.strandTally`).
+
 F2's route (#1859): the seven controls of the class after `rowAlike`, namely
 create, share, close, scope exit, and the beginning and end of an atomic
 statement with the reads of its row; the three steps a strand owes, a
@@ -3925,7 +3934,8 @@ The decidable forms hold at every machine the scripts' executions pass
 through, the creations and ends of life of `consumer`, `closeInStatement`
 and `lateRelease` among them. Item #1197 proved `FrameWrites` and
 `FrameRecords` by the walk over every kind of step, and #825
-`FrameFromEvents`; F1 to F3 prove `FrameRepeats` by cases over the controls.
+`FrameFromEvents`; F1 to F3 prove `FrameRepeats` by cases over the controls, of which F1's part
+(`FrameRepeatsRows`) is proved.
 
 **Shared with part L1.** Items 777, 778 and 779 have had no run on
 2026-12-07 and each splits the step function by cases. The frame lemmas are

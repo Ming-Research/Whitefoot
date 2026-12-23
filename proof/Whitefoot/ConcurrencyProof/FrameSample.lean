@@ -19,8 +19,8 @@ events each has made so far. A step's own kinds of events come from the same
 derivation with the machine beside itself (`Pair.self`), so that no step's
 events are computed twice.
 
-The last of the three class proofs to merge deletes this file where it does
-not use it.
+`FrameRows.lean` builds the steps of the class of rows on `Pair`, whose
+conclusion (`Pair.repeats`) holds of a step of any source.
 -/
 
 namespace Kernel

@@ -1092,7 +1092,7 @@ CertificateGivesDisjointness L12 proved certificateGivesDisjointness
 NoLinearSelfHandle L12 proved noLinearSelfHandle
 
 # #824 ConcurrencyProof/FrameRows.lean
-FrameRepeatsRows L12 open
+FrameRepeatsRows L12 proved frameRepeatsRows
 
 # #1859 ConcurrencyProof/FrameObjects.lean
 FrameRepeatsObjects L12 open

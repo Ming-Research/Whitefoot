@@ -687,9 +687,7 @@ theorem stepResume {k : Nat} {dest : Place} {ws : List Place} {next : P} {v : He
   subst active owes mode
   unfold stepStrand
   simp only [going, hs, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
-  first
-    | done
-    | rfl
+  rfl
 
 /-- The resume of a strand at a host call takes the outcome the host
 produced. -/
