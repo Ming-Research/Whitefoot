@@ -16,7 +16,7 @@ header. This runs the lookup `Construction` states at every written call. -/
 def constructionsHeaded (sc : NameScope) : Bool :=
   let cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)
   let headed := fun (pt : Point) (c : CallW) =>
-    match (Id.run ((resolveCallee cx pt c).run {})).1 with
+    match (Id.run ((Kernel.resolveCallee cx pt c).run {})).1 with
     | some (.construct id _) => (nominalHeader sc id).isSome
     | _ => true
   sc.d.writtenCalls.all (fun (i, c) => headed (some i) c) && sc.d.initializerCalls.all (headed none)
@@ -33,6 +33,15 @@ theorem constructionKnown_of {sc : NameScope} (ok : constructionsHeaded sc = tru
     simp only [callee] at one
     exact one
 
+/-- Evaluate a closed check. `cbv` stops at a call of the mutually recursive
+argument readers whose list it has to evaluate first, so unfold those and
+continue. -/
+local macro "evaluate" : tactic => `(tactic| (
+  cbv
+  repeat (first
+    | (simp only [Kernel.resolveFnsAt] <;> cbv)
+    | (unfold Kernel.expandItemAt <;> cbv))))
+
 private def items : List ItemView :=
   [unitGeneric "g" [{ name := "T" }] 60, unitGeneric "main" [] 150 [callStmt "g" [tyP "u8"] 152]]
 
@@ -41,16 +50,17 @@ private def source := program items
 set_option maxHeartbeats 1800000 in
 set_option maxRecDepth 4096 in
 private theorem passes : ∃ sel, ModulesPass fixtureParams l3Fixture sel source bound :=
-  (clean_iff (bundleFormat (items := items) rfl (by decide +kernel)) rfl).mp (by cbv)
+  (clean_iff (bundleFormat (items := items) rfl (by decide +kernel)) rfl).mp (by evaluate)
 
+set_option maxHeartbeats 1800000 in
 private theorem given : ExternalResults fixtureParams l3Fixture source := by
   unfold ExternalResults
-  cbv
+  evaluate
 
 private theorem known : ∀ m ∈ source.unitModules, ∀ f d, (f, d) ∈ moduleDecls source m →
     ConstructionKnown (NameScope.of fixtureParams l3Fixture source m f d) := by
   have all : (source.unitModules.all fun m => (moduleDecls source m).all fun (f, d) =>
-      constructionsHeaded (NameScope.of fixtureParams l3Fixture source m f d)) = true := by cbv
+      constructionsHeaded (NameScope.of fixtureParams l3Fixture source m f d)) = true := by evaluate
   intro m hm f d hd
   exact constructionKnown_of (List.all_eq_true.mp (List.all_eq_true.mp all m hm) (f, d) hd)
 
