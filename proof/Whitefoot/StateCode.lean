@@ -744,7 +744,7 @@ def comparedApart (σ : StateSetting) (sig : EntrySig σ) (store : Store)
   (comparisonParts σ sig store params).any fun refs =>
     ComparedPart.separated (refs ++ values)
 
--- spec REL-3 35503342afb4244a
+-- spec REL-3 4a404f549b5621e9
 /-- The type invariants REL-3 gives a function's entry as requirements hold
 there, each in the entry frame as a requirement does: its clause with its
 binder replaced by the parameter, or for a reference parameter by its
@@ -1008,7 +1008,7 @@ def ResultEntry (σ : StateSetting) (info : CallInfo σ) (result : RootEntry σ.
   result.name = info.contract.result ∧ result.ty = info.resultTy ∧
     ∃ w, result.held = .owned w ∧ σ.typed w info.resultTy = true
 
--- spec REL-3 35503342afb4244a
+-- spec REL-3 4a404f549b5621e9
 /-- The type invariants REL-3 gives as postconditions hold in the frame of a
 call's return, each as the continuation adds it: its clause with the binder
 replaced by the result, or by a written reference parameter's referent at

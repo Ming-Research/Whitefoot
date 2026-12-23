@@ -25,10 +25,12 @@ jobs:
         run: |
           set +e
           perl .github/run-check.pl wf1103-library cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- \
-            draft_rules kernel pinned_repairs::each kernel_corpus::the_sources formation diagnostic > "$RUNNER_TEMP/part.log" 2>&1
+            draft_rules kernel pinned_repairs::each kernel_corpus::the_sources formation diagnostic --nocapture > "$RUNNER_TEMP/part.log" 2>&1
           echo "test exit: $?"
           grep -E "^(error|warning)" -A9 "$RUNNER_TEMP/part.log" | head -400
-          grep -vE "^test .* ok$|^ *Compiling|\[check\]" "$RUNNER_TEMP/part.log" | sed -n '/^failures:/,$p' | cut -c1-1500 | head -600
+          grep -vE "^test .* ok$|^ *Compiling|\[check\]" "$RUNNER_TEMP/part.log" | sed -n '/^failures:/,$p' | cut -c1-1500 | head -400
+          grep -A24 '^PROBE' "$RUNNER_TEMP/part.log" | grep -v accepted | cut -c1-420 | head -1200
+          grep -c accepted "$RUNNER_TEMP/part.log"
       - name: Judge the ledger
         if: matrix.part == 'ledger'
         run: |
@@ -37,4 +39,17 @@ jobs:
             conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules -- --exact --nocapture > "$RUNNER_TEMP/ledger.log" 2>&1
           echo "test exit: $?"
           grep -E "^error" -A9 "$RUNNER_TEMP/ledger.log" | head -100
-          grep -vE "^ *Compiling|\[check\]| ok$" "$RUNNER_TEMP/ledger.log" | cut -c1-1200 | tail -400
+          grep -vE "^ *Compiling|\[check\]| ok$" "$RUNNER_TEMP/ledger.log" | cut -c1-600 | tail -150
+          python3 - <<'EOF'
+          import json
+          have = {json.loads(l)['id'] for f in __import__('glob').glob('tests/conformance/next/ledger/*.jsonl') for l in open(f) if l.strip()}
+          with open('tests/conformance/next/ledger/t3.jsonl', 'a') as out:
+              for t in ('T3', 'T4'):
+                  for l in open(f'research/investigations/spec-redesign/{t}-READY-LINES.jsonl'):
+                      d = json.loads(l)
+                      if d['id'].startswith(('type11', 'inv')) and 'target' in d and d['id'] not in have: out.write(json.dumps(d) + '\n')
+          EOF
+          perl .github/run-check.pl wf1103-waiting cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus \
+            conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules -- --exact --nocapture > "$RUNNER_TEMP/waiting.log" 2>&1
+          echo "waiting lines:"
+          grep -E "^  [a-z0-9-]+ want" "$RUNNER_TEMP/waiting.log" | sort -u | cut -c1-500

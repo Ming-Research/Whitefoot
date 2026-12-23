@@ -29,7 +29,7 @@ use crate::semantic::kernel::sources::audit::audit;
 use crate::semantic::kernel::sources::derivation::{Derivation, Judged, type_interval};
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Place, TypeSite};
-use crate::semantic::kernel::sources::{Answer, Claim, Drafted, ExitAnswer, Goal, Slot, Sources, Unsupported};
+use crate::semantic::kernel::sources::{Answer, Claim, Drafted, ExitAnswer, Goal, Slot, Sources};
 use crate::semantic::kernel::state::facts::{ClauseRoot, Fact, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::{Step, ValueId};

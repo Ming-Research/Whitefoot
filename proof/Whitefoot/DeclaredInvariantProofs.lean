@@ -91,13 +91,18 @@ theorem position_type {σ : RelSetting} {ctx : PlaceCtx σ} {x : String} {c : σ
       exact ⟨U, rfl, hc⟩
   dsimp only [invariantPositions] at h
   rcases List.mem_append.1 h with h | h
-  · obtain ⟨⟨y, ty⟩, hy, h⟩ := List.mem_flatMap.1 h
-    obtain ⟨c', hc, he⟩ := List.mem_map.1 h
-    obtain ⟨h1, h2⟩ := Prod.mk.inj he
-    obtain ⟨h2, -⟩ := Prod.mk.inj h2
-    subst h1 h2
-    refine Or.inl ⟨ty, hy, ?_⟩
-    exact (List.mem_append.1 hc).imp id (hvia ty c')
+  · cases hx : ctx.exchange with
+    | true =>
+      simp [hx] at h
+    | false =>
+      rw [hx, if_neg Bool.false_ne_true] at h
+      obtain ⟨⟨y, ty⟩, hy, h⟩ := List.mem_flatMap.1 h
+      obtain ⟨c', hc, he⟩ := List.mem_map.1 h
+      obtain ⟨h1, h2⟩ := Prod.mk.inj he
+      obtain ⟨h2, -⟩ := Prod.mk.inj h2
+      subst h1 h2
+      refine Or.inl ⟨ty, hy, ?_⟩
+      exact (List.mem_append.1 hc).imp id (hvia ty c')
   · cases hs : ctx.supplied with
     | true =>
       simp [hs] at h
