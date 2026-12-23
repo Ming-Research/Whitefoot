@@ -1829,6 +1829,7 @@ pub(super) fn goal_projection_of_step(step: &PlaceStep) -> Option<GoalProjection
         // [ENT-2] retain the supplied page identity: borrowed pages carry
         // their formation capture; direct selectors are already canonical.
         PlaceStep::Page(offset) => Some(GoalProjection::Page(*offset)),
+        PlaceStep::Entries(selection) => Some(GoalProjection::Entries(*selection)),
         // [REF-4] a range step's endpoint captures identify the formation
         // whose immutable affine image gives the anonymous range its length.
         // Canonicalizing those captures by endpoint spelling would merge two
