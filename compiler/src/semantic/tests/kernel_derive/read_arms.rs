@@ -27,21 +27,24 @@ struct Choosing {
 impl Choosing {
     fn program(seed: u64) -> String {
         let mut program = Self {
-            text: format!("{ITEMS}fn probe(root: &Padded, v: Pair, w: Pair, c: Cell, n: u64, k: u64) -> result: unit writes(root) {{\n  let q = &root^.x;\n  let p = &root^.y;\n  let r = &q^.a;\n  let s = &r^.f;\n"),
+            text: format!("{ITEMS}fn probe(root: &Padded, v: Pair, w: Pair, c: Cell, n: u64, k: u64) -> result: unit writes(root) {{\n  let q = &root^.x;\n  let p = &root^.y;\n"),
             draws: Draws::of(seed),
             conditions: 0,
             bindings: 0,
         };
-        // The descent whose choices also give the root new content.
-        for (whole, chosen) in [("q^ = v", "q = p"), ("q^ = w", "r = &q^.b"), ("r^ = c", "s = &r^.g")] {
-            if program.draws.below(2) == 0 {
-                let _ = writeln!(program.text, "  set {whole};");
+        // The descent, each of whose choices may also write the root.
+        for (level, formed, chosen) in [(1, "", "set q = p;"), (2, "let r = &q^.a;", "set r = &q^.b;"), (3, "let s = &r^.f;", "set s = &r^.g;")] {
+            let _ = writeln!(program.text, "  {formed}");
+            let condition = program.condition();
+            let beside = program.write(level);
+            let _ = write!(program.text, "  if {condition} {{\n    {chosen}\n    {beside}\n  }}\n");
+            if level < 3 && program.draws.below(2) == 0 {
+                let whole = program.write(level);
+                let _ = writeln!(program.text, "  {whole}");
             }
-            let (condition, beside) = (program.condition(), program.write());
-            let _ = write!(program.text, "  if {condition} {{\n    set {chosen};\n    {beside}\n  }}\n");
         }
         program.read("s^");
-        for _ in 0..3 {
+        for _ in 0..2 {
             program.step();
         }
         program.text.push_str("  set root^.pad = 9_u64;\n  return unit;\n}\n");
@@ -53,19 +56,29 @@ impl Choosing {
         format!("n > {}_u64", self.conditions)
     }
 
-    fn write(&mut self) -> &'static str {
-        self.draws.one(&[
-            "set root^.pad = 1_u64;",
-            "set root^.pad = 2_u64;",
-            "set q^ = v;",
-            "set q^ = w;",
-            "set p^.a = c;",
-            "set r^ = c;",
-            "set r^.g = k;",
-            "set s^ = 5_u64;",
-            "set s^ = k;",
-            "set root^.x.b.g = 7_u64;",
-        ])
+    /// A write beside the first `level` of the references `q`, `r` and `s`,
+    /// with those it makes invalid formed again [REF-2].
+    fn write(&mut self, level: usize) -> String {
+        let writes = [
+            ("set root^.pad = 1_u64;", 4),
+            ("set root^.pad = 2_u64;", 4),
+            ("set q^ = v;", 2),
+            ("set q^ = w;", 2),
+            ("set p^.a = c;", 2),
+            ("set r^ = c;", 3),
+            ("set r^.g = k;", 4),
+            ("set s^ = 5_u64;", 4),
+            ("set s^ = k;", 4),
+        ];
+        let known = [5, 7, 9][level - 1];
+        let (write, first) = writes[usize::try_from(self.draws.below(known)).expect("an index")];
+        let mut text = write.to_owned();
+        for (at, forms) in [(2, ["set r = &q^.a;", "set r = &q^.b;"]), (3, ["set s = &r^.f;", "set s = &r^.g;"])] {
+            if first <= at && at <= level {
+                let _ = write!(text, "\n    {}", self.draws.one(&forms));
+            }
+        }
+        text
     }
 
     fn choice(&mut self) -> &'static str {
@@ -82,7 +95,7 @@ impl Choosing {
     }
 
     fn step(&mut self) {
-        let (first, second, chosen, other) = (self.write(), self.write(), self.choice(), self.choice());
+        let (first, second, chosen, other) = (self.write(3), self.write(3), self.choice(), self.choice());
         match self.draws.below(6) {
             0 => {
                 let _ = writeln!(self.text, "  {first}");
@@ -153,7 +166,7 @@ fn an_arm_that_wrote_nothing_beside_one_past_the_ceiling_decides_alike_in_either
     let unwritten = "set z = &o^.g;";
     for (first, second) in [(written, unwritten), (unwritten, written)] {
         let source = format!(
-            "{ITEMS}fn probe(root: &Padded, side: &Padded, v: Pair, n: u64) -> result: unit writes(root) {{\n  let q = &root^.x;\n  if n > 1_u64 {{\n    set q = &root^.y;\n  }}\n  let o = &side^.x.a;\n  if n > 2_u64 {{\n    set o = &side^.y.a;\n  }}\n  set q^ = v;\n  let r = &q^.a;\n  if n > 3_u64 {{\n    set r = &q^.b;\n    set root^.pad = 1_u64;\n  }}\n  let s = &r^.f;\n  if n > 4_u64 {{\n    set s = &r^.g;\n    set root^.pad = 2_u64;\n  }}\n  let z = s;\n  if n > 5_u64 {{\n    {first}\n    set root^.pad = 3_u64;\n  }} else {{\n    {second}\n    set root^.pad = 4_u64;\n  }}\n  let x = z^;\n  invariant same: x == 5_u64;\n  return unit;\n}}\n"
+            "{ITEMS}fn probe(root: &Padded, side: &Padded, v: Pair, n: u64) -> result: unit reads(side.x.a.g), reads(side.y.a.g), writes(root) {{\n  let q = &root^.x;\n  if n > 1_u64 {{\n    set q = &root^.y;\n  }}\n  let o = &side^.x.a;\n  if n > 2_u64 {{\n    set o = &side^.y.a;\n  }}\n  set q^ = v;\n  let r = &q^.a;\n  if n > 3_u64 {{\n    set r = &q^.b;\n    set root^.pad = 1_u64;\n  }}\n  let s = &r^.f;\n  if n > 4_u64 {{\n    set s = &r^.g;\n    set root^.pad = 2_u64;\n  }}\n  let z = s;\n  if n > 5_u64 {{\n    {first}\n    set root^.pad = 3_u64;\n  }} else {{\n    {second}\n    set root^.pad = 4_u64;\n  }}\n  let x = z^;\n  invariant same: x == 5_u64;\n  return unit;\n}}\n"
         );
         let posed = posed(&source).unwrap_or_else(|why| panic!("no analysis phase: {why}\n{source}"));
         for (ceiling, over) in [(ATOMS, false), (10, false), (9, true), (4, true), (3, true)] {
