@@ -40,7 +40,7 @@ theorem ret_unreceived {g : Frame P} {rest : List (Frame P)}
   | true =>
     have inner : (st.id.isEmpty && (g :: rest).isEmpty) = false := by simp
     simp only [applyControl, inner, none_, hc, List.isEmpty_cons, List.isEmpty_nil, Bool.not_true, Bool.not_false,
-      Bool.true_and, Bool.false_and, ↓reduceIte, Bool.false_eq_true] at h
+      Bool.true_and, Bool.false_and, Bool.and_false, ↓reduceIte, Bool.false_eq_true] at h
     repeat' split at h
     all_goals first | contradiction | cases h
 
@@ -128,7 +128,7 @@ theorem ret_quiet {ctl : Control P} (T : Taken R m st f callers u evs ctl M1 fn 
 
 /-- The step after a return owes the drop of no activation but its own. -/
 theorem left_over {ctl : Control P} (T : Taken R m st f callers u evs ctl M1 fn j b node) {x : ActId}
-    (c : Covers m.store st x) : x = f.act ∨ ∃ g ∈ callers, g.act = x := by
+    (c : StrandCount.Covers m.store st x) : x = f.act ∨ ∃ g ∈ callers, g.act = x := by
   rcases c with ⟨g, hg, act⟩ | c | ⟨c, _⟩
   · rw [T.row.hfr] at hg
     rcases List.mem_cons.mp hg with rfl | hg
@@ -144,7 +144,8 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
     (hss : applyControl env M1 { st with frames := f :: g :: rest, steps := st.steps + 1 } f (g :: rest) (.ret r)
       accs eff = .next m₂ e) (back : StatementBindings.Back R m m₂) : Count R (fun _ => 0) m₂ := by
   have alone := ret_children hss
-  have clean := ret_quiet T (ret_clean hss (by simp))
+  have empty := ret_clean hss (by simp)
+  have clean := ret_quiet T empty
   have unreceived := fun h => ret_unreceived hss h
   have one := return_length T.reach T.running T.res
   obtain ⟨y, wrote, eq, _, fits⟩ := applyControl_ret_cons hss
@@ -266,10 +267,12 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (inner : st.i
     (hss : applyControl env M1 { st with frames := [f], steps := st.steps + 1 } f [] (.ret r)
       accs eff = .next m₂ e) (back : StatementBindings.Back R m m₂) : Count R (fun _ => 0) m₂ := by
   have alone := ret_children hss
-  have clean := ret_quiet T (ret_clean hss (by
+  have empty := ret_clean hss (by
+    show (st.id.isEmpty && ([] : List (Frame P)).isEmpty) = false
     cases hi : st.id with
     | nil => exact (inner hi).elim
-    | cons _ _ => rfl))
+    | cons _ _ => rfl)
+  have clean := ret_quiet T empty
   have one := return_length T.reach T.running T.res
   have childless : kids st = [] := by rw [T.kids_eq, alone]; rfl
   rcases ret_done hss inner with ⟨res, eq, out⟩ | ⟨walk, M, to, release_, work, wrote, eq⟩
