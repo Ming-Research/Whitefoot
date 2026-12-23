@@ -40,7 +40,7 @@ def treeOf (s : String) : Option Tree :=
   | _ => none
 
 def gaugeView : Modules.DeclView :=
-  { kind := .struct, name := "Gauge", site := cat 2 40, generic := true,
+  { kind := .struct, name := "Gauge", site := cat 2 40,
     header := { generics := [{ name := "T", bound := some "Int" },
       { name := "n", kind := "const", ty := tyP "u64" }] },
     fields := [{ name := "level", ty := tyP "u64", site := cat 20 25 },
