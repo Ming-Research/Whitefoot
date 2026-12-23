@@ -88,7 +88,7 @@ def machines (code : SourceCode) : List (Machine SourcePt) :=
 
 /-- A call's result is a value of its own [CALL-6]: read it from the
 returning row, as `SecondCaseWalk.advance` does. -/
-def returnedWitness {σ : StateSetting} (code : SourceCode) (c : SrcCode σ) (k : FactsCarry)
+def returnedWitness {C : Type} [Code C SourcePt] {σ : StateSetting} (code : C) (c : SrcCode σ) (k : FactsCarry)
     (sa : StepArrival SourcePt) : Option (ActId × Wit) := do
   let .back := sa.how | none
   let act := sa.frame.act

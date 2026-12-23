@@ -1,5 +1,6 @@
 import Fixtures.FirstCaseStates
 import Fixtures.FirstCaseCorners
+import Fixtures.DeclaredPlaces
 import Whitefoot.StateAcceptance
 
 /-!
@@ -105,7 +106,12 @@ private def covers (c : Coded) (sym : SrcCode σ1) (ms : List (Machine SourcePt)
   | m :: rest =>
     let F : FactsSpec σ1 :=
       { src := c.src, sym, derives := firstCaseDerives, hist := fun _ => (), referent := referentBinding }
-    (rest.foldl (factsStep F) (factsStart F m)).problems.map FirstCaseStates.problemText
+    let last := rest.foldl (init := factsStart F m) fun k next =>
+      let arrivals := stepArrivals k.prev next
+      let results := arrivals.filterMap (DeclaredPlaces.returnedWitness c.code c.sym k)
+      let wits := results ++ k.wits.filter fun w => (results.lookup w.1).isNone
+      factsFrom F k.records wits k.problems arrivals next
+    last.problems.map FirstCaseStates.problemText
 
 /-- The points where the symbolic code stops short. -/
 private def stopsShort (c : Coded) (sym : SrcCode σ1) : List SourcePt :=
@@ -222,7 +228,7 @@ completion belongs on, and completes on the next. -/
 private def exitBeforeCompletion (sym : SrcCode σ1) : Option (SrcCode σ1) := do
   let completion ← actsFrom sym (leaver 12)
   let exit ← actsFrom sym (leaver 13)
-  guard (completion != [] && exit != [])
+  guard (!completion.isEmpty && !exit.isEmpty)
   return { sym with table := sym.table.map fun
     | (d, .step q acts) =>
       (d, .step q (if q == SPt.of (leaver 12) then exit else if q == SPt.of (leaver 13) then completion else acts))
@@ -325,8 +331,8 @@ private def returnsAfterStart : String := mainOf
    "    let code = 2_u8;", "    return std::process::exit_status(code: code);", "  }",
    "  return std::process::exit_status(code: 1_u8);"]
 
-/-- The return completes the statement and ends its binding, then joins once
-and releases the handle once. -/
+-- The return completes the statement and ends its binding, then joins once
+-- and releases the handle once.
 #eval expectNone "a return that joins after an atomic block" <|
   let prm := releasing [("put", "cell"), ("main", binderName "cell" [0])]
   let o := runText returnsAfterStart prm
@@ -340,7 +346,7 @@ and releases the handle once. -/
     | .access { kind := .consume, place := { root := .binding _ x, path := [] }, .. } => x == binderName "cell" [0]
     | _ => false
   let points := rootArrivals returnsAfterStart prm
-  let at_ := sp "main" [3, 0, 1]
+  let at_ := fun (phase : Nat) => sp "main" [3, 0, 1] phase
   problem (endsWith o 2) (shown o) ++
     problem (inOrder points [at_ 0, at_ 12, at_ 13, at_ 14, at_ 9, at_ 4]) s!"main arrives at {reprStr points}" ++
     problem (eventsInOrder root [ends (binderName "code" [3, 0, 0]), isAtomicEnd, ends (binderName "value" [3, 0]),
