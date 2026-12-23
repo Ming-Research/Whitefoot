@@ -1275,6 +1275,10 @@ theorem operands_retain {cx pt args} {s : TState} (h : bad ∈ s.staged) :
     bad ∈ ((checkOperands cx pt args).run s).2.staged :=
   retain growsOperands h
 
+theorem args_retain {cx pt ps row args} {s : TState} (h : bad ∈ s.staged) :
+    bad ∈ ((checkArgs cx pt ps row args).run s).2.staged :=
+  retain growsArgs h
+
 private theorem reportsLeft {m : TM α} {f : α → TM β}
     (h : Reports m bad) (g : ∀ a, Grows (f a)) : Reports (m >>= f) bad :=
   ⟨fun s => retain (s := (m.run s).2) (g (m.run s).1) (h.run s)⟩

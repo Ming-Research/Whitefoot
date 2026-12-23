@@ -172,7 +172,7 @@ private theorem value_shape {vs : List CVTok} {n : Nat} {args : List TyW}
       · cases t <;> simp only [values, Bool.and_eq_true] at h
         all_goals first | exact ih h later | exact ih h.2 later | split at h <;> first | contradiction | exact ih h later
 
-private theorem call_token {c : CallW} (hc : c ∈ d.initializerCalls) :
+theorem call_token {c : CallW} (hc : c ∈ d.initializerCalls) :
     ∃ fields, CVTok.construct c.callee c.bare c.member fields ∈ d.cvalue := by
   obtain ⟨⟨_, a, xs, v⟩, mem, rfl⟩ := List.mem_map.mp hc
   obtain ⟨t, ht, eq⟩ := List.mem_filterMap.mp (List.of_mem_zip mem).2

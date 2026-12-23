@@ -786,7 +786,7 @@ private def importedItem : Program :=
 -- Grandchild, and neither field's site replaces the original use.
 #guard
   let parent : DeclView := {
-    kind := .struct, name := "Parent", generic := true, site := cat 2 10,
+    kind := .struct, name := "Parent", site := cat 2 10,
     header := { generics := [{ name := "T" }] },
     fields := [{ name := "child", ty := tyN "Child" [tyN "T"], site := cat 12 22 }] }
   let child := { parent with
@@ -929,7 +929,7 @@ private def entryProbe (program : Nat → Program) (n : Nat) : Option (Site × L
 private def fieldProbe (boxed : Bool) :
     Option (List Ty × List Rejection × List Rejection × List (Stage × Rejection)) :=
   let d : DeclView := {
-    kind := .struct, name := "Holder", generic := true, site := cat 2 12,
+    kind := .struct, name := "Holder", site := cat 2 12,
     header := { generics := [{ name := "T" }] },
     fields := [{ name := "value", ty := tyN "T", site := cat 20 21 }] }
   let pages := tyN "Paged" [tyP "u64"]

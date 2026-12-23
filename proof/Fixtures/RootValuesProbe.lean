@@ -218,7 +218,7 @@ private def whole (arg : TyW) (bind : Bool := false) (args : List TyW := []) : P
   let gs : List Generic := if args.isEmpty then [] else [{ name := "k", kind := "const", ty := tyP "u64" }]
   let formal := if args.isEmpty then fourArg else cTerm (.name "k")
   constructed
-    [.decl { kind := .struct, name := "Marker", generic := true,
+    [.decl { kind := .struct, name := "Marker",
              header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
              fields := [{ name := "size", ty := tyP "u8", site := cat 16 20 }], site := cat 10 15 },
      .decl (constItem "item" (tyN "Marker" [arg])
@@ -333,9 +333,9 @@ private def boundaryCase (n : Nat) (capacity : Kernel.CArg) (quiet : Bool) : Boo
   let c := callW (here "reserve") ⟨rootMain, 91, 104⟩ [] [cTerm (.num n)]
   let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
     [(rootIface, { items := (rootInterface rootIface).items ++
-       [.decl { kind := .func, name := "reserve", generic := true, header := reserveSig,
+       [.decl { kind := .func, name := "reserve", header := reserveSig,
                 isPublic := true, doc := true, site := ⟨rootIface, 120, 200⟩ }] }),
-     (rootMain, { items := [.decl { fnDef "reserve" rootMain 1 65 [] reserveSig with generic := true },
+     (rootMain, { items := [.decl (fnDef "reserve" rootMain 1 65 [] reserveSig),
        .decl (mainDef rootMain 70 80 [stmt (.letE "x" (.call c)) ⟨rootMain, 81, 105⟩])] })]
   let r := DeclRef.decl rootMod "reserve"
   match boundaryScope fixtureParams l3Fixture p r, instanceScope fixtureParams l3Fixture p r,
@@ -379,11 +379,10 @@ private def sigOf (group : String) (binders : List String) : Sig :=
 
 private def program (group : String) (declared defined : List String) : Program :=
   let declaration : DeclView :=
-    { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+    { kind := .func, name := "f", isPublic := true, doc := true,
       header := sigOf group declared, site := ⟨rootIface, 0, 30⟩ }
   let implementation : DeclView :=
-    { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sigOf group defined) with
-      generic := true }
+    fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sigOf group defined)
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
     graphs := [([], { rows := [Kernel.Modules.Fixtures.row [] []] })], main := .graph [],
     records := [(rootIface, { items := [.decl declaration, .decl iface, .decl bind] }),

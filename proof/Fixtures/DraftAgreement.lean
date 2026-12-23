@@ -59,11 +59,10 @@ private def sitesOf (rule : String) (p : Program) (m : ModId := bundleModule) : 
 private def at' (a b : Nat) : Site := ⟨rootIface, a, b⟩
 private def headers (declared defined : Sig) (extra : List DeclView := []) : Program :=
   let declaration : DeclView :=
-    { kind := .func, name := "f", isPublic := true, doc := true, generic := !declared.generics.isEmpty,
+    { kind := .func, name := "f", isPublic := true, doc := true,
       header := declared, site := at' 90 99 }
   let definition : DeclView :=
-    { fnDef "f" rootMain 50 70 [retAtom (lit "0" "u8" (mainAt 80 84)) (mainAt 73 85)] defined with
-      generic := !defined.generics.isEmpty }
+    fnDef "f" rootMain 50 70 [retAtom (lit "0" "u8" (mainAt 80 84)) (mainAt 73 85)] defined
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
     graphs := [([], { rows := [row [] []] })], main := .graph [],
     records := [(rootIface, { items := (extra ++ [declaration]).map ItemView.decl }),

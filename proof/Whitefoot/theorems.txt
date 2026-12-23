@@ -395,8 +395,10 @@ ParameterHeadExpansions L3 proved parameterHeadExpansions
 # #1384 TypeProof/ConstPositions.lean uses ConstArgumentSources and
 # ModuleReportSources. The proof needs no open chapter premise.
 ConstApplicationPositions L3 proved constApplicationPositions
-ConstApplicationReceivers L3 open
-ConstApplicationSources L3 open
+# TypeProof/ConstReceivers.lean (#1385), which reads ConstructionHeaders
+# (#1307).
+ConstApplicationReceivers L3 proved constApplicationReceivers
+ConstApplicationSources L3 proved constApplicationSources
 # #1318 TypeProof/Sources.lean states it and writtenConstsEvaluate_of reads
 # it; #1551 TypeProof/ConstNames.lean proves it.
 ConstNameValues L3 proved constNameValues
@@ -470,8 +472,7 @@ SuccessfulRootsHold L3 open
 # ModuleVerdictSources.
 RootInstanceChecks L3 open
 # #1318 TypeProof/WrittenConsts.lean: writtenConstsEvaluate_of derives it
-# from ConstApplicationSources and ConstNameValues; ConstApplicationSources
-# is the open one.
+# from ConstApplicationSources and ConstNameValues, both proved.
 WrittenConstsEvaluate L3 open
 # #1319 TypeProof/RootArguments.lean proves rootArgumentsLiteral_of from
 # ConstsTraced, BoundaryConstsQuiet, ModuleVerdictSources and
@@ -492,7 +493,7 @@ RootFieldsConcrete L3 open
 RootCycleTransfer L3 open
 # The sources of the consts of written uses, TypeProof/Sources.lean (#1319).
 # #1553 TypeProof/ConstsTraced.lean proves constsTraced_of from
-# ConstApplicationSources, whose receivers (#1385) are open.
+# ConstApplicationSources, which is proved.
 ConstsTraced L3 open
 # A defined function's interface declaration under MOD-15 (#1319).
 # TypeProof/BoundaryConsts.lean: boundaryConstsQuiet_of derives it from the
