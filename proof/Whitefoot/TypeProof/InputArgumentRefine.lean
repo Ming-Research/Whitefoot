@@ -447,7 +447,7 @@ theorem callee_reached (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 
     exact target_reached P.L h cov hl
   | true =>
     have cg := cc.1 ht
-    have hq : c.callee.root = .here ∨ c.callee ∈ (p.view sc.f).references := by
+    have hq : c.callee.root = .here ∨ c.callee ∈ (p.view sc.f).references sc.m := by
       by_cases hr : c.callee.root = .here
       · exact .inl hr
       · exact .inr (covered_ref cg hr (group_qualified c.callee none default))

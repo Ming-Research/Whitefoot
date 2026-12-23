@@ -467,7 +467,7 @@ private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
 
 private def key (a : ConstSlot) := (a.root, a.head, a.position)
 
-private theorem indices_unique {α : Type} (xs : List α) :
+theorem indices_unique {α : Type} (xs : List α) :
     ((indexed xs).map Prod.fst).Nodup := by
   have proj : ∀ (ns : List Nat) (ys : List α), ns.length = ys.length →
       (ns.zip ys).map Prod.fst = ns := by

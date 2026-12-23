@@ -26,7 +26,7 @@ variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
 theorem lookup_reached_ref (hs : SourceFormat p) (hm : m ∈ p.unitModules) (sp : Supply p m)
     {n : ModId} {f : FileId} {d : DeclView} (hret : retained p m n f d) {u : NameUse}
-    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references) {r : DeclRef} {d' : DeclView}
+    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references n) {r : DeclRef} {d' : DeclView}
     {cls : DeclClass} (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl r d') cls)) :
     Reached p m r d' :=
   located_kept hs sp hret (found_located hl) fun k name e => by
@@ -116,7 +116,7 @@ theorem fnHead_cov (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p m 
 
 theorem fnHead_ref (C : Checked pr l3 p u0) (hm : m ∈ p.unitModules) {sc : NameScope}
     (h : Kept pr l3 p m sc) {q : Modules.Path}
-    (hq : q.root = .here ∨ q ∈ (p.view sc.f).references)
+    (hq : q.root = .here ∨ q ∈ (p.view sc.f).references sc.m)
     (hr : EntryChange.PathReads (read p m).program p sc.m sc.f q) : FnHead p m sc q := by
   have sp := supply C.source hm
   intro pt s
@@ -133,7 +133,7 @@ theorem fnHead_group (C : Checked pr l3 p u0) (hm : m ∈ p.unitModules) {sc : N
     FnHead p m sc q := by
   have sp := supply C.source hm
   obtain ⟨n, f, d, ret, rfl⟩ := h
-  have hq : q.root = .here ∨ q ∈ (p.view f).references := by
+  have hq : q.root = .here ∨ q ∈ (p.view f).references n := by
     by_cases hr : q.root = .here
     · exact .inl hr
     · exact .inr (covered_ref cov hr (group_qualified q none default))
