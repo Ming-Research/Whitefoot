@@ -78,6 +78,45 @@ fn probe(root: &Root, n: u64) -> result: u64 writes(root) {
 
 Without a limit it is accepted at every n tried. Above the limit `q0` is
 `root^.top.**` at the header, the write may replace `root^.top.c`, and the read
-of `kept^` is refused at [REF-2]. Forming `kept` again after the loop would be
-accepted (inferred, not run). With `kept` below `root^.top.d`, one of the
+of `kept^` is refused at [REF-2]. Forming `kept` again after the loop is the
+way out; the section below shows it on a smaller program. With `kept` below `root^.top.d`, one of the
 places `q0` may name, the program is refused today, as it should be.
+
+## What a set at the header buys, against one shape
+
+Run 51283304894, commit `a124075c83f423eacba7542929c709b67e4a90e6`. The
+function below holds `kept` across the loop. The rows vary the choice before
+the loop and the place the loop sets `q` to. No row rests on a limit; this is
+the rule of today.
+
+```wf
+struct Three {
+  a: Box<u64>;
+  b: Box<u64>;
+  c: Box<u64>;
+}
+
+fn probe(s: &Three, pick: u64) -> result: u64 writes(s) {
+  let kept = &s^.c.inner;
+  let q = &s^.a;
+  if pick == 1_u64 {
+    set q = &s^.b;
+  }
+  for (i in 0_u64..2_u64) {
+    set q^ = box_new::<u64>(value: 5_u64);
+    set q = &s^.a;
+  }
+  return kept^;
+}
+```
+
+| Choice before the loop | The loop sets `q` to | Today | One shape for each root |
+| --- | --- | --- | --- |
+| `a` or `b`, as above | `s^.a` | accepted | refused |
+| none, `q` is `s^.a` | `s^.a` | accepted | accepted |
+| none, `q` is `s^.a` | `s^.b` | refused at [REF-2] | refused |
+| none, `q` is `s^.a`; `kept` formed again after the loop | `s^.b` | accepted | accepted |
+
+The first and third rows name the same two places in the loop, and only the
+first is accepted, because its choice also stands before the loop. The last
+column is read from the rule, not run.
