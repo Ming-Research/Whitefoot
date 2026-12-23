@@ -55,7 +55,7 @@ private def part := "let part = &v[1_u64..3_u64];"
 /-! ## Lengths -/
 
 private def totalDecl := fnText "total(part: &[u64]) -> made: u64 reads(part)"
-  ["let sum = 0_u64;", "for i in 0_u64..part^.len {", "  let x = part^[i];", "  set sum = sum +wrap x;", "}", "return sum;"]
+  ["let sum = 0_u64;", "for (i in 0_u64..part^.len) {", "  let x = part^[i];", "  set sum = sum +wrap x;", "}", "return sum;"]
 
 #eval report "lengths" [
   plain "the length of an array" "" [ones, "let n = v.len;", "let m = n;"] [("n", [1], 3)],
