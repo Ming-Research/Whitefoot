@@ -251,7 +251,7 @@ fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources)
     for goal in &sources.draft_only {
         match &goal.carried {
             Some(carried) => {
-                if keys.contains(&carried.key) || !drafted.insert(carried) {
+                if keys.contains(&carried.key) || !drafted.insert((&carried.key, &carried.exit)) {
                     defects.push(format!("two goals or a goal and another record share the key {carried:?}"));
                 }
             }

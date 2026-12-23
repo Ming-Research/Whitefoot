@@ -33,6 +33,7 @@ mod draft_carried_limit;
 mod draft_relations;
 mod draft_shared_state;
 mod draft_sources;
+mod draft_type_invariants;
 mod effect_row_categories;
 mod enum_routed_ensures;
 mod entry_formers;

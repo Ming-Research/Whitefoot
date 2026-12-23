@@ -160,6 +160,18 @@ pub(crate) struct Formed {
     pub(crate) relation: Option<NodePath>,
     /// The draft-only goals forming this one reached.
     pub(crate) drafts: Vec<(DraftKind, Formed)>,
+    /// A carried invariant's instance over the value the site names, where it
+    /// names one.
+    pub(crate) stated: Option<Stated>,
+}
+
+/// A carried invariant's instance as the source writes it [DIAG-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Stated {
+    pub(crate) instance: String,
+    /// Whether the name the instance is written with, an atomic statement's
+    /// binding, names another object where the block is left.
+    pub(crate) rebound: bool,
 }
 
 /// The kind of a record of `function`.
@@ -429,6 +441,7 @@ fn domain_goal(
             clause: None,
             relation: None,
             drafts: Vec::new(),
+            stated: None,
         }));
     }
     Ok(Err(Unsupported::NoInstruction))
@@ -549,6 +562,7 @@ fn bounds_goal(
         clause: None,
         relation: None,
         drafts: Vec::new(),
+        stated: None,
     }))
 }
 
@@ -617,6 +631,7 @@ fn range_goal(
         clause: None,
         relation: None,
         drafts: Vec::new(),
+        stated: None,
     }))
 }
 

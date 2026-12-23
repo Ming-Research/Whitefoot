@@ -16,6 +16,7 @@ mod refusals;
 mod relation_subscripts;
 mod requirement_subscripts;
 mod sources;
+mod type_invariants;
 mod variants;
 
 use super::{check_under, compile_under};

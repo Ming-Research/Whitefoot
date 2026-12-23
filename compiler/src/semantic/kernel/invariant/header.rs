@@ -240,6 +240,7 @@ fn judge_input(
             clause: Some(member.contract.spelling.clone()),
             relation: Some(member.site.clone()),
             drafts: Vec::new(),
+            stated: None,
         };
         let Some(record) = member.record else {
             let outcome = walk.draft(state, derivation, point, DraftKind::RangeHeaderInvariant, formed)?;

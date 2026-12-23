@@ -27,7 +27,7 @@ pub(crate) mod measures;
 pub(crate) mod obligations;
 pub(crate) mod operations;
 pub(crate) mod payloads;
-mod range_text;
+pub(crate) mod range_text;
 #[cfg(test)]
 mod tests;
 
@@ -40,8 +40,8 @@ use super::state::values::ValueId;
 use super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrTerminator,
-    IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrNewContent, IrOperation, IrProof,
+    IrTerminator, IrValueId,
 };
 use crate::semantic::analysis_form::AnalysisInputs;
 use crate::semantic::RelationPlace;
@@ -213,6 +213,10 @@ pub(crate) struct CarriedAt {
     pub(crate) position: Position,
     pub(crate) exit: Option<NodePath>,
 }
+
+/// Writes a carried goal's instance over the name its value has at its site,
+/// for the rejection of a goal not proved.
+type Stating<'a> = &'a dyn Fn(&Walk<'_>, &mut State<'_>) -> Result<Option<obligations::Stated>, StateFailure>;
 
 /// One local invariant's written certificate, as the walk judged it at the
 /// invariant's point [PRF-1].
@@ -665,8 +669,12 @@ impl<'c> Walk<'c> {
             IrAnalysisInstruction::Construct { result, nominal, .. } => {
                 invariant::boundary::construction(self, state, derivation, point, *result, *nominal)
             }
-            IrAnalysisInstruction::Hold { held, target, .. } => {
-                invariant::boundary::hold(self, state, point, *held, *target)
+            IrAnalysisInstruction::Hold { root, new_content, held, target, .. } => {
+                let binding = IrNewContent {
+                    root: *root,
+                    content: *new_content,
+                };
+                invariant::boundary::hold(self, state, point, (binding, *held), *target)
             }
             // [STATE-2] the block runs only once the guard holds.
             IrAnalysisInstruction::Await { guard } => {
@@ -829,9 +837,9 @@ impl<'c> Walk<'c> {
         derivation: &mut dyn Derivation,
         point: Point,
         drafted: obligations::Formed,
-        carried: CarriedAt,
+        (carried, stated): (CarriedAt, Stating<'_>),
     ) -> Result<Option<Answer>, StateFailure> {
-        self.draft_as(state, derivation, point, (DraftKind::CarriedInvariant, Some(carried)), drafted)
+        self.draft_as(state, derivation, point, (DraftKind::CarriedInvariant, Some((carried, stated))), drafted)
     }
 
     fn draft_as(
@@ -839,18 +847,23 @@ impl<'c> Walk<'c> {
         state: &mut State<'_>,
         derivation: &mut dyn Derivation,
         point: Point,
-        (kind, carried): (DraftKind, Option<CarriedAt>),
-        drafted: obligations::Formed,
+        (kind, carried): (DraftKind, Option<(CarriedAt, Stating<'_>)>),
+        mut drafted: obligations::Formed,
     ) -> Result<Option<Answer>, StateFailure> {
         let Some(judged) = derivation.judge(state, point, &drafted.goal)? else {
             return Ok(None);
         };
+        if let Some((_, stated)) = &carried
+            && judged.outcome != Outcome::Proved
+        {
+            drafted.stated = stated(self, state)?;
+        }
         let payload = payloads::payload(self, state, point, &drafted, &judged)?;
         let answer = self.answer(state, derivation, point, drafted.goal, judged.outcome, payload)?;
         let entry = Drafted {
             kind,
             point,
-            carried,
+            carried: carried.map(|(carried, _)| carried),
             answer: answer.clone(),
             owed: drafted.site.zip(drafted.relation),
         };
@@ -1216,6 +1229,7 @@ impl<'c> Walk<'c> {
                 clause: None,
                 relation: None,
                 drafts: Vec::new(),
+                stated: None,
             },
         )?;
         Ok(outcome == Some(Outcome::Proved))

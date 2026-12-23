@@ -8,7 +8,7 @@ struct State {
   items: Array<Index, 4>;
 }
 
-fn poke(state: Shared<State>, at: u64, turn: u8, outcome: Result<u8, unit>) -> result: Result<u8, unit> pure waits contract {
+fn poke(state: Shared<State>, at: u64, turn: u8, last: Bool, outcome: Result<u8, unit>) -> result: Result<u8, unit> pure waits contract {
   requires at < 4_u64;
 } {
   loop {
@@ -32,7 +32,7 @@ fn poke(state: Shared<State>, at: u64, turn: u8, outcome: Result<u8, unit>) -> r
       set s^.items[at].value = 5_u64;
     }
   }
-  let picked = if turn == 3_u8 {
+  let picked = if last {
     atomic s = &state {
       set s^.single.value = 31_u64;
       set s^.single.value = 6_u64;

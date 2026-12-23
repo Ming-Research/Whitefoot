@@ -621,6 +621,7 @@ pub(crate) fn range_requirements(
                 clause: Some(contract.spelling.clone()),
                 relation: Some(contract.node.clone()),
                 drafts: Vec::new(),
+                stated: None,
             };
             walk.draft(state, derivation, point, DraftKind::RangeEndpoints, formed)?;
         }
@@ -748,6 +749,7 @@ pub(crate) fn call_requirement(
                 clause: Some(contract.spelling.clone()),
                 relation: Some(contract.node.clone()),
                 drafts: Vec::new(),
+                stated: None,
             }));
         }
         Ok(FormedRelation::Plain(relation)) => relation,
@@ -765,6 +767,7 @@ pub(crate) fn call_requirement(
         clause: Some(contract.spelling.clone()),
         relation: None,
         drafts,
+        stated: None,
     }))
 }
 
@@ -791,6 +794,7 @@ fn called_reads(
                     clause: None,
                     relation: None,
                     drafts: Vec::new(),
+                    stated: None,
                 },
             )),
             Ok(None) => {}
@@ -892,6 +896,7 @@ pub(crate) fn relation_bounds(
         clause: Some(contract.spelling.clone()),
         relation: None,
         drafts: Vec::new(),
+        stated: None,
     }))
 }
 
@@ -1448,6 +1453,7 @@ pub(crate) fn exit_goal(
         clause: Some(contract.spelling.clone()),
         relation: None,
         drafts: Vec::new(),
+        stated: None,
     })))
 }
 
@@ -1535,6 +1541,7 @@ pub(crate) fn range_exits(
             clause: Some(contract.spelling.clone()),
             relation: Some(contract.node.clone()),
             drafts: Vec::new(),
+            stated: None,
         };
         walk.draft(state, derivation, end, DraftKind::RangePostcondition, formed)?;
     }

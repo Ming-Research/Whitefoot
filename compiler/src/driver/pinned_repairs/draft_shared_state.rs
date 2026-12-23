@@ -265,7 +265,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
         sentences: &[
             "]: UndischargedRelation\n",
             "\n  place: TypeInvariant\n",
-            "\n  mechanical_fix: TODO\n",
+            "\n  mechanical_fix: change what the block writes to the state it holds, so that `a^.low < a^.high` holds again before the block ends, and before the block rebinds that name, since a later write through it does not reach the state, or change the invariant\n",
         ],
         repaired: &[br#"struct Ordered {
   low: u64;

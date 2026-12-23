@@ -41,6 +41,7 @@ mod corners;
 mod enumeration;
 mod identity;
 mod limit;
+mod positions;
 
 /// `Leaf` declares an invariant, `Mid` one of its own over a `Leaf` part,
 /// and `Top` none, over a `Mid` and a `Leaf`.

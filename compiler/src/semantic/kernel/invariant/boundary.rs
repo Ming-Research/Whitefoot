@@ -25,15 +25,16 @@ use super::super::relation::{Formed as FormedRelation, Read, Relation, Root, Ste
 use super::super::sources::branches::where_variant;
 use super::super::sources::contracts::{Binder, Results, clause_roots, may_hold, next_call};
 use super::super::sources::derivation::Derivation;
-use super::super::sources::obligations::{Formed, RecordKind};
+use super::super::sources::obligations::{Formed, RecordKind, Stated};
 use super::super::sources::{Answer, CarriedAt, Claim, ExitAnswer, Goal, Slot, Unsupported, Walk};
+use super::super::sources::payloads;
 use super::super::state::facts::{Fact, Selected};
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
 use super::identity::{self, CarriedIdentity, Position};
 use super::limit::CarriedSet;
 use super::positions::{self, Handed, Taken};
-use super::{Carried, Subject, lift};
+use super::{Carried, Subject, lift, naming};
 use crate::NodePath;
 use crate::ir::{
     IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrNewContent, IrProof, IrRegionId, IrRootId, IrValueId,
@@ -49,6 +50,8 @@ pub(crate) struct Owed {
     pub(crate) subject: Subject,
     pub(crate) carried: Carried,
     pub(crate) identity: CarriedIdentity,
+    /// The type of the value at the position.
+    ty: CheckedType,
 }
 
 /// Each invariant `ty` carries, read of `subject` through `within`, the steps
@@ -66,6 +69,7 @@ fn owed_of(
             .iter()
             .map(|carried| Owed {
                 subject: subject.clone(),
+                ty,
                 identity: CarriedIdentity {
                     position,
                     path: carried.path.clone(),
@@ -281,6 +285,7 @@ fn formed(
         clause: Some(owed.carried.invariant.spelling.clone()),
         relation: Some(owed.carried.invariant.node.clone()),
         drafts: Vec::new(),
+        stated: None,
     }))
 }
 
@@ -383,6 +388,33 @@ struct Site {
     leaves: Option<NodePath>,
 }
 
+/// The instance of `owed` over the name the value `site` owes it of has there.
+fn stated(walk: &Walk<'_>, state: &mut State<'_>, site: &Site, owed: &Owed) -> Result<Option<Stated>, StateFailure> {
+    let text = |node: Option<&NodePath>| node.and_then(|node| payloads::node_text(walk, state, node));
+    let (construct, leaves) = (text(site.node.as_ref()), text(site.leaves.as_ref()));
+    let mut rebound = false;
+    let carrier = match owed.identity.position {
+        Position::Argument { parameter, .. } => {
+            construct.and_then(|call| naming::argument(&call, parameter, owed.subject.referent))
+        }
+        // A result list's values are read through one more step.
+        Position::Result(_) if owed.carried.path.len() == owed.identity.path.len() => {
+            leaves.and_then(|leaves| naming::returned(&leaves))
+        }
+        Position::Parameter(parameter) => naming::referent(state, walk.context.function, parameter, site.point)?,
+        Position::Target(target) => {
+            let hold = walk.holds.iter().find(|hold| Some(hold.atomic) == site.atomic && hold.target == target);
+            if let Some(hold) = hold {
+                rebound = state.content_at(hold.binding, site.point) != Some(hold.reference);
+            }
+            hold.and_then(|hold| hold.name.as_ref()).map(|name| format!("{name}^"))
+        }
+        Position::Result(_) | Position::Formed => None,
+    };
+    let instance = carrier.and_then(|carrier| naming::instance(state.types(), owed, owed.ty, &carrier));
+    Ok(instance.map(|instance| Stated { instance, rebound }))
+}
+
 /// Judges each member of `sets`, what `site` owes, each set read under its
 /// binder, in order, as a goal of its
 /// own listed under its identity, and answers with it the record of that
@@ -422,7 +454,7 @@ fn judge(
                     position: owed.identity.position,
                     exit: site.leaves.clone(),
                 };
-                walk.draft_carried(state, derivation, point, formed, carried)?
+                walk.draft_carried(state, derivation, point, formed, (carried, &|walk, state| stated(walk, state, site, owed)))?
                     .map(|answer| (held, answer))
                     .ok_or(Unsupported::RangeClause)
             }
@@ -746,6 +778,11 @@ pub(crate) struct Hold {
     /// invariants of.
     root: IrRootId,
     ty: CheckedType,
+    /// The statement's binding: its root, the reference the hold gives it,
+    /// and its name.
+    binding: IrRootId,
+    reference: IrValueId,
+    name: Option<String>,
 }
 
 /// The invariants the state of `hold` carries, read of a content of its
@@ -782,21 +819,25 @@ pub(crate) fn hold(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     point: Point,
-    held: IrNewContent,
+    (binding, held): (IrNewContent, IrNewContent),
     target: u32,
 ) -> Result<(), StateFailure> {
-    let atomic = state
+    let origin = state
         .form()
         .blocks
         .get(point.block.index())
         .and_then(|block| block.origins.get(point.index))
-        .map(|origin| origin.statement)
         .ok_or_else(|| StateFailure("a hold has no statement".to_owned()))?;
+    let atomic = origin.statement;
+    let written = walk.context.names.nodes.get(origin.node.index()).and_then(Option::as_deref);
     let hold = Hold {
         atomic,
         target,
         root: held.root,
         ty: type_at(state, held.content)?,
+        binding: binding.root,
+        reference: binding.content,
+        name: written.and_then(|target| Some(target.split_once(" = ")?.0.to_owned())),
     };
     let after = Point { index: point.index + 1, ..point };
     let binder = content_of(state, &hold, after)?;

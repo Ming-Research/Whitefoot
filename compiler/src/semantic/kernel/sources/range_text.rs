@@ -102,7 +102,7 @@ pub(super) fn bound_names(text: &str) -> Vec<&str> {
 }
 
 /// The names `text` reads that its own binders do not bind.
-pub(super) fn free_names(text: &str) -> Vec<&str> {
+pub(in crate::semantic::kernel) fn free_names(text: &str) -> Vec<&str> {
     let bound = bound_names(text);
     names(text).into_iter().map(|name| name.text).filter(|name| !bound.contains(name)).collect()
 }
@@ -145,7 +145,7 @@ fn parts<'t>(text: &'t str, separator: &str) -> Vec<&'t str> {
 
 /// The label and the text of each argument of the call written `call`
 /// [GRAM-2]: a label is the name of the parameter it is passed for.
-pub(super) fn arguments(call: &str) -> Option<Vec<(&str, &str)>> {
+pub(in crate::semantic::kernel) fn arguments(call: &str) -> Option<Vec<(&str, &str)>> {
     let inside = call.trim_end().strip_suffix(')')?;
     let open = parts_open(inside)?;
     let list = inside[open + 1..].trim();
@@ -184,7 +184,7 @@ fn parts_open(inside: &str) -> Option<usize> {
 }
 
 /// Whether a selection can be written after `text`: it is a path.
-fn is_path(text: &str) -> bool {
+pub(in crate::semantic::kernel) fn is_path(text: &str) -> bool {
     text.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_') && !text.contains([' ', '(', '{', '"'])
 }
 
@@ -192,7 +192,7 @@ fn is_path(text: &str) -> bool {
 /// passes `arguments`: `meanings` are the names of the contract's own scope,
 /// each with what it stands for. A bound variable an argument also names
 /// gets a name of its own, so that the argument keeps its meaning.
-pub(super) fn at_call(text: &str, meanings: &[(String, Meaning)], arguments: &[(&str, &str)]) -> String {
+pub(in crate::semantic::kernel) fn at_call(text: &str, meanings: &[(String, Meaning)], arguments: &[(&str, &str)]) -> String {
     let taken = arguments.iter().flat_map(|&(_, argument)| names(argument)).map(|name| name.text).collect::<Vec<_>>();
     let renamed = bound_names(text)
         .into_iter()
