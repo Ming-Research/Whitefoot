@@ -108,7 +108,8 @@ def nodeWriteAt (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access
 /-- Whether each reference recorded so far for a binding the node forms is
 the one it forms, in order: `matchRefRecords` for a row that may end early. A
 record that is no source binding's is judged only in a completed row, whose
-final store that judgment reads. -/
+final store that judgment reads. A binding formed with no record is not found
+here: only a completed row's records are counted. -/
 def recordsFollow (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) :
     List (RefCapture Ty) → List RowEvent → Bool
   | _, [] => true

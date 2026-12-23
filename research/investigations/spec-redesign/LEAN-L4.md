@@ -15976,6 +15976,17 @@ binding's is judged in the row's final store, and an update's marked first
 argument is compared with the destination of the control. `attemptRealizes`
 passes the first and takes the access's own place for the second.
 
+A third part is left out because its proof from the relation was not
+attempted: that a write the node's event makes of a reference stores one.
+`Written.leaves` accepts any value there, and `recordsFollow` compares the
+references recorded and not that one is missing. For a completed row
+`matchRefRecords` finds a missing one at the row's end. The gap gives no stop
+at that write, which is of a whole binding, and each later access is compared
+at its own place all the same. A proof that needs the binding to hold a
+reference in the middle of a stuck row (#1893) adds the clause, and
+`attempts_of_realized` then has to give it by counting records against
+captures.
+
 **The groups.** A text can come from steps of two groups, so a stop is named by
 its site and its text. `stopSites` gives each with its rules, and
 `proof/Fixtures/StopReasons.lean` has a stop for each reason.
