@@ -76,6 +76,7 @@ impl Selection<'_> {
             ObligationSubject::CallRequirement {
                 requires_clause,
                 subject,
+                route: None,
                 ..
             } => {
                 return self.requirements.contains(&(
@@ -626,6 +627,7 @@ mod tests {
                 family: ObligationFamily::Bounds,
                 conjunct: 0,
             },
+            exit: None,
         };
         // Merely belonging to a deferrable family cannot defer an unvisited site.
         assert!(!selection.selects(&record));
@@ -648,6 +650,7 @@ mod tests {
                 callee: FunctionId(0),
                 requires_clause: site.clone(),
                 subject: None,
+                route: None,
             },
         ] {
             record.subject = subject;
@@ -673,6 +676,7 @@ mod tests {
                 family: ObligationFamily::Bounds,
                 conjunct: 0,
             },
+            exit: None,
         };
         let path = vec![CheckedPlaceStep::Subscript(Box::new(
             CheckedPlaceSubscript {

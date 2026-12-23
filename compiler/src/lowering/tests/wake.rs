@@ -1107,3 +1107,144 @@ fn main() -> status: std::process::ExitStatus pure waits {
         assert_eq!(unlock_flags(program), [true, false]);
     });
 }
+
+/// The write flag of every release of a map's entry or hold in `name`.
+fn map_release_flags(program: &IrProgram, name: &str) -> Vec<bool> {
+    let mut flags = function(program, name)
+        .blocks()
+        .iter()
+        .flat_map(|block| block.instructions())
+        .filter_map(|instruction| match instruction {
+            IrInstruction::Define {
+                operation: IrOperation::TableUnlockEntry { wrote, .. } | IrOperation::TableHoldRelease { wrote, .. },
+                ..
+            } => Some(*wrote),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    flags.sort_unstable();
+    flags
+}
+
+#[test]
+fn a_maps_release_passes_whether_the_statement_may_have_written() {
+    // The runtime learns nothing of a write below an entry it only looked
+    // up, and a guarded read holds its entry as a write does, so the release
+    // says which it was. A false guard's release is unwritten.
+    let source = br#"const names: Array<u8, 1> =[97_u8];
+
+fn holds(map: &ConcurrentHashMap<u64>, key: &[u8]) -> result: Bool reads(map), reads(key) {
+  match map^[key] {
+    Some(value: found) => {
+      return found^ == 1_u64;
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn full(slot: &Option<u64>) -> result: Bool reads(slot) {
+  match slot^ {
+    Some(value: found) => {
+      return found^ == 1_u64;
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn raise(map: &ConcurrentHashMap<u64>, key: &[u8]) -> result: unit reads(key), writes(map) {
+  match map^[key] {
+    Some(value: v) => {
+      set v^ = 2_u64;
+    }
+    None() => {
+    }
+  }
+  return unit;
+}
+
+fn reads_whole(map: Shared<ConcurrentHashMap<u64>>) -> result: Bool pure waits {
+  let key = &names[0_u64..1_u64];
+  let seen = False();
+  atomic t = &map {
+    set seen = holds(map: t, key: key);
+  }
+  return seen;
+}
+
+fn writes_below(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let key = &names[0_u64..1_u64];
+  atomic t = &map {
+    match t^[key] {
+      Some(value: v) => {
+        set v^ = 2_u64;
+      }
+      None() => {
+      }
+    }
+  }
+  return unit;
+}
+
+fn writes_in_a_callee(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let key = &names[0_u64..1_u64];
+  atomic t = &map {
+    raise(map: t, key: key);
+  }
+  return unit;
+}
+
+fn guarded_write(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let key = &names[0_u64..1_u64];
+  atomic t = &map when holds(map: t, key: key) {
+    raise(map: t, key: key);
+  }
+  return unit;
+}
+
+fn guarded_entry_read(map: Shared<ConcurrentHashMap<u64>>) -> result: Bool pure waits {
+  let key = &names[0_u64..1_u64];
+  let seen = False();
+  atomic slot = &map[key] when full(slot: slot) {
+    set seen = full(slot: slot);
+  }
+  return seen;
+}
+
+fn guarded_entry_write(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let key = &names[0_u64..1_u64];
+  atomic slot = &map[key] when full(slot: slot) {
+    set slot^ = None<u64>();
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let map = shared_map_new::<u64>(capacity: 1_u64);
+  let first = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+  let second = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+  let third = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+  let fourth = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+  let fifth = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+  let whole = reads_whole(map: move first);
+  writes_below(map: move second);
+  writes_in_a_callee(map: move third);
+  guarded_write(map: move fourth);
+  let single = guarded_entry_read(map: move fifth);
+  guarded_entry_write(map: move map);
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    with_ir(source, |program| {
+        let flags = |name| map_release_flags(program, name);
+        assert_eq!(flags("reads_whole"), [false]);
+        assert_eq!(flags("writes_below"), [true]);
+        assert_eq!(flags("writes_in_a_callee"), [true]);
+        assert_eq!(flags("guarded_write"), [false, true]);
+        assert_eq!(flags("guarded_entry_read"), [false, false]);
+        assert_eq!(flags("guarded_entry_write"), [false, true]);
+    });
+}
