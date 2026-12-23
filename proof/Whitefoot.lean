@@ -770,6 +770,8 @@ import Whitefoot.TypeProof.ArgumentResolution
 import Whitefoot.TypeProof.ArgumentProjection
 import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.EntryVisits
+import Whitefoot.TypeProof.EntryReports
+import Whitefoot.TypeProof.EntryComposition
 import Whitefoot.TypeProof.RequestCoverage
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
