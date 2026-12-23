@@ -615,4 +615,85 @@ def rootEndsHandle : Env :=
   anyStuck shareBesideLastEnd rootEndsHandle m
 #guard !safe shareBesideLastEnd rootEndsHandle.unordered 10
 
+/-! ## 7. Two orders the state keeps that no rule gives a meaning
+
+A store lists an activation's roots in the order their last whole writes were
+made, so two members that each write a binding of their starter leave the two
+in either order, and the end of the starter's activation lists the roots it
+ends in that order. The walk that an object's creation gives is state as well:
+the end of the object's life reads it, and no event records it. -/
+
+/-- The root context calls a function that writes `x` and `y` and reaches an
+overlap site whose two members each write one of them through a reference;
+the function then returns, both bindings ending with its activation. -/
+def membersWriteBindings : Script := ⟨[
+  [ fun _ => .finish (.call (1, 0) [] [] (0, 1)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .write (v a "x") (.owned (u8 0)) (.write (v a "y") (.owned (u8 0)) (.finish (.goto (1, 1)))),
+    fun a => .finish (.overlap
+      [((2, 0), [("r", .ref (v a "x"))]), ((2, 0), [("r", .ref (v a "y"))])] [] (1, 2)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p _ => .write p (.owned (u8 1)) (.finish (.goto (2, 1)))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret []) ]
+]⟩
+
+#guard safe membersWriteBindings takeEvery.unordered 16
+#guard confluent membersWriteBindings 24 takeEvery
+
+/-- Tests `SameRespectsSteps` along `sched`: wherever the two machines hold
+the same state, a step of the next strand from both leaves them so. -/
+def respectsAlong (c : C) (env : Env) : List StrandId → Machine P → Machine P → Bool
+  | [], _, _ => true
+  | s :: rest, m, m' =>
+    match stepBy c env m s, stepBy c env m' s with
+    | some n, some n' => (!same m m' || same n n') && respectsAlong c env rest n n'
+    | none, none => true
+    | _, _ => !same m m'
+
+/-- The root context creates a one-word cell and two frozen objects, starts
+context `[0]`, which claims the cell, and reads the cell; the value it read
+chooses the walk its creation of a third object gives, the two handles that
+object's value holds in one order or the other. -/
+def walkByWord : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .frozen Owned.handles (u8 1) (v a "a") (0, 2)),
+    fun a => .finish (.create .frozen Owned.handles (u8 2) (v a "b") (0, 3)),
+    fun _ => .finish (.start (1, 0) [] none (0, 4)),
+    fun a => .read ⟨.word firstObject, []⟩ fun x =>
+      .consume (v a "a") fun h => .consume (v a "b") fun k =>
+        match x, h, k with
+        | .owned (.int _ _ n), .owned h, .owned k =>
+          .finish (.create .frozen (if n == 0 then Owned.handles else fun w => w.handles.reverse)
+            (Owned.agg false 0 (.full h (.full k .nil))) (v a "f") (0, 5))
+        | _, _, _ => .outside "not two handles",
+    fun _ => .finish (.join (0, 6)),
+    fun a => .finish (.scopeExit [] [(v a "f", Owned.handles)] (0, 7)),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (0, 8)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun _ => .claim ⟨.word firstObject, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The machines after the root reads the cell before `[0]`'s claim, and
+after it, each at the root's step after the join. -/
+def walkMachines : Option (Machine Pt × Machine Pt) := do
+  let m ← after walkByWord (Env.unordered {}) [[], [], [], [], [], [0], [0], [], []]
+  let m' ← after walkByWord (Env.unordered {}) [[], [], [], [], [0], [0], [], [], []]
+  return (m, m')
+
+#guard safe walkByWord (Env.unordered {}) 20
+-- Each execution takes the root's exit, the release of `f`, the end of its
+-- life and the release of the value it held.
+#guard walkMachines.any fun (m, m') =>
+  let ends := fun m => ([[], [], [], []] : List StrandId).foldlM
+    (fun m s => stepBy walkByWord (Env.unordered {}) m s) m
+  match ends m, ends m' with
+  | some n, some n' => strandEvents n.trace [] != strandEvents n'.trace []
+  | _, _ => false
+#guard walkMachines.any fun (m, m') =>
+  respectsAlong walkByWord (Env.unordered {}) [[], [], [], []] m m'
+
 end Probe.Determinism
