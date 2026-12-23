@@ -4,8 +4,11 @@ Question: can an accepted program reach storage while it forms a reference,
 though no effect row names that storage, so that no caller compared it with a
 write and no parallel permission saw it (#1844, found in #1841)?
 
-Answer, measured on 2026-12-23 on main 9e58df49b: yes. The cause is the
-compiled code, which loads a pointer that nothing needs.
+Answer, measured on 2026-12-23 on main 9e58df49b: yes. The cause was the
+compiled code, which loaded a pointer that nothing needed. The rules stay as
+they are, and the compiler now loads such a pointer only where something reads
+or writes through the reference ([Choice and result](#choice-and-result)). The
+sections before that one describe the compiler as it was measured.
 
 ## Cause
 
@@ -40,7 +43,7 @@ All are accepted.
 | Program | What ran |
 | --- | --- |
 | `form_after_write.wf` | Its text built at `-O0` with AddressSanitizer stops with `heap-use-after-free` in `wf_stale`. At the ordinary `-O2` LLVM deletes the load and no run fails. |
-| `handed_out_argument.wf` | The loaded address is an argument of a recursive call, and the load survives `-O2`. With `--sanitize address`, `--par --sanitize address` and `--par --sanitize thread`, 5 of 5 runs stop with `heap-use-after-free` at `-O2`. Without a sanitizer 5 of 5 runs end with 0. |
+| [`unused_reference_handed_out.wf`](../../../tests/programs/unused_reference_handed_out.wf) | The loaded address is an argument of a recursive call, and the load survives `-O2`. With `--sanitize address`, `--par --sanitize address` and `--par --sanitize thread`, 5 of 5 runs stop with `heap-use-after-free` at `-O2`. Without a sanitizer 5 of 5 runs end with 0. |
 | `loop_iterations.wf` | The loop is permitted and split. Its chunk loads `cells[other].b` and the pointer below it while another iteration may replace `cells[other]`. No sanitizer run reported it. |
 | `form_unnamed_box.wf` | The ledger permits `pair(put, form)`. A later stage kept the two in order (`release/borrow conflict`). `form`, which is `pure`, loads the pointer. |
 | `paged_element.wf` | `form`, which is `pure`, loads the page directory. |
@@ -51,8 +54,9 @@ All are accepted.
 The last four rows were read in the emitted text on 2026-12-23 (runs 51391553008 and
 51392185473); each runs and ends with 0.
 
-The runs used seeds 30 and 31 in `handed_out_argument.wf`; the smaller seeds
-now in the file have not been run.
+The runs of `unused_reference_handed_out.wf` in the table used seeds 30 and
+31. With the seeds 10 and 11 now in the file, 3 of 3 runs of its test stopped
+with `heap-use-after-free` under each sanitizer (run 51396764801).
 
 ## Counts for a new read
 
@@ -81,7 +85,7 @@ load, store or other operation uses, following addresses through block
 parameters, calls and split loops, and following a range reference's length
 apart from its address.
 
-- On `handed_out_argument.wf`, tried at the earlier commit 59a6383b4 (run
+- On `unused_reference_handed_out.wf`, tried at the earlier commit 59a6383b4 (run
   51334541405), all seven ways of building it, five with a sanitizer, ran 5 of
   5 times without a report.
 - The loop's chunk, `form` and the `Paged` `form` load nothing (runs
@@ -117,3 +121,26 @@ an entry that nothing uses, so the counts say nothing about that form.
   reference parameter is written. Not counted. It leaves the loop and the
   statement pair as they are, and contradicts the rule that places of
   different roots do not overlap [OWN-7].
+
+## Choice and result
+
+The first approach was chosen: no program changes its verdict and both
+specifications stay as they are. The other three change the rules, and either
+need further rules for the loads without a `Box`, make many existing functions
+write more effects, or leave the loop and the statement pair open.
+
+The compiler now removes every formation nothing reads or writes through: below
+a `Box`, of a `Paged` or `Ring` element, of a segment, `.all` or a page, of a
+range, and of a map's entry or entries. A call passes a pointer to no storage
+for a parameter its callee's row does not name, and a split loop does so for a
+capture its chunk does not use. Such a parameter carries no `dereferenceable`
+attribute. A used range takes its length from its endpoints and no longer loads
+the length of its window. A build with debug assertions stops with an internal
+error if a body uses a reference parameter its row does not name.
+
+The four unused forms in the table's last rows, the `Ring` element, the split
+loop and the used range each have a test on the emitted text in
+`compiler/src/backend/tests/unused_references.rs`. Each failed before the change
+(run 51396766015) and passed with it (run 51396771347). The test of
+`unused_reference_handed_out.wf`, 3 of 3 runs under each sanitizer, reported
+nothing with it (run 51396765128). No generated program was timed.
