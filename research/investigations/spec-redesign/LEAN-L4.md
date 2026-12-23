@@ -7899,6 +7899,10 @@ reference an argument temporary holds has the type of the parameter it is
 for. A self transfer is a node of its own. The row before it fills the
 temporaries, and no holder of the state between the two nodes speaks of them,
 so nothing in `targetsShared` gave the type a parameter's new target needs.
+The frame invariant does check the temporaries (`entriesTyped`, through
+`bindingTyped`), but of a range it types only the elements and ignores the
+base, so it says nothing of an empty range. The new target's witness needs
+the base typed too (`RowEdit.selectionTyped`).
 `rowTailSelections` proves the conjunct where the temporaries are filled, and
 at every other machine they hold no reference.
 
