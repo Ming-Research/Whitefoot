@@ -1,0 +1,15 @@
+fn takes(sum: u8, a: u8, b: u8) -> result: unit pure contract {
+  requires sum == a + b;
+} {
+  return unit;
+}
+
+fn probe(a: u8, b: u8) -> result: unit pure {
+  let total = a +wrap b;
+  takes(sum: total, a: a, b: b);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
