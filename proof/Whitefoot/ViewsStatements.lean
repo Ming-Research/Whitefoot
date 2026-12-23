@@ -68,10 +68,12 @@ def RealizesRest {C P T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (
   (CapturesKept c env tc pr bodies nodeOf val ∧ StatementObjectsLive c env) ∧ LawfulCells tc
 
 /-- Code that realizes the rest realizes an accepted program whose two views
-agree: `programArgsApart`, `refArgsApart` and `writesFromRows` follow from
-EFF-5 and OP-11, `callsTyped` from GRAM-8, TYPE-5, OP-12, WAIT-3, FN-1 and
-FN-10, `tailArgsFromParams` from FN-10, `rowsCover` from EFF-1, EFF-2 and
-CONST-2, and `apartGround` from the function's row. -/
+agree: `programArgsApart` and `refArgsApart` follow from EFF-5 and OP-11,
+`callsTyped` from GRAM-8, TYPE-5, OP-12, WAIT-3, FN-1 and FN-10,
+`tailArgsFromParams` from FN-10, `rowsCover` from EFF-1, EFF-2 and CONST-2,
+and `apartGround` from the function's row. No judgment gives
+`writesFromRows`: it is a clause of the views' agreement (`viewsAgree`), which
+the reading of a program (#762) proves. -/
 def ViewsRealize : Prop :=
   ∀ (C P T K : Type) [Code C P] [DecidableEq T] [TypeSys T] [ContractReads K] (c : C) (env : Env)
     (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (prog : Prog T K)

@@ -3804,9 +3804,11 @@ whose calls pass a self transfer only its reference parameters' places
 their callees' substituted `writes` entries as their written paths
 (`writesFromRows`) and keep a written entry apart from another parameter's
 (`refArgsApart`). Where chapter 9's view describes the same program,
-`viewsRealize` (`ViewsProof/Realized.lean`) derives these six premises and
-`apartGround` from the judgments named in their doc comments, and
-`RealizesRest` (`ViewsStatements.lean`) is what is left. Calls bind distinct names and source
+`viewsRealize` (`ViewsProof/Realized.lean`) derives five of these six premises
+and `apartGround` from the judgments named in their doc comments; the sixth,
+`writesFromRows`, no judgment gives, and it is a clause of the two views'
+agreement (`viewsAgree`). `RealizesRest` (`ViewsStatements.lean`) is what is
+left. Calls bind distinct names and source
 names avoid the machine's bindings (`namesFormed`). The program neither writes a
 measure nor takes a reference to one (`measuresKept`). Its entry is node 0 of
 the entry function, which takes no parameter (`entryTakesNothing`).
