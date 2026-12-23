@@ -10,7 +10,7 @@
 //! The parts of a joined value are found from the inputs: the paths some
 //! input's facts name, below the value it passes or below the one another
 //! input does, and the paths the inputs' constructions, writes, loop headers,
-//! checked rows and named constants give values to. A part none of these
+//! reads through references, checked rows and named constants give values to. A part none of these
 //! reach has only its type's range in every input, which records nothing.
 
 use std::collections::{HashMap, HashSet};
@@ -72,13 +72,25 @@ impl Holder {
     }
 }
 
-/// Whether a value may be of `variant` by how it was made: not one built as
-/// another variant, nor a join's value made only of such.
-fn may_be(state: &State<'_>, value: ValueId, variant: u32) -> bool {
+/// Whether a value an input with `facts` passes may be of `variant`: not one
+/// built as another variant, one a fact selects as another, nor a join's value
+/// made only of such. A value read back is the written one.
+fn may_be(state: &State<'_>, facts: &[Fact], value: ValueId, variant: u32) -> bool {
+    let another = facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Selection { value, selected: Selected::Tag(tag) } if *tag != variant => Some(*value),
+            _ => None,
+        })
+        .collect::<HashSet<_>>();
     let mut seen = HashSet::new();
     let mut below = vec![value];
     while let Some(value) = below.pop() {
+        if another.contains(&value) {
+            continue;
+        }
         match state.node(value) {
+            Node::ReadBack { written, .. } => below.push(*written),
             Node::Construct { variant: Some(built), .. } if *built != variant => {}
             Node::Select { arms, .. } => {
                 if seen.insert(value) {
@@ -264,7 +276,13 @@ impl Said {
     fn misses(&self, state: &State<'_>, value: ValueId, range: &(Num, Num)) -> bool {
         let unknown = match state.node(value) {
             Node::Sub { value, .. } => !matches!(state.node(*value), Node::Operation { .. } | Node::NamedConst(_)),
-            Node::Opaque(_) | Node::Fresh { .. } | Node::Header { .. } | Node::Leaf { .. } | Node::Entry { .. } => true,
+            Node::Opaque(_)
+            | Node::Fresh { .. }
+            | Node::Header { .. }
+            | Node::Leaf { .. }
+            | Node::Entry { .. }
+            | Node::ReadBack { .. }
+            | Node::OverCeiling(_) => true,
             _ => false,
         };
         unknown && !self.values.contains(&value) && range_of(state, value).is_none_or(|known| known == *range)
@@ -420,10 +438,14 @@ impl Search {
                     integers_in(state, ty, &[], &mut leaves);
                     leaves.into_iter().filter(|path| !path.is_empty()).for_each(&mut add);
                 }
-                // The parts of a value a write changed, or a loop header
-                // gives, are each computed on their own: what was written,
-                // what stood there before, a length a storage row moved.
-                if matches!(node, Node::Leaf { .. } | Node::Header { .. }) {
+                // The parts of a value a write changed, a loop header gives
+                // or a read through a reference finds are each computed on
+                // their own: what was written, what stood there before, a
+                // length a storage row moved, a read of the part.
+                if matches!(
+                    node,
+                    Node::Leaf { .. } | Node::Header { .. } | Node::ReadBack { .. } | Node::OverCeiling(_)
+                ) {
                     self.computed(state, value, entered)?.into_iter().for_each(&mut add);
                 }
                 if let Some((base, prefix)) = based(&node, value) {
@@ -614,12 +636,7 @@ fn holder_at(
         .remaining
         .iter()
         .copied()
-        .filter(|arm| {
-            may_be(state, arms[*arm], variant)
-                && !inputs.facts[*arm].iter().any(|fact| {
-                    matches!(fact, Fact::Selection { value, selected: Selected::Tag(tag) } if *value == arms[*arm] && *tag != variant)
-                })
-        })
+        .filter(|arm| may_be(state, &inputs.facts[*arm], arms[*arm], variant))
         .collect::<Vec<_>>();
     if remaining.is_empty() {
         return Ok(None);
@@ -636,9 +653,10 @@ fn holder_at(
 /// A comparison's terms and constant, `terms + constant <= 0`.
 type Terms = [(ValueId, Num)];
 
-/// Whether `value` exists at the fork and is no join's joined value.
+/// Whether `value` exists at the fork and is no join's joined value, nor one
+/// read back.
 fn plain_at_fork(state: &State<'_>, value: ValueId, at_fork: &AtFork) -> bool {
-    !matches!(state.node(value), Node::Select { .. }) && at_fork.has(state, value)
+    !matches!(state.node(branches::written(state, value)), Node::Select { .. }) && at_fork.has(state, value)
 }
 
 /// The form a comparison an input states gives a part where every other value

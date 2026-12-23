@@ -50,7 +50,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::super::relation::{self, Atom, CompareOp, Relation, Sum, Written};
 use super::super::state::facts::{Carried, Fact, Selected};
-use super::super::state::values::{Condition, Node, Step, ValueId};
+use super::super::state::values::{Condition, Node, Reading, Step, Taken, Unread, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::literal::{AtomId, Lin, Literal};
 use super::super::number::Num;
@@ -59,7 +59,7 @@ use super::search::{Given, Work};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 use self::parts::Holder;
 use crate::IrOperation;
-use crate::ir::IrBlockId;
+use crate::ir::{IrBlockId, IrValueId};
 use crate::ir::IrIntegerOperation;
 use crate::semantic::model::{CheckedMeasure, CheckedType};
 
@@ -521,7 +521,7 @@ pub(super) struct AtFork {
 impl AtFork {
     /// Whether `value` exists at the fork: a value of every point, one named
     /// there, one a definition on every path to the fork gives, or one made
-    /// of or read below such values.
+    /// of or read below such values, through a reference among them.
     fn has(&self, state: &State<'_>, value: ValueId) -> bool {
         if self.named.contains(&value) {
             return true;
@@ -534,8 +534,25 @@ impl AtFork {
             }
             let (content, path) = match state.node(value) {
                 Node::Opaque(content) => (*content, &[][..]),
-                Node::Leaf { content, path } | Node::Header { content, path } | Node::Fresh { content, path } => {
-                    (*content, path.as_slice())
+                Node::Leaf { content, path }
+                | Node::Header { content, path }
+                | Node::Fresh { content, path }
+                | Node::OverCeiling(Unread::Leaf { content, path }) => (*content, path.as_slice()),
+                Node::ReadBack { read, .. } | Node::OverCeiling(Unread::Place(read)) => {
+                    if !self.reads(state, read, &mut pending) {
+                        return false;
+                    }
+                    continue;
+                }
+                Node::OverCeiling(Unread::Element { window, taken, below }) => {
+                    if !self.reads(state, window, &mut pending) {
+                        return false;
+                    }
+                    pending.extend(below.iter().flat_map(Step::values));
+                    if let Taken::At(index) = taken {
+                        pending.push(*index);
+                    }
+                    continue;
                 }
                 Node::Sub { value, path } => {
                     pending.push(*value);
@@ -553,13 +570,37 @@ impl AtFork {
                 }
                 _ => return false,
             };
-            let defined = state.definition_block(content).zip(self.fork);
-            if !defined.is_some_and(|(block, fork)| state.dominates(block, fork)) {
+            if !self.defined(state, content) {
                 return false;
             }
             pending.extend(path.iter().flat_map(Step::values));
         }
         true
+    }
+
+    /// Whether the contents `read` reads, and the join that chose its
+    /// reference where one did, are defined on every path to the fork, the
+    /// other values it names left to `pending`.
+    fn reads(&self, state: &State<'_>, read: &Reading, pending: &mut Vec<ValueId>) -> bool {
+        pending.extend(read.path.iter().flat_map(Step::values));
+        let chosen = match state.node(read.reference) {
+            Node::Select { join, .. } => self.passed(state, *join),
+            _ => {
+                pending.push(read.reference);
+                true
+            }
+        };
+        chosen && read.contents.iter().all(|(_, content)| self.defined(state, *content))
+    }
+
+    /// Whether `content` is defined on every path to the fork.
+    fn defined(&self, state: &State<'_>, content: IrValueId) -> bool {
+        state.definition_block(content).is_some_and(|block| self.passed(state, block))
+    }
+
+    /// Whether every path to the fork passes `block`.
+    fn passed(&self, state: &State<'_>, block: IrBlockId) -> bool {
+        self.fork.is_some_and(|fork| state.dominates(block, fork))
     }
 }
 

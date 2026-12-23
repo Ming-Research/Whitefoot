@@ -136,7 +136,7 @@ pub(crate) fn where_variant(
 
 /// The value `value` is defined as: the written one where it is read back,
 /// and itself otherwise.
-fn written(state: &State<'_>, mut value: ValueId) -> ValueId {
+pub(crate) fn written(state: &State<'_>, mut value: ValueId) -> ValueId {
     while let Node::ReadBack { written, .. } = state.node(value) {
         value = *written;
     }
