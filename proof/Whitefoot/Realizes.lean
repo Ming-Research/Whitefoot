@@ -132,12 +132,17 @@ theorem resolveAccesses_read {kw : KeyWidths} {c : Ctx Ty} {st : AState Ty} {p :
       · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
         rfl
     · rfl
+  have reads {xs : List (SAccess Ty)} (mem : sa ∈ xs)
+      (all : xs.all (fun sa => sa.kind == .read) = true) : sa.kind = .read := by
+    simpa using List.all_eq_true.mp all sa mem
   unfold resolveAccesses at h
+  generalize writtenSteps c p = w at h
+  obtain ⟨d, written⟩ := w
   dsimp only at h
   rcases List.mem_append.mp h with h | h
   · split at h <;> simp at h <;> subst h <;> rfl
   · obtain ⟨n, _, h⟩ := List.mem_flatMap.mp h
-    refine beq_iff_eq.mp (List.all_eq_true.mp ?_ sa h)
+    refine reads h ?_
     clear h
     split
     all_goals first

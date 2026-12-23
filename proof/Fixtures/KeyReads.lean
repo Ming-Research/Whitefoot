@@ -117,10 +117,10 @@ private def readsAt (L : Lowered) (pt : Pt) : Option (List Place) := do
 private def main : ActId := ([], 0)
 private def element (i : Nat) : Place := (Place.binding main "bytes").below [Layout.slots, i]
 
-#eval expectEq "the reads of a formation under a key of two bytes" (readsAt (keyed .form 1 3) (0, 4))
-  (some [Place.binding main "k", element 1, element 2])
-#eval expectEq "the reads of a formation under an empty key" (readsAt (keyed .form 1 1) (0, 4))
-  (some [Place.binding main "k"])
+#eval expectEq "the reads of a formation under a key of two bytes" (reprStr (readsAt (keyed .form 1 3) (0, 4)))
+  (reprStr (some [Place.binding main "k", element 1, element 2]))
+#eval expectEq "the reads of a formation under an empty key" (reprStr (readsAt (keyed .form 1 1) (0, 4)))
+  (reprStr (some [Place.binding main "k"]))
 
 /-! ## Steps that make other reads -/
 
