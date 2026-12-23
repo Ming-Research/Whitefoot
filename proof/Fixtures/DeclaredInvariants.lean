@@ -40,7 +40,7 @@ def treeOf (s : String) : Option Tree :=
   | _ => none
 
 def gaugeView : Modules.DeclView :=
-  { kind := .struct, name := "Gauge", site := cat 2 40, generic := true,
+  { kind := .struct, name := "Gauge", site := cat 2 40,
     header := { generics := [{ name := "T", bound := some "Int" },
       { name := "n", kind := "const", ty := tyP "u64" }] },
     fields := [{ name := "level", ty := tyP "u64", site := cat 20 25 },
@@ -231,9 +231,14 @@ def payloadOf : Ty → String → String → Option (Nat × Ty)
   | _, _, _ => none
 
 def variantsOf (t : Ty) : Option (List String) :=
-  match (inv.declOf t).map fun d => d.variants.map (·.name) with
+  match inv.variantNames t with
   | some [] => none
   | r => r
+
+-- The variant of `Bool` at the tag of each truth value.
+#guard [true, false].all fun b =>
+  ((variantsOf Ty.bool).bind fun vs => (Owned.bool b).tag?.bind fun k => vs[k]?) ==
+    some (if b then "True" else "False")
 
 def namedTy (x : String) : Option Ty := [Ty.u8, .int 32 true, Ty.u64].find? (·.text == x)
 

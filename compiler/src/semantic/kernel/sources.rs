@@ -27,7 +27,7 @@ pub(crate) mod measures;
 pub(crate) mod obligations;
 pub(crate) mod operations;
 pub(crate) mod payloads;
-mod respell;
+mod range_text;
 #[cfg(test)]
 mod tests;
 
@@ -183,8 +183,9 @@ pub(crate) enum Unsupported {
 }
 
 /// A goal the walk formed with no checker record, where it is posed and how
-/// the derivation answered it. It decides no verdict: the corpus audit and
-/// the report of goals proved in a contradictory state read it.
+/// the derivation answered it. A range clause's decides its function's
+/// verdict as a record's answer does; the corpus audit and the report of
+/// goals proved in a contradictory state read the others.
 #[derive(Clone, Debug)]
 #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and the sources' tests read where a draft goal is posed and its answer"))]
 pub(crate) struct Drafted {
@@ -194,6 +195,9 @@ pub(crate) struct Drafted {
     /// a goal of any other kind.
     pub(crate) carried: Option<CarriedAt>,
     pub(crate) answer: Answer,
+    /// The construct that owes a range clause's goal and the node the clause
+    /// is formed from, which its rejection names [REL-6].
+    pub(crate) owed: Option<(NodePath, NodePath)>,
 }
 
 /// The identity of a carried invariant's goal [DIAG-2]: its key, and for one
@@ -236,6 +240,12 @@ pub(crate) struct Sources {
     /// postcondition no exit selects, where the entry state is not
     /// contradictory: condition 7 of [REL-5] fails for each.
     pub(crate) unselected: Vec<u32>,
+    /// The clause of each range postcondition no exit selects, where the
+    /// entry state is not contradictory, for which condition 7 fails too.
+    pub(crate) unselected_ranges: Vec<NodePath>,
+    /// Whether the function owes or takes a type invariant written as a
+    /// range clause [INV-2].
+    pub(crate) range_invariant: bool,
     /// Each fact a source could not form, a weaker state, and each goal
     /// owed with no record that the walk could not form or does not judge
     /// yet, with why.
@@ -498,6 +508,8 @@ pub(crate) struct Walk<'c> {
     /// The carried invariants a record answered at a site: the site's block
     /// and index, and which of the site's obligations each is.
     pub(crate) carried: HashSet<(usize, usize, invariant::identity::CarriedIdentity)>,
+    /// The node of each range postcondition some exit selects.
+    pub(crate) selected_ranges: HashSet<NodePath>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
     pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch<'c>>>,
     #[cfg(test)]
@@ -557,6 +569,7 @@ impl<'c> Walk<'c> {
             spelled: HashMap::new(),
             named: HashMap::new(),
             carried: HashSet::new(),
+            selected_ranges: HashSet::new(),
             batches: HashMap::new(),
             #[cfg(test)]
             atomic_guard_facts: false,
@@ -579,7 +592,7 @@ impl<'c> Walk<'c> {
         for (index, instruction) in ir.instructions.iter().enumerate() {
             let point = Point::at(block, index)?;
             if entry == Some(index) {
-                contracts::range_requirements(self, state, point);
+                contracts::range_requirements(self, state, derivation, point)?;
                 invariant::boundary::entry(self, state, point)?;
             }
             match instruction {
@@ -596,12 +609,13 @@ impl<'c> Walk<'c> {
         }
         let end = Point::at(block, ir.instructions.len())?;
         if entry == Some(ir.instructions.len()) {
-            contracts::range_requirements(self, state, end);
+            contracts::range_requirements(self, state, derivation, end)?;
             invariant::boundary::entry(self, state, end)?;
         }
         branches::terminator(self, state, end, &ir.terminator)?;
         invariant::header::next(self, state, derivation, id)?;
         if let IrTerminator::Return { value, .. } = &ir.terminator {
+            contracts::range_exits(self, state, derivation, end, *value)?;
             invariant::boundary::exit(self, state, derivation, end, *value)?;
         }
         Ok(())
@@ -841,6 +855,7 @@ impl<'c> Walk<'c> {
             point,
             carried,
             answer,
+            owed: drafted.site.zip(drafted.relation),
         };
         if obligations::DRAFT_ONLY_KINDS.contains(&entry.kind) {
             self.sources.draft_only.push(entry);
@@ -1194,6 +1209,7 @@ impl<'c> Walk<'c> {
                 guarded: None,
                 site: None,
                 clause: None,
+                relation: None,
                 drafts: Vec::new(),
             },
         )?;
@@ -1203,8 +1219,10 @@ impl<'c> Walk<'c> {
     /// The sources, each record of this block's kinds answered or listed.
     fn finish(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
         self.collect(state)?;
-        if !self.sources.unselected.is_empty() && Self::uninhabited(state, derivation)? {
+        let unselected = !self.sources.unselected.is_empty() || !self.sources.unselected_ranges.is_empty();
+        if unselected && Self::uninhabited(state, derivation)? {
             self.sources.unselected.clear();
+            self.sources.unselected_ranges.clear();
         }
         Ok(self.sources)
     }
@@ -1284,6 +1302,14 @@ impl<'c> Walk<'c> {
                 Slot::Other | Slot::One(_) | Slot::Certified => {}
             }
         }
+        self.sources.unselected_ranges = self
+            .context
+            .contracts
+            .postconditions(self.context.function.id)
+            .iter()
+            .filter(|contract| contract.range && !self.selected_ranges.contains(&contract.node))
+            .map(|contract| contract.node.clone())
+            .collect();
         Ok(())
     }
 }

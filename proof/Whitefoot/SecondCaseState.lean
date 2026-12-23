@@ -82,7 +82,7 @@ def secondCaseRelSetting : RelSetting where
     | .ref _ | .unread _ => false
   variants t :=
     match t with
-    | .owned t => if t == Ty.bool then some ["False", "True"] else none
+    | .owned t => if t == Ty.bool then (Inventory.of []).variantNames Ty.bool else none
     | .ref _ | .unread _ => none
   field _ _ := none
   payloadField _ _ _ := none
@@ -115,7 +115,7 @@ def secondCaseRelSetting : RelSetting where
   rowQuery := opRowQuery
   rowValue r targs tys vs :=
     match targs.mapM MT.ownedTy?, tys.mapM MT.ownedTy? with
-    | some ts, some us => opRowValue NanRule.canonical r ts us vs
+    | some ts, some us => opRowValue r ts us vs
     | _, _ => none
   constant _ := none
   Carried := Unit

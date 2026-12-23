@@ -265,7 +265,7 @@ impl<'unit> Checker<'_, 'unit> {
             results: Vec::new(),
             result_list: None,
             effects_node: invariant,
-            declared_effects: EffectSet::default(),
+            declared_effects: EffectRow::default(),
             contract_reads: None,
             waits: false,
             held_parameters: Vec::new(),
@@ -294,7 +294,7 @@ impl<'unit> Checker<'_, 'unit> {
         )?;
         let binding = BindingId(0);
         let mut bindings =
-            HashMap::from([(binder.id(), Checker::parameter_local(&parameter, binding)?)]);
+            HashMap::from([(binder.id(), self.types.parameter_local(&parameter, binding)?)]);
         let mut body = BodyChecker::default();
         let condition = {
             let mut attempt = Checker::new(
