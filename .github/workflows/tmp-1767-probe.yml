@@ -18,13 +18,4 @@ jobs:
           cargo fetch --locked --manifest-path compiler/Cargo.toml
           perl .github/run-check.pl probe-1767-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run
       - name: Programs
-        run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib probe_1767 -- --nocapture 2>&1 | grep -E 'PROBE|OBL|panicked|test result|error'
-      - name: Corpus
-        if: always()
-        run: |
-          perl .github/run-check.pl probe-1767-corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new -- --nocapture > corpus.txt 2>&1 || true
-          tail -5 corpus.txt | cut -c1-600
-          grep -E '^OBL' corpus.txt > obl.txt || true
-          echo "lines $(wc -l < obl.txt), nothing left $(grep -c 'left \[\]' obl.txt), failed $(grep -c 'fail' obl.txt)"
-          grep -v 'separations 0' obl.txt | head -5
-          grep -v 'left \[\]' obl.txt | sort | cut -c1-520
+        run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib probe_1767 -- --nocapture --test-threads=1 2>&1 | grep -E 'PROBE|OBL|panicked|test result|error'
