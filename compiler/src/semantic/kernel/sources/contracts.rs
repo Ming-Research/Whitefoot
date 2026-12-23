@@ -1247,6 +1247,34 @@ pub(crate) fn deliver(
             None => fact,
         });
     }
+    // Prototype of #1886: the exact lengths of the row's Result facts.
+    let row = state.storage_row(call)?;
+    let positions = match row {
+        Some(crate::semantic::kernel::state::StorageRow::Append) => Some((0, 1)),
+        Some(crate::semantic::kernel::state::StorageRow::SplitOff) => Some((2, 0)),
+        _ => None,
+    };
+    if let Some((destination, source)) = positions {
+        let length = |position: u32, version| Read {
+            root: Root::Parameter(position),
+            steps: vec![ReadStep::Referent, ReadStep::Measure(CheckedMeasure::Length)],
+            version,
+            domain: crate::semantic::kernel::relation::DomainSide::ProvedBefore,
+        };
+        let mut total = Sum::constant(Num::ZERO);
+        total.add_term(length(destination, Version::Entry), &Num::ONE);
+        total.add_term(length(source, Version::Entry), &Num::ONE);
+        let mut left = Sum::constant(Num::ZERO);
+        left.add_term(length(destination, Version::Exit), &Num::ONE);
+        if destination == 2 {
+            left.add_term(length(source, Version::Exit), &Num::ONE);
+        }
+        let relation = compare(&left, Written::Equal, &total);
+        match binder_at(None).instance(state, &relation)? {
+            Ok(instance) => facts.push(Fact::Relation(instance)),
+            Err(unsupported) => walk.sources.unformed.push(unsupported),
+        }
+    }
     Walk::publish(state, after, facts);
     crate::semantic::kernel::invariant::boundary::deliver(walk, state, before, point, result, call)
 }

@@ -2718,15 +2718,15 @@ fn the_places_of_a_chain_of_joined_references_resolve_each_reference_once() {
 /// of calls that move elements between two windows.
 #[test]
 fn moved_elements_growth_probe() {
-    let round = |split: bool, place: &str| {
-        let cut = format!("  if p > a^{place}.len {{\n    return k;\n  }}\n  if a^{place}.len - p > b^{place}.cap - b^{place}.len {{\n    return k;\n  }}\n  split_off(source: &a^{place}, index: p, destination: &b^{place});\n").replace("(source: &a^,", "(source: a,").replace("destination: &b^)", "destination: b)");
-        let join = format!("  if b^{place}.len > a^{place}.cap - a^{place}.len {{\n    return k;\n  }}\n  append(destination: &a^{place}, source: &b^{place});\n").replace("(destination: &a^,", "(destination: a,").replace("source: &b^)", "source: b)");
+    let round = |split: bool, at: usize| {
+        let cut = format!("  if p > a^.len {{\n    return k;\n  }}\n  let rest{at} = a^.len - p;\n  let room{at} = b^.cap - b^.len;\n  if rest{at} > room{at} {{\n    return k;\n  }}\n  split_off(source: a, index: p, destination: b);\n");
+        let join = format!("  let free{at} = a^.cap - a^.len;\n  if b^.len > free{at} {{\n    return k;\n  }}\n  append(destination: a, source: b);\n");
         if split { format!("{cut}{join}") } else { join }
     };
     let mut said = String::new();
     for (what, split) in [("split and append", true), ("append", false)] {
         for rounds in [1, 2, 3, 4, 6, 8, 10, 12, 14, 18] {
-            let body = round(split, "").repeat(rounds);
+            let body = (0..rounds).map(|at| round(split, at)).collect::<String>();
             let items = format!("fn turn(a: &Slots<u64, 100>, b: &Slots<u64, 100>, p: u64, k: u64) -> result: u64 writes(a), writes(b) {{\n{body}  return k;\n}}\n");
             with_state_of(&items, "turn", |kept, state| {
                 let a = root(&kept.form, storage(parameter(&kept.function, "a")));
