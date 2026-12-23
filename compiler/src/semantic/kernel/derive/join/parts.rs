@@ -8,9 +8,10 @@
 //! joined holder is.
 //!
 //! The parts of a joined value are found from the inputs: the paths some
-//! input's facts name and the paths its constructions, writes, loop headers,
-//! checked rows and named constants give values to. A part none of these reach has only its type's
-//! range in every input, which records nothing.
+//! input's facts name, below the value it passes or below the one another
+//! input does, and the paths the inputs' constructions, writes, loop headers,
+//! checked rows and named constants give values to. A part none of these
+//! reach has only its type's range in every input, which records nothing.
 
 use std::collections::{HashMap, HashSet};
 
@@ -177,21 +178,23 @@ fn steps_below(state: &State<'_>, ty: CheckedType, entered: bool) -> Vec<Step> {
     steps
 }
 
-/// The values an input's facts name, and of a value a storage row's offset
-/// gives, the one it moves.
-pub(super) fn named_by(state: &State<'_>, facts: &[Fact]) -> HashSet<ValueId> {
+/// The values `facts` name, and of a value a storage row's offset gives, the
+/// one it moves.
+pub(super) fn named_by<'a>(state: &State<'_>, facts: impl IntoIterator<Item = &'a Fact>) -> HashSet<ValueId> {
     let mut named = HashSet::new();
-    for value in facts.iter().flat_map(Fact::values) {
-        named.insert(value);
-        if let Node::Offset { value, .. } = state.node(value) {
-            named.insert(*value);
+    for mut value in facts.into_iter().flat_map(Fact::values) {
+        while named.insert(value) {
+            let Node::Offset { value: moved, .. } = state.node(value) else {
+                break;
+            };
+            value = *moved;
         }
     }
     named
 }
 
-/// Whether an input whose facts name `named` reads the measure `value`: a
-/// fact names it, or a value it is computed from by a storage row's offset, a
+/// Whether inputs whose facts name `named` read the measure `value`: a fact
+/// names it, or a value it is computed from by a storage row's offset, a
 /// write's condition or a join.
 pub(super) fn reads_measure(state: &State<'_>, named: &HashSet<ValueId>, value: ValueId) -> bool {
     let mut seen = HashSet::new();
@@ -213,12 +216,58 @@ pub(super) fn reads_measure(state: &State<'_>, named: &HashSet<ValueId>, value: 
     false
 }
 
-/// What one input's facts name, arranged to find the parts of a value it
-/// passes.
-struct Read {
+/// What one input's facts say of values.
+struct Said {
+    /// The values they name.
     values: HashSet<ValueId>,
     /// The values a comparison relates to another value.
     related: HashSet<ValueId>,
+}
+
+impl Said {
+    fn of(state: &State<'_>, facts: &[Fact]) -> Self {
+        let mut related = HashSet::new();
+        for fact in facts {
+            let body = match fact {
+                Fact::When { fact, .. } => fact.as_ref(),
+                other => other,
+            };
+            for (terms, _) in stated(body) {
+                if terms.len() > 1 {
+                    related.extend(terms.iter().map(|(value, _)| *value));
+                }
+            }
+        }
+        Self {
+            values: named_by(state, facts),
+            related,
+        }
+    }
+
+    /// Whether a comparison here relates `value` to another value: one a fact
+    /// states, or a row's result to its operands, which no fact names.
+    fn relates(&self, state: &State<'_>, value: ValueId) -> bool {
+        self.related.contains(&value)
+            || matches!(state.node(value), Node::Sub { value, .. } if matches!(state.node(*value), Node::Operation { .. }))
+    }
+
+    /// Whether only its type bounds the integer `value` here.
+    fn misses(&self, state: &State<'_>, value: ValueId, range: &(Num, Num)) -> bool {
+        let unknown = match state.node(value) {
+            Node::Sub { value, .. } => !matches!(state.node(*value), Node::Operation { .. } | Node::NamedConst(_)),
+            Node::Opaque(_) | Node::Fresh { .. } | Node::Header { .. } | Node::Leaf { .. } | Node::Entry { .. } => true,
+            _ => false,
+        };
+        unknown && !self.values.contains(&value) && range_of(state, value).is_none_or(|known| known == *range)
+    }
+}
+
+/// The values the remaining inputs' facts name, arranged to find the parts of
+/// a value an input passes. An input's facts may name a part of the value
+/// another input passes, such as a length at the fork that one input tests
+/// before it replaces the container.
+struct Search {
+    values: HashSet<ValueId>,
     /// The paths read below each base.
     below: HashMap<Base, Vec<Path>>,
     /// The joins' values and the writes' values named.
@@ -232,43 +281,18 @@ struct Read {
     within: Vec<(NominalId, bool)>,
 }
 
-impl Read {
-    fn of(state: &State<'_>, facts: &[Fact]) -> Self {
-        let mut read = Self {
-            values: HashSet::new(),
-            related: HashSet::new(),
-            below: HashMap::new(),
-            joined: HashMap::new(),
-            written: Vec::new(),
-            known: HashMap::new(),
-            within: Vec::new(),
-        };
-        for value in facts.iter().flat_map(Fact::values) {
-            read.note(state, value);
-        }
-        for fact in facts {
-            let body = match fact {
-                Fact::When { fact, .. } => fact.as_ref(),
-                other => other,
-            };
-            for (terms, _) in stated(body) {
-                if terms.len() > 1 {
-                    read.related.extend(terms.iter().map(|(value, _)| *value));
-                }
-            }
-        }
-        read
-    }
-
-    fn note(&mut self, state: &State<'_>, mut value: ValueId) {
-        while self.values.insert(value) {
+impl Search {
+    fn of(state: &State<'_>, inputs: &Inputs<'_>) -> Self {
+        let mut below: HashMap<Base, Vec<Path>> = HashMap::new();
+        let mut joined: HashMap<IrBlockId, Vec<ValueId>> = HashMap::new();
+        let mut written = Vec::new();
+        let values = named_by(state, inputs.remaining.iter().flat_map(|arm| &inputs.facts[*arm]));
+        let mut ordered = values.iter().copied().collect::<Vec<_>>();
+        ordered.sort_unstable();
+        for value in ordered {
             match state.node(value) {
-                Node::Offset { value: of, .. } => {
-                    value = *of;
-                    continue;
-                }
-                Node::Select { join, .. } => self.joined.entry(*join).or_default().push(value),
-                Node::Cond { .. } => self.written.push(value),
+                Node::Select { join, .. } => joined.entry(*join).or_default().push(value),
+                Node::Cond { .. } => written.push(value),
                 node => {
                     if let Some((base, path)) = based(node, value)
                         && !path.is_empty()
@@ -276,11 +300,18 @@ impl Read {
                             .iter()
                             .all(|step| matches!(step, Step::Field(_) | Step::Deref | Step::Payload { .. } | Step::Measure(_)))
                     {
-                        self.below.entry(base).or_default().push(path);
+                        below.entry(base).or_default().push(path);
                     }
                 }
             }
-            break;
+        }
+        Self {
+            values,
+            below,
+            joined,
+            written,
+            known: HashMap::new(),
+            within: Vec::new(),
         }
     }
 
@@ -307,7 +338,7 @@ impl Read {
         }
     }
 
-    /// The paths of the parts below `value` that this input's facts name or
+    /// The paths of the parts below `value` that the inputs' facts name or
     /// that how the value was made gives values to, through at most one
     /// payload, `entered` above the value or below it.
     fn parts(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Vec<Path>, StateFailure> {
@@ -437,23 +468,6 @@ impl Read {
         }
         Ok(out)
     }
-
-    /// Whether a comparison here relates `value` to another value: one a fact
-    /// states, or a row's result to its operands, which no fact names.
-    fn relates(&self, state: &State<'_>, value: ValueId) -> bool {
-        self.related.contains(&value)
-            || matches!(state.node(value), Node::Sub { value, .. } if matches!(state.node(*value), Node::Operation { .. }))
-    }
-
-    /// Whether only its type bounds the integer `value` here.
-    fn misses(&self, state: &State<'_>, value: ValueId, range: &(Num, Num)) -> bool {
-        let unknown = match state.node(value) {
-            Node::Sub { value, .. } => !matches!(state.node(*value), Node::Operation { .. } | Node::NamedConst(_)),
-            Node::Opaque(_) | Node::Fresh { .. } | Node::Header { .. } | Node::Leaf { .. } | Node::Entry { .. } => true,
-            _ => false,
-        };
-        unknown && !self.values.contains(&value) && range_of(state, value).is_none_or(|known| known == *range)
-    }
 }
 
 /// Adds the parts of each value of `joined`, given with its value at the fork
@@ -466,7 +480,7 @@ pub(super) fn places(
     places: &mut Vec<Place>,
 ) -> Result<Vec<Holder>, StateFailure> {
     let mut holders: Vec<Holder> = Vec::new();
-    let mut reads: Vec<Read> = Vec::new();
+    let mut searched: Option<(Search, Vec<Said>)> = None;
     let mut seen = HashSet::new();
     for (root, x0) in joined {
         let Node::Select { join: selected, arms } = state.node(*root).clone() else {
@@ -479,12 +493,13 @@ pub(super) fn places(
         if matches!(ty, None | Some(CheckedType::Unit | CheckedType::Bool | CheckedType::Integer(_) | CheckedType::Float(_))) {
             continue;
         }
-        if reads.is_empty() {
-            reads = inputs.facts.iter().map(|facts| Read::of(state, facts)).collect();
-        }
+        let (search, said) = searched.get_or_insert_with(|| {
+            let said = inputs.facts.iter().map(|facts| Said::of(state, facts)).collect();
+            (Search::of(state, inputs), said)
+        });
         let mut paths: Vec<Path> = Vec::new();
         for arm in inputs.remaining {
-            for path in reads[*arm].parts(state, arms[*arm], false)? {
+            for path in search.parts(state, arms[*arm], false)? {
                 if !paths.contains(&path) {
                     paths.push(path);
                 }
@@ -542,13 +557,12 @@ pub(super) fn places(
                     })
             });
             let free = |arm: &usize| {
-                let read = &reads[*arm];
-                read.misses(state, passed[*arm], &range)
-                    && x0.is_none_or(|x0| x0 != passed[*arm] && read.misses(state, x0, &range))
+                said[*arm].misses(state, passed[*arm], &range)
+                    && x0.is_none_or(|x0| x0 != passed[*arm] && said[*arm].misses(state, x0, &range))
             };
             if !moves
                 && considered.iter().any(free)
-                && !considered.iter().any(|arm| reads[*arm].relates(state, passed[*arm]))
+                && !considered.iter().any(|arm| said[*arm].relates(state, passed[*arm]))
             {
                 continue;
             }

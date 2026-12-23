@@ -1,4 +1,4 @@
-fn append(log: &Box<Slots<u8>>, first: Bool, second: Bool) -> result: unit writes(log) contract {
+fn grow(log: &Box<Slots<u8>>, first: Bool, second: Bool) -> result: unit writes(log) contract {
   requires log^.inner.len <= 8_u64;
   requires log^.inner.cap >= 16_u64;
   ensures log^.inner.len >= entry(log)^.inner.len + 3_u64;

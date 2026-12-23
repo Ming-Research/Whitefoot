@@ -193,15 +193,15 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
         holding: &holding,
         candidates: &candidates,
     };
-    // The transition forms first, which the state forms' margins read.
-    let transitions = candidates
+    // The state forms last: their margins read the transition forms'.
+    let first = candidates
         .iter()
-        .map(|candidate| candidate.kind == Kind::Transition)
+        .map(|candidate| candidate.kind != Kind::State)
         .collect::<Vec<_>>();
-    let mut suprema = over.suprema(state, &transitions, &mut theory_work)?;
+    let mut suprema = over.suprema(state, &first, &mut theory_work)?;
     let mut wanted = vec![false; candidates.len()];
     for (index, candidate) in candidates.iter().enumerate() {
-        if candidate.kind == Kind::Transition {
+        if candidate.kind != Kind::State {
             continue;
         }
         match (&candidate.source, margin(state, places, &candidates, &suprema, candidate)) {
@@ -293,14 +293,14 @@ impl Over<'_> {
                     continue;
                 }
                 let mut form = Lin::default();
+                let mut terms = Vec::with_capacity(candidate.form.len());
                 for (value, coefficient) in &candidate.form {
-                    let value = self
-                        .places
-                        .iter()
-                        .find(|place| place.value == *value)
-                        .map_or(*value, |place| place.arms[*arm]);
-                    let value = if candidate.tag { former.state.tag(value)? } else { value };
-                    form = form.plus(&former.lin(AtomKey::Value(value))?.scaled(coefficient));
+                    let place = self.places.iter().find(|place| place.value == *value);
+                    let passed = place.map_or(*value, |place| place.arms[*arm]);
+                    let passed = if candidate.tag { former.state.tag(passed)? } else { passed };
+                    let term = former.lin(AtomKey::Value(passed))?;
+                    form = form.plus(&term.scaled(coefficient));
+                    terms.push((*value, term));
                 }
                 // A state form's source holds at the fork, so in each
                 // input: a fact there, or a carried form no fact states.
@@ -321,12 +321,7 @@ impl Over<'_> {
                 }
                 let holding = candidate.holder.and_then(|holder| held[holder].as_deref()).unwrap_or_default();
                 former.ranges_and_equalities()?;
-                if own.is_none()
-                    && !candidate.tag
-                    && let [(value, _)] = candidate.form.as_slice()
-                    && let Some(range) = self.places.iter().find(|place| place.value == *value).and_then(|place| place.range.as_ref())
-                    && lone.is_free(&former.problem.given, holding, &form, range)
-                {
+                if own.is_none() && !candidate.tag && lone.are_free(&former, self.places, holding, &terms) {
                     bounded[index] = false;
                     continue;
                 }
@@ -388,11 +383,15 @@ struct Lone {
 }
 
 impl Lone {
-    /// Whether the form is one value that no literal names but its type's
-    /// range `range`. Its supremum is then the range's end, below which no
-    /// other input can bring the greatest supremum, so the join records no
-    /// bound of the form and the theory step is spared.
-    fn is_free(&mut self, given: &[Given], holding: &[Given], form: &Lin, range: &(Num, Num)) -> bool {
+    /// Whether the values of a form, given with what this input passes for
+    /// each, are atoms apart that no literal names but the ranges of the
+    /// values' types. The form's supremum is then what those ranges give it,
+    /// below which no other input can bring the greatest supremum, so the join
+    /// records no bound of the form and the theory step is spared. Two reads
+    /// may be one value where their subscripts agree, so a read is an atom
+    /// apart only alone.
+    fn are_free(&mut self, former: &Former<'_, '_>, places: &[Place], holding: &[Given], terms: &[(ValueId, Lin)]) -> bool {
+        let given = &former.problem.given;
         for given in &given[self.seen..] {
             let mut atoms = given.literal.atoms();
             match (atoms.next(), atoms.next()) {
@@ -401,21 +400,31 @@ impl Lone {
             }
         }
         self.seen = given.len();
-        let mut atoms = form.atoms();
-        let (Some(atom), None) = (atoms.next(), atoms.next()) else {
-            return false;
-        };
-        let value = Lin::atom(atom);
-        if *form != value && *form != value.scaled(&Num::from(-1)) {
-            return false;
-        }
-        let sides = [
-            Literal::at_most(&Lin::constant(range.0.clone()), &value),
-            Literal::at_most(&value, &Lin::constant(range.1.clone())),
-        ];
-        !self.named.contains(&atom)
-            && self.ends.get(&atom).is_none_or(|ends| ends.iter().all(|end| sides.contains(end)))
-            && !holding.iter().any(|given| given.literal.atoms().any(|other| other == atom))
+        let mut apart = Vec::with_capacity(terms.len());
+        terms.iter().all(|(value, term)| {
+            let mut atoms = term.atoms();
+            let (Some(atom), None) = (atoms.next(), atoms.next()) else {
+                return false;
+            };
+            if self.named.contains(&atom)
+                || apart.contains(&atom)
+                || holding.iter().any(|given| given.literal.atoms().any(|other| other == atom))
+                || (terms.len() > 1 && matches!(former.problem.atoms.get(atom as usize), Some(AtomKind::Read { .. })))
+            {
+                return false;
+            }
+            apart.push(atom);
+            let place = places.iter().find(|place| place.value == *value);
+            let Some((least, greatest)) = place.map_or_else(|| range_of(former.state, *value), |place| place.range.clone()) else {
+                return false;
+            };
+            let alone = Lin::atom(atom);
+            let sides = [
+                Literal::at_most(&Lin::constant(least), &alone),
+                Literal::at_most(&alone, &Lin::constant(greatest)),
+            ];
+            *term == alone && self.ends.get(&atom).is_none_or(|ends| ends.iter().all(|end| sides.contains(end)))
+        })
     }
 }
 
@@ -605,7 +614,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
             wholes.push((value, None));
         }
     }
-    let mut named_in: Vec<Option<HashSet<ValueId>>> = vec![None; facts.len()];
+    let mut read: Option<HashSet<ValueId>> = None;
     for (value, x0, measured) in joined {
         let Node::Select { join: selected, arms } = state.node(value).clone() else {
             continue;
@@ -614,11 +623,9 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
         // state forms a value, its type noted, wherever one is asked for, a
         // read after the join included, so a type tells no read apart.
         if measured.is_some()
-            && !remaining.iter().any(|arm| {
-                arms.get(*arm).is_some_and(|passed| {
-                    let named = named_in[*arm].get_or_insert_with(|| parts::named_by(state, &facts[*arm]));
-                    parts::reads_measure(state, named, *passed)
-                })
+            && !remaining.iter().filter_map(|arm| arms.get(*arm)).any(|passed| {
+                let read = read.get_or_insert_with(|| parts::named_by(state, remaining.iter().flat_map(|arm| &facts[*arm])));
+                parts::reads_measure(state, read, *passed)
             })
         {
             continue;
