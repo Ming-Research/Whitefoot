@@ -2514,6 +2514,32 @@ private def expandedNone (sc : Kernel.NameScope) : Bool :=
   let inner := sigUse rootMain child 36 51
   covers [outer, inner] && !covers [inner] && !covers [outer]
 
+-- A prelude function passed as an actual receives its literal capacity.
+#guard
+  let formal : FnSigW :=
+    { results := [{ name := "result", ty := tyN "Slots" [tyP "u8", [.const three]] }], row := [.lit "pure"] }
+  let takeFn := unitFnAt "take" 15 [{ kind := "fn", name := "make", fnSig := some formal }]
+  let p := program (callW (here "take") (cat 50 75) []
+    [.fnArg (here "slots_new") 2 :: [tyP "u8", [.const three]].flatten]) [] [takeFn]
+  source p && VerdictInputs.clean fixtureParams l3Fixture p &&
+    (slotsOf fixtureParams l3Fixture p "f").map (fun a => (a.head, a.position, a.receiver)) ==
+      [(1, 1, some Kernel.Ty.u64)]
+
+-- The construction in a const's initializer and the const's type each
+-- pass 3 to the struct's parameter.
+#guard
+  let marked : DeclView :=
+    { kind := .struct, name := "Marked", site := cat 10 15,
+      header := { generics := [{ kind := "const", name := "k", ty := tyP "u64" }] },
+      fields := [{ name := "value", ty := tyP "u8", site := cat 11 14 }] }
+  let sc := initScope (tyN "Marked" [[.const three]])
+    [.construct (here "Marked") [[.const three]] none ["value"], .ident "seed"]
+    [constItem "seed" (tyP "u8") [.num 9 "u8"] (cat 1 9), marked]
+  accepted sc (.named (.program Kernel.bundleModule "Marked") [] [.lit 3] [])
+      (.agg false 0 (.full (.int 8 false 9) .nil)) &&
+    (slotsOf fixtureParams l3Fixture sc.p "item").map (fun a => (a.head, a.position, a.receiver)) ==
+      [(0, 0, some Kernel.Ty.u64), (0, 0, some Kernel.Ty.u64)]
+
 example : Kernel.InventoryConditionsGiveOnce → Kernel.ModuleResolutionSources :=
   Kernel.moduleResolutionSources_of_inventory
 
@@ -2975,6 +3001,26 @@ private def runArgument (construct : Bool) : Program :=
 #guard [false, true].all fun construct =>
   (VerdictInputs.reports fixtureParams l3Fixture (runArgument construct)).any fun rs =>
     rs.any fun (_, r) => r.rule == "TYPE-8" && r.site == cat 62 70
+
+-- `Slots<Array<u8, 3>>` omits the runtime capacity of `Slots`. The omission
+-- leaves the array's length at index 1 of its own list.
+#guard
+  let p := constructed
+    [.decl { holderDecl [] with
+       fields := [{ name := "x", ty := tyN "Box" [tyN "Slots" [tyN "Array" [tyP "u8", [.const three]]]],
+                    site := cat 20 30 }] },
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+  VerdictInputs.sourceRecords p && VerdictInputs.clean fixtureParams l3Fixture p &&
+    (slotsOf fixtureParams l3Fixture p "Holder").map (fun a => (a.head, a.position, a.receiver)) ==
+      [(2, 1, some Kernel.Ty.u64)]
+
+-- FN-2 reports a const argument of a type parameter, and of the run a
+-- reference names, whose one argument is a type.
+#guard VerdictInputs.sourceRecords (paramHead [[.const three]])
+#guard reportsRule (paramHead [[.const three]]) "FN-2"
+#guard
+  let p := withFn (pureSig [] [{ name := "r", kind := "&", ty := tyN "Run" [[.const three]] }] unitResult)
+  VerdictInputs.sourceRecords p && reportsRule p "FN-2"
 
 end Heads
 

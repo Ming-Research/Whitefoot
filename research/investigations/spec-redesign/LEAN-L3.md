@@ -4510,8 +4510,8 @@ from `ConstApplicationSources` alone. Its other inputs are proved:
 source format `ModulesPass` carries. An example in
 `TypeProof/BoundaryTypes.lean` composes it with `rootArgumentsLiteral_of`
 and `boundaryConstsQuiet` (#1658), so `RootArgumentsLiteral` now rests on
-`ConstApplicationSources`, whose receivers (#1385) are open, and
-`ModuleVerdictSources`.
+`ConstApplicationSources`, which #1385 derives from `ConstructionHeaders`,
+and `ModuleVerdictSources`.
 `ConstsTraced` stays open in the theorem table until those premises are
 proved.
 
@@ -6193,7 +6193,8 @@ statement. A second counterexample, in types that are no integer type, led
 - `ConstApplicationSources`, which #1379's `constApplicationSources_of_parts`
   joins from `ConstApplicationExpansions` (#1383, proved),
   `ConstApplicationPositions` (proved by #1384) and
-  `ConstApplicationReceivers` (#1385), the one still open;
+  `ConstApplicationReceivers`, which #1385's `constApplicationReceivers_of`
+  gives from `ConstructionHeaders`, the premise still open;
 - `ModuleVerdictSources`, stated by #1269 and finished by #1326 from the
   parts #1327 to #1330;
 - `ExpandedArguments`, which #1415's `expandedArguments_of_graph` gives
@@ -7479,22 +7480,67 @@ draft rejects such a callee, which #1307 covers. The receiver proof
 therefore takes `ConstructionHeaders` as its premise, as the proof of
 `ArgumentKindsAndScope` does.
 
-**A construction through an alias of a variant.** `picked` in `RunMember`
-has `Picked = pkg::Chosen::V` and the construction `Picked<3>()`, where the
-enum `Chosen` has a `const` parameter. MOD-4 refuses an alias of a variant
-of a generic enum, and `aliasTarget` in
-[`Inventory.lean`](../../../proof/Whitefoot/Modules/Inventory.lean) reads
-that from `DeclView.generic`. TYPE-5 reads the kinds from
-`header.generics`. No source record check compares the two fields. In a
-record with a `const` parameter and `generic := false`, the record checks
-pass, no module check reports and the verdict has no rejection. The collected
-slot has no receiver, since module resolution gives the variant, for which
-`ReceivesConst` is false. With `generic := true` the alias has a MOD-4
-report. `Chosen` has a header, so `ConstructionHeaders` does not exclude this
-program, and `ConstApplicationReceivers` cannot follow from it until the two
-fields agree. A program with this source is refused by MOD-4: the gap is in
-what the model asks of a record. The guards evaluate the verdict, so this is
-executable evidence, not a kernel proof of the negation.
+**A const argument after the member.** `extraProg "Run"` in the same
+fixture is `Run::V::<3>()`. TYPE-5 admits no argument there, but without a
+header the construction has no report. The argument's head is the path
+`Run` read as a callable, which module resolution does not find, so
+`ConstHeadAgrees` fails too, and an example proves that. On `Chosen`,
+which has a header, the same call is refused. This is why the statement
+about heads below has a second alternative for a collected argument.
+
+**A construction through an alias of a variant.** With
+`Picked = pkg::Chosen::V`, where the enum `Chosen` has a `const`
+parameter, `Picked<3>()` names a variant, which receives no argument.
+MOD-4 refuses the alias because the enum is generic. `DeclView` held that
+fact twice, as the field `generic`, which MOD-4 read, and as
+`header.generics`, which TYPE-5 reads, and no source record check compared
+them. A record with a `const` parameter and `generic := false` had no
+report and no receiver, although `Chosen` has a header
+([proof run 51287374378](https://github.com/Ming-Research/Whitefoot/actions/runs/51287374378)
+at `f51b48069`). `DeclView.generic` is now computed from `header.generics`,
+so that record cannot be written, and `picked` in `RunMember` has the
+MOD-4 report.
+
+#### The receiver of each const argument (#1385)
+
+[ConstReceivers.lean](../../../proof/Whitefoot/TypeProof/ConstReceivers.lean)
+proves `ConstApplicationReceivers` from `ConstructionHeaders`
+(`constApplicationReceivers_of`), and from it `ConstApplicationSources`
+(`constApplicationSources_of_headers`).
+
+- **Lookup.** `Listed.agrees`: where a type can receive a const at a head,
+  module resolution and TYPE-6 lookup select the same declaration. MOD-4
+  and the inventory conditions of TYPE-6 leave no local declaration and no
+  second target of the spelling.
+- **Form of the head.** `head_place` finds, from the place of a head in a
+  root's tokens, whether it is an item of a written type, a binding's
+  interface, a construction, a call or a binding entry.
+- **Receiver.** Each form has a check of the kinds of the whole list
+  against the header of its head: FN-2, FN-3 and FN-5, and TYPE-5 for a
+  construction. The kind at the argument's index then gives the parameter,
+  whose type is the declared one, or `u64` for a prelude capacity. A list
+  that omits a runtime capacity is shorter and moves no index.
+- **Calls.** The report of a call is empty in an accepted module, so its
+  callee is found, is no operation, function parameter or member where it
+  has a const argument, and constructs no opaque prelude type.
+
+`Known.receives` states the result for one declaration without
+`ConstructionHeaders`: the argument has a receiver, or the declaration
+constructs a nominal without a header. `constApplicationHeads` gives the
+agreement of the two lookups from it, also without that premise: they agree
+at every const argument except at a callable head in such a declaration.
+`writtenConstHeads` gives agreement for each `WrittenConst` with no
+exception. `constApplicationReceivers_of` uses `ConstructionHeaders` only
+to exclude the declarations with such a construction.
+
+**Premises left for #1043.** `ConstApplicationReceivers` and
+`ConstApplicationSources` leave `ConstructionHeaders` alone, which needs a
+rule of the draft that rejects a callee without an inventory row (#1307).
+`entryConstChecks_of` then also takes `ModuleVerdictSources` and
+`WrittenConstsEvaluate`, the second of which follows from
+`ConstApplicationSources` and `ConstNameValues`, proved.
+`InventoryConditionsGiveOnce` is proved. An example at the end of the file
+applies them.
 
 ### Module inputs (#1063)
 
@@ -7716,8 +7762,9 @@ The specialization `constApplicationPositions` uses only proved lemmas,
 including `constArgumentSources` and `moduleReportSources`. It leaves
 no chapter premise for #1043. In particular it does not use
 `BindingCycleChecks`. The composition for #1341 takes
-`ConstApplicationExpansions` (#1383), which is proved, and still needs
-`ConstApplicationReceivers` (#1385). The other inputs to
+`ConstApplicationExpansions` (#1383), which is proved, and
+`ConstApplicationReceivers`, which #1385 derives from
+`ConstructionHeaders`. The other inputs to
 `entryConstChecks_of` remain `ModuleVerdictSources`,
 `InventoryConditionsGiveOnce` and `WrittenConstsEvaluate`.
 
@@ -7915,7 +7962,7 @@ its application. #1318 drops the premise from both statements.
 #1384's `constApplicationPositions`, merged on main at `23cf406cd`,
 introduced the closedness binder without using it, so the merge drops
 that binder and changes nothing else in the proof.
-`ConstApplicationReceivers` is still open. `written_of_slot` and `slot_of_written` in `EntryConsts.lean`
+`written_of_slot` and `slot_of_written` in `EntryConsts.lean`
 lose their closedness argument.
 
 #### Prelude value names
@@ -8023,8 +8070,8 @@ CONST-2's evaluation of the const's own module gives that const.
   Expecting 8 for the five-const chain failed that guard alone
   ([run 50634630175](https://github.com/Ming-Research/Whitefoot/actions/runs/50634630175)).
 - `WrittenConstsEvaluate` stays open for #1043 while
-  `ConstApplicationSources` is: `ConstApplicationReceivers` (#1385) is its
-  open part.
+  `ConstApplicationSources` is, which #1385 derives from
+  `ConstructionHeaders`.
   `ConstNameValues` itself leaves no chapter premise.
 - Size: `ConstNames.lean` has 1,374 lines and the fixture 167, against
   the estimate of 600 to 1,100 for the proof.
