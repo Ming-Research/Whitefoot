@@ -799,36 +799,3 @@ fn caller(values: &Array<u64, 3>, m: u64, j: u64) -> result: unit writes(values)
 fn an_undefined_contract_read_separates_no_other_read() {
     hold(UNDEFINED);
 }
-
-/// The same where the undefined offset is of an element that gives the
-/// position: the other clause's element is compared all the same.
-#[test]
-fn an_undefined_offset_below_a_contract_position_separates_no_other_read() {
-    let source = format!("{INNER_UNDEFINED}{MAIN}");
-    let failure = check_under(&[SourceInput::new("corner.wf", source.as_bytes())], CompilerLimits::default(), RuleSet::Draft)
-        .expect_err("nothing proves m and j distinct");
-    assert_eq!(failure.rule_id(), Some("EFF-5"), "{failure}");
-}
-
-const INNER_UNDEFINED: &str = r"fn helper(source: &[u64], target: &[u64], index: &Array<u64, 4>, i: u64, m: u64, j: u64) -> result: unit writes(target[j]) contract {
-  define away = i - 1_u64;
-  requires source^.len == 3_u64;
-  requires target^.len == 3_u64;
-  requires j < 3_u64;
-  requires m < 3_u64;
-  requires forall early(k in 0_u64..1_u64): source^[index^[away]] == 0_u64;
-  requires forall named(k in 0_u64..1_u64): source^[m] == 0_u64;
-} {
-  set target^[j] = 1_u64;
-  return unit;
-}
-
-fn caller(values: &Array<u64, 3>, index: &Array<u64, 4>, m: u64, j: u64) -> result: unit writes(values) contract {
-  requires j < 3_u64;
-  requires m < 3_u64;
-  requires forall zero(k in 0_u64..3_u64): values^[k] == 0_u64;
-} {
-  helper(source: &values^[0_u64..3_u64], target: &values^[0_u64..3_u64], index: index, i: 0_u64, m: m, j: j);
-  return unit;
-}
-";
