@@ -26,6 +26,7 @@ fn pick(flag: Bool, cells: &Array<u64, 4>) -> r: u64 reads(cells) {
 
 fn main() -> status: std::process::ExitStatus pure {
   let cells = array_filled::<u64, 4>(value: 9_u64);
-  let got = pick(flag: False(), cells: &cells);
+  let no = False();
+  let got = pick(flag: no, cells: &cells);
   return std::process::exit_status(code: 0_u8);
 }

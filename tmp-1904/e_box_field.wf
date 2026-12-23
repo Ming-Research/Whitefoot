@@ -15,13 +15,15 @@ struct Pair {
 fn replace(cell: &Box<Pair>) -> r: unit writes(cell) {
   let spin = slow(n: 1_u64);
   let low = iand(spin, 0_u64);
-  let fresh = box_new::<Pair>(value: Pair(a: 5_u64, b: low));
+  let pair = Pair(a: 5_u64, b: low);
+  let fresh = box_new::<Pair>(value: pair);
   set cell^ = move fresh;
   return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let s = box_new::<Pair>(value: Pair(a: 1_u64, b: 2_u64));
+  let pair = Pair(a: 1_u64, b: 2_u64);
+  let s = box_new::<Pair>(value: pair);
   replace(cell: &s);
   let field = &s.inner.a;
   let other = slow(n: 3_u64);

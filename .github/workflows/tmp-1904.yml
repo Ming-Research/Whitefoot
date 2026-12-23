@@ -24,13 +24,13 @@ jobs:
           for f in tmp-1904/*.wf; do
             n=$(basename "$f" .wf); o="$RUNNER_TEMP/$n"
             echo "=== $n"
-            "$wf" --check "$f" > "$o.log" 2>&1; echo "check exit $?"; head -c 900 "$o.log"
+            "$wf" --check "$f" > "$o.log" 2>&1; echo "check exit $?"; head -c 500 "$o.log"
             case "$n" in e_*|n_*) ;; *) continue ;; esac
-            "$wf" --par --par-call-grain off --par-ledger --emit-llvm -o /dev/null "$f" 2>&1 | grep -E '^PAR|error|must' | head -30
+            "$wf" --par --par-call-grain off --par-ledger --emit-llvm -o /dev/null "$f" 2>&1 | grep -E '^PAR (permitted|actual)|error|must' | cut -c1-500 | head -12
             for flags in '' '--par --par-call-grain off' '--par --par-call-grain off --sanitize address' '--par --par-call-grain off --sanitize thread'; do
               if "$wf" $flags -o "$o" "$f" > "$o.log" 2>&1; then
-                for k in 1 2 3; do timeout 120 "$o" > "$o.run" 2>&1; echo "[$flags] run exit $?"; done; grep -E 'ERROR|WARNING|SUMMARY|#[0-4] ' "$o.run" | head -12
-              else echo "[$flags] no program"; head -c 500 "$o.log"; fi
+                for k in 1 2; do timeout 120 "$o" > "$o.run" 2>&1; echo "[$flags] run exit $?"; done; grep -E 'ERROR|WARNING|SUMMARY|#[0-4] ' "$o.run" | head -12
+              else echo "[$flags] no program"; fi
             done
           done
           true
