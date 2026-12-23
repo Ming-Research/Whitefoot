@@ -14,7 +14,7 @@ theorem invalidate_survives (c : Ctx Ty) (a : AState Ty)
     (valid : h.invalid = none) (kept : h ∈ (a.invalidate c e why).holders) :
     h ∈ a.holders ∧ ∀ l ∈ h.targets, invalidates (staticRel c) e l = false := by
   change h ∈ a.holders.map (fun old =>
-    if old.invalid.isNone && old.targets.any (invalidates (staticRel c) e) then
+    if old.invalid.isNone && old.endedBy c e then
       { old with invalid := some why } else old) at kept
   obtain ⟨old, mem, eq⟩ := List.mem_map.mp kept
   split at eq
@@ -27,7 +27,39 @@ theorem invalidate_survives (c : Ctx Ty) (a : AState Ty)
     | false => rfl
     | true =>
       have any := List.any_eq_true.mpr ⟨l, hl, hit⟩
-      simp [valid, any] at untouched
+      simp [valid, Holder.endedBy, any] at untouched
+
+/-- REF-2's relations with the test of a key set in place of a proper
+prefix's: a write of the set itself ends a reference that depends on it, as
+one above it does [PRE-1]. -/
+def keyRel (c : Ctx Ty) : PlaceRel (Loc Ty) String :=
+  { staticRel c with properPrefix := (staticRel c).prefixOrSelf }
+
+/-- A valid holder carried through invalidation passed the test at every key
+set it depends on. -/
+theorem invalidate_keys (c : Ctx Ty) (a : AState Ty)
+    (e : InvEv (Loc Ty) String) (why : String) (h : Holder Ty)
+    (valid : h.invalid = none) (kept : h ∈ (a.invalidate c e why).holders) :
+    ∀ k ∈ h.dependencies, invalidates (keyRel c) e k.selector = false := by
+  change h ∈ a.holders.map (fun old =>
+    if old.invalid.isNone && old.endedBy c e then
+      { old with invalid := some why } else old) at kept
+  obtain ⟨old, _, eq⟩ := List.mem_map.mp kept
+  split at eq
+  · have changed := congrArg Holder.invalid eq
+    simp [valid] at changed
+  · rename_i untouched
+    subst old
+    intro k hk
+    cases hit : invalidates (keyRel c) e k.selector with
+    | false => rfl
+    | true =>
+      exfalso
+      apply untouched
+      have any : (h.dependencies.any fun d =>
+          invalidates { staticRel c with properPrefix := (staticRel c).prefixOrSelf } e d.selector) = true :=
+        List.any_eq_true.mpr ⟨k, hk, hit⟩
+      simp only [valid, Option.isNone_none, Bool.true_and, Holder.endedBy, any, Bool.or_true]
 
 private theorem invalidations_survive {α : Type} (c : Ctx Ty) (a : AState Ty)
     (edits : List α) (event : α → InvEv (Loc Ty) String) (why : String)
@@ -101,26 +133,24 @@ private theorem selection_of_targets {held : Held} {ts : List Place}
   | ref p => exact ⟨.one p, rfl, Option.some.inj ht, rfl⟩
   | range b es => exact ⟨.elems b es, rfl, Option.some.inj ht, rfl⟩
 
-/-- Use the location of the typed witness for the comparison, including
-the very same mapped start for a cover. -/
-theorem selected_witness {tc : TypeCells Ty} {val : Valuation} {act : ActId}
-    {G : TargetMap} {s : Store} {rt : Root → Option Ty} {b : Body Ty}
-    {h : Holder Ty} {w : RowSelection Ty}
-    (hw : w.Witness tc val act G s rt b h)
-    (known : .deref ∉ w.loc.known.steps) (suffix : w.loc.suffixResolved) :
-    ∃ y, w.held.sel? = some y ∧ y.places = w.targets ∧ y.base? = w.held.base ∧
-      w.loc.selectsUnder tc val s act G y := by
-  obtain ⟨y, hy, places, base⟩ := selection_of_targets hw.1.2.1
-  have fits : locHolds tc val s act w.loc y.places y.base? = true := by
+/-- A location that selects what `held` holds and reads below its target
+under the map selects it in the sense of the comparisons, from the very same
+mapped start for a cover. -/
+theorem selected_reads {tc : TypeCells Ty} {val : Valuation} {act : ActId}
+    {G : TargetMap} {s : Store} {l : Loc Ty} {held : Held} {ts : List Place}
+    (targets : held.targets = some ts) (holds : locHolds tc val s act l ts held.base = true)
+    (below : l.readsBelow tc val s G held = true)
+    (known : .deref ∉ l.known.steps) (suffix : l.suffixResolved) :
+    ∃ y, held.sel? = some y ∧ y.places = ts ∧ y.base? = held.base ∧ l.selectsUnder tc val s act G y := by
+  obtain ⟨y, hy, places, base⟩ := selection_of_targets targets
+  have fits : locHolds tc val s act l y.places y.base? = true := by
     rw [places, base]
-    exact hw.1.2.2.2.1
-  have noDeref : w.loc.known.hasDeref = false := by simpa [RPlace.hasDeref] using known
+    exact holds
+  have noDeref : l.known.hasDeref = false := by simpa [RPlace.hasDeref] using known
   refine ⟨y, hy, places, base, noDeref, fits, ?_⟩
-  have below := hw.reads
-  cases l : w.loc with
+  cases l with
   | path => trivial
   | cover p id steps =>
-    rw [l] at below suffix
     simp only [Loc.readsBelow] at below
     cases hg : G id with
     | none => simp [hg] at below
@@ -131,16 +161,26 @@ theorem selected_witness {tc : TypeCells Ty} {val : Valuation} {act : ActId}
       | none => simp [hs] at run
       | some endSel =>
         rw [hs] at run
-        have hts : w.held.targets = some w.targets := hw.1.2.1
-        have run' : endSel.matchesCapture steps w.targets w.held.base = true := by
-          simpa [hts] using run
+        have run' : endSel.matchesCapture steps ts held.base = true := by
+          simpa [targets] using run
         refine ⟨suffix, start, by simp [hg], wellFormed, endSel, hs, ?_⟩
         rw [places, base]
         exact run'
 
+/-- Use the location of the typed witness for the comparison, including
+the very same mapped start for a cover. -/
+theorem selected_witness {tc : TypeCells Ty} {val : Valuation} {act : ActId}
+    {G : TargetMap} {s : Store} {rt : Root → Option Ty} {b : Body Ty}
+    {h : Holder Ty} {w : RowSelection Ty}
+    (hw : w.Witness tc val act G s rt b h)
+    (known : .deref ∉ w.loc.known.steps) (suffix : w.loc.suffixResolved) :
+    ∃ y, w.held.sel? = some y ∧ y.places = w.targets ∧ y.base? = w.held.base ∧
+      w.loc.selectsUnder tc val s act G y := by
+  exact selected_reads hw.1.2.1 hw.1.2.2.2.1 hw.reads known suffix
+
 theorem keeps_read {a : Access} (kind : a.kind = .read) (w : RowSelection Ty)
-    (strand origin : StrandId) : keepsTests strand origin a w = true := by
-  simp [keepsTests, invEvOf, kind]
+    (strand origin : StrandId) : keepsPathTests strand origin a w = true := by
+  simp [keepsPathTests, invEvOf, kind]
 
 private theorem any_false {α : Type} {f : α → Bool} {l : List α} (h : ∀ x ∈ l, f x = false) :
     l.any f = false := by
@@ -156,13 +196,13 @@ private theorem option_any_false {α : Type} {f : α → Bool} {o : Option α}
   | none => rfl
   | some x => exact h x rfl
 
-private theorem keepsTests_of {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
+private theorem keepsPathTests_of {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
     {inv : InvEv Place Root}
     (ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some inv)
     (targets : w.targets.any (invalidates machineRel inv) = false)
     (base : w.held.base.any (rangePathEnds inv) = false) :
-    keepsTests strand origin a w = true := by
-  unfold keepsTests
+    keepsPathTests strand origin a w = true := by
+  unfold keepsPathTests
   rw [ev]
   simp [targets, base]
 
@@ -172,12 +212,12 @@ theorem keeps_write {a : Access} (kind : a.kind = .write ∨ a.kind = .consume �
     (w : RowSelection Ty) (strand origin : StrandId)
     (targets : ∀ q ∈ w.targets, machineRel.properPrefix a.place q = false)
     (base : ∀ b ∈ w.held.base, a.place.covers b = false) :
-    keepsTests strand origin a w = true := by
+    keepsPathTests strand origin a w = true := by
   have ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some (.write a.place) := by
     rcases kind with write | ⟨take, marked⟩
     · simp [invEvOf, write]
     · simp [invEvOf, take, marked]
-  exact keepsTests_of ev (any_false fun q hq => targets q hq) (option_any_false fun b hb => base b hb)
+  exact keepsPathTests_of ev (any_false fun q hq => targets q hq) (option_any_false fun b hb => base b hb)
 
 /-- An unmarked consumption passes the test of every selected place and of
 a range's base. -/
@@ -185,10 +225,10 @@ theorem keeps_consume {a : Access} (kind : a.kind = .consume) (mark : a.updateTa
     (w : RowSelection Ty) (strand origin : StrandId)
     (targets : ∀ q ∈ w.targets, a.place.covers q = false)
     (base : ∀ b ∈ w.held.base, a.place.covers b = false) :
-    keepsTests strand origin a w = true := by
+    keepsPathTests strand origin a w = true := by
   have ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some (.consume a.place) := by
     simp [invEvOf, kind, mark]
-  exact keepsTests_of ev (any_false fun q hq => targets q hq) (option_any_false fun b hb => base b hb)
+  exact keepsPathTests_of ev (any_false fun q hq => targets q hq) (option_any_false fun b hb => base b hb)
 
 /-! ## The comparison at the access, read as the tests of the selected places -/
 

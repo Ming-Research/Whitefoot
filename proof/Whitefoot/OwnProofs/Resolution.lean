@@ -54,7 +54,7 @@ theorem Restricts.invalidate (h : Restricts a s) (c : Ctx Ty) (e : InvEv (Loc Ty
     Restricts a (s.invalidate c e why) := by
   apply h.trans
   let f := fun g : Holder Ty =>
-    if g.invalid.isNone && g.targets.any (invalidates (staticRel c) e) then { g with invalid := some why }
+    if g.invalid.isNone && g.endedBy c e then { g with invalid := some why }
     else g
   have hn : ∀ g, (f g).name = g.name := by intro g; unfold f; split <;> rfl
   refine ⟨?_, valid_map f hn ?_ s.holders, fun _ h => h⟩
@@ -398,6 +398,11 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     split at h
     · contradiction
     · exact (formation (by assumption)).place
+  | formEntries _ m keys _ =>
+    simp only [evStep] at h
+    split at h <;> try contradiction
+    simp [Ev.places] at hp
+    rcases hp with rfl | rfl <;> exact (formation (by assumption)).place
   | formRange x q lo hi =>
     obtain rfl := List.mem_singleton.mp hp
     simp only [evStep, formRange] at h
@@ -495,8 +500,8 @@ theorem Declared.restrict (h : Declared b a) (hs : Restricts a s) : Declared b s
   exact h y hy
 
 theorem Declared.bindRef (h : Declared b a) {x : String} (hx : b.isRef x = true) (ls : List (Loc Ty))
-    (subjects : RefSubjects Ty := {}) {capturedRange : Bool} :
-    Declared b (a.bindRef x ls subjects capturedRange) := by
+    (subjects : RefSubjects Ty := {}) {capturedRange : Bool} {deps : List (SelectionDep Ty)} :
+    Declared b (a.bindRef x ls subjects capturedRange deps) := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact h g (List.mem_filter.mp hm).1
@@ -610,6 +615,14 @@ theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Decla
     apply h.form
     simp only [evTyped] at ht
     split at ht <;> first | contradiction | rename_i t u hx _; simp [Body.isRef, hx]
+  | formEntries x p keys i =>
+    simp only [evStep]
+    split
+    · unfold AState.bindEntries
+      apply h.bindRef
+      simp only [evTyped] at ht
+      split at ht <;> first | contradiction | rename_i t tm tk hx _ _; simp [Body.isRef, hx]
+    all_goals exact h
   | formRange x p lo hi =>
     have hx : c.body.isRef x = true := by
       simp only [evTyped] at ht
@@ -751,7 +764,8 @@ theorem owned_targets {held : Held} {ts : List Place} {x : String}
     ∀ q ∈ ts, ∃ w, store.get? q = some (.owned w) := by
   unfold heldFits at hf
   split at hf
-  · cases held with
+  · replace hf := (Bool.and_eq_true_iff.mp hf).1
+    cases held with
     | owned => contradiction
     | ref p =>
       cases ht
