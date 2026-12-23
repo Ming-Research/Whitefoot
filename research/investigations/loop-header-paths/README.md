@@ -30,8 +30,29 @@ not on main.
 
 The corpus target ran without its three deadlock-report tests, which passed
 their time limit on the runner. Paths at joins without a loop were not counted.
-#1751 counts again with its own instrument; a header there with more than one
-shape of one root would reject the rule.
+#1751 counts again with its own instrument, in the new checker. The rule is
+rejected if more than one shape of one root enters a header there, or if a
+program accepted before is refused.
+
+## #1751's first count
+
+Run 51318035342, commit `20d124af7` of #1751's branch, before #1664. In the
+conformance cases, the draft's cases and the whole programs, a reference enters
+a header with at most 1 place of one root. Firn, Halo and Snowghost have no
+such reference.
+
+The same count gives 2 shapes of one root at two headers of the conformance
+cases, and names `inspect` in `ref1-pos-wildcard-three-holder-join`. These do
+not enter: for a root that no entering path has, the instrument counts the
+shapes the loop's own rebindings add. By reading, the two are `a` and `b`,
+which enter at `first`; the loop gives each `second` and then places below it.
+The draft made one cover of these before the rule changed, too.
+
+That case is accepted, and `ref2-neg-wildcard-three-holder-join` is refused at
+[REF-2], under the active and the draft's rules alike, with the rule (run
+51321817972) and with the headers as they were before it (run 51321824543).
+
+The count is to be run once more on this rule's branch after #1664 merges.
 
 ## The counter counts, and the program that changes
 
