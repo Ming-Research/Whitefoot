@@ -338,6 +338,7 @@ theorem hole_owned {tc : TypeCells Ty} {val : Valuation} {s : Store} {tr : Histo
   have was := List.all_eq_true.mp (Bool.and_eq_true_iff.mp agree.1.1.2).2 q hole
   simpa [root, value] using was
 
+omit [Code C P] in
 /-- And so of each waiting frame, whose agreement leaves out the place. -/
 theorem hole_quiet {R : Realized C P Ty} {frames : List (Frame P)} {x : String} {w : Held} :
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), q ∈ holes →
@@ -352,6 +353,7 @@ theorem hole_quiet {R : Realized C P Ty} {frames : List (Frame P)} {x : String} 
       exact hole_owned agree (List.mem_append_left _ hole) root value
     · exact hole_quiet rest _ g (List.mem_append_left _ hole) old.2.2.2 k mem root value
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A stack gives a binding a type only where one of its frames declares it. -/
 theorem declaring {R : Realized C P Ty} {frames : List (Frame P)} {s : Store} {act : ActId} {x : String} {u : Ty}
     (typed : R.rootTy frames s (.binding act x) = some u) : ∃ k ∈ frames, k.act = act := by
@@ -456,6 +458,7 @@ theorem named (x : String) (p : Place) (ks : List Place)
   · exact reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [p]) prior rfl
   · exact ((h.outside (Foot.own x)).own n eq).elim
 
+omit h in
 /-- The place written covers no key set a valid reference of the frame depends
 on: it holds no release work, and a live key set does. -/
 theorem keys_apart {holes : List Place}
@@ -497,7 +500,7 @@ theorem frame (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (st
     (fun x special => h.machine_dead special)
     (fun x u decl => (k.types (h.outside (Foot.own x)).own _).trans (h.own_type decl)) h.resolved (k.named h) dead
     (fun x row w root z hz => entries x row w ?_ z hz) (fun z mem valid => k.known h share mem valid) clear
-    (k.keys_apart h old) ?_).agrees old
+    (k.keys_apart old) ?_).agrees old
   · rw [← root]
     exact (k.machine h _ (Creation.entry_machine x)).symm
   · intro p hp x root w value

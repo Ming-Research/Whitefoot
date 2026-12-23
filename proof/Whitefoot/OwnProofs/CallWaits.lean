@@ -2096,6 +2096,7 @@ def PassedReady (d : RowContext C P Ty) (e : Ev Ty) (before : Store) (G : Target
       else before.placeExists q = true ∧ (before.holds q = true ∨
         slotFilled d.R.tc before (d.R.rootTy d.st.frames before) q = true)
 
+omit [DecidableEq Ty] in
 /-- The place of a consumed argument is one the call names. -/
 private theorem consumed_place {q : RPlace Ty} (callee : e.callee = some (fa, ws))
     (member : Arg.own (.use q .move) ∈ callActuals e) : q ∈ e.places := by
