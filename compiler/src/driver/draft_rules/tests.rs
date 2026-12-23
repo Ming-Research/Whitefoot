@@ -10,6 +10,7 @@ mod carried_limit_corners;
 mod changed_places;
 mod constants;
 mod corners;
+mod join_parts;
 mod joined_references;
 mod refusals;
 mod relation_subscripts;
