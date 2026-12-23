@@ -13,7 +13,9 @@ holds, itself or through struct fields, `Box` contents and at most one enum's
 payload, the payload's under the condition that the value holds the variant: by
 constants, by values that no join made, and by other parts of the same joined
 value. It is over the 5% of criterion 5 on two programs: the derivation takes
-7.0% longer on Snowghost and 5.2% longer on Halo.
+7.0% longer on Snowghost and 5.2% longer on Halo. The prototype missed bounds that
+STATE-4 states; the implementation, which records them, costs more ("The
+implementation" below).
 
 Most of that is of lengths outside payloads, which STATE-4 already bounds and
 the checker does not. Arm Narrow, which has those lengths as STATE-4 states them
@@ -306,52 +308,82 @@ of the seconds.
 ## The implementation
 
 Arm Own is built in the new checker, in `derive/join.rs` and
-`derive/join/parts.rs`. [Run
-51269404211](https://github.com/Ming-Research/Whitefoot/actions/runs/51269404211)
-is of a scratch commit, `a92d9b657`, over `d7a9fe083`. The scratch commit alone
-has the switches named here.
+`derive/join/parts.rs`. The numbers here are of [run
+51283810676](https://github.com/Ming-Research/Whitefoot/actions/runs/51283810676),
+scratch commit `002b68858` over `c42a6c35f`, unless another run is named. The
+scratch commits alone have the switches named here.
 
 One process ran each program with no new bound, with the lengths STATE-4 already
 bounds alone, and with every layer:
 
 | | Literals: none, lengths, all | Seconds: none, lengths, all | All over none | All over lengths, seconds |
 | --- | --- | --- | --- | --- |
-| Firn | 2,044,678, 1,594,852, 1,619,456 | 12.97, 12.80, 12.99 | literals -20.8%, seconds +0.2% | +1.5% |
-| Halo | 943,602, 937,834, 954,782 | 13.39, 13.79, 14.09 | literals +1.2%, seconds +5.3% | +2.2% |
-| Snowghost | 7,743,108, 7,986,321, 8,047,432 | 9.34, 9.96, 10.06 | literals +3.9%, seconds +7.7% | +1.0% |
+| Firn | 2,033,096, 1,607,976, 1,640,254 | 14.96, 14.95, 15.34 | literals -19.3%, seconds +2.5% | +2.6% |
+| Halo | 939,562, 951,297, 971,467 | 6.54, 6.84, 7.03 | literals +3.4%, seconds +7.6% | +2.9% |
+| Snowghost | 7,724,853, 8,014,146, 8,274,449 | 14.33, 15.60, 16.11 | literals +7.1%, seconds **+12.4%** | +3.3% |
+
+Snowghost passes the 10% set for all layers together. Two more runs, on other
+hosts, give +12.6% and +12.9% (51279702664, 51287921690), both close to this
+code. In the last one the joins take 0.54 of the 1.41 further seconds. The rest
+is outside them.
 
 No answer goes from proved to not proved, and as many conditions are decided as
-before. With the lengths alone each of Firn's nine obligations is proved already:
-the two of `record_effects`, and those of `stream_log_rewritten`, `incr_log`,
-`expire_meta`, `stream_write_meta`, `getex_meta`, `zmpop_meta` and `set_meta`.
+before. The lengths alone prove every obligation that all layers prove:
 
-A part is formed only where an input's facts, its constructions, its checked rows
-or a named constant's declaration say something of it. The run records the bounds
-with and without that skip at every join of the three programs (10,534 joins), of
-the ledger walk, of `kernel_corpus` and of the chains: no bound differs. In the
-first build one did, a length's bound in terms of its value at the fork; the skip
-now keeps a part that such a form can bound.
+- the nine of Firn: the two of `record_effects`, and those of
+  `stream_log_rewritten`, `incr_log`, `expire_meta`, `stream_write_meta`,
+  `getex_meta`, `zmpop_meta` and `set_meta`;
+- 68 of Snowghost, open before, in functions that add an element to a container
+  they reach through a reference: 26 in instances of `append_group`, 21 of
+  `put`, the rest in `push_*` functions, `insert_open_at`, `insert_afe_at`,
+  `append_byte`, `add_own` and `emit`.
 
-Seven defects put in the checker one at a time, over the 52 new cases:
+A part is formed only where the search finds it, and then only where some input
+says more of it than its type. To test both steps, the scratch commit lists
+every integer and measure below each joined value from its type, takes a measure
+where STATE-4 does, where some input reads it, leaves nothing out, and compares
+the recorded and carried bounds. They are the same at all 10,534 joins of the
+three programs, at those of the ledger walk (957, run 51287921690), and at those
+of `kernel_corpus` and the chains (18,671). No type reached the listing's limit
+of 600 parts. Running the search twice also gives the same bounds.
+
+An earlier comparison (run 51269404211) switched off only the second step and
+found no difference. The full listing then showed four faults in the search, now
+corrected:
+
+- it did not look at the parts of a value that a write changed or a loop header
+  gave, so a length each branch grows by `place_back` had no bound. This alone
+  gives Snowghost's 68 obligations, and adds 4.0% to its seconds (run
+  51276252486);
+- it looked for a part only in the facts of the input that passes it, so a
+  length that one branch tests before it replaces the container was missed;
+- it missed the parts of a value that is itself below a subscript, such as one
+  row of a table;
+- it bounded reads below a subscript of a joined value, which are no parts.
+
+Defects put in the checker one at a time, over 62 cases, 61 of them kept (run
+51287921690):
 
 | Defect | Cases that catch it |
 | --- | --- |
-| the least of the inputs' suprema in place of the greatest | 11 reject cases |
+| the least of the inputs' suprema in place of the greatest | 12 reject cases |
 | a payload's bound recorded without its variant | 1 reject case, `state4-neg-a-payload-bound-says-nothing-without-its-variant` |
 | an input with no supremum skipped | 4 reject cases |
-| a relative form's other value taken from another comparison | 4 reject cases |
+| a relative form's other value taken from another comparison | 5 reject cases |
 | a container's own lengths without the relative forms | 9 accept cases |
 | the lengths of a delivered container not formed | 2 accept cases |
 | a value at the fork counted only where a fact there names it or a binding holds it | 2 accept cases |
+| the parts of a written value and of a loop header's not searched | 3 accept cases |
+| each input's facts searched only for the value it passes | 1 accept case |
 
-Without a defect no case is caught. The whole ledger walk, `kernel_corpus`,
-`redundancy_corpus`, `relation_formation`, `driver::draft_rules` and
-`semantic::` pass in the same run.
+Without a defect no case is caught. `kernel_corpus`, `redundancy_corpus`,
+`relation_formation`, `driver::draft_rules` and `semantic::` pass (2,729 tests),
+and so does the ledger walk (run 51287921690).
 
 The first build counted a value as one of the fork only where a fact there named
 it or a binding held it, so `at < limits.max` was lost where `limits` is a local
 struct whose contract does not speak of `max`. It now counts every value defined
-on every path to the fork, and those read below them. In the same process that
+on every path to the fork, and those read below them. In run 51269404211 that
 adds 1.8% of the literals on Firn, 1.1% on Halo and 0.5% on Snowghost, at most
 0.5% of the seconds, and changes no answer. A chain of payloads below such a
 field passes the five-fold test.
