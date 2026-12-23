@@ -105,9 +105,24 @@ another constant subscript, as STATE-5 states and decision
 The new checker now answers the subscripts a function's own requirements read,
 each in the entry state after the earlier requirements, and that line is in the
 ledger with those whose target is REL-6 at a relation's subscript (item 1656).
-A function whose postcondition, loop header invariant, local invariant or
-certificate step reads a subscript still keeps the active verdict, since the
-walk forms no goal for that bound; item 1669 is to answer them.
+It also answers those a loop header invariant reads, at each input of the
+header before the invariant, those a local invariant reads, at its point, and
+those a certificate's comparison step reads, with the certificate, and a read
+through a page selector has a value (item 1669). A function whose
+postcondition reads a subscript still keeps the active verdict, since the walk
+forms no goal for that bound.
+
+Answering an invariant's subscript made the new checker decide
+`ent5-pos-grow-loop-filled-measure`, a counted loop that grows a cell each
+iteration, and reject it (run 51180242529): the growth row writes the whole
+cell, so by the text of STATE-5 the header knew neither the cell's length nor
+its elements. The owner's decision `growth-keeps-filled-facts` keeps both, and
+refused proving them again in the loop. The checker's header therefore treats
+a growth as writing the capacity alone, as the state after the row does, while
+any other write of the loop renews what it writes; the row's effects, which
+decide reference validity and parallel permission, stay the whole cell. The
+draft's STATE-5 and its Lean model do not say so yet; a separate item states it
+there.
 
 ## Cause H: variants and routed bounds through joins (item 1654)
 
@@ -127,12 +142,17 @@ an input holds that input's facts. The new checker on main reads it so. With
 the prototype the seven lines of this cause reach their targets, and the whole
 ledger walk passes (run 51057051259).
 
-A type invariant owed at an exit gets no such relations. The draft front end
-takes these verdicts from the active checker, so no ledger case can tell the
-two apart: a joined enum whose payload carries an invariant, with and without
-a written `ensures` of it, is accepted with the relations given there (run
-51058719667) and without them (run 51058716245), and one with a broken payload
-is rejected as FN-9 in both.
+A type invariant one variant's payload carries is published in the same
+form, its relation under that variant, and an exit's goal of it assumes what
+holds of the value under the variant, so each input of a joined value gives it
+(#1669). An invariant through two payload steps, a subscript or a range of its
+own stays a clause and gets no such relations. The draft front end takes these
+verdicts from the active checker, so no ledger case can tell the two apart: a
+joined enum whose payload carries an invariant, with and without a written
+`ensures` of it, is accepted with the relations given there (run 51058719667)
+and without them (run 51058716245), and one with a broken payload is rejected
+as FN-9 in both. The kernel test
+`a_joined_values_payload_keeps_its_types_invariant` shows the difference.
 
 Through two joins there are two situations:
 

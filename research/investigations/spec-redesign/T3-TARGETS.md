@@ -129,7 +129,11 @@ it, and `ent2-pos-indexed-aggregate-goal-datum` and `rel1-pos-requirement-bool-`
 All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-postcondition` and
 `rel3-neg-no-later-postcondition-after-a-generic-route`, reach REL-6 only by the active refusal of their form and wait.
 
-#1697 gave a read below a page selector its value, and `ent2-pos-placement-page-writable-field` moved into `t3.jsonl`.
+#1669 gives a read below a page selector its value, and `ent2-pos-placement-page-writable-field` moved into `t3.jsonl`
+(run 51178228769). It adds seven cases to `t3.jsonl` for what the new checker now answers: a constant's element
+(`state2-pos-` and `state2-neg-a-constant-subscript-*`), a derived const argument (`rel6-pos-` and
+`rel6-neg-a-derived-const-argument-*`), a header invariant's subscript (`rel4-pos-a-header-invariant-reads-a-fixed-row`)
+and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 
 ### 4.1 Cases of the manifest (30)
 

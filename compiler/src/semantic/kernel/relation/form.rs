@@ -20,7 +20,7 @@ use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, Integer
 use super::super::number::Num;
 use super::super::state::truth_tag;
 use super::{
-    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Formed, FormationFailure, Limit, Linear,
+    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Formed, FormationFailure, Limit, Linear, Meaning,
     NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version,
     Written, WrittenComparison, bound, compare, equality_parts,
 };
@@ -78,8 +78,6 @@ pub(crate) enum Unanswered {
     /// A rule the draft defines before REL-5 rejects the form at this node
     /// [DIAG-4].
     Preceded(&'static str),
-    /// A compiler limit, never a source verdict.
-    Unsupported(Limit),
     /// The environment's own state broke an invariant: a compiler failure,
     /// never a source verdict.
     Malformed,
@@ -165,13 +163,6 @@ pub(crate) enum Connective {
     Not,
 }
 
-/// Forms the relation written at `node`: a `clause_expr`, a `range_clause`,
-/// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
-/// certificate step's `use_premise` comparison [PRF-1].
-pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, FormationFailure> {
-    form_with_text(node, env, &mut WrittenText::default())
-}
-
 /// What a formation keeps of a relation beside its normalized form.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct WrittenText {
@@ -182,6 +173,9 @@ pub(crate) struct WrittenText {
     /// its scope, with its text as written, a name of its own `define`s
     /// expanded.
     pub(crate) reads: Vec<(Read, String)>,
+    /// Each name of the relation's scope that is no parameter's, result's or
+    /// binding's, and what it stands for.
+    pub(crate) names: Vec<(String, Meaning)>,
     /// Each subscript the relation's reads form, its `define`s' included.
     pub(crate) subscripts: Vec<Subscript>,
 }
@@ -199,7 +193,10 @@ pub(crate) struct Subscript {
     pub(crate) offset_text: String,
 }
 
-/// [`form`], also keeping what `text` holds.
+/// Forms the relation written at `node`: a `clause_expr`, a `range_clause`,
+/// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
+/// certificate step's `use_premise` comparison [PRF-1]; and keeps in `text`
+/// what a payload or a read's bound needs of it.
 pub(crate) fn form_with_text(
     node: NodeId,
     env: &dyn Env,
@@ -217,6 +214,7 @@ pub(crate) fn form_with_text(
     *text = WrittenText {
         type_bound: former.written_bound.map(Box::new),
         reads: former.reads,
+        names: former.names,
         subscripts: former.subscripts,
     };
     Ok(formed)
@@ -314,7 +312,6 @@ impl Failure {
             kind: match answer {
                 Unanswered::Refused(reason) => FailureKind::Refused(reason),
                 Unanswered::Preceded(rule) => FailureKind::Preceded(rule),
-                Unanswered::Unsupported(limit) => FailureKind::Unsupported(limit),
                 Unanswered::Malformed => FailureKind::Malformed,
             },
         }
@@ -434,6 +431,7 @@ struct Former<'env> {
     written_bound: Option<Bound<Read>>,
     /// Each place the relation reads, with its text as written.
     reads: Vec<(Read, String)>,
+    names: Vec<(String, Meaning)>,
     subscripts: Vec<Subscript>,
 }
 
@@ -452,6 +450,7 @@ impl<'env> Former<'env> {
             binder_read: false,
             written_bound: None,
             reads: Vec::new(),
+            names: Vec::new(),
             subscripts: Vec::new(),
         }
     }
@@ -1222,9 +1221,16 @@ impl Former<'_> {
                 if !entry {
                     self.note_read(place, following, &value)?;
                 }
+                let text = match &value {
+                    Value::Integer(sum, _) => sum.as_constant().map(|constant| format!("{constant}_{}", ty.name())),
+                    _ => None,
+                };
+                self.note_name(pbase, Meaning::Constant(text))?;
                 Ok(value)
             }
             Name::Define(expression) => {
+                let text = self.tree().source_spelling(expression)?;
+                self.note_name(pbase, Meaning::Define(text))?;
                 if self.defines.contains(&expression) {
                     return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
                 }
@@ -1268,6 +1274,16 @@ impl Former<'_> {
         {
             let text = self.tree().source_spelling(place)?;
             self.reads.push((read, text));
+        }
+        Ok(())
+    }
+
+    /// Keeps what the name `pbase` stands for, where the name is one of the
+    /// relation's own scope and no parameter's or result's.
+    fn note_name(&mut self, pbase: NodeId, meaning: Meaning) -> Formation<()> {
+        let name = self.tree().source_spelling(pbase)?;
+        if !self.names.iter().any(|(noted, _)| *noted == name) {
+            self.names.push((name, meaning));
         }
         Ok(())
     }
@@ -1581,11 +1597,11 @@ fn product(node: NodeId, left: &Sum<Read>, right: &Sum<Read>) -> Formation<Sum<R
 
 impl Sum<Read> {
     /// Whether every term of the sum is a const generic the instance does not
-    /// fix, so that the sum is a constant expression [REL-2].
+    /// fix or a const expression over such, so that the sum is a constant expression [REL-2].
     fn names_only_const_generics(&self) -> bool {
         self.terms
             .keys()
-            .all(|read| matches!(read.root, Root::ConstGeneric(..)) && read.steps.is_empty())
+            .all(|read| matches!(read.root, Root::ConstGeneric(..) | Root::DerivedConst(..)) && read.steps.is_empty())
     }
 }
 

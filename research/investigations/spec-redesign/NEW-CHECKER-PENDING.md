@@ -82,7 +82,8 @@ commit 5f7a5f701, which is c435da87a with those lines back, after a computed
 truth value got what it states as its definition and a variant's number became
 one value of its own (fast run 51058448493): `fn9-pos-result-conditional-joins`
 reached its target and is back in `t3.jsonl`; the others missed with the rule
-their row gives, but `fn9-neg-result-empty-forward`, which is now accepted.
+their row gives, but `fn9-neg-result-empty-forward`, which that commit accepted;
+it is back in `t3.jsonl` and reaches its target, REL-5 (fast run 51154379592).
 Item 1652 gave the exact values at constant operands, the conversions' domains
 at constants and type parameters, the shift's quotient and the payload of a
 checked conversion (its

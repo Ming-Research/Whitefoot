@@ -526,6 +526,13 @@ theorem wf_written {st b s : State σ} {site : String} {N : Nat} (hw : st.WellFo
             refine ht.imp_right fun ha => List.all_eq_true.2 fun y hy => ?_
             rw [← hty' y (hr y hy)]
             exact List.all_eq_true.1 ha y hy
+        | construct tag fields =>
+          have hq' : (fields.all fun f => s.isVal f.2) = true := hq
+          show (fields.all fun f => b.isVal f.2) = true
+          rw [List.all_eq_true] at hq' ⊢
+          intro f hf
+          rw [← hval' f.2 (hr f.2 (List.mem_map.2 ⟨f, hf, rfl⟩))]
+          exact hq' f hf
         | read ver path =>
           have hb : b.has ver = true := hr ver List.mem_cons_self
           have hq' : (s.isVer ver && ((s.tyOf ver).bind fun ty => pathTy σ ty path).any

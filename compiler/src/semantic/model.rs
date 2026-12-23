@@ -418,6 +418,20 @@ impl IntegerType {
         self.width() < destination.width()
             && (self.signed() == destination.signed() || (!self.signed() && destination.signed()))
     }
+
+    /// The type's source spelling, a literal's suffix [TYPE-12].
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::I8 => "i8",
+            Self::I16 => "i16",
+            Self::I32 => "i32",
+            Self::I64 => "i64",
+            Self::U8 => "u8",
+            Self::U16 => "u16",
+            Self::U32 => "u32",
+            Self::U64 => "u64",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

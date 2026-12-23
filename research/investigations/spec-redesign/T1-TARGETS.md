@@ -156,8 +156,9 @@ four that earlier works had brought within reach, `ent2-neg-indexed-aggregate-go
 `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted`, `rel2-pos-a-side-below-the-i128-minimum-is-exact`
 and `rel2-pos-a-strict-bound-below-the-i128-minimum-is-exact`. They are in `t1.jsonl`.
 
-#1697 gave a read below a page selector its value, so the requirement of `ent2-neg-placement-page-writable-field` is a
-fact of `probe` and the case reached its target; it is in `t1.jsonl`.
+#1669 lets the new checker answer the subscripts a header invariant, a local invariant and a certificate's step read,
+and gives a read below a page selector its value. `ent2-neg-placement-page-writable-field` then reached its target (run
+51178228769) and moved into `t1.jsonl`.
 
 ### What #796 found
 

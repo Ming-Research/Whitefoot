@@ -1,0 +1,25 @@
+fn clamp<const n: u64>(x: u64) -> result: u64 pure contract {
+  ensures result <= n;
+} {
+  if x <= n {
+    return x;
+  }
+  return n;
+}
+
+fn need<const n: u64>(x: u64) -> result: unit pure contract {
+  requires x <= n;
+} {
+  return unit;
+}
+
+fn probe<const m: u64>(x: u64) -> result: unit pure {
+  doc "A quotient of a const generic is one value wherever its operation and terms are the same, so the bound one call promises serves the call that asks the same quotient and no other.";
+  let y = clamp::<m / 2>(x: x);
+  need::<m / 3>(x: y);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
