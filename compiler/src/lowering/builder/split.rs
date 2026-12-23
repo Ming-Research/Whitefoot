@@ -526,15 +526,6 @@ impl<'program> IrBuilder<'program> {
     }
 }
 
-/// Removes capture-only forwarding from an outlined chunk. Every ordinary
-/// instruction stays: its operands are runtime roots even when its result is
-/// unused. Only the entry prefix generated to reconstruct captured Box slots
-/// is removable. Cleanup subjects and returns are roots too; a jump argument
-/// is needed exactly when its destination block parameter is needed.
-///
-/// The worklist visits each needed value once. Cyclic loop-carried forwarding
-/// therefore terminates without mistaking an unobserved phi cycle for a read.
-/// Value IDs stay stable for source-call, overlap and counted-range metadata.
 /// Today's splitter of a split whose chunk is physical function `chunk`,
 /// as [`IrBuilder::build_splitter`] builds it for a function named
 /// `function_name`.
