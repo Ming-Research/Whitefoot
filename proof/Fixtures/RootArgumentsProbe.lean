@@ -1446,12 +1446,12 @@ gives CONST-1 alone. A shape that is no window is refused beside it. -/
 private def slotsOf (e : TyW) : TyW := tyN "Slots" [e, cTerm (.num 4)]
 
 private def windowing (put : List DeclView) (base other : Int) (target : String) : Program :=
+  let templates : List ItemView := put.map fun d => .decl { d with generic := true }
   { TwoScopes.program "base" with
     records := [
       (rootIface, { items := [.decl (konst2 "base" base 40), .decl (konst2 "other" other 50), .decl counter] }),
       (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9,
-        pathAlias "near" false [target] rootMain 10 19] ++
-          put.map (fun d => .decl { d with generic := true }) })] }
+        pathAlias "near" false [target] rootMain 10 19] ++ templates })] }
 
 private def putting (op : String) (window other : Param) (args : List (String × AtomW)) : List DeclView :=
   [fnDef "put" rootMain 20 90 [stmt (.call (callW (here op) (mainAt 40 50) args)) (mainAt 38 51), zero]
@@ -1486,17 +1486,18 @@ private def noWindow : List DeclView :=
     [("window", rd "w" (mainAt 41 42)), ("value", mv "x" (mainAt 45 46))]
 
 private def checkWindows : IO Unit := do
-  let expect (name : String) (p : Program) (want : List String) : IO Unit := do
+  let programs := windows.flatMap fun (name, put) =>
+    [(s!"{name}, one const", windowing put 1 2 "base", []),
+     (s!"{name}, two consts", windowing put 1 2 "other", ["OP-10"]),
+     (s!"{name}, one negative const", windowing put (-1) (-2) "base", ["CONST-1"]),
+     (s!"{name}, two negative consts", windowing put (-1) (-2) "other", ["CONST-1"])]
+  let shapes := [("no window", windowing noWindow 1 2 "base", ["OP-10"]),
+    ("no window, negative const", windowing noWindow (-1) (-2) "base", ["CONST-1", "OP-10"])]
+  let wrong := (programs ++ shapes).filterMap fun (name, p, want) =>
     let got := (rules p).eraseDups
-    unless got.all want.contains && want.all got.contains do
-      throw (IO.userError s!"{name}: got {got}, want {want}")
-  for (name, put) in windows do
-    expect s!"{name}, one const" (windowing put 1 2 "base") []
-    expect s!"{name}, two consts" (windowing put 1 2 "other") ["OP-10"]
-    expect s!"{name}, one negative const" (windowing put (-1) (-2) "base") ["CONST-1"]
-    expect s!"{name}, two negative consts" (windowing put (-1) (-2) "other") ["CONST-1"]
-  expect "no window" (windowing noWindow 1 2 "base") ["OP-10"]
-  expect "no window, negative const" (windowing noWindow (-1) (-2) "base") ["CONST-1", "OP-10"]
+    if got.all want.contains && want.all got.contains then none else some s!"{name}: got {reprStr (reports p)}"
+  unless wrong.isEmpty do
+    throw (IO.userError ("\n".intercalate wrong))
 
 #eval checkWindows
 
