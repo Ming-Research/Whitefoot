@@ -26,7 +26,8 @@ edge for each outcome, both of a conditional and every arm of a `match`, even
 when two of them go to the same point. A conditional and a `match` test their
 value at `testPhase`. A propagation, from the point that has its operand's
 value, needs the edge of a success, and that of a failure where the return
-the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
+the failure makes goes on (`leavesVia`) [ERR-3]. Inside an atomic block it has
+no edge from there, so its point is named. A return needs its edge where
 it goes on too, or where its expression enters a function or makes an object
 first, as does the join of the calls its activation started (phase 9). The
 release that ends an activation (phase 4) has none, and every other point
