@@ -1,4 +1,5 @@
 const narrow: u8 = 5_u8;
+
 const width: u16 = narrow;
 
 fn main() -> status: std::process::ExitStatus pure {

@@ -210,7 +210,7 @@ def curFr : RelFrame setting :=
 -- From left to right, each read after the reads of its prefixes and then of
 -- its subscripts, so of `a[i[0]] < b` the reads of `a`, of `i` and of `i[0]`
 -- come before the read of `a[i[0]]`, and `b` is last.
-#guard (Rel.cmp .lt (.index (n "a") (.index (n "i") (lit 0))) (n "b")).reads ==
-  [n "a", n "i", .index (n "i") (lit 0), .index (n "a") (.index (n "i") (lit 0)), n "b"]
+#guard (Rel.cmp .lt (.index (n "a") (.index (n "i") (lit 0))) (n "b")).reads.isEqv
+  [n "a", n "i", .index (n "i") (lit 0), .index (n "a") (.index (n "i") (lit 0)), n "b"] Term.beq
 
 end RelProbe
