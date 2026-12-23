@@ -78,7 +78,7 @@ fn refused(value: u64) -> result: unit pure contract {
   }
 }
 
-fn checked(seen: &[u64]) -> result: u64 reads(seen) contract {
+fn vouched(seen: &[u64]) -> result: u64 reads(seen) contract {
   requires 1_u64 <= seen^.len;
   ensures forall small(x in 0_u64..1_u64): seen^[x] < 4_u64;
 } {
@@ -143,27 +143,33 @@ fn at_first(statements: &str) -> String {
     )
 }
 
+/// The access, which `at < 4` keeps in the outer iteration's four elements.
 const ACCESS: &str = "        invariant small: at < 4_u64;
         let two = peek(cell: &out^[p]);
 ";
 
-/// What `checked` ensures is a range clause over storage both it and the
+/// [`ACCESS`] in two more blocks.
+const DEEPER: &str = "            invariant small: at < 4_u64;
+            let two = peek(cell: &out^[p]);
+";
+
+/// What `vouched` ensures is a range clause over storage both it and the
 /// access only read.
 #[test]
 fn a_range_clause_an_earlier_call_ensures_is_withheld() {
     let source = spread(&at_first(&format!(
-        "        let one = checked(seen: seen);\n{ACCESS}"
+        "        let one = vouched(seen: seen);\n{ACCESS}"
     )));
     let judged = permissions(&source, "spread");
     assert_eq!(loops(&judged), [true], "{judged:?}");
-    assert!(!overlap(&judged, ["checked", "peek"]), "{judged:?}");
+    assert!(!overlap(&judged, ["vouched", "peek"]), "{judged:?}");
     // Without a use of the clause nothing is withdrawn.
     let guarded = source
         .replace("if at < 4000_u64", "if at < 4_u64")
         .replace("        invariant small: at < 4_u64;\n", "");
     let judged = permissions(&guarded, "spread");
     assert_eq!(loops(&judged), [true], "{judged:?}");
-    assert!(overlap(&judged, ["checked", "peek"]), "{judged:?}");
+    assert!(overlap(&judged, ["vouched", "peek"]), "{judged:?}");
 }
 
 /// The call is reached only where `at` is at least 4 and ensures that it is
@@ -198,7 +204,7 @@ fn a_loop_and_a_run_that_each_give_the_fact_do_not_both_overlap() {
           let p = base + at;
           if p < out^.len {{
             let one = settled(value: at);
-{ACCESS}          }}
+{DEEPER}          }}
         }}
       }}
       let near = seen^[j];
@@ -225,7 +231,7 @@ fn a_run_and_one_in_its_arm_that_each_give_the_fact_do_not_both_overlap() {
         match sort_n(n: at) {{
           Ok(value: good) => {{
             let left = settled(value: at);
-{ACCESS}          }}
+{DEEPER}          }}
           Err(error: bad) => {{
             let three = other(value: bad);
           }}
