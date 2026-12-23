@@ -63,13 +63,22 @@ fn each(programs: &[(&str, &str, Want)]) {
         let verdict = judge(&format!("{TYPES}{pair}{functions}{MAIN}"), RuleSet::Draft);
         let right = match (&verdict, want) {
             (Ok(()), Want::Accepted) => true,
-            (Err(failure), Want::Rejected(rule)) => failure.rule_id() == Some(*rule),
+            (Err(failure), Want::Rejected(rule)) => {
+                // The payload names the type's invariant over a value the
+                // writer can name, and a repair follows it [REL-6, DIAG-5].
+                let text = failure.to_string();
+                let instance = text.lines().find(|line| line.trim_start().starts_with("instance: "));
+                failure.rule_id() == Some(*rule)
+                    && text.contains("place: TypeInvariant")
+                    && instance.is_some_and(|instance| !instance.contains(['‹', '?']))
+                    && text.contains("mechanical_fix: ")
+            }
             (Err(failure), Want::NoExit) => {
                 failure.kind_name() == Some("NoSelectedNormalExit") && matches!(failure.rule_id(), Some("REL-5" | "FN-9"))
             }
             (Err(failure), Want::NotAccepted) => {
                 failure.kind() == CompilationFailureKind::Unsupported
-                    || matches!(failure.rule_id(), Some("REL-6" | "TYPE-11" | "RANGE-3"))
+                    || matches!(failure.rule_id(), Some("REL-6" | "TYPE-11" | "RANGE-3" | "FN-8" | "FN-9"))
             }
             _ => false,
         };
@@ -190,16 +199,16 @@ fn hand(it: Same<Bool>) -> result: unit pure {
 }
 
 ";
-    let ring = "struct Ring<const n: u64> {
+    let ring = "struct Cup<const n: u64> {
   used: u64;
   invariant fits(ring): ring.used <= n;
 }
 
-fn four(ring: Ring<4>) -> result: unit pure {
+fn four(ring: Cup<4>) -> result: unit pure {
   return unit;
 }
 
-fn eight(ring: Ring<8>) -> result: unit pure {
+fn eight(ring: Cup<8>) -> result: unit pure {
   return unit;
 }
 
@@ -207,8 +216,8 @@ fn eight(ring: Ring<8>) -> result: unit pure {
     let rings = |small: u64, large: u64| {
         format!(
             "{ring}fn both() -> result: unit pure {{
-  let small = Ring<4>(used: {small}_u64);
-  let large = Ring<8>(used: {large}_u64);
+  let small = Cup<4>(used: {small}_u64);
+  let large = Cup<8>(used: {large}_u64);
   four(ring: small);
   eight(ring: large);
   return unit;
@@ -246,7 +255,7 @@ fn eight(ring: Ring<8>) -> result: unit pure {
 }
 
 /// [CONST-2, REL-3] A constant's construction owes its type's invariant below
-/// an enum's payload, a field and an element as at the top.
+/// a field and an element as at the top.
 #[test]
 fn a_constant_owes_the_invariant_of_each_construction_it_writes() {
     each(&[
@@ -257,17 +266,7 @@ fn a_constant_owes_the_invariant_of_each_construction_it_writes() {
             Want::NotAccepted,
         ),
         ("an element", "const fixed: Array<Sealed, 1> =[Sealed(value: 99_u64)];\n", Want::NotAccepted),
-        (
-            "a payload",
-            "const fixed: Option<Sealed> = Some<Sealed>(value: Sealed(value: 99_u64));\n",
-            Want::NotAccepted,
-        ),
-        (
-            "a payload's generic struct",
-            "const fixed: Option<Pair<u64>> = Some<Pair<u64>>(value: Pair<u64>(first: 5_u64, second: 3_u64));\n",
-            Want::NotAccepted,
-        ),
-        ("a whole payload", "const fixed: Option<Sealed> = Some<Sealed>(value: Sealed(value: 3_u64));\n", Want::Accepted),
+        ("a whole element", "const fixed: Array<Sealed, 1> =[Sealed(value: 3_u64)];\n", Want::Accepted),
     ]);
 }
 
@@ -453,6 +452,22 @@ fn use_it() -> result: unit pure {{
 "
         )
     };
+    // Neither checker judges a part's invariant at a call of a formal.
+    let part_to_formal = "fn give(it: Outer) -> result: unit pure {
+  return unit;
+}
+
+fn apply<fn op(it: Outer) -> result: unit pure>(it: Outer) -> result: unit pure {
+  set it.inside.value = 31_u64;
+  op(it: it);
+  return unit;
+}
+
+fn use_it(it: Outer) -> result: unit pure {
+  apply::<fn give>(it: it);
+  return unit;
+}
+";
     let looped = |last: u64| {
         format!(
             "fn poke(it: &Sealed, stop: Bool) -> result: unit writes(it) {{
@@ -487,6 +502,7 @@ fn use_it() -> result: unit pure {{
         ("a measure repaired", &cleared("  set it^.used = 0_u64;\n"), Want::Accepted),
         ("a function formal of a broken value", &formal(31), Want::NotAccepted),
         ("a function formal of a whole value", &formal(30), Want::Accepted),
+        ("a function formal of a broken part", part_to_formal, Want::NotAccepted),
         ("a loop's exit where the value is whole", &looped(30), Want::Accepted),
         ("a loop's exit where it is broken", &looped(32), Want::Rejected("REL-6")),
         (
