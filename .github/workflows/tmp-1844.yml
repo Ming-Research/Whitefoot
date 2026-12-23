@@ -21,7 +21,7 @@ jobs:
         run: |
           set +e
           wf=compiler/target/gate/whitefootc
-          for n in segment_element range_below_box map_entry_unnamed map_entry_named map_entries_unnamed map_entries_named; do
+          for n in map_entry_unnamed map_entry_named; do
             f=research/investigations/reference-formation-loads/$n.wf; o="$RUNNER_TEMP/$n"
             echo "=== $n"
             if timeout 120 "$wf" -o "$o" "$f" > "$o.log" 2>&1; then
