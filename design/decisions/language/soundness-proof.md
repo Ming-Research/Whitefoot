@@ -732,7 +732,8 @@ Part L4's `CreateStepAgrees` takes `CreateKeepsSuspended` as a premise for the w
 - rejected: an agent proposed that the creation's item prove the waiting frames' part itself, adding two clauses to the shared frame invariant; the architect rejected it for the owner, because every block keeping the invariant would prove them, and the waiting frames' item likely needs them too.
 
 ### decision l4-waiting-frames-hold-what-the-frame-above-writes
-Part L4 holds that a frame above writes in a waiting frame's live bindings, under its `writes` or at no binding or constant root; only writes at non-primitive types must spare its valid references.
+Part L4 holds that a frame above writes in a waiting frame's live bindings, an object it has open, or under its `writes`; only writes at non-primitive types must spare its valid references.
+- rejected: an agent proposed a separate run fact that tracks each reference's place in a shared object; the architect rejected it for the owner, because the existing proofs of where references into states come from would be redone for places, an estimated 500 lines or more.
 - replaced: keeping the waiting frame's references apart from every write above was on main; the architect changed it for the owner, because a primitive write keeps references yet can select a place above another variant's payload.
 - rejected: an agent proposed that a row's places follow the enum's current variant; the architect rejected it for the owner, because the places would change as the enum is written and every proof keeping the invariant would handle that.
 - rejected: an agent proposed a premise that a call's written payload paths belong to the enum's current variant; the architect rejected it for the owner, because the soundness theorem would leave out programs the language accepts.

@@ -835,11 +835,12 @@ theorem entry_typed {b : Body Ty} {act : ActId} {name : String} {u : Ty}
         simp only [hr, he] at typed
         exact ⟨e, List.all_eq_true.mp typed q target⟩
 
-theorem entry (d : RowContext C P Ty) : Covered d d.m.store := by
-  intro a ha hw ho
-  obtain ⟨e, he, _, r, hr, cover⟩ :=
-    writesUnderRow C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.input d.store d.events d.ctl
-      d.reached d.running d.point d.body d.state d.agrees d.result a ha hw ho
+/-- What an entry of the row selects lies below an entry target, which is
+typed when the row starts. -/
+theorem entry_hole (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row) {r : Place}
+    (hr : r ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param)))) (dests : List Place) :
+    ∃ q ∈ rowHoles d.m.store d.b d.f.act dests, r = q.below e.path.below ∧
+      ∃ ty, typedAt d.R.tc d.m.store (startTy d) ty q = true := by
   obtain ⟨q, hq, eqr⟩ : ∃ q ∈ heldTargets d.m.store (.binding d.f.act (entryName e.path.param)),
       r = q.below e.path.below := by
     unfold heldTargets
@@ -848,7 +849,6 @@ theorem entry (d : RowContext C P Ty) : Covered d d.m.store := by
     | some v =>
       rw [root] at hr
       exact heldRowPlaces_target hr
-  subst r
   have rows : rowsOnRefParams d.R.prog = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).1
   have inBody := List.mem_of_getElem? d.body
@@ -861,29 +861,43 @@ theorem entry (d : RowContext C P Ty) : Covered d d.m.store := by
     have agree := d.agrees
     simp only [frameAgrees, refsTyped, Bool.and_eq_true] at agree
     exact agree.1.2.1.2.1
-  refine ⟨q, ?_, ov_covers_trans (ov_covers_below _ _) cover, entry_typed entries hm inRow hq⟩
+  refine ⟨q, ?_, eqr, entry_typed entries hm inRow hq⟩
   apply List.mem_append_right
   exact List.mem_flatMap.mpr ⟨_, hm, by simpa [inRow] using hq⟩
+
+theorem entry (d : RowContext C P Ty) : Covered d d.m.store := by
+  intro a ha hw ho
+  obtain ⟨e, he, _, r, hr, cover⟩ :=
+    writesUnderRow C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.input d.store d.events d.ctl
+      d.reached d.running d.point d.body d.state d.agrees d.result a ha hw ho
+  obtain ⟨q, hq, rfl, typed⟩ := entry_hole d he hr d.ctl.pendingDest
+  exact ⟨q, hq, ov_covers_trans (ov_covers_below _ _) cover, typed⟩
+
+theorem nonread_edit {r : StrandReach} {row next : Row P} {a : Access} {added : List RowEvent}
+    (adv : RowAdvance r row s a added next t) (nr : a.kind ≠ .read) :
+    a.writes = true ∧ Edit s t a.place ∧ ∀ c, a.place.root ≠ .constant c := by
+  have hw : a.writes = true := by simpa [Access.writes] using nr
+  have fixed {holding : List ObjId} (hd : a.defined s holding = true) : ∀ c, a.place.root ≠ .constant c := by
+    intro c eq
+    have admits := (Bool.and_eq_true_iff.mp hd).2
+    simp [Access.admitted, eq] at admits
+    exact nr admits
+  cases adv with
+  | read ha => exact (nr (by rw [ha])).elim
+  | consume _ hd _ hp => exact ⟨hw, .inr ⟨_, hp⟩, fixed hd⟩
+  | write _ hd hp => exact ⟨hw, .inr ⟨_, hp⟩, fixed hd⟩
+  | claim _ hd _ _ hp =>
+    refine ⟨hw, ?_, fixed hd⟩
+    split at hp
+    · exact .inl (Option.some.inj hp)
+    · exact .inr ⟨_, hp⟩
 
 theorem edit_of_advance {r : StrandReach} {row next : Row P} {a : Access} {added : List RowEvent}
     (adv : RowAdvance r row s a added next t) :
     s = t ∨ (a.writes = true ∧ Edit s t a.place ∧ ∀ c, a.place.root ≠ .constant c) := by
-  have write (holding : List ObjId) (hd : a.defined s holding = true) (hw : a.writes = true)
-      (w : Option Held) (hp : s.put a.place w = some t) :
-      a.writes = true ∧ Edit s t a.place ∧ ∀ c, a.place.root ≠ .constant c := by
-    refine ⟨hw, .inr ⟨w, hp⟩, ?_⟩
-    intro c eq
-    have admits := (Bool.and_eq_true_iff.mp hd).2
-    simp [Access.admitted, eq] at admits
-    simp [Access.writes, admits] at hw
-  cases adv with
-  | read => exact .inl rfl
-  | consume ha hd _ hp => exact .inr (write _ hd (by rw [ha]; rfl) _ hp)
-  | write ha hd hp => exact .inr (write _ hd (by rw [ha]; rfl) _ hp)
-  | claim ha hd _ _ hp =>
-    split at hp
-    · exact .inl (Option.some.inj hp)
-    · exact .inr (write _ hd (by rw [ha]; rfl) _ hp)
+  by_cases read : a.kind = .read
+  · exact .inl (adv.read_store read).symm
+  · exact .inr (nonread_edit adv read)
 
 /-- The induction ranges over all the writes of this execution, including
 the ones still to come. An edit above a witness contributes its own witness. -/
@@ -933,25 +947,40 @@ theorem covered_here (x : RowAccess d.toRowRun) : Covered d x.before ∧ x.acces
   · rw [eq]; simp
 
 
+private theorem typed_root {r : Root}
+    (ht : (match rt r with
+      | some t => typeUnder tc s t ⟨r, []⟩ q == some ty
+      | none => false) = true) :
+    ∃ u, rt r = some u ∧ typeUnder tc s u ⟨r, []⟩ q = some ty := by
+  cases hu : rt r with
+  | none => simp [hu] at ht
+  | some u => exact ⟨u, rfl, by simpa [hu] using ht⟩
+
+/-- A typed position at a root that is no constant is the type its walk
+from the root's declared type gives. -/
+theorem typed_walk (ht : typedAt tc s rt ty q = true) (nc : ∀ c, q.root ≠ .constant c) :
+    ∃ u, rt q.root = some u ∧ walk tc s ⟨q.root, []⟩ u q.path = some ty := by
+  have under : ∃ u, rt q.root = some u ∧ typeUnder tc s u ⟨q.root, []⟩ q = some ty := by
+    unfold typedAt at ht
+    revert ht nc
+    cases q.root <;> intro ht nc
+    case constant c => exact absurd rfl (nc c)
+    all_goals exact typed_root ht
+  obtain ⟨u, hu, tu⟩ := under
+  exact ⟨u, hu, (walk_root tc s q u).symm.trans tu⟩
+
 theorem typed_binding {act : ActId} {name : String}
     (hr : q.root = .binding act name) (ht : typedAt tc s rt ty q = true) :
-    ∃ u, rt q.root = some u ∧ walk tc s ⟨q.root, []⟩ u q.path = some ty := by
-  unfold typedAt at ht
-  rw [hr] at ht ⊢
-  cases hu : rt (.binding act name) with
-  | none => simp [hu] at ht
-  | some u =>
-    refine ⟨u, rfl, ?_⟩
-    have h : typeUnder tc s u ⟨q.root, []⟩ q = some ty := by simpa [hr, hu] using ht
-    rw [← hr, ← walk_root]; exact h
+    ∃ u, rt q.root = some u ∧ walk tc s ⟨q.root, []⟩ u q.path = some ty :=
+  typed_walk ht fun c h => by rw [hr] at h; cases h
 
-theorem relative {a : Place} {act : ActId} {name : String} {e : Ty} {v : Owned}
-    (hr : q.root = .binding act name) (hq : typedAt tc s rt ty q = true)
+theorem relative {a : Place} {e : Ty} {v : Owned}
+    (nc : ∀ c, q.root ≠ .constant c) (hq : typedAt tc s rt ty q = true)
     (ha : typedAt tc s rt e a = true) (below : q.covers a = true) (hv : s.get? q = some (.owned v)) :
     ∃ l, a.path = q.path ++ l ∧ typeAtPath tc ty v l = some e := by
   obtain ⟨same, l, eq⟩ := ov_covers_iff.mp below
-  obtain ⟨u, hu, h⟩ := typed_binding hr hq
-  obtain ⟨u', hu', h'⟩ := typed_binding (same.trans hr) ha
+  obtain ⟨u, hu, h⟩ := typed_walk hq nc
+  obtain ⟨u', hu', h'⟩ := typed_walk ha (fun c h => nc c (same.symm.trans h))
   rw [same, hu] at hu'
   cases hu'
   rw [same, ← eq, walk_suffix l _ h] at h'
@@ -973,6 +1002,40 @@ theorem exempt {a : Place} {xs : List Place} (mem : a ∈ xs) (cover : a.covers 
     exact List.mem_filterMap.mpr ⟨a, mem, by simp [rev, List.drop_eq_nil_of_le len]⟩
   · exact List.mem_filterMap.mpr ⟨a, mem, by simp [rev, cover]⟩
 
+/-- An edit at or under a typed place the fit exempts keeps the fit. -/
+theorem Edit.fit (he : Edit s t p) (nc : ∀ c, p.root ≠ .constant c) {xs : List Place}
+    (cov : p.root = q.root → ∃ a ∈ xs, a.covers p = true ∧ ∃ e, typedAt tc s rt e a = true)
+    (typed : typedAt tc s rt ty q = true) (fit : holdsFitExcept tc s ty q xs = true) :
+    holdsFitExcept tc t ty q xs = true := by
+  unfold holdsFitExcept at fit ⊢
+  by_cases free : (exemptUnder q xs).contains [] = true
+  · exact Bool.or_eq_true_iff.mpr (.inl free)
+  have notAbove : p.covers q ≠ true := by
+    intro above
+    obtain ⟨z, hz, za, _⟩ := cov (ov_covers_iff.mp above).1.symm
+    exact free (exempt hz (ov_covers_trans za above))
+  rcases he.at_place notAbove with same | ⟨v, v', l, val, hv, hv', addr, edit⟩
+  · rw [← same]; exact fit
+  have root : p.root = q.root := by rw [addr]; rfl
+  obtain ⟨a, mem, under, e, ht⟩ := cov root
+  rw [addr] at under
+  obtain ⟨ra, pref⟩ := ov_covers_iff.mp under
+  have qa : q.covers a = true := by
+    rcases ov_prefix_total _ _ _ (ov_covers_iff.mp (ov_covers_below q l)).2 pref with pq | pa
+    · exact ov_covers_iff.mpr ⟨ra.symm, pq⟩
+    · exact False.elim (free (exempt mem (ov_covers_iff.mpr ⟨ra, pa⟩)))
+  obtain ⟨path, hp, htype⟩ := relative (fun c h => nc c (root.trans h)) typed ht qa hv
+  obtain ⟨rest, eq⟩ := pref
+  change a.path ++ rest = q.path ++ l at eq
+  rw [hp, List.append_assoc] at eq
+  have rel : Under tc ty (exemptUnder q xs) v v' :=
+    .inr ⟨path, exemption mem ra.symm hp, rest, val, e, htype,
+      by rw [List.append_cancel_left eq]; exact edit⟩
+  rw [hv] at fit
+  rw [hv']
+  exact Bool.or_eq_true_iff.mpr (.inr
+    (transport _ _ _ _ _ _ rel ((Bool.or_eq_true_iff.mp fit).resolve_left free) _ (Nat.lt_succ_self _)))
+
 theorem fit_place (hseq : d.R.prog.sequential = true) (x : RowAccess d.toRowRun)
     {extra : List Place} (out : outsideAct d.f.act q = true)
     (typed : typedAt d.R.tc x.before (startTy d) ty q = true)
@@ -991,37 +1054,9 @@ theorem fit_place (hseq : d.R.prog.sequential = true) (x : RowAccess d.toRowRun)
     | state o => simp [typedAt, hq, startTy, state_untyped hseq] at typed
     | frozen o => simp [typedAt, hq, startTy, Realized.rootTy, stackRootTy] at typed
     | word o => simp [typedAt, hq, startTy, Realized.rootTy, stackRootTy] at typed
-  unfold holdsFitExcept at fit ⊢
-  by_cases free : (exemptUnder q (holes d ++ extra)).contains [] = true
-  · exact Bool.or_eq_true_iff.mpr (.inl free)
-  have notAbove : x.access.place.covers q ≠ true := by
-    intro above
-    have out' := outside (ov_covers_iff.mp above).1.symm
-    obtain ⟨z, hz, za, _⟩ := cov _ (covered_here x).2 wr out'
-    exact free (exempt (List.mem_append_left extra hz) (ov_covers_trans za above))
-  rcases he.at_place notAbove with same | ⟨v, v', l, val, hv, hv', addr, edit⟩
-  · rw [← same]; exact fit
-  have root : x.access.place.root = q.root := by rw [addr]; rfl
-  have ext := outside root
-  obtain ⟨a, mem, under, e, ht⟩ := cov _ (covered_here x).2 wr ext
-  obtain ⟨act, name, hr, _⟩ := ext
-  rw [addr] at under
-  obtain ⟨ra, pref⟩ := ov_covers_iff.mp under
-  have qa : q.covers a = true := by
-    rcases ov_prefix_total _ _ _ (ov_covers_iff.mp (ov_covers_below q l)).2 pref with pq | pa
-    · exact ov_covers_iff.mpr ⟨ra.symm, pq⟩
-    · exact False.elim (free (exempt (List.mem_append_left extra mem) (ov_covers_iff.mpr ⟨ra, pa⟩)))
-  obtain ⟨path, hp, htype⟩ := relative (root.symm.trans hr) typed ht qa hv
-  obtain ⟨rest, eq⟩ := pref
-  change a.path ++ rest = q.path ++ l at eq
-  rw [hp, List.append_assoc] at eq
-  have rel : Under d.R.tc ty (exemptUnder q (holes d ++ extra)) v v' :=
-    .inr ⟨path, exemption (List.mem_append_left extra mem) ra.symm hp, rest, val, e, htype,
-      by rw [List.append_cancel_left eq]; exact edit⟩
-  rw [hv] at fit
-  rw [hv']
-  exact Bool.or_eq_true_iff.mpr (.inr
-    (transport _ _ _ _ _ _ rel ((Bool.or_eq_true_iff.mp fit).resolve_left free) _ (Nat.lt_succ_self _)))
+  refine he.fit nc (fun root => ?_) typed fit
+  obtain ⟨a, mem, under, typedA⟩ := cov _ (covered_here x).2 wr (outside root)
+  exact ⟨a, List.mem_append_left extra mem, under, typedA⟩
 
 /-! ## Joining the clauses of the same selection -/
 
