@@ -635,8 +635,8 @@ theorem node_retValue {T K C P : Type} [Code C P] {c : C} {prog : Prog T K} {r :
     (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .ret w) (x : Owned)
     (hrow : Code.rowAt c pt act = .finish (.ret [x])) (hone : f.boundary.results.length = 1) :
     NodeRealized c prog r f b pt act i :=
-  node_ret hi hr hn (fun k => k [.owned x]) (fun rs => retOne (rs.headD (.owned .unit))) hrow
-    (fun _ => ReachesWith.here [.owned x] hone.symm)
+  node_ret hi hr hn (fun k => k [Held.owned x]) (fun rs => retOne (rs.headD (.owned .unit))) hrow
+    (fun _ => ReachesWith.here [Held.owned x] hone.symm)
     (fun rs hrs => Or.inl (by
       obtain ⟨y, rfl⟩ := single_of_length rs (hrs.trans hone)
       exact returnsHeld_one y))
@@ -969,22 +969,22 @@ def layoutL : List (Pt × String × Nat) :=
    ((0, 4), "main", 4), ((0, 5), "main", 5), ((1, 0), "g", 0)]
 def realL : Realization FTy Pt := realOf layoutL (entryIn [("main", (0, 0)), ("g", (1, 0))])
 
-theorem fnL_main : progL.fn? "main" = some mainL := by first | rfl
-    | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
-theorem fnL_g : progL.fn? "g" = some gL := by first | rfl
-    | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
-theorem fnL_k : progL.fn? "k" = some (hostFn "k") := by first | rfl
-    | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
-theorem fnL_exit : progL.fn? "exit_now" = some exitFn := by first | rfl
-    | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
-theorem fnL'_main : progL'.fn? "main" = some mainL' := by first | rfl
-    | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
-theorem fnL'_g : progL'.fn? "g" = some gL := by first | rfl
-    | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
-theorem fnL'_k : progL'.fn? "k" = some (hostFn "k") := by first | rfl
-    | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
-theorem fnL'_exit : progL'.fn? "exit_now" = some exitFn := by first | rfl
-    | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL_main : progL.fn? "main" = some mainL := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL_g : progL.fn? "g" = some gL := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL_k : progL.fn? "k" = some (hostFn "k") := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL_exit : progL.fn? "exit_now" = some exitFn := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL'_main : progL'.fn? "main" = some mainL' := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL'_g : progL'.fn? "g" = some gL := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL'_k : progL'.fn? "k" = some (hostFn "k") := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL'_exit : progL'.fn? "exit_now" = some exitFn := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
 theorem entryL_g : realL.entry "g" = some (1, 0) := by
   first | rfl | decide | (simp [realL, realOf, entryIn]; done)
 theorem hostL_g : progL.isHost "g" = false := by
@@ -1121,7 +1121,6 @@ example : RowsFollowRenaming loopTwice := by
       if isZero h then .write (v a "i") (.owned (u8 1)) (.finish (.goto (0, 1)))
       else .finish (.goto (0, 5))) ?_
     intro r act h
-    dsimp only
     rw [isZero_rename]
     cases isZero h <;> rfl
   · exact follows_exitWith "y"
@@ -1292,18 +1291,18 @@ def layoutO : List (Pt × String × Nat) :=
 def realO : Realization FTy Pt :=
   realOf layoutO (entryIn [("main", (0, 0)), ("g", (1, 0)), ("w", (2, 0))])
 
-theorem fnO_main : progO.fn? "main" = some mainO := by first | rfl
-    | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
-theorem fnO_g : progO.fn? "g" = some gO := by first | rfl
-    | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
-theorem fnO_w : progO.fn? "w" = some wO := by first | rfl
-    | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
-theorem fnO_m : progO.fn? "m" = some (hostFn "m") := by first | rfl
-    | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
-theorem fnO_k : progO.fn? "k" = some (hostFn "k") := by first | rfl
-    | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
-theorem fnO_exit : progO.fn? "exit_now" = some exitFn := by first | rfl
-    | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
+theorem fnO_main : progO.fn? "main" = some mainO := by
+  first | rfl | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
+theorem fnO_g : progO.fn? "g" = some gO := by
+  first | rfl | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
+theorem fnO_w : progO.fn? "w" = some wO := by
+  first | rfl | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
+theorem fnO_m : progO.fn? "m" = some (hostFn "m") := by
+  first | rfl | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
+theorem fnO_k : progO.fn? "k" = some (hostFn "k") := by
+  first | rfl | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
+theorem fnO_exit : progO.fn? "exit_now" = some exitFn := by
+  first | rfl | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
 theorem entryO_g : realO.entry "g" = some (1, 0) := by
   first | rfl | decide | (simp [realO, realOf, entryIn]; done)
 theorem entryO_w : realO.entry "w" = some (2, 0) := by

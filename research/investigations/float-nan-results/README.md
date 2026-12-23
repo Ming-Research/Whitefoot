@@ -82,13 +82,35 @@ snapshot encoder, which copies a scalar's stored bytes
 (`compiler/src/backend/completion/snapshot_export.c`). No other reader was
 found.
 
-Halo-wf, read on 2026-12-22 at its main line's 6be1efed8478, reads them.
-`lib/halo/number/format.wf` prints a NaN's sign, taken through
-`reinterpret::<f64, u64>`, and its oracle test
-`tests/halo-oracle/expected/lua-core/nonfinite.txt` expects `tostring(0/0)` to
-be `-nan`, the reply of Redis on x86-64. With one NaN read as
-`0x7FF8000000000000`, the same source prints `nan` and that test fails (read
-from the source, not run). Printing `-nan` for every NaN restores that reply;
-`tostring(-(0/0))`, which is `nan` in the reference, then prints `-nan`.
-The expected replies of `math-mod` and `math-powers` hold no NaN. Halo's other
-files, Firn-wf and Snowghost-wf were not searched.
+Downstream, every `fcopysign`, every `reinterpret` from a float and every
+snapshot export in the `.wf` sources of three programs was listed on
+2026-12-22
+(<https://github.com/Ming-Research/Whitefoot/actions/runs/51281018281>),
+their tests and research files left out, and the code around each was read; no
+program was run. There is no snapshot export. These are the places whose
+result one NaN can change, each only where its operand is a NaN:
+
+| Program | Place | What changes |
+| --- | --- | --- |
+| Halo-wf 6be1efed8478 | `lib/halo/number/format.wf:124`, a number's `%.14g` text | a NaN prints `nan`, never `-nan` |
+| | `lib/fpconv/dtoa/dtoa.wf:418`, a double's shortest text | the same |
+| | `lib/halo/vm/library-format.wf:565`, `string.format` of a float | the same; a sign flag then prints its `+` or space |
+| | `lib/halo/vm/library-cjson.wf:283`, a JSON number | the same |
+| | `lib/halo/vm/library-struct.wf:211`, `:214`, `:381`, `struct.pack` of `f` and `d` | the bytes are those of the one NaN |
+| | `lib/msgpack/encode/encode.wf:130`, `:137` | the same |
+| | `lib/halo/vm/library-bit.wf:23`, a bit operation's operand | the low 32 bits of a NaN are zero |
+| | `lib/halo/number/math.wf:3`, `:35`, `:45` and `pow.wf:214`, `fmod`, `floor`, `ceil` and `pow` | which operand's NaN is returned, and its sign and payload, can no longer be told |
+| Firn-wf 4ae418e0d61d | `firn/scores/write.wf:288`, a score's text | a NaN prints `nan`, never `-nan` |
+| Snowghost-wf 906f23487215 | `renderer/css/color/scan.wf:19`, narrowing to `f32` | a NaN no longer keeps its sign |
+| | `renderer/oracle/css_json/css_json.wf:594`, a float's bits as text | a NaN writes `7ff8000000000000` |
+| | `renderer/style/lists.wf:209`, a style key's word | every NaN gives one word |
+
+The other places read a float that is not a NaN there, or give the same result
+for each. A NaN that `struct.unpack` or a MessagePack decoder makes from bytes
+is the one NaN too, so packing it again gives the fixed bytes.
+
+Halo's oracle test `tests/halo-oracle/expected/lua-core/nonfinite.txt` expects
+`tostring(0/0)` to be `-nan`, the reply of Redis on x86-64. With one NaN the
+same source prints `nan` and that test fails (read from the source, not run).
+Printing `-nan` for every NaN restores that reply; `tostring(-(0/0))`, which
+is `nan` in the reference, then prints `-nan`.
