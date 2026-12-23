@@ -674,10 +674,15 @@ const LENGTHS: [usize; 3] = [16, 32, 64];
 /// report gives each length's counts, in all and in the joins, and its wall
 /// time.
 fn grows_at_most_five_fold(name: &str, chain: Generator) {
+    grows_at_most_five_fold_over(name, chain, LENGTHS);
+}
+
+/// [`grows_at_most_five_fold`] over the lengths given.
+fn grows_at_most_five_fold_over(name: &str, chain: Generator, lengths: [usize; 3]) {
     let mut report = Vec::new();
     let mut over = Vec::new();
     let mut previous: Option<[usize; 3]> = None;
-    for k in LENGTHS {
+    for k in lengths {
         let (source, goals) = chain(k);
         let started = Instant::now();
         let walked = judged(&source, Shortcuts::Off);
@@ -975,47 +980,53 @@ fn box_steps(k: usize) -> (String, usize) {
     measure_steps(BOXED, "inner.len", k)
 }
 
+/// The lengths the chains over a value's parts are judged at. At these the
+/// forms STATE-4 leaves out show their growth already: 13.4-fold where a
+/// binding's own integer takes the relative forms, 6.04-fold where a form
+/// names an older join's value.
+const PART_LENGTHS: [usize; 3] = [8, 16, 32];
+
 #[test]
 fn a_boxed_length_s_steps_grows_at_most_five_fold_when_they_double() {
-    grows_at_most_five_fold("q-box-steps", box_steps);
+    grows_at_most_five_fold_over("q-box-steps", box_steps, PART_LENGTHS);
 }
 
 #[test]
 fn an_enum_chain_with_a_goal_at_each_join_grows_at_most_five_fold_when_it_doubles() {
-    grows_at_most_five_fold("q-enum-goals", enum_goals);
+    grows_at_most_five_fold_over("q-enum-goals", enum_goals, PART_LENGTHS);
 }
 
 #[test]
 fn a_wide_enum_s_work_grows_at_most_five_fold_when_its_variants_double() {
-    grows_at_most_five_fold("q-enum-wide", enum_wide);
+    grows_at_most_five_fold_over("q-enum-wide", enum_wide, PART_LENGTHS);
 }
 
 #[test]
 fn a_struct_chain_s_work_grows_at_most_five_fold_when_it_doubles() {
-    grows_at_most_five_fold("q-struct", struct_chain);
+    grows_at_most_five_fold_over("q-struct", struct_chain, PART_LENGTHS);
 }
 
 #[test]
 fn a_payload_chain_below_a_parameter_grows_at_most_five_fold_when_it_doubles() {
-    grows_at_most_five_fold("q-enum-relative", enum_relative);
+    grows_at_most_five_fold_over("q-enum-relative", enum_relative, PART_LENGTHS);
 }
 
 #[test]
 fn a_ladder_of_struct_joins_grows_at_most_five_fold_when_it_doubles() {
-    grows_at_most_five_fold("q-ladder", ladder);
+    grows_at_most_five_fold_over("q-ladder", ladder, PART_LENGTHS);
 }
 
 #[test]
 fn a_wide_struct_of_ordered_fields_grows_at_most_five_fold_when_its_fields_double() {
-    grows_at_most_five_fold("q-pair-wide", pair_wide);
+    grows_at_most_five_fold_over("q-pair-wide", pair_wide, PART_LENGTHS);
 }
 
 #[test]
 fn a_container_s_own_length_s_steps_grows_at_most_five_fold_when_they_double() {
-    grows_at_most_five_fold("q-own-steps", own_steps);
+    grows_at_most_five_fold_over("q-own-steps", own_steps, PART_LENGTHS);
 }
 
 #[test]
 fn a_ladder_of_container_lengths_grows_at_most_five_fold_when_it_doubles() {
-    grows_at_most_five_fold("q-own-ladder", own_ladder);
+    grows_at_most_five_fold_over("q-own-ladder", own_ladder, PART_LENGTHS);
 }
