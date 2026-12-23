@@ -784,8 +784,8 @@ fn a_step_beside_branches_that_separate_makes_the_certificate_redundant() {
 fn a_failure_of_the_state_of_a_certificate_is_its_gap() {
     assert_eq!(contained(Ok(Apart::Holds)), Apart::Holds);
     assert_eq!(
-        contained(Err(StateFailure("the binder is freed in a state that has formed values".to_owned()))),
-        Apart::Gap("the binder is freed in a state that has formed values".to_owned())
+        contained(Err(StateFailure("a counted loop's header carries no binder".to_owned()))),
+        Apart::Gap("a counted loop's header carries no binder".to_owned())
     );
 }
 
@@ -1392,10 +1392,10 @@ fn a_read_of_an_accumulated_cell_reaching_another_write_keeps_a_certificate_with
     assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
 }
 
-/// [PAR-3] a loop whose body never completes has no backedge, so the permission
-/// frees its binder in a state of its own; the certificate with steps is judged
-/// in a state that frees it too, and holds where its steps separate the writes
-/// and rejects where one is missing.
+/// [PAR-3, STATE-5] a loop whose body never completes has no backedge, and its
+/// binder still holds a value of its own at the header, so the certificate with
+/// steps holds where its steps separate the writes and rejects where one is
+/// missing.
 #[test]
 fn a_certificate_with_steps_on_a_loop_whose_body_never_completes_is_judged_as_any_other() {
     let endless = |source: &str| {
