@@ -702,10 +702,9 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
 at every prefix before the concurrency proof uses the handle count. -/
 def ReachableFrames : Prop := ∀ m, R.Reached m → R.AllAgree m
 
-/-- The scope and return part proves both clauses on the row result, of a
-sequential program. -/
+/-- The scope and return part proves both clauses on the row result. -/
 def ScopeAndReturn : Prop :=
-  R.prog.sequential = true → ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
+  ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
   RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
   ∀ m, R.premises m → R.OwnersReleasedAtRows m
 
@@ -751,7 +750,7 @@ theorem releasedExactlyOnce_of_obligations
   intro hm hr he hg
   have hp := Realized.reached_of_premises hm
   have trace := ReleaseTrace.of_reaches (R := R) hWF hp.1 hp.2.2.1
-  have owners := hScope hseq hWF hRow hEdge hFrames hr he hg
+  have owners := hScope hWF hRow hEdge hFrames hr he hg
   have counted : ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀ :=
     hCount hseq hWF hRow hEdge hFrames hr he m hp
   exact ⟨trace.ended_le, hEnd hseq hWF hRow hEdge hFrames hr he hg owners m hm trace counted,
