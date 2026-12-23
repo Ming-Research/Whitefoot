@@ -1,0 +1,46 @@
+# Prints the published rows and details of W159's NUC measurements to the log.
+name: tmp-159-details
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  actions: read
+jobs:
+  details:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 51234232358 51264743074 51270112901 51274554406; do
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -D "in/$run"
+          done
+          find in -type f | sed 's/[0-9]*-r[0-9]*-/N/' | sort | uniq -c | head -40
+          python3 - <<'PY'
+          import pathlib, re
+          out = pathlib.Path("out"); out.mkdir()
+          root = pathlib.Path("in")
+          for csv in sorted(root.rglob("measurement.csv")):
+              (out / f"{csv.relative_to(root).parts[0]}.csv").write_bytes(csv.read_bytes())
+          parts = {}
+          for f in sorted(root.rglob("*")):
+              if not f.is_file() or f.name == "measurement.csv": continue
+              m = re.fullmatch(r"(base|twin|candidate)-r(\d+)-(.+)\.tsv", f.name)
+              if not m:
+                  (out / f.name).write_bytes(f.read_bytes()); continue
+              side, rnd, piece = m.groups()
+              lines = f.read_text().splitlines()
+              parts.setdefault(piece, []).extend(f"{side}\t{rnd}\t{l}" for l in lines)
+          for piece, lines in parts.items():
+              (out / f"{piece}.tsv").write_text("\n".join(lines) + "\n")
+          PY
+          wc -c out/*
+          cat out/candidate-c_reference.txt
+          head -4 out/ready-1.tsv out/poll-ring-1.tsv out/own-c1.tsv
+          tar -C out -cf - . | xz -9e > out.txz
+          sha256sum out.txz
+          echo BEGIN-B64
+          base64 -w 1000 out.txz
+          echo END-B64
