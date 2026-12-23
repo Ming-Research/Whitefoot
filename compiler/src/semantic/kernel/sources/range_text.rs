@@ -426,7 +426,7 @@ mod tests {
         assert_eq!(written(2), "forall small(k in 0_u64..m): k < ((m + m) + (m + m))");
         let named = |last: usize| {
             format!(
-                "forall small(k in 0_u64..m): k < \u{{2039}}the value d{last} that the callee's contract defines\u{{203a}}"
+                "forall small(k in 0_u64..m): k < \u{2039}the value d{last} that the callee's contract defines\u{203a}"
             )
         };
         assert_eq!(written(9), named(8));
