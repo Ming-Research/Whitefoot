@@ -134,6 +134,33 @@ fn a_record_of_one_type_answers_for_no_other_type() {
     ]);
 }
 
+/// [REL-3] A type's invariants are owed each on its own: one the active checker
+/// records answers for none beside it that only the new checker forms, a sum of
+/// two fields, whichever is declared first.
+#[test]
+fn a_recorded_invariant_answers_for_no_other_of_its_type() {
+    let small = "  invariant small(it): it.a <= 30_u64;\n";
+    let wide = "  invariant wide(it): it.a + it.b <= 40_u64;\n";
+    let mixed = |invariants: [&str; 2], b: u64| {
+        format!(
+            "struct Mixed {{
+  a: u64;
+  b: u64;
+{}}}
+
+fn separated(out: &[u64], count: u64) -> result: unit writes(out) {{
+  let it = Mixed(a: 20_u64, b: {b}_u64);
+{APART}",
+            invariants.concat()
+        )
+    };
+    each(&[
+        ("the recorded one first", &mixed([small, wide], 21), Want::NotAccepted),
+        ("the recorded one second", &mixed([wide, small], 21), Want::NotAccepted),
+        ("the recorded one alone", &mixed([small, ""], 21), Want::Accepted),
+    ]);
+}
+
 /// [REL-3] A range invariant the type itself declares is owed at each kind of
 /// position in a function that keeps the active verdict too.
 #[test]
@@ -278,7 +305,29 @@ fn both() -> result: unit pure {{
 "
         )
     };
+    // A part takes its argument from the struct that holds it.
+    let shelves = |held: &str| {
+        format!(
+            "{ring}struct Shelf<const m: u64> {{
+  cup: Cup<m>;
+}}
+
+fn hand(shelf: Shelf<4>) -> result: unit pure {{
+  return unit;
+}}
+
+fn both(small: Shelf<4>, large: Shelf<8>) -> result: unit pure {{
+  let used = {held}.cup.used;
+  set small.cup.used = used;
+  hand(shelf: small);
+  return unit;
+}}
+"
+        )
+    };
     each(&[
+        ("a part of its own instance", &shelves("small"), Want::Accepted),
+        ("a part of a larger instance", &shelves("large"), Want::Rejected("REL-6")),
         ("each row within its own bound", &rows(2, 4), Want::Accepted),
         ("the smaller row over its bound", &rows(3, 4), Want::Rejected("REL-6")),
         ("the larger row over its bound", &rows(2, 5), Want::Rejected("REL-6")),
