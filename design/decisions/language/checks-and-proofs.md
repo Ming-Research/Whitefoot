@@ -97,7 +97,7 @@ A type invariant's function-boundary positions are judged on each parameter's an
 - rejected: an agent proposed covering a bare type-parameter parameter while judging a bare result by its written type; the owner rejected it, because a result written `Span` would promise the invariant and one written `T` at T = Span would promise nothing.
 
 ### decision supplied-callables-promise-no-invariants
-A prelude or host callable, whose definition the build supplies, owes its parameters' type invariants as requirements and promises none as postconditions.
+A prelude or host callable, supplied by the build, requires its parameters' type invariants and promises none of its results; under the draft's rules the exchange `swap` requires none either.
 - rejected: an agent proposed trusting a supplied definition with generated postconditions as with its written ones; the owner rejected it, because no body proves such a promise, and `take_back` or `remove_at` would hand out a stored element that no write checked.
 
 ### decision payload-invariant-positions

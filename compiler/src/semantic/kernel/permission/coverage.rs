@@ -190,7 +190,7 @@ fn matched(
     let mut found = HashSet::new();
     for one in places.arms(node) {
         let Some((parent, step)) = places.last(one) else {
-            let selected = matches!(own.path.first(), Some(PlaceStep::Index(_)));
+            let selected = matches!(own.path.first(), Some(PlaceStep::Index(_) | PlaceStep::Entries(_)));
             for root in places.roots(one).into_iter().filter(|root| names(form, *root, own)) {
                 found.insert(Follows::Steps(usize::from(selected && entries.contains(&root))));
             }
