@@ -27,7 +27,7 @@ open Kernel FirstCaseCorners
 /-- The first case's parameters with a release of each handle named, by
 function and binding, and the provisional operations, places, variants,
 outcomes and part moves. -/
-private def paramsOf (handles : List (String × String)) : Params :=
+private def paramsOf (handles : List (String × String)) : RowParams :=
   { releasing handles with
     callee := fun src path =>
       match firstCaseParams.callee src path with

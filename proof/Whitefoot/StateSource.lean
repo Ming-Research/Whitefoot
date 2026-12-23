@@ -8,7 +8,7 @@ Part L8's symbolic code of a `Source` (`StateSourceCode.lean`) reads the
 source's derivation tree beside the construct table's rows
 (`Whitefoot/Rows.lean`). What the parts that type it, resolve its calls and
 read its relations give it comes in as `SourceStateParams`, beside the rows'
-own `Params`. This file gives those parameters and the acts that put the value
+own `RowParams`. This file gives those parameters and the acts that put the value
 of an atom, a place or an expression in the state, in the order the rows make
 their steps (`withAtom`, `withPlace`, `withSteps`, `withExpr`): a literal, the
 read of a place, its subscript offsets first, field and payload steps being
@@ -319,7 +319,7 @@ of type `truth`. A call of a function a declaration names is a call, whose
 result is a value of its own [CALL-6], and has no acts here, even where the
 rows carry it out where it stands (`declaredCall?`). An object a prelude
 function makes is no row's value either and has none. -/
-def exprActs {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
+def exprActs {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
     (truth : σ.Ty) (fuel : Nat) (name : String) (e : Tree) : Option (List (Act σ) × String) :=
   let spelled := fun (n : Tree) => String.join (n.tokens.map (·.text))
   let operands := fun (as : List Tree) =>
@@ -385,7 +385,7 @@ named arguments: a function of the source, or a function a declaration names
 that the rows carry out where the call stands [CALL-6], an operation or the
 exchange, whose type argument is the referent of its first operand's type,
 which `exprTy` gives [OP-11]. -/
-def declaredCall? {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source)
+def declaredCall? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     (exprTy : Tree → Option σ.Ty) (e : Tree) : Option (DeclaredCall σ) :=
   match callOf prm src e with
   | some (g, as) =>
@@ -549,9 +549,9 @@ def referentBinding (r : String) : Option String :=
   | _ => none
 
 /-- The bindings whose values an edge from a point releases [STOR-3], by
-their roots: those of the places part L4 gives (`Params.release`) that are
+their roots: those of the places part L4 gives (`RowParams.release`) that are
 whole bindings. -/
-def releasedRoots (prm : Params) (pt : SourcePt) (gone : List String) : List String :=
+def releasedRoots (prm : RowParams) (pt : SourcePt) (gone : List String) : List String :=
   (prm.release pt ([], 0) gone).filterMap fun (p, _) =>
     match p.root, p.path with
     | .binding _ r, [] => some r
@@ -565,7 +565,7 @@ function starts a call as a whole statement [WAIT-3], and returns from phase 9.
 Elsewhere the row joins those calls itself, on its way to phase 9. The return
 goes to phase 4 where it releases a value [STOR-3]. It is none where the row
 returns at once. -/
-def leavesVia (prm : Params) (f : SourceFn) (pt : SourcePt) : Option Nat :=
+def leavesVia (prm : RowParams) (f : SourceFn) (pt : SourcePt) : Option Nat :=
   let released : Option Nat :=
     if (releasedRoots prm pt (pointScopeBy posInfo f pt.pos pt.phase)).isEmpty then none else some 4
   match pt.phase with

@@ -177,7 +177,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      -- A field place that is a measure, such as `len` (#1843); any other is
      -- the reader's to give.
      .exact "a field place waits for part L4",
-     -- What the reader gives (`Params`, and a source whose generic functions
+     -- What the reader gives (`RowParams`, and a source whose generic functions
      -- are their instances), and the place of a named constant (#762).
      .exact "a payload field place waits for part L4",
      .exact "a subscript waits for part L4",

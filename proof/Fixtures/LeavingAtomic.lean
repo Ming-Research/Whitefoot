@@ -109,7 +109,7 @@ private def trials : List Trial := [
 its symbolic code. -/
 private structure Coded where
   src : Source
-  prm : Params
+  prm : RowParams
   code : SourceCodeK
   sym : SrcCode σ1
 
@@ -285,7 +285,7 @@ private def edgeMissing (what : String) (pos : SPos) (phase : Nat) : List String
 
 /-- The first case's parameters with the provisional resolution of the
 prelude's variants and of a propagation's outcome. -/
-private def withVariants (handles : List (String × String)) : Params :=
+private def withVariants (handles : List (String × String)) : RowParams :=
   { releasing handles with
     callee := fun src path =>
       match firstCaseParams.callee src path with
@@ -328,7 +328,7 @@ private def tried : List Tried :=
   [(false, false), (false, true), (true, false), (true, true)].flatMap fun (ofCall, starts) =>
     [{ n := 0, seen := 6, code := 9, ofCall, starts }, { n := 4, seen := 4, code := 1, ofCall, starts }]
 
-private def triedParams : Params := withVariants [("tried", "cell"), ("main", binderName "cell" [0])]
+private def triedParams : RowParams := withVariants [("tried", "cell"), ("main", binderName "cell" [0])]
 
 /-- What fails of STATE-1 along a program's run, and of its symbolic code
 beside it, where the edges from the point `without`, if any, are gone. -/

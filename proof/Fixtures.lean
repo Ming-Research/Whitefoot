@@ -123,6 +123,8 @@ import Fixtures.OwnershipHeldFit
 import Fixtures.WrittenValuesTesting
 import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
+import Fixtures.OwnershipHandleCycle
+import Fixtures.ReleaseWalkCells
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipTargets

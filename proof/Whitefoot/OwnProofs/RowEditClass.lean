@@ -29,6 +29,7 @@ theorem prefix_concat' {l₁ l₂ : List Nat} {a : Nat} (h : l₁ <+: l₂ ++ [a
          rw [← List.append_assoc] at ht
          exact ⟨u, (List.append_inj' ht rfl).1⟩)
 
+omit [DecidableEq Ty] in
 /-- A place at a descriptor word of a storage is no typed address, so a place that covers the
 word is above the storage or the word. -/
 theorem word_covered {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {a Q : Place} {t : Ty}
@@ -62,6 +63,7 @@ theorem len_ne_slots : Layout.len ≠ Layout.slots := by decide
 theorem head_ne_slots : Layout.head ≠ Layout.slots := by decide
 theorem cap_ne_slots : Layout.cap ≠ Layout.slots := by decide
 
+omit [DecidableEq Ty] in
 /-- The words a cover's storages count, all but the slots. -/
 theorem mem_words {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {Q z : Place}
     (hz : z ∈ (if (RowEdit.storageAt tc s rt Q).isSome then
@@ -78,6 +80,7 @@ theorem mem_words {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {Q z
   · rw [ite_eq_right hs] at hz
     simp at hz
 
+omit [DecidableEq Ty] in
 /-- An access that passes the tests of a selected place keeps the slots of its storages counted
 filled: it writes no descriptor word of the storages a cover selects a slot of, nor of a range's
 base. -/
@@ -196,6 +199,7 @@ theorem ownRoot_root {c : Ctx Ty} {p : RPlace Ty} {y : String} (h : ownRoot c p 
   | constant x => simp [hr] at h
   | state x => simp [hr] at h
 
+omit [DecidableEq Ty] in
 /-- A place of a primitive type covers no key set: it holds nothing below
 itself, and a key set's type is not primitive [PRE-1]. -/
 theorem primitive_no_keySet {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty}
@@ -238,7 +242,7 @@ theorem whole_place {tc : TypeCells Ty} {val : Valuation} {now : Store} {act : A
     p = Place.binding act y0 := by
   obtain ⟨walk, hwalk, conc⟩ := (RowComparison.selected hx).exactPath
   have hone : walk = Sel.one (Place.binding act y0) := by
-    simp [bindingLoc, wholeOf, concretize, rootSel] at hwalk
+    simp [concretize, rootSel] at hwalk
     first | exact hwalk.symm | exact hwalk
   subst hone
   have hplaces : xs.places = [Place.binding act y0] := by
