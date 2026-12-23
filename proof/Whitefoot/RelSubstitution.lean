@@ -2416,119 +2416,122 @@ theorem mem_zipIdx {α : Type} : ∀ (l : List α) (n : Nat) (x : α), x ∈ l �
         | exact ⟨i, List.mem_cons.2 (Or.inr hi)⟩
         | exact ⟨i, by simp [List.zipIdx, hi]⟩
 
-/-! ## Formation at a requirement
+/-! ## Formation outside a postcondition
 
-A requirement is formed over the callee's parameters and the constants: it
-has no entry former and no `unchanged`, and each name it contains is a bound
-variable in scope, a parameter or a constant. -/
+A relation formed at a place that is no postcondition has no entry former and
+no `unchanged`, and each name it contains is a bound variable in scope or a
+root the place admits: at a requirement a parameter or a constant, and at a
+type invariant its binder or a constant. -/
 
 theorem req_ne_post : (PlaceKind.requirement != PlaceKind.postcondition) = true := by decide
 
+theorem inv_ne_post : (PlaceKind.typeInvariant != PlaceKind.postcondition) = true := by decide
+
 mutual
-theorem formed_term {ctx : PlaceCtx σ} {B : List String} :
-    ∀ t : Term, termFailure σ ctx .requirement B t = none →
-      NoEntry t ∧ ∀ y ∈ Frames.occ t, (ctx.rootTy .requirement B y).isSome = true
+theorem formed_term {ctx : PlaceCtx σ} {k : PlaceKind} (hk : (k != .postcondition) = true) {B : List String} :
+    ∀ t : Term, termFailure σ ctx k B t = none →
+      NoEntry t ∧ ∀ y ∈ Frames.occ t, (ctx.rootTy k B y).isSome = true
   | .lit .., _ => ⟨trivial, fun y hy => by simp [Frames.occ] at hy⟩
   | .name x, h => by
     refine ⟨trivial, fun y hy => ?_⟩
     have hx : y = x := by simpa [Frames.occ] using hy
     rw [hx]
-    cases hr : (ctx.rootTy .requirement B x).isSome with
+    cases hr : (ctx.rootTy k B x).isSome with
     | true => rfl
     | false => simp [termFailure, hr] at h
   | .entry _, h => by
     exfalso
-    simp [termFailure, req_ne_post] at h
+    simp [termFailure, hk] at h
   | .field t _, h => by
-    cases h0 : termFailure σ ctx .requirement B t with
+    cases h0 : termFailure σ ctx k B t with
     | some e => simp [termFailure, h0, Option.orElse] at h
-    | none => exact formed_term t h0
+    | none => exact formed_term hk t h0
   | .payload t _ _, h => by
-    cases h0 : termFailure σ ctx .requirement B t with
+    cases h0 : termFailure σ ctx k B t with
     | some e => simp [termFailure, h0, Option.orElse] at h
-    | none => exact formed_term t h0
+    | none => exact formed_term hk t h0
   | .deref t, h => by
-    cases h0 : termFailure σ ctx .requirement B t with
+    cases h0 : termFailure σ ctx k B t with
     | some e => simp [termFailure, h0, Option.orElse] at h
-    | none => exact formed_term t h0
+    | none => exact formed_term hk t h0
   | .measure t _, h => by
-    cases h0 : termFailure σ ctx .requirement B t with
+    cases h0 : termFailure σ ctx k B t with
     | some e => simp [termFailure, h0, Option.orElse] at h
-    | none => exact formed_term t h0
+    | none => exact formed_term hk t h0
   | .index t i, h => by
-    cases h0 : termFailure σ ctx .requirement B t with
+    cases h0 : termFailure σ ctx k B t with
     | some e => simp [termFailure, h0, Option.orElse] at h
     | none =>
-      cases h1 : termFailure σ ctx .requirement B i with
+      cases h1 : termFailure σ ctx k B i with
       | some e =>
-        cases h2 : readRootFailure ctx .requirement B t <;>
+        cases h2 : readRootFailure ctx k B t <;>
           simp [termFailure, h0, h1, h2, Option.orElse] at h
       | none =>
-        obtain ⟨a1, b1⟩ := formed_term t h0
-        obtain ⟨a2, b2⟩ := formed_term i h1
+        obtain ⟨a1, b1⟩ := formed_term hk t h0
+        obtain ⟨a2, b2⟩ := formed_term hk i h1
         refine ⟨⟨a1, a2⟩, fun y hy => ?_⟩
         simp only [Frames.occ, List.mem_append] at hy
         rcases hy with hy | hy
         · exact b1 y hy
         · exact b2 y hy
   | .row _ _ args, h => by
-    cases h0 : termsFailure σ ctx .requirement B args with
+    cases h0 : termsFailure σ ctx k B args with
     | some e => simp [termFailure, h0] at h
-    | none => exact formed_terms args h0
+    | none => exact formed_terms hk args h0
   | .add a b, h => by
-    cases h0 : termFailure σ ctx .requirement B a with
+    cases h0 : termFailure σ ctx k B a with
     | some e => simp [termFailure, affineFailure, h0] at h
     | none =>
-      cases h1 : termFailure σ ctx .requirement B b with
+      cases h1 : termFailure σ ctx k B b with
       | some e => simp [termFailure, affineFailure, h0, h1] at h
       | none =>
-        obtain ⟨a1, b1⟩ := formed_term a h0
-        obtain ⟨a2, b2⟩ := formed_term b h1
+        obtain ⟨a1, b1⟩ := formed_term hk a h0
+        obtain ⟨a2, b2⟩ := formed_term hk b h1
         refine ⟨⟨a1, a2⟩, fun y hy => ?_⟩
         simp only [Frames.occ, List.mem_append] at hy
         rcases hy with hy | hy
         · exact b1 y hy
         · exact b2 y hy
   | .sub a b, h => by
-    cases h0 : termFailure σ ctx .requirement B a with
+    cases h0 : termFailure σ ctx k B a with
     | some e => simp [termFailure, affineFailure, h0] at h
     | none =>
-      cases h1 : termFailure σ ctx .requirement B b with
+      cases h1 : termFailure σ ctx k B b with
       | some e => simp [termFailure, affineFailure, h0, h1] at h
       | none =>
-        obtain ⟨a1, b1⟩ := formed_term a h0
-        obtain ⟨a2, b2⟩ := formed_term b h1
+        obtain ⟨a1, b1⟩ := formed_term hk a h0
+        obtain ⟨a2, b2⟩ := formed_term hk b h1
         refine ⟨⟨a1, a2⟩, fun y hy => ?_⟩
         simp only [Frames.occ, List.mem_append] at hy
         rcases hy with hy | hy
         · exact b1 y hy
         · exact b2 y hy
   | .mul a b, h => by
-    cases h0 : termFailure σ ctx .requirement B a with
+    cases h0 : termFailure σ ctx k B a with
     | some e => simp [termFailure, affineFailure, h0] at h
     | none =>
-      cases h1 : termFailure σ ctx .requirement B b with
+      cases h1 : termFailure σ ctx k B b with
       | some e => simp [termFailure, affineFailure, h0, h1] at h
       | none =>
-        obtain ⟨a1, b1⟩ := formed_term a h0
-        obtain ⟨a2, b2⟩ := formed_term b h1
+        obtain ⟨a1, b1⟩ := formed_term hk a h0
+        obtain ⟨a2, b2⟩ := formed_term hk b h1
         refine ⟨⟨a1, a2⟩, fun y hy => ?_⟩
         simp only [Frames.occ, List.mem_append] at hy
         rcases hy with hy | hy
         · exact b1 y hy
         · exact b2 y hy
 
-theorem formed_terms {ctx : PlaceCtx σ} {B : List String} :
-    ∀ ts : Terms, termsFailure σ ctx .requirement B ts = none →
-      NoEntryTs ts ∧ ∀ y ∈ Frames.occs ts, (ctx.rootTy .requirement B y).isSome = true
+theorem formed_terms {ctx : PlaceCtx σ} {k : PlaceKind} (hk : (k != .postcondition) = true) {B : List String} :
+    ∀ ts : Terms, termsFailure σ ctx k B ts = none →
+      NoEntryTs ts ∧ ∀ y ∈ Frames.occs ts, (ctx.rootTy k B y).isSome = true
   | .nil, _ => ⟨trivial, fun y hy => by simp [Frames.occs] at hy⟩
   | .cons t r, h => by
-    cases h0 : termFailure σ ctx .requirement B t with
+    cases h0 : termFailure σ ctx k B t with
     | some e => simp [termsFailure, h0] at h
     | none =>
-      have h1 : termsFailure σ ctx .requirement B r = none := by simpa [termsFailure, h0] using h
-      obtain ⟨a1, b1⟩ := formed_term t h0
-      obtain ⟨a2, b2⟩ := formed_terms r h1
+      have h1 : termsFailure σ ctx k B r = none := by simpa [termsFailure, h0] using h
+      obtain ⟨a1, b1⟩ := formed_term hk t h0
+      obtain ⟨a2, b2⟩ := formed_terms hk r h1
       refine ⟨⟨a1, a2⟩, fun y hy => ?_⟩
       simp only [Frames.occs, List.mem_append] at hy
       rcases hy with hy | hy
@@ -2536,26 +2539,26 @@ theorem formed_terms {ctx : PlaceCtx σ} {B : List String} :
       · exact b2 y hy
 end
 
-theorem formed_rel {ctx : PlaceCtx σ} {B : List String} :
-    ∀ R : Rel, relFailure σ ctx .requirement B R = none →
-      RelNoEntry R ∧ ∀ y ∈ relNames R, (ctx.rootTy .requirement B y).isSome = true
-  | .truth1 k a, h => by
-    cases k with
+theorem formed_rel {ctx : PlaceCtx σ} {k : PlaceKind} (hk : (k != .postcondition) = true) {B : List String} :
+    ∀ R : Rel, relFailure σ ctx k B R = none →
+      RelNoEntry R ∧ ∀ y ∈ relNames R, (ctx.rootTy k B y).isSome = true
+  | .truth1 q a, h => by
+    cases q with
     | bnot =>
-      have h' : relFailure σ ctx .requirement B a = none := by simpa [relFailure] using h
-      exact formed_rel a h'
+      have h' : relFailure σ ctx k B a = none := by simpa [relFailure] using h
+      exact formed_rel hk a h'
     | band => simp [relFailure] at h
     | bor => simp [relFailure] at h
     | bxor => simp [relFailure] at h
-  | .truth2 k a b, h => by
-    have hk : (k == .bnot) = false := by
-      cases k <;> first | decide | rfl | (simp [relFailure] at h; done)
-    cases ha : relFailure σ ctx .requirement B a with
-    | some e => simp [relFailure, hk, ha] at h
+  | .truth2 q a b, h => by
+    have hq : (q == .bnot) = false := by
+      cases q <;> first | decide | rfl | (simp [relFailure] at h; done)
+    cases ha : relFailure σ ctx k B a with
+    | some e => simp [relFailure, hq, ha] at h
     | none =>
-      have hb : relFailure σ ctx .requirement B b = none := by simpa [relFailure, hk, ha] using h
-      obtain ⟨a1, b1⟩ := formed_rel a ha
-      obtain ⟨a2, b2⟩ := formed_rel b hb
+      have hb : relFailure σ ctx k B b = none := by simpa [relFailure, hq, ha] using h
+      obtain ⟨a1, b1⟩ := formed_rel hk a ha
+      obtain ⟨a2, b2⟩ := formed_rel hk b hb
       refine ⟨⟨a1, a2⟩, fun y hy => ?_⟩
       simp only [relNames, List.mem_append] at hy
       rcases hy with hy | hy
@@ -2563,14 +2566,14 @@ theorem formed_rel {ctx : PlaceCtx σ} {B : List String} :
       · exact b2 y hy
   | .paired _ _, h => by simp [relFailure] at h
   | .cmp _ a b, h => by
-    cases ha : termFailure σ ctx .requirement B a with
+    cases ha : termFailure σ ctx k B a with
     | some e => simp [relFailure, ha] at h
     | none =>
-      cases hb : termFailure σ ctx .requirement B b with
+      cases hb : termFailure σ ctx k B b with
       | some e => simp [relFailure, ha, hb] at h
       | none =>
-        obtain ⟨a1, b1⟩ := formed_term a ha
-        obtain ⟨a2, b2⟩ := formed_term b hb
+        obtain ⟨a1, b1⟩ := formed_term hk a ha
+        obtain ⟨a2, b2⟩ := formed_term hk b hb
         refine ⟨⟨a1, a2⟩, fun y hy => ?_⟩
         simp only [relNames, List.mem_append] at hy
         rcases hy with hy | hy
@@ -2580,14 +2583,14 @@ theorem formed_rel {ctx : PlaceCtx σ} {B : List String} :
     cases hq : σ.rowQuery q with
     | false => simp [relFailure, hq] at h
     | true =>
-      cases ha : termFailure σ ctx .requirement B a with
+      cases ha : termFailure σ ctx k B a with
       | some e => simp [relFailure, hq, ha] at h
       | none =>
-        cases hb : termFailure σ ctx .requirement B b with
+        cases hb : termFailure σ ctx k B b with
         | some e => simp [relFailure, hq, ha, hb] at h
         | none =>
-          obtain ⟨a1, b1⟩ := formed_term a ha
-          obtain ⟨a2, b2⟩ := formed_term b hb
+          obtain ⟨a1, b1⟩ := formed_term hk a ha
+          obtain ⟨a2, b2⟩ := formed_term hk b hb
           refine ⟨⟨a1, a2⟩, fun y hy => ?_⟩
           simp only [relNames, List.mem_append] at hy
           rcases hy with hy | hy
@@ -2597,66 +2600,66 @@ theorem formed_rel {ctx : PlaceCtx σ} {B : List String} :
     cases hr : t.isRead with
     | false => simp [relFailure, hr] at h
     | true =>
-      cases ht : termFailure σ ctx .requirement B t with
+      cases ht : termFailure σ ctx k B t with
       | some e => simp [relFailure, hr, ht] at h
-      | none => exact formed_term t ht
+      | none => exact formed_term hk t ht
   | .unchanged _, h => by
     exfalso
-    simp [relFailure, req_ne_post] at h
+    simp [relFailure, hk] at h
   | .bare t, h => by
     cases t
     case row q tys args =>
       cases hq : σ.rowQuery q with
       | false => simp [relFailure, hq] at h
       | true =>
-        have h' : termFailure σ ctx .requirement B (.row q tys args) = none := by
+        have h' : termFailure σ ctx k B (.row q tys args) = none := by
           simpa [relFailure, hq] using h
-        exact formed_term _ h'
+        exact formed_term hk _ h'
     all_goals (exfalso; simp [relFailure] at h)
 
-theorem stated_rel_formed {ctx : PlaceCtx σ} {r : Rel}
-    (h : statedFailure σ ctx .requirement (.rel r) = none) : relFailure σ ctx .requirement [] r = none := by
+theorem stated_rel_formed {ctx : PlaceCtx σ} {k : PlaceKind} {r : Rel}
+    (h : statedFailure σ ctx k (.rel r) = none) : relFailure σ ctx k [] r = none := by
   simp only [statedFailure] at h
   split at h
   · cases h
   · exact h
 
-theorem stated_range_formed {ctx : PlaceCtx σ} {c : RangeClause}
-    (h : statedFailure σ ctx .requirement (.range c) = none) : rangeFailure σ ctx .requirement [] c = none := by
+theorem stated_range_formed {ctx : PlaceCtx σ} {k : PlaceKind} {c : RangeClause}
+    (h : statedFailure σ ctx k (.range c) = none) : rangeFailure σ ctx k [] c = none := by
   simp only [statedFailure] at h
   split at h
   · cases h
   · exact h
 
-/-- A range clause formed at a requirement: its ranges each formed with the
+/-- A range clause formed at a place: its ranges each formed with the
 bound variables before them in scope, and its guards and conclusions with
 all of them. -/
-theorem range_formed {ctx : PlaceCtx σ} {c : RangeClause} (h : rangeFailure σ ctx .requirement [] c = none) :
-    rangesFailure σ ctx .requirement [] c.binders = none ∧
-      ∀ g ∈ c.guards ++ c.concl, relFailure σ ctx .requirement (c.binders.map (·.var) ++ []) g = none := by
+theorem range_formed {ctx : PlaceCtx σ} {k : PlaceKind} {c : RangeClause} (h : rangeFailure σ ctx k [] c = none) :
+    rangesFailure σ ctx k [] c.binders = none ∧
+      ∀ g ∈ c.guards ++ c.concl, relFailure σ ctx k (c.binders.map (·.var) ++ []) g = none := by
   simp only [rangeFailure] at h
-  cases hr : rangesFailure σ ctx .requirement [] c.binders with
+  cases hr : rangesFailure σ ctx k [] c.binders with
   | some e =>
     exfalso
     simp only [hr] at h
     split at h <;> (try split at h) <;> cases h
   | none =>
     simp only [hr] at h
-    cases hf : (c.guards ++ c.concl).findSome? (relFailure σ ctx .requirement (c.binders.map (·.var) ++ [])) with
+    cases hf : (c.guards ++ c.concl).findSome? (relFailure σ ctx k (c.binders.map (·.var) ++ [])) with
     | some e =>
       exfalso
       simp only [hf] at h
       split at h <;> (try split at h) <;> cases h
     | none => exact ⟨rfl, findSome_none hf⟩
 
-theorem ranges_cons {ctx : PlaceCtx σ} {inScope : List String} {b : Binder} {bs : List Binder}
-    (h : rangesFailure σ ctx .requirement inScope (b :: bs) = none) :
-    termFailure σ ctx .requirement inScope b.lo = none ∧ termFailure σ ctx .requirement inScope b.hi = none ∧
-      rangesFailure σ ctx .requirement (b.var :: inScope) bs = none := by
-  cases h1 : termFailure σ ctx .requirement inScope b.lo with
+theorem ranges_cons {ctx : PlaceCtx σ} {k : PlaceKind} {inScope : List String} {b : Binder} {bs : List Binder}
+    (h : rangesFailure σ ctx k inScope (b :: bs) = none) :
+    termFailure σ ctx k inScope b.lo = none ∧ termFailure σ ctx k inScope b.hi = none ∧
+      rangesFailure σ ctx k (b.var :: inScope) bs = none := by
+  cases h1 : termFailure σ ctx k inScope b.lo with
   | some e => simp [rangesFailure, h1] at h
   | none =>
-    cases h2 : termFailure σ ctx .requirement inScope b.hi with
+    cases h2 : termFailure σ ctx k inScope b.hi with
     | some e => simp [rangesFailure, h1, h2] at h
     | none =>
       refine ⟨rfl, rfl, ?_⟩
@@ -2705,6 +2708,31 @@ theorem rootTy_cases {ctx : PlaceCtx σ} {B : List String} {x : String}
           | (simp only [PlaceCtx.rootTy, hb, h1, h2, Option.map_none] at h; done)
           | (simp [PlaceCtx.rootTy, h1, h2] at h; done)
           | (unfold PlaceCtx.rootTy at h; rw [hb, h1, h2] at h; simp at h)
+
+/-- A name a type invariant's term may contain: a bound variable in scope,
+its binder, or a constant. -/
+theorem rootTy_binder {ctx : PlaceCtx σ} {q0 : String × σ.Ty} (hb0 : ctx.binder = some q0) {B : List String}
+    {x : String} (h : (ctx.rootTy .typeInvariant B x).isSome = true) :
+    x ∈ B ∨ x = q0.1 ∨ (σ.constant x).isSome = true := by
+  cases hb : B.contains x with
+  | true => exact Or.inl (contains_true hb)
+  | false =>
+    cases h1 : (PlaceKind.typeInvariant.row.roots.flatMap ctx.ofKind).find? (·.1 == x) with
+    | some q =>
+      obtain ⟨hq, hqx⟩ := find?_some' h1
+      have hx : q.1 = x := by simpa using hqx
+      have hq' : q = q0 := by simpa [PlaceKind.row, PlaceCtx.ofKind, hb0] using hq
+      exact Or.inr (Or.inl (by rw [← hx, hq']))
+    | none =>
+      cases h2 : (ctx.ofKind .constant).find? (·.1 == x) with
+      | some q =>
+        obtain ⟨hq, hqx⟩ := find?_some' h2
+        exact Or.inr (Or.inr (const_of_ofKind hq (by simpa using hqx)))
+      | none =>
+        exfalso
+        unfold PlaceCtx.rootTy at h
+        rw [hb, h1, h2] at h
+        simp at h
 
 /-! ## Reads a value depends on
 
@@ -3584,32 +3612,55 @@ theorem walk_of {A : RelFrame σ → RelFrame σ → (String → Term) → Strin
       (F2.bind (rv (avoidOf m) used b) z) hr' (fun b0 hb0 => hsub b0 (List.mem_cons_of_mem _ hb0))
       hscope' hused' hJ' (hA' z) (hFr F1 F2 _ _ z hF) hfin')
 
-/-- The ranges formation admits at a requirement carry no entry former and
-read binders before them, parameters and constants. -/
-theorem boundsIn_of_ranges {ctx : PlaceCtx σ} :
-    ∀ (bs : List Binder) (inScope : List String), rangesFailure σ ctx .requirement inScope bs = none →
-      BoundsIn (fun y => y ∈ ctx.params.map (·.1) ∨ (σ.constant y).isSome = true) NoEntry inScope bs
-  | [], _, _ => trivial
-  | b :: bs, _, h => by
-    obtain ⟨hlo, hhi, hr⟩ := ranges_cons h
-    obtain ⟨h1, h2⟩ := formed_term b.lo hlo
-    obtain ⟨h3, h4⟩ := formed_term b.hi hhi
-    exact ⟨⟨⟨h1, fun y hy => rootTy_cases (h2 y hy)⟩, h3, fun y hy => rootTy_cases (h4 y hy)⟩,
-      boundsIn_of_ranges bs _ hr⟩
+/-- A clause with no entry former and no `unchanged` whose names are its own
+bound variables and names `Ok` admits. Formation gives this at a place that
+is no postcondition, and a substitution of reads keeps it, whatever the size
+of the clause it makes. -/
+def StatedOver (Ok : String → Prop) : Stated → Prop
+  | .rel r => RelNoEntry r ∧ ∀ y ∈ relNames r, Ok y
+  | .range c => BoundsIn Ok NoEntry [] c.binders ∧
+      ∀ g ∈ c.guards ++ c.concl, RelNoEntry g ∧ ∀ y ∈ relNames g, y ∈ c.binders.map (·.var) ∨ Ok y
 
-theorem walk (hmeas : σ.IntsHaveNoMeasure) (ctx : PlaceCtx σ) (m : List (String × Term))
+/-- The ranges formation admits outside a postcondition carry no entry former
+and read binders before them and the place's roots. -/
+theorem boundsIn_of_ranges {ctx : PlaceCtx σ} {k : PlaceKind} (hk : (k != .postcondition) = true)
+    {Ok : String → Prop} (hOk : ∀ (B : List String) (x : String), (ctx.rootTy k B x).isSome = true → x ∈ B ∨ Ok x) :
+    ∀ (bs : List Binder) (inScope : List String), rangesFailure σ ctx k inScope bs = none →
+      BoundsIn Ok NoEntry inScope bs
+  | [], _, _ => trivial
+  | b :: bs, S, h => by
+    obtain ⟨hlo, hhi, hr⟩ := ranges_cons h
+    obtain ⟨h1, h2⟩ := formed_term hk b.lo hlo
+    obtain ⟨h3, h4⟩ := formed_term hk b.hi hhi
+    exact ⟨⟨⟨h1, fun y hy => hOk S y (h2 y hy)⟩, h3, fun y hy => hOk S y (h4 y hy)⟩,
+      boundsIn_of_ranges hk hOk bs _ hr⟩
+
+theorem statedOver_of_formed {ctx : PlaceCtx σ} {k : PlaceKind} (hk : (k != .postcondition) = true)
+    {Ok : String → Prop} (hOk : ∀ (B : List String) (x : String), (ctx.rootTy k B x).isSome = true → x ∈ B ∨ Ok x) :
+    ∀ s : Stated, statedFailure σ ctx k s = none → StatedOver Ok s
+  | .rel r, h => by
+    obtain ⟨hne, hnames⟩ := formed_rel hk r (stated_rel_formed h)
+    exact ⟨hne, fun y hy => (hOk [] y (hnames y hy)).resolve_left (by simp)⟩
+  | .range c, h => by
+    obtain ⟨hranges, hgc⟩ := range_formed (stated_range_formed h)
+    refine ⟨boundsIn_of_ranges hk hOk c.binders [] hranges, fun g hg => ?_⟩
+    obtain ⟨hne, hnames⟩ := formed_rel hk g (hgc g hg)
+    refine ⟨hne, fun y hy => (hOk _ y (hnames y hy)).imp (fun h => ?_) id⟩
+    simpa using h
+
+theorem walk (hmeas : σ.IntsHaveNoMeasure) {Ok : String → Prop} (m : List (String × Term))
     (c c2 : RangeClause) (renF : List (String × Term))
-    (hgc : ∀ g ∈ c.guards ++ c.concl, relFailure σ ctx .requirement (c.binders.map (·.var) ++ []) g = none)
+    (hgc : ∀ g ∈ c.guards ++ c.concl, RelNoEntry g ∧ ∀ y ∈ relNames g, y ∈ c.binders.map (·.var) ∨ Ok y)
     (hc2g : c2.guards = c.guards.map (mapR (comp m renF)))
     (hc2c : c2.concl = c.concl.map (mapR (comp m renF))) :
     ∀ (bs : List Binder) (ren : List (String × Term)) (used inScope : List String) (F1 F2 : RelFrame σ),
-      rangesFailure σ ctx .requirement inScope bs = none →
+      BoundsIn Ok NoEntry inScope bs →
       (∀ b ∈ bs, b ∈ c.binders) →
       (∀ y ∈ c.binders.map (·.var), y ∈ inScope ∨ y ∈ bs.map (·.var)) →
       (∀ w ∈ usedOf (avoidOf m) c, w ∈ used) →
       (∀ y w, w ∈ Frames.occ (comp m ren y) →
         w ∈ avoidOf m ∨ w = y ∨ (w ∈ used ∧ w ∉ usedOf (avoidOf m) c)) →
-      (∀ y ∈ usedOf (avoidOf m) c, (y ∈ inScope ∨ y ∈ ctx.params.map (·.1) ∨ (σ.constant y).isSome = true) →
+      (∀ y ∈ usedOf (avoidOf m) c, (y ∈ inScope ∨ Ok y) →
         ArgRel F1 F2 (comp m ren) y) →
       F1.now = F2.now →
       (renameBinders (avoidOf m) ren used bs).2 = renF →
@@ -3617,7 +3668,7 @@ theorem walk (hmeas : σ.IntsHaveNoMeasure) (ctx : PlaceCtx σ) (m : List (Strin
       holdsFrom σ c F1 bs := by
   intro bs ren used inScope F1 F2 hr hsub hscope hused hJ hA hnow hfin
   refine walk_of (A := ArgRel) (Fr := fun F1 F2 => F1.now = F2.now)
-    (Ok := fun y => y ∈ ctx.params.map (·.1) ∨ (σ.constant y).isSome = true) (TOk := NoEntry)
+    (Ok := Ok) (TOk := NoEntry)
     (D := fun p q => q → p)
     (fun _ _ _ _ _ h => h)
     (fun _ _ _ _ _ _ hφ => ⟨nameRel_bound hφ lookup_cons_eq lookup_cons_eq, Or.inl ⟨_, hφ⟩⟩)
@@ -3627,18 +3678,13 @@ theorem walk (hmeas : σ.IntsHaveNoMeasure) (ctx : PlaceCtx σ) (m : List (Strin
     (fun _ _ _ _ h hq => by
       obtain ⟨lo, hi, h1, h2, hz⟩ := hq
       exact ⟨lo, hi, h1, h2, fun z hl hh => h z (hz z hl hh)⟩)
-    m c c2 renF ?_ bs ren used inScope F1 F2 (boundsIn_of_ranges bs inScope hr) hsub hscope hused hJ hA hnow hfin
+    m c c2 renF ?_ bs ren used inScope F1 F2 hr hsub hscope hused hJ hA hnow hfin
   intro F1 F2 hnow hA Hc
   have hR : ∀ R ∈ c.guards ++ c.concl,
       RelNoEntry R ∧ ∀ y ∈ relNames R, ArgRel F1 F2 (comp m renF) y := by
     intro R hR
-    obtain ⟨hne, hnames⟩ := formed_rel R (hgc R hR)
-    refine ⟨hne, fun y hy => hA y (used_guard hR hy) ?_⟩
-    rcases rootTy_cases (hnames y hy) with h | h
-    · rcases List.mem_append.1 h with h | h
-      · exact Or.inl h
-      · simp at h
-    · exact Or.inr h
+    obtain ⟨hne, hnames⟩ := hgc R hR
+    exact ⟨hne, fun y hy => hA y (used_guard hR hy) (hnames y hy)⟩
   have hrel : ∀ R ∈ c.guards ++ c.concl, evalRel σ F1 R = evalRel σ F2 (mapR (comp m renF) R) :=
     fun R hR' => simRel hmeas hnow R (relOk_of_relNoEntry R (hR R hR').1)
       (fun y hy => ((hR R hR').2 y hy).name)
@@ -3661,22 +3707,22 @@ theorem walk (hmeas : σ.IntsHaveNoMeasure) (ctx : PlaceCtx σ) (m : List (Strin
     rw [← hrel g (List.mem_append.2 (Or.inl hgm))]
     exact hg g hgm
 
-/-- A requirement's range clause holds in the callee's entry frame where its
-instance at the call holds in the caller's frame. -/
-theorem range_call (hmeas : σ.IntsHaveNoMeasure) {ctx : PlaceCtx σ} {c : Contract} {args : List Term}
-    {caller callee : RelFrame σ} (hparams : ctx.params.map (·.1) = c.params)
+/-- A range clause over the callee's parameters and the constants holds in the
+callee's entry frame where its instance at the call holds in the caller's. -/
+theorem range_call (hmeas : σ.IntsHaveNoMeasure) {c : Contract} {args : List Term}
+    {caller callee : RelFrame σ}
     (hargs : ArgsBind σ caller callee c.params args) (cl : RangeClause)
-    (hf : rangeFailure σ ctx .requirement [] cl = none)
+    (hf : StatedOver (fun y => y ∈ c.params ∨ (σ.constant y).isSome = true) (.range cl))
     (H : Holds σ caller ((Stated.range cl).substMany (c.params.zip args))) :
     Holds σ callee (.range cl) := by
   have hnow : callee.now = caller.now := by
     obtain ⟨-, -, -, h, -⟩ := hargs
     exact h
-  obtain ⟨hranges, hgc⟩ := range_formed hf
+  obtain ⟨hranges, hgc⟩ := hf
   have H2 : holdsFrom σ (callerClause (c.params.zip args) cl) caller
       (callerClause (c.params.zip args) cl).binders := H
   rw [callerClause_binders] at H2
-  exact walk hmeas ctx (c.params.zip args) cl (callerClause (c.params.zip args) cl)
+  exact walk hmeas (c.params.zip args) cl (callerClause (c.params.zip args) cl)
     (renameBinders (avoidOf (c.params.zip args)) [] (usedOf (avoidOf (c.params.zip args)) cl) cl.binders).2
     hgc (callerClause_guards (c.params.zip args) cl) (callerClause_concl (c.params.zip args) cl)
     cl.binders [] (usedOf (avoidOf (c.params.zip args)) cl) [] callee caller hranges (fun b hb => hb)
@@ -3689,8 +3735,25 @@ theorem range_call (hmeas : σ.IntsHaveNoMeasure) {ctx : PlaceCtx σ} {c : Contr
       rcases hcl with h | h
       · simp at h
       · exact argRel_congr (φ := img (c.params.zip args)) rfl
-          (base_argRel hargs (by rw [← hparams]; exact h)))
+          (base_argRel hargs h))
     hnow rfl H2
+
+/-- A clause over the callee's parameters and the constants holds in the
+callee's entry frame where its instance at the call holds in the caller's. -/
+theorem stated_call (hmeas : σ.IntsHaveNoMeasure) {c : Contract} {args : List Term} {caller callee : RelFrame σ}
+    (hargs : ArgsBind σ caller callee c.params args) :
+    ∀ s : Stated, StatedOver (fun y => y ∈ c.params ∨ (σ.constant y).isSome = true) s →
+      Holds σ caller (s.substMany (c.params.zip args)) → Holds σ callee s
+  | .rel r, hs, H => by
+    have hnow : callee.now = caller.now := by
+      obtain ⟨-, -, -, h, -⟩ := hargs
+      exact h
+    have heq := simRel hmeas hnow r (relOk_of_relNoEntry r hs.1)
+      (fun y hy => (base_argRel hargs (hs.2 y hy)).name)
+    show evalRel σ callee r = some true
+    rw [heq, ← substR_eq_map]
+    exact H
+  | .range cl, hs, H => range_call hmeas hargs cl hs H
 
 /-! ## Reads so far that read one value, or one place
 
@@ -4538,22 +4601,8 @@ theorem call_holds {D : Derivation σ} {st : D.State} {c : Contract} {args : Lis
     have hmem : Obligation.holds .requirement i (s.substMany (c.params.zip args)) none ∈
         owedAtCall c args := List.mem_map.2 ⟨(s.substMany (c.params.zip args), i), hi, rfl⟩
     exact hD st _ caller (hder _ hmem) hmod
-  have hnow : callee.now = caller.now := by
-    obtain ⟨-, -, -, h, -⟩ := hargs
-    exact h
-  cases s with
-  | rel r =>
-    obtain ⟨hne, hnames⟩ := formed_rel r (stated_rel_formed (hform _ hs))
-    have hN : ∀ y ∈ relNames r, NameRel callee caller (img (c.params.zip args)) y := by
-      intro y hy
-      rcases rootTy_cases (hnames y hy) with h | h
-      · simp at h
-      · exact (base_argRel hargs (by rw [← hparams]; exact h)).name
-    have heq := simRel hmeas hnow r (relOk_of_relNoEntry r hne) hN
-    show evalRel σ callee r = some true
-    rw [heq, ← substR_eq_map]
-    exact hholds
-  | range cl => exact range_call hmeas hparams hargs cl (stated_range_formed (hform _ hs)) hholds
+  refine stated_call hmeas hargs s (statedOver_of_formed req_ne_post (fun B x h => ?_) s (hform s hs)) hholds
+  exact (rootTy_cases h).imp id (Or.imp (fun h => by rw [← hparams]; exact h) id)
 
 end RelSubst
 

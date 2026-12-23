@@ -67,6 +67,7 @@ fn with_render_context(
             .collect(),
         result_mode: CheckedMode::Own,
         result: CheckedType::Unit,
+        result_nodes: Vec::new(),
         declared_state_writes: Vec::new(),
         declared_state_reads: Vec::new(),
         requirements: Vec::new(),
@@ -149,6 +150,7 @@ fn aggregate_goal_values_use_const_source_constructors_and_lists() {
             linear: false,
             nocopy: false,
             type_invariant: false,
+            result_list: false,
         }];
         let spellings = HashMap::from([(nominal, "Bundle<u64>".to_owned())]);
         let elements = [integer, nominal, CheckedType::Integer(IntegerType::U8)];
@@ -218,6 +220,7 @@ fn proof_goal_projections_spell_literal_indices_and_enum_payload_names() {
             linear: false,
             nocopy: false,
             type_invariant: false,
+            result_list: false,
         }];
         let elements = [nominal];
         let context = EntailmentContext {
