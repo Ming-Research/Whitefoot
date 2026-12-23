@@ -739,3 +739,21 @@ fn a_range_requirement_reads_back_an_array_written_through_a_joined_reference() 
         ("a slice after a write inside it", written("4_u64", &format!("  set chosen^[2_u64] = 9_u64;\n{slice}")), false),
     ]);
 }
+
+/// [STATE-3, OP-17, REF-4] `split_off` keeps the elements below its index,
+/// read through a slice of the source as well as directly.
+#[test]
+fn a_range_requirement_of_a_slice_keeps_the_elements_a_split_leaves() {
+    let split = |known: &str| {
+        probe(
+            "s: &Slots<u64, 8>, d: &Slots<u64, 8>",
+            "writes(s), writes(d)",
+            &format!("  requires s^.len == 3_u64;\n  requires d^.len == 0_u64;\n  requires forall low(k in 0_u64..{known}): s^[k] < 4_u64;"),
+            "  split_off(source: s, index: 2_u64, destination: d);\n  need(v: &s^[0_u64..2_u64]);",
+        )
+    };
+    assert_verdicts(&[
+        ("both elements left are small", split("2_u64"), true),
+        ("one element left is not known small", split("1_u64"), false),
+    ]);
+}
