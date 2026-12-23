@@ -4,6 +4,8 @@ pub(crate) use super::cell_content::{CellContent, ExclusiveContent};
 
 mod atomic;
 pub(crate) use atomic::{CheckedTarget, CheckedTargetKind, first_rebinding};
+mod subscript;
+pub(crate) use subscript::CheckedPlaceSubscript;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct FunctionId(pub(crate) u32);
@@ -2076,45 +2078,6 @@ pub(crate) enum CheckedPlaceStep {
     /// whose position is preserved in the resolved place [REF-1].
     BoxReferent(NominalId),
     Subscript(Box<CheckedPlaceSubscript>),
-}
-
-/// One subscript occurring inside a storage place [MSR-1, OP-4].
-///
-/// The offset is a logical one and its obligation is against the base's `len`
-/// [WIN-1]; the storage it selects is slot `(r.head + i) mod r.cap`, which the
-/// lowering computes and no rule of the overlap relation mentions.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedPlaceSubscript {
-    /// The base this subscript indexes. Its measure-table row is what the
-    /// [OP-4] obligation `i < r.len` is stated against [MSR-1, WIN-1].
-    pub(crate) base_type: CheckedType,
-    /// The [TYPE-9] element type the subscript selects.
-    pub(crate) element_type: CheckedType,
-    pub(crate) offset: CheckedExpression,
-    pub(crate) obligation: crate::NodePath,
-    pub(crate) target_domain: CheckedTargetDomainObligation,
-    /// [REF-1] the immutable value this index expression produced when the
-    /// place was formed, which is what [OWN-7] and [ENT-5] read. Where the
-    /// offset is a key set it identifies this formation's selection instead
-    /// [SHARE-2].
-    pub(crate) captured: super::places::CapturedValue,
-}
-
-impl CheckedPlaceSubscript {
-    /// Whether the offset is a key set, which selects the map's entries under
-    /// its keys rather than one element [SHARE-2].
-    pub(crate) const fn selects_entries(&self) -> bool {
-        matches!(self.element_type, CheckedType::Entries { .. })
-    }
-
-    /// The [REF-1] path step this subscript is.
-    pub(crate) const fn place_step(&self) -> super::places::PlaceStep {
-        if self.selects_entries() {
-            super::places::PlaceStep::Entries(self.captured)
-        } else {
-            super::places::PlaceStep::Index(self.captured)
-        }
-    }
 }
 
 impl CheckedContainerRoot {
