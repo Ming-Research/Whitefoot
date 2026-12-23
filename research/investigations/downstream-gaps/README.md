@@ -15,39 +15,68 @@ set answers.
 
 ## Obligations
 
-On main at `e0f3b521f` (runs 51278640517, and 51286425475 for Firn).
-"Unanswered" is a value the new checker's state does not have.
+"Unanswered" is a value the new checker's state does not have. The first count is
+of main at `e0f3b521f` (runs 51278640517, and 51286425475 for Firn); the second of
+#1704's branch at `a498c0a67`, with main at `9e58df49b` (run 51320958353).
 
-| Program | Answered | Not proved | Unanswered |
-|---|---:|---:|---:|
-| Firn | 8,231 | 11 | 89 |
-| Halo | 5,060 | 2 | 0 |
-| Snowghost | 13,964 | 39 | 14 |
+| Program | Answered | Not proved | Unanswered | Answered after | Not proved after | Unanswered after |
+|---|---:|---:|---:|---:|---:|---:|
+| Firn | 8,231 | 11 | 89 | 8,320 | 33 | 0 |
+| Halo | 5,060 | 2 | 0 | 5,060 | 2 | 0 |
+| Snowghost | 13,964 | 39 | 14 | 13,967 | 39 | 11 |
 
-No obligation the active checker refutes is proved by the new one. With #1754
-merged Snowghost has 16 not proved (run 51278640089).
+In neither count is an obligation the active checker refutes proved by the new
+one. With #1754 merged into `e0f3b521f` Snowghost has 16 not proved
+(run 51278640089).
 
 | Cause | Where | Evidence | Belongs to |
 |---|---|---|---|
-| The place an `atomic` binds has no place in the checker's form, so no length below it has a value | Firn's 89 unanswered | A trial that keeps the place answers all 89 (run 51303138099); `13-length-below-atomic` | #1704 |
-| Length bounds of a payload or field at a join | 23 growth calls in Snowghost; 9 of Firn's postconditions once the 89 are answered | Gone with #1754 merged (Snowghost, measured); the same nine names as #1754's list (Firn, inferred) | #1754 |
+| The place an `atomic` binds has no place in the checker's form, so no length below it has a value | Firn's 89 unanswered | Fixed: the held state is storage of its own in the analysis phase, and all 89 are answered (run 51320958353); `13-length-below-atomic` | #1704 |
+| Length bounds of a payload or field at a join | 23 growth calls in Snowghost and 7 of Firn's postconditions, named below | Gone with #1754 merged (Snowghost, measured); names of #1754's own list (Firn, inferred) | #1754 |
 | A bound left after `x != 0` or a growth | `push`, `push_node`, `push_attribute`, `push_item`, `classify_n_text`, `reconstruct_*` | `12-double-one`, `12-double-zero`, `12-previous-wrap` accepted on #1664's branch (run 51292610971) | #1664 |
 | A step multiplied by a named constant is redundant under PRF-1 | Snowghost `match_all` | `12-const-multiplicity` refused, `12-const-no-step` accepted under the draft | the switch: delete the step |
 | `move_results` clamps with `if` and states no relation | Halo and Firn, 2 each | `09-*` | the program: see below |
-| An arm whose inputs contradict each other is counted at a join (STATE-4) | no downstream obligation | `11-one-value-pos` accepted by the active checker, refused by the new one | #1704 |
-| Two objects in one `atomic` (SHARE-2 allows one) | Firn `run_exists`, `run_msetnx`, `run_del`, `run_copy` and others of the form `atomic slots = &store^.keys[keys], m = &store^.meta` | Appear once the 89 are answered (run 51303138099) | the program, at the switch |
+| An arm whose inputs contradict each other is counted at a join (STATE-4) | no downstream obligation | Fixed: a join leaves such an input out; `11-one-value-pos` was refused by the new checker (run 51309941515) and is accepted (run 51312275702) | #1704 |
+| Two objects in one `atomic` (SHARE-2 allows one) | Firn `run_exists`, `run_msetnx`, `run_del`, `run_copy` and others of the form `atomic slots = &store^.keys[keys], m = &store^.meta` | Appear once the 89 are answered (run 51320958353), named below | the program, at the switch |
 
-Snowghost's 14 unanswered are 11 `LocalInvariant` records, each a step the
+The obligations still not proved, by cause:
+
+- #1754, Snowghost, one each: `add_own`, `append_byte`, `emit`,
+  `insert_afe_at`, `insert_open_at`, `push_alt`, `push_closer`, `push_compound`,
+  `push_index`, `push_instr`, `push_item` (over `items`), `push_order`,
+  `push_range`, `push_reach`, `push_within_bytes`, `push_within_codepoints` and
+  `push_within_pathspan`; two each: `append_group`, `push_within` and `put`.
+  Each grows a full container and then places one value: `length < cap` after
+  the join of the grown and the ungrown arm.
+- #1754, Firn (inferred): the postcondition of `record_effects`, `incr_log`,
+  `expire_meta`, `stream_write_meta`, `getex_meta`, `set_meta` and `zmpop_meta`, and
+  the header invariant of `stream_log_rewritten`: the log is no shorter than at entry.
+- #1664, Snowghost: `push` (twice), `push_node`, `push_attribute`,
+  `push_item` (over `cell`, four times), `classify_n_text`, and
+  `reconstruct_start_index` and `reconstruct_active_formatting_elements`
+  (three calls, one header invariant and two local invariants).
+- The certificate of `match_all`, and `move_results` in Halo and Firn (two each):
+  see the table.
+- Two objects in one `atomic`, Firn: `run_exists`, `run_msetnx`, `run_del`,
+  `run_copy`, `run_smove`, `run_rename`, `run_lmove`, `run_sintercard`,
+  `run_zmpop`, `run_combine`, `run_zalg` and `run_zrangestore`. The length of
+  `slots` is compared with the keys', and a group's start with the log's length.
+  A map's entries and its `meta` are two targets, which SHARE-2 does not admit.
+- Not traced: the postconditions of `answer_call` and `answer_call_entries` (Firn).
+
+Snowghost's 14 unanswered were 11 `LocalInvariant` records, each a step the
 draft's grammar does not have: ten a decimal multiplicity (`relocate` has the
 eleventh, a bare name), rewritten at the switch as below; and three `Bounds`.
 
 The three `Bounds` whose length had no value (`afe_attr_at`,
-`element_attr_value_is`, `snapshot_element_attributes`) are answered once main at
-`ca1877160` is merged (run 51292611463).
+`element_attr_value_is`, `snapshot_element_attributes`) are answered since main at
+`ca1877160` (run 51292611463).
 
 ## Loop permissions
 
-Counted loops the two checkers permit, on main at `e0f3b521f` (run 51278640517):
+Counted loops the two checkers permit, on main at `e0f3b521f` (run 51278640517).
+On #1704's branch (run 51320958353) one of Firn's three, `run_config_set`, is
+permitted by both; the other counts are the same.
 
 | Program | Both | Only active | Only new | Neither |
 |---|---:|---:|---:|---:|
@@ -90,16 +119,36 @@ source is not in the pinned revision. They match the port's own ledger,
 Snowghost-wf's branch `research/m2-paged-par2`: of the layout loops with a
 counterpart before the port, 413 stay denied and 2 become denied, at source
 `64e6dbfc4b93` with the compiler of 2026-10-07 (that these are the 415 is
-inferred from the sum). They have not been counted with the present compiler.
+inferred from the sum). The present compiler cannot count them: it refuses the port's source at
+`64e6dbfc4b93` and at the branch's last commit `d9a6532b` before any loop is judged, since
+the port uses `held`, now a reserved word, as a name (first at
+`oracle/style/delta.wf:1019:7`; run 51314294857). Counting them needs the port
+brought to today's syntax, which is Snowghost's work.
 #1697's five minimal forms of them are permitted by both checkers
 (run 51156444130).
 
 ## Work without a memo
 
-`affine` in `semantic/kernel/derive/join.rs` recomputes shared subterms: 42, 754,
-13,530 and 242,786 calls for sums of 6, 12, 18 and 24 terms (`05-sum-*`). The same
-shape in `kernel/truth.rs` was fixed by #1653 (`05-band-*`); the seconds still seen at 24
-are the active checker's.
+Three walks repeated shared work, counted before (run 51309941515) and after
+(run 51312275702) #1704:
+
+- `affine` in `semantic/kernel/derive/join.rs`: 42, 754, 13,530 and 242,786 calls
+  for sums of 6, 12, 18 and 24 terms (`05-sum-*`); each sum's terms are now computed
+  once.
+- `entry_held` in `semantic/kernel/sources/payloads.rs`: 131,071 reads for a value
+  of 16 shared levels, now 17.
+- The facts of a checked operation were published again at every branch that could
+  see it. They are now published once, where the operation stands, under the
+  condition that its result holds `Ok`.
+
+The same shape in `kernel/truth.rs` was fixed by #1653 (`05-band-*`); the seconds
+still seen at 24 are the active checker's.
+
+Before the last of these was adopted, a trial compared it with the old way over the
+conformance cases (run 51314296569). The criterion was no changed answer and at most
+1% more work. All 46,234 answers were the same, probes were equal at 27,674, calls of
+the theory rose from 172,370 to 173,296 (0.54%) and literals from 5,438,240 to
+5,457,930 (0.36%).
 
 ## Forms to rewrite at the switch
 
