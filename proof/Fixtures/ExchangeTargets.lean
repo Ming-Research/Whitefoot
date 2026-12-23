@@ -1,0 +1,111 @@
+import Fixtures.OwnershipTargets
+import Whitefoot.OpJudgments
+
+/-! Probe: exchanges run through the fixtures' ordinary lowering. -/
+
+namespace OwnFixture
+
+open Kernel
+
+private def leafNode : Owned := strct [storage 0 1 0 [none]]
+private def over (v : Owned) : Owned := strct [storage 1 1 0 [some v]]
+private def below : RPlace T := at_ "x" [.field 0, .index "Slots<WinNode>" 0]
+private def bound : List (Nat × Query T) := [(0, .ltLen 0 (at_ "x" [.field 0]))]
+
+private def direct (v : Owned) (p q : RPlace T) : Lowered :=
+  { prog := [{
+      locals := [("x", "WinNode", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit v))] [1],
+        nd [.swap p q, .scopeExit []] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := bound }
+
+private def viaRef (v : Owned) (p q : RPlace T) : Lowered :=
+  { prog := [{
+      locals := [("x", "WinNode", .own), ("r", "WinNode", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit v))] [1],
+        nd [.formRef "r" below] [2],
+        nd [.swap p q, .scopeExit []] [3],
+        nd [.scopeExit [["x", "r"]]] [4],
+        nd [retStatus 0] []] }],
+    facts := bound }
+
+private def joined (inside : Bool) (p q : RPlace T) : Lowered :=
+  { prog := [{
+      locals := [("x", "WinNode", .own), ("y", "WinNode", .own), ("go", "bool", .own), ("r", "WinNode", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (over (over leafNode)))), .init "y" (.leaf (lit leafNode)),
+          .init "go" (.leaf (lit (bool inside)))] [1],
+        nd [.branch (B "go")] [2, 3],
+        nd [.formRef "r" below] [4],
+        nd [.formRef "r" (B "y")] [4],
+        nd [.swap p q, .scopeExit []] [5],
+        nd [.scopeExit [["x", "y", "go", "r"]]] [6],
+        nd [retStatus 0] []] }],
+    facts := bound }
+
+private def pairOf (t u : T) (v w : Owned) : Lowered :=
+  { prog := [{
+      locals := [("x", t, .own), ("y", u, .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit v)), .init "y" (.leaf (lit w))] [1],
+        nd [.swap (B "x") (B "y"), .scopeExit []] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] }] }
+
+private def out1 (a b : Nat) : Owned := strct [strct [u a], u b]
+
+private def fieldEnding (i j : Nat) : Lowered :=
+  { prog := [{
+      locals := [("rows", "Array<Outer>", .own)],
+      nodes := [
+        nd [.init "rows" (.leaf (lit (full [out1 1 2, out1 3 4])))] [1],
+        nd [.call 1 [.ref (B "rows"), .own (lit (u i)), .own (lit (u j))] [B "rows"] none false] [2],
+        nd [.scopeExit [["rows"]]] [3],
+        nd [retStatus 0] []] },
+      { params := [("rows", "Array<Outer>", .ref), ("i", "u64", .own), ("j", "u64", .own)],
+        row := [rowWrites "rows"], syms := [(100, "i"), (101, "j")],
+        nodes := [
+          nd [.swap (via "rows" [.index "Array<Outer>" 100, .field 0])
+            (via "rows" [.index "Array<Outer>" 101, .field 0]), .scopeExit []] [1],
+          nd [retUnit] []] }],
+    facts := [(1, .ltLen 100 ⟨.refParam "rows", []⟩), (1, .ltLen 101 ⟨.refParam "rows", []⟩)] }
+
+private def verdicts (L : Lowered) : List String :=
+  (List.range L.prog.length).flatMap fun fn =>
+    match L.prog[fn]? with
+    | none => []
+    | some b => (List.range b.nodes.length).flatMap fun j =>
+      match nodeAt? cells L.prog L.pr fn j with
+      | some (c, a, node) => node.evs.flatMap fun
+        | .swap p q => (resolve a p).flatMap fun l => (resolve a q).map fun m =>
+            s!"{reprStr (judgeLoc c.tc c.proves l m)} copy {(b.placeTy cells p).map cells.copy}"
+        | _ => []
+      | none => []
+
+private def row1 (name : String) (L : Lowered) : String :=
+  s!"\n{name}: rejections {rejectionsOf L}; formed {programFormed cells L.pr L.prog}; argsApart " ++
+  s!"{programArgsApart cells L.pr L.prog}; missed {premisesMissed L}; unrealized {firstUnrealized L}; " ++
+  s!"exit {(checkRun L).exit}; findings {findingsOf L}; stuck {(checkRun L).stuck L}; pairs {verdicts L}"
+
+#eval show IO Unit from throw (IO.userError (String.join [
+  row1 "root,below deep" (direct (over (over leafNode)) (B "x") below),
+  row1 "root,below shallow" (direct (over leafNode) (B "x") below),
+  row1 "below,root deep" (direct (over (over leafNode)) below (B "x")),
+  row1 "below,root shallow" (direct (over leafNode) below (B "x")),
+  row1 "x,r^ deep" (viaRef (over (over leafNode)) (B "x") (via "r")),
+  row1 "r^,x deep" (viaRef (over (over leafNode)) (via "r") (B "x")),
+  row1 "r^,x shallow" (viaRef (over leafNode) (via "r") (B "x")),
+  row1 "joined r^,x inside" (joined true (via "r") (B "x")),
+  row1 "joined r^,x outside" (joined false (via "r") (B "x")),
+  row1 "joined x,r^ outside" (joined false (B "x") (via "r")),
+  row1 "types differ" (pairOf "WinNode" "Slots<u64>" leafNode (full [u 1])),
+  row1 "copy" (pairOf "u64" "u64" (u 1) (u 2)),
+  row1 "bindings" (pairOf "WinNode" "WinNode" leafNode (over leafNode)),
+  row1 "field ending 0 1" (fieldEnding 0 1),
+  row1 "field ending 1 1" (fieldEnding 1 1)]))
+
+end OwnFixture
