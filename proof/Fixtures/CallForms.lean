@@ -39,8 +39,10 @@ private def hostFn (name : String) (params : List (Param Ty)) (results : List Ty
     boundary := { params, results, waits, requires := [], ensures := [], supplied := true,
                   row := reads.map (⟨.reads, ·, []⟩) ++ writes.map (⟨.writes, ·, []⟩) } }
 
-/-- The boundaries of appendix B's functions the programs call, and one
-function of no module, whose three results and write no other has. -/
+/-- The boundaries of appendix B's functions the programs call, and three
+functions of no module: one whose three results and write no other has, and
+two that return their first argument's type, as an in-place update's callee
+does [OP-12]. -/
 def hostFns : List (Fn Ty RelClause) := [
   hostFn "std::process::exit_status" [⟨"code", .owned, u8⟩] [statusTy],
   hostFn "std::process::exit_share" [⟨"exit", .ref, exitTy⟩] [exitTy] (reads := ["exit"]),
@@ -52,7 +54,10 @@ def hostFns : List (Fn Ty RelClause) := [
     [⟨"factory", .ref, factoryTy⟩, ⟨"directory", .owned, hostTy "std::fs::DirectoryWrite"⟩]
     [.unit] (writes := ["factory"]) (waits := true),
   hostFn "std::probe::triple" [⟨"left", .ref, u8⟩, ⟨"n", .owned, u8⟩, ⟨"into", .ref, u8⟩] [u8, u8, u8]
-    (writes := ["into"]) (reads := ["left"]) (waits := true)]
+    (writes := ["into"]) (reads := ["left"]) (waits := true),
+  hostFn "std::probe::step" [⟨"value", .owned, u8⟩, ⟨"by", .owned, u8⟩] [u8],
+  hostFn "std::probe::renew" [⟨"ticket", .owned, .named (.program Kernel.bundleModule "Ticket") [] [] []⟩, ⟨"by", .owned, u8⟩]
+    [.named (.program Kernel.bundleModule "Ticket") [] [] []]]
 
 private def inv : Inventory := Inventory.of []
 
@@ -426,6 +431,35 @@ private def triple : String := textOf (
     [.owned (codeV 50)]
   expectNone "a host call of three results" (check ((link triple [] [] env).map (·.code)) env 70
     [("std::probe::triple", [codeV 6]), endCall 70])
+
+/-- In-place updates of a field, read, and of a binding, moved, each by a host
+function [OP-12]. -/
+private def updating : String := textOf (ticket ++ ["struct Pair {", "  low: u8;", "  high: u8;", "}", ""] ++
+  mainOf ["  let pair = Pair(low: 3_u8, high: 4_u8);", "  let t = Ticket(value: 1_u8);",
+   "  set pair.high = std::probe::step(value: pair.high, by: 2_u8);",
+   "  set t = std::probe::renew(ticket: move t, by: 6_u8);",
+   "  let Ticket(value: v) = move t;", "  let s = pair.low *wrap 10_u8;", "  set s = s +wrap pair.high;",
+   "  set s = s +wrap v;", exits "s"])
+
+private def ticketV (n : Int) : Owned := .agg false 0 (Parts.ofList [some (codeV n)])
+
+private def updatingEnv : Env :=
+  answering [(([], 0), codeV 7), (([], 1), ticketV 5), (([], 2), statusV 42)]
+
+#eval expectNone "in-place updates by host functions" (check ((link updating [] [] updatingEnv).map (·.code)) updatingEnv 42
+  [("std::probe::step", [codeV 4, codeV 2]), ("std::probe::renew", [ticketV 1, codeV 6]), endCall 42])
+
+-- The call itself writes the result at the target: at the machine the call's
+-- step leaves, with no other row between, the target holds the outcome.
+#guard
+  match link updating [] [] updatingEnv with
+  | none => false
+  | some l =>
+    let ms := picked l.code updatingEnv 4000 (Machine.start l.code)
+    let after := fun (n : Nat) (p : Place) =>
+      (ms.find? fun m => (hostCalls m.trace.toList).length == n).bind fun m => m.store.get? p
+    after 1 ((Place.binding ([], 0) (binderName "pair" [0])).below [1]) == some (.owned (codeV 7)) &&
+      after 2 (Place.binding ([], 0) (binderName "t" [1])) == some (.owned (ticketV 5))
 
 -- A value where the parameter is a reference has no meaning.
 #guard stops (textOf (mainOf ["  let b = slots_new::<u8, 1>();", "  place_back(window: b, value: 0_u8);", exits "0_u8"]))

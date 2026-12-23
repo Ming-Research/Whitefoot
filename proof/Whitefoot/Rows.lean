@@ -1475,32 +1475,37 @@ def callRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
       .finish (.call (mk e passed) args dest.toList r)
     | none => .outside whyNormalExit
 
-/-- A call of a function with no source body: its arguments' values, passed
-as `passArgs` binds them, then the entry of the supplied definition, or the
-host call. A host call is given its value
+/-- A call of a function with no source body on its arguments' values, passed
+as `passArgs` binds them: the entry of the supplied definition, or the host
+call, whose result goes to `dest`. A host call is given its value
 arguments and writes the places its written parameters' references select; its
 outcome is one value, a result list packed. A call whose permitted histories
 end with its context's end event ends the execution with the status it is
 passed [EXEC-8, HOST-2]. -/
+def enterTarget {Q : Type} (mk : SourcePt → List Passed → Q) (t : CallTarget) (hs : List Held) (dest : Place)
+    (resume : Option Q) : Row Q :=
+  withPassed t.params hs fun args =>
+    match resume with
+    | none => .outside whyNormalExit
+    | some r =>
+      match t.kind with
+      | .supplied entry => .finish (.call (mk entry []) args [dest] r)
+      | .host fn writes ends =>
+        let values := hs.filterMap fun
+          | .owned v => some v
+          | _ => none
+        if ends then
+          match values with
+          | [status] => .finish (.endExecution fn values (.owned status))
+          | _ => .outside "the end of the execution by a call without one status"
+        else .finish (.host fn values t.waits dest (writes.flatMap fun x => ((args.lookup x).bind (·.targets)).getD []) r)
+
+/-- A call of a function with no source body: its arguments' values, then the
+call (`enterTarget`). -/
 def targetRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source)
     (act : ActId) (scope : List (String × String)) (fuel : Nat) (t : CallTarget) (as : List Tree)
     (dest : Place) (resume : Option Q) : Row Q :=
-  withAtoms prm src act scope fuel as fun hs =>
-    withPassed t.params hs fun args =>
-      match resume with
-      | none => .outside whyNormalExit
-      | some r =>
-        match t.kind with
-        | .supplied entry => .finish (.call (mk entry []) args [dest] r)
-        | .host fn writes ends =>
-          let values := hs.filterMap fun
-            | .owned v => some v
-            | _ => none
-          if ends then
-            match values with
-            | [status] => .finish (.endExecution fn values (.owned status))
-            | _ => .outside "the end of the execution by a call without one status"
-          else .finish (.host fn values t.waits dest (writes.flatMap fun x => ((args.lookup x).bind (·.targets)).getD []) r)
+  withAtoms prm src act scope fuel as fun hs => enterTarget mk t hs dest resume
 
 /-- A starting call of a supplied function [WAIT-3]: its arguments, each a
 value, and a context at its entry; a whole statement's start carries the walk
@@ -1546,33 +1551,71 @@ structure UpdateCall where
   moves : Bool
   rest : List (String × Tree)
 
+/-- The place an in-place update's first argument names, and whether it moves
+the place's value or reads it. -/
+def updatedPlace? (a : Tree) : Option (Tree × Bool) :=
+  match a.kids with
+  | [.leaf _, p] => some (p, true)
+  | [p] => some (p, false)
+  | _ => none
+
 /-- The in-place update a `set` statement makes, when its right side calls a
 function of the source with the target as its first argument. -/
 def updateOf (prm : Params) (src : Source) (s : Tree) : Option UpdateCall :=
   match (s.kids.find? (·.prod == "expr")).bind (callOf prm src) with
   | some (g, (x, a) :: rest) =>
     if isInPlaceUpdate s.kids then
-      match a.kids with
-      | [.leaf _, p] => some { fn := g, param := x, place := p, moves := true, rest }
-      | [p] => some { fn := g, param := x, place := p, moves := false, rest }
-      | _ => none
+      (updatedPlace? a).map fun (place, moves) => { fn := g, param := x, place, moves, rest }
     else none
   | _ => none
 
-/-- Locate the updated place once, take its value and evaluate the other
+/-- An in-place update by a function with no source body [OP-12]: the
+instance, the updated place, whether the first argument moves the place's
+value or reads it, and the other arguments. -/
+structure TargetUpdate where
+  target : CallTarget
+  place : Tree
+  moves : Bool
+  rest : List Tree
+
+/-- The in-place update a `set` statement in the function `caller` makes, when
+its right side calls a function with no source body with the target as its
+first argument. -/
+def targetUpdateOf? (prm : Params) (src : Source) (caller : String) (s : Tree) : Option TargetUpdate :=
+  match (s.kids.find? (·.prod == "expr")).bind (instanceOf? prm src caller none) with
+  | some (t, a :: rest) =>
+    if isInPlaceUpdate s.kids then
+      (updatedPlace? a).map fun (place, moves) => { target := t, place, moves, rest }
+    else none
+  | _ => none
+
+/-- Locate an in-place update's place once and take its value, which the
+result replaces there with no point between [OP-12]. -/
+def takeUpdated {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String))
+    (fuel : Nat) (place : Tree) (moves : Bool) (enter : Place → Held → Row Q) : Row Q :=
+  withPlace prm src act scope fuel place fun q =>
+    if moves then .consume q (enter q) true else .read q (enter q)
+
+/-- Take the updated place's value (`takeUpdated`) and evaluate the other
 arguments, then enter the callee, whose return writes its result at that
 place [OP-12]. -/
 def updateRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source)
     (act : ActId) (scope : List (String × String)) (fuel : Nat) (u : UpdateCall) (resume : Option Q) : Row Q :=
-  withPlace prm src act scope fuel u.place fun q =>
-    let enter : Held → Row Q := fun v =>
-      withArgs prm src act scope fuel u.rest fun args =>
-        match resume with
-        | some r =>
-          let (e, passed) := entryWith u.fn
-          .finish (.call (mk e passed) ((u.param, v) :: args) [q] r)
-        | none => .outside whyNormalExit
-    if u.moves then .consume q enter true else .read q enter
+  takeUpdated prm src act scope fuel u.place u.moves fun q v =>
+    withArgs prm src act scope fuel u.rest fun args =>
+      match resume with
+      | some r =>
+        let (e, passed) := entryWith u.fn
+        .finish (.call (mk e passed) ((u.param, v) :: args) [q] r)
+      | none => .outside whyNormalExit
+
+/-- Take the updated place's value (`takeUpdated`) and evaluate the other
+arguments, then the call of the function with no source body, which writes its
+result at that place [OP-12]. -/
+def targetUpdateRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source)
+    (act : ActId) (scope : List (String × String)) (fuel : Nat) (u : TargetUpdate) (resume : Option Q) : Row Q :=
+  takeUpdated prm src act scope fuel u.place u.moves fun q v =>
+    withAtoms prm src act scope fuel u.rest fun hs => enterTarget mk u.target (v :: hs) q resume
 
 /-- The arguments of the guaranteed self-tail transfer an expression is: a
 call marked `musttail` whose callee resolves to the function `f` that holds
@@ -2018,11 +2061,15 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
     | some u =>
       if ph == 0 then updateRow mk prm src act scope fuel u (next.map resumePoint) else jump next
     | none =>
-      if ph == 0 then
-        match expr? s with
-        | some e => evalThen e store
-        | none => .outside "an assignment with no right side"
-      else resumed store
+      match targetUpdateOf? prm src pt.fn s with
+      | some u =>
+        if ph == 0 then targetUpdateRow mk prm src act scope fuel u (next.map resumePoint) else jump next
+      | none =>
+        if ph == 0 then
+          match expr? s with
+          | some e => evalThen e store
+          | none => .outside "an assignment with no right side"
+        else resumed store
   | "expr_stmt", 1 => jump next
   | "expr_stmt", 15 =>
     match s.kids.head?.bind fun c => instanceOf? prm src pt.fn none (.node "expr" [c]) with

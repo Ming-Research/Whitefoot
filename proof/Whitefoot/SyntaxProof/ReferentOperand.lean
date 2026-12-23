@@ -423,12 +423,14 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : Params) (sr
   have target : instanceOf? prm src pt.fn none e = none := by simp only [instanceOf?, kids]
   have object : objectOf prm src e = none := by simp only [objectOf, kids]
   have update : updateOf prm src pi.stmt = none := by simp only [updateOf, he, Option.bind_some, call]
+  have targetUpdate : targetUpdateOf? prm src pt.fn pi.stmt = none := by
+    simp only [targetUpdateOf?, he, Option.bind_some, target]
   have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := by
     unfold listStage?
     rw [kind]
     rfl
   simp only [sourceRowWith, ordinary, hf, hi, stage, moves]
-  simp only [stmtRow, phase, kind, update, he, call, object, target, beq_self_eq_true, ↓reduceIte]
+  simp only [stmtRow, phase, kind, update, targetUpdate, he, call, object, target, beq_self_eq_true, ↓reduceIte]
   rfl
 
 private theorem assign_not_report (prm : Params) (src : Source) (act : ActId) (pi : PosInfo)

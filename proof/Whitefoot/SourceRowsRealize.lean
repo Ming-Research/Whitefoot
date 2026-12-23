@@ -17,8 +17,10 @@ describes its callee's boundary (`DescribesCall`, `DescribesHost`), which
 `Prelude/LinkedSource.lean` makes; that the layout places the row at a node of
 its kind; and that each reference argument, as the call evaluates it, selects
 the places of one of the argument's paths (`SelectsPaths`), which is part L4's
-resolution. A write of the call's result to another place is a node of its
-own, so the call's node contributes no write.
+resolution. Where the call's result goes to one of the caller's bindings the
+call's node contributes no write, and a later store of the result is a node of
+its own. The node of an in-place update contributes the write of its target,
+and the call itself writes its result there [OP-12] (`targetUpdateRow`).
 
 Two rows of a result list that holds a call do not meet the relation, as the
 header of `Rows.lean` says: the last one, which returns one packed value, and
@@ -139,6 +141,14 @@ private theorem passedEnds {ps : List (String × PassMode)} {hs : List Held}
   · exact hk _
   · exact .outside _ (passArgs_error _ _ _ ‹_›)
 
+private theorem takenEnds {place : Tree} {moves : Bool} {enter : Place → Held → Row P}
+    (h : ∀ q v, Fine ctl (enter q v)) : Fine ctl (takeUpdated prm src act scope fuel place moves enter) := by
+  unfold takeUpdated
+  refine (operandEnds ctl prm src act scope fuel).2.1 _ _ fun q => ?_
+  split
+  · exact .consume _ _ (h q)
+  · exact .read _ _ (h q)
+
 end ends
 
 /-! ## The values a row's arguments evaluate to -/
@@ -149,6 +159,15 @@ def ArgsGive (reach : StrandReach) (prm : Params) (src : Source) (act : ActId) (
     (fuel : Nat) (as : List Tree) (store : Store) (acc : List RowEvent) (hs : List Held) : Prop :=
   ∃ (s : Store) (evs : List RowEvent),
     execRow reach (withAtoms prm src act scope fuel as fun hs => .finish (.goto hs)) store acc = .ok s evs (.goto hs)
+
+/-- An in-place update that begins with the store and events given locates
+the place `q` and gives the values `hs`, the place's own first. -/
+def UpdateGives (reach : StrandReach) (prm : Params) (src : Source) (act : ActId) (scope : List (String × String))
+    (fuel : Nat) (u : TargetUpdate) (store : Store) (acc : List RowEvent) (q : Place) (hs : List Held) : Prop :=
+  ∃ (s : Store) (evs : List RowEvent),
+    execRow reach (takeUpdated prm src act scope fuel u.place u.moves fun q v =>
+        withAtoms prm src act scope fuel u.rest fun hs => .finish (.goto (q, v :: hs))) store acc =
+      .ok s evs (.goto (q, hs))
 
 /-- Each reference argument's value selects the places of one of the paths
 the argument's path set holds [REF-1]. -/
@@ -170,13 +189,17 @@ private theorem finish_ok {reach : StrandReach} {c c' : Control P} {s s' : Store
 /-- A row that evaluates operands and goes on with `k`, beside the
 evaluation alone: where the row ends, the evaluation gave the values `k` went
 on with. -/
-private def Hands (k : List Held → Row P) (row : Row P) (values : Row (List Held)) : Prop :=
+private def Hands {α : Type} (k : α → Row P) (row : Row P) (values : Row α) : Prop :=
   ∀ (reach : StrandReach) (s : Store) (acc : List RowEvent) (s' : Store) (evs : List RowEvent) (c : Control P),
     execRow reach row s acc = .ok s' evs c →
-    ∃ (hs : List Held) (s₁ : Store) (acc₁ : List RowEvent),
-      execRow reach values s acc = .ok s₁ acc₁ (.goto hs) ∧ execRow reach (k hs) s₁ acc₁ = .ok s' evs c
+    ∃ (a : α) (s₁ : Store) (acc₁ : List RowEvent),
+      execRow reach values s acc = .ok s₁ acc₁ (.goto a) ∧ execRow reach (k a) s₁ acc₁ = .ok s' evs c
 
-private theorem hands (k : List Held → Row P) : OperandRelation (Hands k) where
+private theorem hands_here {α : Type} (k : α → Row P) (a : α) : Hands k (k a) (.finish (.goto a)) := by
+  intro _ s acc _ _ _ h
+  exact ⟨a, s, acc, rfl, h⟩
+
+private theorem hands {α : Type} (k : α → Row P) : OperandRelation (Hands k) where
   outside := by
     intro why reach s acc s' evs c hx
     exact (outside_not_ok hx).elim
@@ -211,10 +234,8 @@ private theorem atoms_give {k : List Held → Row P}
     ∃ (hs : List Held) (s₁ : Store) (acc₁ : List RowEvent),
       ArgsGive reach prm src act scope fuel as s acc hs ∧ execRow reach (k hs) s₁ acc₁ = .ok s' evs c := by
   have both : Hands k (withAtoms prm src act scope fuel as k)
-      (withAtoms prm src act scope fuel as fun hs => .finish (.goto hs)) := by
-    refine (hands k).atoms prm src act scope fuel as k _ ?_
-    intro hs _ s₀ acc₀ _ _ _ h
-    exact ⟨hs, s₀, acc₀, rfl, h⟩
+      (withAtoms prm src act scope fuel as fun hs => .finish (.goto hs)) :=
+    (hands k).atoms prm src act scope fuel as k _ (hands_here k)
   obtain ⟨hs, s₁, acc₁, gave, went⟩ := both reach s acc s' evs c hx
   exact ⟨hs, s₁, acc₁, ⟨s₁, acc₁, gave⟩, went⟩
 
@@ -230,6 +251,32 @@ private theorem passed_give {ps : List (String × PassMode)} {k : List Held → 
   · rename_i args entries pass
     exact ⟨hs, args, entries, s₁, acc₁, gave, pass, went⟩
   · exact (outside_not_ok went).elim
+
+private theorem update_gives {u : TargetUpdate} {k : Place × List Held → Row P}
+    (hx : execRow reach (takeUpdated prm src act scope fuel u.place u.moves fun q v =>
+        withAtoms prm src act scope fuel u.rest fun hs => k (q, v :: hs)) s acc = .ok s' evs c) :
+    ∃ (q : Place) (hs : List Held) (s₁ : Store) (acc₁ : List RowEvent),
+      UpdateGives reach prm src act scope fuel u s acc q hs ∧ execRow reach (k (q, hs)) s₁ acc₁ = .ok s' evs c := by
+  have rest : ∀ (q : Place) (v : Held),
+      Hands k (withAtoms prm src act scope fuel u.rest fun hs => k (q, v :: hs))
+        (withAtoms prm src act scope fuel u.rest fun hs => .finish (.goto (q, v :: hs))) := fun q v =>
+    (hands k).atoms prm src act scope fuel u.rest _ _ fun hs => hands_here k (q, v :: hs)
+  have both : Hands k
+      (takeUpdated prm src act scope fuel u.place u.moves fun q v =>
+        withAtoms prm src act scope fuel u.rest fun hs => k (q, v :: hs))
+      (takeUpdated prm src act scope fuel u.place u.moves fun q v =>
+        withAtoms prm src act scope fuel u.rest fun hs => .finish (.goto (q, v :: hs))) := by
+    unfold takeUpdated
+    refine ((hands k).operands prm src act scope fuel).2.1 _ _ _ fun q => ?_
+    cases u.moves with
+    | true =>
+      simp only [↓reduceIte]
+      exact (hands k).consume q true (rest q)
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      exact (hands k).read q (rest q)
+  obtain ⟨⟨q, hs⟩, s₁, acc₁, gave, went⟩ := both reach s acc s' evs c hx
+  exact ⟨q, hs, s₁, acc₁, ⟨s₁, acc₁, gave⟩, went⟩
 
 end values
 
@@ -395,17 +442,47 @@ variable {mk : SourcePt → List Passed → P} {prm : Params} {src : Source} {in
   {scope : List (String × String)} {fuel : Nat} {t : CallTarget} {as : List Tree} {dest : Place} {next : P}
   {r : Realization T P} {prog : Prog T K} {callee : Fn T K} {site : CallSite}
 
+private theorem enterTarget_supplied {entry : SourcePt} {hs : List Held} (kind : t.kind = .supplied entry)
+    (enters : r.entry site.callee = some (mk entry [])) (plain : site.starts = false)
+    (one : callee.boundary.results.length = 1) :
+    RowEnds (sourceCallEnds r callee site) (fun why => ¬ L6Stuck why) (enterTarget mk t hs dest (some next)) := by
+  unfold enterTarget
+  refine passedEnds fun args => ?_
+  simp only [kind]
+  exact .finish _ ⟨mk entry [], args, enters, Or.inl ⟨plain, [dest], next, rfl, one.symm⟩⟩
+
+private theorem enterTarget_host {fn : HostFn} {writes : List String} {ends : Bool} {hs : List Held}
+    (kind : t.kind = .host fn writes ends) (call : DescribesCall t callee site)
+    (host : DescribesHost callee site fn writes ends) :
+    RowEnds (hostCallEnds callee) (fun why => ¬ L6Stuck why) (enterTarget mk t hs dest (some next)) := by
+  unfold enterTarget
+  refine passedEnds fun args => ?_
+  simp only [kind]
+  split
+  · rename_i over
+    split
+    · rw [host.name]
+      exact .finish _ (Or.inr ⟨host.waits over, _, _, rfl⟩)
+    · exact .outside _ (by unfold L6Stuck; decide)
+  · rw [host.name, call.waits]
+    exact .finish _ (Or.inl ⟨_, _, _, _, rfl⟩)
+
 /-- A call of a supplied function enters the callee with one destination for
 its one result. -/
 theorem targetRow_supplied {entry : SourcePt} (kind : t.kind = .supplied entry)
     (enters : r.entry site.callee = some (mk entry [])) (plain : site.starts = false)
     (one : callee.boundary.results.length = 1) :
     RowEnds (sourceCallEnds r callee site) (fun why => ¬ L6Stuck why)
-      (targetRow mk prm src act scope fuel t as dest (some next)) := by
-  unfold targetRow
-  refine atomsEnds fun hs => passedEnds fun args => ?_
-  simp only [kind]
-  exact .finish _ ⟨mk entry [], args, enters, Or.inl ⟨plain, [dest], next, rfl, one.symm⟩⟩
+      (targetRow mk prm src act scope fuel t as dest (some next)) :=
+  atomsEnds fun _ => enterTarget_supplied kind enters plain one
+
+/-- An in-place update by a supplied function ends as its call does. -/
+theorem targetUpdateRow_supplied {u : TargetUpdate} {entry : SourcePt} (kind : u.target.kind = .supplied entry)
+    (enters : r.entry site.callee = some (mk entry [])) (plain : site.starts = false)
+    (one : callee.boundary.results.length = 1) :
+    RowEnds (sourceCallEnds r callee site) (fun why => ¬ L6Stuck why)
+      (targetUpdateRow mk prm src act scope fuel u (some next)) :=
+  takenEnds fun _ _ => atomsEnds fun _ => enterTarget_supplied kind enters plain one
 
 /-- A starting call of a supplied function starts a context at the callee; a
 whole statement's start carries the release its result types derive. -/
@@ -427,18 +504,16 @@ end of the execution by one. -/
 theorem targetRow_host {fn : HostFn} {writes : List String} {ends : Bool} (kind : t.kind = .host fn writes ends)
     (call : DescribesCall t callee site) (host : DescribesHost callee site fn writes ends) :
     RowEnds (hostCallEnds callee) (fun why => ¬ L6Stuck why)
-      (targetRow mk prm src act scope fuel t as dest (some next)) := by
-  unfold targetRow
-  refine atomsEnds fun hs => passedEnds fun args => ?_
-  simp only [kind]
-  split
-  · rename_i over
-    split
-    · rw [host.name]
-      exact .finish _ (Or.inr ⟨host.waits over, _, _, rfl⟩)
-    · exact .outside _ (by unfold L6Stuck; decide)
-  · rw [host.name, call.waits]
-    exact .finish _ (Or.inl ⟨_, _, _, _, rfl⟩)
+      (targetRow mk prm src act scope fuel t as dest (some next)) :=
+  atomsEnds fun _ => enterTarget_host kind call host
+
+/-- An in-place update by a host function ends as its call does. -/
+theorem targetUpdateRow_host {u : TargetUpdate} {fn : HostFn} {writes : List String} {ends : Bool}
+    (kind : u.target.kind = .host fn writes ends) (call : DescribesCall u.target callee site)
+    (host : DescribesHost callee site fn writes ends) :
+    RowEnds (hostCallEnds callee) (fun why => ¬ L6Stuck why)
+      (targetUpdateRow mk prm src act scope fuel u (some next)) :=
+  takenEnds fun _ _ => atomsEnds fun _ => enterTarget_host kind call host
 
 /-- A self-tail transfer goes to the entry of its own function. -/
 theorem tailRow_ends {pt : SourcePt} {f : SourceFn} {name : String}
@@ -527,6 +602,28 @@ theorem targetRow_realizes_host {fn : HostFn} {writes : List String} {ends : Boo
     (describes : DescribesHost callee site fn writes ends) : NodeRealized c prog r f b pt act i :=
   nodeRealized_hostCall inside before node known host (by rw [row]; exact targetRow_host kind call describes)
 
+/-- The row of an in-place update by a supplied function meets the call case
+of `NodeRealized`. -/
+theorem targetUpdateRow_realizes_supplied {u : TargetUpdate} {entry : SourcePt}
+    (row : Code.rowAt c pt act = targetUpdateRow mk prm src act scope fuel u (some next))
+    (inside : i ≠ b.normalExit) (before : i ≠ b.returnSink) (node : b.node i = .call site n)
+    (known : prog.fn? site.callee = some callee) (host : callee.host = false)
+    (kind : u.target.kind = .supplied entry) (enters : r.entry site.callee = some (mk entry []))
+    (plain : site.starts = false) (one : callee.boundary.results.length = 1) :
+    NodeRealized c prog r f b pt act i :=
+  nodeRealized_sourceCall inside before node known host
+    (by rw [row]; exact targetUpdateRow_supplied kind enters plain one)
+
+/-- The row of an in-place update by a host function meets the call case. -/
+theorem targetUpdateRow_realizes_host {u : TargetUpdate} {fn : HostFn} {writes : List String} {ends : Bool}
+    (row : Code.rowAt c pt act = targetUpdateRow mk prm src act scope fuel u (some next))
+    (inside : i ≠ b.normalExit) (before : i ≠ b.returnSink) (node : b.node i = .call site n)
+    (known : prog.fn? site.callee = some callee) (host : callee.host = true)
+    (kind : u.target.kind = .host fn writes ends) (call : DescribesCall u.target callee site)
+    (describes : DescribesHost callee site fn writes ends) : NodeRealized c prog r f b pt act i :=
+  nodeRealized_hostCall inside before node known host
+    (by rw [row]; exact targetUpdateRow_host kind call describes)
+
 /-- The transfer's row meets the self-tail case of `NodeRealized`. -/
 theorem tailRow_realizes {q : SourcePt} {g : SourceFn}
     (row : Code.rowAt c pt act = tailRow mk prm src info q act scope fuel g as)
@@ -555,6 +652,16 @@ private theorem results_bound {dests : List Place} (own : contrib.filter (·.wri
   unfold ResultsTo
   simp only [own, eq_self, ↓reduceIte]
   exact binding
+
+/-- The one destination of an update's node is a place of its target. -/
+private theorem results_target {q : Place} {w : PathAccess} (own : contrib.filter (·.write) = [w])
+    (at_ : q ∈ places w.path) : ResultsTo places act contrib [q] := by
+  unfold ResultsTo
+  simp only [own, reduceCtorEq, ↓reduceIte]
+  refine And.intro rfl ?_
+  intro x hx
+  obtain rfl := List.eq_of_mem_singleton hx
+  exact at_
 
 /-- What a substituted row's write entries name is what one place list for
 each write entry's root names, where the two agree at each entry. -/
@@ -625,6 +732,34 @@ private theorem host_writes {fn : HostFn} {writes : List String} {ends : Bool} {
       (by rw [values]; exact got)
     simp [param, arg, steps, found, selects]
 
+private theorem enterTarget_control {hs : List Held}
+    (hx : execRow reach (enterTarget mk t hs dest (some next)) s acc = .ok s' evs ctl)
+    (known : prog.fn? site.callee = some callee) (call : DescribesCall t callee site)
+    (host : ∀ fn writes ends, t.kind = .host fn writes ends → DescribesHost callee site fn writes ends)
+    (dests : ResultsTo places act contrib [dest]) (sel : SelectsPaths places site hs) :
+    CallControlRealized prog places act (.call site n) contrib ctl := by
+  unfold enterTarget withPassed at hx
+  split at hx
+  · rename_i args entries pass
+    cases kind : t.kind with
+    | supplied entry =>
+      simp only [kind] at hx
+      cases finish_ok hx
+      exact And.intro dests (passed_refArgs known call.params call.arity pass sel)
+    | host fn writes ends =>
+      simp only [kind] at hx
+      split at hx
+      · split at hx
+        · cases finish_ok hx
+          exact True.intro
+        · exact (outside_not_ok hx).elim
+      · cases finish_ok hx
+        refine And.intro dests fun g hg => ?_
+        rw [known] at hg
+        cases hg
+        exact host_writes call (host fn writes ends kind) pass sel
+  · exact (outside_not_ok hx).elim
+
 /-- The control of a call of a function with no source body names one of the
 caller's bindings for its result, passes each reference argument to its
 parameter and the parameter's entry target, and gives a host the places of
@@ -637,26 +772,26 @@ theorem targetRow_control
     (sel : ∀ hs, ArgsGive reach prm src act scope fuel as s acc hs → SelectsPaths places site hs) :
     CallControlRealized prog places act (.call site n) contrib ctl := by
   unfold targetRow at hx
-  obtain ⟨hs, args, entries, s₁, acc₁, gave, pass, went⟩ := passed_give hx
-  have dests : ResultsTo places act contrib [dest] :=
-    results_bound own fun d hd => by cases List.mem_singleton.mp hd; exact binding
-  cases kind : t.kind with
-  | supplied entry =>
-    simp only [kind] at went
-    cases finish_ok went
-    exact And.intro dests (passed_refArgs known call.params call.arity pass (sel hs gave))
-  | host fn writes ends =>
-    simp only [kind] at went
-    split at went
-    · split at went
-      · cases finish_ok went
-        exact True.intro
-      · exact (outside_not_ok went).elim
-    · cases finish_ok went
-      refine And.intro dests fun g hg => ?_
-      rw [known] at hg
-      cases hg
-      exact host_writes call (host fn writes ends kind) pass (sel hs gave)
+  obtain ⟨hs, s₁, acc₁, gave, went⟩ := atoms_give hx
+  exact enterTarget_control went known call host
+    (results_bound own fun d hd => by cases List.mem_singleton.mp hd; exact binding) (sel hs gave)
+
+/-- The control of an in-place update by a function with no source body names
+the place the row located for its result, a place of the target the node
+contributes the write of [OP-12], and its arguments as any call's. -/
+theorem targetUpdateRow_control {u : TargetUpdate} {w : PathAccess}
+    (hx : execRow reach (targetUpdateRow mk prm src act scope fuel u (some next)) s acc = .ok s' evs ctl)
+    (known : prog.fn? site.callee = some callee) (call : DescribesCall u.target callee site)
+    (host : ∀ fn writes ends, u.target.kind = .host fn writes ends → DescribesHost callee site fn writes ends)
+    (own : contrib.filter (·.write) = [w])
+    (gives : ∀ q hs, UpdateGives reach prm src act scope fuel u s acc q hs →
+      q ∈ places w.path ∧ SelectsPaths places site hs) :
+    CallControlRealized prog places act (.call site n) contrib ctl := by
+  unfold targetUpdateRow at hx
+  obtain ⟨q, hs, s₁, acc₁, gave, went⟩ :=
+    update_gives (k := fun (x : Place × List Held) => enterTarget mk u.target x.2 x.1 (some next)) hx
+  obtain ⟨target, sel⟩ := gives q hs gave
+  exact enterTarget_control went known call host (results_target own target) sel
 
 /-- The control of a starting call of a supplied function. -/
 theorem startTargetRow_control {dest : Option Place}
@@ -744,6 +879,27 @@ theorem stmtRow_tail_after (kind : pi.stmt.prod = "return_stmt")
     stmtRow mk prm src info pt act f pi = tailRow mk prm src info pt act pi.scope pi.fuel f as := by
   simp only [stmtRow, kind, sole, self, outside, joined, Option.isSome_none, Bool.false_eq_true,
     beq_self_eq_true, eq_self, Bool.or_true, Bool.false_and, Nat.reduceBEq, ↓reduceIte]
+
+set_option maxHeartbeats 1000000 in
+/-- An in-place update by a function with no source body takes the update's
+row at once. -/
+theorem stmtRow_update {u : TargetUpdate} (kind : pi.stmt.prod = "set_stmt") (source : updateOf prm src pi.stmt = none)
+    (update : targetUpdateOf? prm src pt.fn pi.stmt = some u) (first : pt.phase = 0) :
+    stmtRow mk prm src info pt act f pi =
+      targetUpdateRow mk prm src act pi.scope pi.fuel u
+        (pi.next.map fun q =>
+          let c := stmtContinuation info f pt.pos q
+          mk { fn := pt.fn, pos := c.1.1, phase := c.1.2 } c.2) := by
+  simp only [stmtRow, kind, source, update, first, beq_self_eq_true, ↓reduceIte] <;> rfl
+
+set_option maxHeartbeats 1000000 in
+/-- After the call the update only takes the statement's edge: the call has
+written its result at the target. -/
+theorem stmtRow_updated {u : TargetUpdate} (kind : pi.stmt.prod = "set_stmt")
+    (source : updateOf prm src pi.stmt = none) (update : targetUpdateOf? prm src pt.fn pi.stmt = some u)
+    (after : pt.phase = 1) :
+    stmtRow mk prm src info pt act f pi = edge mk prm info f act pt.pos 1 [] pi.next := by
+  simp only [stmtRow, kind, source, update, after, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte]
 
 /-- The expression the stage of a result list evaluates, with its scope: the
 list's own, or, once the owner of a part it moves is released, the expression

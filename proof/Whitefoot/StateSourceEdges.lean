@@ -460,7 +460,7 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
         | none => []
     | _, _ => []
   | "set_stmt", 1 =>
-    if (updateOf prm src s).isSome then edge 0 next [] none []
+    if (updateOf prm src s).isSome || (targetUpdateOf? prm src f.name s).isSome then edge 0 next [] none []
     else
       match s.kids.find? (·.prod == "place") with
       | some p =>

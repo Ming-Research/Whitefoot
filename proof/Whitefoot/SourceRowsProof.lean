@@ -205,12 +205,12 @@ theorem of_tailRow {mk : SourcePt → List Passed → P} {info : PosLookup} {pt 
     RowFinishes Q (tailRow mk prm src info pt act scope fuel f as) :=
   of_withAtoms fun _ => of_withPassed fun _ => .finish _ (tail _ _)
 
-theorem of_targetRow {mk : SourcePt → List Passed → P} {t : CallTarget} {as : List Tree} {dest : Place}
+theorem of_enterTarget {mk : SourcePt → List Passed → P} {t : CallTarget} {hs : List Held} {dest : Place}
     {resume : Option P} (call : ∀ e args dests r, Q (.call e args dests r))
     (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st, Q (.endExecution fn vs st)) :
-    RowFinishes Q (targetRow mk prm src act scope fuel t as dest resume) := by
-  unfold targetRow
-  refine of_withAtoms fun hs => of_withPassed fun args => ?_
+    RowFinishes Q (enterTarget mk t hs dest resume) := by
+  unfold enterTarget
+  refine of_withPassed fun args => ?_
   repeat' first
     | exact .outside _
     | exact .finish _ (call _ _ _ _)
@@ -218,6 +218,22 @@ theorem of_targetRow {mk : SourcePt → List Passed → P} {t : CallTarget} {as 
     | exact .finish _ (ends _ _ _)
     | dsimp only
     | split
+
+theorem of_targetUpdateRow {mk : SourcePt → List Passed → P} {u : TargetUpdate} {resume : Option P}
+    (call : ∀ e args dests r, Q (.call e args dests r))
+    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st, Q (.endExecution fn vs st)) :
+    RowFinishes Q (targetUpdateRow mk prm src act scope fuel u resume) := by
+  unfold targetUpdateRow takeUpdated
+  refine of_withPlace fun q => ?_
+  split
+  · exact .consume _ _ fun _ => of_withAtoms fun _ => of_enterTarget call host ends
+  · exact .read _ _ fun _ => of_withAtoms fun _ => of_enterTarget call host ends
+
+theorem of_targetRow {mk : SourcePt → List Passed → P} {t : CallTarget} {as : List Tree} {dest : Place}
+    {resume : Option P} (call : ∀ e args dests r, Q (.call e args dests r))
+    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st, Q (.endExecution fn vs st)) :
+    RowFinishes Q (targetRow mk prm src act scope fuel t as dest resume) :=
+  of_withAtoms fun _ => of_enterTarget call host ends
 
 theorem of_startTargetRow {mk : SourcePt → List Passed → P} {t : CallTarget} {as : List Tree} {dest : Option Place}
     {resume : Option P}
@@ -436,7 +452,7 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     (info : PosLookup) (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) :
     RowFinishes (fun c => Control.FromStmt mk prm src pt act f pi c ∧ Control.StmtJoins mk prm src info pt f pi c)
       (stmtRow mk prm src info pt act f pi) := by
-  simp only [stmtRow, callRow, updateRow, ObjectOp.apply]
+  simp only [stmtRow, callRow, updateRow, takeUpdated, ObjectOp.apply]
   -- Follow the row constructors. At a start, splitting the ownedAll
   -- test gives its success equation. Reduce a value initializer's
   -- selected continuation at the value read before splitting its match.
@@ -462,6 +478,8 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     | exact RowFinishes.of_edge (fun _ => ⟨True.intro, True.intro⟩)
         (fun _ q gone _ => ⟨Or.inl ⟨q, gone, rfl⟩, True.intro⟩)
     | exact RowFinishes.of_targetRow (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
+        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ => ⟨True.intro, True.intro⟩)
+    | exact RowFinishes.of_targetUpdateRow (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
         (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ => ⟨True.intro, True.intro⟩)
     | exact startsTarget (by assumption)
     | (apply RowFinishes.of_propagateCont <;> intro)
