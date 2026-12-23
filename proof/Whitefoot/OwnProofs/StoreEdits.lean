@@ -247,7 +247,7 @@ private theorem Step.witness {b : Body Ty} {h : Holder Ty} {act : ActId} {val : 
     · exact .inr (.inl whole)
     · exact .inr (.inr (.inl typed))
     · refine .inr (.inr (.inr ⟨q, T, rfl, len, storage, ?_⟩))
-      rintro a (known | ⟨_, r, id, ss, start, n, loc, mapped, step, atStep⟩)
+      rintro a (known | ⟨_, r, id, ss, _, start, n, loc, mapped, step, atStep⟩)
       · exact no_known_storage away hd targets base old.1 a known
       · obtain ⟨above, aboveBase⟩ := RowEdit.suffix_encloses old.1.2.1 suffix old.2 loc mapped step atStep
         exact no_storage away old.1.2.1 targets base above aboveBase

@@ -1697,7 +1697,7 @@ theorem known_some {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : Act
     cases hc : concretize tc val st act p with
     | none => simp [locSelects, hc] at sel
     | some z => exact ⟨z, hc⟩
-  | cover a k suf =>
+  | cover a k suf _ =>
     cases hc : concretize tc val st act a with
     | some z => exact ⟨z, hc⟩
     | none =>

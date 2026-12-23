@@ -1373,14 +1373,14 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
     | some walk =>
       rw [hc] at hl
       exact ⟨walk, hc, matchesCapture_z hl hts hb⟩
-  | cover a t suf =>
+  | cover a t suf crossed =>
     unfold locSelects at hl
     simp only [Bool.and_eq_true, List.all_eq_true] at hl
     obtain ⟨hall, hbase⟩ := hl
     cases hc : concretize tc val s act a with
     | none =>
       exfalso
-      have hnone : ∀ q, concretizesB tc val s act (.cover a t suf) q = false := by
+      have hnone : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = false := by
         intro q
         simp [concretizesB, hc]
       cases hbq : base with
@@ -1397,7 +1397,7 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
         · exact hne hbq
     | some fin =>
       have hok := concretize_ok hf hact a hc
-      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf) q = fin.places.any (·.covers q) := by
+      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = fin.places.any (·.covers q) := by
         intro q
         simp [concretizesB, hc]
       refine ⟨fin, hc, ?_⟩
@@ -1440,9 +1440,10 @@ theorem locHolds_local (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells 
     | path p =>
       have hcp : concretize tc val s' act p = concretize tc val s act p := hcc
       simp only [locSelects, hcp]
-    | cover a t suf =>
+    | cover a t suf crossed =>
       have hca : concretize tc val s' act a = concretize tc val s act a := hcc
-      have hfun : concretizesB tc val s' act (.cover a t suf) = concretizesB tc val s act (.cover a t suf) := by
+      have hfun : concretizesB tc val s' act (.cover a t suf crossed) =
+          concretizesB tc val s act (.cover a t suf crossed) := by
         funext q
         simp only [concretizesB, hca]
       simp only [locSelects, hfun, hca]

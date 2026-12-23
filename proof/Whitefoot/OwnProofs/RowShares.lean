@@ -470,7 +470,7 @@ private theorem holder_selected {tc : TypeCells Ty} {val : Valuation} {now : Sto
     refine ⟨resolved, holdsOld, ?_⟩
     cases l with
     | path => trivial
-    | cover anchor id ss =>
+    | cover anchor id ss _ =>
       simp only [Loc.readsBelow] at reads
       cases hg : G id with
       | none => simp [hg] at reads
@@ -898,8 +898,8 @@ the events that do are reads of their operands followed by writes of whole
 bindings, at path locations. -/
 theorem refWrites_of_cover (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty)
     {left right : List (SAccess Ty)} {sa : SAccess Ty} (inside : evAccesses c st k e = left ++ sa :: right)
-    (nonread : sa.kind ≠ .read) {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)}
-    (cover : Loc.cover a t suf ∈ sa.locs) : refWrites e = [] := by
+    (nonread : sa.kind ≠ .read) {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} {crossed : Bool}
+    (cover : Loc.cover a t suf crossed ∈ sa.locs) : refWrites e = [] := by
   have mem : sa ∈ evAccesses c st k e := by rw [inside]; simp
   have path : ∀ x : String, sa.locs = [bindingLoc x] → False := by
     intro x hx
@@ -997,9 +997,10 @@ theorem static_at {d : RowRun C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {lef
 at, so it has a cover location. -/
 theorem cover_static {d : RowRun C P Ty} {x : RowAccess d} {h : Holder Ty} {pre : List (Ev Ty)}
     {e : Ev Ty} {sa : SAccess Ty} (atEvent : x.atEvent pre e sa) (cover : x.SharesCover h) :
-    ∃ (a : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)), Loc.cover a t suf ∈ sa.locs := by
+    ∃ (a : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)) (crossed : Bool),
+      Loc.cover a t suf crossed ∈ sa.locs := by
   obtain ⟨post, left, right, events, inside, count⟩ := atEvent
-  obtain ⟨pre1, e1, post1, left1, sa1, right1, events1, inside1, count1, a, _, t, suf, _, mem, _⟩ := cover
+  obtain ⟨pre1, e1, post1, left1, sa1, right1, events1, inside1, count1, a, _, t, suf, _, crossed, _, mem, _⟩ := cover
   have inside1' : evAccesses d.context (d.captures pre1).input pre1.length e1 = left1 ++ sa1 :: right1 := by
     rw [(d.capturePositions pre1).2.2.1]
     exact inside1
@@ -1012,7 +1013,7 @@ theorem cover_static {d : RowRun C P Ty} {x : RowAccess d} {h : Holder Ty} {pre 
   have there := static_at events1 inside1'
   rw [index, static_at events inside] at there
   cases Option.some.inj there
-  exact ⟨a, t, suf, mem⟩
+  exact ⟨a, t, suf, crossed, mem⟩
 
 /-- The records an access adds count one access. -/
 theorem added_count {d : RowRun C P Ty} (v : RowAccess d) :
@@ -1297,7 +1298,7 @@ theorem typedBelow_root {G : TargetMap} {l : Loc Ty} {held : Held} (suffix : l.s
     (tb : l.typedBelow tc val s rt G held = true) : l.typedBelow tc val s rt' G held = true := by
   cases l with
   | path p => simp [Loc.typedBelow, Loc.readsBelow]
-  | cover a t suf =>
+  | cover a t suf _ =>
     have sfx : .deref ∉ suf := suffix
     unfold Loc.typedBelow Loc.readsBelow at tb ⊢
     cases hg : G t with
@@ -1365,7 +1366,7 @@ theorem typedBelow_store {G : TargetMap} {l : Loc Ty} {held : Held}
     (tb : l.typedBelow tc val s rt G held = true) : l.typedBelow tc val u rt G held = true := by
   cases l with
   | path p => simp [Loc.typedBelow, Loc.readsBelow]
-  | cover a t suf =>
+  | cover a t suf _ =>
     have sfx : .deref ∉ suf := suffix
     unfold Loc.typedBelow Loc.readsBelow at tb ⊢
     cases hg : G t with
@@ -2271,7 +2272,8 @@ location, and that no record after the access rebinds, is carried by the
 access's event: that event writes no reference (`refWrites_of_cover`). -/
 theorem carried_of_survives {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
     (atEvent : x.atEvent pre e sa) (nonread : sa.kind ≠ .read)
-    {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} (cover : Loc.cover a t suf ∈ sa.locs)
+    {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} {crossed : Bool}
+    (cover : Loc.cover a t suf crossed ∈ sa.locs)
     {h : Holder Ty} (survives : x.SurvivesTo h) : Carried d pre e h := by
   obtain ⟨_, _, _, _, inside, _⟩ := id atEvent
   exact carried_of_unwritten atEvent (refWrites_of_cover d.context _ _ e inside nonread cover) survives
@@ -2290,7 +2292,7 @@ theorem coversApart_of (ob : Obligations d G)
   by_cases read : x.access.kind = .read
   · exact tests_of_read read _ _ w
   obtain ⟨pre, e, sa, atEvent⟩ := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).1
-  obtain ⟨a, t, suf, hcover⟩ := cover_static atEvent cover
+  obtain ⟨a, t, suf, _, hcover⟩ := cover_static atEvent cover
   have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
   have nonread : sa.kind ≠ .read := by
     obtain ⟨_, hm, _⟩ := facts

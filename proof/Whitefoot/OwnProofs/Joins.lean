@@ -258,15 +258,15 @@ variable {tc : TypeCells Ty} {v : Valuation} {st : Store} {act : ActId}
   {a : RPlace Ty} {ts : List Place} {base : Option Place}
 
 omit [DecidableEq Ty] in
-theorem under_iff {t : Nat × String} {s : List (StepR Ty)} {q : Place} :
-    concretizesB tc v st act (.cover a t s) q = true ↔ Under (concretize tc v st act a) q := by
+theorem under_iff {t : Nat × String} {s : List (StepR Ty)} {crossed : Bool} {q : Place} :
+    concretizesB tc v st act (.cover a t s crossed) q = true ↔ Under (concretize tc v st act a) q := by
   unfold concretizesB Under
   rw [List.any_eq_true]
   cases concretize tc v st act a <;> rfl
 
 omit [DecidableEq Ty] in
-theorem cover_iff {t : Nat × String} {s : List (StepR Ty)} :
-    locSelects tc v st act (.cover a t s) ts base = true ↔
+theorem cover_iff {t : Nat × String} {s : List (StepR Ty)} {crossed : Bool} :
+    locSelects tc v st act (.cover a t s crossed) ts base = true ↔
       Encloses (concretize tc v st act a) ts base := by
   simp only [locSelects, Encloses, UnderBase, Bool.and_eq_true, List.all_eq_true, under_iff]
   cases base with
@@ -370,10 +370,11 @@ theorem shaped_prefix {p : RPlace Ty}
   exact h
 
 /-- Shortening a location to a cover gives it the identity of the
-destination head and holder. The predicate need only survive that identity. -/
+destination head and holder, and the cover keeps a measure the location
+crossed. The predicate need only survive that identity. -/
 def StableAt (t : Nat × String) (P : Loc Ty → Prop) : Prop :=
-  ∀ {l : Loc Ty} {p : RPlace Ty}, P l → p.root = l.known.root →
-    p.steps <+: l.known.steps → P (.cover p t [])
+  ∀ {l : Loc Ty} {p : RPlace Ty} {crossed : Bool}, P l → p.root = l.known.root →
+    p.steps <+: l.known.steps → (l.throughMeasure = true → crossed = true) → P (.cover p t [] crossed)
 
 /-- A location predicate that survives shortening at every identity. -/
 def Stable (P : Loc Ty → Prop) : Prop := ∀ {t}, StableAt t P
@@ -381,7 +382,7 @@ def Stable (P : Loc Ty → Prop) : Prop := ∀ {t}, StableAt t P
 theorem stable_holds (tc : TypeCells Ty) (v : Valuation) (st : Store) (act : ActId)
     (ts : List Place) (base : Option Place) :
     Stable (fun l => Resolved l ∧ locHolds tc v st act l ts base = true) := by
-  intro t l p h hr hp
+  intro t l p _ h hr hp _
   have hd := h.1
   obtain ⟨hs, hb⟩ := Bool.and_eq_true_iff.mp h.2
   have hen := encloses_of_selects hs
@@ -440,7 +441,14 @@ theorem known_root (l : Loc Ty) : l.known.root = l.root := by cases l <;> rfl
 omit [DecidableEq Ty] in
 theorem asOwn_stable {P : Loc Ty → Prop} (t : Nat × String) (hs : StableAt t P) {l : Loc Ty} (h : P l) :
     P (l.asOwn t) := by
-  cases l <;> first | exact h | exact hs h rfl (List.prefix_refl _)
+  cases l <;> first | exact h | exact hs h rfl (List.prefix_refl _) id
+
+omit [DecidableEq Ty] in
+/-- A cover of a location that crossed a measure has crossed one. -/
+theorem measured_of {l : Loc Ty} {xs : List (Loc Ty)}
+    (h : l.throughMeasure = true ∨ ∃ x ∈ xs, x.throughMeasure = true) :
+    (l.throughMeasure || xs.any Loc.throughMeasure) = true :=
+  Bool.or_eq_true_iff.mpr (h.imp_right List.any_eq_true.mpr)
 
 theorem contribute_has {P : Loc Ty → Prop} (t : Nat × String) (hs : StableAt t P)
     (xs : List (Loc Ty)) (l : Loc Ty) (h : Has P xs ∨ P l) : Has P (contribute t xs l) := by
@@ -449,6 +457,7 @@ theorem contribute_has {P : Loc Ty → Prop} (t : Nat × String) (hs : StableAt 
   · exact h.elim id (fun hl => ⟨l, by simpa using ‹xs.contains l = true›, hl⟩)
   let same := xs.filter (·.root == l.root)
   let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ t []
+    (l.throughMeasure || same.any Loc.throughMeasure)
   change Has P (if same.isEmpty then xs ++ [l.asOwn t] else
     if same == [cov] then xs else xs.filter (·.root != l.root) ++ [cov])
   split
@@ -460,9 +469,9 @@ theorem contribute_has {P : Loc Ty → Prop} (t : Nat × String) (hs : StableAt 
     rcases h with ⟨x, hx, hpx⟩ | hl
     · by_cases he : x.root = l.root
       · have hm : x ∈ same := List.mem_filter.mpr ⟨hx, by simp [he]⟩
-        exact .inl (hs hpx (by simp [known_root, he]) (hall x hm))
+        exact .inl (hs hpx (by simp [known_root, he]) (hall x hm) (fun m => measured_of (.inr ⟨x, hm, m⟩)))
       · exact .inr ⟨x, hx, he, hpx⟩
-    · exact .inl (hs hl (known_root l).symm ha)
+    · exact .inl (hs hl (known_root l).symm ha (fun m => measured_of (.inl m)))
   split
   · rename_i he
     rcases hc with hcov | ⟨x, hx, _, hpx⟩
@@ -493,6 +502,7 @@ theorem contribute_root (t : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) :
   · exact .inl hz
   let same := cur.filter (·.root == l.root)
   let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ t []
+    (l.throughMeasure || same.any Loc.throughMeasure)
   change z ∈ (if same.isEmpty then cur ++ [l.asOwn t] else
     if same == [cov] then cur else cur.filter (·.root != l.root) ++ [cov]) at hz
   split at hz
@@ -536,6 +546,7 @@ theorem contribute_one (t : Nat × String) {ls : List (Loc Ty)} (h : (ls.map Loc
   · exact h
   let same := ls.filter (·.root == l.root)
   let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ t []
+    (l.throughMeasure || same.any Loc.throughMeasure)
   change ((if same.isEmpty then ls ++ [l.asOwn t] else
     if same == [cov] then ls else ls.filter (·.root != l.root) ++ [cov]).map Loc.root).Nodup
   split
@@ -612,8 +623,8 @@ theorem summarize_has {P : Loc Ty → Prop} {t : Nat × String} (hs : StableAt t
     · exact hp
   obtain ⟨pre, members⟩ := anchor_pre xs l.known.steps
   rcases h with ⟨x, hx, hp⟩ | hp
-  · exact hs hp (by simp [known_root, same x hx]) (members x hx)
-  · exact hs hp (known_root l).symm pre
+  · exact hs hp (by simp [known_root, same x hx]) (members x hx) (fun m => measured_of (.inr ⟨x, hx, m⟩))
+  · exact hs hp (known_root l).symm pre (fun m => measured_of (.inl m))
 
 /-- A summary groups pairs by both roots. Every selector witness remains
 in its own group, even if the selected targets of two groups coincide. -/
@@ -701,7 +712,7 @@ theorem PartFree.append {as bs : List (StepR Ty)} (ha : PartFree as) (hb : PartF
 
 def SuffixPartFree : Loc Ty → Prop
   | .path _ => True
-  | .cover _ _ ss => PartFree ss
+  | .cover _ _ ss _ => PartFree ss
 
 structure PathFacts (allow : SRoot → Prop) (l : Loc Ty) : Prop where
   known : Resolved l
@@ -915,7 +926,7 @@ theorem PathFacts.extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : PathFacts all
   obtain ⟨hd, hr⟩ := resolved_extend (l := l) (allow := allow) ⟨hl.known, hl.root⟩ hs
   cases l with
   | path => exact ⟨hd, hr, trivial, hl.knownParts.append hp, trivial⟩
-  | cover _ _ suf =>
+  | cover _ _ suf _ =>
     exact ⟨hd, hr, fun hm => (List.mem_append.mp hm).elim hl.suffix (fun h => hs _ h rfl),
       hl.knownParts, PartFree.append hl.suffixParts hp⟩
 
@@ -1127,7 +1138,7 @@ variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 theorem stable_resolved : Stable (Resolved (Ty := Ty)) := by
-  intro t l p h _ hp s hs
+  intro t l p _ h _ hp _ s hs
   obtain ⟨tail, ht⟩ := hp
   exact h s (by rw [← ht]; exact List.mem_append.mpr (.inl hs))
 
@@ -1148,6 +1159,7 @@ theorem Paths.add {ls : List (Loc Ty)} (hl : Paths allow ls) {l : Loc Ty}
   · exact hl
   let same := ls.filter (·.root == l.root)
   let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ t []
+    (l.throughMeasure || same.any Loc.throughMeasure)
   change Paths allow (if same.isEmpty then ls ++ [l.asOwn t] else
     if same == [cov] then ls else ls.filter (·.root != l.root) ++ [cov])
   split
@@ -1163,7 +1175,7 @@ theorem Paths.add {ls : List (Loc Ty)} (hl : Paths allow ls) {l : Loc Ty}
     · exact hl z (List.mem_filter.mp hm).1
     · rw [List.mem_singleton.mp hm]
       have hp := (anchor_pre same l.known.steps).1
-      exact ⟨stable_resolved h.known (known_root l).symm hp, h.root,
+      exact ⟨stable_resolved h.known (known_root l).symm hp (fun m => measured_of (.inl m)), h.root,
         by simp [cov, Loc.suffixResolved], h.knownParts.subset hp.subset,
         by simp [cov, SuffixPartFree, PartFree]⟩
 
@@ -1825,10 +1837,31 @@ theorem headerSteps_prefix {h : Nat} {g : String} {r : SRoot} {pre : List StepTa
   exact List.prefix_append _ _
 
 omit [DecidableEq Ty] in
+theorem headerSteps_measure (h : Nat) (g : String) (r : SRoot) (pre : List StepTag) (ss : List (StepR Ty)) :
+    (headerSteps h g r pre ss).any StepR.isMeasure = ss.any StepR.isMeasure := by
+  induction ss generalizing pre with
+  | nil => rfl
+  | cons x ss ih =>
+    simp only [headerSteps, List.any_cons, ih]
+    congr 1
+    cases x <;> rfl
+
+omit [DecidableEq Ty] in
+/-- The conversion keeps whether a location crossed a measure. -/
+theorem measured_atHeader (h : Nat) (g : String) (l : Loc Ty) :
+    (l.atHeader h g).throughMeasure = l.throughMeasure := by
+  cases l with
+  | path p => exact headerSteps_measure h g p.root [] p.steps
+  | cover a t suf crossed =>
+    simp only [Loc.atHeader, Loc.throughMeasure, RPlace.atHeader, List.append_nil, List.any_append,
+      headerSteps_measure]
+    cases crossed <;> cases a.steps.any StepR.isMeasure <;> cases suf.any StepR.isMeasure <;> rfl
+
+omit [DecidableEq Ty] in
 /-- A predicate that survives shortening survives it after the conversion. -/
 theorem stable_atHeader {P : Loc Ty → Prop} {h : Nat} {g : String} (hs : StableAt (h, g) P) :
     StableAt (h, g) (fun l => P (l.atHeader h g)) := by
-  intro l p hp hr hpre
+  intro l p _ hp hr hpre hm
   have hroot : (p.atHeader h g).root = (l.atHeader h g).known.root := by
     rw [known_atHeader]
     exact hr
@@ -1837,7 +1870,7 @@ theorem stable_atHeader {P : Loc Ty → Prop} {h : Nat} {g : String} (hs : Stabl
     show headerSteps h g p.root [] p.steps <+: headerSteps h g l.known.root [] l.known.steps
     rw [hr]
     exact headerSteps_prefix hpre
-  exact hs hp hroot hsteps
+  exact hs hp hroot hsteps (fun m => hm (by rwa [measured_atHeader] at m))
 
 theorem has_atHeader {P : Loc Ty → Prop} {h : Nat} {g : String} {ls : List (Loc Ty)} :
     Has P ((ls.map (Loc.atHeader h g)).eraseDups) ↔ Has (fun l => P (l.atHeader h g)) ls := by
@@ -2152,10 +2185,11 @@ theorem locHolds_atHeader {tc : TypeCells Ty} {v : Valuation} {st : Store} {act 
       · rename_i walk _
         cases walk <;> simp only [Sel.matchesCapture, hp]
       · rfl
-    | cover a t s =>
+    | cover a t s crossed =>
       have hc := concretize_atHeader (tc := tc) (st := st) (act := act) a hag
-      have hf : concretizesB tc (headerVal h g (Loc.cover a t s).known v) st act
-          (.cover (a.atHeader h g) (h, g) []) = concretizesB tc v st act (.cover a t s) := by
+      have hf : concretizesB tc (headerVal h g (Loc.cover a t s crossed).known v) st act
+          (.cover (a.atHeader h g) (h, g) [] (Loc.cover a t s crossed).throughMeasure) =
+            concretizesB tc v st act (.cover a t s crossed) := by
         funext q
         simp only [concretizesB, hc]
       simp only [Loc.atHeader, locSelects, hf, hc]

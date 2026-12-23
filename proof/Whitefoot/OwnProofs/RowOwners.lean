@@ -856,7 +856,7 @@ private theorem known_covers {s : Store} {l : Loc Ty} {p : Place} (h : concretiz
     ∃ q ∈ selPlaces tc val s act l.known, q.covers p = true := by
   cases l with
   | path path => exact ⟨p, List.contains_iff_mem.mp h, ov_covers_refl p⟩
-  | cover anchor _ _ => exact List.any_eq_true.mp h
+  | cover anchor _ _ _ => exact List.any_eq_true.mp h
 
 /-- The root a location's root selects in its formation store: a reference
 parameter's root is its entry target, outside the activation. -/

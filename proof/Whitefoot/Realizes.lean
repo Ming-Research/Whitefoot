@@ -43,7 +43,7 @@ def Loc.elems (l : Loc Ty) : Bool :=
   let last :=
     match l with
     | .path p => p.steps.getLast?
-    | .cover a _ suf => (a.steps ++ suf).getLast?
+    | .cover a _ suf _ => (a.steps ++ suf).getLast?
   match last with
   | some (.keys _) | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
   | _ => false
@@ -1183,7 +1183,7 @@ theorem callsTyped_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
 /-- Whether a location names a place under a reference parameter's target. -/
 def Loc.fromRefParam : Loc Ty → Bool
   | .path ⟨.refParam _, _⟩ => true
-  | .cover ⟨.refParam _, _⟩ _ _ => true
+  | .cover ⟨.refParam _, _⟩ _ _ _ => true
   | _ => false
 
 /-- Whether `ok` holds of every event of every reached node of every function
@@ -1654,17 +1654,6 @@ def refArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
           (resolve st p).all fun l => (resolve st q).all fun m => !overlapsLoc c.tc c.proves l m
     | none => true
 
-/-- Whether a step selects a descriptor word. -/
-def StepR.isMeasure : StepR Ty → Bool
-  | .measure _ => true
-  | _ => false
-
-/-- Whether a location names a place through a descriptor word: a path, or a
-cover's anchor or suffix, with a `measure` step. -/
-def Loc.throughMeasure : Loc Ty → Bool
-  | .path p => p.steps.any StepR.isMeasure
-  | .cover a _ suf => (a.steps ++ suf).any StepR.isMeasure
-
 /-- The reference arguments of an ordinary call or an update avoid
 descriptor words, including steps in the suffix of a cover. -/
 def argsKeepMeasures (st : AState Ty) (args : List (Arg Ty)) : Bool :=
@@ -1902,7 +1891,7 @@ def locSelects (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) 
     match concretize tc val st act p with
     | some walk => walk.matchesCapture p.steps ts base
     | none => false
-  | .cover a _ _ =>
+  | .cover a _ _ _ =>
     ts.all (concretizesB tc val st act l) &&
       (match base with
        | some b =>
@@ -1947,7 +1936,7 @@ def argLocHolds (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : Act
   !l.known.hasDeref &&
     (match l with
      | .path _ => true
-     | .cover _ _ suf => !suf.contains .deref) &&
+     | .cover _ _ suf _ => !suf.contains .deref) &&
     locHolds tc val store act l ts base
 
 -- A new capture through a holder inherits its already resolved keys.

@@ -749,10 +749,10 @@ theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     | path q =>
       simp only [p, Loc.known] at conc
       simpa only [locSelects, conc] using selection
-    | cover anchor id steps =>
+    | cover anchor id steps crossed =>
       simp only [p, Loc.known] at conc
-      have sameCover : concretizesB tc val u act (.cover anchor id steps) =
-          concretizesB tc val s act (.cover anchor id steps) := by
+      have sameCover : concretizesB tc val u act (.cover anchor id steps crossed) =
+          concretizesB tc val s act (.cover anchor id steps crossed) := by
         funext q
         simp only [concretizesB, conc]
       simpa only [locSelects, sameCover, conc] using selection
@@ -885,7 +885,7 @@ private structure TypedLocation (tc : TypeCells Ty) (val : Valuation) (s : Store
   resolved : l.suffixResolved
   suffix : match l with
     | .path _ => True
-    | .cover _ id steps => basesTyped tc val s rt (G id) steps = true
+    | .cover _ id steps _ => basesTyped tc val s rt (G id) steps = true
 
 variable {act : ActId} {G : TargetMap} {l : Loc Ty} {sel : Sel}
 
@@ -908,11 +908,11 @@ private theorem TypedLocation.extend (h : TypedLocation tc val s rt act G l sel)
     | cover => exact h.known
   · cases l with
     | path => trivial
-    | cover anchor id tail =>
+    | cover anchor id tail _ =>
       exact fun mem => (List.mem_append.mp mem).elim h.resolved nd
   · cases l with
     | path => trivial
-    | cover anchor id tail =>
+    | cover anchor id tail _ =>
       obtain ⟨start, map, _, full, walk, captured⟩ := h.selection.mapped
       have raw := formation_raw tail (some start) walk
       have head : basesTyped tc val s rt (G id) tail = true := h.suffix
@@ -935,7 +935,7 @@ private theorem TypedLocation.finish (h : TypedLocation tc val s rt act G l sel)
   · simp only [Held.qualified, decl, selection, selection_type_eq same, typed]
   · cases l with
     | path => rfl
-    | cover anchor id tail =>
+    | cover anchor id tail _ =>
       obtain ⟨start, map, shape, full, before, captured⟩ := h.selection.mapped
       have slots : basesTyped tc val s rt (some start) tail = true := by
         have hs : basesTyped tc val s rt (G id) tail = true := h.suffix
@@ -972,7 +972,7 @@ private theorem typed_holder {a : AState Ty} {b : Body Ty} {holder : Holder Ty}
       · rwa [places, base]
       · cases l with
         | path => trivial
-        | cover anchor id tail =>
+        | cover anchor id tail _ =>
           have h := (Bool.and_eq_true_iff.mp below).1
           rw [written] at h
           simp only [Loc.readsBelow] at h
@@ -1659,7 +1659,7 @@ theorem take_location {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
   · simpa [RPlace.hasDeref] using show .deref ∉ l.known.steps from fun h => hl.selection.resolved _ h rfl
   · cases l with
     | path => trivial
-    | cover p id ss => exact ⟨hl.resolved, hl.selection.mapped⟩
+    | cover p id ss _ => exact ⟨hl.resolved, hl.selection.mapped⟩
 
 /-- What the event's check recorded about one binder's formation. -/
 private theorem binding_formation {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
@@ -1739,7 +1739,7 @@ theorem selecting_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
     ∃ l ∈ resolve (d.captures pre).input p,
       RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel ∧
         l.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true ∧
-        ∀ a t suf, l = .cover a t suf →
+        ∀ a t suf crossed, l = .cover a t suf crossed →
           basesTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) (G t) suf = true := by
   have good := RowEdit.prefix_good (d := d.toRowRun) before.1
   have source : name ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, bound⟩
@@ -1756,7 +1756,7 @@ theorem selecting_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
   obtain ⟨l, hl, typed⟩ := source_location (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
     good shared ready (fresh_suffix fresh) saved lookup fresh
   refine ⟨l, hl, typed.selection, typed.known, ?_⟩
-  rintro a t suf rfl
+  rintro a t suf _ rfl
   exact typed.suffix
 
 /-- The next store keeps every other root and holds the new reference

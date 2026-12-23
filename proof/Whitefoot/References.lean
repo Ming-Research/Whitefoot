@@ -232,7 +232,7 @@ def payloadRejection (c : Ctx Ty) (ls : List (Loc Ty)) (p : RPlace Ty) : Option 
         match k.steps[n]? with
         | some (.payload v _) => decide (first ≤ n) && !c.proves (.variant (k.take n) v)
         | _ => false
-    | .cover _ _ suf =>
+    | .cover _ _ suf _ =>
       let first := suf.length - written.length
       (List.range suf.length).any fun n =>
         match suf[n]? with
@@ -283,7 +283,7 @@ private def boundSuffix (target place : Loc Ty) : Option (List (StepR Ty)) :=
   match target, place with
   | .path a, .path b =>
     if a.root == b.root && a.steps.isPrefixOf b.steps then some (b.steps.drop a.steps.length) else none
-  | .cover a i s, .cover b j t =>
+  | .cover a i s _, .cover b j t _ =>
     if a == b && i == j && s.isPrefixOf t then some (t.drop s.length) else none
   | _, _ => none
 
@@ -293,7 +293,7 @@ depend on the shape of its entire base. -/
 private def boundSupport (place : Loc Ty) : List (Loc Ty) :=
   let (root, steps) := match place with
     | .path p => (Loc.path { p with steps := [] }, p.steps)
-    | .cover a i s => (Loc.cover a i [], s)
+    | .cover a i s measured => (Loc.cover a i [] measured, s)
   let (_, supports) := steps.foldl (fun ((base, acc) : Loc Ty × List (Loc Ty)) step =>
     let acc := match step with
       | .index .. => base.extend [.measure Layout.len] :: base.extend [.measure Layout.head] ::
@@ -960,10 +960,11 @@ def RPlace.atHeader (h : Nat) (g : String) (p : RPlace Ty) : RPlace Ty :=
 /-- A location as the description of a reference variable `g` that the loop
 of head `h` may rebind holds it: a static path shape with opaque captured
 offsets, and a cover as the holder's own, at its anchor with the target
-identity `(h, g)` and no suffix [REF-1]. -/
+identity `(h, g)` and no suffix, which keeps whether it crossed a measure
+[REF-1]. -/
 def Loc.atHeader (h : Nat) (g : String) : Loc Ty → Loc Ty
   | .path p => .path (p.atHeader h g)
-  | .cover a _ _ => .cover (a.atHeader h g) (h, g) []
+  | .cover a t suf measured => .cover (a.atHeader h g) (h, g) [] (Loc.cover a t suf measured).throughMeasure
 
 /-- A reference variable as loop head `h` takes it from an edge into the head:
 a variable of `rebound`, one a continuing path of the loop may rebind, with its
@@ -1028,9 +1029,10 @@ def reboundAt (b : Body Ty) (h : Nat) : List String :=
 
 /-- A location as a header's description takes it for a root it does not
 hold: a path as it is delivered, and a cover as the holder's own, at its
-anchor with the target identity `tgt` and no suffix [REF-1]. -/
+anchor with the target identity `tgt` and no suffix, which keeps whether it
+crossed a measure [REF-1]. -/
 def Loc.asOwn (tgt : Nat × String) : Loc Ty → Loc Ty
-  | .cover a _ _ => .cover a tgt []
+  | .cover a t suf measured => .cover a tgt [] (Loc.cover a t suf measured).throughMeasure
   | l => l
 
 -- spec REF-1 0cf440c725fd4c9a
@@ -1043,14 +1045,15 @@ hold adds the root, a path as it is delivered and a cover as the holder's own
 own [REF-1]; otherwise the alternatives of that root become one cover
 `R.**` whose known prefix is the longest common identical prefix of them and
 the incoming location, which an existing cover's prefix only shortens and
-further descent leaves as it is. A cover holds no nested `**`. -/
+further descent leaves as it is. A cover holds no nested `**`, and it crossed
+a measure where an alternative it stands for did. -/
 def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (Loc Ty) :=
   if cur.contains l then cur else
   let r := l.root
   let same := cur.filter (·.root == r)
   if same.isEmpty then cur ++ [l.asOwn tgt] else
   let pre := same.foldl (fun acc x => commonPrefix acc x.known.steps) l.known.steps
-  let cov : Loc Ty := .cover ⟨r, pre⟩ tgt []
+  let cov : Loc Ty := .cover ⟨r, pre⟩ tgt [] (l.throughMeasure || same.any Loc.throughMeasure)
   if same == [cov] then cur else cur.filter (·.root != r) ++ [cov]
 
 /-- The location a group with common roots retains for one side of
@@ -1060,7 +1063,7 @@ def summarizePart (t : Nat × String) (same : List (Loc Ty)) (loc : Loc Ty) : Lo
   else if same.all (· == loc) then loc
   else
     let pre := same.foldl (fun p x => commonPrefix p x.known.steps) loc.known.steps
-    .cover ⟨loc.root, pre⟩ t []
+    .cover ⟨loc.root, pre⟩ t [] (loc.throughMeasure || same.any Loc.throughMeasure)
 
 def SelectionDep.matchesRoots (d x : SelectionDep Ty) : Bool :=
   x.target.root == d.target.root && x.selector.root == d.selector.root
@@ -1349,7 +1352,8 @@ one slot per root and two per pair of target and selector roots.
 A round that changes a summary adds a
 variable, ends a validity, loses the guarantee of a captured range,
 adds a root to a description, turns a root's shape
-into a cover once, or shortens a cover's prefix. A location a pass delivers
+into a cover once, shortens a cover's prefix, or marks a cover once as one
+that crossed a measure. A location a pass delivers
 is at most `grow` steps longer than the longest location of the summaries the
 pass started from, a shape enters a summary only where a root is added, a
 cover entering where a root is added keeps the anchor of the delivered cover,
@@ -1365,7 +1369,7 @@ def summaryFuel (b : Body Ty) : Nat :=
   -- For each pair of target and selector roots two more prefixes can
   -- grow and shorten, each bounded by the same argument as a target.
   let slots := b.nodes.length * names * (roots + 2 * roots * roots)
-  3 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
+  3 * b.nodes.length * names + slots * (grow * (slots + 1) + 3) + 2
 
 /-- The contribution of a pass to each head's summary: what each backedge's
 state delivers, each variable the loop may rebind with opaque captured

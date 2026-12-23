@@ -150,7 +150,7 @@ theorem selected_reads {tc : TypeCells Ty} {val : Valuation} {act : ActId}
   refine ⟨y, hy, places, base, noDeref, fits, ?_⟩
   cases l with
   | path => trivial
-  | cover p id steps =>
+  | cover p id steps _ =>
     simp only [Loc.readsBelow] at below
     cases hg : G id with
     | none => simp [hg] at below

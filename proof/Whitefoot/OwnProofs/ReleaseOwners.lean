@@ -626,7 +626,7 @@ private theorem selected_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat
   have hsel : ∃ q ∈ selPlaces tc val w act l.known, q.covers p = true := by
     cases l with
     | path path => exact ⟨p, List.contains_iff_mem.mp hc, ov_covers_refl p⟩
-    | cover anchor _ _ => exact List.any_eq_true.mp hc
+    | cover anchor _ _ _ => exact List.any_eq_true.mp hc
   obtain ⟨q, hq, hqp⟩ := hsel
   unfold underRow at hu
   obtain ⟨hd, hr⟩ := Bool.and_eq_true_iff.mp hu

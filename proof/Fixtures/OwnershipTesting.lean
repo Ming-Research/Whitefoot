@@ -894,8 +894,8 @@ def bounds (moving : Bool) : Option (Bool × Bool) := do
   let tc := table moving
   let (_, a, node) ← nodeAt? tc program.prog program.pr 0 4
   let [.call _ [.ref p] _ _ false] := node.evs | none
-  let [.cover anchor name suffix] := resolve a p | none
-  let l := Loc.cover anchor name suffix
+  let [.cover anchor name suffix crossed] := resolve a p | none
+  let l := Loc.cover anchor name suffix crossed
   let kept := l.boundedAt tc Sym.own m.store f.act
   return (kept, kept && !suffix.any fun | .segment .. => true | _ => false)
 

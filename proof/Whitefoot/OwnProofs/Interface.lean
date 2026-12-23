@@ -368,7 +368,7 @@ def Loc.readsBelow (tc : TypeCells Ty) (val : Valuation) (store : Store) (G : Ta
     (held : Held) : Bool :=
   match l with
   | .path _ => true
-  | .cover _ t suf =>
+  | .cover _ t suf _ =>
     match G t with
     | some sel => sel.wellFormed &&
       match stepsFrom tc val store sel suf with
@@ -383,7 +383,7 @@ def Loc.typedBelow (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root 
   l.readsBelow tc val s G held &&
     match l with
     | .path _ => true
-    | .cover _ t suf => basesTyped tc val s rt (G t) suf
+    | .cover _ t suf _ => basesTyped tc val s rt (G t) suf
 
 /-- Whether every reference variable the state `a` of activation `act` holds
 valid holds a reference that one of its locations selects (`locHolds`) and
@@ -439,7 +439,7 @@ def Loc.selectsKey (tc : TypeCells Ty) (v : Valuation) (s : Store) (rt : Root �
     (G : TargetMap) (q : Place) (l : Loc Ty) : Bool :=
   (l.known.steps.all StepR.placed && (match l with
     | .path _ => true
-    | .cover _ _ suf => suf.all StepR.placed)) &&
+    | .cover _ _ suf _ => suf.all StepR.placed)) &&
     ((locHolds tc v s act l [q] none && l.knownTyped tc v s rt act) &&
       (l.typedBelow tc v s rt (G.atKey q) (.ref q []) && (RowEdit.addressTy tc s rt q).any tc.keySet))
 
@@ -1541,8 +1541,8 @@ def RowAccess.SharesCover {d : RowRun C P Ty} (x : RowAccess d) (h : Holder Ty) 
     d.node.evs = pre ++ e :: post ∧
     evAccesses c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
     (RowEvent.accesses x.prior).length = (nodeAccesses c d.input pre).length + left.length ∧
-    ∃ (a a' : RPlace Ty) (t : Nat × String) (s s' : List (StepR Ty)),
-      Loc.cover a t s ∈ sa.locs ∧ Loc.cover a' t s' ∈ h.targets
+    ∃ (a a' : RPlace Ty) (t : Nat × String) (s s' : List (StepR Ty)) (crossed crossed' : Bool),
+      Loc.cover a t s crossed ∈ sa.locs ∧ Loc.cover a' t s' crossed' ∈ h.targets
 
 end
 
@@ -1723,8 +1723,8 @@ def TargetIdentitiesOwn : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j : Nat) (a : AState Ty),
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true →
     (R.stateAt fn j = some a ∨ R.outAt fn j = some a) →
-    ∀ h ∈ a.holders, ∀ (anchor : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)),
-      Loc.cover anchor t suf ∈ h.targets →
+    ∀ h ∈ a.holders, ∀ (anchor : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)) (crossed : Bool),
+      Loc.cover anchor t suf crossed ∈ h.targets →
       t.1 ≤ j ∧ (R.stateAt fn j = some a → t.1 = j → t.2 = h.name ∧ suf = [])
 
 /-- Part 5c2: an edge keeps the second invariant, as `EdgeKeepsAgreement`
@@ -1768,17 +1768,17 @@ and none covers the second's range base [OWN-7, REF-2]. -/
 def SuffixComparison {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool)
     (val : Valuation) (entry store : Store) : Prop :=
   ∀ (act : ActId) (sel x y : Sel) (a b : RPlace Ty) (t : Nat × String)
-    (s s' : List (StepR Ty)),
+    (s s' : List (StepR Ty)) (crossed crossed' : Bool),
     LawfulCells tc → rangesWellFormed store = true → (∀ q, pr q = true → q.holds tc val entry act = true) →
     sel.wellFormed = true →
     shapedFrom tc val store sel s = true → shapedFrom tc val store sel s' = true →
     stepsFrom tc val store sel s = some x → stepsFrom tc val store sel s' = some y →
-    (mayProperPrefix tc pr (.cover a t s) (.cover b t s') = false →
+    (mayProperPrefix tc pr (.cover a t s crossed) (.cover b t s' crossed') = false →
       ∀ w ∈ x.places, (∀ q ∈ y.places, machineRel.properPrefix w q = false) ∧
         ∀ c ∈ y.base?, w.covers c = false) ∧
-    (mayPrefixOrSelf tc pr (.cover a t s) (.cover b t s') = false →
+    (mayPrefixOrSelf tc pr (.cover a t s crossed) (.cover b t s' crossed') = false →
       ∀ w ∈ x.places, (∀ q ∈ y.places, w.covers q = false) ∧ ∀ c ∈ y.base?, w.covers c = false) ∧
-    (overlapsLoc tc pr (.cover a t s) (.cover b t s') = false →
+    (overlapsLoc tc pr (.cover a t s crossed) (.cover b t s' crossed') = false →
       ∀ w ∈ x.places, (∀ q ∈ y.places, w.overlaps q = false) ∧ ∀ c ∈ y.base?, w.covers c = false)
 
 /-- The answer store and the store used to select the two suffixes may differ. -/
@@ -1818,7 +1818,7 @@ theorem RowSelection.Witness.reads {tc : TypeCells Ty} {val : Valuation} {act : 
 /-- The map supplies a selection, so the remaining steps are all projections. -/
 def Loc.suffixResolved : Loc Ty → Prop
   | .path _ => True
-  | .cover _ _ ss => .deref ∉ ss
+  | .cover _ _ ss _ => .deref ∉ ss
 
 /-- The same choice for an operand, after appending the steps written
 through a reference. A cover's suffix runs from the mapped selection. -/
@@ -1827,7 +1827,7 @@ def Loc.selectsUnder (tc : TypeCells Ty) (val : Valuation) (now : Store) (act : 
   l.known.hasDeref = false ∧ locHolds tc val now act l x.places x.base? = true ∧
   match l with
   | .path _ => True
-  | .cover _ t suf => .deref ∉ suf ∧ ∃ start, G t = some start ∧ start.wellFormed = true ∧
+  | .cover _ t suf _ => .deref ∉ suf ∧ ∃ start, G t = some start ∧ start.wellFormed = true ∧
       ∃ walk, stepsFrom tc val now start suf = some walk ∧
         walk.matchesCapture suf x.places x.base? = true
 
@@ -2250,8 +2250,8 @@ def Loc.knownStorageStep (tc : TypeCells Ty) (val : Valuation) (s : Store) (act 
 def Loc.storageStep (tc : TypeCells Ty) (val : Valuation) (s : Store) (act : ActId)
     (G : TargetMap) (l : Loc Ty) (q : Place) (step : StepR Ty) : Prop :=
   l.knownStorageStep tc val s act q step ∨ (step.isSlot = true ∧
-   (∃ (a : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)) (start : Sel) (n : Nat),
-      l = .cover a t suf ∧ G t = some start ∧
+   (∃ (a : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)) (crossed : Bool) (start : Sel) (n : Nat),
+      l = .cover a t suf crossed ∧ G t = some start ∧
       suf[n]? = some step ∧ stepsFrom tc val s start (suf.take n) = some (.one q)))
 
 /-- A keyed step reads the enclosing aggregate. Its sparse support can

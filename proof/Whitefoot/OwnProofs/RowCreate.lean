@@ -373,7 +373,7 @@ theorem survives {l : Loc Ty} (hr : Joins.Resolved l) (hn : l.known.root = .bind
     (hs : mayProperPrefix c.tc c.proves (.path (wholeOf name)) l = false) :
     l = .path (wholeOf name) := by
   cases l with
-  | cover a token suffix =>
+  | cover a token suffix _ =>
     change a.root = _ at hn
     simp [mayProperPrefix, judgeLoc, separatedBefore, wholeOf, RPlace.take, judge, hn,
       judgeSteps] at hs
@@ -746,10 +746,10 @@ theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : l.known.root ≠ .st
   | path p =>
     change concretize tc val v act p = concretize tc val u act p at eq
     simpa only [locSelects, eq] using hl
-  | cover p token suffix =>
+  | cover p token suffix crossed =>
     change concretize tc val v act p = concretize tc val u act p at eq
-    have covers : concretizesB tc val v act (.cover p token suffix) =
-        concretizesB tc val u act (.cover p token suffix) := by
+    have covers : concretizesB tc val v act (.cover p token suffix crossed) =
+        concretizesB tc val u act (.cover p token suffix crossed) := by
       funext q
       simp only [concretizesB, eq]
     simpa only [locSelects, covers, eq] using hl

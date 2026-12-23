@@ -3517,7 +3517,7 @@ theorem wholeOverlaps {l : Loc Ty} {name : String}
   | path p =>
     change p.root = .binding name at hr
     cases hs : p.steps <;> simp [judgeLoc, judge, wholeOf, hr, hs, judgeSteps]
-  | cover a t xs =>
+  | cover a t xs _ =>
     change a.root = .binding name at hr
     have eq := separatedBefore_of_prefix c.tc c.proves (a := a) (q := wholeOf name)
       hr.symm (.inl ⟨_, rfl⟩)
@@ -3811,7 +3811,7 @@ theorem writeSelection {act : ActId} {l : Loc Ty} {v : Held} {q : Place} {d : Ro
     (hq : q ∈ heldRowPlaces d (some v)) :
     concretizesB tc val st act (l.extend (d.steps.map RowStep.toStepR)) q = true := by
   cases l with
-  | cover a t tail =>
+  | cover a t tail _ =>
     obtain ⟨x, hx, rfl⟩ := heldRowPlaces_target hq
     obtain ⟨y, hy, cov⟩ := Joins.under_iff.mp (locHolds_concretizesB hit x hx)
     exact Joins.under_iff.mpr ⟨y, hy, ov_covers_trans cov (ov_covers_below x _)⟩

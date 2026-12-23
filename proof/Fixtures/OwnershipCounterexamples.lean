@@ -1710,7 +1710,7 @@ overlaps a place the cover selects, one under a place of its anchor. -/
 def coverDisjointButOverlapAt (L : Lowered) (pt : Pt) (p anchor : RPlace T) : Bool :=
   match stepAt L pt with
   | some (m, f, _) =>
-    judgeLoc cells (L.pr pt.1 pt.2) (.path p) (.cover anchor (0, "x") []) == .disjoint &&
+    judgeLoc cells (L.pr pt.1 pt.2) (.path p) (.cover anchor (0, "x") [] false) == .disjoint &&
       (selPlaces cells ringVal m.store f.act p).any fun a =>
         (selPlaces cells ringVal m.store f.act anchor).any fun c => a.overlaps c
   | none => false
@@ -6624,7 +6624,7 @@ def coverWritesBinding : Lowered := swapThroughCover false true
     | some (.ref p), some (.owned (.handle o)), some (.owned (.handle o')), some st =>
       p == slots && o == o' && !ctl.releasedPlaces.contains pair &&
         (resolve st (via "r")).any fun
-          | .cover a _ _ => a == B "pair"
+          | .cover a _ _ _ => a == B "pair"
           | _ => false
     | _, _, _, _ => false
   | _, _ => false)
@@ -8824,13 +8824,13 @@ def staleX : List (Loc T) := locationsAt staleTarget 9 "x"
 /-- Whether a location is a cover under binding `root`, with target identity
 `t` and no suffix. -/
 def ownCover (root : String) (t : Nat × String) : Loc T → Bool
-  | .cover a t' s => a.root == .binding root && t' == t && s.isEmpty
+  | .cover a t' s _ => a.root == .binding root && t' == t && s.isEmpty
   | .path _ => false
 
 #eval expectEq s!"stale target, y at the assignment holds its own identity, of {repr staleY}"
   (staleY.any (ownCover "arr" (8, "y")),
    staleY.any fun l => match l with
-     | .cover _ t _ => t == (8, "x")
+     | .cover _ t _ _ => t == (8, "x")
      | .path _ => false) (true, false)
 #eval expectEq s!"stale target, x at the assignment, of {repr staleX}"
   (staleX.any (ownCover "arr" (8, "x"))) true
@@ -9282,7 +9282,7 @@ def pageStore (h : Held) : Store :=
 reference still has to respect the parameter's kind. -/
 def coveredArg (t : T) (held arg : Held) : Bool :=
   let c := ctxAt cells (fun _ _ => false) (pageParam t) 0
-  let a : AState T := { holders := [{ name := "r", targets := [.cover ⟨.constant "W", []⟩ (0, "r") []] }] }
+  let a : AState T := { holders := [{ name := "r", targets := [.cover ⟨.constant "W", []⟩ (0, "r") [] false] }] }
   let st := pageStore held
   argsMatch c Sym.own st oneAct a [t] [.ref (via "r")] [arg]
 
@@ -9785,7 +9785,7 @@ private def reslicePageCover (index : Bool := false) : Lowered :=
   let some holder := state.holders.find? (fun (h : Holder T) => h.name == "r")
     | throw (IO.userError "missing range on entry to the re-slice row")
   expectEq "the loop joins both range captures at the page prefix"
-    (holder.targets == [Loc.cover anchor (2, "r") []] && holder.invalid.isNone) true
+    (holder.targets == [Loc.cover anchor (2, "r") [] false] && holder.invalid.isNone) true
   let visits := (machinesFrom L 40 (Machine.start L) []).filterMap fun (m, vals) => do
     let (strand, frame) ← rootFrame m
     guard (frame.point == (0, 3) && strand.pending.isEmpty)
@@ -9815,7 +9815,7 @@ private def reslicePageCover (index : Bool := false) : Lowered :=
   let body : Body T := { exchangeRowBody with locals := ("p", paged, .own) :: exchangeRowBody.locals }
   let entry := { exchangeRowEntry with
     live := "p" :: exchangeRowEntry.live
-    holders := [{ name := "s", targets := [.cover (at_ "p" [.page paged 0]) (0, "s") []] }] }
+    holders := [{ name := "s", targets := [.cover (at_ "p" [.page paged 0]) (0, "s") [] false] }] }
   let test := fun base => exchangeRowRules body entry [.le 2 2, .leLen 2 base]
     [.swap (via "s") (B "b"), .formRange "slice" (via "s") 2 2] tc
   expectEq "a window below a page cover uses the exchanged length"
@@ -10446,12 +10446,12 @@ private def slotBeforeTake : Option (List (Bool × Bool × Bool)) := do
   guard (first == q.below [Layout.slots, 0] &&
     steps.any fun y => y.access.kind == .consume && y.access.place == q.below [Layout.slots, 1])
   guard (x.access.kind == .write && x.access.place == q.below [Layout.len])
-  let [.cover anchor id suf] := locationsAt L 6 "cur" | none
+  let [.cover anchor id suf crossed] := locationsAt L 6 "cur" | none
   -- Local comparisons in this store. Only the cursor is actually bound
   -- with this location. Pair its cover with a slot and an empty range to
   -- test what the anchor alone can establish, independently of survival.
   let (c, _, _) ← nodeAt? cells L.prog L.pr 0 6
-  let cursor : Loc T := .cover anchor id suf
+  let cursor : Loc T := .cover anchor id suf crossed
   let G : TargetMap := fun k => if k == id then some (.one q) else none
   let atWindow := fun w : RowSelection T =>
     keepsTests st.id (m.originOf st.id) { kind := .write, place := q } w
@@ -10465,7 +10465,7 @@ private def slotBeforeTake : Option (List (Bool × Bool × Bool)) := do
     !slotWordsKept cells x.before (frameTypes L st.frames x.before) x.access w)
   ["cur", "r"].mapM fun name => do
     let [loc] := locationsAt L 6 name | none
-    let .cover _ other _ := loc | none
+    let .cover _ other _ _ := loc | none
     guard (id == other && validAt L 0 6 name)
     let held ← x.before.root? (.binding f.act name)
     let ts ← held.targets
@@ -10551,7 +10551,7 @@ def coverWordWrite : List (List Bool) :=
   let s : Store := {
     roots := [(w.root, .owned (full [u 1, u 2])), (.binding oneAct "r", .ref slot)]
     acts := [oneAct] }
-  let loc : Loc T := .cover (B "w") (0, "cur") []
+  let loc : Loc T := .cover (B "w") (0, "cur") [] false
   let write : Access := { kind := .write, place := w.below [Layout.len] }
   [(⟨.ref slot, [slot], loc⟩ : RowSelection T), ⟨.range w [], [], loc⟩].map fun sel =>
     [keepsTests [] [] write sel, wordsKept cells Sym.own s oneAct "r" write sel,

@@ -1428,10 +1428,10 @@ private theorem location_of_replay {act : ActId} {w : RowSelection Ty}
   | path p =>
     simp only [eq, Loc.known] at same
     simpa only [eq, locSelects, same] using selects
-  | cover p t steps =>
+  | cover p t steps crossed =>
     simp only [eq, Loc.known] at same
-    have covers : concretizesB tc val u act (.cover p t steps) =
-        concretizesB tc val s act (.cover p t steps) := by
+    have covers : concretizesB tc val u act (.cover p t steps crossed) =
+        concretizesB tc val s act (.cover p t steps crossed) := by
       funext q
       simp only [concretizesB, same]
     cases hb : w.held.base <;> simpa only [eq, hb, locSelects, covers, same] using selects
@@ -1500,8 +1500,8 @@ theorem rowEditKnown {P : Type} {reach : StrandReach} {row next : Row P} {a : Ac
 its steps are checked, its slot bases are typed, and it ends at what the
 reference holds. -/
 private theorem suffix_walk {rt : Root → Option Ty} {w : RowSelection Ty} {G : TargetMap}
-    {p : RPlace Ty} {id : Nat × String} {ss : List (StepR Ty)} {start : Sel}
-    (hold : w.held.targets = some w.targets) (hl : w.loc = .cover p id ss) (hm : G id = some start)
+    {p : RPlace Ty} {id : Nat × String} {ss : List (StepR Ty)} {crossed : Bool} {start : Sel}
+    (hold : w.held.targets = some w.targets) (hl : w.loc = .cover p id ss crossed) (hm : G id = some start)
     (old : w.loc.typedBelow tc val s rt G w.held = true) :
     start.wellFormed = true ∧ ∃ y, stepsFrom tc val s start ss = some y ∧
       Checks tc val s (some start) ss ∧ rawFrom tc val s (some start) ss = some y ∧
@@ -1535,10 +1535,11 @@ private theorem suffix_walk {rt : Root → Option Ty} {w : RowSelection Ty} {G :
 /-- A step of a cover's suffix taken from one place leaves every target
 strictly below that place, and a range's base at or below it. -/
 theorem suffix_encloses {rt : Root → Option Ty} {w : RowSelection Ty} {G : TargetMap}
-    {p : RPlace Ty} {id : Nat × String} {ss : List (StepR Ty)} {start : Sel} {q : Place} {a : StepR Ty} {n : Nat}
+    {p : RPlace Ty} {id : Nat × String} {ss : List (StepR Ty)} {crossed : Bool}
+    {start : Sel} {q : Place} {a : StepR Ty} {n : Nat}
     (hold : w.held.targets = some w.targets) (resolved : w.loc.suffixResolved)
     (old : w.loc.typedBelow tc val s rt G w.held = true)
-    (hl : w.loc = .cover p id ss) (hm : G id = some start) (step : ss[n]? = some a)
+    (hl : w.loc = .cover p id ss crossed) (hm : G id = some start) (step : ss[n]? = some a)
     (base : stepsFrom tc val s start (ss.take n) = some (.one q)) :
     (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
       ∀ b ∈ w.held.base, q.covers b = true := by
@@ -1561,10 +1562,10 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
   | path p =>
     refine ⟨⟨root, ?_⟩, by simp [Loc.typedBelow, Loc.readsBelow]⟩
     intro q a step
-    rcases step with known | ⟨_, a', id, suf, start, n, eq, _⟩
+    rcases step with known | ⟨_, a', id, suf, _, start, n, eq, _⟩
     · exact obsKnown.2 _ _ known
     · simp [hl] at eq
-  | cover p id ss =>
+  | cover p id ss _ =>
     have hd : .deref ∉ ss := by simpa [hl, Loc.suffixResolved] using resolved
     cases hm : G id with
     | none => simp [hl, hm, Loc.typedBelow, Loc.readsBelow] at old
@@ -1584,7 +1585,7 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
           apply checks i b z
           · simpa [List.getElem?_take, lt] using hi
           · simpa [List.take_take, Nat.min_eq_left (Nat.le_of_lt lt)] using hz
-        exact .inr ⟨slot, p, id, ss, start, n, hl, hm, hn, (raw_eq_steps tailChecks).symm.trans hq⟩
+        exact .inr ⟨slot, p, id, ss, _, start, n, hl, hm, hn, (raw_eq_steps tailChecks).symm.trans hq⟩
       obtain ⟨_, obs, typed, checksAfter, same⟩ := walk_kept law wf sibs tst hd checks hen
         hold keep effect root classified incl
       have routed : stepsFrom tc val u start ss = some y := by

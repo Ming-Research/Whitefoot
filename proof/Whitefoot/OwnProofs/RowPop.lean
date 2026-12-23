@@ -263,7 +263,7 @@ theorem storage_excluded {tc : TypeCells Ty} {val : Valuation} {now : Store}
     (base : ∀ z ∈ w.held.base, q.covers z = false) :
     ∀ step, ¬ w.loc.storageStep tc val now act G q step := by
   intro step use
-  rcases use with known | ⟨_, path, id, ss, start, n, loc, map, atStep, atBase⟩
+  rcases use with known | ⟨_, path, id, ss, _, start, n, loc, map, atStep, atBase⟩
   · exact known_storage_excluded held holds hd targets base step known
   obtain ⟨y, _, places, baseEq, selected⟩ := RowEditAccess.selected_reads held holds below hd nd
   rw [loc] at selected

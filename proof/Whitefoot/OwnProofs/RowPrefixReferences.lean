@@ -675,7 +675,7 @@ private theorem location_outside {T : Type} [DecidableEq T] {l : Loc T}
     exact checks.1.1 hk
   have param : ∃ binder, l.known.root = .refParam binder := by
     cases l with
-    | path path | cover path _ _ => cases path with
+    | path path | cover path _ _ _ => cases path with
       | mk root steps => cases root <;> simp [Loc.fromRefParam, Loc.known] at fromEntry ⊢
   obtain ⟨binder, root⟩ := param
   have enclosed := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp checks.2).1

@@ -990,7 +990,7 @@ theorem Loc.mem_syms_of_known {l : Loc Ty} {i : Sym} (hi : i ∈ l.known.steps.f
     i ∈ l.syms := by
   cases l with
   | path p => exact hi
-  | cover a t suf => exact List.mem_append.mpr (.inl hi)
+  | cover a t suf _ => exact List.mem_append.mpr (.inl hi)
 
 omit [DecidableEq Ty] in
 /-- A location holds a reference in a store under two valuations equal on the
@@ -1006,9 +1006,9 @@ theorem locHolds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act :
     | path p =>
       have hc := concretize_congr (tc := tc) (st := st) (act := act) p h
       simp only [locSelects, hc]
-    | cover a t s =>
+    | cover a t s crossed =>
       have hc := concretize_congr (tc := tc) (st := st) (act := act) a h
-      have hf : concretizesB tc v st act (.cover a t s) = concretizesB tc w st act (.cover a t s) := by
+      have hf : concretizesB tc v st act (.cover a t s crossed) = concretizesB tc w st act (.cover a t s crossed) := by
         funext q
         simp only [concretizesB, hc]
       simp only [locSelects, hf, hc]

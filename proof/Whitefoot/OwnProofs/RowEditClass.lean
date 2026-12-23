@@ -100,7 +100,7 @@ theorem slot_words_kept {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
     unfold slotWords at hz
     cases hl : w.loc with
     | path p => simp [hl] at hz
-    | cover anchor id suf =>
+    | cover anchor id suf _ =>
       simp only [hl, List.mem_append, List.mem_flatMap] at hz
       rcases hz with ⟨q, hq, hz⟩ | ⟨b, hb, hz⟩
       · rcases hrev : q.path.reverse with _ | ⟨j, _ | ⟨k, rest⟩⟩

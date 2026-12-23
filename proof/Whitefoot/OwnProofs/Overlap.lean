@@ -79,7 +79,7 @@ theorem separatedBefore_of_prefix (tc : TypeCells Ty) (pr : Query Ty → Bool) {
 on either side of the judgment, since the two are not separated before the
 shorter ends. -/
 theorem coverSound : CoverSound := by
-  intro Ty _ tc pr a t s q hroot hpre
+  intro Ty _ tc pr a t s _ q hroot hpre
   have hsep := separatedBefore_of_prefix tc pr hroot hpre
   simp [judgeLoc, hsep]
 
