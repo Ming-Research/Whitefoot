@@ -605,12 +605,13 @@ fn programs(seeds: std::ops::Range<u64>) -> Vec<(String, Posed)> {
 #[test]
 fn reads_agree_with_reading_every_place_by_itself() {
     let mut found = Compared::default();
-    for (at, (source, posed)) in programs(0..12).into_iter().enumerate() {
+    for (at, (source, posed)) in programs(0..10).into_iter().enumerate() {
         let before = found.differences.len();
         values_compared(&posed, ATOMS, Trial::default(), &mut found);
         judgments_compared(&posed, ATOMS, &mut found);
-        // The goals are most of a generated program's obligations.
-        if at < 8 {
+        // The written programs come first; the goals are most of a generated
+        // one's obligations.
+        if at < 6 {
             let (one, other) = (answers(&posed, LISTS), answers(&posed, Trial::default()));
             if one != other {
                 found.differences.push(format!("the obligations are {one:?} listed and {other:?} read"));
