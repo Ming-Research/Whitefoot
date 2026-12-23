@@ -1,0 +1,30 @@
+fn chained(s: Outer) -> r: unit pure contract {
+  requires s.inner.a < 10_u64;
+} {
+  return unit;
+}
+
+fn measured(n: &[u8]) -> r: unit pure contract {
+  requires n^.len < 10_u64;
+} {
+  return unit;
+}
+
+fn elements(n: &[u8]) -> r: unit pure contract {
+  requires forall zero(k in 0_u64..n^.len): n^[k] == 0_u8;
+} {
+  return unit;
+}
+
+fn ordered(n: &[u8]) -> r: unit pure contract {
+  requires forall sorted(j in 0_u64..n^.len, i in 0_u64..j): n^[i] <= n^[j];
+} {
+  return unit;
+}
+
+fn routed(m: u64) -> r: Option<u64> pure contract {
+  ensures when Some(value: w): w <= m;
+  ensures when Some(value: v): v <= v;
+} {
+  return None<u64>();
+}
