@@ -37,14 +37,22 @@ Build measurements use pinned sources for Firn's `firn-test`, Halo's end-to-end 
 - rejected: an agent proposed timing Snowghost once on hosted machines, alternating the two compilers; the architect rejected it for the owner, because noise of a few percent could hide the expected 3% change and require a looser criterion.
 
 ### decision firn-measurements-stop-on-no-limit-of-their-own
-The firn-build and firn-bytes scripts time each step and note a prepare call's seconds in the run's step summary; they stop on no limit of their own, so the engine cancels a request past `too_long`.
+The firn-build and firn-bytes scripts time each step, noting a prepare call's seconds in the step summary, and set no time limit; the engine's `too_long` or the job's hour cuts them.
 - rejected: an agent proposed a stop in the script at the limit less three minutes, failing with each step's seconds in the log's tail; the owner rejected it, because it is one more mechanism to keep and holds only in the first slice, as the script cannot know the slices' total.
 
 ### decision firn-build-default-is-the-cold-check-on-four-cpus
-The firn-build default is `cold-check` on the CPUs 0 to 3, a first slice of at most 40 minutes within the workflow's hour for a job, and each rebuild scenario is named alone in a request.
+The firn-build default is `cold-check` on the CPUs 0 to 3, and a request may name several of the other scenarios.
+- replaced: Naming each rebuild scenario alone in a request, the default held to a first slice of 40 minutes, was on main; the architect changed it for the owner, because slices of a few rounds let one request run several scenarios.
 - rejected: an agent proposed a default of `cold-check` and `edit-function-body`, the 40-minute line moved to 50; the owner rejected it, because it takes an estimated 47 minutes on a new commit and one slow run cancels it (data: `research/experiments/measure-firn-first-run/README.md`).
 - rejected: an agent proposed raising the workflow's hour for a job and `too_long` to two or three hours, for a default of most scenarios; the owner rejected it, because the limit holds for every measurement, so a stuck one holds the NUC for hours, and a full default takes hours.
 
-### decision firn-too-long-is-one-and-a-half-times-the-longest-requested-slice
-The `too_long` of firn-build and firn-bytes is 1.5 times the longest first slice their texts tell an agent to request, rounded up to 5 minutes and at most the hour: 55 minutes and one hour.
+### decision firn-build-runs-in-slices-within-three-hours
+firn-build runs in slices of 2 rounds with a `too_long` of 3 hours, enough by estimate for one request of every scenario but `cold-build`.
+- replaced: A `too_long` of 1.5 times the longest first slice, 55 minutes, was on main; the architect changed it for the owner, because a request could then run only about two scenarios (data: `research/experiments/measure-firn-first-run/README.md`).
+- rejected: an agent proposed 80 minutes in all; the architect rejected it for the owner, because a request could then name only about four scenarios, though the default would still stop after 12 rounds, in under 50 minutes.
 - rejected: an agent proposed 60 minutes for firn-build; the owner rejected it, because a request with kept compilers would hold the NUC nearly an hour, others waiting, and a third slice of the default would hang on 35 seconds (data: `research/experiments/measure-firn-first-run/README.md`).
+
+### decision firn-bytes-runs-unsliced-within-the-hour
+firn-bytes declares no `slice_rounds` and a `too_long` of one hour, so requests that do not fit it together are made apart.
+- rejected: an agent proposed a job limit and `too_long` of 2 hours, so that every scenario fits one request; the architect rejected it for the owner, because a stuck measurement could then hold the NUC for 2 hours.
+- rejected: an agent proposed asking the engine to slice a request by its pieces; the architect rejected it for the owner, because it needs a change in another project and in this measurement's preparation, with no date.

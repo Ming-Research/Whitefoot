@@ -106,8 +106,8 @@ permissions:
 jobs:
   measure:
     runs-on: [self-hosted, "${{ inputs.runner }}"]
-    # Equal to the longest `too_long` of the measurements in wf-agents.toml, the time all the slices of one may take
-    # together, which no one slice passes.
+    # The longest one slice may take. A measurement's `too_long` in wf-agents.toml is the time all its slices may take
+    # together, which may be longer.
     timeout-minutes: &job_minutes 60
     env:
       MEASURE_JOB_MINUTES: *job_minutes
