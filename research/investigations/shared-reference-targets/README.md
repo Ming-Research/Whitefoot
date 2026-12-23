@@ -93,9 +93,9 @@ to `g^[a][b]` and `g^[c][d]` stay open (run 51163404739).
 
 ## Values read through such a reference
 
-Time from the parsed function to the answer for one goal, run 51159223426,
-in ms. "Same arm" is a prototype: the write is decided by the arm the read has
-already taken.
+Before the new checker read back what was written, time from the parsed
+function to the answer for one goal, run 51159223426, in ms. "Same arm" is a
+prototype: the write is decided by the arm the read has already taken.
 
 | Goal | n=3 | n=4 | n=5 | n=8 | n=9 | n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -113,6 +113,30 @@ already taken.
   draft and in the new checker alike. The graph cannot change that.
 - Reading through the reference just written needs none of those old values:
   the written value is the answer at every place.
+- The new checker now does that, and asks a write only for the arms that may
+  meet the place read. Its counted work (parts of places resolved, values
+  formed and pairs compared) no longer multiplies with the levels: now
+  in run 51220680257, before in run 51204683742 on main at 87badabee6; `-`: the
+  test stopped at the size before.
+
+  | Work of | n=4 | n=6 | n=8 |
+  | --- | --- | --- | --- |
+  | write and read back, before | 1461 | 21279 | - |
+  | write and read back, now | 43 | 59 | 75 |
+  | write, then one fixed place, before | 110 | 362 | - |
+  | write, then one fixed place, now | 132 | 226 | 344 |
+
+- Where each choice is made in a branch that also writes the same root, what
+  was written is found arm by arm, one part for each place the reference may
+  name. The parts are counted as they are found and the work stops at the same
+  ceiling. With it lowered to 8, such a read took 317, 385 and 453 at n=4, 6
+  and 8 (run 51273213654), and 318, 1282 and 5462 before the parts were
+  counted (run 51273213814).
+- Any other read still takes one value per place, and stops once it names more
+  than the 4,096 atoms of a problem. With the ceiling lowered to 32, writing
+  through one descent and reading through another took 134 and 174 at n=6 and
+  n=8 with fields, and 146 and 190 with subscripts (run
+  51220680257).
 - Below the ceiling, the open goals' time is the derivation's own. The one
   that reads through another reference grows about 13 times per level in the
   search over cases, which the bounded case analysis (#1749) replaces.
