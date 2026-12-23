@@ -991,6 +991,79 @@ physical cores, and its CPUs `n` and `n+4` are siblings
      so a row with fewer attempts than 64 is a failed one; base, whose every
      attempt reads 250, stops at eight.
 
+### NUC results on 5be6557e4
+
+Both measurements ran on 2026-12-22 on commit 5be6557e4 against base
+cd7c3c538: `handoff-latency` in run
+[51234232358](https://github.com/Ming-Research/Whitefoot/actions/runs/51234232358)
+and `compare-firn` in runs
+[51264743074](https://github.com/Ming-Research/Whitefoot/actions/runs/51264743074),
+[51270112901](https://github.com/Ming-Research/Whitefoot/actions/runs/51270112901)
+and
+[51274554406](https://github.com/Ming-Research/Whitefoot/actions/runs/51274554406).
+
+1. Ready context: the bound holds on the NUC. In each of the six rounds the
+   candidate's `ready-1` made 64 attempts and `ready-2` 64 or 65, 64 of them
+   with a reassignment. None was over 3 ms; the largest status is 2. Base and
+   twin read 250 in all 8 attempts of every round.
+2. Polling shape, 64 runs a round and six rounds a side. The largest and the
+   median lateness of the sleeps and the read are 0 ms for base and 1 ms for
+   the candidate with io_uring and with no ring at one driver, and 0 ms for
+   both with io_uring at two. The reader's turn (`turn-1`, wall time of a whole
+   run): median 2.62 ms for base, 2.61 for the twin and 3.76 for the candidate;
+   largest per round, median of rounds, 3.10, 3.20 and 4.26 ms. The turn comes
+   about 1.1 ms later than by the 64-pass count, as `yield_check` traded.
+3. Fixed cost, ns per statement, medians of six rounds, and the 95 percent
+   interval of the ratio to base:
+
+   | Piece | Base | Twin | Candidate | Candidate ÷ base | Twin ÷ base |
+   |---|---|---|---|---|---|
+   | `own-c1` | 25.06 | 24.99 | 24.70 | -2.31 to -1.07 % | -1.13 to +1.01 % |
+   | `own-c2` | 26.11 | 26.24 | 25.89 | -1.90 to +0.02 % | -0.28 to +0.74 % |
+   | `take-c1` | 61.61 | 61.80 | 60.85 | -2.16 to -0.21 % | -0.15 to +1.12 % |
+   | `take-c2` | 62.95 | 63.27 | 62.96 | -1.28 to +0.55 % | -1.54 to +1.58 % |
+
+   The claim that the check became cheaper is not rejected: no piece is above
+   the twin's spread. The gain is small, at most about 2 percent of a
+   statement, and with two contexts it is not told from none.
+4. Firn's counts (`firn-counts`, SET at depth 16, two drivers): no yield
+   request and no reassignment on either side in any round. The trigger does
+   not fire under this load.
+5. Firn, requests per second, the 95 percent interval of the ratio to base:
+
+   | Piece | Rounds | Candidate ÷ base | Twin ÷ base | Reading |
+   |---|---|---|---|---|
+   | `mset-d1-c1` | 6 | -2.11 to -0.25 % | -0.77 to +1.69 % | lower |
+   | `set-d1-c1` | 24 | -1.63 to +0.32 % | -1.01 to +0.46 % | within 2 % |
+   | `get-d1-c1` | 6 | -1.31 to +1.63 % | -3.68 to +0.26 % | within 2 % |
+   | `mset-d16-c1` | 24 | -1.20 to +1.81 % | -1.85 to +1.49 % | within 2 % |
+   | `set-d16-c1` | 24 | -0.39 to +0.41 % | -1.60 to +0.12 % | within 2 % |
+   | `get-d16-c1` | 24 | -3.08 to +0.57 % | -1.74 to +1.13 % | undecided, time ran out |
+   | `mset-d16-c2` | 6 | -0.51 to +1.42 % | -0.77 to +1.28 % | within 2 % |
+   | `set-d16-c2` | 6 | -0.93 to +1.70 % | -1.33 to +0.79 % | within 2 % |
+   | `get-d16-c2` | 12 | -1.63 to +0.36 % | -1.88 to +0.76 % | within 2 % |
+
+   By the rule above, `mset-d1-c1` rejects the claim that ordinary I/O pays
+   nothing for the change, and `get-d16-c1` is undecided.
+
+### Repeating the two open Firn pieces (written before the repeats ran)
+
+Whether `mset-d1-c1`'s reading is the change's cost is open. A request with
+one compiler on every side also read that piece lower, -3.73 to -0.00 percent
+(`research/experiments/compare-firn-nuc/README.md`, "The final runs"), so the
+instrument gives this verdict there without a change. The repeats use
+the same instrument and the same runtime and compiler sources as above.
+
+- `mset-d1-c1` is requested three more times, each request a run of its own.
+  The slowdown is confirmed if at least two of the three read lower. The change
+  then does not meet the claim, and its cause is looked for. If at most one
+  reads lower, it is not confirmed.
+- `get-d16-c1` is requested once more, alone, so that it has the whole hour. Its
+  verdict is this request's: lower rejects the claim, within the resolution
+  passes, and neither leaves it undecided.
+- The first readings stay in the record, and the owner is told of them and of
+  every repeat whatever the repeats read.
+
 ### The runtime test fails on each removed condition
 
 `driver_service_test.c` was built and run on mutants of `bridge.c`, each
