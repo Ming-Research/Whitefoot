@@ -99,7 +99,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   have reach := hfrom.1
   have live := live_of hfrom
   have hs := hfrom.2.2.1
-  have shares := hfrom.2.2.2.2
+  have shares := hfrom.2.2.2.2.1
   have run := running_of hfrom hp hm hfr
   have sid := ExitOthers.strand_id hs
   have reached : R.Reached m' :=
@@ -126,7 +126,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
     rw [last] at eq
     rw [Option.some.inj eq] at calls
     simp [Ev.callee] at calls
-  let row : RowContext C P Ty := contextOf reach hfrom.2.1 shares run hfr hres at' ordinary
+  let row : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
   have outside : StackOrder.ArgumentsOutside A args := by
     rw [actEq]
     exact StackOrder.arguments row.toRowRun
@@ -138,7 +138,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   have quiet : node.evs.any Ev.isTailCall = false := quiet
   have refs : ∀ x t, (x, t, BindMode.ref) ∈ cb.params → ∃ v z, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧
       v.sel? = some z ∧ RowEdit.selectionTyped R.tc store (R.rootTy st.frames store) t z = true := refs
-  have after := after_row reach hfrom.2.1 shares run hfr hres at' ordinary
+  have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
   have top := StateRuns.top_frame reach run
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) f

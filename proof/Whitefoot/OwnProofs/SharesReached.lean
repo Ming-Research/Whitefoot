@@ -21,14 +21,16 @@ steps' are proved.
 
 namespace Kernel
 
-/-- Both invariants hold of every machine a realized run reaches, from the
-step obligations of the frame invariant alone. -/
+/-- Both invariants hold of every machine a realized run reaches and of every
+machine before it (`Realized.AgreedRun`, whose `agree` and `share` give the
+two at the machine itself), from the step obligations of the frame invariant
+alone. -/
 theorem allAgree_of_agreeing (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees)
     (hCreate : CreateStepAgrees) (hCall : CallEntryAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
     (hStartStep : StartStepAgrees) (hJoinStep : JoinStepAgrees) (hShareStep : ShareStepAgrees)
     (hBeginStep : AtomicBeginStepAgrees) (hEndStep : AtomicEndStepAgrees)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
-    (hp : R.Reached m) : R.AllAgree m ∧ R.AllShare m :=
+    (hp : R.Reached m) : R.AgreedRun m :=
   allAgree_of_reached startAgrees owedStepAgrees hGoto hExit hCreate hCall hRet hOther hStartStep hJoinStep
     hShareStep hBeginStep hEndStep hostStepsAgree startShares owedStepShares gotoStepShares scopeExitStepShares
     createStepShares callEntryShares returnShares otherStepsShare startStepShares joinStepShares shareStepShares
@@ -42,6 +44,6 @@ theorem framesAgree_of_agreeing (hGoto : GotoStepAgrees) (hExit : ScopeExitStepA
     (hBeginStep : AtomicBeginStepAgrees) (hEndStep : AtomicEndStepAgrees) : FramesAgree := by
   intro C P Ty _ _ R m hp
   exact (allAgree_of_agreeing hGoto hExit hCreate hCall hRet hOther hStartStep hJoinStep hShareStep hBeginStep
-    hEndStep R m (Realized.reached_of_premises hp)).1
+    hEndStep R m (Realized.reached_of_premises hp)).agree
 
 end Kernel

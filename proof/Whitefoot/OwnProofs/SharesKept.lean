@@ -857,7 +857,7 @@ theorem roots_nodup (reach : R.Reached m) (res : R.result m st f = .ok store evs
   exact (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1⟩ exec).1
 
 /-- The node's run and its machine's agreement as one context. -/
-def contextOf (reach : R.Reached m) (agree : R.AllAgree m) (shares : R.AllShare m)
+def contextOf (reach : R.Reached m) (history : R.AgreedRun m)
     (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a out : AState Ty}
     (at' : At R m st f store evs ctl fn j b node a out) (ordinary : node.transfers = false) :
@@ -865,18 +865,18 @@ def contextOf (reach : R.Reached m) (agree : R.AllAgree m) (shares : R.AllShare 
   { R, m, strand := s, st, f, fn, j, b, node, input := a, output := out, store, events := evs, ctl
     reached := reach, running := run, point := at'.point, body := at'.body, atNode := at'.atNode, ordinary
     state := at'.state, out := at'.left, result := res
-    agrees := (agrees_top agree run hfr at'.point at'.body at'.state).1
-    shares := Realized.shares_of_running shares run at'.point at'.body at'.state }
+    agrees := (agrees_top history.agree run hfr at'.point at'.body at'.state).1
+    shares := Realized.shares_of_running history.share run at'.point at'.body at'.state, history }
 
-theorem after_row (reach : R.Reached m) (agree : R.AllAgree m) (shares : R.AllShare m)
+theorem after_row (reach : R.Reached m) (history : R.AgreedRun m)
     (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a out : AState Ty}
     (at' : At R m st f store evs ctl fn j b node a out) (ordinary : node.transfers = false) :
     After R m st f callers store b out := by
-  let d : RowContext C P Ty := contextOf reach agree shares run hfr res at' ordinary
-  have old := (agrees_top agree run hfr at'.point at'.body at'.state).2
+  let d : RowContext C P Ty := contextOf reach history run hfr res at' ordinary
+  have old := (agrees_top history.agree run hfr at'.point at'.body at'.state).2
   have all : ∀ g ∈ callers, Below d g :=
-    below d hfr shares (roots_nodup reach res) callers [] f ⟨[], hfr.symm⟩
+    below d hfr history.share (roots_nodup reach res) callers [] f ⟨[], hfr.symm⟩
       (fun _ entry => .inl (WaitingWrites.entry_writes (view := id) entry))
       (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry)) old
   obtain ⟨G, shared⟩ := d.shares
@@ -942,7 +942,7 @@ theorem allShare_step (hfrom : R.StepFrom m s st m') {X : Strand P}
   intro _ t o ho g mem
   rcases strand_after strands id ho with ⟨_, rfl⟩ | ⟨ne, before⟩
   · exact own g mem
-  · exact others_keep hfrom.1 hfrom.2.2.2.1 (live_of hfrom) hfrom.2.1 hfrom.2.2.2.2 before ho rfl wf
+  · exact others_keep hfrom.1 hfrom.2.2.2.1 (live_of hfrom) hfrom.2.1 hfrom.2.2.2.2.1 before ho rfl wf
       (unread t o ne before fun empty => by rw [empty] at mem; cases mem) g mem
 
 /-- A frame that waits before and after the step, in a stack of the same
@@ -964,7 +964,7 @@ theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm
     (edge : k ∈ node.succ ∨ node.back = some k) : R.AllShare m' := by
   have reach := hfrom.1
   have run := running_of hfrom hp hm hfr
-  have after := after_row reach hfrom.2.1 hfrom.2.2.2.2 run hfr hres at' ordinary
+  have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
   have wf : rangesWellFormed m'.store = true := by rw [stored]; exact after.ranges
   have own : m'.strand? s = some X := own_strand hfrom strands id
   have types : R.rootTy X.frames = R.rootTy st.frames := by

@@ -70,27 +70,22 @@ structure Local (act : ActId) (s u : Store) : Prop where
 
 variable {P : Type}
 
-/-- A lifecycle write of an owned value that succeeds is a put of it at a
-place of no constant. -/
-theorem written_store {m1 m2 : Machine P} {s : StrandId} {holding : List ObjId} {d : Place} {v : Owned}
-    (h : lifecycleWrite m1 s holding d (.owned v) = .ok m2) :
-    m1.store.put d (some (.owned v)) = some m2.store ∧ ∀ c, d.root ≠ .constant c := by
+/-- A lifecycle write that succeeds puts at a place of no constant. -/
+theorem written_fixed {m1 m2 : Machine P} {s : StrandId} {holding : List ObjId} {d : Place} {v : Held}
+    (h : lifecycleWrite m1 s holding d v = .ok m2) : ∀ c, d.root ≠ .constant c := by
   simp only [lifecycleWrite] at h
   split at h
-  · rename_i store defined put
-    cases h
-    refine ⟨?_, fun c eq => ?_⟩
-    · simp only [Machine.emit_store]
-      exact put
-    · have no : d.root.isConstant = false := Access.defined_not_constant defined (by simp)
-      rw [eq] at no
-      cases no
+  · rename_i _ defined _
+    intro c eq
+    have no : d.root.isConstant = false := Access.defined_not_constant defined (by simp)
+    rw [eq] at no
+    cases no
   · cases h
 
 theorem written_local {m1 m2 : Machine P} {s : StrandId} {holding : List ObjId} {act : ActId} {x : String}
     {v : Owned} (h : lifecycleWrite m1 s holding (Place.binding act x) (.owned v) = .ok m2) :
     Local act m1.store m2.store := by
-  have put := (written_store h).1
+  have put := StoreSame.lifecycleWrite_put h
   refine ⟨fun r away => ?_, fun wf => put_ranges wf put⟩
   rw [Place.binding, Store.put_root] at put
   rw [← Option.some.inj put]
@@ -137,49 +132,39 @@ theorem return_store {env : Env} {m1 m2 : Machine P} {st : Strand P} {f g : Fram
     m2.strands = Strands.setL m1.strands { st with frames := g :: rest } ∧
       (m2.store = m1.store.dropActivation f.act ∨ ∃ d v, d ∈ f.dests ∧ (∀ c, d.root ≠ .constant c) ∧
         (m1.store.dropActivation f.act).put d (some (.owned v)) = some m2.store) := by
-  simp only [applyControl, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, Bool.and_false] at h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  rename_i lengths
-  split at h
-  · cases h
-  split at h
-  · first | cases h | simp at h
-  split at h
-  · rename_i y wrote
-    cases h
-    have base : ((m1.emit st.id (activationEnd m1 f.act)).dropActivation f.act).store =
-        m1.store.dropActivation f.act := by
-      rw [Machine.dropActivation_store, Machine.emit_store]
-    have strands := writePairs_strands wrote
-    rw [Machine.dropActivation_strands, Machine.emit_strands] at strands
-    refine ⟨(Strands.setStrand_strands _ _).trans (congrArg (fun xs => Strands.setL xs _) strands), ?_⟩
-    show y.store = _ ∨ ∃ d v, d ∈ f.dests ∧ (∀ c, d.root ≠ .constant c) ∧
-      (m1.store.dropActivation f.act).put d (some (.owned v)) = some y.store
-    cases dests : f.dests with
-    | nil =>
-      rw [dests] at wrote
-      simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte, writePairs] at wrote
+  obtain ⟨y, wrote, rfl, _, lengths⟩ := applyControl_ret_cons h
+  have base : ((m1.emit st.id (activationEnd m1 f.act)).dropActivation f.act).store =
+      m1.store.dropActivation f.act := by
+    rw [Machine.dropActivation_store, Machine.emit_store]
+  have strands := writePairs_strands wrote
+  rw [Machine.dropActivation_strands, Machine.emit_strands] at strands
+  refine ⟨(Strands.setStrand_strands _ _).trans (congrArg (fun xs => Strands.setL xs _) strands), ?_⟩
+  show y.store = _ ∨ ∃ d v, d ∈ f.dests ∧ (∀ c, d.root ≠ .constant c) ∧
+    (m1.store.dropActivation f.act).put d (some (.owned v)) = some y.store
+  cases dests : f.dests with
+  | nil =>
+    rw [dests] at wrote
+    simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte, writePairs] at wrote
+    cases wrote
+    exact .inl base
+  | cons d ds =>
+    have len : r.length = ds.length + 1 := by
+      have eq := lengths (by rw [dests]; simp)
+      rw [dests] at eq
+      exact eq
+    rw [dests] at wrote
+    have ds0 : ds = [] := List.length_eq_zero_iff.mp (by omega)
+    subst ds0
+    obtain ⟨v, rfl⟩ := List.length_eq_one_iff.mp (show r.length = 1 from len)
+    simp only [List.isEmpty_cons, Bool.not_false, ↓reduceIte, List.map_cons, List.map_nil,
+      List.zip_cons_cons, List.zip_nil_left, Strand.reached_nil straight, writePairs] at wrote
+    split at wrote
+    · rename_i one written
       cases wrote
-      exact .inl base
-    | cons d ds =>
-      rw [dests] at wrote lengths
-      have len : r.length = ds.length + 1 := by simpa using lengths
-      have ds0 : ds = [] := List.length_eq_zero_iff.mp (by omega)
-      subst ds0
-      obtain ⟨v, rfl⟩ := List.length_eq_one_iff.mp (show r.length = 1 from len)
-      simp only [List.isEmpty_cons, Bool.not_false, ↓reduceIte, List.map_cons, List.map_nil,
-        List.zip_cons_cons, List.zip_nil_left, Strand.reached_nil straight, writePairs] at wrote
-      split at wrote
-      · rename_i one written
-        cases wrote
-        obtain ⟨put, fixed⟩ := written_store written
-        rw [base] at put
-        exact .inr ⟨d, v, List.mem_cons_self, fixed, put⟩
-      · cases wrote
-  · cases h
+      have put := StoreSame.lifecycleWrite_put written
+      rw [base] at put
+      exact .inr ⟨d, v, List.mem_cons_self, written_fixed written, put⟩
+    · cases wrote
 
 /-! ## What the callers of a returning frame name -/
 
@@ -346,7 +331,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
   have reach := hfrom.1
   have live := live_of hfrom
   have hs := hfrom.2.2.1
-  have shares := hfrom.2.2.2.2
+  have shares := hfrom.2.2.2.2.1
   have run := running_of hfrom hp hm hfr
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have sid : st.id = s := ExitOthers.strand_id hs
@@ -356,11 +341,11 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
   obtain ⟨⟨z0, q0, last⟩, short⟩ := ret_last (c := ctxAt R.tc (R.pr fn) b j) at'.control
   have ordinary := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
-  have after := after_row reach hfrom.2.1 shares run hfr hres at' ordinary
+  have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
   have noBegin : ∀ y p q, Ev.atomicBegin y p q ∉ node.evs := by
     intro y p q begins
     have only : node.evs = [Ev.atomicBegin y p q] :=
-      (contextOf reach hfrom.2.1 shares run hfr hres at' ordinary).toRowRun.atomic_only begins
+      (contextOf reach hfrom.2.2.2.2.2 run hfr hres at' ordinary).toRowRun.atomic_only begins
     rw [only] at last
     cases last
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
@@ -434,7 +419,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         rw [hfr]
         exact ha
       have waits := suspendedFramesAgree C P Ty R m s st f (g :: rest) store evs (.ret r) reach run hfr agree.1
-        agree.2 shares hres
+        agree.2 hfrom.2.2.2.2.2 hres
       have pending := waits
       simp only [Realized.SuspendedAgree] at pending
       obtain ⟨_, _, ⟨_, ready⟩, _⟩ := pending

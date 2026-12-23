@@ -91,7 +91,7 @@ theorem released_keep (hfrom : R.StepFrom m s st m') {d : Root}
     exact ConsumeKeeps.stackRootTy_release h plain _ _ _
   have keeps : Keeps R (R.val m g) m'.store o'.frames g :=
     Keeps.kept reach wf (released_refs h plain g.act) (fun r named => h.root r (away r named))
-      (fun r _ => congrFun types r) (hfrom.2.2.2.2 live t o ho g mem)
+      (fun r _ => congrFun types r) (hfrom.2.2.2.2.1 live t o ho g mem)
   cases before : o.frames with
   | nil => rw [before] at mem; cases mem
   | cons f0 rest =>
@@ -118,13 +118,13 @@ theorem frameless_keep (hfrom : R.StepFrom m s st m') (gone : st.frames = [])
     rw [eq] at ho
     rw [Option.some.inj (ho.symm.trans hfrom.2.2.1), gone] at mem
     cases mem
-  exact others_keep hfrom.1 hfrom.2.2.2.1 live hfrom.2.1 hfrom.2.2.2.2 ho ho' stack
+  exact others_keep hfrom.1 hfrom.2.2.2.1 live hfrom.2.1 hfrom.2.2.2.2.1 ho ho' stack
     (ranges (ranges_at live hfrom.2.1 ho mem)) (fun r reads => same t _ r ne reads) g mem'
 
 /-- Every step a strand owes. -/
 theorem _root_.Kernel.owedStepShares : OwedStepShares := by
   intro C P Ty _ _ R m m' s st hfrom due
-  obtain ⟨reach, agree, hs, step, shares⟩ := id hfrom
+  obtain ⟨reach, agree, hs, step, shares, _⟩ := id hfrom
   have live := live_of hfrom
   have sid : st.id = s := ExitOthers.strand_id hs
   cases hp : st.pending with
