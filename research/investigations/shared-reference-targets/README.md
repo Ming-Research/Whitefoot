@@ -94,8 +94,8 @@ to `g^[a][b]` and `g^[c][d]` stay open (run 51163404739).
 ## Values read through such a reference
 
 Before the new checker read back what was written, time from the parsed
-function to the answer for one goal, run 51159223426, in ms. "Same arm" is a prototype: the write is decided by the arm the read has
-already taken.
+function to the answer for one goal, run 51159223426, in ms. "Same arm" is a
+prototype: the write is decided by the arm the read has already taken.
 
 | Goal | n=3 | n=4 | n=5 | n=8 | n=9 | n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
