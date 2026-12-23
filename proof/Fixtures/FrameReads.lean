@@ -257,6 +257,47 @@ def besideTest : Option (Machine Pt) :=
   pure (firstReadsAgree u m mb ma [1] && !readsAgreeB u m mb ma [1] && repeatsB writeBesideTest u m ma mb (.strand [1])))
   == some true
 
+/-! ## The end of an activation a false test reads
+
+Context `[1]`'s test reads a binding of the activation that context `[0]`'s
+call runs. The step that reads the claimed word again makes no event, and the
+return names the binding only at its scope's end, which is no access: only the
+guard of the one label and the activations of the other show that the return
+takes away what the test read. The code is not safe, since the test is not
+defined after the return, so `exchangesHold` meets no such pair. -/
+
+def returnBesideTest : Script := ⟨[
+  (claimedByAnother.fns[0]?).getD [],
+  [ fun a => .read (v a "w") (handleOf fun o =>
+      .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
+    fun _ => .finish (.call (3, 0) [("b", .owned (u8 0))] [] (1, 2)),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 3)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .read (v a "s") (handleOf fun o => .read (v a "w") (handleOf fun wo =>
+      .finish (.atomicBegin o
+        { words := [⟨.word wo, []⟩],
+          test := fun vs => .read (Place.binding ([0], 1) "b") fun _ => .result (match vs with
+            | [.owned (.int _ _ n)] => n == 1
+            | _ => false) } (2, 1)))),
+    fun _ => .finish (.atomicEnd (2, 2)),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles), (v a "s", Owned.handles)] (2, 3)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+-- The labels are independent but for the places the test reads, and the
+-- return changes what the test reads.
+#guard (do
+  let u := Env.unordered {}
+  let m ← afterSources returnBesideTest u (started ++ [.strand [1], .strand [1], .strand [0], .strand [0]])
+  let ma ← stepAt returnBesideTest u m (.strand [1])
+  let mb ← stepAt returnBesideTest u m (.strand [0])
+  let x := stepLabelOf m ma (.strand [1])
+  let y := stepLabelOf m mb (.strand [0])
+  let unread := { x with guard := x.guard.map fun g => { g with reads := [] } }
+  pure (x.events.isEmpty && x.guard.isSome && independentB unread y && !independentB x y &&
+    !independentB y x && !readsAgreeB u m mb ma [1])) == some true
+
 /-! ## A scope end of a third activation
 
 The root waits at its join while context `[0]` ends the scope of the root's

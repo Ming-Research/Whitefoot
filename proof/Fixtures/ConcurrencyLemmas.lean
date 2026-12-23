@@ -341,6 +341,12 @@ def reboundBy (e : Event) : Option Root :=
 /-- `StepLabel.Spares` decided. -/
 def sparesB (y x : StepLabel) : Bool :=
   let ended := x.events.flatMap Event.scopeRoots
+  (match x.guard with
+   | some g => g.reads.all fun b =>
+       match b.place.root with
+       | .binding a _ => !y.acts.contains a
+       | _ => true
+   | none => true) &&
   y.events.all fun e =>
     e.kind != .start x.source.concerns && e.kind != .join x.source.concerns && !e.ending &&
       (match x.guard with
