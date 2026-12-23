@@ -693,12 +693,11 @@ fn a_payload_one_remaining_input_passes_is_no_part() {
 /// join records the field's bound alone.
 #[test]
 fn an_element_of_a_joined_value_is_no_part() {
-    let items = "struct Digits {\n  values: Array<u64, 4>;\n  count: u64;\n}\n\nfn choose(flag: Bool, first: Digits, second: Digits, at: u64) -> r: Digits pure {\n  let selected = if flag {\n    give first;\n  } else {\n    give second;\n  }\n  return selected;\n}\n";
+    let items = "struct Digits {\n  values: Array<u64, 4>;\n  count: u64;\n}\n\nfn choose(flag: Bool, first: Digits, second: Digits) -> r: Digits pure {\n  let selected = if flag {\n    give first;\n  } else {\n    give second;\n  }\n  return selected;\n}\n";
     let (kept, _) = checked(items, "choose");
     let mut state = kept.state().expect("the state forms");
     let join = the_join(&kept.form, &state);
-    let entered = state.parameter_values(block_id(0)).expect("the parameters");
-    let at = *entered.last().expect("the index");
+    let at = state.subscript_constant(1).expect("the index");
     let (joined, passed) = state
         .parameter_values(join)
         .expect("the values")
