@@ -1004,3 +1004,12 @@ The Lean model states SAFE-1 to SAFE-3 over a `Reader` that holds only what acce
 - rejected: an agent proposed one parameter for the reading and the proofs' data; the architect rejected it for the owner, because whoever checks the guarantees would check that data too, and changing it would change the three statements and the items that depend on them.
 - rejected: an agent proposed taking the reading's faithfulness as a hypothesis; the architect rejected it for the owner, because a loose one makes the statements false of a bad reading, and a tight one hides what the construct table still owes, so it would look guaranteed.
 - rejected: an agent proposed waiting for the concrete reading of any source; the architect rejected it for the owner, because about 20 dependent items would wait with it, and whether the chapters' premises fit together would show only then.
+
+### decision lean-code-carries-what-its-entry-receives
+A code of the Lean model carries what its entry receives, as it carries its named constants' values: the arguments, the caller's storage they reach and the objects their handles name.
+- rejected: an agent proposed a start as a parameter of every statement; the architect rejected it for the owner, because about 820 places would change and every running proof would have to follow at its merge, for the same theorems.
+- rejected: an agent proposed the arguments in the execution environment beside the host's outcomes; the architect rejected it for the owner, because about as much would change and the draft does not list the entry's arguments among the inputs of an execution.
+
+### decision lean-starts-may-hold-shared-objects
+An entry's arguments in the Lean model may hold handles of shared objects, which the implementation created before it calls the entry and whose handles are counted from the start.
+- rejected: an agent proposed starts with no shared object; the overseer rejected it for the owner, because the guarantees would say nothing of programs the checker accepts and a build can select as the entry, and no rule rejects them.

@@ -1001,7 +1001,8 @@ program, over a reader that gives each chapter's view of it, with the trusted
 base they rest on. `SafetyPremises.lean` lists what each chapter's statements
 still take, `StuckOwners.lean` the part that excludes each stuck reason, and
 `SafetyProof.lean` proves that the chapters' statements give the three
-theorems for an entry that takes nothing. `SafetyMachine.lean` proves what
+theorems for every start the trusted base admits, with or without arguments.
+`SafetyMachine.lean` proves what
 the machine alone gives them, and `TargetLayout.lean` states what target
 qualification gives [STOR-6]. The statement was first made of one program,
 `tests/programs/bound_context_block_end.wf`

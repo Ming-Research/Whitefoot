@@ -2129,8 +2129,8 @@ no place one side selects covers the base of a range the other selects
 that stronger meaning. Part L6 answers `.apart` at a node of a function
 by `rowApart` (item 494's `Whitefoot/Calls.lean`), and `ProvesHolds`' `.apart`
 case is true by item 494's `RowApartSound`. That statement's premise
-`EntryReferentsApart` holds vacuously here, since the entry takes no
-parameter (`entryTakesNothing`). The fixtures' `pr` answers `.apart` from a
+`EntryReferentsApart` is what the entry's caller establishes: `EntryRealized`
+asks it of the entry's own arguments (`rowsApartHeld`). The fixtures' `pr` answers `.apart` from a
 finite list per function, and `apartOffRow` checks each listed pair names
 places under entries of two different parameters of the function's row, one
 of them a `writes` entry, the only pairs every caller compared. The same
@@ -2373,7 +2373,20 @@ statements read of code:
   (`CreationsWalkTheirType`), which the fixtures' lowering is proved to meet
   (`lowering_creationsWalkTheirType` in `proof/Fixtures/LoweringWalks.lean`,
   through `RowFinishes`: every control a row can finish with);
-- the entry takes no parameter (`entryTakesNothing`);
+- the entry's arguments are what a caller of its function establishes
+  (`EntryRealized`): they fit the declared types, the places its row writes
+  are apart from what the other arguments reach and are no named constant's,
+  and each object of the start is a shared one with the walk of its state's
+  type. `NodeMap.caller` and `NodeMap.object` give the types of the caller's
+  bindings and of those objects, which no body declares. Objects of the other
+  kinds are left out because this part speaks of none: `controlMatches` lets a
+  run create shared objects only, `ExitFacts.accessible` is false of a frozen
+  object's root and of a word, and `stackRootTy` types neither. The caller's
+  bindings belong to activation 0 and the entry then runs in activation 1, so
+  that a reference selects only an older activation's bindings, as after any
+  call. A changed order of ages would change what `accessible` and `RootBelow`
+  say in merged statements, and a kind of root for the caller's storage would
+  change every proof that takes a root by cases;
 - each step carries the captured symbols of a frame's valid references
   (`CapturesKept`). A frame waiting throughout keeps every symbol. For a
   first frame or a caller newly waiting, `CapturesCarried` relates the
@@ -2590,7 +2603,7 @@ rule already says.
 | `missingField`: a struct of one part where its type has two, then a field move | `ReleaseFixedPerEdge` | as above; the scope exit released a place holding no value | `fitsAfter` |
 | `windowRead holeBelowLen`: a slot below `len` holding no value | `NoHoleObserved` | as above | `fitsAfter`; `NoHoleObserved` no longer waits for chapter 8 |
 | `windowRead lenPastCap`: `len` 5 of capacity 2, every slot full | `NoHoleObserved` | `windowShaped` did not bound `len` by the capacity | `windowShaped` requires `len <= cap`, as WIN-1's "exactly `len` of the `cap` slots" and appendix B's `injective` cell say |
-| `entryParam`: the entry takes a parameter | `ConsumedNotReused` | `Machine.start` binds no binding, only named constants' roots (item 1116), so the parameter the judgment holds live held no value | `RealizesProgram` takes an entry with no parameter (`entryTakesNothing`); an entry that takes arguments [PROG-3] is covered once the machine's start binds them |
+| `entryParam`: the entry takes a parameter | `ConsumedNotReused` | `Machine.start` binds no binding, only named constants' roots (item 1116), so the parameter the judgment holds live held no value | `Machine.start` binds what the code says its entry receives (`Code.entryStart`), and `RealizesProgram` asks that it be what a caller of the entry's function establishes (`EntryRealized`) [PROG-3]; this code gives no argument, so it does not meet that |
 | `returnsMoved`: the frame the ending return leaves behind | `ConsumedNotReused` | the return that ends the execution leaves its frame at the return's node, where the judgment holds the moved binding live | a running frame is one of an execution that has not ended (`RunningFrame`) |
 | `narrowWalk`: a creation's walk equal to the derived walk at the created value only | `ReleaseWalkOrder` | `controlMatches` compared the walk at one value | `CreationsWalkTheirType`, a conjunct of `RealizesProgram` [STOR-3] |
 | `ringFrame`: ring offsets `0` and `cap`, ranges `[0,1)` and `[cap,cap+1)`, and offsets below a `len` past the capacity | `OverlapSound` | the slot map `(head + i) mod cap` sends an offset past `len` to the slot of an offset below it, and the judgment separates on order facts alone | `OverlapSound` reads lawful subscript cells (`LawfulSubscripts`, the form of part L3's `SlotMapInjective`, now within `LawfulCells`, a conjunct of `RealizesProgram`) and speaks of places whose subscripts and ranges are within their bases' `len` in the store, under the run's values of their symbols (`boundsHold`, which item 815 put in place of the state's answers, `boundedIn`, at the owner's word), through storage of WIN-1's shape (`shapedAlong`) |
@@ -10353,7 +10366,8 @@ event (firstUpdate's `entry` and `holder` premises). `ownerSlot` and
 waiting frame whose live binding holds E's root agrees with holes that do not
 cover E, since `waitsHeld` keeps each place the frame above writes apart from
 its protected destinations, and its `liveFit` counts the slot filled through
-`windowShapedExcept`; the root frame writes nothing (`entryTakesNothing`). The
+`windowShapedExcept`; for the root frame `EntryRealized` gives the place filled
+as the execution starts. The
 holder machinery the plan first cited does not carry this over the row's
 accesses: `RowEdit.classified` classifies an access against a selection's
 storage steps, and `RowKept.fit_place` exempts every reached entry target. The
@@ -11691,10 +11705,10 @@ reference's key sets lie outside the activation, as proved for each
 self-tail argument temporary by `TailSelectorsOutside` [FN-10].
 
 `startAgrees` uses `realizes_at` on the initial machine to obtain the entry
-body and its first node. By `entryTakesNothing` the body has no parameters.
-Even at a loop head, `enterHolders` maps an empty list there. The empty
-state agrees with the initial store and trace without any restriction on
-the body's effect row.
+body and its first node. The start's store is that of the entry's caller with
+the arguments bound as a call binds them (`StartStore.lean`), so the entry
+state agrees with it by the facts a call's entry uses, of which
+`EntryRealized` gives the premises.
 
 `edgeKeepsAgreement` uses the following facts in `OwnProofs/Joins.lean`.
 

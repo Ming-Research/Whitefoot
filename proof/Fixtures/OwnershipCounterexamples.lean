@@ -412,11 +412,12 @@ def escapeThroughParam : Lowered :=
 
 /-! ## An entry that takes a parameter
 
-`ConsumedNotReused`. The machine starts the entry with no binding
-(`Machine.start`), so the entry's own parameter, live by the judgment on
+`ConsumedNotReused`. This code says its entry receives nothing
+(`Code.entryStart`), so the entry's own parameter, live by the judgment on
 entry, holds no value; the read of it is not defined, which every step
-realizes. `RealizesProgram` now takes an entry with no parameter
-(`entryHasNoParameter`). -/
+realizes. `RealizesProgram` asks that the start give each parameter its
+argument (`EntryRealized`); `EntryArguments.lean` runs entries that receive
+theirs. -/
 
 /-- `main(x: u64)` reads `x`. -/
 def entryParam : Lowered :=

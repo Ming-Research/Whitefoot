@@ -6,6 +6,7 @@ import SpecText
 import Overlay
 import Fixtures.Types
 import Fixtures.OwnershipCases
+import Fixtures.EntryArguments
 import Fixtures.Probes
 import Fixtures.CallFragment
 import WhitefootProof.Parser
@@ -1878,6 +1879,8 @@ def main : IO UInt32 := do
     matchCornerProbeProblems.toArray ++ declaredTypeProbeProblems.toArray ++ payloadValueProblems.toArray ++
     referenceMatchProblems.toArray ++ armScopeEndProbeProblems.toArray ++ joinProbeProblems.toArray ++
     callAtLoopEndProblems.toArray
+  let labelRepeated ← IO.FS.readFile "../tests/conformance/cases/reject-sysentry-label-repeated.wf"
+  problems := problems ++ (OwnFixture.EntryArguments.labelRepeatedProblems labelRepeated).toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
