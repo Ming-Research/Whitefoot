@@ -309,8 +309,8 @@ of the seconds.
 
 Arm Own is built in the new checker, in `derive/join.rs` and
 `derive/join/parts.rs`. The numbers here are of [run
-51283810676](https://github.com/Ming-Research/Whitefoot/actions/runs/51283810676),
-scratch commit `002b68858` over `c42a6c35f`, unless another run is named. The
+51317212391](https://github.com/Ming-Research/Whitefoot/actions/runs/51317212391),
+scratch commit `f0156e6f3` over `17b875f6b`, unless another run is named. The
 scratch commits alone have the switches named here.
 
 One process ran each program with no new bound, with the lengths STATE-4 already
@@ -318,18 +318,20 @@ bounds alone, and with every layer:
 
 | | Literals: none, lengths, all | Seconds: none, lengths, all | All over none | All over lengths, seconds |
 | --- | --- | --- | --- | --- |
-| Firn | 2,033,096, 1,607,976, 1,640,254 | 14.96, 14.95, 15.34 | literals -19.3%, seconds +2.5% | +2.6% |
-| Halo | 939,562, 951,297, 971,467 | 6.54, 6.84, 7.03 | literals +3.4%, seconds +7.6% | +2.9% |
-| Snowghost | 7,724,853, 8,014,146, 8,274,449 | 14.33, 15.60, 16.11 | literals +7.1%, seconds **+12.4%** | +3.3% |
+| Firn | 2,033,070, 1,607,950, 1,640,228 | 8.54, 8.57, 8.75 | literals -19.3%, seconds +2.5% | +2.1% |
+| Halo | 939,562, 951,297, 971,467 | 6.89, 7.24, 7.46 | literals +3.4%, seconds +8.2% | +3.0% |
+| Snowghost | 7,724,992, 8,014,285, 8,274,588 | 11.10, 12.08, 12.48 | literals +7.1%, seconds **+12.4%** | +3.3% |
 
 Snowghost exceeds the 10% first set for all layers together. The limit for it is
 now 15%, and 10% for its functions other than `stack_flow`, because STATE-4
-prescribes the lengths that cost most of it. Two more runs, on other
-hosts, give +12.6% and +12.9% (51279702664, 51287921690), both close to this
-code. In the last one the joins take 0.54 of the 1.41 further seconds. The rest
-is outside them.
+prescribes the lengths that cost most of it. Three earlier runs, on other hosts
+and before the search looked at reads through references, give +12.4%, +12.6%
+and +12.9% (51283810676, 51279702664, 51287921690).
 
-A fourth run split Snowghost's seconds by phase and by function ([run
+In this run Snowghost's `stack_flow` has 0.81 of the 1.38 further seconds, and
+the other 3,842 functions together take 5.8% more.
+
+An earlier run split Snowghost's seconds by phase and by function ([run
 51307883785](https://github.com/Ming-Research/Whitefoot/actions/runs/51307883785),
 scratch commit `60df756a4`): 14.90 s with no new bound, 16.73 s with every layer,
 +12.3%. One function, `stack_flow`, has 1.07 of the 1.83 further seconds. It goes
@@ -364,13 +366,13 @@ says more of it than its type. To test both steps, the scratch commit lists
 every integer and measure below each joined value from its type, takes a measure
 where STATE-4 does, where some input reads it, leaves nothing out, and compares
 the recorded and carried bounds. They are the same at all 10,534 joins of the
-three programs, at those of the ledger walk (957, run 51287921690), and at those
-of `kernel_corpus` and the chains (18,671). No type reached the listing's limit
-of 600 parts. Running the search twice also gives the same bounds.
+three programs, at the 998 of the ledger walk, and at the 28,672 of
+`kernel_corpus`, the chains and the other suites below. No type reached the
+listing's limit of 600 parts. Running the search twice also gives the same bounds.
 
 An earlier comparison (run 51269404211) switched off only the second step and
-found no difference. The full listing then showed four faults in the search, now
-corrected:
+found no difference. The full listing then showed four faults in the search, and
+review of the merged code a fifth, all now corrected:
 
 - it did not look at the parts of a value that a write changed or a loop header
   gave, so a length each branch grows by `place_back` had no bound. This alone
@@ -380,26 +382,34 @@ corrected:
   length that one branch tests before it replaces the container was missed;
 - it missed the parts of a value that is itself below a subscript, such as one
   row of a table;
-- it bounded reads below a subscript of a joined value, which are no parts.
+- it bounded reads below a subscript of a joined value, which are no parts;
+- it found no part of a value read back through a reference that may name
+  several places, did not count such a value as one of the fork, and did not
+  leave it out where the value written there is of another variant. Main gained
+  these reads (#1764) after the listing had run, so the listing could not show
+  it. Four accept cases fail without the correction (runs 51315523849 and
+  51321804206). As many obligations of the three programs are proved as before
+  the correction, and the listing above includes it.
 
-Defects put in the checker one at a time, over 62 cases, 61 of them kept (run
-51287921690):
+Defects put in the checker one at a time, over the 68 cases kept (run
+51321808513; the last row, two cases, run 51321808863):
 
 | Defect | Cases that catch it |
 | --- | --- |
-| the least of the inputs' suprema in place of the greatest | 12 reject cases |
+| the least of the inputs' suprema in place of the greatest | 14 reject cases |
 | a payload's bound recorded without its variant | 1 reject case, `state4-neg-a-payload-bound-says-nothing-without-its-variant` |
-| an input with no supremum skipped | 4 reject cases |
-| a relative form's other value taken from another comparison | 5 reject cases |
-| a container's own lengths without the relative forms | 9 accept cases |
+| an input with no supremum skipped | 5 reject cases |
+| a relative form's other value taken from another comparison | 7 reject cases |
+| a container's own lengths without the relative forms | 10 accept cases |
 | the lengths of a delivered container not formed | 2 accept cases |
-| a value at the fork counted only where a fact there names it or a binding holds it | 2 accept cases |
-| the parts of a written value and of a loop header's not searched | 3 accept cases |
+| a value at the fork counted only where a fact there names it or a binding holds it | 3 accept cases |
+| the parts of a written value, a loop header's and one read back not searched | 5 accept cases |
 | each input's facts searched only for the value it passes | 1 accept case |
+| an input built as another variant not left out | 2 accept cases |
 
 Without a defect no case is caught. `kernel_corpus`, `redundancy_corpus`,
-`relation_formation`, `driver::draft_rules` and `semantic::` pass (2,729 tests),
-and so does the ledger walk (run 51287921690).
+`relation_formation`, `driver::draft_rules` and `semantic::` pass (2,838 tests),
+and so does the ledger walk.
 
 The first build counted a value as one of the fork only where a fact there named
 it or a binding held it, so `at < limits.max` was lost where `limits` is a local
