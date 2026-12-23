@@ -77,8 +77,8 @@ slot; 2^21, 2^23 and 2^26 slots, the least power of two whose three quarters
 holds the pairs) the three uniform tables take about 50 MB, 201 MB and
 1.61 GB, computed, not measured. The 4,000,000- and 32,000,000-pair tables are far larger than the
 14900K's 36 MB third-level cache, so the comparison between them is meant to
-be of per-call work, not of cache hits against misses, and the 14900K run
-tests that premise; the 1,000,000-pair table is only about 40% over the
+be of per-call work, not of cache hits against misses, and the run on that
+host tests that premise; the 1,000,000-pair table is only about 40% over the
 cache, so partly cached there, and is read for H2 and H3 only.
 
 `tail.wf` is built by both compilers, its twin a byte copy of the base
