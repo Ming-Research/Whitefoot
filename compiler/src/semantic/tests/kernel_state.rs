@@ -1547,6 +1547,29 @@ fn a_page_step_against_an_index_renews_the_element() {
     });
 }
 
+/// [OWN-7, STATE-3] an element below one page keeps its value across a write
+/// below another page, and is renewed only where the two pages are one.
+#[test]
+fn a_write_below_one_page_keeps_the_elements_of_another() {
+    let items = "fn paged(p: &Paged<u64>, a: u64, b: u64) -> result: u64 writes(p) contract {\n  requires a < p^.pages.len;\n  requires b < p^.pages.len;\n  requires 0_u64 < p^.pages[a].len;\n  requires 0_u64 < p^.pages[b].len;\n} {\n  let before = p^.pages[b][0_u64];\n  set p^.pages[a][0_u64] = 7_u64;\n  let after = p^.pages[b][0_u64];\n  return after;\n}\n";
+    with_state_of(items, "paged", |kept, state| {
+        let before = bound(kept, state, 0);
+        let after = bound(kept, state, 2);
+        let [a, b] = ["a", "b"].map(|name| parameter_value(kept, state, name));
+        let Node::Cond {
+            conditions,
+            then,
+            otherwise,
+        } = state.node(after).clone()
+        else {
+            panic!("p^.pages[b][0_u64]: {:?}", state.node(after));
+        };
+        assert_eq!(conditions, vec![Condition::Equal(b, a)]);
+        assert!(is_fresh(state, then), "{:?}", state.node(then));
+        assert_eq!(otherwise, before);
+    });
+}
+
 /// [WIN-2, STATE-1] a row that writes `next` keeps every live element: an
 /// element reads its old value where it lies below the old length.
 #[test]
