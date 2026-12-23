@@ -721,3 +721,20 @@ fn a_requirement_naming_an_assigned_field_is_not_offered() {
         "{rejection}"
     );
 }
+
+/// [RANGE-1] a field of a struct is no range term, so no clause or invariant
+/// naming the one passed is offered, written out or restated.
+#[test]
+fn a_field_passed_is_offered_in_no_clause() {
+    let short = "fn need(v: &[u64], n: u64) -> out: unit pure contract {\n  requires forall small(k in 0_u64..v^.len): v^[k] < n;\n} {\n  return unit;\n}\n\n".to_owned();
+    let limits = "struct Limits {\n  limit: u64;\n  other: u64;\n}\n\n";
+    for callee in [short, sum_callee()] {
+        let body = "  need(v: v, n: s.limit);\n";
+        let signature = "s: Limits, v: &[u64]) -> result: unit pure";
+        let rejection = said(&format!("{limits}{callee}{}{MAIN}", relay(signature, &[], body)));
+        assert!(rejection.contains("REL-6"), "{rejection}");
+        assert!(!rejection.contains("add `requires"), "{rejection}");
+        assert!(offered(&rejection).is_none(), "{rejection}");
+        assert!(!rejection.contains("counted loop"), "{rejection}");
+    }
+}
