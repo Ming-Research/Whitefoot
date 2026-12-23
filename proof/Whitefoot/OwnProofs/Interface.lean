@@ -2433,10 +2433,11 @@ each earlier access:
   which asks no such selection: both are at the window the take's first
   length read resolved at the event boundary (`RowPrefixWindows`);
 - an exchange's second write: both reads leave the store as it is, and the
-  argument premise (`exchangeKept`, the part of [OP-11]'s exclusion of a
-  possible ancestor that a run needs) keeps valid across the first write the
-  reference the second operand goes through, so the second target still
-  selects the address saved by its read.
+  argument premise (`exchangeKept`, [OP-11]'s exclusion of a possible
+  ancestor) leaves the first write equal to or apart from each place the
+  second operand may name. It is therefore above no place the second
+  operand's reference selects, so the reference survives it and the second
+  target still selects the address saved by its read.
 
 Reads, including reads of atomic binders, preserve the store and hence its
 declared root types. For writes and consumptions the row induction (#1334)

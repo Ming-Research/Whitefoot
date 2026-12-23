@@ -876,7 +876,7 @@ private theorem bindingSitesEq (i : Nat) (kind : Modules.StmtKind) (sub : Ty →
 
 private theorem intermediateQuestionsEq (i : Nat) (s : StmtW) (sub : Ty → Ty) :
     intermediateQuestions (inContext es cx) i s sub = intermediateQuestions cx i s sub := by
-  simp only [intermediateQuestions, atomEq, exprEq, resolveEq, callEq, cxInv, cxScope, scL3,
+  simp only [intermediateQuestions, exchangeOperand, atomEq, exprEq, resolveEq, callEq, cxInv, cxScope, scL3,
     callTypeSitesEq, resultTemplatesEq]
 
 private theorem rawExchangesEq (sub : Ty → Ty) :
