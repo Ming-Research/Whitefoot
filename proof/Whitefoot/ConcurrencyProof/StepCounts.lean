@@ -730,7 +730,8 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
     · split at ok
       · cases ok
       · cases ok
-        exact ⟨_, rfl, (g.before rfl (emitTally (es := [.host]) (by exact hr) _ rfl (by simp) fun _ => rfl)).setStrand _⟩
+        exact ⟨_, rfl,
+          (g.before rfl (emitTally (es := [.host]) (by exact hr) _ rfl (by simp) fun _ => rfl)).setStrand _⟩
     · split at ok
       · cases ok
       · rename_i hw
@@ -964,7 +965,8 @@ theorem produceTally {env : Env} {s : StrandId} (hr : a.record = true) (ok : pro
     change (Except.ok (u.markHost a.trace.size) : Except String (Machine P)) = .ok b at made
     cases made
     cases ok
-    exact ⟨_, rfl, (markTally (Tally.writes (emitTally (es := [.host]) (by exact hr) s rfl (by simp) fun _ => rfl) hpairs)).setStrand _⟩
+    exact ⟨_, rfl, (markTally
+      (Tally.writes (emitTally (es := [.host]) (by exact hr) s rfl (by simp) fun _ => rfl) hpairs)).setStrand _⟩
 
 /-- The host's termination makes one event, a host effect and an end. -/
 theorem terminated {env : Env} (hr : a.record = true) (ok : terminateStep env a = some n) :
