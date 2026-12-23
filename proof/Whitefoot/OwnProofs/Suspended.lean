@@ -50,7 +50,7 @@ theorem ordinary (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.s
     have mem : g ∈ d.st.frames := suffix.subset (List.mem_cons_of_mem _ List.mem_cons_self)
     have share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true := by
       obtain ⟨fn', r', b', a', G, point, body, state, held⟩ :=
-        shares d.running.2.1 d.strand d.st d.running.2.2.1 g mem
+        (shares d.running.2.1 d.strand d.st d.running.2.2.1 g mem).1
       rw [waits.point] at point
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
       rw [waits.body] at body

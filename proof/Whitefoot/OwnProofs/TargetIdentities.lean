@@ -605,17 +605,30 @@ namespace Joins
 
 open TargetIdentities
 
+/-- One holder of a state whose targets are shared has its targets shared. -/
+theorem shares_holder {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {store : Store}
+    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {G : TargetMap} {a : AState Ty}
+    (hs : targetsShared tc val store rt b act G a = true) {y : Holder Ty} (hy : y ∈ a.holders) :
+    targetsShared tc val store rt b act G { holders := [y] } = true := by
+  unfold targetsShared at hs ⊢
+  apply List.all_eq_true.mpr
+  intro x hx
+  rw [List.mem_singleton.mp hx]
+  exact List.all_eq_true.mp hs y hy
+
 /-- For a variable the loop may rebind, the header valuation witnesses
 a qualified path and all its covers read from the renewed map. For
 every other variable, retain the particular witness that read below the
-old map and transport both its anchor and its suffix. -/
+old map and transport both its anchor and its suffix. Only the holders that
+stay valid need their targets shared before. -/
 theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val val' : Valuation}
     {store : Store} {act : ActId} {G : TargetMap} {k : Nat} {o a : AState Ty} {allow : SRoot → Prop}
     {rb : List String} {b : Body Ty} {rootTy : Root → Option Ty}
     (tr : Transfer k (o.atHeader k rb) a) (hg : Good allow o) (hi : OnEntry k rb a.holders)
     (hc : CapturesCarried tc rb a val val' store act) (hwf : rangesWellFormed store = true)
     (layouts : HeaderLayouts tc rb a val' store rootTy act)
-    (hs : targetsShared tc val store rootTy b act G o = true) :
+    (hs : ∀ y ∈ o.holders, y.invalid = none → (∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
+      targetsShared tc val store rootTy b act G { holders := [y] } = true) :
     targetsShared tc val' store rootTy b act (renew k store act G) a = true := by
   unfold targetsShared at hs ⊢
   apply List.all_eq_true.mpr
@@ -628,7 +641,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
     rw [Holder.atHeader_name] at hn
     rw [Holder.atHeader_invalid] at hvy
-    have hr := List.all_eq_true.mp hs y hy
+    have hr := List.all_eq_true.mp (hs y hy hvy ⟨x, hx, hv, hn.symm⟩) y (List.mem_singleton_self y)
     obtain ⟨held, ts, he, hts⟩ : ∃ held ts, store.root? (.binding act x.name) = some held ∧
         held.targets = some ts := by
       simp only [hvy, hn, Option.isSome_none, Bool.false_or] at hr
@@ -737,7 +750,8 @@ theorem shares_stay {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val val' :
 
 end Joins
 
-/-- An edge keeps the shared targets where the store's ranges are well formed. -/
+/-- An edge keeps the shared targets where the store's ranges are well formed,
+from those of the holders that stay valid across it. -/
 theorem TargetIdentities.edge_shares {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     {fn j k : Nat} {b : Body Ty} {node : Node Ty} {o a : AState Ty} {val val' : Valuation} {store : Store}
     {rootTy : Root → Option Ty} {act : ActId} {G : TargetMap}
@@ -747,7 +761,8 @@ theorem TargetIdentities.edge_shares {C P Ty : Type} [Code C P] [DecidableEq Ty]
     (hcarry : CapturesCarried R.tc (reboundAt b k) a val val' store act)
     (hwf : rangesWellFormed store = true)
     (layouts : HeaderLayouts R.tc (reboundAt b k) a val' store rootTy act)
-    (hs : targetsShared R.tc val store rootTy b act G o = true) :
+    (hs : ∀ y ∈ o.holders, y.invalid = none → (∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
+      targetsShared R.tc val store rootTy b act G { holders := [y] } = true) :
     targetsShared R.tc val' store rootTy b act (TargetIdentities.renew k store act G) a = true := by
   obtain ⟨ex, hp⟩ := Joins.final_pass hc hf hb
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
@@ -762,7 +777,8 @@ theorem edgeKeepsSharing : EdgeKeepsSharing := by
   have hwf : rangesWellFormed store = true := by
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at hagree
     exact hagree.1.2.2.2
-  exact ⟨_, TargetIdentities.edge_shares hc hf hb hn he ho ha hcarry hwf layouts hs⟩
+  exact ⟨_, TargetIdentities.edge_shares hc hf hb hn he ho ha hcarry hwf layouts
+    fun _ hy _ _ => Joins.shares_holder hs hy⟩
 
 theorem startShares : StartShares := by
   intro C P Ty code dec R hr running s strand hst g hg
@@ -784,6 +800,14 @@ theorem startShares : StartShares := by
   have hem : b.params = [] := by simpa [entryTakesNothing, hb] using hp
   have hn := (TargetIdentities.analysis_input (Realized.ins_of_stateAt hb ha)).1
   have hin := Realized.stateAt_of (R := R) hb (Joins.entry_empty R.tc (R.pr 0) b hem hn)
-  exact ⟨0, 0, b, {}, fun _ => none, he, hb, hin, rfl⟩
+  refine ⟨⟨0, 0, b, {}, fun _ => none, he, hb, hin, rfl⟩, ?_⟩
+  intro fn j b' point body i x t param
+  have point : R.nodeOf (Code.entry R.code) = some (fn, j) := point
+  rw [he] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  rw [hb] at body
+  obtain rfl := Option.some.inj body
+  rw [hem] at param
+  cases param
 
 end Kernel

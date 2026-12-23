@@ -6,6 +6,7 @@ import Whitefoot.OwnProofs.RowDests
 import Whitefoot.OwnProofs.RowEstablished
 import Whitefoot.OwnProofs.RowFits
 import Whitefoot.OwnProofs.StatementBindingsTyped
+import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.WaitingWrites
 
 /-!
@@ -551,6 +552,19 @@ theorem binding_typed {act : ActId} {x : String} {t : Ty}
 
 /-! ## A frame that waits below the running one -/
 
+/-- The locations of the state on entry to a node have no referent step in
+their known paths or below their targets. -/
+theorem state_paths {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
+    (reach : R.Reached m) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
+    ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved := by
+  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
+  have ins := Realized.ins_of_stateAt body state
+  have inside := (TargetIdentities.analysis_input ins).1
+  rw [(pass.atNode inside).before] at ins
+  have here := (pass.goodAt inside).1
+  rw [Option.some.inj (Option.some.inj ins)] at here
+  exact fun z mem l hl => ⟨(here.holders.paths z mem l hl).known, (here.holders.paths z mem l hl).suffix⟩
+
 /-- Frame `g`, at node `r` of body `b` in state `a`, waits below the frame
 `above`, and each place an entry of the running row covers is under one
 `above` may write, or in a root the frames from `g` down do not name, and so
@@ -852,14 +866,52 @@ theorem entry_no_begin {k : Nat} {x : String} {t : Ty} (param : b.params[k]? = s
   cases no
 
 theorem holder_no_begin {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held}
-    (root : d.m.store.root? (.binding g.act z.name) = some v) (hq : q ∈ v.targets.getD []) {o : ObjId}
+    (root : d.m.store.root? (.binding g.act z.name) = some v)
+    (hq : q ∈ v.targets.getD [] ∨ v.base = some q) {o : ObjId}
     (state : q.root = .state o) : d.node.beginsAtomic = false := by
   refine Bool.eq_false_iff.mpr fun begins => ?_
   have all := (Bool.and_eq_true_iff.mp (h.outside_state begins)).2
   have one := List.all_eq_true.mp all z mem
   simp only [valid, Option.isSome_none, Bool.false_or, root, Option.all_some] at one
-  have no : false = true := Held.allStates_at one (.inl hq) state
+  have no : false = true := Held.allStates_at one hq state
   cases no
+
+/-- A valid holder's location has no referent step in its known path or
+below its target. -/
+theorem paths {z : Holder Ty} (mem : z ∈ a.holders) {l : Loc Ty} (hl : l ∈ z.targets) :
+    Joins.Resolved l ∧ l.suffixResolved := state_paths d.reached h.waits.body h.waits.state z mem l hl
+
+/-- No edit of the row is in a binding a valid reference of the frame is read
+through: its own, an entry copy or the open statement's. -/
+theorem still_read {z : Holder Ty} (mem : z ∈ a.holders) {w : RowSelection Ty}
+    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d) b z) :
+    ∀ n ∈ readThrough z.name w.loc.root, (limits d).still (.binding g.act n) := by
+  obtain ⟨t, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
+  have still := h.still (h.ref_dead (.inl ⟨t, decl⟩))
+  have resolved := (h.paths mem known.2.2.1).1
+  intro n hn
+  cases lr : w.loc.root with
+  | binding x =>
+    simp only [lr, readThrough, List.mem_singleton] at hn
+    rw [hn]
+    exact still
+  | constant c =>
+    simp only [lr, readThrough, List.mem_singleton] at hn
+    rw [hn]
+    exact still
+  | refParam x =>
+    simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
+    rcases hn with rfl | rfl
+    · exact still
+    · exact h.still (h.machine_dead (Creation.entry_machine x))
+  | state x =>
+    simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
+    rcases hn with rfl | rfl
+    · exact still
+    · obtain ⟨_, sel⟩ := ReferenceNames.selects_some known.2.1
+      obtain ⟨q, held⟩ := state_held resolved known.2.2.2.1 lr sel
+      exact h.still (h.ref_dead (reference_name d.reached d.running h.suf h.waits.point h.waits.body
+        (ts := [q]) held rfl))
 
 /-- The live bindings, entry targets and argument temporaries keep their shapes. -/
 theorem fits (left : ∀ q ∈ L, Left d q) (apart : rowsApartHeld d.m.store b g.act = true)
@@ -1008,7 +1060,7 @@ theorem references (apart : rowsApartHeld d.m.store b g.act = true) (wf : heldWe
       refine binding_typed (h.same (h.ref_dead (.inl ⟨t, decl⟩))) (fun v root q hq => ?_) was
       obtain rfl := Option.some.inj (known.1.symm.trans root)
       exact ⟨(h.holder_kept mem valid known).1 q (by simpa [known.2.1] using hq),
-        fun o state => h.holder_no_begin mem valid root hq state⟩
+        fun o state => h.holder_no_begin mem valid root (.inl hq) state⟩
 
 /-- The frame agrees with its state after the row, but at the places written
 later. -/
@@ -1043,39 +1095,10 @@ theorem agrees (left : ∀ q ∈ L, Left d q)
     obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
     obtain ⟨t, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
     have still := h.still (h.ref_dead (.inl ⟨t, decl⟩))
-    have good : ∀ l ∈ z.targets, Joins.Resolved l := by
-      obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 h.waits.body
-      have ins := Realized.ins_of_stateAt h.waits.body h.waits.state
-      rw [(pass.atNode h.waits.inside).before] at ins
-      have here := (pass.goodAt h.waits.inside).1
-      rw [Option.some.inj (Option.some.inj ins)] at here
-      exact fun l hl => (here.holders.paths z mem l hl).known
-    have resolved := good w.loc known.2.2.1
-    have known' : w.Known d.R.tc (d.R.val d.m g) g.act d.store (startTy d) b z := by
-      refine (chain d).known (lawful d.toRowRun) (fun bad => resolved _ bad rfl) ?_ keptTargets keptBase known
-      intro n hn
-      cases lr : w.loc.root with
-      | binding x =>
-        simp only [lr, readThrough, List.mem_singleton] at hn
-        rw [hn]
-        exact still
-      | constant c =>
-        simp only [lr, readThrough, List.mem_singleton] at hn
-        rw [hn]
-        exact still
-      | refParam x =>
-        simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
-        rcases hn with rfl | rfl
-        · exact still
-        · exact h.still (h.machine_dead (Creation.entry_machine x))
-      | state x =>
-        simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
-        rcases hn with rfl | rfl
-        · exact still
-        · obtain ⟨_, sel⟩ := ReferenceNames.selects_some known.2.1
-          obtain ⟨q, held⟩ := state_held resolved known.2.2.2.1 lr sel
-          exact h.still (h.ref_dead (reference_name d.reached d.running h.suf h.waits.point h.waits.body
-            (ts := [q]) held rfl))
+    have resolved := (h.paths mem known.2.2.1).1
+    have known' : w.Known d.R.tc (d.R.val d.m g) g.act d.store (startTy d) b z :=
+      (chain d).known (lawful d.toRowRun) (fun bad => resolved _ bad rfl) (h.still_read mem known) keptTargets
+        keptBase known
     obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt d.reached _ _ _ root targets
     have typedZ : bindingTyped d.R.tc d.m.store (startTy d) g.act t z.name = true := by
       have was := List.all_eq_true.mp typedParts.2 z mem

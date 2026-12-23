@@ -908,12 +908,24 @@ def SharesAt (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)) (f 
   ∃ fn j b a G, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     targetsShared R.tc (R.val m f) m.store (R.rootTy frames m.store) b f.act G a = true
 
+/-- Each reference an argument temporary of frame `f` holds is qualified at
+the type of the parameter it is for, the base of an empty range included: the
+self transfer that ends the function's row gives the parameter what the
+temporary holds, with no later check of its type [FN-10]. -/
+def PreparedAt (R : Realized C P Ty) (store : Store) (frames : List (Frame P)) (f : Frame P) : Prop :=
+  ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
+    ∀ i x t, b.params[i]? = some (x, t, .ref) → ∀ v z,
+      store.root? (.binding f.act (tempName "arg" i)) = some v → v.sel? = some z →
+      RowEdit.selectionTyped R.tc store (R.rootTy frames store) t z = true
+
 /-- The invariant beside `AllAgree` of a machine of a realized run: while the
 execution has not ended, every frame of every strand, the frames that wait on
 calls and those of a strand that owes releases among them, has a map of what
-its target identities stand for (`SharesAt`). -/
+its target identities stand for (`SharesAt`), and its argument temporaries
+hold references of their parameters' types (`PreparedAt`). -/
 def AllShare (R : Realized C P Ty) (m : Machine P) : Prop :=
-  m.ended = none → ∀ s st, m.strand? s = some st → ∀ f ∈ st.frames, R.SharesAt m st.frames f
+  m.ended = none → ∀ s st, m.strand? s = some st → ∀ f ∈ st.frames,
+    R.SharesAt m st.frames f ∧ R.PreparedAt m.store st.frames f
 
 /-- A step of strand `s`, which is `st`, from a reached machine at which both
 invariants hold, to `m'`. -/
@@ -932,7 +944,7 @@ theorem shares_of_running {R : Realized C P Ty} {m : Machine P} {s : StrandId} {
   have hf : f ∈ st.frames := by
     rw [hfr]
     exact List.mem_cons_self
-  obtain ⟨fn', j', b', a', G, hp', hb', ha', hG⟩ := hsh hend s st hs f hf
+  obtain ⟨fn', j', b', a', G, hp', hb', ha', hG⟩ := (hsh hend s st hs f hf).1
   rw [hp] at hp'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hp')
   obtain rfl := Option.some.inj (hb'.symm.trans hb)

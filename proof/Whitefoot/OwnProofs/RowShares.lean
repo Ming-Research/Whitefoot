@@ -73,7 +73,9 @@ and a put of a whole root changes only the tests of that root. -/
 section RootTypes
 variable {P Ty : Type} [DecidableEq Ty]
 
-private theorem put_shape {s t : Store} {p : Place} {v : Option Held} (hp : s.put p v = some t) :
+/-- A put changes its root alone, and below that root it finds an owned value
+and leaves one. -/
+theorem put_shape {s t : Store} {p : Place} {v : Option Held} (hp : s.put p v = some t) :
     ∃ w, t = s.setRoot p.root w ∧
       (p.path ≠ [] → (∃ v0, s.root? p.root = some (.owned v0)) ∧ ∃ v1, w = some (.owned v1)) := by
   obtain ⟨root, path⟩ := p
@@ -1302,7 +1304,8 @@ theorem typedBelow_root {G : TargetMap} {l : Loc Ty} {held : Held} (suffix : l.s
           have rw' : Rooted (selRoot start) walk := fold_rooted suf r0 sfx raw
           have hq : q0 ∈ ts ∨ held.base = some q0 := by rw [ht] at hq0; exact hq0
           have eq : q0.root = selRoot start := capture_root rw' walkOk hq
-          rw [basesTyped_rt (by rw [← eq]; exact agree) suf r0 sfx]
+          have here : rt' (selRoot start) = rt (selRoot start) := by rw [← eq]; exact agree
+          rw [basesTyped_rt here suf r0 sfx]
           exact bases
 
 /-- A witness under root types that agree at the root of what the reference
