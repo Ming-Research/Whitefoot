@@ -1,15 +1,17 @@
 import Fixtures.OwnershipProbes
 
 /-!
-# Tests of references into a window after a call, against the draft
+# Tests of references into a window after a call or an end take, against the draft
 
 Each body's verdict is what `spec/next/kernel-spec.md` gives it. A call of a
 user function whose row writes a window's `last` or `filled` part ends a
 reference into the window whose bound is not proved in the state after the
-call, and no other; a reference to the window itself stays valid [OP-10]. A
-reference variable's target is the union of what its incoming edges name, and
-every check holds for each member; a variable a loop rebinds has the header's
-identities [REF-1]. These bodies reach what the straight-line probes of
+call, and no other. An end take ends every reference into the window, whatever
+bound it was formed under. After either, a reference to the window itself
+stays valid, whether or not its index is proved equal to the one the operation
+names [OP-10, OWN-7]. A reference variable's target is the union of what its
+incoming edges name, and every check holds for each member; a variable a loop
+rebinds has the header's identities [REF-1]. These bodies reach what the straight-line probes of
 `OwnershipProbes.lean` do not: joins, loops, aliases, windows inside pages,
 calls that change two windows, and insertions.
 
