@@ -7,7 +7,7 @@ fn show(name: &str, source: &str) {
         for record in &group.functions {
             println!("PROBE -- {}", record.function);
             match &record.permissions {
-                Ok(permissions) => for counted in &permissions.loops { println!("PROBE    obl {}", counted.probe); } if true { for line in lines(permissions, |node| record.spell(node)) { println!("PROBE    new {line}"); } },
+                Ok(permissions) => { for counted in &permissions.loops { println!("PROBE    obl {}", counted.probe); } for line in lines(permissions, |node| record.spell(node)) { println!("PROBE    new {line}"); } },
                 Err(failure) => println!("PROBE    fails {failure:?}"),
             }
         }
