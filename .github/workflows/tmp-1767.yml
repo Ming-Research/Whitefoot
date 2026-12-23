@@ -1,0 +1,42 @@
+# Temporary (#1767): the compiler's library tests that read the analysis form
+# or the new checker, the corpus walks among them, and the whole verdict
+# ledger, which a fast request does not run. Removed after use.
+name: tmp-1767
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up
+        run: |
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run 2>&1 | grep -v '^ *Compiling' | cut -c1-600 | tail -150
+      - name: Library tests
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl tmp-tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib -- semantic:: lowering:: ir:: driver::tests::kernel_corpus driver::tests::redundancy_corpus backend::emitter 2>&1 | grep -v ' \.\.\. ok$' | cut -c1-1500 | tail -200
+  ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up
+        run: |
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+      - name: Corpus and verdict ledger
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl tmp-ledger cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus --no-fail-fast 2>&1 | grep -v ' \.\.\. ok$' | grep -v '^ *Compiling' | cut -c1-1500 | tail -80
