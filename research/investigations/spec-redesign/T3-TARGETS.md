@@ -136,9 +136,9 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 
 #1774 lets the new checker judge the subscripts a postcondition reads, at each exit that selects the clause.
 `fn9-neg-formal-subscript-offset-rebound` and `fn9-neg-range-formal-subscript-offset-rebound` of section 4.1 then reach
-accept and are in `t3.jsonl`, with the new pairs `fn9-*-routed-entry-subscript-saved-*-the-append` and
-`rel4-*-a-page-length-in-an-ensures*`. It adds `msr3-pos-an-entry-former-around-an-element-s-length`, which waits in
-section 4.2.
+accept and are in `t3.jsonl`, with the new pair `fn9-*-routed-entry-subscript-saved-*-the-append`, and
+`rel4-pos-a-page-length-in-an-ensures` moved there from section 4.2. It adds
+`msr3-pos-an-entry-former-around-an-element-s-length`, which waits in section 4.2.
 
 ### 4.1 Cases of the manifest (28)
 
@@ -173,10 +173,11 @@ section 4.2.
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (93)
+### 4.2 New cases (105)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
+| `der1-pos-a-call-writes-a-sibling-field-in-one-range` | `new-case` | accept | waits for #1664 |
 | `eff5-neg-ordinary-element-contract-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
 | `eff5-neg-ordinary-element-selector-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
 | `eff5-pos-ordinary-element-contract-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
@@ -214,15 +215,21 @@ section 4.2.
 | `fn9-pos-owned-result-element` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
 | `fn9-pos-readonly-field-below-subscript-relation` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
 | `fn9-pos-routed-element-forwarded-error-exclusion` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
+| `inv1-neg-a-header-invariant-over-an-unbounded-reference-payload` | `new-case` | reject REL-6 | waits for the front end to form the clause, which it refuses under the active rules (#480) |
 | `inv1-neg-arena-invariant-step-names-no-first-value` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-loop-range-invariant-name-after-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-loop-range-invariant-name-before-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
+| `inv1-pos-a-header-invariant-over-a-reference-payload` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) and #1664 for the range fact |
 | `inv1-pos-concrete-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-generic-arena-invariant-automatic` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-strict-above-i128-minimum` | `new-case` | accept | rejected at [INV-1]'s formation (the affine sides overflow i128) before any checker judges it; waits for the draft's exact sides (C5, [REL-2]) |
+| `inv2-neg-a-broken-element-at-the-exit` | `new-case` | reject REL-6 | waits for #1103 |
+| `inv2-neg-clear-of-a-broken-element` | `new-case` | reject REL-6 | waits for #1103 |
 | `inv2-neg-one-of-two-fields-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103 |
 | `inv2-neg-segment-element-broken-handed-on-whole` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103; the derivation also gives no answer yet for a range clause over storage a write has replaced part of (`compiler/src/semantic/kernel/derive/problem/clauses.rs`) |
+| `inv2-pos-a-field-invariant-gives-a-range-requirement` | `new-case` | accept | waits for #1664 and #1103 |
+| `op4-pos-an-element-length-through-a-range` | `new-case` | accept | waits for #1664 |
 | `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
 | `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel1-pos-a-struct-equality-postcondition` | `new-case` | accept | the active formation refuses a non-integer postcondition at [FN-9]; waits for the switch (item 480) |
@@ -232,10 +239,16 @@ section 4.2.
 | `rel1-pos-range-clause-bool-disequality` | `new-case` | accept | C5 relation language (formation in a range clause) with S2 grammar |
 | `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | `new-case` | reject REL-6 | the active grammar takes only atoms as range bounds and refuses `index + 1_u64` at [GRAM-5]; waits for the switch (item 480) |
 | `rel2-pos-a-routed-postcondition-reads-one-element` | `new-case` | accept | the active grammar refuses the affine range bound at [GRAM-5]; waits for the switch (item 480) |
+| `rel2-pos-an-element-field-in-a-local-invariant` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) |
+| `rel2-pos-an-element-field-in-an-ensures` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) |
 | `rel2-pos-ensures-sum-of-two-entry-lengths` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
 | `rel3-neg-no-later-postcondition-after-a-generic-route` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the routed postcondition over a `copy` parameter; waits for the switch (item 480) |
 | `rel3-pos-a-later-postcondition-after-a-generic-route` | `new-case` | accept | the active formation refuses the routed postcondition over a `copy` parameter at [FN-9]; waits for the switch (item 480) |
 | `rel3-pos-an-option-route-at-a-bool-instance` | `new-case` | run 0 | the active formation refuses the routed postcondition at [FN-9]; waits for the switch (item 480) |
+| `rel6-neg-a-call-writes-the-field-of-a-range-fact` | `new-case` | reject REL-6 | waits for #1664 |
+| `rel6-neg-a-field-invariant-too-weak-for-a-range-requirement` | `new-case` | reject REL-6 | waits for #1664 and #1103 |
+| `state5-neg-a-rebound-cursor-writes-the-elements-of-a-fact` | `new-case` | reject REL-6 | waits for #1664 |
+| `state5-pos-a-rebound-cursor-keeps-other-range-facts` | `new-case` | accept | waits for #1664 |
 | `type11-neg-atomic-recursive-value` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-construction-operand-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-container-element-broken-across-iterations` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |

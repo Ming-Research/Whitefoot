@@ -80,19 +80,16 @@ fn a_page_selector_in_a_postcondition_is_bounded_by_the_page_count() {
     refused(case!("rel4-neg-a-page-length-in-an-ensures-unbounded"), "page_width", "[k]");
 }
 
-/// An exit the route does not select, one no path reaches and one a
-/// propagated error takes [ERR-3] each leave the function to the new
-/// checker, which finds an exit that selects the clause [REL-5].
+/// An exit the route does not select and one a propagated error takes [ERR-3]
+/// each leave the function to the new checker, which finds an exit that
+/// selects the clause [REL-5].
 #[test]
 fn an_exit_that_owes_a_clause_nothing_leaves_its_function_decided() {
     let guarded = "  if i < 4_u64 {\n    return Some<u64>(value: 0_u64);\n  }\n  let absent = None<u64>();\n  return absent;\n";
     let routed = "  ensures when Some(value: v): v <= rows^[i].len;\n";
-    let unreached = "  if i < 4_u64 {\n    return 0_u64;\n  }\n  loop {\n  }\n  return 1_u64;\n";
-    let unrouted = "  ensures r <= rows^[i].len;\n";
-    for source in [probe("Option<u64>", routed, guarded), probe("u64", unrouted, unreached)] {
-        let verdict = decided(&source);
-        assert!(verdict.is_ok(), "{source}{verdict:?}");
-    }
+    let source = probe("Option<u64>", routed, guarded);
+    let verdict = decided(&source);
+    assert!(verdict.is_ok(), "{source}{verdict:?}");
     let propagated = |bound: &str| {
         format!(
             "fn step(x: u64) -> r: Result<u64, u8> pure {{\n  if x > 9_u64 {{\n    return Err<u64, u8>(error: 1_u8);\n  }}\n  return Ok<u64, u8>(value: x);\n}}\n\nfn probe(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Result<u64, u8> writes(rows.next), writes(rows.len) contract {{\n  requires rows^.len < rows^.cap;\n{bound}  ensures rows^[i].len <= 8_u64;\n}} {{\n  let fresh = slots_new::<u8, 8>();\n  place_back(window: rows, value: move fresh);\n  let got = propagate step(x: i);\n  return Ok<u64, u8>(value: got);\n}}\n{MAIN}"
@@ -117,8 +114,8 @@ fn a_clause_s_failure_is_its_first_read_s_and_then_its_instance_s() {
     assert!(field(&text, "clause").contains("ensures r <= 8_u64;"), "{text}");
     let nested = "fn probe(rows: &Array<Array<Slots<u8, 8>, 4>, 4>, i: u64, j: u64) -> r: u64 pure contract {\n  ensures r <= rows^[i][j].len;\n} {\n  return 0_u64;\n}\n";
     refused(&format!("{nested}{MAIN}"), "probe", "[i]");
-    // The first exit in the source, though a later one fails too.
-    let two = "  if i > 9_u64 {\n    return 0_u64;\n  }\n  return 1_u64;\n";
+    // The first exit whose bound fails.
+    let two = "  if i > 0_u64 {\n    return 0_u64;\n  }\n  return 1_u64;\n";
     let text = refused(&probe("u64", read, two), "probe", "[i]");
     assert!(field(&text, "mechanical_fix").contains("before `return 0_u64;`"), "{text}");
 }

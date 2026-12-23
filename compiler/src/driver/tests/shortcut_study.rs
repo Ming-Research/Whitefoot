@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use super::kernel_corpus::{OldNew, compare_old_new};
 use crate::ir::IrFunction;
-use crate::semantic::AnalysisInputs;
+use crate::semantic::{AnalysisInputs, RelationPlace};
 use crate::semantic::kernel::derive::phases::{self, Seconds};
 use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
@@ -539,6 +539,7 @@ fn shortcut_study_over_downstream() {
 fn old_new_rows(compared: &OldNew) -> Vec<(String, String)> {
     let mut rows = vec![
         ("records both checkers answered".to_owned(), compared.compared.to_string()),
+        ("exits compared for the subscripts postconditions read".to_owned(), compared.postcondition_reads.to_string()),
         ("functions the new checker gave no judgment".to_owned(), compared.unsupported_functions.to_string()),
         ("records the new checker left unanswered".to_owned(), compared.unanswered_records.to_string()),
         ("refuted by the active checker and proved by the new".to_owned(), compared.refuted_proved.len().to_string()),
@@ -736,6 +737,49 @@ fn the_old_new_comparison_classifies_each_record_of_a_run() {
     open.active = Some(ActiveAnswers { discharged: vec![Some(true); records], refused: None });
     let only_active = compare_old_new("run", &[open]);
     assert!(only_active.only_active.values().map(Vec::len).sum::<usize>() >= 1 && only_active.only_new.is_empty());
+}
+
+/// A subscript a postcondition reads is compared at each of its exits: one
+/// exit the new checker leaves open is one difference where the active
+/// checker discharged the read, and one it proves is one where the active
+/// checker did not.
+#[test]
+fn the_old_new_comparison_pairs_a_postcondition_s_subscript_exit_by_exit() {
+    let source = format!(
+        "fn probe(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 pure contract {{\n  requires i < 4_u64;\n  ensures r <= rows^[i].len;\n}} {{\n  if i > 0_u64 {{\n    return 0_u64;\n  }}\n  return 0_u64;\n}}\n\n{BUMP}"
+    );
+    let records = recorded(|| check_source(&source)).expect("the program is accepted");
+    let record = records.into_iter().find(|record| record.function == "probe").expect("probe is judged");
+    let reads = |record: &StateRecord, discharged: bool, open: Option<usize>| {
+        let mut record = record.clone();
+        let Some(Ok(judged)) = &mut record.judged else {
+            panic!("probe's sources are judged");
+        };
+        let index = judged
+            .kinds
+            .iter()
+            .position(|kind| *kind == obligations::RecordKind::RelationBounds(RelationPlace::Postcondition))
+            .expect("the read's record");
+        let Slot::Exits(exits) = &mut judged.sources.answers[index] else {
+            panic!("the read is answered at its exits");
+        };
+        assert_eq!(exits.len(), 2);
+        if let Some(open) = open {
+            let ExitAnswer::Judged { answer, .. } = &mut exits[open] else {
+                panic!("the exit owes the read");
+            };
+            answer.outcome = Outcome::Open { undecided: Vec::new() };
+        }
+        record.active.as_mut().expect("the active checker answered probe").discharged[index] = Some(discharged);
+        let compared = compare_old_new("run", &[record]);
+        assert_eq!(compared.postcondition_reads, 2);
+        let of = |lines: &std::collections::BTreeMap<String, Vec<String>>| lines.get("RelationBounds(Postcondition)").map_or(0, Vec::len);
+        (of(&compared.only_active), of(&compared.only_new))
+    };
+    assert_eq!(reads(&record, true, None), (0, 0));
+    assert_eq!(reads(&record, true, Some(1)), (1, 0));
+    assert_eq!(reads(&record, false, None), (0, 2));
+    assert_eq!(reads(&record, false, Some(0)), (0, 1));
 }
 
 /// The comparison runs over a real check: the records the active checker

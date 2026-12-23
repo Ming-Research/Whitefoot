@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use super::conformance_walk::{cases_in, check_case, conformance_cases, over_cases};
+use crate::semantic::RelationPlace;
 use crate::semantic::kernel::certificate::{Outcome as Certified, form};
 use crate::semantic::kernel::certificate::recording::{NotPosed, Records as CertificateRecords, Recording as Certificates};
 use crate::semantic::kernel::certificate::rejection::Rejection;
@@ -291,12 +292,40 @@ pub(super) struct OldNew {
     pub(super) refuted_proved: Vec<String>,
     /// The records both checkers answered.
     pub(super) compared: usize,
+    /// The exits at which the subscripts postconditions read were compared.
+    pub(super) postcondition_reads: usize,
     /// The functions the new checker gave no judgment: its state did not
     /// form, or the walk stopped.
     pub(super) unsupported_functions: usize,
     /// The records of a judged function whose kind the fact sources answer
     /// and the new checker left unanswered.
     pub(super) unanswered_records: usize,
+}
+
+/// The records of the subscripts a postcondition reads, which the two
+/// checkers' comparison pairs exit by exit.
+const POSTCONDITION_READ: RecordKind = RecordKind::RelationBounds(RelationPlace::Postcondition);
+
+impl OldNew {
+    /// Compares one read's answer at each exit that owes it with whether the
+    /// active checker discharged the read, which it does at every exit or
+    /// not at all. An exit whose state is contradictory owes nothing, so a
+    /// proof there is no proof of the new checker's alone.
+    fn compare_exits(&mut self, exits: &[ExitAnswer], discharged: bool, line: impl Fn() -> String) {
+        for exit in exits {
+            let ExitAnswer::Judged { point, answer } = exit else {
+                continue;
+            };
+            self.postcondition_reads += 1;
+            let proved = answer.outcome == Outcome::Proved;
+            let differences = match (discharged, proved) {
+                (true, false) => &mut self.only_active,
+                (false, true) if answer.contradictory == Some(false) => &mut self.only_new,
+                _ => continue,
+            };
+            differences.entry(kind_name(POSTCONDITION_READ)).or_default().push(format!("{}\tthe exit at {point:?}", line()));
+        }
+    }
 }
 
 /// Compares the new checker's judgment of each function of `states` with
@@ -324,6 +353,12 @@ pub(super) fn compare_old_new(label: &str, states: &[StateRecord]) -> OldNew {
             };
             compared.compared += 1;
             let line = || format!("{label}\t{}\t{:?}", record.function, judged.sources.keys.get(index));
+            if *kind == POSTCONDITION_READ
+                && let Slot::Exits(exits) = slot
+            {
+                compared.compare_exits(exits, *discharged, line);
+                continue;
+            }
             match (discharged, new) {
                 (true, false) => compared.only_active.entry(kind_name(*kind)).or_default().push(line()),
                 (false, true) => compared.only_new.entry(kind_name(*kind)).or_default().push(line()),
@@ -357,13 +392,16 @@ fn kind_name(kind: RecordKind) -> String {
 /// refuted, has that record not proved by the new checker's one path
 /// (`sources::judged`) in a state that is not contradictory, every exit's
 /// for a postcondition. Each kind [`REFUTED_CASES`] names has such a record
-/// in the corpus. The records on which the two checkers differ otherwise are
-/// printed, both ways, with no verdict.
+/// in the corpus. A subscript a postcondition reads is compared at each exit,
+/// and the new checker proves it wherever the active checker does. The other
+/// records on which the two checkers differ are printed, both ways, with no
+/// verdict.
 #[test]
 fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
     let mut invariants = 0_usize;
     let mut refuted = std::collections::BTreeMap::<String, usize>::new();
     let mut proved = Vec::new();
+    let mut exits = 0_usize;
     let mut only_active = std::collections::BTreeMap::<String, Vec<String>>::new();
     let mut only_new = std::collections::BTreeMap::<String, Vec<String>>::new();
     for case in corpus() {
@@ -381,6 +419,7 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
             }
         }
         let compared = compare_old_new(case_name(case), &case.states);
+        exits += compared.postcondition_reads;
         for (kind, lines) in compared.only_active {
             only_active.entry(kind).or_default().extend(lines);
         }
@@ -409,6 +448,14 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
         "{} obligations the active checker refutes are proved:\n{}",
         proved.len(),
         proved.join("\n")
+    );
+    let lost = only_active.get(&kind_name(POSTCONDITION_READ)).map_or(&[][..], Vec::as_slice);
+    eprintln!("subscripts postconditions read, compared at {exits} exits");
+    assert!(
+        lost.is_empty() && exits > 0,
+        "of {exits} exits at which a postcondition's subscript is compared, the active checker alone proves {}:\n{}",
+        lost.len(),
+        lost.join("\n")
     );
     let missing = REFUTED_CASES
         .iter()
@@ -1067,6 +1114,57 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
         refused.join("\n")
     );
     assert!(!counts.is_empty(), "the corpus compares permissions");
+}
+
+/// [PAR-1, GRAM-13] the new permission's access list holds every place the
+/// active checker's footprints hold: in every function of the concrete
+/// inventory, each read and write the active checker gives a statement is
+/// covered by an access of the same statement, a write by a write. A place
+/// the list leaves out would let the statement move past a write of it, and
+/// a comparison of verdicts shows that only where another access does not
+/// refuse the pair already. What the comparison does not judge is counted and
+/// printed.
+#[test]
+fn the_access_list_covers_the_old_checkers_footprints() {
+    let mut covered = 0_usize;
+    let (mut other_places, mut unresolved, mut unreached) = (0_usize, Vec::new(), 0_usize);
+    let mut failures = Vec::new();
+    for case in corpus() {
+        for function in case.permissions.iter().flat_map(|group| &group.functions) {
+            match &function.coverage {
+                None => {}
+                Some(Err(failure)) => failures.push(format!("{}\t{}\t{}", case_name(case), function.function, failure.0)),
+                Some(Ok(coverage)) => {
+                    covered += coverage.covered;
+                    other_places += coverage.other_places;
+                    unreached += coverage.unreached;
+                    if coverage.unresolved > 0 {
+                        unresolved.push(format!("{}\t{}\t{}", case_name(case), function.function, coverage.unresolved));
+                    }
+                    failures.extend(coverage.missing.iter().map(|missing| {
+                        format!(
+                            "{}\t{}\t{}\t{}",
+                            case_name(case),
+                            function.function,
+                            missing.access,
+                            function.spell(&missing.statement)
+                        )
+                    }));
+                }
+            }
+        }
+    }
+    eprintln!(
+        "the old checker's accesses covered: {covered}, and {other_places} of a variable of several places by another of them; statements no reached instruction belongs to: {unreached}; statements with an access the old checker does not resolve, by function:\n{}",
+        unresolved.join("\n")
+    );
+    assert!(
+        failures.is_empty(),
+        "{} accesses of the active checker's footprints are not in the new checker's access list:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    assert!(covered > 0, "the corpus compares accesses");
 }
 
 /// Whether a certificate's rejection is the new checker's verdict: a rejection

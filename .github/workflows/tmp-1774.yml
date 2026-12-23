@@ -17,13 +17,15 @@ jobs:
       matrix:
         include:
           - part: checker
-            args: --lib -- semantic::kernel semantic::tests::kernel_derive semantic::tests::postcondition driver::draft_rules driver::diagnostic driver::tests::relation_formation semantic::check --skip probes
+            args: --lib -- semantic::kernel semantic::tests::kernel_derive semantic::tests::postcondition driver::draft_rules driver::diagnostic driver::tests::shortcut_study driver::tests::relation_formation semantic::check --skip probes
           - part: repairs
             args: --lib -- driver::pinned
           - part: corpus
-            args: --lib -- driver::tests::kernel_corpus::no_obligation driver::tests::kernel_corpus::the_sources
+            args: --lib -- driver::tests::kernel_corpus::no_obligation driver::tests::kernel_corpus::the_sources --nocapture
           - part: ledger
             args: --test corpus -- conformance::adapter::ledger
+          - part: ready
+            args: --test corpus -- conformance::adapter::ledger::the_ledger_reaches --nocapture
     name: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
@@ -31,9 +33,47 @@ jobs:
       - name: Run
         run: |
           set +e
+          if [ "${{ matrix.part }}" = ready ]; then
+            python3 - <<'PY'
+          import json, pathlib
+          ledger = pathlib.Path('tests/conformance/next/ledger')
+          held = {json.loads(line)['id'] for path in ledger.glob('*.jsonl') for line in path.read_text().splitlines()}
+          ready = pathlib.Path('research/investigations/spec-redesign/T3-READY-LINES.jsonl').read_text().splitlines()
+          added = [line for line in ready if json.loads(line)['id'] not in held]
+          print(len(ready), 'ready lines,', len(added), 'added')
+          (ledger / 't3.jsonl').write_text((ledger / 't3.jsonl').read_text() + '\n'.join(added) + '\n')
+          PY
+          fi
           perl .github/run-check.pl tmp-1774 cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.args }} >"$RUNNER_TEMP/out" 2>&1
           code=$?
           grep -nE '^(error|warning)' -A12 "$RUNNER_TEMP/out" | head -200
+          grep -aE 'records (discharged|proved by)|^  .*Postcondition|subscripts postconditions|refuted records by|ready lines' "$RUNNER_TEMP/out" | cut -c1-600 | head -150
           awk '/^failures:/{f=1} f' "$RUNNER_TEMP/out" | cut -c1-1500 | head -600
           grep -E '^test result|FAILED|tmp-1774' "$RUNNER_TEMP/out" | tail -40
           exit $code
+
+  compare:
+    name: compare ${{ matrix.program }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {program: firn, pin: firn-test, graph: firn/modules.wfg}
+          - {program: halo, pin: halo-e2e, graph: tests/halo-e2e/modules.wfg}
+          - {program: snowghost, pin: snowghost, graph: renderer/modules.wfg}
+    env:
+      WHITEFOOT_SHORTCUT_PROGRAM: ${{ matrix.program }}
+      MEASURE_CANDIDATE: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Compare
+        shell: bash
+        run: |
+          export MEASURE_CACHE_ROOT="$RUNNER_TEMP/shortcut-sources"
+          WHITEFOOT_SHORTCUT_SOURCE=$(python3 -B .github/measure-firn.py source ${{ matrix.pin }})
+          export WHITEFOOT_SHORTCUT_SOURCE WHITEFOOT_SHORTCUT_MODE=compare WHITEFOOT_SHORTCUT_REPORT="$RUNNER_TEMP/compare.tsv"
+          test -f "$WHITEFOOT_SHORTCUT_SOURCE/${{ matrix.graph }}"
+          perl .github/run-check.pl shortcut-compare cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture

@@ -9,6 +9,7 @@ use super::super::derivation::One;
 use super::super::obligations::{self, RecordKind};
 use super::super::{Answer, ExitAnswer, Slot, Sources};
 use super::{forms_of, kept, with_sources_of};
+use crate::ir::IrTerminator;
 use crate::semantic::RelationPlace;
 use crate::semantic::kernel::state::recording::KeptForm;
 
@@ -108,11 +109,34 @@ fn an_exit_the_route_does_not_select_answers_its_reads() {
     assert_held(&probe("Option<u64>", ROUTED, body), &[Held::Proved, Held::NotSelected]);
 }
 
-/// A return no path reaches owes nothing.
+/// An exit no path reaches owes its reads nothing. FN-1 refuses a source
+/// that writes one, so the test ends the block before the second return with
+/// a jump to the first.
 #[test]
 fn an_exit_no_path_reaches_owes_its_reads_nothing() {
-    let body = "  if i < 4_u64 {\n    return 0_u64;\n  }\n  loop {\n  }\n  return 1_u64;\n";
-    assert_held(&probe("u64", WIDTH, body), &[Held::Proved, Held::Nothing]);
+    let items = probe("u64", WIDTH, "  if i < 4_u64 {\n    return 0_u64;\n  }\n  return 0_u64;\n");
+    let forms = forms_of(&items, &["probe"]);
+    let mut form = kept(&forms, "probe").clone();
+    let first = form
+        .form
+        .blocks
+        .iter_mut()
+        .find_map(|block| match &block.terminator {
+            IrTerminator::Match { targets, .. } => {
+                let target = targets[0].block;
+                block.terminator = IrTerminator::Jump { target, arguments: Vec::new(), drops: Vec::new() };
+                Some(target)
+            }
+            _ => None,
+        })
+        .expect("the test of `i`");
+    let mut state = form.state().expect("the state forms");
+    let sources = form.sources(&mut state, &mut one()).expect("the sources form");
+    assert!(sources.unanswered.is_empty(), "{:?}", sources.unanswered);
+    let held = held(&form, &sources);
+    assert_eq!(held.iter().filter(|held| **held == Held::Nothing).count(), 1, "{first:?}: {held:?}");
+    let defects = audit(&mut state, &form.function, &sources).expect("the audit runs").defects;
+    assert_eq!(defects, Vec::<String>::new());
 }
 
 /// [ERR-3, REL-6] an unrouted clause is owed at the exit a propagated error
