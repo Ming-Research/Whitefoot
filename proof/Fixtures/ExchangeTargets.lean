@@ -1,11 +1,26 @@
-import Fixtures.OwnershipTargets
-import Whitefoot.OpJudgments
+import Fixtures.OwnershipProbes
+import Fixtures.OwnershipCounterexamples
+import Fixtures.Chapter6Testing
+import Whitefoot.ExchangeOf
 
 /-! Probe: exchanges run through the fixtures' ordinary lowering. -/
 
 namespace ExchangeTargets
 
-open Kernel OwnFixture OwnCounter OwnTargets
+open Kernel OwnFixture OwnCounter
+
+section
+open Kernel.Modules Kernel.Modules.Fixtures Kernel.Modules.Fixtures.Chapter6Testing
+/-- `fn f(a: &t, b: &u) writes(a), writes(b) { swap(first: a, second: b); }` -/
+private def source (t u : TyW) : List (Stage × Rejection) :=
+  let call := callW (here "swap") (cat 102 118)
+    [("first", rd "a" (cat 105 109)), ("second", rd "b" (cat 112 117))]
+  let p := constructed [unitGeneric "f" [] 100 [stmt (.call call) (cat 102 119)]
+    [{ name := "a", kind := "&", ty := t }, { name := "b", kind := "&", ty := u }]
+    [.lit "writes", .binder "a", .lit "writes", .binder "b"], mainWith []]
+  moduleReports fixtureParams l3Fixture p bundleModule
+
+end
 
 private def leafNode : Owned := strct [storage 0 1 0 [none]]
 private def over (v : Owned) : Owned := strct [storage 1 1 0 [some v]]
@@ -86,10 +101,35 @@ private def verdicts (L : Lowered) : List String :=
         | _ => []
       | none => []
 
+private def judged (L : Lowered) : List Bool :=
+  (List.range L.prog.length).flatMap fun fn =>
+    match L.prog[fn]? with
+    | none => []
+    | some b => (List.range b.nodes.length).flatMap fun j =>
+      match nodeAt? cells L.prog L.pr fn j with
+      | some (c, a, node) => node.evs.filterMap fun
+        | .swap p q => some (judgeOp11 (exchangeOf c a p q)).accepts
+        | _ => none
+      | none => []
+
+/-- `r` names `x` or `x.w[0]`; both operands go through it. -/
+private def oneCapture : Lowered :=
+  { prog := [{
+      locals := [("x", "WinNode", .own), ("go", "bool", .own), ("r", "WinNode", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (over (over leafNode)))), .init "go" (.leaf (lit (bool true)))] [1],
+        nd [.branch (B "go")] [2, 3],
+        nd [.formRef "r" below] [4],
+        nd [.formRef "r" (B "x")] [4],
+        nd [.swap (via "r") (via "r"), .scopeExit []] [5],
+        nd [.scopeExit [["x", "go", "r"]]] [6],
+        nd [retStatus 0] []] }],
+    facts := bound }
+
 private def row1 (name : String) (L : Lowered) : String :=
   s!"\n{name}: rejections {rejectionsOf L}; formed {programFormed cells L.pr L.prog}; argsApart " ++
   s!"{programArgsApart cells L.pr L.prog}; missed {premisesMissed L}; unrealized {firstUnrealized L}; " ++
-  s!"exit {(checkRun L).exit}; findings {findingsOf L}; stuck {(checkRun L).stuck L}; pairs {verdicts L}"
+  s!"exit {(checkRun L).exit}; findings {(checkRun L).findings.length}; pairs {verdicts L}; op11 {judged L}"
 
 #eval show IO Unit from throw (IO.userError (String.join [
   row1 "root,below deep" (direct (over (over leafNode)) (B "x") below),
@@ -106,6 +146,10 @@ private def row1 (name : String) (L : Lowered) : String :=
   row1 "copy" (pairOf "u64" "u64" (u 1) (u 2)),
   row1 "bindings" (pairOf "WinNode" "WinNode" leafNode (over leafNode)),
   row1 "field ending 0 1" (fieldEnding 0 1),
-  row1 "field ending 1 1" (fieldEnding 1 1)]))
+  row1 "field ending 1 1" (fieldEnding 1 1),
+  row1 "one capture" oneCapture,
+  row1 "same slot" swapSamePlace.low,
+  s!"\nsource types differ: {(source (tyP "u64") (tyP "u8")).map fun r => (r.2.rule, r.2.payload)}",
+  s!"\nsource copy: {(source (tyP "u64") (tyP "u64")).map fun r => (r.2.rule, r.2.payload)}"]))
 
 end ExchangeTargets

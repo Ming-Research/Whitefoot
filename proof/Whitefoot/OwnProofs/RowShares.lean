@@ -1541,7 +1541,8 @@ theorem exchange_kept_at {pre post : List (Ev Ty)} {p q : RPlace Ty}
   have h := args_apart_at events
   unfold argumentsApart at h
   have k := (Bool.and_eq_true_iff.mp h).2
-  simpa [exchangeKept] using k
+  simp only [exchangeKept, Bool.and_eq_true] at k
+  simpa using k.2
 
 /-- Every claim access before an access records a value with no targets. -/
 theorem access_claims (x : RowAccess d.toRowRun) :

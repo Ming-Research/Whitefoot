@@ -571,12 +571,24 @@ def Ev.argPlaces (c : Ctx Ty) (e : Ev Ty) : List (Bool × RPlace Ty) :=
   | .update p _ args _ => (targetConsumed c p, p) :: ofArgs args
   | _ => []
 
+/-- Every possible pair of an exchange's two targets, in the state before it
+[OP-11]. Two operands through one reference variable go through the one
+target it captured, so each of its locations is paired with itself. -/
+def exchangePairs (c : Ctx Ty) (st : AState Ty) (p q : RPlace Ty) : List (Loc Ty × Loc Ty) :=
+  if (holderOf c p).isSome && holderOf c p == holderOf c q then (resolve st p).zip (resolve st q)
+  else (resolve st p).flatMap fun l => (resolve st q).map fun m => (l, m)
+
+/-- Whether OWN-7 shows every possible pair equal or disjoint, so that
+neither target is possibly a proper ancestor of the other [OP-11]. -/
+def exchangeTargetsApart (c : Ctx Ty) (st : AState Ty) (p q : RPlace Ty) : Bool :=
+  (exchangePairs c st p q).all fun x => judgeLoc c.tc c.proves x.1 x.2 != .overlap
+
 /-- Whether an exchange's first write leaves valid the reference its second
 operand goes through, so that its second write still selects the place its
 read selected. Chapter 7 judges both operands of an exchange in the state
 before it (`evStep`). Every other event passes. -/
 def exchangeKept (c : Ctx Ty) (st : AState Ty) : Ev Ty → Bool
-  | .swap p q => (accessRejection c (writeEffect c st p) q).isNone
+  | .swap p q => exchangeTargetsApart c st p q && (accessRejection c (writeEffect c st p) q).isNone
   | _ => true
 
 /-- Whether every argument of an event that consumes its place is apart, by
