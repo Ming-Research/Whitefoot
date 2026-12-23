@@ -27,7 +27,7 @@ namespace FactsOther
 
 /-- A row that publishes no fact meets `ResultFactsSound`. -/
 theorem noFacts_sound {row : ScalarRow} (h : ∀ o c, row.facts o c = []) : RowFactsSound row := by
-  intro inv o targs tys rt n lay c vs v _ _ _ _ _ _ f hf
+  intro inv o targs tys rt lay c vs v _ _ _ _ _ _ f hf
   rw [h] at hf
   simp at hf
 
@@ -35,34 +35,34 @@ theorem noFacts_sound {row : ScalarRow} (h : ∀ o c, row.facts o c = []) : RowF
 
 section Env
 
-variable {inv : Inventory} {n : NanRule} {lay : Layouts}
+variable {inv : Inventory} {lay : Layouts}
 
 /-- A plain `x <= y` holds where its sides have values in that order. -/
 theorem holdsLe {env : FactEnv} {a b : Term} {p q : Int} (ha : a.arith (envInt env) = some p)
     (hb : b.arith (envInt env) = some q) (h : p ≤ q) :
-    (ResultFact.plain (rLe a b)).Holds inv [] n lay env :=
+    (ResultFact.plain (rLe a b)).Holds inv [] lay env :=
   ResultFact.holds_plain.mpr ((relHolds_le ha hb).mpr h)
 
 /-- A plain `x == y` holds where its sides have one value. -/
 theorem holdsEq {env : FactEnv} {a b : Term} {p q : Int} (ha : a.arith (envInt env) = some p)
     (hb : b.arith (envInt env) = some q) (h : p = q) :
-    (ResultFact.plain (rEq a b)).Holds inv [] n lay env :=
+    (ResultFact.plain (rEq a b)).Holds inv [] lay env :=
   ResultFact.holds_plain.mpr ((relHolds_eq ha hb).mpr h)
 
 /-- A relation `x <= y` that holds orders the values of its sides. -/
 theorem le_of_holds {env : FactEnv} {a b : Term} {p q : Int} (ha : a.arith (envInt env) = some p)
-    (hb : b.arith (envInt env) = some q) (h : relHolds inv [] n lay env (rLe a b)) : p ≤ q :=
+    (hb : b.arith (envInt env) = some q) (h : relHolds inv [] lay env (rLe a b)) : p ≤ q :=
   (relHolds_le ha hb).mp h
 
 /-- `x >= 0` that holds makes the value of x nonnegative. -/
 theorem nonneg_of_holds {env : FactEnv} {a : Term} {p : Int} (ha : a.arith (envInt env) = some p)
-    (h : relHolds inv [] n lay env (rNonneg a)) : 0 ≤ p :=
+    (h : relHolds inv [] lay env (rNonneg a)) : 0 ≤ p :=
   (relHolds_le (Term.arith_tK _ 0) ha).mp h
 
 /-- Facts published under a condition hold where they hold once it held. -/
 theorem mapWhenC_holds {env : FactEnv} {c : Bool} {fs : List ResultFact}
-    (h : c = true → ∀ f ∈ fs, f.Holds inv [] n lay env) :
-    ∀ f ∈ fs.map (ResultFact.whenC c ·), f.Holds inv [] n lay env := by
+    (h : c = true → ∀ f ∈ fs, f.Holds inv [] lay env) :
+    ∀ f ∈ fs.map (ResultFact.whenC c ·), f.Holds inv [] lay env := by
   intro f hf
   obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hf
   exact ResultFact.holds_whenC.mpr fun hc => h hc g hg
@@ -260,7 +260,7 @@ open FactsOther
 the operand's interval and value, a's interval or that interval moved by
 2^K, and r == a, r == a - 2^K or r == a + 2^K; each holds of wrap_Dst(a). -/
 theorem rowReinterpretInt_facts_sound : RowFactsSound rowReinterpretInt := by
-  intro inv o targs tys rt n lay c vs v _ _ hct hadm hty hev f hf
+  intro inv o targs tys rt lay c vs v _ _ hct hadm hty hev f hf
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨s, dt, z⟩ := d
   obtain ⟨hp, rfl, hsm, hpair⟩ := rowReinterpretInt_decode hd
@@ -364,7 +364,7 @@ theorem rowReinterpretInt_facts_sound : RowFactsSound rowReinterpretInt := by
 
 /-- `cvt` of one type twice publishes r == a for an integer Dst; r is a. -/
 theorem rowCvtSame_facts_sound : RowFactsSound rowCvtSame := by
-  intro inv o targs tys rt n lay c vs v _ _ hct _ hty hev f hf
+  intro inv o targs tys rt lay c vs v _ _ hct _ hty hev f hf
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨s, dt, a⟩ := d
   obtain ⟨hdc, hcl⟩ := cvtRow_decode hd
@@ -386,7 +386,7 @@ theorem rowCvtSame_facts_sound : RowFactsSound rowCvtSame := by
 
 /-- `cvt` between two integer types publishes r == a; r is a's integer. -/
 theorem rowCvtIntInt_facts_sound : RowFactsSound rowCvtIntInt := by
-  intro inv o targs tys rt n lay c vs v _ _ _ _ hty hev f hf
+  intro inv o targs tys rt lay c vs v _ _ _ _ hty hev f hf
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨s, dt, a⟩ := d
   obtain ⟨hdc, hcl⟩ := cvtRow_decode hd
@@ -407,7 +407,7 @@ theorem rowCvtIntInt_facts_sound : RowFactsSound rowCvtIntInt := by
 /-- `cvt.checked` between two integer types publishes, on the edge that
 selects `Ok`, r == a; the payload of `Ok` is a's integer. -/
 theorem rowCvtChecked_facts_sound : RowFactsSound rowCvtChecked := by
-  intro inv o targs tys rt n lay c vs v _ _ hct _ hty hev f hf
+  intro inv o targs tys rt lay c vs v _ _ hct _ hty hev f hf
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨s, dt, a⟩ := d
   obtain ⟨hp, rfl, hval⟩ := decodeConv_some (show decodeConv targs vs = some (s, dt, a) from hd)
@@ -477,67 +477,67 @@ theorem u32_range : IntTy.u32.lo = 0 ∧ IntTy.u32.hi = 4294967295 := by decide
 from its facts at any two values of the type in the step's intervals. -/
 theorem int2Total_sound {o : Op} {v : IntTy → Int → Int → Int} {fs : FactCtx → List ResultFact}
     {ident : IntTy → Option Int}
-    (h : ∀ (inv : Inventory) (n : NanRule) (lay : Layouts) (c : FactCtx) (t : IntTy) (x y : Int) (rt : Ty),
+    (h : ∀ (inv : Inventory) (lay : Layouts) (c : FactCtx) (t : IntTy) (x y : Int) (rt : Ty),
       c.intTy? = some t → t.mem x = true → t.mem y = true → (iv c 0).mem x = true → (iv c 1).mem y = true →
-        ∀ f ∈ fs c, f.Holds inv [] n lay (appEnv [t.ty, t.ty] [t.val x, t.val y] rt (t.val (v t x y)))) :
+        ∀ f ∈ fs c, f.Holds inv [] lay (appEnv [t.ty, t.ty] [t.val x, t.val y] rt (t.val (v t x y)))) :
     RowFactsSound (int2Total o v fs ident) := by
-  intro inv o' targs tys rt n lay c vs w _ hct _ hadm hty hev f hf
+  intro inv o' targs tys rt lay c vs w _ hct _ hadm hty hev f hf
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨t, x, y⟩ := d
   obtain ⟨rfl, hx, hy⟩ := int2?_some (show int2? vs = some (t, x, y) from hd)
   have hv' : w = t.val (v t x y) := hv.symm
   subst hv'
   obtain rfl := OperandsTyped.int2 hty
-  exact h inv n lay c t x y rt (FactCtx.intTy?_of_tys hct) hx hy (hadm 0 t.bits t.signed x rfl)
+  exact h inv lay c t x y rt (FactCtx.intTy?_of_tys hct) hx hy (hadm 0 t.bits t.signed x rfl)
     (hadm 1 t.bits t.signed y rfl) f hf
 
 /-- `ResultFactsSound` at a total row of one signed integer operand. -/
 theorem signed1Total_sound {o : Op} {v : IntTy → Int → Int} {fs : FactCtx → List ResultFact}
-    (h : ∀ (inv : Inventory) (n : NanRule) (lay : Layouts) (c : FactCtx) (t : IntTy) (x : Int) (rt : Ty),
+    (h : ∀ (inv : Inventory) (lay : Layouts) (c : FactCtx) (t : IntTy) (x : Int) (rt : Ty),
       c.intTy? = some t → t.signed = true → t.mem x = true → (iv c 0).mem x = true →
-        ∀ f ∈ fs c, f.Holds inv [] n lay (appEnv [t.ty] [t.val x] rt (t.val (v t x)))) :
+        ∀ f ∈ fs c, f.Holds inv [] lay (appEnv [t.ty] [t.val x] rt (t.val (v t x)))) :
     RowFactsSound (signed1Total o v fs) := by
-  intro inv o' targs tys rt n lay c vs w _ hct _ hadm hty hev f hf
+  intro inv o' targs tys rt lay c vs w _ hct _ hadm hty hev f hf
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨t, x⟩ := d
   obtain ⟨rfl, hx, hs⟩ := sint1?_some (show sint1? vs = some (t, x) from hd)
   have hv' : w = t.val (v t x) := hv.symm
   subst hv'
   obtain rfl := OperandsTyped.int1 hty
-  exact h inv n lay c t x rt (FactCtx.intTy?_of_tys hct) hs hx (hadm 0 t.bits t.signed x rfl) f hf
+  exact h inv lay c t x rt (FactCtx.intTy?_of_tys hct) hs hx (hadm 0 t.bits t.signed x rfl) f hf
 
 /-- `ResultFactsSound` at a total shift row: an integer operand and a `u32`
 amount. -/
 theorem shiftTotal_sound {o : Op} {v : IntTy → Int → Nat → Int} {fs : FactCtx → List ResultFact}
-    (h : ∀ (inv : Inventory) (n : NanRule) (lay : Layouts) (c : FactCtx) (t : IntTy) (x : Int) (k : Nat)
+    (h : ∀ (inv : Inventory) (lay : Layouts) (c : FactCtx) (t : IntTy) (x : Int) (k : Nat)
       (rt : Ty), c.intTy? = some t → t.mem x = true → (iv c 0).mem x = true → (iv c 1).mem (k : Int) = true →
-        ∀ f ∈ fs c, f.Holds inv [] n lay
+        ∀ f ∈ fs c, f.Holds inv [] lay
           (appEnv [t.ty, Ty.u32] [t.val x, IntTy.u32.val (k : Int)] rt (t.val (v t x k)))) :
     RowFactsSound (shiftTotal o v fs) := by
-  intro inv o' targs tys rt n lay c vs w _ hct _ hadm hty hev f hf
+  intro inv o' targs tys rt lay c vs w _ hct _ hadm hty hev f hf
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨t, x, k⟩ := d
   obtain ⟨rfl, hx, _⟩ := intShift?_some (show intShift? vs = some (t, x, k) from hd)
   have hv' : w = t.val (v t x k) := hv.symm
   subst hv'
   obtain rfl := OperandsTyped.shift hty
-  exact h inv n lay c t x k rt (FactCtx.intTy?_of_tys hct) hx (hadm 0 t.bits t.signed x rfl)
+  exact h inv lay c t x k rt (FactCtx.intTy?_of_tys hct) hx (hadm 0 t.bits t.signed x rfl)
     (hadm 1 IntTy.u32.bits IntTy.u32.signed (k : Int) rfl) f hf
 
 /-- `ResultFactsSound` at a total row of one integer operand. -/
 theorem int1Total_sound {o : Op} {res : Ty → Ty} {v : IntTy → Int → Owned} {fs : FactCtx → List ResultFact}
-    (h : ∀ (inv : Inventory) (n : NanRule) (lay : Layouts) (c : FactCtx) (t : IntTy) (x : Int) (rt : Ty),
+    (h : ∀ (inv : Inventory) (lay : Layouts) (c : FactCtx) (t : IntTy) (x : Int) (rt : Ty),
       c.intTy? = some t → t.mem x = true → (iv c 0).mem x = true →
-        ∀ f ∈ fs c, f.Holds inv [] n lay (appEnv [t.ty] [t.val x] rt (v t x))) :
+        ∀ f ∈ fs c, f.Holds inv [] lay (appEnv [t.ty] [t.val x] rt (v t x))) :
     RowFactsSound (int1Total o res v fs) := by
-  intro inv o' targs tys rt n lay c vs w _ hct _ hadm hty hev f hf
+  intro inv o' targs tys rt lay c vs w _ hct _ hadm hty hev f hf
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨t, x⟩ := d
   obtain ⟨rfl, hx⟩ := int1?_some (show int1? vs = some (t, x) from hd)
   have hv' : w = v t x := hv.symm
   subst hv'
   obtain rfl := OperandsTyped.int1 hty
-  exact h inv n lay c t x rt (FactCtx.intTy?_of_tys hct) hx (hadm 0 t.bits t.signed x rfl) f hf
+  exact h inv lay c t x rt (FactCtx.intTy?_of_tys hct) hx (hadm 0 t.bits t.signed x rfl) f hf
 
 /-- A fact a step publishes at the integer type of its operands. -/
 theorem mem_atIntTy {c : FactCtx} {t : IntTy} {k : IntTy → List ResultFact} {f : ResultFact}
@@ -761,13 +761,13 @@ theorem wrap_of_within {t : IntTy} {H : Option Itv} {z : Int} (hw : hullWithin t
 
 section Holds
 
-variable {inv : Inventory} {n : NanRule} {lay : Layouts}
+variable {inv : Inventory} {lay : Layouts}
 
 /-- The hull facts of a wrapping row, published only where the hull lies in
 T's range, hold of wrap_T(z) for z in the hull. -/
 theorem wrapHull_holds {env : FactEnv} {t : IntTy} {c : Bool} {H : Option Itv} {z : Int}
     (hr : envInt env "r" = some (wrap t z)) (hc : c = true → hullWithin t H = true)
-    (hm : ∀ i, H = some i → i.mem z = true) : ∀ f ∈ hullWhen t c H, f.Holds inv [] n lay env :=
+    (hm : ∀ i, H = some i → i.mem z = true) : ∀ f ∈ hullWhen t c H, f.Holds inv [] lay env :=
   hullWhen_holds hr (wrap_mem t z) fun hcc i hi => by
     rw [wrap_of_mem (mem_of_within (hc hcc) hi (hm i hi))]
     exact hm i hi
@@ -786,7 +786,7 @@ theorem clampTo_mem (t : IntTy) (z : Int) : t.mem (clampTo t z) = true := by
 the hull. -/
 theorem clampFacts_holds {env : FactEnv} {t : IntTy} {H : Option Itv} {z : Int}
     (hr : envInt env "r" = some (clampTo t z)) (hm : ∀ i, H = some i → i.mem z = true) :
-    ∀ f ∈ clampFacts t H, f.Holds inv [] n lay env := by
+    ∀ f ∈ clampFacts t H, f.Holds inv [] lay env := by
   cases H with
   | none =>
     intro f hf
@@ -1281,7 +1281,7 @@ end FactsOther
 -b1 <= r - a <= -b0. -/
 theorem rowSubWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowSubWrap := by
   apply int2Total_sound
-  intro inv n lay c t x y rt hti _ _ hx0 hy1 f hf
+  intro inv lay c t x y rt hti _ _ hx0 hy1 f hf
   have hm : ∀ i, hull2 (· - ·) [iv c 0] [iv c 1] = some i → i.mem (x - y) = true := fun i hh =>
     hull2_mem hc (g := fun a b => a - b)
       (monotoneOnParts_two (fun P _ y _ => monoOn_sub_left P y) (fun Q _ x _ => monoOn_sub_right Q x))
@@ -1301,7 +1301,7 @@ theorem rowSubWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowSubWrap
 /-- `*wrap` publishes, where the hull of a * b lies in T's range, that hull. -/
 theorem rowMulWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowMulWrap := by
   apply int2Total_sound
-  intro inv n lay c t x y rt hti _ _ hx0 hy1 f hf
+  intro inv lay c t x y rt hti _ _ hx0 hy1 f hf
   have hm : ∀ i, mulHull c = some i → i.mem (x * y) = true := fun i hh =>
     hull2_mem hc (g := fun a b => a * b)
       (monotoneOnParts_two (fun P _ y _ => monoOn_mul_right P y) (fun Q _ x _ => monoOn_mul_left Q x))
@@ -1313,7 +1313,7 @@ theorem rowMulWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowMulWrap
 T's range. -/
 theorem rowInegWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowInegWrap := by
   apply signed1Total_sound
-  intro inv n lay c t x rt hti hs hx hx0 f hf
+  intro inv lay c t x rt hti hs hx hx0 f hf
   have hm : ∀ i, hull1 (fun x => -x) [iv c 0] = some i → i.mem (-x) = true := fun i hh =>
     hull1_mem hc (g := fun a => -a) (monotoneOnParts_one fun P _ => monoOn_neg P)
       (parts_ne1 (single_ne hx0)) ⟨_, List.mem_singleton_self _, hx0⟩ hh
@@ -1331,7 +1331,7 @@ theorem rowInegWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowInegWr
 and a <= r; there abs(a) is in T's range. -/
 theorem rowIabsWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowIabsWrap := by
   apply signed1Total_sound
-  intro inv n lay c t x rt hti hs hx hx0 f hf
+  intro inv lay c t x rt hti hs hx hx0 f hf
   have hm : ∀ i, absHull c = some i → i.mem (x.natAbs : Int) = true := fun i hh =>
     hull1_mem hc (g := fun a => (a.natAbs : Int))
       (monotoneOnParts_one fun P hP => monoOn_natAbs (splitSigned_sign P hP))
@@ -1355,7 +1355,7 @@ theorem rowIabsWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowIabsWr
 range, that hull; the amount b mod K lies in s's interval. -/
 theorem rowIshlWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowIshlWrap := by
   apply shiftTotal_sound
-  intro inv n lay c t x k rt hti _ hx0 hk1 f hf
+  intro inv lay c t x k rt hti _ hx0 hk1 f hf
   have hs := shiftItv_mem_mod t hk1
   have hm0 : ∀ i, shlHull t c = some i → i.mem (x * 2 ^ (((k % t.bits : Nat) : Int)).toNat) = true :=
     fun i hh => hull2_mem hc (g := fun a s => a * 2 ^ s.toNat)
@@ -1374,7 +1374,7 @@ theorem rowIshlWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowIshlWr
 r <= a. -/
 theorem rowIshrWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowIshrWrap := by
   apply shiftTotal_sound
-  intro inv n lay c t x k rt hti hx hx0 hk1 f hf
+  intro inv lay c t x k rt hti hx hx0 hk1 f hf
   have hs := shiftItv_mem_mod t hk1
   have hm0 : ∀ i, shrHull t c = some i →
       i.mem (fdivNat x (2 ^ (((k % t.bits : Nat) : Int)).toNat)) = true :=
@@ -1402,7 +1402,7 @@ theorem rowIshrWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowIshrWr
 nonnegative operands, a <= r and b <= r. -/
 theorem rowAddSat_facts_sound (hc : CornerHullExact) : RowFactsSound rowAddSat := by
   apply int2Total_sound
-  intro inv n lay c t x y rt hti hx hy hx0 hy1 f hf
+  intro inv lay c t x y rt hti hx hy hx0 hy1 f hf
   have hm : ∀ i, hull2 (· + ·) [iv c 0] [iv c 1] = some i → i.mem (x + y) = true := fun i hh =>
     hull2_mem hc (g := fun a b => a + b)
       (monotoneOnParts_two (fun P _ y _ => monoOn_add_left P y) (fun Q _ x _ => monoOn_add_right Q x))
@@ -1429,7 +1429,7 @@ theorem rowAddSat_facts_sound (hc : CornerHullExact) : RowFactsSound rowAddSat :
 nonnegative operands, r <= a. -/
 theorem rowSubSat_facts_sound (hc : CornerHullExact) : RowFactsSound rowSubSat := by
   apply int2Total_sound
-  intro inv n lay c t x y rt hti hx hy hx0 hy1 f hf
+  intro inv lay c t x y rt hti hx hy hx0 hy1 f hf
   have hm : ∀ i, hull2 (· - ·) [iv c 0] [iv c 1] = some i → i.mem (x - y) = true := fun i hh =>
     hull2_mem hc (g := fun a b => a - b)
       (monotoneOnParts_two (fun P _ y _ => monoOn_sub_left P y) (fun Q _ x _ => monoOn_sub_right Q x))
@@ -1449,7 +1449,7 @@ theorem rowSubSat_facts_sound (hc : CornerHullExact) : RowFactsSound rowSubSat :
 a >= 0 and b >= 1, and b <= r where b >= 0 and a >= 1. -/
 theorem rowMulSat_facts_sound (hc : CornerHullExact) : RowFactsSound rowMulSat := by
   apply int2Total_sound
-  intro inv n lay c t x y rt hti hx hy hx0 hy1 f hf
+  intro inv lay c t x y rt hti hx hy hx0 hy1 f hf
   have hm : ∀ i, mulHull c = some i → i.mem (x * y) = true := fun i hh =>
     hull2_mem hc (g := fun a b => a * b)
       (monotoneOnParts_two (fun P _ y _ => monoOn_mul_right P y) (fun Q _ x _ => monoOn_mul_left Q x))
@@ -1477,7 +1477,7 @@ theorem rowMulSat_facts_sound (hc : CornerHullExact) : RowFactsSound rowMulSat :
 /-- `imin` publishes [min(a0, b0), min(a1, b1)], r <= a and r <= b. -/
 theorem rowImin_facts_sound : RowFactsSound rowImin := by
   apply int2Total_sound
-  intro inv n lay c t x y rt hti hx hy hx0 hy1 f hf
+  intro inv lay c t x y rt hti hx hy hx0 hy1 f hf
   have hr := envInt_appEnv_r [t.ty, t.ty] [t.val x, t.val y] rt t (min x y)
   obtain ⟨hx1, hx2⟩ := IntTy.mem_iff.mp hx
   obtain ⟨hy1', hy2⟩ := IntTy.mem_iff.mp hy
@@ -1494,7 +1494,7 @@ theorem rowImin_facts_sound : RowFactsSound rowImin := by
 /-- `imax` publishes [max(a0, b0), max(a1, b1)], a <= r and b <= r. -/
 theorem rowImax_facts_sound : RowFactsSound rowImax := by
   apply int2Total_sound
-  intro inv n lay c t x y rt hti hx hy hx0 hy1 f hf
+  intro inv lay c t x y rt hti hx hy hx0 hy1 f hf
   have hr := envInt_appEnv_r [t.ty, t.ty] [t.val x, t.val y] rt t (max x y)
   obtain ⟨hx1, hx2⟩ := IntTy.mem_iff.mp hx
   obtain ⟨hy1', hy2⟩ := IntTy.mem_iff.mp hy
@@ -1512,7 +1512,7 @@ theorem rowImax_facts_sound : RowFactsSound rowImax := by
 operands, r <= a and r <= b. -/
 theorem rowImulhi_facts_sound (hc : CornerHullExact) : RowFactsSound rowImulhi := by
   apply int2Total_sound
-  intro inv n lay c t x y rt hti hx hy hx0 hy1 f hf
+  intro inv lay c t x y rt hti hx hy hx0 hy1 f hf
   have hm : ∀ i, hull2 (mulhiValue t) [iv c 0] [iv c 1] = some i → i.mem (mulhiValue t x y) = true :=
     fun i hh => hull2_mem hc (g := mulhiValue t)
       (monotoneOnParts_two (fun P _ y _ => monoOn_mulhi_left t P y) (fun Q _ x _ => monoOn_mulhi_right t Q x))
@@ -1533,7 +1533,7 @@ theorem rowImulhi_facts_sound (hc : CornerHullExact) : RowFactsSound rowImulhi :
 nonnegative operand and its interval's upper end. -/
 theorem rowIand_facts_sound : RowFactsSound rowIand := by
   apply int2Total_sound
-  intro inv n lay c t x y rt _ hx hy hx0 hy1 f hf
+  intro inv lay c t x y rt _ hx hy hx0 hy1 f hf
   obtain ⟨hi1, hi2⟩ := Itv.mem_iff.mp hx0
   obtain ⟨hj1, hj2⟩ := Itv.mem_iff.mp hy1
   have hL : 0 ≤ x → 0 ≤ bitValue (· && ·) t x y ∧ bitValue (· && ·) t x y ≤ x := fun h0 => iand_left hx h0
@@ -1577,7 +1577,7 @@ theorem rowIand_facts_sound : RowFactsSound rowIand := by
 min(a1 + b1, 2^bitlen(max(a1, b1)) - 1)], a <= r and b <= r. -/
 theorem rowIor_facts_sound : RowFactsSound rowIor := by
   apply int2Total_sound
-  intro inv n lay c t x y rt hti hx hy hx0 hy1 f hf
+  intro inv lay c t x y rt hti hx hy hx0 hy1 f hf
   obtain ⟨hi1, hi2⟩ := Itv.mem_iff.mp hx0
   obtain ⟨hj1, hj2⟩ := Itv.mem_iff.mp hy1
   have hr := envInt_appEnv_r [t.ty, t.ty] [t.val x, t.val y] rt t (bitValue (· || ·) t x y)
@@ -1609,7 +1609,7 @@ theorem rowIor_facts_sound : RowFactsSound rowIor := by
 2^bitlen(max(a1, b1)) - 1)]. -/
 theorem rowIxor_facts_sound : RowFactsSound rowIxor := by
   apply int2Total_sound
-  intro inv n lay c t x y rt hti hx hy hx0 hy1 f hf
+  intro inv lay c t x y rt hti hx hy hx0 hy1 f hf
   obtain ⟨hi1, hi2⟩ := Itv.mem_iff.mp hx0
   obtain ⟨hj1, hj2⟩ := Itv.mem_iff.mp hy1
   have hr := envInt_appEnv_r [t.ty, t.ty] [t.val x, t.val y] rt t (bitValue (· != ·) t x y)
@@ -1625,7 +1625,7 @@ theorem rowIxor_facts_sound : RowFactsSound rowIxor := by
 /-- `inot` publishes r == (M + m) - a, its value. -/
 theorem rowInot_facts_sound : RowFactsSound rowInot := by
   apply int1Total_sound
-  intro inv n lay c t x rt hti _ _ f hf
+  intro inv lay c t x rt hti _ _ f hf
   obtain rfl := List.mem_singleton.mp (mem_atIntTy hti hf)
   exact holdsEq (p := t.hi + t.lo - x) (q := t.hi + t.lo - x) arR (arSub (Term.arith_tK _ _) arA1) rfl
 
@@ -1633,7 +1633,7 @@ theorem rowInot_facts_sound : RowFactsSound rowInot := by
 otherwise [0, K]. -/
 theorem rowIpopcount_facts_sound : RowFactsSound rowIpopcount := by
   apply int1Total_sound
-  intro inv n lay c t x rt hti hx hx0 f hf
+  intro inv lay c t x rt hti hx hx0 f hf
   have hr := envInt_appEnv_r [t.ty] [t.val x] rt IntTy.u32 (popcountK t.bits (twos t x) : Int)
   have hK := bits_le t
   have hu := u32_range
@@ -1663,7 +1663,7 @@ theorem rowIpopcount_facts_sound : RowFactsSound rowIpopcount := by
 otherwise [0, K]. -/
 theorem rowIclz_facts_sound : RowFactsSound rowIclz := by
   apply int1Total_sound
-  intro inv n lay c t x rt hti hx hx0 f hf
+  intro inv lay c t x rt hti hx hx0 f hf
   have hr := envInt_appEnv_r [t.ty] [t.val x] rt IntTy.u32 (clzK t.bits (twos t x) : Int)
   have hK := bits_le t
   have hu := u32_range
@@ -1696,7 +1696,7 @@ theorem rowIclz_facts_sound : RowFactsSound rowIclz := by
 /-- `ictz` publishes, for a >= 1, [0, bitlen(a1) - 1], and otherwise [0, K]. -/
 theorem rowIctz_facts_sound : RowFactsSound rowIctz := by
   apply int1Total_sound
-  intro inv n lay c t x rt hti hx hx0 f hf
+  intro inv lay c t x rt hti hx hx0 f hf
   have hr := envInt_appEnv_r [t.ty] [t.val x] rt IntTy.u32 (ctzK t.bits (twos t x) : Int)
   have hK := bits_le t
   have hu := u32_range

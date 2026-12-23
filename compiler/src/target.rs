@@ -199,9 +199,9 @@ impl TargetLayout {
     }
 
     /// The stack-probe attributes of every generated definition
-    /// (`emit_module` adds `uwtable` to them). The Darwin fallback states the
-    /// 4 KiB stride explicitly; other targets retain their existing attributes
-    /// independently of the Darwin capability.
+    /// (`emit_module` adds `inlinehint` and `uwtable` to them). The Darwin
+    /// fallback states the 4 KiB stride explicitly; other targets retain their
+    /// existing attributes independently of the Darwin capability.
     pub(crate) fn stack_probe_attributes(self, darwin_helper: bool) -> &'static str {
         match self.stack_probe() {
             "__chkstk_darwin" if darwin_helper => "\"probe-stack\"=\"__chkstk_darwin\"",
@@ -877,9 +877,8 @@ const RETURN_INTEGER_WORDS: u64 = 3;
 
 /// The floating leaves one returned value can occupy on every admitted
 /// target: XMM0 and XMM1 on x86-64, and D0 to D7 on AArch64. A third
-/// floating leaf on x86-64 returns in the x87 register ST0 through a stack
-/// store and `fld`, which quiets a signaling NaN, so this bound also keeps
-/// returned floats bit-exact.
+/// floating leaf on x86-64 returns in the x87 register ST0, through a stack
+/// store and load on each side of the call.
 const RETURN_FLOATING_LEAVES: u64 = 2;
 
 /// Whether every scalar leaf of `ty`'s LLVM representation gets its own

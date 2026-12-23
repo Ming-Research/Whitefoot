@@ -709,7 +709,7 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
     (hact : site.act = g.act) (hres : R.result prev caller site = .ok post events (.call entry args [q] g.point))
     (kept : CallScope.EntriesFrom prev.store m.store g.act)
     (last : node.evs.getLast? = some (.update p fa as ws)) : R.AllAgree n := by
-  obtain ⟨installed, control⟩ := h.returnControl hseq hp hm hs hr
+  obtain ⟨installed, control⟩ := h.returnControl hp hm hs hr
   rcases control with ⟨discard, _⟩ | ⟨q', v', hq, hv, put, trace, _⟩
   · rw [hd] at discard
     cases discard
@@ -767,13 +767,13 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
   obtain rfl := Option.some.inj bodyA
   have position : pendingPosition R.tc y.store (R.rootTy (g :: fs) y.store) t q' = true := position
   have typed := (Bool.and_eq_true_iff.mp position).1
-  obtain ⟨t', v', result', hv', fit, _⟩ := h.received hseq hp hm hs hr hfn hcb hq
+  obtain ⟨t', v', result', hv', fit, _⟩ := h.received hp hm hs hr hfn hcb hq
   obtain rfl := Option.some.inj (result.symm.trans result')
   obtain rfl := (List.cons.inj hv').1
   have fixed : ∀ c, q'.root ≠ .constant c := by
     rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, root, _⟩ | ⟨o, root⟩
     · intro c root
-      obtain ⟨_, _, _, stack⟩ := reach.stack hseq h.2.2.1
+      have stack := reach.stack h.live h.2.2.1
       rw [hs, StackBelow] at stack
       have old := before.2
       rw [Realized.SuspendedAgree] at old
@@ -844,7 +844,7 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
     after.source_dead here src parts.2 out
   have same : SameMachine y.store n.store g.act := fun x special =>
     after.write.root_kept (dead x (here.machine_dead special))
-  refine h.resumeVal hs installed
+  refine h.resumeVal hseq hs installed
     ⟨_, _, _, _, here.waits.point, here.waits.body, here.waits.state, ?_⟩ ?_
   · exact after.frame here share dead
       (fun _ row _ root _ hz => after.source_entries here src parts.1 parts.2 row root hz)

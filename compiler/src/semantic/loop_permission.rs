@@ -141,11 +141,12 @@ use super::model::{
     CheckedValue, FunctionId, WindowShape, expression_children,
 };
 use super::permission::{
-    CallProjection, Footprint, Program, argument_places, binding_read_projection, call_projection,
-    collect_consumed_places, collect_operand_reads, container_steps, field_steps, match_referents,
-    set_target_place, visit_read_bindings,
+    CallProjection, Footprint, PermissionRun, Program, argument_places, binding_read_projection,
+    call_projection, collect_consumed_places, collect_operand_reads, container_steps, field_steps,
+    key_places, match_referents, place_offsets, set_target_place, target_offsets,
+    visit_read_bindings,
 };
-use super::places::{PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, UnprovedSeparations};
+use super::places::{CaptureId, CapturedTerm, CapturedValue, PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, UnprovedSeparations};
 use super::range_facts::CheckedCertifiedLoop;
 use crate::NodePath;
 
@@ -347,14 +348,28 @@ pub(crate) enum LoopDenial {
     Exit { edge: &'static str },
     /// Condition 5: the body contains a waiting call [WAIT-1].
     WaitingCall { call: NodePath },
-    /// Condition 6: a body obligation's proof uses a fact only another
-    /// iteration establishes, such as the loop's written invariant.
+    /// Condition 6: a proof the body's execution needs uses a fact only
+    /// another iteration establishes, such as the loop's written invariant.
     RestsOnAnotherIteration {
-        /// The obligation's node.
+        proof: IterationProof,
+        /// The obligation's node, the certificate's, or the pair's second
+        /// statement's.
         obligation: NodePath,
         /// The node stating the fact, where the flow names one.
         fact: Option<NodePath>,
     },
+}
+
+/// A proof one iteration of a counted loop needs [PAR-2].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum IterationProof {
+    /// A body obligation's.
+    Obligation,
+    /// The certificate of a loop inside, by which its iterations overlap
+    /// [RANGE-5].
+    Certificate,
+    /// The separation by which two statements of the body overlap [PAR-1].
+    Separation,
 }
 
 impl LoopDenial {
@@ -496,24 +511,79 @@ impl<'check> IndexedSummaries<'check> {
 /// judgment already found eligible in this function. A loop containing one of
 /// them already has parallelism a writer can see, so it is never additionally
 /// told to become a recursion. The *verdict* does not read them: [PAR-2]
-/// judges the loop, not what a writer could put inside it.
+/// judges the loop, not what a writer could put inside it. It reads `runs`
+/// only for the proofs that let the body's own statements overlap, which an
+/// iteration needs as it needs its obligations'.
 pub(crate) fn judge_loops<'check>(
     program: &Program<'check>,
     places: &PlaceMap,
     function: &'check CheckedFunction,
     eligible_pairs: &[NodePath],
+    runs: &[PermissionRun],
 ) -> Vec<LoopPermission> {
+    let evidence = &function.entailment.permission_evidence;
+    let certificates = function
+        .range_facts
+        .loops
+        .values()
+        .filter_map(|ranges| ranges.apart.as_ref())
+        .map(|apart| &apart.node)
+        .collect::<Vec<_>>();
     let mut judged = Vec::new();
     collect(
         program,
         places,
-        &function.entailment.permission_evidence,
+        evidence,
         &function.waiting.calls,
         &function.range_facts.certified,
         function.body.as_deref().unwrap_or_default(),
         &mut judged,
     );
+    let overlapped = function
+        .permission_separation_queries
+        .iter()
+        .zip(&evidence.separation_iterations)
+        .filter(|(query, _)| {
+            runs.iter().any(|run| {
+                [&query.first, &query.second]
+                    .into_iter()
+                    .all(|member| run.sites.iter().any(|site| site.statement == *member))
+            })
+        })
+        .map(|(_, loops)| loops)
+        .collect::<Vec<_>>();
     for loop_permission in &mut judged {
+        // [PAR-2] an iteration's obligations, the certificates inside it and
+        // the separations by which its statements overlap are proved with no
+        // fact another iteration establishes; a loop the rest of this
+        // judgment permits is refused when one is.
+        if loop_permission.verdict.is_permitted() {
+            let own = evidence.iterations.get(&loop_permission.statement);
+            let rests = own.map(|rests| {
+                let proof = if certificates.contains(&&rests.obligation) {
+                    IterationProof::Certificate
+                } else {
+                    IterationProof::Obligation
+                };
+                (proof, rests)
+            });
+            let rests = rests.or_else(|| {
+                overlapped
+                    .iter()
+                    .find_map(|loops| loops.get(&loop_permission.statement))
+                    .map(|rests| (IterationProof::Separation, rests))
+            });
+            if let Some((proof, rests)) = rests {
+                loop_permission.verdict =
+                    LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration {
+                        proof,
+                        obligation: rests.obligation.clone(),
+                        fact: rests.fact.clone(),
+                    });
+                loop_permission.split_advice = SplitAdvice::None;
+                loop_permission.actualization = None;
+            }
+        }
         if eligible_pairs
             .iter()
             .any(|pair| encloses(&loop_permission.statement, pair))
@@ -559,20 +629,6 @@ fn collect<'check>(
             if let Some(call) = waiting.iter().find(|call| encloses(node_path, call)) {
                 loop_permission.verdict =
                     LoopVerdict::Denied(LoopDenial::WaitingCall { call: call.clone() });
-                loop_permission.split_advice = SplitAdvice::None;
-                loop_permission.actualization = None;
-            }
-            // [PAR-2] an iteration's obligations are proved with no fact
-            // another iteration establishes; a loop the rest of this
-            // judgment permits is refused when one is.
-            if loop_permission.verdict.is_permitted()
-                && let Some(rests) = evidence.iterations.get(node_path)
-            {
-                loop_permission.verdict =
-                    LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration {
-                        obligation: rests.obligation.clone(),
-                        fact: rests.fact.clone(),
-                    });
                 loop_permission.split_advice = SplitAdvice::None;
                 loop_permission.actualization = None;
             }
@@ -834,6 +890,9 @@ struct Survey<'check, 'run> {
     element_writes: Vec<ProvenElementWrite>,
     element_reads: Vec<ProvenElementRead>,
     range_references: Vec<ProvenRangeReference>,
+    /// The start of each range and the selection of each borrow of map
+    /// entries that the body forms, which the next iteration forms again.
+    formed: Vec<CaptureId>,
     form: Option<&'static str>,
     /// A control edge that leaves the counted loop's iteration sequence.
     exit: Option<&'static str>,
@@ -876,6 +935,7 @@ impl<'check, 'run> Survey<'check, 'run> {
             element_writes: Vec::new(),
             element_reads: Vec::new(),
             range_references: Vec::new(),
+            formed: Vec::new(),
             form: None,
             exit: None,
         }
@@ -1352,6 +1412,9 @@ impl<'check, 'run> Survey<'check, 'run> {
                 }
             }
             CheckedSetTarget::Place(_) => {}
+        }
+        for offset in target_offsets(target) {
+            self.record_key_reads(offset);
         }
         true
     }
@@ -1883,6 +1946,9 @@ impl<'check, 'run> Survey<'check, 'run> {
                 }
             }
         }
+        for offset in target_offsets(target) {
+            self.record_key_reads(offset);
+        }
     }
 
     /// The outermost subscript of a written target whose exact
@@ -2071,7 +2137,7 @@ impl<'check, 'run> Survey<'check, 'run> {
     /// One element write the loop's certificate separates [RANGE-5]: a
     /// write by a `set` statement or a call the certificate names, of a
     /// place with an index step. Its root is the place above the first
-    /// index or range step, which coverage then holds every read of to the
+    /// index, range or key-set step, which coverage then holds every read of to the
     /// certificate's reads.
     fn record_certified_write(&mut self, place: &ResolvedPlace, node: &NodePath) -> bool {
         let Some(certificate) = self.certificate else {
@@ -2083,7 +2149,12 @@ impl<'check, 'run> Survey<'check, 'run> {
         let Some(first) = place
             .path
             .iter()
-            .position(|step| matches!(step, PlaceStep::Index(_) | PlaceStep::Range(_)))
+            .position(|step| {
+                matches!(
+                    step,
+                    PlaceStep::Index(_) | PlaceStep::Entries(_) | PlaceStep::Range(_)
+                )
+            })
         else {
             return false;
         };
@@ -2171,6 +2242,19 @@ impl<'check, 'run> Survey<'check, 'run> {
     /// condition 2 and *widen* permission.
     fn record_reads(&mut self, expression: &CheckedExpression) {
         let (expression, projection) = binding_read_projection(expression);
+        match expression {
+            CheckedExpression::RangeOf { captured, .. } => {
+                self.formed.push(captured.start.capture);
+            }
+            CheckedExpression::BorrowAddressed { root, .. } => {
+                if let Some(CheckedPlaceStep::Subscript(index)) = root.path.last()
+                    && index.selects_entries()
+                {
+                    self.formed.push(index.captured.capture);
+                }
+            }
+            _ => {}
+        }
         if let Some(call) = call_projection(expression)
             && self
                 .indexed_calls
@@ -2429,18 +2513,35 @@ impl<'check, 'run> Survey<'check, 'run> {
         for child in expression_children(expression) {
             self.record_reads(child);
         }
+        for offset in place_offsets(expression) {
+            self.record_key_reads(offset);
+        }
+    }
+
+    /// A shared map finds its entries by reading the bytes or the key set its
+    /// subscript names [OP-4], though the subscript is written as a borrow or
+    /// a reference variable, which itself reads no content.
+    fn record_key_reads(&mut self, offset: &CheckedExpression) {
+        if let Some(places) = key_places(self.places, offset) {
+            self.record_referent_reads(offset, places);
+        }
     }
 
     /// Dispatch reads every resolved referent's tag, including its element
     /// map when the borrowed selection carries one [EFF-2, OWN-13, PAR-2].
     fn record_match_dispatch_reads(&mut self, scrutinee: &CheckedExpression) {
-        let Some(referents) = match_referents(self.places, scrutinee) else {
-            return;
-        };
+        if let Some(referents) = match_referents(self.places, scrutinee) {
+            self.record_referent_reads(scrutinee, referents);
+        }
+    }
+
+    /// One read of each place `named` names, with its element map where the
+    /// borrow is of a mapped element.
+    fn record_referent_reads(&mut self, named: &CheckedExpression, referents: Vec<ResolvedPlace>) {
         if referents.is_empty() {
             self.unresolved.get_or_insert(self.cite.clone());
         }
-        for element in self.element_arguments(std::slice::from_ref(scrutinee)) {
+        for element in self.element_arguments(std::slice::from_ref(named)) {
             self.element_reads.push(ProvenElementRead {
                 root: element.root,
                 map: element.map,
@@ -2454,7 +2555,7 @@ impl<'check, 'run> Survey<'check, 'run> {
             self.reads.push(ReadOccurrence {
                 binding,
                 places: vec![place],
-                carrier: scrutinee.carrier().cloned(),
+                carrier: named.carrier().cloned(),
                 measure: false,
                 page_descriptor: false,
                 element_measure: false,
@@ -2939,6 +3040,62 @@ impl<'check, 'run> Survey<'check, 'run> {
         None
     }
 
+    /// Whether a mapped root names one run of elements in every iteration, or
+    /// runs of separate storage. A position tells elements apart below one
+    /// range [REF-4] or one selection of a map's entries [SHARE-2] alone, so
+    /// where each iteration forms its own, two positions may be one element
+    /// [OWN-7]. A range formed again from one start keeps each position's
+    /// element, and a proved range partition separates the ranges themselves.
+    fn is_one_element_run(&self, root: &ResolvedPlace) -> bool {
+        if self
+            .range_references
+            .iter()
+            .any(|range| range.place.contains(root))
+        {
+            return true;
+        }
+        let formed_again = |capture: CaptureId| match capture {
+            CaptureId::LoopHeader { holder, .. } => self.introduced.contains(&holder),
+            capture => self.formed.contains(&capture),
+        };
+        root.path.iter().all(|step| match step {
+            PlaceStep::Entries(selection) => !formed_again(selection.capture),
+            PlaceStep::Range(range) => {
+                !formed_again(range.start.capture) || self.is_one_value(range.start)
+            }
+            PlaceStep::Field(_)
+            | PlaceStep::Deref
+            | PlaceStep::Payload { .. }
+            | PlaceStep::Index(_)
+            | PlaceStep::Page(_)
+            | PlaceStep::Part(_)
+            | PlaceStep::Measure(_)
+            | PlaceStep::Descendant(_) => true,
+        })
+    }
+
+    /// Whether a captured value is the same in every iteration.
+    fn is_one_value(&self, value: CapturedValue) -> bool {
+        match value.term {
+            CapturedTerm::Literal(_) | CapturedTerm::Const(_) => true,
+            CapturedTerm::Binding(binding) => {
+                !self.introduced.contains(&binding)
+                    && !self
+                        .written_places
+                        .iter()
+                        .any(|written| written.root == PlaceRoot::Binding(binding))
+                    && !self
+                        .accumulates
+                        .iter()
+                        .any(|update| update.binding == binding)
+            }
+            CapturedTerm::Superseded(_)
+            | CapturedTerm::Place(_)
+            | CapturedTerm::SupersededPlace(_)
+            | CapturedTerm::Opaque => false,
+        }
+    }
+
     /// Every read through a mapped root is a measure of that root or a place
     /// in an element carrying the write's same a and b [PAR-2]. Measure reads
     /// reach descriptor storage that the admitted writes leave unchanged
@@ -2949,6 +3106,9 @@ impl<'check, 'run> Survey<'check, 'run> {
         self.element_writes
             .iter()
             .find(|written| {
+                if !self.is_one_element_run(&written.root) {
+                    return true;
+                }
                 let mut descriptor = written.root.clone();
                 descriptor
                     .path
