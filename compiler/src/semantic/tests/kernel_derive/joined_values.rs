@@ -375,25 +375,29 @@ fn reads_that_ask_in_two_ways_are_two_values_past_the_ceiling() {
     }
 }
 
-/// [REL-4, DER-2] a value past the ceiling that a range clause reads at its
-/// subscript is another value at each subscript. So the clause is no fact of
-/// one value, and a goal that names no element is judged without it.
+/// [REL-4, DER-2] what a range clause reads at its subscript of a value past
+/// the ceiling is another value at each subscript, which a problem holds only
+/// where it names an element. So a goal that names none opens nothing of it,
+/// and is judged by its own cases.
 #[test]
-fn a_clause_over_joined_elements_leaves_other_goals_alone() {
+fn a_clause_over_elements_past_the_ceiling_leaves_other_goals_alone() {
+    let duplicate = "fn duplicate(from: &Array<u64, 4>, out: &Array<u64, 4>) -> result: unit reads(from), writes(out) contract {\n  ensures forall same(k in 0_u64..4_u64): out^[k] == from^[k];\n} {\n  for (\n    k in 0_u64..4_u64,\n    invariant forall done(q in 0_u64..k): out^[q] == from^[q]\n  ) {\n    set out^[k] = from^[k];\n  }\n  return unit;\n}\n";
     let items = format!(
-        "{}fn probe(whole: R3, n: u64) -> result: unit pure contract {{\n  requires n <= 10_u64;\n}} {{\n{}  for (\n    i in 0_u64..2_u64,\n    invariant forall small(q in 0_u64..4_u64): v0[q] <= 5_u64\n  ) {{\n    let y = n;\n    invariant other: y <= 10_u64;\n    let x = v0[1_u64];\n    invariant element: x <= 5_u64;\n  }}\n  return unit;\n}}\n",
+        "{}{duplicate}\nfn probe(whole: R3, out: &Array<u64, 4>, n: u64) -> result: unit writes(out) {{\n  let few = 3_u64;\n  if n > 7_u64 {{\n    set few = 5_u64;\n  }}\n{}  duplicate(from: &v0, out: out);\n  if n > 7_u64 {{\n    let z = few;\n    invariant other: z == 5_u64;\n  }}\n  let x = out^[1_u64];\n  let y = v0[1_u64];\n  invariant element: x == y;\n  return unit;\n}}\n",
         rows(),
         chosen_row()
     );
     let posed = Posed::of(&items, "probe");
-    for (ceiling, element) in [(ATOMS, Outcome::Proved), (8, OVER)] {
-        let outcomes = ["other", "element"].map(|name| {
-            let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
-            walk(&posed.kept, &mut state, Shortcuts::On);
-            let (point, goal) = posed.goal(&mut state, name);
-            judge(&mut state, point, &goal).expect("judged").outcome
-        });
-        assert_eq!(outcomes, [Outcome::Proved, element], "under a ceiling of {ceiling}");
+    let outcome = |ceiling, name| {
+        let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+        walk(&posed.kept, &mut state, Shortcuts::On);
+        let (point, goal) = posed.goal(&mut state, name);
+        judge(&mut state, point, &goal).expect("judged").outcome
+    };
+    assert_eq!(outcome(ATOMS, "element"), Outcome::Proved);
+    for ceiling in [ATOMS, 12, 8] {
+        assert_eq!(outcome(ceiling, "other"), Outcome::Proved, "under a ceiling of {ceiling}");
+        assert_eq!(outcome(ceiling, "element") == OVER, ceiling < ATOMS, "under a ceiling of {ceiling}");
     }
 }
 
@@ -403,11 +407,11 @@ fn a_clause_over_joined_elements_leaves_other_goals_alone() {
 #[test]
 fn a_value_past_the_ceiling_varies_where_the_loop_forms_it() {
     let read = |indent: &str, from: &str, name: &str| {
-        let lines = format!("  let whole_{name} = {from}.b;\n  let {name} = whole_{name}.g;\n  invariant {name}: {name} <= 5_u64;\n  let {name}_part = {from}.a.f;\n  invariant {name}_part: {name}_part <= 5_u64;\n");
+        let lines = format!("  let whole_{name} = {from};\n  let {name} = whole_{name}.b.g;\n  invariant {name}: {name} <= 5_u64;\n  let {name}_part = {from}.a.f;\n  invariant {name}_part: {name}_part <= 5_u64;\n");
         lines.replace("  ", indent)
     };
     let items = function(&format!(
-        "  let v = w.a;\n  if n > 1_u64 {{\n    set v = w.b;\n  }}\n  let last = w.a;\n{}  for (i in 0_u64..3_u64) {{\n{}    let u = w.a;\n    if i > 1_u64 {{\n      set u = w.b;\n    }}\n{}    set last = u;\n  }}\n  if n > 2_u64 {{\n    set last = w.b;\n  }}\n{}",
+        "  let v = Pair(a: w.a.a, b: w.a.b);\n  if n > 1_u64 {{\n    set v = Pair(a: w.b.a, b: w.b.b);\n  }}\n  let last = w.a;\n{}  for (i in 0_u64..3_u64) {{\n{}    let u = Pair(a: w.a.a, b: w.a.b);\n    if i > 1_u64 {{\n      set u = Pair(a: w.b.a, b: w.b.b);\n    }}\n{}    set last = u;\n  }}\n  if n > 2_u64 {{\n    set last = w.b;\n  }}\n{}",
         read("  ", "v", "before"),
         read("    ", "v", "within"),
         read("    ", "u", "inside"),
@@ -419,6 +423,8 @@ fn a_value_past_the_ceiling_varies_where_the_loop_forms_it() {
         .and_then(IrRegionId::from_index)
         .expect("a counted loop");
     // How often a value of each group was a part of a formed one, and a join.
+    // A structure built in place is one value whatever its fields name, so
+    // its part may be past the ceiling where it is not.
     let mut kinds = BTreeMap::<_, [usize; 2]>::new();
     for ceiling in 1..=24 {
         let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
@@ -442,7 +448,6 @@ fn a_value_past_the_ceiling_varies_where_the_loop_forms_it() {
             }
         }
     }
-    println!("{kinds:?}");
     assert_eq!(kinds.len(), 4, "{kinds:?}");
     for group in ["before", "within", "inside"] {
         assert!(kinds[group].iter().all(|met| *met > 0), "{group}: {kinds:?}");
