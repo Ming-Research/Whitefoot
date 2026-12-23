@@ -1,0 +1,28 @@
+struct Extent {
+  width: u32;
+  height: u32;
+}
+
+fn side(seed: u32) -> result: u32 pure contract {
+  ensures result <= 100_u32;
+} {
+  if seed <= 100_u32 {
+    return seed;
+  }
+  return 100_u32;
+}
+
+fn area(extent: &Extent, flag: Bool, seed: u32) -> result: u32 writes(extent) {
+  if flag {
+    set extent^.width = side(seed: seed);
+    set extent^.height = side(seed: 3_u32);
+  } else {
+    set extent^.width = seed;
+    set extent^.height = side(seed: seed);
+  }
+  return extent^.width * extent^.height;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

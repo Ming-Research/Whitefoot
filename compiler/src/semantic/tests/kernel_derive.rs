@@ -729,6 +729,47 @@ fn an_element_of_a_joined_value_is_no_part() {
     assert_eq!(bounded, [vec![count]]);
 }
 
+/// The parts of values the join of `nested` resolves, `depth` struct types
+/// each with two fields of the one before, one branch writing one integer.
+fn parts_a_nested_struct_s_join_resolves(depth: usize) -> usize {
+    use std::fmt::Write as _;
+
+    let name = |level: usize| format!("Level{}", char::from(b'a' + u8::try_from(level).expect("a letter")));
+    let mut items = format!("struct {} {{\n  left: u64;\n  right: u64;\n}}\n\n", name(0));
+    for level in 1..depth {
+        let below = name(level - 1);
+        let _ = write!(items, "struct {} {{\n  left: {below};\n  right: {below};\n}}\n\n", name(level));
+    }
+    let top = name(depth - 1);
+    let path = ".left".repeat(depth);
+    let _ = write!(
+        items,
+        "fn nested(flag: Bool, first: {top}) -> r: {top} pure {{\n  let kept = first;\n  if flag {{\n    set kept{path} = 1_u64;\n  }}\n  return kept;\n}}\n"
+    );
+    let (kept, _) = checked(&items, "nested");
+    let mut state = kept.state().expect("the state forms");
+    let join = the_join(&kept.form, &state);
+    let mut inputs = Vec::new();
+    for source in state.arm_sources(join) {
+        let end = state.end(source);
+        inputs.push(state.facts(end).expect("the input's facts"));
+    }
+    let before = state.parts_resolved();
+    bounds(&mut state, join, &inputs).expect("bounds");
+    state.parts_resolved() - before
+}
+
+/// [STATE-4, decision `checking-work-never-grows-exponentially`] a struct type
+/// of `n` declarations, each with two fields of the one before, has `2^n`
+/// integers, and a branch that writes one of them makes one part whose inputs
+/// differ: the parts a join resolves to find it grow with the declarations,
+/// at most five-fold when they double, and not with the integers.
+#[test]
+fn a_nested_struct_s_join_grows_with_its_declarations() {
+    let work = [5, 10].map(parts_a_nested_struct_s_join_resolves);
+    assert!(work[1] <= 5 * work[0].max(1), "parts resolved at 5 and 10 declarations: {work:?}");
+}
+
 /// [STATE-4, DER-2] a value read through a reference that may name more places
 /// than a problem holds atoms has its parts too, and they exist at a fork after
 /// the read: the join of two such values bounds both fields by the constant

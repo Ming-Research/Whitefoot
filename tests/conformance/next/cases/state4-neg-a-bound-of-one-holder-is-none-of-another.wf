@@ -1,0 +1,47 @@
+enum Slot {
+  Found(index: u64);
+  Absent();
+}
+
+fn find(index: u64) -> result: Slot pure contract {
+  ensures when Found(index: at): at <= 7_u64;
+} {
+  if index <= 7_u64 {
+    return Slot::Found(index: index);
+  }
+  return Slot::Absent();
+}
+
+fn wide(index: u64) -> result: Slot pure {
+  return Slot::Found(index: index);
+}
+
+struct Pair {
+  left: Slot;
+  right: Slot;
+}
+
+fn probe(flag: Bool, seed: u64) -> result: u64 pure {
+  let selected = if flag {
+    let l = find(index: 1_u64);
+    let r = wide(index: 2_u64);
+    give Pair(left: l, right: r);
+  } else {
+    let l = find(index: 3_u64);
+    let r = wide(index: seed);
+    give Pair(left: l, right: r);
+  }
+  match selected.right {
+    Found(index: at) => {
+      let square = at * at;
+      return square;
+    }
+    Absent() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,23 @@
+fn probe(left: Bool, flag: Bool, x: u32, y: u32) -> result: u32 pure contract {
+  requires x <= 100_u32;
+  requires y <= 100_u32;
+} {
+  let selected = if flag {
+    give x +checked 1_u32;
+  } else {
+    give x +checked y;
+  }
+  match selected {
+    Ok(value: sum) => {
+      let square = sum * sum;
+      return square;
+    }
+    Err(error: failure) => {
+      return 0_u32;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
