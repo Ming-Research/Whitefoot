@@ -1,0 +1,36 @@
+fn left(value: u64) -> result: u64 pure {
+  return value;
+}
+
+fn right(value: u64) -> result: u64 pure {
+  return 0_u64;
+}
+
+interface Pick<T> {
+  fn pick(value: T) -> result: T pure;
+}
+
+struct Holder<interface Pick<T>> {
+  value: T;
+}
+
+binding Left : Pick<u64> {
+  pick = left;
+}
+
+binding Right : Pick<u64> {
+  pick = right;
+}
+
+fn open(holder: Holder<Left>) -> result: u64 pure {
+  return holder.value;
+}
+
+fn probe() -> result: u64 pure {
+  let kept = Holder<Left>(value: 1_u64);
+  return open(holder: kept);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -184,7 +184,7 @@ private theorem paired_refs (ps : List (String × Ty × BindMode)) (front back :
 
 /-- The second part of the argument list contains the very same
 references as the first, in reference-parameter order. -/
-private theorem entry_pair {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
+theorem entry_pair {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
     (hn : args.map Prod.fst = b.boundNames) (hm : entryArgsMatch b args = true)
     (hp : (x, t, BindMode.ref) ∈ b.params) :
     ∃ v : Held, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.targets.isSome = true := by
@@ -310,7 +310,7 @@ theorem entry_holder {b : Body Ty} {h : Holder Ty}
     · exact ha _ (List.mem_filter.mp hm).1
     · exact ⟨x, t, hp, List.mem_singleton.mp hm⟩
 
-private theorem bound_name_cases {b : Body Ty} {x : String} (hx : x ∈ b.boundNames) :
+theorem bound_name_cases {b : Body Ty} {x : String} (hx : x ∈ b.boundNames) :
     (∃ t, (x, t, BindMode.own) ∈ b.params) ∨
       ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) := by
   rcases List.mem_append.mp hx with hp | hs
@@ -2358,7 +2358,7 @@ private theorem earlier_writes (c : Ctx Ty) (a : AState Ty) (ws : List (RPlace T
 /-- A structural write tests every resolution against every possible target
 and every key set a holder depends on. A holder that survives that fold passed
 each test. -/
-private theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
+theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
     (hg : g ∈ (writeEffect c sa p).holders) (hv : g.invalid = none)
     (structural : ((c.body.placeTy c.tc p).map c.tc.primitive).getD false = false) :
     ∀ w ∈ resolve sa p, (∀ l ∈ g.targets, mayProperPrefix c.tc c.proves w l = false) ∧
@@ -2394,9 +2394,7 @@ private def PassedWrite (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (g : Holder
 
 private abbrev callWindow (c : Ctx Ty) : AState Ty → RPlace Ty × Ty × WindowChange → AState Ty :=
   fun s (x, w, k) => endWindowRefs c s x w fun xl t =>
-    match k with
-    | .removes => false
-    | .inserts => ((windowBound xl t).map c.after).getD false
+    callKeeps c k xl t
 
 private theorem earlier_windows (c : Ctx Ty) (a : AState Ty) (ws : List (RPlace Ty)) :
     EarlierSources a ((windowChanges c ws).foldl (callWindow c) a) := by
