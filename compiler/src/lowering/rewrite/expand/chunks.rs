@@ -874,6 +874,8 @@ fn outline_one(
         order: (0..outlined.blocks.len())
             .map(|block| IrBlockId::from_index(block).ok_or(RewriteFailure::malformed()))
             .collect::<Result<Vec<_>, _>>()?,
+        // The chunk's values keep the function's numbers.
+        read_borrows: layout.read_borrows.clone(),
         ..Layout::default()
     };
     chunk_layout.added = layout

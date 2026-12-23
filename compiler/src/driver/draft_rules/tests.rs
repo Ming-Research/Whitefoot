@@ -8,6 +8,7 @@ use std::ops::Range;
 mod constants;
 mod corners;
 mod joined_references;
+mod lock_units;
 mod map_programs;
 mod refusals;
 mod relation_subscripts;

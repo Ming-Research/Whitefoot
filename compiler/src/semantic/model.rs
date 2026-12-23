@@ -3,7 +3,9 @@ use crate::{BuiltinPreludeId, DeclarationId, NodePath};
 pub(crate) use super::cell_content::{CellContent, ExclusiveContent};
 
 mod atomic;
-pub(crate) use atomic::{CheckedTarget, CheckedTargetKind, first_rebinding};
+pub(crate) use atomic::{
+    CheckedStateParts, CheckedStateWrite, CheckedTarget, CheckedTargetKind, first_rebinding,
+};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct FunctionId(pub(crate) u32);

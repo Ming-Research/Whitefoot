@@ -32,7 +32,7 @@ pub(super) use split::{
     operation, payload_family_decline_detail, prune_capture_parameters, split_detail, split_line,
     splitter,
 };
-pub(super) use atomic::{Root, block_bindings, expression_bindings, statement_bindings};
+pub(super) use atomic::{Below, Root, block_bindings, expression_bindings, statement_bindings};
 pub(super) use contexts::{await_site, context_wrapper, join_description, permission_site};
 pub(super) use lock_ledger::AtomicLedger;
 pub(super) use map_fields::field_maps;
@@ -422,6 +422,16 @@ pub(super) fn lower_program_with(
                 .ok_or(LoweringFailure::InvalidCheckedProgram)
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let uses_map_values = map_values
+        && nominals.iter().any(|nominal| {
+            matches!(
+                nominal.kind,
+                IrNominalKind::Shared {
+                    shape: IrShared::Map { .. },
+                    ..
+                }
+            )
+        });
     Ok(IrProgram {
         nominal_ceilings,
         nominals,
@@ -431,7 +441,7 @@ pub(super) fn lower_program_with(
         actualization,
         sequential_compute_refusal,
         recursion_budget,
-        map_values,
+        map_values: uses_map_values,
         #[cfg(test)]
         loop_candidate_constructions,
     })

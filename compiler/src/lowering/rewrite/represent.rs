@@ -314,7 +314,10 @@ pub(crate) fn represent<'c>(
         tail_jumps: HashMap::new(),
         callbacks,
         helpers: Vec::new(),
+        states: HashMap::new(),
         held_entries: std::mem::take(&mut layout.held_entries),
+        entry_keys: std::mem::take(&mut layout.entry_keys),
+        read_borrows: std::mem::take(&mut layout.read_borrows),
         places: chunk
             .is_some_and(|chunk| !chunk.families.is_empty())
             .then(|| CheckedPlaceMap::for_function(checked)),
@@ -496,8 +499,11 @@ struct Representation<'f, 'c> {
     objects: HashMap<IrRootId, (IrValueId, crate::IrNominalId)>,
     /// Each map target's state address, from its hold to its table step.
     map_states: HashMap<IrRootId, MapState>,
-    /// Each map target's table and how its statement takes it.
-    tables: HashMap<IrRootId, Table>,
+    /// The address of each atomic target's state, where maps are ordinary
+    /// values, and what it holds.
+    states: HashMap<IrRootId, (IrValueId, IrAddressed)>,
+    /// Each map's table that a statement locks and how it takes it.
+    tables: HashMap<crate::IrAtomicUnit, Table>,
     /// The targets whose statements only read them.
     read_targets: std::collections::HashSet<IrRootId>,
     /// In a chunk, the parameter each captured root comes in by, and how.
@@ -546,6 +552,11 @@ struct Representation<'f, 'c> {
     /// Each borrow of the entries a key set names in a held map, by the key
     /// set's value.
     held_entries: HashMap<IrValueId, HeldEntries>,
+    /// Each subscript that names an entry its statement holds alone, by its
+    /// offset, with the map's lock.
+    entry_keys: HashMap<IrValueId, crate::IrAtomicUnit>,
+    /// The borrows of entries of maps their statements only read.
+    read_borrows: std::collections::HashSet<IrValueId>,
     /// The indexed families a chunk reaches through its captures.
     families: Vec<Family>,
     /// The function's place map, where it has families, which resolves
@@ -2052,6 +2063,7 @@ impl Representation<'_, '_> {
                             let matched = self.context.map_values && self.matches_borrow(block, arm, result);
                             let write = writable == Some(true)
                                 && !self.read_targets.contains(&borrowed.base)
+                                && !self.read_borrows.contains(&result)
                                 && !matched;
                             if write && Self::selects_entry(&borrowed) {
                                 let keep = self.held.contains(&result) || !self.arguments.contains(&result);
@@ -3694,6 +3706,10 @@ impl Representation<'_, '_> {
             if let (IrStep::Index { offset, .. }, IrAddressed::Nominal(map)) = (step, referent)
                 && let Some(entry) = self.map_entry(map)
             {
+                if let Some(unit) = self.entry_keys.get(offset).copied() {
+                    (address, referent) = self.held_entry(out, unit)?;
+                    continue;
+                }
                 if let Some(held) = self.held_entries.get(offset).copied() {
                     (address, referent) = self.hold_entries(out, map, address, *offset, held)?;
                     continue;

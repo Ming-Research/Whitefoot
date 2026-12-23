@@ -1,0 +1,323 @@
+//! [SHARE-3] the locks a statement takes under the draft's rules, as its
+//! lock ledger reports them: one for each map its state holds at a path of
+//! struct fields and one for the rest, in field order, which it reaches; how
+//! much of a map each covers, and whether it is only read.
+
+use super::compile_under;
+use crate::{CompilerLimits, RuleSet, SourceInput};
+
+const SOURCE: &str = "const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct State {
+  left: ConcurrentHashMap<u64>;
+  count: u64;
+  right: ConcurrentHashMap<u64>;
+  shelf: Array<ConcurrentHashMap<u64>, 2>;
+INVARIANT}
+
+fn filled(slot: &Option<u64>, count: u64) -> result: Bool reads(slot) {
+  match slot^ {
+    Some(value: held) => {
+      return held^ == count;
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn put(slot: &Option<u64>) -> result: unit writes(slot) {
+  set slot^ = Some<u64>(value: 3_u64);
+  return unit;
+}
+
+fn lock_run(state: &Shared<State>, a: &[u8], b: &[u8], flag: Bool) -> seen: u64 reads(state), reads(a), reads(b) waits {
+  let seen = 0_u64;
+BEFORE  atomic s = &state^GUARD {
+BODY  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let left = map_new::<u64>(capacity: 1_u64);
+  let right = map_new::<u64>(capacity: 1_u64);
+  let slots = slots_new::<ConcurrentHashMap<u64>, 2>();
+  let zero = map_new::<u64>(capacity: 1_u64);
+  place_back(window: &slots, value: move zero);
+  let one = map_new::<u64>(capacity: 1_u64);
+  place_back(window: &slots, value: move one);
+  let shelf = slots_into_array::<ConcurrentHashMap<u64>, 2>(values: move slots);
+  let start = State(left: move left, count: 0_u64, right: move right, shelf: move shelf);
+  let state = shared_new::<State>(value: move start);
+  let yes = True();
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+  let seen = lock_run(state: &state, a: a, b: b, flag: yes);
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+const WHOLE_LEFT: &str = "s^.left): whole map, written  on every path";
+const LEFT_ENTRY: &str = "s^.left): one entry, written  on every path";
+
+struct Statement<'s> {
+    invariant: &'s str,
+    before: &'s str,
+    guard: &'s str,
+    body: &'s str,
+}
+
+const PLAIN: Statement<'static> = Statement {
+    invariant: "",
+    before: "",
+    guard: "",
+    body: "",
+};
+
+/// The locks of `statement`: each ledger line's target, what it says of it
+/// and when it is taken, without the places in the source.
+fn locks(statement: &Statement<'_>) -> Vec<String> {
+    let source = SOURCE
+        .replace("INVARIANT", statement.invariant)
+        .replace("BEFORE", statement.before)
+        .replace("GUARD", statement.guard)
+        .replace("BODY", statement.body);
+    let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
+    let module = match compile_under(&inputs, CompilerLimits::default(), RuleSet::Draft) {
+        Ok(module) => module.into_string(),
+        Err(failure) => panic!("the draft's rules compile the program: {failure}\n{source}"),
+    };
+    module
+        .lines()
+        .filter_map(|line| line.strip_prefix(crate::LOCK_LEDGER_PREFIX))
+        .filter(|line| line.starts_with("LOCK lock_run  "))
+        .map(|line| {
+            let (_, lock) = line.split_once("targets(").expect("a ledger line names its target");
+            let taken = if lock.contains("; taken with ") { ", early" } else { "" };
+            format!("{}{taken}", lock.split("; ").next().unwrap_or(lock))
+        })
+        .collect()
+}
+
+fn body(body: &str) -> Vec<String> {
+    locks(&Statement { body, ..PLAIN })
+}
+
+#[test]
+fn one_key_declared_outside_takes_its_entry_alone() {
+    assert_eq!(
+        body("    set s^.left[a] = Some<u64>(value: 1_u64);\n    set s^.left[a] = None<u64>();\n"),
+        [LEFT_ENTRY]
+    );
+    assert_eq!(body("    put(slot: &s^.left[a]);\n"), [LEFT_ENTRY]);
+}
+
+#[test]
+fn a_use_after_a_branch_takes_the_entry_once() {
+    assert_eq!(
+        body(
+            "    if flag {
+      set s^.left[a] = None<u64>();
+    }
+    set s^.left[a] = Some<u64>(value: 1_u64);
+"
+        ),
+        [LEFT_ENTRY]
+    );
+}
+
+#[test]
+fn a_map_reached_by_two_keys_is_held_whole() {
+    assert_eq!(
+        body("    set s^.left[a] = None<u64>();\n    set s^.left[b] = None<u64>();\n"),
+        [WHOLE_LEFT]
+    );
+    assert_eq!(body("    set seen = map_count::<u64>(map: &s^.left);\n"), [
+        "s^.left): whole map, read  on every path"
+    ]);
+}
+
+/// Each key here names other bytes, or none, at some point of the statement
+/// at which its entry could be locked.
+#[test]
+fn a_key_the_statement_changes_does_not_select_an_entry_alone() {
+    let key = "  let key = &names[0_u64..1_u64];\n";
+    assert_eq!(
+        locks(&Statement {
+            before: key,
+            body: "    set s^.left[key] = None<u64>();\n    set key = &names[1_u64..2_u64];\n",
+            ..PLAIN
+        }),
+        [WHOLE_LEFT],
+        "a key rebound"
+    );
+    let bytes = "  let bytes = array_filled::<u8, 1>(value: 97_u8);\n  let key = &bytes[0_u64..1_u64];\n";
+    assert_eq!(
+        locks(&Statement {
+            before: bytes,
+            body: "    set s^.left[key] = None<u64>();\n    set bytes[0_u64] = 98_u8;\n",
+            ..PLAIN
+        }),
+        [WHOLE_LEFT],
+        "a key whose bytes are written"
+    );
+    let owner = "  let bytes = array_filled::<u8, 1>(value: 97_u8);
+  let owner = box_new::<Array<u8, 1>>(value: bytes);
+  let key = &owner.inner[0_u64..1_u64];
+";
+    for ending in [
+        "      release::<Box<Array<u8, 1>>>(value: move owner);\n",
+        "      let other = move owner;\n",
+    ] {
+        let body = format!(
+            "    if flag {{
+{ending}      set s^.right[b] = None<u64>();
+      return seen;
+    }}
+    set s^.left[key] = None<u64>();
+"
+        );
+        assert_eq!(
+            locks(&Statement {
+                before: owner,
+                body: &body,
+                ..PLAIN
+            }),
+            [
+                "s^.left): whole map, written  on every path, early",
+                "s^.right): one entry, written  on some paths"
+            ],
+            "a key moved or released on one path: {ending}"
+        );
+    }
+    let inside = "    let key = &names[0_u64..1_u64];\n    set s^.left[key] = None<u64>();\n";
+    assert_eq!(body(inside), [WHOLE_LEFT], "a key declared inside");
+}
+
+#[test]
+fn locks_are_taken_in_field_order() {
+    assert_eq!(
+        body("    set s^.right[b] = None<u64>();\n    set s^.count = 1_u64;\n    set s^.left[a] = None<u64>();\n"),
+        [
+            "s^.left): one entry, written  on every path, early",
+            "s^): State but its maps, written  on every path, early",
+            "s^.right): one entry, written  on every path"
+        ]
+    );
+}
+
+#[test]
+fn a_map_in_an_array_is_under_the_objects_lock() {
+    assert_eq!(body("    set s^.shelf[0_u64][a] = None<u64>();\n"), [
+        "s^): State but its maps, written  on every path"
+    ]);
+}
+
+#[test]
+fn a_part_that_is_only_read_is_taken_to_read() {
+    assert_eq!(
+        body(
+            "    match s^.left[a] {
+      Some(value: held) => {
+        set seen = held^;
+      }
+      None() => {
+        set seen = 7_u64;
+      }
+    }
+    set s^.count = 1_u64;
+"
+        ),
+        [
+            "s^.left): one entry, read  on every path",
+            "s^): State but its maps, written  on every path"
+        ]
+    );
+    // A reference that permits writes, by which the block writes nothing.
+    assert_eq!(
+        body("    let slot = &s^.left[a];\n    let same = filled(slot: slot, count: s^.count);\n"),
+        [
+            "s^.left): one entry, read  on every path",
+            "s^): State but its maps, read  on every path"
+        ]
+    );
+}
+
+#[test]
+fn a_write_below_a_payload_adds_no_key() {
+    assert_eq!(
+        body(
+            "    match s^.left[a] {
+      Some(value: held) => {
+        set held^ = 2_u64;
+      }
+      None() => {
+        set seen = 7_u64;
+      }
+    }
+"
+        ),
+        ["s^.left): one entry, written in place  on every path"]
+    );
+}
+
+#[test]
+fn a_guard_takes_what_it_reads_first() {
+    assert_eq!(
+        locks(&Statement {
+            guard: " when filled(slot: &s^.left[a], count: s^.count)",
+            body: "    set s^.right[b] = None<u64>();\n",
+            ..PLAIN
+        }),
+        [
+            "s^.left): one entry, read  before the guard",
+            "s^): State but its maps, read  before the guard",
+            "s^.right): one entry, written  on every path"
+        ]
+    );
+}
+
+/// The checking of each statement uses a fact about the state that names no
+/// part the block reaches, so the statement holds every part.
+#[test]
+fn a_statement_that_uses_an_invariant_holds_every_part_whole() {
+    let every = |timing: &str| {
+        [
+            format!("s^.left): whole map, written  {timing}"),
+            "s^): State but its maps, read  before the guard".to_owned(),
+            "s^.right): whole map, read  before the guard".to_owned(),
+        ]
+    };
+    assert_eq!(
+        locks(&Statement {
+            invariant: "  invariant small(held): held.count < 5_u64;\n",
+            body: "    set s^.left[a] = None<u64>();\n",
+            ..PLAIN
+        }),
+        every("before the guard"),
+        "an invariant of the state's type"
+    );
+    assert_eq!(
+        body("    let one = 1_u64;\n    invariant little: one <= 1_u64;\n    set s^.left[a] = None<u64>();\n"),
+        every("before the guard"),
+        "a local invariant"
+    );
+}
+
+/// A whole value that holds maps reaches each of them and the rest.
+#[test]
+fn a_reference_to_the_whole_state_holds_every_part_whole() {
+    assert_eq!(
+        body("    let t = s;\n    set t^.left[a] = None<u64>();\n"),
+        [
+            "s^.left): whole map, written  on every path",
+            "s^): State but its maps, read  on every path",
+            "s^.right): whole map, read  on every path"
+        ]
+        .map(|line| if line.starts_with("s^.right") {
+            line.to_owned()
+        } else {
+            format!("{line}, early")
+        })
+    );
+}

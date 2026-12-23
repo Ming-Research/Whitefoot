@@ -79,7 +79,7 @@ pub(crate) use model::{
     CheckedParameter, CheckedPlaceStep, CheckedProgramData, CheckedProjectedDrop,
     CheckedRangeElementPlace, CheckedRangeSource, CheckedReleaseClass, CheckedSegmentIndex,
     CheckedSegmentSelect, CheckedSegmentSource, CheckedSetTarget, CheckedShared,
-    CheckedStatement, CheckedTarget, CheckedTargetDomainObligation, CheckedTargetKind,
+    CheckedStateParts, CheckedStatement, CheckedTarget, CheckedTargetDomainObligation, CheckedTargetKind,
     CheckedType, CheckedValue, FunctionId, FunctionMentions, MeasureCell, MeasuredKind,
     NominalId, WindowShape,
 };
