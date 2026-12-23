@@ -135,7 +135,9 @@ completion criterion were refused.
   the tools' self-tests. Until
   the compiler of Whitefoot#468 is on main, a smoke dispatched from main is
   expected to stop at the identity step, the sequential and demand images
-  differing; no run has reached that step to show it. No result is recorded yet.
+  differing, as they did with main's compiler sources on 2026-12-23
+  ([run](https://github.com/Ming-Research/Whitefoot/actions/runs/51392261157)).
+  No result is recorded yet.
 - [`measure-declaration/`](measure-declaration/README.md) — the seven
   measurements declared in `wf-agents.toml`: their provisional resolution and
   time limit, and what the functional run on the 14900K checked before the
