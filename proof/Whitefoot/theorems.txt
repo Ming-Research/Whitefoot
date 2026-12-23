@@ -1044,14 +1044,14 @@ OccupiedReleases L4 open
 # OwnProofs/WalkOrder.lean
 ReleaseWalkOrder L4 proved releaseWalkOrder
 
-# Block H (#1036), joined by #814 using releasedExactlyOnce_of_obligations
+# Block H (#1036), of every realized program since #1798
 # #942 OwnProofs/Handles.lean, clauses 1 and 3 and the three obligations
 # #1037 OwnProofs/ReleaseOwners.lean, clauses 4 and 5
-# #1038 OwnProofs/HandleCount.lean, the count for StepsFaithful.counted
-# #1039 OwnProofs/TerminalHandles.lean, clause 2
-# releasedExactlyOnce_of_obligations gives the statement for each sequential
-# program; of a program that is not sequential it is still to be proved
-# (#1221).
+# #1038 OwnProofs/CountSteps.lean, the count for StepsFaithful.counted
+# #1039 OwnProofs/HandlesAtEnd.lean, clause 2
+# releasedExactlyOnce_of_obligations (OwnProofs/HandlesAtEnd.lean) gives the
+# statement from the agreement of the machines a run reaches. The row waits
+# for #814, which proves FramesAgree.
 ReleasedExactlyOnce L4 open
 
 # #814 FramesAgree from the obligations above that stay open
