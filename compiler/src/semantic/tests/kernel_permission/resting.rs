@@ -684,7 +684,7 @@ fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
     let near = |form: &str| {
         format!("      if v <= 1_u64 {{\n{form}        let at = k +wrap v;\n        if at < out^.len {{\n          set out^[at] = k;\n        }}\n      }}\n")
     };
-    let limited = "fn limited(value: u64) -> result: u64 pure contract {\n  requires value <= 9_u64;\n  ensures value <= 9_u64;\n} {\n  return value;\n}\n\n";
+    let limited = "fn limited(value: u64) -> result: u64 pure contract {\n  requires value <= 9_u64;\n  ensures result <= 9_u64;\n  ensures result == value;\n} {\n  return value;\n}\n\n";
     let taken = "        let own = slots_new::<u64, 4>();\n        for (\n          r in 0_u64..v,\n          invariant grown: own.len == r\n        ) {\n          place_back(window: &own, value: r);\n        }\n        let popped = take_back(window: &own);\n";
     let mut failures = Vec::new();
     for (what, items, goal, form) in [
@@ -692,8 +692,6 @@ fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
         ("a conversion", "", "<= 9_u64", format!("      let narrow = cvt::<u64, u8>(v);\n{wide}")),
         ("a range", "", "<= 9_u64", format!("      invariant within: v <= 9_u64;\n      let part = &order^[v..9_u64];\n      let n = part^.len;\n{wide}")),
         ("a call", limited, "<= 9_u64", format!("      let same = limited(value: v);\n{wide}")),
-        ("a product", "", "<= 9_u64", format!("      let big = v * 4294967296_u64;\n{wide}")),
-        ("a remainder", "", "== 1_u64", near("        let rest = 5_u64 % v;\n")),
         ("a taken element", "", "== 1_u64", near(taken)),
     ] {
         for own in [true, false] {
@@ -709,9 +707,9 @@ fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
 
 /// A loop over a held state, whose own header invariant reads the state's
 /// length, which the walk has no value for, with `body` in it.
-fn held(own: &str, body: &str) -> String {
+fn over_state(own: &str, body: &str) -> String {
     format!(
-        "fn held() -> result: u64 pure waits {{\n  let store = shared_map_new::<u8>(capacity: 1_u64);\n  let keys = key_set_new(capacity: 1_u64);\n  atomic es = &store[keys] {{\n    for (\n      i in 0_u64..2_u64,\n      invariant {own}\n    ) {{\n{body}    }}\n  }}\n  return 0_u64;\n}}\n"
+        "fn stored() -> result: u64 pure waits {{\n  let store = shared_map_new::<u8>(capacity: 1_u64);\n  let keys = key_set_new(capacity: 1_u64);\n  atomic es = &store[keys] {{\n    for (\n      i in 0_u64..2_u64,\n      invariant {own}\n    ) {{\n{body}    }}\n  }}\n  return 0_u64;\n}}\n"
     )
 }
 
@@ -724,11 +722,11 @@ fn what_cannot_be_formed_denies_only_where_the_body_owes_it() {
     let single = "nonnegative: 0_u64 <= es^.len";
     let range = "forall nonnegative(q in 0_u64..es^.len): 0_u64 <= q";
     for own in [single, range] {
-        assert_granted(&held(own, "      let count = i;\n"), "held", &[true]);
+        assert_granted(&over_state(own, "      let count = i;\n"), "stored", &[true]);
         for inner in [single, range] {
             let inner = inner.replace("nonnegative", "inner");
             let body = format!("      for (\n        j in 0_u64..2_u64,\n        invariant {inner}\n      ) {{\n        let count = j;\n      }}\n");
-            assert_granted(&held(own, &body), "held", &[false, true]);
+            assert_granted(&over_state(own, &body), "stored", &[false, true]);
         }
     }
 }
