@@ -201,6 +201,7 @@ mod tests {
             range_facts: Default::default(),
             body: body.then(Vec::new),
             reference_origins: Vec::new(),
+            entry_reference_statements: Vec::new(),
             reference_key_sets: Vec::new(),
             body_disposition: CheckedBodyDisposition::Inhabited,
             allocates: false,

@@ -4,9 +4,18 @@ pub(crate) use super::cell_content::{CellContent, ExclusiveContent};
 
 mod atomic;
 mod mentions;
+mod separation;
 mod subscript;
-pub(crate) use atomic::{CheckedTarget, CheckedTargetKind, first_rebinding};
+pub(crate) use atomic::{
+    CheckedStateParts, CheckedStateWrite, CheckedTarget, CheckedTargetKind, first_rebinding,
+};
 pub(crate) use mentions::{FunctionMentions, expression_children};
+pub(crate) use separation::{
+    CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation, CheckedCallStep,
+    CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent,
+    CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
+    CheckedSeparationOccasion, EventNames, NamedBinding,
+};
 pub(crate) use subscript::CheckedPlaceSubscript;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -2536,6 +2545,9 @@ pub(crate) enum CheckedExpression {
     BorrowRangeIndex {
         carrier: NodePath,
         place: Box<CheckedRangeElementPlace>,
+        /// As [`Self::BorrowAddressed`] has them.
+        writable: bool,
+        write_places: super::places::Places,
     },
     /// One [MSR-1] measure of a storage shape [TYPE-9], read as its [OP-1]
     /// reader row. One quantity, one name, term and reader alike.
@@ -3246,6 +3258,12 @@ pub(crate) struct CheckedFunction {
     /// never mutable reference-holder links to expand again. This inventory is
     /// not authority for the holder's target at any particular program point.
     pub(crate) reference_origins: Vec<super::places::Places>,
+    /// Under the draft's rules, the statements that may begin while an
+    /// earlier named reference to an entry of a map, or below one, is still
+    /// valid [REF-2]: an entry a statement on this list left `None` is kept,
+    /// since that reference may name it. Empty under the active rules, whose
+    /// maps keep every entry a hold's statement wrote until the hold ends.
+    pub(crate) entry_reference_statements: Vec<NodePath>,
     /// [SHARE-2] the key sets each reference holder depends on, gathered as
     /// `reference_origins` is and indexed alike.
     pub(crate) reference_key_sets: Vec<super::places::Places>,
@@ -3323,199 +3341,6 @@ impl CheckedContextAwait {
         }
         index
     }
-}
-
-/// One position question the checker could not settle by syntax.
-///
-/// A mandatory call-effect pair [EFF-5], a write's preservation of a later
-/// reference use [REF-2] or two handle places of one atomic statement
-/// [SHARE-2] requires separation [OWN-7]. A window selection additionally
-/// requires its captured bound to survive a call [OP-10].
-/// The checker holds the actual argument spellings and the live
-/// reference state, so it owns the comparison; what it cannot do is discharge
-/// the index or range goal, which is the fixed [ENT-6] families' work under
-/// [MSR-4]'s disposition. This record is that handover, and the diagnostic it
-/// carries cites EFF-5 or OP-11 at the call, SHARE-2 at the target, or REF-2
-/// at the reference use.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedCallSeparation {
-    /// The call, set commit or atomic statement whose proof context answers
-    /// the query: after call transfer for WindowBound, before the write otherwise.
-    pub(crate) site: NodePath,
-    /// The rule whose separation this is, when no reference use names one.
-    pub(crate) occasion: CheckedSeparationOccasion,
-    /// A demanded REF-2 use; preservation is proved at `site` in its occasion
-    /// context and diagnosed at this later use.
-    pub(crate) reference_use: Option<CheckedReferencePreservationUse>,
-    /// HOLD-1 uses the same position families, retaining its call diagnostic.
-    pub(crate) held_use: Option<CheckedHeldProtectionUse>,
-    pub(crate) positions: Vec<CheckedCallSeparationPositions>,
-    /// Erased index expressions instantiated in this call's entry state.
-    /// Their captures serve only this separation, never runtime evaluation.
-    pub(crate) contract_indices: Vec<(super::places::CapturedValue, super::goal::GoalExpression)>,
-    /// The window a position beside one of its parts reads `r.len` of
-    /// [WIN-2]: the place both paths reach above the divergence.
-    pub(crate) window: Option<super::places::ResolvedPlace>,
-    /// The substituted paths as the diagnostic renders them, ending at the
-    /// first differing range frames when their separation is the question.
-    pub(crate) left_spelling: String,
-    pub(crate) right_spelling: String,
-    /// Whether one reference argument supplies both paths [EFF-5], so that
-    /// passing only one of them is no repair [DIAG-1].
-    pub(crate) one_argument: bool,
-    /// The judgments of [`CheckedFunction::separations`] this pair of paths
-    /// belongs to, by position: more than one where they ask the same of two
-    /// references that name one place.
-    pub(crate) judgments: Vec<u32>,
-}
-
-/// One judgment of places the structural checker leaves to a proof, in its
-/// rule's terms and with no path listed: the new checker answers it once,
-/// over the places its state gives each side.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedSeparation {
-    /// The call or the statement whose accesses it is about.
-    pub(crate) site: NodePath,
-    pub(crate) judgment: CheckedSeparationJudgment,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedSeparationJudgment {
-    /// One read or write of a call beside each later one that must not
-    /// overlap it [EFF-5], or an exchange's two places [OP-11].
-    Call {
-        exchange: bool,
-        left: CheckedCallAccess,
-        rights: Vec<CheckedCallAccess>,
-        /// What a rejection names the compared places by.
-        names: EventNames,
-    },
-    /// The reference `holder` holds when `event` happens stays valid
-    /// [REF-2].
-    Preserved {
-        event: CheckedReferenceEvent,
-        holder: BindingId,
-        bound: CheckedPreservation,
-        /// What the event did, as a rejection says it.
-        happened: &'static str,
-    },
-    /// A write beside the protected regions of a block's observation
-    /// [HOLD-1].
-    Held,
-    /// The handle places of two targets of an atomic statement [SHARE-2].
-    AtomicTargets,
-}
-
-/// What a rendered place reads of a binding.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct NamedBinding {
-    pub(crate) declaration: DeclarationId,
-    pub(crate) ty: CheckedType,
-    pub(crate) mode: CheckedMode,
-}
-
-/// The bindings the places of one judgment name, as they stood there: a
-/// question may be asked where some of them have left scope.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct EventNames(pub(crate) std::collections::BTreeMap<BindingId, NamedBinding>);
-
-/// What a call reads or writes.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedCallAccess {
-    /// The place `steps` below the one the reference argument names: a row
-    /// entry, or a read one of the callee's contract clauses makes; `None`
-    /// where a step has no form the call can give a value.
-    Below {
-        argument: u32,
-        steps: Option<Vec<CheckedCallStep>>,
-    },
-    /// The place a by-value argument is read or moved from, with the places
-    /// its subscripts are read from.
-    Value { argument: u32 },
-    /// Every key set the reference argument follows [SHARE-2].
-    KeySets { argument: u32 },
-}
-
-/// One step below a call's reference argument.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedCallStep {
-    Field(u32),
-    Deref,
-    Payload {
-        variant: u32,
-        field: u32,
-    },
-    Index(CheckedCallOffset),
-    Page(CheckedCallOffset),
-    Range {
-        start: CheckedCallOffset,
-        end: CheckedCallOffset,
-    },
-    Part(super::places::WindowPart),
-    Measure(CheckedMeasure),
-}
-
-/// The value a subscript of a callee's row or contract has at a call.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedCallOffset {
-    /// The value of the argument at this position.
-    Argument(u32),
-    /// An expression over the call's arguments, with what each capture its
-    /// subscripts name stands for.
-    Computed {
-        goal: super::goal::GoalExpression,
-        captures: Vec<(super::places::CapturedValue, super::goal::GoalExpression)>,
-    },
-}
-
-/// What may end a reference.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedReferenceEvent {
-    /// A write or a move a call makes.
-    Call(CheckedCallAccess),
-    /// The write of an assignment's target.
-    Target,
-}
-
-/// What keeps a reference valid through an event.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedPreservation {
-    /// The written place does not contain what the reference names, or,
-    /// where a move or a release ends equal places too, is not it.
-    Prefix { include_equal: bool },
-    /// What the reference selects of the written window still lies within
-    /// the window's length after the call [OP-10].
-    WindowBound,
-}
-
-/// Which judgment asks a [`CheckedCallSeparation`].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedSeparationOccasion {
-    /// A captured window-selection bound [OP-10], judged after this call's
-    /// kills and published exit relations rather than in its entry state.
-    WindowBound,
-    /// Two entries of one call's substituted row [EFF-5].
-    Call,
-    /// Exchange's possible ancestry is refused by OP-11, rather than EFF-5.
-    Exchange,
-    /// Two targets of one atomic statement whose handle places overlap
-    /// unless their positions differ, where one is a whole target [SHARE-2].
-    /// The site is the atomic statement, judged when it begins, and the
-    /// diagnostic cites the later target.
-    AtomicTargets(NodePath),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedReferencePreservationUse {
-    pub(crate) site: NodePath,
-    pub(crate) binder: String,
-    pub(crate) event: &'static str,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedHeldProtectionUse {
-    pub(crate) site: NodePath,
-    pub(crate) requirement: NodePath,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3628,6 +3453,9 @@ pub(crate) struct CheckedEffects {
 
 #[derive(Debug)]
 pub(crate) struct CheckedProgramData {
+    /// The rules the program was judged under, which decide what a map is:
+    /// a shared object's whole state, or an ordinary value.
+    pub(crate) rule_set: crate::RuleSet,
     pub(crate) nominals: Vec<CheckedNominal>,
     /// [BLK-4, DIAG-2] retained confinement for each complete nominal,
     /// including phantom brands. Structural types carry their region and

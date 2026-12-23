@@ -615,7 +615,7 @@ pub enum IrAtomicStep {
     /// state checks: a statement's only target, which parks at once, or one
     /// of several entered in the watch `record`.
     Watch {
-        target: IrRootId,
+        target: IrAtomicUnit,
         test: Option<super::IrWakeTest>,
         site: crate::SourceDescription,
         record: Option<crate::IrRecord>,
@@ -630,9 +630,9 @@ pub enum IrAtomicStep {
     },
     /// The release of each target object the statement counted a handle of.
     Drops { targets: Vec<IrRootId> },
-    /// A map target's table, read from the state its hold gave `root`, and
+    /// A map target's table, read from the state its hold gave its root, and
     /// how the statement takes it.
-    Table { root: IrRootId, take: IrTableTake },
+    Table { unit: IrAtomicUnit, take: IrTableTake },
     /// The address of the entry the map target `root` names, its binding's
     /// content from here on: given before each statement of the block, and
     /// the guard, that reaches the binding.
@@ -664,12 +664,24 @@ pub enum IrTableTake {
     },
 }
 
+/// What one lock of an atomic statement covers [SHARE-2, SHARE-3]: a
+/// target's object, or, for a map target, its map; or, where a state's maps
+/// have locks of their own, one of them.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct IrAtomicUnit {
+    /// The root whose hold gave the state.
+    pub(crate) root: IrRootId,
+    /// The map, by its place among the maps the state holds at paths of
+    /// struct fields, in declaration order.
+    pub(crate) map: Option<u32>,
+}
+
 /// The targets of one lock group, in order, each with whether the
 /// statement's block or guard may write its state, and the record a group
 /// of several targets is taken and given up through.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IrAtomicGroup {
-    pub(crate) targets: Vec<(IrRootId, bool)>,
+    pub(crate) targets: Vec<(IrAtomicUnit, bool)>,
     pub(crate) record: Option<crate::IrRecord>,
 }
 
