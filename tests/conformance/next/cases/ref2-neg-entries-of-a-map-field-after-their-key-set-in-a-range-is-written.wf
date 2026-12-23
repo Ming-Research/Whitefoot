@@ -1,0 +1,22 @@
+const names: Array<u8, 1> =[97_u8];
+
+struct Store {
+  users: ConcurrentHashMap<u8>;
+}
+
+fn call(store: &Shared<Store>, sets: &[KeySet], i: u64) -> result: u64 reads(store), writes(sets) waits contract {
+  requires i < sets^.len;
+} {
+  doc "The key set that selects the entries of a state's map field is an element of a range, and is written while they are held.";
+  let count = 0_u64;
+  atomic s = &store^ {
+    let entries = &s^.users[sets^[i]];
+    key_set_insert(keys: &sets^[i], key: &names[0_u64..1_u64]);
+    set count = entries^.len;
+  }
+  return count;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

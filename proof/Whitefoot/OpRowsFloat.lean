@@ -6,10 +6,8 @@ conversion rows (OP-17)
 
 The value rows after the integer ones, each one `ScalarRow` as `OpRows.lean`
 gives the shape. Float rows compute in IEEE 754 binary32 and binary64 by
-`Float.lean`'s own arithmetic. Only the rows that produce a NaN the table
-gives no bits for read the NaN rule (`ValueFn.nanRule`): the strict
-arithmetic, `fmin` and `fmax`, the integral roundings and `frem`. Every other
-row's result is the one the table states.
+`Float.lean`'s own arithmetic, over the encodings that are values
+(`isFloatValue`).
 -/
 
 namespace Kernel
@@ -36,7 +34,7 @@ def rowEq : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun o d =>
+  value := fun o d =>
     match o with
     | .ne => Owned.bool (neqValue d.1 d.2)
     | _ => Owned.bool (eqValue d.1 d.2)
@@ -101,7 +99,7 @@ def rowReinterpretInt : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ d => d.2.1.val (wrap d.2.1 d.2.2)
+  value := fun _ d => d.2.1.val (wrap d.2.1 d.2.2)
   facts _ c := reinterpretFacts c
   pred := noPred
   identity := noIdentity
@@ -111,7 +109,7 @@ def rowReinterpretInt : ScalarRow where
 /-- Whether a value is a value of a numeric type. -/
 def isValueOf : NumTy → Owned → Bool
   | .int t, .int b s x => b == t.bits && s == t.signed && t.mem x
-  | .float f, .float w x => w == f.width && decide (x < 2 ^ f.width)
+  | .float f, .float w x => w == f.width && isFloatValue f x
   | _, _ => false
 
 /-- A numeric pair `<Src, Dst>`. -/
@@ -129,9 +127,10 @@ def reinterpretFloatPair : NumTy → NumTy → Bool
   | .float f, .int t => t.bits == f.width
   | _, _ => false
 
--- spec TABLE.operation b703231eb07192b0
+-- spec TABLE.operation ac126bb81bfc0d87
 /-- `reinterpret` between an integer type and the float type of its width:
-the value of Dst with a's bits, every NaN payload and sign bit kept. -/
+to an integer type, the value of Dst with the bits of a's encoding; to a float
+type, the value a's bits encode, every NaN encoding giving the one NaN. -/
 def rowReinterpretFloat : ScalarRow where
   ops := [.reinterpret]
   admits _ _ _ targs tys :=
@@ -150,9 +149,9 @@ def rowReinterpretFloat : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ d =>
+  value := fun _ d =>
     match d.1, d.2.1, d.2.2 with
-    | .int t, .float f, .int _ _ x => f.val (twos t x)
+    | .int t, .float f, .int _ _ x => f.val (floatOfBits f (twos t x))
     | .float _, .int t, .float _ b => t.val (ofTwos t b)
     | _, _, a => a
   facts := noFacts
@@ -163,7 +162,7 @@ def rowReinterpretFloat : ScalarRow where
 def flt1? : List Owned → Option (FloatFmt × Nat)
   | [.float w x] =>
     match FloatFmt.ofWidth? w with
-    | some f => if x < 2 ^ f.width then some (f, x) else none
+    | some f => if isFloatValue f x then some (f, x) else none
     | none => none
   | _ => none
 
@@ -171,7 +170,7 @@ def flt1? : List Owned → Option (FloatFmt × Nat)
 def flt2? : List Owned → Option (FloatFmt × Nat × Nat)
   | [.float w x, .float w' y] =>
     match FloatFmt.ofWidth? w with
-    | some f => if w == w' && x < 2 ^ f.width && y < 2 ^ f.width then some (f, x, y) else none
+    | some f => if w == w' && isFloatValue f x && isFloatValue f y then some (f, x, y) else none
     | none => none
   | _ => none
 
@@ -180,7 +179,7 @@ def flt3? : List Owned → Option (FloatFmt × Nat × Nat × Nat)
   | [.float w x, .float w' y, .float w'' z] =>
     match FloatFmt.ofWidth? w with
     | some f =>
-      if w == w' && w == w'' && x < 2 ^ f.width && y < 2 ^ f.width && z < 2 ^ f.width then
+      if w == w' && w == w'' && isFloatValue f x && isFloatValue f y && isFloatValue f z then
         some (f, x, y, z)
       else none
     | none => none
@@ -194,7 +193,7 @@ def admitsFloat (n : Nat) (res : Ty → Ty) (_inv : Inventory) (ctx : List Bound
   | _, _ => none
 
 /-- The common shape of a float row of two operands. -/
-def float2Row (os : List Op) (res : Ty → Ty) (value : ValueFn (FloatFmt × Nat × Nat)) : ScalarRow where
+def float2Row (os : List Op) (res : Ty → Ty) (value : Op → FloatFmt × Nat × Nat → Owned) : ScalarRow where
   ops := os
   admits := admitsFloat 2 res
   selects := selectsNone
@@ -209,7 +208,7 @@ def float2Row (os : List Op) (res : Ty → Ty) (value : ValueFn (FloatFmt × Nat
   identity := noIdentity
 
 /-- The common shape of a float row of one operand. -/
-def float1Row (os : List Op) (value : ValueFn (FloatFmt × Nat)) : ScalarRow where
+def float1Row (os : List Op) (value : Op → FloatFmt × Nat → Owned) : ScalarRow where
   ops := os
   admits := admitsFloat 1 id
   selects := selectsNone
@@ -225,24 +224,23 @@ def float1Row (os : List Op) (value : ValueFn (FloatFmt × Nat)) : ScalarRow whe
 
 -- spec TABLE.operation 6b828d235a4b3261
 /-- `fadd.strict`, `fsub.strict`, `fmul.strict`, `fdiv.strict`: the IEEE 754
-sum, difference, product or quotient, rounded once. A NaN they produce takes
-its bits from the NaN rule. -/
+sum, difference, product or quotient, rounded once. -/
 def rowFArith : ScalarRow :=
-  float2Row [.fadd, .fsub, .fmul, .fdiv] id <| .nanRule fun n o d =>
+  float2Row [.fadd, .fsub, .fmul, .fdiv] id <| fun o d =>
     let r :=
       match o with
       | .fsub => fsub d.1 d.2.1 d.2.2
       | .fmul => fmul d.1 d.2.1 d.2.2
       | .fdiv => fdiv d.1 d.2.1 d.2.2
       | _ => fadd d.1 d.2.1 d.2.2
-    d.1.val (r.toBits n d.1 [d.2.1, d.2.2])
+    d.1.val (r.toBits d.1)
 
 -- spec TABLE.operation 84885103d9f1bf20
 /-- `fsqrt.strict`: the IEEE 754 square root, rounded once. -/
 def rowFsqrt : ScalarRow :=
-  float1Row [.fsqrt] <| .nanRule fun n _ d => d.1.val ((fsqrt d.1 d.2).toBits n d.1 [d.2])
+  float1Row [.fsqrt] <| fun _ d => d.1.val ((fsqrt d.1 d.2).toBits d.1)
 
--- spec TABLE.operation 6a8ae92ca11ba41f
+-- spec TABLE.operation 2e117d97662071a6
 /-- `ffma.strict`: a * b + c, rounded once. -/
 def rowFfma : ScalarRow where
   ops := [.ffma]
@@ -253,31 +251,32 @@ def rowFfma : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .nanRule fun n _ d =>
-    d.1.val ((ffma d.1 d.2.1 d.2.2.1 d.2.2.2).toBits n d.1 [d.2.1, d.2.2.1, d.2.2.2])
+  value := fun _ d =>
+    d.1.val ((ffma d.1 d.2.1 d.2.2.1 d.2.2.2).toBits d.1)
   facts := noFacts
   pred := noPred
   identity := noIdentity
 
--- spec TABLE.operation 6e4fac4a7d3bc378
-/-- `fneg`: a with its sign bit flipped. -/
-def rowFneg : ScalarRow := float1Row [.fneg] <| .fixed fun _ d => d.1.val (fnegBits d.1 d.2)
+-- spec TABLE.operation 067a23a11e4714ba
+/-- `fneg`: a with its sign bit flipped, and NaN for NaN. -/
+def rowFneg : ScalarRow := float1Row [.fneg] <| fun _ d => d.1.val (fnegBits d.1 d.2)
 
--- spec TABLE.operation 4698429166a0e9be
-/-- `fabs`: a with its sign bit cleared. -/
-def rowFabs : ScalarRow := float1Row [.fabs] <| .fixed fun _ d => d.1.val (fabsBits d.1 d.2)
+-- spec TABLE.operation dd597e058b58d284
+/-- `fabs`: a with its sign bit cleared, and NaN for NaN. -/
+def rowFabs : ScalarRow := float1Row [.fabs] <| fun _ d => d.1.val (fabsBits d.1 d.2)
 
--- spec TABLE.operation 427d03622cf69b9e
-/-- `fcopysign`: a's magnitude with b's sign bit. -/
+-- spec TABLE.operation 92eb38dd1c11ea91
+/-- `fcopysign`: a's magnitude with b's sign, a NaN b counting as positive;
+NaN when a is NaN. -/
 def rowFcopysign : ScalarRow :=
-  float2Row [.fcopysign] id <| .fixed fun _ d => d.1.val (fcopysignBits d.1 d.2.1 d.2.2)
+  float2Row [.fcopysign] id <| fun _ d => d.1.val (fcopysignBits d.1 d.2.1 d.2.2)
 
 -- spec TABLE.operation 95e0d8194f8ed1b8
 /-- `fmin`, `fmax`: the IEEE 754-2019 minimum or maximum, NaN when either
 operand is NaN, and -0 below +0. -/
 def rowFminmax : ScalarRow :=
-  float2Row [.fmin, .fmax] id <| .nanRule fun n o d =>
-    d.1.val ((fminmax (o == .fmax) d.1 d.2.1 d.2.2).toBits n d.1 [d.2.1, d.2.2])
+  float2Row [.fmin, .fmax] id <| fun o d =>
+    d.1.val ((fminmax (o == .fmax) d.1 d.2.1 d.2.2).toBits d.1)
 
 /-- The direction of an integral rounding. -/
 def Op.toward : Op → Toward
@@ -286,19 +285,20 @@ def Op.toward : Op → Toward
   | .ftrunc => .trunc
   | _ => .even
 
--- spec TABLE.operation de2ab8b96481ede5
+-- spec TABLE.operation 449eb07b0032fce0
 /-- `ffloor`, `fceil`, `ftrunc`, `froundeven`: a rounded to an integral value
 of F toward -infinity, toward +infinity, toward zero, or to nearest with ties
-to even; at a NaN, an infinity and a zero result as `froundTo` reads them. -/
+to even, a zero result having a's sign; an infinity for itself; NaN for NaN. -/
 def rowFround : ScalarRow :=
-  float1Row [.ffloor, .fceil, .ftrunc, .froundeven] <| .nanRule fun n o d =>
-    d.1.val ((froundTo o.toward d.1 d.2).toBits n d.1 [d.2])
+  float1Row [.ffloor, .fceil, .ftrunc, .froundeven] <| fun o d =>
+    d.1.val ((froundTo o.toward d.1 d.2).toBits d.1)
 
--- spec TABLE.operation 00ce0e70006dd868
-/-- `frem`: a - b * t, exactly, t being a / b truncated toward zero, the
-remainder with a's sign; where the table gives no value, as `frem` reads it. -/
+-- spec TABLE.operation 51ed9f6a80f4d26a
+/-- `frem`: NaN when a or b is NaN, a is infinite or b is zero; a when a is
+finite and b infinite; otherwise a - b * t, exactly, t being a / b truncated
+toward zero, the remainder with a's sign, a zero result's included. -/
 def rowFrem : ScalarRow :=
-  float2Row [.frem] id <| .nanRule fun n _ d => d.1.val ((frem d.1 d.2.1 d.2.2).toBits n d.1 [d.2.1, d.2.2])
+  float2Row [.frem] id <| fun _ d => d.1.val ((frem d.1 d.2.1 d.2.2).toBits d.1)
 
 /-- An ordered comparison's test of the order of two values that are not NaN. -/
 def Op.order : Op → Ordering → Bool
@@ -312,19 +312,17 @@ def Op.order : Op → Ordering → Bool
 /-- `feq`, `flt`, `fle`, `fgt`, `fge`: ordered, False() when either operand is
 NaN, and otherwise the comparison of the two values. -/
 def rowFcmp : ScalarRow :=
-  float2Row [.feq, .flt, .fle, .fgt, .fge] (fun _ => Ty.bool) <| .fixed fun o d =>
+  float2Row [.feq, .flt, .fle, .fgt, .fge] (fun _ => Ty.bool) <| fun o d =>
     Owned.bool (fcmp o.order d.1 d.2.1 d.2.2)
 
 -- spec TABLE.operation fa719603ab18d58c
 /-- `fne`: unordered, the negation of `feq` at (a, b). -/
 def rowFne : ScalarRow :=
-  float2Row [.fne] (fun _ => Ty.bool) <| .fixed fun _ d =>
+  float2Row [.fne] (fun _ => Ty.bool) <| fun _ d =>
     Owned.bool (!fcmp Op.feq.order d.1 d.2.1 d.2.2)
 
--- spec TABLE.operation 68dda9665a7c9c60
-/-- `finf`, `fnan`, written <F>: positive infinity, and the canonical quiet
-NaN (`canonicalNaN`), other NaN payloads being reached through
-`reinterpret`. -/
+-- spec TABLE.operation c59bc60d2f5445fd
+/-- `finf`, `fnan`, written <F>: positive infinity, and NaN. -/
 def rowFconst : ScalarRow where
   ops := [.finf, .fnan]
   admits _ ctx _ targs tys :=
@@ -346,7 +344,7 @@ def rowFconst : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun o f =>
+  value := fun o f =>
     match o with
     | .fnan => f.val (canonicalNaN f)
     | _ => f.val (infBits f false)
@@ -381,7 +379,7 @@ def rowBool2 : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun o d =>
+  value := fun o d =>
     Owned.bool (match o with
       | .band => d.1 && d.2
       | .bor => d.1 || d.2
@@ -409,7 +407,7 @@ def rowBnot : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ x => Owned.bool (!x)
+  value := fun _ x => Owned.bool (!x)
   facts := noFacts
   pred := noPred
   identity := noIdentity
@@ -534,7 +532,7 @@ def cvtRow (k : ConvClass) (facts : FactCtx → List ResultFact) (route : FactCt
   domain _ d := cvtDomain d.1 d.2.1 d.2.2
   always _ _ := k == .same || k == .f32f64
   route _ c := route c
-  value := .fixed fun _ d => cvtValue d.1 d.2.1 d.2.2
+  value := fun _ d => cvtValue d.1 d.2.1 d.2.2
   facts _ c := facts c
   pred _ := some .cvtDefined
   identity := noIdentity
@@ -542,9 +540,8 @@ def cvtRow (k : ConvClass) (facts : FactCtx → List ResultFact) (route : FactCt
 /-- r == a, for an integer Dst. -/
 def factEqOperand : List ResultFact := [.plain (rEq tR (tOpd 0))]
 
--- spec TABLE.operation 9efdc5013b0c8423
-/-- `cvt` of one numeric type twice: a's complete representation, a float's
-NaN payload, sign and zero sign included. -/
+-- spec TABLE.operation 13df4b490dfa447c
+/-- `cvt` of one numeric type twice: a. -/
 def rowCvtSame : ScalarRow :=
   cvtRow .same
     (fun c =>
@@ -581,12 +578,12 @@ def rowCvtIntFloat : ScalarRow :=
 integral and min(Dst) <= a <= max(Dst); a's integer, either zero giving zero. -/
 def rowCvtFloatInt : ScalarRow := cvtRow .floatInt (fun _ => []) fun _ => .atomOnly
 
--- spec TABLE.operation 10af7ee78c29e336
+-- spec TABLE.operation b33850fe381a5c9c
 /-- `cvt` from `f32` to `f64`: a's value with its zero sign; an infinity with
-its sign; the canonical quiet NaN for a NaN. -/
+its sign; NaN for NaN. -/
 def rowCvtF32F64 : ScalarRow := cvtRow .f32f64 (fun _ => []) fun _ => .always
 
--- spec TABLE.operation 694edf4f304eec07
+-- spec TABLE.operation 17e8202d4e94f8b1
 /-- `cvt` from `f64` to `f32`: defined when a is an infinity or a NaN, or its
 value is exactly representable in `f32`. -/
 def rowCvtF64F32 : ScalarRow := cvtRow .f64f32 (fun _ => []) fun _ => .atomOnly
@@ -614,7 +611,7 @@ def rowCvtChecked : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ d =>
+  value := fun _ d =>
     if cvtDomain d.1 d.2.1 d.2.2 then okValue (cvtValue d.1 d.2.1 d.2.2) else errValue (tagValue 0)
   facts _ c :=
     match numPair? c.targs with
@@ -634,7 +631,7 @@ def rowCvtDefined : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ d => Owned.bool (cvtDomain d.1 d.2.1 d.2.2)
+  value := fun _ d => Owned.bool (cvtDomain d.1 d.2.1 d.2.2)
   facts := noFacts
   pred := noPred
   identity := noIdentity
@@ -654,7 +651,7 @@ def rowCvtWrap : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ d => d.2.1.val (wrap d.2.1 d.2.2)
+  value := fun _ d => d.2.1.val (wrap d.2.1 d.2.2)
   facts := noFacts
   pred := noPred
   identity := noIdentity
@@ -692,7 +689,7 @@ def rowCvtNearest : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ d => nearestValue d.1 d.2.1 d.2.2
+  value := fun _ d => nearestValue d.1 d.2.1 d.2.2
   facts := noFacts
   pred := noPred
   identity := noIdentity

@@ -244,6 +244,13 @@ impl Graph {
         self.bodies.iter().any(|body| body.contains(&block))
     }
 
+    /// The blocks of the innermost loop `block` is in, none where it is in
+    /// no loop.
+    pub(super) fn innermost_loop(&self, block: usize) -> &[usize] {
+        let around = self.bodies.iter().filter(|body| body.contains(&block));
+        around.min_by_key(|body| body.len()).map_or(&[], Vec::as_slice)
+    }
+
     /// The edges into `block` that are not backedges, from reachable blocks,
     /// in the order of `block`'s incoming edges: the arms of a join, or a
     /// loop's entries. An arm's number, in a selection and in a guarded

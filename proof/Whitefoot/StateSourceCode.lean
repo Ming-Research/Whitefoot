@@ -35,6 +35,9 @@ structure SPt where
 /-- The machine point of the symbolic code at a point of the rows. -/
 def SPt.of (pt : SourcePt) : SPt := { fn := pt.fn, pos := pt.pos, phase := pt.phase }
 
+/-- The point after an edge's call, from which the edge's walk goes on. -/
+def SymEdge.callPoint {σ : StateSetting} (e : SymEdge σ) : SPt := { SPt.of e.src with tag := s!"call {e.k}" }
+
 /-- The invariant statements a walk passes from `start`, each a point of its
 own, up to a loop's header if it passes one: the points, the last one with
 the acts still to make, and the loop and what the walk passes after its
@@ -84,10 +87,10 @@ def HeaderInfo.owns (h : HeaderInfo) : List (String × String) :=
 /-- An arrival records its source, the edge it takes among its source's
 (`choice`: which way a conditional went, which arm a `match` took), the join
 input and the result the callee returns. `owns` pairs each other value the
-edge makes with the root that holds it. These include whole roots written through borrows
-or bare references, object handles, starting calls' results at their joins, atomic
-statements' states, header versions and counted binders. `reads` covers local
-invariants up to the header and the header's own batch. `afterHeader` covers
+edge makes with the root that holds it, but for what its call wrote
+(`writes`). These include object handles, starting calls' results at their
+joins, atomic statements' states, header versions and counted binders. `reads`
+covers local invariants up to the header and the header's own batch. `afterHeader` covers
 the local invariants that follow it. -/
 structure Arrive (σ : StateSetting) where
   src : SourcePt
@@ -98,6 +101,13 @@ structure Arrive (σ : StateSetting) where
   /-- The number of entries in `owns` preceding the header's values.
   With no header all entries are set before `reads`. -/
   headerStart : Option Nat := none
+  /-- Each write of the edge's call [CALL-6]: the name its versions take and
+  the reference value the callee writes through, whose paths give the roots
+  written. -/
+  writes : List (String × String) := []
+  /-- The point after the edge's call, before anything else the edge passes.
+  Its state has each reference value `writes` names. -/
+  called : Option SPt := none
   reads : List (ReadSite σ) := []
   afterHeader : List (ReadSite σ) := []
 
@@ -127,6 +137,10 @@ structure SrcCode (σ : StateSetting) where
   arrivals : List ((SourcePt × SourcePt) × List (Arrive σ))
   joins : List (SourcePt × String) := []
   predecessors : List (SourcePt × List SourcePt) := []
+  /-- Each call a reachable point starts [WAIT-3]: the point, the acts that
+  evaluate its arguments and what it is given. A start changes nothing the
+  caller knows, so no point's state arises from it. -/
+  starts : List (SPt × List (Act σ) × CallInfo σ) := []
   /-- The local invariants before each function's first point. -/
   entryReads : List (String × List (ReadSite σ)) := []
 
@@ -160,7 +174,7 @@ def forkOf (prm : Params) (src : Source) (f : SourceFn) (srcs : List SourcePt) :
     let phase := match stmtAt f.body pos with
       | some s0 =>
         let s := s0.stmt
-        if s.prod == "if_stmt" || s.prod == "match_stmt" then testPhase prm src (scopeAt f pos) s else 0
+        if (testKind? s).isSome then testPhase prm src (scopeAt f pos) s else 0
       | none => 0
     some { fn := f.name, pos, phase }
 
@@ -211,7 +225,7 @@ private def setWrites (f : SourceFn) (pos : SPos) : List (Option (String × SPat
       | _ => []
   | none => []
 
--- spec STATE-5 7a055cad74eb2259
+-- spec STATE-5 3d121cdac1098a25
 /-- The writes of the assignments in the block that are on a path to the
 loop's next header. A step that returns or leaves the loop, and reaches no
 next-header input, writes nothing for the header [STATE-5]. An assignment the
@@ -229,15 +243,15 @@ private def setsIn {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourceP
       body.any (fun e => e.src.pos == pos && back.contains e.dst) ||
         !edges.any fun e => e.src.pos == pos) |>.flatMap (setWrites f)
 
-/-- The places calls write on paths reaching the next header [STATE-5,
-CALL-6]. Follow the reachable body's edges backwards from the header,
+/-- The places calls change on paths reaching the next header [STATE-3,
+STATE-5]. Follow the reachable body's edges backwards from the header,
 including the counted update. -/
-private def continuingCallWrites {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
-    (edges : List (SymEdge σ)) : List (Option (String × SPath)) :=
+private def continuingCallChanges {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
+    (edges : List (SymEdge σ)) : List (Option (String × ChangedPlace)) :=
   let (body, back) := headerReach q head edges
   (body.filter fun e => back.contains e.dst).flatMap fun e =>
-    (e.callWrites f).map fun place => place.map fun (root, path) =>
-      (root, path.map fun | .index _ => SStep.index "*" | step => step)
+    (e.changes f).map fun place => place.map fun (root, c) =>
+      (root, { c with path := c.path.map fun | .index _ => SStep.index "*" | step => step })
 
 /-- The roots a write through a reference may reach, whichever it is: each
 in scope at the loop but those that hold references, whose bindings only an
@@ -248,19 +262,23 @@ private def referentRoots {σ : StateSetting} (sp : SourceStateParams σ) (f : S
     if ((sp.exprTy f q named).bind σ.referent).isSome then none else some r) ++
     (staticRefs f q).map (·.2)
 
-/-- A header lists the places assignments and calls write on a path to a
+/-- A header lists the places assignments and calls change on a path to a
 next-header input, restricted to roots in scope at the loop. A write whose
 place the code does not know may be to any of `referentRoots`. A counted
 binder starts at the lower capture and takes the update's sum on each
-next-header input [STATE-5]. -/
+next-header input [STATE-5]. It gives no summary for a reference variable the
+loop rebinds, so the header's state has no path for that variable [REF-1]. -/
 def headerOf {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q : SPos)
     (head : SourcePt) (edges : List (SymEdge σ)) : Option HeaderInfo :=
   match stmtAt f.body q with
   | some s0 =>
     let s := s0.stmt
     let inScope := fun (r : String) => (scopeAt f q).any (·.2 == r) || (staticRefs f q).any (·.2 == r)
-    let places := setsIn f q head edges ++ continuingCallWrites f q head edges
-    let anywhere := if places.contains none then (referentRoots sp f q).map (·, []) else []
+    let sets : List (Option (String × ChangedPlace)) :=
+      (setsIn f q head edges).map (·.map fun (root, path) => (root, { path }))
+    let places := sets ++ continuingCallChanges f q head edges
+    let anywhere : List (String × ChangedPlace) :=
+      if places.contains none then (referentRoots sp f q).map (·, { path := [] }) else []
     let writes := (places.filterMap id ++ anywhere).eraseDups
     let base : HeaderInfo :=
       { name := s!"L{q}", writes := writes.filter (inScope ·.1),
@@ -283,6 +301,7 @@ structure FnCode (σ : StateSetting) where
   arrivals : List ((SourcePt × SourcePt) × List (Arrive σ)) := []
   joins : List (SourcePt × String) := []
   preds : List (SourcePt × List SourcePt) := []
+  starts : List (SPt × List (Act σ) × CallInfo σ) := []
   entryReads : List (String × List (ReadSite σ)) := []
 
 /-- The symbolic code of one function: its points with how each state
@@ -309,7 +328,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
         let (pts0, start) : List (SPt × Into σ SPt) × (SPt × List (Act σ)) :=
           match e.call with
           | some c =>
-            let cp : SPt := { s with tag := s!"call {e.k}" }
+            let cp := e.callPoint
             let (leaves, after) := c.after.partition fun
               | .leave _ => !e.passed.isEmpty
               | _ => false
@@ -370,7 +389,11 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
           -- A joining step receives its result in the binding's root
           -- (in `owns`), without returning from a call on this strand.
           result := if e.src.phase == 5 then none else e.call.map fun (c : SymCall σ) => c.info.result,
-          owns := e.owns }
+          owns := e.owns,
+          writes := e.call.toList.flatMap fun c =>
+            (callWrites σ c.info).zipIdx.filterMap fun ((ref, row), i) =>
+              if row.selection == .whole then some (c.info.writeName i, ref) else none,
+          called := e.call.map fun _ => e.callPoint }
       ((e.src, e.dst), a.withHeader last hr)
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
     { table := entryPts ++ chainPts ++ headerPts ++ joined.map (·.1),
@@ -378,6 +401,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
       arrivals := grouped,
       joins := (joined.filterMap (·.2.2)).map fun (q, j, _) => (q, j),
       preds := headerParts.map (·.2.2.2) ++ joined.map (·.2.1),
+      starts := edges.filterMap fun e => e.start.map (SPt.of e.src, ·),
       entryReads := [(f.name, localReads entryVs)] }
 
 /-- The points in an order in which each follows the points its state is
@@ -405,6 +429,7 @@ def srcCode {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
   let table := parts.flatMap (·.table)
   { table, nexts := parts.flatMap (·.nexts), order := topo table, arrivals := parts.flatMap (·.arrivals),
     joins := parts.flatMap (·.joins), predecessors := parts.flatMap (·.preds),
+    starts := parts.flatMap (·.starts),
     entryReads := parts.flatMap (·.entryReads) }
 
 instance {σ : StateSetting} : SymCode (SrcCode σ) SPt σ where

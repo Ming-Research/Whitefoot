@@ -234,6 +234,7 @@ _repository-files:
 	@sh .github/test-gate-both-platforms.sh
 	@sh .github/test-compiler-release-retention.sh
 	@bash .github/test-check-runtime-frames.sh
+	@$(PY) .github/toolchain/corpus-windows.py --self-test
 	@$(PY) .github/junit.py --self-test
 	@perl .github/check-english.pl --self-test
 	@perl .github/check-english.pl
