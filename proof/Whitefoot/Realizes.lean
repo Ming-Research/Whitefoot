@@ -283,7 +283,7 @@ def evAccesses (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (SAccess
         | none => [⟨.write, [], false, none⟩]
   | .start _ args _ => args.flatMap (leafAccesses c st)
   | .join => []
-  | .joinOne _ => []
+  | .joinOne _ | .input .. => []
   | .handle _ h => resolveAccesses c st h ++ [⟨.read, resolve st h, false, some h⟩]
   | .atomicBegin x h _ =>
     resolveAccesses c st h ++ [⟨.read, resolve st h, false, some h⟩, ⟨.write, [bindingLoc x], false, none⟩]
@@ -320,11 +320,11 @@ def nodeReleases (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : List (Loc 
 /-- Whether an event ends its node's step with a control of its own: a scope
 exit, a return, a call that is not a self-tail transfer, an atomic update, a
 shared object's creation, a transfer, a branch or variant test choosing
-the successor, a starting call, a join, a further handle, or an atomic
+the successor, a starting call, a join, an input, a further handle, or an atomic
 statement's begin or end. -/
 def Ev.endsStep : Ev Ty → Bool
   | .scopeExit _ | .ret .. | .update .. | .share .. | .transfer .. | .branch _ | .test .. => true
-  | .start .. | .join | .joinOne _ => true
+  | .start .. | .join | .joinOne _ | .input .. => true
   | .handle .. | .atomicBegin .. | .atomicEnd _ => true
   | .call _ _ _ _ tail => !tail
   | _ => false
@@ -428,8 +428,8 @@ def RPlace.wholeBinding (p : RPlace Ty) : Option String :=
 /-- The bindings an event writes whole with a value: an initialization's, a
 creation's, a further handle's and an end take's binding, the binders of an
 own-place selection or a destructuring, a call's destination, a joined binding,
-and a target of an assignment, an exchange or an atomic update written with no
-step. A formation, a selection through a reference, an atomic statement's
+an input's binding, and a target of an assignment, an exchange or an atomic
+update written with no step. A formation, a selection through a reference, an atomic statement's
 begin and a transfer write a reference variable's binding with a reference; no
 other event writes a binding whole. -/
 def Ev.valueWrites : Ev Ty → List String
@@ -438,7 +438,7 @@ def Ev.valueWrites : Ev Ty → List String
   | .call _ _ _ (some d) _ => [d]
   | .assign p _ | .update p _ _ _ => p.wholeBinding.toList
   | .swap p q => p.wholeBinding.toList ++ q.wholeBinding.toList
-  | .joinOne x => [x]
+  | .joinOne x | .input x _ => [x]
   | _ => []
 
 /-- Search for a whole write of `x` without building the suffix's list of writes. -/
@@ -707,7 +707,7 @@ def Ev.names : Ev Ty → List String
   | .transfer _ _ => []
   | .start _ args dest => args.flatMap Leaf.names ++ dest.toList
   | .join => []
-  | .joinOne x => [x]
+  | .joinOne x | .input x _ => [x]
   | .handle x h => x :: h.root.name?.toList
   | .atomicBegin x h g => x :: h.root.name?.toList ++ g.flatMap fun q => q.root.name?.toList
   | .atomicEnd x => [x]
@@ -1113,6 +1113,7 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
     match b.decl? x with
     | some (tx, _) => tc.handle tx && (tc.state tx == some t && srcTyped tc b t s)
     | none => false
+  | .input x t => b.decl? x == some (t, .own)
   | .handle x h =>
     match b.decl? x, b.placeTy tc h with
     | some (tx, .own), some th => tc.handle th && (tc.state th).isSome && tx == th
@@ -1285,7 +1286,7 @@ def scopesClosed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
 /-- Whether every result a control writes lands on a place that owns
 nothing, which part L2's construct table owes, since realization does not
 judge which values a step overwrites: the binding a creation or a further
-handle writes its handle to, the destination of a call that is no self-tail call, and the binding a
+handle writes its handle to, the binding an input's value goes to, the destination of a call that is no self-tail call, and the binding a
 join writes a joined strand's result to, is not live before the event or is
 of a primitive type; and an update's target, which its
 callee's return writes, is consumed by its first argument (`targetConsumed`)
@@ -1299,7 +1300,7 @@ def resultsLandDead (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
     match e with
     | .share x _ _ | .handle x _ => !st.live.contains x || primitive x
     | .call _ _ _ (some d) false => !st.live.contains d || primitive d
-    | .joinOne x => !st.live.contains x || primitive x
+    | .joinOne x | .input x _ => !st.live.contains x || primitive x
     | .update p .. => targetConsumed c p || ((b.placeTy tc p).map tc.primitive).getD false
     | _ => true
 
@@ -2954,7 +2955,8 @@ def pendingFit (c : Ctx Ty) (store : Store) (st : AState Ty) (es : List (Ev Ty))
       | some (.owned v) => fitsTy c.tc t v
       | _ => false
   match es.getLast? with
-  | some (.call _ _ _ (some x) false) | some (.share x _ _) | some (.handle x _) | some (.joinOne x) =>
+  | some (.call _ _ _ (some x) false) | some (.share x _ _) | some (.handle x _) | some (.joinOne x)
+  | some (.input x _) =>
     !(stateBeforeLast c st es).live.contains x || (c.body.decl? x).any fun d => fit d.1
   | some (.update p ..) => targetConsumed c p || (c.body.placeTy c.tc p).any fit
   | _ => true
@@ -3149,7 +3151,7 @@ def evWrites (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs
   | .selectRef _ _ bs => bs.map fun _ => .reference .bound
   | .atomicBegin _ _ _ => [.reference .bound]
   | .update _ _ _ _ | .read _ | .test _ _ | .branch _ | .ret _ _ | .storeRef _ _ | .share _ _ _
-  | .scopeExit _ | .start _ _ _ | .join | .joinOne _ | .handle _ _ | .atomicEnd _ => []
+  | .scopeExit _ | .start _ _ _ | .join | .joinOne _ | .input _ _ | .handle _ _ | .atomicEnd _ => []
 
 /-- Whether each writing access among `sas`, the first at index `n` of the
 row, left what its entry of `ws` says, with one entry for each. -/

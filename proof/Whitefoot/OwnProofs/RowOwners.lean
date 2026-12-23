@@ -1218,7 +1218,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (hse : ∀ s
         | exact mem_write (mem_write hy)
   | read | test | branch | storeRef | transfer | join | atomicBegin | atomicEnd =>
     exact ⟨fun hy => .inl hy, fun hy => .inl hy⟩
-  | joinOne x | handle x _ =>
+  | joinOne x | input x _ | handle x _ =>
     refine ⟨fun hy => ?_, fun hy => .inl (mem_bind (s := writeEffect c a (wholeOf x)) x (mem_write hy))⟩
     rcases sub_bind (s := writeEffect c a (wholeOf x)) hy with h | rfl
     · exact .inl (sub_write h)
@@ -1721,7 +1721,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
       · obtain rfl := List.mem_singleton.mp hl
         obtain rfl := binding_root hy
         exact .inr (.inr (.inl (List.mem_append_right _ (List.mem_singleton_self _))))
-  | storeRef | scopeExit | join | joinOne | atomicEnd => simp [evAccesses] at hsa
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => simp [evAccesses] at hsa
   | transfer => exact absurd hok.plain (by simp [Ev.isTransfer])
 
 /-- One event: a binding that may hold release work after its accesses is

@@ -971,7 +971,8 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
   | transfer g n => exact targets_transfer hn (List.mem_of_getElem? hb) g n k
   | atomicBegin x p g =>
     simp [evAccesses, Destination.source (b := c.body) (hs x (by simp [Ev.names]))]
-  | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | handle | atomicEnd =>
+  | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
+  | atomicEnd =>
     simp [evAccesses]
 
 end

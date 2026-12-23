@@ -105,6 +105,9 @@ inductive Arg (Ty : Type) where
 - `joinOne x`: the activation joins the strand whose result goes to the
   binding `x`, where [WAIT-3] places that join; `x` holds the result from here
   on.
+- `input x t`: `x` is bound to a value of type `t` that is an input of the
+  execution and no host call's outcome [EXEC-7]. The step's control writes it,
+  after the row.
 - `handle x h`: `x` is bound to a further handle to the object the handle at
   `h` names, a share of the object [EXEC-2].
 - `atomicBegin x h guard`: an atomic statement begins on the object the
@@ -139,6 +142,7 @@ inductive Ev (Ty : Type) where
   | start (f : Nat) (args : List (Leaf Ty)) (dest : Option String)
   | join
   | joinOne (x : String)
+  | input (x : String) (t : Ty)
   | handle (x : String) (h : RPlace Ty)
   | atomicBegin (x : String) (h : RPlace Ty) (guard : List (RPlace Ty))
   | atomicEnd (x : String)

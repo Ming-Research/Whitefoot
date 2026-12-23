@@ -564,6 +564,7 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       .finish (.start (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next walk)
   | .join => .finish (.join next)
   | .joinOne x => .finish (.joinOne (Place.binding act x) next)
+  | .input x _ => .finish (.input (Place.binding act x) next)
   | .handle x h =>
     resolveRow b act h fun sel => onePlace sel fun q =>
       .read q fun hv =>
