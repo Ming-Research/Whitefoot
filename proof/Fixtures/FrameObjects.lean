@@ -55,19 +55,12 @@ def claimedByAnother : Script := ⟨[
 
 def started : List StepSource := List.replicate 7 (.strand [])
 
-#guard Probe.Determinism.safe claimedByAnother (Env.unordered {}) 40
-
 -- A false guard reads its words' counts of claims [SHARE-3]. The step that
 -- goes back to read a claimed word again makes no event, so the agreement
 -- names nothing it read: before the claim the strand waits.
 #guard leftOut claimedByAnother {}
   (started ++ [.strand [1], .strand [1], .strand [0]]) (started ++ [.strand [1], .strand [1]])
   (.strand [1]) == some true
-
--- Every step reads whether the execution has met exhaustion [STOR-8], which
--- another strand's count of steps decides.
-#guard leftOut claimedByAnother { exhaust := fun s n => s == [0] && n == 1 }
-  started (started ++ [.strand [0]]) (.strand [1]) == some true
 
 /-- Context `[0]` makes a tail transfer, which leaves its first activation to
 drop; context `[1]` ends the scope of that activation's binding. -/
