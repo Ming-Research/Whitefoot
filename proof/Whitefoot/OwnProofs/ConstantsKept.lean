@@ -508,7 +508,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       · cases ok
         exact (h.keeps ((Keeps.emit _ _ _).trans (Keeps.dropActivation _ _))).install tail
   row := by
-    intro a r code t evs ctl y h ok
+    intro a r code t evs ctl y h ok _
     refine ⟨h.consts.trans ?_, h.before, ?_⟩
     · intro x
       simp only [Machine.noteClaims_store, Machine.emit_store]
@@ -516,7 +516,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     · refine PendingApart.of_strands ?_ h.now
       simp only [Machine.noteClaims_strands, Machine.emit_strands]
   set := by
-    intro a m x st h _ _ owes _ admitted _ _
+    intro a m x st h _ _ owes _ admitted _ _ _
     refine h.install ?_
     intro e he
     cases e with
@@ -525,10 +525,10 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       exact Access.admitted_not_constant adm (by simp)
     | endOfLife o r => exact absurd he (owes o r)
     | drop _ => trivial
-  emit := fun h _ => h.keeps (Keeps.emit _ _ _)
+  emit := fun h _ _ => h.keeps (Keeps.emit _ _ _)
   ended := fun h => ⟨h.consts, h.before, h.now⟩
   drop := fun h => h.keeps (Keeps.dropActivation _ _)
-  write := fun h ok => h.keeps (lifecycleWrite_keeps ok)
+  write := fun h ok _ => h.keeps (lifecycleWrite_keeps ok)
   counts := fun h _ _ _ _ => h.keeps (Keeps.setCounts _ _ _)
   call := fun h _ _ => h.keeps (((bindArgs_keeps _ _ _).trans (Keeps.emit _ _ _)).trans (Keeps.setCounts _ _ _))
   start := by
@@ -539,19 +539,19 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       exact PendingApart.append h.now rfl rfl
   launch := fun h _ _ => Kept.launch _ _ _ h
   inOrder := fun h _ _ => Kept.inOrder _ _ _ h
-  create := fun h _ ok _ => (h.keeps (create_keeps ok)).keeps (Keeps.setCounts _ _ _)
-  share := fun h ok => h.keeps (share_keeps ok)
+  create := fun h _ ok _ _ _ => (h.keeps (create_keeps ok)).keeps (Keeps.setCounts _ _ _)
+  share := fun h ok _ => h.keeps (share_keeps ok)
   close := by
-    intro a m n y hs hd d pend x st h ok _ _ hp _ _ _ _
+    intro a m n y hs hd d pend x st h ok _ _ hp _ _ _ _ _ _ _
     have k := close_keeps ok
     exact (h.keeps k.1).install (by rw [hp]; exact k.2)
   begin := fun h ok => h.keeps (begin_keeps ok)
   complete := by
-    intro a m n y os pend x st h ok _ _ hp _ _ _ _
+    intro a m n y os pend x st h ok _ _ hp _ _ _ _ _
     have k := complete_keeps ok
     exact (h.keeps k.1).install (by rw [hp]; exact k.2)
-  reduce := fun h ok => h.keeps (reduceCells_keeps ok)
-  results := fun h ok => h.keeps (joinResults_keeps ok)
+  reduce := fun h ok _ => h.keeps (reduceCells_keeps ok)
+  results := fun h ok _ => h.keeps (joinResults_keeps ok)
   commit := fun h => ⟨h.consts, h.before, h.now⟩
 
 /-- The host's steps keep every constant: a production writes only through a

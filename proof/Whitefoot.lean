@@ -265,6 +265,7 @@ import Whitefoot.ConcurrencyProof.FrameObjects
 import Whitefoot.ConcurrencyProof.FrameSites
 import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.Guards
+import Whitefoot.ConcurrencyProof.HeldApart
 import Whitefoot.ConcurrencyProof.Holding
 import Whitefoot.ConcurrencyProof.Separation
 import Whitefoot.ConcurrencyProof.RaceFree

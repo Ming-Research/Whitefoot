@@ -619,20 +619,20 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
         · simp [record.completed, nonempty]
         · exact writes
   row := by
-    intro a r code t evs ctl y h _
+    intro a r code t evs ctl y h _ _
     exact ((h.store t).emit _ _).calm (calm_claims _ _)
   set := by
-    intro a m x st h _ _ owes _ admitted _ _
+    intro a m x st h _ _ owes _ admitted _ _ _
     refine h.install ?_
     intro q hq
     cases q with
     | release p w => exact Or.inr (admitted p w hq)
     | endOfLife o r => exact absurd hq (owes o r)
     | drop act => trivial
-  emit := fun h _ => h.emit _ _
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.same rfl rfl
   drop := fun h => h.same rfl rfl
-  write := fun h ok => h.calm (calm_write ok)
+  write := fun h ok _ => h.calm (calm_write ok)
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _).counts _ _
   start := by
@@ -643,10 +643,10 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     rfl
   launch := fun h _ _ => h.launch _ _ _ _ _ _ _
   inOrder := fun h _ _ => h.inOrder _ _ _ _
-  create := fun h _ ok _ => (h.calm (calm_create ok)).counts _ _
-  share := fun h ok => h.calm (calm_share ok)
+  create := fun h _ ok _ _ _ => (h.calm (calm_create ok)).counts _ _
+  share := fun h ok _ => h.calm (calm_share ok)
   close := by
-    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _
+    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _ _ _ _
     obtain ⟨calm, ends⟩ := calm_close ok
     refine (hm.calm calm).install ?_
     intro q hq
@@ -654,14 +654,14 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     exact ends st q hq
   begin := fun h ok => h.calm (calm_begin ok)
   complete := by
-    intro a m n y os pend x st hm ok _ _ hp _ _ _ _
+    intro a m n y os pend x st hm ok _ _ hp _ _ _ _ _
     obtain ⟨calm, ends⟩ := calm_complete ok
     refine (hm.calm calm).install ?_
     intro q hq
     rw [hp] at hq
     exact ends st q hq
-  reduce := fun h ok => h.calm (calm_reduces ok)
-  results := fun h ok => h.calm (calm_results ok)
+  reduce := fun h ok _ => h.calm (calm_reduces ok)
+  results := fun h ok _ => h.calm (calm_results ok)
   commit := fun h => h.same rfl rfl
 
 /-- `Rel` is closed under what the host's steps compose. -/

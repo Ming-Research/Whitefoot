@@ -1101,12 +1101,12 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       · cases ok
       · cases ok
         exact (h.same (by rw [Machine.dropActivation_strands, Machine.emit_strands])).set hid
-  row := fun h _ => h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
-  set := fun h _ hid _ _ _ _ _ => h.set hid
-  emit := fun h _ => h.same (Machine.emit_strands _ _ _)
+  row := fun h _ _ => h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
+  set := fun h _ hid _ _ _ _ _ _ => h.set hid
+  emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
   drop := fun h => h.same rfl
-  write := fun h ok => h.same (lifecycleWrite_strands ok)
+  write := fun h ok _ => h.same (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.same rfl
   call := fun h _ _ => h.same (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
@@ -1119,13 +1119,13 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     rw [Machine.emit_strands, OwnStep.setCounts_strands] <;> rfl
   launch := fun h ho _ => Origins.launch ho _ _ _ _ _ _ h
   inOrder := fun h _ _ => h.same (OwnStep.inOrderMembers_strands _ _ _ _ _)
-  create := fun h _ ok _ => h.same (by rw [OwnStep.setCounts_strands, create_strands ok])
-  share := fun h ok => h.same (OwnStep.share_strands ok)
-  close := fun h ok _ hid _ _ _ _ _ => (h.same (OwnStep.close_strands ok)).set hid
+  create := fun h _ ok _ _ _ => h.same (by rw [OwnStep.setCounts_strands, create_strands ok])
+  share := fun h ok _ => h.same (OwnStep.share_strands ok)
+  close := fun h ok _ hid _ _ _ _ _ _ _ _ => (h.same (OwnStep.close_strands ok)).set hid
   begin := fun h ok => h.same (OwnStep.begin_strands ok)
-  complete := fun h ok _ hid _ _ _ _ _ => (h.same (OwnStep.complete_strands _ ok)).set hid
-  reduce := fun h ok => h.same (OwnStep.reduceCells_strands _ ok)
-  results := fun h ok => h.same (OwnStep.joinResults_strands _ ok)
+  complete := fun h ok _ hid _ _ _ _ _ _ => (h.same (OwnStep.complete_strands _ ok)).set hid
+  reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
+  results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
 
 theorem originsHost (s : StrandId) : HostWalk s (Origins (P := P) s) where
