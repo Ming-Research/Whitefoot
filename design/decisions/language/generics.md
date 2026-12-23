@@ -35,6 +35,7 @@ A type parameter's bound says what its argument must be able to do: no bound req
 ### decision interface-prefix-on-group-headers
 Parameter groups are declared with `interface` and argument groups with `binding`, and a group introduced in a function or nominal header is prefixed `interface`.
 - rejected: an agent proposed deciding whether a bare header name brings in a group by looking that name up; the owner rejected it, because an unbounded type parameter and a group with no parameters both spell `<F>`, and the grammar would then depend on name resolution.
+- rejected: an agent proposed looking up interfaces alone at a group introduction, so that a binding's name there is not found; the owner rejected it, because the lookup rule would treat that position separately, and the Lean model and its proofs would change.
 - rejected: an agent proposed giving a group import priority over an unbounded type parameter where the grammar's lookahead overlaps; the owner rejected it, because parser priority would change a declaration's meaning by an unrelated declaration and leave `<T>` with no one syntactic meaning.
 
 ### decision group-uses-take-no-prefix

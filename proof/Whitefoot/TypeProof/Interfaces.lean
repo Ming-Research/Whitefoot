@@ -300,6 +300,9 @@ structure Expansions (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
   shapes : ∀ n f d, retained p m n f d → ∀ pt w s, (pt, w, s) ∈ rawItems d →
     shapeTy (NameScope.of pr l3 (read p m).program n f d) pt s w =
       shapeTy (NameScope.of pr l3 p n f d) pt s w
+  suffixes : ∀ n f d, retained p m n f d → ∀ pt w s, (pt, w, s) ∈ rawItems d → ∀ j,
+    shapeArgs (NameScope.of pr l3 (read p m).program n f d) pt s false 1 (w.drop j) =
+      shapeArgs (NameScope.of pr l3 p n f d) pt s false 1 (w.drop j)
 
 /-- Include misses in both the own and foreign modules. A foreign
 nominal, if declared, must be visible in the retained interface.

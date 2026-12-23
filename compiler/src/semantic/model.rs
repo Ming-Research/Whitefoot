@@ -231,6 +231,16 @@ pub(crate) struct CheckedAffineRelation {
     pub(crate) equality: bool,
 }
 
+impl CheckedAffineRelation {
+    /// Whether a side reads a measure whose place is no [ENT-2] term, for
+    /// which the flow has no value.
+    pub(crate) fn reads_a_computed_place(&self) -> bool {
+        [&self.left, &self.right].into_iter().flat_map(CheckedAffineExpression::postorder).any(|factor| {
+            matches!(&factor.kind, CheckedAffineExpressionKind::Measure(measure) if !measure.measures_a_term())
+        })
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedLoopInvariant {
     pub(crate) loop_id: CheckedLoopId,
@@ -2641,6 +2651,17 @@ pub(crate) enum CheckedExpression {
 }
 
 impl CheckedExpression {
+    /// Whether a measure's place is an [ENT-2] term, as one with a computed
+    /// subscript offset is not; true for an expression that is no measure.
+    pub(crate) fn measures_a_term(&self) -> bool {
+        match self {
+            Self::BufferMeasure { root, .. } => root.has_term_offsets(),
+            Self::ContainerMeasure { root, .. } => root.has_term_offsets(),
+            Self::RangeElementMeasure { place, .. } => place.has_term_offsets(),
+            _ => true,
+        }
+    }
+
     /// Exact PRV-1 carrier node for a positive explicit-dataflow edge.
     pub(crate) const fn carrier(&self) -> Option<&NodePath> {
         match self {
@@ -3148,6 +3169,24 @@ pub(crate) struct CheckedHeldCall {
     pub(crate) atomic: Option<NodePath>,
 }
 
+/// A clause of a function's contract the active formation stops at as a form
+/// it does not implement and the draft's formation forms, under the draft's
+/// rules. The active checker judges it nowhere, so only the new checker's
+/// answers may accept a program that depends on it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct MovedClause {
+    pub(crate) place: super::RelationPlace,
+    /// The node its contract is kept under: a requirement's expression, or a
+    /// postcondition's block.
+    pub(crate) node: NodePath,
+    pub(crate) relation: super::kernel::relation::Relation<super::kernel::relation::Read>,
+    /// Each subscript the relation's reads form.
+    pub(crate) subscripts: Vec<super::kernel::relation::Subscript>,
+    /// The active formation's stop, which a function that keeps the active
+    /// verdict reports.
+    pub(crate) stop: super::SemanticUnsupported,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedFunction {
     /// A function-kind hypothesis belongs to symbolic template checking.
@@ -3205,6 +3244,9 @@ pub(crate) struct CheckedFunction {
     /// constructs this metadata; the shared entailment flow proves every
     /// clause at every selected exit.
     pub(crate) postconditions: Vec<super::postcondition::CheckedPostcondition>,
+    /// The clauses among neither list, `requires` before `ensures`, each in
+    /// source order; none under the active rules.
+    pub(crate) moved_clauses: Vec<MovedClause>,
     /// [RANGE-1] every range clause of the function: its range `requires`,
     /// each loop's range invariants, each counted loop's cross-iteration
     /// certificate, and the certificates the range judgment found to hold.
