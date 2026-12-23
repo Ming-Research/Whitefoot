@@ -42,19 +42,11 @@ use crate::ir::{
 use crate::semantic::model::{CheckedConst, CheckedMeasure, CheckedType, CheckedValue, IntegerType, MeasureCell};
 use crate::semantic::place_graph::PlaceId;
 
-/// The places a construct may name; `None` where they are not known.
-pub(super) type Targets = Option<Vec<Target>>;
-
 /// How the subscripts of a path become values.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Subscripts {
     /// Each subscript's value class.
     Classes,
-    /// The same, where a reference an atomic statement binds names the state
-    /// it holds [SHARE-2], as the judgments of places compare it. A read or a
-    /// write through one names no place, since the state may be another
-    /// target's too.
-    Held,
     /// One unknown value for every subscript and for the unknown steps of a
     /// loop-carried reference, which so equal no other: a loop header asks only
     /// whether a path is disjoint from what its loop writes, which no
@@ -465,6 +457,7 @@ impl State<'_> {
                             StateFailure(format!("a jump to block {block} lacks an argument"))
                         })?);
                     }
+                    self.set_aside(block, &mut contents)?;
                     // A reference variable's value says which places it
                     // names, and is no value a problem opens.
                     let holds_value = self.root_named(root)?.is_some();
@@ -524,6 +517,11 @@ impl State<'_> {
             return Ok(Looked::Value(self.fresh(content, path)?));
         };
         if let Some(targets) = self.placed(std::slice::from_ref(&naming))? {
+            // Of the roots the reference may name, the join's remaining
+            // inputs name another [STATE-4]: this one is not written.
+            if targets.iter().all(|(target, _)| *target != root) {
+                return self.through(content, previous, path);
+            }
             return match self.written_at(content, root, previous, &targets, value, path)? {
                 Some(looked) => Ok(looked),
                 None => Ok(Looked::Value(self.fresh(content, path)?)),
@@ -857,6 +855,10 @@ impl State<'_> {
         if let Some(targets) = self.placed(&namings)? {
             let mut writes = Vec::new();
             for ((position, _), target) in written.iter().zip(&targets) {
+                // An argument that names a place elsewhere writes nothing here.
+                if target.0 != root {
+                    continue;
+                }
                 match self.row_writes(call, *position, root, target, previous)? {
                     Some(paths) => writes.extend(paths),
                     None => return Ok(Looked::Value(self.fresh(content, path)?)),
@@ -1343,14 +1345,11 @@ impl State<'_> {
                 if !instruction.new_contents().iter().any(|write| write.root == root) {
                     continue;
                 }
-                // Only a rebinding or a hold gives a reference variable a new
-                // content, and neither names a place through a reference: the
-                // value of a reference reads no header's description.
+                // Only a rebinding gives a reference variable a new content, and
+                // it names no place through a reference: the value of a
+                // reference reads no header's description.
                 if matches!(form.analysis.roots[root.index()].key, IrRootKey::Holder(_))
-                    && !matches!(
-                        instruction,
-                        IrAnalysisInstruction::Rebind { .. } | IrAnalysisInstruction::Hold { .. }
-                    )
+                    && !matches!(instruction, IrAnalysisInstruction::Rebind { .. })
                 {
                     return Ok(None);
                 }
@@ -1477,8 +1476,8 @@ impl State<'_> {
 
     fn subscript(&mut self, offset: Offset, subscripts: Subscripts) -> Result<ValueId, StateFailure> {
         match (subscripts, offset) {
-            (Subscripts::Classes | Subscripts::Held, Offset::Ir(value)) => self.class(value),
-            (Subscripts::Classes | Subscripts::Held, Offset::Value(value)) => Ok(value),
+            (Subscripts::Classes, Offset::Ir(value)) => self.class(value),
+            (Subscripts::Classes, Offset::Value(value)) => Ok(value),
             (Subscripts::Unspecified, _) => Ok(self.unspecified()),
         }
     }
@@ -1673,8 +1672,9 @@ impl State<'_> {
     }
 
     /// The value of the arm the join at `block` was reached by: the one value
-    /// where every arm gives it.
-    pub(super) fn select(&mut self, block: usize, arms: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+    /// where every arm the join does not leave out gives it [STATE-4].
+    pub(super) fn select(&mut self, block: usize, mut arms: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+        self.set_aside(block, &mut arms)?;
         if let Some(first) = arms.first().copied()
             && self.merges()
             && arms.iter().all(|arm| *arm == first)
@@ -1684,7 +1684,30 @@ impl State<'_> {
         let join = crate::ir::IrBlockId(
             u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?,
         );
+        self.selected.insert(block);
         Ok(self.values.intern(Node::Select { join, arms }))
+    }
+
+    /// Gives each arm the join at `block` leaves out what the first remaining
+    /// one gives, so that nothing it holds decides what the join gives
+    /// [STATE-4], how many values that names or how it is named (`unread`).
+    pub(super) fn set_aside<T: Copy>(&self, block: usize, arms: &mut [T]) -> Result<(), StateFailure> {
+        if !self.merges() {
+            return Ok(());
+        }
+        let join = crate::ir::IrBlockId(
+            u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?,
+        );
+        let left_out = self.left_out(join);
+        let Some(first) = (0..arms.len()).find(|arm| !left_out.contains(arm)).map(|arm| arms[arm]) else {
+            return Ok(());
+        };
+        for arm in left_out {
+            if let Some(given) = arms.get_mut(*arm) {
+                *given = first;
+            }
+        }
+        Ok(())
     }
 
     /// The value a measure of a value of `ty` is, where the type's Measures

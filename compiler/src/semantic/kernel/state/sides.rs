@@ -114,7 +114,7 @@ impl State<'_> {
         let (Some(argument), Some(naming)) = (call.arguments.get(position), self.argument_naming(call, position)?) else {
             return Ok(None);
         };
-        let Some((mut node, mut named)) = whole(self.named_node(&naming, Subscripts::Held)?) else {
+        let Some((mut node, mut named)) = whole(self.named_node(&naming, Subscripts::Classes)?) else {
             return Ok(None);
         };
         for (kept, step) in below.iter().enumerate() {
@@ -125,7 +125,7 @@ impl State<'_> {
             } else {
                 None
             };
-            let (step, under) = self.convert_step(named, Raw::given(*step), Subscripts::Held, length)?;
+            let (step, under) = self.convert_step(named, Raw::given(*step), Subscripts::Classes, length)?;
             (node, named) = (self.places.step(node, step), under);
         }
         Ok(Some(Side {
@@ -154,7 +154,7 @@ impl State<'_> {
                     IrAnalysisInstruction::Read { place, .. } | IrAnalysisInstruction::Take { place, .. },
                 ) => {
                     let at = Point::at(block, index)?;
-                    let Some((node, _)) = whole(self.resolve_place(*place, at, Subscripts::Held)?) else {
+                    let Some((node, _)) = whole(self.resolve_place(*place, at, Subscripts::Classes)?) else {
                         return Ok(None);
                     };
                     nodes.push(node);
@@ -176,7 +176,7 @@ impl State<'_> {
 
     /// The places `place` may name at `at`; `None` where one is not known.
     pub(crate) fn place_side(&mut self, place: IrPlaceId, at: Point) -> Result<Option<Side>, StateFailure> {
-        let Some((node, named)) = whole(self.resolve_place(place, at, Subscripts::Held)?) else {
+        let Some((node, named)) = whole(self.resolve_place(place, at, Subscripts::Classes)?) else {
             return Ok(None);
         };
         let measured = matches!(
@@ -196,7 +196,7 @@ impl State<'_> {
         let Some(reference) = self.held_reference(holder, at)? else {
             return Ok(None);
         };
-        let Some((node, _)) = whole(self.reference_node(reference, Subscripts::Held)?) else {
+        let Some((node, _)) = whole(self.reference_node(reference, Subscripts::Classes)?) else {
             return Ok(None);
         };
         let mut pages = Pages::default();
@@ -253,10 +253,6 @@ impl State<'_> {
         let Some((root, mut path)) = self.places.paths(window).pop() else {
             return Ok(None);
         };
-        // The state an atomic statement holds has no value to read here.
-        if matches!(self.form.analysis.roots[root.index()].key, IrRootKey::Holder(_)) {
-            return Ok(None);
-        }
         path.push(Step::Measure(CheckedMeasure::Length));
         self.value_at(at, root, &path)
     }
@@ -304,9 +300,6 @@ impl State<'_> {
         }
         let form = self.form;
         let held = |of: IrRootId| {
-            let IrRootKey::Holder(_) = form.analysis.roots.get(of.index())?.key else {
-                return None;
-            };
             form.blocks.iter().find_map(|block| {
                 block.instructions.iter().zip(&block.origins).find_map(|(instruction, origin)| match instruction {
                     IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, key, .. }) if *root == of => {
@@ -380,7 +373,7 @@ impl State<'_> {
                 self.pages_of_naming(&naming, Point::at(block, index)?, pages, seen)
             }
             Some(Origin::Described { .. }) => {
-                let Some((node, _)) = whole(self.reference_node(reference, Subscripts::Held)?) else {
+                let Some((node, _)) = whole(self.reference_node(reference, Subscripts::Classes)?) else {
                     return Ok(());
                 };
                 for step in self.places.along(node) {
@@ -406,7 +399,7 @@ impl State<'_> {
             From::Root(root) => Some(self.root_node(root)?),
             From::Reference(reference) => {
                 self.pages_of_reference(reference, pages, seen)?;
-                self.reference_node(reference, Subscripts::Held)?
+                self.reference_node(reference, Subscripts::Classes)?
             }
         };
         if !naming.below.iter().any(|step| matches!(step, Raw::Page(_))) {
@@ -416,7 +409,7 @@ impl State<'_> {
             return Ok(());
         };
         for (kept, raw) in naming.below.iter().enumerate() {
-            let (step, under) = self.convert_step(named, *raw, Subscripts::Held, None)?;
+            let (step, under) = self.convert_step(named, *raw, Subscripts::Classes, None)?;
             (node, named) = (self.places.step(node, step), under);
             if matches!(raw, Raw::Page(_)) {
                 let window = Naming {

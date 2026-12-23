@@ -5604,21 +5604,21 @@ def indexed (r : Bool) : St :=
   out.WellFormed && out.sameFormals st &&
     sameHeld (contentIn (evalAll stSetting w out) "set write 0?0") (some (.owned (versionOf r [3, 9])))
 
--- An arrival records what a call wrote through a reference to one place. The
--- same call through a reference to a run of elements is not usable, though
--- its arguments are formed and the edge names the write.
-def setAtUnformed (r : Bool) : List (SPt × String) :=
+-- An arrival records what a call wrote through a reference to one place, and
+-- through one to a run of elements. Without the record the call is not usable.
+def setAtUnformed (r : Bool) (recorded : Bool := true) : List (SPt × String) :=
   let src : SourcePt := { fn := "caller", pos := [0] }
   let dst : SourcePt := { fn := "caller", pos := [1] }
   let written := (setAtInfo.writeName 0, "&p")
   let edge : Arrive stSetting :=
-    { src := src, choice := none, result := some setAtInfo.result, writes := [written] }
+    { src := src, choice := none, result := some setAtInfo.result,
+      writes := if recorded then [written] else [] }
   let c : SrcCode stSetting :=
     { table := [(SPt.of dst, .continuation (SPt.of src) [] setAtInfo [])], nexts := [], order := [SPt.of dst],
       arrivals := [((src, dst), [edge])] }
   unformedCalls c [(SPt.of src, indexed r)]
-#guard setAtUnformed false == []
-#guard setAtUnformed true == [({ fn := "caller", pos := [0] }, "setAt")]
+#guard [false, true].all fun r => setAtUnformed r == []
+#guard [false, true].all fun r => setAtUnformed r false == [({ fn := "caller", pos := [0] }, "setAt")]
 
 -- Install the inputs from the actual return frame. The two legs
 -- use two distinct names even when the callee did not write.

@@ -12,7 +12,7 @@ use super::Builder;
 use super::roots::Parts;
 use crate::ir::{
     IrAnalysisArgument, IrAnalysisCall, IrAnalysisInstruction, IrNewContent, IrNodeId,
-    IrReference, IrRootKey, IrStep, IrType, IrValueId,
+    IrReference, IrStep, IrType, IrValueId,
 };
 use crate::{IrConstant, IrOperation};
 
@@ -907,15 +907,6 @@ impl Builder<'_> {
             formal_contract: formal_contract.clone(),
             returned_borrow_argument: result_borrow.as_ref().map(|borrow| borrow.argument),
         }))
-    }
-
-    /// The root a binding's own storage is, for a holder its path.
-    pub(super) fn binding_root(&mut self, binding: super::super::model::BindingId) -> Built<crate::IrRootId> {
-        if self.is_holder(binding) {
-            self.root(IrRootKey::Holder(binding))
-        } else {
-            self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
-        }
     }
 }
 
