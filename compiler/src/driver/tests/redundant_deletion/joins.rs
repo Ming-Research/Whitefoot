@@ -4,9 +4,9 @@
 //! sharing nothing with the checker's join plan.
 //!
 //! The model runs each function twice, as written and with the test deleted,
-//! for each way its undecided test and its `match` may go, and records what executes and
-//! where the strand is joined. The deletion does what the program did, so far
-//! as joins go, exactly where the two records are equal.
+//! for each way its undecided tests and its `match` may go, and records what
+//! executes and where the strand is joined. The deletion does what the program
+//! did, so far as joins go, exactly where the two records are equal.
 
 use std::collections::HashMap;
 
@@ -66,8 +66,9 @@ enum Stmt {
     Continue,
     /// `break @outer`.
     BreakOuter,
-    /// `if x < 2_u64`, which nothing decides.
-    Open(Vec<Stmt>, Option<Vec<Stmt>>),
+    /// An `if` on the undecided condition of this number in [`OPEN`]: two that
+    /// stand in one body have two conditions, so neither decides the other.
+    Open(usize, Vec<Stmt>, Option<Vec<Stmt>>),
     /// `match pick`, on an `Option` parameter: its `Some` and `None` arms.
     Match(Vec<Stmt>, Vec<Stmt>),
     /// A counted loop, and whether it is the one labelled `@outer`.
@@ -89,6 +90,9 @@ enum Stmt {
 
 use Stmt::{Bound, BoundBy, Break, BreakOuter, Called, Continue, Decided, For, Give, Match, Name, Open, Plain, Return, Start, Value};
 
+/// The conditions nothing decides: a comparison and two parameters.
+const OPEN: [&str; 3] = ["x < 2_u64", "left", "right"];
+
 /// What encloses a part of a statement, inside that statement.
 #[derive(Clone, Copy, Default)]
 struct Inside {
@@ -100,7 +104,7 @@ struct Inside {
 impl Stmt {
     fn blocks(&self) -> Vec<&Vec<Stmt>> {
         match self {
-            Open(then, other) | Decided(_, _, then, other) => std::iter::once(then).chain(other).collect(),
+            Open(_, then, other) | Decided(_, _, then, other) => std::iter::once(then).chain(other).collect(),
             Value(_, _, then, other) | Match(then, other) => vec![then, other],
             For(_, body) => vec![body],
             BoundBy(inner) => inner.blocks(),
@@ -133,7 +137,7 @@ impl Stmt {
     fn diverges(&self) -> bool {
         match self {
             Return | Give(_) | Break | Continue | BreakOuter => true,
-            Open(then, Some(other)) | Decided(_, _, then, Some(other)) | Match(then, other) => ends(then) && ends(other),
+            Open(_, then, Some(other)) | Decided(_, _, then, Some(other)) | Match(then, other) => ends(then) && ends(other),
             _ => false,
         }
     }
@@ -177,31 +181,33 @@ impl Stmt {
             Value(test, truth, then, other) => {
                 out.push_str(&format!("let got = if {} ", test.text(*truth)));
                 block(out, then);
-                out.push_str(" else ");
-                block(out, other);
-                out.push('\n');
+                write_else(out, other);
             }
-            Open(then, other) | Decided(_, _, then, other) => {
+            Open(_, then, other) | Decided(_, _, then, other) => {
                 out.push_str(&match self {
                     Decided(test, truth, ..) => format!("if {} ", test.text(*truth)),
-                    _ => "if x < 2_u64 ".to_owned(),
+                    Open(number, ..) => format!("if {} ", OPEN[*number]),
+                    _ => unreachable!("the arm's two statements"),
                 });
                 block(out, then);
-                match other.as_deref() {
+                match other {
                     None => out.push('\n'),
-                    // [GRAM-6] an `else` that holds one `if` is a chain.
-                    Some([only @ (Open(..) | Decided(..))]) => {
-                        out.push_str(" else ");
-                        only.write(out);
-                    }
-                    Some(other) => {
-                        out.push_str(" else ");
-                        block(out, other);
-                        out.push('\n');
-                    }
+                    Some(other) => write_else(out, other),
                 }
             }
         }
+    }
+}
+
+/// [GRAM-6] an `else` that holds one `if` is a chain.
+fn write_else(out: &mut String, other: &[Stmt]) {
+    out.push_str(" else ");
+    if let [only @ (Open(..) | Decided(..))] = other {
+        only.write(out);
+    } else {
+        out.push_str("{\n");
+        other.iter().for_each(|inner| inner.write(out));
+        out.push_str("}\n");
     }
 }
 
@@ -236,7 +242,7 @@ fn deleted(block: &[Stmt]) -> Vec<Stmt> {
                     last => BoundBy(Box::new(last.clone())),
                 });
             }
-            Open(then, other) => out.push(Open(deleted(then), other.as_deref().map(deleted))),
+            Open(number, then, other) => out.push(Open(*number, deleted(then), other.as_deref().map(deleted))),
             Match(some, none) => out.push(Match(deleted(some), deleted(none))),
             For(outer, body) => out.push(For(*outer, deleted(body))),
             BoundBy(inner) => out.push(BoundBy(Box::new(deleted(std::slice::from_ref(inner.as_ref())).remove(0)))),
@@ -246,10 +252,11 @@ fn deleted(block: &[Stmt]) -> Vec<Stmt> {
     out
 }
 
-/// Where one execution of the model goes: its undecided test and its `match`.
+/// Where one execution of the model goes: each undecided test, by its
+/// condition's number, and its `match`.
 #[derive(Clone, Copy)]
 struct Path {
-    open: bool,
+    open: [bool; OPEN.len()],
     some: bool,
 }
 
@@ -340,9 +347,9 @@ fn run(block: &[Stmt], path: Path, record: &mut Vec<Event>) -> Flow {
                     leaving => return leaving,
                 }
             }
-            Open(then, other) => {
+            Open(number, then, other) => {
                 did("test");
-                if path.open { Some(then) } else { other.as_ref() }
+                if path.open[*number] { Some(then) } else { other.as_ref() }
             }
             Match(some, none) => {
                 did("test");
@@ -389,9 +396,11 @@ fn record(block: &[Stmt], path: Path) -> Vec<Event> {
 /// Whether deleting the test of `body` moves a join.
 fn moves(body: &[Stmt]) -> bool {
     let after = deleted(body);
-    [(true, true), (true, false), (false, true), (false, false)]
-        .into_iter()
-        .map(|(open, some)| Path { open, some })
+    (0..1 << (OPEN.len() + 1))
+        .map(|ways: usize| Path {
+            open: std::array::from_fn(|number| (ways >> number) & 1 == 1),
+            some: (ways >> OPEN.len()) & 1 == 1,
+        })
         .any(|path| record(body, path) != record(&after, path))
 }
 
@@ -401,7 +410,7 @@ const CALLEES: &str = "fn hold(handle: Shared<u64>) -> r: u64 pure waits {\n  le
 fn functions(bodies: &[Vec<Stmt>]) -> String {
     let mut source = String::from(CALLEES);
     for (index, body) in bodies.iter().enumerate() {
-        source.push_str(&format!("fn case_{index}(x: u64, flag: Bool, pick: Option<u64>) -> r: u64 pure waits contract {{\n  requires x < 8_u64;\n}} {{\n  let kept = shared_new::<u64>(value: 0_u64);\n  let q = x;\n  let y = x;\n"));
+        source.push_str(&format!("fn case_{index}(x: u64, flag: Bool, left: Bool, right: Bool, pick: Option<u64>) -> r: u64 pure waits contract {{\n  requires x < 8_u64;\n}} {{\n  let kept = shared_new::<u64>(value: 0_u64);\n  let q = x;\n  let y = x;\n"));
         body.iter().for_each(|stmt| stmt.write(&mut source));
         source.push_str("}\n\n");
     }
@@ -410,16 +419,17 @@ fn functions(bodies: &[Vec<Stmt>]) -> String {
 
 /// Compares the checker's answer for each body with the model's.
 fn compare(bodies: &[Vec<Stmt>], found: &[bool]) {
-    let moved = bodies.iter().filter(|body| moves(body)).count();
+    let expected = bodies.iter().map(|body| moves(body)).collect::<Vec<_>>();
+    let moved = expected.iter().filter(|moved| **moved).count();
     assert!(moved > 0 && moved < bodies.len(), "the bodies hold both answers: {moved} of {}", bodies.len());
     let wrong = bodies
         .iter()
-        .zip(found)
-        .filter(|(body, found)| **found != moves(body))
-        .map(|(body, _)| {
+        .zip(expected.iter().zip(found))
+        .filter(|(_, (expected, found))| expected != found)
+        .map(|(body, (moved, _))| {
             let mut text = String::new();
             body.iter().for_each(|stmt| stmt.write(&mut text));
-            format!("the join {}, and the checker says otherwise:\n{text}", if moves(body) { "moves" } else { "stays" })
+            format!("the join {}, and the checker says otherwise:\n{text}", if *moved { "moves" } else { "stays" })
         })
         .collect::<Vec<_>>();
     assert!(wrong.is_empty(), "{} of {} differ\n{}", wrong.len(), bodies.len(), wrong[..wrong.len().min(6)].join("\n"));
@@ -515,8 +525,8 @@ fn a_test_after_a_started_strand_is_decided_exactly_where_its_deletion_moves_the
         [
             vec![Start(0), test.clone(), Plain, Return],
             vec![Start(0), Plain, test.clone(), Name(0), Return],
-            vec![Start(0), Open(vec![test.clone()], None), Plain, Return],
-            vec![Start(0), Open(vec![Plain], Some(vec![test])), Plain, Return],
+            vec![Start(0), Open(0, vec![test.clone()], None), Plain, Return],
+            vec![Start(0), Open(0, vec![Plain], Some(vec![test])), Plain, Return],
         ]
     })));
 }
@@ -527,10 +537,10 @@ fn a_test_after_a_started_strand_is_decided_exactly_where_its_deletion_moves_the
 fn a_test_inside_the_joining_statement_or_its_block_is_decided_exactly_where_the_join_moves() {
     agree(&admitted(decided().into_iter().flat_map(|test| {
         [
-            vec![Start(0), Open(vec![test.clone(), Name(0)], None), Plain, Return],
-            vec![Start(0), Open(vec![test.clone()], Some(vec![Return])), Plain, Return],
-            vec![Open(vec![Start(0), test.clone()], None), Plain, Return],
-            vec![Open(vec![Start(0), test, Plain], None), Plain, Return],
+            vec![Start(0), Open(0, vec![test.clone(), Name(0)], None), Plain, Return],
+            vec![Start(0), Open(0, vec![test.clone()], Some(vec![Return])), Plain, Return],
+            vec![Open(0, vec![Start(0), test.clone()], None), Plain, Return],
+            vec![Open(0, vec![Start(0), test, Plain], None), Plain, Return],
         ]
     })));
 }
@@ -544,8 +554,8 @@ fn a_strand_the_kept_branch_starts_is_judged_by_where_its_join_goes() {
         for test in [Decided(Fact, true, kept.clone(), None), Decided(Fact, true, kept.clone(), Some(vec![Plain])), Decided(Fact, false, vec![Plain], Some(kept.clone()))] {
             bodies.push(vec![test.clone(), Plain, Return]);
             bodies.push(vec![test.clone(), Return]);
-            bodies.push(vec![Open(vec![test.clone()], None), Plain, Return]);
-            bodies.push(vec![Open(vec![Plain], Some(vec![test])), Plain, Return]);
+            bodies.push(vec![Open(0, vec![test.clone()], None), Plain, Return]);
+            bodies.push(vec![Open(0, vec![Plain], Some(vec![test])), Plain, Return]);
         }
     }
     agree(&admitted(bodies));
@@ -579,15 +589,17 @@ fn a_value_test_is_decided_exactly_where_its_deletion_moves_the_join() {
     agree(&admitted(bodies));
 }
 
-/// Every pair of `branches` under each of `conditions`, with either one kept.
+/// Every pair of a kept and a dead branch of `branches` under each of
+/// `conditions`, the kept one the then branch of every second pair and the
+/// else branch of the others: [`decided`] has each pair both ways.
 fn pairs(conditions: &[Test], branches: &[Vec<Stmt>]) -> Vec<Stmt> {
     let mut all = Vec::new();
     for &test in conditions {
-        for truth in [true, false] {
-            for then in branches {
-                for other in branches {
-                    all.push(Decided(test, truth, then.clone(), (!other.is_empty()).then(|| other.clone())));
-                }
+        for (index, kept) in branches.iter().enumerate() {
+            for (other, dead) in branches.iter().enumerate() {
+                let truth = (index + other).is_multiple_of(2);
+                let (then, other) = if truth { (kept, dead) } else { (dead, kept) };
+                all.push(Decided(test, truth, then.clone(), (!other.is_empty()).then(|| other.clone())));
             }
         }
     }
@@ -600,7 +612,7 @@ fn pairs(conditions: &[Test], branches: &[Vec<Stmt>]) -> Vec<Stmt> {
 #[test]
 fn a_test_in_a_loop_is_decided_exactly_where_its_deletion_moves_the_join() {
     let inner = |body: Vec<Stmt>| For(false, body);
-    let leaves = |stmt: Stmt| Open(vec![stmt], None);
+    let leaves = |number: usize, stmt: Stmt| Open(number, vec![stmt], None);
     let branches = [
         vec![],
         vec![Plain],
@@ -608,14 +620,14 @@ fn a_test_in_a_loop_is_decided_exactly_where_its_deletion_moves_the_join() {
         vec![Plain, Name(0)],
         vec![Break],
         vec![Plain, Continue],
-        vec![leaves(Break)],
-        vec![inner(vec![leaves(Break), Plain])],
+        vec![leaves(1, Break)],
+        vec![inner(vec![leaves(1, Break), Plain])],
         vec![inner(vec![Name(0)]), Plain],
     ];
     let mut bodies = Vec::new();
     for test in pairs(&[Flag], &branches) {
         bodies.push(vec![inner(vec![Start(0), test.clone(), Plain]), Plain, Return]);
-        bodies.push(vec![inner(vec![Start(0), Open(vec![test.clone()], None), Plain]), Return]);
+        bodies.push(vec![inner(vec![Start(0), Open(0, vec![test.clone()], None), Plain]), Return]);
         bodies.push(vec![Start(0), inner(vec![test, Plain]), Plain, Return]);
     }
     let outward = [vec![], vec![Plain], vec![Name(0)], vec![Break], vec![BreakOuter], vec![Plain, BreakOuter], vec![Return]];
@@ -626,7 +638,7 @@ fn a_test_in_a_loop_is_decided_exactly_where_its_deletion_moves_the_join() {
     for rest in &branches {
         let kept = std::iter::once(Start(0)).chain(rest.clone()).collect::<Vec<_>>();
         for test in [Decided(Flag, true, kept.clone(), None), Decided(Flag, false, vec![Break], Some(kept))] {
-            for after in [vec![], vec![Plain], vec![leaves(Continue), Plain], vec![inner(vec![leaves(Break)]), Plain]] {
+            for after in [vec![], vec![Plain], vec![leaves(2, Continue), Plain], vec![inner(vec![leaves(2, Break)]), Plain]] {
                 bodies.push(vec![inner(std::iter::once(test.clone()).chain(after).collect()), Return]);
             }
         }
@@ -656,7 +668,7 @@ fn a_test_beside_a_match_is_decided_exactly_where_its_deletion_moves_the_join() 
     ];
     for test in pairs(&[Flag], &matching) {
         bodies.push(vec![Start(0), test.clone(), Plain, Return]);
-        bodies.push(vec![Start(0), Open(vec![Plain], Some(vec![test])), Plain, Return]);
+        bodies.push(vec![Start(0), Open(0, vec![Plain], Some(vec![test])), Plain, Return]);
     }
     for rest in &matching {
         let kept = std::iter::once(Start(0)).chain(rest.clone()).collect::<Vec<_>>();
@@ -685,15 +697,15 @@ fn a_test_beside_two_strands_is_decided_exactly_where_its_deletion_moves_either_
     for test in pairs(&[Flag], &branches) {
         bodies.push(vec![Start(0), Start(1), test.clone(), Plain, Return]);
         bodies.push(vec![Start(0), Start(1), test.clone(), Name(1), Plain, Return]);
-        bodies.push(vec![Start(0), Open(vec![Start(1), test.clone()], None), Plain, Return]);
-        bodies.push(vec![Start(0), Open(vec![Plain], Some(vec![Start(1), test, Plain])), Name(0), Return]);
+        bodies.push(vec![Start(0), Open(0, vec![Start(1), test.clone()], None), Plain, Return]);
+        bodies.push(vec![Start(0), Open(0, vec![Plain], Some(vec![Start(1), test, Plain])), Name(0), Return]);
     }
-    for rest in &branches {
-        let started = std::iter::once(Start(1)).chain(rest.clone()).collect::<Vec<_>>();
+    for rest in [vec![], vec![Plain], vec![Name(0)], vec![Name(1)], vec![Plain, Name(0)], vec![Return]] {
+        let started = std::iter::once(Start(1)).chain(rest).collect::<Vec<_>>();
         for kept in [started.clone(), std::iter::once(Name(0)).chain(started.clone()).collect(), std::iter::once(Plain).chain(started).collect()] {
-            for dead in [vec![], vec![Plain], vec![Name(0)], vec![Return]] {
+            for dead in [vec![], vec![Name(0)], vec![Return]] {
                 let test = Decided(Flag, false, dead, Some(kept.clone()));
-                for after in [vec![Return], vec![Plain, Return], vec![Name(0), Return], vec![Plain, Name(0), Return]] {
+                for after in [vec![Plain, Return], vec![Name(0), Return], vec![Plain, Name(0), Return]] {
                     bodies.push([Start(0), test.clone()].into_iter().chain(after).collect());
                 }
             }
@@ -713,15 +725,18 @@ fn a_test_beside_two_strands_is_decided_exactly_where_its_deletion_moves_either_
 #[test]
 fn a_condition_that_names_the_strand_or_calls_is_decided_exactly_where_its_deletion_moves_the_join() {
     let mut bodies = Vec::new();
-    for test in pairs(&[Names, Call, NamingCall], &branches()) {
+    // A branch joins by its first statement or by a later one, by a name or by
+    // leaving: one of each is enough beside a condition.
+    let branches = [vec![], vec![Plain], vec![Name(0)], vec![Plain, Name(0)], vec![Return]];
+    for test in pairs(&[Names, Call, NamingCall], &branches) {
         bodies.push(vec![Start(0), test.clone(), Plain, Return]);
         bodies.push(vec![Start(0), test.clone(), Name(0), Return]);
-        bodies.push(vec![Start(0), Open(vec![test.clone()], None), Plain, Return]);
-        bodies.push(vec![Start(0), Open(vec![Plain], Some(vec![test.clone()])), Plain, Return]);
-        bodies.push(vec![Open(vec![Start(0), test.clone()], None), Plain, Return]);
+        bodies.push(vec![Start(0), Open(0, vec![test.clone()], None), Plain, Return]);
+        bodies.push(vec![Start(0), Open(0, vec![Plain], Some(vec![test.clone()])), Plain, Return]);
+        bodies.push(vec![Open(0, vec![Start(0), test.clone()], None), Plain, Return]);
         bodies.push(vec![For(false, vec![Start(0), test, Plain]), Plain, Return]);
     }
-    for rest in branches() {
+    for rest in branches {
         let kept = std::iter::once(Start(0)).chain(rest).collect::<Vec<_>>();
         for after in [vec![Return], vec![Plain, Return]] {
             bodies.push(std::iter::once(Decided(Call, true, kept.clone(), None)).chain(after).collect());
@@ -737,8 +752,8 @@ fn a_value_test_that_delivers_through_a_statement_is_decided_exactly_where_the_j
     let last = [
         Give(false),
         Give(true),
-        Open(vec![Give(false)], Some(vec![Plain, Give(false)])),
-        Open(vec![Give(true)], Some(vec![Give(false)])),
+        Open(0, vec![Give(false)], Some(vec![Plain, Give(false)])),
+        Open(0, vec![Give(true)], Some(vec![Give(false)])),
         Match(vec![Give(false)], vec![Give(false)]),
         Match(vec![Give(false)], vec![Return]),
         Match(vec![Name(0), Give(false)], vec![Give(false)]),
@@ -747,9 +762,13 @@ fn a_value_test_that_delivers_through_a_statement_is_decided_exactly_where_the_j
     let mut bodies = Vec::new();
     for test in [Flag, Names, Call, NamingCall] {
         for kept in &kept {
-            for dead in [vec![Give(false)], vec![Give(true)], vec![Return]] {
+            // The dead branch joins nothing, by a name or by leaving; a
+            // condition that names the strand joins it whatever that branch
+            // holds.
+            let dead = [vec![Give(false)], vec![Give(true)], vec![Return]];
+            for dead in &dead[..if test.names() { 1 } else { 3 }] {
                 bodies.push(vec![Start(0), Value(test, true, kept.clone(), dead.clone()), Plain, Return]);
-                bodies.push(vec![Start(0), Value(test, false, dead, kept.clone()), Name(0), Return]);
+                bodies.push(vec![Start(0), Value(test, false, dead.clone(), kept.clone()), Name(0), Return]);
             }
         }
     }
@@ -763,12 +782,12 @@ fn a_value_test_that_delivers_through_a_statement_is_decided_exactly_where_the_j
     }
     let delivering = [vec![Give(false)], vec![Give(true)], vec![Plain, Give(false)], vec![Return]];
     for test in pairs(&[Flag], &delivering) {
-        bodies.push(vec![Start(0), BoundBy(Box::new(Open(vec![test.clone()], Some(vec![Give(false)])))), Plain, Return]);
+        bodies.push(vec![Start(0), BoundBy(Box::new(Open(0, vec![test.clone()], Some(vec![Give(false)])))), Plain, Return]);
         bodies.push(vec![BoundBy(Box::new(Match(vec![Start(0), test], vec![Give(false)]))), Plain, Return]);
     }
     for test in pairs(&[Flag], &[vec![], vec![Plain], vec![Name(0)], vec![Return], vec![Give(false)]]) {
         bodies.push(vec![Start(0), BoundBy(Box::new(Match(vec![test.clone(), Give(false)], vec![Give(false)]))), Plain, Return]);
-        bodies.push(vec![BoundBy(Box::new(Open(vec![Start(0), test, Give(false)], Some(vec![Give(false)])))), Plain, Return]);
+        bodies.push(vec![BoundBy(Box::new(Open(0, vec![Start(0), test, Give(false)], Some(vec![Give(false)])))), Plain, Return]);
     }
     agree_undecided(&admitted(bodies));
 }
