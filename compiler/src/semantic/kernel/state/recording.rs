@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::super::derive::recording::{Summary, exercise as derivation_of};
 use super::super::relation::{DomainSide, Linear, Read, Root, Shared, Step as ReadStep, Version};
 use super::accesses::{AccessKind, Accessed};
+use super::table::Subscripts;
 use super::super::sources::audit::Audit;
 use super::super::sources::contracts::ContractTable;
 use super::super::derive::search::Work;
@@ -663,8 +664,9 @@ pub(crate) fn exercise(
 /// [GRAM-13] An instruction's accesses agree with what it does: every root a
 /// write, a call, a rebinding or a hold gives a new content has a write or a
 /// consumption that may lie in it, and a read's accesses are reads, at least
-/// one, of roots its place may reach or, where it is an entry a key selects,
-/// of what the key names.
+/// one, of roots its place may reach, of what the key names where it is an
+/// entry a key selects, or of a key set the reference it is reached through
+/// depends on.
 fn check_accesses(
     state: &mut State<'_>,
     form: &IrFunction,
@@ -692,13 +694,17 @@ fn check_accesses(
             .steps
             .iter()
             .any(|step| matches!(step, IrStep::Index { offset, .. } if state.is_key(*offset)));
+        let mut key_sets = Vec::new();
+        state.dependency_accesses(*place, point, Subscripts::Classes, &mut key_sets)?;
         let reads = accesses.iter().any(|access| match &access.place {
             Accessed::Places { roots, .. } => roots.iter().copied().any(reaches),
             Accessed::Unresolved { .. } => true,
         }) && accesses.iter().all(|access| {
                 access.kind == AccessKind::Read
                     && match &access.place {
-                        Accessed::Places { roots, .. } => keyed || roots.iter().copied().all(reaches),
+                        Accessed::Places { roots, .. } => {
+                            keyed || key_sets.contains(access) || roots.iter().copied().all(reaches)
+                        }
                         Accessed::Unresolved { .. } => true,
                     }
             });
