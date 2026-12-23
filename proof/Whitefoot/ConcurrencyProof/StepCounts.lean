@@ -694,7 +694,8 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
       have sh : effectsOf (.access { kind := .consume, place := st.reached handle }) = [] := plainConsume _
       refine ⟨_, rfl, Tally.setStrand ?_ _⟩
       refine Tally.trans (es := [Effect.shared]) ?_ ?_ (endOne ?_ hc)
-      · refine (h.store _).before rfl (emitTally (es := [.shared]) (by exact hr) _ ?_
+      · refine Tally.before (n := { m with store := _ }) (h.store _) (by exact rfl)
+          (emitTally (es := [.shared]) (by exact hr) _ ?_
           (fun h => nomatch List.mem_singleton.mp h) fun _ => rfl)
         rw [List.flatMap_cons, sh]
         rfl
