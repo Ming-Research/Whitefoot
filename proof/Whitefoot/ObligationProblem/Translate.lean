@@ -770,6 +770,17 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
       let o ← E.ver (.node other)
       return [(self, .joined a (some new :: List.replicate ((E.selectCases n.name).length - 1) (some o)))]
     else .error .none
+  | .ver (.header old pats false) =>
+    match pats with
+    | [pat] => do
+      let p ← pathTr E pat.path
+      let o ← E.ver (.node old)
+      match pat.word with
+      | some m => do
+        let l ← E.label (.measure m)
+        return [(self, .write o (p ++ [.sel l]) .own)]
+      | none => return [(self, .write o p .own)]
+    | _ => .error .none
   | _ => return []
 
 /-! ## Facts of nodes -/

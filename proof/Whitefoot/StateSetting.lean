@@ -461,6 +461,7 @@ def changedPlaces (op : String) (writes : List (String × RowRegion)) : List (St
   match op with
   | "grow" | "grow_paged" =>
     writes.map fun (r, w) => (r, { w with path := w.path ++ [SStep.field "inner"], selection := .measure "cap" })
+  | "place_back" => (writes.take 1).map fun (r, w) => (r, { w with selection := .measure "len" })
   | "place_front" | "take_front" =>
     writes.flatMap fun (r, w) =>
       [(r, { w with selection := .measure "len" }), (r, { w with selection := .measure "head" }),
