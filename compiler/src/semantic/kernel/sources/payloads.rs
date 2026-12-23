@@ -215,7 +215,9 @@ fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<Strin
 /// states and a loop before the construct establishes; a requirement where
 /// every value it reads is a parameter's entry value, spelled as the entry
 /// names each, where it does [REL-3]; a loop invariant inside a loop; a
-/// callee's `ensures` for each call result it reads.
+/// callee's `ensures` for each call result it reads. A goal that tests a
+/// `Bool` offers the guard alone: the other routes state the goal as a
+/// relation, and one that is a `Bool` written alone is refused [REL-5].
 fn routes(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -232,6 +234,10 @@ fn routes(
             None => words::add_earlier_requirement(construct, obligation),
         }]);
     }
+    let stated = match &formed.goal.claim {
+        Claim::Relation(relation) => !tests_truth(walk, state, point, relation)?,
+        _ => true,
+    };
     let mut routes = Vec::new();
     let values = match &formed.goal.claim {
         Claim::Relation(relation) => {
@@ -250,7 +256,7 @@ fn routes(
             None => None,
         },
         Claim::Instance(_) => None,
-        _ if values.is_empty() || !values.iter().all(|value| entry_held(state, *value, 0)) => None,
+        _ if !stated || values.is_empty() || !values.iter().all(|value| entry_held(state, *value, 0)) => None,
         Claim::Relation(relation) => required(walk, state, relation)?,
         _ => Some(obligation.to_owned()),
     };
@@ -267,6 +273,7 @@ fn routes(
     // A range clause names what a loop header may only name where it is the
     // header's own or reads the parameters alone.
     let invariant = match requirement {
+        _ if !stated => None,
         _ if !range || formed.kind == RecordKind::HeaderInvariant => Some(obligation.to_owned()),
         requirement => requirement,
     };
@@ -275,6 +282,7 @@ fn routes(
     }
     let mut callees = values
         .iter()
+        .filter(|_| stated)
         .filter_map(|value| call_result_callee(state, *value))
         // The program writes no contract of a definition the build supplies.
         .filter(|callee| !walk.context.names.supplied.contains(callee))
@@ -848,6 +856,36 @@ fn holder(
         found.get_or_insert((Some(value), text));
     }
     Ok(found.unwrap_or_else(|| (None, described(&description(walk, state, tag)))))
+}
+
+/// Whether `relation` tests what a `Bool` holds, which [`spell_test`]
+/// writes as the value alone: a condition, and no relation of a contract or
+/// an invariant [REL-1, REL-5].
+fn tests_truth(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    relation: &Relation<ValueId>,
+) -> Result<bool, StateFailure> {
+    match relation {
+        Relation::Not(inner) => tests_truth(walk, state, point, inner),
+        Relation::And(parts) | Relation::Or(parts) => {
+            for part in parts {
+                if tests_truth(walk, state, point, part)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Relation::Atom(Atom::Compare(atom)) => {
+            let Some(VariantTest::Holds { tag, .. }) = variant_test(state, atom) else {
+                return Ok(false);
+            };
+            let (value, _) = holder(walk, state, point, tag)?;
+            Ok(value.and_then(|value| state.type_of(value)) == Some(CheckedType::Bool))
+        }
+        Relation::True | Relation::False | Relation::Atom(Atom::Domain(_)) => Ok(false),
+    }
 }
 
 /// A variant test as the source writes it: of a `Bool` value as `x` or
