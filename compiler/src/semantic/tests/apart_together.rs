@@ -833,6 +833,8 @@ const POKE: &str = "fn poke(cell: &u64, value: u64) -> result: unit writes(cell)
 /// `named` ensures nothing the certificate needs.
 #[test]
 fn of_two_runs_beside_each_other_only_the_one_the_certificate_needs_yields() {
+    // Each iteration reads an element of its own, so what `settled` tells the
+    // one that writes says nothing of the one that reads.
     let source = format!(
         "{POKE}{}{}",
         beside("named", "plain"),
@@ -843,7 +845,13 @@ fn of_two_runs_beside_each_other_only_the_one_the_certificate_needs_yields() {
         poke(cell: &out^[base], value: k);
 ",
         )
+        .replace("let at = seen^[0_u64];", "let at = seen^[k];")
+        .replace(
+            "  requires steps <= seen^.len;\n",
+            "  requires steps <= seen^.len;\n  requires count <= seen^.len;\n",
+        )
     );
+    assert!(source.contains("seen^[k]") && source.contains("requires count <= seen"));
     let judged = permissions(&source, "spread");
     assert_eq!(loops(&judged), [true], "{judged:?}");
     let kept = verdict(&judged, "named", "poke");
