@@ -187,6 +187,7 @@ import Fixtures.PartEdgesTesting
 import Fixtures.StuckOwners
 import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
+import Fixtures.StopReasons
 import Fixtures.SafetyControls
 import Fixtures.StatementStepsTesting
 import Fixtures.StatementStepsCorners

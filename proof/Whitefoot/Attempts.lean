@@ -44,7 +44,7 @@ def Row.attempt {P : Type} (r : StrandReach) : Row P → Attempt
 /-- Whether `check` holds at each point an execution of a row reaches, given
 the store and the records there: before each access it attempts, the one it is
 stuck at included, and at its end. The row goes on as `execRow` does
-(`attemptsAll_prefix`). -/
+(`attempt_made`). -/
 def Row.attemptsAll {P : Type} (r : StrandReach) (check : Row P → Store → List RowEvent → Bool) :
     Row P → Store → List RowEvent → Bool
   | .read p k, s, acc =>

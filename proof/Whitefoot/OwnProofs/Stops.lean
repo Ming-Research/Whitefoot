@@ -119,12 +119,12 @@ theorem site_of_stop (h : stepStrand c env m s = .stop (.stuck why)) (ho : stuck
         exact (other (o := .contexts) ho (by decide +kernel) (by decide)).elim
       | cons f callers =>
         simp only [hf] at h
-        have reach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
-        rw [reach] at h
         cases hr : execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
         | stuck w => exact ⟨_, rfl⟩
         | ok store evs ctl =>
-          simp only [hr] at h
+          have row := hr
+          simp only [Strand.reach] at h row
+          simp only [row] at h
           exact site_of_control h ho
 
 /-! ## What the machine keeps -/

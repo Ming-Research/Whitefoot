@@ -155,15 +155,16 @@ theorem returnsReference_stops :
 /-! ## What the premises on attempts refuse and accept -/
 
 /-- Whether each running frame's row attempts its node's accesses at `m`
-(`RowsAttemptTheirNode`), under the numbers of the symbols. -/
-def attemptsAt (L : Lowered) (m : Machine Pt) : Bool :=
+(`RowsAttemptTheirNode`), under the values `val` gives an activation's
+captured symbols, or their own numbers. -/
+def attemptsAt (L : Lowered) (m : Machine Pt) (val : ActId → Sym → Nat := fun _ => Sym.own) : Bool :=
   m.strands.all fun st =>
     match st.pending, st.mode, st.frames with
     | [], .run, f :: _ =>
       match nodeAt? cells L.prog L.pr f.point.1 f.point.2 with
       | some (c, a, node) =>
         (Code.rowAt L f.point f.act).attemptsAll st.reach
-          (attemptRealizes c L.prog (fun p => some p) st.reach st.frames Sym.own m.store f.act
+          (attemptRealizes c L.prog (fun p => some p) st.reach st.frames (val f.act) m.store f.act
             (rowStoreBefore L m st f) a node) m.store []
       | none => false
     | _, _, _ => true
@@ -203,7 +204,7 @@ before it and there attempts its node's accesses, and whether every guard
 does. -/
 def verdict (L : Lowered) : Option String × Bool × Bool :=
   let ms := (List.range 60).filterMap (after L)
-  ((stopOf L).map (·.2), ms.all (attemptsAt L), ms.all (guardsAt L))
+  ((stopOf L).map (·.2), ms.all (attemptsAt L ·), ms.all (guardsAt L))
 
 def noRead : String := "a read of a place that does not exist, holds no value or does not admit it"
 def noConsumption : String :=
@@ -286,7 +287,7 @@ def guardReading (x : String) : Lowered :=
 -- program alone, and its completed steps realize their nodes.
 #eval expectEq "accepted codes" ([storesReference, claimsField, claimsFresh, jumpsToTransfer, guardReading "missing"].map
     fun L => (accepted cells L.pr L.prog, programFormed cells L.pr L.prog, programArgsApart cells L.pr L.prog,
-      OwnCounter.premisesMissed L, OwnCounter.firstUnrealized L))
+      premisesMissed L, OwnCounter.firstUnrealized L))
   (List.replicate 5 (true, true, true, [], none))
 
 -- `RowsAttemptTheirNode` refuses a read of a binding the node does not name,

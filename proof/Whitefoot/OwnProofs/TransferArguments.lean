@@ -40,7 +40,7 @@ omit [DecidableEq Ty] in
 /-- What `transfersFollowTailCalls` says of one body. -/
 theorem follows {prog : OwnProgram Ty} (form : transfersFollowTailCalls prog = true) {fn : Nat} {b : Body Ty}
     (body : prog[fn]? = some b) :
-    ¬ Transfers b 0 ∧ ∀ j node k, b.nodes[j]? = some node →
+    ¬ Transfers b 0 ∧ ∀ (j : Nat) (node : Node Ty) (k : Nat), b.nodes[j]? = some node →
       (node.succ.contains k || node.back == some k) = true → Transfers b k →
         node.evs.any Ev.isTailCall = true ∧ tailCallEnds node.evs = true := by
   have here := List.all_eq_true.mp form b (List.mem_of_getElem? body)
@@ -62,6 +62,7 @@ theorem follows {prog : OwnProgram Ty} (form : transfersFollowTailCalls prog = t
     simp only [Option.all_some, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at one
     exact one.resolve_left fun none_ => Bool.noConfusion (none_.symm.trans moves)
 
+omit [DecidableEq Ty] in
 /-- The first self-tail call of a node, and only scope exits after it. -/
 theorem split {node : Node Ty} (ends : tailCallEnds node.evs = true) (tail : node.evs.any Ev.isTailCall = true) :
     ∃ pre callee args ws dest post, node.evs = pre ++ .call callee args ws dest true :: post ∧
@@ -161,7 +162,7 @@ private theorem other_root (frames : R.ReachableFrames) (reach : R.Reached m)
     u.root? (.binding g.act x) = m.store.root? (.binding g.act x) := by
   have sid := ExitOthers.strand_id run.2.2.1
   have found : m.strand? y.id = some y :=
-    OwnStep.find?_of_nodup (Strands.reached_strands reach.1 reach.2.2.1).1 mem
+    OwnStep.find?_of_nodup (reached_strands reach.1 reach.2.2.1).1 mem
   have here := List.mem_of_find?_eq_some run.2.2.1
   obtain ⟨rest, stack⟩ := run.2.2.2.2.2
   have agree := (frames m reach).2 run.2.1 s st run.2.2.1
@@ -170,7 +171,7 @@ private theorem other_root (frames : R.ReachableFrames) (reach : R.Reached m)
   rw [← stack] at agrees
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach run.2.1 here f (by rw [stack]; exact List.mem_cons_self)).trans sid
-  have within : st.within = [] := ((Strands.reached_strands reach.1 reach.2.2.1).2.2 st here).within
+  have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st here).within
   have apart : y.id ≠ s := by rw [← sid]; exact ne
   have outside := ExitSeparate.exit_writes_apart reach run res ⟨fn, j, b, a, point, body, state, agrees⟩ fid
     within apart ((atomicStackHolds C P Ty R m s st reach run.2.1 run.2.2.1).2.2 y.id y apart found)
