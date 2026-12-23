@@ -444,7 +444,7 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
       rw [grows]
       exact (StrandLocal.valid_extend (Z := fun _ => True) (fun _ _ => True.intro) (fun _ _ => True.intro) True.intro
         new last valid fun e he => (apart e he).1).2
-    have shaped := OpenStates.atomic_fit reach (OpenStates.openFit reach run) live hs running unspent hp hm hfr free
+    have shaped := OpenStates.atomic_fit reach run.fits live hs running unspent hp hm hfr free
       waits hss
     have before := stack_before hfrom hp (by simp [Strand.awaited, hm]) hfr live
     rw [hfr] at before
@@ -474,7 +474,7 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
       have fits := shaped X (List.mem_of_find?_eq_some own) [] { g with point := next } rest (by rw [stack]; rfl) t
         ⟨fn, k, b, x, nextAt, body, atomic, label, decl⟩ o (by rw [holding]; exact List.mem_singleton_self o)
       have same : n.store = m.store := stored
-      rw [same] at fits
+      rw [same, still] at fits
       exact fits
     have output : (passEvents (ctxAt R.tc (R.pr fn) b j) a node.evs).1 = a.bindRef x [.path ⟨.state x, []⟩] := by
       rw [only]
@@ -678,7 +678,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
       have form := reach.1.2.1
       simp only [programFormed, Bool.and_eq_true] at form
       obtain ⟨T', mode, declared, primitive⟩ := RowOwners.land_live (pre := []) form.1.2 body atNode
-        (Realized.ins_of_stateAt body state) only (.inr (.inr (.inr rfl))) alive
+        (Realized.ins_of_stateAt body state) only (.inr (.inr (.inr (.inl rfl)))) alive
       rw [decl] at declared
       cases declared
       exact primitive
@@ -729,7 +729,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     refine StackNext.along hfrom hfr (cs := g.children) own stack point body atNode nextAt edge left ?_ ?_
     · rw [types]
       exact ConsumeKeeps.frameAgrees_valid (fun _ hq => hq) reorder
-        (install.agrees receives fit (wholeTargets_of_clear good (fun _ away => away) clear) before W.strand W.origin rfl)
+        (install.agrees receives fit (Creation.wholeTargets_of_clear good (fun _ away => away) clear) before W.strand W.origin rfl)
     · refine ConsumeKeeps.suspendedAgree_valid (x := y) (y := commit n e) rfl reorder rest [] g ?_
       refine localWriteBelow (R := R) (x := x) (s := s) (a := W.origin) (name := name) (v := v)
         (d := Place.binding g.act name) (extra := []) (fun _ no => by cases no) rfl receives.user set rfl

@@ -928,6 +928,41 @@ theorem selected_whole (sel : locHolds tc val u act (.path (wholeOf name)) ts ba
     Loc.known, boundedIn, shapedAlong] using sel
 
 omit [DecidableEq Ty] in
+/-- A write of a whole binding leaves selecting the binding, of the references
+the analysis holds valid, only those to the whole of it, where none of them
+selects inside it. -/
+theorem wholeTargets_of_clear {allow : SRoot → Prop} (hg : Joins.Good allow out) (off : ∀ r, allow r → r ≠ .state name)
+    (clear : ∀ z ∈ out.holders, z.invalid = none → ∀ x, u.root? (.binding act z.name) = some x →
+      x.selectsInside (Place.binding act name) = false) :
+    WholeTargets tc val u act out name := by
+  intro z hz hv l hl
+  obtain ⟨nd, root⟩ := hg.holders.paths z hz l hl
+  refine ⟨nd, by rw [Joins.known_root]; exact off _ root, ?_⟩
+  intro same x ts hx ht hit
+  have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp hit).1
+  have start := Joins.enclose_prefix (tc := tc) (v := val) (st := u) l.known.steps
+    (rootSel u act l.known.root) nd encl
+  rw [same] at start
+  have roots : RootsAt (· = Root.binding act name) (rootSel u act (.binding name)) :=
+    RootsAt.one (p := Place.binding act name) rfl
+  have avoid := clear z hz hv x hx
+  cases x with
+  | owned => cases ht
+  | range q es =>
+    obtain ⟨r, path⟩ := q
+    have hr : r = Root.binding act name := roots _ (start.2 _ rfl)
+    subst hr
+    simp [Held.selectsInside, Place.covers, Place.binding] at avoid
+  | ref q =>
+    have eq : [q] = ts := Option.some.inj ht
+    subst ts
+    obtain ⟨r, path⟩ := q
+    have hr : r = Root.binding act name := roots _ (.inl (start.1 _ List.mem_cons_self))
+    subst hr
+    have hp : path = [] := by simpa [Held.selectsInside, Place.covers, Place.binding] using avoid
+    subst hp
+    exact ⟨rfl, rfl⟩
+
 /-- Where the one location of a valid holder rooted at the binding is the
 binding itself, a selection of it is the whole binding. -/
 theorem whole_of_paths (paths : ∀ h ∈ out.holders, h.invalid = none → ∀ l ∈ h.targets,

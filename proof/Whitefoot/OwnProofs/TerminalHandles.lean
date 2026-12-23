@@ -1003,7 +1003,10 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       have h1 := (h.advance next).write (below_bare bare) hz
       apply Safe.install
       · simp only [hp]
-        exact h1.set_counts _ (congrArg Counts.creations (write_counts hz []).symm)
+        have h2 := h1.set_counts { m.counts [] with inputs := (m.counts []).inputs + 1 }
+          (congrArg Counts.creations (write_counts hz []).symm)
+        simp only [origin] at h2
+        exact h2
       · exact ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
     · cases he
   case host name args waits dest writes next =>
@@ -1020,7 +1023,10 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       · cases he
         apply Safe.install
         · simp only [hp]
-          exact h1 _ _ (by rfl)
+          have h2 := h1 { m.counts [] with hostCalls := (m.counts []).hostCalls + 1 }
+            [.hostCall name args (m.counts []).hostCalls] rfl
+          simp only [origin] at h2
+          exact h2
         · exact ⟨rfl, .inr ⟨_, _, _, _, _, rfl⟩, hc.holding, hc.within, hc.result⟩
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte] at he
@@ -1035,6 +1041,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
           have h3 := h2.write (below_bare outcome) hz'
           apply Safe.install
           · simp only [hp]
+            simp only [origin] at h3
             exact h3
           · exact ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
         · cases he
@@ -1143,7 +1150,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
     case host s =>
       obtain ⟨t, k, dest, writes, next, live, _, mem, sid, _, mode, _⟩ := HostCalls.produced_strands step
       rcases inv with ⟨t', ht, hc, h⟩ | ⟨finished, _⟩
-      swap
+      rotate_left
       · rw [live] at finished
         cases finished
       have eq : t = t' := by
@@ -1194,7 +1201,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
         exact hz o r (by rw [hp, he]; exact List.mem_cons_self)
       | nil =>
         rcases hc.mode with mode | ⟨k, dest, writes, next, produced, mode⟩
-        swap
+        rotate_left
         · obtain rfl : st.id = s := ExitOthers.strand_id hst
           have mem : st ∈ x.strands := List.mem_of_find?_eq_some hst
           have reach : R.Reached x := ⟨real, proves, pathx, consts⟩

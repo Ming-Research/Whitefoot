@@ -15,6 +15,7 @@ namespace Kernel
 namespace CountControls
 
 open HandleCount HandleMoves StrandJoins ReturnPlaces Strands StrandCount CountRows Hold
+open CountHost (setL_self)
 
 section Results
 variable {P : Type} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
@@ -107,10 +108,6 @@ theorem no_work {r : List Owned} (one : r = [] ∨ ∃ v, r = [v]) (h : r.any Ow
   · rfl
   · have none_ := no_handles (v := v) (by simpa using h)
     simp [none_]
-
-theorem setL_self {xs : List (Strand P)} (nd : (xs.map Strand.id).Nodup) (mem : st ∈ xs) : setL xs st = xs := by
-  obtain ⟨l, r, split, set⟩ := split_set nd mem (st' := st) rfl
-  rw [set, ← split]
 
 end Results
 

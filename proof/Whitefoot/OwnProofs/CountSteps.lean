@@ -644,7 +644,7 @@ theorem counted {m₀ : Machine P} (keeps : RowsKeepHandles R) (bare : HostValue
       rcases old with old | ⟨done, _⟩
       · rw [eq]
         rcases step keeps bare exits starts here run old hu with next | ended
-        swap
+        rotate_left
         · exact .inr ended
         exact .inl ⟨⟨next.registry.shared, next.registry.state, next.registry.registered, next.registry.plain⟩, next.active, next.balance,
           next.visits, fun y hy => ⟨(next.queue y hy).ready, fun p hp =>

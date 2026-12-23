@@ -266,7 +266,7 @@ from those roots, and which gives each frame a valuation that carries the one
 it had. No step need lead there: the statement is of a store and a trace. -/
 theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     {v : Machine P → Frame P → Valuation} {m m' : Machine P} {t : StrandId} {other : Strand P}
-    {releasing : List Place} (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
+    {holes releasing : List Place} (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
     (hother : m.strand? t = some other) (single : (m'.store.roots.map (·.1)).Nodup)
     (hSame : SameOn (Readable t other.holding) m.store m'.store)
     (hrangeOld : rangesWellFormed m.store = true)

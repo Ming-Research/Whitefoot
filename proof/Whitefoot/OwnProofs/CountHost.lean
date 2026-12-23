@@ -93,13 +93,13 @@ theorem put_adds {s t : Store} {p q : Place} {w : Option Held} (put : s.put p w 
       rw [← split] at edit
       obtain ⟨x, x', left, right, inner⟩ := RowEdit.setAt_inside (List.cons_ne_nil i tail) edit
       have count := value_set inner o
-      have old : s.get? ⟨r', l⟩ = some (.owned x) := by
+      have old : s.get? ⟨r, l⟩ = some (.owned x) := by
         cases l with
         | nil =>
           rw [Store.get?_root, before]
           exact congrArg _ (congrArg _ (Option.some.inj left))
         | cons k l => simp only [Store.get?, before, left, Option.map_some]
-      have new : t.get? ⟨r', l⟩ = some (.owned x') := by
+      have new : t.get? ⟨r, l⟩ = some (.owned x') := by
         cases l with
         | nil =>
           rw [Store.get?_root, after]
@@ -135,7 +135,7 @@ end HandleCount
 
 namespace CountHost
 
-open HandleCount HandleMoves Strands StrandCount CountRows CountControls
+open HandleCount HandleMoves StrandJoins ReturnPlaces Strands StrandCount CountRows CountControls Hold
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' M1 m₂ : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
@@ -168,7 +168,7 @@ theorem writes_none {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
   | [], M, _, _, ok, _, _, _, _ => by
     simp only [writePairs] at ok
     cases ok
-    exact (Moves.emit M s []).weaken (fun _ h => h) (fun _ h => h) fun _ => rfl
+    exact .still rfl rfl rfl rfl rfl
   | (d, v) :: ws, M, M', unique, ok, out, mine, bare, empty => by
     simp only [writePairs] at ok
     split at ok
@@ -270,6 +270,11 @@ theorem pair_of {writes : List Place} {vs : List Held} {st : Strand P} (red : st
   exact ⟨eq ▸ hq, right⟩
 
 /-! ## The controls -/
+
+omit [Code C P] [DecidableEq Ty] in
+theorem setL_self {xs : List (Strand P)} (nd : (xs.map Strand.id).Nodup) (mem : st ∈ xs) : setL xs st = xs := by
+  obtain ⟨l, r, split, set⟩ := split_set nd mem (st' := st) rfl
+  rw [set, ← split]
 
 theorem input {dest : Place} {n : P} (T : Taken R m st f callers u evs (.input dest n) M1 fn j b node)
     (none_ : (Control.input dest n : Control P).hostHandles R.env f.origin (m.counts f.origin) u = [])
@@ -406,12 +411,14 @@ theorem ends_by_host {env : Env} {fs : List (Frame P)} {name : String} {args : L
   · cases hss
     unfold Machine.emit
     split
-    · refine ⟨rfl, rfl, rfl, .inr ⟨M1.trace.size, ⟨st.id, .hostCall name args (M1.counts f.origin).hostCalls, _, false⟩,
-        ⟨st.id, .ended, _, false⟩, name, args, _, ?_, ?_, rfl, rfl, rfl⟩⟩
-      · show (M1.trace ++ #[_, _])[M1.trace.size]? = _
+    · let d : Event := ⟨st.id, .hostCall name args (M1.counts f.origin).hostCalls, M1.originOf st.id, false⟩
+      let x : Event := ⟨st.id, .ended, M1.originOf st.id, false⟩
+      refine ⟨rfl, rfl, rfl, .inr ⟨M1.trace.size, d, x, name, args, (M1.counts f.origin).hostCalls, ?_, ?_, rfl, rfl,
+        rfl⟩⟩
+      · show (M1.trace ++ #[d, x])[M1.trace.size]? = some d
         rw [Array.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
         rfl
-      · show (M1.trace ++ #[_, _])[M1.trace.size + 1]? = _
+      · show (M1.trace ++ #[d, x])[M1.trace.size + 1]? = some x
         rw [Array.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
         rfl
     · rename_i off

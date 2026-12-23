@@ -72,7 +72,7 @@ theorem made_store {m₁ : Machine P} {store : Store} {evs : List RowEvent} {nam
   split at hn
   · cases hn
   · cases hn
-    show (Machine.setStrand _ _).store = store
+    unfold commit
     simp only [setStrand_store, Machine.emit_store, setCounts_store, Machine.noteClaims_store]
 
 /-- The host's production for a strand that waits writes the values the host
@@ -203,7 +203,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
                 callers ctl accs eff = .next m₂ e :=
             ⟨_, _, _, fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
-          obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
+          obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
           refine (row_other reach run running hfr res hy (by rw [id]; exact ne) read).trans ?_
           rw [← hM1t]
           have own : ctl.sends = false → ∀ q ∈ ctl.pendingDest, Spares M1.store r q := by
@@ -242,7 +242,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
           | endExecution name args status => exact .of_eq (StackOrder.end_store hss)
           | _ => exact False.elim rf.edge
     · obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, results, _⟩ := hjoin
-      have waited := joining_done hend hs hcomp hexh hp hmode hss
+      have waited := Hold.joining_done hend hs hcomp hexh hp hmode hss
       refine joining_same hend hs hcomp hexh hp hmode red ?_ ?_ hss
       · intro i hi x hx hxi d hd
         refine .other fun root => ?_

@@ -566,7 +566,7 @@ private theorem run_valid {m₀ : Machine P} (reach : R.Reached m₀) (run : R.A
     subst mem
     obtain ⟨⟨_, _, _, mode⟩, _⟩ := waits
     cases mode
-  | @step m m' src run step _ _ old =>
+  | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := ⟨reach.1, reach.2.1, OpenStates.reaches_of_agreed run, reach.2.2.2⟩
     cases src with
     | strand s =>

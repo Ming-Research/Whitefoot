@@ -1021,7 +1021,8 @@ theorem production_quiet (reach : R.Reached m) (record : m.record = true)
       rw [← eq, Strand.reached_nil shape.redirect]
       exact reached_unread reach live found ne hother own (within p (List.mem_cons_of_mem _ hp))
         (StateHeld.waiting_held atomicStackHolds reach mem mode p (List.mem_cons_of_mem _ hp))
-  exact (whole.marked.installed _).same rfl rfl rfl
+  exact (whole.marked.installed
+    { st with mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) }).same rfl rfl rfl
 
 /-- The roots a step's events and activations leave alone hold what they held. -/
 theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop} {src : StepSource}
@@ -1081,7 +1082,7 @@ theorem otherStrandsAgree : OtherStrandsAgree := by
       obtain ⟨new, after, apart⟩ := quiet.events
       rw [← frames]
       exact ExitOthers.stackAgrees_of_unread stateRootsHeld reach live step hother kept rfl
-        (OtherStrands.same_of_quiet reach.2.2.1 step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
+        (OtherStrands.same_of_quiet (src := .strand s) reach.2.2.1 step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
         ⟨new, [], by rw [after]; simp, fun e he => (apart e he).1, fun _ h => by cases h⟩ old
   · exact (owedStepAgrees C P Ty R m m' s st hfrom pending).2 going t other kept
 
