@@ -4,12 +4,13 @@
 //! an instance is tried by its premises holding or failing.
 
 use std::cell::Cell;
+use std::fmt::Write as _;
 
 use super::*;
-use crate::semantic::kernel::derive::{Judgment, contradictory};
+use crate::semantic::kernel::derive::Judgment;
 
 /// Runs `run` at `close` with the values x and y, no fact added.
-fn with_values(run: impl Fn(&mut State<'_>, Point, ValueId, ValueId)) {
+pub(super) fn with_values(run: impl Fn(&mut State<'_>, Point, ValueId, ValueId)) {
     at_close(
         |_, _, _| Vec::new(),
         |state, point, goal| {
@@ -22,13 +23,13 @@ fn with_values(run: impl Fn(&mut State<'_>, Point, ValueId, ValueId)) {
     );
 }
 
-fn judged(state: &mut State<'_>, point: Point, facts: &[Relation<ValueId>], goal: &Relation<ValueId>) -> Judgment {
+pub(super) fn judged(state: &mut State<'_>, point: Point, facts: &[Relation<ValueId>], goal: &Relation<ValueId>) -> Judgment {
     let facts = facts.iter().cloned().map(Fact::Relation).collect::<Vec<_>>();
     judge_with(state, point, &facts, goal, Shortcuts::Off).expect("judged")
 }
 
 /// `value <= bound`.
-fn within(value: ValueId, bound: i128) -> Relation<ValueId> {
+pub(super) fn within(value: ValueId, bound: i128) -> Relation<ValueId> {
     at_most(&Sum::term(value), &constant(bound))
 }
 
@@ -189,32 +190,36 @@ fn a_conditional_fact_is_tried_both_ways() {
     });
 }
 
-/// [DER-1] obligations judged one after another at one point share its
-/// facts: twice the obligations over twice the facts take twice the facts
-/// from the state, and the state is asked once whether it is contradictory.
-/// A fact added there is read by the next obligation.
+fn nodes(relation: &Relation<Read>) -> usize {
+    1 + match relation {
+        Relation::True | Relation::False | Relation::Atom(_) => 0,
+        Relation::Not(inner) => nodes(inner),
+        Relation::And(parts) | Relation::Or(parts) => parts.iter().map(nodes).sum(),
+        Relation::Xor(sides) => sides.iter().map(nodes).sum(),
+    }
+}
+
+/// [REL-1] an exclusive or holds each of its sides once, so one nested n
+/// deep is formed in nodes that grow with n.
 #[test]
-fn obligations_at_one_point_share_its_facts() {
-    let taken = [16, 32, 64].map(|count: i128| {
-        let found = Cell::new(0);
-        with_values(|state, point, x, y| {
-            for at in 0..count {
-                state.add(point, Fact::Relation(compare(&difference(x, y), Written::NotEqual, &constant(at + 3))));
-            }
-            let before = (state.judged.taken, state.judged.asked);
-            for at in 0..count {
-                let goal = compare(&difference(x, y), Written::NotEqual, &constant(at + 3));
-                assert_eq!(judged(state, point, &[], &goal).outcome, Outcome::Proved);
-                assert!(!contradictory(state, point).expect("asked").0);
-            }
-            found.set(state.judged.taken - before.0);
-            assert_eq!(state.judged.asked - before.1, 1, "one state is asked once");
-            state.add(point, Fact::Relation(within(x, 5)));
-            assert_eq!(judged(state, point, &[], &within(x, 5)).outcome, Outcome::Proved, "a later fact is read");
-            state.add(point, Fact::Relation(Relation::Not(Box::new(within(x, 5)))));
-            assert!(contradictory(state, point).expect("asked").0, "a later contradiction is found");
+fn an_exclusive_or_nested_deeper_forms_its_sides_once() {
+    let formed = [8, 16, 32].map(|depth| {
+        let mut defines = "  define all0 = x == 1_u64;\n".to_owned();
+        for at in 1..=depth {
+            let below = at - 1;
+            write!(defines, "  define side{at} = x == {at}_u64;\n  define all{at} = bxor(all{below}, side{at});\n").expect("written");
+        }
+        let items = format!(
+            "fn probe(x: u64) -> result: u64 pure contract {{\n{defines}  requires all{depth};\n}} {{\n  let same = x + 0_u64;\n  return same;\n}}\n"
+        );
+        let (_, records) = checked(&items, "probe");
+        let most = records.iter().filter_map(|record| match &record.new {
+            Ok(Formed::Plain(relation)) => Some(nodes(relation)),
+            _ => None,
         });
-        found.get()
+        let most = most.max().expect("the requirement is formed");
+        assert!(most > depth, "{depth} deep in {most} nodes");
+        most
     });
-    assert!(taken.windows(2).all(|pair| 2 * pair[1] <= 5 * pair[0]), "facts taken: {taken:?}");
+    five_fold("nodes", &formed);
 }

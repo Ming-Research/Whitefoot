@@ -63,10 +63,12 @@ pub(crate) struct Judged {
     formed: Option<Rc<Forming<()>>>,
     /// Whether the facts are contradictory, once asked.
     contradictory: Option<bool>,
-    /// How many facts were taken from the state, and how often it was asked
-    /// for a contradiction.
+    /// How many facts were taken from the state, how many problems were
+    /// formed over it, and how often it was asked for a contradiction.
     #[cfg(test)]
     pub(crate) taken: usize,
+    #[cfg(test)]
+    pub(crate) problems: usize,
     #[cfg(test)]
     pub(crate) asked: usize,
 }
@@ -307,6 +309,10 @@ fn form(
     extra: &[Fact],
     goal: Option<Posed<'_>>,
 ) -> Result<Option<Formed>, StateFailure> {
+    #[cfg(test)]
+    {
+        state.judged.problems += 1;
+    }
     let (mut former, facts) = match iterations {
         Some(iterations) => {
             let facts = state.facts(point)?;

@@ -4,23 +4,24 @@
 //! A set of literals settles by what follows from it with no case assumed:
 //! the theory step finds it contradictory; an instance's premise the theory
 //! step finds entailed is added, and the negation of one it finds
-//! contradictory; an instance whose premises are all among the literals adds
-//! its conclusions; a case one of whose literals the solutions fix false, or
-//! whose negation is among the literals, is dropped, and an item left with
-//! one case adds it; and a near join's choice is probed, each of its cases
-//! against the literals by the theory step alone. A set is refuted at level 0 where settling refutes it. At level
-//! n + 1 each open item's cases are tried as well, a case refuted at level n
-//! together with the literals being dropped as a fixed one is.
+//! contradictory; an instance whose premises are all among the literals
+//! adds its conclusions; a case one of whose literals the solutions fix
+//! false, or whose negation is among the literals, is dropped, and an item
+//! left with one case adds it; and a near join's choice is probed, each of
+//! its cases against the literals by the theory step alone. A set is
+//! refuted at level 0 where settling refutes it. At level n + 1 each open
+//! item's cases are tried as well, a case refuted at level n together with
+//! the literals being dropped as a fixed one is.
 //!
 //! The items are a choice that is no join's (a definition by cases, a
 //! combination's ways to hold), an instance's conclusion (its premises all
 //! holding with it, or one of them failing), an exclusion over its gaps, an
-//! inclusion over its members, a disequality as `<` and `>`, and two reads of one version whose subscripts
-//! neither agree nor are held apart. An instance under a join's condition
-//! takes part only once that condition is entailed. Every step only adds
-//! literals, and what lets it add or drop stays true as literals are added,
-//! so neither the order of the steps nor a further literal takes a
-//! refutation away.
+//! inclusion over its members, a disequality as `<` and `>`, and two reads
+//! of one version whose subscripts neither agree nor are held apart. An
+//! instance under a join's condition takes part only once that condition is
+//! entailed. Every step only adds literals, and what lets it add or drop
+//! stays true as literals are added, so neither the order of the steps nor
+//! a further literal takes a refutation away.
 //!
 //! Two things answer sooner and change no answer. Before the trials of a
 //! level, one branch is followed down, the first case that settles taken at

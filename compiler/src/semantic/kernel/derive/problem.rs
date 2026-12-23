@@ -200,6 +200,9 @@ pub(crate) struct Forming<S> {
     held: HashSet<Relation<ValueId>>,
     /// The truth value of each combination that has one.
     combinations: HashMap<combine::Combination, AtomId>,
+    /// Whether the parity of an exclusive or is stated, as it is wherever
+    /// its cases can be tried.
+    states_parity: bool,
     /// The parity of each exclusive or, taken as the definitions are opened.
     parities: Vec<Option<Literal>>,
 }
@@ -233,6 +236,7 @@ impl<S> Forming<S> {
             copy: self.copy,
             varies: self.varies,
             truths: self.truths,
+            states_parity: self.states_parity,
             held: self.held,
             combinations: self.combinations,
             parities: self.parities,
@@ -245,6 +249,7 @@ impl<'s, 'f> Former<'s, 'f> {
     pub(crate) fn new(state: &'s mut State<'f>, point: Point) -> Self {
         Self {
             truths: state.reads_truths(),
+            states_parity: true,
             held: HashSet::new(),
             state,
             point,
@@ -279,6 +284,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// decides is a choice, which such a question never splits.
     pub(crate) fn with_no_truths(mut self) -> Self {
         self.truths = false;
+        self.states_parity = false;
         self
     }
 
@@ -851,7 +857,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.define(atom, key, opening == Opening::All)?;
             }
         }
-        if opening == Opening::All && self.truths {
+        if opening == Opening::All && self.states_parity {
             for position in 0..self.parities.len() {
                 if let Some(parity) = self.parities[position].take() {
                     self.give(parity, true);
@@ -1110,7 +1116,8 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// The definition of `this`, the number of the variant the truth value
     /// `whole` holds [DER-1]: `True`'s where what `whole` states holds, and
-    /// `False`'s where it does not. An exclusive or also states its parity. A value equality adds one choice for
+    /// `False`'s where it does not. An exclusive or also states its parity. A
+    /// value equality adds one choice for
     /// each of its parts and one for its complement, so its choices grow
     /// with its parts, and a truth row reads its operands' own variants,
     /// whose definitions are theirs to open.
