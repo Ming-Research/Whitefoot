@@ -5,12 +5,19 @@ Measured on 2026-12-22. The question, the arms and the criterion are in
 
 ## Answer
 
-Arm Fixed meets the whole criterion, and it is the only arm that also accepts
-every `struct-*` and `relative-*` probe the active checker accepts. It bounds
-the integers a joined value holds through struct fields and at most one enum's
-payload, the payload's under the condition that the value holds the variant,
-by constants and by values that no join made. All and Fields meet the
-criterion with fewer programs. Forms and Parts fail criterion 4.
+Arm Early meets the whole criterion and accepts every probe the active checker
+accepts but one, `joined-count-two-joins`. It bounds the integers a joined
+value holds through struct fields and at most one enum's payload, the payload's
+under the condition that the value holds the variant: by constants, by values
+that no join made, and by other parts of the same joined value. All, Fields and
+Fixed accept fewer programs. Forms and Parts fail criterion 4, and Pairs, which
+has Early's bounds and more places, passes the 5% of criterion 5 on Firn in one
+run of two.
+
+The owner chose bounds of payload integers by constants (#1654), which is arm
+All. The overseer chose Fixed's wider range for the owner (#1754,
+`bounds-scope`); the owner has not agreed to it. The relations between two
+parts go beyond both choices.
 
 ## Runs
 
@@ -20,6 +27,8 @@ criterion with fewer programs. Forms and Parts fail criterion 4.
 | [51168501137](https://github.com/Ming-Research/Whitefoot/actions/runs/51168501137) | `59c996de4` | Fields and Forms without the skip below |
 | [51176627834](https://github.com/Ming-Research/Whitefoot/actions/runs/51176627834) | `a669a9d13` | all five arms with the skip, the probe table, the chains |
 | [51178758373](https://github.com/Ming-Research/Whitefoot/actions/runs/51178758373) | `f30d2a8f2` | Fields, Parts, Fixed |
+| [51204213109](https://github.com/Ming-Research/Whitefoot/actions/runs/51204213109) | `22ade15b2` | Pairs, beside Fields and Fixed |
+| [51206308739](https://github.com/Ming-Research/Whitefoot/actions/runs/51206308739) | `58a5d50dc` | Early, beside Pairs and Fixed |
 
 The prototypes are on no branch. The probe verdicts of the first two runs are
 not used: the prototype kept its arm per thread while the checker judges
@@ -121,12 +130,53 @@ have open today. Forms proves two more obligations of `move_results`, and
 finds a branch condition always true in `gray_push`, `push_frame`,
 `intern_text` and `class_restyle`, conditions OP-5 would then refuse.
 
-## What Fixed leaves
+## Relations between two parts, and fewer places
+
+The fifth and sixth runs. Early answers every probe as Pairs does.
+
+| Probe | Active | Off | Fixed | Pairs, Early |
+| --- | --- | --- | --- | --- |
+| `pair-struct-two-joins`, `pair-payload-two-joins`, `pair-payload-beside-absent` | yes | REL-6 | REL-6 | yes |
+| `pair-difference-after-two-joins`, `pair-type-invariant-two-joins` | yes | OP-17 | OP-17 | yes |
+| `pair-struct-one-join` | yes | yes | yes | yes |
+| `pair-payload-beside-field` | OP-2 | yes | yes | yes |
+| `neg-pair-one-input-unordered`, `neg-pair-payload-one-input-unordered`, `neg-pair-strict` | FN-9 | REL-6 | REL-6 | REL-6 |
+| `joined-count-two-joins` | yes | REL-6 | REL-6 | REL-6 |
+
+`pair-payload-beside-field` is accepted with no bound at all, so it does not
+show that a payload's part is related to a field outside the payload.
+
+The suites listed above pass with Pairs and with Early as the default. The
+literals' greatest growth per doubling with Early is 3.96, on `q-pair-wide`,
+two joins of a struct of k fields each at most the next; it is 3.63 on
+`q-pair`, a chain of joins of a struct of two ordered fields, and as in Fixed
+on the chains of the table above that were run again.
+
+Against Off of the same run and host:
+
+| Program | Fixed, fifth run | Pairs, fifth run | Fixed, sixth run | Pairs, sixth run | Early, sixth run |
+| --- | --- | --- | --- | --- | --- |
+| Firn, literals | +0.34% | +0.35% | +0.34% | +0.35% | +0.10% |
+| Firn, seconds | +4.9% | +5.1% | +4.8% | +4.7% | +2.8% |
+| Halo, literals | +0.77% | +0.79% | +0.77% | +0.79% | +0.42% |
+| Halo, seconds | +4.5% | +4.4% | +5.0% | +5.0% | +3.3% |
+| Snowghost, literals | +0.08% | +0.09% | +0.08% | +0.09% | -0.17% |
+| Snowghost, seconds | +1.6% | +1.6% | +1.6% | +1.6% | +0.9% |
+
+Early forms 5,126, 4,316 and 1,330 places where Pairs forms 49,591, 35,707 and
+8,736, and records as many bounds: 42, 43 and 28. No answer, certificate or
+branch condition changes in any arm.
+
+Early as run is not exactly the rule: it also drops a part that one input
+relates to another value and another input passes with no fact. The rule may
+record such a relation at the range's end less the other value's least one. The
+implementation has to keep those parts; what that costs was not run.
+
+## What stays without a bound
 
 - A part bounded by a value that a join itself made, such as a count chosen by
-  an `if`, gets no such bound at the next join. From the rule, a program that
-  joins such a payload twice is refused by the draft's rules; by the active
-  checker's reading of facts by name it is likely accepted. Not run.
+  an `if`, gets no such bound at the next join: `joined-count-two-joins` is
+  accepted by the active rules and refused by the draft's in every arm run.
 - Truth values in payloads and fields get no bound. Not run.
 - Integers bound by another value through two joins,
   `relative-integers-two-joined-inputs`, stay refused, as they are today.
