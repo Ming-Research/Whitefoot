@@ -248,6 +248,31 @@ def probeElementRowCall (part : WinPart) (nodes : List Nat) : Lowered :=
 #eval expectVerdict "an element's bound proved after a function's take keeps the reference"
   (probeElementRowCall .last [1, 3]) none
 
+/-- As `expectVerdict`, where the derivation proves every question asked of
+it: what the model still ends, no fact after the call could keep. -/
+def expectWhereProved (name : String) (L : Lowered) (want : Option String) : IO Unit := do
+  let got := (checkOwnership pcells (fun _ _ _ => true) L.prog).map (·.rule)
+  if got != want.toList then
+    throw (IO.userError s!"probe fails: {name}, want {want.toList}, got {got}")
+
+/-- `held = &w.pages[0]`, as in `ref2-pos-page-reference-after-user-length-ensures`,
+or with `below` `held = &w.pages[0][0]`, as in
+`ref2-pos-page-reference-element-after-user-length-ensures`. -/
+def probePageRowCall (part : WinPart) (direct below : Bool) : Lowered :=
+  let page : StepR T := .page "Paged<u64>" 0
+  let first : StepR T := .index "Range<u64>" 0
+  probeRowCall "Paged<u64>" (u 1) (.formRef "held" (at_ "w" (if below then [page, first] else [page])))
+    (if below then "u64" else "Range<u64>") (if below then via "held" else via "held" [first]) part direct []
+#eval expectWhereProved "a function's take keeps an element whose bound is proved" (probeElementRowCall .last []) none
+#eval expectWhereProved "a function's take keeps a page whose extent is proved filled"
+  (probePageRowCall .last false false) none
+#eval expectWhereProved "a function's removal keeps a page whose extent is proved filled"
+  (probePageRowCall .filled false false) none
+#eval expectWhereProved "a function's take keeps an element of a page whose slot is proved filled"
+  (probePageRowCall .last false true) none
+#eval expectWhereProved "a removal at an index ends a page whose extent is proved filled"
+  (probePageRowCall .filled true false) (some "REF-2")
+
 /-- `held = &w[0][0]` or `held = &w[0]` in a window of windows, `0 < w.len`
 proved throughout. The call may replace the element 0 whole, a proper prefix
 of the first path, so the proved bound does not keep it [REF-2]; the element's
