@@ -152,7 +152,11 @@ fn a_call_that_uses_a_nested_maps_entries_keeps_its_order_with_a_write_of_their_
                 function
                     .pairs
                     .iter()
-                    .find(|pair| pair.first.callee_name == "total" && pair.second.callee_name == "fill")
+                    .find(|pair| {
+                        // In an atomic statement the call is the right side of a `set`.
+                        matches!(pair.first.callee_name.as_str(), "total" | "a set statement")
+                            && pair.second.callee_name == "fill"
+                    })
             })
             .unwrap_or_else(|| panic!("{name}: the two calls are a pair"));
         let record = functions

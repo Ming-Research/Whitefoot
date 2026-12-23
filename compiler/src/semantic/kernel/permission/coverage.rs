@@ -15,7 +15,10 @@
 //! variable and not by each place. The active checker gives every statement
 //! all the places the variable names anywhere in the function, and the state
 //! those it names there, which may be fewer [REF-1]. One covered place
-//! therefore answers for the others, which are counted. That the state keeps
+//! therefore answers for the others, which are counted. The key sets such a
+//! variable depends on [SHARE-2] are gathered alike: one covered set answers
+//! for the others, and a place the variable does not name there for the sets
+//! that would have selected it. That the state keeps
 //! every place a join leaves is held by the tests of joined references in
 //! `tests/kernel_state.rs` and `tests/kernel_permission.rs`.
 
@@ -37,8 +40,8 @@ use crate::semantic::places::PlaceStep;
 pub(crate) struct Coverage {
     /// How many of the active checker's accesses it covers.
     pub(crate) covered: usize,
-    /// How many it does not, of a variable of several places, where it covers
-    /// another of them.
+    /// How many it does not, of a variable of several places or a key set of
+    /// one, where the variable names another of them there.
     pub(crate) other_places: usize,
     /// How many statements are not compared because the active checker does
     /// not resolve one of their accesses.
@@ -117,9 +120,17 @@ pub(crate) fn coverage(
                         *covered && other.written == own.written && other.through == own.through
                     })
             };
+            let another_set = || {
+                own.key_set_of.is_some_and(|variable| {
+                    owned.iter().zip(&covered).any(|(other, covered)| {
+                        (*covered && other.key_set_of == Some(variable))
+                            || (!covered && other.through.as_ref().is_some_and(|(through, _)| *through == variable))
+                    })
+                })
+            };
             if *by_itself {
                 coverage.covered += 1;
-            } else if another() {
+            } else if another() || another_set() {
                 coverage.other_places += 1;
             } else {
                 coverage.missing.push(Missing {

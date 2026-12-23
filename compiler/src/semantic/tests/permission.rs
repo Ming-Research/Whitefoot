@@ -3924,7 +3924,7 @@ pub(super) const KEY_SET_PAIRS: [(&str, &str, &str, &str, &str, bool); 13] = [
     ("length_only", "count_of(", "fill(", "count_of", "fill", false),
     ("joined", "total(", "fill(", "total", "fill", false),
     ("rebound", "total(", "fill(", "total", "fill", false),
-    ("atomic_target", "total(", "fill(", "total", "fill", false),
+    ("atomic_target", "total(", "fill(", "a set statement", "fill", false),
     ("both_read", "total(", "size(", "total", "size", true),
     ("joined_third", "total(", "fill(", "total", "fill", true),
     ("other_set", "total(", "fill(", "total", "fill", true),

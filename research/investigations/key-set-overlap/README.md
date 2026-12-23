@@ -41,14 +41,27 @@ the `slot-*`, `length-then-write` and `target-then-write` programs (runs
 ## With the key sets counted
 
 Both judgments now count a read of each key set a reference depends on
-([PAR-1, SHARE-2], #1755). The same programs, built and run the same way in CI
-run 51229245436:
+([PAR-1, SHARE-2], #1755), and what a map subscript reads where it is evaluated
+([OP-4], #1697). The same programs, built and run the same way in CI run
+51292809307, gave no wrong exit in 200 runs and no race report in 40, for every
+program that built. `slot-other-set` keeps its permission.
 
-| Program | Wrong exits | Race reports |
-|---|---|---|
-| `slot-then-write`, `slot-alias-then-write`, `length-then-write` | 0 | 0 |
-| `key-bytes` | 162 | 34 |
-| every other statement pair | 0 | 0 |
+`loop-last-set` and `loop-own-set` build and run since #1697, which withdrew
+their permission in the active checker. `loop-read-own-set` still stops with
+`InvalidIr` under `--par` and builds without it.
 
-`key-bytes` reads the key's bytes while an argument is evaluated, which #1697
-counts. The three loops still stop with `InvalidIr` under `--par`.
+## Permissions of Firn and Halo
+
+CI run 51292809490 compared the `--par --par-ledger` reports of two compilers,
+main at ca1877160 and that commit with this change (e87dffadf), on the same
+source.
+
+| Program | Permitted pairs | Chains | Loop lines | Difference |
+|---|---|---|---|---|
+| Firn-wf `firn-test` at 97b419016 | 2,509 | 4,482 | 554 | none |
+| Halo-wf `halo-e2e` at 555dac4f9 | 1,198 | 2,205 | 282 | none |
+| conformance case `par1-pos-entries-used-beside-a-write-of-their-key-set` | 2, then 1 | 3, then 2 | 2 | the pair `(weigh, fill)` is denied |
+| conformance case `par1-pos-entries-used-beside-a-write-of-another-key-set` | 3 | 4 | 2 | none |
+
+Counts are lines of the report, which merges identical ones; the reports were
+compared line by line.
