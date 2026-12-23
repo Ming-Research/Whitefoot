@@ -531,6 +531,18 @@ fn a_restatement_does_not_redeclare_a_result_binder_beside_a_routed_clause() {
 /// lists in that record and in its definition.
 #[track_caller]
 fn public_caller_elsewhere(header: &str, generics: [&str; 2]) -> (String, Option<String>) {
+    public_caller_of(header, generics, [("result: unit", ""); 2], "  return unit;\n")
+}
+
+/// [`public_caller_elsewhere`], where `signatures` are the result and the
+/// `ensures` clauses the two records write, and `end` ends `relay`'s body.
+#[track_caller]
+fn public_caller_of(
+    header: &str,
+    generics: [&str; 2],
+    signatures: [(&str, &str); 2],
+    end: &str,
+) -> (String, Option<String>) {
     let graph = crate::form_module_graph(
         SourceInput::new(
             "modules.wfg",
@@ -546,21 +558,25 @@ fn public_caller_elsewhere(header: &str, generics: [&str; 2]) -> (String, Option
     );
     let body = format!("{}\n", callee.trim_end());
     let verdict = |contract: &[String]| {
-        let block = if contract.is_empty() {
-            String::new()
-        } else {
-            format!(" contract {{\n  {}\n}}", contract.join("\n  "))
+        let head = |list: &str, (result, ensures): (&str, &str)| {
+            let own = (!ensures.is_empty()).then(|| ensures.to_owned());
+            let lines = contract.iter().cloned().chain(own).collect::<Vec<_>>();
+            let block = if lines.is_empty() {
+                String::new()
+            } else {
+                format!(" contract {{\n  {}\n}}", lines.join("\n  "))
+            };
+            format!("fn relay{list}(v: &[u64], n: u64) -> {result} pure{block}")
         };
-        let head =
-            |list: &str| format!("fn relay{list}(v: &[u64], n: u64) -> result: unit pure{block}");
         let [declares, defines] = generics;
+        let [declared_as, defined_as] = signatures;
         let interface = format!(
             "{header}public {} doc \"Forwards to need.\";\n",
-            head(declares)
+            head(declares, declared_as)
         );
         let implementation = format!(
-            "{} {{\n  pkg::lib::need(v: v, n: n);\n  return unit;\n}}\n",
-            head(defines)
+            "{} {{\n  pkg::lib::need(v: v, n: n);\n{end}}}\n",
+            head(defines, defined_as)
         );
         let records: Vec<(&str, &[u8])> = vec![
             ("lib/module.wfm", declared.as_bytes()),
@@ -629,5 +645,33 @@ fn a_restatement_binding_a_variable_of_a_route_binders_name_is_accepted() {
         "v: &[u64], n: u64) -> result: Option<u64> pure",
         &["ensures when Some(value: k): k < 4_u64;"],
         &format!("{CALL}  if n < 1_u64 {{\n    return Some<u64>(value: 0_u64);\n  }}\n"),
+    ));
+}
+
+/// [FN-9] the two records may name a result differently, and each name differs
+/// from every definition of the contract beside it.
+#[test]
+fn a_restatement_in_a_public_caller_does_not_redeclare_a_result_of_its_interface() {
+    withheld(public_caller_of(
+        "",
+        ["", ""],
+        [("d3: unit", ""), ("result: unit", "")],
+        "  return unit;\n",
+    ));
+}
+
+/// [FN-9] a route's binder in the interface record differs from every
+/// definition too.
+#[test]
+fn a_restatement_in_a_public_caller_does_not_redeclare_a_route_binder_of_its_interface() {
+    let returns = "  if n < 1_u64 {\n    return Some<u64>(value: 0_u64);\n  }\n  return None<u64>();\n";
+    never_wrong(public_caller_of(
+        "",
+        ["", ""],
+        [
+            ("result: Option<u64>", "ensures when Some(value: d3): d3 < 4_u64;"),
+            ("result: Option<u64>", "ensures when Some(value: w): w < 4_u64;"),
+        ],
+        returns,
     ));
 }
