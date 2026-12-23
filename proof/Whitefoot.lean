@@ -750,8 +750,13 @@ import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.GraphPaths
+import Whitefoot.ExpansionLimit
+import Whitefoot.ExpansionLimitStatements
+import Whitefoot.TypeProof.ExpansionTable
+import Whitefoot.TypeProof.ExpansionLimit
 import Whitefoot.TypeProof.GraphSites
 import Whitefoot.TypeProof.GraphEdges
+import Whitefoot.TypeProof.ExpansionCover
 import Whitefoot.TypeProof.Graph
 import Whitefoot.TypeProof.EntryRequestTransport
 import Whitefoot.TypeProof.Cells
@@ -792,6 +797,7 @@ import Whitefoot.TypeProof.InputCalls
 import Whitefoot.TypeProof.RecursionGraph
 import Whitefoot.TypeProof.RecursionReads
 import Whitefoot.TypeProof.RecursionSources
+import Whitefoot.TypeProof.ExpansionModules
 import Whitefoot.TypeProof.InputDeclState
 import Whitefoot.TypeProof.InputDeclReports
 import Whitefoot.TypeProof.InputArgumentReports
