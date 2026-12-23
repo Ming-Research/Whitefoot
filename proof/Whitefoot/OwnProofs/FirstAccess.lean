@@ -469,7 +469,8 @@ theorem writes_first {α : Type} {g : α → String} {xs : List α}
 /-- The first access of an accepted event that is no transfer. -/
 theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e.isTransfer = false)
     (clean : (evStep c a e).2 = []) (typed : evTyped c.tc prog fn c.body e = true)
-    (named : ∀ p ∈ e.places, Named c a p) (changed : ∀ p ∈ e.changed, ∀ x, p.root ≠ .constant x)
+    (named : ∀ p ∈ e.places, Named c a p)
+    (target : ∀ p f args ws, e = .update p f args ws → ∀ x, p.root ≠ .constant x)
     (syms : ∀ i ∈ e.captures, ∀ x, c.body.syms.find? (·.1 == i) = some x → x.2 ∈ a.live)
     (h : (evAccesses c a k e).head? = some sa) : First c a sa := by
   have access : ∀ {p : RPlace Ty} {locs : List (Loc Ty)} {rest : List (SAccess Ty)}, p ∈ e.places →
@@ -545,7 +546,7 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
     refine place_first (n.fit ready.place (no_part ok)) ready.2 (by split <;> simp) (.inl ?_) h
     rcases n.root with root | ⟨x, hx⟩
     · exact root
-    · exact absurd hx (changed p (by simp [Ev.changed]) x)
+    · exact absurd hx (target p f args ws rfl x)
   | swap p q =>
     simp only [evStep] at clean
     split at clean
@@ -1110,7 +1111,11 @@ theorem firstAccessesDefined (frames : FramesAgree) : FirstAccessesDefined := by
       have names := RowOwners.evs_check _ named body atNode input split
       simp only [fold] at accept names
       simp only [Bool.and_eq_true, List.all_eq_true] at names
-      obtain ⟨⟨roots, writes⟩, captured⟩ := names
+      obtain ⟨roots, captured⟩ := names
+      have cover := real.2.2.2.2.2.1
+      unfold rowsCover at cover
+      have rows := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp cover).2 body atNode input split
+      simp only [fold] at rows
       have symsLive : ∀ i ∈ e.captures, ∀ x, b.syms.find? (·.1 == i) = some x → x.2 ∈ a.live := by
         intro i hi x hx
         have := captured i hi
@@ -1118,8 +1123,8 @@ theorem firstAccessesDefined (frames : FramesAgree) : FirstAccessesDefined := by
         simpa using this
       have shape : First (ctxAt R.tc (R.pr fn) b j) a sa := by
         refine first_of_event (prog := R.prog) (fn := fn) moves accept typed.1 (fun p hp => ⟨typed.2.1 p hp, ?_, ?_⟩)
-          (fun p hp x hx => ?_) symsLive head
-        · have := roots p hp
+          (fun p f args ws eq x hx => ?_) symsLive head
+        · have := roots p (List.mem_append_left _ hp)
           split at this
           · rename_i x hx
             exact .inl ⟨x, hx⟩
@@ -1127,10 +1132,14 @@ theorem firstAccessesDefined (frames : FramesAgree) : FirstAccessesDefined := by
             exact .inr ⟨x, hx⟩
           · cases this
         · intro q hq i hi
-          exact symsLive i (List.mem_append_left _ (List.mem_flatMap.mpr ⟨p, hp, List.mem_flatMap.mpr ⟨q, hq, hi⟩⟩))
-        · have := writes p hp
-          rw [hx] at this
-          cases this
+          exact symsLive i (List.mem_append_left _ (List.mem_flatMap.mpr ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨q, hq, hi⟩⟩))
+        · subst eq
+          obtain ⟨root, steps⟩ := p
+          subst hx
+          have under := (Bool.and_eq_true_iff.mp rows).2
+          have path : resolve a ⟨.constant x, steps⟩ = [.path ⟨.constant x, steps⟩] := by cases steps <;> rfl
+          simp only [path] at under
+          simp [underRow, Loc.root] at under
       have bound : ∀ {x : String}, acc.place = Place.binding f.act x →
           (acc.kind ≠ .write → m.store.holds (Place.binding f.act x) = true) →
           ∃ added next t, RowAdvance st.reach (Code.rowAt R.code f.point f.act) m.store acc added next t := by

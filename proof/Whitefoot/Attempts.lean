@@ -105,11 +105,19 @@ def nodeWriteAt (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access
     if m < sas.length then writeEntryAt m sas (evWrites c st before accs k n e)
     else nodeWriteAt c before accs (k + 1) (n + sas.length) (evStep c st e).1 es (m - sas.length)
 
+/-- Whether a write of `v` leaves what `Written` says: a reference where the
+node's event writes one. `Written.leaves` leaves that to the checks on a
+completed row that compare the reference itself (`RefCheck`), which read the
+row's records to its end or its final store. -/
+def Written.stores (tc : TypeCells Ty) (v : Held) : Written Ty → Bool
+  | .reference _ => v.targets.isSome
+  | w => w.leaves tc (some v)
+
 /-- Whether each reference recorded so far for a binding the node forms is
 the one it forms, in order: `matchRefRecords` for a row that may end early. A
 record that is no source binding's is judged only in a completed row, whose
-final store that judgment reads. A binding formed with no record is not found
-here: only a completed row's records are counted. -/
+final store that judgment reads. That each such binding's write leaves a
+record is not said here but of the write (`Written.stores`). -/
 def recordsFollow (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) :
     List (RefCapture Ty) → List RowEvent → Bool
   | _, [] => true
@@ -136,7 +144,8 @@ access. The records so far are the node's, their bound references
 access is at a place one of the static access's locations selects
 (`accessMatches`), its written place as the step resolves it then
 (`accessHeld`), and a write stores what the node's event gives it
-(`nodeWriteAt`). It is no claim: no event of a node is one. An update's first
+(`nodeWriteAt`): its value, or a reference where the event writes one
+(`Written.stores`). It is no claim: no event of a node is one. An update's first
 argument is compared with the control's destination only once the row ends
 with a control, so here its own place stands for that. A reason the row gives
 itself is not one of chapter 7's.
@@ -158,7 +167,7 @@ def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P �
       !a.claim && ((nodeAccesses c st0 node.evs)[accs.length]?).any fun sa =>
         accessMatches c.tc val entry now act [a.place] a sa && accessHeld c val entry now (rt now) act acc a sa &&
           value.all fun v =>
-            (nodeWriteAt c before accs 0 0 st0 node.evs accs.length).any (·.leaves c.tc (some v))
+            (nodeWriteAt c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)
 
 end
 
@@ -269,37 +278,28 @@ def transfersFollowTailCalls (prog : OwnProgram Ty) : Bool :=
           ((b.nodes[k]?).all fun n => !n.evs.any Ev.isTransfer) ||
             (node.evs.any Ev.isTailCall && tailCallEnds node.evs)
 
-/-- The places an event writes, takes or exchanges the value of in a way
-chapter 7 judges by the place's own root alone. -/
-def Ev.changed : Ev Ty → List (RPlace Ty)
-  | .assign p _ | .update p _ _ _ | .pop p _ => [p]
-  | .swap p q => [p, q]
-  | _ => []
-
-/-- The captured values an event's places are resolved with. -/
+/-- The captured values an event's places are resolved with, those its guard
+reads included. -/
 def Ev.captures (e : Ev Ty) : List Sym :=
-  (e.places.flatMap (·.steps.flatMap StepR.syms)) ++
+  ((e.places ++ e.guardPlaces).flatMap (·.steps.flatMap StepR.syms)) ++
     match e with
     | .formRange _ _ lo hi => [lo, hi]
     | _ => []
 
 variable [DecidableEq Ty]
 
-/-- Whether each place an event of a reached node names is rooted at a binding
-or a named constant, no place it changes at a constant [CONST-2], and each
-captured value it is resolved with is read from a binding live then [OWN-17].
-Chapter 7's analysis judges a place's own root and not the binding a
-subscript's value is read from, and says nothing of a write of a constant,
-which SET-1 refuses. Part L2's construct table gives a program this form once
-#762 reads both views of it from one source. -/
+/-- Whether each place an event of a reached node names, or its guard reads,
+is rooted at a binding or a named constant, and each captured value it is
+resolved with is read from a binding live then [OWN-17]. Chapter 7's analysis
+judges a place's own root and not the binding a subscript's value is read
+from, and no place of a guard. That no write is of a constant [CONST-2] is
+`rowsCover`'s. Part L2's construct table gives a program this form once #762
+reads both views of it from one source. -/
 def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   programEvsAll tc pr prog fun _ b _ st e =>
-    (e.places.all fun p => match p.root with
+    ((e.places ++ e.guardPlaces).all fun p => match p.root with
       | .binding _ | .constant _ => true
       | _ => false) &&
-    (e.changed.all fun p => match p.root with
-      | .constant _ => false
-      | _ => true) &&
     e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.live.contains s.2
 
 end
