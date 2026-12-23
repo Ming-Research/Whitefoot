@@ -707,17 +707,17 @@ fn a_requirement_over_an_element_beside_an_assigned_element_is_offered() {
     required_beside_a_written_part("a: Array<u64, 4>", "set a[1_u64] = 7_u64;", "a[0_u64]");
 }
 
+/// A field the requirement would name has since been assigned: the value
+/// passed is another parameter's at entry, and the field's own is not.
 #[test]
-fn a_requirement_over_an_element_of_a_passed_struct_beside_an_assigned_field_is_offered() {
-    let callee = "struct Limits {\n  items: Array<u64, 4>;\n  other: u64;\n}\n\nfn need(v: &[u64], t: Limits) -> out: unit pure contract {\n  requires forall small(k in 0_u64..v^.len): v^[k] < t.items[0_u64];\n} {\n  return unit;\n}\n\n";
-    let body = "  set s.other = 1_u64;\n  need(v: v, t: s);\n";
-    let signature = "s: Limits, v: &[u64]) -> result: unit pure";
+fn a_requirement_naming_an_assigned_field_is_not_offered() {
+    let callee = "struct Limits {\n  run: Slots<u8, 8>;\n  other: u64;\n}\n\nfn need(v: &[u64], n: u64) -> out: unit pure contract {\n  requires forall small(k in 0_u64..v^.len): v^[k] < n;\n} {\n  return unit;\n}\n\n";
+    let body = "  set s.run = move w;\n  need(v: v, n: s.run.len);\n";
+    let signature = "s: Limits, w: Slots<u8, 8>, v: &[u64]) -> result: unit pure";
     let rejection = said(&format!("{callee}{}{MAIN}", relay(signature, &[], body)));
-    let written = "requires forall small(k in 0_u64..v^.len): v^[k] < s.items[0_u64];";
+    assert!(rejection.contains("REL-6"), "{rejection}");
     assert!(
-        rejection.contains(&format!("add `{written}` to the function")),
+        !rejection.contains("v^[k] < s.run.len;` to the function"),
         "{rejection}"
     );
-    let applied = relay(signature, &[written.to_owned()], body);
-    assert_eq!(said(&format!("{callee}{applied}{MAIN}")), "accepted", "{rejection}");
 }

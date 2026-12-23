@@ -34,7 +34,7 @@ use crate::semantic::check::floats::float_value_spelling;
 use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
-    Atom, CompareAtom, CompareOp, DomainAtom, DomainSide, Linear, Read, Relation, Root, Shared, Step as ReadStep,
+    Atom, CompareAtom, CompareOp, DomainAtom, DomainSide, Linear, Read, Relation, Root, Step as ReadStep,
     Version,
 };
 use crate::semantic::kernel::state::constants::ConstantStep;
@@ -534,26 +534,12 @@ fn places_hold_entry(
     Ok(true)
 }
 
-/// The steps of a read that selects `selections` of a value of `ty`: struct
-/// fields, literal subscripts and measures; `None` for any other member.
-fn read_steps(
-    state: &State<'_>,
-    mut ty: CheckedType,
-    selections: &[range_text::Selection<'_>],
-) -> Option<Vec<ReadStep>> {
+/// The steps of a read that selects `members` of a value of `ty`, struct
+/// fields and measures; `None` for any other member.
+fn read_steps(state: &State<'_>, mut ty: CheckedType, members: &[&str]) -> Option<Vec<ReadStep>> {
     let types = state.types();
     let mut steps = Vec::new();
-    for selection in selections {
-        let member = match selection {
-            range_text::Selection::At(index) => {
-                let element = ty.storage_element()?;
-                ty = *types.elements.get(element.index())?;
-                let index = Linear::constant(i128::from(*index));
-                steps.push(ReadStep::Index(Shared::new(index)));
-                continue;
-            }
-            range_text::Selection::Member(member) => *member,
-        };
+    for &member in members {
         let fields = match ty {
             CheckedType::Nominal(id) => match &types.nominals.get(id.0 as usize)?.kind {
                 CheckedNominalKind::Struct { fields } => Some(fields),
