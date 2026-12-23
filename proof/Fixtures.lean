@@ -166,3 +166,5 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.DeclaredPlacesTesting
+import Fixtures.PartEdges
+import Fixtures.PartEdgesTesting

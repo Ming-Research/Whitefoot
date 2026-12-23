@@ -455,7 +455,10 @@ import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.SelectorIdentities
+import Whitefoot.OwnProofs.KeySetCalls
 import Whitefoot.OwnProofs.KeySetEdges
+import Whitefoot.OwnProofs.KeySetEdits
+import Whitefoot.OwnProofs.KeySetHeads
 import Whitefoot.OwnProofs.RowKeyEdits
 import Whitefoot.OwnProofs.RowKeySets
 import Whitefoot.OwnProofs.RowComparison
@@ -591,6 +594,16 @@ import Whitefoot.OwnProofs.ShareStep
 import Whitefoot.OwnProofs.UpdateTarget
 import Whitefoot.OwnProofs.UpdateReturn
 import Whitefoot.OwnProofs.OpenStateShaped
+import Whitefoot.OwnProofs.SharesKept
+import Whitefoot.OwnProofs.SharesBound
+import Whitefoot.OwnProofs.SharesReached
+import Whitefoot.OwnProofs.StepShares
+import Whitefoot.OwnProofs.StepSharesBinds
+import Whitefoot.OwnProofs.StepSharesCalls
+import Whitefoot.OwnProofs.StepSharesOwed
+import Whitefoot.OwnProofs.SavedKeys
+import Whitefoot.OwnProofs.StepSharesReturns
+import Whitefoot.OwnProofs.StepSharesWaits
 import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.Numeric
 import Whitefoot.Float
