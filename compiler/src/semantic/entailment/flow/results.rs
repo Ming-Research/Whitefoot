@@ -2064,6 +2064,7 @@ fn probe(flag: Bool, inner: Bool) -> result: u64 pure {
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
             moved_clauses: Vec::new(),
+            stopped_definition: None,
             range_facts: Default::default(),
             body: None,
             reference_origins: Vec::new(),

@@ -29,7 +29,9 @@ use super::super::postcondition::{
 };
 use super::generics::GenericArgument;
 use super::publication;
-use super::requires::{ClauseKind, ClausePlaces, ExpandedClauseDatum, ExpandedClauseExpression};
+use super::requires::{
+    ClauseKind, ClausePlaces, ExpandedClauseDatum, ExpandedClauseExpression, StoppedDefinitions,
+};
 use super::{
     CheckStop, Checker, ControlCounters, ControlScope, FunctionSignature, LocalBinding,
     ParameterSignature,
@@ -909,6 +911,91 @@ impl<'unit> Checker<'_, 'unit> {
         }
     }
 
+    /// [FN-9] forms the contract definition at `definition` in the context
+    /// of the postcondition `record`, and binds it.
+    #[allow(clippy::too_many_arguments)]
+    fn postcondition_definition(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        record: &PostconditionResolutionRecord,
+        definition: NodeId,
+        bindings: &mut HashMap<DeclarationId, LocalBinding>,
+        counters: &mut ControlCounters<'_>,
+        expanded_bindings: &mut HashMap<BindingId, ExpandedClauseExpression>,
+        clause_places: &mut ClausePlaces,
+    ) -> Result<(), CheckStop> {
+        let FunctionContext {
+            check_context,
+            function,
+        } = context;
+        let expression = self
+            .types
+            .declarations
+            .tree
+            .first_child_with(definition, Production::Expr)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        self.types
+            .check_range_referent_places(check_context, expression, bindings)?;
+        if !self.types.declarations.validate_clause_computation(
+            ClauseKind::Postcondition(record),
+            definition,
+            expression,
+        )? {
+            self.types.declarations.validate_clause_definition_datum(
+                ClauseKind::Postcondition(record),
+                definition,
+                expression,
+            )?;
+        }
+        let checked = self.check_statement(
+            FunctionContext {
+                check_context,
+                function,
+            },
+            definition,
+            bindings,
+            counters,
+            ControlScope {
+                loops: &[],
+                give_context: None,
+            },
+        )?;
+        if !checked.can_continue {
+            return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
+        }
+        let CheckedStatement::Let { binding, value, .. } = &checked.statement else {
+            return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
+        };
+        self.types.validate_clause_checked_forms(
+            ClauseKind::Postcondition(record),
+            definition,
+            value,
+        )?;
+        self.types.validate_clause_copy_local(
+            check_context,
+            ClauseKind::Postcondition(record),
+            definition,
+            *binding,
+            bindings,
+        )?;
+        let expanded = self.types.build_clause_expression(
+            check_context,
+            expression,
+            value,
+            bindings,
+            expanded_bindings,
+        )?;
+        if expanded.contains_invalid_selector_use() {
+            return self
+                .types
+                .declarations
+                .invalid_postcondition_relation(expression);
+        }
+        expanded_bindings.insert(*binding, expanded);
+        clause_places.define(*binding, value, &self.types.captured_places);
+        Ok(())
+    }
+
     /// The clause's alpha-expanded expression, with the [ENT-2] clause (b)
     /// places it forms: those of the definitions its expansion reaches, each
     /// offset read through a definition expanded, then its own [FN-8].
@@ -963,6 +1050,7 @@ impl<'unit> Checker<'_, 'unit> {
         {
             let mut expanded_bindings = HashMap::<BindingId, ExpandedClauseExpression>::new();
             let mut clause_places = ClausePlaces::default();
+            let mut stopped = StoppedDefinitions::default();
             for (ordinal, parameter) in function.parameters.iter().enumerate() {
                 let local = bindings
                     .get(&parameter.declaration)
@@ -988,71 +1076,22 @@ impl<'unit> Checker<'_, 'unit> {
                 .tree
                 .children_with(contract, Production::ContractDefine)?
             {
-                let expression = self
-                    .types
-                    .declarations
-                    .tree
-                    .first_child_with(definition, Production::Expr)?
-                    .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-                self.types
-                    .check_range_referent_places(check_context, expression, bindings)?;
-                if !self.types.declarations.validate_clause_computation(
-                    ClauseKind::Postcondition(record),
-                    definition,
-                    expression,
-                )? {
-                    self.types.declarations.validate_clause_definition_datum(
-                        ClauseKind::Postcondition(record),
+                let formed = match stopped.reached(self.types, check_context, definition)? {
+                    Some(stop) => Err(CheckStop::Unsupported(stop)),
+                    None => self.postcondition_definition(
+                        FunctionContext {
+                            check_context,
+                            function,
+                        },
+                        record,
                         definition,
-                        expression,
-                    )?;
-                }
-                let checked = self.check_statement(
-                    FunctionContext {
-                        check_context,
-                        function,
-                    },
-                    definition,
-                    bindings,
-                    counters,
-                    ControlScope {
-                        loops: &[],
-                        give_context: None,
-                    },
-                )?;
-                if !checked.can_continue {
-                    return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
-                }
-                let CheckedStatement::Let { binding, value, .. } = &checked.statement else {
-                    return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
+                        bindings,
+                        counters,
+                        &mut expanded_bindings,
+                        &mut clause_places,
+                    ),
                 };
-                self.types.validate_clause_checked_forms(
-                    ClauseKind::Postcondition(record),
-                    definition,
-                    value,
-                )?;
-                self.types.validate_clause_copy_local(
-                    check_context,
-                    ClauseKind::Postcondition(record),
-                    definition,
-                    *binding,
-                    bindings,
-                )?;
-                let expanded = self.types.build_clause_expression(
-                    check_context,
-                    expression,
-                    value,
-                    bindings,
-                    &expanded_bindings,
-                )?;
-                if expanded.contains_invalid_selector_use() {
-                    return self
-                        .types
-                        .declarations
-                        .invalid_postcondition_relation(expression);
-                }
-                expanded_bindings.insert(*binding, expanded);
-                clause_places.define(*binding, value, &self.types.captured_places);
+                stopped.settle(self.types, definition, formed, true)?;
             }
             let expression = self
                 .types
@@ -1060,6 +1099,9 @@ impl<'unit> Checker<'_, 'unit> {
                 .tree
                 .first_child_with(clause, Production::ClauseExpr)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            if let Some(stop) = stopped.reached(self.types, check_context, expression)? {
+                return Err(CheckStop::Unsupported(stop));
+            }
             self.types
                 .check_range_referent_places(check_context, expression, bindings)?;
             self.types.declarations.validate_clause_condition(

@@ -38,7 +38,7 @@ use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
     Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name,
     Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Subscript, Sum, Unanswered, Version,
-    WrittenComparison, WrittenText, form_atoms, form_with_text, written_comparison,
+    WrittenComparison, WrittenText, form_atoms, form_with_text, forms_value, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
@@ -556,6 +556,18 @@ impl Checker<'_, '_> {
         node: NodeId,
     ) -> Result<WrittenComparison<Read>, FormationFailure> {
         written_comparison(
+            node,
+            &Environment {
+                types: &*self.types,
+                site: &site,
+            },
+        )
+    }
+
+    /// Whether the new formation gives the expression at `node` a value in
+    /// `site`'s environment, as a clause that names its definition reads it.
+    pub(super) fn forms_value_in(&self, site: RelationSite<'_>, node: NodeId) -> bool {
+        forms_value(
             node,
             &Environment {
                 types: &*self.types,

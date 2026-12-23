@@ -736,6 +736,9 @@ struct BodyChecker {
     /// subscript offset, which no certificate step can name: the flow has no
     /// value for one.
     computed_invariants: HashSet<DeclarationId>,
+    /// The local invariants only the new checker judges, which the finished
+    /// body adds to the function's moved clauses.
+    moved_invariants: Vec<super::model::MovedClause>,
     /// [ENT-2, REF-1] the declarations some `set` of the function being
     /// checked names as its bare target; such a reference variable is never
     /// exact.
@@ -2045,6 +2048,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // A clause the active formation stops at is kept with its stop: the
         // new checker judges it, or the function reports the stop.
         let mut moved_clauses = Vec::new();
+        let mut stopped_definition = None;
         let (mut requirements, mut requirement_places) = if let Some(node) = self
             .types
             .declarations
@@ -2064,6 +2068,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 &mut moved_clauses,
             )?;
             self.body.range_facts.requirements = checked.range;
+            stopped_definition = checked.stopped_definition;
             (checked.requirements, checked.places)
         } else {
             (Vec::new(), Vec::new())
@@ -2420,6 +2425,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         } else {
             None
         };
+        moved_clauses.append(&mut self.body.moved_invariants);
         let function = CheckedFunction {
             prelude_element,
             formal_hypothesis: signature.formal_parameter.is_some(),
@@ -2460,6 +2466,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             routed_requirements,
             postconditions,
             moved_clauses,
+            stopped_definition,
             range_facts: std::mem::take(&mut self.body.range_facts),
             body: (!declaration_only || supplied_release).then_some(checked.statements),
             reference_origins: std::mem::take(&mut self.body.reference_origins),

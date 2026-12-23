@@ -275,6 +275,11 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, F
     })
 }
 
+/// Whether the expression at `node` has a value a relation can name.
+pub(crate) fn forms_value(node: NodeId, env: &dyn Env) -> bool {
+    Former::new(env).expression(node).is_ok()
+}
+
 /// The comparison a step writes at `node`, `affine_expr compare_op
 /// affine_expr`: its operator as written and, where both sides form as
 /// integers, the comparison as DER-1 writes it, which a multiplied step

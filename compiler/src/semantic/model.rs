@@ -3217,15 +3217,15 @@ pub(crate) struct CheckedHeldCall {
     pub(crate) atomic: Option<NodePath>,
 }
 
-/// A clause of a function's contract the active formation stops at as a form
-/// it does not implement and the draft's formation forms, under the draft's
-/// rules. The active checker judges it nowhere, so only the new checker's
+/// A clause of a function's contract, or a local invariant of its body, the
+/// active formation stops at as a form it does not implement and the draft's
+/// formation forms, under the draft's rules. The active checker judges it nowhere, so only the new checker's
 /// answers may accept a program that depends on it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct MovedClause {
     pub(crate) place: super::RelationPlace,
-    /// The node its contract is kept under: a requirement's expression, or a
-    /// postcondition's block.
+    /// The node its contract is kept under: a requirement's expression, a
+    /// postcondition's block, or a local invariant.
     pub(crate) node: NodePath,
     pub(crate) relation: super::kernel::relation::Relation<super::kernel::relation::Read>,
     /// Each subscript the relation's reads form.
@@ -3292,9 +3292,14 @@ pub(crate) struct CheckedFunction {
     /// constructs this metadata; the shared entailment flow proves every
     /// clause at every selected exit.
     pub(crate) postconditions: Vec<super::postcondition::CheckedPostcondition>,
-    /// The clauses among neither list, `requires` before `ensures`, each in
-    /// source order; none under the active rules.
+    /// The clauses among neither list, `requires` before `ensures`, and then
+    /// the body's local invariants whose record only the new checker answers,
+    /// each in source order; none under the active rules.
     pub(crate) moved_clauses: Vec<MovedClause>,
+    /// The active formation's stop at the first contract definition it does
+    /// not form and the draft's formation does, which a function that keeps
+    /// the active verdict reports; none under the active rules.
+    pub(crate) stopped_definition: Option<super::SemanticUnsupported>,
     /// [RANGE-1] every range clause of the function: its range `requires`,
     /// each loop's range invariants, each counted loop's cross-iteration
     /// certificate, and the certificates the range judgment found to hold.
