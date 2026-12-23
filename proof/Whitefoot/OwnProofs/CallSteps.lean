@@ -302,7 +302,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
   have off' : Creation.OffState l.known.root := by
     rw [Joins.known_root]
     exact off
-  obtain ⟨_, prot⟩ := inst.location resolved off' whole' sel
+  obtain ⟨_, prot⟩ := inst.location resolved (off' name) whole' sel
   cases x with
   | owned => cases ht
   | ref q =>
