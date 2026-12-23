@@ -19,6 +19,7 @@ fn spread(count: u64, steps: u64, out: &[u64]) -> result: u64 writes(out) contra
     }
     if k < 1_u64 {
       let total = 0_u64;
+      let kept = box_array_filled::<u64>(count: steps, value: 0_u64);
       for (
         j in 0_u64..steps,
         invariant few: j <= 3_u64
@@ -27,6 +28,7 @@ fn spread(count: u64, steps: u64, out: &[u64]) -> result: u64 writes(out) contra
         if p < out^.len {
           let v = out^[p];
           set total = total +wrap v;
+          set kept.inner[j] = v;
         }
         if 3_u64 <= j {
           loop @spin {

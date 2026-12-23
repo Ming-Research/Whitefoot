@@ -43,7 +43,7 @@ fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), wri
     if k < 1_u64 {
       let at = seen^[1_u64];
       if at < 1000000_u64 {
-        let p = base +wrap at;
+        let p = base + at;
         if p < out^.len {
           let one = settled(value: at);
           invariant small: at < 4_u64;

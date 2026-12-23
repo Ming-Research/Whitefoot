@@ -13,6 +13,7 @@ fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 read
     }
     if k < 1_u64 {
       let total = 0_u64;
+      let kept = box_array_filled::<u64>(count: steps, value: 0_u64);
       for (
         i in 0_u64..steps,
         invariant forall mid(x in 0_u64..i): seen^[x] < 4_u64
@@ -30,6 +31,7 @@ fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 read
                 if p < out^.len {
                   let v = out^[p];
                   set total = total +wrap v;
+                  set kept.inner[j] = v;
                 }
               }
             }
