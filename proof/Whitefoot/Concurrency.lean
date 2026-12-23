@@ -1170,10 +1170,23 @@ theorem ChoiceFaithful.within {C P Q : Type} [Code C P] {c : C} {env env' : Env}
     ChoiceFaithful (P := P) c env' J V den T :=
   fun e m we r => h e m (we.trans w) r
 
-/-- The execution has ended, or no strand owes a step of an operation it began
-(`Strand.pending`). Between two steps of an object's cleanup neither holds. -/
-def Machine.Settled {P : Type} (m : Machine P) : Prop :=
-  m.ended = none → ∀ st ∈ m.strands, st.pending = []
+/-- No strand owes a step of an operation it began (`Strand.pending`):
+between two steps of an object's cleanup some strand does. -/
+def Machine.OwesNothing {P : Type} (m : Machine P) : Prop :=
+  ∀ st ∈ m.strands, st.pending = []
+
+/-- Every taken site is past its join and no strand owes a step. A strand may
+end the execution at any machine of another one [EXEC-8], also before a
+site's join, when every member may have completed and still has its bindings
+and its copies in the store, which in order each member's return takes out
+[WAIT-2]. So the stores of a taken execution and of one that overlaps nothing
+are compared here, and not wherever every member completed
+(`Fixtures/CleanupTransfer.lean`). -/
+structure Machine.Settled {P : Type} (m : Machine P) : Prop where
+  complete : MembersComplete m
+  joined : ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
+    ∀ st ∈ m.strands, st.mode.joins y = false
+  owes : m.OwesNothing
 
 /-- A list that interleaves two lists, keeping the order of each. -/
 inductive Merge {α : Type} : List α → List α → List α → Prop where
@@ -1283,18 +1296,18 @@ def PermissionSeparates : Prop :=
 changes no observable. (a) Under one environment, each final execution that
 overlaps nothing and in which every member returned is matched by a final
 execution of the permitted choice with the same store, the same end and the
-same history. (b) Each final execution of the permitted choice whose members
-all completed, whose inputs' orders name every ordered effect it took
-[EXEC-7], which the host has not terminated (`HostTerminated`), and which
-ended or left no strand owing a step (`Machine.Settled`), is
+same history. (b) Each final execution of the permitted choice that is past
+the join of every taken site and leaves no strand owing a step
+(`Machine.Settled`), whose inputs' orders name every ordered effect it took
+[EXEC-7], and which the host has not terminated (`HostTerminated`), is
 matched by a final execution that overlaps nothing, under an environment
 that reorders only taken members' places in the orders, with the same store
 and end, and a history whose host effects follow [HOST-1]. Every
 endpoint is evaluated once and each member executes once in both, so a
 permission changes only the order of the members and how each cell's
 contributions are combined [PAR-2]. [PAR-1] promises each place's in-order
-value at the end of the members; a final execution in which a member does not
-complete is `NonCompletingIteration`'s, whose later members may still run
+value at the end of the members; a final execution that stops before that,
+because a member does not complete or another strand ends the execution, is `NonCompletingIteration`'s, whose later members may still run
 when the site is taken. Both directions take the members' premises of every
 execution that takes no more sites (`ChoiceFaithful`): the premises of the
 execution at hand say nothing of the other choice's, whose member may read
@@ -1307,7 +1320,7 @@ def PermissionKeepsInOrder : Prop :=
       ∃ m', Reaches c env (Machine.start c) m' ∧ Final c env m' ∧ SameStore m.store m'.store ∧
         m'.ended = m.ended ∧ (history m.trace).map Event.proj = (history m'.trace).map Event.proj) ∧
     (∀ m, Reaches c env (Machine.start c) m → OrdersCover env m → ¬ HostTerminated m → Final c env m →
-      m.Settled → MembersComplete m →
+      m.Settled →
       ∃ env' m', MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧
         Final c env'.inOrder m' ∧ SameStore m.store m'.store ∧ m'.ended = m.ended ∧
         HostOrderAdmits m (history m'.trace) (history m.trace))
@@ -1361,9 +1374,10 @@ the overlapped execution has the observables the in-order execution has
 before that point and none after it. A final execution of the permitted
 choice whose inputs' orders name every ordered effect it took [EXEC-7], which
 the host has not terminated (`HostTerminated`), which ended or left no strand
-owing a step (`Machine.Settled`: an order may stop a member in a cleanup that
-in order another member has), and in which member `y` of a
-taken site has not completed, is matched, under an environment that reorders
+owing a step (an order may stop a member in a cleanup that in order another
+member has), and which is not past the join of every taken site
+(`Machine.Settled`), a member not having completed or another strand having
+ended the execution first, is matched, under an environment that reorders
 only taken members' places in the orders, by a
 final execution that overlaps nothing that ends alike and holds the same
 state in every shared object that no late step touched (`UntouchedLate`): the
@@ -1376,10 +1390,9 @@ as [HOST-1] orders them, which lets an independent member's host effects
 come while an earlier member never completes. -/
 def NonCompletingIteration : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) (y : StrandId) (k : MemberKey) (st : Strand P),
+    (T : Place → Owned → Prop) (m : Machine P),
     ChoiceFaithful (P := P) c env J V den T → Reaches c env (Machine.start c) m → OrdersCover env m →
-    ¬ HostTerminated m → Final c env m → m.Settled →
-    (y, k) ∈ m.members → k.taken = true → m.strand? y = some st → st.completed = false →
+    ¬ HostTerminated m → Final c env m → (m.ended = none → m.OwesNothing) → ¬ m.Settled →
     ∃ (env' : Env) (m' : Machine P) (late merged : List Event),
       MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧
       Final c env'.inOrder m' ∧ m'.ended = m.ended ∧

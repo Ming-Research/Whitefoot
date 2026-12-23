@@ -140,11 +140,14 @@ def OverlapCaseChoiceFaithful : Prop :=
   ∀ (T : Place → Owned → Prop) (env : Env), NoExhaustion env →
     ChoiceFaithful (P := SourcePt) overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T
 
-/-- No strand owes a step at any machine an execution of the case's code
-reaches (`Machine.Settled`): the code has no object. -/
+/-- Every machine at which an execution of the case's code stops, under an
+environment whose trusted base reports no exhaustion, is past the join of
+every taken site and leaves no strand owing a step (`Machine.Settled`), unless
+the host terminated the execution, as `OverlapCaseTakenFinals`. -/
 def OverlapCaseSettled : Prop :=
-  ∀ (env : Env) (m : Machine SourcePt), Reaches overlapCaseCode env (Machine.start overlapCaseCode) m →
-    m.Settled
+  ∀ (env : Env) (m : Machine SourcePt), NoExhaustion env →
+    Reaches overlapCaseCode env (Machine.start overlapCaseCode) m → ¬ HostTerminated m →
+    Final overlapCaseCode env m → m.Settled
 
 /-- The premises of the pieces that rearrange an execution hold at every machine
 an execution of the case's code reaches whose orders cover it and that the
@@ -178,7 +181,8 @@ theorem overlapCaseObligationsSound : OverlapCaseObligationsSound := by
 theorem overlapCaseTakenFinals : OverlapCaseTakenFinals := by
   intro env m hno hr hnt hf
   obtain ⟨_, hw, _⟩ := overlapCase_walked env
-  exact hw.finals hno hr hnt hf
+  have h := hw.finals hno hr hnt hf
+  exact ⟨h.1, h.2.1⟩
 
 theorem overlapCaseInOrderFinals : OverlapCaseInOrderFinals := by
   intro env m hno hr hnt hf
@@ -216,9 +220,10 @@ theorem overlapCaseChoiceFaithful : OverlapCaseChoiceFaithful := by
   exact hno s n
 
 theorem overlapCaseSettled : OverlapCaseSettled := by
-  intro env m hr
+  intro env m hno hr hnt hf
   obtain ⟨_, hw, _⟩ := overlapCase_walked env
-  exact hw.settled hr
+  have h := hw.finals hno hr hnt hf
+  exact ⟨h.1, h.2.2, hw.owesNothing hr⟩
 
 theorem overlapCaseTakenFaithful : OverlapCaseTakenFaithful := by
   intro T env m hno hr hc hnt

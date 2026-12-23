@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.OpenOrders
 
 /-!
 # The three simulation statements from the pieces (block A, #514)
@@ -30,24 +31,33 @@ private theorem takenFaithful (hRace : ChapterTwelveRaceFree) {c : C} {env : Env
   have h := facts env m (.refl env) r
   ⟨facts, r, cov, nt, hRace C P Q c env J V den m h.separation h.permitted h.values r h.faithful⟩
 
+/-- Where no origin is late, the serial part is the whole rearrangement. -/
+private theorem LateAside.eq_of_none {c : C} {env : Env} {last m₁ m₂ : Machine P}
+    (hno : ∀ x, ¬ AfterIncomplete last x) (h : LateAside c env last m₁ m₂) : m₂ = m₁ := by
+  rcases h with h | ⟨u₁, u₂, s, h, h₁, h₂, _, _⟩
+  · exact h.eq_of_none hno
+  · have e := h.eq_of_none hno
+    subst e
+    exact Option.some.inj (h₂.symm.trans (openOrdersAllowEveryStep C P c env u₂ m₁ s h₁))
+
 theorem permissionKeepsInOrder_of (hSerial : SerialMatchesInOrder) (hReorder : TakenReordersToSerial)
     (hRace : ChapterTwelveRaceFree) : PermissionKeepsInOrder := by
   intro C P Q _ c env J V den T facts
-  refine ⟨fun m r fin ret => ?_, fun m r cov nt fin settled comp => ?_⟩
+  refine ⟨fun m r fin ret => ?_, fun m r cov nt fin settled => ?_⟩
   · obtain ⟨m', s, fin', same, en, hist⟩ := (hSerial C P Q c env J V den T facts).1 m r fin ret
     exact ⟨m', s.reaches, fin', same, en, hist⟩
   · have tf := takenFaithful hRace facts r cov nt
     obtain ⟨env', m₁, m₂, re, hns⟩ := hReorder C P Q c env J V den T m tf
-    have e : m₂ = m₁ := re.late.eq_of_none (not_afterIncomplete_of_complete comp)
+    have e : m₂ = m₁ := LateAside.eq_of_none (not_afterIncomplete_of_complete settled.complete) re.late
     subst e
-    have same := re.matched settled
+    have same := re.matched settled.owes
     obtain ⟨m', r', en', hist', hfin⟩ :=
       (hSerial C P Q c env' J V den T (facts.within (re.reordering.within re.choice))).2 m₂ re.serial
         fun h => nt (re.hostOrder.hostTerminated h)
     obtain ⟨fin', _, hsame⟩ := hfin (hns fin)
     obtain ⟨h₁, hs, hp⟩ := re.hostOrder
     exact ⟨env', m', re.reordering, r', fin',
-      fun x => (same.store x).symm.trans (hsame (same.membersComplete comp) x), en'.trans same.ended,
+      fun x => (same.store x).symm.trans (hsame (same.settled.mpr settled) x), en'.trans re.ended,
       ⟨h₁, hs, hp.trans hist'⟩⟩
 
 theorem hostEffectsFollowSharedState_of (hSerial : SerialMatchesInOrder) (hReorder : TakenReordersToSerial)
@@ -65,10 +75,9 @@ theorem hostEffectsFollowSharedState_of (hSerial : SerialMatchesInOrder) (hReord
 
 theorem nonCompletingIteration_of (hSerial : SerialMatchesInOrder) (hReorder : TakenReordersToSerial)
     (hLate : LateStepsLeave) (hRace : ChapterTwelveRaceFree) : NonCompletingIteration := by
-  intro C P Q _ c env J V den T m _ _ _ facts r cov nt fin settled _ _ _ _
+  intro C P Q _ c env J V den T m facts r cov nt fin _ _
   have tf := takenFaithful hRace facts r cov nt
   obtain ⟨env', m₁, m₂, re, hns⟩ := hReorder C P Q c env J V den T m tf
-  have same := re.matched settled
   obtain ⟨hend, hstate, hhold, late, hlate, hmerge⟩ := hLate C P Q c env J V den T m env' m₁ m₂ tf re
   obtain ⟨m', r', en', hist', hfin⟩ :=
     (hSerial C P Q c env' J V den T (facts.within (re.reordering.within re.choice))).2 m₁ re.serial
@@ -76,12 +85,12 @@ theorem nonCompletingIteration_of (hSerial : SerialMatchesInOrder) (hReorder : T
   obtain ⟨fin', hheld, _⟩ := hfin (hns fin)
   obtain ⟨merged, hm', hproj⟩ := Merge.along Event.proj hmerge hist'
   obtain ⟨h₁, hs, hp⟩ := re.hostOrder
-  refine ⟨env', m', late, merged, re.reordering, r', fin', en'.trans (hend.symm.trans same.ended),
+  refine ⟨env', m', late, merged, re.reordering, r', fin', en'.trans (hend.symm.trans re.ended),
     fun o hu => ?_, hlate, hm', ⟨h₁, hs, hp.trans hproj.symm⟩⟩
   have hno : ∀ st ∈ m₁.strands, o ∉ st.holding := by
     intro st hst ho
-    obtain ⟨st', hst', ho'⟩ := ((hhold o).trans (same.holding o)).mp ⟨st, hst, ho⟩
+    obtain ⟨st', hst', ho'⟩ := ((hhold o).trans (re.holding o)).mp ⟨st, hst, ho⟩
     exact hu.1 st' hst' ho'
-  exact (hheld o hno).trans ((hstate settled o hu).symm.trans (same.store _))
+  exact (hheld o hno).trans ((hstate o hu).symm.trans (re.states o))
 
 end Kernel

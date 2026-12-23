@@ -632,36 +632,55 @@ inductive LateReaches [Code C P] (c : C) (env : Env) (last : Machine P) : Machin
       AfterIncomplete last (m.originOf s.concerns) → stepAt c env m s = some m' →
       LateReaches c env last m' m'' → LateReaches c env last m m''
 
+/-- `m₁` and `m₂` are reached from one machine, `m₂` with late steps between:
+those steps alone where the execution goes on, and where it ended the step
+that ended it after them, which `m₁` has without them. A strand may end the
+execution while a later member is ahead of an earlier one, and no step
+follows the end, so the late steps come before it. The orders place the
+effects of the serial part first, so the late steps are taken with every
+order open. -/
+def LateAside [Code C P] (c : C) (env : Env) (last m₁ m₂ : Machine P) : Prop :=
+  LateReaches c env.unordered last m₁ m₂ ∨
+    ∃ (u₁ u₂ : Machine P) (s : StepSource), LateReaches c env.unordered last u₁ u₂ ∧
+      stepAt c env u₁ s = some m₁ ∧ stepAt c env.unordered u₂ s = some m₂ ∧
+      m₁.ended.isSome = true ∧ m₂.ended.isSome = true
+
 /-- At `m₁`, no source that concerns a strand that is not late at `last`
 takes a step under `env`. -/
 def NoSerialStep [Code C P] (c : C) (env : Env) (last m₁ : Machine P) : Prop :=
   ∀ s : StepSource, ¬ AfterIncomplete last (m₁.originOf s.concerns) → stepAt c env m₁ s = none
 
-/-- What the three simulation statements compare of two machines: the end,
-the store, the members of overlap sites, which strands have completed, and
-which objects a statement holds. -/
+/-- What the simulation compares of two machines in neither of which a strand
+owes a step: the end, the store, the members of overlap sites, which strands
+have completed, whether every taken site is past its join, and which objects a
+statement holds. -/
 structure Machine.Matches {P : Type} (m n : Machine P) : Prop where
   ended : m.ended = n.ended
   store : SameStore m.store n.store
   members : ∀ x, x ∈ m.members ↔ x ∈ n.members
   completed : ∀ s, (m.strand? s).map (·.completed) = (n.strand? s).map (·.completed)
+  settled : m.Settled ↔ n.Settled
   holding : ∀ o, (∃ st ∈ m.strands, o ∈ st.holding) ↔ (∃ st ∈ n.strands, o ∈ st.holding)
 
 /-- `m₁` and `m₂` rearrange the execution under `env` that reached `m`:
 under `env'`, which keeps `env`'s choice at each site and reorders only taken
 members' places in the orders, a serial execution reaches `m₁` from the
-start, late steps then reach `m₂`, which holds what `m` holds where `m` ended
-or no strand of it owes a step (`Machine.Settled`), and `m`'s
-history comes to `m₂`'s by exchanges [HOST-1] allows. In the middle of an
-object's cleanup no serial execution need hold what `m` holds: the member
-that ends the last handle in order may be another one, which completes only
-once the cleanup is done (`Fixtures/CleanupTransfer.lean`). -/
+start, late steps give `m₂` (`LateAside`), and `m`'s history comes to `m₂`'s
+by exchanges [HOST-1] allows. `m₂` ends as `m` does, and has the same state of
+every shared object and the same objects held; it holds all `m` holds where
+no strand of `m` owes a step. In the middle of an object's cleanup, also of
+one the end of the execution cut short, no serial execution need do so: the
+member that ends the last handle in order may be another one, which completes
+only once the cleanup is done (`Fixtures/CleanupTransfer.lean`). -/
 structure Rearranged [Code C P] (c : C) (env env' : Env) (m m₁ m₂ : Machine P) : Prop where
   choice : env'.overlap = env.overlap
   reordering : MemberReordering m env env'
   serial : SerialReaches c env' (Machine.start c) m₁
-  late : LateReaches c env' m m₁ m₂
-  matched : m.Settled → Machine.Matches m₂ m
+  late : LateAside c env' m m₁ m₂
+  ended : m₂.ended = m.ended
+  states : ∀ o, m₂.store.root? (.state o) = m.store.root? (.state o)
+  holding : ∀ o, (∃ st ∈ m₂.strands, o ∈ st.holding) ↔ (∃ st ∈ m.strands, o ∈ st.holding)
+  matched : m.OwesNothing → Machine.Matches m₂ m
   hostOrder : HostOrderAdmits m (history m₂.trace) (history m.trace)
 
 /-- What an execution of a permitted choice under `env` that reached `m`
@@ -684,8 +703,8 @@ execution of the permitted choice that the host has not terminated is matched
 by an execution that overlaps nothing under the same environment, with the
 same end and history as the history shows it; where no strand that is not late
 at its last machine has a step left, that one is final, holds the same state
-of every object no strand holds, and the same store where every member
-completed. Both take the members' premises of every execution that takes no
+of every object no strand holds, and the same store where every taken site is
+past its join and no strand owes a step (`Machine.Settled`). Both take the members' premises of every execution that takes no
 more sites (`ChoiceFaithful`), since each speaks of two choices and its proof
 passes through those between them; neither speaks of the execution piece 2
 rearranges. -/
@@ -702,7 +721,7 @@ def SerialMatchesInOrder : Prop :=
         (NoSerialStep c env m₁ m₁ → Final c env.inOrder m' ∧
           (∀ o, (∀ st ∈ m₁.strands, o ∉ st.holding) →
             m'.store.root? (.state o) = m₁.store.root? (.state o)) ∧
-          (MembersComplete m₁ → SameStore m₁.store m'.store)))
+          (m₁.Settled → SameStore m₁.store m'.store)))
 
 /-- Piece 2 (block M2). A faithful execution of the permitted choice is
 rearranged, by exchanging steps that do not depend on each other, into a
@@ -717,17 +736,16 @@ def TakenReordersToSerial : Prop :=
       (Final c env m → NoSerialStep c env' m₁ m₁)
 
 /-- Piece 3 (block M2). The late steps of a rearrangement change nothing the
-three statements compare: not the end; not, where the execution rearranged
-ended or left no strand owing a step (`Machine.Settled`), the state of an
-object that no strand holds, that no late origin created and none of whose
-handles a late origin ended (`UntouchedLate`); not which objects a statement holds; and they
+three statements compare: not the end; not the state of an object that no
+strand holds, that no late origin created and none of whose handles a late
+origin ended (`UntouchedLate`); not which objects a statement holds; and they
 add to the history only host events of late origins. -/
 def LateStepsLeave : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) (env' : Env) (m₁ m₂ : Machine P),
     TakenFaithful c env J V den T m → Rearranged c env env' m m₁ m₂ →
     m₂.ended = m₁.ended ∧
-    (m.Settled → ∀ o, UntouchedLate m o → m₂.store.root? (.state o) = m₁.store.root? (.state o)) ∧
+    (∀ o, UntouchedLate m o → m₂.store.root? (.state o) = m₁.store.root? (.state o)) ∧
     (∀ o, (∃ st ∈ m₁.strands, o ∈ st.holding) ↔ (∃ st ∈ m₂.strands, o ∈ st.holding)) ∧
     ∃ late : List Event, (∀ e ∈ late, AfterIncomplete m e.origin) ∧
       Merge (history m₁.trace) late (history m₂.trace)
@@ -755,20 +773,6 @@ theorem LateReaches.eq_of_none [Code C P] {c : C} {env : Env} {last m₁ m₂ : 
   cases h with
   | refl => rfl
   | step _ _ _ s ha _ _ => exact absurd ha (hno _)
-
-theorem Machine.Matches.membersComplete {m n : Machine P} (h : Machine.Matches m n)
-    (hc : MembersComplete n) : MembersComplete m := by
-  intro y k hm ht
-  obtain ⟨st, hs, hcst⟩ := hc y k ((h.members (y, k)).mp hm) ht
-  have e := h.completed y
-  cases hm' : m.strand? y with
-  | none =>
-    rw [hm', hs] at e
-    simp at e
-  | some st' =>
-    rw [hm', hs] at e
-    simp at e
-    exact ⟨st', rfl, e.trans hcst⟩
 
 /-- A list that interleaves `l` and `r` interleaves, as `f` shows each entry,
 any list that `f` shows as it shows `l`. -/

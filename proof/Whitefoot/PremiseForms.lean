@@ -373,11 +373,16 @@ def innerStepB (c : C) (env : Env) (m : Machine P) : Bool :=
     | .next _ effs => effs.all (· == .inner)
     | _ => false
 
-/-- Every taken member has completed and every member has returned, or
-some strand has a step no order blocks, so that the machine is final under
+/-- No strand is still joining a member of a taken site
+(`Machine.Settled`). -/
+def sitesJoinedB (m : Machine P) : Bool :=
+  m.strands.all fun st => m.members.all fun (y, k) => !k.taken || !st.mode.joins y
+
+/-- Every taken member has completed and is joined and every member has
+returned, or some strand has a step no order blocks, so that the machine is final under
 no environment whose trusted base reports no exhaustion. -/
 def doneOrInnerStepB (c : C) (env : Env) (m : Machine P) : Bool :=
-  (membersCompleteTest m && membersReturnedB m) || innerStepB c env m
+  (membersCompleteTest m && membersReturnedB m && sitesJoinedB m) || innerStepB c env m
 
 /-- No root holds a handle and no strand owes a step: a stronger check than
 `MemberResources` of every strand. -/

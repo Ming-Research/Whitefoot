@@ -13,7 +13,7 @@ environment. Every other premise is a theorem of `OverlapCasePremises.lean`,
 a premise these do not meet fails the build: the statements are not void on
 the case. Where a statement takes a final machine's members or the three
 pieces' premises, the theorem takes an execution the host did not terminate
-(`HostTerminated`), as `OverlapCaseInOrderFinals`, `OverlapCaseTakenFinals`
+(`HostTerminated`), as `OverlapCaseInOrderFinals`, `OverlapCaseSettled`
 and `OverlapCaseTakenFaithful` do.
 -/
 
@@ -41,7 +41,7 @@ theorem overlapCase_permissionKeepsInOrder (h : PermissionKeepsInOrder) (T : Pla
     overlapCaseCode.views siteDenotes T (overlapCaseChoiceFaithful T env hno)
   refine ⟨fun m hr hnt hf => ?_, fun m hr hc hnt hf => ?_⟩
   · exact ha m hr hf (overlapCaseInOrderFinals env m hno hr hnt hf)
-  · exact hb m hr hc hnt hf (overlapCaseSettled env m hr) (overlapCaseTakenFinals env m hno hr hnt hf).1
+  · exact hb m hr hc hnt hf (overlapCaseSettled env m hno hr hnt hf)
 
 /-- `SerialMatchesInOrder` on the case: (a) each final execution that
 overlaps nothing and that the host did not terminate is matched by a serial
@@ -62,7 +62,7 @@ theorem overlapCase_serialMatchesInOrder (h : SerialMatchesInOrder) (T : Place �
         (NoSerialStep overlapCaseCode env m₁ m₁ → Final overlapCaseCode env.inOrder m' ∧
           (∀ o, (∀ st ∈ m₁.strands, o ∉ st.holding) →
             m'.store.root? (.state o) = m₁.store.root? (.state o)) ∧
-          (MembersComplete m₁ → SameStore m₁.store m'.store))) := by
+          (m₁.Settled → SameStore m₁.store m'.store))) := by
   obtain ⟨ha, hb⟩ := h SiteCode SourcePt SitePlace overlapCaseCode env overlapCaseCode.judges
     overlapCaseCode.views siteDenotes T (overlapCaseChoiceFaithful T env hno)
   refine ⟨fun m hr hnt hf => ?_, hb⟩
@@ -88,7 +88,7 @@ theorem overlapCase_lateStepsLeave (h : LateStepsLeave) (T : Place → Owned →
     (hr : Reaches overlapCaseCode env (Machine.start overlapCaseCode) m) (hc : OrdersCover env m)
     (hnt : ¬ HostTerminated m) (hre : Rearranged overlapCaseCode env env' m m₁ m₂) :
     m₂.ended = m₁.ended ∧
-    (m.Settled → ∀ o, UntouchedLate m o → m₂.store.root? (.state o) = m₁.store.root? (.state o)) ∧
+    (∀ o, UntouchedLate m o → m₂.store.root? (.state o) = m₁.store.root? (.state o)) ∧
     (∀ o, (∃ st ∈ m₁.strands, o ∈ st.holding) ↔ (∃ st ∈ m₂.strands, o ∈ st.holding)) ∧
     ∃ late : List Event, (∀ e ∈ late, AfterIncomplete m e.origin) ∧
       Merge (history m₁.trace) late (history m₂.trace) :=
