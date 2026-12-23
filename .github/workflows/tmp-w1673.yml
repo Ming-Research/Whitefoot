@@ -5,19 +5,17 @@ on:
     branches: ['wf-try/**']
 
 jobs:
-  red:
-    name: the ledger test against an unsupported entry that ends ok
+  runs:
+    name: the runs this push started
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 5
+    permissions:
+      actions: read
     steps:
-      - uses: actions/checkout@v7
-      - name: Put the old result word back and run the test
+      - name: List the runs of this push
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          sed -i 's/"ignored"$/"ok"/' compiler/tests/conformance/adapter/ledger.rs
-          git diff --stat
-          cargo fetch --manifest-path compiler/Cargo.toml --locked
-          status=0
-          perl .github/run-check.pl ledger-red cargo test --manifest-path compiler/Cargo.toml --locked --offline \
-            --test corpus -- named_ledger_entries_are_judged_alone_and_said_by_name > "$RUNNER_TEMP/log" 2>&1 || status=$?
-          tail -30 "$RUNNER_TEMP/log"
-          echo "=== exit $status"
+          sleep 90
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=50" \
+            --jq '"total \(.total_count)", (.workflow_runs[] | "\(.path) \(.head_branch) \(.status)")'
