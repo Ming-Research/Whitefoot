@@ -898,35 +898,7 @@ fn caller(values: &Array<u64, 9>, count: u64) -> result: unit pure contract {
 
 /// A probe of work 1770, removed after its one run.
 #[test]
-fn probe_1770_step_2a() {
-    let fixture = fixture("fn inner(v: u64, n: u64, m: u64) -> r: u64 pure contract {\n  requires v < n;\n  requires forall f(q in 0_u64..n): q <= m;\n} {\n  invariant small: v <= m {\n    use f(v);\n  }\n  return v;\n}\n", "inner");
-    panic!("{:?}", fixture.walked().1);
-}
-
-/// A probe of work 1770, removed after its one run.
-#[test]
-fn probe_1770_step_2b() {
-    let fixture = fixture("fn inner(a: &Array<u64, 4>, v: u64, n: u64) -> r: u64 reads(a) contract {\n  requires v < n;\n  requires forall f(k in 0_u64..4_u64, q in 0_u64..n): q <= a^[k];\n} {\n  let x = a^[1_u64];\n  invariant small: v <= x {\n    use f(1_u64, v);\n  }\n  return x;\n}\n", "inner");
-    panic!("{:?}", fixture.walked().1);
-}
-
-/// A probe of work 1770, removed after its one run.
-#[test]
-fn probe_1770_step_2c() {
-    let fixture = fixture("fn inner(a: &Array<u64, 4>, v: u64) -> r: u64 reads(a) contract {\n  requires v < 3_u64;\n  requires forall f(q in 0_u64..3_u64): a^[q + 1_u64] <= 9_u64;\n} {\n  let at = v + 1_u64;\n  let x = a^[at];\n  invariant small: x <= 9_u64 {\n    use f(v);\n  }\n  return x;\n}\n", "inner");
-    panic!("{:?}", fixture.walked().1);
-}
-
-/// A probe of work 1770, removed after its one run.
-#[test]
 fn probe_1770_step_2d() {
-    let fixture = fixture("struct Span {\n  readonly n: u64;\n  readonly m: u64;\n  invariant(s): forall f(q in 0_u64..s.n): q <= s.m;\n}\n\nfn inner(s: Span, v: u64) -> r: u64 pure contract {\n  requires v < s.n;\n} {\n  let m = s.m;\n  invariant small: v <= m {\n    use f(s, v);\n  }\n  return m;\n}\n", "inner");
-    panic!("{:?}", fixture.walked().1);
-}
-
-/// A probe of work 1770, removed after its one run.
-#[test]
-fn probe_1770_step_3a() {
-    let fixture = fixture("fn inner(a: &Array<u64, 4>, k: u64) -> r: u64 reads(a) waits contract {\n  requires k < 4_u64;\n  requires forall f(q in 0_u64..4_u64): a^[q] <= 9_u64;\n} {\n  let x = a^[k];\n  let keys = key_set_new(capacity: 1_u64);\n  let store = shared_new::<KeySet>(value: move keys);\n  atomic t = &store {\n    invariant small: x <= 9_u64 {\n      use f(t^.len);\n    }\n  }\n  return x;\n}\n", "inner");
+    let fixture = fixture("struct Span {\n  n: u64;\n  m: u64;\n  invariant(s): forall f(q in 0_u64..s.n): q <= s.m;\n}\n\nfn inner(s: Span, v: u64) -> r: u64 pure contract {\n  requires v < s.n;\n} {\n  let m = s.m;\n  invariant small: v <= m {\n    use f(s, v);\n  }\n  return m;\n}\n", "inner");
     panic!("{:?}", fixture.walked().1);
 }
