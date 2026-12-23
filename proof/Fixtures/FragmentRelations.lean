@@ -1,4 +1,5 @@
 import Whitefoot.Contract
+import Whitefoot.StateSetting
 import Whitefoot.RelRead
 import Fixtures.Provisional
 import WhitefootProof.Interpreter
@@ -89,6 +90,16 @@ def TypeDecls.field (d : TypeDecls) : Whitefoot.Ty → String → Option (Nat ×
 def TypeDecls.payloadField (d : TypeDecls) : Whitefoot.Ty → String → String → Option (Nat × Whitefoot.Ty)
   | .named [e], v, f => ((d.enums.lookup e).bind fun vs => vs.lookup v).bind fun fs => fieldAmong fs f
   | _, _, _ => none
+
+/-- The fields of a declared struct, or of the variants of a declared enum, as
+declared, each with its type. -/
+def TypeDecls.partSteps (d : TypeDecls) : Whitefoot.Ty → List (SStep × Whitefoot.Ty)
+  | .named [n] =>
+    match d.structs.lookup n, d.enums.lookup n with
+    | some fs, _ => fs.map fun (f, ty) => (.field f, ty)
+    | none, some vs => vs.flatMap fun (v, fs) => fs.map fun (f, ty) => (.payload v f, ty)
+    | none, none => []
+  | _ => []
 
 /-- The type of a reference to a value of a type, which the fragment's types
 do not have: the referent's name after `&`, which begins no type's name. -/

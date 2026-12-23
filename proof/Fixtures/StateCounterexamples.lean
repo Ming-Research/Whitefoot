@@ -119,7 +119,9 @@ def cxWith (cmp : String → Option Cmp) (contra : List Rel → Bool := fun _ =>
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (lit 0) (lit 0)))
     theoryContra := contra
-    theorySup := sup }
+    theorySup := sup
+    partSteps := tPartSteps
+    partDepth := 1 }
 
 /-- The setting of these instances, `<` stating its comparison. -/
 def cx : StateSetting := cxWith tRowCmp
@@ -9738,7 +9740,9 @@ def cxR : StateSetting :=
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .le (lit 2) (len (n "w"))))
     theoryContra := fun _ => false
-    theorySup := fun _ _ => none }
+    theorySup := fun _ _ => none
+    partSteps := tPartSteps
+    partDepth := 1 }
 
 def refTy : T := T.ref (T.arr u64)
 

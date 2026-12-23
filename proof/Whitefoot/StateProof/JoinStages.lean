@@ -657,7 +657,7 @@ theorem joinPlace_grows (j : String) (fork : State σ) (remaining : List (Nat ×
   · next ty _ =>
     obtain ⟨h1, h2⟩ := bindingPlace_grows j fork remaining acc rv.1 ty
     obtain ⟨h3, h4⟩ := foldl_placed_grows (measurePlace_grows j fork remaining rv.1)
-      (measuredPlaces remaining rv.1) (bindingPlace j fork remaining acc rv.1 ty)
+      (measuredPlaces remaining rv.1 ty) (bindingPlace j fork remaining acc rv.1 ty)
     exact ⟨h1.trans h3, h2.trans h4⟩
   · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
 

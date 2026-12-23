@@ -8,7 +8,8 @@ the variant that has the payload, and is over the inputs whose value may hold
 it; two fields of one value keep a relation between them; a container's own
 length keeps a bound by a value of the fork, which a plain integer does not;
 and where an input passes one value for two parts, the first of them in the
-order of the fields stands for it in another part's form. The payload's
+order of the fields stands for it in another part's form. A lowered ceiling
+leaves the parts after it without a bound. The payload's
 bound recorded without its variant is a state that does not cover an arrival
 whose value holds another variant.
 
@@ -31,6 +32,7 @@ def supOf (fs : List Rel) (F : Term) : Option Int :=
         | none => l.k - b.k)
       else acc) none
 
+/-- What each bound below reads is among the first 512 of its type. -/
 def px : StateSetting := cxWith tRowCmp (fun _ => false) supOf
 
 abbrev Px := State px
@@ -149,7 +151,7 @@ def st : Px :=
   ((fork0.addValue "e" .own u64).addValue "g" .own u64).addRead "ordered" [] (.rel (.cmp .le (n "e") (n "g"))) .call
 
 def forms : List PartForm :=
-  oncePart (partForms px fork0 st [("e", "v1"), ("e", "v2"), ("g", "w1"), ("g", "w2")] [])
+  oncePart (partForms px fork0 st (fun _ => true) [("e", "v1"), ("e", "v2"), ("g", "w1"), ("g", "w2")] [])
 
 def has (x y : String) : Bool :=
   forms.any fun f => f.route.isNone && f.F.sameAtoms { terms := [(n x, 1), (n y, -1)] }
@@ -205,5 +207,59 @@ def plain (x ver : String) : Px :=
   (st.valueOf "J x").any fun x => boundOf st [(n x, 1), (.name (atFork.canon "vc"), -1)] none == none
 
 end Length
+
+/-! ## The parts past the ceiling -/
+
+namespace Ceiling
+
+/-- The setting, a join bounding the first `k` integers and measures of a
+joined value's type. -/
+def upTo (k : Nat) : StateSetting := { px with partCeiling := k }
+
+def atFork (k : Nat) : State (upTo k) :=
+  (stateAtEntry (upTo k) { fn := "f", params := [("i", u64, false)],
+    contract := { params := ["i"], result := "result", requires := [], ensures := [] }, ctx := {} }).applyAll
+    [.read "vi" "i" []]
+
+/-- An input whose `s` has its first two fields read, and whose `g` has the
+length of its row at `i` read, each with a bound. -/
+def input (k : Nat) (p : String) (lo hi row : Int) : State (upTo k) :=
+  let st := (atFork k).applyAll [.own p T.pair, .declare "s" "s" p (p ++ "s"), .read (p ++ "lo") "s" [.field "lo"],
+    .read (p ++ "hi") "s" [.field "hi"], .own (p ++ "g") (T.arr (T.arr u64)), .declare "g" "g" (p ++ "g") (p ++ "gs"),
+    .read (p ++ "row") "g" [.index "vi"], .measure (p ++ "len") (p ++ "row") "len"]
+  ((st.addRead (p ++ " lo") [] (.rel (.cmp .le (n (p ++ "lo")) (lit lo))) .call).addRead (p ++ " hi") []
+    (.rel (.cmp .le (n (p ++ "hi")) (lit hi))) .call).addRead (p ++ " row") []
+    (.rel (.cmp .le (n (p ++ "len")) (lit row))) .call
+
+def joined (k : Nat) : State (upTo k) := join (upTo k) "J" (atFork k) [input k "p0" 3 7 4, input k "p1" 5 2 6]
+
+/-- The bound the join recorded of `lo`, of `hi` and of the row's length. -/
+def bounds (k : Nat) : List (Option Int) :=
+  let st := joined k
+  let boundOf := fun (x : String) => st.facts.findSome? fun f =>
+    match f.stated with
+    | .rel (.cmp .le t (.lit _ _ c)) =>
+      if f.source == .join && f.route.isNone && f.cond.isEmpty &&
+          (Term.lin setting t).any (fun l => l.sameAtoms { terms := [(n x, 1)] }) then some c
+      else none
+    | _ => none
+  let index := (atFork k).canon "vi"
+  [(st.partAt? "J s" ([.field "lo"], none)).bind boundOf, (st.partAt? "J s" ([.field "hi"], none)).bind boundOf,
+    (st.measureAt? "J g" [.index index] "len").bind boundOf]
+
+#guard joinFormed "J" (atFork 1) [input 1 "p0" 3 7 4, input 1 "p1" 5 2 6] && (joined 1).WellFormed
+#guard bounds 2 == [some 5, some 7, some 6]
+-- `lo` is at the last place a join bounds and `hi` at the next, while a
+-- measure below a subscript has its bound at any ceiling.
+#guard bounds 1 == [some 5, none, some 6]
+#guard bounds 0 == [none, none, some 6]
+-- The rule's ceiling, and the places of a type's parts: those of an enum's
+-- payloads follow each other in the order of the variants.
+#guard px.partCeiling == 512
+#guard px.partPlace false T.insn [.payload "Branch" "c"] none == some 2
+#guard px.partPlace false T.pair [.field "hi"] none == some 1
+#guard px.partPlace false (T.arr u64) [] (some "len") == some 0
+
+end Ceiling
 
 end JoinPartBounds

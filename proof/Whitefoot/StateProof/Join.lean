@@ -569,7 +569,7 @@ theorem joinPlace_cases (j : String) (fork : State σ) (remaining : List (Nat ×
     (rv : String × String) :
     joinPlace j fork remaining acc rv = acc ∨
       ∃ ty, joinPlace j fork remaining acc rv =
-        (measuredPlaces remaining rv.1).foldl (measurePlace j fork remaining rv.1)
+        (measuredPlaces remaining rv.1 ty).foldl (measurePlace j fork remaining rv.1)
           (bindingPlace j fork remaining acc rv.1 ty) := by
   unfold joinPlace
   split
@@ -593,11 +593,11 @@ theorem joinPlaces_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {v 
     exact fun _ hf => Or.inl hf
   · rw [he] at hJ' ⊢
     have hb := (bindingPlace_grows j fork remaining acc q.1 ty).1
-    have hrest := (foldl_placed_grows (measurePlace_grows j fork remaining q.1) (measuredPlaces remaining q.1)
+    have hrest := (foldl_placed_grows (measurePlace_grows j fork remaining q.1) (measuredPlaces remaining q.1 ty)
       (bindingPlace j fork remaining acc q.1 ty)).1
     intro f hf
     rcases foldl_placed_facts (V := V) (P := FactTrue J a v) (measurePlace_grows j fork remaining q.1)
-        (measuredPlaces remaining q.1)
+        (measuredPlaces remaining q.1 ty)
         (fun acc' pm _ hV' hG => measurePlace_facts hP hre fork hi acc' pm hV' hG)
         (bindingPlace j fork remaining acc q.1 ty) (hV.trans hb) hJ' f hf with h | h
     · exact bindingPlace_facts hP hre fork hi acc ty hV (hrest.trans hJ') f h

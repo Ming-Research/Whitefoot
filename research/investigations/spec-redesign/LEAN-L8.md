@@ -335,7 +335,11 @@ read premise of `DerivesSound`.
   condition, which need a content the value lacks when it holds another
   variant. As for a binding, the model does not ask whether the remaining
   inputs pass different values of a part, and where they pass one value the
-  bound it records is that value's. It records less than STATE-4 in four
+  bound it records is that value's. The first 512 integers and measures of a
+  joined value's type are bounded, and every measure below a subscript
+  (`StateSetting.boundsPart`): the setting lists the steps below a type in
+  order (`partSteps`) and how deep they go (`partDepth`), and the number is
+  its `partCeiling`, which a fixture lowers. It records less than STATE-4 in four
   places. A selection has no range of its type among an input's relations,
   since a value of its own need not be typed in its parts under every
   valuation. A construction's field is a read of its own, as everywhere in
