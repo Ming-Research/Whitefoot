@@ -61,8 +61,8 @@ shortened these two stages by at most 0.3 s. Item 1665 measured no gain from
 running every self-test side by side.
 
 Engine readings of the stage whose job passed and whose commit holds PR1176
-(`1a5b0b6cd`), latest 50 per CPU, among the newest 420 readings (200 returned
-by the query): EPYC 7763 39 (median 35.8, maximum 38.9), EPYC 9V74 40 (33.7,
+(`1a5b0b6cd`), among the newest 200 readings of the stage: EPYC 7763
+39 (median 35.8, maximum 38.9), EPYC 9V74 40 (33.7,
 40.7), EPYC 9V45 25 (26.9, 31.2), Xeon 6975P-C 44 (24.2, 24.8), Xeon 8573C 23
 (34.0, 43.6). Every column of the row has the 20 runs the budget rule asks for.
 
