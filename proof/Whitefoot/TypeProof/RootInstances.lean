@@ -805,7 +805,7 @@ theorem Good.deliver {g : StmtW} {e : ExprW} (h : Good cx0 k L p) (ls : cx0.sc.l
   obtain ⟨i0, s0, x0, inner, lt0, get0, kind0, eq⟩ := h.waiting _ inP
   simp only [Prod.mk.injEq] at eq
   obtain ⟨rfl, rfl, rfl, rfl⟩ := eq
-  have late := lateKey (v := ({ mt := mt } : LocalTy)) get0 kind0 get pre
+  have late := lateKey (v := ({ mt := mt, writable } : LocalTy)) get0 kind0 get pre
   refine h.extend ls late ?_ ?_
   · intro y hy
     obtain rfl := List.mem_singleton.mp hy

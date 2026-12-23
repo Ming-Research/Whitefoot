@@ -265,7 +265,7 @@ private def mismatch (arg : TyW) (actual : Kernel.Ty) (args : List TyW := [])
 -- CONST-1 keeps symbolic terms in order. A failed operation never
 -- supplies the type of a successful constant value.
 private def disagrees (x y : Kernel.CArg) : Bool :=
-  match (Id.run ((Kernel.expect itemSite (.owned (markerTy x)) (.owned (markerTy y))).run {})).2.staged with
+  match (Id.run ((Kernel.expect (.atom (rd "item" itemSite)) (.owned (markerTy x)) (.owned (markerTy y))).run {})).2.staged with
   | [(.semantic, r)] => r.rule == "TYPE-5" && r.site == itemSite &&
       r.payload.head? == some "condition 4"
   | _ => false

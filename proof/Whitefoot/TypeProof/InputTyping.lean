@@ -1614,7 +1614,7 @@ theorem statementFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key
     | some m => simp only [Option.bind_some, scrutineeFault_eq R.inv known]
   case ret es =>
     simp only [lift_sc, R.d]
-    refine flatMap_congr' fun x hx => ?_
+    refine InputInventory.flatMap_congr' fun x hx => ?_
     have mem := paramMem (List.mem_append_right cx.sc.d.header.params (List.of_mem_zip hx).2)
     simp only [exprMTEq R L (E x.1 (List.of_mem_zip hx).1), R.written _ _ _ mem]
   all_goals rfl
@@ -1624,7 +1624,7 @@ theorem referencesEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.l
     checkReferences (lift a ia cx) (some i) s = checkReferences cx (some i) s := by
   have operands : s.exprs.flatMap (operandFaults (lift a ia cx) (some i)) =
       s.exprs.flatMap (operandFaults cx (some i)) :=
-    flatMap_congr' fun e he => operandFaultsEq R L ((R.stmt hs).expr e he)
+    InputInventory.flatMap_congr' fun e he => operandFaultsEq R L ((R.stmt hs).expr e he)
   simp only [checkReferences, statementFaultsEq R L hs, operands]
 
 /-- A step after the same first run keeps both properties of the walk. -/
