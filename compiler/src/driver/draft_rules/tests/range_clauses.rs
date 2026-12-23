@@ -460,7 +460,7 @@ fn a_callee_s_range_postcondition_over_slices_reads_both_versions() {
 }}
 
 {}",
-            probe("v: &[u64], w: &[u64]", "writes(v), reads(w)", contract, "  copied(target: &v^[1_u64..3_u64], source: &w^[0_u64..2_u64]);\n  need(v: &v^[1_u64..3_u64]);")
+            probe("v: &[u64], w: &[u64]", "reads(w), writes(v)", contract, "  copied(target: &v^[1_u64..3_u64], source: &w^[0_u64..2_u64]);\n  need(v: &v^[1_u64..3_u64]);")
         )
     };
     let both = "  requires v^.len == 4_u64;\n  requires w^.len == 4_u64;\n";
