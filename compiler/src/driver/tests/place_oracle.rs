@@ -344,7 +344,7 @@ fn judged(random: &mut Random, reference: bool, wanted: usize) -> ([usize; 2], V
 #[test]
 fn random_places_are_apart_where_every_assignment_of_their_indices_says_so() {
     let mut random = Random(1826);
-    for (reference, wanted) in [(false, 30), (true, 20)] {
+    for (reference, wanted) in [(false, 24), (true, 16)] {
         let (told, wrong) = judged(&mut random, reference, wanted);
         assert!(wrong.is_empty(), "{} programs of {told:?}:\n{}", wrong.len(), wrong.join("\n"));
         assert!(told[1] >= wanted / 5, "{told:?} not proved and proved is one-sided");

@@ -5,28 +5,19 @@
 
 use std::path::Path;
 
-use super::super::draft_rules::check_under;
 use super::check;
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::sources::Slot;
 use crate::semantic::kernel::state::recording::Recording;
-use crate::{CompilerLimits, RuleSet, SourceInput};
+use crate::{CompilerLimits, SourceInput};
 
 /// Each question of `kind` in `source`, by whether the new checker proves
 /// it, `None` where it is not answered, and the active checker's refusal.
 pub(super) fn answers(name: &str, source: &[u8], kind: &str) -> (Vec<Option<bool>>, Option<String>) {
-    let (answers, refusal) = answers_under(name, source, RuleSet::Active);
-    let of_kind = answers.into_iter().filter(|(answered, _)| answered == kind).map(|(_, proved)| proved);
-    (of_kind.collect(), refusal)
-}
-
-/// Each record of `source` with its kind, by whether the new checker proves
-/// it, where the check judges the source under `rules`, and its refusal.
-pub(super) fn answers_under(name: &str, source: &[u8], rules: RuleSet) -> (Vec<(String, Option<bool>)>, Option<String>) {
     let relations = Relations::start();
     let recording = Recording::judging_sources();
-    let refusal = check_under(&[SourceInput::new(name, source)], CompilerLimits::default(), rules)
+    let refusal = check(&[SourceInput::new(name, source)], CompilerLimits::default())
         .err()
         .map(|failure| failure.to_string());
     let (records, _) = recording.finish();
@@ -36,12 +27,13 @@ pub(super) fn answers_under(name: &str, source: &[u8], rules: RuleSet) -> (Vec<(
         let Some(Ok(judged)) = &record.judged else {
             continue;
         };
-        for (slot, kind) in judged.sources.answers.iter().zip(&judged.kinds) {
-            let proved = match slot {
-                Slot::One(answer) => Some(answer.outcome == Outcome::Proved),
-                _ => None,
-            };
-            answers.push((format!("{kind:?}"), proved));
+        for (slot, record_kind) in judged.sources.answers.iter().zip(&judged.kinds) {
+            if format!("{record_kind:?}") == kind {
+                answers.push(match slot {
+                    Slot::One(answer) => Some(answer.outcome == Outcome::Proved),
+                    _ => None,
+                });
+            }
         }
     }
     (answers, refusal)
