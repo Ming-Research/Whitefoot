@@ -130,6 +130,18 @@ impl Tally {
         }
     }
 
+    /// One line for a unit counted alone: the greatest of each quantity and
+    /// the problems at each level.
+    fn line(&self) -> String {
+        let greatest = self.greatest.iter().map(|(name, (value, _))| format!("{name}={value}"));
+        let levels = self
+            .histograms
+            .iter()
+            .filter(|((name, _), _)| *name == "level")
+            .map(|((_, level), count)| format!("level {level}: {count}"));
+        greatest.chain(levels).collect::<Vec<_>>().join(", ")
+    }
+
     fn rows(&self, target: &str) -> Vec<String> {
         let mut rows = vec![format!("functions = {}", self.functions)];
         rows.extend(self.unsupported.iter().map(|(why, count)| format!("unsupported: {why} = {count}")));
@@ -397,6 +409,19 @@ fn census_over_target() {
             !skip.iter().any(|part| name.contains(part)) && (only.is_empty() || only.iter().any(|part| name.contains(part)))
         })
         .collect::<Vec<_>>();
+    // Each shape's counts are reported by themselves.
+    if target == "shapes" {
+        for unit in &units {
+            let tally = Arc::new(Mutex::new(Tally::default()));
+            let started = std::time::Instant::now();
+            count_unit(&tally, unit, shard);
+            let tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
+            println!("CENSUS shape {}: {} ({}s)", unit.name(), tally.line(), started.elapsed().as_secs());
+            assert!(!tally.listed.contains_key("violation"), "{:?}", tally.listed.get("violation"));
+            assert!(tally.names.contains("probe") && tally.unsupported.is_empty(), "{:?}", tally.unsupported);
+        }
+        return;
+    }
     // A module program's graph is checked alone; the rest run side by side.
     let tally = Arc::new(Mutex::new(Tally::default()));
     let indexes = (0..units.len()).map(|index| PathBuf::from(index.to_string())).collect::<Vec<_>>();
