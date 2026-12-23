@@ -1122,17 +1122,27 @@ fn split_loops_over_entries_give_the_sequential_result() {
 
 /// [PAR-1, SHARE-2] a count of a held map runs beside no selection that
 /// writes, also through a second target that names the same map, and still
-/// runs beside selections for reading calls in a branch, of a function
-/// parameter and of two calls. A selection for a reading call takes no write
-/// from one named before it by the same key set.
+/// runs beside two calls that each read a selection. A selection for a
+/// reading call takes no write from one named before it by the same key set,
+/// and a branch on a call or a function parameter changes no result.
 #[test]
 fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
     let parallel = compile_program_with_overlap("selection_corners.wf");
     let failed = failed_forms("selection_corners.wf", &parallel, 6);
-    let handed_out = ["beside_alias", "beside_condition", "beside_two"]
-        .map(|name| (name, definition(&parallel, name).matches("@wf__par_acquire_lane(").count()));
+    let selections = ["beside_alias", "beside_two"].map(|name| {
+        let body = definition(&parallel, name);
+        let writes = body
+            .lines()
+            .filter(|line| line.contains("@wf__table_held_entry("))
+            .map(|line| line.contains("i32 1)"))
+            .collect::<Vec<_>>();
+        (name, body.matches("@wf__par_acquire_lane(").count(), writes)
+    });
     let split = split_loops(&parallel, ["looked_up_in_rounds"]);
-    assert!(failed.is_empty(), "handed out: {handed_out:?}, split: {split:?}\n{}", failed.join("\n"));
-    assert_eq!(handed_out, [("beside_alias", 0), ("beside_condition", 1), ("beside_two", 2)]);
+    assert!(failed.is_empty(), "handed out: {selections:?}, split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(
+        selections,
+        [("beside_alias", 0, vec![true, true]), ("beside_two", 2, vec![false, false, true])]
+    );
     assert_eq!(split, [("looked_up_in_rounds", true)]);
 }

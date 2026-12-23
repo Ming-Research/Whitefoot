@@ -139,11 +139,9 @@ fn key_set_targets(left: &Shared<ConcurrentHashMap<u64>>, right: &Shared<Concurr
         if 0_u64 < l^.len {
           set v = worth(slot: &l^[0_u64]);
         }
-      } else {
-        if 0_u64 < r^.len {
-          let taken = worth(slot: &r^[0_u64]);
-          set v = 0_u64 -wrap taken;
-        }
+      } else if 0_u64 < r^.len {
+        let taken = worth(slot: &r^[0_u64]);
+        set v = 0_u64 -wrap taken;
       }
       set sum = sum +wrap v;
     }

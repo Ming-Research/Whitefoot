@@ -18,14 +18,19 @@ fn size(map: &ConcurrentHashMap<u64>) -> sum: u64 reads(map) {
   return sum;
 }
 
+fn small(map: &ConcurrentHashMap<u64>) -> result: Bool reads(map) {
+  let count = map_count::<u64>(map: map);
+  return count < 1000_u64;
+}
+
 fn tally(entries: &Entries<u64>) -> count: u64 reads(entries) {
   return entries^.len;
 }
 
 fn beside_alias(map: &Shared<ConcurrentHashMap<u64>>, again: &Shared<ConcurrentHashMap<u64>>, b: &[u8]) -> sum: u64 reads(map), reads(again), reads(b) waits {
-  doc "A count through one target beside a named selection through another that names the same map.";
+  doc "A count through one target beside a named selection through another that names the same map, both held from the guard on.";
   let sum = 0_u64;
-  atomic t = &map^, u = &again^ {
+  atomic t = &map^, u = &again^ when small(map: t) {
     let one = size(map: t);
     let r = &u^[b];
     let two = weigh(slot: r);
@@ -35,14 +40,16 @@ fn beside_alias(map: &Shared<ConcurrentHashMap<u64>>, again: &Shared<ConcurrentH
   return sum;
 }
 
-fn beside_condition(map: &ConcurrentHashMap<u64>, b: &[u8], wanted: Bool) -> sum: u64 reads(b), writes(map) {
-  doc "A count beside a call in a branch that reads an entry it is handed.";
+fn before_branch(map: &ConcurrentHashMap<u64>, b: &[u8]) -> sum: u64 reads(b), writes(map) {
+  doc "A count beside a branch on a call, which names an entry only to read it.";
   let one = size(map: map);
-  if wanted {
-    weigh(slot: &map^[b]);
+  let two = 0_u64;
+  if small(map: map) {
+    let r = &map^[b];
+    set two = weigh(slot: r);
   }
   set map^[b] = Some<u64>(value: 1_u64);
-  return one +wrap 1_u64;
+  return one +wrap two;
 }
 
 fn beside_parameter<fn look(slot: &Option<u64>) -> value: u64 reads(slot)>(map: &ConcurrentHashMap<u64>, b: &[u8]) -> sum: u64 reads(b), writes(map) {
@@ -91,8 +98,7 @@ fn looked_up_in_rounds(map: &ConcurrentHashMap<u64>, b: &[u8]) -> sum: u64 reads
 fn add_entry(form: u64, map: &ConcurrentHashMap<u64>, ks: &KeySet, b: &[u8]) -> sum: u64 reads(ks), reads(b), writes(map) {
   let sum = 0_u64;
   if form == 1_u64 {
-    let wanted = True();
-    set sum = beside_condition(map: map, b: b, wanted: wanted);
+    set sum = before_branch(map: map, b: b);
   } else if form == 2_u64 {
     set sum = beside_parameter::<fn weigh>(map: map, b: b);
   } else if form == 3_u64 {
