@@ -936,8 +936,8 @@ private theorem fixedLawful : LawfulCells (table false) := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro _ _ _ _ _ _ _ _ _ _ h
     exact h
-  · intro _ _ _ _ _ h
-    exact h
+  · intro _ _ _ _
+    exact ⟨fun _ h => h, fun _ _ _ _ h => h⟩
   · intro _ _
     rfl
   · intro _ _

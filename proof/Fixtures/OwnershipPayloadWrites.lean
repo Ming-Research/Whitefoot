@@ -158,8 +158,8 @@ example : LawfulCells partedCells := by
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
-  · intro t _ h c i hi
-    exact hi
+  · intro t _ h c
+    exact ⟨fun _ hi => hi, fun _ _ _ _ he => he⟩
   · intro t h
     cases h
 

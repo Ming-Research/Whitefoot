@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.Handles
 import Whitefoot.Sparse
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.Consequences
+import Whitefoot.OwnProofs.ReleaseWalks
 
 /-!
 # Part L4, block H, part 3 (#1038) — handles at each machine
@@ -32,199 +33,8 @@ theorem counted_of_reached {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Real
 
 namespace HandleCount
 
-/-! ## What a creation's walk visits
-
-A slot map need not be injective. First show agreement on membership.
-The number of occurrences will follow at the release step from the
-successful ends and the bound on outstanding handles. -/
-
-def Visits (os : List ObjId) (v : Owned) : Prop :=
-  ∀ o, o ∈ os ↔ o ∈ v.handles
-
-private theorem part_mem {ps : Parts} {i : Nat} {v : Owned} {o : ObjId}
-    (h : ps.get? i = some (some v)) (ho : o ∈ v.handles) : o ∈ ps.handles := by
-  induction i generalizing ps with
-  | zero =>
-    cases ps <;> simp [Parts.get?] at h
-    subst v
-    exact List.mem_append_left _ ho
-  | succ i ih =>
-    cases ps with
-    | nil => simp [Parts.get?] at h
-    | vacant r => exact ih (ps := r) h
-    | full w r => exact List.mem_append_right _ (ih (ps := r) h)
-
-private theorem mem_part (o : ObjId) : ∀ ps : Parts, o ∈ ps.handles →
-    ∃ i v, i < ps.length ∧ ps.get? i = some (some v) ∧ o ∈ v.handles
-  | .nil, h => by simp [Parts.handles] at h
-  | .vacant r, h => by
-    obtain ⟨i, v, hi, hv, ho⟩ := mem_part o r h
-    exact ⟨i + 1, v, Nat.succ_lt_succ hi, hv, ho⟩
-  | .full w r, h => by
-    rcases List.mem_append.mp h with hw | hr
-    · exact ⟨0, w, Nat.zero_lt_succ _, rfl, hw⟩
-    obtain ⟨i, v, hi, hv, ho⟩ := mem_part o r hr
-    exact ⟨i + 1, v, Nat.succ_lt_succ hi, hv, ho⟩
-
-section
-variable {Ty : Type} {tc : TypeCells Ty} {n : Nat}
-
-private theorem walk_fields (ih : ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v)
-    {ts : List Ty} {ps : Parts} (h : partsFitF (fitsF tc n) [] 0 ts ps = true) (o : ObjId) :
-    o ∈ walkParts (walkF tc n) ts ps ↔ o ∈ ps.handles := by
-  unfold walkParts
-  constructor
-  · intro ho
-    obtain ⟨i, _, hi⟩ := List.mem_flatMap.mp ho
-    split at hi
-    · rename_i v t hv ht
-      obtain ⟨u, hu, hf⟩ := part_fit h hv
-      rw [ht] at hu
-      cases hu
-      exact part_mem hv ((ih t v hf o).mp hi)
-    · simp at hi
-  · intro ho
-    obtain ⟨i, v, _, hv, hm⟩ := mem_part o ps ho
-    obtain ⟨t, ht, hf⟩ := part_fit h hv
-    refine List.mem_flatMap.mpr ⟨i, List.mem_range.mpr (List.getElem?_eq_some_iff.mp ht).1, ?_⟩
-    simp only [hv, ht]
-    exact (ih t v hf o).mpr hm
-
-private theorem walk_slots (ih : ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v)
-    {e : Ty} {ps : Parts} (h : slotsFitF (fitsF tc n e) [] 0 ps = true)
-    (is : List Nat) (slot : Nat → Nat)
-    (filled : ∀ i v, i < ps.length → ps.get? i = some (some v) → i ∈ is.map slot)
-    (o : ObjId) :
-    o ∈ is.flatMap (fun i => match ps.get? (slot i) with
-      | some (some w) => walkF tc n e w
-      | _ => []) ↔ o ∈ ps.handles := by
-  constructor
-  · intro ho
-    obtain ⟨i, _, hi⟩ := List.mem_flatMap.mp ho
-    split at hi
-    · rename_i v hv
-      exact part_mem hv ((ih e v (slot_fit h hv) o).mp hi)
-    · simp at hi
-  · intro ho
-    obtain ⟨j, v, hj, hv, hm⟩ := mem_part o ps ho
-    obtain ⟨i, hi, he⟩ := List.mem_map.mp (filled j v hj hv)
-    refine List.mem_flatMap.mpr ⟨i, hi, ?_⟩
-    simp only [he, hv]
-    exact (ih e v (slot_fit h hv) o).mpr hm
-
-/-- Words hold no handle. -/
-private theorem words_handles : ∀ ps : Parts, ps.wordsOnly = true → ps.handles = []
-  | .nil, _ => rfl
-  | .full (.int ..) rest, h => by
-    simp only [Parts.wordsOnly] at h
-    simp [Parts.handles, Owned.handles, words_handles rest h] <;> rfl
-  | .vacant _, h => by simp [Parts.wordsOnly] at h
-  | .full (.float ..) _, h => by simp [Parts.wordsOnly] at h
-  | .full .unit _, h => by simp [Parts.wordsOnly] at h
-  | .full (.keyed _) _, h => by simp [Parts.wordsOnly] at h
-  | .full (.handle _) _, h => by simp [Parts.wordsOnly] at h
-  | .full (.agg ..) _, h => by simp [Parts.wordsOnly] at h
-
-/-- What follows a shaped storage's slots holds no handle: nothing, or a run
-of segments' boundaries. -/
-private theorem after_handles {t : Ty} {len cap : Int} :
-    ∀ rest : Parts, afterSlots tc t len cap rest = true → rest.handles = []
-  | .nil, _ => rfl
-  | .full (.agg _ _ bounds) .nil, h => by
-    simp only [afterSlots, Bool.and_eq_true] at h
-    simp [Parts.handles, Owned.handles, words_handles bounds h.2] <;> rfl
-  | .vacant _, h => by simp [afterSlots] at h
-  | .full (.int ..) _, h => by simp [afterSlots] at h
-  | .full (.float ..) _, h => by simp [afterSlots] at h
-  | .full .unit _, h => by simp [afterSlots] at h
-  | .full (.keyed _) _, h => by simp [afterSlots] at h
-  | .full (.handle _) _, h => by simp [afterSlots] at h
-  | .full (.agg ..) (.vacant _), h => by simp [afterSlots] at h
-  | .full (.agg ..) (.full ..), h => by simp [afterSlots] at h
-
-private theorem walk_keyed (ih : ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v)
-    (e : Ty) (o : ObjId) : ∀ (s : Sparse) (start : Nat),
-    Sparse.fits (fitsF tc n e) [] s start = true →
-      (o ∈ Sparse.walk (walkF tc n e) s ↔ o ∈ s.handles)
-  | .nil, _, _ => Iff.rfl
-  | .cell k ps tail, start, h => by
-    simp only [Sparse.fits, pathsUnder, List.filterMap_nil,
-      show ([] : List Path).contains [] = false from rfl, Bool.false_or,
-      Bool.and_eq_true] at h
-    have ht := walk_keyed ih e o tail (start + k + 1) h.2
-    cases ps with
-    | nil => cases h.1
-    | full v rest | vacant rest =>
-      have hp := ih e _ h.1 o
-      simp only [Sparse.walk, Sparse.handles, List.mem_append, ht]
-      exact or_congr hp Iff.rfl
-
-private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
-    ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v := by
-  induction n with
-  | zero => simp [fitsF]
-  | succ n ih =>
-    intro t v hf o
-    cases v with
-    | agg heap tag ps =>
-      simp only [fitsF, show ([] : List Path).contains [] = false from rfl,
-        Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hf
-      have shape := hf.2
-      simp only [walkF, Owned.handles]
-      cases he : tc.elem t with
-      | none =>
-        rw [he] at shape
-        cases hv : tc.variants t with
-        | nil =>
-          simp only [hv] at shape
-          split at shape
-          · rename_i hk
-            have empty := hk.2
-            have noHandles := words_handles ps (Bool.and_eq_true_iff.mp shape).1
-            cases eq : tc.fields t with
-            | nil => simp [walkParts, noHandles]
-            | cons => simp [eq] at empty
-          · exact walk_fields ih shape o
-        | cons a ts =>
-          simp only [hv] at shape
-          cases ht : (a :: ts)[tag]? with
-          | none => simp [ht] at shape
-          | some us =>
-            simp only [ht] at shape
-            simp only [ht, Option.getD_some]
-            exact walk_fields ih shape o
-      | some e =>
-        simp only [he, pathsUnder, List.filterMap_nil] at shape
-        cases hk : tc.keyed t with
-        | true =>
-          simp only [hk, ↓reduceIte] at shape
-          split at shape <;> try contradiction
-          have hf := (Bool.and_eq_true_iff.mp shape).2
-          simpa only [Parts.handles, Owned.handles, List.nil_append, List.append_nil]
-            using walk_keyed ih e o _ 0 hf
-        | false =>
-          simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape
-          obtain ⟨hw, hs⟩ := shape
-          unfold windowShapedExcept at hw
-          split at hw
-          · rename_i heq
-            cases heq
-            simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
-            have hrest := after_handles _ hw.1.2
-            simp only [Parts.handles, Owned.handles, hrest, List.nil_append, List.append_nil]
-            apply walk_slots ih hs
-            intro i v hi hg
-            have hm := List.all_eq_true.mp hw.2 i (List.mem_range.mpr (hw.1.1.1 ▸ hi))
-            simpa [pathsUnder, hg, List.contains_iff_mem] using hm
-          · cases hw
-    | keyed => simp [fitsF] at hf
-    | _ => simp [walkF, Owned.handles]
-
-theorem release_visits {t : Ty} {v : Owned} (h : fitsTy tc t v = true) :
-    Visits (releaseWalk tc t v) v :=
-  walk_visits tc _ t v h
-
-end
+/-- A walk visits each handle a value holds as often as the value holds it. -/
+abbrev Visits (os : List ObjId) (v : Owned) : Prop := os.Perm v.handles
 
 /-! ## Replacing a place
 
@@ -545,8 +355,7 @@ theorem ready_exit {s : Store} {rel : List (Place × (Owned → List ObjId))}
     refine ⟨?_, ?_, ?_⟩
     · have hq : ({ kind := .consume, place := q } : Access).admitted [] = true := had.1
       cases he : q.root <;> simp [ReleasePlace, Access.admitted, he] at hq ⊢
-    · intro v hv o
-      exact (hw 0 q w rfl v hv).mem_iff
+    · exact hw 0 q w rfl
     · intro a t _ hp
       apply ih had.2
       intro k p u hk v hg
@@ -651,16 +460,6 @@ theorem many_ends {s : StrandId} {os : List ObjId} {p : List Pending}
         · intro t rest hr
           rw [List.append_assoc]
           exact a.insert (b.insert hr)
-
-/-- Only one handle can have been issued for an identity in this fragment.
-A successful release therefore visits each handle it ends just once. -/
-theorem removed_count {os : List ObjId} {v : Owned} (hv : Visits os v)
-    (o : ObjId) (hw : os.count o ≤ 1) (hh : v.handles.count o ≤ 1) :
-    os.count o = v.handles.count o := by
-  have he : 0 < os.count o ↔ 0 < v.handles.count o := by
-    rw [List.count_pos_iff, List.count_pos_iff]
-    exact hv o
-  omega
 
 /-! ## The object table and its pending work -/
 
@@ -801,10 +600,8 @@ theorem release_account {s : StrandId} {p : Place} {w : Owned → List ObjId} {p
         have hd := put_count hu hp o
         rw [hg, show heldCount o none = 0 from rfl] at hd
         have hx : os.count o = heldCount o (some v) := by
-          have h1 : os.count o ≤ 1 := by omega
-          have h2 : heldCount o (some v) ≤ 1 := by omega
           cases v with
-          | owned x => exact removed_count (hr.2.1 x hg) o h1 h2
+          | owned x => exact (hr.2.1 x hg).count_eq o
           | ref | range => rfl
         have hend : m'.ended = m.ended := he.ended
         rw [hs, hend]
@@ -1263,7 +1060,7 @@ private theorem last_split {α : Type} {e : α} (xs : List α) (h : xs.getLast? 
 private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
-    (hf : nodeFormed c a node.evs = true)
+    (law : LawfulCells c.tc) (hf : nodeFormed c a node.evs = true)
     (hc : controlMatches c fn prog nodeOf val a node.evs store act (.create .shared w v d n) = true) :
     node.transfers = false ∧ (∃ x, d = Place.binding act x) ∧ Visits (w v) v := by
   unfold controlMatches at hc
@@ -1288,7 +1085,7 @@ private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
       have hn := ht e he
       cases e <;> simp [Ev.endsStep, Ev.isTransfer] at hn ⊢
     · rw [hk.1.1.1]
-      exact release_visits hk.1.1.2
+      exact ReleaseWalks.releaseWalk_perm law hk.1.1.2
   · contradiction
 
 theorem allows_control (hseq : R.prog.sequential = true) (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
@@ -1329,7 +1126,11 @@ theorem allows_control (hseq : R.prog.sequential = true) (hRow : RowEventsAgree)
   case create k w v d n =>
     cases k with
     | shared =>
-      obtain ⟨hnt, hd, hv⟩ := creation_facts (node := node) hform hc
+      have lawful : LawfulCells R.tc := by
+        have all := hr.1
+        unfold RealizesProgram at all
+        exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+      obtain ⟨hnt, hd, hv⟩ := creation_facts (node := node) lawful hform hc
       obtain ⟨x, hx⟩ := hd
       refine ⟨⟨x, hx⟩, ?_, hv⟩
       obtain ⟨_, hpass⟩ := Joins.final_pass hr.1.1 hr.1.2.1 hb
