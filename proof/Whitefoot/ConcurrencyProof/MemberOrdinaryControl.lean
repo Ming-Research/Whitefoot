@@ -747,7 +747,7 @@ private theorem strandMove (values : StartArgsAreValues c) (rows : RowsStayLocal
           simpa only [pending, active] using cur.host mode pending write
         · cases step
     | atomic o h seen k =>
-      refine cur.atomicStep (eff := eff) pending ?_
+      refine cur.atomicStep (o := o) (header := h) (seen := seen) (next := k) (eff := eff) pending ?_
       simpa only [stepStrand, ready, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
         pending, mode] using step
     | joining ids cells k =>
