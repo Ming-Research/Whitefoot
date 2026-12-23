@@ -324,7 +324,7 @@ theorem launched {members : List (P × List (String × Held))} {cells : List Cel
       ⟨evs, both.rowS⟩, choice, step', .refl _⟩, ⟨start, pos⟩, look, rfl, both.emptyS, look, ?_⟩
     intro z hz
     obtain ⟨fresh, child, key, found, unfinished, taken, mem⟩ :=
-      Launch.takenChildren (Launch.validAt facts.reached) run choice step' look' rfl hz
+      Launch.takenChildren (Launch.reachedValid facts.reached) run choice step' look' rfl hz
     refine ⟨child, key, found, mem, ?_, ?_⟩
     · intro old
       obtain ⟨x, here⟩ := Birth.listed facts.reached z key old taken

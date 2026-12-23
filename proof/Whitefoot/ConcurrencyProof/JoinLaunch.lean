@@ -1926,10 +1926,6 @@ private theorem takenLaunch (ok : Valid m)
   rw [commitStrand]
   exact childLookup (t := parent) ok (ok.strands _ present).1 strands ha
 
-/-- The execution reaches only valid machines. -/
-theorem validAt (reached : Reaches c env (Machine.start c) m) : Valid m :=
-  (path (initial c) reached).1
-
 /-- Each strand the starter waits for at a taken launch is a new one that has
 not completed, listed as a taken member. -/
 theorem takenChildren (ok : Valid m)
