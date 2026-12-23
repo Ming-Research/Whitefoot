@@ -4,7 +4,11 @@ on:
     branches: ['wf-try/**']
 jobs:
   lean:
-    name: Lean modules
+    name: Lean modules ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [new, state]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -27,7 +31,7 @@ jobs:
           WHITEFOOT_CHECK_TIMEOUT: '4800'
         run: |
           status=0
-          perl ../.github/run-check.pl tmp-lean lake build $(cat tmp-targets.txt) > "$RUNNER_TEMP/log" 2>&1 || status=$?
+          perl ../.github/run-check.pl tmp-lean lake build $(sed -n 's/^${{ matrix.part }}://p' tmp-targets.txt) > "$RUNNER_TEMP/log" 2>&1 || status=$?
           awk '/^error:/{p=1} /^(warning:|info:|trace:|✔|⚠|✖|ℹ|==)/{p=0} /^✖/{print} p{print}' "$RUNNER_TEMP/log" | head -c 60000 || true
           tail -n 15 "$RUNNER_TEMP/log" | cut -c1-300
           exit $status

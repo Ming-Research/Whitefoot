@@ -1,1 +1,2 @@
-Whitefoot Fixtures.StateCounterexamples Fixtures.CarriedOwed Fixtures.ObligationProblems Fixtures.SecondCaseAnswers
+new: Whitefoot.ObligationProblem.TheoryProof
+state: Whitefoot.SafetyPremises Fixtures.StateCounterexamples Fixtures.CarriedOwed Fixtures.ObligationProblems Fixtures.SecondCaseAnswers
