@@ -678,7 +678,7 @@ def pageOf (b i : Nat) : Nat × Nat := (i / b, i % b)
 -- spec TYPE-12 6a1c5ac2d07591bf
 /-- The slot map is injective below `len`, which is at most the capacity in
 every state (`MeasureCell.Bounds`): distinct offsets select distinct slots, or,
-for entries, the entries under distinct keys. -/
+for entries, the entries under distinct keys (`EntryOffsetsInjective`). -/
 def SlotsInjective (slot : Nat → Nat) (len : Nat) : Prop :=
   ∀ i j, i < len → j < len → slot i = slot j → i = j
 
