@@ -65,8 +65,7 @@ expects the same place.
 
 ## The propositions
 
-Each is a closed `Prop` with a proved row of part L14 in
-theorems.txt.
+Each is a closed `Prop` of part L14 and is proved.
 
 Part L6 (item #494) gave the machine two steps of the host: it produces the
 outcome of a waiting host call, and it terminates the execution with a
@@ -616,7 +615,7 @@ writes `cell`'s state from inside `run`.
   in [Fixtures/WaitingChild.lean](../../../proof/Fixtures/WaitingChild.lean).
   `relayWaitingChildKept_of_walk` proves the statement from a true walk, so
   the native evaluation is the one step the kernel does not check, and the
-  statement stays open in `theorems.txt`.
+  statement stays open.
 - **Proved on the relay.** `RelayWaitingChildMet` (`relayWaitingChildMet`,
   kernel): six steps of the root context, three of the started context and
   two of the root context reach the root context's write of `cell`'s state,

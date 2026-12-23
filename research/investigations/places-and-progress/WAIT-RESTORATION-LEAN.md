@@ -135,7 +135,7 @@ takes, and its correspondence to the L12 premises remain open.
   step with the child in `consume` above `relay`. For the all-interleavings
   preservation claim the Lean implication `relayWaitingChildKept_of_walk`
   takes a true walk as its premise. The fixture evaluates the walk natively
-  and the universal entry remains open in the theorem table. See
+  and the universal entry remains open. See
   [the relay evidence](FIRST-CASE.md#the-relay-program-what-the-probe-gave).
 
 ## Correspondence still to prove
