@@ -154,6 +154,12 @@ import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
+import Whitefoot.StateProof.CallWrites.Observed
+import Whitefoot.StateProof.CallWrites.Mixed
+import Whitefoot.StateProof.CallWrites.Places
+import Whitefoot.StateProof.CallWrites.Fold
+import Whitefoot.StateProof.CallWrites.Roots
+import Whitefoot.StateProof.CallWrites
 import Whitefoot.StateProof.ExitView
 import Whitefoot.StateProof.Exit
 import Whitefoot.StateProof.Invariant

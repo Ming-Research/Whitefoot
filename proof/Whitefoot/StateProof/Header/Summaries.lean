@@ -221,18 +221,6 @@ theorem rootVer_of_roots {st T : State σ} (h : T.roots = st.roots) (r : String)
 
 /-! ### The backing versions and the summaries' inputs -/
 
-/-- The step of `headerBases` that gives a written root its version. -/
-def versionStep (st0 : State σ) (h : HeaderInfo) (st : State σ) (r : String) : State σ :=
-  match st.rootVer r with
-  | some ev =>
-    match st.tyOf ev with
-    | some ty =>
-      let hv := h.name ++ " " ++ r
-      let pats := (h.writes.filter (·.1 == r)).map (·.2)
-      (st.addNode hv (.ver (.header ev pats (st0.projectionOf r).isSome)) ty).setRoot r hv
-    | none => st
-  | none => st
-
 /-- The step of `headerBases` that adds a summary's positions and parents. -/
 def inputStep (st0 : State σ) (h : HeaderInfo) (st : State σ) (p : String × List RefTarget) : State σ :=
   let (r, ts) := p
@@ -661,18 +649,12 @@ theorem withSummaries_supply (h : HeaderInfo) (st input : State σ) (a : Arrival
     rw [← he]
     exact choice_mem hp hk
 
-/-- What an arrival's store holds of a root the header overlays. -/
-def rootContent (st : State σ) (a : ArrivalAt σ) (r : String) : Option Held :=
-  match st.formal? r with
-  | some d => ((a.capture d).bind (captureContents a.store)).map Held.owned
-  | none => (a.place r).bind a.store.get?
-
 theorem rootValues_mem {h : HeaderInfo} {st : State σ} {a : ArrivalAt σ} {y : String × Option Held}
     (hy : y ∈ h.rootValues st a) : ∃ r ∈ h.overlayRoots, y = (versionName h r, rootContent st a r) := by
   unfold HeaderInfo.rootValues at hy
   obtain ⟨r, hr, he⟩ := List.mem_filterMap.1 hy
   refine ⟨r, hr, ?_⟩
-  dsimp only at he
+  replace he : (if (st.rootVer r).isNone then none else some (h.name ++ " " ++ r, rootContent st a r)) = some y := he
   split at he
   · cases he
   · exact (Option.some.inj he).symm
