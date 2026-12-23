@@ -760,28 +760,32 @@ fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
     assert_overlaps(&formed("", "<= 9_u64", wide, true), "trail");
 }
 
-/// A loop over a held state, whose own header invariant reads the state's
-/// length, which the walk has no value for, with `body` in it.
-fn over_state(own: &str, body: &str) -> String {
+/// A loop with the header invariant `own` and with `body` in it, in a function
+/// that makes `before` first. `Make::make` is a function-kind formal, whose
+/// requirement the walk cannot form [CALL-6].
+fn beside_formal(before: &str, own: &str, body: &str) -> String {
     format!(
-        "fn stored() -> result: u64 pure waits {{\n  let store = shared_map_new::<u8>(capacity: 1_u64);\n  let keys = key_set_new(capacity: 1_u64);\n  atomic es = &store[keys] {{\n    for (\n      i in 0_u64..2_u64,\n      invariant {own}\n    ) {{\n{body}    }}\n  }}\n  return 0_u64;\n}}\n"
+        "interface Make {{\n  fn make(value: u64) -> result: u64 pure contract {{\n    requires value <= 1_u64;\n  }};\n}}\n\nfn same(value: u64) -> result: u64 pure contract {{\n  requires value <= 1_u64;\n}} {{\n  return value;\n}}\n\nbinding Same : Make {{\n  make = same;\n}}\n\nfn relay<interface Make>(limit: u64) -> result: u64 pure {{\n{before}  for (\n    i in 0_u64..2_u64,\n    invariant {own}\n  ) {{\n{body}  }}\n  return 0_u64;\n}}\n\nfn use_relay() -> result: u64 pure {{\n  return relay::<Same>(limit: 1_u64);\n}}\n"
     )
 }
 
-/// [PAR-1] a fact the walk cannot form only leaves the iteration with fewer:
-/// the loop's own header invariant is no obligation of its body, so the loop
-/// is permitted. An obligation of the body that the walk cannot form is not
+/// [PAR-1] what the walk cannot form outside a loop is no obligation of its
+/// body and only leaves the iteration with fewer facts, so the loop is
+/// permitted. An obligation of the body that the walk cannot form is not
 /// derived, so the loop is not; the loop inside, whose body owes nothing, is.
 #[test]
 fn what_cannot_be_formed_denies_only_where_the_body_owes_it() {
-    let single = "nonnegative: 0_u64 <= es^.len";
-    let range = "forall nonnegative(q in 0_u64..es^.len): 0_u64 <= q";
+    let single = "nonnegative: 0_u64 <= limit";
+    let range = "forall nonnegative(q in 0_u64..limit): 0_u64 <= q";
     for own in [single, range] {
-        assert_granted(&over_state(own, "      let count = i;\n"), "stored", &[true]);
+        let before = "  let first = Make::make(value: 1_u64);\n";
+        assert_granted(&beside_formal(before, own, "    let count = i;\n"), "relay", &[true]);
         for inner in [single, range] {
             let inner = inner.replace("nonnegative", "inner");
-            let body = format!("      for (\n        j in 0_u64..2_u64,\n        invariant {inner}\n      ) {{\n        let count = j;\n      }}\n");
-            assert_granted(&over_state(own, &body), "stored", &[false, true]);
+            let within = format!("    for (\n      j in 0_u64..2_u64,\n      invariant {inner}\n    ) {{\n      let count = j;\n    }}\n");
+            assert_granted(&beside_formal("", own, &within), "relay", &[true, true]);
+            let owed = format!("    let made = Make::make(value: i);\n{within}");
+            assert_granted(&beside_formal("", own, &owed), "relay", &[false, true]);
         }
     }
 }

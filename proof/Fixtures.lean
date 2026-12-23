@@ -167,6 +167,7 @@ import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
 import Fixtures.MemberTransfer
+import Fixtures.MemberRows
 import Fixtures.JoinHandleProof
 import Fixtures.JoinHandlePositions
 import Fixtures.JoinOrderParts

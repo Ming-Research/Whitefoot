@@ -370,7 +370,9 @@ impl<'unit> Checker<'_, 'unit> {
                 // through it only reads: a map's entry it names is looked up
                 // and never made, so the call may run beside other readers
                 // of the map [SHARE-2, PAR-1].
-                if let CheckedExpression::BorrowAddressed { writable, .. } = &mut argument.expression {
+                if let CheckedExpression::BorrowAddressed { writable, .. }
+                | CheckedExpression::BorrowRangeIndex { writable, .. } = &mut argument.expression
+                {
                     *writable = false;
                 }
                 None
