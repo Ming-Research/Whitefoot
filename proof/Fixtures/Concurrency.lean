@@ -154,7 +154,8 @@ def pathJudges (separated : List (Path' × Path') := []) (identities : List Stri
     separateWith := fun _ => sep, steps := fun _ => holdingSteps,
     basis := fun p q => !(p.isPrefixOf q || q.isPrefixOf p),
     identity := fun _ row => identities.contains row,
-    body := fun _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [] }
+    body := fun _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [],
+    holdsHandle := fun _ => false }
 
 /-- A write of a path. -/
 def wr (p : Path') : FootAccess Path' := { use := .write, place := some p }
@@ -568,6 +569,28 @@ def outcomeOne : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 1) } 
 #guard (finals waitingMember { outcomeOne with overlap := fun _ _ => true }).map (·.ended) == [none]
 #guard (pathJudges).runPermits [{ accesses := [wr ["A", "0"]] }, { accesses := [wr ["A", "1"]] }]
 #guard !(pathJudges).runPermits [{ accesses := [wr ["A", "0"]], mayWait := true }, { accesses := [wr ["A", "1"]] }]
+
+/-- Judges under which the paths below `H` hold a shared handle. -/
+def handleJudges : Judges Path' := { pathJudges with holdsHandle := fun p => p.head? == some "H" }
+
+/-- The write of a binding its member defines. -/
+def defining (p : Path') : FootAccess Path' := { wr p with defines := true }
+
+-- A member that writes or consumes an outside place that holds a shared
+-- handle has no permission, whatever its sibling does and in a loop whose
+-- iterations are apart too; one that reads the handle, or that creates and
+-- ends one of its own, keeps it [PAR-1, PAR-2].
+#guard !(handleJudges).runPermits [{ accesses := [wr ["H", "0"]] }, { accesses := [] }]
+#guard !(handleJudges).runPermits [{ accesses := [] }, { accesses := [{ use := .consume, place := some ["H"] }] }]
+#guard !(handleJudges).loopPermits { accesses := [wr ["H", "0"]] }
+#guard (handleJudges).runPermits [{ accesses := [rd ["H"]] }, { accesses := [rd ["H"], wr ["A"]] }]
+#guard (handleJudges).loopPermits { accesses := [{ wr ["H", "0"] with own := true }] }
+
+-- A member that defines a binding holding a handle keeps its permission
+-- beside a member that leaves the binding alone, and the write still meets a
+-- member that reads it.
+#guard (handleJudges).runPermits [{ accesses := [defining ["H", "0"]] }, { accesses := [defining ["H", "1"]] }]
+#guard !(handleJudges).runPermits [{ accesses := [defining ["H", "0"]] }, { accesses := [rd ["H", "0"]] }]
 
 /-- Two members put 3 and 4 into `C`, which starts at `start`, each by
 `body`, at a site that lists `C` as a cell of `addCodes`. -/
