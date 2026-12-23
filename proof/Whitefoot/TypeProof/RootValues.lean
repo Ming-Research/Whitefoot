@@ -102,7 +102,7 @@ theorem Facts.supply (facts : Facts e) (applications : UnitApplications e.pr e.l
           sc.d.site (fun d => Requested.argument sc d hb)).part (.function _ _ a a mem (.self _))
       | nested parent s x req use sub => exact facts.nested reach req use sub
     exact supplied.project proj app scope
-  const := facts.constArgument
+  const := fun reach defined used scope => facts.constArgument reach defined used scope
   constScoped := fun h => h.1
   builders := fun _ _ => builders
   arg := Closed.arg
