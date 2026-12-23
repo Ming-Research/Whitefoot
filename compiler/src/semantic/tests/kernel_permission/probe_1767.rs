@@ -1,7 +1,11 @@
 //! Temporary probes of #1767.
 use super::*;
 fn show(name: &str, source: &str) {
-    let (outcome, groups) = judged(&format!("{source}{MAIN}"));
+    let text = format!("{source}{MAIN}");
+    let Ok((outcome, groups)) = std::panic::catch_unwind(|| judged(&text)) else {
+        println!("PROBE ==== {name}: panicked");
+        return;
+    };
     println!("PROBE ==== {name}: active {}", &outcome[..outcome.len().min(900)]);
     for group in groups.iter() {
         for record in &group.functions {
@@ -52,7 +56,7 @@ fn probe_1767() {
   return 0_u64;
 }
 "#);
-    show("REVERSE", r#"fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), reads(out), writes(out) contract {
+    show("REVERSE", r#"fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
   requires count <= 1000_u64;
   requires 4_u64 <= seen^.len;
 } {
@@ -88,7 +92,7 @@ fn probe_1767() {
   return 0_u64;
 }
 "#);
-    show("REVERSE_GUARDED", r#"fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), reads(out), writes(out) contract {
+    show("REVERSE_GUARDED", r#"fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
   requires count <= 1000_u64;
   requires 4_u64 <= seen^.len;
 } {
@@ -126,7 +130,7 @@ fn probe_1767() {
   return 0_u64;
 }
 "#);
-    show("REVERSE_NO_INVARIANT", r#"fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), reads(out), writes(out) contract {
+    show("REVERSE_NO_INVARIANT", r#"fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
   requires count <= 1000_u64;
   requires 4_u64 <= seen^.len;
 } {
@@ -172,7 +176,7 @@ fn probe_1767() {
   }
 }
 
-fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), reads(out), writes(out) contract {
+fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
   requires count <= 1000_u64;
   requires 4_u64 <= seen^.len;
 } {
@@ -192,6 +196,39 @@ fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), rea
       if p < out^.len {
         let v = out^[p];
       }
+    }
+  }
+  return 0_u64;
+}
+"#);
+    show("REVERSE_STATEMENTS", r#"fn settled(value: u64) -> result: u64 pure contract {
+  ensures value < 4_u64;
+} {
+  loop @spin {
+    if value < 4_u64 {
+      return value;
+    }
+  }
+}
+
+fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= 1000_u64;
+  requires 4_u64 <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    let at = seen^[0_u64];
+    let p = base +wrap at;
+    let one = settled(value: at);
+    if p < out^.len {
+      let v = out^[p];
     }
   }
   return 0_u64;
