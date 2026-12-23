@@ -3940,8 +3940,9 @@ same root keeps its value. `Act.row` is used only for the
 operation table's rows. An atomic statement whose guard calls a declared
 function, and a statement whose expression refers to a part of a run whose
 place is not known, as above, have no edge, though the rows carry both out. A
-result list that holds a call has none either, and the rows end outside the
-model there.
+result list that holds a call has none either, nor has an element of a run no
+reference holds, `v[lo..hi][i]` [OP-4], and the rows end outside the model at
+both.
 
 `incompleteFlow` names each point a run may reach from which the code lacks a
 state or an edge its row takes, so it also finds what no run of a test
