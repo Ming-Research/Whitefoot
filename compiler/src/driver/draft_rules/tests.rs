@@ -10,6 +10,7 @@ mod refusals;
 mod requirement_subscripts;
 mod sources;
 mod variants;
+mod w1781_probe;
 
 use super::{check_under, compile_under};
 use crate::{
