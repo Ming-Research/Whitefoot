@@ -260,6 +260,14 @@ fn a_restatement_beside_a_loop_invariant_of_the_clauses_name_is_accepted() {
     ));
 }
 
+/// [INV-1] the restated clause beside a local invariant of the caller that has
+/// the clause's name.
+#[test]
+fn a_restatement_beside_a_local_invariant_of_the_clauses_name_is_never_wrong() {
+    let body = format!("  invariant small: n <= n;\n{CALL}");
+    never_wrong(restate(&sum_callee(), SIGNATURE, &[], &body));
+}
+
 /// [TYPE-6] a const generic is a value name, so a definition restated under it
 /// redeclares it.
 #[test]
