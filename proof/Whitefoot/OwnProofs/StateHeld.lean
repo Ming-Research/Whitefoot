@@ -564,6 +564,19 @@ namespace Kernel
 
 open ExitFacts ExitHistory StateHeld
 
+private theorem uses_held {ts : List Place} {support : RefSupport} {holding : List ObjId}
+    (sel : ∀ o, UsesState ts support o → o ∈ holding) : rootsOf ts support (stateHeld holding) := by
+  refine ⟨fun q hq => ?_, fun q hq => ?_⟩
+  · cases root : q.root with
+    | state o => exact sel o (.inl (.inl ⟨q, hq, root⟩))
+    | _ => exact True.intro
+  · cases root : q.root with
+    | state o =>
+      rcases List.mem_append.mp hq with base | selector
+      · exact sel o (.inl (.inr ⟨q, Option.mem_toList.mp base, root⟩))
+      · exact sel o (.inr ⟨q, selector, root⟩)
+    | _ => exact True.intro
+
 /-- Block L4 (#1625): each running or waiting frame uses only its strand's
 held states, from what each strand's holding is accounted for by. -/
 theorem stateRootsHeld_of_holding : AtomicStackHolds → StateRootsHeld := by
@@ -580,28 +593,40 @@ theorem stateRootsHeld_of_holding : AtomicStackHolds → StateRootsHeld := by
     rintro o (⟨_, _, held⟩ | records)
     · exact held
     · exact named o (.inl records)
-  have roots : ∀ (ts : List Place) (support : RefSupport),
-      (∀ o, UsesState ts support o → o ∈ st.holding) →
-        rootsOf ts support (stateHeld st.holding) := by
-    intro ts support sel
-    refine ⟨fun q hq => ?_, fun q hq => ?_⟩
-    · cases root : q.root with
-      | state o => exact sel o (.inl (.inl ⟨q, hq, root⟩))
-      | _ => exact True.intro
-    · cases root : q.root with
-      | state o =>
-        rcases List.mem_append.mp hq with base | selector
-        · exact sel o (.inl (.inr ⟨q, Option.mem_toList.mp base, root⟩))
-        · exact sel o (.inr ⟨q, selector, root⟩)
-      | _ => exact True.intro
   refine ⟨?_, ?_⟩
   · intro h hh valid held ts get ht
-    exact roots _ _ fun o sel => from_origin o (origins o (.inl ⟨h, hh, valid, held, ts, get, ht, sel⟩))
+    exact uses_held fun o sel => from_origin o (origins o (.inl ⟨h, hh, valid, held, ts, get, ht, sel⟩))
   · intro i x t param
     refine ⟨fun _ held ts get ht => ?_, fun held ts get ht => ?_⟩
     · obtain ⟨k, _, last, _⟩ := recordedAt reach _ held ts get ht
-      exact roots _ _ fun o sel => named o (.inl ⟨x, k, ts, held.support, last, sel⟩)
-    · exact roots _ _ fun o sel => from_origin o (origins o (.inr ⟨i, x, t, param, held, ts, get, ht, sel⟩))
+      exact uses_held fun o sel => named o (.inl ⟨x, k, ts, held.support, last, sel⟩)
+    · exact uses_held fun o sel => from_origin o (origins o (.inr ⟨i, x, t, param, held, ts, get, ht, sel⟩))
+
+/-- After the row of a node that begins and ends no atomic statement, the
+running frame still uses only its strand's held states, now for the valid
+references of the state after the node. -/
+theorem output_states_held {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowRun C P Ty)
+    {callers : List (Frame P)} (frames : d.st.frames = d.f :: callers)
+    (nb : ∀ y p gs, Ev.atomicBegin y p gs ∉ d.node.evs) (ne : ∀ y, Ev.atomicEnd y ∉ d.node.evs) :
+    frameStatesHeld d.store d.st.holding d.f.act d.b d.output := by
+  have H := atomicStackHolds
+  have out := StateLanding.plain_kept d
+    (tracked_in H d.reached d.running frames _ _ _ _ d.point d.body d.state) nb ne
+  have named : ∀ o, entryRecords (StateLanding.after d) d.f.act d.b o → o ∈ d.st.holding := by
+    rintro o ⟨x, k, ts, support, last, sel⟩
+    exact named_held H d.reached d.running.2.1 d.running.2.2.1 d.f
+      (by rw [frames]; exact List.mem_cons_self) o
+      ((row_leaves H d.reached d.running frames d.result).names o (.inl ⟨x, k, ts, support, last, sel⟩))
+  refine ⟨fun h hh valid held ts get ht => uses_held fun o sel => ?_, fun i x t param =>
+    ⟨fun _ held ts get ht => ?_, fun held ts get ht => uses_held fun o sel => ?_⟩⟩
+  · rcases out.holders h hh valid o ⟨held, ts, get, ht, sel⟩ with entry | ⟨_, _, here, _⟩
+    · exact named o entry
+    · exact here
+  · obtain ⟨k, _, last, _⟩ := recordedAfter d.reached d.running d.result _ held ts get ht
+    exact uses_held fun o sel => named o ⟨x, k, ts, held.support, last, sel⟩
+  · rcases out.temps i x t param o ⟨held, ts, get, ht, sel⟩ with ⟨_, _, here⟩ | entry
+    · exact here
+    · exact named o entry
 
 /-- Block L4 (#1625): each running or waiting frame uses only its strand's
 held states for its valid references, entry and argument selections and
