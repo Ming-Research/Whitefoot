@@ -89,6 +89,7 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::postcondition_places::POSTCONDITION_PLACES)
         .chain(super::common_syntax::COMMON_SYNTAX)
         .chain(super::reserved_names::RESERVED_NAMES)
+        .chain(super::place_separations::SEPARATIONS)
 }
 
 /// What a pinned rejection must show [DIAG-1]: a source rejection under the
@@ -358,26 +359,31 @@ pub(super) fn run() -> &'static Run {
     })
 }
 
-/// Every pair the draft's rules judge: those of its shared-state rules, of
-/// its relation formation, of the new checker's answers and of its limit on
-/// carried invariants.
+/// Every pair only the draft's rules carry out: those of its shared-state
+/// rules, of its relation formation, of the new checker's answers and of its
+/// limit on carried invariants.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
         .chain(super::draft_relations::DRAFT_RELATIONS)
         .chain(super::draft_sources::DRAFT_SOURCES)
-        .chain(super::draft_separations::DRAFT_SEPARATIONS)
+        .chain(super::place_separations::DRAFT_SEPARATIONS)
         .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
         .chain(std::iter::once(super::draft_sources::over_ceiling()))
 }
 
-/// Checks the draft's pairs [`draft_pairs`] under the draft's rules once for
-/// the whole test binary.
+/// Checks the draft's pairs [`draft_pairs`], and those of two places that
+/// both rule sets give, under the draft's rules once for the whole test
+/// binary.
 pub(super) fn draft_run() -> &'static Run {
     static RUN: OnceLock<Run> = OnceLock::new();
     RUN.get_or_init(|| {
         let mut printed = Vec::new();
-        let results = checked(draft_pairs(), RuleSet::Draft, &mut printed);
+        let results = checked(
+            draft_pairs().chain(super::place_separations::SEPARATIONS),
+            RuleSet::Draft,
+            &mut printed,
+        );
         Run {
             printed,
             ..collected(results)
@@ -684,10 +690,14 @@ fn a_complete_pair_passes_and_names_its_kind() {
 /// active run would show nothing carried out.
 #[test]
 fn a_draft_pair_judged_under_the_active_rules_fails() {
+    let mut carried_out = Vec::new();
     for pair in draft_pairs() {
-        let why = check_pair(pair, RuleSet::Active).expect_err(pair.name);
-        assert!(why.starts_with(pair.name), "{why}");
+        match check_pair(pair, RuleSet::Active) {
+            Ok(_) => carried_out.push(pair.name),
+            Err(why) => assert!(why.starts_with(pair.name), "{why}"),
+        }
     }
+    assert!(carried_out.is_empty(), "the active rules carry out {carried_out:?}");
 }
 
 /// A run whose pairs reach `kinds`.

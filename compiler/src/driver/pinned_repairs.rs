@@ -15,8 +15,9 @@
 //! `module_kind_pairs`. The repairs the draft's shared-state rules print are
 //! pinned in `draft_shared_state`, and those of its relation formation in
 //! `draft_relations`; those of places the new checker does not prove apart
-//! are in `draft_separations`. All are judged under the draft's rules by a run of
-//! their own, which covers only the kinds the draft's rules alone print.
+//! are in `place_separations`. All are judged under the draft's rules by a
+//! run of their own, which covers only the kinds the draft's rules alone
+//! print; the pairs of places both rule sets give are in the active run too.
 
 use super::{CompilationFailureKind, CompilerLimits, compile};
 use crate::SourceInput;
@@ -32,7 +33,6 @@ mod content_moves;
 mod derived_measures;
 mod draft_carried_limit;
 mod draft_relations;
-mod draft_separations;
 mod draft_shared_state;
 mod draft_sources;
 mod effect_row_categories;
@@ -46,6 +46,7 @@ mod lexical_syntax;
 mod lost_header_relations;
 mod module_kind_pairs;
 mod module_pairs;
+mod place_separations;
 mod postcondition_places;
 mod prelude_opaque;
 mod proof_place_spellings;
