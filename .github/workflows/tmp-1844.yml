@@ -17,36 +17,17 @@ jobs:
           cargo fetch --locked --manifest-path compiler/Cargo.toml
           perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc > "$RUNNER_TEMP/b" 2>&1 || { grep -A12 '^error' "$RUNNER_TEMP/b" | head -150; exit 1; }
           sh .github/host-toolchain.sh wait sanitizers | tail -2
-      - name: Probes
+      - name: Loads in the text
         run: |
           set +e
           wf=compiler/target/gate/whitefootc; d=research/investigations/reference-formation-loads
-          for f in "$d"/*.wf; do
-            n=$(basename "$f" .wf); case $n in form_u*|made*|put*|paged*) continue ;; esac
-            echo "=== $n"
-            for elide in 0 1; do if [ $elide = 1 ]; then export WF_ELIDE=1; else unset WF_ELIDE; fi; echo "--- unused loads left out: $elide"; for mode in plain par asan par-asan par-tsan grain-asan grain-tsan; do
-              case $mode in
-                plain) flags= ;; par) flags='--par' ;; asan) flags='--sanitize address' ;;
-                par-asan) flags='--par --sanitize address' ;;
-                grain-asan) flags="--par --par-call-grain off --sanitize address" ;; grain-tsan) flags="--par --par-call-grain off --sanitize thread" ;; par-tsan) flags='--par --sanitize thread' ;;
-              esac
-              o="$RUNNER_TEMP/$n-$mode"
-              if ! timeout 120 "$wf" $flags -o "$o" "$f" > "$o.log" 2>&1; then echo "$mode REFUSED"; head -c 1500 "$o.log"; break; fi
-              fails=0; rm -f "$o.bad"
-              for k in $(seq 1 5); do WF_WORKERS=4 timeout 60 "$o" > "$o.run" 2>&1; s=$?; [ $s = 0 ] || { fails=$((fails+1)); last=$s; cp "$o.run" "$o.bad"; }; done
-              echo "$mode ACCEPTED, $fails of 5 runs failed ${last:-}"; last=
-              [ -f "$o.bad" ] && grep -E 'ERROR|WARNING|SUMMARY|#[0-4] ' "$o.bad" | head -12
-            done; done; unset WF_ELIDE
-            timeout 120 "$wf" --par --par-ledger -o "$RUNNER_TEMP/l" "$f" 2>&1 | grep PAR | grep -v denied | cut -c1-400 | head -20
-            for elide in 0 1; do if [ $elide = 1 ]; then export WF_ELIDE=1; else unset WF_ELIDE; fi; echo "--- unused loads left out: $elide"
-            ll="$RUNNER_TEMP/s.ll"
-            timeout 120 "$wf" --emit-llvm -o "$ll" "$f" > /dev/null 2>&1 || continue
-            sed -i 's/^attributes #\([0-9]*\) = {/attributes #\1 = { sanitize_address/' "$ll"
-            printf '#include <stdlib.h>\nvoid *wf__heap_take(long n){return malloc(n);}\nvoid wf__heap_give(void*p,long n){free(p);}\n' > "$RUNNER_TEMP/h.c"
-            /usr/bin/clang -fsanitize=address -O0 -c -o "$RUNNER_TEMP/s.o" -x ir "$ll" && /usr/bin/clang -fsanitize=address -O0 -no-pie -Wl,--unresolved-symbols=ignore-all -o "$RUNNER_TEMP/s" "$RUNNER_TEMP/s.o" "$RUNNER_TEMP/h.c" 2> /dev/null
-            timeout 60 "$RUNNER_TEMP/s" > "$RUNNER_TEMP/s.run" 2>&1; echo "O0-asan exit $?"
-            grep -E 'ERROR|SUMMARY|#[0-3] ' "$RUNNER_TEMP/s.run" | head -9
-            done; unset WF_ELIDE
+          for n in form_after_write form_unnamed_box handed_out_argument loop_iterations paged_element put_beside; do
+            for keep in 1 0; do
+              if [ $keep = 1 ]; then export WF_KEEP_LOADS=1; else unset WF_KEEP_LOADS; fi
+              echo "=== $n, unused loads kept: $keep"
+              "$wf" --par --emit-llvm -o "$RUNNER_TEMP/x.ll" "$d/$n.wf" > /dev/null 2>&1
+              awk '/^define/{f=$0; sub(/\(.*/,"",f); sub(/.*@/,"",f)} /= load ptr/{c[f]++} END{for(k in c) print c[k], k}' "$RUNNER_TEMP/x.ll" | sort -k2 | grep -v 'wf__' | head -20
+            done
           done
           true
       - name: Used addresses against rows
@@ -74,4 +55,26 @@ jobs:
             ( cd "$src" && "$wf" --par --graph "$2" --entry "$3" --emit-llvm -o /dev/null > "$t/$1-e" 2>&1; echo "$1 exit $?" )
             sum "$1" "$t/$1-e"
           done
+          true
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['--test corpus', '--lib']
+    env:
+      WHITEFOOT_CHECK_TIMEOUT: '4800'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests with unused loads left out
+        run: |
+          set +e
+          sh .github/host-toolchain.sh start sanitizers
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait sanitizers | tail -2
+          cd compiler
+          perl ../.github/run-check.pl tmp-suite cargo test --profile gate --locked --offline ${{ matrix.part }} > "$RUNNER_TEMP/o" 2>&1
+          grep -E '^error|^test result|^test .*FAILED' "$RUNNER_TEMP/o" | head -80
+          grep -A9 "panicked at" "$RUNNER_TEMP/o" | cut -c1-400 | head -150
           true

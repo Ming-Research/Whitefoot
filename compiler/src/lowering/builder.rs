@@ -408,7 +408,7 @@ pub(super) fn lower_program_with(
     for function in &mut functions {
         function.number_values();
     }
-    super::formed::judge(&functions);
+    super::formed::judge(&mut functions);
     let nominal_ceilings = nominals
         .iter()
         .map(|nominal| {
@@ -932,6 +932,7 @@ impl<'program> IrBuilder<'program> {
             whole_read_reference_parameters: Vec::new(),
             whole_write_reference_parameters: Vec::new(),
             box_keeping_reference_parameters: Vec::new(),
+            unused_formations: Vec::new(),
             values: Vec::new(),
             blocks: Vec::new(),
             current: None,
@@ -971,6 +972,7 @@ impl<'program> IrBuilder<'program> {
             whole_read_reference_parameters: self.whole_read_reference_parameters,
             whole_write_reference_parameters: self.whole_write_reference_parameters,
             box_keeping_reference_parameters: self.box_keeping_reference_parameters,
+            unused_formations: Vec::new(),
             source_signature: None,
             source_calls: Vec::new(),
             lock_ledger: Vec::new(),

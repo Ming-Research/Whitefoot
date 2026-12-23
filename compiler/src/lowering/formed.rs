@@ -7,8 +7,6 @@ use std::sync::{LazyLock, Mutex};
 
 /// Parameters, by source function name and position, that the row names.
 pub(crate) static ROWS: LazyLock<Mutex<HashMap<String, HashSet<usize>>>> = LazyLock::new(Default::default);
-/// Address formations nothing uses, by function name and value.
-pub(crate) static DEAD: LazyLock<Mutex<HashSet<(String, IrValueId)>>> = LazyLock::new(Default::default);
 
 fn forms(operation: &IrOperation) -> bool {
     matches!(
@@ -42,7 +40,25 @@ fn addressed(ty: Option<&IrType>) -> bool {
     matches!(ty, Some(IrType::Address(_) | IrType::Range { .. }))
 }
 
-pub(super) fn judge(functions: &[IrFunction]) {
+/// The boxes whose array length a work estimate loads.
+fn estimated(work: &super::IrWorkEstimate, set: &mut HashSet<IrValueId>) {
+    match work {
+        super::IrWorkEstimate::Constant(_)
+        | super::IrWorkEstimate::Value(_)
+        | super::IrWorkEstimate::Length(_) => {}
+        super::IrWorkEstimate::BoxArrayLength(value) => {
+            set.insert(*value);
+        }
+        super::IrWorkEstimate::Sum(parts) => parts.iter().for_each(|part| estimated(part, set)),
+        super::IrWorkEstimate::Product(left, right) | super::IrWorkEstimate::Difference(left, right) => {
+            estimated(left, set);
+            estimated(right, set);
+        }
+        super::IrWorkEstimate::Quotient(value, _) => estimated(value, set),
+    }
+}
+
+pub(super) fn judge(functions: &mut [IrFunction]) {
     let mut needed: Vec<HashSet<IrValueId>> = vec![HashSet::new(); functions.len()];
     loop {
         let mut changed = false;
@@ -95,8 +111,8 @@ pub(super) fn judge(functions: &[IrFunction]) {
                         IrOperation::LoopSplit { splitter, chunk, captures, work, .. } => {
                             pass(*chunk, 3, captures, &mut set);
                             pass(*splitter, 3, captures, &mut set);
-                            if work.is_some() {
-                                set.extend(captures.iter().copied());
+                            if let Some(work) = work {
+                                estimated(work, &mut set);
                             }
                             set.extend(&operation.operands()[..3]);
                         }
@@ -115,8 +131,7 @@ pub(super) fn judge(functions: &[IrFunction]) {
         }
     }
     let rows = ROWS.lock().expect("rows");
-    let mut dead = DEAD.lock().expect("dead");
-    for (function, set) in functions.iter().zip(&needed) {
+    for (function, set) in functions.iter_mut().zip(&needed) {
         if let Some(row) = rows.get(&function.name) {
             for (index, (value, ty)) in function.parameters.iter().enumerate() {
                 if addressed(Some(ty)) {
@@ -127,6 +142,7 @@ pub(super) fn judge(functions: &[IrFunction]) {
                 }
             }
         }
+        let mut unused = Vec::new();
         for block in &function.blocks {
             for instruction in &block.instructions {
                 if let IrInstruction::Define { result, operation, .. } = instruction
@@ -137,10 +153,11 @@ pub(super) fn judge(functions: &[IrFunction]) {
                         eprintln!("WFN load used={used} {} {result:?}", function.name);
                     }
                     if !used {
-                        dead.insert((function.name.clone(), *result));
+                        unused.push(*result);
                     }
                 }
             }
         }
+        function.unused_formations = unused;
     }
 }

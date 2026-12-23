@@ -790,8 +790,8 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         address: IrValueId,
         projection: &crate::IrPlaceStep,
     ) -> Result<(), BackendFailure> {
-        let pointer = if std::env::var_os("WF_ELIDE").is_some()
-            && crate::lowering::formed::DEAD.lock().expect("dead").contains(&(self.function.name().to_owned(), result))
+        let pointer = if std::env::var_os("WF_KEEP_LOADS").is_none()
+            && self.function.unused_formations.contains(&result)
         {
             "inttoptr (i64 4096 to ptr)".to_owned()
         } else {

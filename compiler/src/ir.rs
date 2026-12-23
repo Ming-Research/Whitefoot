@@ -2335,6 +2335,8 @@ pub struct IrFunction {
     /// checked effects, so a call cannot replace the box the formal reaches.
     /// A formal with no declared write qualifies too.
     pub(crate) box_keeping_reference_parameters: Vec<IrValueId>,
+    /// TEMPORARY (#1844): address formations nothing uses.
+    pub(crate) unused_formations: Vec<IrValueId>,
     /// Checked source modes, or `None` for a compiler-synthesized function.
     /// Internal transfer contracts must not be invented from representation.
     pub(crate) source_signature: Option<IrSourceSignature>,
