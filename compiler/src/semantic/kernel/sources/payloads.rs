@@ -444,10 +444,10 @@ fn holds_entry(walk: &Walk<'_>, state: &mut State<'_>, point: Point, name: &str)
 /// The callee whose range requirement `formed` is a goal of, and the
 /// declarations that restate it in this function's contract
 /// [`range_text::restated`], where its text names a definition instead of
-/// writing it out, so that no other route writes the clause. Neither the
-/// restated clause nor a restated definition takes a name the function's
-/// declaration has anywhere, and the clause binds no name it declares, so that
-/// none redeclares another [TYPE-6].
+/// writing it out, so that no other route writes the clause. The restated
+/// clause takes no invariant name the function declares, and its bound
+/// variables and definitions no parameter's, result's or definition's name,
+/// so that none redeclares another [TYPE-6].
 fn restatement(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -465,12 +465,13 @@ fn restatement(
         return Ok(None);
     }
     let declaration = walk.context.names.declaration.as_str();
-    let taken = range_text::words(declaration);
     let (Some(name), false) = (range_text::clause_name(clause), declaration.is_empty()) else {
         return Ok(None);
     };
-    if taken.contains(&name)
-        || range_text::bound_names(clause).iter().any(|bound| range_text::declares(declaration, bound))
+    let mut taken = walk.context.function.parameters.iter().map(|parameter| parameter.name.as_str()).collect::<Vec<_>>();
+    taken.extend(range_text::declared_values(declaration));
+    if range_text::declared_invariants(declaration).contains(&name)
+        || range_text::bound_names(clause).iter().any(|bound| taken.contains(bound))
     {
         return Ok(None);
     }

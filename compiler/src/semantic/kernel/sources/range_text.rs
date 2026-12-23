@@ -102,25 +102,57 @@ fn names(text: &str) -> Vec<Name<'_>> {
     found
 }
 
-/// Every word of the source `text`: each name it declares is one of them.
-pub(super) fn words(text: &str) -> Vec<&str> {
-    text.split(|character: char| !character.is_ascii_alphanumeric() && character != '_')
-        .filter(|word| !word.is_empty())
-        .collect()
+/// The words of the source `text`, each with what follows it.
+fn words(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let from = &rest[rest.find(word)?..];
+        let (found, after) = from.split_at(from.find(|character| !word(character)).unwrap_or(from.len()));
+        rest = after;
+        Some((found, after))
+    })
 }
 
-/// Whether the source `text` may declare `name`: it follows `define`, or a
-/// `:` follows it as one follows a parameter or a result.
-pub(super) fn declares(text: &str, name: &str) -> bool {
-    let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
-    text.match_indices(name).any(|(at, _)| {
-        let (before, after) = (&text[..at], &text[at + name.len()..]);
-        if before.ends_with(word) || after.starts_with(word) {
-            return false;
+/// The names the function declaration `text` declares that a definition or a
+/// bound variable of its contract would redeclare beside its parameters: its
+/// definitions and its results [TYPE-6]. What the body declares is not
+/// visible in the contract.
+pub(super) fn declared_values(text: &str) -> Vec<&str> {
+    let mut declared = Vec::new();
+    let mut defines = false;
+    for (word, _) in words(text) {
+        if defines {
+            declared.push(word);
+        }
+        defines = word == "define";
+    }
+    let results = text.split_once("->").map_or("", |(_, after)| after);
+    let results = results.split_once('{').map_or(results, |(results, _)| results);
+    for (word, after) in words(results) {
+        if word == "contract" {
+            break;
         }
         let after = after.trim_start();
-        before.trim_end().ends_with("define") || (after.starts_with(':') && !after.starts_with("::"))
-    })
+        if after.starts_with(':') && !after.starts_with("::") {
+            declared.push(word);
+        }
+    }
+    declared
+}
+
+/// The invariant names the function declaration `text` declares: those of its
+/// range clauses and of its loops' and local invariants [INV-1].
+pub(super) fn declared_invariants(text: &str) -> Vec<&str> {
+    let mut declared = Vec::new();
+    let mut names = false;
+    for (word, _) in words(text) {
+        if names && word != "forall" {
+            declared.push(word);
+        }
+        names = word == "forall" || word == "invariant";
+    }
+    declared
 }
 
 /// The variables the range clause `text` binds.
