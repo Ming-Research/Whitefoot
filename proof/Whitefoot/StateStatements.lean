@@ -889,7 +889,8 @@ def HeaderBinderCovered : Prop :=
 /-- STATE-5's invariants: where a sound derivation derives them in the base
 batch and in every next-header batch, a valuation the edge into the header
 gives, under which the header's values cover an arrival, extends to one
-under which the header's state, with the invariants, covers it. -/
+under which the header's state, with the invariants, covers it. Proved in
+`StateProof/Header/Invariants.lean`. -/
 def HeaderInvariantsCovered : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
     (formed : Option Failure) (nexts : List (State σ)) (input : State σ) (a : ArrivalAt σ) (v w : SValuation)

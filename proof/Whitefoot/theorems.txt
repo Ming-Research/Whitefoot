@@ -166,13 +166,13 @@ ReadMapMeans L8 proved readMapMeans
 # #1685 StateProof/Header/: the parts of a loop's header.
 # `headerCoversEveryIteration_of` (StateProof/Header.lean) proves
 # HeaderCoversEveryIteration from HeaderExtends and the last four; the first
-# is what HeaderIterationsKept takes of the overlay. The first three
-# rows are proved in Observed.lean (#1742), Iterations.lean (#1743) and
-# Summaries.lean (#1744)
+# is what HeaderIterationsKept takes of the overlay. The rows are proved in
+# Observed.lean (#1742), Iterations.lean (#1743), Summaries.lean (#1744) and
+# Invariants.lean (#1746)
 HeaderOverlayObserved L8 proved headerOverlayObserved
 HeaderIterationsKept L8 proved headerIterationsKept
 HeaderSummariesAgree L8 proved headerSummariesAgree
-HeaderInvariantsCovered L8 open
+HeaderInvariantsCovered L8 proved headerInvariantsCovered
 
 # #1745 StateProof/Header/Binder.lean
 HeaderBinderCovered L8 proved headerBinderCovered
