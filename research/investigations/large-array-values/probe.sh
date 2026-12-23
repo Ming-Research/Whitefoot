@@ -2,7 +2,6 @@
 # Compiles each program here at several array lengths and prints the size of
 # its LLVM IR, clang's time and the whole-value aggregate operations in it.
 # usage: probe.sh <whitefootc> <clang> <scratch directory> <lengths> [programs]
-# prototype.patch is the trial change the workflow builds a second compiler from.
 wf=$1; clang=$2; out=$3; lengths=$4; d=$(dirname "$0"); mkdir -p "$out"
 shift 4
 [ $# -gt 0 ] || set -- "$d"/*.wf
