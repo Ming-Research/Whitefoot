@@ -2165,8 +2165,7 @@ impl Analyzer<'_, '_> {
                     &mut LoopReachability::for_loop(*id),
                     &mut kills,
                 );
-                let _ = body_reaches_head;
-                {
+                if body_reaches_head {
                     // The hidden update is a continuing write exactly when
                     // normal body fallthrough can reach it.
                     kills.push_event_group(vec![KillEvent::Write {
