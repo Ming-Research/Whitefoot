@@ -41,7 +41,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             return Err(BackendFailure::InvalidIr);
         }
         {
-            let emitted_type_1 = self.output.type_name(self.program, ty)?;
+            let emitted_type_1 = self.first_class_type_name(ty)?;
             writeln!(
                 self.output,
                 "  {} = load {}, ptr {}{}{}",
@@ -405,7 +405,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             return Ok(());
         }
         // A memory-only value always has a slot and is constructed there
-        // (compiler/payload-enum-layout); it has no first-class form.
+        // (`memory_only`); it has no first-class form.
         if self.is_memory_only(ty)? {
             return Err(BackendFailure::InvalidIr);
         }
@@ -426,10 +426,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         ty: IrType,
         fields: Vec<(usize, IrValueId)>,
     ) -> Result<(), BackendFailure> {
-        if self.is_memory_only(ty)? {
-            return Err(BackendFailure::InvalidIr);
-        }
-        let aggregate_ty = self.output.type_name(self.program, ty)?;
+        let aggregate_ty = self.first_class_type_name(ty)?;
         if fields.is_empty() {
             writeln!(
                 self.output,
@@ -452,7 +449,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 format!("%{}", self.next_temporary()?)
             };
             {
-                let emitted_type_0 = self.output.type_name(self.program, field_ty)?;
+                let emitted_type_0 = self.first_class_type_name(field_ty)?;
                 writeln!(
                     self.output,
                     "  {output} = insertvalue {aggregate_ty} {base}, {} {}, {index}",
@@ -473,7 +470,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         tag: u32,
         inserts: Vec<(usize, Option<IrValueId>)>,
     ) -> Result<(), BackendFailure> {
-        let aggregate_ty = self.output.type_name(self.program, ty)?;
+        let aggregate_ty = self.first_class_type_name(ty)?;
         let IrType::Nominal(nominal) = ty else {
             return Err(BackendFailure::InvalidIr);
         };
@@ -493,7 +490,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                         .value_type(value)
                         .ok_or(BackendFailure::InvalidIr)?;
                     {
-                        let emitted_type_0 = self.output.type_name(self.program, field_ty)?;
+                        let emitted_type_0 = self.first_class_type_name(field_ty)?;
                         writeln!(
                             self.output,
                             "  {output} = insertvalue {aggregate_ty} {base}, {} {}, {index}",
@@ -534,22 +531,17 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         if fields.get(field as usize).map(|field| field.ty()) != Some(ty) {
             return Err(BackendFailure::InvalidIr);
         }
-        if self.is_memory_only(IrType::Nominal(nominal))? {
-            return Err(BackendFailure::InvalidIr);
-        }
+        let aggregate_ty = self.first_class_type_name(IrType::Nominal(nominal))?;
         if consume_root {
             writeln!(self.output, "  ; ownership-consuming projection")
                 .map_err(|_| BackendFailure::TextEmission)?;
         }
         {
-            let emitted_type_1 = self
-                .output
-                .type_name(self.program, IrType::Nominal(nominal))?;
             writeln!(
                 self.output,
                 "  {} = extractvalue {} {}, {field}",
                 self.value_name(result),
-                emitted_type_1,
+                aggregate_ty,
                 self.value_name(aggregate)
             )
         }
@@ -575,12 +567,12 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             .get(field as usize)
             .map(|field| field.ty())
             .ok_or(BackendFailure::InvalidIr)?;
-        if self.value_type(value) != Some(field_ty) || self.is_memory_only(ty)? {
+        if self.value_type(value) != Some(field_ty) {
             return Err(BackendFailure::InvalidIr);
         }
         {
-            let emitted_type_1 = self.output.type_name(self.program, ty)?;
-            let emitted_type_3 = self.output.type_name(self.program, field_ty)?;
+            let emitted_type_1 = self.first_class_type_name(ty)?;
+            let emitted_type_3 = self.first_class_type_name(field_ty)?;
             writeln!(
                 self.output,
                 "  {} = insertvalue {} {}, {} {}, {field}",
@@ -621,19 +613,14 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         {
             return Err(BackendFailure::InvalidIr);
         }
-        if self.is_memory_only(IrType::Nominal(nominal))? {
-            return Err(BackendFailure::InvalidIr);
-        }
         let index = variant_field_base(variants, variant)? + field as usize;
+        let aggregate_ty = self.first_class_type_name(IrType::Nominal(nominal))?;
         {
-            let emitted_type_1 = self
-                .output
-                .type_name(self.program, IrType::Nominal(nominal))?;
             writeln!(
                 self.output,
                 "  {} = extractvalue {} {}, {index}",
                 self.value_name(result),
-                emitted_type_1,
+                aggregate_ty,
                 self.value_name(aggregate)
             )
         }
