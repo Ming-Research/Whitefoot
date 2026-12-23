@@ -926,6 +926,9 @@ impl<'unit> Checker<'_, 'unit> {
             loop_depth,
             AffineProofOwner::InvariantTarget,
         )?;
+        if relation.reads_a_computed_place() {
+            self.body.computed_invariants.insert(declaration.id());
+        }
 
         Ok(CheckedLoopInvariant {
             loop_id,

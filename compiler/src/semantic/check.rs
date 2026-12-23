@@ -728,6 +728,10 @@ struct BodyChecker {
     /// [RANGE-1, RANGE-4] the range facts that state nothing at this
     /// concrete instance, which a certificate's `use` of them skips.
     unformed_range_facts: HashSet<DeclarationId>,
+    /// The loop header invariants that read a measure below a computed
+    /// subscript offset, which no certificate step can name: the flow has no
+    /// value for one.
+    computed_invariants: HashSet<DeclarationId>,
     /// [ENT-2, REF-1] the declarations some `set` of the function being
     /// checked names as its bare target; such a reference variable is never
     /// exact.

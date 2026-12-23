@@ -229,6 +229,16 @@ pub(crate) struct CheckedAffineRelation {
     pub(crate) equality: bool,
 }
 
+impl CheckedAffineRelation {
+    /// Whether a side reads a measure whose place is no [ENT-2] term, for
+    /// which the flow has no value.
+    pub(crate) fn reads_a_computed_place(&self) -> bool {
+        [&self.left, &self.right].into_iter().flat_map(CheckedAffineExpression::postorder).any(|factor| {
+            matches!(&factor.kind, CheckedAffineExpressionKind::Measure(measure) if !measure.measures_a_term())
+        })
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedLoopInvariant {
     pub(crate) loop_id: CheckedLoopId,

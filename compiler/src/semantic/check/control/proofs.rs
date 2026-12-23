@@ -75,13 +75,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<CheckedAffineRelation, CheckStop> {
         let relation =
             self.check_ordered_affine_relation(context, node, bindings, allowed_values, loop_depth, owner)?;
-        let computed = [&relation.left, &relation.right]
-            .into_iter()
-            .flat_map(CheckedAffineExpression::postorder)
-            .any(|factor| {
-                matches!(&factor.kind, CheckedAffineExpressionKind::Measure(measure) if !measure.measures_a_term())
-            });
-        if computed {
+        if relation.reads_a_computed_place() {
             return self
                 .types
                 .declarations
@@ -214,6 +208,11 @@ impl<'unit> Checker<'_, 'unit> {
                         Some(instance) => CheckedProofUseSource::Range(instance),
                         None => continue,
                     }
+                } else if self.body.computed_invariants.contains(&declaration) {
+                    return self
+                        .types
+                        .declarations
+                        .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, premise);
                 } else {
                     CheckedProofUseSource::Named(declaration)
                 }

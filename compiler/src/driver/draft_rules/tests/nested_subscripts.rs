@@ -201,20 +201,27 @@ fn a_nested_read_beside_a_written_argument_stops_unless_its_root_differs() {
 }
 
 /// A local invariant's nested subscript stops under both rule sets, in its
-/// target and in a relation a step writes: its judgment and its certificate
-/// are keyed by the record the active formation makes, whose flow has no
-/// value for a measure below a computed offset.
+/// target, in a relation a step writes and in a loop invariant a step names:
+/// its judgment and its certificate are keyed by the record the active
+/// formation makes, whose flow has no value for a measure below a computed
+/// offset.
 #[test]
 fn a_local_invariant_s_nested_subscript_stops() {
     let read = "0_u64 <= a^[b^[i].len].len";
-    for invariant in [format!("invariant low: {read};"), format!("invariant low: 0_u64 <= i {{\n    use ({read});\n  }}")] {
-        let body = format!("  {invariant}\n  return 0_u64;\n");
+    let stops = |statements: &str| {
+        let body = format!("{statements}  return 0_u64;\n");
         let source = program(&[&declared("probe", "").replace("  return 0_u64;\n", &body)]);
         for rules in [RuleSet::Active, RuleSet::Draft] {
             let failure = judge(&source, rules).expect_err(&source);
             assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{rules:?} {source}{failure}");
         }
+    };
+    for invariant in [format!("invariant low: {read};"), format!("invariant low: 0_u64 <= i {{\n    use ({read});\n  }}")] {
+        stops(&format!("  {invariant}\n"));
     }
+    stops(&format!(
+        "  let n = 0_u64;\n  loop @l (\n    invariant low: {read}\n  ) {{\n    set n = n +wrap 1_u64;\n    if n > 4_u64 {{\n      break @l;\n    }}\n    invariant again: 0_u64 <= n {{\n      use low;\n    }}\n  }}\n"
+    ));
 }
 
 /// Proof receipts kept in memory.
