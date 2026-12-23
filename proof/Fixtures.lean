@@ -118,6 +118,8 @@ import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipTargets
+import Fixtures.ExchangeRuns
+import Fixtures.ExchangeTargets
 import Fixtures.OwnershipPayloadWrites
 import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
