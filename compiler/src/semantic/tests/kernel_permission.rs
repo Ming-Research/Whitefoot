@@ -29,6 +29,7 @@ use crate::semantic::kernel::state::recording::Recording as States;
 
 use super::with_semantics;
 
+mod endless;
 mod enumerated;
 mod shared;
 
