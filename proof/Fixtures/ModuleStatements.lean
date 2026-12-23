@@ -83,7 +83,6 @@ private theorem argumentsDeclared_iff {p : Program} {ms : List ModId} :
   · intro h m hm f hf d hd c hc q tys fns callee r hr
     have one := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp h m hm)
       f hf) d hd) c hc
-    dsimp only at one
     rw [callee] at one
     exact declared_iff.mp (List.all_eq_true.mp one r hr)
   · intro h
