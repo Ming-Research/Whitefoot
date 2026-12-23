@@ -129,9 +129,11 @@ pub(super) enum PreservationRule {
     Prefix {
         include_equal: bool,
         /// The offsets whose spelling the event ended, each with the place in
-        /// the written set's order of the first write that did. The paths of
-        /// one event act in that order.
+        /// `event`'s order of the first write that did. The paths of one event
+        /// act in that order.
         superseded: Vec<(CapturedTerm, Vec<u32>)>,
+        /// Every place the event wrote, those that can end no reference too.
+        event: Places,
     },
     /// A move of a window's boundary [OP-10].
     WindowBound,
@@ -144,7 +146,7 @@ pub(super) struct Preservation {
     pub(super) site: NodePath,
     pub(super) event: &'static str,
     pub(super) rule: PreservationRule,
-    /// The written places, or the window.
+    /// The written places that may end a reference, or the window.
     pub(super) written: Places,
     /// The reference's paths when the event reached it.
     pub(super) reference: Places,
@@ -529,6 +531,7 @@ impl TypeContext<'_> {
             PreservationRule::Prefix {
                 include_equal,
                 superseded,
+                event: all,
             } => {
                 // [SHARE-2] a written place meets the key sets the reference
                 // follows before its paths.
@@ -554,8 +557,14 @@ impl TypeContext<'_> {
                     } else {
                         preservation.event
                     };
+                    let order = if *all == preservation.written {
+                        None
+                    } else {
+                        all.order_of(&written.path.place)
+                    };
+                    let order = order.as_deref().unwrap_or(&written.order);
                     for (term, first) in superseded {
-                        if first.as_slice() <= &*written.order {
+                        if first.as_slice() <= order {
                             path.supersede_term(*term);
                         }
                     }

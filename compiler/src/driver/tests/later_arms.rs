@@ -187,3 +187,70 @@ fn a_write_through_a_run_ends_a_reference_below_a_later_arms_element() {
   mechanical_fix: form the reference again after that event"#,
     );
 }
+
+/// A function that descends an owned list from `cursor` in a map entry, or
+/// from `root`, and then stores one leaf through a joined reference.
+fn leaf_store(declared: &str, before: &str, arms: &[&str], after: &str) -> String {
+    let joined = (0..)
+        .zip(arms)
+        .map(|(at, arm)| match at {
+            0 => format!("        let target = {arm};\n"),
+            _ => format!("        if n > {at}_u64 {{\n          set target = {arm};\n        }}\n"),
+        })
+        .collect::<String>();
+    let descent = "for (round in 0_u64..2_u64) {\n    match cursor^.next {\n      Some(value: child) => {\n        set cursor = &child^.inner;\n      }\n      None() => {\n        break;\n      }\n    }\n  }\n";
+    let (outside, inside) = if before.is_empty() {
+        (format!("  let cursor = root;\n  {descent}"), String::new())
+    } else {
+        (String::new(), format!("{before}{descent}"))
+    };
+    format!(
+        "struct Node {{\n  value: u64;\n  next: Option<Box<Node>>;\n}}\n\nfn inspect(root: &Node, store: &Shared<ConcurrentHashMap<{declared}>>, key: &[u8], i: u64, n: u64) -> result: unit reads(store), reads(key), writes(root) waits contract {{\n  requires i < 2_u64;\n}} {{\n{outside}  atomic t = &store^ {{\n    match t^[key] {{\n      Some(value: kept) => {{\n{inside}{joined}        set target^ = 3_u64;\n{after}      }}\n      None() => {{\n      }}\n    }}\n  }}\n{}  return unit;\n}}\n",
+        if before.is_empty() {
+            "  set root^.value = cursor^.value;\n"
+        } else {
+            ""
+        }
+    )
+}
+
+/// [REF-2] a store of one leaf preserves pointers, also where another arm
+/// names a leaf inside a map entry, whichever comes first.
+#[test]
+fn a_leaf_store_beside_an_entry_arm_keeps_an_unknown_depth_cursor() {
+    for arms in [
+        ["&root^.value", "&kept^"],
+        ["&kept^", "&root^.value"],
+        ["&root^.value", "&root^.value"],
+    ] {
+        let source = leaf_store("u64", "", &arms, "");
+        assert_eq!(rejection(&source), None, "{source}");
+    }
+}
+
+/// [REF-2] the arm in the entry is judged on its own beside the leaves of the
+/// others, in each order of the three.
+#[test]
+fn an_entry_arm_beside_leaf_arms_is_judged_on_its_own() {
+    let before = "        let slot = i;\n        let cursor = &kept^[slot];\n  ";
+    let after = "        set root^.value = cursor^.value;\n";
+    let (leaf, index, entry) = ("&root^.value", "&slot", "&kept^[1_u64].value");
+    let mut found = Vec::new();
+    for arms in [
+        [leaf, index, entry],
+        [leaf, entry, index],
+        [index, leaf, entry],
+        [index, entry, leaf],
+        [entry, leaf, index],
+        [entry, index, leaf],
+    ] {
+        let source = leaf_store("Array<Node, 2>", before, &arms, after);
+        let apart = source.replace("requires i < 2_u64", "requires i < 1_u64");
+        found.push(format!(
+            "{arms:?}\n{:?}\n{:?}",
+            rejection(&apart),
+            rejection(&source)
+        ));
+    }
+    panic!("{}", found.join("\n====\n"));
+}

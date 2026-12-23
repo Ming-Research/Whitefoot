@@ -26,6 +26,7 @@
 use crate::semantic::check::CheckContext;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::{BodyChecker, DeclarationInventory, TypeContext};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -91,6 +92,29 @@ pub(super) const WIN3_NO_TAKE: &str = "use take_back, remove_at, or swap [OP-10,
 /// [OWN-1]'s restructuring for a `move` of a place reached through a `^`.
 pub(super) const OWN1_ROOTED_CONSUME: &str =
     "consume a place rooted in a live own-mode binding of this function";
+
+/// What a resolved place selects: a value of the type, or a run of them.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) struct SelectedType {
+    pub(super) ty: CheckedType,
+    pub(super) range: bool,
+}
+
+impl SelectedType {
+    /// Whether it is one primitive value, which holds no other storage.
+    const fn is_leaf(self) -> bool {
+        !self.range
+            && matches!(
+                self.ty,
+                CheckedType::Unit
+                    | CheckedType::Bool
+                    | CheckedType::Integer(_)
+                    | CheckedType::Float(_)
+                    | CheckedType::GenericInt(_)
+                    | CheckedType::GenericFloat(_)
+            )
+    }
+}
 
 /// Which reference kind a binding names [GRAM-3, REF-4].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2907,33 +2931,27 @@ impl<'unit> TypeContext<'unit> {
         superseded
     }
 
-    /// Whether every written place is one primitive leaf, whose store
-    /// preserves pointers.
-    fn writes_a_leaf(
+    /// The written places whose store may end a reference: each but a primitive
+    /// leaf, whose store preserves pointers. Each place is judged by its own
+    /// type, since one in a map entry has none here beside a leaf elsewhere.
+    fn ending_places(
         &self,
         written: &Places,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<bool, CheckStop> {
-        for place in written.covering() {
-            let leaf = !matches!(
-                place.path.last(),
-                Some(PlaceStep::Measure(_) | PlaceStep::Part(_))
-            ) && matches!(
-                self.resolved_place_type(&place, bindings)?,
-                Some(
-                    CheckedType::Unit
-                        | CheckedType::Bool
-                        | CheckedType::Integer(_)
-                        | CheckedType::Float(_)
-                        | CheckedType::GenericInt(_)
-                        | CheckedType::GenericFloat(_)
-                )
-            );
-            if !leaf {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+    ) -> Result<Places, CheckStop> {
+        let failed = Cell::new(None);
+        let read = |selected: Result<Option<SelectedType>, CheckStop>| {
+            selected.unwrap_or_else(|stop| {
+                failed.set(Some(stop));
+                None
+            })
+        };
+        let places = written.ending_in(
+            &|root| read(self.selected_at_root(root, bindings)),
+            &|above, step| read(above.map_or(Ok(None), |above| self.selected_below(above, step))),
+            &|selected| !selected.is_some_and(SelectedType::is_leaf),
+        );
+        failed.into_inner().map_or(Ok(places), Err)
     }
 
     /// The event site fixes the proof context. Preserving a bystander is an
@@ -2959,7 +2977,11 @@ impl<'unit> TypeContext<'unit> {
             event,
             InvalidationEvent::PrefixMoved | InvalidationEvent::PrefixReleased
         );
-        let keeps_pointers = !include_equal && self.writes_a_leaf(written, bindings)?;
+        let ending_places = if include_equal {
+            written.clone()
+        } else {
+            self.ending_places(written, bindings)?
+        };
         let comparison = Comparison::prefix(Known::OneState);
         // A preserved bystander records its question once the walk is over:
         // naming its places reads the same bindings this walk updates.
@@ -2975,7 +2997,7 @@ impl<'unit> TypeContext<'unit> {
             let Some(reference) = &mut local.reference else {
                 continue;
             };
-            if keeps_pointers || !reference.is_valid() {
+            if ending_places.is_empty() || !reference.is_valid() {
                 continue;
             }
             // [SHARE-2] a key set the reference depends on ends it as a path
@@ -2983,15 +3005,16 @@ impl<'unit> TypeContext<'unit> {
             let above = |meeting: Meeting| meeting.may_be_prefix(include_equal);
             let ending =
                 |meeting: Meeting| above(meeting) && (site.is_none() || !meeting.admitted());
-            let sets = written.ends(&reference.anchors, &comparison);
-            let paths = written.ends(&reference.paths, &comparison);
+            let sets = ending_places.ends(&reference.anchors, &comparison);
+            let paths = ending_places.ends(&reference.paths, &comparison);
             let set_ends = sets.iter().any(|meeting| ending(*meeting));
             let path_ends = paths.iter().any(|meeting| ending(*meeting));
             if set_ends || path_ends {
                 // The first written place that ends the reference names the
                 // event, by a key set before a path.
-                let first =
-                    |followed: &Places| written.first(followed, &comparison, Side::Left, ending);
+                let first = |followed: &Places| {
+                    ending_places.first(followed, &comparison, Side::Left, ending)
+                };
                 let by_set = set_ends
                     && (!path_ends || first(&reference.anchors) <= first(&reference.paths));
                 reference.invalidate(if by_set {
@@ -3013,8 +3036,9 @@ impl<'unit> TypeContext<'unit> {
                 rule: PreservationRule::Prefix {
                     include_equal,
                     superseded: superseded.clone(),
+                    event: written.clone(),
                 },
-                written: written.clone(),
+                written: ending_places.clone(),
                 reference: reference.clone(),
                 anchors: anchors.clone(),
                 names: self.event_names([written, reference, anchors], bindings),

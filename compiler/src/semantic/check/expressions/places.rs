@@ -25,7 +25,9 @@ use super::super::super::model::{
 use super::super::super::places::{
     CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, Places, ResolvedPlace, WindowPart,
 };
-use super::super::references::{OWN1_ROOTED_CONSUME, ReferenceSelection, WIN3_NO_TAKE};
+use super::super::references::{
+    OWN1_ROOTED_CONSUME, ReferenceSelection, SelectedType, WIN3_NO_TAKE,
+};
 use super::super::separations::BindingNames;
 use super::super::write_admission::WriteAdmission;
 
@@ -1483,87 +1485,96 @@ impl<'unit> TypeContext<'unit> {
             .transpose()
             .map(Option::flatten)
     }
-    /// The selected type of a resolved target. A descendant summary keeps
-    /// its referent type even though its containing anchor has another type.
-    pub(in crate::semantic::check) fn resolved_place_type(
+    /// What a place that is all of `root` selects; `None` out of its scope.
+    pub(in crate::semantic::check) fn selected_at_root(
         &self,
-        path: &ResolvedPlace,
+        root: PlaceRoot,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<Option<CheckedType>, CheckStop> {
-        let mut range = false;
-        let mut ty = match path.root {
-            PlaceRoot::Binding(binding) => {
-                let Some(local) = bindings.values().find(|local| local.binding == binding) else {
+    ) -> Result<Option<SelectedType>, CheckStop> {
+        Ok(match root {
+            PlaceRoot::Binding(binding) => bindings
+                .values()
+                .find(|local| local.binding == binding)
+                .map(|local| SelectedType {
+                    ty: local.ty,
+                    range: local.mode.is_range(),
+                }),
+            PlaceRoot::Constant(id) => Some(SelectedType {
+                ty: self.constant(id)?.declared_type,
+                range: false,
+            }),
+        })
+    }
+    /// What one step below `above` selects; `None` for a measure or a part of
+    /// a window, which is no value of its own, and where the step has no type
+    /// here. A descendant summary keeps its referent type even though its
+    /// containing anchor has another type.
+    pub(in crate::semantic::check) fn selected_below(
+        &self,
+        above: SelectedType,
+        step: PlaceStep,
+    ) -> Result<Option<SelectedType>, CheckStop> {
+        let SelectedType { ty, range } = above;
+        let selected = |ty| Ok(Some(SelectedType { ty, range }));
+        match step {
+            PlaceStep::Descendant(target) => Ok(Some(SelectedType {
+                ty: target.ty,
+                range: target.range,
+            })),
+            PlaceStep::Field(index) => {
+                let CheckedType::Nominal(id) = ty else {
                     return Ok(None);
                 };
-                range = local.mode.is_range();
-                local.ty
-            }
-            PlaceRoot::Constant(id) => self.constant(id)?.declared_type,
-        };
-        for step in &path.path {
-            ty = match *step {
-                PlaceStep::Descendant(target) => {
-                    range = target.range;
-                    target.ty
-                }
-                PlaceStep::Field(index) => {
-                    let CheckedType::Nominal(id) = ty else {
-                        return Ok(None);
-                    };
-                    let CheckedNominalKind::Struct { fields } = &self.nominal(id)?.kind else {
-                        return Ok(None);
-                    };
+                let CheckedNominalKind::Struct { fields } = &self.nominal(id)?.kind else {
+                    return Ok(None);
+                };
+                selected(
                     fields
                         .get(index as usize)
                         .ok_or(SemanticCompilerFailure::InvalidResolution)?
-                        .ty
-                }
-                PlaceStep::Deref => {
-                    let Some(referent) = self.box_content(ty)? else {
-                        return Ok(None);
-                    };
-                    referent
-                }
-                PlaceStep::Payload { variant, field } => {
-                    let CheckedType::Nominal(id) = ty else {
-                        return Ok(None);
-                    };
-                    let CheckedNominalKind::Enum { variants } = &self.nominal(id)?.kind else {
-                        return Ok(None);
-                    };
+                        .ty,
+                )
+            }
+            PlaceStep::Deref => match self.box_content(ty)? {
+                Some(referent) => selected(referent),
+                None => Ok(None),
+            },
+            PlaceStep::Payload { variant, field } => {
+                let CheckedType::Nominal(id) = ty else {
+                    return Ok(None);
+                };
+                let CheckedNominalKind::Enum { variants } = &self.nominal(id)?.kind else {
+                    return Ok(None);
+                };
+                selected(
                     variants
                         .get(variant as usize)
                         .and_then(|variant| variant.fields.get(field as usize))
                         .ok_or(SemanticCompilerFailure::InvalidResolution)?
-                        .ty
-                }
-                PlaceStep::Index(_) | PlaceStep::Range(_) | PlaceStep::Page(_) => {
-                    // [TYPE-9] a segment and the run of every element are
-                    // runs of T, as a range step's referent is.
-                    let (element, run) = if range {
-                        (ty, false)
-                    } else {
-                        match ty {
-                            CheckedType::Array { element, .. }
-                            | CheckedType::Window { element, .. } => {
-                                (self.element_type(element)?, false)
-                            }
-                            CheckedType::Buffer { element } => (self.element_type(element)?, false),
-                            CheckedType::Segments { element } => {
-                                (self.element_type(element)?, true)
-                            }
-                            _ => return Ok(None),
-                        }
-                    };
-                    range = run || matches!(step, PlaceStep::Range(_) | PlaceStep::Page(_));
-                    element
-                }
-                PlaceStep::Measure(_) => CheckedType::Integer(IntegerType::U64),
-                PlaceStep::Part(_) => return Ok(None),
-            };
+                        .ty,
+                )
+            }
+            PlaceStep::Index(_) | PlaceStep::Range(_) | PlaceStep::Page(_) => {
+                // [TYPE-9] a segment and the run of every element are
+                // runs of T, as a range step's referent is.
+                let (element, run) = if range {
+                    (ty, false)
+                } else {
+                    match ty {
+                        CheckedType::Array { element, .. }
+                        | CheckedType::Window { element, .. }
+                        | CheckedType::Buffer { element } => (self.element_type(element)?, false),
+                        CheckedType::Segments { element } => (self.element_type(element)?, true),
+                        _ => return Ok(None),
+                    }
+                };
+                Ok(Some(SelectedType {
+                    ty: element,
+                    range: run || matches!(step, PlaceStep::Range(_) | PlaceStep::Page(_)),
+                }))
+            }
+            PlaceStep::Measure(_) | PlaceStep::Part(_) => Ok(None),
         }
-        Ok((!range).then_some(ty))
     }
     /// [TYPE-9] runtime-capacity content cannot leave the Box that owns its
     /// allocation. Keep this selected-type judgment before any owned-take

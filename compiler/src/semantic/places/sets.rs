@@ -509,6 +509,44 @@ impl Places {
         })
     }
 
+    /// The places, in the set's order, whose reading as in
+    /// [`Self::first_ending`] ends in a value `asked` holds of.
+    pub(crate) fn ending_in<T: Copy + Eq + std::hash::Hash>(
+        &self,
+        root: &dyn Fn(PlaceRoot) -> T,
+        step: &dyn Fn(T, PlaceStep) -> T,
+        asked: &dyn Fn(T) -> bool,
+    ) -> Self {
+        let Some((sets, id)) = &self.0 else {
+            return Self::default();
+        };
+        let steps = Cell::new(0);
+        let found = sets.kept().graph.ending_in(
+            *id,
+            &|kept| root(kept.root),
+            &|above, kept| {
+                steps.set(steps.get() + 1);
+                step(above, kept.step)
+            },
+            asked,
+        );
+        counted::pairs(steps.get());
+        Self(found.map(|id| (Arc::clone(sets), id)))
+    }
+
+    /// Where `place` first stands in the set's order.
+    pub(crate) fn order_of(&self, place: &ResolvedPlace) -> Option<Vec<u32>> {
+        self.first_ending(
+            &|root| (root == place.root).then_some(0_usize),
+            &|met, step| {
+                met.filter(|at| place.path.get(*at) == Some(&step))
+                    .map(|at| at + 1)
+            },
+            &|met| met == Some(place.path.len()),
+        )
+        .map(|(order, _)| order)
+    }
+
     /// Every place, in the set's order, each once.
     pub(crate) fn list(&self, why: Listing) -> Vec<ResolvedPlace> {
         let places = self.read(Vec::new(), |kept, id| {

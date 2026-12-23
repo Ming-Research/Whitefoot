@@ -451,6 +451,74 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
         }
     }
 
+    /// The node of the paths, in the order of [`Self::paths`], whose reading as
+    /// in [`Self::ends`] ends in a value `asked` holds of. A node is built once
+    /// for each set of values asked of its paths, so a reading by which few
+    /// values meet at one node keeps the size of the graph.
+    pub(crate) fn ending_in<T: Copy + Eq + Hash>(
+        &mut self,
+        node: PlaceId,
+        root: &dyn Fn(R) -> T,
+        step: &dyn Fn(T, S) -> T,
+        asked: &dyn Fn(T) -> bool,
+    ) -> Option<PlaceId> {
+        struct Reading<'r, R, S, T> {
+            root: &'r dyn Fn(R) -> T,
+            step: &'r dyn Fn(T, S) -> T,
+            met: HashMap<PlaceId, Rc<[T]>>,
+            built: HashMap<(PlaceId, Vec<T>), Option<PlaceId>>,
+        }
+        fn build<R: Copy + Eq + Hash, S: Copy + Eq + Hash, T: Copy + Eq + Hash>(
+            graph: &mut PlaceGraph<R, S>,
+            node: PlaceId,
+            asked: &dyn Fn(T) -> bool,
+            reading: &mut Reading<'_, R, S, T>,
+        ) -> Option<PlaceId> {
+            let values = graph.read(node, reading.root, reading.step, &mut reading.met);
+            let wanted = values.iter().copied().filter(|value| asked(*value));
+            let wanted = wanted.collect::<Vec<_>>();
+            if wanted.is_empty() {
+                return None;
+            }
+            if wanted.len() == values.len() {
+                return Some(node);
+            }
+            let key = (node, wanted);
+            if let Some(done) = reading.built.get(&key) {
+                return *done;
+            }
+            let asked = |value: T| key.1.contains(&value);
+            let done = match graph.nodes[node.index()].clone() {
+                Node::Root(_) => Some(node),
+                Node::Step { parent, step: one } => {
+                    let step = reading.step;
+                    build(graph, parent, &|above| asked(step(above, one)), reading)
+                        .map(|parent| graph.step(parent, one))
+                }
+                Node::Join(arms) => {
+                    let arms = arms
+                        .into_iter()
+                        .filter_map(|arm| build(graph, arm, &asked, reading))
+                        .collect::<Vec<_>>();
+                    graph.join(arms)
+                }
+            };
+            reading.built.insert(key, done);
+            done
+        }
+        build(
+            self,
+            node,
+            asked,
+            &mut Reading {
+                root,
+                step,
+                met: HashMap::new(),
+                built: HashMap::new(),
+            },
+        )
+    }
+
     /// Whether a path of one node may be as long as a path of the other.
     fn aligned(&self, left: PlaceId, right: PlaceId) -> bool {
         let ((least, most), (low, high)) =

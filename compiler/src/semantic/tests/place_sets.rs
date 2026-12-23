@@ -703,7 +703,8 @@ fn two_sets_are_compared_without_the_sets_of_their_histories() {
 #[test]
 fn every_change_of_a_set_is_that_of_its_places() {
     let mut random = Lcg(17);
-    let (mut changed, mut contained, mut missing, mut rewritten, mut found) = (0, 0, 0, 0, 0);
+    let (mut changed, mut contained, mut missing, mut rewritten) = (0, 0, 0, 0);
+    let (mut found, mut narrowed) = (0, 0);
     for case in 0..3000 {
         let sets = Arc::new(PlaceSets::default());
         let [(one, _), (other, _)] = references(&mut random, &sets);
@@ -823,7 +824,16 @@ fn every_change_of_a_set_is_that_of_its_places() {
                 "case {case}"
             );
             found += usize::from(first.is_some_and(|(order, _)| order.iter().any(|at| *at > 0)));
+            // The places whose reading does not end so, in their order.
+            let rest = one.set.ending_in(&|_| 0, &indices, &|end| end != asked);
+            let expected = one.list.iter().filter(|place| !ends(place));
+            let expected = expected.cloned().collect::<Vec<_>>();
+            assert_eq!(rest.list(Listing::Rejection), expected, "case {case}");
+            narrowed += usize::from(!expected.is_empty() && expected.len() < one.list.len());
         }
+        let orders = one.list.iter().map(|place| one.set.order_of(place));
+        let orders = orders.collect::<Option<Vec<_>>>().expect("a listed place");
+        assert!(orders.is_sorted_by(|one, other| one < other), "case {case}");
         let has_index = |step: &PlaceStep| matches!(step, PlaceStep::Index(_));
         let covering = one.set.covering_in_order();
         assert!(
@@ -856,7 +866,8 @@ fn every_change_of_a_set_is_that_of_its_places() {
     }
     assert!(changed >= 100, "{changed} sets changed");
     eprintln!(
-        "{contained} other sets the same, {missing} told apart without a dropped arm, {rewritten} the same after a write, {found} first places past a first arm"
+        "{contained} other sets the same, {missing} told apart without a dropped arm, {rewritten} the same after a write, {found} first places past a first arm, {narrowed} sets with some of their places left out"
     );
+    assert!(narrowed >= 100, "{narrowed} sets narrowed");
     assert!(contained > 0 && missing >= 20 && rewritten >= 100 && found >= 100);
 }
