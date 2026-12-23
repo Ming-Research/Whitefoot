@@ -821,7 +821,7 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
   have parts : PartFree p.steps := by
     intro t part hm
     have named : namesPart p = true := List.any_eq_true.mpr ⟨.part t part, hm, rfl⟩
-    simp [accessRejection, named] at hok
+    simp [accessRejection, placeRejection, named] at hok
   unfold Kernel.resolve
   split
   · rename_i r rest hr he
@@ -839,7 +839,8 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
         (parts.subset (by rw [he]; intro _ hm; exact List.mem_cons_of_mem _ hm))
     · rename_i hg
       by_cases h : c.body.isRef r = true
-      · unfold accessRejection at hok
+      · replace hok := access_placed hok
+        unfold placeRejection at hok
         split at hok
         · contradiction
         · simp [holderOf, hr, he, h, hg] at hok

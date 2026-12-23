@@ -89,7 +89,7 @@ theorem first_snapshot (d : RowContext C P Ty) : d.snapshot 0 = some d.m.store :
     (initial := d.m.store)).storeBefore
 
 /-- The row of a node with no access leaves the store as it was. -/
-theorem quiet_row (d : RowContext C P Ty) (silent : nodeAccesses d.context d.input d.node.evs = []) :
+theorem quiet_row (d : RowContext C P Ty) (silent : nodeAccesses d.widths d.context d.input d.node.evs = []) :
     d.store = d.m.store := by
   have count : (RowEvent.accesses d.events).length = 0 := by
     rw [d.toRowRun.access_count, silent]

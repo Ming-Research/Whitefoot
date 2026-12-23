@@ -68,6 +68,36 @@ def passed (readsKey : Bool) : Lowered :=
         nd [retUnit] []] }],
     facts := [(0, .le 1 3), (0, .leLen 3 (B "bytes"))] }
 
+/-! ## The reads the source alone gives -/
+
+/-- The locations and the key reads of the first `n` accesses of the use's
+node, with `kw` reads of each key's bytes. -/
+private def listed (kw : KeyWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option KeyRead)) := do
+  let L := keyed use 1 3
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
+  let first := (nodeAccesses kw c a node.evs).take n
+  guard (first.all (·.kind == .read))
+  return first.map fun s => (s.locs, s.key)
+
+private def binding : List (Loc T) × Option KeyRead := ([bindingLoc "k"], some ⟨"k", 5, none⟩)
+private def keyByte (n : Nat) : List (Loc T) × Option KeyRead :=
+  ([.path (at_ "bytes" [.range "Array<u8>" 1 3])], some ⟨"k", 5, some n⟩)
+
+-- The static list holds the reference and one read of what it names.
+#guard [Use.form, .assign].all fun use => listed oneRead use 2 == some [binding, keyByte 0]
+#guard [Use.form, .assign].all fun use =>
+  listed (keyWidths fun _ => Sparse.index [97, 255]) use 3 == some [binding, keyByte 0, keyByte 1]
+-- An empty key has no byte to read: the next access is not a read.
+#guard listed (keyWidths fun _ => Sparse.index []) .form 1 == some [binding]
+#guard (listed (keyWidths fun _ => Sparse.index []) .form 2).isNone
+
+/-- A segment selected by the binding `i`. -/
+private def segmentReads : List (SAccess T) :=
+  let c := ctxAt cells (fun _ _ => false) { params := [("run", "Run<u64>", .own), ("i", "u64", .own)], syms := [(5, "i")] } 0
+  resolveAccesses oneRead c {} (at_ "run" [.segment "Run<u64>" 5])
+
+#guard segmentReads.map (fun s => (s.kind, s.locs)) == [(.read, [bindingLoc "i"])]
+
 /-! ## Accepted programs whose rows make the reads -/
 
 #eval expectEq "a key of two bytes, and an empty key: rejections, premises missed, first unrealized step, exit"

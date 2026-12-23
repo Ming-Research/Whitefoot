@@ -214,7 +214,7 @@ theorem dependencies_live {a : AState Ty} (ha : SelectorsLive a) {c : Ctx Ty} {p
   have hnp : namesPart p = false := by
     cases h : namesPart p with
     | false => rfl
-    | true => simp [accessRejection, h] at hok
+    | true => simp [accessRejection, placeRejection, h] at hok
   intro d hmem
   unfold dependenciesOf at hmem
   split at hmem
@@ -228,7 +228,7 @@ theorem dependencies_live {a : AState Ty} (ha : SelectorsLive a) {c : Ctx Ty} {p
         have hv : g.invalid = none := by
           cases hgi : g.invalid with
           | none => rfl
-          | some w => simp [accessRejection, hnp, hh, hg, hgi] at hok
+          | some w => simp [accessRejection, placeRejection, hnp, hh, hg, hgi] at hok
         obtain ⟨d', hd', rfl⟩ := List.mem_map.mp hmem
         exact ha g (List.mem_of_find?_eq_some hg) hv d' hd'
       · have hh : holderOf c p = none := by simp [holderOf, hpr, htail, hrf]

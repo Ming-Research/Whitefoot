@@ -115,13 +115,14 @@ def namesPart (p : RPlace Ty) : Bool :=
 -- spec REF-2 901c3b6dca889f0b
 -- spec REF-2 cea28c7132a78fdc
 -- spec WIN-2 87c9582c0942b3e7
-/-- The judgments of an access to a written place: a use of an invalid
+/-- The judgments of the place an access is written at, apart from the keys
+its steps read (`keyRejection`): a use of an invalid
 reference is [REF-2]'s rejection, with the invalidating event as its payload;
 the validity is the analysis's own record (`Holder.invalid`), a judgment of
 ownership and no fact of the state the derivation reads. A place that names a
 window's part is no program's to read, write or reference [TYPE-10]. A use of
 a dead binding is [OWN-17]'s. -/
-def accessRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
+def placeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   if namesPart p then some (c.reject "TYPE-10" "a program names a window's part") else
   match holderOf c p with
   | some r =>
@@ -132,6 +133,32 @@ def accessRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRe
       | none => none
     | none => some (c.reject "REF-2" s!"a use of the reference {r}, which names no path here")
   | none => deadUseRejection c st p
+
+/-- The bytes that the reference variable `k` names: the operand of a map's
+subscript [OP-4]. -/
+def keyPlace (k : String) : RPlace Ty := ⟨.binding k, [.deref]⟩
+
+/-- The reference variable a key step's symbol is captured from. -/
+def Body.keyVar? (b : Body Ty) (i : Sym) : Option String :=
+  (b.syms.find? (·.1 == i)).map (·.2)
+
+/-- The judgment of the keys a written place reads: evaluating a map's
+subscript reads the bytes its reference names [OP-4], so a use of that
+reference while it is invalid is [REF-2]'s rejection. A step inside a
+reference variable's own target was judged at its formation. -/
+def keyRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
+  (writtenSteps c p).2.findSome? fun
+    | .key i => (c.body.keyVar? i).bind fun k => placeRejection c st (keyPlace k)
+    | _ => none
+
+/-- The judgments of an access to a written place: of the place itself
+(`placeRejection`) and of the keys it reads (`keyRejection`). -/
+def accessRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
+  (placeRejection c st p).or (keyRejection c st p)
+
+theorem access_placed {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    (h : accessRejection c st p = none) : placeRejection c st p = none :=
+  (Option.or_eq_none_iff.mp h).1
 
 -- spec PRE-1 9bbe4bdafe57ebd3
 /-- In addition to the ordinary prefix rule for targets, any write of
@@ -788,7 +815,7 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
   | .init x s => let (st, rs) := useLeaves c st s.leaves; ((writeEffect c st (wholeOf x)).bind x, rs)
   | .assign p s =>
     let (st, rs) := useLeaves c st s.leaves
-    let held := if (holderOf c p).isSome then accessRejection c st p else none
+    let held := if (holderOf c p).isSome then accessRejection c st p else keyRejection c st p
     match held with
     | some r => (st, rs ++ [r])
     | none =>

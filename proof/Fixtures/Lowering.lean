@@ -931,8 +931,8 @@ def tailSelectionsHold (cells : TypeCells T) (L : Lowered) (val : Valuation) (m 
       let pre := evs.take k
       let a := capturesThrough c val f.act before input pre
       let offset := fun (xs : List (Arg T)) => a.accesses + (xs.flatMap fun
-        | .own l => leafAccesses c a.input l
-        | .ref p => resolveAccesses c a.input p).length
+        | .own l => leafAccesses (keyWidths val) c a.input l
+        | .ref p => resolveAccesses (keyWidths val) c a.input p).length
       let stop := (capturesThrough c val f.act before input (pre ++ [.call g args ws dest true])).accesses
       ctl.pendingDest.isEmpty &&
       (List.range b.params.length).all fun i =>
@@ -1056,7 +1056,7 @@ entry target outside the activation is a filled slot in the row's entry store
 and is not one there. The store at the boundary after `n` events
 is the one before the access those events end at (`rowAccesses`), or the
 row's last store after its last access. -/
-def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
+def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
     List Finding :=
   let (fn, j) := f.point
   match L.prog[fn]? with
@@ -1074,7 +1074,7 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
       (List.range (node.evs.length + 1)).flatMap fun n =>
         let pre := node.evs.take n
         let holes := if n == node.evs.length then ctl.pendingDest else []
-        let k := (nodeAccesses c input pre).length
+        let k := (nodeAccesses (keyWidths (valOf vals f.act)) c input pre).length
         let cut : Option Store := if k == total then some store else (steps[k]?).map (·.before)
         match cut with
         | none => [("BoundaryShaped", s!"{here}: no store at boundary {n}")]
@@ -1218,7 +1218,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       let interior : List (AState T × Store × List RowEvent × Nat) :=
         (List.range node.evs.length).filterMap fun i =>
           let pre := node.evs.take i
-          let k := (nodeAccesses c input pre).length
+          let k := (nodeAccesses (keyWidths (valOf vals f.act)) c input pre).length
           match execRow st.reach (Row.beforeAccess f.point k row) m.store [] with
           | .ok s es _ => some (pre.foldl (fun a e => (evStep c a e).1) input, s, es, k)
           | .stuck _ => none
@@ -1227,7 +1227,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       let atEnd := windowFindings store ++ (valid out).flatMap fun h => selectionFindings h store evs
       let inside := interior.flatMap fun (a, s, es, k) =>
         windowFindings s ++ (valid a).flatMap fun h => accessFindings h k ++ selectionFindings h s es
-      boundaryFindings cells L m st f ++ formedFindingsOf here (rowFormedJudged cells L m st f) ++
+      boundaryFindings cells L vals m st f ++ formedFindingsOf here (rowFormedJudged cells L m st f) ++
       rowEstablishedFindings cells L st f b input out store evs ctl ++
         (if tailSelectionsHold cells L val m st f b input store ctl then [] else [("RowTailSelections", here)]) ++
         final ++ ((atEnd ++ inside).filter fun x => !final.contains x).eraseDups
@@ -1304,7 +1304,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         let before := rowStoreBefore L m st f
         let reason :=
           if !stepActs c fn L.prog some st.frames val m.store f.act before st0 node store evs ctl then here
-          else if !writesMatchSources c before (RowEvent.accesses evs) st0 node.evs ctl then s!"{here}: what it writes"
+          else if !writesMatchSources (keyWidths val) c before (RowEvent.accesses evs) st0 node.evs ctl then s!"{here}: what it writes"
           else if !openStateFit c m.store store f.act node ctl then s!"{here}: open state"
           else if !stepLeaves c L.prog val m.store f.act before st0 node store evs ctl then s!"{here}: what it leaves"
           else if !rowSources c L.prog val m.store (stackRootTy L.prog some st.frames) f.act before
