@@ -1,4 +1,4 @@
-fn call(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: unit reads(first), reads(second), writes(m) {
+fn call(m: &ConcurrentHashMap<Box<u64>>, first: &KeySet, second: &KeySet) -> result: unit reads(first), reads(second), writes(m) {
   let left = &m^[first^];
   let right = &m^[second^];
   if 0_u64 < left^.len {

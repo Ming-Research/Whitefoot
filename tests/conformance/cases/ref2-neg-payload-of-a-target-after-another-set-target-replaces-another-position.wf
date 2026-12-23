@@ -1,9 +1,6 @@
-fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<Box<u64>>(capacity: 2_u64);
-  let first = key_set_new(capacity: 2_u64);
-  let second = key_set_new(capacity: 2_u64);
+fn call(store: &Shared<ConcurrentHashMap<Box<u64>>>, first: &KeySet, second: &KeySet) -> result: u64 reads(first), reads(second), reads(store) waits {
   let seen = 0_u64;
-  atomic left = &store[first], right = &store[second] {
+  atomic left = &store^[first^], right = &store^[second^] {
     if 0_u64 < left^.len {
       match left^[0_u64] {
         Some(value: kept) => {
@@ -17,5 +14,9 @@ fn main() -> status: std::process::ExitStatus pure waits {
       }
     }
   }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
