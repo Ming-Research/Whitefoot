@@ -3199,6 +3199,7 @@ fn main() -> status: std::process::ExitStatus pure {
         &[SourceInput::new("frame.wf", source)],
         None,
         CompilerLimits::default(),
+        crate::VerdictScope::BUNDLE,
         |checked, _| {
             crate::lower_checked_with_layout(checked, crate::OverlapLowering::On, target)
                 .map(|_| ())
