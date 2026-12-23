@@ -563,6 +563,8 @@ fn written() -> Vec<String> {
     vec![
         // Both arms name one place, so listing gives the written value itself.
         "fn probe(a: &Cell, n: u64) -> result: unit writes(a) {\n  let q = &a^.f;\n  if n > 1_u64 {\n    set q = &a^.f;\n  }\n  set q^ = 5_u64;\n  let x = q^;\n  invariant x: x == 5_u64;\n  return unit;\n}\n".to_owned(),
+        // An exchange within one root, one of its places written on branches.
+        "fn probe(root: &Top, n: u64) -> result: unit writes(root) {\n  let q = &root^.l.a.f;\n  if n > 1_u64 {\n    set q = &root^.r.a.f;\n  }\n  if n > 2_u64 {\n    set q^ = 3_u64;\n  }\n  if n > 3_u64 {\n    set q^ = 4_u64;\n  }\n  swap(first: &root^.l.a.f, second: &root^.l.a.g);\n  let x = root^.l.a.f;\n  invariant x: x == 5_u64;\n  let y = root^.l.a.g;\n  invariant y: y == 4_u64;\n  let z = q^;\n  invariant z: z >= 3_u64;\n  return unit;\n}\n".to_owned(),
         two_way(windows, bounds, "  place_back(window: q, value: k);\n  let x = q^.len;\n  invariant x: x == 2_u64;\n  let y = a^.len;\n  invariant y: y >= 1_u64;\n  let z = q^[0_u64];\n  invariant z: z == k;\n"),
         two_way(windows, bounds, "  let x = take_back(window: q);\n  invariant x: x == k;\n  let y = q^.len;\n  invariant y: y == 1_u64;\n  let z = b^.len;\n  invariant z: z >= 0_u64;\n"),
         two_way(windows, bounds, "  let x = remove_at(window: q, index: 0_u64);\n  invariant x: x == k;\n  insert_at(window: q, index: 0_u64, value: k);\n  let y = q^[0_u64];\n  invariant y: y == k;\n  let z = a^[0_u64];\n  invariant z: z == k;\n"),
@@ -611,7 +613,7 @@ fn reads_agree_with_reading_every_place_by_itself() {
         judgments_compared(&posed, ATOMS, &mut found);
         // The written programs come first; the goals are most of a generated
         // one's obligations.
-        if at < 6 {
+        if at < 7 {
             let (one, other) = (answers(&posed, LISTS), answers(&posed, Trial::default()));
             if one != other {
                 found.differences.push(format!("the obligations are {one:?} listed and {other:?} read"));

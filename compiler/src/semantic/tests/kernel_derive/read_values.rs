@@ -345,6 +345,54 @@ fn equal_values_count_apart() {
     }
 }
 
+/// [DER-2] a value counts what it is formed of and nothing else a call
+/// reads or writes: after three writes through a reference that may name one
+/// place, and then an exchange of it or a call that renews it, the place holds
+/// a value within a ceiling of two; what the exchange moved elsewhere is over.
+#[test]
+fn a_value_counts_only_what_it_is_formed_of() {
+    let quad = "struct Quad {\n  a: u64;\n  b: u64;\n  c: u64;\n  d: u64;\n  e: u64;\n}\n\nfn renew(one: &u64, other: &u64) -> result: unit writes(one), writes(other) {\n  set one^ = 8_u64;\n  set other^ = 9_u64;\n  return unit;\n}\n\n";
+    let writes = "  if n > 10_u64 {\n    set q^ = 3_u64;\n  }\n  if n > 11_u64 {\n    set q^ = 4_u64;\n  }\n  if n > 12_u64 {\n    set q^ = 6_u64;\n  }\n";
+    let fields = |rest: &str| {
+        format!(
+            "{quad}fn probe(n: u64) -> result: unit pure {{\n  let s = Quad(a: 1_u64, b: 2_u64, c: 3_u64, d: 4_u64, e: 5_u64);\n  let q = &s.a;\n  if n > 1_u64 {{\n    set q = &s.c;\n  }}\n  let r = &s.d;\n  if n > 2_u64 {{\n    set r = &s.e;\n  }}\n{writes}{rest}  return unit;\n}}\n"
+        )
+    };
+    let elements = format!(
+        "fn probe(n: u64) -> result: unit pure {{\n  let t = array_filled::<u64, 4>(value: 1_u64);\n  let q = &t[0_u64];\n  if n > 1_u64 {{\n    set q = &t[2_u64];\n  }}\n{writes}  let before = t[1_u64];\n  swap(first: &t[0_u64], second: &t[1_u64]);\n  let x = t[0_u64];\n  let y = t[1_u64];\n  invariant moved: x == 5_u64;\n  invariant old: before == 5_u64;\n  invariant other: y == 5_u64;\n  return unit;\n}}\n"
+    );
+    let after = "  let x = s.a;\n  invariant moved: x == 5_u64;\n";
+    let mut faults = Vec::new();
+    for (what, items, other) in [
+        (
+            "two fields of one root",
+            fields(&format!("  let before = s.b;\n  swap(first: &s.a, second: &s.b);\n{after}  invariant old: before == 5_u64;\n  let y = s.b;\n  invariant other: y == 5_u64;\n")),
+            true,
+        ),
+        ("two elements at constants", elements, true),
+        ("a field and one of two", fields(&format!("  swap(first: r, second: &s.a);\n{after}")), false),
+        ("a call that renews it last", fields(&format!("  renew(one: r, other: &s.a);\n{after}")), false),
+        ("a call that renews it first", fields(&format!("  renew(one: &s.a, other: r);\n{after}")), false),
+    ] {
+        let posed = Posed::of(&items, "probe");
+        let mut state = posed.kept.state().expect("the state forms").tried(2, Trial::default());
+        let mut value = |name| only_value(&posed.goal(&mut state, name).1);
+        let moved = value("moved");
+        let others = other.then(|| (value("old"), value("other")));
+        if is_over(&state, moved) {
+            faults.push(format!("{what}: {:?}", state.node(moved)));
+        }
+        if let Some((old, other)) = others {
+            if moved != old {
+                faults.push(format!("{what}: {moved:?} is not the exchanged {old:?}"));
+            }
+            assert!(is_over(&state, other), "{what}: {:?}", state.node(other));
+        }
+        assert_eq!(state.validate(), Ok(()), "{what}");
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
 /// [DER-2] the values of a function formed in either order are over the
 /// ceiling alike, and its goals have the same outcomes.
 #[test]

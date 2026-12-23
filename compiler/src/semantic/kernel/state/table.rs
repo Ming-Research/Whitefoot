@@ -60,9 +60,17 @@ pub(super) enum Looked {
     Over,
 }
 
-/// The paths a write writes, each with the value it leaves there, or none
-/// where that is a new one.
-type Writes = Vec<(Path, Option<ValueId>)>;
+/// What a write leaves at a path.
+enum Written {
+    New,
+    Value(ValueId),
+    /// What the path of another content holds, read only where the write
+    /// gives the value asked for.
+    Held(IrValueId, Path),
+}
+
+/// The paths a write writes, each with what it leaves there.
+type Writes = Vec<(Path, Written)>;
 
 /// The path below a cell that a growth row's Result value cell gives a new
 /// value: the capacity [OP-10, OP-17].
@@ -579,7 +587,7 @@ impl State<'_> {
             return Ok(None);
         };
         let value = self.class(value)?;
-        self.apply(content, (previous, None), path, vec![(written, Some(value))])
+        self.apply(content, (previous, None), path, vec![(written, Written::Value(value))])
             .map(Some)
     }
 
@@ -606,9 +614,8 @@ impl State<'_> {
         self.looked(looked, path)
     }
 
-    /// Writes at exact paths, each of a value or, where `None`, of a new
-    /// value, all reading what `path` held before them: `before` where it is
-    /// given, and otherwise what `previous` holds there.
+    /// Writes at exact paths, all reading what `path` held before them:
+    /// `before` where it is given, and otherwise what `previous` holds there.
     fn apply(
         &mut self,
         content: IrValueId,
@@ -653,10 +660,22 @@ impl State<'_> {
             let Overlap::Meet { conditions, meet } = outcome else {
                 continue;
             };
-            let then = match (meet, written) {
-                (Meet::Equal, Some(written)) => written,
-                (Meet::Below(position), Some(written)) => self.sub(written, path[position..].to_vec())?,
-                _ => self.fresh(content, path),
+            // What a write that never meets the path leaves is not read.
+            if conditions.iter().any(|condition| never_holds(&self.values, condition)) {
+                continue;
+            }
+            let below = match meet {
+                Meet::Equal => Some(path.len()),
+                Meet::Below(position) => Some(position),
+                Meet::Prefix | Meet::Stop => None,
+            };
+            let then = match (below, written) {
+                (Some(position), Written::Value(written)) => self.sub(written, path[position..].to_vec())?,
+                (Some(position), Written::Held(old, mut held)) => {
+                    held.extend_from_slice(&path[position..]);
+                    self.counted_leaf(old, held)?
+                }
+                (_, Written::New) | (None, _) => self.fresh(content, path),
             };
             value = Some(match value {
                 Some(otherwise) => self.conditional(conditions, then, otherwise),
@@ -701,9 +720,11 @@ impl State<'_> {
         // Each written argument names its place on its own, and every row
         // path is written with a new value, so one argument's writes follow
         // another's.
-        let mut value = None;
-        for (position, naming) in written {
-            let before = value;
+        let mut arguments = Vec::with_capacity(written.len());
+        // The last argument that renews the path whatever the ones before it
+        // left there: what those left is not read.
+        let mut from = 0;
+        for (at, (position, naming)) in written.into_iter().enumerate() {
             let namings = vec![naming];
             let nodes = match self.row_entries(call, position)? {
                 Some(entries) => self
@@ -714,7 +735,26 @@ impl State<'_> {
             let Some((nodes, entries)) = nodes else {
                 return Ok(Looked::Value(self.fresh(content, path)));
             };
+            if let Some([target]) = self.placed(&namings)?.as_deref()
+                && let Some(writes) = self.row_writes(call, position, root, target, previous)?
+                && writes.iter().any(|(written, _)| match compare(path, written) {
+                    Overlap::Disjoint => false,
+                    Overlap::Possible => true,
+                    Overlap::Meet { conditions, meet } => conditions.is_empty() || meet == Meet::Prefix,
+                })
+            {
+                from = at;
+            }
+            arguments.push((position, namings, nodes, entries));
+        }
+        let mut value = None;
+        for (position, namings, nodes, entries) in arguments.into_iter().skip(from) {
+            let before = value;
             let fold = self.write_fold(content, root, path, &nodes, &entries);
+            // An argument that cannot meet the path leaves it to the others.
+            if self.apart(&namings, &fold)? {
+                continue;
+            }
             let left = self.fold(namings, &fold, &mut |state, arm| match (arm, before) {
                 (Arm::Places([target]), _) if target.0 == root => {
                     match state.row_writes(call, position, root, target, previous)? {
@@ -734,10 +774,10 @@ impl State<'_> {
                 None => return Ok(Looked::Value(self.fresh(content, path))),
             }
         }
-        Ok(Looked::Value(match value {
-            Some(value) => value,
-            None => self.fresh(content, path),
-        }))
+        Ok(match value {
+            Some(value) => Looked::Value(value),
+            None => self.through(content, previous, path),
+        })
     }
 
     /// The arguments a call's row may write `root` through, each with the
@@ -791,7 +831,7 @@ impl State<'_> {
             .map_or(&[][..], Vec::as_slice);
         Ok(self
             .row_paths(call, entries, target, previous)?
-            .map(|paths| paths.into_iter().map(|written| (written, None)).collect()))
+            .map(|paths| paths.into_iter().map(|written| (written, Written::New)).collect()))
     }
 
     /// The one place the reference argument at `position` names, as a root
@@ -908,20 +948,13 @@ impl State<'_> {
                 let Some((second_root, second)) = windows.next() else {
                     return Ok(None);
                 };
+                let held = |old: Option<IrValueId>, path: &Path| old.map_or(Written::New, |old| Written::Held(old, path.clone()));
                 let mut writes = Vec::new();
                 if first_root == root {
-                    let old = match self.content_at(second_root, point) {
-                        Some(old) => Some(self.counted_leaf(old, second.clone())?),
-                        None => None,
-                    };
-                    writes.push((first.clone(), old));
+                    writes.push((first.clone(), held(self.content_at(second_root, point), &second)));
                 }
                 if second_root == root {
-                    let old = match self.content_at(first_root, point) {
-                        Some(old) => Some(self.counted_leaf(old, first)?),
-                        None => None,
-                    };
-                    writes.push((second, old));
+                    writes.push((second, held(self.content_at(first_root, point), &first)));
                 }
                 if writes.is_empty() {
                     return Ok(None);
@@ -943,19 +976,19 @@ impl State<'_> {
                         let placed = self.class(placed.value)?;
                         let mut slot = window;
                         slot.push(Step::Index(length));
-                        vec![(slot, Some(placed)), (length_path, None)]
+                        vec![(slot, Written::Value(placed)), (length_path, Written::New)]
                     }
                     StorageRow::TakeBack => {
                         let length = self.length(old, &window)?;
                         let last = self.offset(length, -1)?;
                         let mut slot = window;
                         slot.push(Step::Index(last));
-                        vec![(slot, None), (length_path, None)]
+                        vec![(slot, Written::New), (length_path, Written::New)]
                     }
                     _ => {
                         let mut capacity = window;
                         capacity.extend(renewed_by_growth());
-                        vec![(capacity, None)]
+                        vec![(capacity, Written::New)]
                     }
                 };
                 self.apply(content, (previous, None), path, writes).map(Some)
@@ -967,6 +1000,12 @@ impl State<'_> {
                 let looked = match compare(path, &window) {
                     Overlap::Disjoint => Looked::Through(old),
                     Overlap::Possible => Looked::Value(self.fresh(content, path)),
+                    // What a row over no part of the path shifts is not read.
+                    Overlap::Meet { conditions, .. }
+                        if conditions.iter().any(|condition| never_holds(&self.values, condition)) =>
+                    {
+                        Looked::Through(old)
+                    }
                     Overlap::Meet { conditions, meet } => {
                         let then = match meet {
                             Meet::Equal | Meet::Prefix => self.aggregate(content, path),

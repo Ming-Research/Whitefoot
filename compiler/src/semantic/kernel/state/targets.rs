@@ -893,7 +893,7 @@ impl State<'_> {
     }
 
     /// Whether no place of `namings` can meet the path of `fold`.
-    fn apart(&mut self, namings: &[Naming], fold: &WriteFold<'_>) -> Result<bool, StateFailure> {
+    pub(super) fn apart(&mut self, namings: &[Naming], fold: &WriteFold<'_>) -> Result<bool, StateFailure> {
         if self.lists() {
             return Ok(false);
         }
