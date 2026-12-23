@@ -802,10 +802,9 @@ fn a_requirement_over_an_assigned_element_passed_is_never_wrong() {
 /// stands after the restated definitions too.
 #[test]
 fn a_restatement_does_not_redeclare_a_variable_the_callers_postcondition_binds() {
-    never_wrong(restate(
-        &sum_callee(),
-        "v: &[u64], n: u64) -> result: unit reads(v)",
+    never_wrong(integer_result(
+        "out",
+        "",
         &["ensures forall mine(d3 in 0_u64..v^.len): v^[d3] <= v^[d3];"],
-        CALL,
     ));
 }
