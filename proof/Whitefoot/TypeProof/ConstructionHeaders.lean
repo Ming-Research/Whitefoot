@@ -103,9 +103,9 @@ private theorem constructor_source {u : NameUse} {t : Modules.Target} {c : DeclC
         cases e
         obtain ⟨listed, test⟩ := List.mem_filter.mp hx
         simp only [Bool.and_eq_true, beq_iff_eq] at test
-        change c ∈ prelClasses sc.pr sc.l3 x
+        change c' ∈ prelClasses sc.pr sc.l3 x
         unfold prelClasses
-        refine List.mem_append_right _ (List.mem_map.mpr ⟨(x, c), List.mem_filter.mpr ⟨listed, ?_⟩, rfl⟩)
+        refine List.mem_append_right _ (List.mem_map.mpr ⟨(x, c'), List.mem_filter.mpr ⟨listed, ?_⟩, rfl⟩)
         simp only [test.1.2, test.2, beq_self_eq_true, Bool.true_or, Bool.and_true]
 
 private theorem decl_located {u : NameUse} {r : DeclRef} {d : DeclView} {c : DeclClass}
@@ -117,6 +117,13 @@ private theorem decl_located {u : NameUse} {r : DeclRef} {d : DeclView} {c : Dec
   · rcases hr with ⟨_, _, hn⟩ | ⟨_, e⟩
     · exact Resolution.name_located hn
     · cases e
+
+private theorem enum_of {k : Modules.DeclKind} (h : (k != .enum) = false) : k = .enum := by
+  cases k <;> first | rfl | cases h
+
+private theorem nominal_of {k : Modules.DeclKind} (h : (k == .struct || k == .enum) = true) :
+    k = .struct ∨ k = .enum := by
+  cases k <;> first | exact .inl rfl | exact .inr rfl | cases h
 
 private theorem variant_name {pr : Modules.Params} {p : Modules.Program} {m : Modules.ModId}
     {f : Modules.FileId} {dom : Modules.Domain} {x v : String} {r : DeclRef} {d : DeclView}
@@ -130,7 +137,7 @@ private theorem variant_name {pr : Modules.Params} {p : Modules.Program} {m : Mo
       simp only [Modules.aliasTarget] at ht
       repeat' split at ht
       all_goals cases ht
-      all_goals exact ⟨⟨_, _, rfl⟩, by simp_all⟩
+      all_goals exact ⟨⟨_, _, rfl⟩, enum_of (by simp_all)⟩
     · contradiction
   · split at h
     · cases h
@@ -240,7 +247,7 @@ private theorem row_header {d : Decl}
       cases e
       obtain ⟨src, kind⟩ := List.mem_filter.mp hy
       obtain ⟨hf, hd⟩ := ModuleInput.decls_file src
-      have known := declared_header (sc := sc) hf hd (by simpa using kind)
+      have known := declared_header (sc := sc) hf hd (nominal_of kind)
       rw [ref] at known
       exact known
     · cases he
