@@ -73,7 +73,8 @@ private theorem preserves (facts : MemberFacts c env J V den T m) (openEnd : m.e
     Lineage.Preserves c env m := by
   apply Lineage.preservesOfRows facts.faithful.stayLocal openEnd
   intro u v t turn mode pending run
-  exact turn.row facts (Lineage.controls c env openEnd) mode pending run
+  exact turn.row facts.faithful.stayLocal facts.faithful.sites facts.permitted
+    (Lineage.controls c env openEnd) mode pending run
 
 /-- An entry's strand of the launch is new at it: no member of the machine
 before the launch has that strand, whatever its key. The strand names the

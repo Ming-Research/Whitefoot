@@ -37,11 +37,14 @@ namespace Kernel
 
 /-- What a proof about one program under one environment chooses: where the
 points of the code stand in chapter 7's bodies, whose nodes are numbered
-apart from chapter 9's (`PointLayout`); the values of the symbols each of the
+apart from chapter 9's (`PointLayout`); the function whose overlapped members
+execute at each point and the one whose member ends there [WAIT-2]; the values of the symbols each of the
 two judgments captured, at each frame; how a value of a type shows its
 variant; and the places each view of an overlap site stands for. -/
 structure Witness (R : Reader) where
   nodeOf : SourcePt → Option (Nat × Nat)
+  inMember : SourcePt → Option String
+  memberEnd : SourcePt → Option String
   ownVal : Machine SourcePt → Frame SourcePt → Valuation
   callVal : Machine SourcePt → Frame SourcePt → Valuation
   variantOf : R.CallTy → Owned → Option String
@@ -54,6 +57,8 @@ def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Rea
   site := (R.layout src).site
   entry := (R.layout src).entry
   supplied := (R.layout src).supplied
+  inMember := w.inMember
+  memberEnd := w.memberEnd
   states := R.nodeStates src
   val := w.callVal
   variantOf := w.variantOf
@@ -120,17 +125,19 @@ structure OwnershipPremises : Prop where
 and the other chapters give (part L6).
 
 - `realizes`: the code realizes the calls, `RealizesCalls` (part L2, #1225;
-  the map between the two views' nodes, #762). It admits no end of an
-  overlapped member yet, so no program in which a member completes meets it
-  (#1838).
+  the map between the two views' nodes, #762).
 - `structural`: the code's control follows the bodies' graphs (part L2,
-  #1838).
+  #1225).
+- `members`: each overlapped member stays at its run's points and ends where
+  the witness says (part L2, #1225). The witness reads both classes from a
+  point of the code, whose phase says where a member ends (#762).
 - `values` and `exact`: values are of their types and a type's values are
   its integers and variants (part L3, #1838). -/
 structure CallPremises : Prop where
   realizes : RaceFreeRuns (R.code src) env →
     RealizesCalls (R.code src) env (R.functions src) (w.realization src)
   structural : ControlCellsStructural (R.code src) (R.functions src) (w.realization src)
+  members : MembersRealized (R.code src) (R.functions src) (w.realization src)
   values : RaceFreeRuns (R.code src) env →
     ValuesWellTyped (R.code src) (R.functions src) (w.realization src) env
   exact : TypeValuesExact (w.realization src)
@@ -177,10 +184,10 @@ structure StatePremises : Prop where
   (parts L2 and L4), and the count of handles on the store
   (`HandlesCountedIn`), which no statement of part L4 gives yet (#1838;
   #827 proves the liveness of held objects beside it).
-- `stops`: contexts are joined, statements are begun on live objects and
-  members are the sites' (part L12). No statement of part L12 says yet that
-  an overlapped member never makes a waiting host call (`whyMemberHost`,
-  #1838).
+- `stops`: a strand stuck for a reason of chapter 12's is an overlapped
+  member whose next step waits (`MemberWaits`), which `MembersNeverWait`
+  excludes. So this says that contexts are joined, that statements are begun
+  on live objects, and that no row gives a text of chapter 12's of its own.
 
 That every start passes only values is proved of the code itself
 (`siteCode_startArgsAreValues`), so it is no premise. -/
@@ -190,7 +197,10 @@ structure ContextPremises : Prop where
     Reaches (R.code src) env (Machine.start (R.code src)) m → ¬ Race m.trace →
     stepAt (R.code src) env m from_ = some m' →
     StepsFaithful (R.code src) env (R.judges src) (R.views src) w.denotes m'
-  stops : RaceFreeRuns (R.code src) env → StopsExcluded (R.code src) env .contexts
+  stops : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (s : StrandId) (why : String),
+    Reaches (R.code src) env (Machine.start (R.code src)) m →
+    stepStrand (R.code src) env m s = .stop (.stuck why) → stuckOwner why = some .contexts →
+    MemberWaits (R.code src) m s
 
 /-! ## The other reasons a row gives -/
 
