@@ -2039,8 +2039,9 @@ private def windowAfterTake (L : Lowered) (pt : Pt) : Option (Option Nat × Bool
 /-! ## The second write of an exchange [OP-11]
 
 The patched code intentionally gives an exchange a whole ring and a slot of
-that ring, so the program misses exactly the typing of its two places as one
-type [OP-11] (`callsTyped`) and meets every other premise. The first write
+that ring, so the program misses exactly what OP-11 asks of the two places:
+one type (`callsTyped`), and neither a possible proper ancestor of the other
+(`programArgsApart`). It meets every other premise. The first write
 installs a ring of the declared type and may advance its head. The second
 write uses either the slot read earlier or the slot selected by the changed
 head. A preceding read in the same node exercises the exchange's access
@@ -2091,7 +2092,9 @@ private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool × Bool) 
   let (_, _, .ok _ events _) ← stepAt L (0, 1) | none
   let [p, q, w, x] := (RowEvent.accesses events).drop 2 | none
   guard (p.kind == .read && q.kind == .read && w.kind == .write && x.kind == .write && p.place == w.place)
-  return (premisesMissed L == ["callsTyped"] && !programArgsApart cells L.pr L.prog, q.place == x.place, (← exchangeAddresses L))
+  return ((rejectionsOf L).isEmpty && programFormed cells L.pr L.prog && premisesMissed L == ["callsTyped"] &&
+      !programArgsApart cells L.pr L.prog,
+    q.place == x.place, (← exchangeAddresses L))
 
 #eval expectEq "exchange: premises but the equal types and the targets' relation, second operand at the same address, selected addresses, saved addresses"
   ([exchangeSlot 0 0, exchangeSlot 1 0, exchangeSlot 1 1].map exchangeSlots)
