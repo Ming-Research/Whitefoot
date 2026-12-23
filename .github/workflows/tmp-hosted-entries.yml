@@ -1,0 +1,154 @@
+# Temporary (W1831): the owner's one-time exception to starting research runs by
+# hand. It runs the steps of the hosted manual entries not yet shown to work, as
+# their own workflow files write them, and the measurement client's rejection of
+# a wrong reply. No timing is taken from it. Removed before the merge.
+name: tmp-hosted-entries
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  entry:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - name: par-default-smoke
+            minutes: 85
+            file: par-default-accept.yml
+            job: accept
+            inputs: '{}'
+            past: 'Require machine-code identity of ordinary and selected cheap computation'
+            show: 'cat "$RUNNER_TEMP"/s3/summary.txt'
+          - name: par-suite
+            minutes: 80
+            file: compute-bench.yml
+            job: par-suite
+            inputs: '{"placement_rounds":"3"}'
+            show: 'cat "$RUNNER_TEMP"/par-results/summary.txt; for log in "$RUNNER_TEMP"/par-pilot/logs/build-*.log "$RUNNER_TEMP"/par-results/logs/build-*.log; do grep -q -E "error|Error" "$log" 2>/dev/null && { echo "== $log"; tail -20 "$log"; }; done'
+          - name: firn-profile
+            minutes: 45
+            file: io-bench.yml
+            job: compare-firn
+            inputs: '{}'
+            show: 'ls -l "$RUNNER_TEMP"/compare; head -30 "$RUNNER_TEMP"/compare/profile-*.txt; cat "$RUNNER_TEMP"/compare/host.txt "$RUNNER_TEMP"/compare/bench.txt'
+          - name: redis-load
+            minutes: 15
+          - name: placement-1
+            minutes: 30
+            file: compute-bench.yml
+            job: placement
+            inputs: '{"placement_cpus":"0-3"}'
+            show: 'cat /proc/sys/kernel/perf_event_paranoid; cat "$RUNNER_TEMP"/placement/counters-log.txt | head -60'
+          - name: placement-2
+            minutes: 30
+            file: compute-bench.yml
+            job: placement
+            inputs: '{"placement_cpus":"0-3"}'
+            show: 'cat /proc/sys/kernel/perf_event_paranoid; cat "$RUNNER_TEMP"/placement/counters-log.txt | head -60'
+          - name: placement-3
+            minutes: 30
+            file: compute-bench.yml
+            job: placement
+            inputs: '{"placement_cpus":"0-3"}'
+            show: 'cat /proc/sys/kernel/perf_event_paranoid; cat "$RUNNER_TEMP"/placement/counters-log.txt | head -60'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: redis-load ends with status 1 on a wrong reply
+        if: matrix.name == 'redis-load'
+        run: |
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q --no-install-recommends redis-server redis-tools >/dev/null
+          /usr/bin/clang -O2 -Wall -Wextra -Werror -o "$RUNNER_TEMP/redis-load" \
+            research/experiments/io-completion-bench/redis-load.c
+          redis-server --port 7777 --save "" --appendonly no --daemonize yes
+          until redis-cli -p 7777 ping >/dev/null 2>&1; do sleep 0.1; done
+          status=0
+          timeout 60 "$RUNNER_TEMP/redis-load" 7777 get 3 30 || status=$?
+          echo "get on absent keys: status $status"
+          test "$status" = 1
+          for run in "fill 16 100000" "get 3 3000" "set 3 3000" "mset 3 3000"; do
+            timeout 60 "$RUNNER_TEMP/redis-load" 7777 $run
+            echo "right replies, $run: status 0"
+          done
+      - name: Run the entry's steps
+        if: matrix.name != 'redis-load'
+        env:
+          FILE: ${{ matrix.file }}
+          JOB: ${{ matrix.job }}
+          INPUTS: ${{ matrix.inputs }}
+          PAST: ${{ matrix.past }}
+          SHOW: ${{ matrix.show }}
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|per core'
+          cat > "$RUNNER_TEMP/steps.py" <<'PY'
+          import json, os, re, subprocess, sys, yaml
+          temp = os.environ["RUNNER_TEMP"]
+          doc = yaml.safe_load(open(".github/workflows/" + os.environ["FILE"]))
+          job = doc["jobs"][os.environ["JOB"]]
+          # YAML reads the key `on` as the boolean True. A dispatch takes each
+          # input's default unless it is named.
+          declared = doc[True]["workflow_dispatch"]["inputs"]
+          inputs = {name: spec.get("default", "") for name, spec in declared.items()}
+          inputs = {name: "" if value is False else value for name, value in inputs.items()}
+          inputs.update(json.loads(os.environ["INPUTS"]))
+          values = {"runner.temp": temp, "github.workspace": os.getcwd(), "github.run_id": os.environ["GITHUB_RUN_ID"],
+                    "github.sha": os.environ["GITHUB_SHA"], "runner.os": "Linux", "runner.arch": "X64"}
+          def expand(text):
+              def one(match):
+                  key = match.group(1)
+                  choice = re.fullmatch(r"inputs\.(\w+) && '([^']*)' \|\| '([^']*)'", key)
+                  if choice:
+                      return choice[2] if inputs[choice[1]] else choice[3]
+                  if key.startswith("inputs."):
+                      return str(inputs[key[7:]])
+                  return values[key]
+              return re.sub(r"\$\{\{\s*(.*?)\s*\}\}", one, str(text))
+          env = dict(os.environ)
+          for scope in (doc.get("env"), job.get("env")):
+              env.update({k: expand(v) for k, v in (scope or {}).items()})
+          env_file, path_file, summary = (temp + "/step-env", temp + "/step-path", temp + "/step-summary")
+          env.update(GITHUB_ENV=env_file, GITHUB_PATH=path_file, GITHUB_STEP_SUMMARY=summary)
+          failed = []
+          for step in job["steps"]:
+              if "run" not in step or str(step.get("if", "")) == "always()":
+                  continue
+              name = step.get("name", "?")
+              print("=== step:", name, flush=True)
+              for f in (env_file, path_file):
+                  open(f, "w").close()
+              mine = dict(env, **{k: expand(v) for k, v in step.get("env", {}).items()})
+              status = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", expand(step["run"])], env=mine).returncode
+              for line in open(env_file).read().splitlines():
+                  k, _, v = line.partition("=")
+                  env[k] = v
+              for line in open(path_file).read().splitlines():
+                  env["PATH"] = line + ":" + env["PATH"]
+              if status:
+                  print(f"=== step failed with status {status}: {name}", flush=True)
+                  failed.append(name)
+                  if name != os.environ.get("PAST"):
+                      break
+                  print("=== a run from main is expected to stop here; going on to see the later steps", flush=True)
+              else:
+                  print("=== step passed:", name, flush=True)
+          print("=== show", flush=True)
+          subprocess.run(["bash", "-c", os.environ["SHOW"]], env=env)
+          print("=== failed steps:", failed, flush=True)
+          sys.exit(1 if failed else 0)
+          PY
+          python3 "$RUNNER_TEMP/steps.py"
