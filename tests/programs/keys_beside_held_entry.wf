@@ -75,11 +75,9 @@ fn fill_and_record(map: Shared<ConcurrentHashMap<u64>>, clock: Clock, wake: Shar
   return unit;
 }
 
-fn pause(clock: &Clock, nanoseconds: u64) -> result: unit writes(clock) waits {
-  let origin = now(clock: clock);
-  let settled = instant_after(instant: origin, nanoseconds: nanoseconds);
+fn pause_until(clock: &Clock, due: Instant) -> result: unit writes(clock) waits {
   let never = std::time::cancel_never();
-  let slept = std::time::sleep_until(deadline: settled, cancel: &never);
+  let slept = std::time::sleep_until(deadline: due, cancel: &never);
   std::time::close_cancel_watch(watch: move never);
   return unit;
 }
@@ -96,7 +94,8 @@ fn run(beside_waiter: Bool, clock: &Clock, wake: &Shared<Wake>) -> result: u64 r
   let holder_stop = decision_cell_share(cell: &stop);
   let holder_map = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
   spawn hold_entry(map: move holder_map, clock: move holder_clock, begun: move holder_begun, stop: move holder_stop, limit: limit);
-  pause(clock: clock, nanoseconds: 50000000_u64);
+  let settled = instant_after(instant: origin, nanoseconds: 50000000_u64);
+  pause_until(clock: clock, due: settled);
   let written = Written();
   let entered = decision_cell_read(cell: &begun);
   if entered != written {
@@ -106,19 +105,20 @@ fn run(beside_waiter: Bool, clock: &Clock, wake: &Shared<Wake>) -> result: u64 r
   if beside_waiter {
     let waiter_map = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
     spawn add_entry(map: move waiter_map);
-    pause(clock: clock, nanoseconds: 20000000_u64);
   }
+  let entered_at = now(clock: clock);
+  let started = instant_after(instant: entered_at, nanoseconds: 20000000_u64);
+  pause_until(clock: clock, due: started);
   let filler_map = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
   let filler_clock = std::time::clock_share(clock: clock);
   let filler_wake = shared_share::<Wake>(shared: wake);
   let filler_stop = decision_cell_share(cell: &stop);
-  let started = now(clock: clock);
   spawn fill_and_record(map: move filler_map, clock: move filler_clock, wake: move filler_wake, stop: move filler_stop, started: started);
   return 0_u64;
 }
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
-  doc "Adds other keys to a map beside a statement that computes while it holds one entry: alone with no argument, and beside a statement that waits for the held entry with one. The exit status is how many milliseconds after its context was started they were added, 250 for 250 ms or more, and 251 for a run whose computing statement had not begun in time.";
+  doc "Adds other keys to a map beside a statement that computes while it holds one entry: alone with no argument, and beside a statement that waits for the held entry with one. The exit status is how many milliseconds after the instant its context was due to start they were added, 250 for 250 ms or more, and 251 for a run whose computing statement had not begun in time.";
   let Inputs(args: args, cwd: cwd_directory, handles: handles, clock: clock, ..) = move inputs;
   let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
   std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
