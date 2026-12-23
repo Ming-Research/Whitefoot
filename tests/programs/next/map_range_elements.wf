@@ -44,10 +44,14 @@ fn total(maps: &[ConcurrentHashMap<u64>], at: u64) -> sum: u64 reads(maps) contr
   requires at < maps^.len;
 } {
   doc "Adds the four values as the digits of one number.";
-  let one = read(slot: &maps^[at][&names[0_u64..1_u64]]);
-  let two = read(slot: &maps^[at][&names[1_u64..2_u64]]);
-  let three = read(slot: &maps^[at][&names[2_u64..3_u64]]);
-  let four = read(slot: &maps^[at][&names[3_u64..4_u64]]);
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+  let c = &names[2_u64..3_u64];
+  let d = &names[3_u64..4_u64];
+  let one = read(slot: &maps^[at][a]);
+  let two = read(slot: &maps^[at][b]);
+  let three = read(slot: &maps^[at][c]);
+  let four = read(slot: &maps^[at][d]);
   let sum = one *wrap 10_u64;
   set sum = sum +wrap two;
   set sum = sum *wrap 10_u64;
