@@ -6,11 +6,13 @@
 //! binder; and the steps are derived even where the target is derived
 //! without them.
 
-use super::{Slot, fixture, prf1, verdict, verdict_and_record};
-use crate::semantic::kernel::certificate::rejection::{Condition, Disposition};
+use super::{Fixture, Slot, fixture, fixture_of, invariant_point, prf1, verdict, verdict_and_record};
+use crate::NodePath;
+use crate::semantic::kernel::certificate::recording::WrittenPremise;
+use crate::semantic::kernel::certificate::rejection::{Condition, Disposition, Rejection};
 use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;
-use crate::semantic::kernel::relation::{Arguments, Atom, Linear, Operand, Read, ReadCheck, ReadCondition, Relation, Root};
+use crate::semantic::kernel::relation::{Arguments, Atom, FormationFailure, Linear, Operand, Read, ReadCheck, ReadCondition, Refusal, Relation, Root};
 use crate::semantic::kernel::sources::payloads;
 use crate::semantic::model::{CheckedStatement, CheckedType, IntegerType};
 
@@ -226,8 +228,8 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
                 name: "low".to_owned(),
                 arguments: Ok(Arguments {
                     values: vec![
-                        Operand::Place(value, ty),
-                        Operand::Place(index.clone(), CheckedType::Integer(IntegerType::U64)),
+                        Operand::Place(value, ty, NodePath { components: vec![9, 0] }),
+                        Operand::Integer(Linear::term(index.clone()), CheckedType::Integer(IntegerType::U64)),
                     ],
                     checks: Vec::new(),
                 }),
@@ -382,7 +384,7 @@ fn inner(part: Part, parts: Array<Part, 2>, n: u64) -> r: u64 pure {{
         spelling: spelling.to_owned(),
         premise: Premise::Named(Named {
             name: "small".to_owned(),
-            arguments: Ok(Arguments { values: vec![Operand::Place(value, ty)], checks }),
+            arguments: Ok(Arguments { values: vec![Operand::Place(value, ty, NodePath { components: vec![9, 0] })], checks }),
             lexical: None,
             by_type,
         }),
@@ -562,4 +564,334 @@ fn a_cancelled_guard_read_still_selects_an_instance() {
     assert_eq!(fixture(items, "inner").invariant_outcome("bounded"), Derived::Proved);
     let other = items.replace("a^[0_u64]", "a^[1_u64]");
     assert!(matches!(fixture(&other, "inner").invariant_outcome("bounded"), Derived::Open { .. }));
+}
+
+/// A generic function whose range requirement orders the elements of an array
+/// of its type parameter, and an invariant that only the requirement's
+/// instance gives where `n` is positive. Each call makes one concrete
+/// instance.
+fn generic(call: &str) -> String {
+    format!(
+        "fn probe<T: copy, const n: u64>(value: T, values: &Array<T, 1>, count: u64) -> result: unit pure contract {{
+  requires forall between(q in 0_u64..1_u64): n <= values^[q], values^[q] <= count;
+}} {{
+  invariant enough: n <= count {{
+    use (count <= count);
+    use between(0_u64);
+  }}
+  return unit;
+}}
+
+fn caller(flag: Bool, words: &Array<u64, 1>, flags: &Array<Bool, 1>, count: u64) -> result: unit pure contract {{
+  requires forall within(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;
+}} {{
+  {call}
+  return unit;
+}}
+"
+    )
+}
+
+/// `probe`'s concrete instance whose first parameter has the type `ty`.
+fn instance(call: &str, ty: CheckedType) -> Fixture {
+    fixture_of(&generic(call), "probe", |form| form.function.parameters[0].ty == ty)
+}
+
+const INTEGER: &str = "probe::<u64, 5>(value: 7_u64, values: words, count: count);";
+const TRUTH: &str = "probe::<Bool, 0>(value: flag, values: flags, count: count);";
+
+/// [PRF-1, PRF-2, REL-3] at an integer type the named step states the
+/// requirement's instance, which the target needs. At `Bool` the requirement
+/// orders no integer, so it is inactive and the step states nothing: a target
+/// that holds without it is derived, and one that does not is not derived,
+/// which is a rejection and no gap of the compiler.
+#[test]
+fn a_step_naming_an_inactive_instance_states_nothing() {
+    let integer = instance(INTEGER, CheckedType::Integer(IntegerType::U64));
+    assert_eq!(integer.walked().1, [Outcome::Holds]);
+    let (without, _) = integer.judge("enough", Vec::clear);
+    assert!(matches!(without, Outcome::TargetNotDerived(_)), "{without:?}");
+    assert_eq!(instance(TRUTH, CheckedType::Bool).walked().1, [Outcome::Holds]);
+    let unmet = TRUTH.replace("0>", "5>");
+    let outcomes = instance(&unmet, CheckedType::Bool).walked().1;
+    assert!(matches!(outcomes.as_slice(), [Outcome::TargetNotDerived(_)]), "{outcomes:?}");
+}
+
+/// The verdict on `enough` with its comparison step recorded as a comparison
+/// of values of type `T` is where `T` is no integer type: refused [REL-5].
+/// The active checker refuses such a step at the symbolic instance, so no
+/// source carries it to a concrete one. `concrete` says whether the judgment
+/// is a concrete instance's of a generic function.
+fn with_refused_comparison(fixture: &Fixture, concrete: bool) -> Outcome {
+    let (_, node) = invariant_point(&fixture.kept, "enough");
+    let function = fixture.kept.function.id;
+    let mut written = fixture.kept.contracts.certificate(function, &node).expect("a certificate").clone();
+    assert!(written.concrete, "a concrete instance of a generic function");
+    written.concrete = concrete;
+    let refused = FormationFailure::Refused {
+        node: NodePath { components: vec![8, 1] },
+        reason: Refusal::NotAnInteger,
+    };
+    assert!(matches!(written.steps[0].premise, WrittenPremise::Comparison { .. }), "{:?}", written.steps[0]);
+    written.steps[0].premise = WrittenPremise::Comparison {
+        formed: Err(refused.clone()),
+        shape: Err(refused),
+        subscripts: Vec::new(),
+    };
+    let steps = fixture.kept.contracts.steps(function, &written).expect("the steps are posed");
+    fixture.judge_at("enough", concrete, |own| *own = steps).0
+}
+
+/// [PRF-1, REL-3] a written comparison refused at a concrete instance is
+/// inactive there and states nothing, where the instance at an integer type
+/// holds with the comparison formed. The refused comparison rejects where the
+/// function is judged as written, at its symbolic instance or with no type
+/// parameter.
+#[test]
+fn a_comparison_step_inactive_at_an_instance_states_nothing() {
+    let integer = instance(INTEGER, CheckedType::Integer(IntegerType::U64));
+    assert_eq!(integer.walked().1, [Outcome::Holds]);
+    let fixture = instance(TRUTH, CheckedType::Bool);
+    assert_eq!(with_refused_comparison(&fixture, true), Outcome::Holds);
+    let outcome = with_refused_comparison(&fixture, false);
+    assert_eq!(prf1(&outcome).condition, Condition::Formation, "{outcome:?}");
+}
+
+/// A generic function with an array of its type parameter, whose elements its
+/// requirement `small` bounds, and a requirement `within` over an array of
+/// integers. The first step on `within` gives the target at every instance,
+/// and the second writes `argument` in the place of its bound variable.
+fn written_value(argument: &str) -> String {
+    format!(
+        "fn probe<T: copy, const n: u64>(value: T, ranks: &Array<T, 1>, words: &Array<u64, 1>, count: u64) -> result: unit pure contract {{
+  requires forall small(q in 0_u64..1_u64): ranks^[q] < 1_u64;
+  requires forall within(q in 0_u64..1_u64): n <= words^[q], words^[q] <= count;
+}} {{
+  invariant enough: n <= count {{
+    use within(0_u64);
+    use within({argument});
+  }}
+  return unit;
+}}
+
+fn caller(flag: Bool, digits: &Array<u64, 1>, flags: &Array<Bool, 1>, words: &Array<u64, 1>, count: u64) -> result: unit pure contract {{
+  requires forall low(q in 0_u64..1_u64): digits^[q] < 1_u64;
+  requires forall within(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;
+}} {{
+  probe::<u64, 5>(value: 7_u64, ranks: digits, words: words, count: count);
+  probe::<Bool, 5>(value: flag, ranks: flags, words: words, count: count);
+  return unit;
+}}
+"
+    )
+}
+
+/// The certificate's last step at the `Bool` instance of [`written_value`],
+/// read as a concrete instance's or as the written body's, and the verdict on
+/// the whole certificate.
+fn last_step(fixture: &Fixture, concrete: bool) -> (Premise, Outcome) {
+    let (_, node) = invariant_point(&fixture.kept, "enough");
+    let function = fixture.kept.function.id;
+    let mut written = fixture.kept.contracts.certificate(function, &node).expect("a certificate").clone();
+    assert!(written.concrete, "a concrete instance of a generic function");
+    written.concrete = concrete;
+    let steps = fixture.kept.contracts.steps(function, &written).expect("the steps are posed");
+    let last = steps.last().expect("a last step").premise.clone();
+    (last, fixture.judge_at("enough", concrete, |own| *own = steps).0)
+}
+
+/// The certificate of [`written_value`] with `argument` holds at both
+/// instances, its last step inactive at `Bool`. The first step states the
+/// same fact and is needed, so the fact is active there. Read as the written
+/// body's, the last step is no inactive one, its values forming where `forms`
+/// says so, and it fails formation.
+fn inactive_by_its_value(argument: &str, forms: bool) {
+    let items = written_value(argument);
+    let integer = fixture_of(&items, "probe", |form| {
+        form.function.parameters[0].ty == CheckedType::Integer(IntegerType::U64)
+    });
+    assert_eq!(integer.walked().1, [Outcome::Holds]);
+    let truth = fixture_of(&items, "probe", |form| form.function.parameters[0].ty == CheckedType::Bool);
+    let (step, outcome) = last_step(&truth, true);
+    assert!(matches!(step, Premise::Inactive), "{step:?}\n{outcome:?}");
+    assert_eq!(outcome, Outcome::Holds);
+    assert_eq!(truth.walked().1, [Outcome::Holds]);
+    let (without, _) = truth.judge("enough", |steps| {
+        steps.remove(0);
+    });
+    assert!(matches!(without, Outcome::TargetNotDerived(_)), "{without:?}");
+    let (step, outcome) = last_step(&truth, false);
+    let Premise::Named(Named { arguments, lexical: Some(Ok(_)), .. }) = &step else {
+        panic!("the fact is formed and the step is read: {step:?}");
+    };
+    assert_eq!(arguments.is_ok(), forms, "{arguments:?}");
+    assert_eq!(prf1(&outcome).condition, Condition::Formation, "{outcome:?}");
+}
+
+/// [PRF-1, REL-3] a named step is inactive at `Bool` where it writes a value
+/// of the type parameter in the place of its fact's bound variable, which is
+/// an integer [REL-3].
+#[test]
+fn a_step_writing_no_integer_for_a_bound_variable_states_nothing() {
+    inactive_by_its_value("ranks^[0_u64]", true);
+}
+
+/// [PRF-1, REL-3] a named step is inactive at `Bool` where it writes a read
+/// subscripted by a value of the type parameter, which does not form there.
+#[test]
+fn a_step_whose_written_value_does_not_form_at_an_instance_states_nothing() {
+    inactive_by_its_value("words^[ranks^[0_u64]]", false);
+}
+
+/// [PRF-1, REL-3, FN-2] a named step that writes a value of type `Bool` in
+/// the place of its fact's bound variable fails formation, at that value, in
+/// a generic function's written body as in a nongeneric function: no type
+/// argument makes it right, so it is not inactive there. The active checker
+/// refuses each source too, after the certificate is recorded.
+#[test]
+fn a_written_truth_value_for_a_bound_variable_rejects() {
+    for generics in ["<T: copy>", ""] {
+        let parameter = if generics.is_empty() { "" } else { "value: T, " };
+        let source = |argument: &str| {
+            format!(
+                "fn probe{generics}({parameter}flag: Bool, words: &Array<u64, 1>, count: u64) -> result: unit pure contract {{\n  requires forall within(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;\n}} {{\n  invariant enough: 5_u64 <= count {{\n    use within(0_u64);\n    use within({argument});\n  }}\n  return unit;\n}}\n{}",
+                super::MAIN
+            )
+        };
+        assert_eq!(super::step_formation(&source("0_u64"), "enough", 2), None);
+        let outcome = super::step_formation(&source("flag"), "enough", 2).expect("the step does not form");
+        let payload = prf1(&outcome);
+        assert_eq!(payload.condition, Condition::Formation, "{outcome:?}");
+        assert_eq!(payload.step.as_deref(), Some("use within(flag);"));
+        let step = super::step_formation(&source("flag, 0_u64"), "enough", 2).expect("two values for one variable");
+        assert!(matches!(step, Outcome::Rejected(Rejection::Prf2(_))), "{step:?}");
+    }
+}
+
+/// [PRF-1] a nongeneric function's comparison of two `Bool` values rejects:
+/// its written body is its only instance.
+#[test]
+fn a_nongeneric_comparison_of_truth_values_rejects() {
+    let source = format!(
+        "fn probe(flag: Bool, count: u64) -> result: unit pure {{\n  invariant enough: 0_u64 <= count {{\n    use (flag <= flag);\n  }}\n  return unit;\n}}\n{}",
+        super::MAIN
+    );
+    let outcome = super::step_formation(&source, "enough", 1).expect("the step does not form");
+    assert_eq!(prf1(&outcome).condition, Condition::Formation, "{outcome:?}");
+}
+
+/// The source of a draft case (`tests/conformance/next/cases`).
+fn draft_case(name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler package lives directly under the repository root")
+        .join("tests/conformance/next/cases")
+        .join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()))
+}
+
+/// [PRF-1, DER-3] in the two share2 cases whose certificate is needed, the
+/// certificate holds, and without its multiplied step the target is not
+/// derived, the step that names the atomic binding left in place.
+#[test]
+fn the_share2_cases_need_their_multiplied_step() {
+    for (name, ty) in [
+        ("share2-pos-binding-named-only-in-needed-use-step-one-object.wf", CheckedType::Integer(IntegerType::U64)),
+        ("share2-pos-binding-named-only-in-needed-inactive-range-use-one-object.wf", CheckedType::Bool),
+    ] {
+        let source = draft_case(name);
+        let items = source.split("\nfn main()").next().expect("the items before main");
+        let call = "\nfn caller(flag: Bool) -> result: u8 pure waits {\n  let answer = certify::<Bool>(value: flag, scale: 2_u64, low: 3_u64, high: 4_u64);\n  return answer;\n}\n";
+        let items = if ty == CheckedType::Bool { format!("{items}{call}") } else { items.to_owned() };
+        let fixture = fixture_of(&items, "certify", |form| form.function.parameters[0].ty == ty);
+        assert_eq!(fixture.walked().1, [Outcome::Holds], "{name}");
+        let (without, _) = fixture.judge("ordered", |steps| {
+            steps.remove(0);
+        });
+        assert!(matches!(without, Outcome::TargetNotDerived(_)), "{name}: {without:?}");
+    }
+}
+
+/// [PRF-2, REL-3] the lexical lookup also finds a range invariant of a loop
+/// header that encloses the step. At `Bool` that invariant orders no integer
+/// and is inactive as a requirement is: its step states nothing, a target
+/// that holds without it is derived, and one that needs it is not derived. The
+/// comparison step keeps the certificate at `Bool`, where the active checker
+/// drops a step on an inactive fact.
+#[test]
+fn a_step_naming_an_inactive_loop_invariant_states_nothing() {
+    let items = |calls: &str| {
+        format!(
+            "fn probe<T: copy, const n: u64>(value: T, values: &Array<T, 1>, count: u64) -> result: unit pure contract {{
+  requires forall between(q in 0_u64..1_u64): n <= values^[q], values^[q] <= count;
+}} {{
+  loop (
+    invariant forall kept(q in 0_u64..1_u64): n <= values^[q], values^[q] <= count
+  ) {{
+    invariant enough: n <= count {{
+      use (count <= count);
+      use kept(0_u64);
+    }}
+    return unit;
+  }}
+}}
+
+fn caller(flag: Bool, words: &Array<u64, 1>, flags: &Array<Bool, 1>, count: u64) -> result: unit pure contract {{
+  requires forall within(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;
+}} {{
+  {calls}
+  return unit;
+}}
+"
+        )
+    };
+    let of = |call: &str, ty: CheckedType| {
+        fixture_of(&items(call), "probe", |form| form.function.parameters[0].ty == ty)
+    };
+    let integer = of(INTEGER, CheckedType::Integer(IntegerType::U64));
+    assert_eq!(integer.walked().1, [Outcome::Holds]);
+    let (without, _) = integer.judge("enough", Vec::clear);
+    assert!(matches!(without, Outcome::TargetNotDerived(_)), "{without:?}");
+    assert_eq!(of(TRUTH, CheckedType::Bool).walked().1, [Outcome::Holds]);
+    let outcomes = of(&TRUTH.replace("0>", "5>"), CheckedType::Bool).walked().1;
+    assert!(matches!(outcomes.as_slice(), [Outcome::TargetNotDerived(_)]), "{outcomes:?}");
+}
+
+/// [FN-2, PRF-1] a function generic in a const alone is judged once as
+/// written too. Its two steps are one instance where `n` is 0, and the
+/// target is decided there with no step, and neither rejects that instance;
+/// the same function with 0 written in place of `n` is redundant.
+#[test]
+fn a_const_argument_makes_no_step_redundant_or_repeated() {
+    let generic = "fn probe<const n: u64>(values: &Array<u64, 9>, count: u64) -> result: unit pure contract {
+  requires n < 9_u64;
+  requires forall between(q in 0_u64..9_u64): n <= values^[q], values^[q] <= count;
+} {
+  invariant enough: n <= count {
+    use between(0_u64);
+    use between(n);
+  }
+  return unit;
+}
+";
+    let caller = "
+fn caller(values: &Array<u64, 9>, count: u64) -> result: unit pure contract {
+  requires forall within(q in 0_u64..9_u64): 0_u64 <= values^[q], values^[q] <= count;
+} {
+  probe::<0>(values: values, count: count);
+  return unit;
+}
+";
+    // The recording keeps the written body and the instance.
+    for place in 0..2 {
+        let seen = std::cell::Cell::new(0);
+        let form = fixture_of(&format!("{generic}{caller}"), "probe", |_| seen.replace(seen.get() + 1) == place);
+        assert_eq!(form.walked().1, [Outcome::Holds], "form {place}");
+    }
+    let written = generic
+        .replace("fn probe<const n: u64>", "fn inner")
+        .replace("  requires n < 9_u64;\n", "")
+        .replace("n <= ", "0_u64 <= ")
+        .replace("between(n)", "between(0_u64)");
+    assert_eq!(prf1(&verdict(&written)).condition, Condition::Redundant);
 }

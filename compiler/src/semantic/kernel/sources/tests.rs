@@ -26,6 +26,7 @@ use crate::ir::{
     IrRootKey, IrTerminator, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::relation::{Atom, DomainAtom, Linear, Relation, SelectedRow, Written};
 use crate::semantic::kernel::state::facts::{Fact, FamilySum, Selected};
@@ -37,11 +38,14 @@ use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
 mod clauses;
+mod constants;
 mod edges;
 mod invariants;
 mod one;
+mod reads;
 mod soundness;
 mod spawn;
+mod truths;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
@@ -366,11 +370,11 @@ fn entry_of(kept: &KeptForm, state: &mut State<'_>, name: &str) -> ValueId {
 
 /// `left written right + constant`, as a fact.
 fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Fact {
-    Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)).expect("the relation fits"))
+    Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)))
 }
 
 fn atom(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Relation<ValueId> {
-    relation(&sum(left, 0), written, &sum(right, constant)).expect("the relation fits")
+    relation(&sum(left, 0), written, &sum(right, constant))
 }
 
 fn when(guards: Vec<Relation<ValueId>>, conclusions: Vec<Relation<ValueId>>) -> Fact {
@@ -884,7 +888,7 @@ fn measure_reads_state_their_cells() {
         let facts = state.facts(next(at)).expect("facts");
         let mentions = facts.iter().any(|fact| match fact {
             Fact::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Compare(compare))) => {
-                compare.terms().contains(&(n, 1))
+                compare.terms().contains(&(n, Num::ONE))
             }
             _ => false,
         });
@@ -1524,7 +1528,11 @@ fn keys_follow_the_draft_key() {
                     assert_eq!((key.role.as_str(), key.n), ("OP-4", u32::from(*conjunct)));
                     assert_eq!(key.node, path_text(&record.site));
                 }
-                ObligationSubject::CallRequirement { requires_clause, .. } => {
+                ObligationSubject::CallRequirement {
+                    requires_clause,
+                    subject: None,
+                    ..
+                } => {
                     assert_eq!(key.role, format!("requires:need:{}", path_text(requires_clause)));
                     assert_eq!((key.node.as_str(), key.n), (path_text(&record.site).as_str(), 0));
                 }
@@ -1537,12 +1545,7 @@ fn keys_follow_the_draft_key() {
             }
         }
         for (position, key) in sources.keys.iter().enumerate() {
-            for (other, record) in sources.keys.iter().zip(&form.function.obligations).skip(position + 1) {
-                assert!(
-                    key != other || form.function.obligations[position] == *record,
-                    "two obligations share {key:?}"
-                );
-            }
+            assert!(!sources.keys[position + 1..].contains(key), "two obligations share {key:?}");
         }
     }
 }
@@ -1589,7 +1592,7 @@ fn payloads_spell_values_as_written() {
                 _ => {
                     assert_eq!(payload.disposition, Disposition::Unproved);
                     assert!(payload.repairs.contains(&words::add_requirement("a +defined b")), "{:?}", payload.repairs);
-                    assert!(payload.repairs.contains(&words::add_guard("a + b", "a +defined b")), "{:?}", payload.repairs);
+                    assert!(payload.repairs.contains(&words::add_guard("a + b", "a +defined b", "a +defined b")), "{:?}", payload.repairs);
                 }
             }
             for text in std::iter::once(&payload.obligation).chain(&payload.repairs) {
@@ -1630,9 +1633,9 @@ fn payloads_spell_values_as_written() {
         let context = super::Context {
             function: &form.function,
             contracts: &form.contracts,
-            constants: &form.constants,
             names: &form.names,
             vacuity: super::Vacuity::Unasked,
+            alone: None,
         };
         let text = super::spelling(&mut state, &mut proved(), &context, at, value).expect("a spelling");
         assert_eq!(text, spelled, "{name}");
@@ -1682,22 +1685,19 @@ fn payloads_spell_values_as_written() {
         },
         operands: vec![
             Linear {
-                terms: vec![(s, -1)],
-                constant: 0,
+                terms: vec![(s, Num::from(-1_i128))],
+                constant: Num::ZERO,
             },
-            Linear {
-                terms: vec![(x, 1)],
-                constant: 0,
-            },
+            Linear::term(x),
         ],
         positive: true,
     }));
     let context = super::Context {
         function: &form.function,
         contracts: &form.contracts,
-        constants: &form.constants,
         names: &form.names,
         vacuity: super::Vacuity::Unasked,
+        alone: None,
     };
     for (relation, spelled) in [
         (atom(&[(s, 2)], Written::LessEqual, &[(x, 1)], 0), "2_u64 * (x + 1_u64) <= x"),
@@ -1907,18 +1907,18 @@ fn row_values_named_by_facts_are_the_programs_values() {
     });
 }
 
-/// [STATE-2] a record no instruction of the body guards, as a subscript read
-/// inside a local invariant, is listed as an unsupported stop, never passed
+/// [STATE-2] a record the walk forms no goal of, as a subscript a
+/// postcondition reads, is listed as an unsupported stop, never passed
 /// over; and a const generic is a value [MSR-6], so a postcondition owed at
 /// the exits and a call requirement owed once that read one are answered.
 #[test]
 fn a_record_no_instruction_guards_is_listed_as_unsupported() {
-    let items = "fn probe(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 pure contract {\n  requires index <= 3_u64;\n} {\n  invariant same: rows^[index].len == rows^[index].len;\n  return index;\n}\n";
+    let items = "fn probe(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 pure contract {\n  requires index <= 3_u64;\n  ensures r <= rows^[index].len;\n} {\n  return 0_u64;\n}\n";
     with_sources_of(items, "probe", &mut proved(), |_, _, sources| {
         assert_eq!(
             sources.unanswered.iter().map(|(_, why)| why).collect::<Vec<_>>(),
-            [&Unsupported::NoInstruction, &Unsupported::NoInstruction],
-            "the invariant's two subscripts: {:?}",
+            [&Unsupported::NoInstruction],
+            "the postcondition's subscript: {:?}",
             sources.unanswered
         );
     });
@@ -1940,7 +1940,7 @@ fn a_record_no_instruction_guards_is_listed_as_unsupported() {
             Slot::Exits(exits) => exits
                 .iter()
                 .all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
-            Slot::Inputs(_) | Slot::Unanswered | Slot::Other => false,
+            Slot::Inputs(_) | Slot::Certified | Slot::Unanswered | Slot::Other => false,
         };
         assert!(proved, "{name}: {:?}", sources.answers[record]);
     }

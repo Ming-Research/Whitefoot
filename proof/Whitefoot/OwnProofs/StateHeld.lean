@@ -36,10 +36,11 @@ variable {C P Ty : Type}
 /-! ## What a frame names -/
 
 /-- Frame `g` names the state of `o`: the last recorded binding of an entry
-target of its activation selects it, or a destination it saves is in it. -/
+target of its activation selects it or depends on a key set in it, or a
+destination it saves is in it. -/
 def Names (t : History) (g : Frame P) (o : ObjId) : Prop :=
-  (∃ x k ts base, lastBind t (.binding g.act (entryName x)) = some (k, ts, base) ∧
-    ExitHistory.Selects ts base (.state o)) ∨ ∃ d ∈ g.dests, d.root = .state o
+  (∃ x k ts support, lastBind t (.binding g.act (entryName x)) = some (k, ts, support) ∧
+    UsesState ts support o) ∨ ∃ d ∈ g.dests, d.root = .state o
 
 theorem Names.earlier {t t' : History} {g : Frame P} {o : ObjId} (q : Quiet g.act t t') :
     Names t' g o → Names t g o
@@ -136,7 +137,7 @@ structure RowLeaves (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : S
   /-- What a call passes and saves is in a state the frame's own open
   statement holds or the frame names. -/
   calls : ∀ entry args dests n, ctl = .call entry args dests n → ∀ o,
-    ((∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ ExitHistory.Selects ts v.base (.state o)) ∨
+    ((∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ UsesState ts v.support o) ∨
       ∃ q ∈ dests, q.root = .state o) →
     (o ∈ st.holding ∧ Opened R { f with point := n }) ∨ Names m.trace f o
   /-- A start passes no reference. -/
@@ -253,7 +254,7 @@ private theorem call_edge {entry n : P} {args : List (String × Held)} {dests : 
 
 private theorem ordinary_calls (tin : TrackedIn d) {entry n : P} {args : List (String × Held)}
     {dests : List Place} (ctl : d.ctl = .call entry args dests n) {o : ObjId}
-    (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ ExitHistory.Selects ts v.base (.state o)) ∨
+    (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ UsesState ts v.support o) ∨
       ∃ q ∈ dests, q.root = .state o) :
     (o ∈ d.st.holding ∧ Opened d.R { d.f with point := n }) ∨ Names d.m.trace d.f o := by
   obtain ⟨⟨k, point, edge⟩, plain⟩ := call_edge d ctl
@@ -307,7 +308,7 @@ section Transfer
 
 /-- A transfer binds the entry target only of a reference parameter. -/
 private theorem entry_param (d : SelfTransfer.TransferRow P Ty) {y : String} {ts : List Place}
-    {base : Option Place}
+    {base : RefSupport}
     (mem : RowEvent.refBind (.binding d.act (entryName y)) ts base ∈ d.es) :
     ∃ (i : Nat) (x : String) (t : Ty), d.c.body.params[i]? = some (x, t, BindMode.ref) ∧
       entryName x = entryName y := by
@@ -486,6 +487,39 @@ def heldTracking (H : AtomicStackHolds) (R : Realized C P Ty) : FrameSteps.Track
       cases ht
     · exact absurd mem List.not_mem_nil
 
+/-- No statement is open in a program with no concurrent event. -/
+theorem sequential_closed (seq : R.prog.sequential = true) (g : Frame P) : ¬ Opened R g := by
+  rintro ⟨fn, j, b, x, _, body, label⟩
+  refine label_closed (b := b) ?_ j x label
+  have plain := List.all_eq_true.mp seq b (List.mem_of_getElem? body)
+  cases atomic : b.hasAtomic with
+  | false => rfl
+  | true =>
+    unfold Body.hasAtomic at atomic
+    obtain ⟨node, hn, some_event⟩ := List.any_eq_true.mp atomic
+    obtain ⟨e, he, kind⟩ := List.any_eq_true.mp some_event
+    have none_of := List.all_eq_true.mp plain node hn
+    rw [Bool.not_eq_true', List.any_eq_false] at none_of
+    have no := none_of e he
+    cases e <;> simp [Ev.concurrent] at kind no
+
+/-- A call of a sequential program passes no reference into the state of an
+object: a statement of the caller, or of a frame below it, would be open. -/
+theorem call_stateless (seq : R.prog.sequential = true) (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    {entry n : P} {args : List (String × Held)} {dests : List Place}
+    (res : R.result m st f = .ok u es (.call entry args dests n)) {y : String} {v : Held} {ts : List Place}
+    (mem : (y, v) ∈ args) (ht : v.targets = some ts) : ∀ q ∈ ts, ∀ o, q.root ≠ .state o := by
+  intro q hq o root
+  rcases (row_leaves atomicStackHolds reach run stack res).calls entry args dests n rfl o
+      (.inl ⟨y, v, ts, mem, ht, .inl (.inl ⟨q, hq, root⟩)⟩) with ⟨_, opened⟩ | named
+  · exact sequential_closed seq _ opened
+  · have ready := FrameSteps.ready (heldTracking atomicStackHolds R) reach run.2.1
+      (List.mem_of_find?_eq_some run.2.2.1)
+    obtain ⟨_, k⟩ := (ready.running run.2.2.2.2.1).mem f (by rw [stack]; exact List.mem_cons_self)
+    obtain ⟨_, x, _, opened⟩ := (show NamesHeld R _ _ _ _ from k) o named
+    exact sequential_closed seq x opened
+
 /-- Every frame of a strand names only states the strand holds. -/
 theorem named_held (H : AtomicStackHolds) (reach : R.Reached m) (live : m.ended = none)
     (hs : m.strand? s = some st) : ∀ g ∈ st.frames, ∀ o, Names m.trace g o → o ∈ st.holding := by
@@ -545,16 +579,19 @@ theorem stateRootsHeld_of_holding : AtomicStackHolds → StateRootsHeld := by
     rintro o (⟨_, _, held⟩ | records)
     · exact held
     · exact named o (.inl records)
-  have roots : ∀ (ts : List Place) (base : Option Place),
-      (∀ o, ExitHistory.Selects ts base (.state o) → o ∈ st.holding) →
-        rootsOf ts base (stateHeld st.holding) := by
-    intro ts base sel
+  have roots : ∀ (ts : List Place) (support : RefSupport),
+      (∀ o, UsesState ts support o → o ∈ st.holding) →
+        rootsOf ts support (stateHeld st.holding) := by
+    intro ts support sel
     refine ⟨fun q hq => ?_, fun q hq => ?_⟩
     · cases root : q.root with
-      | state o => exact sel o (.inl ⟨q, hq, root⟩)
+      | state o => exact sel o (.inl (.inl ⟨q, hq, root⟩))
       | _ => exact True.intro
     · cases root : q.root with
-      | state o => exact sel o (.inr ⟨q, hq, root⟩)
+      | state o =>
+        rcases List.mem_append.mp hq with base | selector
+        · exact sel o (.inl (.inr ⟨q, Option.mem_toList.mp base, root⟩))
+        · exact sel o (.inr ⟨q, selector, root⟩)
       | _ => exact True.intro
   refine ⟨?_, ?_⟩
   · intro h hh valid held ts get ht
@@ -562,7 +599,7 @@ theorem stateRootsHeld_of_holding : AtomicStackHolds → StateRootsHeld := by
   · intro i x t param
     refine ⟨fun _ held ts get ht => ?_, fun held ts get ht => ?_⟩
     · obtain ⟨k, _, last, _⟩ := recordedAt reach _ held ts get ht
-      exact roots _ _ fun o sel => named o (.inl ⟨x, k, ts, held.base, last, sel⟩)
+      exact roots _ _ fun o sel => named o (.inl ⟨x, k, ts, held.support, last, sel⟩)
     · exact roots _ _ fun o sel => from_origin o (origins o (.inr ⟨i, x, t, param, held, ts, get, ht, sel⟩))
 
 /-- Block L4 (#1625): each running or waiting frame uses only its strand's

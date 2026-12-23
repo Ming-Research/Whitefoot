@@ -9,8 +9,8 @@ introduction's type binder. A binding's name stands for the arguments its
 expansion gives. So a predicate that holds of every leaf a scope forms, and
 of every argument its bindings expand to, holds of every type it produces.
 
-`items_hold` is the one induction over `elabItems`' fuel and `binding_hold`
-the one over `bindingItems`' depth. The identities a written type names and
+`items_hold` is the one induction over `shapeItems`' fuel and `binding_hold`
+the one over `bindingShapes`' depth. The identities a written type names and
 the type parameters a field names are instances. -/
 
 namespace Kernel.L3.ModuleInput
@@ -92,7 +92,7 @@ theorem items_hold {sc : NameScope} {pt : Point} {site : Site} {Cov : WTok → P
       ∀ memo, MemoHolds Q memo → ∀ xs memo', (binding r b).run memo = .ok (xs, memo') →
         ArgsHold Q xs ∧ MemoHolds Q memo') :
     ∀ fuel inArgs n ts, (∀ tok ∈ ts, Cov tok) → ∀ memo, MemoHolds Q memo →
-      ∀ xs rest memo', (elabItems binding sc pt site inArgs fuel n ts).run memo = .ok ((xs, rest), memo') →
+      ∀ xs rest memo', (shapeItems binding sc pt site inArgs fuel n ts).run memo = .ok ((xs, rest), memo') →
         ArgsHold P xs ∧ (∀ tok ∈ rest, Cov tok) ∧ MemoHolds Q memo' := by
   intro fuel
   induction fuel with
@@ -111,7 +111,7 @@ theorem items_hold {sc : NameScope} {pt : Point} {site : Site} {Cov : WTok → P
       | cons tok ts =>
         have tail : ∀ x ∈ ts, Cov x := fun x hx => cov x (List.mem_cons_of_mem _ hx)
         have here : Cov tok := cov tok List.mem_cons_self
-        rw [elabItems.eq_def] at ok
+        rw [shapeItems.eq_def] at ok
         cases tok with
         | const c =>
           dsimp only at ok
@@ -201,12 +201,12 @@ theorem step_hold {read : NameScope → DeclRef → DeclView → ItemElab (List 
     {r : DeclRef} {b : DeclView}
     (child : ∀ src, scopeOf sc r b = some src → ∀ q args, b.bindsTo = some (q, args) →
       ∀ memo, MemoHolds P memo → ∀ xs tail memo',
-        (elabItems (read src) src none b.site true (args.flatten.length + 1) args.length args.flatten).run memo =
+        (shapeItems (read src) src none b.site true (args.flatten.length + 1) args.length args.flatten).run memo =
           .ok ((xs, tail), memo') →
         ArgsHold P xs ∧ MemoHolds P memo')
     {memo memo' : List (BindingKey × List TArg)} {xs : List TArg} (hm : MemoHolds P memo)
-    (ok : (bindingStep read sc r b).run memo = .ok (xs, memo')) : ArgsHold P xs ∧ MemoHolds P memo' := by
-  unfold bindingStep at ok
+    (ok : (bindingShapeStep read sc r b).run memo = .ok (xs, memo')) : ArgsHold P xs ∧ MemoHolds P memo' := by
+  unfold bindingShapeStep at ok
   cases loc : scopeOf sc r b with
   | none => rw [loc] at ok; cases ok
   | some src =>
@@ -228,12 +228,12 @@ theorem step_hold {read : NameScope → DeclRef → DeclView → ItemElab (List 
     · cases ok
 
 theorem execute (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) (memo : List (BindingKey × List TArg)) :
-    (bindingItems (n + 1) sc u v).run memo =
+    (bindingShapes (n + 1) sc u v).run memo =
       match memo.lookup (BindingKey.mk u v) with
       | some xs => .ok (xs, memo)
-      | none => (bindingStep (bindingItems n) sc u v).run memo >>= fun result =>
+      | none => (bindingShapeStep (bindingShapes n) sc u v).run memo >>= fun result =>
         .ok (result.1, (⟨u, v⟩, result.1) :: result.2) := by
-  rw [bindingItems, StateT.run_bind]
+  rw [bindingShapes, StateT.run_bind]
   simp only [StateT.run_get, pure_bind]
   cases memo.lookup (BindingKey.mk u v) <;> rfl
 
@@ -267,7 +267,7 @@ theorem binding_hold {G : NameScope → Prop} {Cov : NameScope → WTok → Prop
       groupTarget src none src.d.site q = some (.binding r b) → ∀ src', scopeOf src r b = some src' → G src')
     (covered : ∀ src, G src → ∀ q args, src.d.bindsTo = some (q, args) → ∀ tok ∈ args.flatten, Cov src tok) :
     ∀ depth sc r b, (∀ src, scopeOf sc r b = some src → G src) →
-      ∀ memo, MemoHolds Q memo → ∀ xs memo', (bindingItems depth sc r b).run memo = .ok (xs, memo') →
+      ∀ memo, MemoHolds Q memo → ∀ xs memo', (bindingShapes depth sc r b).run memo = .ok (xs, memo') →
         ArgsHold Q xs ∧ MemoHolds Q memo' := by
   intro depth
   induction depth with
@@ -280,21 +280,21 @@ theorem binding_hold {G : NameScope → Prop} {Cov : NameScope → WTok → Prop
       cases ok
       obtain ⟨k', hk⟩ := lookup_mem hit
       exact ⟨hm _ hk, hm⟩
-    · obtain ⟨⟨ys, mid⟩, step, done⟩ : ∃ res, (bindingStep (bindingItems depth) sc r b).run memo = .ok res ∧
+    · obtain ⟨⟨ys, mid⟩, step, done⟩ : ∃ res, (bindingShapeStep (bindingShapes depth) sc r b).run memo = .ok res ∧
           Except.ok (res.1, (⟨r, b⟩, res.1) :: res.2) =
             (Except.ok (xs, memo') : Except (Option Modules.Rejection) _) := by
-        cases hs : (bindingStep (bindingItems depth) sc r b).run memo with
+        cases hs : (bindingShapeStep (bindingShapes depth) sc r b).run memo with
         | error => rw [hs] at ok; cases ok
         | ok res => rw [hs] at ok; exact ⟨res, rfl, ok⟩
       cases done
-      have got := step_hold (P := Q) (read := bindingItems depth)
+      have got := step_hold (P := Q) (read := bindingShapes depth)
         (fun src loc q args bt memo0 hm0 xs0 tail0 memo1 run => by
           have G := good src loc
           have hsd : src.d = b := scopeOf_decl loc
           have lv := leaves src G
           rw [hsd] at lv
           refine (items_hold (P := Q) (Q := Q) (sc := src) (pt := none) (site := b.site) (Cov := Cov src)
-            (binding := bindingItems depth src) lv (fun _ h => h) ?_ _ true _ _ ?_ memo0 hm0 xs0 tail0 memo1
+            (binding := bindingShapes depth src) lv (fun _ h => h) ?_ _ true _ _ ?_ memo0 hm0 xs0 tail0 memo1
             run).imp_right (fun x => x.2)
           · intro q' k' cov' r' b' hg memo2 hm2 xs2 memo3 run2
             have hg' : groupTarget src none src.d.site q' = some (.binding r' b') := by

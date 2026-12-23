@@ -9,7 +9,7 @@ namespace Kernel
 decomposition gives the facts in the store immediately before that access. -/
 theorem rowPrefixCorrespondence : RowPrefixCorrespondence := by
   intro C P Ty _ _ d
-  obtain ⟨boundaries, prefixPositions, accessPositions, _, _⟩ := rowPrefixPositions C P Ty d
+  obtain ⟨boundaries, prefixPositions, accessPositions, _⟩ := rowPrefixPositions C P Ty d
   obtain ⟨sourceRecords, bindingFacts⟩ := rowPrefixBindings C P Ty d
   obtain ⟨accessReferences, _⟩ := rowPrefixReferences C P Ty d sourceRecords
   obtain ⟨takes, accessComparisons, finalComparison⟩ := rowPrefixWindows C P Ty d
@@ -57,7 +57,7 @@ theorem RowContext.comparisonAt (d : RowContext C P Ty) {pre : List (Ev Ty)}
         ∀ name, rootSel now d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
     refine ⟨?_, roots⟩
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
-    exact ⟨law, held, d.reached.2.1 _ _ _ _ _ _ d.running d.point, fun _ _ _ _ ha hx hy =>
+    exact ⟨law, held, d.reached.2.1 _ _ _ _ _ _ d.running d.point _ (KeyVals.refl _), fun _ _ _ _ ha hx hy =>
       RowComparison.compared compared ha (hx.comparedAt roots) (hy.comparedAt roots)⟩
   obtain ⟨⟨tail, ht⟩, count, _, path, _⟩ := cut
   by_cases lt : (RowEvent.accesses prior).length < (RowEvent.accesses d.events).length

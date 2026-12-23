@@ -133,7 +133,7 @@ whose arguments are each admitted, at any depth. -/
 def InstantiationPreservesWellFormed : Prop :=
   ∀ (inv : Inventory) (ctx : List Bound) (nc : Nat) (site : Site) (t : Ty),
     L3.Declarations inv → L3.ArgumentType inv ctx nc t → instantiationFaults inv ctx site t = [] →
-    ∀ x ∈ t.withArgs, ∀ (d : DeclId) (ts : List Ty) (cs : List CArg) (decl : Decl), x.beq (.named d ts cs) = true →
+    ∀ x ∈ t.withArgs, ∀ (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) (decl : Decl), x.beq (.named d ts cs fs) = true →
       inv.find? d = some decl → ∀ (k : Nat) (b : Bound) (a : Ty), decl.tparams[k]? = some b → ts[k]? = some a →
         Bound.admits inv ctx b a = true
 
@@ -217,7 +217,7 @@ def AcceptedClosureEnds : Prop :=
     (∀ pr fuel l3 p, L3.EntryChecksIndependent visit pr fuel l3 p) ∧
     ∀ pr l3 sel supplied p,
       (∀ u, L3.ModulesPass pr l3 sel p u → L3.ExternalResults pr l3 p →
-        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) → L3.RowsInDomain pr l3 →
+        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) → L3.RowsInDomain l3 →
           ∃ n, ∀ fuel, n ≤ fuel → ∀ e, L3.Selected pr l3 p e →
             Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) (p.typed pr l3) e = true) ∧
         ∀ fuel, L3.EntryCoverage visit pr fuel l3 supplied p u) ∧

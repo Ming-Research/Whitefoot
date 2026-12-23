@@ -14,10 +14,11 @@ def resultTemplate (inv : Inventory) (nt nc : Nat) (t : Ty) : Bool :=
   t.withArgs.all fun
     | .param k => decide (k < nt)
     | .run .. | .named (.program ..) .. => false
-    | .named id ts cs =>
+    | .named id ts cs fs =>
       (inv.find? id).any fun d =>
         ts.length == d.tparams.length &&
         (cs.length == d.cparams || (cs.isEmpty && hasRuntimeCapacity id)) &&
+        (fs.isEmpty && d.fparams == 0) &&
         cs.all fun
           | .param k => decide (k < nc)
           | .lit n => decide (n < 2 ^ 64)
@@ -27,7 +28,7 @@ def resultTemplate (inv : Inventory) (nt nc : Nat) (t : Ty) : Bool :=
 /-- Read the results in the signature's own scope, where `callTy` and
 `resultTemplates` read them. -/
 def preludeResults (cx : TCtx) (n : String) (sig : Modules.Sig) : Bool :=
-  let sc := preludeScope cx.sc.pr cx.sc.l3 n sig
+  let sc := preludeScope n sig
   sig.results.all fun x =>
     x.kind != "&" && (elabTy sc none default x.ty).toOption.any
       (resultTemplate cx.inv (typeBinders sig.generics).length (constBinders sig.generics).length)
@@ -134,7 +135,7 @@ def ValueType (cx : TCtx) (t : Ty) : Prop :=
     ∃ c ∈ stmt.calls, ∃ rs, (Id.run ((callTy cx (some i) c).run {})).1.1 = some rs ∧ .owned t ∈ rs)
 
 def AtInstance (i : Instance) (t : Ty) : Ty :=
-  t.subst (typeParts i.args) (constants i.args)
+  t.subst (typeParts i.args) (constants i.args) (fnParts i.args)
 
 def TypeRoot (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) (t : Ty) : Prop :=
   ∃ sc w, Defined pr l3 p i.fn sc ∧
@@ -144,7 +145,7 @@ def TypeRoot (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) (t : Ty)
 prelude wrapper. Their full keys come from the requests of this entry. -/
 def rootNominals (t : Ty) : List Ty :=
   t.withArgs.filter fun
-    | .named (.program _ _) _ _ => true
+    | .named (.program _ _) _ _ _ => true
     | _ => false
 
 /-- The connection is on the same instance key throughout. Calls
@@ -162,7 +163,7 @@ def ViewOf (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) : Prop :
     (∀ d, Requested pr l3 p i d → fullArgument d.scope [] d.term = true) ∧
     (∀ t, TypeRoot pr l3 p i t → ∀ x ∈ rootNominals t,
       ∃ a, Needed pr l3 p r a ∧ typePart a = some x) ∧
-    (∀ t ∈ typeParts i.args, Applied inv t) ∧
+    (∀ t ∈ keyTypes i.args, Applied inv t) ∧
     (∀ j site, Modules.CallStep.inst j site ∈ Modules.callsOf pr typed key ↔
       ∃ dst, Requests pr l3 p i dst site ∧ j = enc.pack dst) ∧
     (∀ ref, ref ∈ Modules.typesOf typed key ↔
@@ -223,7 +224,7 @@ def ReceivesConst (sc : NameScope) (dom : Modules.Domain) (q : Modules.Path) (j 
       ∃ d, (DeclId.prelude n, d) ∈ Prelude.decls ∧ d.tparams.length ≤ j ∧
         j < d.tparams.length + d.cparams ∧ ty = Ty.u64
     else ∃ sig name, sc.l3.prelSig n = some sig ∧
-      (expandParams (preludeScope sc.pr sc.l3 n sig) sig.generics)[j]? = some (XParam.c name ty)
+      (expandParams (preludeScope n sig) sig.generics)[j]? = some (XParam.c name ty)
   -- MOD-4 permits an alias of a variant only for a nongeneric enum.
   | some (.variant ..) | some (.module _) | none => False
 
@@ -430,7 +431,7 @@ request to the report after choosing one visit for this key. -/
 def nominalFaults (inv : Inventory) (d : NominalDemand) : List Rejection :=
   let sc := d.scope
   let ρ := constants d.args
-  constQuestions sc ρ ++ placementReports inv (nominalPlacementQuestions sc (typeParts d.args) ρ)
+  constQuestions sc ρ ++ placementReports inv (nominalPlacementQuestions sc (typeParts d.args) ρ (fnParts d.args))
 
 /-- A caller may infer a type from a successor whose concrete field
 check fails. Only success across this entry justifies layout queries. -/
@@ -457,19 +458,20 @@ def SignatureType (inv : Inventory) (sc : NameScope) (ref : Bool) (w : Modules.T
 
 /-- Both `paramMT` and `expandParams` read types in the prelude signature.
 Require successful elaboration before either can recover with `unit`. -/
-def SignatureTypes (inv : Inventory) (pr : Params) (l3 : L3Params) (n : String) (sig : Modules.Sig) : Prop :=
-  let sc := preludeScope pr l3 n sig
+def SignatureTypes (inv : Inventory) (n : String) (sig : Modules.Sig) : Prop :=
+  let sc := preludeScope n sig
   (∀ x ∈ sig.params ++ sig.results, SignatureType inv sc (x.kind == "&") x.ty) ∧
   ∀ g ∈ sig.generics, g.kind = "const" → SignatureType inv sc false g.ty
 
 /-- Chapter 6 does not supply operation rows or prelude signatures.
 The former preserve the domain of the caller, the latter introduce
-their own binders before actual arguments are substituted. -/
-def RowsInDomain (pr : Params) (l3 : L3Params) : Prop :=
+their own binders before actual arguments are substituted. The prelude
+half reads PRE-1 alone (`PreludeSignatureTypes`). -/
+def RowsInDomain (l3 : L3Params) : Prop :=
   ∀ inv, ProgramInventory inv →
     (∀ ctx nc op ts us t, l3.opResult op ts us = some t →
       (∀ u ∈ ts ++ us, ArgumentType inv ctx nc u) → ArgumentType inv ctx nc t) ∧
-    ∀ n sig, l3.prelSig n = some sig → SignatureTypes inv pr l3 n sig
+    ∀ n sig, l3.prelSig n = some sig → SignatureTypes inv n sig
 
 def ScopeTypes (sc : NameScope) (inv : Inventory) : Prop :=
   let cx := (typeDecl sc inv).2
@@ -504,6 +506,13 @@ def EntryJudgmentsIndependent (pr : Params) (l3 : L3Params) (p : Program) : Prop
     ∀ j ∈ chapter6Judgments pr l3, ∀ m, j.judge (q.typed pr l3) m = j.judge (p.typed pr l3) m
 
 end L3
+
+/-- Every PRE-1 signature, read in its own scope, writes only types of
+that scope's domain, for the inventory of any program. Each is fully
+applied, a run is written only as a reference's referent, and no type
+argument lacks a placement [PRE-1, TYPE-8, FN-2]. -/
+def PreludeSignatureTypes : Prop :=
+  ∀ inv, L3.ProgramInventory inv → ∀ n sig, Prelude.signature n = some sig → L3.SignatureTypes inv n sig
 
 /-- Module reports include failed lookups and slot faults even when the
 application is incomplete. Coverage states the local inputs for tracing
@@ -656,7 +665,8 @@ def ModuleFieldSources : Prop :=
     L3.ArgumentsPass pr l3 p →
     let inv := Inventory.ofProgram pr l3 p
     ∀ id d, (id, d) ∈ inv.decls → ∀ f ∈ d.allFields,
-      L3.Applied inv f.ty ∧ L3.Scoped d.tparams.length d.cparams f.ty
+      L3.Applied inv f.ty ∧ L3.Scoped d.tparams.length d.cparams f.ty ∧
+        ∀ k ∈ f.ty.fnParams, k < d.fparams
 
 /-- #1269. Module acceptance gives the program's formation, FN-6 and
 regularity. Any definition of a selected entry has an empty header. -/
@@ -673,7 +683,7 @@ that keep types in their domain, module acceptance gives each declaration's
 value types, placement questions and written const arguments within its
 scope (`ScopeTypes`). The proof reads only the rows. -/
 def ScopeTypeSources : Prop :=
-  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ExternalResults pr l3 p → L3.RowsInDomain pr l3 →
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ExternalResults pr l3 p → L3.RowsInDomain l3 →
     let inv := Inventory.ofProgram pr l3 p
     ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
       L3.ScopeTypes (NameScope.of pr l3 p m f d) inv
@@ -702,7 +712,7 @@ def TypedViewSources : Prop :=
     (∀ e, L3.Selected pr l3 p e →
       let r := Modules.entryFunction (p.typed pr l3).ownRoot e
       L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []) ∧
-    (L3.ExternalResults pr l3 p → L3.RowsInDomain pr l3 → ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+    (L3.ExternalResults pr l3 p → L3.RowsInDomain l3 → ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
       L3.ScopeTypes (NameScope.of pr l3 p m f d) inv)) ∧
   ∃ enc, L3.EncodingFaithful enc ∧ ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
     L3.ExternalResults pr l3 p → L3.ViewOf enc pr l3 p ∧ L3.SuccessfulRoots enc pr l3 p

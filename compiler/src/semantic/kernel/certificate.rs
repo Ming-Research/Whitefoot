@@ -32,12 +32,13 @@ pub(crate) mod recording;
 pub(crate) mod rejection;
 
 use super::derive::Outcome as Derived;
-use super::derive::number::Num;
+use super::number::Num;
 use super::derive::problem::{Former, integer_constant};
 use super::relation::{
-    Arguments, Bound, CompareOp, Exact, Formed, FormationFailure, Linear, Operand, OverI128, Read, Relation, Root, Sum, Written,
-    WrittenComparison, compare,
+    Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Root, Subscript,
+    Sum, Written, WrittenComparison, compare,
 };
+use super::sources::contracts::{Binder, length_text, subscript_bound};
 use super::sources::derivation::{Derivation as Deriving, Judged};
 use super::sources::operations::integer_domain;
 use super::sources::{Claim, Goal};
@@ -159,9 +160,15 @@ pub(crate) enum Premise {
         /// as DER-1 writes it; none where the sides do not form.
         shape: Option<WrittenComparison<Read>>,
         multiplicity: Option<Multiplicity>,
+        /// Each subscript the comparison reads, whose bound the step owes
+        /// [REL-4].
+        subscripts: Vec<Subscript>,
     },
     /// A name applied to values [PRF-2].
     Named(Named),
+    /// A step inactive at the function's concrete instance: it states
+    /// nothing and is no failure [PRF-1, REL-3].
+    Inactive,
     /// A step the recorder could not read, and why: the compiler's gap,
     /// judged as unsupported.
     Unread(String),
@@ -238,6 +245,7 @@ enum Shape<'s> {
         /// integers.
         bound: Option<&'s Bound<Read>>,
         multiplicity: Option<&'s Multiplicity>,
+        subscripts: &'s [Subscript],
     },
     /// A named step whose name one lookup found, at as many values as its
     /// instance takes: what the lookup found, the site for a lexical
@@ -323,34 +331,44 @@ pub(crate) fn form(steps: &[Step]) -> Option<Outcome> {
     shapes(steps).err().map(Fault::outcome)
 }
 
-fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
+/// Each step that states something, with what it forms: an inactive step
+/// states nothing [PRF-1].
+fn shapes(steps: &[Step]) -> Result<Vec<(&Step, Shape<'_>)>, Fault> {
     steps
         .iter()
-        .map(|step| match &step.premise {
-            Premise::Comparison {
-                relation,
-                shape,
-                multiplicity,
-            } => {
-                // The multiplicity is written before its comparison, so its
-                // failure comes first in source order [PRF-1].
-                if let Some(multiplicity) = multiplicity {
-                    admitted(step, multiplicity)?;
-                }
-                let relation = formation(step, relation.as_ref())?;
-                if multiplicity.is_some() {
-                    scalable(step, shape.as_ref())?;
-                }
-                Ok(Shape::Comparison {
-                    relation,
-                    bound: shape.as_ref().and_then(|shape| shape.bound.as_ref()),
-                    multiplicity: multiplicity.as_ref(),
-                })
-            }
-            Premise::Named(named) => lookup(step, named),
-            Premise::Unread(why) => Err(Fault::Unsupported(format!("the step {} is not read: {why}", step.spelling))),
-        })
+        .filter(|step| !matches!(step.premise, Premise::Inactive))
+        .map(|step| Ok((step, shape(step)?)))
         .collect()
+}
+
+fn shape(step: &Step) -> Result<Shape<'_>, Fault> {
+    match &step.premise {
+        Premise::Comparison {
+            relation,
+            shape,
+            multiplicity,
+            subscripts,
+        } => {
+            // The multiplicity is written before its comparison, so its
+            // failure comes first in source order [PRF-1].
+            if let Some(multiplicity) = multiplicity {
+                admitted(step, multiplicity)?;
+            }
+            let relation = formation(step, relation.as_ref())?;
+            if multiplicity.is_some() {
+                scalable(step, shape.as_ref())?;
+            }
+            Ok(Shape::Comparison {
+                relation,
+                bound: shape.as_ref().and_then(|shape| shape.bound.as_ref()),
+                multiplicity: multiplicity.as_ref(),
+                subscripts,
+            })
+        }
+        Premise::Named(named) => lookup(step, named),
+        Premise::Inactive => Err(Fault::Unsupported(format!("the inactive step {} is formed", step.spelling))),
+        Premise::Unread(why) => Err(Fault::Unsupported(format!("the step {} is not read: {why}", step.spelling))),
+    }
 }
 
 /// Judges the certificate `steps` written for `target` at `point`, the
@@ -418,12 +436,13 @@ pub(crate) fn judge_owed(
     // state names no value for is the compiler's gap, after every condition
     // that needs no value.
     let mut formed = Vec::with_capacity(steps.len());
-    for shape in &shapes {
+    for (_, shape) in &shapes {
         let step = match shape {
             Shape::Comparison {
                 relation,
                 bound,
                 multiplicity,
+                ..
             } => on_values(state, point, relation, *bound, *multiplicity),
             Shape::Named { found, lexical, bound, arguments } => named(state, point, found, *lexical, *bound, &arguments.values),
         };
@@ -446,18 +465,19 @@ pub(crate) fn judge_owed(
     } else {
         None
     };
+    let written = |index: usize| shapes[index].0;
     for (later, step) in compared.iter().enumerate() {
         let by_instance = repeated.and_then(|(first, second)| (second == later).then_some(first));
         if let Some(earlier) = by_instance.or_else(|| formed[..later].iter().position(|other| step.repeats(other))) {
             return Ok(rejected(Prf1 {
-                node: steps[later].node.clone(),
-                step: Some(steps[later].spelling.clone()),
+                node: written(later).node.clone(),
+                step: Some(written(later).spelling.clone()),
                 condition: Condition::Repeated {
-                    earlier: steps[earlier].spelling.clone(),
+                    earlier: written(earlier).spelling.clone(),
                 },
                 derivation: None,
                 repair: vec![Alternative::DeleteStep {
-                    step: steps[later].spelling.clone(),
+                    step: written(later).spelling.clone(),
                 }],
             }));
         }
@@ -465,14 +485,37 @@ pub(crate) fn judge_owed(
     // 4. Each step derived in the entering state, then its products folded,
     // in source order.
     let mut added = Vec::with_capacity(formed.len());
-    for ((step, written), shape) in formed.iter().zip(steps).zip(shapes) {
-        // The arguments are read here, outside the clause. Its ranges
-        // and guards cannot discharge their obligations [REL-4, PRF-2].
-        let checks = match shape {
-            Shape::Named { arguments, .. } => arguments.checks.as_slice(),
-            Shape::Comparison { .. } => &[],
-        };
-        for claim in checks.iter().cloned().map(Claim::Defined).chain([step.claim.clone()]) {
+    for (step, (written, shape)) in formed.iter().zip(shapes) {
+        // A named step's arguments and a comparison's reads are read here,
+        // outside the clause and before the step's own claim. A clause's
+        // ranges and guards cannot discharge their obligations [REL-4,
+        // PRF-1, PRF-2].
+        let mut checks = Vec::new();
+        match shape {
+            Shape::Named { arguments, .. } => {
+                checks.extend(arguments.checks.iter().map(|check| (Claim::Defined(check.clone()), check.spelling.clone())));
+            }
+            Shape::Comparison { subscripts, .. } => {
+                let binder = Binder::Body { at: point, results: None };
+                for subscript in subscripts {
+                    match subscript_bound(&binder, state, subscript)? {
+                        Ok(Some(bound)) => checks.push((
+                            Claim::Relation(bound),
+                            format!("{} < {}", subscript.offset_text, length_text(subscript)),
+                        )),
+                        Ok(None) => {}
+                        Err(why) => {
+                            return Ok(Outcome::Unsupported(format!(
+                                "a read of the step {} has no bound: {why:?}",
+                                written.spelling
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+        checks.push((step.claim.clone(), written.spelling.clone()));
+        for (claim, goal) in checks {
             let posed = Goal { claim, assuming: Vec::new() };
             let Some(judged) = derivation.judge(state, point, &posed)? else {
                 return Ok(Outcome::Unsupported(format!(
@@ -481,11 +524,7 @@ pub(crate) fn judge_owed(
                 )));
             };
             if judged.outcome != Derived::Proved {
-                let goal = match &posed.claim {
-                    Claim::Defined(check) => &check.spelling,
-                    _ => &written.spelling,
-                };
-                return Ok(rejected(step_not_derived(state, written, goal, &judged)));
+                return Ok(rejected(step_not_derived(state, written, &goal, &judged)));
             }
         }
         let fact = match &step.multiplied {
@@ -637,11 +676,9 @@ fn named(
     let mut written = Vec::with_capacity(values.len());
     for operand in values {
         let value = match operand {
-            Operand::Place(read, _) => state.value_of(point, read)?,
-            Operand::Integer(linear, CheckedType::Integer(ty)) if linear.terms.is_empty() => {
-                state.constant(*ty, linear.constant)?
-            }
-            Operand::Integer(linear, _) => state.linear_value(point, linear)?,
+            Operand::Place(read, _, _) => state.value_of(point, read)?,
+            Operand::Integer(linear, CheckedType::Integer(ty)) => state.linear_value(point, linear, Some(*ty))?,
+            Operand::Integer(linear, _) => state.linear_value(point, linear, None)?,
         };
         written.push(value.ok_or_else(|| Fault::Unsupported("the state names no value for a named step's value".to_owned()))?);
     }
@@ -692,6 +729,21 @@ fn named(
     })
 }
 
+/// Whether one of `steps` names a range fact that is no fact of the state
+/// at `point`: in an iteration judged alone, one that rests on the
+/// iterations before it or on an obligation the iteration does not derive
+/// [PAR-1], whose instance is not derived either.
+pub(crate) fn names_absent_fact(state: &mut State<'_>, point: Point, steps: &[Step]) -> Result<bool, StateFailure> {
+    for step in steps {
+        if let Premise::Named(Named { lexical: Some(Ok((site, _))), .. }) = &step.premise
+            && held_clause(state, point, site)?.is_none()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Where the state holds the range fact declared at `site`, under any
 /// join's condition: the point its reads are read at, and its roots.
 fn held_clause(
@@ -719,15 +771,12 @@ fn bound_values(
     bound: &Bound<Read>,
     mut resolve: impl FnMut(&Read) -> Result<Option<ValueId>, StateFailure>,
 ) -> Result<Bound<ValueId>, Fault> {
-    let written = bound
-        .sum
-        .linear()
-        .map_err(|OverI128| Fault::Unsupported("a step's comparison leaves i128".to_owned()))?;
-    let mut sum = Sum::constant(Exact::from(written.constant));
-    for (read, coefficient) in &written.terms {
+    let (terms, constant) = bound.sum.parts();
+    let mut sum = Sum::constant(constant.clone());
+    for (read, coefficient) in terms {
         let value = resolve(read)?
             .ok_or_else(|| Fault::Unsupported("the state names no value for a read of a step".to_owned()))?;
-        sum.add_term(value, &Exact::from(*coefficient));
+        sum.add_term(value, coefficient);
     }
     Ok(Bound { sum, op: bound.op })
 }
@@ -751,21 +800,23 @@ fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Re
     match formed {
         Ok(formed) => Ok(formed),
         Err(FormationFailure::Pending(read)) => Err(pending(step, read)),
-        Err(FormationFailure::Refused { node, reason }) => Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
-            node: node.clone(),
-            step: Some(step.spelling.clone()),
-            condition: Condition::Formation,
-            derivation: None,
-            repair: vec![
-                Alternative::FormStep {
-                    step: step.spelling.clone(),
-                    reason: *reason,
-                },
-                Alternative::DeleteStep {
-                    step: step.spelling.clone(),
-                },
-            ],
-        })))),
+        Err(FormationFailure::Refused { node, reason }) => {
+            // A bare truth value has no repair of its own yet.
+            let form = (*reason != Refusal::BareTruth).then(|| Alternative::FormStep {
+                step: step.spelling.clone(),
+                reason: *reason,
+            });
+            let delete = Alternative::DeleteStep {
+                step: step.spelling.clone(),
+            };
+            Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
+                node: node.clone(),
+                step: Some(step.spelling.clone()),
+                condition: Condition::Formation,
+                derivation: None,
+                repair: form.into_iter().chain([delete]).collect(),
+            }))))
+        }
         Err(other) => Err(Fault::Unsupported(format!("the step {} does not form: {other:?}", step.spelling))),
     }
 }
@@ -877,17 +928,15 @@ fn fold(
         CompareOp::Le => Written::LessEqual,
         CompareOp::Ne => return Ok(Folded::Unsupported("a multiplied step's comparison is `!=`".to_owned())),
     };
-    let Ok(e) = bound.sum.linear() else {
-        return Ok(Folded::Unsupported("a step's comparison leaves i128".to_owned()));
-    };
-    let mut sum = Sum::<ValueId>::constant(Exact::default());
+    let (terms, constant) = bound.sum.parts();
+    let mut sum = Sum::<ValueId>::constant(Num::ZERO);
     match factor {
-        Factor::Value(value) => sum.add_term(*value, &Exact::from(e.constant)),
-        Factor::Const(value) => sum.add_scaled(&Sum::constant(Exact::from(e.constant)), &value.exact()),
+        Factor::Value(value) => sum.add_term(*value, constant),
+        Factor::Const(value) => sum.add_scaled(&Sum::constant(constant.clone()), value),
     }
-    for (term, (value, coefficient)) in e.terms.iter().enumerate() {
+    for (term, (value, coefficient)) in terms.iter().enumerate() {
         match product(state, derivation, point, factor, *value)? {
-            Product::Result(result) => sum.add_term(result, &Exact::from(*coefficient)),
+            Product::Result(result) => sum.add_term(result, coefficient),
             Product::Missing => return Ok(Folded::Unfolded { term: term + 1 }),
             Product::Two => {
                 return Ok(Folded::Unsupported(
@@ -896,10 +945,7 @@ fn fold(
             }
         }
     }
-    Ok(match compare(&sum, written, &Sum::constant(Exact::default())) {
-        Ok(relation) => Folded::Relation(relation),
-        Err(OverI128) => Folded::Unsupported("a folded step leaves i128".to_owned()),
-    })
+    Ok(Folded::Relation(compare(&sum, written, &Sum::constant(Num::ZERO))))
 }
 
 /// What a product of the multiplicity and a value folds to.
@@ -1087,21 +1133,27 @@ fn lookup<'s>(step: &Step, named: &'s Named) -> Result<Shape<'s>, Fault> {
             },
         ));
     }
+    // The values after a type invariant's first stand for bound variables,
+    // which are integers [REL-3, REL-5].
+    if let Some(node) = arguments.non_integer(takes - bound) {
+        let refused = FormationFailure::Refused {
+            node: node.clone(),
+            reason: Refusal::NotAnInteger,
+        };
+        formation::<Arguments>(step, Err(&refused))?;
+    }
     Ok(Shape::Named { found, lexical, bound: written, arguments })
 }
 
 /// A relation over the values `value` names for its reads; `None` where a
-/// read names none or a coefficient leaves i128.
+/// read names none.
 pub(crate) fn over_values(
     relation: &Relation<Read>,
     value: &mut dyn FnMut(&Read) -> Result<Option<ValueId>, StateFailure>,
 ) -> Result<Option<Relation<ValueId>>, StateFailure> {
     let mut missing = None;
     let mapped = relation.map_keys(&mut |read| match value(read) {
-        Ok(Some(value)) => Linear {
-            terms: vec![(value, 1)],
-            constant: 0,
-        },
+        Ok(Some(value)) => Linear::term(value),
         Ok(None) => {
             missing.get_or_insert(Ok(()));
             Linear::<ValueId>::constant(0)
@@ -1111,9 +1163,9 @@ pub(crate) fn over_values(
             Linear::<ValueId>::constant(0)
         }
     });
-    match (missing, mapped) {
-        (Some(Err(failure)), _) => Err(failure),
-        (Some(Ok(())), _) | (None, Err(_)) => Ok(None),
-        (None, Ok(goal)) => Ok(Some(goal)),
+    match missing {
+        Some(Err(failure)) => Err(failure),
+        Some(Ok(())) => Ok(None),
+        None => Ok(Some(mapped)),
     }
 }

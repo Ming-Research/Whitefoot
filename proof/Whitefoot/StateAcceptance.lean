@@ -8,7 +8,8 @@ with the call's arguments for the callee's parameters, derived by the one
 derivation in the state at the call [REL-6, DER-1]. Part L8's symbolic code
 records each call at its continuation point (`Into.continuation`): the
 call's point, the acts that evaluate its arguments, and what the call is
-given. `callRejections` checks the requirements of those continuations.
+given. `callRejections` checks the requirements of those continuations,
+and after them the type invariants each callee's parameters carry [REL-3].
 Before using it for source acceptance, check the flow into each reachable
 point and match source calls against continuations. An incomplete
 projection gives no source verdict.
@@ -23,26 +24,24 @@ Start with every function entry and follow the destinations of the
 reachable edges recorded by `buildFn`. Each needs a state. A return
 ends the path, every other point must continue, and a test needs an edge for
 each outcome, both of a conditional and every arm of a `match`, even when
-two of them go to the same point. A source call in an if condition or a
-match scrutinee tests its result on resumption at phase 1. -/
+two of them go to the same point. A conditional and a `match` test their
+value at `testPhase`. -/
 def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
     List SourcePt :=
   let entered := (src.fns.map entryOf ++ c.arrivals.map (·.1.2)).eraseDups
   entered.filter fun p =>
     if (states.lookup (SPt.of p)).isNone then true
     else
-      match (src.fn? p.fn).bind (fun f => stmtAt f.body p.pos) with
+      match (src.fn? p.fn).bind (fun f => (stmtAt f.body p.pos).map (scopeAt f p.pos, ·)) with
       | none => true
-      | some s =>
+      | some (scope, s) =>
         let stmt := s.stmt
         let edges := c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []
-        let calls := ((stmt.kids.find? (·.prod == "expr")).bind (callOf prm src)).isSome
-        let arms := List.range (armsOf stmt).length
+        let tests := p.phase == testPhase prm src scope stmt
         let outcomes : Option (List Nat) := match stmt.prod, p.phase with
-          | "if_stmt", 0 => if calls then none else some [0, 1]
-          | "if_stmt", 1 | "for_stmt", 2 => some [0, 1]
-          | "match_stmt", 0 => if calls then none else some arms
-          | "match_stmt", 1 => some arms
+          | "for_stmt", 2 => some [0, 1]
+          | "if_stmt", _ => if tests then some [0, 1] else none
+          | "match_stmt", _ => if tests then some (List.range (armsOf stmt).length) else none
           | _, _ => none
         match outcomes with
         | some ks => !(ks.all fun k => edges.any (·.choice == some k))
@@ -52,8 +51,10 @@ def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List
 Read the sites from each statement's own syntax, independently of the
 edges that argument evaluation can project. A function needs a continuation
 even when its declaration could not be read. Operations executed directly
-by the rows owe a check here only if their declaration has requirements.
-Match each occurrence once by caller, position and resolved callee. -/
+by the rows owe a check here only if their declaration has requirements or
+type invariants at its boundary.
+Match each occurrence once by caller, position and resolved callee, a
+statement that moves a part calling from its second row. -/
 def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
     List (SPt × String) :=
   let written : List (SPt × String) := src.fns.flatMap fun f =>
@@ -68,12 +69,14 @@ def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : 
             match resolveCall prm src call with
             | .function g => some (p, g)
             | .operation row =>
-              if (sp.declared row).any (fun d => !d.contract.requires.isEmpty) then some (p, row) else none
+              if (sp.declared row).any (fun d => !d.contract.requires.isEmpty ||
+                  !(invariantPositions σ.toRelSetting d.ctx).isEmpty) then some (p, row) else none
             | .unresolved why => some (p, why)
             | _ => none
   c.order.foldl (fun (pending : List (SPt × String)) q =>
     match SymCode.into c q with
-    | .continuation p _ info _ => pending.erase (p, info.callee)
+    | .continuation p _ info _ =>
+      pending.erase ({ p with phase := if p.phase == afterPartMove then 0 else p.phase }, info.callee)
     | _ => pending) written
 
 /-- Check the source projection against the targets that `callReadMap`
@@ -130,11 +133,22 @@ def callArgView (st : State σ) (info : CallInfo σ) : State σ × List Term :=
     | some literal => (view, literal :: args)
     | none => (view, .name ("%unpassed " ++ x) :: args)) (st, [])
 
+/-- The callee's signature as its caller reads it: a parameter is a reference
+where its type has a referent. -/
+def CallInfo.sig (info : CallInfo σ) : EntrySig σ :=
+  { fn := info.callee, contract := info.contract, ctx := info.ctx,
+    params := info.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }
+
+/-- What a call owes, in REL-3's order: the callee's written requirements,
+then the type invariants its parameters carry. -/
+def CallInfo.owed (info : CallInfo σ) (args : List Term) : List Obligation :=
+  owedAtCall info.contract args ++ invariantsOwedAtCall σ info.sig args
+
 -- spec REL-6 4e37cfe44de95632
 -- spec REL-6 c2ff1bbd001b0b01
 -- spec REL-6 f1ddeebb896af379
 /-- The REL-6 rejection of one call, if it has one: the first requirement of
-its callee, in written order, that the one derivation does not derive in
+its callee (`CallInfo.owed`), that the one derivation does not derive in
 the state at the call after the acts that evaluate its arguments. Where the
 call's point has no state, nothing is derived there, so the call's first
 requirement is named. -/
@@ -143,9 +157,9 @@ def callRejection (derives : State σ → Obligation → Bool) (here : Option (S
   match here with
   | some st =>
     let (view, args) := callArgView (st.applyAll before) info
-    rejectAt (stateDerivation σ derives) view info.site (owedAtCall info.contract args)
+    rejectAt (stateDerivation σ derives) view info.site (info.owed args)
   | none =>
-    (owedAtCall info.contract (info.contract.params.map fun x => .name ("%unpassed " ++ x))).head?.map
+    (info.owed (info.contract.params.map fun x => .name ("%unpassed " ++ x))).head?.map
       fun o => { site := info.site, obligation := o }
 
 /-- The REL-6 rejections of every call of a symbolic code, in the code's

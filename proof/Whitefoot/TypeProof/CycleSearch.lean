@@ -176,63 +176,63 @@ theorem index_of_step {t u : Ty} (h : u ∈ layoutStepTys inv t) :
   subst e'
   exact ⟨i, name, get⟩
 
-theorem decision_fields {id : DeclId} {ts : List Ty} {cs : List CArg} {d : Decl} {f : Field}
+theorem decision_fields {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {d : Decl} {f : Field}
     {i : Nat}
-    (cell : (rowOf inv (.named id ts cs)).layout = .fieldsInSequence ∨
-      (rowOf inv (.named id ts cs)).layout = .tagThenPayloads)
+    (cell : (rowOf inv (.named id ts cs fs)).layout = .fieldsInSequence ∨
+      (rowOf inv (.named id ts cs fs)).layout = .tagThenPayloads)
     (hd : inv.find? id = some d) (hf : d.allFields[i]? = some f) :
-    decision inv (.named id ts cs) i = (fieldBlock inv id f).map fun why => ⟨.named id ts cs, i, why⟩ := by
+    decision inv (.named id ts cs fs) i = (fieldBlock inv id f).map fun why => ⟨.named id ts cs fs, i, why⟩ := by
   rcases cell with hL | hL <;> cases hb : fieldBlock inv id f <;> simp [decision, hL, hd, hf, hb]
 
-theorem decision_off {id : DeclId} {ts : List Ty} {cs : List CArg} {j : Nat}
-    (cell : ¬ ((rowOf inv (.named id ts cs)).layout = .fieldsInSequence ∨
-      (rowOf inv (.named id ts cs)).layout = .tagThenPayloads)) :
-    decision inv (.named id ts cs) j = none := by
-  cases hL : (rowOf inv (.named id ts cs)).layout <;> simp_all [decision]
+theorem decision_off {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {j : Nat}
+    (cell : ¬ ((rowOf inv (.named id ts cs fs)).layout = .fieldsInSequence ∨
+      (rowOf inv (.named id ts cs fs)).layout = .tagThenPayloads)) :
+    decision inv (.named id ts cs fs) j = none := by
+  cases hL : (rowOf inv (.named id ts cs fs)).layout <;> simp_all [decision]
 
-theorem decision_missing {id : DeclId} {ts : List Ty} {cs : List CArg} {j : Nat}
-    (hd : inv.find? id = none) : decision inv (.named id ts cs) j = none := by
-  cases hL : (rowOf inv (.named id ts cs)).layout <;> simp [decision, hL, hd]
+theorem decision_missing {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {j : Nat}
+    (hd : inv.find? id = none) : decision inv (.named id ts cs fs) j = none := by
+  cases hL : (rowOf inv (.named id ts cs fs)).layout <;> simp [decision, hL, hd]
 
-theorem decision_short {id : DeclId} {ts : List Ty} {cs : List CArg} {d : Decl} {j : Nat}
+theorem decision_short {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {d : Decl} {j : Nat}
     (hd : inv.find? id = some d) (hj : d.allFields[j]? = none) :
-    decision inv (.named id ts cs) j = none := by
-  cases hL : (rowOf inv (.named id ts cs)).layout <;> simp [decision, hL, hd, hj]
+    decision inv (.named id ts cs fs) j = none := by
+  cases hL : (rowOf inv (.named id ts cs fs)).layout <;> simp [decision, hL, hd, hj]
 
 theorem decision_some {t : Ty} {i : Nat} {b : Obstruction} (h : decision inv t i = some b) :
-    ∃ id ts cs d f, t = .named id ts cs ∧ inv.find? id = some d ∧ d.allFields[i]? = some f ∧
+    ∃ id ts cs fs d f, t = .named id ts cs fs ∧ inv.find? id = some d ∧ d.allFields[i]? = some f ∧
       fieldBlock inv id f = some b.reason ∧ b.owner = t ∧ b.index = i := by
   cases t with
-  | named id ts cs =>
+  | named id ts cs fs =>
     cases hd : inv.find? id with
     | none => rw [decision_missing hd] at h; cases h
     | some d =>
       cases hf : d.allFields[i]? with
       | none => rw [decision_short hd hf] at h; cases h
       | some f =>
-        by_cases cell : (rowOf inv (.named id ts cs)).layout = .fieldsInSequence ∨
-            (rowOf inv (.named id ts cs)).layout = .tagThenPayloads
+        by_cases cell : (rowOf inv (.named id ts cs fs)).layout = .fieldsInSequence ∨
+            (rowOf inv (.named id ts cs fs)).layout = .tagThenPayloads
         · rw [decision_fields cell hd hf] at h
           obtain ⟨why, hb, rfl⟩ := Option.map_eq_some_iff.mp h
-          exact ⟨id, ts, cs, d, f, rfl, hd, hf, hb, rfl, rfl⟩
+          exact ⟨id, ts, cs, fs, d, f, rfl, hd, hf, hb, rfl, rfl⟩
         · rw [decision_off cell] at h
           cases h
   | _ => simp [decision] at h
 
-theorem fields_successors {id : DeclId} {ts : List Ty} {cs : List CArg}
-    (cell : (rowOf inv (.named id ts cs)).layout = .fieldsInSequence ∨
-      (rowOf inv (.named id ts cs)).layout = .tagThenPayloads) :
-    edges inv (.named id ts cs) = indexed inv (.named id ts cs) := by
+theorem fields_successors {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (cell : (rowOf inv (.named id ts cs fs)).layout = .fieldsInSequence ∨
+      (rowOf inv (.named id ts cs fs)).layout = .tagThenPayloads) :
+    edges inv (.named id ts cs fs) = indexed inv (.named id ts cs fs) := by
   unfold indexed
   cases hd : inv.find? id with
   | none =>
-    have hS : layoutFieldSteps inv (.named id ts cs) = [] := by
+    have hS : layoutFieldSteps inv (.named id ts cs fs) = [] := by
       rcases cell with hL | hL <;> simp [layoutFieldSteps, hL, Inventory.declOf, hd]
     rw [hS]
     rcases cell with hL | hL <;> simp [edges, hL, hd, List.zipIdx]
   | some d =>
-    have hS : layoutFieldSteps inv (.named id ts cs) =
-        d.allFields.map fun f => (f.ty.subst ts cs, some f.name) := by
+    have hS : layoutFieldSteps inv (.named id ts cs fs) =
+        d.allFields.map fun f => (f.ty.subst ts cs fs, some f.name) := by
       rcases cell with hL | hL <;> simp [layoutFieldSteps, hL, Inventory.declOf, hd]
     rw [hS]
     rcases cell with hL | hL <;>
@@ -244,11 +244,11 @@ theorem fields_successors {id : DeclId} {ts : List Ty} {cs : List CArg}
       unfold fieldEdge
       cases fieldBlock inv id f <;> rfl )
 
-theorem repeated_successors {id : DeclId} {ts : List Ty} {cs : List CArg}
-    (cell : (rowOf inv (.named id ts cs)).layout = .elementsRepeated ∨
-      (rowOf inv (.named id ts cs)).layout = .elementsRepeatedThenWord ∨
-      (rowOf inv (.named id ts cs)).layout = .elementsRepeatedThenTwoWords) :
-    edges inv (.named id ts cs) = indexed inv (.named id ts cs) := by
+theorem repeated_successors {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (cell : (rowOf inv (.named id ts cs fs)).layout = .elementsRepeated ∨
+      (rowOf inv (.named id ts cs fs)).layout = .elementsRepeatedThenWord ∨
+      (rowOf inv (.named id ts cs fs)).layout = .elementsRepeatedThenTwoWords) :
+    edges inv (.named id ts cs fs) = indexed inv (.named id ts cs fs) := by
   rcases cell with hL | hL | hL <;>
   ( cases ts with
     | nil => simp [edges, indexed, layoutFieldSteps, layoutStepTys, hL]
@@ -262,8 +262,8 @@ theorem successors (inv : Inventory) (t : Ty) : edges inv t = indexed inv t := b
     rw [fieldSteps_nil e]
     try rfl
   · cases t with
-    | named id ts cs =>
-      cases hL : (rowOf inv (.named id ts cs)).layout with
+    | named id ts cs fs =>
+      cases hL : (rowOf inv (.named id ts cs fs)).layout with
       | fieldsInSequence => exact fields_successors (.inl hL)
       | tagThenPayloads => exact fields_successors (.inr hL)
       | elementsRepeated => exact repeated_successors (.inl hL)
@@ -309,7 +309,7 @@ theorem error_mem {t : Ty} {b : Obstruction} (h : .error b ∈ edges inv t) :
   | some b' =>
     rw [hd] at eq
     have same : b' = b := Except.error.inj eq
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, idx⟩ := decision_some hd
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, idx⟩ := decision_some hd
     rw [← same, idx]
     exact hd
 
@@ -673,22 +673,22 @@ structure Sound (inv : Inventory) (start : Ty) (seen : List Ty) (blocked : Optio
   obstructed : ∀ b, blocked = some b → LayoutObstruction inv start b
 
 theorem block_parts {id : DeclId} {f : Field} {r : Block} (h : fieldBlock inv id f = some r) :
-    ∃ x us ds, r.application = .named x us ds ∧ r.application ∈ f.ty.withArgs ∧
-      r.arg ∈ badArgs us ds ∧ route inv x id = some r.back := by
+    ∃ x us ds gs, r.application = .named x us ds gs ∧ r.application ∈ f.ty.withArgs ∧
+      r.arg ∈ badArgs us ds gs ∧ route inv x id = some r.back := by
   unfold fieldBlock at h
   obtain ⟨u, hu, hr⟩ := List.mem_flatMap.mp (head_mem h)
   cases u with
-  | named x us ds =>
+  | named x us ds gs =>
     obtain ⟨a, ha, he⟩ := List.mem_filterMap.mp hr
     obtain ⟨path, hp, rfl⟩ := Option.map_eq_some_iff.mp he
-    exact ⟨x, us, ds, rfl, hu, ha, hp⟩
+    exact ⟨x, us, ds, gs, rfl, hu, ha, hp⟩
   | _ => cases hr
 
 theorem obstruction_reached {t x : Ty} {b : Obstruction} (reach : Reach (layoutStepTys inv) t x)
     (mem : .error b ∈ edges inv x) : LayoutObstruction inv t b := by
-  obtain ⟨id, ts, cs, d, f, hx, hfind, hf, hb, own, _⟩ := decision_some (error_mem mem)
-  obtain ⟨x', us, ds, app, inside, bad, path⟩ := block_parts hb
-  refine ⟨by rw [own]; exact reach, id, ts, cs, d, f, x', us, ds, own.trans hx, hfind, hf, hb,
+  obtain ⟨id, ts, cs, fs, d, f, hx, hfind, hf, hb, own, _⟩ := decision_some (error_mem mem)
+  obtain ⟨x', us, ds, gs, app, inside, bad, path⟩ := block_parts hb
+  refine ⟨by rw [own]; exact reach, id, ts, cs, fs, d, f, x', us, ds, gs, own.trans hx, hfind, hf, hb,
     app, inside, bad, route_dependencyBack path⟩
 
 theorem sound_start (inv : Inventory) (t : Ty) : Sound inv t [] none [⟨t, []⟩] := by
@@ -1382,7 +1382,7 @@ theorem fields_agree (a b : Inventory) (relevant : DeclId → Prop) (look : Look
   apply Kernel.EntryChange.flatMap_agree
   intro u hu
   cases u with
-  | named x ts cs =>
+  | named x ts cs fs =>
     have arc : Arc a i x := by
       unfold Arc dependencies
       rw [hd]
@@ -1391,13 +1391,13 @@ theorem fields_agree (a b : Inventory) (relevant : DeclId → Prop) (look : Look
   | _ => rfl
 
 theorem decision_agree {a b : Inventory} {t : Ty}
-    (h : ∀ i ts cs, t = .named i ts cs → a.find? i = b.find? i ∧
+    (h : ∀ i ts cs fs, t = .named i ts cs fs → a.find? i = b.find? i ∧
       ∀ d, a.find? i = some d → ∀ f ∈ d.allFields, fieldBlock a i f = fieldBlock b i f)
     (j : Nat) : decision a t j = decision b t j := by
   cases t with
-  | named i ts cs =>
-    obtain ⟨hf, hb⟩ := h i ts cs rfl
-    have row : rowOf a (.named i ts cs) = rowOf b (.named i ts cs) := by
+  | named i ts cs fs =>
+    obtain ⟨hf, hb⟩ := h i ts cs fs rfl
+    have row : rowOf a (.named i ts cs fs) = rowOf b (.named i ts cs fs) := by
       simp only [rowOf]
       rw [hf]
     cases hd : a.find? i with
@@ -1406,16 +1406,16 @@ theorem decision_agree {a b : Inventory} {t : Ty}
       cases hj : d.allFields[j]? with
       | none => rw [decision_short hd hj, decision_short (hf.symm.trans hd) hj]
       | some f =>
-        by_cases cell : (rowOf a (.named i ts cs)).layout = .fieldsInSequence ∨
-            (rowOf a (.named i ts cs)).layout = .tagThenPayloads
-        · have cellb : (rowOf b (.named i ts cs)).layout = .fieldsInSequence ∨
-              (rowOf b (.named i ts cs)).layout = .tagThenPayloads := by
+        by_cases cell : (rowOf a (.named i ts cs fs)).layout = .fieldsInSequence ∨
+            (rowOf a (.named i ts cs fs)).layout = .tagThenPayloads
+        · have cellb : (rowOf b (.named i ts cs fs)).layout = .fieldsInSequence ∨
+              (rowOf b (.named i ts cs fs)).layout = .tagThenPayloads := by
             rw [← row]
             exact cell
           rw [decision_fields cell hd hj, decision_fields cellb (hf.symm.trans hd) hj,
             hb d hd f (List.mem_of_getElem? hj)]
-        · have cellb : ¬ ((rowOf b (.named i ts cs)).layout = .fieldsInSequence ∨
-              (rowOf b (.named i ts cs)).layout = .tagThenPayloads) := by
+        · have cellb : ¬ ((rowOf b (.named i ts cs fs)).layout = .fieldsInSequence ∨
+              (rowOf b (.named i ts cs fs)).layout = .tagThenPayloads) := by
             rw [← row]
             exact cell
           rw [decision_off cell, decision_off cellb]
@@ -1423,7 +1423,7 @@ theorem decision_agree {a b : Inventory} {t : Ty}
 
 /-- `Agreement.order`. -/
 theorem order_agree (a b : Inventory) (t : Ty) (steps : layoutFieldSteps a t = layoutFieldSteps b t)
-    (h : ∀ i ts cs, t = .named i ts cs → a.find? i = b.find? i ∧
+    (h : ∀ i ts cs fs, t = .named i ts cs fs → a.find? i = b.find? i ∧
       ∀ d, a.find? i = some d → ∀ f ∈ d.allFields, fieldBlock a i f = fieldBlock b i f) :
     edges a t = edges b t := by
   rw [successors, successors]

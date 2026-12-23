@@ -276,7 +276,7 @@ def answersGroundedAt (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : N
     (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (m : Machine P) : Prop :=
   ∀ env s st f, RunningFrame c env m s st f → ∀ fn j, nodeOf f.point = some (fn, j) →
     ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
-      apartGround tc (pr fn j) b.row v m.store f.act p q = true
+      apartGround tc (pr fn j) b v m.store f.act p q = true
 
 /-- The walk and the grounds for its separation answers together give
 the step clause of `RealizesProgram` under every environment. -/
@@ -294,7 +294,7 @@ theorem stepClause_of_walk {node : Machine P → Bool} {carry : α → Machine P
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
-        apartGround tc (pr fn j) b.row v m.store f.act p q = true := by
+        apartGround tc (pr fn j) b v m.store f.act p q = true := by
   have hx := walk_live_node hw (fun x h => (hnode x h).1) (reaches_unordered hrun.1) hrun.2.1
   obtain ⟨fn, j, hp, hstep, hjoin⟩ := realizedAt_running hins (hnode m hx).2.2 hrun
   exact ⟨fn, j, hp, hstep, hjoin, hground m hx env s st f hrun fn j hp⟩
@@ -328,7 +328,7 @@ theorem capturesKept_const {env : Env} (h : noReboundHolders tc pr prog = true) 
     constructor
     · intro g hg hinv
       exact ⟨fun hr _ => absurd hr (not_rebound_of_noReboundHolders h hb ha hg hinv),
-        fun _ _ _ _ _ => rfl⟩
+        fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩
     · intro g hg hinv hr
       exact absurd hr (not_rebound_of_noReboundHolders h hb ha hg hinv)
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -407,7 +407,7 @@ theorem runPremises_of_walk {node : Machine P → Bool} {carry : α → Machine 
     rw [hclean] at this
     cases this
   refine ⟨hreal env, ?_, hr, ?_, ?_, hconst⟩
-  · intro _ _ _ _ fn j _ _ q hq
+  · intro _ _ _ _ fn j _ _ _ _ q hq
     rw [hpr fn j q] at hq
     cases hq
   · rcases reaches_empty hw hfree (reaches_unordered hr) with hm | ⟨x, hx, ht⟩

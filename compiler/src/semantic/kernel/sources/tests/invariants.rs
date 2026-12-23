@@ -18,7 +18,9 @@ use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::certificate::{self, rejection::{Condition, Rejection}};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
-use crate::semantic::kernel::invariant::{Subject, carried, lift};
+use crate::semantic::kernel::invariant::limit::carried;
+use crate::semantic::kernel::invariant::{Subject, lift};
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     DomainSide, Formed, Linear, Read, Relation, Root, Step as ReadStep, Version, Written,
 };
@@ -34,6 +36,10 @@ use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedStatement, CheckedType};
 
 mod adversarial;
+mod corners;
+mod enumeration;
+mod identity;
+mod limit;
 
 /// `Leaf` declares an invariant, `Mid` one of its own over a `Leaf` part,
 /// and `Top` none, over a `Mid` and a `Leaf`.
@@ -231,9 +237,9 @@ fn subscript(position: u32) -> ReadStep {
                 version: Version::AtPoint,
                 domain: DomainSide::HoldsWhereDefined,
             },
-            1,
+            Num::ONE,
         )],
-        constant: 0,
+        constant: Num::ZERO,
     })
 }
 
@@ -297,7 +303,7 @@ fn a_part_invariant_is_lifted_through_its_path() {
     let shapes = found
         .iter()
         .map(|carried| {
-            let lifted = lift(carried, &subject).expect("the lift fits i128").expect("the invariant is formed");
+            let lifted = lift(carried, &subject).expect("the invariant is formed");
             let binders = match &lifted {
                 Formed::Plain(_) => None,
                 Formed::Forall(clause) => Some(clause.binders.len()),
@@ -317,7 +323,7 @@ fn a_part_invariant_is_lifted_through_its_path() {
         ],
         "each part's invariant, in INV-2's order"
     );
-    let reads = |index: usize| reads_of(&lift(&found[index], &subject).expect("fits").expect("formed"));
+    let reads = |index: usize| reads_of(&lift(&found[index], &subject).expect("formed"));
     for (index, steps, defined) in [
         (1, vec![ReadStep::Field(0), ReadStep::Field(0)], false),
         (2, vec![ReadStep::Field(1), payload], true),
@@ -336,7 +342,7 @@ fn a_part_invariant_is_lifted_through_its_path() {
     }
     // The payload's clause binds nothing: only its reads' definedness
     // carries the variant.
-    match lift(&found[2], &subject).expect("fits").expect("formed") {
+    match lift(&found[2], &subject).expect("formed") {
         Formed::Forall(clause) => {
             assert!(clause.binders.is_empty() && clause.guards.is_empty(), "{clause:?}");
         }
@@ -366,7 +372,7 @@ fn a_range_invariant_is_lifted_within_two_bound_variables() {
         version: Version::Entry,
         referent: true,
     };
-    let Formed::Forall(clause) = lift(one, &subject).expect("fits").expect("formed") else {
+    let Formed::Forall(clause) = lift(one, &subject).expect("formed") else {
         panic!("a clause");
     };
     assert_eq!(clause.binders.len(), 2, "the path's, then the invariant's own");
@@ -839,7 +845,7 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
         let sources = form.sources(&mut state, &mut watching).expect("the sources form");
         let (binder, place) = binder_of(form, &mut state, header);
         assert_eq!(state.place_value(next_at, place).unwrap(), Some(binder), "the update has not run");
-        let stepped = state.affine(&[(binder, 1)], 1).unwrap().expect("b + 1");
+        let stepped = state.affine(&[(binder, Num::ONE)], &Num::ONE).unwrap().expect("b + 1");
         assert_ne!(stepped, binder, "the binder is stepped on the next-header input");
         let [lo, a, b] = ["lo", "a", "b"].map(|name| entry_of(form, &mut state, name));
         let [x, y] = [0, 1].map(|statement| {
@@ -980,7 +986,7 @@ fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition()
                 }
                 _ => {
                     assert_eq!(payload.disposition, Disposition::Unproved);
-                    let guard = words::add_guard(&payload.construct, &payload.obligation);
+                    let guard = words::add_guard(&payload.construct, &payload.obligation, &payload.obligation);
                     let requirement = words::add_requirement(&payload.obligation);
                     assert!(payload.repairs.contains(&guard), "{:?}", payload.repairs);
                     assert!(payload.repairs.contains(&requirement), "t is computed from entry values");
@@ -1045,7 +1051,7 @@ fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition()
 #[test]
 fn an_atomic_exit_is_listed_unsupported() {
     with_sources_of(RESET, "reset", &mut proved(), |kept, _, sources| {
-        let records = records_of(kept, RecordKind::Construction);
+        let records = records_of(kept, RecordKind::AtomicExit);
         assert!(!records.is_empty(), "the atomic block's end owes Tally's invariant");
         for record in records {
             assert!(
@@ -1062,7 +1068,7 @@ fn an_atomic_exit_is_listed_unsupported() {
     });
     with_sources_of(&format!("{LEAVES}{SHELF}"), "wipe", &mut proved(), |kept, _, sources| {
         assert!(
-            records_of(kept, RecordKind::Construction).is_empty(),
+            records_of(kept, RecordKind::AtomicExit).is_empty(),
             "no record owes Leaf's invariant through Shelf's part"
         );
         assert_eq!(
@@ -1144,7 +1150,7 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
             assert_eq!(*posed, at, "the range member is read at its input");
             if at == next_at {
                 let (binder, _) = binder_of(form, &mut state, header);
-                let successor = state.affine(&[(binder, 1)], 1).unwrap().expect("b + 1");
+                let successor = state.affine(&[(binder, Num::ONE)], &Num::ONE).unwrap().expect("b + 1");
                 assert!(roots.iter().any(|(root, _, value)| matches!(root, Root::Local(_)) && *value == successor),
                     "the next range endpoint is b + 1: {roots:?}");
             }

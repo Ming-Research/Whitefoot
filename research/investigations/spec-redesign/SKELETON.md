@@ -736,7 +736,7 @@ names the checker block whose merge moves it into the ledger (T6's is
 | the slice item | the case, the old rejection's rule and span, and the new verdict |
 | C10 | one shared object per atomic statement in the new checker, from PR 523's code, with a map a field of a shared state |
 | the wiring C item | the comparison of this design, its observation record, and the two decisions above |
-| C13 | the overlay written into the manifest, with no owed case; the design tree brought to the new language, below |
+| C13 | the overlay written into the manifest, with no owed case; the design tree brought to the new language, below; the repair of a `Bool` written alone, and for item 742 the changes to the manual and the safety claims, both in `MANUAL-AFTER-SWITCH.md` |
 | L1 | the theorem table's check, the `pending` line, the new library's axioms prefix, and the `proof.yml` path change |
 | S7 | chapter 10's hand-offs in `CHAPTER-10.md`: the exclusions' destinations, the collected items' examples for T2 and T3, the map's ambiguous ids by case kind for T2, T3 and C5, the grammar split and the construct table's cells for S2 |
 | S8 | chapter 11's hand-offs in `CHAPTER-11.md`: the owner's answers and where each is written, 352 section 5's six examples traced to their rules, the collected items' examples for T1 to T3, the map's ambiguous ids by case kind, the certificate grammar for S2, the sources that use the retired step forms, and the repair C12 owes |

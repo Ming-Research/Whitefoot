@@ -1,0 +1,29 @@
+enum Slot {
+  Found(index: u64);
+  Absent();
+}
+
+fn seven(index: u64) -> result: Slot pure contract {
+  requires index <= 7_u64;
+  ensures when Found(index: at): at <= 7_u64;
+} {
+  return Slot::Found(index: index);
+}
+
+fn probe() -> result: Slot pure contract {
+  ensures when Found(index: at): at <= 7_u64;
+} {
+  let selected = seven(index: 7_u64);
+  match selected {
+    Found(index: at) => {
+      return Slot::Absent();
+    }
+    Absent() => {
+      return selected;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

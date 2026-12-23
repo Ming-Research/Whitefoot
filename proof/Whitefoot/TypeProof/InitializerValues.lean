@@ -103,18 +103,10 @@ private theorem item_value {cp : ConstProgram} {c : ConstItem}
 theorem const_accept (checks : ModuleReports pr l3 p m) :
     let inv := Inventory.ofProgram pr l3 p
     ∃ writes, judgeConst2 inv (constProgramOf pr l3 p inv m writes) = .accept := by
-  have h := checks.staged
-  simp only [moduleStaged, ModuleChecks.staged, moduleChecks, List.append_eq_nil_iff] at h
-  have clean := h.1.2
-  split at clean <;> try contradiction
-  rename_i no
-  have accepted {inv : Inventory} {cp : ConstProgram}
-      (h : ∀ r st s pl repair, judgeConst2 inv cp ≠ .reject r st s pl repair) :
-      judgeConst2 inv cp = .accept := by
-    cases eq : judgeConst2 inv cp with
-    | accept => rfl
-    | reject => exact (h _ _ _ _ _ eq).elim
-  exact ⟨_,accepted no⟩
+  have clean := ModuleChecks.constants_nil
+    (c := moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal) checks.staged
+  simp only [moduleChecks] at clean
+  exact ⟨_, constReports_nil.mp clean⟩
 
 theorem inventory_mem (mem : (f,d) ∈ moduleDecls p m) (kind : d.kind ≠ .func) :
     (f,d) ∈ Modules.inventory p m := by
@@ -285,16 +277,16 @@ suffix, or the value it reads witnesses the constructor. The induction
 tracks the count of values still to read as well as the fuel. -/
 
 /-- The written token selects the actual owner and variant. Every raw
-function has a target and a complete expansion of its children, including
-those erased from the instance that CONST-2 evaluated. -/
+function, at any depth of the written arguments, has a target and a
+complete expansion of its children. -/
 def Head (sc : NameScope) (q : Modules.Path) (args : List Modules.TyW) (member : Option String) : Prop :=
-  ∃ id v xs, typeCallee sc none q member sc.d.site = .ok (some (.construct id v)) ∧
+  ∃ id v xs φ, typeCallee sc none q member sc.d.site = .ok (some (.construct id v)) ∧
     (expandArgs sc none sc.d.site args).1 = some xs ∧
     (∀ pt s f n a rest, (pt, s, f, n, a, rest) ∈ rawIn none sc.d.site args.flatten →
-      ∃ ref qualifier items tail ys, fnTarget sc f pt s = some ref ∧
-        fnArgumentItems n a rest = some (qualifier, items, tail) ∧
+      ∃ target qualifier items tail ys, fnArgumentItems n a rest = some (qualifier, items, tail) ∧
+        fnArgTarget sc f pt s qualifier = .ok target ∧
         (expandArgs sc pt s items).1 = some ys) ∧
-    initializerHead sc q args member = some (.named id (XArg.types xs) (XArg.consts xs), v)
+    initializerHead sc q args member = some (.named id (XArg.types xs) (XArg.consts xs) φ, v)
 
 private theorem construction_values {q : Modules.Path} {args : List Modules.TyW}
     {member : Option String} {fields : List String}
@@ -316,17 +308,29 @@ private theorem construction_values {q : Modules.Path} {args : List Modules.TyW}
     · rename_i id variant found
       split at he
       · rename_i resolved
-        obtain ⟨xs, hex, _⟩ := Option.map_eq_some_iff.mp he
-        refine ⟨id, variant, xs, found, hex, ?_, by
-          simp only [initializerHead, found, resolved, ↓reduceIte, hex, Option.map_some]⟩
+        obtain ⟨xs, hex, more⟩ := Option.bind_eq_some_iff.mp he
+        obtain ⟨φ, fns, _⟩ := Option.map_eq_some_iff.mp more
+        refine ⟨id, variant, xs, φ, found, hex, ?_, by
+          simp only [initializerHead, found, resolved, ↓reduceIte, hex, fns, Option.bind_some,
+            Option.map_some]⟩
         intro pt s f n a rest mem
         unfold initializerFunctionsResolved at resolved
-        obtain ⟨target, children⟩ := Bool.and_eq_true_iff.mp
-          (List.all_eq_true.mp resolved (pt, s, f, n, a, rest) mem)
-        obtain ⟨r, hr⟩ := Option.isSome_iff_exists.mp target
-        obtain ⟨ys, hy⟩ := Option.isSome_iff_exists.mp children
-        obtain ⟨⟨qualifier, items, tail⟩, ht, hexp⟩ := Option.bind_eq_some_iff.mp hy
-        exact ⟨r, qualifier, items, tail, ys, hr, ht, hexp⟩
+        have ok := List.all_eq_true.mp resolved (pt, s, f, n, a, rest) mem
+        dsimp only at ok
+        cases ht : fnArgumentItems n a rest with
+        | none =>
+          rw [ht] at ok
+          contradiction
+        | some x =>
+          obtain ⟨qualifier, items, tail⟩ := x
+          rw [ht] at ok
+          obtain ⟨selected, children⟩ := Bool.and_eq_true_iff.mp ok
+          obtain ⟨ys, hy⟩ := Option.isSome_iff_exists.mp children
+          cases hr : fnArgTarget sc f pt s qualifier with
+          | error miss =>
+            rw [hr] at selected
+            contradiction
+          | ok target => exact ⟨target, qualifier, items, tail, ys, rfl, hr, hy⟩
       · contradiction
     · contradiction
 

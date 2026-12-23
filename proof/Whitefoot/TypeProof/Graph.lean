@@ -181,6 +181,17 @@ private theorem otherSemantic {rs : List Modules.Rejection}
   obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hx
   exact h r hr
 
+private theorem otherConst (inv : Inventory) (ds : List (Modules.FileId × Modules.DeclView))
+    (written : List (String × Modules.Site)) (cp : ConstProgram) :
+    Other (constReports inv ds written cp) := by
+  unfold constReports
+  dsimp only
+  split
+  · rename_i h
+    refine otherSingle ?_
+    exact fun eq => (by decide : "CONST-2" ≠ "FN-6") ((constRule h).symm.trans eq)
+  · exact otherEmpty rfl
+
 private theorem onlyFinal {xs ys : List Staged} (h : Other xs)
     (all : ys.filter isFN6 = ys) : ys = (xs ++ ys).filter isFN6 := by
   have empty : xs.filter isFN6 = [] :=
@@ -220,12 +231,8 @@ theorem module_filter (args : ArgumentsPass pr l3 p) (hm : m ∈ p.unitModules) 
     intro r hr
     rw [layoutRule hr]
     decide
-  · simp only [moduleChecks]
-    split
-    · rename_i h
-      refine otherSingle ?_
-      exact fun eq => (by decide : "CONST-2" ≠ "FN-6") ((constRule h).symm.trans eq)
-    · exact otherEmpty rfl
+  · unfold ModuleChecks.const2
+    split <;> exact otherConst _ _ _ _
 
 def decision : GraphOps := ⟨build, faults⟩
 

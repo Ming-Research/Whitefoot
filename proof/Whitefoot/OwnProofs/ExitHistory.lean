@@ -59,9 +59,7 @@ theorem transferOfStack (stack : ExitStackOrigins) : TransferRecords := by
   have roots := params k x t hk (tempName "arg" k) (by simp) v ts arg ht
   refine ⟨v, ts, bound, ht, d.fresh member bound ht ?_ ?_⟩
   · exact List.all_eq_true.mpr fun q hq => outside (roots.1 q hq).2
-  · cases base : v.base with
-    | none => rfl
-    | some q => exact outside (roots.2 q base).2
+  · exact List.all_eq_true.mpr fun q hq => outside (roots.2 q hq).2
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
   {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
@@ -120,11 +118,11 @@ private theorem rowRecords (d : RowRun C P Ty) {ends : List Root}
   refine ⟨recordedAfter d.reached d.running d.result _ _ _ hv ht, ?_⟩
   constructor
   · intro q hq mem
-    obtain ⟨x, eq, _, miss⟩ := scope_names d exit hg valid mem
-    exact (tracks.away hg valid miss hv ht).1 q hq eq
+    obtain ⟨x, eq, _, miss, missKeys⟩ := scope_names d exit hg valid mem
+    exact (tracks.away hg valid miss missKeys hv ht).1 q hq eq
   · intro q hq mem
-    obtain ⟨x, eq, _, miss⟩ := scope_names d exit hg valid mem
-    exact (tracks.away hg valid miss hv ht).2 q hq eq
+    obtain ⟨x, eq, _, miss, missKeys⟩ := scope_names d exit hg valid mem
+    exact (tracks.away hg valid miss missKeys hv ht).2 q hq eq
 
 theorem scopeOfTracks
     (rows : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowRun C P Ty),

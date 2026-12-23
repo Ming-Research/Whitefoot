@@ -76,6 +76,7 @@ impl Selection<'_> {
             ObligationSubject::CallRequirement {
                 requires_clause,
                 subject,
+                route: None,
                 ..
             } => {
                 return self.requirements.contains(&(
@@ -597,6 +598,7 @@ fn range_path(path: &[CheckedPlaceStep], mut below_element: bool, aliases: &Alia
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::obligations::OwedIn;
     use super::*;
 
     fn empty_selection() -> Selection<'static> {
@@ -620,10 +622,12 @@ mod tests {
         let mut record = ObligationRecord {
             rule: crate::SemanticRule::Op4,
             site: site.clone(),
+            owed_in: OwedIn::Body,
             subject: ObligationSubject::Source {
                 family: ObligationFamily::Bounds,
                 conjunct: 0,
             },
+            exit: None,
         };
         // Merely belonging to a deferrable family cannot defer an unvisited site.
         assert!(!selection.selects(&record));
@@ -646,6 +650,7 @@ mod tests {
                 callee: FunctionId(0),
                 requires_clause: site.clone(),
                 subject: None,
+                route: None,
             },
         ] {
             record.subject = subject;
@@ -666,10 +671,12 @@ mod tests {
         let record = ObligationRecord {
             rule: crate::SemanticRule::Op4,
             site: site.clone(),
+            owed_in: OwedIn::Body,
             subject: ObligationSubject::Source {
                 family: ObligationFamily::Bounds,
                 conjunct: 0,
             },
+            exit: None,
         };
         let path = vec![CheckedPlaceStep::Subscript(Box::new(
             CheckedPlaceSubscript {
