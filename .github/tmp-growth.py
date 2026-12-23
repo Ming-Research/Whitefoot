@@ -124,88 +124,147 @@ def original(levels):
 READS = lambda row: (lambda n: padded(n, arm="", write="  let x = q0^;\n", row=row))
 
 
+def clause(n, form):
+    lines, last = "", "i"
+    for k in range(n):
+        lines += "  define d%d = %s;\n" % (k, form.format(last))
+        last = f"d{k}"
+    return f"fn at(m: &Array<Array<u64, 4>, 4>, i: u64) -> result: u64 pure contract {{\n{lines}  requires {last} < 4_u64;\n}} {{\n  return i;\n}}\n" + MAIN
+
+
 def cli():
     tool = ROOT / "compiler/target/gate/whitefootc"
-    for name, shape in (("original", original), ("original-no-goal", lambda n: original(n).replace("  invariant same: x <= 2_u64;\n", "")),
-                        ("row-reads", READS("pure")), ("row-reads-extra", READS("reads(root), writes(root.pad)"))):
-        for n in (4, 5, 6, 7, 8, 9, 10, 11):
+    for name, form in (("wrap", "{0} +wrap {0}"), ("or", "{0} | {0}"), ("place", "m^[{0}][{0}]")):
+        for n in (4, 8, 12, 16, 18, 20, 22):
             path = OUT / f"{name}{n}.wf"
-            path.write_text(shape(n))
-            if run([tool, "--check", path], f"{name} n={n}")[1] > 6:
+            path.write_text(clause(n, form))
+            if run([tool, "--check", path], f"clause {name} n={n}")[1] > 6:
                 break
-    for n in (4, 5, 6, 7):
-        path = OUT / f"chunk{n}.wf"
-        path.write_text(chunk(n))
-        run([tool, "--check", path], f"chunk check n={n}")
-        run([tool, "--emit-llvm", "-o", OUT / "o.ll", path], f"chunk emit n={n}")
-        run([tool, "--emit-llvm", "--par", "-o", OUT / "o.ll", path], f"chunk emit par n={n}")
-    profile([tool, "--emit-llvm", "--par", "-o", OUT / "o.ll", OUT / "chunk6.wf"], "chunk6 emit par")
-    profile([tool, "--check", OUT / "original6.wf"], "original6")
-    profile([tool, "--check", OUT / "row-reads10.wf"], "row-reads10")
 
 
 PROBE = '''
 #[test]
 fn trial_value_copies() {
-    let shape = |levels: usize| {
+    let shape = |levels: usize, merged: bool| {
         let mut types = "struct T1 {\\n  a: u64;\\n  b: u64;\\n}\\n\\n".to_owned();
+        let mut built = "  let s1 = T1(a: 1_u64, b: 1_u64);\\n".to_owned();
         for level in 2..=levels {
             let below = level - 1;
             let _ = write!(types, "struct T{level} {{\\n  a: T{below};\\n  b: T{below};\\n}}\\n\\n");
+            let _ = write!(built, "  let s{level} = T{level}(a: s{below}, b: s{below});\\n");
         }
-        let mut body = format!("  let v{levels} = s;\\n");
+        let mut body = if merged { format!("{built}  let v{levels} = s{levels};\\n") } else { format!("  let v{levels} = s;\\n") };
         for below in (0..levels).rev() {
             let level = below + 1;
             let _ = write!(body, "  let v{below} = v{level}.a;\\n  if n > {below}_u64 {{\\n    set v{below} = v{level}.b;\\n  }}\\n");
         }
         format!("{types}fn probe(s: T{levels}, n: u64) -> result: unit pure {{\\n{body}  let x = v0;\\n  invariant same: x <= 2_u64;\\n  return unit;\\n}}\\n")
     };
-    for levels in [4, 6, 8, 10, 12] {
-        let start = std::time::Instant::now();
-        let posed = Posed::of(&shape(levels), "probe");
-        let formed = start.elapsed();
-        let mut state = posed.kept.state().expect("the state forms");
-        let (work, point, goal) = formed_with_work(&posed, &mut state, "same");
-        let read = start.elapsed();
-        let outcome = if levels < 7 { format!("{:?}", judge(&mut state, point, &goal).map(|j| j.outcome).ok()) } else { String::new() };
-        eprintln!("TRIAL copies {levels}: work {work} compile {formed:?} read {:?} judged {:?} {}", read - formed, start.elapsed() - read, &outcome[..outcome.len().min(80)]);
-    }
-}
-
-#[test]
-fn trial_padded_time() {
-    for levels in [3, 4, 5, 6, 7] {
-        let start = std::time::Instant::now();
-        let _ = Posed::of(&padded(levels), "probe");
-        eprintln!("TRIAL padded {levels}: {:?}", start.elapsed());
+    for merged in [false, true] {
+        for levels in [4, 6, 8, 10, 12, 14, 16, 20] {
+            let start = std::time::Instant::now();
+            let posed = Posed::of(&shape(levels, merged), "probe");
+            let compiled = start.elapsed();
+            let mut state = posed.kept.state().expect("the state forms");
+            let (work, point, goal) = formed_with_work(&posed, &mut state, "same");
+            let read = start.elapsed() - compiled;
+            let outcome = if merged || levels < 6 || levels > 12 && is_over(&state, only_value(&goal)) { format!("{:?}", judge(&mut state, point, &goal).map(|j| j.outcome).ok()) } else { String::new() };
+            eprintln!("TRIAL copies merged {merged} {levels}: work {work} compile {compiled:?} read {read:?} valid {:?} {}", state.validate().is_ok(), &outcome[..outcome.len().min(80)]);
+            if work > 200_000 { break; }
+        }
     }
 }
 '''
 
 
+PATCH = [
+ ("compiler/src/semantic/kernel/state.rs", "    looking: HashSet<", "    pub(super) named_by: HashMap<ValueId, Option<Rc<HashSet<ValueId>>>>,\n    looking: HashSet<"),
+ ("compiler/src/semantic/kernel/state.rs", "            looking: HashSet::new(),\n", "            named_by: HashMap::new(),\n            looking: HashSet::new(),\n"),
+ ("compiler/src/semantic/kernel/state/table.rs", "                    let mut arms = Vec::new();\n                    for edge in self.graph.arms(block) {\n", """                    if !path.is_empty() && !self.lists() && matches!(self.root_named(root)?, Some(Named::Value(_))) {
+                        let whole = self.leaf(content, Vec::new())?;
+                        if matches!(self.node(whole), Node::Select { .. } | Node::Cond { .. }) {
+                            let mut below = whole;
+                            for step in path {
+                                below = self.sub(below, vec![*step])?;
+                            }
+                            return Ok(if self.names(below).is_none() { Looked::Over } else { Looked::Value(below) });
+                        }
+                    }
+                    let mut arms = Vec::new();
+                    for edge in self.graph.arms(block) {
+                        if self.over() {
+                            return Ok(Looked::Over);
+                        }
+"""),
+ ("compiler/src/semantic/kernel/state/table.rs", "                    Ok(Looked::Value(self.select(block, arms)?))\n", """                    let value = self.select(block, arms)?;
+                    if !self.lists() && self.names(value).is_none() {
+                        return Ok(Looked::Over);
+                    }
+                    Ok(Looked::Value(value))
+"""),
+ ("compiler/src/semantic/kernel/state/table.rs", "        // Joins share their inputs, so the paths", """        if path.len() > 1 && !self.lists() && matches!(self.values.node(value), Node::Select { .. } | Node::Cond { .. }) {
+            let mut below = value;
+            for step in path {
+                below = self.sub(below, vec![step])?;
+            }
+            return Ok(below);
+        }
+        // Joins share their inputs, so the paths"""),
+ ("compiler/src/semantic/kernel/state/table.rs", "    fn sub_of(&mut self,", """    fn names(&mut self, value: ValueId) -> Option<std::rc::Rc<std::collections::HashSet<ValueId>>> {
+        if let Some(known) = self.named_by.get(&value) {
+            return known.clone();
+        }
+        let below = match self.values.node(value).clone() {
+            Node::Select { arms, .. } => arms,
+            Node::Cond { then, otherwise, .. } => vec![then, otherwise],
+            Node::OverCeiling(_) => return None,
+            Node::Constant(_) => return Some(std::rc::Rc::default()),
+            Node::Operation { operands, .. } if operands.is_empty() => return Some(std::rc::Rc::default()),
+            _ => return Some(std::rc::Rc::new(std::collections::HashSet::from([value]))),
+        };
+        let mut all = Some(std::collections::HashSet::from([value]));
+        for arm in below {
+            let more = self.names(arm);
+            all = match (all, more) {
+                (Some(mut all), Some(more)) => {
+                    all.extend(more.iter().copied());
+                    (all.len() <= self.ceiling).then_some(all)
+                }
+                _ => None,
+            };
+        }
+        let all = all.map(std::rc::Rc::new);
+        self.named_by.insert(value, all.clone());
+        all
+    }
+
+    fn sub_of(&mut self,"""),
+]
+
+
+def patch():
+    for name, old, new in PATCH:
+        path = ROOT / name
+        text = path.read_text()
+        assert text.count(old) == 1, (name, old, text.count(old))
+        path.write_text(text.replace(old, new))
+
+
 def instrument():
     path = ROOT / "compiler/src/semantic/tests/kernel_derive/read_values.rs"
     path.write_text(path.read_text() + PROBE)
-    path = ROOT / "compiler/src/lowering/rewrite/expand/chunks.rs"
-    text = path.read_text()
-    old = "            && write_places.roots().iter().any(|root| in_scope(*root))\n"
-    assert text.count(old) == 1
-    path.write_text(text.replace(old, old + "            && { eprintln!(\"NARROW {}\", write_places.list(CheckedPlaceListing::HandOver).len()); true }\n"))
 
 
 def tests():
     found = subprocess.run(["find", ROOT / "compiler/target/gate", "-type", "f", "-name", "whitefoot-*", "-perm", "-u+x", "!", "-name", "*.so"], capture_output=True, text=True).stdout.split()
     binary = max(found, key=os.path.getmtime)
-    for name in ("trial_value_copies", "trial_padded_time"):
-        full = f"semantic::tests::kernel_derive::read_values::{name}"
-        try:
-            done = subprocess.run(["timeout", "-k", "1", "150", binary, "--exact", full, "--nocapture"], capture_output=True, text=True, timeout=200, cwd=ROOT / "compiler")
-            text = done.stdout + done.stderr
-        except subprocess.TimeoutExpired as late:
-            text = f"over 400 s\n{late.stderr}"
-        print("\n".join(line[:400] for line in text.splitlines() if "TRIAL" in line or "panicked" in line or "over" in line or "test result" in line), flush=True)
-    profile([binary, "--exact", "semantic::tests::kernel_derive::read_values::trial_padded_time"], "padded in the test")
+    for words in (["--exact", "semantic::tests::kernel_derive::read_values::trial_value_copies", "--nocapture"], ["semantic::tests::kernel_derive"], ["semantic::kernel::"]):
+        done = subprocess.run(["timeout", "-k", "1", "240", binary, *words], capture_output=True, text=True, cwd=ROOT / "compiler")
+        text = done.stdout + done.stderr
+        print("\n".join(line[:600] for line in text.splitlines() if "TRIAL" in line or "panicked" in line or "FAILED" in line or "test result" in line or "over 60" in line), "exit", done.returncode, flush=True)
 
+
+proto = tests
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)

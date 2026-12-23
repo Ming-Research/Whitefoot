@@ -12,26 +12,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [cli, tests]
+        part: [cli, tests, proto]
     env:
       CARGO_PROFILE_GATE_DEBUG: line-tables-only
       RUSTFLAGS: -C force-frame-pointers=yes
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
-      - name: perf
-        run: |
-          sudo apt-get update -qq || true
-          sudo apt-get install -y -qq --no-install-recommends linux-tools-common linux-tools-generic "linux-tools-$(uname -r)" || true
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          ls /usr/lib/linux-tools/*/perf /usr/lib/linux-tools-*/perf || true
       - name: instrument
-        run: python3 .github/tmp-growth.py instrument
+        run: |
+          python3 .github/tmp-growth.py instrument
+          if [ ${{ matrix.part }} = proto ]; then python3 .github/tmp-growth.py patch; fi
       - name: build
         run: |
           case ${{ matrix.part }} in
             cli) perl .github/run-check.pl build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc ;;
-            tests) perl .github/run-check.pl build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib --no-run ;;
+            tests|proto) perl .github/run-check.pl build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib --no-run ;;
           esac
       - name: measure
         timeout-minutes: 14
