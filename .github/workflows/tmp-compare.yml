@@ -3,8 +3,14 @@ name: tmp-compare
 on:
   push:
     branches: ['wf-try/**']
+permissions:
+  contents: read
 jobs:
   compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [times, programs]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -13,7 +19,7 @@ jobs:
           fetch-depth: 0
       - name: Build both
         run: |
-          git worktree add /tmp/old e0ff08a2d11795de2306990a4682adb519a3a4f6
+          git worktree add /tmp/old 478f502e51dff9f3b1649567577981847bd3dc0a
           git worktree add /tmp/new HEAD
           python3 .github/probe/instrument.py /tmp/old
           python3 .github/probe/instrument.py /tmp/new new
@@ -22,7 +28,10 @@ jobs:
             cp "$(find /tmp/$side/compiler/target -name whitefootc -type f -perm -u+x | head -1)" /tmp/whitefootc-$side
           done
       - name: Times
+        if: matrix.part == 'times'
         run: |
+          ulimit -v 12000000
+          free -m
           mkdir -p /tmp/s
           for shape in fields write call keep; do
             for n in 7 8 9 10 11; do
@@ -34,11 +43,12 @@ jobs:
                 timeout 60 /tmp/whitefootc-$side --check /tmp/s/$shape-$n.wf > /tmp/out.txt 2>&1 || code=$?
                 e=$(date +%s.%N)
                 echo "$shape n=$n $side exit=$code $(echo "$e - $s" | bc) $(head -c 160 /tmp/out.txt | tr '\n' ' ')"
-                if [ $code = 124 ]; then touch /tmp/s/slow-$shape-$side; fi
+                if [ $code != 0 ]; then touch /tmp/s/slow-$shape-$side; fi
               done
             done
           done
       - name: Compare
+        if: matrix.part == 'programs'
         run: |
           mkdir -p /tmp/work
           python3 .github/probe/pairs.py /tmp/work/pairs
