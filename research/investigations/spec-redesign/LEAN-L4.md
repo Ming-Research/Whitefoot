@@ -15733,7 +15733,7 @@ request, and this work leaves the table as it is.
 
 `RealizesProgram` joins two readings of one program. One is the code:
 `Rows.lean` gives each statement position's row, with the values part L2
-takes from other parts in `Params`. The other is chapter 7's ownership body.
+takes from other parts in `RowParams`. The other is chapter 7's ownership body.
 The relation asks of each machine step of a running frame that its row makes
 its node's accesses, ends with its node's control and leaves what its node
 gives (`stepRealizes`), and of the program the premises the section on the
