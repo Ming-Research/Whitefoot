@@ -326,7 +326,8 @@ fn judge_group(group: Group) -> GroupRecord {
     let (mut summaries, mut summaries_again) = (Summaries::new(&program), Summaries::new(&program));
     for (id, body) in &group.bodies {
         let first = permissions(&program, body, &mut summaries);
-        let again = permissions(&program, body, &mut summaries_again);
+        // Counted once [#1751].
+        let again = super::super::derive::census::paused(|| permissions(&program, body, &mut summaries_again));
         let permissions = agree(first, again);
         let spellings = spelled(body)
             .filter_map(|node| group.spellings.get(node).map(|spelling| (node.clone(), spelling.clone())))

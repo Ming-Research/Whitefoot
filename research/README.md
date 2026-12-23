@@ -194,7 +194,9 @@ the work-branch and merge boundary.
 - [Wide-match checking cost](investigations/check-time/DESIGN.md): the Q140
   attribution, Q155 comparison of join reduction, affine-index reuse and
   backward proof queries, the lazy-index differentials, historical M5 reuse results, and the
-  manual base/twin/head timing panel on the CI 14900K runner.
+  manual base/twin/head timing panel run on the i9-14900K CI runner in December
+  2026. Nothing is timed on that machine now, and a reading taken on it is not
+  compared directly with a reading from the NUC.
 - [SHARE-1 object judgments judged again](investigations/object-judgment-repeats/README.md):
   how often the shared-state and frozen-content judgments ran in Firn's
   rebuild after a one-line change, and the processor seconds and output of
@@ -259,10 +261,18 @@ the work-branch and merge boundary.
   derivation's time goes per obligation over the corpus and `tests/programs`
   with stand-in facts, and what cheaper procedures prove of the same
   problems.
+- [What the new checker does not prove downstream](investigations/downstream-gaps/README.md):
+  each obligation and loop permission of Firn, Halo and Snowghost that only
+  the active checker grants, with its cause, a minimal program and the form to
+  write instead where the draft drops the old one.
 - [Facts one iteration of a loop does not have](investigations/apart-iteration-facts/README.md):
   the programs whose permitted loops raced or read out of bounds because a
   proof used what earlier iterations establish, the cause, and the downstream
   ledgers before and after.
+- [How many cases, levels and paths the new checker meets](investigations/checker-case-counts/README.md):
+  the case splits, the depth of case trials each proof needs, the sizes of the
+  problems and the paths references hold, over the corpus, the downstream
+  programs and the growth shapes, for the bounds of #1749 and #1750.
 
 Open research questions and evidence links are in [ideas](../docs/ideas.md);
 known compiler defects and implementation costs are on the

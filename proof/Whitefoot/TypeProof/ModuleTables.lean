@@ -38,11 +38,11 @@ theorem rowOf_eq : rowOf a t = rowOf b t := by
     · subst h16; first | rfl | simp [rowOf]
     by_cases h32 : bits = 32
     · subst h32; first | rfl | simp [rowOf]
-    first | simp [rowOf, h8, h16, h32] | (unfold rowOf; split <;> simp_all)
+    first | simp [rowOf] | (unfold rowOf; split <;> simp_all)
   | float bits =>
     by_cases h32 : bits = 32
     · subst h32; first | rfl | simp [rowOf]
-    first | simp [rowOf, h32] | (unfold rowOf; split <;> simp_all)
+    first | simp [rowOf] | (unfold rowOf; split <;> simp_all)
   | unit => rfl
   | param => rfl
   | run paged => cases paged <;> first | rfl | simp [rowOf]
@@ -318,8 +318,8 @@ private theorem find?_filter {l : List (DeclId × Decl)} (i : DeclId) :
   | nil => rfl
   | cons x xs ih =>
     by_cases e : x.1 = i
-    · simp [List.find?_cons, List.filter_cons, e]
-    · simpa [List.find?_cons, List.filter_cons, e] using ih
+    · simp [e]
+    · simp [e]
 
 theorem mem_keys {inv : Inventory} {i : DeclId} {c : Cap} :
     (i, c) ∈ keys inv ↔ ∃ d, (i, d) ∈ inv.decls.filter (·.1 == i) ∧ c ∈ capsOf d.cparams := by
@@ -393,6 +393,7 @@ theorem Agree.ownedKnown {t : Ty} (ht : Known rel t) : ∀ u ∈ ownedStepTys a 
   | param => intro u hu; cases hu
   | run => intro u hu; cases hu
 
+omit h in
 theorem Agree.stateKnown {t : Ty} (ht : Known rel t) : ∀ u ∈ stateStepTys a t, Known rel u := by
   intro u hu
   unfold stateStepTys at hu
@@ -414,7 +415,7 @@ theorem Agree.stepsKnown (P : Follow) (hP : P ∈ [copyFollow, dropFollow, eqFol
   · intro u hu
     rcases List.mem_append.mp hu with hu | hu
     · exact h.ownedKnown ht u hu
-    · exact h.stateKnown ht u hu
+    · exact Agree.stateKnown ht u hu
   · exact h.ownedKnown ht
   · exact h.ownedKnown ht
 
