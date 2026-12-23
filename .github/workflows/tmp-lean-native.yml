@@ -1,0 +1,101 @@
+# Temporary (#1820): what clang's level costs the Lean build, which
+# declarations are slow, and which kept build each fast check started from.
+# Deleted before the merge.
+name: tmp-lean-native
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  restores:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Read which build each check restored
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[] | "C \(.created_at) \(.last_accessed_at) \(.size_in_bytes) \(.ref) \(.key | sub("a74721c5951e50dd906eab37b79cb21df096fd0536fe7d9521e5a6a5204183d9"; "CFG"))"' | cut -c1-170 | sort
+          for page in 1 2 3 4 5 6 7 8; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/fast.yml/runs?per_page=100&page=$page" --jq '.workflow_runs[] | select(.status=="completed") | "\(.id) \(.created_at) \(.display_title)"'
+          done > runs
+          for page in 1; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/proof.yml/runs?per_page=60&page=$page" --jq '.workflow_runs[] | select(.status=="completed") | "\(.id) \(.created_at) \(.event) \(.display_title)"'
+          done >> runs
+          wc -l runs
+          cat > r.sh <<'SH'
+          run=$1; shift
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select((.name=="proof" or .name=="Lean model and proofs") and .conclusion!="skipped") | "\(.id) \(.started_at) \(.completed_at) \(.conclusion)"' | while read -r job a b end; do
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > "log$job" || exit 0
+            key=$(grep -m1 -oE 'Cache restored from key: \S+' "log$job" | awk '{print $5}' | sed 's/a74721c5951e50dd906eab37b79cb21df096fd0536fe7d9521e5a6a5204183d9/CFG/')
+            commit=$(grep -m1 -A1 'git log -1 --format=%H' "log$job" | tail -1 | awk '{print $NF}')
+            cpu=$(grep -m1 'model name' "log$job" | cut -d: -f5- | cut -c1-36)
+            n=$(grep -m1 -oE '[0-9]+ of [0-9]+ modules to rebuild \([0-9]+ changed' "log$job")
+            est=$(grep -m1 -oE 'estimated rebuild \S+ s of \S+' "log$job")
+            fin=$(grep -m1 -oE 'END proof-build\S* .*exit [0-9]+' "log$job")
+            saved=$(grep -m1 -oE 'Cache saved with key: \S{0,40}' "log$job")
+            src=$(grep -m1 -oE 'key: proof-lake-Linux-[0-9a-f]+-[0-9a-f]{12}' "log$job" | tail -c 13)
+            echo "R $run $a $b $end | ${key:0:55} | $commit | $src | $cpu | $n | $est | $fin | $saved | $*"
+            rm "log$job"
+          done
+          SH
+          xargs -P 12 -L 1 bash r.sh < runs
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lean
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
+          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none > /dev/null
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Compile at each level
+        working-directory: proof
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          lake --version > /dev/null
+          T=$(lean --print-prefix)
+          export T
+          find .lake/build/ir -name '*.c.o.export' | sed 's/\.o\.export$//' > cs
+          find .lake/build -name '*.rsp' > rsps
+          wc -l cs rsps
+          cat > slow.sh <<'SH'
+          for m in Fixtures.OwnershipTargets Fixtures.OverlapCaseTrees Fixtures.OwnershipAtomic Fixtures.ModuleVerdicts Fixtures.CarriedLimit Fixtures.OwnershipCounterexamples Fixtures.DerivationOrderTesting Fixtures.DerivationTesting Fixtures.Chapter6Testing Fixtures.NominalFunctionsTesting Fixtures.RowsRealized Fixtures.ExpansionLimit Fixtures.StateRootsHeld Fixtures.SyntaxStatementChecks Fixtures.SecondCase Fixtures.OwnershipTesting Fixtures.Chapter6 Fixtures.ConstSources Fixtures.OwnershipHeaderTesting Fixtures.ScopeExitResearch Fixtures.ModuleLocality Fixtures.Roots Fixtures.SecondCaseRebinding Fixtures.VerdictInputs; do
+            f=${m//.//}
+            /usr/bin/time -o t -f '%e %U' lean "$f.lean" -o /tmp/o.olean --setup ".lake/build/ir/$f.setup.json" > /dev/null 2>&1 || echo "$m failed"
+            echo "$1 $m $(tail -1 t)"
+          done
+          SH
+          bash slow.sh kept > kept; awk '{w+=$3;c+=$4} END {print "GUARDS kept", w, c}' kept
+          for level in -O3 -O1 -O0; do
+            export level
+            s=$(date +%s.%N)
+            xargs -P 4 -I{} sh -c '"$T/bin/clang" -c -o "{}.o.export" "{}" -I "$T/include" -fstack-clash-protection -ffp-contract=off -fdata-sections -ffunction-sections -fPIC -fvisibility=hidden -Wno-unused-command-line-argument --sysroot "$T" -nostdinc -isystem "$T/include/clang" $level -DNDEBUG -DLEAN_EXPORTING || echo bad {}' < cs
+            e=$(date +%s.%N)
+            grep '\.so\.rsp$' rsps | xargs -P 4 -I{} sh -c 'o=$(echo {} | sed "s/\.rsp$//"); "$T/bin/clang" -shared -o "$o" "@{}" || echo badlink {}' 2>&1 | head -5
+            echo "CLANG $level $(echo "$e - $s" | bc) s, links $(echo "$(date +%s.%N) - $e" | bc) s"
+            bash slow.sh $level > g$level; awk -v l=$level '{w+=$3;c+=$4} END {print "GUARDS " l, w, c}' g$level
+          done
+          paste -d' ' kept g-O3 g-O1 g-O0 | awk '{print $2,$3,$7,$11,$15}'
+      - name: Slow declarations
+        if: ${{ matrix.host == 1 }}
+        working-directory: proof
+        run: |
+          for m in Whitefoot.TypeProof.InputInventory Fixtures.TypeInterface Fixtures.ConstSources Fixtures.OwnershipTargets Fixtures.OwnershipCounterexamples Whitefoot.TypeProof.RootInstances; do
+            f=${m//.//}
+            echo "== $m"
+            lean "$f.lean" -o /tmp/o.olean --setup ".lake/build/ir/$f.setup.json" -Dprofiler=true -Dprofiler.threshold=700 2>&1 | grep -vE '^\s*$' | cut -c1-200 | head -60
+          done
