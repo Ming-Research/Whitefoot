@@ -13,8 +13,8 @@ jobs:
         run: |
           code=0
           perl .github/run-check.pl tmp-check cargo check --manifest-path compiler/Cargo.toml --profile gate --locked --all-targets > /tmp/out.txt 2>&1 || code=$?
-          grep -E '^(error|warning)' /tmp/out.txt | grep -v 'never' | sort | uniq -c | sort -rn | head -40
-          grep -A14 -E '^error' /tmp/out.txt | head -900
+          grep -E '^(error|warning)' /tmp/out.txt | sort | uniq -c | sort -rn | head -40
+          grep -A14 -E '^(error|warning)' /tmp/out.txt | head -900
           tail -5 /tmp/out.txt
           exit $code
       - name: Tests

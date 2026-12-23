@@ -768,21 +768,16 @@ impl ResolvedPlace {
         Ok(carried)
     }
 
-    /// The same path once `binding` has been written.
+    /// The same path once the storage `source` spells has been written.
     ///
-    /// An index this path captured from `binding` still holds the value the
-    /// binding had when the path was formed [REF-1], but the binding's
-    /// spelling now names another value, and an index term is interned by
-    /// that spelling [`CapturedValue::goal_identity`]. Such an index keeps
-    /// its occurrence, which still names the value it read, and loses the
-    /// spelling, so no fact about the binding's new value reaches a term over
-    /// this path. A range endpoint needs no conversion: its goal identity is
-    /// already its formation capture.
-    pub(crate) fn supersede_binding(&mut self, binding: BindingId) {
-        self.supersede_term(CapturedTerm::Binding(binding));
-    }
-
-    /// Keep a formed reference's offset value after its source support changes.
+    /// An index this path captured from `source` still holds the value it had
+    /// when the path was formed [REF-1], but the spelling now names another
+    /// value, and an index term is interned by that spelling
+    /// [`CapturedValue::goal_identity`]. Such an index keeps its occurrence,
+    /// which still names the value it read, and loses the spelling, so no fact
+    /// about the new value reaches a term over this path. A range endpoint
+    /// needs no conversion: its goal identity is already its formation
+    /// capture.
     pub(crate) fn supersede_term(&mut self, source: CapturedTerm) {
         for step in &mut self.path {
             *step = step.superseding(None, source);
@@ -2072,7 +2067,7 @@ mod tests {
         );
         assert!(formed.is_exact_path());
         let mut superseded = formed.clone();
-        superseded.supersede_binding(BindingId(4));
+        superseded.supersede_term(CapturedTerm::Binding(BindingId(4)));
         assert!(superseded.is_exact_path());
 
         let carried = formed
@@ -2648,7 +2643,7 @@ mod tests {
                 (CaptureId::source(1), CapturedTerm::Binding(BindingId(2)))
             ]
         );
-        path.supersede_binding(BindingId(1));
+        path.supersede_term(CapturedTerm::Binding(BindingId(1)));
         let PlaceStep::Index(superseded) = path.path[0] else {
             unreachable!("the first step is an index");
         };

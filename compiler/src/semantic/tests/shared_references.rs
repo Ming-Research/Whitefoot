@@ -45,7 +45,11 @@ fn fields(levels: usize, leaf: &str, body: &str) -> String {
 /// An observation held through such a reference in an atomic statement whose
 /// block writes beside it.
 fn held(levels: usize) -> String {
-    let (types, steps) = (field_types(levels, "u64"), field_steps(levels, "q"));
+    let types = field_types(levels, "u64");
+    let steps = field_steps(levels, "q")
+        .lines()
+        .map(|line| format!("  {line}\n"))
+        .collect::<String>();
     format!("{types}struct State {{\n  top: T{levels};\n  visits: u64;\n}}\n\nfn observe(value: &u64) -> result: u64 reads(value) contract {{\n  requires held(value);\n}} {{\n  return value^;\n}}\n\nfn sample(state: &Shared<State>, n: u64) -> result: u64 reads(state) waits {{\n  atomic current = &state^ {{\n    set current^.visits = 1_u64;\n    let q{levels} = &current^.top;\n{steps}    let seen = observe(value: q0);\n    set current^.visits = 2_u64;\n    return seen;\n  }}\n}}\n")
 }
 
@@ -123,9 +127,10 @@ fn grows_with_the_levels(name: &str, shape: impl Fn(usize) -> String) {
         eprintln!("{name}, {levels} levels: {work:?}");
         assert_eq!(work.own, 0, "{name}, {levels} levels: {work:?}");
         assert!(work.pairs > 0, "{name}, {levels} levels: {work:?}");
-        // One function writes at most both ends of each path.
+        // The active flow reads which places each body writes: those of both
+        // descents and a few beside them, in each of the checker's two views.
         assert!(
-            work.written <= 2 << levels,
+            work.written <= 5 << levels,
             "{name}, {levels} levels: {work:?}"
         );
         if let Some(before) = before {
@@ -186,9 +191,12 @@ fn a_joined_reference_used_after_a_call_beside_it_grows_with_its_levels() {
 
 #[test]
 fn an_exchange_of_joined_references_grows_with_their_levels() {
+    // The places may agree down to the leaf, whose two fields differ.
     let shape = |levels| {
         let more = format!("  let p{levels} = root;\n{}", field_steps(levels, "p"));
-        fields(levels, "u64", &format!("{more}  swap(first: p0, second: q0);\n"))
+        let exchange = "  swap(first: &p0^.x, second: &q0^.y);\n";
+        let pair = "struct Pair {\n  x: u64;\n  y: u64;\n}\n\n";
+        format!("{pair}{}", fields(levels, "Pair", &format!("{more}{exchange}")))
     };
     grows_with_the_levels("exchange", shape);
     asks_nothing("exchange", shape);
