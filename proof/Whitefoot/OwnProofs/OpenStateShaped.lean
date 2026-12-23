@@ -63,6 +63,11 @@ theorem fit_same {tc : TypeCells Ty} {s s' : Store} {t : Ty} {r : Root} {L : Lis
   rw [read]
   exact h
 
+/-- A root of a declared type is a place of that type. -/
+theorem typed_root {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty} {r : Root}
+    (type : rt r = some t) : typedAt tc s rt t ⟨r, []⟩ = true := by
+  cases r <;> simp [typedAt, typeUnder, Place.covers, type]
+
 omit [DecidableEq Ty] in
 /-- Places at other roots leave nothing of a root's value out. -/
 theorem fit_drop {tc : TypeCells Ty} {s : Store} {t : Ty} {r : Root} {E L : List Place}
@@ -305,8 +310,8 @@ theorem row_root (reach : R.Reached m) (run : R.AgreedRun m)
         out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
         agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
         history := run }
-    have typed : typedAt R.tc m.store (R.rootTy st.frames m.store) t ⟨r, []⟩ = true := by
-      simp [typedAt, typeUnder, Place.covers, type]
+    have typed : typedAt R.tc m.store (R.rootTy st.frames m.store) t ⟨r, []⟩ = true :=
+      typed_root type
     have after := suspendedFramesAgree C P Ty R m s st f callers store evs ctl reach running stack
       ⟨fn, j, b, a, rf.point, rf.body, state, agree⟩ waiting run res
     refine RowEdits.kept_fit (d := d) (k := WaitingKept.limits d) (WaitingKept.respects d) (fun _ h => h)
@@ -638,8 +643,8 @@ theorem return_root {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : 
         have type : R.rootTy (g :: rest) u x = some t := by
           rw [types]
           exact type
-        have here' : typedAt R.tc (u.dropActivation f.act) (R.rootTy (g :: rest) u) t ⟨x, []⟩ = true := by
-          simp [typedAt, typeUnder, Place.covers, type]
+        have here' : typedAt R.tc (u.dropActivation f.act) (R.rootTy (g :: rest) u) t ⟨x, []⟩ = true :=
+          typed_root type
         have same : (u.dropActivation f.act).root? d.root = u.root? d.root := by
           rw [root]
           exact ended
