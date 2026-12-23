@@ -259,6 +259,9 @@ the work-branch and merge boundary.
   derivation's time goes per obligation over the corpus and `tests/programs`
   with stand-in facts, and what cheaper procedures prove of the same
   problems.
+- [How the new checker names the lengths the storage rows leave](investigations/storage-row-lengths/README.md):
+  the values one read forms after rounds of `append` and `split_off`, with
+  each length a new value or the sum its row gives.
 - [Facts one iteration of a loop does not have](investigations/apart-iteration-facts/README.md):
   the programs whose permitted loops raced or read out of bounds because a
   proof used what earlier iterations establish, the cause, and the downstream
