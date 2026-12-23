@@ -298,12 +298,6 @@ def operandPlaces (y : TCtx) (i : Nat) (dest : ValuePlace) (x : AtomW) : List Lo
   | .move p => ts.map fun t => (moveQuestion (id t) dest, p.site)
   | _ => ts.flatMap fun t => partQuestions y.inv (id t) fun _ _ _ => (.type, x.site)
 
-/-- The type an exchange's first reference operand supplies. -/
-def exchangeOperand (y : TCtx) (i : Nat) (c : CallW) : Option Ty :=
-  c.args.findSome? fun (_, x) => match (Id.run ((atomTy y (some i) x).run {})).1 with
-    | some (.ref (.one t)) => some t
-    | _ => none
-
 /-- The questions of the values a call takes and gives. -/
 def callPlaces (y : TCtx) (i : Nat) (c : CallW) : List LocatedQuestion :=
   let callee := (Id.run ((resolveCallee y (some i) c).run {})).1

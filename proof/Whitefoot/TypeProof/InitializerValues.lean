@@ -270,6 +270,33 @@ private theorem construct_values {ty : Ty} {member : Option String} {fields : Li
     obtain ⟨_,he⟩ := map_ok ok
     exact field_children he
 
+/-- No opaque prelude type owns its fields, so none is the type of a struct
+construction that evaluates. -/
+private theorem opaque_parts {n : String} (named : n ∈ Prelude.opaqueNames) (ts : List Ty) (cs : List CArg)
+    (fs : List FnTy) : (rowOf inv (.named (.prelude n) ts cs fs)).parts ≠ .fieldsOwned := by
+  simp only [Prelude.opaqueNames, List.mem_cons, List.not_mem_nil, or_false] at named
+  repeat' (apply Or.elim named <;> intro named)
+  all_goals subst n; cases cs <;> exact fun h => nomatch h
+
+private theorem construct_transparent {n : String} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    {fields : List String}
+    (h : Evaluates inv ((CValue.construct (.named (.prelude n) ts cs fs) none fields vs).renameIdents rename)) :
+    n ∉ Prelude.opaqueNames := by
+  intro named
+  obtain ⟨e, t, x, ok⟩ := h
+  simp only [CValue.renameIdents, evalCV] at ok
+  split at ok
+  · contradiction
+  · rename_i same
+    have beq : Ty.beq (.named (.prelude n) ts cs fs) t = true := by
+      cases h : Ty.beq (.named (.prelude n) ts cs fs) t with
+      | true => rfl
+      | false => exact (same (congrArg not h)).elim
+    have eq := (Ty.beq_iff _ _).mp beq
+    subst eq
+    have no := opaque_parts (inv := inv) named ts cs fs
+    split at ok <;> contradiction
+
 /-! ## Reading one prefix and its list of children
 
 For a fixed occurrence, either the reader leaves its token for the
@@ -278,7 +305,8 @@ tracks the count of values still to read as well as the fuel. -/
 
 /-- The written token selects the actual owner and variant. Every raw
 function, at any depth of the written arguments, has a target and a
-complete expansion of its children. -/
+complete expansion of its children. A struct construction is of no opaque
+prelude type. -/
 def Head (sc : NameScope) (q : Modules.Path) (args : List Modules.TyW) (member : Option String) : Prop :=
   ∃ id v xs φ, typeCallee sc none q member sc.d.site = .ok (some (.construct id v)) ∧
     (expandArgs sc none sc.d.site args).1 = some xs ∧
@@ -286,7 +314,8 @@ def Head (sc : NameScope) (q : Modules.Path) (args : List Modules.TyW) (member :
       ∃ target qualifier items tail ys, fnArgumentItems n a rest = some (qualifier, items, tail) ∧
         fnArgTarget sc f pt s qualifier = .ok target ∧
         (expandArgs sc pt s items).1 = some ys) ∧
-    initializerHead sc q args member = some (.named id (XArg.types xs) (XArg.consts xs) φ, v)
+    initializerHead sc q args member = some (.named id (XArg.types xs) (XArg.consts xs) φ, v) ∧
+    ∀ n, id = .prelude n → v = none → n ∉ Prelude.opaqueNames
 
 private theorem construction_values {q : Modules.Path} {args : List Modules.TyW}
     {member : Option String} {fields : List String}
@@ -309,10 +338,14 @@ private theorem construction_values {q : Modules.Path} {args : List Modules.TyW}
       split at he
       · rename_i resolved
         obtain ⟨xs, hex, more⟩ := Option.bind_eq_some_iff.mp he
-        obtain ⟨φ, fns, _⟩ := Option.map_eq_some_iff.mp more
+        obtain ⟨φ, fns, same⟩ := Option.map_eq_some_iff.mp more
         refine ⟨id, variant, xs, φ, found, hex, ?_, by
           simp only [initializerHead, found, resolved, ↓reduceIte, hex, fns, Option.bind_some,
-            Option.map_some]⟩
+            Option.map_some], ?_⟩
+        rotate_left
+        · rintro n rfl rfl
+          cases same
+          exact construct_transparent h
         intro pt s f n a rest mem
         unfold initializerFunctionsResolved at resolved
         have ok := List.all_eq_true.mp resolved (pt, s, f, n, a, rest) mem
