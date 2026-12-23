@@ -78,8 +78,17 @@ the path rows); a range holds every value in it.
 Static path shapes per reference and root, counted apart for the paths that
 enter the loop and for those its back edges carry, the unchanged ones
 included. Counted at commit f3a1a7ecc (run 51360788309) over the corpus of
-that day; the downstream programs carry no reference through a loop's header
-that they rebind, and have no rows.
+that day, and counted again at commit a59854c3e (run 51364519684), with the
+same header counts, by code that also lists a reference it cannot describe (a
+place not known on an entering or a back edge, or a root with no
+description). It listed none in the corpus or in Firn, Halo or Snowghost, so
+no reference was left out of these numbers, and the downstream programs, which
+have no rows, carry no reference through a loop's header that they rebind.
+
+At ordinary joins, two references have places the checker does not know and
+are in no count: `probe` of `fn8-neg-guard-through-rebound-atomic-binder` and
+`sample` of `hold-pos-joined-held-alias`, both bound to shared state by an
+`atomic` statement (run 51364519684).
 
 | | conformance | next | programs | distribution (root:places) |
 | --- | --- | --- | --- | --- |
@@ -102,8 +111,10 @@ loop rebinds the reference:
 | programs | `owned_link_cursors`: `raise_values`, `remove_even`, `repeated_sum`, `sum` | 1 | 2 |
 | programs | `owned_link_cursors`: `edge` | 1 | 3 |
 
-The `header shapes` rows of `data.tsv` were taken before the two were counted
-apart: each is the entering count, or the back edges' where nothing enters.
+In `data.tsv`, the `header shapes` rows of runs 51307955991 and 51318035342
+were taken before the two were counted apart: each is the entering count, or
+the back edges' where nothing enters. The rows of run 51364519684 count them
+apart.
 
 ## Over a ceiling, and not finished
 
@@ -169,6 +180,11 @@ Reslices under a condition each (O6091):
 | 7 | 0 | 0 | 128 | 21 |
 | 8 | 0 | 0 | 256 | 24 |
 
+#1714's conclusion gives 2^n paths for a reference that chooses between two at
+each of n levels. The places at a join in both tables agree with it at every
+size counted: 8, 16 and 32 at depths 3 to 5, 256, 512 and 1,024 at depths 8
+to 10, and 8 to 256 for n from 3 to 8 reslices.
+
 ## O6091's growth is in the checker that the switch deletes
 
 On 2026-12-22 the check of the reslicing function was profiled by instruction
@@ -188,8 +204,16 @@ for #1749). These obligations are proved where it does (setting B, level 2)
 and not otherwise. They were found by judging each function a second time with
 joins nested and naming the records whose answer turns into a proof.
 
-**On main with #1664** (main at c19383902, commit 98136d274, run 51350299196;
-all downstream shards and the corpus finished) one function remains, twice in
+A rejudged proof has 5,000 case trials, and one that runs out of them counts as
+not proved. Run 51364519684 (commit a59854c3e, on main with #1664) records each
+that does: none did, and no counted problem ran out deciding with joins nested,
+so the trial limit hid nothing from it. It leaves out the `rel6-pos-instances`
+and `rel6-neg-instances` cases, at and past the instance ceiling. The runs
+before #1664 did not record it, so their list below is what they found, not a
+proof that there was no more.
+
+**On main with #1664** (main at c19383902, commit 98136d274, run 51350299196,
+and again run 51364519684; all downstream shards finished in both) one function remains, twice in
 one source: `move_results` of `lib/halo/vm/calls.wf`, which Firn builds too.
 The goals are the sum `dest + i` (line 55) and the subscript `stack^.inner[d]`
 (line 58). Nothing in the corpus or in Snowghost needs nesting.
@@ -283,7 +307,8 @@ None of the obligations is left without a way to prove it.
 ### What nesting would cost
 
 Case trials summed over all problems, join values kept then also nested, on
-main before #1664 (runs 51323714990 and 51334800461):
+main before #1664 (runs 51323714990 and 51334800461). No problem in these sums
+ran out of its 5,000 trials, either way:
 
 | programs | kept | nested |
 | --- | --- | --- |

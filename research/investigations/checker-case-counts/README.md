@@ -54,7 +54,8 @@ Halo's end-to-end program and Snowghost's renderer at the commits
   paths that enter the loop, and apart from them those the back edges carry,
   the unchanged ones included. Also counted are the entering places with
   subscripts and the places of the settled description. At an ordinary join
-  the distinct places are counted. #1750's bound must count static shapes for
+  the distinct places are counted. A reference whose places the checker does
+  not know, at a header or a join, is in no count and is listed. #1750's bound must count static shapes for
   these numbers to apply.
 - **Size** is DER-2's count of atoms.
 - Each run asserts that no bounded proof is denied by the full search or by a
@@ -66,10 +67,14 @@ target's run, not across targets or shards.
 ## data.tsv
 
 One row per count: the CI run and job, the target, a `kind` (`functions`,
-`histogram`, `greatest`, `listed`, `entry`, `level`, `refusal`,
-`unsupported`, `unfinished`), and its name, key and value. Histogram keys are
-a number or a range of numbers; an `entry` row names where an exception occurs
-and how often.
+`histogram`, `greatest`, `listed`, `entry`, `level`, `shape`, `sum`,
+`refusal`, `unsupported`, `unfinished`, `named`, `unproved`, `nested only`),
+and its name, key and value. Histogram keys are a number or a range of
+numbers; an `entry` row names where an exception occurs and how often. A
+`listed` row of 0 says the run listed nothing of that name. The `named`,
+`unproved` and `nested only` rows are lines a run printed, with the times each
+was printed as the key. Run durations, and the instruction counts of run
+51277633413 under O6091, are only in the CI logs.
 
 ## Running it again
 

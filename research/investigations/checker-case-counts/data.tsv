@@ -3357,3 +3357,17 @@ run	job	target	kind	name	key	value
 51364519684	snowghost-0	snowghost	listed	header reference not described		0
 51364519684	snowghost-0	snowghost	listed	function whose rejudge ran out of trials		0
 51364519684	snowghost-0	snowghost	listed	out of trials with joins nested		0
+51323714990	joins	shapes	shape	join-chain-4.wf		alternative literals=4, alternatives=2, cases=0, inequalities=38, open items=1, relation nodes=5, size=16, splits=0, level 1: 5, trials with joins kept=10, trials with joins nested=42 (0s)
+51323714990	joins	shapes	refusal	join-chain-4.wf		none
+51323714990	joins	shapes	shape	join-chain-8.wf		alternative literals=4, alternatives=2, cases=0, inequalities=78, open items=1, relation nodes=5, size=32, splits=0, level 1: 8, level open: 1, trials with joins kept=18, trials with joins nested=99 (0s)
+51323714990	joins	shapes	refusal	join-chain-8.wf		join-chain-8.wf:27:11: error[OP-2]: UndischargedIntegerDomainObligation
+51323714990	joins	shapes	shape	join-chain-16.wf		alternative literals=4, alternatives=2, cases=0, inequalities=158, open items=1, relation nodes=5, size=64, splits=0, level 1: 16, level open: 1, trials with joins kept=34, trials with joins nested=187 (0s)
+51323714990	joins	shapes	refusal	join-chain-16.wf		join-chain-16.wf:51:11: error[OP-2]: UndischargedIntegerDomainObligation
+51323714990	joins	shapes	shape	join-chain-32.wf		alternative literals=4, alternatives=2, cases=0, inequalities=318, open items=1, relation nodes=5, size=128, splits=0, level 1: 32, level open: 1, trials with joins kept=66, trials with joins nested=363 (3s)
+51323714990	joins	shapes	refusal	join-chain-32.wf		join-chain-32.wf:99:11: error[OP-2]: UndischargedIntegerDomainObligation
+51323714990	joins	shapes	shape	joins-apart-4.wf		alternative literals=4, alternatives=2, cases=0, inequalities=30, open items=1, relation nodes=5, size=15, splits=0, level 1: 3, level open: 1, trials with joins kept=8, trials with joins nested=183 (0s)
+51323714990	joins	shapes	refusal	joins-apart-4.wf		joins-apart-4.wf:22:11: error[OP-2]: UndischargedIntegerDomainObligation
+51323714990	joins	shapes	shape	joins-apart-8.wf		alternative literals=4, alternatives=2, cases=0, inequalities=62, open items=1, relation nodes=5, size=31, splits=0, level 1: 7, level open: 1, trials with joins kept=16, trials with joins nested=915 (4s)
+51323714990	joins	shapes	refusal	joins-apart-8.wf		joins-apart-8.wf:42:11: error[OP-2]: UndischargedIntegerDomainObligation
+51323714990	joins	shapes	shape	joins-apart-16.wf		alternative literals=4, alternatives=2, cases=0, inequalities=126, open items=1, relation nodes=5, size=63, splits=0, level 1: 15, level open: 1, trials with joins kept=32, trials with joins nested=3627 (211s)
+51323714990	joins	shapes	refusal	joins-apart-16.wf		joins-apart-16.wf:82:11: error[OP-2]: UndischargedIntegerDomainObligation
