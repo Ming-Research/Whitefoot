@@ -44,7 +44,7 @@ def stateBindingChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
   let x ← steps.find? fun x => x.access.place == Place.binding f.act h.name
   let some (.ref q) := x.after.root? (.binding f.act h.name) | none
   guard (x.added.any fun
-    | .refBind r ts base => r == .binding f.act h.name && ts == [q] && base.isNone
+    | .refBind r ts support => r == .binding f.act h.name && ts == [q] && support.base.isNone && support.selectors.isEmpty
     | _ => false)
   let holes := rowHoles m.store c.body f.act ctl.pendingDest
   guard (holes.isEmpty && outsideAct f.act q)
@@ -134,7 +134,7 @@ private def stateShape (L : Lowered) (j : Nat) (take : Bool) : Option (Bool × B
     x.access.place == Place.binding f.act "v" && x.access.kind == .write
   guard (if take then st.holding.contains o && q.covers x.access.place else
     x.added.any fun
-      | .refBind r ts base => r == .binding f.act "v" && ts == [q] && base.isNone
+      | .refBind r ts support => r == .binding f.act "v" && ts == [q] && support.base.isNone && support.selectors.isEmpty
       | _ => false)
   let trace := (m.afterRow st.id x.after (x.prior ++ x.added)).trace
   let selected := fun ps => h.targets.any fun l =>

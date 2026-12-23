@@ -328,7 +328,7 @@ theorem foldl_indexed {α β : Type} (P : Nat → β → Prop) (g : β → α ×
 
 theorem writeThrough_wrote {site : String} {i : Nat} {st t : State σ} (h : Wrote site i 0 st t)
     (hst : ∀ n ∈ st.nodes, ¬ Prefixed site n.name) (ref : String) (targets : List RefTarget) (place : SPath)
-    (w : WriteKind) {ver : String} (hv : ver = site ++ " write " ++ toString i) (region : Option RowRegion) :
+    (w : WriteKind) {ver : String} (hv : ver = site ++ " write " ++ toString i) (region : Option (RowRegion × List (String × String))) :
     Wrote site (i + 1) 0 st (t.writeThrough ref targets place w ver region) := by
   unfold State.writeThrough
   refine Wrote.mono (foldl_indexed (fun j t => Wrote site i j st t) _ ?_ targets 0 t h)
@@ -349,6 +349,7 @@ theorem callWritten_wrote {st : State σ} (hw : st.WellFormed = true) (info : Ca
     (hst : ∀ n ∈ st.nodes, ¬ Prefixed info.site n.name) :
     ∃ N, Wrote info.site N 0 st (callWritten σ st info) := by
   unfold callWritten
+  dsimp only
   refine ⟨_, foldl_indexed (fun i t => Wrote info.site i 0 st t) _ ?_ _ 0 st (Wrote.refl hw)⟩
   intro i t x h
   obtain ⟨r, row⟩ := x
@@ -639,7 +640,7 @@ theorem formed_of {info : CallInfo σ} {st : State σ} (h : info.formedIn st = t
   rw [Bool.and_eq_true] at h
   have h := h.1
   simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩, _⟩, _⟩, _⟩, h11⟩, h12⟩, h13⟩, _⟩, h15⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, _⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩, _⟩, _⟩, _⟩, h11⟩, h12⟩, h13⟩, _⟩, h15⟩ := h
   refine ⟨beq_iff_eq.1 h1, of_decide_eq_true h3, beq_iff_eq.1 h4, ?_, ?_, ?_, h12, not_prefixed h13, ?_⟩
   · intro hm
     rw [List.contains_iff_mem.2 hm] at h5
@@ -733,7 +734,7 @@ structure Passed (st : State σ) (info : CallInfo σ) (v : SValuation) (e : Root
 theorem passed_of {st : State σ} {info : CallInfo σ} {v : SValuation} {params : List (RootEntry σ.toRelSetting)}
     (Fm : Formed info st) (ha : ReturnArgs σ st info v params) {e : RootEntry σ.toRelSetting} (he : e ∈ params) :
     ∃ x, Passed st info v e x ∧ (∀ r, (e.name, r) ∈ info.refs → r = x ∧
-      ((∃ q, e.held = .ref q) ∨ ∃ b es, e.held = .range b es)) := by
+      ((∃ q ks, e.held = .ref q ks) ∨ ∃ b es ks, e.held = .range b es ks)) := by
   have hp : (e.name, e.ty) ∈ info.ctx.params := by
     rw [← ha.1]
     exact List.mem_map.2 ⟨e, he, rfl⟩
@@ -784,12 +785,12 @@ structure RefFacts (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSettin
   val : st.readsVal r = true
   held : contentIn (evalAll σ v st) (st.canon r) = some h
   type : (st.tyOf (st.canon r)).bind σ.referent = some target
-  shape : (∃ q, h = .ref q) ∨ ∃ b es, h = .range b es
-  range : ∀ b es, h = .range b es → (σ.element target).isSome = true ∧
+  shape : (∃ q ks, h = .ref q ks) ∨ ∃ b es ks, h = .range b es ks
+  range : ∀ b es ks, h = .range b es ks → (σ.element target).isSome = true ∧
     inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
   leg : ∀ a, reqs R p a = [] ∨ ∃ W, captureContents (S a) h = some W ∧
     (∀ n, (⟨n, p, a⟩ : ReadInput).content σ f = some (.owned W)) ∧
-    (∀ q, h = .ref q → typedHeld σ (.owned W) target = true) ∧
+    (∀ q ks, h = .ref q ks → typedHeld σ (.owned W) target = true) ∧
     (st.readsTarget r = true → SelectedSource σ st v (S a) r h target)
   some : ∃ a, reqs R p a ≠ []
 
@@ -868,7 +869,7 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
     have hmem' : (e.name, r) ∈ info.refs := by rw [hname]; exact hmem
     obtain ⟨rfl, hshape⟩ := hx r hmem'
     refine ⟨e.held, ty, ⟨e, he, rfl, hty⟩, P.val, P.held, by rw [P.type]; exact hty, hshape, ?_, ?_, ⟨a, hne⟩⟩
-    · intro b es hb
+    · intro b es ks hb
       rw [hb] at hmatch
       exact ⟨hmatch.2.2.2.1, hmatch.2.2.2.2⟩
     · intro a'
@@ -890,7 +891,7 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
           rw [he]
           simp only [Option.bind_eq_bind, Option.bind_some, hv', hty, hw', guard]
           rfl
-        · intro q hq
+        · intro q ks hq
           rw [hq] at hmatch'
           exact hmatch'
         · intro hread
@@ -1189,7 +1190,7 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
       (fun e he => by
         obtain ⟨ov, hov, rfl⟩ := Option.map_eq_some_iff.1 he
         exact call_leg C F hm hbt hreq hst (a := true) hov (entryName_prefixed info.site p))
-      ((C.selected hmem).trans hselv) hcap href hkind (fun b es he => (F.range b es he).2)
+      ((C.selected hmem).trans hselv) hcap href hkind (fun b es ks he => (F.range b es ks he).2)
     exact ⟨h1, tg'.capture != .plain, bne_iff_ne.trans hkind, legHolds_requests hmg.requests h2,
       legHolds_requests hmg.requests h3, h4⟩
   | none =>
@@ -1215,9 +1216,9 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
             rfl
           rw [hWW]
           refine Or.inr ⟨hin, fun hnr => ?_⟩
-          rcases F.shape with ⟨q, hq⟩ | ⟨b', es, hq⟩
-          · exact inTypeRange_of_typedHeld (htyped q hq)
-          · exact absurd hq (hnr b' es))
+          rcases F.shape with ⟨q, ks, hq⟩ | ⟨b', es, ks, hq⟩
+          · exact inTypeRange_of_typedHeld (htyped q ks hq)
+          · exact absurd hq (hnr b' es ks))
       (fun hal => by
         obtain ⟨T, tg, hf, hmem, _, _⟩ := hsource (hread hal)
         rw [htargets, activeChoice_congr (v' := v) (memo' := evalAll σ v st) _ fun x hx => C.selected hx]
@@ -1460,7 +1461,7 @@ theorem name_agrees {st b s : State σ} {v w : SValuation} {ent : Store} {S : Bo
 theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
   intro σ st info a a' v w params result hl hw hf hc hret hargs hres hcb hkeep _
   have Fm := formed_of hf
-  obtain ⟨hsame, _, _, _, hsrc, _, hconst⟩ := hret
+  obtain ⟨hsame, _, _, _, _, hsrc, _, hconst⟩ := hret
   obtain ⟨hentry, hplace, htook, _⟩ := hsame
   have hs := reads_wf htr hl hw hf
   obtain ⟨N, hW⟩ := callWritten_wrote hw info Fm.nodes
@@ -1639,10 +1640,13 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
       · exact Or.inl h
       · exact Or.inr (htrue h)
     · exact Or.inr (htrue h)
-  refine ⟨w.supply batch, hcover, fun n hn => ?_, ?_, ?_, ?_⟩
+  refine ⟨w.supply batch, hcover, fun n hn => ?_, ?_, fun n hn => ?_, ?_, ?_⟩
   · rw [hevalSt]
   · rw [hheld]
     exact hresult.content
+  · show (batch.lookup n.name).getD (w.own n.name) = w.own n.name
+    rw [hfresh n hn]
+    rfl
   · obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs hresult a'.entry a'.store a'.history
     exact ⟨e, h1, h2.trans hheld.symm, h3.trans hrty.symm⟩
   · intro c hcm _ avoid body hbody

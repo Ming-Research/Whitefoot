@@ -3446,6 +3446,13 @@ value reader separately elaborated the alias as a type. The positive
 checks from [the paired test](https://github.com/Ming-Research/Whitefoot/blob/00d4a937959c9d2802129f9413f81c2a48ac5671/proof/Fixtures/VerdictInputs.lean#L127-L136)
 are now guards in `VerdictInputs.lean` and `ConstSources.lean` (#1379).
 
+Since #766, PRE-1 fixes the constructor inventory, so the fictitious
+prelude variant of the second row can no longer be written. The fixture
+proves that changing any L3 parameters preserves the constructor
+candidates of a scope, checks the owner test directly for `Chosen`,
+`Box`, `Bool` and `True`, and repeats the positive guards under a second
+effect comparison (`strictRows`).
+
 ### From a derived source to module records (#1330)
 
 At 24767b6f2 the two ends exist separately. In `proof/Whitefoot/`,
@@ -3615,6 +3622,17 @@ reference to `unit`. That recovery satisfies the type condition alone.
 Conversely, the bare `Option` result elaborates but fails the arity check.
 `Fixtures/TypeInterface.lean` separates these failures and gives
 `fixture_rows` for the supplied signatures and operations.
+
+Since #766 the prelude is PRE-1's 47 records, which no parameter can
+replace. `preludeScope` takes only the name and the signature, so typing,
+`resultTemplates`, FN-4 and the supplied call boundary read every PRE-1
+signature in one scope. `SignatureTypes` no longer takes the program's
+parameters. The prelude half of `RowsInDomain` is the open statement
+`PreludeSignatureTypes`, and `fixture_rows` proves the operation half from
+it. The six-entry provisional table that the earlier proof enumerated no
+longer exists. The controls for an unknown or bare `Option` result now
+refute `SignatureTypes` directly, since no fixture can substitute a
+signature.
 
 At `20435d504` ([proof 49800080654](https://github.com/Ming-Research/Whitefoot/actions/runs/49800080654))
 Lean proved the previous `SignatureTypes` for a signature returning
@@ -8038,13 +8056,14 @@ once still has this cost. Sharing property summaries removes repeated
 work in those columns and does not settle the broader conflict with
 the goal recorded in decision `checking-work-never-grows-exponentially`.
 
-The direction selected in #1088 keeps the cost requirement relative to
-the written program and proofs. The planned structural rule will
-bound implicit expansion and retain per-instance checking and direct calls
-within that rule. The counting unit, scope, limit and permitted rewrites
-await comparisons on real programs and a further choice by the owner.
-The rule work must prove a separate bound on instance discovery and
-work repeated per instance for both accepted and rejected inputs.
-Obtaining the rejection witness must itself fit the bound. This result
-does not bound all compiler work. Neither a traversal budget nor an
-unselected structural limit may change a verdict.
+The structural rule that bounds implicit expansion is chosen and proved in
+[A limit that grows with the written code](../generic-expansion/LIMIT.md).
+It retains per-instance checking and direct calls. Each module's own check
+judges it, so the family above is refused at nine levels in one module. The
+same family with each level in the body of a different module is accepted
+and still doubles at every level, which the narrowed goal allows.
+`ExpansionCoversInstances` bounds the instances one module's input
+generates once the limit passes. `ExpansionWalkBounded` bounds the search
+on acceptance and refusal, and the search returns the rejection witness.
+These results do not bound all compiler work. No traversal budget changes a
+verdict.

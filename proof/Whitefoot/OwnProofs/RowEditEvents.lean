@@ -60,6 +60,24 @@ theorem survive (s : Steps c a b evs) {h : Holder Ty} (valid : h.invalid = none)
   | kill s x ih => exact ih kept
   | withBoundWrites s writes ih => exact ih kept
 
+/-- It passed the key-set test of every invalidating event at each key set it
+depends on, too [PRE-1]. -/
+theorem survive_keys (s : Steps c a b evs) {h : Holder Ty} (valid : h.invalid = none)
+    (kept : h ∈ b.holders) :
+    ∀ e ∈ evs, ∀ k ∈ h.dependencies, invalidates (RowEditAccess.keyRel c) e k.selector = false := by
+  induction s with
+  | refl => simp
+  | invalidate s e why ih =>
+    have t0 := ih (RowEditAccess.invalidate_survives c _ e why h valid kept).1
+    intro x hx k hk
+    rcases List.mem_append.mp hx with hx | hx
+    · exact t0 x hx k hk
+    · rw [List.mem_singleton.mp hx]
+      exact RowEditAccess.invalidate_keys c _ e why h valid kept k hk
+  | bind s x ih => exact ih kept
+  | kill s x ih => exact ih kept
+  | withBoundWrites s writes ih => exact ih kept
+
 end Steps
 
 /-- What the references named `r` of a state select. -/
@@ -107,7 +125,7 @@ theorem Steps.resolve_eq {c : Ctx Ty} {a b : AState Ty} {evs : List (InvEv (Loc 
       intro r
       rw [← ih r]
       exact find_map_targets
-        (fun h => if h.invalid.isNone && h.targets.any (invalidates (staticRel c) e) then
+        (fun h => if h.invalid.isNone && h.endedBy c e then
           { h with invalid := some why } else h)
         (by intro h; split <;> simp) _ r
     | bind s x ih => exact ih
@@ -287,9 +305,7 @@ theorem endWindowRefs_steps (c : Ctx Ty) (a : AState Ty) (x : RPlace Ty) (w : Ty
 def windowStepFn (c : Ctx Ty) : AState Ty → RPlace Ty × Ty × WindowChange → AState Ty :=
   fun s (x, w, k) =>
     endWindowRefs c s x w fun xl t =>
-      match k with
-      | .removes => false
-      | .inserts => ((windowBound xl t).map c.after).getD false
+      callKeeps c k xl t
 
 /-- The fold of a call's arguments, with its accumulated rejections. -/
 def argsFrom (c : Ctx Ty) (args : List (Arg Ty)) (s : AState Ty) (rs : List OwnRejection) :
@@ -384,9 +400,7 @@ theorem callStep_steps (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) (writ
       intro b
       obtain ⟨x, t, k⟩ := w
       obtain ⟨e1, t1⟩ := endWindowRefs_steps c b x t (fun xl t' =>
-        match k with
-        | .removes => false
-        | .inserts => ((windowBound xl t').map c.after).getD false)
+        callKeeps c k xl t')
       obtain ⟨e2, t2⟩ := ih (windowStepFn c b (x, t, k))
       exact ⟨_, t1.trans t2⟩
   obtain ⟨evs2, s2⟩ := writesSteps writes (argsFrom c args a []).1
@@ -645,14 +659,16 @@ theorem leaves_cert (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (ls : List (Leaf Ty
   obtain ⟨leaf, hleaf, hsa⟩ := List.mem_flatMap.mp hs
   exact leaf_cert c a e leaf evs (info leaf hleaf) sa hsa l' hl'
 
-/-- The tests every reference valid after the event passed. -/
+/-- The tests every reference valid after the event passed, at its targets
+and at the key sets it depends on. -/
 def Survives (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (evs : List (InvEv (Loc Ty) String)) : Prop :=
   ∀ h : Holder Ty, h.invalid = none → h ∈ (evStep c a e).1.holders →
-    ∀ ev ∈ evs, ∀ l ∈ h.targets, invalidates (staticRel c) ev l = false
+    ∀ ev ∈ evs, (∀ l ∈ h.targets, invalidates (staticRel c) ev l = false) ∧
+      ∀ k ∈ h.dependencies, invalidates (RowEditAccess.keyRel c) ev k.selector = false
 
 theorem Steps.survives {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {evs : List (InvEv (Loc Ty) String)}
     (s : Steps c a (evStep c a e).1 evs) : Survives c a e evs :=
-  fun _ v kp => (s.survive v kp).2
+  fun _ v kp ev he => ⟨(s.survive v kp).2 ev he, s.survive_keys v kp ev he⟩
 
 theorem any_measure_of_last {l : List (StepR Ty)} {i : Nat} (h : l.getLast? = some (.measure i)) :
     l.any StepR.isMeasure = true := by
@@ -1150,6 +1166,20 @@ theorem cert_formRef (c : Ctx Ty) (a : AState Ty) (k : Nat) (r : String) (p : RP
   · exact .of_read (allRead_resolveAccesses c a p sa hs)
   · exact ref_binder_cert facts (by simp [Ev.boundRefs]) _ _ hs l' hl'
 
+theorem cert_formEntries (c : Ctx Ty) (a : AState Ty) (k : Nat) (r : String) (m ks : RPlace Ty)
+    (i : Sym) (facts : EvFacts c a (.formEntries r m ks i)) :
+    ∃ evs, Survives c a (.formEntries r m ks i) evs ∧
+      ∀ sa ∈ evAccesses c a k (.formEntries r m ks i), ∀ l' ∈ sa.locs,
+        AnswersIn c (.formEntries r m ks i) sa l' evs := by
+  refine ⟨[], fun _ _ _ ev hev => by simp at hev, ?_⟩
+  intro sa hs l' hl'
+  simp only [evAccesses, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hs
+  rcases hs with (hs | hs) | rfl | hs
+  · exact .of_read (allRead_resolveAccesses c a m sa hs)
+  · exact .of_read (allRead_resolveAccesses c a ks sa hs)
+  · exact .of_read rfl
+  · exact ref_binder_cert facts (by simp [Ev.boundRefs]) _ _ hs l' hl'
+
 theorem cert_formRange (c : Ctx Ty) (a : AState Ty) (k : Nat) (r : String) (b : RPlace Ty) (lo hi : Sym)
     (facts : EvFacts c a (.formRange r b lo hi)) :
     ∃ evs, Survives c a (.formRange r b lo hi) evs ∧
@@ -1206,6 +1236,7 @@ theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFa
   | swap p q => exact cert_swap c a k p q facts clean
   | read p => exact cert_reads c a k _ ((allRead_resolveAccesses c a p).append (AllRead.single rfl))
   | formRef r p => exact cert_formRef c a k r p facts
+  | formEntries r m ks i => exact cert_formEntries c a k r m ks i facts
   | formRange r b lo hi => exact cert_formRange c a k r b lo hi facts
   | test p v => exact cert_reads c a k _ ((allRead_resolveAccesses c a p).append (AllRead.single rfl))
   | selectRef p v bs => exact cert_selectRef c a k p v bs facts
@@ -1271,6 +1302,30 @@ theorem cert_pop (c : Ctx Ty) (a : AState Ty) (k : Nat) (b : RPlace Ty) (x : Str
     obtain ⟨t, hd⟩ := isOwn_decl (facts.own x (by simp [Ev.valueWrites]))
     exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) _ rfl l' hl'
 
+
+/-- An end take ends every reference that depends on a key set in the filled
+slots of its window [OP-10, PRE-1]. -/
+theorem pop_keys (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String)
+    (h : Holder Ty) (t : Ty) (valid : h.invalid = none)
+    (checked : accessRejection c a p = none) (typed : c.body.placeTy c.tc p = some t)
+    (kept : h ∈ (evStep c a (.pop p dest)).1.holders) :
+    ∀ w ∈ resolve a p, ∀ k ∈ h.dependencies,
+      atOrAbove k.selector w = true ∨
+        overlapsLoc c.tc c.proves k.selector (w.extend [.part t .filled]) = false := by
+  let event : Loc Ty → InvEv (Loc Ty) String := fun w => .other fun l => intoWindow c t w l && !(false : Bool)
+  have window : Steps c a (endWindowRefs c a p t (fun _ _ => false)) ((resolve a p).map event) :=
+    (foldl_steps c (resolve a p) event _ a).recordWrite _
+  obtain ⟨evsW, write, _⟩ := writeInfo_steps c (endWindowRefs c a p t (fun _ _ => false)) (wholeOf dest)
+  have step : (evStep c a (.pop p dest)).1 =
+      (writeEffect c (endWindowRefs c a p t (fun _ _ => false)) (wholeOf dest)).bind dest := by
+    simp only [evStep, popStep, checked, typed]
+  rw [step] at kept
+  have passed := ((window.trans write).bind dest).survive_keys valid kept
+  intro w hw k hk
+  have test := passed (event w) (List.mem_append.mpr (.inl (List.mem_map.mpr ⟨w, hw, rfl⟩))) k hk
+  cases above : atOrAbove k.selector w with
+  | true => exact Or.inl rfl
+  | false => exact Or.inr (by simpa [event, invalidates, intoWindow, above] using test)
 
 /-- Every event of an ordinary node: the accesses of an end take that write a place of its window
 are left to `RowPopShares`. -/

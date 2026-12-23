@@ -1,0 +1,22 @@
+fn kept(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= seen^.len;
+  requires count <= out^.len;
+} {
+  for (
+    k in 0_u64..count,
+    invariant forall low(x in 0_u64..k): seen^[x] < 9_u64
+  ) {
+    let here = seen^[k];
+    if here >= 9_u64 {
+      loop @spin {
+        let idle = 0_u64;
+      }
+    }
+    set out^[k] = here;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

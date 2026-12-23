@@ -52,15 +52,16 @@ jobs:
           for control in used-beside-a-write-of-their-key-set used-beside-a-write-of-another-key-set; do
             compare "$control" "tests/conformance/cases/par1-pos-entries-$control.wf" || failed=1
           done
-          program() { # name, graph, entry
+          program() { # name, graph, entry, submodule
             pin=$(awk -v n="$1" '$1 == n {print $2, $3}' .github/measure-programs.pin)
             url=${pin% *}; commit=${pin#* }
             echo "$1 at $commit"
             git init -q "$RUNNER_TEMP/$1" && cd "$RUNNER_TEMP/$1" &&
               git fetch -q --depth 1 "$url" "$commit" && git checkout -q FETCH_HEAD &&
+              { [ -z "${4:-}" ] || git submodule update -q --init --depth 1 "$4"; } &&
               compare "$1" --graph "$2" --entry "$3" || failed=1
             cd "$repo"
           }
-          program firn-test firn/modules.wfg firn
+          program firn-test firn/modules.wfg firn deps/halo-wf
           program halo-e2e tests/halo-e2e/modules.wfg test
           exit $failed

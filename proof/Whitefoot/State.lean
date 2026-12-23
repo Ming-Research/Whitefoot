@@ -228,8 +228,8 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .ver (.slots old src path w) =>
     old :: src.ref :: ((src.projection.toList ++ path.subscripts) ++
       (match w with | .value x => [x] | _ => []))
-  | .ver (.region old src row) =>
-    old :: src.ref :: (src.projection.toList ++ row.positions)
+  | .ver (.region old before src row) =>
+    old :: before :: src.ref :: (src.projection.toList ++ row.positions)
   | .ver (.cond _ choice chosen other) => chosen :: other :: choiceReads choice
   | .ver (.joined _ ins) => ins
   | .ver (.header entering _ _) => [entering]
@@ -240,7 +240,7 @@ def SNode.placeRoots {σ : StateSetting} (n : SNode σ) : List String :=
   match n.kind with
   | .val (.summary ts) | .val (.ref ts) => ts.map (·.root)
   | .val (.slot _ src _) | .val (.projection _ src) => [src.root]
-  | .ver (.slots _ src _ _) | .ver (.region _ src _) => [src.root]
+  | .ver (.slots _ src _ _) | .ver (.region _ _ src _) => [src.root]
   | _ => []
 
 /-- The roots whose places some node of a state reads, a root a scope end
@@ -301,6 +301,14 @@ def projectRange (s : Store) (es : List Place) : Owned :=
 def Owned.partCount : Owned → Nat
   | .agg _ _ ps => ps.length
   | _ => 0
+
+/-- Whether a path's last step selects a part of an aggregate, which holds any
+value. A map's entry holds only an `Option`, so a content that fits a part
+might not fit an entry (`Sparse.pack`). -/
+def Owned.partAt (w : Owned) (q : Path) : Bool :=
+  match w.at? q.dropLast with
+  | some (.agg _ _ _) => true
+  | _ => false
 
 /-- The type a symbolic path reaches from a type. -/
 def pathTy (σ : StateSetting) : σ.Ty → SPath → Option σ.Ty
@@ -407,7 +415,7 @@ def RangeSource.relative (src : RangeSource) (base : Option Place)
     guard (b.covers p)
     return p.path.drop b.path.length
   | some _ =>
-    let some (.range _ es) := parent | none
+    let some (.range _ es _) := parent | none
     let i := es.idxOf p
     guard (i < es.length)
     return [i]
@@ -445,18 +453,6 @@ def RangeSource.contents (src : RangeSource) (base : Option Place)
     let some (.inl p) := derefStep h (.index i) | none
     src.relative base parent p
   return .agg false 0 (Parts.ofList (paths.map fun p => w.at? p))
-
-/-- A call effect on the elements of a range replaces only the captured
-slots. Its input is in logical order, without the array descriptor. -/
-def RangeSource.replace (src : RangeSource) (base : Option Place)
-    (parent capture : Option Held) (version input : Option Owned) : Option Owned := do
-  let some (.range _ es) := capture | none
-  let w ← version
-  let h ← input
-  guard (h.partCount = es.length)
-  es.zipIdx.foldlM (fun (acc : Owned) (p, i) => do
-    let q ← src.relative base parent p
-    acc.setAt q (h.at? [i])) w
 
 /-- A node's content in the contents `evalAll` gives. -/
 def contentIn (memo : List (String × Option Held)) (x : String) : Option Held :=
@@ -708,8 +704,8 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
 A range's own length and offset bounds depend only on its capture. -/
 def physicalObservation (h : Held) (part : ObservedPart) : Option Place :=
   match h, part.path with
-  | .ref p, path => some ⟨p.root, p.path ++ path⟩
-  | .range _ es, i :: rest => es[i]?.map fun p => ⟨p.root, p.path ++ rest⟩
+  | .ref p _, path => some ⟨p.root, p.path ++ path⟩
+  | .range _ es _, i :: rest => es[i]?.map fun p => ⟨p.root, p.path ++ rest⟩
   | _, _ => none
 
 /-- Translate a selected physical descendant back to version coordinates.
@@ -720,7 +716,7 @@ def RangeSource.versionPath (src : RangeSource) (base : Option Place)
   match src.projection with
   | none => src.relative base parent p
   | some _ =>
-    let some (.range _ es) := parent | none
+    let some (.range _ es _) := parent | none
     let q ← es.find? fun q => q.covers p
     return es.idxOf q :: p.path.drop q.path.length
 
@@ -738,24 +734,35 @@ def RowRegion.places (σ : StateSetting) (r : RowRegion) (idx : String → Optio
   guard (parts.all fun part => part.typed && part.backed)
   (parts.filter fun p => !p.support).mapM (physicalObservation h)
 
-/-- One raw input supplies the returned root in version coordinates.
-Only the selected paths are copied into the earlier version. -/
+/-- What a reference selects in the version `w` of its root. -/
+def RangeSource.selected (src : RangeSource) (base : Option Place) (parent : Option Held) (h : Held)
+    (w : Owned) : Option Owned :=
+  match h with
+  | .ref p _ => (src.versionPath base parent p).bind w.at?
+  | .range .. => src.contents base parent (some h) (some w)
+  | _ => none
+
+/-- The value `w` with its part at `q` taken from `post`, all of it where `q`
+is the root's own path. -/
+def Owned.takePart (post : Owned) (q : Path) (w : Owned) : Option Owned :=
+  if q.isEmpty then some post else w.setAt q (post.at? q)
+
+/-- One input supplies the returned root in version coordinates. The row
+selects its places in the version `before`, and only the parts of `old` there
+take the input's. An input that is no owned value, which has no parts, is the
+root's whole content. -/
 def RangeSource.applyRegion (src : RangeSource) (σ : StateSetting) (row : RowRegion)
     (args : List (String × Option Int)) (base : Option Place) (parent capture : Option Held)
-    (refTy : Option σ.Ty) (old : Option Owned) (input : Option Held) : Option Held := do
+    (refTy : Option σ.Ty) (before old : Option Owned) (input : Option Held) : Option Held := do
   let h ← capture
-  let w ← old
   let ty ← refTy.bind σ.referent
-  let selected ← match h with
-    | .ref p => do w.at? (← src.versionPath base parent p)
-    | .range .. => src.contents base parent capture old
-    | _ => none
+  let selected ← before.bind (src.selected base parent h)
   let ps ← row.places σ (fun x => (args.lookup x).join) ty h (some selected)
-  let some (.owned post) := input | none
-  let out ← ps.foldlM (fun (acc : Owned) p => do
-    let q ← src.versionPath base parent p
-    acc.setAt q (post.at? q)) w
-  return .owned out
+  match ownedOf input with
+  | none => input
+  | some post =>
+    let out ← ps.foldlM (fun (acc : Owned) p => (src.versionPath base parent p).bind (post.takePart · acc)) (← old)
+    return .owned out
 
 -- spec STATE-3 18d539ec46601c5f
 -- spec STATE-3 28ff4a67a73d3d95
@@ -830,17 +837,18 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     | some t =>
       if t.capture != .plain then
         match v.own n.name with
-        | some (.range b es) => some (.range b es)
+        | some (.range b es ks) => some (.range b es ks)
         | _ => none
       else if let some ref := t.projection then
         let src : RangeSource := ⟨t.root, ref, some ref⟩
         let cap := contentIn memo ref
         (src.address σ (contentIndex memo) (v.place t.root) cap cap (tyOf ref)
-          (contentValue memo t.ver) t.path).map fun a => Held.ref a.1
+          (contentValue memo t.ver) t.path).map fun a => Held.ref a.1 ((cap.map Held.selectors).getD [])
       else
         match v.place t.root, contentValue memo t.ver, tyOf t.ver with
         | some p, some w, some ty =>
-          (walkPath σ (contentIndex memo) w ty t.path).map fun (q, _) => Held.ref ⟨p.root, p.path ++ q⟩
+          (walkPath σ (contentIndex memo) w ty t.path).map fun (q, _) =>
+            Held.ref ⟨p.root, p.path ++ q⟩ (((v.own n.name).map Held.selectors).getD [])
         | _, _, _ => none
     | none => none
   | .ver .base => (v.base n.name).map Held.owned
@@ -868,16 +876,13 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
       | .consumed => none
       | .value x => contentValue memo x
       | .effect => ownedOf (v.own n.name)
-    if path.isEmpty then
-      (src.replace (v.place src.root) parent cap (some w) put).map Held.owned
-    else
-      let (_, q) ← src.address σ (contentIndex memo) (v.place src.root)
-        parent cap (tyOf src.ref) (some w) path
-      (w.setAt q put).map Held.owned
-  | .ver (.region old src row) =>
+    let (_, q) ← src.address σ (contentIndex memo) (v.place src.root)
+      parent cap (tyOf src.ref) (some w) path
+    (w.setAt q put).map Held.owned
+  | .ver (.region old before src row) =>
     src.applyRegion σ row (row.positions.map fun x => (x, contentIndex memo x))
       (v.place src.root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref)
-      (tyOf src.ref) (contentValue memo old) (v.own n.name)
+      (tyOf src.ref) (contentValue memo before) (contentValue memo old) (v.own n.name)
   | .ver (.cond c choice chosen other) =>
     if v.holds c && choiceHolds memo choice then contentIn memo chosen else contentIn memo other
   | .ver (.joined j ins) =>
@@ -979,8 +984,8 @@ one width and signedness and a float of one format and encoding, so the
 place holds exactly what the state gives it. -/
 def Held.same : Held → Held → Bool
   | .owned a, .owned b => decide (a = b)
-  | .ref p, .ref q => p == q
-  | .range b es, .range b' es' => b == b' && es == es'
+  | .ref p ks, .ref q js => p == q && ks == js
+  | .range b es ks, .range b' es' js => b == b' && es == es' && ks == js
   | _, _ => false
 
 /-- Whether two optional machine values are the same. -/
@@ -1042,8 +1047,8 @@ def FormalReads.regions (σ : StateSetting) (d : FormalReads) (eval : Term → O
 
 /-- Private referent storage for the requested store version. -/
 def captureContents (s : Store) : Held → Option Owned
-  | .ref p => ownedAt s p
-  | .range _ es => some (projectRange s es)
+  | .ref p _ => ownedAt s p
+  | .range _ es _ => some (projectRange s es)
   | _ => none
 
 /-- Whether no place of a list is another's or lies within another. -/
@@ -1056,8 +1061,8 @@ the type there. The elements of a range lie apart, as the slots of one run
 do (L4), so a write within one leaves every other as it was. -/
 def captureTyped (σ : StateSetting) (ty : σ.Ty) (mode : Option RangeMode)
     (s : Store) (p : Place) : Held → Bool
-  | .ref q => mode.isNone && p == q && (ownedAt s p).any (fun w => typedHeld σ (.owned w) ty)
-  | .range b es =>
+  | .ref q _ => mode.isNone && p == q && (ownedAt s p).any (fun w => typedHeld σ (.owned w) ty)
+  | .range b es _ =>
     mode.isSome && p == b && placesApart es && (σ.element ty).any fun el =>
       es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)
   | _ => false
@@ -1096,7 +1101,7 @@ def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
       captureTyped σ ty d.mode entry p h &&
       decide (contentValue memo e = captureContents entry h) &&
       (match h with
-       | .range _ es => version.any fun w => w.partCount == es.length
+       | .range _ es _ => version.any fun w => w.partCount == es.length
        | _ => parts.isEmpty || (version.isSome == actual.isSome &&
            version.all (fun w => inTypeRange σ (.owned w) current) &&
            actual.all (fun w => inTypeRange σ (.owned w) current))) &&
@@ -1393,9 +1398,11 @@ def writtenVersion (ver : String) (i : Nat) : String := ver ++ "#" ++ toString i
 -- spec STATE-3 079f469e2396537b
 /-- A write through a reference whose value is several paths: each target's
 root gets the new version under the condition that selects that target, and
-keeps its old version under the others. -/
+keeps its old version under the others. An entry of a call's row comes with
+the roots of the state before the call, whose versions its places resolve in
+[EFF-5]. -/
 def writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath) (w : WriteKind)
-    (ver : String) (region : Option RowRegion := none) : State σ :=
+    (ver : String) (region : Option (RowRegion × List (String × String)) := none) : State σ :=
   targets.zipIdx.foldl (fun st (t, i) =>
     match st.rootVer t.root with
     | some old =>
@@ -1404,7 +1411,7 @@ def writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (plac
         let fresh := writtenVersion ver i
         let chosen := ver ++ "?" ++ toString i
         let update := match region with
-          | some row => Ver.region old (st.rangeSource t.root ref) row
+          | some (row, roots) => Ver.region old ((roots.lookup t.root).getD old) (st.rangeSource t.root ref) row
           | none => if t.capture == .plain then st.writeVersion t.root old (t.path ++ place) w
             else Ver.slots old (st.rangeSource t.root ref) place w
         let st := st.addNode fresh (.ver update) ty

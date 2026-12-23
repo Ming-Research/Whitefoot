@@ -4,6 +4,7 @@ mod cleanup;
 mod contract_reads;
 mod control;
 mod decision_cell;
+mod carried_limit;
 mod draft_acceptance;
 mod effect_repairs;
 mod effect_set;
@@ -328,9 +329,19 @@ struct RefinementWitness {
     place: ResolvedPlace,
     variant: u32,
     valid: bool,
+    /// Whether every binding or place an index of `place` reads still holds
+    /// the value that index read, so an index that reads the same source now
+    /// selects the same element [REF-1].
+    offsets_current: bool,
 }
 
 impl RefinementWitness {
+    /// What holds on both of two edges.
+    fn meet(&mut self, other: Option<&Self>) {
+        self.valid &= other.is_some_and(|other| other.valid);
+        self.offsets_current &= other.is_some_and(|other| other.offsets_current);
+    }
+
     fn same_occurrence(&self, other: &Self) -> bool {
         self.origin == other.origin
             && self.selection == other.selection
@@ -353,11 +364,11 @@ impl LocalBinding {
         }
         self.call_value &= other.call_value;
         for witness in &mut self.refinement_witnesses {
-            witness.valid &= other
+            let candidate = other
                 .refinement_witnesses
                 .iter()
-                .find(|candidate| witness.same_occurrence(candidate))
-                .is_some_and(|candidate| candidate.valid);
+                .find(|candidate| witness.same_occurrence(candidate));
+            witness.meet(candidate);
         }
         for witness in &other.refinement_witnesses {
             if !self
@@ -1520,7 +1531,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         }
         let mut permission = analyze_permission(&functions, &permission_signatures, &ordinary);
         #[cfg(test)]
-        self.record_permission_verdicts(&functions, &permission);
+        self.record_permission_verdicts(&functions, &permission_signatures, &permission);
         prepare_storage_ledger(
             &mut permission,
             &PermissionLedgerSource {
@@ -2352,6 +2363,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             parameters,
             result_mode: signature.result_mode,
             result: signature.result,
+            result_nodes: signature
+                .results
+                .iter()
+                .map(|result| Ok(self.types.declarations.tree.path(result.rtype)?.clone()))
+                .collect::<Result<_, CheckStop>>()?,
             declared_state_writes: signature.declared_effects.writes.clone(),
             declared_state_reads: signature.declared_effects.reads.clone(),
             // [EFF-3] the boundary's allocation fact is what the body

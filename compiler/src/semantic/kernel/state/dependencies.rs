@@ -10,8 +10,8 @@ use super::table::Subscripts;
 use super::targets::{From, Naming, Offset, Origin, Raw};
 use super::values::{Node, ValueId};
 use super::{Point, State, StateFailure};
-use crate::ir::{IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrValueId};
-use crate::semantic::model::{CheckedType, IntegerType};
+use crate::ir::{IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootKey, IrValueId};
+use crate::semantic::model::CheckedType;
 
 /// What a walk back from one reference has found.
 #[derive(Default)]
@@ -60,16 +60,7 @@ impl State<'_> {
         }
         self.walk_dependencies(&mut found)?;
         for set in found.sets {
-            let placed = match self.naming_of(set)? {
-                Some(naming) => self.named_node(&naming, subscripts)?,
-                None => None,
-            };
-            match placed {
-                Some(placed) => {
-                    self.placed_accesses(AccessKind::Read, &placed, None, accesses);
-                }
-                None => found.unknown = true,
-            }
+            self.key_accesses(set, subscripts, accesses)?;
         }
         if found.unknown {
             accesses.push(Access {
@@ -95,8 +86,8 @@ impl State<'_> {
                 Some(Origin::Formed(naming)) => self.formation_dependencies(&naming, found)?,
                 Some(Origin::Joined { arms, .. }) => found.pending.extend(arms),
                 Some(Origin::Described { places, .. }) => {
-                    for (root, path) in places {
-                        self.described_dependencies(root, &path, found)?;
+                    for (_, path) in places {
+                        self.described_dependencies(&path, found)?;
                     }
                 }
                 None => match self.held_key(value) {
@@ -127,26 +118,16 @@ impl State<'_> {
         Ok(())
     }
 
-    /// The key sets a place a loop header describes was selected by. A map is
-    /// only ever a whole state [TYPE-9], so its key is the first step below a
-    /// root that is one, and unknown steps there may hide it.
-    fn described_dependencies(
-        &mut self,
-        root: IrRootId,
-        path: &[Raw],
-        found: &mut Found,
-    ) -> Result<(), StateFailure> {
+    /// The key sets a place a loop header describes was selected by. Unknown
+    /// steps may hide one: a map may lie at any depth, as a value in a field,
+    /// a payload or another map's entry.
+    fn described_dependencies(&mut self, path: &[Raw], found: &mut Found) -> Result<(), StateFailure> {
         for step in path {
-            if let Raw::Index(offset) = *step {
-                self.note_offset(offset, found)?;
+            match *step {
+                Raw::Index(offset) => self.note_offset(offset, found)?,
+                Raw::Tail(_) => {}
+                _ => {}
             }
-        }
-        if matches!(path.first(), Some(Raw::Tail(_)))
-            && self
-                .root_named(root)?
-                .is_some_and(|named| self.types.is_map(named))
-        {
-            found.unknown = true;
         }
         Ok(())
     }
@@ -154,11 +135,11 @@ impl State<'_> {
     fn note_offset(&mut self, offset: Offset, found: &mut Found) -> Result<(), StateFailure> {
         match offset {
             Offset::Ir(value) => self.note_key(value, found),
-            // One iteration's subscript names no value the function defines:
-            // an integer selects by no key set, and anything else may.
-            Offset::Carried(value) => {
-                let ty = self.values.named(value).and_then(super::types::Named::ty);
-                found.unknown |= ty != Some(CheckedType::Integer(IntegerType::U64));
+            // A subscript given as a value names none the function defines, so
+            // a key set there is not known; an integer or a key's bytes
+            // select by none.
+            Offset::Value(value) => {
+                found.unknown |= matches!(self.values.ty(value), None | Some(CheckedType::KeySet));
                 Ok(())
             }
         }

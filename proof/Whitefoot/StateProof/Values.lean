@@ -746,8 +746,8 @@ theorem placeUnder_eq (st : State σ) (v : SValuation) (root : String) (path : S
         else
           match contentIn (evalAll σ v st) ver, st.tyOf ver with
           | some (.owned w), some ty =>
-            (walkPath σ (intIn (evalAll σ v st)) w ty (path.canonical st.canon)).map fun (q, _) =>
-              ⟨p.root, p.path ++ q⟩
+            (walkPath σ (intIn (evalAll σ v st)) w ty (path.canonical st.canon)).bind fun (q, _) =>
+              if w.partAt q then some ⟨p.root, p.path ++ q⟩ else none
           | _, _ => none
       | _, _ => none := rfl
 
@@ -781,8 +781,11 @@ theorem version_read (hl : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v :
       exact (Option.some.inj hp).symm
     · rw [ite_eq_right he, contentValue_some hV, hty] at hp
       dsimp only at hp
-      rw [intIn_eq, hwalk] at hp
-      exact (Option.some.inj hp).symm
+      rw [intIn_eq, hwalk, Option.bind_some] at hp
+      dsimp only at hp
+      split at hp
+      · exact (Option.some.inj hp).symm
+      · cases hp
   rw [hq]
   exact version_held hw (versionOf_of_agreement hl hag) hty hpr hread hcanon hV hwalk hat
 
@@ -806,7 +809,7 @@ theorem slot_read (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {v : 
   have hof := versionOf_of_agreement hl hag
   obtain ⟨d, hf, hm, rfl⟩ := projection_formal hpr
   obtain ⟨hhc, hrt⟩ := formal_base hl hw hag hpr hty
-  obtain ⟨es, _, V, hh, _, _, hV, _⟩ := versionOf_projected hof hf hm hty
+  obtain ⟨es, _, _, V, hh, _, _, hV, _⟩ := versionOf_projected hof hf hm hty
   have hsrc : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
     unfold State.rangeSource
     rw [hpr, canon_of_has hw hhc]
@@ -816,7 +819,7 @@ theorem slot_read (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {v : 
   dsimp only at hp
   rw [hsrc] at hp hk
   obtain ⟨⟨q', k⟩, ha, rfl⟩ := Option.map_eq_some_iff.1 hp
-  unfold rangeAddress at ha
+  replace ha := (rangeAddress_spec ha).1
   simp only [hv, Option.bind_some, hh, hV] at ha
   have hreads : ∀ y ∈ n.reads, st.has y = true := by
     intro y hy

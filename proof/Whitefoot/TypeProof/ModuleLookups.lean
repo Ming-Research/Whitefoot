@@ -1327,9 +1327,8 @@ theorem group_kept {pr : Modules.Params} {p : Modules.Program}
 
 /-! ## The lookups -/
 
-theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u : BoundUnit}
-    (hc : Checked pr l3 p u) {m : ModId} (hm : m ∈ p.unitModules) : Lookups pr l3 p m := by
-  have hs := hc.source
+theorem lookups_of {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) : Lookups pr l3 p m := by
   have sp := supply hs hm
   have g := readData p m
   have ownV : ∀ f ∈ p.recordsOf m, (read p m).program.view f = p.view f :=
@@ -1365,6 +1364,10 @@ theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u :
       exact ⟨g.mayNameEq n, fun a ha => r.aliasTargetEq ha, iface_source g hbn (foreign n hn) hmd,
         fun hk => iface_scope pr l3 g hbn (foreign n hn) hmd hk,
         lookupAgree pr l3 d r fun _ _ _ _ x _ hmay hne => sp.deps n hn x (dep_of hmay hne)⟩
+
+theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u : BoundUnit}
+    (hc : Checked pr l3 p u) {m : ModId} (hm : m ∈ p.unitModules) : Lookups pr l3 p m :=
+  lookups_of hc.source hm
 
 end Kernel.L3.ModuleInput
 

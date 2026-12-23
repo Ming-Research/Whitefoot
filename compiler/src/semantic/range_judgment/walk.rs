@@ -17,6 +17,7 @@ use super::super::obligations::ObligationSubject;
 use crate::NodePath;
 
 mod aggregate;
+mod alone;
 mod atomic;
 mod calls;
 mod effects;
@@ -57,6 +58,7 @@ use super::world::{
     negated,
 };
 use super::{ApartFailure, CertifiedLoop, JudgmentScope, RangeIssue};
+use alone::{Again, Alone, Inner, Round};
 
 type RangeElement = (
     ContainerId,
@@ -133,6 +135,9 @@ pub(super) struct Walker<'program> {
     reachability: BTreeMap<NodePath, bool>,
     /// Nonzero while a loop body is walked only to learn what it writes.
     dry: usize,
+    /// Whether the walk is one execution of a certified loop's body.
+    alone: Alone,
+    again: Again,
     recording: Option<Recording>,
     /// The state at each `break`, by the loop it leaves.
     breaks: BTreeMap<u32, Vec<State>>,
@@ -245,6 +250,8 @@ impl<'program> Walker<'program> {
             imprecise: None,
             certified: Vec::new(),
             dry: 0,
+            alone: Alone::No,
+            again: Again::default(),
             recording: None,
             breaks: BTreeMap::new(),
             continues: BTreeMap::new(),
@@ -883,7 +890,17 @@ impl<'program> Walker<'program> {
                     written.as_deref(),
                     ordinary::GoalReads::Shared(&reads),
                 );
-                if let Ok(literals) = literals {
+                let holds = match self.alone {
+                    Alone::No => true,
+                    Alone::Proved => self.stated_holds(
+                        &proof.node_path,
+                        &state,
+                        literals.as_deref().map_err(|failure| *failure),
+                        written.as_deref().unwrap_or_default(),
+                    ),
+                    Alone::Nothing => false,
+                };
+                if holds && let Ok(literals) = literals {
                     state.conds.extend(literals);
                 }
                 Some(state)
@@ -2107,6 +2124,9 @@ impl<'program> Walker<'program> {
                         domain_value,
                         *result,
                     );
+                    if !self.in_domain(carrier, state, domain_value, *result) {
+                        return self.opaque_of(*result);
+                    }
                 }
                 match (mode, source, destination, converted) {
                     (
@@ -2506,6 +2526,7 @@ impl<'program> Walker<'program> {
                 }
             }
             CheckedExpression::RangeOf {
+                carrier,
                 source,
                 start,
                 end,
@@ -2541,11 +2562,23 @@ impl<'program> Walker<'program> {
                         container,
                         prefix,
                         offset,
+                        length: whole,
                         barrier,
                         projection,
-                        ..
                     } => match (offset.plus(&start), offset.plus(&end), end.minus(&start)) {
-                        (Some(next_offset), Some(next_end), Some(length)) => {
+                        (Some(next_offset), Some(mut next_end), Some(mut length)) => {
+                            // [REF-4] `start <= end` and `end <= whole`.
+                            let failures = vec![
+                                vec![literal(start.clone(), Relation::Greater, end.clone())],
+                                vec![literal(end.clone(), Relation::Greater, whole)],
+                            ];
+                            if !self.defined(carrier, state, Ok(failures)) {
+                                length = self.world.opaque(Some(IntegerType::U64));
+                                let Some(unknown) = next_offset.plus(&length) else {
+                                    return Value::Ref(View::Unknown);
+                                };
+                                next_end = unknown;
+                            }
                             let frame = RangeFrame {
                                 captured: *captured,
                                 prefix: prefix.clone(),
@@ -2726,6 +2759,10 @@ impl<'program> Walker<'program> {
         let saved_continues = std::mem::take(&mut self.continues);
         let mark = self.world.origin_mark();
         let looped = self.cite.clone();
+        let alone = self.alone;
+        if alone == Alone::Proved {
+            self.alone = Alone::Nothing;
+        }
         let mut total = Modified::default();
         let mut start = state.clone();
         let mut settled = false;
@@ -2784,6 +2821,7 @@ impl<'program> Walker<'program> {
         self.recording = saved_recording;
         self.breaks = saved_breaks;
         self.continues = saved_continues;
+        self.alone = alone;
         total
     }
 
@@ -2946,34 +2984,36 @@ impl<'program> Walker<'program> {
             let frame = self.binding_frame(&mut scratch, clause, &entry);
             self.require(&entry, clause, &frame, &node, "a loop entry");
         }
-        let mut header = self.header(&entry, &modified);
-        self.assume_affine(&mut header, affine);
-        for clause in &invariants {
-            let mut scratch = header.clone();
-            let frame = self.binding_frame(&mut scratch, clause, &header);
-            let fact = self.add_fact(clause.clone(), frame);
-            header.facts.push(fact);
-        }
-        let fork = header.conds.len();
-        let saved = self.breaks.remove(&id.0);
-        let end = self.block(header, body);
-        let mut backedges = self.continues.remove(&id.0).unwrap_or_default();
-        backedges.extend(end);
-        for mut end in backedges {
-            self.ordinary_invariants(&mut end, affine);
-            for clause in &invariants {
-                let mut scratch = end.clone();
-                let frame = self.binding_frame(&mut scratch, clause, &end);
-                self.require(&end, clause, &frame, &node, "a loop back edge");
-            }
+        let inner = Inner {
+            entry: &entry,
+            modified: &modified,
+            id,
+            counted: None,
+            body,
+        };
+        let (round, affine, invariants) = self.walk_loop(&inner, affine, invariants);
+        for end in round.backedges {
+            self.loop_backedge(end, &node, &affine, &invariants);
         }
         // The loop leaves only by its breaks: the state after it is their
         // join.
-        let broke = self.breaks.remove(&id.0).unwrap_or_default();
-        if let Some(saved) = saved {
-            self.breaks.insert(id.0, saved);
+        join(&mut self.world, round.fork, round.breaks)
+    }
+
+    /// What a loop's header invariants owe on one backedge.
+    fn loop_backedge(
+        &mut self,
+        mut end: State,
+        node: &NodePath,
+        affine: &[super::super::model::CheckedLoopInvariant],
+        invariants: &[CheckedRangeClause],
+    ) {
+        self.ordinary_invariants(&mut end, affine);
+        for clause in invariants {
+            let mut scratch = end.clone();
+            let frame = self.binding_frame(&mut scratch, clause, &end);
+            self.require(&end, clause, &frame, node, "a loop back edge");
         }
-        join(&mut self.world, fork, broke)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3011,64 +3051,48 @@ impl<'program> Walker<'program> {
                 .get(&id)
                 .and_then(|entry| entry.apart.clone())
         {
+            // Without a header invariant, every fact the body's invariants
+            // rest on holds at the entry state.
+            if !affine.is_empty() || !invariants.is_empty() {
+                self.alone = Alone::Proved;
+            }
             self.apart(&entry, id, node, binder, &low, &high, &apart, body);
+            self.alone = Alone::No;
         }
         // The certificate's walks moved the cite into the body.
         self.cite = node.clone();
         let modified = self.modified(&entry, body, Some(binder));
-        let mut header = self.header(&entry, &modified);
-        let index = self.world.opaque(None);
-        header.values.insert(binder, Value::Int(index.clone()));
-        header
-            .conds
-            .push(literal(index.clone(), Relation::GreaterEqual, low.clone()));
-        self.assume_affine(&mut header, affine);
-        let fork = header.conds.len();
-        let mut exit = header.clone();
-        let mut facts_added = Vec::new();
-        for clause in &invariants {
-            let mut scratch = header.clone();
-            let frame = self.binding_frame(&mut scratch, clause, &header);
-            let fact = self.add_fact(clause.clone(), frame);
-            facts_added.push(fact);
-        }
-        header.facts.extend(facts_added.iter().copied());
-        let mut body_state = header.clone();
-        body_state
-            .conds
-            .push(literal(index.clone(), Relation::Less, high.clone()));
-        let saved = self.breaks.remove(&id.0);
-        let end = self.block(body_state, body);
-        let mut backedges = self.continues.remove(&id.0).unwrap_or_default();
-        backedges.extend(end);
-        for mut end in backedges {
-            let next = index
-                .plus_constant(1)
-                .unwrap_or_else(|| self.world.opaque(None));
-            end.values.insert(binder, Value::Int(next));
-            self.ordinary_invariants(&mut end, affine);
-            for clause in &invariants {
-                let mut scratch = end.clone();
-                let frame = self.binding_frame(&mut scratch, clause, &end);
-                self.require(&end, clause, &frame, node, "a loop back edge");
-            }
-        }
-        let mut arms = self.breaks.remove(&id.0).unwrap_or_default();
-        if let Some(saved) = saved {
-            self.breaks.insert(id.0, saved);
+        let inner = Inner {
+            entry: &entry,
+            modified: &modified,
+            id,
+            counted: Some((binder, &low, &high)),
+            body,
+        };
+        let (round, affine, invariants) = self.walk_loop(&inner, affine, invariants);
+        let Round {
+            header: mut exit,
+            fork,
+            index,
+            backedges,
+            breaks: mut arms,
+        } = round;
+        for end in backedges {
+            self.loop_backedge(end, node, &affine, &invariants);
         }
         // The loop leaves at the header where the binder reaches the upper
         // bound, there when the range is not empty, and at each break; the
         // state after it is their join.
-        exit.facts.extend(facts_added);
-        if self.entailed(
-            &entry,
-            &literal(low.clone(), Relation::LessEqual, high.clone()),
-        ) {
-            exit.conds.push(literal(index, Relation::Equal, high));
-        } else {
-            exit.conds
-                .push(literal(index, Relation::GreaterEqual, high));
+        if let Some(index) = index {
+            let relation = if self.entailed(
+                &entry,
+                &literal(low.clone(), Relation::LessEqual, high.clone()),
+            ) {
+                Relation::Equal
+            } else {
+                Relation::GreaterEqual
+            };
+            exit.conds.push(literal(index, relation, high));
         }
         exit.values.remove(&binder);
         arms.push(exit);
@@ -3117,7 +3141,11 @@ impl<'program> Walker<'program> {
         let second = self.world.opaque(None);
         let mark = self.world.origin_mark();
         let mut runs = Vec::new();
+        self.again = Again::default();
         for iteration in [&first, &second] {
+            self.again.dropped.clear();
+            #[cfg(test)]
+            alone::tests::execution();
             let mut state = entry.clone();
             state.values.insert(binder, Value::Int(iteration.clone()));
             state.conds.push(literal(
@@ -3261,6 +3289,8 @@ impl<'program> Walker<'program> {
                                 write: write.node.clone(),
                                 other: other.node.clone(),
                                 other_write: other.write,
+                                unproved: Vec::new(),
+                                steps: Vec::new(),
                             });
                             break 'pairs;
                         }
@@ -3291,12 +3321,35 @@ impl<'program> Walker<'program> {
                 }
             }
         }
-        if beyond_arithmetic {
-            self.issues.push(RangeIssue::Unsupported {
-                node: apart.node.clone(),
-                feature: UnsupportedSemanticFeature::RangeArithmetic,
-            });
-            return;
+        let again = std::mem::take(&mut self.again);
+        if let Some((fact, ceiling)) = again.ceiling {
+            failure = Some(ApartFailure::BodyCapacity { fact, ceiling });
+        } else {
+            let limit = match &mut failure {
+                Some(ApartFailure::Overlap {
+                    unproved, steps, ..
+                }) => {
+                    let mut lacking = again.operations;
+                    // What a call ensures separates two accesses only through
+                    // an invariant of the body.
+                    if !again.unproved.is_empty() {
+                        lacking.extend(again.calls);
+                    }
+                    *unproved = again.unproved.into_iter().collect();
+                    *steps = lacking.into_iter().collect();
+                    again.limit
+                }
+                Some(ApartFailure::Unplaced { .. }) => again.limit,
+                _ if beyond_arithmetic => Some(UnsupportedSemanticFeature::RangeArithmetic),
+                _ => None,
+            };
+            if let Some(feature) = limit {
+                self.issues.push(RangeIssue::Unsupported {
+                    node: apart.node.clone(),
+                    feature,
+                });
+                return;
+            }
         }
         match failure {
             Some(failure) => self.issues.push(RangeIssue::Apart {

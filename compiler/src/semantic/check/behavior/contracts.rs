@@ -851,6 +851,7 @@ impl<'unit> DeclarationInventory<'unit> {
             parameters,
             result_mode: signature.result_mode,
             result: signature.result,
+            result_nodes: Vec::new(),
             declared_state_writes: Vec::new(),
             declared_state_reads: Vec::new(),
             requirements,

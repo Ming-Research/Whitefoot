@@ -71,6 +71,8 @@ inductive Arg (Ty : Type) where
   Bool.
 - `formRef r p`: `r` is bound or rebound to a reference formed to `p`.
 - `formRange r b lo hi`: `r` is bound to the range reference `&b[lo..hi]`.
+- `formEntries r m ks i`: `r` is bound to `&m[ks]`, with the ordered
+  keys captured at symbol `i` and the selecting set retained for validity.
 - `test p v`: the selection on the enum at `p` tests for variant `v`; the
   node's first successor takes it, the second does not.
 - `selectRef p v bs`: an arm of a selection through a reference; each binder
@@ -120,6 +122,7 @@ inductive Ev (Ty : Type) where
   | read (p : RPlace Ty)
   | formRef (r : String) (p : RPlace Ty)
   | formRange (r : String) (base : RPlace Ty) (lo hi : Sym)
+  | formEntries (r : String) (map keys : RPlace Ty) (i : Sym)
   | test (p : RPlace Ty) (v : Nat)
   | selectRef (p : RPlace Ty) (v : Nat) (binders : List (String × Nat))
   | select (l : Leaf Ty) (v : Nat) (binders : List (String × Nat)) (covered : List Nat)
@@ -193,6 +196,11 @@ structure Body (Ty : Type) where
   nodes : List (Node Ty) := []
   result : Option Ty := none
   row : List RowEntry := []
+  /-- The nodes whose call applies a window row itself [OP-17] and not a
+  function, a row that has no event of its own as an end take has (`Ev.pop`):
+  a removal at an index or a clearing. The lowering lists them, since a row's
+  written paths are those of a function that declares the same row. -/
+  rowCalls : List Nat := []
 
 /-- A program: its functions, function 0 the entry. -/
 abbrev OwnProgram (Ty : Type) := List (Body Ty)
@@ -205,6 +213,14 @@ structure OwnRejection where
   payload : String
   deriving DecidableEq, Repr
 
+/-- A selected target and a key-set place whose write ends that selection.
+Pair the two before joining alternatives. A selector confers no access to
+the set through the reference. -/
+structure SelectionDep (Ty : Type) where
+  target : Loc Ty
+  selector : Loc Ty
+  deriving DecidableEq, Repr
+
 /-- A reference variable the analysis follows: the path set it may name
 [REF-1], and the event that ended the validity of some member, if any
 [REF-2]. -/
@@ -212,6 +228,7 @@ structure Holder (Ty : Type) where
   name : String
   targets : List (Loc Ty)
   invalid : Option String := none
+  dependencies : List (SelectionDep Ty) := []
   /-- Every incoming binding captured a range of elements. -/
   capturedRange : Bool := false
   deriving DecidableEq, Repr

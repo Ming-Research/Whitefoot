@@ -13,8 +13,9 @@ frames that wait. It is still above no place that the row keeps and that has
 a typed address or a storage's slots below it (`dest_above`). Such a target
 holds a value when the update selects it (`dest_held`), and held one when the
 row started, because the row keeps what lies above a kept place. That value
-is an aggregate: it has its type's shape, and a type with a part under it is
-not primitive (`above_agg`). The row leaves the place an aggregate too, while
+is an aggregate or, at a map's slots, the map's contents (`slotsPart`): it has
+its type's shape, and a type with a part under it is not primitive
+(`above_parts`). The row leaves the place such a value too, while
 a place its control writes later holds, when the row ends, nothing or a
 primitive's value (`RowOwners.dest_holds`).
 -/
@@ -108,14 +109,14 @@ private theorem fit_agg {q : Place} {t : Ty} (plain : (tc.primitive t || tc.hand
   | agg hp tag ps => exact ⟨hp, tag, ps, value, _, fits⟩
   | _ => simp [fitsF, exemptUnder, np, nh] at fits
 
-/-- A place holds an aggregate where it holds a value, lies under a place
+/-- A place holds an aggregate or a map's contents where it holds a value, lies under a place
 that has its type's shape, and covers a typed address that is below it or has
 a type with parts. -/
-theorem above_agg (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : holdsFitExcept tc s U a [] = true)
+theorem above_parts (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : holdsFitExcept tc s U a [] = true)
     (ta : RowEdit.addressTy tc s rt a = some U) (top : a.covers q = true)
     (tw : RowEdit.addressTy tc s rt w = some T) (above : q.covers w = true)
     (plain : (tc.primitive T || tc.handle T) = false ∨ q.path.length < w.path.length)
-    (held : s.holds q = true) : ∃ hp tag ps, s.get? q = some (.owned (.agg hp tag ps)) := by
+    (held : s.holds q = true) : ∃ v, s.get? q = some (.owned v) ∧ slotsPart v = true := by
   obtain ⟨rootQ, p, pathQ⟩ := ov_covers_iff.mp top
   obtain ⟨rootW, r, pathW⟩ := ov_covers_iff.mp above
   obtain rfl : q = a.below p := EntryOccupancy.place_below rootQ pathQ.symm
@@ -143,7 +144,7 @@ theorem above_agg (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : holds
       | cons i t => exact route_plain rest
     obtain ⟨hp, tag, ps, value, _⟩ := fit_agg parts
       (project law fit ta (addressTy_below ta ra) top (fun n _ => holds_up held n) (.inl held))
-    exact ⟨hp, tag, ps, value⟩
+    exact ⟨_, value, rfl⟩
   · have tail : RowEdit.route tc s (a.below l) A ([Layout.slots] ++ r) = some T :=
       RowEdit.route_cut ra (by rw [← List.append_assoc]; exact route)
     have eq : a.below (l ++ [Layout.slots]) = (a.below l).below [Layout.slots] := (below_below _ _ _).symm
@@ -153,10 +154,17 @@ theorem above_agg (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : holds
       (project law fit ta (addressTy_below ta ra) (ov_covers_below a l) (fun n _ => holds_up heldL n) (.inl heldL))
     have noHole : (exemptUnder (a.below l) []).contains [] = false := rfl
     simp only [fitsF, noHole, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, el] at fits
-    obtain ⟨_, _, slots⟩ := fits
-    split at slots
-    · exact ⟨_, _, _, get_part value (i := Layout.slots) rfl⟩
-    · contradiction
+    obtain ⟨_, slots⟩ := fits
+    by_cases keyed : tc.keyed A = true
+    · rw [if_pos keyed] at slots
+      split at slots
+      · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
+      · contradiction
+    · rw [if_neg keyed] at slots
+      have slots := (Bool.and_eq_true_iff.mp slots).2
+      split at slots
+      · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
+      · contradiction
 
 end Above
 
@@ -181,7 +189,7 @@ theorem dest_origin (d : RowContext C P Ty) {q : Place} (hq : q ∈ d.ctl.pendin
     List.all_eq_true.mp (Bool.and_eq_true_iff.mp all).2 l hl
   have refs := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1
   rcases WriteSource.location_source d.toRowRun under here (fun name _ => refs name) with
-    ⟨e, mem, hw, z, hz, cover⟩ | ⟨y, root⟩ | ⟨y, o, root, proot, bound⟩
+    ⟨e, mem, hw, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, root, proot, bound⟩
   · exact .entry e mem hw z hz cover
   · exact .own y root
   · have mem : Ev.update p f args ws ∈ d.node.evs := Ev.mem_of_getLast? last
@@ -190,7 +198,8 @@ theorem dest_origin (d : RowContext C P Ty) {q : Place} (hq : q ∈ d.ctl.pendin
     have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
       (fun name eq => (RowTail.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl
     have binder : y ∈ d.b.atomicBinders := state y ((Joins.known_root l).symm.trans root)
-    refine .statement y binder o proot (WriteSource.binder_start d.toRowRun binder ?_ d.finalBoundary bound)
+    obtain ⟨ks, bound⟩ := bound
+    refine .statement y binder o proot ⟨ks, WriteSource.binder_start d.toRowRun binder ?_ d.finalBoundary bound⟩
     intro z g begins
     have only := d.toRowRun.atomic_only begins
     rw [only] at last
@@ -270,15 +279,18 @@ theorem dest_above (respects : Respects d k) (hq : q ∈ d.ctl.pendingDest) (out
   have top := ov_covers_trans (ov_covers_below a _) over
   have rootA : w.root = a.root := (ov_covers_iff.mp cover).1.trans (ov_covers_iff.mp top).1
   obtain ⟨x, U, coverA, addressX, fit⟩ := target_shape d mem ⟨T, address⟩ rootA
-  have start := above_agg (lawful d.toRowRun) fit addressX (ov_covers_trans coverA top) address cover plain held
-  obtain ⟨hp, tag, ps, value⟩ := (final_chain respects).aggregate kept above lt start
+  have start := above_parts (lawful d.toRowRun) fit addressX (ov_covers_trans coverA top) address cover plain held
+  obtain ⟨v, value, parts⟩ := (final_chain respects).sameHead kept above lt
+    (Q := fun h => ∃ v, h = some (.owned v) ∧ slotsPart v = true) (fun same old => by
+      cases same with
+      | same => exact old
+      | agg | keyed => exact ⟨_, rfl, rfl⟩) start
   rcases RowOwners.dest_holds d hq with ⟨y, own⟩ | empty | ⟨t, prim, shape⟩
   · exact notOwn y own
   · rw [empty] at value
     cases value
-  · have agg := primitive_of_agg (shape _ value)
-    rw [prim] at agg
-    cases agg
+  · rw [slotsPart_of_primitive prim (shape _ value)] at parts
+    cases parts
 
 end RowEdits
 end Kernel

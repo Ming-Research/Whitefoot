@@ -22,7 +22,7 @@
 | `10-proof.md` | 证明：自动得到的事实、循环不变式、`use` 证书、整段区间的事实、多余的测试 | 待写 |
 | [`11-modules.md`](11-modules.md) | 模块和包：模块图、可见性、别名、包、标准库在哪查 | 已写 |
 | [`12-concurrency.md`](12-concurrency.md) | 并发：`spawn`、`waits`、共享对象和 `atomic`、守卫、冻结对象、并发表、子上下文在哪汇合 | 已开始 |
-| `13-parallel.md` | 并行（`--par`）：相邻语句、计数循环、归约、`apart` | 待写 |
+| [`13-parallel.md`](13-parallel.md) | 并行（`--par`）：相邻语句、计数循环、归约、`apart` | 已开始 |
 | [`14-host.md`](14-host.md) | 宿主和标准库：`Inputs`、文件和目录、套接字、一次传多少、时钟、期限和取消、容器 | 已写 |
 | [`15-after-acceptance.md`](15-after-acceptance.md) | 接受以后还要查什么：接受不证明的事（会停、栈够用、够快），各个账本命令查什么 | 已写 |
 

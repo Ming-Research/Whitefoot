@@ -15,7 +15,7 @@ The draft judges two accesses disjoint under the facts before the first member a
 
 ### decision statements-read-their-references-key-sets
 A statement that forms or names a reference reads each key set the reference depends on, in the overlap judgment of statements and of loop iterations.
-- rejected: an agent proposed copying a set's keys when a reference is formed, so that its uses never read the set; the overseer rejected it for the owner, because every such reference would allocate and copy all keys, in programs that run nothing in parallel too.
+- rejected: an agent proposed copying a set's keys when a reference is formed, so that its uses never read the set; the owner rejected it, because every such reference would allocate and copy all keys, in programs that run nothing in parallel too.
 
 ### decision spawn-starts-a-concurrent-context
 A `spawn` of a waiting call starts a context that runs concurrently with its starter, and a call that is not spawned runs in order in its caller's context.

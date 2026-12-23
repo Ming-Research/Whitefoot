@@ -239,6 +239,7 @@ def fr : RelFrame setting :=
       entryOf "same" .insn (.owned (jump 7)),
       entryOf "other" .insn (.owned (branch 7 9)),
       entryOf "flag" .bool (.owned (Owned.bool true)),
+      entryOf "off" .bool (.owned (Owned.bool false)),
       entryOf "code" (.arr .insn) (.owned (.fullArray [jump 1, branch 2 3]))] }
 
 def n (x : String) : Term := .name x
@@ -315,6 +316,8 @@ read names a place that exists. -/
 #guard isFalse (.isV (n "op") true "Jump")
 #guard isTrue (.isV (n "flag") false "True")
 #guard isFalse (.isV (n "flag") false "False")
+#guard isFalse (.isV (n "off") false "True")
+#guard isTrue (.isV (n "off") false "False")
 -- Value equality: tags, then each part of the payload; and its negation.
 #guard isTrue (.cmp .eq (n "op") (n "same"))
 #guard isFalse (.cmp .eq (n "op") (n "other"))

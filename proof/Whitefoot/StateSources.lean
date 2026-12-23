@@ -798,17 +798,15 @@ namespace State
 
 variable {σ : StateSetting}
 
-/-- The reads `valuesFor` makes of names in scope, as reads of the names a
-point reads: each name whose root has a version, and the referent it selects
-where its value is a reference of one path. -/
+/-- The names `valuesFor` reads: each name in scope whose root has a
+version. What a clause reads of a name's referent is among the clause's own
+reads (`Stated.rootReads`). -/
 def valueReads (st : State σ) (xs : List String) : List Term :=
   xs.flatMap fun x =>
     match st.names.lookup x with
     | some r =>
       match st.rootVer r with
-      | some ver =>
-        if (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) then [.name x, .deref (.name x)]
-        else [.name x]
+      | some _ => [.name x]
       | none => []
     | none => []
 
@@ -820,39 +818,28 @@ def bindingsApart (st : State σ) (xs : List String) : Bool :=
     | _ => true
 
 /-- The reads a transfer that adds clauses over the names a point reads
-makes: those `valuesFor` makes of the names the clauses read, and each
-clause's reads of roots. -/
+makes: the names `valuesFor` reads of those the clauses read, and each
+clause's reads of roots, a selected referent's among them. -/
 def readsFor (st : State σ) (ss : List Stated) : List Term :=
   st.valueReads (ss.flatMap Stated.names).eraseDups ++ ss.flatMap Stated.rootReads
 
 end State
 
-/-- Whether the reads `valuesFor` makes of names hold values at an arrival,
-over its store and no valuation: each name in scope whose root has a version
-has a root whose place holds a content, and where `valuesFor` reads the
-name's referent, the place the
-reference held there names holds one. -/
+/-- Whether the names `valuesFor` reads hold values at an arrival, over its
+store and no valuation: each name in scope whose root has a version has a
+root whose place holds a content. -/
 def heldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List String) : Bool :=
   xs.all fun x =>
     match st.names.lookup x with
     | some r =>
       match st.rootVer r, a.place r with
-      | some ver, some p =>
-        match a.store.get? p with
-        | some h =>
-          if (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) then
-            match h with
-            | .ref q => (a.store.get? q).isSome
-            | _ => true
-          else true
-        | none => false
+      | some _, some p => (a.store.get? p).isSome
       | some _, none => false
       | none, _ => true
     | none => true
 
-/-- The reads `valuesFor` makes of names hold values at an arrival
-(`heldAt`): a consumed place is read nowhere [OWN-17], which part L4
-gives. -/
+/-- The names `valuesFor` reads hold values at an arrival (`heldAt`): a
+consumed place is read nowhere [OWN-17], which part L4 gives. -/
 def HeldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List String) : Prop :=
   heldAt σ st a xs = true
 
@@ -940,6 +927,16 @@ def entryInvariants (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
   ((invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .requirement)).map fun (x, c, _) =>
     (σ.carriedClause c).2.substMany [((σ.carriedClause c).1,
       if sig.params.any fun (y, _, r) => y == x && r then Term.deref (.name x) else .name x)]
+
+-- spec REL-3 35503342afb4244a
+/-- What a call of the function owes for the type invariants REL-3 gives its
+parameters as requirements: each clause the entry state adds
+(`entryInvariants`), with the arguments' values before the call for the
+parameters as in a written requirement's instance (`owedAtCall`), which these
+follow. -/
+def invariantsOwedAtCall (σ : StateSetting) (sig : EntrySig σ) (args : List Term) : List Obligation :=
+  (entryInvariants σ sig).zipIdx.map fun (s, i) =>
+    Obligation.holds .typeInvariant i (s.substMany (sig.contract.params.zip args)) none
 
 /-- The clauses the entry state adds as facts. -/
 def entryClauses (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
@@ -1299,7 +1296,7 @@ def placementFresh (st : State σ) (root : String) : Bool :=
       match n.kind with
       | .val (.summary ts) | .val (.ref ts) => ts.all (·.root != root)
       | .val (.slot _ src _) | .val (.projection _ src)
-      | .ver (.slots _ src _ _) | .ver (.region _ src _) => src.root != root
+      | .ver (.slots _ src _ _) | .ver (.region _ _ src _) => src.root != root
       | _ => true
 
 def referencePath (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) : Bool :=
