@@ -64,7 +64,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -145,7 +145,7 @@ def show(st,ind,o):
       else: f,x='count',''
       o.append(p+'let %s = %s(x: %s%s);'%(z,f,s[1],x)); o.append(p+'set total = total +wrap %s;'%z)
     elif t=='if':
-      o.append(p+'if is(x: %s, n: %d_u64) {'%(s[1],s[2])); show(s[3],ind+2,o)
+      o.append(p+'if same(x: %s, n: %d_u64) {'%(s[1],s[2])); show(s[3],ind+2,o)
       if s[4]:
         o.append(p+'} else {')
         if len(s[4])==1 and s[4][0][0]=='if': o.append(p+'  set total = total +wrap 0_u64;')

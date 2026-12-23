@@ -63,7 +63,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -171,7 +171,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -182,8 +182,8 @@ fn count(x: &[u64]) -> result: u64 reads(x.len) {
 fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
   let total = 0_u64;
   let v1 = &r^.arr.inner[1_u64..4_u64];
-  if is(x: c, n: 1_u64) {
-    if is(x: c, n: 0_u64) {
+  if same(x: c, n: 1_u64) {
+    if same(x: c, n: 0_u64) {
       let z1 = touch_run(x: v1);
       set total = total +wrap z1;
       let v2 = &q^.n.inner;
@@ -207,7 +207,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 wri
   set w^.n = move fresh;
   let z6 = touch_run(x: v1);
   set total = total +wrap z6;
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     for (k7 in 0_u64..2_u64) {
       let v8 = &r^.a;
     }
@@ -305,7 +305,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -319,14 +319,14 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   for (k2 in 0_u64..4_u64) {
     let z1 = touch_run(x: v1);
     set total = total +wrap z1;
-    if is(x: k2, n: 2_u64) {
+    if same(x: k2, n: 2_u64) {
       set v1 = &r^.arr.inner[1_u64..2_u64];
     } else {
       let z2 = sum(x: v1);
       set total = total +wrap z2;
     }
   }
-  if is(x: c, n: 1_u64) {
+  if same(x: c, n: 1_u64) {
     let z3 = sum(x: v1);
     set total = total +wrap z3;
   } else {
@@ -334,7 +334,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   }
   let z4 = touch_run(x: v1);
   set total = total +wrap z4;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let v3 = &q^.arr.inner[5_u64];
     let z5 = touch_run(x: v1);
     set total = total +wrap z5;
@@ -436,7 +436,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -459,7 +459,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v4 = &q^.arr.inner[5_u64];
   set v4 = v4;
   set w^.n = move fresh;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let z4 = touch(x: v4, seed: 4_u64);
     set total = total +wrap z4;
   } else {
@@ -557,7 +557,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -669,7 +669,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -777,7 +777,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -804,7 +804,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   }
   let z2 = read(x: v1);
   set total = total +wrap z2;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let z3 = touch(x: v1, seed: 4_u64);
     set total = total +wrap z3;
     let z4 = touch(x: v1, seed: 4_u64);
@@ -912,7 +912,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -1021,7 +1021,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -1047,7 +1047,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z5 = touch_run(x: v2);
   set total = total +wrap z5;
   for (k4 in 0_u64..3_u64) {
-    if is(x: c, n: 2_u64) {
+    if same(x: c, n: 2_u64) {
       let v5 = &q^.b.inner;
     } else {
       let v6 = &q^.arr.inner[5_u64];
@@ -1143,7 +1143,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -1249,7 +1249,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -1361,7 +1361,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -1473,7 +1473,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -1497,7 +1497,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v7 = &r^.arr.inner[1_u64..4_u64];
   for (k8 in 0_u64..2_u64) {
     let v9 = &r^.a;
-    if is(x: k8, n: 0_u64) {
+    if same(x: k8, n: 0_u64) {
       let z3 = sum(x: v6);
       set total = total +wrap z3;
       let z4 = count(x: v7);
@@ -1603,7 +1603,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -1614,7 +1614,7 @@ fn count(x: &[u64]) -> result: u64 reads(x.len) {
 fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
   let total = 0_u64;
   let v1 = &q^.arr.inner[0_u64..2_u64];
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     set v1 = &q^.arr.inner[1_u64..4_u64];
     let v2 = &r^.arr.inner[2_u64..3_u64];
   } else {
@@ -1728,7 +1728,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -1740,10 +1740,10 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let total = 0_u64;
   let v1 = &r^.a;
   let v2 = &q^.arr.inner[0_u64..4_u64];
-  if is(x: c, n: 1_u64) {
+  if same(x: c, n: 1_u64) {
     let z1 = read(x: v1);
     set total = total +wrap z1;
-    if is(x: c, n: 1_u64) {
+    if same(x: c, n: 1_u64) {
       let v3 = &q^.arr.inner[3_u64..4_u64];
       let v4 = &r^.n.inner;
     } else {
@@ -1850,7 +1850,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -1961,7 +1961,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -1980,7 +1980,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z3 = touch_inner(x: v1);
   set total = total +wrap z3;
   set w^.n = move fresh;
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     let v2 = &v1^.v[2_u64];
     set v2 = &v1^.c.inner;
   } else {
@@ -1999,8 +1999,8 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v6 = &q^.arr.inner[5_u64];
   let z7 = read_inner(x: v1);
   set total = total +wrap z7;
-  if is(x: c, n: 0_u64) {
-    if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
+    if same(x: c, n: 0_u64) {
       let z8 = touch_inner(x: v1);
       set total = total +wrap z8;
     } else {
@@ -2012,7 +2012,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     let v7 = &r^.a;
   } else {
     set v1 = v1;
-    if is(x: c, n: 2_u64) {
+    if same(x: c, n: 2_u64) {
       let z10 = touch_inner(x: v1);
       set total = total +wrap z10;
       let v8 = &q^.n.inner;
@@ -2025,7 +2025,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     }
     let v12 = v1;
   }
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let v13 = &r^.arr.inner[0_u64..1_u64];
     let v14 = &v1^.v[2_u64];
     set v14 = &q^.n.inner.c.inner;
@@ -2122,7 +2122,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -2135,13 +2135,13 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v1 = &q^.n.inner;
   let v2 = &v1^.v[2_u64];
   set v1 = &q^.n.inner;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let v3 = v2;
   } else {
     let z1 = read(x: v2);
     set total = total +wrap z1;
   }
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     for (k4 in 0_u64..4_u64) {
       let z2 = touch(x: v2, seed: 4_u64);
       set total = total +wrap z2;
@@ -2252,7 +2252,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -2364,7 +2364,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -2384,7 +2384,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z3 = sum(x: v2);
   set total = total +wrap z3;
   for (k3 in 0_u64..1_u64) {
-    if is(x: k3, n: 0_u64) {
+    if same(x: k3, n: 0_u64) {
       let z4 = touch_run(x: v2);
       set total = total +wrap z4;
       let v4 = &r^.arr.inner[0_u64..4_u64];
@@ -2398,7 +2398,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     set v2 = &r^.arr.inner[2_u64..4_u64];
   }
   let v6 = &q^.arr.inner[5_u64];
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let z7 = count(x: v2);
     set total = total +wrap z7;
   } else {
@@ -2500,7 +2500,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -2608,7 +2608,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -2721,7 +2721,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -2831,7 +2831,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -2950,7 +2950,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -3058,7 +3058,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -3070,7 +3070,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let total = 0_u64;
   let v1 = &r^.arr.inner[1_u64..4_u64];
   for (k2 in 0_u64..4_u64) {
-    if is(x: k2, n: 2_u64) {
+    if same(x: k2, n: 2_u64) {
       let v3 = &r^.arr.inner[3_u64..4_u64];
       let z1 = touch_run(x: v3);
       set total = total +wrap z1;
@@ -3098,7 +3098,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z7 = touch_run(x: v1);
   set total = total +wrap z7;
   set v1 = v1;
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     let z8 = touch_run(x: v1);
     set total = total +wrap z8;
   } else {
@@ -3207,7 +3207,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -3228,14 +3228,14 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v4 = &v1^.v[2_u64..4_u64];
   let v5 = &q^.a;
   let v6 = &q^.a;
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     let v7 = &q^.arr.inner[1_u64..3_u64];
     let z3 = touch_run(x: v4);
     set total = total +wrap z3;
     let z4 = count(x: v4);
     set total = total +wrap z4;
   } else {
-    if is(x: c, n: 0_u64) {
+    if same(x: c, n: 0_u64) {
       set v4 = &v1^.v[1_u64..4_u64];
       let z5 = touch_inner(x: v1);
       set total = total +wrap z5;
@@ -3247,9 +3247,9 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z7 = count(x: v4);
   set total = total +wrap z7;
   set w^.n = move fresh;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let v9 = v4;
-    if is(x: c, n: 0_u64) {
+    if same(x: c, n: 0_u64) {
     } else {
       let z8 = touch(x: v6, seed: 4_u64);
       set total = total +wrap z8;
@@ -3265,7 +3265,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v12 = v4;
   let z11 = touch_inner(x: v1);
   set total = total +wrap z11;
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     let z12 = touch(x: v6, seed: 4_u64);
     set total = total +wrap z12;
     let v13 = &q^.n.inner.c.inner;
@@ -3362,7 +3362,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -3374,7 +3374,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let total = 0_u64;
   set w^.n = move fresh;
   let v1 = &q^.arr.inner[2_u64..2_u64];
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     let z1 = sum(x: v1);
     set total = total +wrap z1;
     let z2 = touch_run(x: v1);
@@ -3486,7 +3486,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -3498,14 +3498,14 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let total = 0_u64;
   let v1 = &r^.n.inner;
   let v2 = &q^.arr.inner[5_u64];
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let z1 = read_inner(x: v1);
     set total = total +wrap z1;
     let z2 = touch_inner(x: v1);
     set total = total +wrap z2;
     let v3 = &q^.arr.inner[2_u64..3_u64];
   } else {
-    if is(x: c, n: 1_u64) {
+    if same(x: c, n: 1_u64) {
       let v4 = &v1^.v[0_u64..2_u64];
     } else {
       let z3 = read(x: v2);
@@ -3516,7 +3516,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   }
   let v5 = &v1^.v[2_u64..2_u64];
   set w^.n = move fresh;
-  if is(x: c, n: 1_u64) {
+  if same(x: c, n: 1_u64) {
     for (k6 in 0_u64..2_u64) {
       let z5 = touch(x: v2, seed: 4_u64);
       set total = total +wrap z5;
@@ -3525,7 +3525,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   } else {
     let z6 = touch_run(x: v5);
     set total = total +wrap z6;
-    if is(x: c, n: 2_u64) {
+    if same(x: c, n: 2_u64) {
       let z7 = read_inner(x: v1);
       set total = total +wrap z7;
     } else {
@@ -3541,7 +3541,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v11 = &v1^.v[2_u64];
   let v12 = &r^.n.inner;
   for (k13 in 0_u64..4_u64) {
-    if is(x: c, n: 0_u64) {
+    if same(x: c, n: 0_u64) {
       let v14 = &q^.n.inner;
     } else {
       let v15 = &q^.n.inner;
@@ -3643,7 +3643,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -3654,7 +3654,7 @@ fn count(x: &[u64]) -> result: u64 reads(x.len) {
 fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
   let total = 0_u64;
   let v1 = &q^.arr.inner[5_u64];
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     set v1 = &r^.n.inner.c.inner;
     let z1 = touch(x: v1, seed: 4_u64);
     set total = total +wrap z1;
@@ -3762,7 +3762,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -3777,7 +3777,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set w^.n = move fresh;
   let z1 = count(x: v1);
   set total = total +wrap z1;
-  if is(x: c, n: 1_u64) {
+  if same(x: c, n: 1_u64) {
     set v1 = v2;
     let z2 = touch_run(x: v2);
     set total = total +wrap z2;
@@ -3891,7 +3891,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -3924,7 +3924,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   for (k5 in 0_u64..4_u64) {
     let z7 = read(x: v1);
     set total = total +wrap z7;
-    if is(x: k5, n: 0_u64) {
+    if same(x: k5, n: 0_u64) {
     } else {
       let z8 = touch(x: v1, seed: 4_u64);
       set total = total +wrap z8;
@@ -3939,7 +3939,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     }
   }
   for (k9 in 0_u64..2_u64) {
-    if is(x: c, n: 2_u64) {
+    if same(x: c, n: 2_u64) {
       set v1 = v1;
     } else {
       let v10 = &q^.arr.inner[0_u64..3_u64];
@@ -3950,7 +3950,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     }
     let v12 = &r^.a;
   }
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let z11 = read(x: v1);
     set total = total +wrap z11;
     let v13 = &q^.arr.inner[0_u64..3_u64];
@@ -3959,7 +3959,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     let z12 = read(x: v1);
     set total = total +wrap z12;
   }
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     let v14 = &q^.n.inner;
     for (k15 in 0_u64..2_u64) {
       set v1 = v1;
@@ -4063,7 +4063,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -4084,7 +4084,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z3 = touch_run(x: v1);
   set total = total +wrap z3;
   for (k3 in 0_u64..2_u64) {
-    if is(x: c, n: 1_u64) {
+    if same(x: c, n: 1_u64) {
       let z4 = touch_run(x: v1);
       set total = total +wrap z4;
       let v4 = &q^.n.inner;
@@ -4185,7 +4185,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -4297,7 +4297,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -4410,7 +4410,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -4423,7 +4423,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v1 = &q^.arr.inner[2_u64..2_u64];
   let v2 = &q^.n.inner.c.inner;
   set w^.n = move fresh;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let z1 = touch(x: v2, seed: 4_u64);
     set total = total +wrap z1;
     let v3 = v2;
@@ -4431,7 +4431,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     set total = total +wrap z2;
   } else {
     set v2 = &q^.n.inner.c.inner;
-    if is(x: c, n: 1_u64) {
+    if same(x: c, n: 1_u64) {
     } else {
       let z3 = read(x: v2);
       set total = total +wrap z3;
@@ -4529,7 +4529,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -4541,7 +4541,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let total = 0_u64;
   let v1 = &r^.arr.inner[1_u64..2_u64];
   let v2 = v1;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let z1 = count(x: v2);
     set total = total +wrap z1;
     let z2 = touch_run(x: v1);
@@ -4563,7 +4563,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z6;
   let z7 = sum(x: v2);
   set total = total +wrap z7;
-  if is(x: c, n: 1_u64) {
+  if same(x: c, n: 1_u64) {
     set v1 = v2;
   } else {
     let v5 = &r^.a;
@@ -4663,7 +4663,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -4775,7 +4775,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -4787,8 +4787,8 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let total = 0_u64;
   let v1 = &q^.b.inner;
   set v1 = &r^.a;
-  if is(x: c, n: 1_u64) {
-    if is(x: c, n: 2_u64) {
+  if same(x: c, n: 1_u64) {
+    if same(x: c, n: 2_u64) {
       let z1 = touch(x: v1, seed: 4_u64);
       set total = total +wrap z1;
       set v1 = v1;
@@ -4814,12 +4814,12 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z5;
   let z6 = touch(x: v1, seed: 4_u64);
   set total = total +wrap z6;
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     let v8 = &r^.n.inner.c.inner;
     let v9 = &r^.arr.inner[1_u64..4_u64];
   } else {
     set total = total +wrap 0_u64;
-    if is(x: c, n: 1_u64) {
+    if same(x: c, n: 1_u64) {
       let v10 = &q^.n.inner.c.inner;
       let z7 = touch(x: v10, seed: 4_u64);
       set total = total +wrap z7;
@@ -4930,7 +4930,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -5041,7 +5041,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -5059,7 +5059,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 wri
       let z1 = touch_run(x: v3);
       set total = total +wrap z1;
     }
-    if is(x: c, n: 1_u64) {
+    if same(x: c, n: 1_u64) {
     } else {
       let z2 = touch(x: v1, seed: 4_u64);
       set total = total +wrap z2;
@@ -5067,7 +5067,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 wri
   }
   let z3 = touch(x: v1, seed: 4_u64);
   set total = total +wrap z3;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     for (k5 in 0_u64..1_u64) {
       let v6 = &q^.n.inner;
       let z4 = touch_inner(x: v6);
@@ -5192,7 +5192,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -5301,7 +5301,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -5324,7 +5324,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v4 = &r^.arr.inner[5_u64];
   set w^.n = move fresh;
   set v1 = &r^.arr.inner[2_u64..3_u64];
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     let z4 = touch(x: v4, seed: 4_u64);
     set total = total +wrap z4;
   } else {
@@ -5420,7 +5420,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -5534,7 +5534,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -5548,15 +5548,15 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v2 = &q^.arr.inner[5_u64];
   let z1 = touch(x: v2, seed: 4_u64);
   set total = total +wrap z1;
-  if is(x: c, n: 1_u64) {
-    if is(x: c, n: 1_u64) {
+  if same(x: c, n: 1_u64) {
+    if same(x: c, n: 1_u64) {
       let v3 = &r^.arr.inner[2_u64..4_u64];
     } else {
       let v4 = &q^.arr.inner[2_u64..4_u64];
       let z2 = touch_run(x: v4);
       set total = total +wrap z2;
     }
-    if is(x: c, n: 0_u64) {
+    if same(x: c, n: 0_u64) {
     } else {
       let z3 = touch(x: v2, seed: 4_u64);
       set total = total +wrap z3;
@@ -5567,9 +5567,9 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   }
   let v5 = v1;
   set w^.n = move fresh;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     set v5 = v1;
-    if is(x: c, n: 2_u64) {
+    if same(x: c, n: 2_u64) {
       set v1 = v1;
       let z5 = touch_inner(x: v5);
       set total = total +wrap z5;
@@ -5671,7 +5671,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -5683,7 +5683,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let total = 0_u64;
   let v1 = &q^.arr.inner[2_u64..3_u64];
   set w^.n = move fresh;
-  if is(x: c, n: 1_u64) {
+  if same(x: c, n: 1_u64) {
     set v1 = v1;
     let z1 = touch_run(x: v1);
     set total = total +wrap z1;
@@ -5803,7 +5803,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -5930,7 +5930,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -5945,7 +5945,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z1 = touch_run(x: v1);
   set total = total +wrap z1;
   for (k2 in 0_u64..2_u64) {
-    if is(x: c, n: 2_u64) {
+    if same(x: c, n: 2_u64) {
       let z2 = count(x: v1);
       set total = total +wrap z2;
     } else {
@@ -6050,7 +6050,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -6075,7 +6075,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z4 = count(x: v4);
   set total = total +wrap z4;
   let v5 = &r^.arr.inner[1_u64..2_u64];
-  if is(x: c, n: 1_u64) {
+  if same(x: c, n: 1_u64) {
     let v6 = &q^.arr.inner[0_u64..4_u64];
   } else {
     for (k7 in 0_u64..3_u64) {
@@ -6174,7 +6174,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -6287,7 +6287,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -6309,7 +6309,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v4 = &r^.a;
   let z3 = touch(x: v3, seed: 4_u64);
   set total = total +wrap z3;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let z4 = touch(x: v3, seed: 4_u64);
     set total = total +wrap z4;
     let z5 = touch_run(x: v2);
@@ -6318,12 +6318,12 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     let z6 = touch_run(x: v2);
     set total = total +wrap z6;
   }
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     let z7 = touch_run(x: v2);
     set total = total +wrap z7;
   } else {
     let v5 = &q^.b.inner;
-    if is(x: c, n: 1_u64) {
+    if same(x: c, n: 1_u64) {
       let z8 = touch_run(x: v2);
       set total = total +wrap z8;
     } else {
@@ -6429,7 +6429,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -6442,7 +6442,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v1 = &r^.n.inner.c.inner;
   let v2 = &q^.b.inner;
   let v3 = &q^.b.inner;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let v4 = &q^.b.inner;
     for (k5 in 0_u64..4_u64) {
       let z1 = read(x: v1);
@@ -6547,7 +6547,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -6561,7 +6561,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z1 = read(x: v1);
   set total = total +wrap z1;
   let v2 = v1;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let v3 = &r^.a;
   } else {
     let v4 = &q^.arr.inner[0_u64..3_u64];
@@ -6574,10 +6574,10 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set v5 = &q^.b.inner;
   let v6 = &r^.b.inner;
   set w^.n = move fresh;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let z4 = read(x: v2);
     set total = total +wrap z4;
-    if is(x: c, n: 2_u64) {
+    if same(x: c, n: 2_u64) {
       let z5 = touch(x: v1, seed: 4_u64);
       set total = total +wrap z5;
       let v7 = &q^.arr.inner[1_u64..4_u64];
@@ -6682,7 +6682,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -6700,13 +6700,13 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z2;
   set w^.n = move fresh;
   set v2 = &r^.n.inner.c.inner;
-  if is(x: c, n: 1_u64) {
+  if same(x: c, n: 1_u64) {
     set v1 = &q^.n.inner;
     let z3 = touch(x: v2, seed: 4_u64);
     set total = total +wrap z3;
   } else {
     let v3 = &r^.a;
-    if is(x: c, n: 2_u64) {
+    if same(x: c, n: 2_u64) {
       let z4 = read_inner(x: v1);
       set total = total +wrap z4;
     } else {
@@ -6809,7 +6809,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -6830,13 +6830,13 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   for (k5 in 0_u64..1_u64) {
     let z2 = touch_inner(x: v3);
     set total = total +wrap z2;
-    if is(x: c, n: 2_u64) {
+    if same(x: c, n: 2_u64) {
       let v6 = &q^.arr.inner[0_u64..2_u64];
       let v7 = &v3^.v[2_u64];
     } else {
       set v2 = &r^.arr.inner[1_u64..4_u64];
     }
-    if is(x: c, n: 2_u64) {
+    if same(x: c, n: 2_u64) {
       let z3 = touch_run(x: v4);
       set total = total +wrap z3;
     } else {
@@ -6937,7 +6937,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -6951,7 +6951,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set w^.n = move fresh;
   let z1 = touch_run(x: v1);
   set total = total +wrap z1;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     let v2 = v1;
     let v3 = &q^.arr.inner[1_u64..4_u64];
     set v1 = v2;
@@ -6970,7 +6970,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z6;
   let z7 = touch_run(x: v1);
   set total = total +wrap z7;
-  if is(x: c, n: 2_u64) {
+  if same(x: c, n: 2_u64) {
     for (k5 in 0_u64..2_u64) {
       let z8 = touch(x: v4, seed: 4_u64);
       set total = total +wrap z8;
@@ -7079,7 +7079,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -7100,13 +7100,13 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v4 = &v1^.c.inner;
   let z2 = touch(x: v4, seed: 4_u64);
   set total = total +wrap z2;
-  if is(x: c, n: 0_u64) {
+  if same(x: c, n: 0_u64) {
     set v1 = v1;
     set v1 = &q^.n.inner;
     let z3 = read(x: v4);
     set total = total +wrap z3;
   } else {
-    if is(x: c, n: 0_u64) {
+    if same(x: c, n: 0_u64) {
       let z4 = touch(x: v4, seed: 4_u64);
       set total = total +wrap z4;
       let z5 = touch(x: v4, seed: 4_u64);
@@ -7205,7 +7205,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -7314,7 +7314,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 
@@ -7420,7 +7420,7 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
-fn is(x: u64, n: u64) -> result: Bool pure {
+fn same(x: u64, n: u64) -> result: Bool pure {
   return x == n;
 }
 

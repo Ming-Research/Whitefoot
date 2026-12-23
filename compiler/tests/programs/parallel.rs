@@ -635,6 +635,20 @@ fn a_reference_nothing_reads_through_is_formed_without_reading_freed_storage() {
     }
 }
 
+/// [EFF-2, PAR-1] the same for a reference that a self tail call, a branch, a
+/// loop, a loop in a loop and a guarded call pass on, each after the owner it
+/// was formed below is replaced through another parameter.
+#[test]
+fn an_unused_reference_is_passed_on_by_every_route_without_reading_freed_storage() {
+    let name = "unused_reference_routes.wf";
+    let plain = build_program(&compile_program(name));
+    let parallel = build_program(&compile_program_with_overlap(name));
+    for (program, workers) in [(&plain, None), (&parallel, Some("4"))] {
+        let output = program.run_with_settings(workers, &[]);
+        assert_eq!(output.status.code(), Some(0), "{workers:?}: {output:?}");
+    }
+}
+
 /// Runs one program on one driver and on four, `rounds` times each, and
 /// requires status 0, which each program gives only when every count it
 /// checks is the one every order of its atomic statements gives.

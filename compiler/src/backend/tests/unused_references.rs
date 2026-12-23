@@ -427,3 +427,113 @@ fn a_reference_read_through_loads_its_box_pointer() {
     assert!(read.contains("= load ptr, "), "{read}");
     assert_exits(&module, 0);
 }
+
+/// The ways a reference reaches a callee other than one plain call: a self
+/// tail call, a join of two branches, a value carried round a loop, a guarded
+/// call and a loop inside a loop.
+const ROUTES: &[u8] = include_bytes!("../../../../tests/programs/unused_reference_routes.wf");
+
+#[test]
+fn an_unused_reference_passed_by_a_tail_call_a_branch_or_a_loop_loads_nothing() {
+    let module = compile(ROUTES);
+    for function in ["tail", "branch", "carried", "nested"] {
+        assert_loads_nothing(&module, function);
+    }
+}
+
+/// A conditional call beside another call is handed out through a function of
+/// its own, which takes the conditional call's arguments.
+#[test]
+fn an_unused_reference_passed_to_a_guarded_call_loads_no_pointer() {
+    let module = emit_with_overlap(ROUTES);
+    let guarded = function_body(&module, "@wf_guarded");
+    assert!(guarded.contains("call void @wf__par_publish("), "{guarded}");
+    let guard = function_body(&module, "@wf__par_cond_guarded.0");
+    for body in [guarded, guard] {
+        assert!(!body.contains(", ptr %v0,"), "{body}");
+        assert!(!body.contains("!tbaa"), "{body}");
+    }
+}
+
+/// A split loop with more captures than a frame holds keeps only those it
+/// uses: boxes of a scalar, an array and a window and ranges, some read, some
+/// only measured and some passed to a callee that ignores them.
+#[test]
+fn a_wide_split_loop_reads_and_measures_the_captures_it_uses() {
+    let source = include_bytes!("../../../../tests/programs/wide_split_captures.wf");
+    let module = emit_with_overlap(source);
+    chunk(&module, "f");
+    assert_exits(&module, 0);
+}
+
+/// One entry is written and another is only named: the first holds the value
+/// and the second stays absent [SHARE-1].
+#[test]
+fn an_unused_entry_beside_a_written_one_leaves_its_key_absent() {
+    let module = compile(
+        br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn many(es: &Entries<u8>) -> result: u64 reads(es.len) {
+  return es^.len;
+}
+
+fn touch_entry(e: &Option<u8>) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_entries(es: &Entries<u8>) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn put(e: &Option<u8>) -> result: u64 writes(e) {
+  set e^ = Some<u8>(value: 3_u8);
+  return 1_u64;
+}
+
+fn f(m: &ConcurrentHashMap<u8>, key: &[u8], other: &[u8], c: u64) -> result: u64 reads(key), reads(other), writes(m) {
+  let e = &m^[key];
+  let d = &m^[other];
+  let z = touch_entry(e: d);
+  if c == 1_u64 {
+    return put(e: e);
+  }
+  return z;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store = shared_map_new::<u8>(capacity: 4_u64);
+  let keys = key_set_new(capacity: 2_u64);
+  key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
+  key_set_insert(keys: &keys, key: &names[1_u64..2_u64]);
+  let got = 0_u64;
+  atomic t = &store {
+    set got = f(m: t, key: &names[0_u64..1_u64], other: &names[1_u64..2_u64], c: 1_u64);
+  }
+  atomic u = &store {
+    match u^[&names[0_u64..1_u64]] {
+      Some(value: b) => {
+        if b^ != 3_u8 {
+          return std::process::exit_status(code: 2_u8);
+        }
+      }
+      None() => {
+        return std::process::exit_status(code: 3_u8);
+      }
+    }
+    match u^[&names[1_u64..2_u64]] {
+      Some(..) => {
+        return std::process::exit_status(code: 4_u8);
+      }
+      None() => {
+      }
+    }
+  }
+  if got != 1_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+    );
+    assert_exits(&module, 0);
+}
