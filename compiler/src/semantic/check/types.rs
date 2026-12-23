@@ -18,7 +18,7 @@ use super::super::model::{
 use super::super::places::WindowPart;
 use super::floats::parse_float_literal;
 use super::generics::GenericSubstitution;
-use super::{CheckStop, Checker, EffectSet, FunctionSignature, ParameterSignature, PreludeType};
+use super::{CheckStop, Checker, EffectRow, FunctionSignature, ParameterSignature, PreludeType};
 
 /// [TYPE-5]'s two sides where a type spelling that takes no type arguments
 /// carries a written `<...>` list.
@@ -2347,20 +2347,20 @@ impl<'unit> TypeContext<'unit> {
         check_context: &CheckContext<'_>,
         node: NodeId,
         parameters: &[ParameterSignature],
-    ) -> Result<EffectSet, CheckStop> {
+    ) -> Result<EffectRow, CheckStop> {
         if self
             .declarations
             .tree
             .has_fixed(node, FixedTerminal::Pure)?
         {
-            return Ok(EffectSet::NONE);
+            return Ok(EffectRow::PURE);
         }
         let effects = self
             .declarations
             .tree
             .children_with(node, Production::Effect)?;
         let mut previous = None;
-        let mut declared = EffectSet::NONE;
+        let mut declared = EffectRow::PURE;
         let mut written = [Vec::new(), Vec::new()];
         // The last entry of each category: its parameter's place in the
         // signature and its path's text.
@@ -2442,7 +2442,7 @@ impl<'unit> TypeContext<'unit> {
                 if ordinal == 0 {
                     declared.add_read(path);
                 } else {
-                    declared.add_declared_write(path);
+                    declared.add_write(path);
                 }
             }
         }

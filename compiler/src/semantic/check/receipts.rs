@@ -44,6 +44,7 @@ use crate::semantic::model::{
     CheckedBodyDisposition, CheckedContractQuery, CheckedFunction, CheckedType, IntegerType,
     NominalId,
 };
+use crate::semantic::place_graph::PlaceId;
 use crate::semantic::places::{CaptureId, CapturedPlaceId, FormalOffsetId};
 use crate::semantic::postcondition::CheckedPostcondition;
 use crate::syntax::NodeId;
@@ -72,6 +73,8 @@ pub(super) enum IdKind {
     Offset,
     CapturedPlace,
     FormalOffset,
+    /// A node of the graph of places references name.
+    Place,
 }
 
 impl IdKind {
@@ -93,6 +96,7 @@ impl IdKind {
             "ByteOffset" => Self::Offset,
             "CapturedPlaceId" => Self::CapturedPlace,
             "FormalOffsetId" => Self::FormalOffset,
+            "PlaceId" => Self::Place,
             _ => return None,
         })
     }
@@ -628,6 +632,13 @@ impl Checker<'_, '_> {
                 let (_, formal_offsets) = self.types.captured_places.counts();
                 (index < formal_offsets).then_some(Spelling::Numbered)
             }
+            // A set of places is the graph below its node, in whose order
+            // the compilation made the nodes nothing is read.
+            IdKind::Place => self
+                .types
+                .places
+                .node_text(PlaceId::from_index(index)?)
+                .map(|_| Spelling::Numbered),
             IdKind::Module => self
                 .types
                 .declarations
@@ -759,6 +770,12 @@ impl Checker<'_, '_> {
                     let id = CapturedPlaceId(u32::try_from(position).ok()?);
                     format!("place\n{:?}", self.types.captured_places.place(id)?)
                 }
+                IdKind::Place => format!(
+                    "place set\n{}",
+                    self.types
+                        .places
+                        .node_text(PlaceId::from_index(position)?)?
+                ),
                 IdKind::FormalOffset => {
                     let id = FormalOffsetId(u32::try_from(position).ok()?);
                     format!(
@@ -786,7 +803,9 @@ impl Checker<'_, '_> {
         parameters.sort_by_key(|(ordinal, _)| *ordinal);
         text.label("const parameters");
         text.push(&format!("{parameters:?}"), &mut spell, &mut item)?;
-        Some(text.into_text().into_bytes())
+        let key = text.into_text().into_bytes();
+        crate::semantic::places::sets::counted::keyed(key.len());
+        Some(key)
     }
 
     /// The analysis a recorded receipt stands for, when the store holds one

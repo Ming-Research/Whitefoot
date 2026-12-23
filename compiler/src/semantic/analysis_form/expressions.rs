@@ -6,7 +6,7 @@ use super::super::model::{
     CheckedPlaceStep, CheckedRangeElementPlace, CheckedRangeRoot, CheckedRangeSource,
     CheckedSegmentSelect, CheckedSegmentSource, CheckedType, CheckedValue,
 };
-use super::super::places::{NamingForm, named_place};
+use super::super::places::{NamingForm, Places, named_place};
 use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::Builder;
 use super::roots::Parts;
@@ -242,7 +242,7 @@ impl Builder<'_> {
                 self.offer(obligation)?;
                 self.owe_at_carrier(expression)?;
                 let in_place = range_source_in_place(source);
-                self.borrow(parts, ty, node, in_place, CheckedMode::Range, None, Vec::new())
+                self.borrow(parts, ty, node, in_place, CheckedMode::Range, None, Places::default())
             }
             CheckedExpression::RangeMeasure { measure, root } => {
                 let parts = self
@@ -266,7 +266,7 @@ impl Builder<'_> {
                 let parts = self.referent_parts(expression, node)?.ok_or(self.failure)?;
                 self.owe_at_carrier(expression)?;
                 let in_place = place.root.formation.is_some();
-                self.borrow(parts, ty, node, in_place, CheckedMode::Reference, None, Vec::new())
+                self.borrow(parts, ty, node, in_place, CheckedMode::Reference, None, Places::default())
             }
             CheckedExpression::ContainerMeasure { measure, root } => {
                 let parts = self
@@ -310,7 +310,7 @@ impl Builder<'_> {
                     CheckedSegmentSource::Storage(_) => true,
                     CheckedSegmentSource::Element(place) => place.root.formation.is_some(),
                 };
-                self.borrow(parts, ty, node, in_place, CheckedMode::Range, None, Vec::new())
+                self.borrow(parts, ty, node, in_place, CheckedMode::Range, None, Places::default())
             }
             CheckedExpression::BoxDeref { value, .. } => {
                 match self.expression_parts(value, node)? {
@@ -423,7 +423,7 @@ impl Builder<'_> {
             CheckedExpression::BorrowAddressed { root, write_places, .. } => {
                 let mut parts = self.container_parts(root, node)?;
                 if !write_places.is_empty() {
-                    parts.possible = self.exact_roots(write_places)?;
+                    parts.possible = self.set_roots(write_places)?;
                 }
                 parts
             }
@@ -572,7 +572,7 @@ impl Builder<'_> {
         in_place: bool,
         mode: CheckedMode,
         writable: Option<bool>,
-        write_places: Vec<super::super::CheckedResolvedPlace>,
+        write_places: super::super::places::Places,
     ) -> Built<IrValueId> {
         let named = parts.possible.clone();
         let place = self.place(parts)?;
@@ -753,7 +753,7 @@ impl Builder<'_> {
                 if write_places.is_empty() {
                     self.place_reach(root.root, root.proof_base.as_ref())
                 } else {
-                    self.exact_roots(write_places)
+                    self.set_roots(write_places)
                 }
             }
             CheckedExpression::RangeOf { source, .. } => match source {

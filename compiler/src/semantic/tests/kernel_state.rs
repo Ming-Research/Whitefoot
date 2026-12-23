@@ -1832,7 +1832,7 @@ fn a_write_through_one_target_renews_another_targets_state() {
 fn a_write_through_a_reference_to_either_target_renews_both_states() {
     let write = "    set s^ = x;\n";
     let looped = "    for (i in 0_u64..3_u64) {\n      set s^ = x;\n    }\n";
-    for (write, read) in [(write, "r^"), (looped, "r^"), (looped, "t^.count")] {
+    for (write, read) in [(write, "t^.count"), (write, "r^"), (looped, "r^"), (looped, "t^.count")] {
         let items = format!(
             "fn probe(left: Shared<Counter>, right: Shared<Counter>, x: u8, one: Bool, two: Bool) -> result: u8 pure waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left, u = &right {{\n    let r = &t^.count;\n    if one {{\n      set r = &u^.other;\n    }}\n    let s = &t^.other;\n    if two {{\n      set s = &u^.count;\n    }}\n    set a = {read};\n{write}    set b = {read};\n  }}\n  return b;\n}}\n"
         );
