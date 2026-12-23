@@ -496,7 +496,7 @@ theorem valid_advance {r : Root} {tr : History} {i : Nat} {id origin : StrandId}
 
 theorem valid (record : d.m.record = true)
     (last : ∃ i, lastBind (d.m.afterRow d.strand x.before x.prior).trace (.binding d.f.act h.name) =
-      some (i, w.targets, w.held.base))
+      some (i, w.targets, w.held.support))
     (before : RowSelected d.toRowRun h x.before x.prior w)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (keep : keepsTests d.strand (d.m.originOf d.strand) x.access w = true) :
