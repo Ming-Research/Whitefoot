@@ -146,7 +146,7 @@ fn with_forms_of(
                 location: &|_: &crate::NodePath| None,
                 declarations: &|_: crate::semantic::model::FunctionId| -> Vec<String> { Vec::new() },
                 module_values: &|_: crate::semantic::model::FunctionId| -> Vec<String> { Vec::new() },
-                clause_values: &|_: crate::semantic::model::FunctionId| -> Vec<String> { Vec::new() },
+                result_names: &|_: crate::semantic::model::FunctionId| -> Vec<String> { Vec::new() },
                 function: &|_: crate::semantic::model::FunctionId| -> Option<String> { None },
                 module: &|_: crate::ModuleId| -> Option<String> { None },
                 supplied: &|_: crate::semantic::model::FunctionId| false,

@@ -478,9 +478,9 @@ fn restatement(
     {
         return Ok(None);
     }
-    // [FN-9] what an `ensures` clause names is not live in the restated
-    // `requires`, so only the definitions may not take it.
-    taken.extend(walk.context.names.clause_values.iter().map(String::as_str));
+    // [FN-9] a result's name and a route's binder differ from every
+    // definition. A variable the restated clause binds may have either.
+    taken.extend(walk.context.names.result_names.iter().map(String::as_str));
     // An argument states the same in this contract where it is a literal, or
     // names a parameter whose value at the call is the one held at entry.
     let mut restating = Vec::new();
