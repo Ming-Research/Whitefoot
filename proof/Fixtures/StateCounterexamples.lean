@@ -2372,6 +2372,66 @@ def hj : HeaderInfo :=
 
 end ReusedBinderRoot
 
+/-! ## HeaderInvariantsCovered: a counted binder's root of another type
+
+The header gives the binder's root a version of the lower endpoint's type. A
+name of the entering state may read that root already, and an invariant that
+reads the name is derived with the version it has there. The setting below
+gives a 64-bit integer value both types of that width, and a measure `len`
+of 3 at `i64` and of 9 at `u64`. So `j.len <= 4` holds on entering, where
+`j` is an `i64`, and not in the header's state, where the binder's version
+has made `j` a `u64`. The derivation derives that one clause, only in states
+where `j` is an `i64`, so it is sound. -/
+
+namespace BinderRootType
+
+def i64 : T := .int 64 true
+def word : T → Bool | .int 64 _ => true | _ => false
+def two : StateSetting :=
+  { cx with
+    toRelSetting := { setting with
+      hasMeasure := fun (ty : T) m => m == "len" && word ty || tHasMeasure ty m
+      measure := fun (ty : T) m w => match ty, m with
+        | .int 64 true, "len" => some 3
+        | .int 64 false, "len" => some 9
+        | _, _ => tMeasure ty m w }
+    typed := fun w (ty : T) => match ty, w with
+      | .int 64 _, .int 64 _ z => fits i64 z && fits u64 z
+      | _, _ => cxTyped w ty }
+
+def isI64 (ty : two.Ty) : Bool := match (show T from ty) with | .int 64 true => true | _ => false
+
+def entering (ty : T) : State two :=
+  stateAtEntry two
+    { fn := "f", params := [("lo", u64, false), ("hi", u64, false), ("j", ty, false)],
+      contract := { params := ["lo", "hi", "j"], result := "result", requires := [], ensures := [] }, ctx := {} }
+def h : HeaderInfo :=
+  { name := "L", writes := [("j", [])],
+    counted := some { name := "i", root := "j", value := "L i value", ver := "L i version",
+                      lower := "lo", upper := "hi", next := "i next" },
+    invariants := [.rel "short" (.cmp .le (.measure (n "j") "len") (lit 4))] }
+def deriveLen (st : State two) : Obligation → Bool
+  | .holds .headerInvariant _ (.rel (.cmp .le (.measure (.name "j") "len") (.lit _ _ 4))) _ =>
+    ((st.names.lookup "j").bind (st.versionType · [])).any isI64
+  | _ => false
+def a : ArrivalAt two :=
+  { store := storeOf [("lo", o 5), ("hi", o 9), ("j", o 5)], entry := storeOf [("lo", o 5), ("hi", o 9), ("j", o 5)],
+    history := ([] : List Root), place := fun r => some (pl r), took := fun _ => none }
+def v : SValuation :=
+  { base := fun x => [("entry lo", u 5), ("entry hi", u 9), ("entry j", u 5)].lookup x,
+    own := fun x => [("L i value", o 5)].lookup x, took := a.took, place := a.place }
+def fails (st : State two) : List String := (checkCovers two st a v (fun _ => "")).problems
+
+#guard (entering i64).WellFormed && (fails (entering i64)).isEmpty
+#guard (headerRejection deriveLen h none (entering i64) []).isNone
+#guard frameReads two (pointFrame two (baseBatchState (entering i64) h) v a)
+  ((baseBatchState (entering i64) h).readsFor h.stated)
+#guard (fails (headerValues two deriveLen (entering i64) h)).isEmpty
+#guard (fails (header two deriveLen (entering i64) h)).any (·.startsWith "the fact")
+#guard h.formedIn (entering i64) []
+
+end BinderRootType
+
 /-! ## HeaderCoversEveryIteration: a summary of a formal's referent
 
 A header summarizes a root that holds a reference, and gives its version
