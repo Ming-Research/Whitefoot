@@ -1,38 +1,47 @@
-enum Slot {
-  Found(index: u64);
-  Second(index: u64);
-  Absent();
+struct Header {
+  width: u32;
+  height: u32;
 }
 
-fn seven(index: u64) -> result: Slot pure contract {
-  requires index <= 7_u64;
-  ensures when Found(index: at): at <= 7_u64;
-} {
-  return Slot::Found(index: index);
+enum Read {
+  Header(value: Header);
+  Nothing();
 }
 
-fn probe(left: Bool, flag: Bool, other: Bool) -> result: Slot pure contract {
-  ensures when Found(index: at): at <= 7_u64;
+fn read(width: u32, height: u32) -> result: Read pure contract {
+  requires width <= 100_u32;
+  requires height <= 100_u32;
+  ensures when Header(value: h): h.width <= 100_u32;
+  ensures when Header(value: h): h.height <= 100_u32;
 } {
-  let a = Slot::Absent();
-  let b = Slot::Absent();
+  let header = Header(width: width, height: height);
+  return Read::Header(value: header);
+}
+
+fn probe(left: Bool, flag: Bool) -> result: u32 pure {
+  let a = Read::Nothing();
+  let b = Read::Nothing();
   let q = &a;
   if left {
     set q = &b;
   }
-  let first = if flag {
-    give seven(index: 1_u64);
+  let wide = Header(width: 100000_u32, height: 100000_u32);
+  let selected = if flag {
+    give read(width: 1_u32, height: 2_u32);
   } else {
-    set q^ = Slot::Found(index: 9_u64);
+    set q^ = Read::Header(value: wide);
     let back = q^;
     give back;
   }
-  let selected = if other {
-    give first;
-  } else {
-    give seven(index: 3_u64);
+  match selected {
+    Header(value: h) => {
+      let area = h.width * h.height;
+      return area;
+    }
+    Nothing() => {
+      return 0_u32;
+    }
   }
-  return selected;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
