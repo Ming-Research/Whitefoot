@@ -659,14 +659,20 @@ def begunStrand (child : StrandId) (entry : P) (dest : Option Place) (walk : Opt
   { id := child, frames := [{ point := entry, act := (child, 0), origin := child }], resultTo := dest,
     resultRelease := walk }
 
+/-- The machine that holds the strand `child` a start begins and its
+activation, `k` the counts of the frame's origin before. -/
+def begunBase (m : Machine P) (f : Frame P) (k : Counts) (child : StrandId) (entry : P)
+    (args : List (String × Held)) (dest : Option Place) (walk : Option (Owned → List ObjId)) : Machine P :=
+  ({ m with store := bindArgs m.store (child, 0) args,
+            strands := m.strands ++ [begunStrand child entry dest walk] } : Machine P).setCounts f.origin
+    { k with started := k.started + 1 }
+
 /-- The machine after a start of the strand `child`, from the one after its
 row, whose counts of the frame's origin are `k`. -/
 def launched (m : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (k : Counts)
     (child : StrandId) (entry : P) (args : List (String × Held)) (dest : Option Place) (next : P)
     (walk : Option (Owned → List ObjId)) : Machine P :=
-  ((({ m with store := bindArgs m.store (child, 0) args,
-              strands := m.strands ++ [begunStrand child entry dest walk] } : Machine P).setCounts f.origin
-      { k with started := k.started + 1 }).emit st.id (.start child :: bindEvents (child, 0) args)).setStrand
+  ((begunBase m f k child entry args dest walk).emit st.id (.start child :: bindEvents (child, 0) args)).setStrand
     { st with frames := { f with point := next, children := f.children ++ [child] } :: callers }
 
 section Start
@@ -676,9 +682,8 @@ variable {st : Strand P} {f : Frame P} {callers : List (Frame P)} {k : Counts} {
 
 theorem launched_acts : (launched m st f callers k child entry args dest next walk).store.acts =
     (child, 0) :: m.store.acts := by
-  show (((({ m with store := bindArgs m.store (child, 0) args,
-              strands := m.strands ++ [begunStrand child entry dest walk] } : Machine P).setCounts f.origin
-      { k with started := k.started + 1 }).emit st.id (.start child :: bindEvents (child, 0) args)).store).acts = _
+  show (((begunBase m f k child entry args dest walk).emit st.id
+    (.start child :: bindEvents (child, 0) args)).store).acts = _
   rw [emit_store]
   exact (bindArgs_roots _ _ _).1
 
@@ -691,9 +696,7 @@ theorem launched_child (no : m.strand? child = none) (ne : child ≠ st.id) :
     (launched m st f callers k child entry args dest next walk).strand? child =
       some (begunStrand child entry dest walk) := by
   refine (strand?_setStrand_other _ ne).trans ?_
-  show ((({ m with store := bindArgs m.store (child, 0) args,
-              strands := m.strands ++ [begunStrand child entry dest walk] } : Machine P).setCounts f.origin
-      { k with started := k.started + 1 }).emit st.id
+  show ((begunBase m f k child entry args dest walk).emit st.id
         (.start child :: bindEvents (child, 0) args)).strands.find? (·.id == child) = _
   rw [Machine.emit_strands]
   show (m.strands ++ [begunStrand child entry dest walk]).find? (·.id == child) = _
@@ -713,9 +716,7 @@ theorem Pair.launched {Z : Place → Prop} {A : ActId → Prop} {ks : List EvKin
   have q := (p.silent (p.agree.setCounts { k with started := k.started + 1 }) rfl rfl).emit (y := st.id) rfl
     (.start child :: bindEvents (child, 0) args)
   refine q.setStrand _ rfl ?_
-  show ((({ m with store := bindArgs m.store (child, 0) args,
-              strands := m.strands ++ [begunStrand child entry dest walk] } : Machine P).setCounts f.origin
-      { k with started := k.started + 1 }).emit st.id
+  show ((begunBase m f k child entry args dest walk).emit st.id
         (.start child :: bindEvents (child, 0) args)).strands.find? (·.id == st.id) |>.isSome = true
   rw [Machine.emit_strands]
   obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp here

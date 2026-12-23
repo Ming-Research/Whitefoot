@@ -1315,7 +1315,7 @@ theorem produced {env : Env} (w : StrandAt a s x) (hs : a.strand? s = some x)
     have c : Calm a (u.markHost a.trace.size) := ⟨wrote.1, wrote.2⟩
     have r := same (b := u.markHost a.trace.size)
       (st := { x with mode := .host k dest writes next (some (env.inputs.hostOutcome x.origin k)) })
-      w hs active c hid rfl w.homed rfl (less_kids (by show joined x.mode = []; rw [hmode]; rfl))
+      w hs active c hid rfl w.homed rfl (less_kids rfl)
     exact ⟨_, r.here, r.live, r.nodup, r.homed, r.done, r.kids, r.sources, r.present,
       fun t y ne hy => (r.others t y ne hy).imp id fun ⟨bg, new⟩ =>
         ⟨⟨bg.frames, bg.pending, bg.mode, bg.completed, bg.live⟩, new⟩, r.dropped⟩

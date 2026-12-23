@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.ConcurrencyProof.StepActs
 
 /-!
 # The store after two independent steps (#1873)
@@ -73,24 +74,19 @@ theorem kept (reach : Reaches c env (Machine.start c) ma) (hab : stepAt c env ma
     exact hB (acts act (stepActs_of_changed diff))
 
 /-- Two independent steps of one machine that each read alike after the other
-leave one store in either order, given that each begins and ends the
-activations it does alone. -/
+leave one store in either order. -/
 theorem sameStore (frame : FrameRepeats) (r : Reaches c env.unordered (Machine.start c) m)
     (ha : stepAt c env.unordered m a = some ma) (hb : stepAt c env.unordered m b = some mb)
     (ind : (stepLabelOf m ma a).Independent (stepLabelOf m mb b))
-    (ra : ReadsAgree env.unordered m mb ma a.concerns) (rb : ReadsAgree env.unordered m ma mb b.concerns)
-    (actsA : ∀ n, stepAt c env.unordered mb a = some n → ∀ act, act ∈ mb.stepActs n a.concerns →
-      act ∈ m.stepActs ma a.concerns)
-    (actsB : ∀ n, stepAt c env.unordered ma b = some n → ∀ act, act ∈ ma.stepActs n b.concerns →
-      act ∈ m.stepActs mb b.concerns) :
+    (ra : ReadsAgree env.unordered m mb ma a.concerns) (rb : ReadsAgree env.unordered m ma mb b.concerns) :
     ∃ mab mba, stepAt c env.unordered ma b = some mab ∧ stepAt c env.unordered mb a = some mba ∧
       SameStore mab.store mba.store := by
   have reachA := r.tail ha
   have reachB := r.tail hb
   obtain ⟨mba, hba, ea, _, _, _, wa, ca, _⟩ := frame C P c env m ma mb a r reachB trivial ha ra
   obtain ⟨mab, hab, eb, _, _, _, wb, cb, _⟩ := frame C P c env m mb ma b r reachA trivial hb rb
-  have actsA := actsA mba hba
-  have actsB := actsB mab hab
+  have actsA := fun act => (StepActs.stepActs_same frame r reachB ha ra hba act).mp
+  have actsB := fun act => (StepActs.stepActs_same frame r reachA hb rb hab act).mp
   obtain ⟨_, apart, _, spB, spA⟩ := ind
   refine ⟨mab, mba, hab, hba, fun root => ?_⟩
   by_cases hA : ∃ act name, root = .binding act name ∧ act ∈ m.stepActs ma a.concerns
