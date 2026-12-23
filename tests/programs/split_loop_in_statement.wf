@@ -1,0 +1,128 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      return seen^;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn raise(slot: &Option<u64>) -> result: unit writes(slot) {
+  let before = worth(slot: slot);
+  let after = before +wrap 1_u64;
+  set slot^ = Some<u64>(value: after);
+  return unit;
+}
+
+fn count_up(left: Shared<ConcurrentHashMap<u64>>, right: Shared<ConcurrentHashMap<u64>>, finished: Shared<u64>) -> result: unit pure waits {
+  doc "Adds 1 to one entry of each map, both in one statement, again and again.";
+  let a = &names[0_u64..1_u64];
+  for (round in 0_u64..400_u64) {
+    atomic l = &left[a], r = &right[a] {
+      raise(slot: l);
+      raise(slot: r);
+    }
+  }
+  atomic f = &finished {
+    set f^ = f^ +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn by_entries(left: &Shared<ConcurrentHashMap<u64>>, right: &Shared<ConcurrentHashMap<u64>>) -> sum: u64 reads(left), reads(right) waits {
+  doc "The left entry's value less the right one's, 128 times: 0 where the statement holds both entries.";
+  let a = &names[0_u64..1_u64];
+  let sum = 0_u64;
+  atomic l = &left^[a], r = &right^[a] {
+    for (i in 0_u64..256_u64) {
+      let odd = i % 2_u64;
+      let v = 0_u64;
+      if odd == 0_u64 {
+        set v = worth(slot: l);
+      } else {
+        let taken = worth(slot: r);
+        set v = 0_u64 -wrap taken;
+      }
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+
+fn by_maps(left: &Shared<ConcurrentHashMap<u64>>, right: &Shared<ConcurrentHashMap<u64>>) -> sum: u64 reads(left), reads(right) waits {
+  doc "The same with both maps held whole.";
+  let a = &names[0_u64..1_u64];
+  let sum = 0_u64;
+  atomic l = &left^, r = &right^ {
+    for (i in 0_u64..256_u64) {
+      let odd = i % 2_u64;
+      let v = 0_u64;
+      if odd == 0_u64 {
+        set v = worth(slot: &l^[a]);
+      } else {
+        let taken = worth(slot: &r^[a]);
+        set v = 0_u64 -wrap taken;
+      }
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+
+fn total(map: &Shared<ConcurrentHashMap<u64>>) -> sum: u64 reads(map) waits {
+  doc "The value of the first name's entry, added up over 256 rounds of a loop that is the first to use the entry.";
+  let a = &names[0_u64..1_u64];
+  let sum = 0_u64;
+  atomic e = &map^[a] {
+    for (i in 0_u64..256_u64) {
+      let v = worth(slot: e);
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+
+fn main() -> status: ExitStatus pure waits {
+  doc "Loops inside a statement that may run in parts at the same time, and whose rounds are the first to use what the statement names, read under its locks while two other contexts write. The status is 0, 1 or 2 where a statement on two entries or on two maps saw another's write half done, or 3 or 4 when a map's count is wrong at the end.";
+  let left = shared_map_new::<u64>(capacity: 1_u64);
+  let right = shared_map_new::<u64>(capacity: 1_u64);
+  let finished = shared_new::<u64>(value: 0_u64);
+  let left_one = shared_share::<ConcurrentHashMap<u64>>(shared: &left);
+  let right_one = shared_share::<ConcurrentHashMap<u64>>(shared: &right);
+  let finished_one = shared_share::<u64>(shared: &finished);
+  let left_two = shared_share::<ConcurrentHashMap<u64>>(shared: &left);
+  let right_two = shared_share::<ConcurrentHashMap<u64>>(shared: &right);
+  let finished_two = shared_share::<u64>(shared: &finished);
+  spawn count_up(left: move left_one, right: move right_one, finished: move finished_one);
+  spawn count_up(left: move left_two, right: move right_two, finished: move finished_two);
+  for @rounds (round in 0_u64..200_u64) {
+    let first = by_entries(left: &left, right: &right);
+    if first != 0_u64 {
+      return exit_status(code: 1_u8);
+    }
+    let second = by_maps(left: &left, right: &right);
+    if second != 0_u64 {
+      return exit_status(code: 2_u8);
+    }
+  }
+  let ended = 0_u64;
+  atomic f = &finished when f^ == 2_u64 {
+    set ended = f^;
+  }
+  let left_total = total(map: &left);
+  if left_total != 204800_u64 {
+    return exit_status(code: 3_u8);
+  }
+  let right_total = total(map: &right);
+  if right_total != 204800_u64 {
+    return exit_status(code: 4_u8);
+  }
+  return exit_status(code: 0_u8);
+}

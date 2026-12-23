@@ -458,7 +458,7 @@ theorem upd_arg (m : Machine Pt) (fr : Frame Pt) :
     have hg' : progU.fn? "upd" = some g := hg
     rw [fnU_upd] at hg'
     cases hg'
-    have e3 : (some (refP "p") : Option (Param FTy)) = some p := hp
+    have e3 : (some (refP "p") : Option (BoundaryParam FTy)) = some p := hp
     cases e3
     exact List.mem_cons_of_mem _ (List.mem_singleton_self _)
   | succ k =>
