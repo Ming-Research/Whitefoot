@@ -672,6 +672,62 @@ def releaseSites : Sites :=
 #guard inOrderMatched twoHosts { memberOrderCovered with overlap := fun _ _ => true }
 #guard inOrderMatched hostAccumulate { hostsInOrder with overlap := fun _ _ => true }
 
+/-! ### One level of nesting at a time
+
+The choice that takes the sites `env` takes at origins of length less than
+`L`. The choices at `L + 1` and `L` differ only at sites that origins of length
+`L` reach, whose members reach the sites inside them at longer origins, so each
+member they differ on overlaps nothing inside. -/
+
+/-- `env`'s choice at the sites origins of length less than `L` reach, and
+none at the others. -/
+def below (env : Env) (L : Nat) : Env := { env with overlap := fun o n => env.overlap o n && decide (o.length < L) }
+
+/-- Piece 1 between two levels, both ways: each serial execution at `L + 1` has
+a serial one at `L` with the same end and history, which has no serial step
+left where the first has none and then holds the same store where every member
+completed; and each serial final at `L` whose members all returned has a serial
+final at `L + 1` with the same end, history and store. -/
+def levelMatched (c : C) (env : Env) (L : Nat) (fuel : Nat := 60) : Bool :=
+  let hi := below env (L + 1)
+  let lo := below env L
+  let his := (pathsBy c hi serialOk fuel (Machine.start c)).map (·.2)
+  let los := (pathsBy c lo serialOk fuel (Machine.start c)).map (·.2)
+  let shows := fun (m n : Machine P) =>
+    heldSame m.ended n.ended && (history m.trace).map Event.proj == (history n.trace).map Event.proj
+  let final := fun (e : Env) (m : Machine P) => Probe.Determinism.isFinal c e m
+  his.any (fun m => noSerialStepB c hi m m) &&
+    his.all (fun m => los.any fun n => shows m n &&
+      (!noSerialStepB c hi m m || (noSerialStepB c lo n n &&
+        (!membersCompleteTest m || sameStoreTest m.store n.store)))) &&
+    (los.filter fun n => final lo n && membersReturnedB n).all fun n =>
+      his.any fun m => final hi m && shows m n && sameStoreTest m.store n.store
+
+/-- Whether the sites taken by the execution `run` gives have members at both
+levels of nesting. -/
+def takesBothLevels (c : C) (env : Env) : Bool :=
+  let ms := (machineOf (run c env)).members.filter (·.2.taken)
+  ms.any (·.2.origin.length == 0) && ms.any (·.2.origin.length == 1)
+
+#guard takesBothLevels nestedAccumulation endsCovered
+#guard takesBothLevels nested endsCovered
+-- Level 2 takes every site here, and level 0 takes none.
+#guard (explore nestedAccumulation (below endsCovered 2) 120 (Machine.start nestedAccumulation)).map
+  (fun ms => (ms.map seen).eraseDups) == some (finals nestedAccumulation endsCovered 120)
+#guard (finals nestedAccumulation (below endsCovered 1)).length == 1
+#guard finals nestedAccumulation (below endsCovered 0) == finals nestedAccumulation endsCovered.inOrder
+-- Each level matches the next, and the per-machine premises hold at the level
+-- between.
+#guard levelMatched nestedAccumulation endsCovered 1
+#guard levelMatched nestedAccumulation endsCovered 0
+#guard levelMatched nested endsCovered 1
+#guard levelMatched nested endsCovered 0
+#guard premisesHold pathJudges nestedSites nestedAccumulation (below endsCovered 1)
+#guard levelMatched stuckMember takeAll 0
+-- The form detects a level that does not match: the member that names its copy.
+#guard !levelMatched copyWrite endsCovered 0
+#guard !levelMatched divergentCell firstHost 0
+
 /-- The scope ends of a trace, each with its origin and the roots it names. -/
 def scopeEnds (m : Machine P) : List (StrandId × List Root) :=
   m.trace.toList.filterMap fun e =>
