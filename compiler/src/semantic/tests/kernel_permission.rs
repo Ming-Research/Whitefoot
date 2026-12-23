@@ -2186,3 +2186,12 @@ fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_noth
     assert_eq!(apart, Apart::Holds, "{shown}");
     assert_overlaps(&source("twice"), "stall");
 }
+
+/// A probe of work 1770, removed after its one run.
+#[test]
+fn probe_1770_inactive_apart() {
+    let source = include_str!("../../../../tests/conformance/next/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
+    let items = source.split("\nfn main()").next().expect("items");
+    let (apart, report) = certified(items, "scatter");
+    panic!("{apart:?}\n{report}");
+}
