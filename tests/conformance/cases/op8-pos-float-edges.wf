@@ -1,0 +1,552 @@
+fn edges32(one: f32) -> result: u8 pure {
+  doc "Zero, or the number of the first result whose bits differ from the expected ones.";
+  let constant_nan = fnan::<f32>();
+  let nan = fmul.strict(constant_nan, one);
+  let constant_infinity = finf::<f32>();
+  let infinity = fmul.strict(constant_infinity, one);
+  let constant_tiny = reinterpret::<u32, f32>(1_u32);
+  let tiny = fmul.strict(constant_tiny, one);
+  let four = fmul.strict(4.0_f32, one);
+  let two = fmul.strict(2.0_f32, one);
+  let mixed = fmul.strict(5.5_f32, one);
+  let quarter = fmul.strict(0.25_f32, one);
+  let half = fmul.strict(0.5_f32, one);
+  let zero = fmul.strict(0.0_f32, one);
+  let negative_one = fneg(one);
+  let negative_infinity = fneg(infinity);
+  let negative_four = fneg(four);
+  let negative_two = fneg(two);
+  let negative_zero = fneg(zero);
+  let negative_mixed = fneg(mixed);
+  let negative_quarter = fneg(quarter);
+  let negative_half = fneg(half);
+  let negative_tiny = fneg(tiny);
+  let r1 = frem(nan, one);
+  let b1 = reinterpret::<f32, u32>(r1);
+  if b1 != 2143289344_u32 {
+    return 1_u8;
+  }
+  let r2 = frem(one, nan);
+  let b2 = reinterpret::<f32, u32>(r2);
+  if b2 != 2143289344_u32 {
+    return 2_u8;
+  }
+  let r3 = frem(infinity, one);
+  let b3 = reinterpret::<f32, u32>(r3);
+  if b3 != 2143289344_u32 {
+    return 3_u8;
+  }
+  let r4 = frem(one, zero);
+  let b4 = reinterpret::<f32, u32>(r4);
+  if b4 != 2143289344_u32 {
+    return 4_u8;
+  }
+  let r5 = frem(zero, zero);
+  let b5 = reinterpret::<f32, u32>(r5);
+  if b5 != 2143289344_u32 {
+    return 5_u8;
+  }
+  let r6 = frem(one, infinity);
+  let b6 = reinterpret::<f32, u32>(r6);
+  if b6 != 1065353216_u32 {
+    return 6_u8;
+  }
+  let r7 = frem(negative_one, negative_infinity);
+  let b7 = reinterpret::<f32, u32>(r7);
+  if b7 != 3212836864_u32 {
+    return 7_u8;
+  }
+  let r8 = frem(negative_four, two);
+  let b8 = reinterpret::<f32, u32>(r8);
+  if b8 != 2147483648_u32 {
+    return 8_u8;
+  }
+  let r9 = frem(four, negative_two);
+  let b9 = reinterpret::<f32, u32>(r9);
+  if b9 != 0_u32 {
+    return 9_u8;
+  }
+  let r10 = frem(negative_zero, one);
+  let b10 = reinterpret::<f32, u32>(r10);
+  if b10 != 2147483648_u32 {
+    return 10_u8;
+  }
+  let r11 = frem(negative_mixed, negative_two);
+  let b11 = reinterpret::<f32, u32>(r11);
+  if b11 != 3217031168_u32 {
+    return 11_u8;
+  }
+  let r12 = ffloor(nan);
+  let b12 = reinterpret::<f32, u32>(r12);
+  if b12 != 2143289344_u32 {
+    return 12_u8;
+  }
+  let r13 = ffloor(infinity);
+  let b13 = reinterpret::<f32, u32>(r13);
+  if b13 != 2139095040_u32 {
+    return 13_u8;
+  }
+  let r14 = ffloor(negative_infinity);
+  let b14 = reinterpret::<f32, u32>(r14);
+  if b14 != 4286578688_u32 {
+    return 14_u8;
+  }
+  let r15 = ffloor(negative_zero);
+  let b15 = reinterpret::<f32, u32>(r15);
+  if b15 != 2147483648_u32 {
+    return 15_u8;
+  }
+  let r16 = ffloor(zero);
+  let b16 = reinterpret::<f32, u32>(r16);
+  if b16 != 0_u32 {
+    return 16_u8;
+  }
+  let r17 = fceil(nan);
+  let b17 = reinterpret::<f32, u32>(r17);
+  if b17 != 2143289344_u32 {
+    return 17_u8;
+  }
+  let r18 = fceil(infinity);
+  let b18 = reinterpret::<f32, u32>(r18);
+  if b18 != 2139095040_u32 {
+    return 18_u8;
+  }
+  let r19 = fceil(negative_infinity);
+  let b19 = reinterpret::<f32, u32>(r19);
+  if b19 != 4286578688_u32 {
+    return 19_u8;
+  }
+  let r20 = fceil(negative_zero);
+  let b20 = reinterpret::<f32, u32>(r20);
+  if b20 != 2147483648_u32 {
+    return 20_u8;
+  }
+  let r21 = fceil(zero);
+  let b21 = reinterpret::<f32, u32>(r21);
+  if b21 != 0_u32 {
+    return 21_u8;
+  }
+  let r22 = ftrunc(nan);
+  let b22 = reinterpret::<f32, u32>(r22);
+  if b22 != 2143289344_u32 {
+    return 22_u8;
+  }
+  let r23 = ftrunc(infinity);
+  let b23 = reinterpret::<f32, u32>(r23);
+  if b23 != 2139095040_u32 {
+    return 23_u8;
+  }
+  let r24 = ftrunc(negative_infinity);
+  let b24 = reinterpret::<f32, u32>(r24);
+  if b24 != 4286578688_u32 {
+    return 24_u8;
+  }
+  let r25 = ftrunc(negative_zero);
+  let b25 = reinterpret::<f32, u32>(r25);
+  if b25 != 2147483648_u32 {
+    return 25_u8;
+  }
+  let r26 = ftrunc(zero);
+  let b26 = reinterpret::<f32, u32>(r26);
+  if b26 != 0_u32 {
+    return 26_u8;
+  }
+  let r27 = froundeven(nan);
+  let b27 = reinterpret::<f32, u32>(r27);
+  if b27 != 2143289344_u32 {
+    return 27_u8;
+  }
+  let r28 = froundeven(infinity);
+  let b28 = reinterpret::<f32, u32>(r28);
+  if b28 != 2139095040_u32 {
+    return 28_u8;
+  }
+  let r29 = froundeven(negative_infinity);
+  let b29 = reinterpret::<f32, u32>(r29);
+  if b29 != 4286578688_u32 {
+    return 29_u8;
+  }
+  let r30 = froundeven(negative_zero);
+  let b30 = reinterpret::<f32, u32>(r30);
+  if b30 != 2147483648_u32 {
+    return 30_u8;
+  }
+  let r31 = froundeven(zero);
+  let b31 = reinterpret::<f32, u32>(r31);
+  if b31 != 0_u32 {
+    return 31_u8;
+  }
+  let r32 = ffloor(quarter);
+  let b32 = reinterpret::<f32, u32>(r32);
+  if b32 != 0_u32 {
+    return 32_u8;
+  }
+  let r33 = ffloor(negative_quarter);
+  let b33 = reinterpret::<f32, u32>(r33);
+  if b33 != 3212836864_u32 {
+    return 33_u8;
+  }
+  let r34 = fceil(negative_quarter);
+  let b34 = reinterpret::<f32, u32>(r34);
+  if b34 != 2147483648_u32 {
+    return 34_u8;
+  }
+  let r35 = ftrunc(negative_quarter);
+  let b35 = reinterpret::<f32, u32>(r35);
+  if b35 != 2147483648_u32 {
+    return 35_u8;
+  }
+  let r36 = froundeven(negative_half);
+  let b36 = reinterpret::<f32, u32>(r36);
+  if b36 != 2147483648_u32 {
+    return 36_u8;
+  }
+  let r37 = froundeven(half);
+  let b37 = reinterpret::<f32, u32>(r37);
+  if b37 != 0_u32 {
+    return 37_u8;
+  }
+  let r38 = ffma.strict(nan, one, one);
+  let b38 = reinterpret::<f32, u32>(r38);
+  if b38 != 2143289344_u32 {
+    return 38_u8;
+  }
+  let r39 = ffma.strict(one, nan, one);
+  let b39 = reinterpret::<f32, u32>(r39);
+  if b39 != 2143289344_u32 {
+    return 39_u8;
+  }
+  let r40 = ffma.strict(one, one, nan);
+  let b40 = reinterpret::<f32, u32>(r40);
+  if b40 != 2143289344_u32 {
+    return 40_u8;
+  }
+  let r41 = ffma.strict(infinity, zero, one);
+  let b41 = reinterpret::<f32, u32>(r41);
+  if b41 != 2143289344_u32 {
+    return 41_u8;
+  }
+  let r42 = ffma.strict(infinity, one, negative_infinity);
+  let b42 = reinterpret::<f32, u32>(r42);
+  if b42 != 2143289344_u32 {
+    return 42_u8;
+  }
+  let r43 = ffma.strict(infinity, one, one);
+  let b43 = reinterpret::<f32, u32>(r43);
+  if b43 != 2139095040_u32 {
+    return 43_u8;
+  }
+  let r44 = ffma.strict(one, one, negative_infinity);
+  let b44 = reinterpret::<f32, u32>(r44);
+  if b44 != 4286578688_u32 {
+    return 44_u8;
+  }
+  let r45 = ffma.strict(one, one, negative_one);
+  let b45 = reinterpret::<f32, u32>(r45);
+  if b45 != 0_u32 {
+    return 45_u8;
+  }
+  let r46 = ffma.strict(negative_one, zero, negative_zero);
+  let b46 = reinterpret::<f32, u32>(r46);
+  if b46 != 2147483648_u32 {
+    return 46_u8;
+  }
+  let r47 = ffma.strict(negative_one, zero, zero);
+  let b47 = reinterpret::<f32, u32>(r47);
+  if b47 != 0_u32 {
+    return 47_u8;
+  }
+  let r48 = ffma.strict(negative_tiny, tiny, zero);
+  let b48 = reinterpret::<f32, u32>(r48);
+  if b48 != 2147483648_u32 {
+    return 48_u8;
+  }
+  return 0_u8;
+}
+
+fn edges64(one: f64) -> result: u8 pure {
+  doc "Zero, or the number of the first result whose bits differ from the expected ones.";
+  let constant_nan = fnan::<f64>();
+  let nan = fmul.strict(constant_nan, one);
+  let constant_infinity = finf::<f64>();
+  let infinity = fmul.strict(constant_infinity, one);
+  let constant_tiny = reinterpret::<u64, f64>(1_u64);
+  let tiny = fmul.strict(constant_tiny, one);
+  let four = fmul.strict(4.0_f64, one);
+  let two = fmul.strict(2.0_f64, one);
+  let mixed = fmul.strict(5.5_f64, one);
+  let quarter = fmul.strict(0.25_f64, one);
+  let half = fmul.strict(0.5_f64, one);
+  let zero = fmul.strict(0.0_f64, one);
+  let negative_one = fneg(one);
+  let negative_infinity = fneg(infinity);
+  let negative_four = fneg(four);
+  let negative_two = fneg(two);
+  let negative_zero = fneg(zero);
+  let negative_mixed = fneg(mixed);
+  let negative_quarter = fneg(quarter);
+  let negative_half = fneg(half);
+  let negative_tiny = fneg(tiny);
+  let r1 = frem(nan, one);
+  let b1 = reinterpret::<f64, u64>(r1);
+  if b1 != 9221120237041090560_u64 {
+    return 1_u8;
+  }
+  let r2 = frem(one, nan);
+  let b2 = reinterpret::<f64, u64>(r2);
+  if b2 != 9221120237041090560_u64 {
+    return 2_u8;
+  }
+  let r3 = frem(infinity, one);
+  let b3 = reinterpret::<f64, u64>(r3);
+  if b3 != 9221120237041090560_u64 {
+    return 3_u8;
+  }
+  let r4 = frem(one, zero);
+  let b4 = reinterpret::<f64, u64>(r4);
+  if b4 != 9221120237041090560_u64 {
+    return 4_u8;
+  }
+  let r5 = frem(zero, zero);
+  let b5 = reinterpret::<f64, u64>(r5);
+  if b5 != 9221120237041090560_u64 {
+    return 5_u8;
+  }
+  let r6 = frem(one, infinity);
+  let b6 = reinterpret::<f64, u64>(r6);
+  if b6 != 4607182418800017408_u64 {
+    return 6_u8;
+  }
+  let r7 = frem(negative_one, negative_infinity);
+  let b7 = reinterpret::<f64, u64>(r7);
+  if b7 != 13830554455654793216_u64 {
+    return 7_u8;
+  }
+  let r8 = frem(negative_four, two);
+  let b8 = reinterpret::<f64, u64>(r8);
+  if b8 != 9223372036854775808_u64 {
+    return 8_u8;
+  }
+  let r9 = frem(four, negative_two);
+  let b9 = reinterpret::<f64, u64>(r9);
+  if b9 != 0_u64 {
+    return 9_u8;
+  }
+  let r10 = frem(negative_zero, one);
+  let b10 = reinterpret::<f64, u64>(r10);
+  if b10 != 9223372036854775808_u64 {
+    return 10_u8;
+  }
+  let r11 = frem(negative_mixed, negative_two);
+  let b11 = reinterpret::<f64, u64>(r11);
+  if b11 != 13832806255468478464_u64 {
+    return 11_u8;
+  }
+  let r12 = ffloor(nan);
+  let b12 = reinterpret::<f64, u64>(r12);
+  if b12 != 9221120237041090560_u64 {
+    return 12_u8;
+  }
+  let r13 = ffloor(infinity);
+  let b13 = reinterpret::<f64, u64>(r13);
+  if b13 != 9218868437227405312_u64 {
+    return 13_u8;
+  }
+  let r14 = ffloor(negative_infinity);
+  let b14 = reinterpret::<f64, u64>(r14);
+  if b14 != 18442240474082181120_u64 {
+    return 14_u8;
+  }
+  let r15 = ffloor(negative_zero);
+  let b15 = reinterpret::<f64, u64>(r15);
+  if b15 != 9223372036854775808_u64 {
+    return 15_u8;
+  }
+  let r16 = ffloor(zero);
+  let b16 = reinterpret::<f64, u64>(r16);
+  if b16 != 0_u64 {
+    return 16_u8;
+  }
+  let r17 = fceil(nan);
+  let b17 = reinterpret::<f64, u64>(r17);
+  if b17 != 9221120237041090560_u64 {
+    return 17_u8;
+  }
+  let r18 = fceil(infinity);
+  let b18 = reinterpret::<f64, u64>(r18);
+  if b18 != 9218868437227405312_u64 {
+    return 18_u8;
+  }
+  let r19 = fceil(negative_infinity);
+  let b19 = reinterpret::<f64, u64>(r19);
+  if b19 != 18442240474082181120_u64 {
+    return 19_u8;
+  }
+  let r20 = fceil(negative_zero);
+  let b20 = reinterpret::<f64, u64>(r20);
+  if b20 != 9223372036854775808_u64 {
+    return 20_u8;
+  }
+  let r21 = fceil(zero);
+  let b21 = reinterpret::<f64, u64>(r21);
+  if b21 != 0_u64 {
+    return 21_u8;
+  }
+  let r22 = ftrunc(nan);
+  let b22 = reinterpret::<f64, u64>(r22);
+  if b22 != 9221120237041090560_u64 {
+    return 22_u8;
+  }
+  let r23 = ftrunc(infinity);
+  let b23 = reinterpret::<f64, u64>(r23);
+  if b23 != 9218868437227405312_u64 {
+    return 23_u8;
+  }
+  let r24 = ftrunc(negative_infinity);
+  let b24 = reinterpret::<f64, u64>(r24);
+  if b24 != 18442240474082181120_u64 {
+    return 24_u8;
+  }
+  let r25 = ftrunc(negative_zero);
+  let b25 = reinterpret::<f64, u64>(r25);
+  if b25 != 9223372036854775808_u64 {
+    return 25_u8;
+  }
+  let r26 = ftrunc(zero);
+  let b26 = reinterpret::<f64, u64>(r26);
+  if b26 != 0_u64 {
+    return 26_u8;
+  }
+  let r27 = froundeven(nan);
+  let b27 = reinterpret::<f64, u64>(r27);
+  if b27 != 9221120237041090560_u64 {
+    return 27_u8;
+  }
+  let r28 = froundeven(infinity);
+  let b28 = reinterpret::<f64, u64>(r28);
+  if b28 != 9218868437227405312_u64 {
+    return 28_u8;
+  }
+  let r29 = froundeven(negative_infinity);
+  let b29 = reinterpret::<f64, u64>(r29);
+  if b29 != 18442240474082181120_u64 {
+    return 29_u8;
+  }
+  let r30 = froundeven(negative_zero);
+  let b30 = reinterpret::<f64, u64>(r30);
+  if b30 != 9223372036854775808_u64 {
+    return 30_u8;
+  }
+  let r31 = froundeven(zero);
+  let b31 = reinterpret::<f64, u64>(r31);
+  if b31 != 0_u64 {
+    return 31_u8;
+  }
+  let r32 = ffloor(quarter);
+  let b32 = reinterpret::<f64, u64>(r32);
+  if b32 != 0_u64 {
+    return 32_u8;
+  }
+  let r33 = ffloor(negative_quarter);
+  let b33 = reinterpret::<f64, u64>(r33);
+  if b33 != 13830554455654793216_u64 {
+    return 33_u8;
+  }
+  let r34 = fceil(negative_quarter);
+  let b34 = reinterpret::<f64, u64>(r34);
+  if b34 != 9223372036854775808_u64 {
+    return 34_u8;
+  }
+  let r35 = ftrunc(negative_quarter);
+  let b35 = reinterpret::<f64, u64>(r35);
+  if b35 != 9223372036854775808_u64 {
+    return 35_u8;
+  }
+  let r36 = froundeven(negative_half);
+  let b36 = reinterpret::<f64, u64>(r36);
+  if b36 != 9223372036854775808_u64 {
+    return 36_u8;
+  }
+  let r37 = froundeven(half);
+  let b37 = reinterpret::<f64, u64>(r37);
+  if b37 != 0_u64 {
+    return 37_u8;
+  }
+  let r38 = ffma.strict(nan, one, one);
+  let b38 = reinterpret::<f64, u64>(r38);
+  if b38 != 9221120237041090560_u64 {
+    return 38_u8;
+  }
+  let r39 = ffma.strict(one, nan, one);
+  let b39 = reinterpret::<f64, u64>(r39);
+  if b39 != 9221120237041090560_u64 {
+    return 39_u8;
+  }
+  let r40 = ffma.strict(one, one, nan);
+  let b40 = reinterpret::<f64, u64>(r40);
+  if b40 != 9221120237041090560_u64 {
+    return 40_u8;
+  }
+  let r41 = ffma.strict(infinity, zero, one);
+  let b41 = reinterpret::<f64, u64>(r41);
+  if b41 != 9221120237041090560_u64 {
+    return 41_u8;
+  }
+  let r42 = ffma.strict(infinity, one, negative_infinity);
+  let b42 = reinterpret::<f64, u64>(r42);
+  if b42 != 9221120237041090560_u64 {
+    return 42_u8;
+  }
+  let r43 = ffma.strict(infinity, one, one);
+  let b43 = reinterpret::<f64, u64>(r43);
+  if b43 != 9218868437227405312_u64 {
+    return 43_u8;
+  }
+  let r44 = ffma.strict(one, one, negative_infinity);
+  let b44 = reinterpret::<f64, u64>(r44);
+  if b44 != 18442240474082181120_u64 {
+    return 44_u8;
+  }
+  let r45 = ffma.strict(one, one, negative_one);
+  let b45 = reinterpret::<f64, u64>(r45);
+  if b45 != 0_u64 {
+    return 45_u8;
+  }
+  let r46 = ffma.strict(negative_one, zero, negative_zero);
+  let b46 = reinterpret::<f64, u64>(r46);
+  if b46 != 9223372036854775808_u64 {
+    return 46_u8;
+  }
+  let r47 = ffma.strict(negative_one, zero, zero);
+  let b47 = reinterpret::<f64, u64>(r47);
+  if b47 != 0_u64 {
+    return 47_u8;
+  }
+  let r48 = ffma.strict(negative_tiny, tiny, zero);
+  let b48 = reinterpret::<f64, u64>(r48);
+  if b48 != 9223372036854775808_u64 {
+    return 48_u8;
+  }
+  return 0_u8;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  doc "The remainder, the four integral roundings and the fused multiply-add at NaN, infinite and zero operands and at zero results of both signs, each compared with the bits IEEE 754-2019 (5.4.1, 5.9, 6.3) and ISO C Annex F (fmod) give. The exit status names the first difference, 1 to 48 for f32 and 101 to 148 for f64. The run-time operands are computed from the argument count, which is one here. No test of the count itself stands before them, which would let the optimizer compute them.";
+  let count = std::text::args_count(args: &inputs.args);
+  let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let one32 = cvt.nearest::<u64, f32>(count);
+  let code32 = edges32(one: one32);
+  if code32 != 0_u8 {
+    return std::process::exit_status(code: code32);
+  }
+  let one64 = cvt.nearest::<u64, f64>(count);
+  let code64 = edges64(one: one64);
+  if code64 != 0_u8 {
+    let failed64 = code64 +wrap 100_u8;
+    return std::process::exit_status(code: failed64);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
