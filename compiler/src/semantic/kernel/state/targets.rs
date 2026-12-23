@@ -470,6 +470,9 @@ impl State<'_> {
                 self.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
                     .map(Origin::Storage)
             }
+            // A hold's reference names the held object's own storage
+            // [SHARE-2].
+            Node::Fresh { content, path } if path.is_empty() => self.held_storage(content).map(Origin::Storage),
             // A formation names its place as it stood there, and a copy
             // what the variable it reads named there.
             Node::Opaque(formed) => self.formed_naming(formed)?.map(Origin::Formed),
@@ -482,6 +485,20 @@ impl State<'_> {
             }
             _ => None,
         })
+    }
+
+    /// The storage of the object the hold that gives a target's reference
+    /// `content` takes; `None` where `content` is no such reference.
+    fn held_storage(&self, content: IrValueId) -> Option<IrRootId> {
+        let Some(Def::Instruction { block, index }) = self.graph.defs.get(content.index()).copied().flatten() else {
+            return None;
+        };
+        match &self.form.blocks[block].instructions[index] {
+            IrInstruction::Analysis(IrAnalysisInstruction::Hold { new_content, held, .. }) if *new_content == content => {
+                Some(held.root)
+            }
+            _ => None,
+        }
     }
 
     /// The places `naming` names as one node, its subscripts as `subscripts`

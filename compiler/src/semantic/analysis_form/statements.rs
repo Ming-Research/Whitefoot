@@ -903,14 +903,20 @@ impl Builder<'_> {
             };
             self.offer(&target.node_path)?;
             let root = self.binding_root(target.binding)?;
-            #[cfg(test)]
-            let root = if self.retain_atomic_state {
-                self.root(IrRootKey::Storage(super::super::CheckedPlaceRoot::Binding(target.binding)))?
-            } else {
-                root
-            };
+            // The object is a root of its own, which the binding's path names,
+            // so a write through the path reaches it and a rebinding of the
+            // binding leaves it as it is [STATE-3, OWN-7].
+            let storage = self.root(IrRootKey::Storage(super::super::CheckedPlaceRoot::Binding(target.binding)))?;
+            if storage == root {
+                return Err(self.failure);
+            }
             self.introduce(root, target_node);
+            self.introduce(storage, target_node);
             let new_content = self.content_value(root)?;
+            let held = IrNewContent {
+                root: storage,
+                content: self.content_value(storage)?,
+            };
             self.emit(
                 target_node,
                 IrAnalysisInstruction::Hold {
@@ -918,24 +924,13 @@ impl Builder<'_> {
                     handle,
                     key,
                     new_content,
+                    held,
                     target: u32::try_from(ordinal).map_err(|_| self.failure)?,
                     kept_by_place: target.kept_by_place,
                 },
             );
             self.set_content(root, new_content);
-            #[cfg(test)]
-            if self.retain_atomic_state && self.is_holder(target.binding) {
-                let state = self.borrow(
-                    super::roots::Parts { base: root, steps: Vec::new(), possible: vec![root] },
-                    target.referent,
-                    target_node,
-                    false,
-                    super::super::CheckedMode::Reference,
-                    None,
-                    Places::default(),
-                )?;
-                self.rebind(target.binding, state, target_node, true)?;
-            }
+            self.set_content(storage, held.content);
         }
         if let Some(guard) = guard {
             let guard = self.expression(guard, node)?;

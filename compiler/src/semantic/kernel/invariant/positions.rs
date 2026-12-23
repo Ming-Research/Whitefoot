@@ -211,8 +211,8 @@ pub(crate) fn over_limit(
             };
             let positions = match instruction {
                 IrAnalysisInstruction::Construct { nominal, .. } => formed(types, *nominal).into_iter().collect(),
-                IrAnalysisInstruction::Hold { new_content, .. } => {
-                    content_type(form, *new_content).into_iter().collect::<Vec<_>>()
+                IrAnalysisInstruction::Hold { held, .. } => {
+                    content_type(form, held.content).into_iter().collect::<Vec<_>>()
                 }
                 IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }
                     if (inputs.names.supplied)(call.callee) =>

@@ -492,6 +492,10 @@ pub enum IrAnalysisInstruction {
         /// The key a map entry or entry-set target selects.
         key: Option<IrValueId>,
         new_content: IrValueId,
+        /// The held object's own storage, which `root`'s path names, and
+        /// its content as the statement takes it, as a reference parameter's
+        /// storage has an entry content.
+        held: IrNewContent,
         /// The target's ordinal in its statement.
         target: u32,
         kept_by_place: bool,
@@ -750,9 +754,8 @@ impl IrAnalysisInstruction {
             Self::Write { new_contents, .. } => {
                 new_contents.iter().map(|write| write.content).collect()
             }
-            Self::Rebind { new_content, .. } | Self::Hold { new_content, .. } => {
-                vec![*new_content]
-            }
+            Self::Rebind { new_content, .. } => vec![*new_content],
+            Self::Hold { new_content, held, .. } => vec![*new_content, held.content],
             Self::Call { result, call } | Self::GuardedCall { result, call, .. } => {
                 std::iter::once(*result)
                     .chain(call.new_contents.iter().map(|write| write.content))
@@ -776,6 +779,10 @@ impl IrAnalysisInstruction {
     /// The roots this instruction gives a new content, with that content.
     pub(crate) fn new_contents(&self) -> Vec<IrNewContent> {
         match self {
+            Self::Hold { root, new_content, held, .. } => vec![
+                IrNewContent { root: *root, content: *new_content },
+                *held,
+            ],
             Self::EntryContent { result, root } => vec![IrNewContent {
                 root: *root,
                 content: *result,
@@ -785,9 +792,6 @@ impl IrAnalysisInstruction {
             }
             Self::Call { call, .. } | Self::GuardedCall { call, .. } => call.new_contents.clone(),
             Self::Rebind {
-                root, new_content, ..
-            }
-            | Self::Hold {
                 root, new_content, ..
             }
             | Self::Atomic(IrAtomicStep::Entry {

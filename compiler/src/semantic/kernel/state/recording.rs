@@ -462,7 +462,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
 }
 
 fn build_wait_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>) -> Result<KeptForm, StateFailure> {
-    let form = crate::semantic::analysis_form::build_for_wait_restoration(function, inputs)
+    let form = crate::semantic::analysis_form::build(function, inputs)
         .map_err(|failure| StateFailure(format!("{failure:?}")))?;
     let names = Names::of(function, &form, inputs);
     let locations = form.analysis.nodes.iter().map(inputs.names.location).collect();

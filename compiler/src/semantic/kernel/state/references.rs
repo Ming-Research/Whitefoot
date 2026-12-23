@@ -279,6 +279,7 @@ impl State<'_> {
                         IrRootKey::Storage(_) => Ok(None),
                     },
                     IrAnalysisInstruction::Rebind { value, .. } => self.reference_named(*value, found),
+                    IrAnalysisInstruction::Hold { held, .. } => self.root_named(held.root),
                     IrAnalysisInstruction::Borrow { place, .. } => self.formed_named(*place, point, found),
                     IrAnalysisInstruction::Read { .. } => match self.read_holder(value)? {
                         Some(content) => self.reference_named(content, found),
