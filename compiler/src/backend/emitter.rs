@@ -23,6 +23,7 @@ mod handler_words;
 mod indexed;
 mod indexed_blocks;
 mod integer;
+mod memory_only;
 mod operations;
 mod paged;
 mod parallel;
@@ -338,7 +339,7 @@ fn emit_module(
     let owner_scopes = storage_alias::OwnerScopePlan::new(program);
     // The one inventory of this program's types that every release helper
     // and cleanup of this emission reads.
-    let cleanup = CleanupPlan::new(program)?;
+    let cleanup = CleanupPlan::new(program, target)?;
     let mut thunks = ParallelThunks::default();
     let refusal_clones = if program.sequential_compute_refusal() {
         sequential_clone_set(program)
@@ -1156,7 +1157,7 @@ enum FunctionSlot {
     WaitingResult(IrValueId),
     /// Where a memory-only edge transfer into this block parameter keeps
     /// its source while another transfer of the same edge overwrites the
-    /// source's storage (compiler/payload-enum-layout).
+    /// source's storage (`memory_only`).
     EdgeSnapshot(IrValueId),
     /// The slot a bound start's context constructs its result in, keyed by
     /// the start, which its await reads [WAIT-2]. It is the starting frame's
@@ -1259,7 +1260,9 @@ impl FunctionFramePlan {
                     .ok_or(BackendFailure::InvalidIr)?
                     .parameters();
                 for position in
-                    union_enums::edge_snapshot_positions(program, storage, parameters, arguments)?
+                    union_enums::edge_snapshot_positions(
+                        target, program, storage, parameters, arguments,
+                    )?
                 {
                     let (parameter, ty) = parameters[position];
                     let key = FunctionSlot::EdgeSnapshot(parameter);
@@ -2677,7 +2680,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             _ => self.materialize_operands(operation.operands())?,
         }
         // Only these value operations can produce a memory-only result
-        // (compiler/payload-enum-layout), and each writes the result's slot
+        // (`memory_only`), and each writes the result's slot
         // itself; every other producer of one is a place definition above.
         if self.is_memory_only(ty)?
             && !matches!(
@@ -3400,15 +3403,12 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 };
                 let tag_only = data.is_tag_only_enum();
                 let tag_ty = enum_tag_type(data)?;
-                let enum_llvm = self
-                    .output
-                    .type_name(self.program, IrType::Nominal(nominal))?;
                 if !addressed {
                     if tag_only {
                         return Ok((self.value_name(scrutinee), tag_ty));
                     }
                     // A memory-only scrutinee stays in its slot
-                    // (compiler/payload-enum-layout); its tag is field 0 in
+                    // (`memory_only`); its tag is field 0 in
                     // every enum layout.
                     if self.is_memory_only(IrType::Nominal(nominal))? {
                         let address = self.value_place(scrutinee)?;
@@ -3419,6 +3419,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                             .map_err(|_| BackendFailure::TextEmission)?;
                         return Ok((format!("%{temporary}"), tag_ty));
                     }
+                    let enum_llvm = self.first_class_type_name(IrType::Nominal(nominal))?;
                     let temporary = self.next_temporary()?;
                     writeln!(
                         self.output,
@@ -3458,7 +3459,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     /// Validate the checked release and capture only content it actually
     /// reads. In particular, a no-op owner node requires no aggregate load.
     ///
-    /// A memory-only subject (compiler/payload-enum-layout) is released from
+    /// A memory-only subject (`memory_only`) is released from
     /// its address instead of a loaded snapshot. That address is a frame
     /// slot, or a place the checker names on its own inside a single-drop
     /// group, and no release of a group writes frame storage, so the
@@ -3514,7 +3515,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrDropSubject::Place(address) => {
                 let snapshot = format!("%{}", self.next_temporary()?);
                 {
-                    let emitted_type_0 = self.output.type_name(self.program, drop.ty())?;
+                    let emitted_type_0 = self.first_class_type_name(drop.ty())?;
                     writeln!(
                         self.output,
                         "  {snapshot} = load {}, ptr {}",

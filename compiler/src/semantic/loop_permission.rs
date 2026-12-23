@@ -143,8 +143,8 @@ use super::model::{
 use super::permission::{
     CallProjection, Footprint, PermissionRun, Program, argument_places, binding_read_projection,
     call_projection, collect_consumed_places, collect_operand_reads, container_steps, entered_maps,
-    field_steps, key_places, match_referents, named_binding, place_offsets, set_target_place, target_offsets,
-    visit_read_bindings,
+    field_steps, key_places, match_referents, named_binding, place_offsets, set_target_place,
+    target_offsets, visit_read_bindings,
 };
 use super::places::{CaptureId, CapturedTerm, CapturedValue, PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, UnprovedSeparations};
 use super::range_facts::CheckedCertifiedLoop;
@@ -902,10 +902,10 @@ struct Survey<'check, 'run> {
     element_writes: Vec<ProvenElementWrite>,
     element_reads: Vec<ProvenElementRead>,
     range_references: Vec<ProvenRangeReference>,
-    entered_maps: Vec<EnteredMap>,
     /// The start of each range and the selection of each borrow of map
     /// entries that the body forms, which the next iteration forms again.
     formed: Vec<CaptureId>,
+    entered_maps: Vec<EnteredMap>,
     form: Option<&'static str>,
     /// A control edge that leaves the counted loop's iteration sequence.
     exit: Option<&'static str>,
@@ -948,8 +948,8 @@ impl<'check, 'run> Survey<'check, 'run> {
             element_writes: Vec::new(),
             element_reads: Vec::new(),
             range_references: Vec::new(),
-            entered_maps: Vec::new(),
             formed: Vec::new(),
+            entered_maps: Vec::new(),
             form: None,
             exit: None,
         }

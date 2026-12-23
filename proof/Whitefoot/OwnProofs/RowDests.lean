@@ -156,11 +156,11 @@ theorem above_parts (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : hol
     simp only [fitsF, noHole, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, el] at fits
     obtain ⟨_, slots⟩ := fits
     by_cases keyed : tc.keyed A = true
-    · rw [if_pos keyed] at slots
+    · rw [ite_eq_left keyed] at slots
       split at slots
       · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
       · contradiction
-    · rw [if_neg keyed] at slots
+    · rw [ite_eq_right keyed] at slots
       have slots := (Bool.and_eq_true_iff.mp slots).2
       split at slots
       · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩

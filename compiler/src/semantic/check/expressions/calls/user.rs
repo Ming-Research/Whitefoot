@@ -343,7 +343,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .first_child_with(field, Production::Atom)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
             self.body.enter_atomic_update_argument(&call, ordinal);
-            let argument = self.check_call_argument_atom(context, atom, bindings, loop_depth)?;
+            let mut argument = self.check_call_argument_atom(context, atom, bindings, loop_depth)?;
             self.reject_failed_atomic_update_argument(atom)?;
             // [CONST-2, OWN-11, TYPE-2] every possible origin of a written
             // reference argument must be writable. The checked argument
@@ -362,6 +362,15 @@ impl<'unit> Checker<'_, 'unit> {
                     bindings,
                 )?
             } else {
+                // A reference formed for a callee that writes nothing
+                // through it only reads: a map's entry it names is looked up
+                // and never made, so the call may run beside other readers
+                // of the map [SHARE-2, PAR-1].
+                if let CheckedExpression::BorrowAddressed { writable, .. }
+                | CheckedExpression::BorrowRangeIndex { writable, .. } = &mut argument.expression
+                {
+                    *writable = false;
+                }
                 None
             };
             // [TYPE-8] `&[T]` is a kind, so a checked range value carries the

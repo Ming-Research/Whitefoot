@@ -39,7 +39,7 @@ use crate::semantic::{
     CheckedFunction, CheckedMode, CheckedPlaceMap, CheckedPlaceRoot, CheckedProjectedDrop, MeasureCell, MeasuredKind,
 };
 use crate::{
-    IrAddressed, IrAnalysisArgument, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
+    IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
     IrDrop, IrDropSubject, IrFunction, IrInstruction, IrNodeId, IrNominalKind, IrOperation,
     IrOwnAccess, IrParameterOf, IrPhase, IrPlace, IrPlaceStep, IrProbeNeedle, IrRegionId, IrRegionKind, IrRootId,
     IrRootKey, IrSourceCall, IrSourceSignature, IrStep, IrTerminator, IrType, IrValueId, IrWindowShape,
@@ -278,7 +278,6 @@ pub(crate) fn represent<'c>(
     let rejoined = rejoined(&function.blocks, &layout.added);
     let held = held_values(function);
     let arguments = argument_values(function);
-    let written_arguments = written_argument_values(function);
     let records = map_values::first_free_record(function);
     let callbacks = std::mem::take(&mut layout.callbacks).into_iter().map(Some).collect();
     let mut representation = Representation {
@@ -306,7 +305,6 @@ pub(crate) fn represent<'c>(
         scrutinee_addresses: HashMap::new(),
         held,
         arguments,
-        written_arguments,
         own: map_values::UNKNOWN_ACCESS,
         passing: std::collections::HashSet::new(),
         cleared: HashMap::new(),
@@ -528,8 +526,6 @@ struct Representation<'f, 'c> {
     held: std::collections::HashSet<IrValueId>,
     /// The values the function's calls take as arguments.
     arguments: std::collections::HashSet<IrValueId>,
-    /// Those a callee may write through.
-    written_arguments: std::collections::HashSet<IrValueId>,
     /// What an exclusive write of a map's entry by the instruction being
     /// rewritten tells the runtime.
     own: IrOwnAccess,
@@ -701,20 +697,6 @@ fn held_values(function: &IrFunction) -> std::collections::HashSet<IrValueId> {
 
 /// The values `function`'s calls take as arguments.
 fn argument_values(function: &IrFunction) -> std::collections::HashSet<IrValueId> {
-    call_arguments(function).map(|argument| argument.value).collect()
-}
-
-/// The values `function`'s calls take as arguments and may write through, by
-/// their callees' rows.
-fn written_argument_values(function: &IrFunction) -> std::collections::HashSet<IrValueId> {
-    call_arguments(function)
-        .filter(|argument| argument.reference.as_ref().is_none_or(|reference| reference.written))
-        .map(|argument| argument.value)
-        .collect()
-}
-
-/// The arguments of `function`'s calls.
-fn call_arguments(function: &IrFunction) -> impl Iterator<Item = &IrAnalysisArgument> {
     function
         .blocks
         .iter()
@@ -728,6 +710,8 @@ fn call_arguments(function: &IrFunction) -> impl Iterator<Item = &IrAnalysisArgu
             _ => None,
         })
         .flatten()
+        .map(|argument| argument.value)
+        .collect()
 }
 
 impl Representation<'_, '_> {
@@ -1937,17 +1921,11 @@ impl Representation<'_, '_> {
                             // borrows an entry creates none: an arm that has
                             // a payload to write has a present one.
                             let matched = self.context.map_values && self.matches_borrow(block, arm, result);
-                            // So does one that only passes the entry to a
-                            // call that writes nothing through it, which may
-                            // run beside other readers of the map [PAR-1].
                             let kept = self.held.contains(&result) || !self.arguments.contains(&result);
-                            let passed_to_read =
-                                self.context.map_values && !kept && !self.written_arguments.contains(&result);
                             let write = writable == Some(true)
                                 && !self.read_targets.contains(&borrowed.base)
                                 && !self.read_borrows.contains(&result)
-                                && !matched
-                                && !passed_to_read;
+                                && !matched;
                             if Self::selects_entry(&borrowed) {
                                 if write {
                                     self.own = self.own_access(arm, kept)?;

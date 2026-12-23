@@ -275,6 +275,20 @@ fn entries_of_a_map_in_a_range_are_made_where_they_are_written() {
     runs("map_range_elements.wf", &["1"], 1);
 }
 
+/// [PAR-1, SHARE-2] a call that reads all of a map, owned or held whole, never
+/// runs beside a selection of its entries that writes, and gives what it gives
+/// in source order beside one that reads.
+#[test]
+fn a_whole_map_read_beside_a_selection_counts_the_entries_before_it() {
+    for lowering in LOWERINGS {
+        let program = build_program(&compile_draft_program("map_reads_beside_selection.wf", lowering));
+        let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", "2")];
+        let output = program.run_with_settings(Some("4"), &settings);
+        assert_eq!(output.status.code(), Some(0), "{lowering:?}: {output:?}");
+        assert!(output.stderr.is_empty(), "{lowering:?}: {output:?}");
+    }
+}
+
 /// [PAR-2, SHARE-3] a loop in a statement that is split and whose rounds are
 /// the first to use the maps reads both under the statement's locks: it never
 /// sees another statement's writes of the two maps half done.

@@ -776,15 +776,13 @@ pub(crate) fn is_union_enum(
 
 /// Whether a value of `ty` holds a union-laid-out enum inline: the enum
 /// itself, or a struct, enum payload, inline array or inline window that
-/// contains one. Such a value is memory-only in the backend
-/// (compiler/payload-enum-layout): it lives in storage, moves through bounded
-/// transfers or memmove, and
-/// is never loaded, stored or passed as one LLVM first-class value, because
-/// LLVM has no union type to carry it. A `Box` and a runtime-capacity block
-/// hold their content behind a pointer, and a zero-length array or
-/// zero-capacity window holds no element at all, so none of them is
-/// memory-only.
-pub(crate) fn is_memory_only(
+/// contains one (compiler/payload-enum-layout). LLVM has no union type to
+/// carry such a value, so the backend holds it as memory-only; which other
+/// values it holds so is decided in `backend/emitter/memory_only.rs`. A `Box`
+/// and a runtime-capacity block hold their content behind a pointer, and a
+/// zero-length array or zero-capacity window holds no element at all, so none
+/// of them holds one inline.
+pub(crate) fn holds_union_inline(
     nominals: &[IrNominal],
     elements: &[IrType],
     ty: IrType,
