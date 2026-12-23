@@ -225,6 +225,29 @@ fn eight(ring: Cup<8>) -> result: unit pure {
 "
         )
     };
+    // The bound of one instance is no fact about another's.
+    let narrowed = format!(
+        "{ring}fn narrow(large: Cup<8>) -> result: unit pure {{
+  let used = large.used;
+  let small = Cup<4>(used: used);
+  four(ring: small);
+  return unit;
+}}
+"
+    );
+    let forwarded = format!(
+        "{ring}fn full<const m: u64>() -> made: Cup<m> pure {{
+  let made = Cup<m>(used: m);
+  return made;
+}}
+
+fn use_full() -> result: unit pure {{
+  let small = full::<4>();
+  four(ring: small);
+  return unit;
+}}
+"
+    );
     let pair = |second: &str| {
         format!(
             "{same}fn both() -> result: unit pure {{
@@ -243,6 +266,8 @@ fn eight(ring: Cup<8>) -> result: unit pure {
         ("each within its own bound", &rings(4, 8), Want::Accepted),
         ("the smaller over its bound", &rings(5, 8), Want::Rejected("REL-6")),
         ("the larger over its bound", &rings(4, 9), Want::Rejected("REL-6")),
+        ("a larger instance's value in a smaller", &narrowed, Want::Rejected("REL-6")),
+        ("a bound the function's own const gives", &forwarded, Want::Accepted),
         (
             "a template with no instance",
             "fn make<T: copy>(a: T, b: T) -> made: Pair<T> pure {
@@ -453,7 +478,7 @@ fn use_it() -> result: unit pure {{
         )
     };
     // Neither checker judges a part's invariant at a call of a formal.
-    let part_to_formal = "fn give(it: Outer) -> result: unit pure {
+    let part_to_formal = "fn hand(it: Outer) -> result: unit pure {
   return unit;
 }
 
@@ -464,7 +489,7 @@ fn apply<fn op(it: Outer) -> result: unit pure>(it: Outer) -> result: unit pure 
 }
 
 fn use_it(it: Outer) -> result: unit pure {
-  apply::<fn give>(it: it);
+  apply::<fn hand>(it: it);
   return unit;
 }
 ";
