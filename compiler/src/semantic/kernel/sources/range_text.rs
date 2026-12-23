@@ -263,6 +263,7 @@ fn substituted(text: &str, meanings: &[(String, Meaning)], arguments: &[(&str, &
 /// entered [MSR-3].
 pub(super) fn at_entry(text: &str) -> String {
     const FORMER: &str = "entry(";
+    let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
     let mut plain = String::with_capacity(text.len());
     // Whether each parenthesis still open is an entry former's.
     let mut formers = Vec::new();
