@@ -15,6 +15,8 @@ import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.CallsTesting
 import Fixtures.Dedup
+import Fixtures.MemberEnds
+import Fixtures.MemberStops
 import Fixtures.CallPlaces
 import Fixtures.Determinism
 import Fixtures.Concurrency
