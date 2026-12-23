@@ -171,8 +171,9 @@ While a layer is withheld, a fact inside it counts only where [RANGE-3]'s
 derivation proves it again, as under [Limits](#limits). So a layer can lose its
 permission although the certificate does not need its earlier members: the
 program is accepted and that layer runs in order. The compiler asks one
-certificate at most eight times, whatever the nesting, and past that the
-layers still in question keep their source order.
+certificate at most eight times, whatever the nesting. Past that, a layer
+keeps its permission only if the first question, which withholds every layer
+at once, left nothing open in it.
 
 ### Permissions of real programs
 

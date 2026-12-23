@@ -30,8 +30,8 @@ pub(crate) struct Question {
     pub(crate) loops: Vec<WithheldLoop>,
     /// The runs asked about: each member by its statement's node, in order.
     pub(crate) runs: Vec<Vec<NodePath>>,
-    /// How many times the certificate may still be judged. What it leaves
-    /// open then loses its permission.
+    /// How many times the certificate may still be judged. A layer then keeps
+    /// its permission only where a judgment before left nothing open in it.
     pub(crate) most: usize,
 }
 
@@ -42,13 +42,15 @@ pub(crate) struct WithheldLoop {
     pub(crate) node: NodePath,
 }
 
-/// What one certificate does not hold beside.
+/// What one certificate does not hold beside, each with whether a judgment
+/// showed that the certificate needs what it establishes. Without one, the
+/// judgments ran out or could not tell which layer it needs.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Answer {
     /// The loops asked about whose iterations may not overlap.
-    pub(crate) loops: BTreeSet<CheckedLoopId>,
+    pub(crate) loops: BTreeMap<CheckedLoopId, bool>,
     /// The members of runs asked about that may not overlap one before them.
-    pub(crate) members: BTreeSet<NodePath>,
+    pub(crate) members: BTreeMap<NodePath, bool>,
     /// How many times the certificate was judged.
     pub(crate) judged: usize,
 }
@@ -67,6 +69,41 @@ impl Layers {
         both.runs.extend(other.runs.iter().cloned());
         both
     }
+
+    /// Whether both hold the same layers, in any order.
+    fn same(&self, other: &Self) -> bool {
+        self.loops.len() == other.loops.len()
+            && self.runs.len() == other.runs.len()
+            && self.loops.iter().all(|layer| other.loops.contains(layer))
+            && self.runs.iter().all(|run| other.runs.contains(run))
+    }
+
+    /// Whether each pair left `open` has an access in one of the layers.
+    fn explain(&self, open: &[[NodePath; 2]]) -> bool {
+        !open.is_empty()
+            && open.iter().all(|pair| {
+                pair.iter().any(|node| {
+                    self.loops.iter().any(|layer| inside(&layer.node, node))
+                        || self
+                            .runs
+                            .iter()
+                            .any(|run| run.iter().skip(1).any(|member| inside(member, node)))
+                })
+            })
+    }
+
+    /// Takes out the layers no pair left `open` has an access in.
+    fn take_untouched(&mut self, open: &[[NodePath; 2]]) -> Self {
+        let (touched, free) = std::mem::take(&mut self.loops)
+            .into_iter()
+            .partition(|layer| touches(open, &layer.node));
+        self.loops = touched;
+        let (touched, runs) = std::mem::take(&mut self.runs)
+            .into_iter()
+            .partition(|run| run.iter().skip(1).any(|member| touches(open, member)));
+        self.runs = touched;
+        Self { loops: free, runs }
+    }
 }
 
 /// What the walk is asked, and what it withholds now: nothing, except where a
@@ -83,6 +120,10 @@ pub(super) struct Together {
 
 fn inside(outer: &NodePath, node: &NodePath) -> bool {
     node.components().starts_with(outer.components())
+}
+
+fn touches(open: &[[NodePath; 2]], layer: &NodePath) -> bool {
+    open.iter().flatten().any(|node| inside(layer, node))
 }
 
 /// The layers asked about, outer ones first: every layer comes after those it
@@ -103,9 +144,11 @@ fn levels(question: &Question) -> Vec<Layers> {
             .iter()
             .filter(|outer| {
                 *outer != run
-                    && run
-                        .first()
-                        .is_some_and(|first| outer.iter().any(|member| inside(member, first)))
+                    && run.first().is_some_and(|first| {
+                        outer
+                            .iter()
+                            .any(|member| member != first && inside(member, first))
+                    })
             })
             .count();
         levels.entry(around).or_default().runs.push(run.clone());
@@ -114,34 +157,15 @@ fn levels(question: &Question) -> Vec<Layers> {
 }
 
 impl Layers {
-    /// Takes out what the pairs left `open` need: the layers an access of one
-    /// lies in, or, where some pair lies in none of them, all. No pairs
-    /// stands for a certificate that was not judged.
-    fn yielded(&mut self, open: Option<&[[NodePath; 2]]>, answer: &mut Answer) {
-        let explained = open.is_some_and(|open| {
-            !open.is_empty()
-                && open.iter().all(|pair| {
-                    pair.iter().any(|node| {
-                        self.loops.iter().any(|layer| inside(&layer.node, node))
-                            || self
-                                .runs
-                                .iter()
-                                .any(|run| run.iter().skip(1).any(|member| inside(member, node)))
-                    })
-                })
-        });
-        let needs = |layer: &NodePath| {
-            !explained
-                || open
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .any(|node| inside(layer, node))
-        };
+    /// Takes out what the pairs left `open` may need: the layers an access of
+    /// one lies in, or all where `open` is none. `judged` tells whether they
+    /// were left open with these layers withheld.
+    fn yielded(&mut self, open: Option<&[[NodePath; 2]]>, judged: bool, answer: &mut Answer) {
+        let needs = |layer: &NodePath| open.is_none_or(|open| touches(open, layer));
         self.loops.retain(|layer| {
             let yields = needs(&layer.node);
             if yields {
-                answer.loops.insert(layer.id);
+                answer.loops.insert(layer.id, judged);
             }
             !yields
         });
@@ -150,7 +174,7 @@ impl Layers {
             let mut left: Vec<NodePath> = Vec::new();
             for member in run {
                 if !left.is_empty() && needs(&member) {
-                    answer.members.insert(member.clone());
+                    answer.members.insert(member.clone(), judged);
                     runs.push(std::mem::take(&mut left));
                 }
                 left.push(member);
@@ -177,10 +201,12 @@ impl Walker<'_> {
     /// Answers the question asked of a certified loop where its walk begins.
     ///
     /// All layers are withheld at once first. If the certificate does not hold
-    /// then, they are withheld level by level, outer ones first, so that where
-    /// two cannot both overlap the outer keeps its permission. A layer that
-    /// yields gives its accesses back every fact it withheld, and an access
-    /// outside it loses none, so what held in a judgment still holds after.
+    /// then, a layer no open pair has an access in is not what it needs, and
+    /// keeps its permission. The others are withheld level by level, outer
+    /// ones first, so that where two cannot both overlap the outer keeps its
+    /// permission. A layer that yields gives its accesses back every fact it
+    /// withheld, and an access outside it loses none, so what held in a
+    /// judgment still holds after.
     pub(super) fn answer(&mut self, certificate: &Certificate<'_>) {
         let Some(at) = self
             .together
@@ -196,49 +222,76 @@ impl Walker<'_> {
             loops: question.held.clone(),
             runs: Vec::new(),
         };
-        let levels = levels(&question);
-        let all = levels
+        let mut levels = levels(&question);
+        let asked = levels
             .iter()
-            .fold(held.clone(), |all, level| all.with(level));
+            .fold(Layers::default(), |asked, level| asked.with(level));
+        let all = held.with(&asked);
         let mut left = question.most;
+        // The pairs a judgment leaves open, none where the certificate holds.
         let mut ask = |walker: &mut Self, layers: &Layers| {
             left = left.checked_sub(1)?;
             Some(walker.open_beside(certificate, layers))
         };
         let together = ask(self, &all);
-        if together.as_ref().is_none_or(|open| open.is_some()) {
-            for mut level in levels {
-                let asked = held.with(&level);
-                let open = if asked == all {
-                    together.clone()
+        let holds = |judged: &Option<Option<Vec<_>>>| matches!(judged, Some(None));
+        if holds(&together) {
+            levels.clear();
+        }
+        let first = together
+            .as_ref()
+            .and_then(|open| open.as_deref())
+            .filter(|open| asked.explain(open));
+        if let Some(open) = first {
+            for level in &mut levels {
+                held = held.with(&level.take_untouched(open));
+            }
+            levels.retain(|level| *level != Layers::default());
+        }
+        for mut level in levels {
+            let asked = held.with(&level);
+            let judged = if asked.same(&all) {
+                together.clone()
+            } else {
+                ask(self, &asked)
+            };
+            let loops = level.loops.clone();
+            match judged {
+                Some(None) => {}
+                Some(Some(open)) => {
+                    let explained = level.explain(&open);
+                    let single = level.loops.len() + level.runs.len() == 1;
+                    level.yielded(
+                        explained.then_some(open.as_slice()),
+                        explained || single,
+                        &mut answer,
+                    );
+                }
+                // No judgment is left. One before still tells which layers
+                // the certificate does without.
+                None => level.yielded(first, false, &mut answer),
+            }
+            held = held.with(&level);
+            // A pair in two of them may need only one to yield.
+            let yielded = loops
+                .into_iter()
+                .filter(|layer| answer.loops.contains_key(&layer.id))
+                .collect::<Vec<_>>();
+            if yielded.len() < 2 {
+                continue;
+            }
+            for layer in yielded {
+                let id = layer.id;
+                let again = held.with(&Layers {
+                    loops: vec![layer],
+                    runs: Vec::new(),
+                });
+                let judged = ask(self, &again);
+                if holds(&judged) {
+                    answer.loops.remove(&id);
+                    held = again;
                 } else {
-                    ask(self, &asked)
-                };
-                let loops = level.loops.clone();
-                match open {
-                    Some(None) => {}
-                    Some(Some(open)) => level.yielded(Some(&open), &mut answer),
-                    None => level.yielded(None, &mut answer),
-                }
-                held = held.with(&level);
-                // A pair in two of them may need only one to yield.
-                let yielded = loops
-                    .into_iter()
-                    .filter(|layer| answer.loops.contains(&layer.id))
-                    .collect::<Vec<_>>();
-                if yielded.len() < 2 {
-                    continue;
-                }
-                for layer in yielded {
-                    let id = layer.id;
-                    let again = held.with(&Layers {
-                        loops: vec![layer],
-                        runs: Vec::new(),
-                    });
-                    if ask(self, &again) == Some(None) {
-                        answer.loops.remove(&id);
-                        held = again;
-                    }
+                    answer.loops.insert(id, judged.is_some());
                 }
             }
         }
@@ -247,8 +300,12 @@ impl Walker<'_> {
         // One loop can be walked under several object-identity cases, and
         // each has to hold.
         let given = self.together.answers.entry(question.certified).or_default();
-        given.loops.extend(answer.loops);
-        given.members.extend(answer.members);
+        for (id, judged) in answer.loops {
+            *given.loops.entry(id).or_default() |= judged;
+        }
+        for (member, judged) in answer.members {
+            *given.members.entry(member).or_default() |= judged;
+        }
         given.judged += answer.judged;
     }
 
@@ -342,11 +399,20 @@ impl Walker<'_> {
 
     /// Records the accesses of a withheld run, each member's from a state that
     /// holds what the members before it did and nothing their calls ensure.
-    pub(super) fn overlapped_run(&mut self, state: &State, members: &[CheckedStatement]) {
+    /// The first member of one that begins with the last of another, where
+    /// `first_recorded`, has its accesses recorded there.
+    pub(super) fn overlapped_run(
+        &mut self,
+        state: &State,
+        members: &[CheckedStatement],
+        first_recorded: bool,
+    ) {
         self.recorded_only(|walker| {
             let mut state = state.clone();
             for (index, member) in members.iter().enumerate() {
-                let _ = walker.statement(state.clone(), member);
+                if index > 0 || !first_recorded {
+                    let _ = walker.statement(state.clone(), member);
+                }
                 if index + 1 == members.len() {
                     return;
                 }

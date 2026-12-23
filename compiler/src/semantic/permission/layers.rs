@@ -9,7 +9,8 @@
 //! loops first and runs once the pairs are judged.
 //!
 //! The questions one certificate answers are bounded: [`JUDGMENTS`] judgments
-//! in all, whatever the nesting. Past them a layer it might need yields.
+//! in all, whatever the nesting, so that a deeper or longer body adds no more
+//! walks of it. Past them a layer it might need yields.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,11 +30,20 @@ const LOOP_JUDGMENTS: usize = 5;
 pub(crate) type AskCertificates<'ask> =
     &'ask dyn Fn(&CheckedFunction, Vec<Question>) -> BTreeMap<CheckedLoopId, Answer>;
 
-/// One run of overlapped statements, each member by its statement's node.
+/// One run of overlapped statements, each member by its statement's node, or
+/// one pair no run holds.
 pub(super) struct OverlappedRun {
     pub(super) members: Vec<NodePath>,
     /// Whether a call of a member before the last tells what it ensures.
     pub(super) ensures: bool,
+}
+
+/// A certificate that needs, or may need, what a layer inside establishes.
+#[derive(Clone)]
+pub(super) struct Needed {
+    pub(super) certificate: NodePath,
+    /// Whether a judgment showed that it does.
+    pub(super) judged: bool,
 }
 
 /// One certified loop that keeps its permission.
@@ -58,7 +68,7 @@ pub(super) struct Layers<'check> {
     certified: Vec<Certified>,
     /// Each statement that may not overlap one before it, with the
     /// certificate that needs what those establish.
-    begins: BTreeMap<NodePath, NodePath>,
+    begins: BTreeMap<NodePath, Needed>,
 }
 
 impl<'check> Layers<'check> {
@@ -78,13 +88,13 @@ impl<'check> Layers<'check> {
         if function.range_facts.certified.is_empty() {
             return layers;
         }
-        let invariants = carried_invariants(function);
+        let carrying = loops_with_invariants(function);
         let withheld = |loops: &[LoopPermission], around: &NodePath| {
             loops
                 .iter()
                 .filter(|inner| inner.verdict.is_permitted() && encloses(around, &inner.statement))
                 .filter_map(|inner| {
-                    let (id, _) = invariants.get(&inner.statement)?;
+                    let id = carrying.get(&inner.statement)?;
                     Some(WithheldLoop {
                         id: *id,
                         node: inner.statement.clone(),
@@ -150,18 +160,19 @@ impl<'check> Layers<'check> {
                 JUDGMENTS - answer.map_or(0, |answer| answer.judged),
             );
             for layer in &outer.held {
-                if answer.is_some_and(|answer| !answer.loops.contains(&layer.id)) {
-                    continue;
-                }
-                let Some((_, invariant)) = invariants.get(&layer.node) else {
-                    continue;
+                let judged_so = match answer {
+                    Some(answer) => match answer.loops.get(&layer.id) {
+                        Some(judged) => *judged,
+                        None => continue,
+                    },
+                    None => false,
                 };
                 for judged in loops.iter_mut().filter(|judged| {
                     judged.statement == layer.node && judged.verdict.is_permitted()
                 }) {
                     judged.deny(LoopDenial::SeparatesOuterIterations {
                         certificate: outer.certificate.clone(),
-                        invariant: invariant.clone(),
+                        judged: judged_so,
                     });
                 }
             }
@@ -232,11 +243,12 @@ impl<'check> Layers<'check> {
                 continue;
             };
             outer.judgments = outer.judgments.saturating_sub(answer.judged);
-            for member in &answer.members {
+            for (member, judged) in &answer.members {
                 changed = true;
-                self.begins
-                    .entry(member.clone())
-                    .or_insert_with(|| outer.certificate.clone());
+                self.begins.entry(member.clone()).or_insert_with(|| Needed {
+                    certificate: outer.certificate.clone(),
+                    judged: *judged,
+                });
             }
         }
         changed
@@ -249,20 +261,23 @@ impl<'check> Layers<'check> {
         &self,
         statement: &NodePath,
         ensures: impl FnOnce() -> bool,
-    ) -> Option<&NodePath> {
-        if let Some(certificate) = self.begins.get(statement) {
-            return Some(certificate);
+    ) -> Option<Needed> {
+        if let Some(needed) = self.begins.get(statement) {
+            return Some(needed.clone());
         }
         let closed = self
             .certified
             .iter()
             .find(|outer| outer.closed && encloses(&outer.node, statement))?;
-        ensures().then_some(&closed.certificate)
+        ensures().then(|| Needed {
+            certificate: closed.certificate.clone(),
+            judged: false,
+        })
     }
 }
 
-/// Each counted loop with a header invariant, by its node: the first one.
-fn carried_invariants(function: &CheckedFunction) -> BTreeMap<NodePath, (CheckedLoopId, NodePath)> {
+/// Each counted loop with a header invariant, by its node.
+fn loops_with_invariants(function: &CheckedFunction) -> BTreeMap<NodePath, CheckedLoopId> {
     let mut found = BTreeMap::new();
     let mut blocks = vec![function.body.as_deref().unwrap_or_default()];
     while let Some(block) = blocks.pop() {
@@ -274,15 +289,11 @@ fn carried_invariants(function: &CheckedFunction) -> BTreeMap<NodePath, (Checked
                 ..
             } = statement
             {
-                let affine = invariants
-                    .first()
-                    .map(|invariant| &invariant.relation.node_path);
-                let range = || {
-                    let ranges = function.range_facts.loops.get(id)?;
-                    ranges.invariants.first().map(|clause| &clause.node)
-                };
-                if let Some(invariant) = affine.or_else(range) {
-                    found.insert(node_path.clone(), (*id, invariant.clone()));
+                let ranges = function.range_facts.loops.get(id);
+                if !invariants.is_empty()
+                    || ranges.is_some_and(|ranges| !ranges.invariants.is_empty())
+                {
+                    found.insert(node_path.clone(), *id);
                 }
             }
             push_nested_blocks(statement, &mut blocks);

@@ -351,12 +351,29 @@ pub(crate) fn denied_detail<Source: LedgerSource>(
             source.spelling(obligation)?,
             source.spelling(fact)?
         ),
-        Denial::SeparatesOuterIterations { certificate } => format!(
-            "{} of a permitted loop around them does not hold without what a statement before s2 ensures",
-            clause_head(&source.spelling(certificate)?)
+        Denial::SeparatesOuterIterations {
+            certificate,
+            judged,
+        } => proved_without(
+            *judged,
+            &format!(
+                "{} of a permitted loop around them",
+                clause_head(&source.spelling(certificate)?)
+            ),
+            "what a statement before s2 ensures",
         ),
     };
     Ok(format!("condition {condition}: {reason}"))
+}
+
+/// Why a layer inside `certificate`'s loop yields: a judgment left the
+/// certificate unproved without `fact`, or none told whether it is.
+fn proved_without(judged: bool, certificate: &str, fact: &str) -> String {
+    if judged {
+        format!("{certificate} is not proved without {fact}")
+    } else {
+        format!("it is not known whether {certificate} is proved without {fact}")
+    }
 }
 
 /// The part of an `apart` clause that keeps a ledger line one line: its
@@ -447,11 +464,14 @@ pub(crate) fn loop_denied_detail<Source: LedgerSource>(
         ),
         LoopDenial::SeparatesOuterIterations {
             certificate,
-            invariant,
-        } => format!(
-            "{} of a permitted loop around it does not hold without {}, which holds at an iteration only once the iterations before it complete",
-            clause_head(&source.spelling(certificate)?),
-            source.spelling(invariant)?
+            judged,
+        } => proved_without(
+            *judged,
+            &format!(
+                "{} of a permitted loop around it",
+                clause_head(&source.spelling(certificate)?)
+            ),
+            "what this loop's header invariants say, which hold at an iteration only once the iterations before it complete",
         ),
     };
     Ok(format!("condition {condition}: {reason}"))

@@ -324,12 +324,14 @@ pub(crate) enum Denial {
         /// establishes the fact, where the flow names one.
         fact: NodePath,
     },
-    /// The certificate of a permitted loop around the pair uses what a call
-    /// before the second statement ensures. Both cannot overlap, and the loop
-    /// does [PAR-1].
+    /// The certificate of a permitted loop around the pair uses, or may use,
+    /// what a call before the second statement ensures. Both cannot overlap,
+    /// and the loop does [PAR-1].
     SeparatesOuterIterations {
         /// The loop's `apart` clause.
         certificate: NodePath,
+        /// Whether a judgment showed that it uses it.
+        judged: bool,
     },
 }
 
@@ -986,6 +988,7 @@ impl<'check> Program<'check> {
             .map(|statement| self.classify_waiting(places, waiting, statement))
             .collect::<Vec<_>>();
         let reliance = BlockReliance::of(block, &classified, members);
+        let mut paired = Vec::new();
         for (index, window) in classified.windows(2).enumerate() {
             let [first, second] = window else {
                 continue;
@@ -1000,10 +1003,14 @@ impl<'check> Program<'check> {
             if first_site.call.is_none() && second_site.call.is_none() {
                 continue;
             }
+            let verdict = self.judge(&reliance, index, first, second, proved, layers);
+            if verdict.is_eligible() {
+                paired.push(index);
+            }
             permissions.pairs.push(PermissionPair {
                 first: first_site.clone(),
                 second: second_site.clone(),
-                verdict: self.judge(&reliance, index, first, second, proved, layers),
+                verdict,
             });
         }
         let starts = self.collect_runs(
@@ -1014,6 +1021,19 @@ impl<'check> Program<'check> {
             permissions,
             overlapped,
         );
+        // Lowering also groups a permitted pair that lies across the boundary
+        // of two runs, so it is a layer as a run is.
+        for index in paired {
+            if starts[index] != starts[index + 1] {
+                overlapped.push(OverlappedRun {
+                    members: block[index..=index + 1]
+                        .iter()
+                        .map(|member| member.statement_path().clone())
+                        .collect(),
+                    ensures: self.ensures(&block[index]),
+                });
+            }
+        }
         // Group calls need not be adjacent. Retain an answer for each call
         // and every later statement: non-call statements run on the owning
         // thread inside the window and can also form borrowed arguments.
@@ -1156,9 +1176,10 @@ impl<'check> Program<'check> {
             None => match reliance.block.get(index..=index + 1) {
                 Some([earlier, later]) => layers
                     .begins(later.statement_path(), || self.ensures(earlier))
-                    .map_or(PermissionVerdict::PermittedEligible, |certificate| {
+                    .map_or(PermissionVerdict::PermittedEligible, |needed| {
                         PermissionVerdict::Denied(Denial::SeparatesOuterIterations {
-                            certificate: certificate.clone(),
+                            certificate: needed.certificate,
+                            judged: needed.judged,
                         })
                     }),
                 _ => PermissionVerdict::PermittedEligible,

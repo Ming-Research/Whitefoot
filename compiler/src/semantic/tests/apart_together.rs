@@ -857,6 +857,13 @@ fn a_certificate_without_an_answer_keeps_every_layer_in_source_order() {
     let silent = |_: &CheckedFunction, _: Vec<Question>| BTreeMap::new();
     let judged = asked(&affine_invariant(), &silent);
     assert_eq!(loops(&judged), [true, false], "{judged:?}");
+    assert!(
+        matches!(
+            judged.loops[1].verdict,
+            LoopVerdict::Denied(LoopDenial::SeparatesOuterIterations { judged: false, .. })
+        ),
+        "{judged:?}"
+    );
     let judged = asked(&runs, &silent);
     assert_eq!(loops(&judged), [true], "{judged:?}");
     assert!(!together(&judged, ["settled", "other"]), "{judged:?}");

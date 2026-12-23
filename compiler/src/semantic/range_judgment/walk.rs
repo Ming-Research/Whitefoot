@@ -734,11 +734,17 @@ impl<'program> Walker<'program> {
                 break;
             };
             self.statement_reachability(statement, true);
-            if self.recording.is_some()
+            if (self.recording.is_some() || overlapped.is_some())
                 && let Some(length) = self.overlapped_run_at(statement)
             {
+                // A run may begin with the last member of the one before.
+                let before = overlapped.take();
+                let first_recorded = before.is_some();
+                if let Some((_, recording)) = before {
+                    self.recording = recording;
+                }
                 let end = (index + length).min(statements.len());
-                self.overlapped_run(&state, &statements[index..end]);
+                self.overlapped_run(&state, &statements[index..end], first_recorded);
                 overlapped = Some((end, self.recording.take()));
             }
             if let CheckedStatement::Let {

@@ -124,7 +124,7 @@
 //! # Certificates around a loop
 //!
 //! A permitted loop may still yield to a permitted loop around it, whose
-//! certificate does not hold without this one's header invariant [PAR-1].
+//! certificate does not hold without this one's header invariants [PAR-1].
 //! The adjacency judgment's layers decide that once every loop has its own
 //! verdict, and write it here as [`LoopDenial::SeparatesOuterIterations`].
 //!
@@ -370,15 +370,15 @@ pub(crate) enum LoopDenial {
         /// The node stating the fact, where the flow names one.
         fact: Option<NodePath>,
     },
-    /// Condition 6: the certificate of a permitted loop around this one uses
-    /// what this loop's invariant says, which holds at an iteration only once
-    /// those before it complete. Both cannot overlap, and the outer one does
-    /// [PAR-1].
+    /// Condition 6: the certificate of a permitted loop around this one uses,
+    /// or may use, what this loop's header invariants say, which hold at an
+    /// iteration only once those before it complete. Both cannot overlap, and
+    /// the outer one does [PAR-1].
     SeparatesOuterIterations {
         /// The outer loop's `apart` clause.
         certificate: NodePath,
-        /// This loop's first header invariant.
-        invariant: NodePath,
+        /// Whether a judgment showed that it uses them.
+        judged: bool,
     },
 }
 

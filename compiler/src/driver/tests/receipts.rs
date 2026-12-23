@@ -652,8 +652,8 @@ fn an_overlap_lowering_takes_what_its_proofs_rest_on_from_receipts() {
         fresh.1
     );
     for reason in [
-        "apart(a, b) of a permitted loop around it does not hold without invariant few: ",
-        "apart(a, b) of a permitted loop around them does not hold without what a statement before s2 ensures",
+        "apart(a, b) of a permitted loop around it is not proved without what this loop's header",
+        "apart(a, b) of a permitted loop around them is not proved without what a statement before s2 ensures",
         "only once a statement that may overlap the one around them completes",
     ] {
         assert!(refused(reason), "{reason}: {:#?}", fresh.1);
