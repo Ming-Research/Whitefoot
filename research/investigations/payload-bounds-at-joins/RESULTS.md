@@ -409,10 +409,28 @@ are corrected. A bound that an earlier join recorded is now looked for below the
 value passed by asking, input by input, whether the earlier part can be a part of
 what that input passed.
 
-What STATE-4 prescribes can itself be exponential. Two inputs that pass structs
-of `n` declarations, one whose two fields always share one value related to
-another value, and one with no such sharing, give `2^n` different parts with a
-bound each. This is inferred from the rule and was not run.
+What STATE-4 prescribes can itself be exponential, and constants alone suffice.
+Take `n` struct declarations, each with two fields of the one before, and `n`
+inputs whose integers are all 1 or 2, where input `k` chooses between them by
+the field entered at level `k` alone. The source grows with the square of `n`,
+yet the integers differ from each other in what the inputs pass, so all but the
+first and the last of the `2^n` are parts with a bound above and one below. With
+the inputs joined one after another (run 51359325163, scratch commit
+`f148a86bd`):
+
+| Declarations | Source bytes | Bounds at the last join | Theory calls at all joins | Time of all joins | Time of the test's whole check of the program before them |
+| --- | --- | --- | --- | --- | --- |
+| 2 | 521 | 4 | 10 | 0.15 ms | 0.07 s |
+| 3 | 927 | 12 | 36 | 0.53 ms | 0.21 s |
+| 4 | 1,394 | 28 | 94 | 1.2 ms | 2.8 s |
+| 5 | 1,922 | 60 | 216 | 3.0 ms | 57 s |
+
+The bounds are `2^(n+1) - 4`. A larger size was not reached, because the whole
+check, which the test runs first and which runs the active checker, took too
+long. What in it takes the time was not measured here. The search enters each joined
+value once, which does not help here, since the joined values all differ. This
+goes against decision `checking-work-never-grows-exponentially`, and only a
+narrower rule of which parts a join bounds can remove it.
 
 Defects put in the checker one at a time, over the 68 cases kept. The last row is
 of run 51321808863, before the search was rewritten:
