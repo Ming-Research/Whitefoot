@@ -387,13 +387,9 @@ fn check_source(source: &str) -> Result<(), String> {
 }
 
 /// The records `compare` forms over `check`: each function's sources judged
-/// as the draft's check judges them, over the functions of `shard` alone where
-/// one is given, and what the active checker answered.
-fn recorded(shard: Option<(u64, u64)>, check: impl Fn() -> Result<(), String>) -> Result<Vec<StateRecord>, String> {
-    let states = shard.map_or_else(States::judging_sources, |shard| {
-        States::judging_part(|name, (index, count)| shard_of(name, count) == index, shard)
-    });
-    let mut records = records_of(states, &check)?;
+/// as the draft's check judges them, and what the active checker answered.
+fn recorded(check: impl Fn() -> Result<(), String>) -> Result<Vec<StateRecord>, String> {
+    let mut records = records_of(States::judging_sources(), &check)?;
     ask_contradictions(&mut records, &check)?;
     Ok(records)
 }
@@ -505,9 +501,10 @@ fn variable(name: &str) -> String {
 /// The study over a pinned downstream checkout. `WHITEFOOT_SHORTCUT_PROGRAM`
 /// names the program (`firn`, `halo` or `snowghost`), `_SOURCE` its checkout,
 /// `_MODE` the mode (`check`, `time`, `compare` or `permission`), `_ROUNDS` the timing
-/// rounds of `time` (5 where unset), `_SHARD` the share of the functions it
-/// judges as `INDEX/COUNT` (all where unset) and `_REPORT` the file the rows
-/// are written to, a line `program`, tab, key, tab, value for each.
+/// rounds of `time` (5 where unset), `_SHARD` the share of the functions that
+/// `check` or `time` judges as `INDEX/COUNT` (all where unset; the other modes
+/// take none) and `_REPORT` the file the rows are written to, a line
+/// `program`, tab, key, tab, value for each.
 #[test]
 #[ignore = "research study run on demand with a pinned downstream checkout"]
 fn shortcut_study_over_downstream() {
@@ -529,6 +526,7 @@ fn shortcut_study_over_downstream() {
         assert!(index < count, "the shard index is below the count");
         (index, count)
     });
+    assert!(shard.is_none() || matches!(mode, Mode::Check | Mode::Time), "only check and time judge a share of the functions");
     let graph = source.join(match program.as_str() {
         "firn" => "firn/modules.wfg",
         "halo" => "tests/halo-e2e/modules.wfg",
@@ -553,7 +551,7 @@ fn shortcut_study_over_downstream() {
         return;
     }
     if mode == Mode::Compare {
-        let records = recorded(shard, || check_program(&graph)).unwrap_or_else(|why| panic!("the active check of {program} fails: {why}"));
+        let records = recorded(|| check_program(&graph)).unwrap_or_else(|why| panic!("the active check of {program} fails: {why}"));
         let compared = compare_old_new(&program, &records);
         written.extend(old_new_rows(&compared));
         let gaps = gaps_of(&records);
@@ -978,7 +976,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// both prove.
 #[test]
 fn the_old_new_comparison_runs_over_a_checked_program() {
-    let records = recorded(None, || check_source(BUMP)).expect("the program is accepted");
+    let records = recorded(|| check_source(BUMP)).expect("the program is accepted");
     let records = records.into_iter().filter(|record| record.function == "bump").collect::<Vec<_>>();
     assert_eq!(records.len(), 1, "one record of bump");
     let compared = compare_old_new("study", &records);
@@ -1010,7 +1008,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn a_contradiction_is_asked_only_where_the_active_checker_did_not_discharge_the_goal() {
     let check = || check_source(NEVER);
-    let mut records = recorded(None, check).expect("the program is accepted");
+    let mut records = recorded(check).expect("the program is accepted");
     let asked = |records: &[StateRecord]| {
         let record = records.iter().find(|record| record.function == "bump").expect("bump is recorded");
         let Some(Ok(judged)) = &record.judged else {
@@ -1032,27 +1030,4 @@ fn a_contradiction_is_asked_only_where_the_active_checker_did_not_discharge_the_
     let compared = compare_old_new("run", &records);
     let bump = compared.only_new.values().flatten().filter(|line| line.contains("\tbump\t")).count();
     assert_eq!(bump, 0, "{:?}", compared.only_new);
-}
-
-/// The parts of a shared comparison judge each function once between them,
-/// and a part names no function it leaves out.
-#[test]
-fn the_parts_of_a_comparison_judge_each_function_once() {
-    let judged = |shard| {
-        let records = recorded(shard, || check_source(BUMP)).expect("the program is accepted");
-        let judged = records.iter().filter(|record| record.judged.is_some()).map(|record| record.function.clone()).collect::<Vec<_>>();
-        (records.len(), judged)
-    };
-    let (functions, mut whole) = judged(None);
-    assert_eq!(whole.len(), functions, "a whole comparison judges every function");
-    let mut parts = Vec::new();
-    for index in 0..2 {
-        let (recorded, part) = judged(Some((index, 2)));
-        assert_eq!(recorded, functions, "a part still records every function");
-        assert!(part.len() < functions, "part {index} leaves a function out");
-        parts.extend(part);
-    }
-    whole.sort();
-    parts.sort();
-    assert_eq!(parts, whole);
 }

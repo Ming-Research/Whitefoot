@@ -146,10 +146,6 @@ impl KeptForm {
 /// for, instead of the recording's own judgments.
 pub(crate) type Visitor = Arc<dyn for<'a> Fn(&CheckedFunction, &IrFunction, &AnalysisInputs<'a>) + Send + Sync>;
 
-/// Whether a part, its index and the number of parts, holds the function of
-/// a name.
-type Share = fn(&str, (u64, u64)) -> bool;
-
 #[derive(Default)]
 struct Recorded {
     /// Where set, every built function is handed to it, and nothing else of
@@ -165,12 +161,9 @@ struct Recorded {
     /// Whether the sources are only judged once through the new checker's one
     /// path, with no state exercise, no derivation summary and no audit.
     judged_only: bool,
-    /// The functions a judged-only recording judges, by name: every one
-    /// where unset. One left out keeps a record with no judgment.
-    share: Option<Share>,
-    part: (u64, u64),
     /// Where set, a judged-only recording judges the functions named alone,
-    /// and asks of each goal it proves whether its state is contradictory.
+    /// and asks of each goal it proves whether its state is contradictory. A
+    /// function left out keeps a record with no judgment.
     asked: Option<HashSet<String>>,
     wait_restoration: bool,
     wait_observations: Option<Vec<WaitObservation>>,
@@ -291,18 +284,6 @@ impl Recording {
         Self(sink)
     }
 
-    /// [`Self::judging_sources`] over the functions `share` gives to `part`,
-    /// an index and a count of parts.
-    pub(crate) fn judging_part(share: Share, part: (u64, u64)) -> Self {
-        let recording = Self::judging_sources();
-        {
-            let mut recorded = (recording.0).0.lock().unwrap_or_else(PoisonError::into_inner);
-            recorded.share = Some(share);
-            recorded.part = part;
-        }
-        recording
-    }
-
     /// [`Self::judging_sources`] over the functions `names` holds alone, each
     /// goal it proves asked whether its state is contradictory.
     pub(crate) fn judging_asked(names: HashSet<String>) -> Self {
@@ -369,11 +350,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         let recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
         match &recorded.asked {
             Some(names) => (recorded.judged_only, names.contains(&function.name), Vacuity::Asked),
-            None => (
-                recorded.judged_only,
-                recorded.share.is_none_or(|share| share(&function.name, recorded.part)),
-                Vacuity::Unasked,
-            ),
+            None => (recorded.judged_only, true, Vacuity::Unasked),
         }
     };
     if judged_only {

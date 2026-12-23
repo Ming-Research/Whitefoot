@@ -18,8 +18,8 @@ A case belongs to the T item of the family of the first rule its manifest line c
 grep -v '^#' tests/conformance/manifest.jsonl | jq -r 'select(.id) | ((.rules // [])[0] // "-") | split("-")[0]' | sort | uniq -c
 ```
 
-gives FN 390, INV 71, PRF 40 and HOLD 23: 524 cases. This item gave 375 of them that owed a ledger entry one. The
-ledger holds an entry for 382 manifest cases: the other seven are removed entries of retired step spellings whose rule
+gives FN 390, INV 71, PRF 40 and HOLD 23: 524 cases. This item gave 375 of them that owed a ledger entry one, and
+seven that did not. The seven are removed entries of retired step spellings whose rule
 ids were never ambiguous (`prf1-neg-duplicate-use`, `-duplicate-named-and-relation`, `-duplicate-scaled-use`,
 `-mismatched-coefficient-vector`, `-redundant-mixed-bound`, `-certified-image-after-replacement` and
 `prf1-pos-binder-multiplicity`), so they were never owed.
@@ -30,8 +30,8 @@ that still owe an entry.
 
 ## 2. What the ledger holds
 
-`tests/conformance/next/ledger/t3.jsonl` has 479 entries. The ledger test judged each one that has a target under
-the draft's rules and found every one at its target.
+When this item was written `tests/conformance/next/ledger/t3.jsonl` had 479 entries; later work has added more. The
+ledger test judged each of the 479 that has a target under the draft's rules and found every one at its target.
 
 | Class | Entries | What they are |
 | --- | --- | --- |
