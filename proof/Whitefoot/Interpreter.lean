@@ -1280,6 +1280,13 @@ inductive Reaches [Code C P] (c : C) (env : Env) : Machine P → Machine P → P
   | step (m m' m'' : Machine P) (src : StepSource) :
       stepAt c env m src = some m' → Reaches c env m' m'' → Reaches c env m m''
 
+/-- A further step of a machine an execution reaches is reached. -/
+theorem Reaches.tail [Code C P] {c : C} {env : Env} {m m' m'' : Machine P} {s : StepSource}
+    (r : Reaches c env m m') : stepAt c env m' s = some m'' → Reaches c env m m'' := by
+  induction r with
+  | refl m => intro h; exact Reaches.step m m'' m'' s h (Reaches.refl m'')
+  | step m m₁ m₂ t h₁ _ ih => intro h; exact Reaches.step m m₁ m'' t h₁ (ih h)
+
 /-- `m` reaches `n` by steps after each of which strand `s` has more than `d`
 frames: the steps of a call its strand made with `d` frames, up to the
 return of that call, a self-tail transfer keeping the depth. -/
