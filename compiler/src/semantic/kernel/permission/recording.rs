@@ -63,6 +63,7 @@ struct Group {
     derived_consts: Vec<DerivedConst>,
     constants: Vec<CheckedConstant>,
     boundaries: Vec<Boundary>,
+    handles: Vec<bool>,
     bodies: BTreeMap<u32, Body>,
     spellings: HashMap<NodePath, Spelling>,
     old: Option<Vec<OldVerdict>>,
@@ -177,6 +178,7 @@ pub(crate) fn open_group(
     callees: &[EntailmentCallee],
     types: Types<'_>,
     boundaries: Vec<Boundary>,
+    handles: Vec<bool>,
 ) {
     SINK.with(|current| {
         let mut current = current.borrow_mut();
@@ -191,6 +193,7 @@ pub(crate) fn open_group(
             derived_consts: types.derived_consts.to_vec(),
             constants: types.constants.to_vec(),
             boundaries,
+            handles,
             ..Group::default()
         });
         *group = Some(recorded.groups.len() - 1);
@@ -321,6 +324,7 @@ fn judge_group(group: Group) -> GroupRecord {
         },
         bodies: &group.bodies,
         boundaries: &group.boundaries,
+        handles: &group.handles,
     };
     let mut functions = Vec::new();
     let (mut summaries, mut summaries_again) = (Summaries::new(&program), Summaries::new(&program));

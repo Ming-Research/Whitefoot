@@ -15,6 +15,7 @@ use crate::ir::{
     IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::place_graph::PlaceId;
 use crate::semantic::model::{BindingId, CheckedConstantId, CheckedMeasure, CheckedType, IntegerType};
 
 /// Where a read's steps begin.
@@ -84,6 +85,36 @@ impl State<'_> {
             Some(naming) => self.naming_type(&naming),
             None => Ok(None),
         }
+    }
+
+    /// The checked type of the value an access of the state's graph names, or
+    /// of an element of the run it names, the same at each of its places;
+    /// `None` where the state does not type it.
+    pub(crate) fn accessed_type(&self, node: PlaceId) -> Result<Option<CheckedType>, StateFailure> {
+        let mut at = node;
+        let mut path = Path::new();
+        loop {
+            let Some(arm) = self.places.arms(at).first().copied() else {
+                return Ok(None);
+            };
+            let Some((parent, step)) = self.places.last(arm) else {
+                at = arm;
+                break;
+            };
+            path.push(step);
+            at = parent;
+        }
+        path.reverse();
+        let Some(root) = self.places.roots(at).first().copied() else {
+            return Ok(None);
+        };
+        let Some(named) = self.root_named(root)? else {
+            return Ok(None);
+        };
+        Ok(match self.types.walk(named, &path, |value| self.values.named(value))? {
+            Named::Value(ty) | Named::Run(ty) => Some(ty),
+            Named::Tag(_) => Some(CheckedType::Integer(IntegerType::U32)),
+        })
     }
 
     /// Whether the place names one place at `point`, whichever way the

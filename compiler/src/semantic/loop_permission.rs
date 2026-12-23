@@ -142,7 +142,7 @@ use super::model::{
 };
 use super::permission::{
     CallProjection, Footprint, PermissionRun, Program, argument_places, binding_read_projection,
-    call_projection, collect_consumed_places, collect_operand_reads, container_steps, entered_maps,
+    HandleWrite, call_projection, collect_operand_reads, container_steps, entered_maps,
     field_steps, key_places, match_referents, named_binding, place_offsets, set_target_place,
     target_offsets, visit_read_bindings,
 };
@@ -351,6 +351,10 @@ pub(crate) enum LoopDenial {
     Exit { edge: &'static str },
     /// Condition 5: the body contains a waiting call [WAIT-1].
     WaitingCall { call: NodePath },
+    /// Condition 5: an iteration writes or consumes a place outside its own
+    /// storage whose type is or holds a shared handle, so it may end one
+    /// [PAR-2, SHARE-1].
+    SharedHandle { write: HandleWrite },
     /// Condition 6: a proof the body's execution needs uses a fact only
     /// another iteration establishes, such as the loop's written invariant.
     RestsOnAnotherIteration {
@@ -387,7 +391,7 @@ impl LoopDenial {
             Self::SharedWrite { .. } | Self::EntersMap { .. } | Self::BodyForm { .. } => 2,
             Self::UnresolvedWrite { .. } => 3,
             Self::Exit { .. } => 4,
-            Self::WaitingCall { .. } => 5,
+            Self::WaitingCall { .. } | Self::SharedHandle { .. } => 5,
             Self::RestsOnAnotherIteration { .. } => 6,
         }
     }
@@ -907,6 +911,9 @@ struct Survey<'check, 'run> {
     formed: Vec<CaptureId>,
     entered_maps: Vec<EnteredMap>,
     form: Option<&'static str>,
+    /// The first write or consumption of a place that outlives the iteration
+    /// and holds a shared handle [PAR-2].
+    handle: Option<HandleWrite>,
     /// A control edge that leaves the counted loop's iteration sequence.
     exit: Option<&'static str>,
 }
@@ -951,6 +958,7 @@ impl<'check, 'run> Survey<'check, 'run> {
             formed: Vec::new(),
             entered_maps: Vec::new(),
             form: None,
+            handle: None,
             exit: None,
         }
     }
@@ -1817,6 +1825,9 @@ impl<'check, 'run> Survey<'check, 'run> {
                     self.expression(value);
                     return;
                 }
+                let mut written = Footprint::default();
+                self.program.set_target(self.places, target, node_path, &mut written);
+                self.record_handles(&written);
                 if self.indexed_target(target, value, node_path, bindings) {
                     self.moved_places(value, node_path);
                     self.expression(value);
@@ -1879,6 +1890,8 @@ impl<'check, 'run> Survey<'check, 'run> {
             }
             CheckedStatement::Match { scrutinee, .. }
             | CheckedStatement::ValueMatchLet { scrutinee, .. } => {
+                let node = self.cite.clone();
+                self.moved_places(scrutinee, &node);
                 self.expression(scrutinee);
                 self.record_match_dispatch_reads(scrutinee);
             }
@@ -2720,7 +2733,7 @@ impl<'check, 'run> Survey<'check, 'run> {
     /// value. A move out of enclosing storage is a write of it [PAR-1].
     fn moved_places(&mut self, value: &CheckedExpression, node: &NodePath) {
         let mut footprint = Footprint::default();
-        collect_consumed_places(self.places, value, node, &mut footprint);
+        self.program.consumed(self.places, value, node, &mut footprint);
         self.record_writes(&footprint, &[], None);
     }
 
@@ -2780,6 +2793,7 @@ impl<'check, 'run> Survey<'check, 'run> {
         elements: &[ProvenElementReference],
         call: Option<&NodePath>,
     ) {
+        self.record_handles(footprint);
         if footprint.decision_cell.is_some() {
             self.form.get_or_insert("a call with a decision-cell boundary [SHARE-3]");
         }
@@ -2853,6 +2867,20 @@ impl<'check, 'run> Survey<'check, 'run> {
                 continue;
             }
             self.shared.get_or_insert(write.argument.clone());
+        }
+    }
+
+    /// The writes of places holding a shared handle, those of storage the
+    /// iteration creates left out. No element family, range or certificate
+    /// admits one: it is each iteration's own place that ends a handle
+    /// [PAR-2].
+    fn record_handles(&mut self, footprint: &Footprint) {
+        if self.handle.is_none() {
+            self.handle = footprint
+                .handles
+                .iter()
+                .find(|write| !self.is_iteration_own(&write.place))
+                .cloned();
         }
     }
 
@@ -3043,6 +3071,9 @@ impl<'check, 'run> Survey<'check, 'run> {
     fn denial(&self) -> Option<LoopDenial> {
         if let Some(form) = self.form {
             return Some(LoopDenial::BodyForm { form });
+        }
+        if let Some(write) = &self.handle {
+            return Some(LoopDenial::SharedHandle { write: write.clone() });
         }
         if let Some(denial) = self.carried_state() {
             return Some(denial);
@@ -3731,7 +3762,7 @@ const fn boolean_combine(operation: CheckedBooleanOperation) -> Option<LoopCombi
 
 /// Every binding one block and its nested blocks introduce, appended in
 /// source order.
-fn collect_introduced(statements: &[CheckedStatement], out: &mut Vec<BindingId>) {
+pub(super) fn collect_introduced(statements: &[CheckedStatement], out: &mut Vec<BindingId>) {
     for statement in statements {
         match statement {
             CheckedStatement::Let { binding, .. }

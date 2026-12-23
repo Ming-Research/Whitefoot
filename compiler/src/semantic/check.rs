@@ -37,6 +37,7 @@ pub(in crate::semantic) mod repairs;
 mod requires;
 mod schedule;
 mod separations;
+mod shared_handles;
 mod spawn;
 mod summary_repairs;
 mod support;
@@ -1583,7 +1584,12 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         for (function, judged) in functions.iter_mut().zip(ranges) {
             function.range_facts.certified = judged.certified;
         }
-        let mut permission = analyze_permission(&functions, &permission_signatures, &ordinary);
+        let mut permission = analyze_permission(
+            &functions,
+            &permission_signatures,
+            &shared_handles::HandleTypes::new(&self.types),
+            &ordinary,
+        );
         #[cfg(test)]
         self.record_permission_verdicts(&functions, &permission_signatures, &permission);
         prepare_storage_ledger(

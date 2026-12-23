@@ -319,7 +319,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn borrowed_conditional_dispatch_conflicts_with_a_write_to_its_guard() {
-    use super::super::permission::{PermissionSignature, analyze_permission};
+    use super::super::permission::{NoHandles, PermissionSignature, analyze_permission};
     use crate::semantic::{CheckedExpression, CheckedStatement};
 
     let source = br#"fn write_flag(flag: &Bool) -> result: unit writes(flag) {
@@ -391,7 +391,7 @@ fn main() -> status: std::process::ExitStatus pure {
                     writes: function.declared_state_writes.clone(),
                 })
                 .collect::<Vec<_>>();
-            let table = analyze_permission(functions, &signatures, &vec![true; functions.len()]);
+            let table = analyze_permission(functions, &signatures, &NoHandles, &vec![true; functions.len()]);
             let formation = pair_of(&table, "both", "a let statement", "write_flag");
             assert!(formation.verdict.is_eligible(), "{formation:?}");
             let pair = pair_of(&table, "both", "write_flag", "a conditional call");
