@@ -288,9 +288,13 @@ private theorem result_agrees (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ct
   have same : SameMachine (dropped d).store m'.store g.act := fun x special =>
     k.write.root_kept (dead x (here.machine_dead special))
   refine ⟨⟨_, _, _, _, here.waits.point, here.waits.body, here.waits.state, ?_⟩, ?_⟩
-  · exact k.frame here share dead
+  · change frameAgrees d.R.tc (d.R.val d.m g) m'.store m'.trace (d.R.rootTy (g :: fs) m'.store) b₂ g.act [] [] a₂ =
+      true
+    rw [k.wrote_types fun _ hx => hx]
+    exact k.write.frame (k.facts here share) (k.site here dead
       (fun _ row _ root _ hz => After.source_entries here src parts.1 parts.2 row root hz)
-      (fun z mem valid w root => by simpa using clear z mem valid w root) (fun _ mem => by cases mem) agreeY
+      fun z mem valid w root => by simpa using clear z mem valid w root) (fun _ hp => hp) (fun _ hp => by cases hp)
+      (fun _ hp => by cases hp) agreeY
   · exact k.below fs [] g (by rw [stack]; exact List.suffix_cons _ _) (After.source_apart here src) same
       (fun _ mem => by cases mem) older
 

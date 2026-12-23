@@ -540,6 +540,7 @@ import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.OwnProofs.CallReturn
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
+import Whitefoot.OwnProofs.StackWrites
 import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.RowTailSelections
 import Whitefoot.OwnProofs.RowEntriesApart
