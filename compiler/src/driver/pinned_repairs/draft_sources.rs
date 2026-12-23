@@ -644,6 +644,56 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
+    // [REL-6, SET-1] a requirement names what a reference parameter named at
+    // entry, so none is offered once the function has set it to another path.
+    RepairPair {
+        name: "draft-source-range-requirement-of-a-reassigned-reference.wf",
+        rejected: br#"fn need(v: &Array<u64, 4>, n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..4_u64): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &Array<u64, 4>, w: &Array<u64, 4>, n: u64) -> result: unit pure {
+  set v = &w^;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  mechanical_fix: establish `forall small(k in 0_u64..4_u64): v^[k] < n` before `need(v: v, n: n)` in a counted loop over its range: write it as an invariant in the loop's header with the loop's binder as the end of the range, and let the body write each element so that it holds, or leave where a test of the element fails; a clause over several ranges takes one loop inside another\n",
+        ],
+        repaired: &[br#"fn need(v: &Array<u64, 4>, n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..4_u64): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &Array<u64, 4>, w: &Array<u64, 4>, n: u64) -> result: unit reads(w) {
+  set v = &w^;
+  for (
+    i in 0_u64..4_u64,
+    invariant forall small(k in 0_u64..i): v^[k] < n
+  ) {
+    let got = v^[i];
+    if got >= n {
+      return unit;
+    }
+  }
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     // [REL-6] a callee's range requirement, spelled over the caller's
     // argument, with its first conclusion not derived.
     RepairPair {
