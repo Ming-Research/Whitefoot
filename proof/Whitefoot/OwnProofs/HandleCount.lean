@@ -180,6 +180,7 @@ private theorem walk_ordered (ih : ∀ t v, fitsF tc n t v [] = true → Visits 
     o ∈ Sparse.walk order (walkF tc n e) s ↔ o ∈ s.handles := by
   rw [← walk_keyed ih e o s 0 h]
   simp only [Sparse.walk, List.mem_flatMap, (order.perm _).mem_iff]
+  exact Iff.rfl
 
 private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
     ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v := by

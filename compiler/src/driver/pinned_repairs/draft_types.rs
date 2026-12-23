@@ -14,7 +14,7 @@ pub(super) const DRAFT_TYPES: &[RepairPair] = &[
         rule: "TYPE-2",
         sentences: &[
             "]: NominalContainsItself\n",
-            "\n  cycle: Node\n",
+            "\n  cycle: [\"Node\"]\n",
             "\n  mechanical_fix: hold the field through a `Box`: write its type as `next: Box<Node>`\n",
         ],
         repaired: &[br#"struct Node {
@@ -35,7 +35,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "TYPE-2",
         sentences: &[
             "]: NominalContainsItself\n",
-            "\n  cycle: S, P<S>\n",
+            "\n  cycle: [\"S\", \"P<S>\"]\n",
             "\n  mechanical_fix: hold the field through a `Box`: write its type as `p: Box<P<S>>`\n",
         ],
         repaired: &[br#"struct P<T: drop> {

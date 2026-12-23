@@ -59,6 +59,15 @@ impl<'unit> Checker<'_, 'unit> {
     }
 }
 
+/// A field that closes a cycle of owned parts [TYPE-2].
+struct LayoutCycle {
+    position: (crate::SourceId, crate::ByteOffset),
+    node: NodeId,
+    field: String,
+    /// The nominals from the one the field holds to the one that declares it.
+    path: Vec<NominalId>,
+}
+
 impl<'unit> TypeContext<'unit> {
     /// Appends one nominal instance, a change to the table.
     pub(super) fn push_nominal(&mut self, nominal: CheckedNominal) {
@@ -195,8 +204,7 @@ impl<'unit> TypeContext<'unit> {
     /// the first field or payload field in source order that lies on such a
     /// cycle and whose written type names a nominal type of it.
     fn reject_self_containment(&self, check_context: &CheckContext<'_>) -> Result<(), CheckStop> {
-        let mut first: Option<((crate::SourceId, crate::ByteOffset), NodeId, String, Vec<NominalId>)> =
-            None;
+        let mut first: Option<LayoutCycle> = None;
         for &holder in &self.view.nominals {
             for (node, field) in self.source_fields(holder)? {
                 let written = self
@@ -206,20 +214,26 @@ impl<'unit> TypeContext<'unit> {
                     .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
                 let coordinate = self.declarations.tree.coordinate(node)?;
                 let position = (coordinate.source(), coordinate.start());
-                if first.as_ref().is_some_and(|(found, ..)| *found <= position)
+                if first.as_ref().is_some_and(|found| found.position <= position)
                     || !self.names_layout_nominal(check_context, written)?
                 {
                     continue;
                 }
                 for held in self.embedded_nominals(vec![field.ty])? {
                     if let Some(cycle) = self.layout_path(held, holder)? {
-                        first = Some((position, node, field.name.clone(), cycle));
+                        first = Some(LayoutCycle {
+                            position,
+                            node,
+                            field: field.name.clone(),
+                            path: cycle,
+                        });
                         break;
                     }
                 }
             }
         }
-        let (_, node, field, path) = first.ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let LayoutCycle { node, field, path, .. } =
+            first.ok_or(SemanticCompilerFailure::InvalidResolution)?;
         // The path runs from the nominal the field holds to the one that
         // declares the field, with which the payload begins.
         let mut cycle = Vec::with_capacity(path.len());
@@ -289,7 +303,9 @@ impl<'unit> TypeContext<'unit> {
         check_context: &CheckContext<'_>,
         written: NodeId,
     ) -> Result<bool, CheckStop> {
-        for node in self.declarations.tree.descendants_with(written, Production::Type)? {
+        // The descendants leave the written type itself out.
+        let nested = self.declarations.tree.descendants_with(written, Production::Type)?;
+        for node in std::iter::once(written).chain(nested) {
             if !self.declarations.tree.names_nominal(node)? {
                 continue;
             }

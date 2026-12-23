@@ -1,5 +1,5 @@
 struct Left {
-  held: Right;
+  next: Right;
 }
 
 struct Right {
