@@ -1,7 +1,7 @@
 import Whitefoot.CleanupTransfers
 
 /-!
-# Block M2b of part L12's proofs
+# Block M2b of part L12's proofs (#1870)
 
 Proves `TakenReordersToSerial`, piece 2, by `Confluence.Exchanges.rearrange`
 through `drainedExchanges_of`, as `x_of (h₁ : S₁) … : X` with `X` left open in
