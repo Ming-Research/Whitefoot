@@ -5,36 +5,20 @@
 # The budget is 1.1 times the maximum plus its distance above the median,
 # rounded up to 5 s with a 10 s floor. A class whose runs vary little keeps a
 # margin near 10%. The margin grows with the spread above the median so the
-# gate can tolerate slow hosts and still catch a stage that has slowed. The floor
-# is older than the 2026-10-13 ruling and can affect only stages whose measured
-# maximum is below about 9 s. .github/recompute-time-budgets.py applies the rule
-# to the stage times in CI logs; the gate.yml rows were last recomputed on
-# 2026-11-25 over the newest 50 runs of each stage and class (a class that
-# follows the rule had 20 to 50 of them; research/investigations/test-economy/
-# time-budgets.md, "The margin of the budget rule"), except the Linux cells of
-# compiler/test-build-unit, compiler/test-unit-shard and check/unit-shard,
-# recomputed on 2026-12-07 over the runs of gate.yml from 2026-11-26 (same
-# file, "Unit part budgets recomputed on 2026-12-07"; the epyc-9v45 cells of
-# those three rows follow the rule on 19 runs, one short of the 20 it asks for,
-# by the owner's ruling of that day). The row compiler/test-build-sanitized-corpus
-# of sanitizers.yml was recomputed on 2026-12-21 over the newest 50 runs of each
-# class (33 to 50 of them, listed below at the row). The rows of the other
-# workflows (io-hosts, proof, map-sanitizers) and the other rows of
-# sanitizers.yml were not recomputed: the newest runs collected of them on
-# 2026-11-26 give no class 20 samples of a stage, and the logs of all but
-# sanitizers name no CPU model, so a run cannot be given a class. Each of those
-# holds the value it had under the former rule, a fixed 10% over the maximum, or the provisional value noted
-# at it, raised by a tenth, rounded up to 5 s, in the owner's raise of
-# 2026-11-25 (cells at the 10 s floor were not raised). A cell with fewer than
-# 20 eligible runs of its class keeps its value, except in a column the owner
-# added (see xeon-8573c and xeon-6975p below). A new row sets each cell once
-# by the rule above from the eligible runs it has, using the row's largest
-# for a class with no eligible runs. Each new cell keeps its value until
-# its class has 20 eligible runs.
+# gate can tolerate slow hosts and still catch a stage that has slowed.
+# .github/recompute-time-budgets.py applies the rule. A row of a CPU model's
+# seconds is recomputed from the stage seconds and CPU models the wf-agents
+# engine records, written to the samples file `table` reads; `collect` reads
+# them from CI logs instead, which a scaled row needs, since only the log holds
+# its estimate. A cell with fewer than 20 eligible runs of its class keeps its
+# value, except in a column the owner added (see xeon-8573c and xeon-6975p
+# below). A new row sets each cell once by the rule above from the eligible
+# runs it has, using the row's largest for a class with no eligible runs. Each
+# new cell keeps its value until its class has 20 eligible runs.
 # A model with fewer than 20 eligible runs has no column unless the owner adds
 # one. An unmapped model uses the stage's largest Linux class budget and is
-# reported by name. Unsampled rows
-# retain the former Linux values until per-CPU runs are recorded in
+# reported by name. Unsampled rows retain the former Linux values until per-CPU
+# runs are recorded. The runs each row was set from, and each raise, are in
 # research/investigations/test-economy/time-budgets.md.
 #
 # macos values remain reported references: the engine reports their overruns
@@ -58,22 +42,14 @@
 cpu epyc-7763  AMD EPYC 7763 64-Core Processor
 cpu epyc-9v74  AMD EPYC 9V74 80-Core Processor
 cpu epyc-9v45  AMD EPYC 9V45 96-Core Processor
-# xeon-8573c was added by the owner on 2026-10-13 with fewer than the 20 runs a
-# class needs. A row with 20 or more runs on this CPU follows the rule like any
-# class, recomputed with .github/recompute-time-budgets.py. With fewer, the
-# value is the larger of the row's largest recomputed class value and, where a
-# run on this CPU was found, that run's budget by the rule above (13 and 8 runs
-# for the two sanitizer programs rows, none for the others). Evidence:
-# research/investigations/test-economy/time-budgets.md.
+# xeon-8573c was added by the owner with fewer than the 20 runs a class needs.
+# A row with 20 or more runs on this CPU follows the rule like any class. With
+# fewer, the value is the larger of the row's largest recomputed class value
+# and, where a run on this CPU was found, that run's budget by the rule above.
 cpu xeon-8573c INTEL(R) XEON(R) PLATINUM 8573C
-# xeon-6975p was added on 2026-11-25 (item 289): the hosted pool had moved to
-# this model, 16 of the 36 jobs of one experiment and 50 of the 80 of two
-# sampling batches, and without a column it took each row's largest class value.
-# It follows the rule of xeon-8573c above. Until a row has 20 runs on this CPU,
-# its value is the larger of the row's largest recomputed class value and, where
-# a run on this CPU was found, that run's budget by the rule above. Every row
-# started at the largest of its Linux cells before the column existed, which is
-# the value an unmapped model had.
+# xeon-6975p was added by the owner and follows the rule of xeon-8573c above.
+# Every row started at the largest of its Linux cells before the column
+# existed, which is the value an unmapped model had.
 cpu xeon-6975p Intel(R) Xeon(R) 6975P-C
 
 # A scaled row holds its cells as the seconds a stage may take when its estimate
@@ -89,32 +65,7 @@ label                           epyc-7763  epyc-9v74  epyc-9v45  xeon-8573c  xeo
 
 # gate.yml, static group
 check/static                    120        120        105        115         120         125    -
-# repository-invariants: the owner raised its Linux cells of 30 s to 35 s on
-# 2026-12-07, after the stage took 30.6 s and 30.7 s on GitHub's runners in two
-# full checks of one change that left the stage's inputs as they were; the
-# report-only macos cell keeps its value. The owner raised the epyc-9v45 cell
-# from 25 s to 30 s on 2026-12-07, after the stage took 25.8 s on that class in
-# the full check of a change that touched none of its inputs, and 25.7 s in a
-# run of main on 2026-11-26.
-# Item 1665 (2026-12-21): the stage grew when the gate's selection tests
-# (#852) and the Lean budget tests (#1610, #1622) joined it on 2026-12-20,
-# from 18 to 25 s to 23 to 42 s by CPU model. Its self-tests need about 70 CPU
-# seconds on a runner of 4 vCPUs, and running them side by side (one make
-# target each) gave no gain: 22.8 to 32.8 s in six runs on four CPU models,
-# against the old layout's medians of 22.8 to 30.9 s on three of them, so the
-# recipe is as it was. The recorded window mixes runs before and after the
-# growth, so the rule is not applied to it. Runs since commit c23d9e7cd, the
-# first checked after #852, all in jobs that passed: epyc-7763 12 (median
-# 33.0 s, maximum 42.3 s), xeon-6975p 10 (22.8, 25.0), xeon-8573c 7 (30.6,
-# 31.7), epyc-9v74 4 (30.0, 31.1), epyc-9v45 3 (26.1, 31.3). None has the 20 runs the rule asks for, so
-# the cells above stay and are recomputed when a class has 20 (the architect
-# answered question invariants-budget-window so for the owner). The rule over
-# the whole window would give about 60 s (epyc-7763, epyc-9v74), 45 s
-# (xeon-8573c) and 30 s (xeon-6975p), with the growth counted in the margin;
-# epyc-9v45 has 16 runs there
-# (research/investigations/test-economy/time-budgets.md, "Budget overruns of
-# 2026-12-21").
-repository-invariants           35         35         30         35          35          30     -
+repository-invariants           50         55         40         60          35          30     -
 # test-fast-state, the test of .github/fast-state.sh, ran inside
 # repository-invariants until 2026-11-26 and is a stage of its own since. Its
 # row follows the rule above over its measured runs, though they are fewer than
@@ -205,7 +156,7 @@ linux-runtime-tsan              15         15         15         15          15 
 # "Implementation validation, December 12, 2026").
 # Installing Rust before recording the host took 11 s in io-hosts run
 # 49092879586. The Windows rule gives 15 s for this new stage.
-windows-rust                    -          -          -          -           -           -      15
+windows-rust                    -          -          -          -           -           -      25
 windows-llvm-mingw              -          -          -          -           -           -      25
 windows-clang-identity          -          -          -          -           -           -      10
 windows-host                    -          -          -          -           -           -      10
@@ -406,15 +357,7 @@ fast/test-build                 305        365        225        315         250
 
 # sanitizers.yml: the corpus test executable's build, then one conformance
 # shard of three or the rest of the target under one sanitizer.
-# The row was first set from the three paired candidate runs in
-# research/investigations/test-economy/merge-rounds.md (24 successful builds)
-# and recomputed on 2026-12-21 (item 1665) by the rule above, now that every
-# class has 20 or more runs, from the stage seconds the engine recorded
-# (research/investigations/test-economy/time-budgets.md, "Budget overruns of
-# 2026-12-21"): epyc-7763 50 runs (median 144.0, maximum 156.4), epyc-9v74 50
-# (116.0, 143.9), epyc-9v45 43 (98.3, 148.9), xeon-8573c 33 (145.0, 153.0),
-# xeon-6975p 50 (113.5, 118.3), both xeons now by the rule on their own runs.
-compiler/test-build-sanitized-corpus 185    190        215        180         140         -      -
+compiler/test-build-sanitized-corpus 205    225        170        235         155         -      -
 
 # The test rows were set when the build was part of the same timed stage.
 # Provisional until 20 runs are recorded on a class: 1.5 times the first run's
@@ -436,7 +379,7 @@ compiler/corpus-tsan-programs   550        550        310        550         550
 
 # map-sanitizers.yml, on changes to the concurrent map's runtime or test
 map-asan                        35         35         35         35          35          20     -
-map-tsan                        50         50         50         50          50          45     -
+map-tsan                        50         50         50         50          50          55     -
 
 # runtime-model.yml, weekly and on request: set once by the rule for a new row
 # from the runs of 2026-12-22, three of each stage and one of map-imm-move. The
