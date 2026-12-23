@@ -11,6 +11,7 @@ mod changed_places;
 mod constants;
 mod corners;
 mod joined_references;
+mod nested_subscripts;
 mod postcondition_subscripts;
 mod range_clauses;
 mod refusals;

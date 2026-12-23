@@ -1033,6 +1033,77 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
+    // [REL-4, REL-6] a read whose subscript is itself a read, in a function's
+    // own requirement.
+    RepairPair {
+        name: "draft-source-nested-subscript-in-a-requirement.wf",
+        rejected: br#"fn narrow(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  requires i < b^.len;
+  requires a^[b^[i].len].len <= 3_u64;
+} {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  place: Requirement\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires b^[i].len < a^.len;` to the contract ahead of the requirement that reads `a^[b^[i].len]`, so that each caller establishes it\n",
+        ],
+        repaired: &[
+            br#"fn narrow(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  requires i < b^.len;
+  requires b^[i].len < a^.len;
+  requires a^[b^[i].len].len <= 3_u64;
+} {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [REL-4, REL-6] the same read in a postcondition, owed at the exit.
+    RepairPair {
+        name: "draft-source-nested-subscript-in-a-postcondition.wf",
+        rejected: br#"fn width(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  requires i < b^.len;
+  ensures r <= a^[b^[i].len].len;
+} {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  place: Postcondition\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires b^[i].len < a^.len;` to the function, so that each caller establishes it; or establish `b^[i].len < a^.len` before `return 0_u64;` and before every other exit that this postcondition covers\n",
+        ],
+        repaired: &[
+            br#"fn width(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  requires i < b^.len;
+  requires b^[i].len < a^.len;
+  ensures r <= a^[b^[i].len].len;
+} {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
 ];
 
 /// How many guards the over-ceiling pair writes before its call: each fixes

@@ -37,6 +37,7 @@ use super::super::super::{
     CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature,
     TypedExpression,
 };
+use super::super::super::super::SemanticUnsupported;
 
 /// What one entry of a call's substituted row does at its place.
 #[derive(Clone)]
@@ -71,6 +72,9 @@ impl EntryAccess {
 struct SubstitutedEntry {
     /// A proof-only contract observation; compared only across arguments.
     contract_read: bool,
+    /// The stop of a contract read whose place ends above a position the
+    /// footprint cannot state.
+    stop: Option<SemanticUnsupported>,
     /// A key set the argument's reference depends on [SHARE-2], compared
     /// with every effect of the call, the argument's own included [EFF-5].
     key_set: bool,
@@ -693,6 +697,7 @@ impl<'unit> Checker<'_, 'unit> {
             if let Some(actual) = actual_paths.get(argument).filter(|actual| !actual.is_empty()) {
                 compared.push(SubstitutedEntry {
                     contract_read: true,
+                    stop: read.stop.clone(),
                     key_set: false,
                     contract_indices,
                     place: actual.supplied(suffix),
@@ -715,6 +720,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
             compared.push(SubstitutedEntry {
                 contract_read: false,
+                stop: None,
                 key_set: true,
                 contract_indices: Vec::new(),
                 place: anchors.above_last_index(),
@@ -993,6 +999,11 @@ impl<'unit> Checker<'_, 'unit> {
     /// is compared with every effect, its own argument's included: an entry
     /// it reaches may hold the set that selects it. The caller's kills and reference
     /// invalidations still take every substituted write [REF-2, ENT-5].
+    ///
+    /// A contract read that ends above a position the footprint cannot state
+    /// is separated by its root and the fields above that position alone:
+    /// where they do not separate it, whether it overlaps is not known, so
+    /// the call has the clause's own stop, unless another pair is refused.
     fn check_call_pairwise_disjointness(
         &mut self,
         node: NodeId,
@@ -1003,6 +1014,7 @@ impl<'unit> Checker<'_, 'unit> {
         let exchange = Checker::is_swap_row(signature);
         let formal = Checker::formal_row_places(signature)?;
         let (comparison, met) = call_comparison(exchange);
+        let mut unstated = None;
         for (index, left) in entries.iter().enumerate() {
             let mut open = Vec::new();
             let mut refused = Vec::new();
@@ -1024,6 +1036,12 @@ impl<'unit> Checker<'_, 'unit> {
                         (formal.get(left.origin), formal.get(right.origin))
                     && overlaps_at_every_position(left_formal, right_formal)
                 {
+                    continue;
+                }
+                if let Some(stop) = left.stop.as_ref().or(right.stop.as_ref()) {
+                    if left.place.ends(&right.place, &comparison).into_iter().any(met) {
+                        unstated.get_or_insert(stop);
+                    }
                     continue;
                 }
                 // A pair whose only unseparated steps are index or range
@@ -1076,7 +1094,10 @@ impl<'unit> Checker<'_, 'unit> {
             };
             self.body.open_pairs.push(pairs);
         }
-        Ok(())
+        match unstated {
+            Some(stop) => Err(CheckStop::Unsupported(stop.clone())),
+            None => Ok(()),
+        }
     }
 
     /// Refuses the first pair of paths of `left` and one of `rights` that no
@@ -1272,6 +1293,7 @@ impl<'unit> TypeContext<'unit> {
                 };
                 entries.push(SubstitutedEntry {
                     contract_read: false,
+                    stop: None,
                     key_set: false,
                     contract_indices: Vec::new(),
                     place: actual.supplied(steps),
@@ -1297,6 +1319,7 @@ impl<'unit> TypeContext<'unit> {
                     .is_none_or(|copy| !copy);
                 entries.push(SubstitutedEntry {
                     contract_read: false,
+                    stop: None,
                     key_set: false,
                     contract_indices: Vec::new(),
                     place: place.clone(),

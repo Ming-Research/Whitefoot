@@ -165,18 +165,12 @@ fn a_range_end_of_an_entry_element_owes_its_read_at_entry() {
         )
     };
     for (bound, proved) in [("at < rows^.len", true), ("at <= rows^.len", false)] {
-        with_sources_of(&items(bound), "inner", &mut one(), |kept, state, _| {
-            let written = kept.contracts.postconditions(kept.function.id).first().expect("postcondition");
-            let Ok(FormedRelation::Forall(clause)) = &written.formed else {
-                panic!("range postcondition: {written:?}");
+        with_sources_of(&items(bound), "inner", &mut one(), |_, _, sources| {
+            let goals = sources.draft_only.iter().filter(|goal| goal.kind == obligations::DraftKind::RangePostcondition).collect::<Vec<_>>();
+            let [goal] = goals.as_slice() else {
+                panic!("one exit: {goals:?} {:?}", sources.unformed);
             };
-            let at = return_point(&kept.form);
-            let goal = Goal {
-                claim: Claim::Clause { clause: clause.clone(), at, roots: Vec::new() },
-                assuming: Vec::new(),
-            };
-            let judged = one().judge(state, at, &goal).expect("judgment").expect("supported");
-            assert_eq!(judged.outcome == Outcome::Proved, proved, "{bound}: {:?}", judged.outcome);
+            assert_eq!(goal.answer.outcome == Outcome::Proved, proved, "{bound}: {:?}", goal.answer.outcome);
         });
     }
 }

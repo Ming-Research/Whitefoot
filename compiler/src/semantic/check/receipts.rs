@@ -496,6 +496,7 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
         requirement_places,
         routed_requirements,
         postconditions,
+        moved_clauses,
         range_facts,
         body,
         reference_origins,
@@ -512,7 +513,7 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
          {function_actuals:?}\n{region_parameters:?}\n{parameters:?}\n{result_mode:?}\n\
          {result:?}\n{declared_state_writes:?}\n{declared_state_reads:?}\n{requirements:?}\n\
          {requirement_places:?}\n{held_parameters:?}\n{held_calls:?}\n{routed_requirements:?}\n\
-         {postconditions:?}\n{range_facts:?}\n{body:?}\n{reference_origins:?}\n\
+         {postconditions:?}\n{moved_clauses:?}\n{range_facts:?}\n{body:?}\n{reference_origins:?}\n\
          {body_disposition:?}\n{call_separations:?}\n{permission_separation_queries:?}\n\
          {waiting:?}"
     )
@@ -520,8 +521,9 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
 
 /// The rendering of what a caller's analysis reads of one callee's written
 /// boundary [FN-8, FN-9]: its signature, requirements and each
-/// postcondition's selector, substitutions and relation, and its range
-/// requirements and the range facts it gives callers [RANGE-2]. The occurrences a
+/// postcondition's selector, substitutions and relation, its range
+/// requirements and the range facts it gives callers [RANGE-2], and its
+/// clauses the active formation stops at, with each stop. The occurrences a
 /// postcondition selects in the callee's body are the callee's own proof and
 /// no caller reads them, so an edit to the callee's body that keeps its
 /// boundary leaves every caller's key unchanged.
@@ -539,7 +541,7 @@ fn claims_rendering(function: &CheckedFunction) -> String {
         })
         .collect::<Vec<_>>();
     format!(
-        "{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{postconditions:?}\n{:?}\n{:?}\n{:?}",
+        "{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{postconditions:?}\n{:?}\n{:?}\n{:?}\n{:?}",
         function.formal_hypothesis,
         function.symbol,
         function.module,
@@ -554,6 +556,7 @@ fn claims_rendering(function: &CheckedFunction) -> String {
         function.function_actuals,
         function.range_facts.requirements,
         function.range_facts.postconditions,
+        function.moved_clauses,
     )
 }
 

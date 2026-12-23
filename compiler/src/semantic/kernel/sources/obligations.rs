@@ -124,18 +124,41 @@ pub(crate) enum DraftKind {
     /// exit its route selects, which the active checker's range judgment
     /// judges with no record.
     RangePostcondition,
+    /// The function's own requirement or postcondition the active formation
+    /// stops at ([`crate::semantic::model::MovedClause`]), or a callee's,
+    /// which nothing of the active checker judges: the bounds of each
+    /// subscript the requirement reads, at the entry after the earlier
+    /// requirements [REL-3, REL-4],
+    MovedRequirementReads,
+    /// a callee's requirement, owed at the call [REL-3],
+    MovedRequirement,
+    /// the bounds of each subscript the postcondition reads, and
+    MovedPostconditionReads,
+    /// its instance, at each exit its route selects [REL-3, REL-4, REL-6].
+    MovedPostcondition,
+}
+
+impl DraftKind {
+    /// Whether the goal is owed at an exit of the function.
+    pub(crate) const fn at_exit(self) -> bool {
+        matches!(self, Self::RangePostcondition | Self::MovedPostconditionReads | Self::MovedPostcondition)
+    }
 }
 
 /// The draft obligations the active checker forms no record for, which the
 /// walk forms as it reaches them until the switch to the new checker
 /// records them.
-pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 6] = [
+pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 10] = [
     DraftKind::RequirementReads,
     DraftKind::CarriedInvariant,
     DraftKind::RangeEndpoints,
     DraftKind::RangeRequirement,
     DraftKind::RangeHeaderInvariant,
     DraftKind::RangePostcondition,
+    DraftKind::MovedRequirementReads,
+    DraftKind::MovedRequirement,
+    DraftKind::MovedPostconditionReads,
+    DraftKind::MovedPostcondition,
 ];
 
 /// One record's key in the draft's ledger: DIAG-2's terminal-root identity
@@ -160,7 +183,7 @@ pub(crate) struct Formed {
     pub(crate) site: Option<NodePath>,
     /// The clause, as written, for a contract's goal.
     pub(crate) clause: Option<String>,
-    /// The node a range clause's goal is formed from, which no record names.
+    /// The node the goal of a clause without a record is formed from.
     pub(crate) relation: Option<NodePath>,
     /// The draft-only goals forming this one reached.
     pub(crate) drafts: Vec<(DraftKind, Formed)>,
