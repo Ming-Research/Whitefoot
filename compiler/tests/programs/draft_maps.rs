@@ -118,6 +118,15 @@ fn a_map_of_meters_leaves_the_heap_reading_as_it_was() {
     runs("map_meter_values.wf", &["1"], 1);
 }
 
+/// [SHARE-3] the values a clear takes out of a map of a shared state are
+/// released once the statement has given up every lock: an array's map,
+/// directly and by a callee, a map inside an entry, locked alone and under a
+/// whole hold, and two maps whose clears may run at the same time.
+#[test]
+fn cleared_values_are_released_after_the_statement() {
+    runs("map_clears_late.wf", &["1", "4"], 2);
+}
+
 /// Values of the largest alignment, of three bytes beside a one-byte tag, and
 /// enums whose representation a handler word may widen, in a map's entries.
 #[test]

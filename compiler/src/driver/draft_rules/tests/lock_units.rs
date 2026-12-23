@@ -421,3 +421,26 @@ fn the_objects_lock_is_taken_and_released_by_its_place_and_its_writes() {
     });
     assert_eq!(object_lock_calls(&text), ["acquire", "unlock_unwritten"]);
 }
+
+/// Releasing a cleared map's values can take long, and may take locks of its
+/// own, so the statement does it once it holds nothing.
+#[test]
+fn the_values_a_clear_took_out_are_released_after_every_lock() {
+    let text = module(&Statement {
+        body: "    set s^.right[b] = None<u64>();\n    set s^.count = 1_u64;\n    map_clear::<u64>(map: &s^.left);\n",
+        ..PLAIN
+    });
+    let (_, body) = text
+        .split_once("@wf_lock_run(")
+        .expect("the module defines the function");
+    let releases = body
+        .lines()
+        .take_while(|line| *line != "}")
+        .filter_map(|line| line.split_once("call ")?.1.split_once("@wf__")?.1.split_once('('))
+        .map(|(name, _)| name)
+        .filter(|name| name.contains("unlock") || name.contains("hold_release") || name.starts_with("statement_end"))
+        .collect::<Vec<_>>();
+    let ended = releases.iter().position(|name| *name == "statement_end");
+    assert_eq!(ended, releases.len().checked_sub(1), "{releases:?}");
+    assert!(releases.len() >= 4, "three locks and the end: {releases:?}");
+}
