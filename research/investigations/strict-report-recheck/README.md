@@ -221,9 +221,9 @@ do. A use of the reference after its formation is #1755's.
 The new checker now has a value for a page's length in a relation: TYPE-9's
 extent, as REF-4 gives it to a page reference. The program still stops,
 because the subscript `pages[k]` of the postcondition is a record the new
-checker does not answer, so the function keeps the active result. #1669
-answers the subscripts of requirements, invariants and certificate steps, and
-leaves those of postconditions until #1715 has merged.
+checker does not answer, so the function keeps the active result. It answers
+the subscripts of requirements, invariants and certificate steps since #1669,
+which left those of postconditions to later work.
 `15-page-length-ensures-pos` with its `ensures` is the minimal example.
 
 ## One definition of accesses (item 16)
