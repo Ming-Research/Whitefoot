@@ -10,7 +10,7 @@ two sources and on a twin of the base; `.github/workflows/interpreter-compare.ym
 runs the second, the handlers' shares of the samples, on request, on a hosted
 runner; it is never a gate. The `time` stage of
 `run.sh`, which the workflow ran with its own rounds and floor, remains callable
-from a temporary workflow. `compiler-compare` answers the other question, one
+by hand. `compiler-compare` answers the other question, one
 program under two compilers; keep these files while an interpreter change still
 needs this comparison, and remove them with the measurement and the workflow when
 none does.
