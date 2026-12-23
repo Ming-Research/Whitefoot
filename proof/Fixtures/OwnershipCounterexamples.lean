@@ -8143,15 +8143,14 @@ def stateWholeSaved : Lowered :=
       | .call e args [q] r => .call e args [⟨q.root, []⟩] r
       | ctl => ctl)] }
 
-/-- The machine at the callee's return, once the started context waits for the
+/-- The machine at the callee's return, where the started context waits for the
 object, and the machine after the return and the end of its activation: the
 path of the saved destination, which lies in the state the caller's statement
 holds, what the checks of each machine find, and whether the state is then
 `after`. -/
 private def stateFieldReturn (L : Lowered) (after : Owned) :
     Option (List Path × List Finding × List Finding × Bool) := do
-  let (m, _, _) ← stepAt L (2, 0)
-  let waiting ← stepBy L {} m [0]
+  let (waiting, _, _) ← stepAt L (2, 0)
   let started ← waiting.strand? [0]
   let .atomic o _ _ _ := started.mode | none
   let st ← waiting.strand? []
