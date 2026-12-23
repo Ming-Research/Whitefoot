@@ -1297,7 +1297,7 @@ theorem produced {env : Env} (w : StrandAt a s x) (hs : a.strand? s = some x)
   simp only [hs] at ok
   split at ok <;> try contradiction
   split at ok <;> try contradiction
-  rename_i may
+  rename_i hmode may
   split at ok <;> try contradiction
   rename_i b made
   unfold produce at made
@@ -1314,7 +1314,7 @@ theorem produced {env : Env} (w : StrandAt a s x) (hs : a.strand? s = some x)
     have wrote : Calm a u := (calm_emit _ _ _).trans (calm_writes hpairs)
     have c : Calm a (u.markHost a.trace.size) := ⟨wrote.1, wrote.2⟩
     have r := same (b := u.markHost a.trace.size) (st := { x with mode := _ }) w hs active c hid rfl w.homed rfl
-      (less_kids rfl)
+      (less_kids (by show joined x.mode = []; rw [hmode]; rfl))
     exact ⟨_, r.here, r.live, r.nodup, r.homed, r.done, r.kids, r.sources, r.present,
       fun t y ne hy => (r.others t y ne hy).imp id fun ⟨bg, new⟩ =>
         ⟨⟨bg.frames, bg.pending, bg.mode, bg.completed, bg.live⟩, new⟩, r.dropped⟩
