@@ -354,7 +354,7 @@ theorem Reading.resultNoRun (reading : Reading pr l3 p sc)
   all_goals split at test <;> cases test
 
 /-- A header type names only function parameters of its header. -/
-theorem Reading.headerFns (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
+theorem Reading.headerFns (reading : Reading pr l3 p sc)
     (mem : x ∈ sc.d.header.params ++ sc.d.header.results) :
     Scope.Has (fun t => ∀ k ∈ t.fnParams, k < (header sc).count .fn) (paramMT sc x) := by
   let P := fun t : Ty => ∀ k ∈ t.fnParams, k < (header sc).count .fn
@@ -558,7 +558,8 @@ private theorem typeForwards (sc : NameScope) (gi : Nat) (g : Generic) :
     split at eq <;> cases eq
     rfl
 
-private theorem Reading.order (reading : Reading pr l3 p sc) {g : Generic} {r dst}
+private theorem Reading.order (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
+    {g : Generic} {r dst}
     (other : Reading pr l3 p dst) (record : Scope.RecordAt sc dst)
     (mem : g ∈ sc.d.header.generics) (scope : groupScope sc g = some (r, dst)) :
     (binderArgs sc g.binders).map Argument.kind = header dst := by
@@ -592,7 +593,7 @@ theorem Reading.member (reading : Reading pr l3 p sc) (facts : Supply pr l3 p st
   rw [← same] at hm
   have record := Scope.groupRecord reading.localRecord hg scope
   have other := reading.other facts record
-  have order := reading.order other record hg scope
+  have order := reading.order facts other record hg scope
   let args := forwards sc gi g
   have sizes : (typeParts args).length = (boundsOf dst dst.d).length := by
     rw [(argument_counts args).1]
@@ -663,7 +664,7 @@ theorem Reading.member (reading : Reading pr l3 p sc) (facts : Supply pr l3 p st
   simpa only [constBinders, kind, beq_self_eq_true, ↓reduceIte, List.flatMap_cons,
     List.flatMap_nil, List.append_nil] using out
 
-theorem Reading.expand (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
+theorem Reading.expand (reading : Reading pr l3 p sc)
     (hc : (j, c) ∈ sc.d.writtenCalls) {ws xs}
     (mem : ∀ w ∈ ws, w ∈ c.bare ++ c.targs)
     (ok : (expandArgs sc (some j) c.site ws).1 = some xs) :
@@ -687,7 +688,7 @@ theorem Reading.actuals (reading : Reading pr l3 p sc) (facts : Supply pr l3 p s
     (reach : Reachable pr l3 p start i) (defined : Defined pr l3 p i.fn sc)
     (hc : (j, c) ∈ sc.d.writtenCalls) : Actuals (InstanceType pr l3 p Q sc i) (C sc i) sc j c := by
   intro xs ok
-  obtain ⟨as, _, uses, tys, cs, _⟩ := reading.expand facts hc (fun _ h => List.mem_append_right _ h) ok
+  obtain ⟨as, _, uses, tys, cs, _⟩ := reading.expand hc (fun _ h => List.mem_append_right _ h) ok
   rw [tys, cs]
   constructor
   · intro u hu
@@ -706,7 +707,7 @@ theorem Reading.construct (reading : Reading pr l3 p sc) (facts : Supply pr l3 p
     (get : Scope.resolved sc (Inventory.ofProgram pr l3 p) (some j) c = some (.construct id v)) :
     Scope.Constructed (InstanceType pr l3 p Q sc i) sc (Inventory.ofProgram pr l3 p) (some j) c id := by
   intro _ _ xs read _ _ _ φ fns
-  obtain ⟨as, exp, _, tys, cs, _, same⟩ := reading.expand facts hc
+  obtain ⟨as, exp, _, tys, cs, _, same⟩ := reading.expand hc
       (fun _ h => List.mem_append_left _ h) read
   have result : Construction sc c.site id as := by
     refine ⟨some j, c, .inl ⟨j, rfl, hc⟩, rfl, ⟨v, ?_⟩, exp⟩
@@ -730,7 +731,7 @@ theorem Reading.sourceCall (reading : Reading pr l3 p sc) (facts : Supply pr l3 
       constants ys = (XArg.consts xs).map (CArg.subst (constants i.args)) ∧
       fnParts ys = φ.map (FnTy.subst (typeParts i.args) (constants i.args) (fnParts i.args)) := by
   obtain ⟨as, exp, uses, tys, cs, heads, same⟩ :=
-    reading.expand facts hc (fun _ h => List.mem_append_right _ h) ok
+    reading.expand hc (fun _ h => List.mem_append_right _ h) ok
   obtain rfl := same φ fns
   refine ⟨fun g hg => ?_, by rw [function_count, heads], ?_⟩
   · obtain ⟨a, ha, part⟩ := PartTypes.mem_fnParts hg
@@ -807,7 +808,7 @@ theorem Reading.source (reading : Reading pr l3 p sc) (facts : Supply pr l3 p st
   have mode := (facts.atScope origin).headerType facts called (.inr boundary) (x := z)
     (List.mem_append_right _ hz)
   have args := reading.actuals facts reach body hc xs ok
-  have bounds := (facts.atScope origin).headerFns facts (x := z) (List.mem_append_right _ hz)
+  have bounds := (facts.atScope origin).headerFns (x := z) (List.mem_append_right _ hz)
   have count : (header dst).count .fn = φ.length := by
     rw [length, header_eq]
     exact congrArg (List.count Kind.fn) (beq_iff_eq.mp agree)

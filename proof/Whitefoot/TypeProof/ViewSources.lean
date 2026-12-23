@@ -353,8 +353,7 @@ end Projection
 
 /-- A written call's record holds the projections of its one expansion, and
 exists only where the list expands. -/
-theorem reads_call (passed : ModulesPass pr l3 sel p u) (facts : UnitFacts pr l3 p v)
-    {Q : Ty → Prop} {C : NameScope → Instance → CArg → Prop} (supply : RootValues.Supply pr l3 p r Q C)
+theorem reads_call (passed : ModulesPass pr l3 sel p u)
     (here : InProgram pr l3 p sc) (reading : RootValues.Reading pr l3 p sc) {k : Nat} {c : Modules.CallW}
     (call : (k, c) ∈ sc.d.writtenCalls) (nt : Nat) : ReadsCall sc nt k c := by
   obtain ⟨w, unit⟩ := here.record.selected
@@ -369,7 +368,7 @@ theorem reads_call (passed : ModulesPass pr l3 sel p u) (facts : UnitFacts pr l3
   · intro ce view
     obtain ⟨as, resolved, _⟩ := Option.bind_eq_some_iff.mp view
     obtain ⟨ys, ok⟩ := ExpansionMemo.expanded resolved
-    obtain ⟨xs, read, _⟩ := reading.expand supply call (fun _ h => List.mem_append_right _ h) ok
+    obtain ⟨xs, read, _⟩ := reading.expand call (fun _ h => List.mem_append_right _ h) ok
     exact ⟨xs, read⟩
 
 /-! ## The view -/
@@ -390,7 +389,7 @@ theorem viewOf_of (passed : ModulesPass pr l3 sel p u) (given : ExternalResults 
     have scope := reachable_scope bound entry reach (.inl body)
     have reading := supply.atScope scope
     exact templates_of passed.source facts.arguments scope mem reading.checked
-      (reads_call passed facts supply (scope_in scope) reading mem _)
+      (reads_call passed (scope_in scope) reading mem _)
   refine ⟨whole.1, whole.2, fun s a h => inferred_full facts entry reach whole h,
     fun d h => requested_full facts entry reach whole h,
     fun t h => traced_values passed given facts entry reach h, applied_actuals facts entry reach,
