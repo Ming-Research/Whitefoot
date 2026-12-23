@@ -54,15 +54,16 @@ def rowGives (op : String) (operands : List (T × Owned)) : Option (List Owned �
   let r ← row.eval Layouts.machine (← operands.mapM fun o => tableTy op o.1) (operands.map (·.2))
   some (r.windows, r.result)
 
-/-- The type of a call's result where it is unit, a type of no number. -/
-def unitTy : T := .int 0 false
+/-- The type of a call's result where it is unit: a type with no range, which
+no other value here has. -/
+def unitTy : T := .wordStorage
 
 /-- The setting: each record writes every window it is passed whole and
 gives what its row does. A window may have slots with no element. -/
 def tables : StateSetting :=
   { cells with
     typed := fun w t => match w, t with
-      | .unit, .int 0 _ => true
+      | .unit, .wordStorage => true
       | w, .arr _ => ((WindowLayout.machine false).view w).isSome || ((WindowLayout.machine true).view w).isSome
       | w, t => cells.typed w t
     rowOp := fun f => (records.lookup f).map fun _ => f
