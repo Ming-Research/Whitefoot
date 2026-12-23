@@ -228,3 +228,60 @@ fn a_decided_test_beside_and_inside_redundant_ones_is_the_one_left() {
     assert_eq!(text(&outcome.sources[0]), expected);
     assert_eq!(outcome.undeleted, vec!["around.wf: if x < 9_u64".to_owned()]);
 }
+
+/// [OP-5, WAIT-3] a strand the enclosing block started before the `if` is
+/// joined at the first later statement whose executable subtree names its
+/// binding or leaves the block (`wait3-pos-spawned-postcondition-before-a-leaving-statement`),
+/// so an `if` with a `return` in either branch, or that names the binding,
+/// joins it before the close. With the test deleted no such statement stands
+/// before the close, which then may find the strand's handle still held and
+/// give `None`: the deletion does not do what the program did
+/// (`wait3-run-an-if-that-may-return-joins-an-earlier-strand`).
+#[test]
+fn a_test_whose_branches_join_an_earlier_strand_is_listed_and_left() {
+    let started = "  let seen = spawn hold(handle: move second);\n";
+    listed(
+        "dead-return.wf",
+        &closes_after(&format!("{started}  if x >= 9_u64 {{\n    return False();\n  }}\n")),
+        "if x >= 9_u64",
+    );
+    listed(
+        "dead-name.wf",
+        &closes_after(&format!("{started}  let y = x;\n  if x >= 9_u64 {{\n    set y = seen;\n  }}\n")),
+        "if x >= 9_u64",
+    );
+    listed(
+        "dead-later-link.wf",
+        &closes_after(&format!("{started}  let y = x;\n  if x < 2_u64 {{\n    set y = 3_u64;\n  }} else if x >= 9_u64 {{\n    return False();\n  }}\n")),
+        "if x >= 9_u64",
+    );
+}
+
+/// The controls of the test above and of a strand the kept block starts: one
+/// joined before the `if`, one no branch concerns, one started by a whole
+/// statement, which the function's end joins either way [WAIT-3], and one a
+/// block inside the kept branch starts and joins.
+#[test]
+fn a_test_that_moves_no_join_is_deleted() {
+    let started = "  let seen = spawn hold(handle: move second);\n";
+    let dead = "  if x >= 9_u64 {\n    return False();\n  }\n";
+    let joined = format!("{started}  let done = seen;\n");
+    deleted("joined-before.wf", &closes_after(&format!("{joined}{dead}")), &closes_after(&joined));
+    let kept = "  let y = x;\n";
+    deleted(
+        "no-join.wf",
+        &closes_after(&format!("{started}{kept}  if x < 9_u64 {{\n    set y = 3_u64;\n  }}\n")),
+        &closes_after(&format!("{started}{kept}  set y = 3_u64;\n")),
+    );
+    deleted(
+        "whole-statement.wf",
+        &closes_after("  if x < 9_u64 {\n    spawn hold(handle: move second);\n  } else {\n    release::<Shared<u64>>(value: move second);\n  }\n"),
+        &closes_after("  spawn hold(handle: move second);\n"),
+    );
+    let inner = "  if x < 2_u64 {\n    let seen = spawn hold(handle: move second);\n  } else {\n    release::<Shared<u64>>(value: move second);\n  }\n";
+    deleted(
+        "inner-block.wf",
+        &closes_after(&format!("  if x < 9_u64 {{\n{inner}  }} else {{\n    release::<Shared<u64>>(value: move second);\n  }}\n")),
+        &closes_after(inner),
+    );
+}
