@@ -458,7 +458,7 @@ def constantKeptAt (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
 
 /-- Whether no event writes a named constant itself [SET-1]. A callee's writes
 are CONST-2's (`ConstArgsUnwritten`). -/
-def constantsKept (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) : Bool :=
+def constantsUnwritten (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) : Bool :=
   programEvsAll tc pr bodies fun _ _ c st e => constantKeptAt c st e
 
 /-- The two views describe one execution: the point a frame runs at is one

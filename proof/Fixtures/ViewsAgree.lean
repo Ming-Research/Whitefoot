@@ -125,7 +125,7 @@ def Both.derived (x : Both) : List (String × Bool) :=
     ("tailArgsFromParams", tailArgsFromParams x.tc x.pr x.low.prog), ("rowsCover", rowsCover x.tc x.pr x.low.prog),
     ("callsTyped", callsTyped x.tc x.low.prog),
     ("writtenStructural", writtenStructural x.tc x.pr x.low.prog),
-    ("constantsKept", constantsKept x.tc x.pr x.low.prog), ("constArgsUnwritten", constArgsUnwritten x.prog)]
+    ("constantsUnwritten", constantsUnwritten x.tc x.pr x.low.prog), ("constArgsUnwritten", constArgsUnwritten x.prog)]
 
 /-- What a positive case shows, empty where all of it holds. -/
 def Both.failures (x : Both) : List String :=

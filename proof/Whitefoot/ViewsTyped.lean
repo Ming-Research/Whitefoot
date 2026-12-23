@@ -3,6 +3,7 @@ import Whitefoot.OpJudgments
 import Whitefoot.Realizes
 import Whitefoot.Sharing
 import Whitefoot.Typing
+import Whitefoot.ViewsAgree
 
 /-!
 # What the earlier chapters' judgments read of a call

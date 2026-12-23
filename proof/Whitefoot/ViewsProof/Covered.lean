@@ -395,8 +395,9 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
               have : (callee.params[i']'len).name = e₁.root := beq_iff_eq.mp named
               rw [this]
               exact beq_self_eq_true _
-            rw [yes, also] at three
-            cases three
+            rcases Bool.or_eq_true_iff.mp three with none' | none'
+            · exact Bool.noConfusion (yes.symm.trans ((Bool.not_eq_true' _).mp none'))
+            · exact Bool.noConfusion (also.symm.trans ((Bool.not_eq_true' _).mp none'))
         unfold underRow
         rw [resolved, lroot.trans (qroot.trans root), write']
         rfl
@@ -457,7 +458,7 @@ and what typing gives of a write, gives chapter 7's premise that a body stays
 within its row. -/
 theorem rowsCover_of_views [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accepted prog states)
     (constArgs : ConstArgsUnwritten prog) (typed : callsTyped tc bodies = true)
-    (parts : writtenStructural tc pr bodies = true) (constants : constantsKept tc pr bodies = true) :
+    (parts : writtenStructural tc pr bodies = true) (constants : constantsUnwritten tc pr bodies = true) :
     rowsCover tc pr bodies = true := by
   have cl := clauses va.program
   have all := evsAll_and (evsAll_and cl.accesses cl.arguments) (evsAll_and parts constants)
