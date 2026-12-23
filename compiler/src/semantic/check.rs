@@ -8,6 +8,7 @@ mod carried_limit;
 mod draft_acceptance;
 mod effect_repairs;
 mod effect_set;
+mod effect_suggestions;
 mod ensures;
 pub(in crate::semantic::check) mod expressions;
 pub(in crate::semantic) mod floats;
@@ -89,7 +90,7 @@ use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
 use super::{CheckStop, CheckedProgram};
 use control::{ControlCounters, ControlScope};
-use effect_set::{EffectGraph, EffectRow, EffectSet, effect_path_covers};
+use effect_set::{EffectGraph, EffectRow, EffectSet};
 use generics::{GenericParameter, GenericSubstitution};
 use inventory::InventoryView;
 use references::{ReferenceInfo, ReferenceSelection};
@@ -2210,7 +2211,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 bodies.insert(
                     signature.id,
                     effect_repairs::RepairBody {
-                        direct: self.types.effect_graph.row(&exhibited, Listing::Rejection),
+                        direct: exhibited.clone(),
                         calls: self.body.repair_calls.take().unwrap_or_default(),
                     },
                 );
@@ -2249,8 +2250,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .effect_graph
                 .matches(&signature.declared_effects, &exhibited)
         {
-            let exhibited = self.types.effect_graph.row(&exhibited, Listing::Rejection);
-            let suggested = Checker::suggested_effect_row(&exhibited);
+            let suggested = self
+                .types
+                .effect_graph
+                .suggestion(&exhibited, Some(&signature.declared_effects))
+                .row;
             let (missing, extra) = self.types.effect_row_difference(
                 &exhibited,
                 &suggested,
@@ -3218,13 +3222,17 @@ impl<'unit> TypeContext<'unit> {
     }
     /// [EFF-2] the row the body of `function` exhibits, as a writer declares
     /// it: the companion of a [DIAG-1] repair, so a row that cannot be
-    /// rendered is none and never a compiler failure.
+    /// rendered is none and never a compiler failure, and so is one that
+    /// names several of the body's paths by one entry: it is wider than what
+    /// the body does.
     pub(super) fn exhibited_row(&self, function: FunctionId) -> Option<String> {
         let (exhibited, rooted) = self.exhibited_rows.get(&function)?;
         let signature = self.signatures.get(rooted.0 as usize)?;
-        let row = self.effect_graph.row(exhibited, Listing::Rejection);
-        self.render_effect_row(&Checker::suggested_effect_row(&row), signature)
-            .ok()
+        let suggestion = self.effect_graph.suggestion(exhibited, None);
+        if suggestion.folded {
+            return None;
+        }
+        self.render_effect_row(&suggestion.row, signature).ok()
     }
     /// The declared row's two [EFF-2] failures, each named by the entry the
     /// writer adds or deletes.
@@ -3235,79 +3243,31 @@ impl<'unit> TypeContext<'unit> {
     /// `extra` names each declared entry the body never accesses at or below.
     fn effect_row_difference(
         &self,
-        exhibited: &EffectRow,
+        exhibited: &EffectSet,
         suggested: &EffectRow,
         declared: &EffectRow,
         signature: &FunctionSignature,
     ) -> Result<(Vec<String>, Vec<String>), CheckStop> {
-        let mut missing = Vec::new();
+        let graph = &self.effect_graph;
+        let render = |write: bool, entry: &super::model::CheckedStatePath| {
+            let category = if write { "writes" } else { "reads" };
+            self.render_effect_path(entry, signature)
+                .map(|path| format!("{category}({path})"))
+        };
+        let missing = graph
+            .missing(exhibited, suggested, declared)
+            .iter()
+            .map(|(write, entry)| render(*write, entry))
+            .collect::<Result<_, _>>()?;
         let mut extra = Vec::new();
-        let uncovered_reads = exhibited.reads.iter().filter(|path| {
-            !declared
-                .reads
-                .iter()
-                .chain(&declared.writes)
-                .any(|entry| effect_path_covers(entry, path))
-        });
-        let uncovered_writes = exhibited.writes.iter().filter(|path| {
-            !declared
-                .writes
-                .iter()
-                .any(|entry| effect_path_covers(entry, path))
-        });
-        for (write, path) in uncovered_reads
-            .map(|path| (false, path))
-            .chain(uncovered_writes.map(|path| (true, path)))
-        {
-            let covering = suggested
-                .writes
-                .iter()
-                .find(|entry| effect_path_covers(entry, path))
-                .map(|entry| ("writes", entry))
-                .or_else(|| {
-                    (!write)
-                        .then(|| {
-                            suggested
-                                .reads
-                                .iter()
-                                .find(|entry| effect_path_covers(entry, path))
-                                .map(|entry| ("reads", entry))
-                        })
-                        .flatten()
-                })
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            let entry = format!(
-                "{}({})",
-                covering.0,
-                self.render_effect_path(covering.1, signature)?
-            );
-            if !missing.contains(&entry) {
-                missing.push(entry);
-            }
-        }
         for entry in &declared.reads {
-            if !exhibited
-                .reads
-                .iter()
-                .chain(&exhibited.writes)
-                .any(|path| effect_path_covers(entry, path))
-            {
-                extra.push(format!(
-                    "reads({})",
-                    self.render_effect_path(entry, signature)?
-                ));
+            if !graph.exhibits(entry, &exhibited.reads) && !graph.exhibits(entry, &exhibited.writes) {
+                extra.push(render(false, entry)?);
             }
         }
         for entry in &declared.writes {
-            if !exhibited
-                .writes
-                .iter()
-                .any(|path| effect_path_covers(entry, path))
-            {
-                extra.push(format!(
-                    "writes({})",
-                    self.render_effect_path(entry, signature)?
-                ));
+            if !graph.exhibits(entry, &exhibited.writes) {
+                extra.push(render(true, entry)?);
             }
         }
         Ok((missing, extra))

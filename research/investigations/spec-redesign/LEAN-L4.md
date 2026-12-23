@@ -5552,7 +5552,8 @@ The [proof run on 2407a2325](https://github.com/Ming-Research/Whitefoot/actions/
 also checked two **local** combinations in that store. Pair the cursor's
 cover with the slot and with an empty range based at the window `q`.
 Neither combination claims membership in an actual holder. Comparing
-the cover with itself gives `atOrAbove` and clears `intoWindow`.
+the cover with itself clears `intoWindow`, since the window is no proper
+prefix of itself.
 Both captures pass `locHolds` and the length write's `keepsTests`.
 Both fail `readsBelow` with the identity mapped to `.one q`, fail
 `slotWordsKept` and fail the REF-2 write test at `q` itself. The cursor
@@ -5617,8 +5618,9 @@ directly once proved, since `RowEdit.compose` projects only the other
 conclusions. Its inputs on #1403 include #1530's `RowPopShares` and do
 not include `RowInvalidationSound`.
 
-Share the window comparison with #1530. For `atOrAbove`, use
-`RowComparison.above` and `noProper_depth` on the coherent pair.
+Share the window comparison with #1530. Where the window cannot be a
+proper prefix of the holder (`mayProperPrefix`), the second clause of
+`CompareAt` on the coherent pair is the fact.
 For a disjoint answer against `filled`, inspect the separating step.
 A separation before the appended step already separates the window.
 At that step [WIN-2] overlaps every index, range and page. Rule out
@@ -5626,7 +5628,7 @@ the exceptional measure and `next` or `free` cases on the holder's walk
 from formation and the static pass, including summaries. For an
 `.apart` answer use `CompareAt`'s first clause with `AtComparedCut` at
 the window before `filled`, retaining a shortened cut where the judgment
-used one. The last clause alone only separates the filled places.
+used one. Separation from the filled places alone is not enough.
 These are obligations for the Lean proof. No window lemma with this
 conclusion is assumed proved on this revision.
 
@@ -7382,11 +7384,11 @@ target read before the first write. `argumentsApart` in
 
 For an end take, derive the comparison with the filled part from
 `endWindowRefs`. Use the last slot for the consumption and the window
-address for the later length write. `CompareAt`'s filled-slot clause
+address for the later length write. Separation from the filled slots
 alone says nothing about equality of two bases when the range is
 empty. Use the comparison at the cut before the filled part for an
-apart answer and the depth bound of `RowComparison.above` for a
-holder at or above the window. The two accesses must be tied by
+apart answer, and `CompareAt`'s second clause for a holder the window
+cannot be a proper prefix of. The two accesses must be tied by
 `RowContext.endTake`. The access proof can take `RowEditWalk` as a
 premise to prove `RowEditShares`. Discharging it with the walk proof
 gives the statement `RowSharingInduction` consumes. None of the three
@@ -7551,7 +7553,7 @@ and the checked destination type at each write.
 
 `RowEditShares` takes `targetsShared` at the boundary store `s` before the
 event and `CompareAt` at the store `x.before` before the access. The
-comparison `CompareAt.2.1` asks `Loc.selectsUnder` of the access's own
+comparison `CompareAt.2` asks `Loc.selectsUnder` of the access's own
 location at `x.before`. For an operand that names no reference variable
 `RowComparison.direct` gives it from `x.operandAt` and `x.before` alone. For
 an operand written through a reference variable `r`, `RowComparison.operand`
@@ -7640,13 +7642,15 @@ its classification (`classified`), a typed address or a whole binding.
 The whole-binding certificate identifies an atomic binder write by the
 begin event that installs it. The access theorem covers the reads of that
 event. It then applies
-`RowEdit.rowEditWalk`. The pop clause is `pop_survives`. The proof uses no
+`RowEdit.rowEditWalk`. What an end take answered a surviving reference is
+`pop_survives`, which `RowPopShares` uses. The proof uses no
 post-edit validity, no equality of descriptors, no `RowInvalidationSound` and
 no induction over nodes.
 
 `RowPopShares` states preservation for the end take's last-slot consumption
 and length write. `RowEditShares` covers its reads and result binding. The
-filled-slot test can protect the holder's selections from the consumed slot.
+answer against the filled part can protect the holder's selections from the
+consumed slot.
 For the length write, the missing fact excludes every storage step of the
 holder at the shortened window, even one that selects an empty range. A
 cover can also depend on that descriptor through its selected slot or range
@@ -7719,10 +7723,9 @@ full `factsAt`, including the root, range and comparison facts at `s`
 for `rowComparisonSound`.
 
 **Where separation occurred.** Apply `RowEditAccess.pop_survives` to
-this pair. For `atOrAbove r l`, `RowComparison.above` bounds the depth
-of `y` by the depth of the singleton and gives the sibling condition
-for `noProper_depth`. Otherwise `judgeLoc` separated `r` from `l` extended
-by `filled`. If it also separates `r` from `l`, the overlap implication
+this pair. Where `mayProperPrefix` answers that `l` is no proper prefix of
+`r`, the second clause of `CompareAt` gives the conclusion. Otherwise
+`judgeLoc` separated `r` from `l` extended by `filled`. If it also separates `r` from `l`, the overlap implication
 of the second clause of `CompareAt`, with the result reversed, suffices.
 The following cases exhaust what appending that one step can change
 (`Places.lean`, [OWN-7, WIN-2] in `spec/next/kernel-spec.md`).
@@ -7746,7 +7749,6 @@ location and `.one q`. As in `Cut.comparedAt`, presence of the known
 selection and `formation_lookups` transport `locHolds` to the formation
 store. The first clause of `CompareAt` now puts `y` beside `.one q`.
 Reverse this and apply `noProper`. No answer on a shorter pair is needed.
-The final clause, `filledPart`, only excludes coverage by individual slots.
 
 **Stopping the common walk at the window.** Factor the induction of
 `ov_besideFrom` in `OwnProofs/Overlap.lean`, keeping that theorem's
@@ -11458,7 +11460,7 @@ Four forms of that fact were compared.
 
 The second form is chosen. It is the sentence of [SHARE-2] "The object
 stays live until the statement completes" and the conclusion of L12's
-open `HeldObjectsLive`, which derives it from `HandlesCountedIn`. It
+`HeldObjectsLive`, which derives it from `HandlesCountedIn`. It
 reads no references, analysis, store, trace or pending work. The fact
 it leaves to the proof holds by the machine's definitions. `endOfLife`
 clears the life flag before it queues the root's release, and no step
@@ -11489,10 +11491,11 @@ result destinations, starts and joins and the walk of a potentially
 modified shared state. The count in [block H](#block-hs-parts) has these for
 every realized program, but `Realized.CountHandles`
 also needs `ReachableFrames`, the agreement this induction is to prove.
-The open L12 statement `HeldObjectsLive` requires `HandlesCountedIn`
+L12's `HeldObjectsLive`, proved by #827, requires `HandlesCountedIn`
 throughout the prefix and concludes the chosen liveness. This is the way
-to discharge the premise for a lowering that is not walked. Neither result
-is available here, so the premise is an input of `RealizesProgram`.
+to discharge the premise for a lowering that is not walked. That lowering's
+handle count is not available here, so the premise is an input of
+`RealizesProgram`.
 For the first concurrent case the walk's test at each machine checks it.
 
 Another implementation of [EXEC-2] could refuse any ordinary end that

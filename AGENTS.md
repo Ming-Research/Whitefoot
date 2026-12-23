@@ -345,10 +345,10 @@ program execution.
   `measure/<name>`, and a compiler it builds is kept by
   `.github/measure-build-cache.sh`), and
   `io-bench.yml`,
-  `compute-bench.yml` and `par-default-accept.yml` on request, which are
-  experiments and never a gate. The runs of the last three on the 14900K
-  (`par-suite`, `par-default-accept`, the competitor and echo sweeps) take the
-  whole machine and start only with the owner's nod.
+  `compute-bench.yml` and `par-default-accept.yml` on request, on hosted
+  machines, which are experiments and never a gate; their seconds carry the
+  runner's noise. A comparison of a change against its base is a measurement
+  the engine runs on the NUC. Nothing is timed on the 14900K.
 - The wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
   the Rust tests and conformance cases an agent names, and the `static` and
   `runtime` groups and the Lean check `proof` (the stages of `proof.yml`, run

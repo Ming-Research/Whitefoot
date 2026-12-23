@@ -596,20 +596,15 @@ def Leaf.consumes : Leaf Ty → Bool
   | .use _ .move => true
   | _ => false
 
-/-- Whether location `t` is `x` or lies above it by identical steps: a
-reference there names the window at `x`, or what holds it, and no slot. -/
-def atOrAbove (t x : Loc Ty) : Bool :=
-  match t, x with
-  | .path p, .path q => p.root == q.root && p.steps.isPrefixOf q.steps
-  | .cover a i s, .cover b j s' => a == b && i == j && s.isPrefixOf s'
-  | _, _ => false
-
-/-- Whether a reference's location `t` lies in the slots of the window at `x`,
-of type `w`: it overlaps the window's filled slots, as every element, range
-and page reference into the window does [WIN-2], and it is not the window
-itself or a place above it, which names the window and stays valid [OP-10]. -/
+/-- Whether a reference's location `t` may lie in the slots of the window at
+`x`, of type `w`: it overlaps the window's filled slots, as every element,
+range and page reference into the window does [WIN-2], and `x` may be a proper
+prefix of it. A reference `x` cannot be a proper prefix of stays valid
+[OP-10]: it names a window itself, a place above one, or a place the operation
+does not reach, since two places of one root at one depth are one place or
+disjoint [OWN-7], whether or not their indices are proved equal. -/
 def intoWindow (c : Ctx Ty) (w : Ty) (x t : Loc Ty) : Bool :=
-  overlapsLoc c.tc c.proves t (x.extend [.part w .filled]) && !atOrAbove t x
+  overlapsLoc c.tc c.proves t (x.extend [.part w .filled]) && mayProperPrefix c.tc c.proves x t
 
 -- spec OP-10 a7dbd24cf201b6ba
 /-- The bounds a reference into the window at `x` was formed under. Its
@@ -656,7 +651,7 @@ def endWindowRefs (c : Ctx Ty) (st : AState Ty) (x : RPlace Ty) (w : Ty)
 
 /-- What a call's substituted row may do to the filled slots of a window
 whose `len` it writes [WIN-2]: remove elements, or insert them among the
-filled ones. What that ends is `callKeeps`'s. -/
+filled ones. `callKeeps` says which references into the window stay. -/
 inductive WindowChange where
   | removes
   | inserts
@@ -668,12 +663,10 @@ applied itself (`Body.rowCalls`), ends every reference, whatever bound still
 holds after it; a split and the call of a function whose row may remove them
 keep the references whose bound the state after them proves, as `insert_at`'s
 and a function's insertion do. A reference with no bound here (`windowBounds`)
-ends. One that the window at `x` cannot be a proper prefix of stays: it names a
-window itself, a place above one, or a place the call does not reach. -/
+ends. -/
 def callKeeps (c : Ctx Ty) (st : AState Ty) (k : WindowChange) (x t : Loc Ty) : Bool :=
   let bounds := windowBounds st x t
-  !mayProperPrefix c.tc c.proves x t ||
-    ((k != .removes || !c.body.rowCalls.contains c.node) && !bounds.isEmpty && bounds.all c.after)
+  (k != .removes || !c.body.rowCalls.contains c.node) && !bounds.isEmpty && bounds.all c.after
 
 /-- The windows whose filled slots a call's substituted row may change, with
 their types and how. A row that writes a window's `len` and its part `last`,
@@ -718,9 +711,10 @@ may remove elements of a window or insert them among its filled slots
 (`windowChanges`), a reference into the window stays valid only where the
 state the call leaves proves the bound it was formed under, its
 postconditions or a split's result facts included, as `insert_at`'s are; where
-the call applies another window row itself that removes elements, every reference into the
-window ends, as at an end take (`popStep`); a row that only places elements at
-the end keeps it [OP-10]. `callKeeps` decides this. The result binds
+the call applies another window row itself that removes elements, every
+reference into the window ends, as at an end take (`popStep`); a row that only
+places elements at the end keeps it [OP-10]. `callKeeps` decides this for a
+reference that may lie in the window's slots (`intoWindow`). The result binds
 `dest`, a write of the whole binding. -/
 def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
     (dest : Option String) : AState Ty × List OwnRejection :=
