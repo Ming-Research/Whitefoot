@@ -1769,7 +1769,9 @@ theorem variant_alias (S : Listed pr l3 p m f d) {r : DeclRef} {e : DeclView} {v
       refine ⟨none', isEnum, ?_⟩
       obtain ⟨dom, _, ok⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some decl)
       simp only [Modules.lookupIn] at ok
-      have name := (Bool.and_eq_true_iff.mp (List.find?_some ok)).1
+      have hit := List.find?_some ok
+      simp only [Bool.and_eq_true] at hit
+      have name := hit.1
       have reg : p.isRegistered n = true := by
         unfold Modules.aliasHome at home
         obtain ⟨_, _, slot⟩ := Option.bind_eq_some_iff.mp home
@@ -2072,7 +2074,7 @@ theorem member_lookup {sc : NameScope} {member : Option String} {r : DeclRef} {a
           | true =>
             simp only [e, ↓reduceIte] at h
             cases h
-            exact ⟨cl, rfl, get⟩
+            exact ⟨cl, rfl, rfl⟩
           | false =>
             simp only [e, Bool.false_eq_true, ↓reduceIte] at h
             cases h
@@ -2306,10 +2308,11 @@ theorem Known.callee_found (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writte
     | error miss =>
       rw [get] at same
       simp only [same] at call
-      split at call
-      · cases call
-      · rename_i noOp
-        cases rej : missRejection
+      by_cases noOp : (k.callee.single?.isSome &&
+          ⟪sc⟫.l3.opNames.contains (k.callee.comps.getLast?.getD "")) = true
+      · rw [ite_eq_left noOp] at call
+        cases call
+      · cases rej : missRejection
             { path := k.callee, domain := .lexical, admits := [.function, .fnParam],
               role := "callee name", rule := "OP-7", point := some i, site := k.site } miss with
         | none =>
@@ -2321,7 +2324,7 @@ theorem Known.callee_found (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writte
         | some r =>
           refine K.no_report hc (bad := (.resolution, { r with payload := ["no family"] ++ r.payload }))
             fun b ls => lost_callee ?_
-          simp only [resolveCallee, plain, ↓reduceIte, same, noOp, rej]
+          simp only [resolveCallee, plain, Bool.false_eq_true, ↓reduceIte, same, noOp, rej]
 
 /-! ## One head of each form -/
 
@@ -2502,6 +2505,7 @@ theorem Known.call_receives (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writt
         obtain ⟨hdr, head, _⟩ := Option.map_eq_some_iff.mp known
         obtain ⟨decl, row⟩ := ApplicationReports.constructorRow (ApplicationReports.selectedId_construct
           (cx := TCtx.of ⟪sc⟫ (programInv ⟪sc⟫)) unit path found) head
+        have row : (Inventory.ofProgram ⟪sc⟫.pr ⟪sc⟫.l3 ⟪sc⟫.p).find? id = some decl := row
         obtain ⟨_, law⟩ := argumentEncoding
         obtain ⟨args, actual, _⟩ := law.expandedKinds list
         have actual := Scope.argumentKinds_of (congrArg Prod.fst actual)
@@ -2662,6 +2666,8 @@ theorem Known.receives (K : Known pr l3 p m f d u) (witness : ExpansionWitnesses
       injection ht with hq
       subst hq
       exact (K.construction_receives hc some' rowmem sub read hit).imp_right fun h => ⟨h.1, .inr h.2⟩
+    | call => cases ht
+    | entry => cases ht
 
 end Accepted
 
