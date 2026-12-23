@@ -545,6 +545,76 @@ theorem holdsFit_get {s : Store} {t : Ty} {q : Place} {L : List Place}
     exact ⟨v, hv, h⟩
   · contradiction
 
+/-- Whether a place's value fits reads the store only at the place. -/
+theorem holdsFitExcept_same {u s : Store} {t : Ty} {q : Place} {holes : List Place}
+    (same : u.get? q = s.get? q) : holdsFitExcept tc u t q holes = holdsFitExcept tc s t q holes := by
+  unfold holdsFitExcept
+  rw [same]
+
+/-- Whether a selection fits reads the store only at the places it selects. -/
+theorem selFitsExcept_same {u s : Store} {t : Ty} {holes : List Place} {sel : Sel}
+    (same : ∀ q ∈ sel.places, u.get? q = s.get? q) :
+    selFitsExcept tc u holes t (some sel) = selFitsExcept tc s holes t (some sel) := by
+  cases sel with
+  | one q =>
+    simp only [selFitsExcept]
+    exact holdsFitExcept_same (same q (by simp [Sel.places]))
+  | elems b es =>
+    simp only [selFitsExcept]
+    cases hr : tc.rangeElem? t with
+    | none => rfl
+    | some e =>
+      have each : ∀ q ∈ es, holdsFitExcept tc u e q holes = holdsFitExcept tc s e q holes :=
+        fun q hq => holdsFitExcept_same (same q hq)
+      rw [Bool.eq_iff_iff]
+      simp only [List.all_eq_true]
+      exact ⟨fun h q hq => by rw [← each q hq]; exact h q hq,
+        fun h q hq => by rw [each q hq]; exact h q hq⟩
+
+/-- Whether a held selection's key roots are live reads the store only at
+those keys. -/
+theorem selectorRootsLive_same {u s : Store} {held : Held}
+    (same : ∀ q ∈ held.selectors, u.get? q = s.get? q) :
+    selectorRootsLive u held = selectorRootsLive s held := by
+  unfold selectorRootsLive
+  rw [Bool.eq_iff_iff]
+  simp only [List.all_eq_true]
+  exact ⟨fun h q hq => by rw [← same q hq]; exact h q hq,
+    fun h q hq => by rw [same q hq]; exact h q hq⟩
+
+/-- The fit of what a binding holds reads only the values at the places it
+selects and at the key sets it depends on. -/
+theorem heldFits_same {u s : Store} {holes : List Place} {b : Body Ty} {x : String} {held : Held}
+    (same : ∀ sel, held.sel? = some sel → ∀ q ∈ sel.places, u.get? q = s.get? q)
+    (sameKeys : ∀ q ∈ held.selectors, u.get? q = s.get? q) :
+    heldFits tc u holes b x held = heldFits tc s holes b x held := by
+  have fit : ∀ t, selFitsExcept tc u holes t held.sel? = selFitsExcept tc s holes t held.sel? := by
+    intro t
+    cases hs : held.sel? with
+    | none => rfl
+    | some sel => exact selFitsExcept_same (same sel hs)
+  unfold heldFits
+  cases hd : b.decl? x with
+  | none => rfl
+  | some p =>
+    rcases p with ⟨t, m⟩
+    cases m
+    · rfl
+    · show (selFitsExcept tc u holes t held.sel? && selectorRootsLive u held) =
+        (selFitsExcept tc s holes t held.sel? && selectorRootsLive s held)
+      rw [fit t, selectorRootsLive_same sameKeys]
+
+/-- `heldFits_same` at a captured selection. -/
+theorem heldFits_capture_same {u s : Store} {holes : List Place} {b : Body Ty} {x : String} {sel : Sel}
+    {ks : List Place} (same : ∀ q ∈ sel.places, u.get? q = s.get? q)
+    (sameKeys : ∀ q ∈ ks, u.get? q = s.get? q) :
+    heldFits tc u holes b x (sel.capture ks) = heldFits tc s holes b x (sel.capture ks) := by
+  have hs : (sel.capture ks).sel? = some sel := by cases sel <;> rfl
+  have hk : (sel.capture ks).selectors = ks := by cases sel <;> rfl
+  refine heldFits_same (fun other h => ?_) (by rw [hk]; exact sameKeys)
+  obtain rfl := Option.some.inj (hs.symm.trans h)
+  exact same
+
 /-- A held place's fit holds with more holes. -/
 theorem holdsFit_mono {s : Store} {t : Ty} {q : Place} {L L' : List Place} (hL : ∀ d ∈ L, d ∈ L')
     (h : holdsFitExcept tc s t q L = true) : holdsFitExcept tc s t q L' = true := by
