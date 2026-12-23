@@ -130,7 +130,7 @@ enum Letter {
 
 const table: Array<u64, @N@> =[@TABLE@];
 
-fn opaque(value: u64) -> result: u64 pure {
+fn forwarded(value: u64) -> result: u64 pure {
   return value;
 }
 
@@ -265,7 +265,7 @@ fn main() -> status: std::process::ExitStatus pure {
   set letter = Letter::Blank();
   match same {
     Written(body: message, level: volume) => {
-      let stored = opaque(value: volume);
+      let stored = forwarded(value: volume);
       if stored != 4_u64 {
         return std::process::exit_status(code: 24_u8);
       }
