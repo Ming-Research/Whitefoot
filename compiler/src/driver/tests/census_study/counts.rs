@@ -116,7 +116,9 @@ fn paths_that_differ_in_a_subscript_are_one_shape() {
     assert_eq!(greatest(&tally, "header entering places"), 2, "{:?}", tally.rows("test"));
 }
 
-/// Three conjoined disjunctions expand into eight alternatives.
+/// Three conjoined disjunctions of two expand into eight alternatives of
+/// three literals each, 24 in all, from a tree of two conjunctions, three
+/// disjunctions and six leaves, 11 nodes.
 #[test]
 fn conjoined_disjunctions_multiply_their_alternatives() {
     let source = "fn probe(a: Bool, b: Bool, c: Bool, d: Bool, e: Bool, f: Bool, x: u64) -> result: u64 pure contract {
@@ -137,6 +139,8 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     let tally = counted(source.to_owned());
     assert_eq!(greatest(&tally, "alternatives"), 8, "{:?}", tally.rows("test"));
+    assert_eq!(greatest(&tally, "relation nodes"), 11, "{:?}", tally.rows("test"));
+    assert_eq!(greatest(&tally, "alternative literals"), 24, "{:?}", tally.rows("test"));
 }
 
 /// An index below a bound that two clamps reach, one inside the other, is
