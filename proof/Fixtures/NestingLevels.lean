@@ -91,29 +91,32 @@ def openChoices (c : C) (env : Env) (n : Machine P) (ls : List (Launch P)) : Lis
     | _ => false).foldl (fun acc l =>
       (openAt c env n l).flatMap (fun o => acc.map (· ++ [o])) ++ if l.2.isEmpty then acc else []) [[]]
 
-/-- `Machine.LevelSame` decided. An object's walk is a function the code
+/-- `Machine.LevelShared` decided. An object's walk is a function the code
 fixes: only whether there is one is compared. -/
-def levelSameB (m n : Machine P) : Bool :=
-  let bare := fun (st : Strand P) => { st with steps := 0 }
-  sameStoreTest m.store n.store &&
-    m.store.acts.all (n.store.acts.contains ·) && n.store.acts.all (m.store.acts.contains ·) &&
-    ((m.objects ++ n.objects).map (·.1)).all (fun o =>
+def levelSharedB (m n : Machine P) : Bool :=
+  ((m.objects ++ n.objects).map (·.1)).all (fun o =>
       m.obj? o == n.obj? o && (m.walk? o).isSome == (n.walk? o).isSome) &&
     ((m.origins ++ n.origins).map (·.1)).all (fun o => Probe.Determinism.countsSame (m.counts o) (n.counts o)) &&
-    ((m.strands ++ n.strands).map (·.id)).all (fun s =>
-      strandOptSame ((m.strand? s).map bare) ((n.strand? s).map bare)) &&
-    m.members.all (n.members.contains ·) && n.members.all (m.members.contains ·) &&
     (history m.trace).map Event.proj == (history n.trace).map Event.proj &&
     heldSame m.ended n.ended && m.endedByHost == n.endedByHost &&
     m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends && m.record == n.record
 
+/-- `Machine.LevelHolds` decided. -/
+def levelHoldsB (m r : Machine P) : Bool :=
+  let bare := fun (st : Strand P) => { st with steps := 0 }
+  sameStoreTest m.store r.store &&
+    m.store.acts.all (r.store.acts.contains ·) && r.store.acts.all (m.store.acts.contains ·) &&
+    ((m.strands ++ r.strands).map (·.id)).all (fun s =>
+      strandOptSame ((m.strand? s).map bare) ((r.strand? s).map bare)) &&
+    m.members.all (r.members.contains ·) && r.members.all (m.members.contains ·)
+
 /-- `LevelRelated` decided, the launches being those of `n`'s execution. -/
 def relatedB (c : C) (env : Env) (L : Nat) (ls : List (Launch P)) (m n : Machine P) : Bool :=
-  (openChoices c env n ls).any fun os =>
+  levelSharedB m n && (openChoices c env n ls).any fun os =>
     (n.strands.all fun st => n.members.all fun (z, _) =>
       !n.levelMember L z || !st.mode.joins z || os.any (·.site.starter.id == st.id)) &&
       match n.lower L os with
-      | some r => levelSameB m r
+      | some r => levelHoldsB m r
       | none => false
 
 /-- `SiteReady` decided. -/

@@ -120,22 +120,27 @@ def Machine.lower (n : Machine P) (L : Nat) (os : List (LevelSite P)) : Option (
       strands := r.strands.filter fun st => !n.levelMember L st.id
       members := r.members.map fun (y, k) => (y, { k with taken := k.taken && k.origin.length != L }) }
 
-/-- Equality of two machines but for what the two choices make differently:
-the number of steps a strand took, the events beside the history, and the
-order of the lists. -/
-structure Machine.LevelSame (m n : Machine P) : Prop where
-  store : SameStore m.store n.store
-  acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
+/-- What the machines of two adjacent levels share whatever sites are open: the
+objects and their walks, what each origin has used, the history, the end, and
+the ordered effects taken. -/
+structure Machine.LevelShared (m n : Machine P) : Prop where
   objects : ∀ o, m.obj? o = n.obj? o
   walks : ∀ o, m.walk? o = n.walk? o
   counts : ∀ o, m.counts o = n.counts o
-  strands : ∀ s, (m.strand? s).map (fun st => { st with steps := 0 }) =
-    (n.strand? s).map fun st => { st with steps := 0 }
-  members : ∀ x, x ∈ m.members ↔ x ∈ n.members
   history : (Kernel.history m.trace).map Event.proj = (Kernel.history n.trace).map Event.proj
   ended : m.ended = n.ended ∧ m.endedByHost = n.endedByHost
   taken : m.shared = n.shared ∧ m.hostDone = n.hostDone ∧ m.ends = n.ends
   record : m.record = n.record
+
+/-- `m` holds what `r`, a machine of the level above with its sites put back
+(`Machine.lower`), holds: the store, the activations, the members, and each
+strand's record but the number of steps it took. -/
+structure Machine.LevelHolds (m r : Machine P) : Prop where
+  store : SameStore m.store r.store
+  acts : ∀ a, a ∈ m.store.acts ↔ a ∈ r.store.acts
+  strands : ∀ s, (m.strand? s).map (fun st => { st with steps := 0 }) =
+    (r.strand? s).map fun st => { st with steps := 0 }
+  members : ∀ x, x ∈ m.members ↔ x ∈ r.members
 
 section
 variable [Code C P]
@@ -166,11 +171,12 @@ sites that have members and whose starters still wait put back on their
 starters' stacks. A site with no member may be among them or not, so `m`'s
 starter may stand before its join or after it. -/
 def LevelRelated (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) (m n : Machine P) : Prop :=
+  Machine.LevelShared m n ∧
   ∃ os : List (LevelSite P), (os.map (·.site.starter.id)).Nodup ∧
     (∀ o ∈ os, o.site.frame.origin.length = L ∧ o.Open c (env.below (L + 1)) T n) ∧
     (∀ st ∈ n.strands, ∀ z, n.levelMember L z = true → st.mode.joins z = true →
       ∃ o ∈ os, o.site.starter.id = st.id) ∧
-    ∃ r, n.lower L os = some r ∧ Machine.LevelSame m r
+    ∃ r, n.lower L os = some r ∧ Machine.LevelHolds m r
 
 /-- Two serial executions from the start, one at each of two adjacent levels,
 that reached related machines. -/
