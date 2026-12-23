@@ -73,7 +73,7 @@ Each site is a sentence or table that decides something by naming types.
 One row per type form, from the sites above, written with the header and the
 values of TYPE-12 in `spec/next/kernel-spec.md`, whose table of values gives
 each value's meaning; the last row is appendix B's. Each cell is what the
-active rules give, and the chapter's tables equal this one except in the three
+active rules give, and the chapter's tables equal this one except in the four
 cells listed below it.
 
 | Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
@@ -115,6 +115,7 @@ The cells of the chapter that differ from the active rules:
 | Row | Column | Active rules | Chapter | Ground |
 | --- | --- | --- | --- | --- |
 | an enum | Placement | any but const item (CONST-2) | any | the owner's decision, section 7 row 1 |
+| `Array<T>` | Copy | by parts (OWN-1) | no | the owner's decision `a-runtime-capacity-array-has-no-copy` ([SPEC-GAPS.md](../spec-redesign/SPEC-GAPS.md)) |
 | `ConcurrentHashMap<V>` | Placement | the state of a shared object and an operand of an exchange (TYPE-9) | any but const item | item 111, which the skeleton adopts: a map is an ordinary value, and chapter 12 (SHARE-2's map row) states what an atomic statement does with one; section 7 row 3 |
 | `ConcurrentHashMap<V>` | Layout ceiling | (32, 16): no line of OP-9 names a map, so it takes the pair of "every other fieldless opaque struct" | (8, 8) | item 111: a map value is one word naming storage the runtime holds (PR 523 at 0624cdfe4) |
 
@@ -671,7 +672,10 @@ referent, so without the signatures its cell was never asked.
   taken back. The draft's row now holds `no` in its Copy column (item 1781,
   [SPEC-GAPS.md](../spec-redesign/SPEC-GAPS.md)), so the table and the active
   walk give one answer and the comparison excuses none of these records
-  (decision `a-runtime-capacity-array-has-no-copy`).
+  (decision `a-runtime-capacity-array-has-no-copy`). The active specification
+  still gives this array its element's copy (OWN-1), while the active compiler
+  answers that it has none; that difference stays until the switch to the
+  redesigned specification.
 - At 8c8a787a4 one guard record answered otherwise, from
   `share-neg-guard-reads-clock-in-key-set-entries`: the
   active walk reads `Entries<Stamp>` through its entries, and the block's first
