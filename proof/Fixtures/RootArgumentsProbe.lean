@@ -1416,7 +1416,8 @@ private def checkPlaces : IO Unit :=
 
 -- A capacity takes a u64 parameter, so only a literal can lie above it there.
 private def capacity (bound : Nat) : DeclView :=
-  templ [zero] { u8Sig with generics := [{ name := "n", kind := "const", ty := tyP "u64" }],
+  templ [zero] { u8Sig with
+    generics := [{ name := "n", kind := "const", ty := tyP "u64" }],
     params := [{ name := "x", kind := "&", ty := tyN "Slots" [tyP "u8", cOp (.name "n") "+" (.num bound)] }] }
 #guard reports (placing (capacity (2 ^ 64 - 1)) 1) == []
 #guard reports (placing (capacity (2 ^ 64)) 1) == [outside "n + 18446744073709551616" "18446744073709551616"]
