@@ -256,7 +256,9 @@ theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above
     have parts := above_narrow (R := R) .structural reach run res mem pointA body
     exact waits_same w.body body (Realized.ins_of_stateAt w.body w.state) same nd (holders fn r b a w) whole parts held
 
-private theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.frames) {o : ObjId} {u : Ty}
+/-- The type a stack gives an object's state is the declared type of a
+statement binding that names the object. -/
+theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.frames) {o : ObjId} {u : Ty}
     (h : R.rootTy gs m.store (.state o) = some u) :
     StatementBindings.BinderNames R m o (some (u, .ref)) := by
   simp only [Realized.rootTy, stackRootTy] at h

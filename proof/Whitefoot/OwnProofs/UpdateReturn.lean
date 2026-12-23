@@ -156,8 +156,7 @@ theorem ranges_kept : rangesWellFormed t = true := by
 /-- A kept place keeps the shape of its value, and the write closes its hole. -/
 theorem fits {u : Ty} {L : List Place} (kept : Protected q z) (typed : typedAt tc s rt u z = true)
     (old : holdsFitExcept tc s u z (q :: L) = true) : holdsFitExcept tc t u z L = true := by
-  obtain ⟨a, n, root⟩ := h.root
-  refine CallFill.fill (.inr ⟨_, h.put⟩) root h.position h.value h.fit typed (fun cover _ => ?_)
+  refine CallFill.fill (.inr ⟨_, h.put⟩) h.fixed h.position h.value h.fit typed (fun cover _ => ?_)
     (fun cover => same_of_protected cover kept) old
   refine CallFill.address_of_typed (fun c eq => h.fixed c ?_) typed
   exact (ov_covers_iff.mp cover).1.trans eq
@@ -243,12 +242,12 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
 
 /-- Each frame below the returning one waits, shares its targets and agrees
 when the row starts. -/
-theorem callers_here (stack : d.st.frames = d.f :: callers) (shares : d.R.AllShare d.m)
+theorem callers_here (stack : d.st.frames = d.f :: callers)
     (before : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (suffix : (above :: g :: rest) <:+ d.st.frames) :
     ∃ fn r b a, Here d callers above g rest fn r b a ∧
       (∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true) ∧
       ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act L [] a = true :=
-  Suspended.here_at d stack shares callers [] d.f (by rw [stack]; exact List.suffix_refl _)
+  Suspended.here_at d stack callers [] d.f (by rw [stack]; exact List.suffix_refl _)
     (fun _ entry => .inl (entry_writes (view := id) entry))
     (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) before (by rw [← stack]; exact suffix)
 
@@ -258,7 +257,6 @@ structure After (d : RowContext C P Ty) (callers : List (Frame P)) (y m' : Machi
     (v : Owned) : Prop where
   sequential : d.R.prog.sequential = true
   stack : d.st.frames = d.f :: callers
-  shares : d.R.AllShare d.m
   before : d.R.SuspendedAgree d.m d.st.frames [] d.f callers
   store : y.store = d.store.dropActivation d.f.act
   nd : (y.store.roots.map (·.1)).Nodup
@@ -430,7 +428,7 @@ theorem below : ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame 
     (d.R.valuedAt d.m).SuspendedAgree m' callers holes above rest
   | [], _, _, _, _, _, _, _ => by simp [Realized.SuspendedAgree]
   | g :: rest, holes, above, suffix, place, same, settled, old => by
-    obtain ⟨fn, r, b, a, h, share, _, agree⟩ := callers_here k.stack k.shares k.before suffix
+    obtain ⟨fn, r, b, a, h, share, _, agree⟩ := callers_here k.stack k.before suffix
     simp only [Realized.SuspendedAgree, List.cons_append] at old ⊢
     obtain ⟨⟨fn₁, r₁, b₁, a₁, point₁, body₁, state₁, held⟩, waiting,
       ⟨⟨fn₂, r₂, b₂, a₂, point₂, body₂, state₂, inner⟩, ready⟩, older⟩ := old
@@ -605,14 +603,15 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
   let d : RowContext C P Ty :=
     { R, m, strand := s, st, f, fn, j, b := cb, node := node', input, output, store, events := evs
       ctl := .ret [v], reached := reach, running := run, point := hfn, body := hcb, atNode, ordinary, state, out
-      result := hr, agrees, shares := Realized.shares_of_running h.2.2.2.2 run hfn hcb state }
+      result := hr, agrees, shares := Realized.shares_of_running h.2.2.2.2.1 run hfn hcb state
+      history := h.2.2.2.2.2 }
   let ended := (m.afterRow st.id store evs).emit st.id (activationEnd (m.afterRow st.id store evs) f.act)
   let y := { ended with store := store.dropActivation f.act }
   obtain ⟨⟨o, track⟩, head, pending, older⟩ :=
     h.afterDrop hseq (y := y) suspendedFramesAgree hp hm hs hr rfl rfl
   rw [hd] at head pending older
   obtain ⟨fr, r, bg, a, here, share, L, agree⟩ :=
-    callers_here (d := d) (callers := g :: fs) (above := f) (g := g) (rest := fs) hs h.2.2.2.2 before.2
+    callers_here (d := d) (callers := g :: fs) (above := f) (g := g) (rest := fs) hs before.2
       (by rw [← hs]; exact List.suffix_refl _)
   have point : R.nodeOf g.point = some (fr, r) := here.waits.point
   rw [hpt] at point
@@ -685,7 +684,6 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
   have after : After d (g :: fs) y n q' t v :=
     { sequential := hseq
       stack := hs
-      shares := h.2.2.2.2
       before := before.2
       store := rfl
       nd := (clean.drop f.act).1
