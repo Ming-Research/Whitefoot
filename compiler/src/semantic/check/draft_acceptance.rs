@@ -43,7 +43,7 @@ use std::collections::HashMap;
 use std::sync::PoisonError;
 
 use super::{CheckStop, TypeContext, repairs};
-use crate::NodePath;
+use crate::{NodePath, Production};
 use crate::semantic::analysis_form::DraftStop;
 use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
@@ -557,6 +557,9 @@ impl TypeContext<'_> {
         mechanical_fix: String,
     ) -> Result<SemanticIssue, CheckStop> {
         let (place, clause) = match failure.owed {
+            Owed::Clause { place: RelationPlace::Requirement, by } => {
+                (RelationPlace::Requirement, self.requires_clause(&by.clause)?)
+            }
             Owed::Clause { place, by } => (place, by.clause.clone()),
             Owed::Record(record) => match &record.subject {
                 ObligationSubject::Source { .. } => {
@@ -590,6 +593,17 @@ impl TypeContext<'_> {
             },
             request: None,
         })
+    }
+
+    /// The whole `requires` clause the relation at `path` is written in,
+    /// which a requirement's record names too.
+    fn requires_clause(&self, path: &NodePath) -> Result<NodePath, CheckStop> {
+        let tree = &self.declarations.tree;
+        let mut node = tree.node_with_path(path).ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        while tree.production(node)? != Production::RequiresClause {
+            node = tree.parent(node)?.ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        }
+        Ok(tree.path(node)?.clone())
     }
 }
 
