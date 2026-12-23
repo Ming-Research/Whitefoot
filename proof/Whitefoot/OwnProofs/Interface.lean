@@ -2614,15 +2614,15 @@ the references because no typed place lies below the one written. And the
 written place is a part of the writer's parameter's type in every value that
 contains it (`refsTyped`). A descriptor word on the way to a held target is
 told apart from such a write by the storage types the second invariant gives
-(`Realized.AllShare`). The
-frames are valued as at the step's machine (`Realized.valuedAt`): a frame that
+(`Realized.AllShare`), which holds at the last machine of the run before the
+row (`Realized.AgreedRun`). The frames are valued as at the step's machine (`Realized.valuedAt`): a frame that
 waits keeps every symbol's value across the step (`CapturesKept`). -/
 def SuspendedFramesAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (ctl : Control P),
     R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
-    R.FrameAgreesAt m st.frames f [] [] → R.SuspendedAgree m st.frames [] f callers → R.AllShare m →
+    R.FrameAgreesAt m st.frames f [] [] → R.SuspendedAgree m st.frames [] f callers → R.AgreedRun m →
     R.result m st f = .ok store evs ctl →
     (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames ctl.pendingDest f callers
 
