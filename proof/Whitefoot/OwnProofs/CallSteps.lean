@@ -3727,7 +3727,7 @@ theorem Realized.StepFrom.waitingAfterRow {rest : List (Frame P)} {ctl : Control
     (R.valuedAt m).SuspendedAgree (m.afterRow st.id store evs) st.frames ctl.pendingDest f rest := by
   obtain ⟨ha, hb⟩ := h.beforeRow hp hm hs
   rw [h.strandId]
-  exact hw C P Ty R m s st f rest store evs ctl h.1 (h.running hp hm hs) hs ha hb h.2.2.2.2 hr
+  exact hw C P Ty R m s st f rest store evs ctl h.1 (h.running hp hm hs) hs ha hb h.2.2.2.2.2 hr
 
 /-- Realization at the actual running frame of this step needs only the
 reached machine and the step, including when no race premise is available. -/
@@ -6598,7 +6598,7 @@ private theorem Realized.StepFrom.resumeAlong {fn j k : Nat} {b : Body Ty}
   obtain ⟨u, ho, hu, tr⟩ := h.1.edgeStates hb hn ha he hed
   have row := hrow C P Ty R m s st f fn j b node a o store evs (.call entry args dests resume)
     h.1 (h.running hp hm hs) hfn hb hn hnt ha ho hag
-    (Realized.shares_of_running h.2.2.2.2 (h.running hp hm hs) hfn hb ha) hr
+    (Realized.shares_of_running h.2.2.2.2.1 (h.running hp hm hs) hfn hb ha) h.2.2.2.2.2 hr
   simp only [Control.pendingDest, Control.releasedPlaces] at row
   refine ⟨u, ho, hu, tr, ?_⟩
   rw [h.strandId]
@@ -7069,7 +7069,8 @@ private def Realized.StepFrom.callContext (h : R.StepFrom m s st m')
       ctl := .call entry args dests resume, reached := h.1, running := h.running hp hm hs,
       point := hfn, body := hb, atNode := hn, ordinary, state := ha,
       out := ho, result := hr, agrees := entryAgrees,
-      shares := Realized.shares_of_running h.2.2.2.2 (h.running hp hm hs) hfn hb ha }
+      shares := Realized.shares_of_running h.2.2.2.2.1 (h.running hp hm hs) hfn hb ha
+      history := h.2.2.2.2.2 }
 
 section
 
@@ -7349,7 +7350,7 @@ private theorem RowContext.copyEntry (row : RowEventsAgreeShared)
   subst t
   have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
     d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
-    d.state d.out d.agrees d.shares d.result
+    d.state d.out d.agrees d.shares d.history d.result
   simp only [frameAgrees, refsTyped, Bool.and_eq_true] at ag
   exact CopyAt.of_entry ag.1.2.1.2.1 hm (List.any_eq_true.mpr ⟨entry, mem, by simp⟩) point.selection
 
@@ -7537,10 +7538,10 @@ private theorem UpdateRead.bindingFit {tc : TypeCells Ty} {rt : Root → Option 
   by_cases same : dest.root = .binding act name
   · rcases h.first with ⟨_, clear, _⟩ | ⟨_, rfl⟩
     · obtain ⟨v, put, _, reads⟩ := CallReplay.restoreTake h.read clear
-      have full := CallFill.binding (u := v) (.inr ⟨_, put⟩) same pos
+      have full := CallFill.binding (u := v) (.inr ⟨_, put⟩) (fun c h => nomatch same.symm.trans h) pos
         ((reads dest).trans h.read) fit decl after
       simpa only [holdsFitExcept, reads] using full
-    · exact CallFill.binding (.inl rfl) same pos h.read fit decl after
+    · exact CallFill.binding (.inl rfl) (fun c h => nomatch same.symm.trans h) pos h.read fit decl after
   have eq : t.root? (.binding act name) = s.root? (.binding act name) := by
     rcases h.first with ⟨_, clear, _⟩ | ⟨_, rfl⟩
     · obtain ⟨_, set, _⟩ := FrameStep.put_root clear
@@ -7984,7 +7985,7 @@ private theorem CheckedCall.localArgument
   have after : holdsFitExcept d.R.tc d.store a (Place.binding d.f.act x) d.ctl.pendingDest = true := by
     have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
       d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
-      d.state d.out d.agrees d.shares d.result
+      d.state d.out d.agrees d.shares d.history d.result
     simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at ag
     have fit := ag.1.1.1.1.1 x survives
     rw [decl] at fit
@@ -8644,7 +8645,8 @@ private theorem fillNested {tc : TypeCells Ty} {s : Store} {rt : Root → Option
     by_cases under : q.covers H = true
     · obtain ⟨e, w, pos, get, fits⟩ := inner H List.mem_cons_self under
       have rootH : H.root = .binding act name := (ov_covers_iff.mp under).1.trans root
-      exact tail (CallFill.fill (show RowKept.Edit s s H from Or.inl rfl) rootH pos get fits here
+      exact tail (CallFill.fill (show RowKept.Edit s s H from Or.inl rfl)
+        (fun c h => nomatch rootH.symm.trans h) pos get fits here
         (fun _ _ => addr) (fun cover => by rw [apart H List.mem_cons_self] at cover; cases cover) fit)
     · rw [holdsFitExcept_drop (Bool.eq_false_iff.mpr under) (apart H List.mem_cons_self)] at fit
       exact tail fit
@@ -8712,7 +8714,7 @@ private theorem RowContext.entryTargetAt (d : RowContext C P Ty) (row : RowEvent
       holdsFitExcept d.R.tc d.store t E d.ctl.pendingDest = true := by
   have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
     d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
-    d.state d.out d.agrees d.shares d.result
+    d.state d.out d.agrees d.shares d.history d.result
   simp only [frameAgrees, fitsIn, refsTyped, Bool.and_eq_true] at ag
   have fit := ag.1.1.1.1.2
   have typed := ag.1.2.1.2.1
@@ -9152,7 +9154,7 @@ private theorem RowContext.entryTargetUpdate (d : RowContext C P Ty) (seq : d.R.
       · exact ⟨mid, .inl rfl, fun _ => rfl⟩
     have value : u.get? dest = some (.owned old) :=
       (StateProof.get?_of_same_root dest (roots dest.root)).trans read.read
-    have filled := CallFill.fill (holes := []) edit root posT value fit typedT
+    have filled := CallFill.fill (holes := []) edit (fun c h => nomatch root.symm.trans h) posT value fit typedT
       (fun cover _ => CallFill.typed_address ((ov_covers_iff.mp cover).1.symm.trans root) typedT)
       (fun c => absurd c under) fitT
     have typedU := edit.typed (RowKept.protect (fun c => absurd c under)) typedT
@@ -9965,19 +9967,21 @@ private theorem writePairs_one (n : Machine P) (s : StrandId) (holding : List Ob
   cases hw : lifecycleWrite n s holding d v <;> simp [writePairs, hw]
 
 /-- A return to an older frame that steps drops the returning activation,
-writes its results to the frame's destinations and goes on with the
-caller on top. -/
-private theorem applyControl_ret_cons {env : Env} {n n' : Machine P} {x : Strand P} {f g : Frame P}
+writes its results to the frame's destinations, as many as it has if it has
+any, and goes on with the caller on top. -/
+theorem applyControl_ret_cons {env : Env} {n n' : Machine P} {x : Strand P} {f g : Frame P}
     {rest : List (Frame P)} {results : List Owned} {accs : List Access} {eff e : List Effect}
     (h : applyControl env n x f (g :: rest) (.ret results) accs eff = .next n' e) :
     ∃ y, writePairs ((n.emit x.id (activationEnd n f.act)).dropActivation f.act) x.id x.writes
         (if !f.dests.isEmpty then (f.dests.map x.reached).zip (results.map Held.owned) else []) = .ok y ∧
-      n' = y.setStrand { x with frames := g :: rest } ∧ e = eff := by
+      n' = y.setStrand { x with frames := g :: rest } ∧ e = eff ∧
+      (f.dests ≠ [] → results.length = f.dests.length) := by
   simp only [applyControl, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, Bool.and_false] at h
   split at h
   · cases h
   split at h
   · cases h
+  rename_i length
   split at h
   · cases h
   split at h
@@ -9985,7 +9989,10 @@ private theorem applyControl_ret_cons {env : Env} {n n' : Machine P} {x : Strand
   split at h
   · rename_i y hw
     cases h
-    exact ⟨y, hw, rfl, rfl⟩
+    refine ⟨y, hw, rfl, rfl, fun some => ?_⟩
+    cases hd : f.dests with
+    | nil => exact absurd hd some
+    | cons d ds => simpa [hd] using length
   · cases h
 
 /-- A return to an older frame first drops the returning activation.
@@ -10021,7 +10028,7 @@ private theorem Realized.StepFrom.returnControl {r : List Owned} (h : R.StepFrom
   have hreach := (h.returnSite hseq hs).1
   have shape := savedDests h hseq hs
   obtain ⟨n, eff, hc, rfl⟩ := h.control hp hm hs hr
-  obtain ⟨x, hw, rfl, rfl⟩ := applyControl_ret_cons hc
+  obtain ⟨x, hw, rfl, rfl, _⟩ := applyControl_ret_cons hc
   rcases shape with hd | ⟨d, hd⟩
   · rw [hd] at hw
     simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte, writePairs] at hw

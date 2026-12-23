@@ -279,6 +279,7 @@ impl<'unit> Checker<'_, 'unit> {
         let certificate = WrittenCertificate {
             invariant: invariant.clone(),
             name: name.to_owned(),
+            concrete: !self.at_symbolic_instance(&site),
             steps,
         };
         if self.keeps_contracts() {
@@ -331,7 +332,7 @@ impl<'unit> Checker<'_, 'unit> {
             // the first argument's declared type still selects a name.
             // Recover only its type, retaining the original PRF-1 failure.
             let lookup = |operands: &[Operand]| match operands.first() {
-                Some(Operand::Place(_, CheckedType::Nominal(nominal))) => {
+                Some(Operand::Place(_, CheckedType::Nominal(nominal), _)) => {
                     self.struct_of(*nominal).map(|declaration| (declaration, *nominal))
                 }
                 _ => None,

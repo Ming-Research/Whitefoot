@@ -193,9 +193,8 @@ theorem pending_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {s
           rw [hp]
           exact List.mem_cons_of_mem _ h
       · intro a x hpr
-        obtain ⟨o, ho⟩ := pr_ref hinv hpr
         have hne := due_release_ne reach hinv hmem due (by rw [hp]; exact List.mem_cons_self) hpr
-        exact StoreSame.release_same hr ho (fun _ => hne)
+        exact StoreSame.release_same hr (.other hne)
   | endOfLife o recv =>
     have hrecv : recv = none := due
     subst hrecv

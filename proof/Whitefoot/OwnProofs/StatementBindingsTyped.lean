@@ -640,7 +640,7 @@ theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} 
       refine back_of (frames_set h2 fun c hc => Or.inl ?_) fun g' bg x q _ hr => by
         rw [hst] at hr
         exact hr
-      rcases alt with ⟨_, hf, _⟩ | ⟨_, _, hf⟩
+      rcases alt with ⟨_, hf, _⟩ | ⟨_, _, hf, _⟩
       · rw [hf] at hc
         exact Old.self hmem hc
       · rw [hf] at hc

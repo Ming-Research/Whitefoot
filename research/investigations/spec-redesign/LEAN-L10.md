@@ -53,6 +53,7 @@ What other rules define comes through `CertSetting`, over part L7's
 | `Scope.ctx` | the local invariant's place: parameters, live bindings, consts in scope, with their types | REL-3, LIV-1 | L6, L4 |
 | `Scope.requires` | the function's range requirements, with its block's definitions substituted | FN-1, REL-3 | L6 |
 | `Scope.headers` | the header invariants of each loop whose header encloses the step, innermost first | REL-3 | L6, L8 |
+| `Scope.concrete` | whether the function is judged at a concrete instance of a generic body, and which steps are inactive there; none for the body as written, where alone redundancy and a repeated step are judged | FN-2, PRF-1, REL-3 | L6 |
 | `RelSetting.unsigned` | whether a type is an unsigned integer type | TYPE-1 | L3 |
 
 `declared` is a field of `CertSetting`, not of `RelSetting`, because
@@ -153,6 +154,11 @@ REL-3's type sites; the lookup reads none of them.
   `inv1-neg-loop-range-invariant-name-before-loop` reads the same: the
   failure "rejects at the step [PRF-2], before any judgment of the
   certificate".
+- **A value for a bound variable is an integer.** REL-3 makes a range
+  clause's bound variable an integer, so a named step that writes a value of
+  another type for one fails formation [REL-5], once its name is found at the
+  right count of values (`boundValueFailure`). The first value of a fact
+  found by type stands for its binder and may have any type.
 - **A repeated step compares written terms.** Two steps repeat when DER-1's
   writing of their comparisons, or of their instances' comparisons, is the
   same term once formed (`Term.norm`), compared structurally: `x <= y` and

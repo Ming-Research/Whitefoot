@@ -1,6 +1,5 @@
 import Whitefoot.OwnProofs.RowEdits
 import Whitefoot.OwnProofs.RowHeldFit
-import Whitefoot.OwnProofs.RowTailSelections
 
 /-!
 # A place a row's edits keep fits its type when the row ends
@@ -40,7 +39,7 @@ started, and a value of it but at the pending destinations. -/
 theorem entry_end (d : RowContext C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ t, holdsFitExcept d.R.tc d.store t x d.ctl.pendingDest = true ∧
       typedAt d.R.tc d.store (startTy d) t x = true := by
-  obtain ⟨t, fit, typed⟩ := entry_target d (rowEntriesTyped_of_tails rowTailSelections) hx
+  obtain ⟨t, fit, typed⟩ := entry_target d rowEntriesTyped hx
   obtain ⟨_, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d hx
   refine ⟨t, fit, ?_⟩
   rw [EntriesTyped.typedAt_root (EntriesTyped.rootTy_kept d d.finalBoundary row saved hz)] at typed
