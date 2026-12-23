@@ -244,3 +244,16 @@ fn a_fold_over_key_set_entries_of_an_owned_map_keeps_its_sum() {
         }
     }
 }
+
+/// [SHARE-3] the values two clears take out at the same time, one perhaps on
+/// another worker, are all released, and only after the statement.
+#[test]
+fn values_cleared_by_two_workers_are_released_after_the_statement() {
+    let program = build_program(&compile_draft_program("map_clears_together.wf", OverlapLowering::On));
+    for workers in ["1", "4"] {
+        for round in 0..3 {
+            let output = program.run_with_workers(Some(workers));
+            assert_eq!(output.status.code(), Some(0), "workers {workers}, round {round}: {output:?}");
+        }
+    }
+}

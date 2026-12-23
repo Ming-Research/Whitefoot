@@ -103,7 +103,7 @@ OWNED  return unit;
 fn held_whole(state: &Shared<State>) -> result: unit reads(state) waits {
   let a = &names[0_u64..1_u64];
   let b = &names[1_u64..2_u64];
-  atomic s = &state^ {
+  atomic s = &state^ when s^.total == 1_u64 {
 HELD  }
   return unit;
 }
@@ -118,10 +118,9 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 ";
 
-/// The functions of a parallel lowering of `READS` that hand out a call, each
+/// The functions of a parallel lowering of `source` that hand out a call, each
 /// with whether it also selects an entry by the runtime's write path.
-fn handing_out(owned: &str, held: &str) -> Vec<(String, bool)> {
-    let source = READS.replace("OWNED", owned).replace("HELD", held);
+fn handing_out(source: &str) -> Vec<(String, bool)> {
     let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
     let module = compile_with_overlap_under(
         &inputs,
@@ -156,7 +155,7 @@ fn overlapped_reads_of_an_owned_map_write_nothing_of_it() {
         ("a count beside an entry", count_beside),
         ("named references", named),
     ] {
-        let found = handing_out(calls, plain);
+        let found = handing_out(&READS.replace("OWNED", calls).replace("HELD", plain));
         println!("{kind}: {found:?}");
         if found.iter().any(|(_, writes)| *writes) {
             wrong.push((kind, found));
@@ -166,14 +165,23 @@ fn overlapped_reads_of_an_owned_map_write_nothing_of_it() {
 }
 
 /// [PAR-1, SHARE-3] the same in a statement that holds the map whole and
-/// clears it after the calls, which selects no entry.
+/// clears it after the calls, which selects no entry. The guard has every part
+/// locked before the block: a lock taken between two calls keeps them in order.
 #[test]
 fn overlapped_reads_of_a_map_held_whole_write_nothing_of_it() {
     let block = "    let one = weigh(slot: &s^.left[a]);\n    let two = weigh(slot: &s^.left[b]);\n    set s^.total = one +wrap two;\n    map_clear::<u64>(map: &s^.left);\n";
-    let found = handing_out("  set state^.total = 1_u64;\n", block);
+    let found = handing_out(&READS.replace("OWNED", "  set state^.total = 1_u64;\n").replace("HELD", block));
     assert!(
         found.iter().any(|(name, _)| name.starts_with("wf_held_whole")),
         "the two reads may run at the same time: {found:?}"
     );
     assert!(found.iter().all(|(_, writes)| !writes), "a held map's reads are formed by the write path beside a handed-out call: {found:?}");
+}
+
+/// [SHARE-3] `map_clears_together.wf` is about clears at the same time only
+/// while the lowering hands one of them out.
+#[test]
+fn the_clears_of_two_maps_are_handed_out() {
+    let found = handing_out(include_str!("../../../../../tests/programs/next/map_clears_together.wf"));
+    assert!(found.iter().any(|(name, _)| name.starts_with("wf_clear_both")), "{found:?}");
 }
