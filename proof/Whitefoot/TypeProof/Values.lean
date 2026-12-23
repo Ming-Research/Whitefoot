@@ -85,10 +85,11 @@ private theorem typed_facts {v : Owned} (typed : HasType inv t v) : ValueFacts i
     intro bits signed x _
     exact ⟨fun _ => by simp [eqValue], fun _ => ⟨rfl, rfl⟩⟩
   case float =>
-    intro bits x width _
+    intro f bits x width _
     refine ⟨fun eq => ?_, fun _ => ⟨rfl, rfl⟩⟩
     have h := eq _ (Reach.refl _)
-    rcases width with rfl | rfl <;> change false = true at h <;> contradiction
+    subst width
+    cases f <;> change false = true at h <;> contradiction
   case unit => exact ⟨fun _ => rfl, fun _ => ⟨rfl, rfl⟩⟩
   case struct_ =>
     intro d ts cs fas decl ps lookup row _ parts
