@@ -148,6 +148,7 @@ jobs:
                                   let said = match slot {
                                       Slot::Unanswered => "unanswered".to_owned(),
                                       Slot::Other => continue,
+                                      Slot::Certified => "certified".to_owned(),
                                       Slot::One(one) => answer(one),
                                       Slot::Exits(exits) => format!("{:?}", exits.iter().map(|exit| match exit {
                                           ExitAnswer::Judged { answer: one, .. } => answer(one),
