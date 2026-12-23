@@ -1110,10 +1110,10 @@ FrameWrites L12 proved frameWrites
 FrameRecords L12 proved frameRecords
 
 # #827 ConcurrencyProof/Invariants.lean
-MembersJoinedByStarter L12 open
-HolderPrefixesMembers L12 open
-ReferencesStayInContext L12 open
-HeldObjectsLive L12 open
+MembersJoinedByStarter L12 proved membersJoinedByStarter
+HolderPrefixesMembers L12 proved holderPrefixesMembers
+ReferencesStayInContext L12 proved referencesStayInContext
+HeldObjectsLive L12 proved heldObjectsLive
 
 # #1629 ConcurrencyProof/SoloHeld.lean, from the ordinary run's invariant at
 # the member's launch (Ordinary.AtPoint) and the member's own steps.
