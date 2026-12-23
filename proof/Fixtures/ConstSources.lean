@@ -3117,5 +3117,35 @@ example (d : DeclView) (pt : Kernel.Point) (s : Site) :
   simp only [Kernel.NameScope.of, target] at found
   cases found
 
+-- `Picked<3>()` constructs through an alias of a variant. MOD-4 refuses
+-- such an alias when `DeclView.generic` is set, and TYPE-5 compares the
+-- arguments with the enum's written generic list. The source record
+-- checks do not compare the two, so with the flag unset every check
+-- passes although the alias names a variant, which receives no argument.
+private def picked (generic : Bool) : Program :=
+  let c : CallW := { callee := here "Picked", bare := [[.const three]], site := mainAt 70 80 }
+  let fn := fnView "f" { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+    [letCall "x" c (mainAt 62 81), retAtom (lit "unit" "" (mainAt 90 94)) (mainAt 83 95)] (mainAt 50 61)
+  moduleProgram [[]] [rootMain, rootIface, graphFile] { rows := [row [] []] }
+    [(rootIface, {}), (rootMain, { items := [
+      pathAlias "Picked" true ["Chosen", "V"] rootMain 0 26,
+      .decl { chosen with generic, site := mainAt 27 49 }, .decl fn] })]
+
+#guard VerdictInputs.sourceRecords (picked false)
+#guard VerdictInputs.clean fixtureParams l3Fixture (picked false)
+#guard (slotsOf fixtureParams l3Fixture (picked false) "f").map
+  (fun a => (a.head, a.position, a.receiver)) == [(0, 0, none)]
+#guard VerdictInputs.sourceRecords (picked true)
+#guard (VerdictInputs.reports fixtureParams l3Fixture (picked true)).any fun rs =>
+  rs.any fun (stage, r) => stage == .inventory && r.rule == "MOD-4"
+
+example (d : DeclView) (j : Nat) (ty : Kernel.Ty) :
+    ¬ Kernel.L3.ReceivesConst
+      (Kernel.NameScope.of fixtureParams l3Fixture (picked false) rootMod rootMain d)
+      .typeName (here "Picked") j ty := by
+  have target : resolvePath fixtureParams (picked false) rootMod rootMain .typeName (here "Picked") =
+      some (.variant (.decl rootMod "Chosen") { chosen with generic := false, site := mainAt 27 49 } "V") := rfl
+  simp [Kernel.L3.ReceivesConst, Kernel.NameScope.of, target]
+
 end RunMember
 end Kernel.Modules.Fixtures.ConstSources

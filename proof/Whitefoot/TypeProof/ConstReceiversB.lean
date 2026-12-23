@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ConstReceivers
+import Whitefoot.TypeProof.ArgumentHeaders
 
 namespace Kernel.L3.ConstReceivers
 
@@ -59,7 +60,7 @@ theorem fixed_const {sc : NameScope} {id : DeclId} (fixed : ∀ n x, id ≠ .pro
   have place : d.tparams.length ≤ j ∧ j < d.tparams.length + d.cparams := by
     simp only [List.getElem?_append, List.length_replicate, List.getElem?_replicate] at hit
     split at hit
-    · split at hit <;> cases hit
+    · cases hit
     · split at hit
       · exact ⟨by omega, by omega⟩
       · cases hit
@@ -100,7 +101,9 @@ theorem inventoryScope_some {pr : Params} {l3 : L3Params} {p : Program} {m : Mod
       src = NameScope.of pr l3 p m g b := by
   unfold inventoryScope at h
   obtain ⟨⟨g, b⟩, get, eq⟩ := Option.bind_eq_some_iff.mp h
-  have both := Bool.and_eq_true_iff.mp (List.find?_some get)
+  have both := List.find?_some get
+  change (b.name == n && accept b.kind) = true at both
+  have both := Bool.and_eq_true_iff.mp both
   exact ⟨g, b, List.mem_of_find?_eq_some get, eq_of_beq both.1, both.2, (Option.some.inj eq).symm⟩
 
 theorem present {p : Program} (src : SourceFormat p) (n : ModId) {a : DeclView} (reg : p.isRegistered n = true)
