@@ -443,7 +443,7 @@ private theorem resolvedPath (pr : Modules.Params) (p : Modules.Program) (n : Mo
     (dom : Domain) (a : Modules.Path) :
     Modules.resolvePath pr p.untyped n f dom a =
       (Modules.resolvePath pr p n f dom a).map eraseTarget := by
-  simp only [Modules.resolvePath, resolve, prefixEq, lookup,
+  simp only [Modules.resolvePath, prefixEq, lookup,
     show ∀ dst, p.untyped.mayName n dst = p.mayName n dst from fun _ => rfl]
   split
   · cases a.single? with

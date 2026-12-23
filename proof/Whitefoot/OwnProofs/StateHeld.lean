@@ -487,6 +487,7 @@ def heldTracking (H : AtomicStackHolds) (R : Realized C P Ty) : FrameSteps.Track
       cases ht
     · exact absurd mem List.not_mem_nil
 
+omit [Code C P] [DecidableEq Ty] in
 /-- No statement is open in a program with no concurrent event. -/
 theorem sequential_closed (seq : R.prog.sequential = true) (g : Frame P) : ¬ Opened R g := by
   rintro ⟨fn, j, b, x, _, body, label⟩

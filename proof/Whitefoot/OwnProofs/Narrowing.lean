@@ -50,9 +50,11 @@ inductive Part (tc : TypeCells Ty) (b : Body Ty) : Body Ty → Prop
   | whole : Part tc b b
   | structural : Part tc b (b.structuralRow tc)
 
+omit [DecidableEq Ty] in
 theorem Part.params {tc : TypeCells Ty} {b part : Body Ty} (h : Part tc b part) : part.params = b.params := by
   cases h <;> rfl
 
+omit [DecidableEq Ty] in
 theorem Part.rows {tc : TypeCells Ty} {b part : Body Ty} (h : Part tc b part) {e : RowEntry}
     (he : e ∈ part.row) : e ∈ b.row := by
   cases h with
