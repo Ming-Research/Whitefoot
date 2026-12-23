@@ -31,6 +31,7 @@ use super::super::permission::{
 use super::super::places::ResolvedPlace;
 use super::{assert_rule_kind, with_semantics};
 
+pub(super) mod key_sets;
 mod reliance;
 
 /// Read/read footprints cannot reorder two control verdicts, including a
