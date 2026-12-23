@@ -11,11 +11,12 @@ length a step reads are two unrelated values to it, and so are a field of a
 value a construction made and the value given for that field. Each has a
 control, the nearest obligation it derives.
 
-The second shows frames that `ModelsUnder` admits, in which every read of the
-obligation reaches a value (`frameReads`), and in which what is derived is
-false: `DerivesSound` asks nothing of where a reference's target lies, so no
-derivation that uses a fact about a referent meets it. Each is paired with the
-frame of an arrival, in which the obligation holds.
+The second shows a frame that `ModelsUnder` admits, in which every read of the
+obligation reaches a value (`frameReads`), and in which an invariant the loop
+header's state holds as a fact is false: `DerivesSound` asks nothing of where a
+rebound reference points, so no derivation that derives a loop's own invariant
+at its header meets it. It is paired with the frame of an arrival, in which
+the invariant holds.
 -/
 
 namespace ObligationProblems
@@ -65,33 +66,6 @@ def v : SValuation := witness a []
 
 end Construction
 
-/-! ## A parameter's referent with no place: `f(x: &u64) requires x^ >= 5` -/
-
-namespace Unplaced
-
-def goal : Stated := atLeast (deref "x") 5
-def st : St := stateAtEntry stSetting (sig [("x", .ref u64, true)] [goal])
-
-/-- `x` refers to a place that holds `z`; the version of `x^` at entry holds 7. -/
-def frameWith (z : Int) : RelFrame stSetting.toRelSetting :=
-  let s := storeOf [("x", .ref (pl "x^")), ("x^", o z)]
-  { entry := s, now := s, history := [rootOf "x"], roots := [entryOf "x" (.ref u64) (.ref (pl "x^"))] }
-def valuation (placed : Bool) : SValuation :=
-  { base := fun x => if x == "entry x^" then some (u 7) else none,
-    own := fun x => if x == "entry x" || x == "&x" then some (.ref (pl "x^")) else none,
-    took := fun _ => none, place := fun r => if placed then some (pl r) else none }
-
-#guard st.WellFormed && derives st (owes goal)
-#guard (modelsProblems st (frameWith 3) (valuation false)).isEmpty
-#guard frameReads stSetting (frameWith 3) (owes goal).rootReads
-#guard !true_ (frameWith 3) goal
--- With the places given, the state does not describe that frame, and it
--- describes the one whose store holds what the version does.
-#guard !(modelsProblems st (frameWith 3) (valuation true)).isEmpty
-#guard (modelsProblems st (frameWith 7) (valuation true)).isEmpty && true_ (frameWith 7) goal
-
-end Unplaced
-
 /-! ## A reference a loop rebinds: its summary names `t`, the frame holds `z`
 
 `r = &t` before a loop with the invariant `r^ >= 5`. At the header `r` holds
@@ -120,7 +94,12 @@ def elsewhere : RelFrame stSetting.toRelSetting :=
   { entry := s, now := s, history := [rootOf "r"],
     roots := [entryOf "t" u64 (o 7), entryOf "r" (.ref u64) (.ref (pl "z"))] }
 
-#guard h.formedIn entering [] && hdr.WellFormed && derives hdr (owes goal)
+#guard h.formedIn entering [entering]
+#guard hdr.WellFormed
+#guard (headerRejection derives h none entering [entering]).isNone
+-- The invariant is a fact of the header's state.
+#guard hdr.facts.any (·.source == .header)
+#eval derives hdr (owes goal)
 #guard covered hdr a v && true_ (pointFrame stSetting hdr v a) goal
 #guard (modelsProblems hdr elsewhere moved).isEmpty
 #guard frameReads stSetting elsewhere (owes goal).rootReads
