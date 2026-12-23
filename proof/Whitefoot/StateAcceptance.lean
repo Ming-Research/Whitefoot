@@ -87,11 +87,10 @@ def SrcCode.owedCalls (c : SrcCode σ) : List (SPt × List (Act σ) × CallInfo 
 /-- Calls missing from the list that `callRejections` visits [REL-3, REL-6].
 Read the sites from each statement's own syntax, independently of the
 edges that argument evaluation can project. A call of a function has to be
-listed even when its declaration could not be read, and so does one of a
+listed even when its declaration could not be read, and so has one of a
 function with no source body, whose calls the projection has no edges for.
-Operations executed directly
-by the rows owe a check here only if their declaration has requirements or
-type invariants at its boundary.
+Operations executed directly by the rows owe a check here only if their
+declaration has requirements or type invariants at its boundary.
 Match each occurrence once by caller, position and resolved callee, a
 statement that moves a part calling from its second row. -/
 def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
