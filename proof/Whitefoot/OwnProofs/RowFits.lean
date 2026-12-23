@@ -159,7 +159,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
         have fixed : ∀ k, h.root ≠ .constant k := by
           rw [eq]
           exact sameRoot (q := c) cover
-        exact no_slots eq address el (CallFill.address_of_typed fixed typedH)
+        exact (no_slots eq address el (CallFill.address_of_typed fixed typedH)).elim
     · intro h mem
       rcases List.mem_append.mp mem with entry | old
       · exact List.mem_append_right _ entry

@@ -259,7 +259,7 @@ theorem filled_kept (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
   have nr : x.access.kind ≠ .read := by
     intro read
     simp [Access.writes, read] at wr
-  have tests := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).1
+  have tests := keepsPathTests_of_keepsTests (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).1
   have notP : x.access.place.covers p ≠ true :=
     RowKept.protected_targets tests wr hq p (ov_covers_below p _) (by simp [Place.below])
   have roots : d.R.rootTy d.st.frames x.after p.root = d.R.rootTy d.st.frames x.before p.root := by
