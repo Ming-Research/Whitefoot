@@ -37,7 +37,7 @@ import time
 from pathlib import Path
 from statistics import median
 
-FROZEN = "73aaab85a92479ada6bf57fa996e17b163e019ed"
+FROZEN = "83ce96c119acf38fc0d5617b0901cbb4bb7bd0af"
 HERE = Path(__file__).resolve().parent
 
 # The prior stage's unified loop/call set, in the frozen manifest's order.

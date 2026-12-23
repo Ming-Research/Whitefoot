@@ -253,6 +253,10 @@ jobs:
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
             export PATH="$HOME/.cargo/bin:$PATH"
           fi
+          # The suite links the compiler's LLVM with /usr/bin/clang, so it
+          # takes the pinned major, not the hosted image's older clang.
+          sh .github/host-toolchain.sh start clang
+          sh .github/host-toolchain.sh wait clang
           for tool in /usr/bin/clang cargo make python3 git awk sed timeout lscpu; do
             command -v "$tool"
           done
