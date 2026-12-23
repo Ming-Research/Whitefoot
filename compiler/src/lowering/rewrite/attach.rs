@@ -21,6 +21,7 @@ use crate::{IrFunction, IrInstruction, IrPhase, IrRootId, IrTerminator};
 pub(crate) fn attach(function: &mut IrFunction) -> Result<(), RewriteFailure> {
     expect_phase(function, IrPhase::Analysis)?;
     function.analysis.loops.clear();
+    function.analysis.returns.clear();
     let mut held = HashSet::new();
     for block in &mut function.blocks {
         let mut origins = std::mem::take(&mut block.origins).into_iter();

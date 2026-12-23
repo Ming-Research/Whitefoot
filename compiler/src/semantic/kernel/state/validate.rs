@@ -195,13 +195,19 @@ impl State<'_> {
                 path_anchors(path, seen, anchors);
             }
             Node::Select { join, .. } => anchors.push(Anchor::Join(join.index())),
-            Node::Offset { value, .. } => self.anchors(*value, seen, anchors),
+            Node::Sum { terms, .. } => {
+                for (value, _) in terms {
+                    self.anchors(*value, seen, anchors);
+                }
+            }
+            Node::InIteration { value, .. } => self.anchors(*value, seen, anchors),
             Node::Constant(_)
             | Node::ConstGeneric(_)
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
             | Node::Unspecified
-            | Node::Iteration(_) => {}
+            | Node::Iteration(_)
+            | Node::Binder(_) => {}
             #[cfg(test)]
             Node::WaitParameter(_) => {}
         }

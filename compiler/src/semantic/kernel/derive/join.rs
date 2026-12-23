@@ -42,7 +42,7 @@ use std::rc::Rc;
 
 use super::super::relation::{self, Atom, CompareOp, Relation, Sum, Written};
 use super::super::state::facts::{Carried, Fact, Selected};
-use super::super::state::values::{Node, Step, ValueId};
+use super::super::state::values::{Node, Path, Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::literal::{AtomId, Lin, Literal};
 use super::super::number::Num;
@@ -50,7 +50,7 @@ use super::problem::{AtomKey, Former, integer_range, range_of};
 use super::search::{Given, Work};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 use crate::IrOperation;
-use crate::ir::IrBlockId;
+use crate::ir::{IrBlockId, IrRootId};
 use crate::ir::IrIntegerOperation;
 use crate::semantic::model::{CheckedMeasure, CheckedType};
 
@@ -440,6 +440,22 @@ fn bounded(
             }
         }
     }
+    // A measure of a part, or of what a reference names, is a place too,
+    // where an input's fact names it. Its path is one the fork has: each of
+    // its subscripts is a value that exists there.
+    for (root, path) in part_measures(state, inputs, remaining) {
+        if path.iter().flat_map(Step::values).any(|value| !at_fork.contains(&value) && !exists_everywhere(state, value)) {
+            continue;
+        }
+        let x0 = match fork_end {
+            Some(end) => state.value_at(end, root, &path)?,
+            None => None,
+        };
+        if let Some(value) = state.value_at(entry, root, &path)? {
+            at_fork.extend(x0);
+            joined.push((value, x0, true));
+        }
+    }
     for value in state.parameter_values(join)? {
         joined.push((value, None, false));
     }
@@ -487,6 +503,51 @@ fn bounded(
         fork_facts,
         at_fork,
     })
+}
+
+/// The measures below a root's own that the remaining inputs' facts name,
+/// each by its root and path, in the order of the inputs and their facts. A
+/// value a join or a write left names each it may be.
+fn part_measures(state: &State<'_>, inputs: &[Vec<Fact>], remaining: &[usize]) -> Vec<(IrRootId, Path)> {
+    let mut found = Vec::new();
+    let mut seen = HashSet::new();
+    let mut pending = remaining
+        .iter()
+        .flat_map(|arm| inputs[*arm].iter())
+        .flat_map(Fact::values)
+        .collect::<Vec<_>>();
+    pending.reverse();
+    while let Some(value) = pending.pop() {
+        if !seen.insert(value) {
+            continue;
+        }
+        let named = match state.node(value) {
+            Node::Select { arms, .. } => {
+                pending.extend(arms.iter().rev());
+                continue;
+            }
+            Node::Cond { then, otherwise, .. } => {
+                pending.extend([*otherwise, *then]);
+                continue;
+            }
+            Node::Entry { root, path } => Some((*root, path)),
+            Node::Leaf { content, path } | Node::Header { content, path } | Node::Fresh { content, path } => {
+                state.content_root(*content).map(|root| (root, path))
+            }
+            _ => None,
+        };
+        if let Some((root, path)) = named
+            && let [prefix @ .., Step::Measure(_)] = path.as_slice()
+            && !prefix.is_empty()
+            && prefix
+                .iter()
+                .all(|step| matches!(step, Step::Field(_) | Step::Payload { .. } | Step::Deref | Step::Index(_)))
+            && !found.iter().any(|(known, held)| *known == root && held == path)
+        {
+            found.push((root, path.clone()));
+        }
+    }
+    found
 }
 
 /// The candidate forms of the join's bounded places, each once, a state
@@ -627,8 +688,8 @@ type Terms = Vec<(ValueId, Num)>;
 
 impl Affine<'_> {
     /// The terms of `value` as an affine expression [REL-2], its constant left
-    /// out: a constant has none, a value at the fork is itself, an offset is
-    /// its value's, and an exact `+` or `-` row is the sum or difference of
+    /// out: a constant has none, a value at the fork is itself, a sum is
+    /// its terms', and an exact `+` or `-` row is the sum or difference of
     /// its operands'. `None` for any other value.
     fn terms(&mut self, state: &State<'_>, value: ValueId) -> Option<Rc<Terms>> {
         if let Some(known) = self.known.get(&value) {
@@ -655,7 +716,14 @@ impl Affine<'_> {
             return Some(Rc::new(vec![(value, Num::ONE)]));
         }
         match state.node(value) {
-            Node::Offset { value, .. } => self.terms(state, *value),
+            Node::Sum { terms, .. } => {
+                let mut out = Vec::new();
+                for (value, coefficient) in terms {
+                    let inner = self.terms(state, *value)?;
+                    out.extend(inner.iter().map(|(value, inner)| (*value, inner.times(coefficient))));
+                }
+                Some(Rc::new(merged(out)))
+            }
             Node::Operation { row, operands } => {
                 let Some(IrOperation::Integer {
                     operation: operation @ (IrIntegerOperation::AddExact | IrIntegerOperation::SubtractExact),

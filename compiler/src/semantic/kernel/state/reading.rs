@@ -448,7 +448,7 @@ impl State<'_> {
     /// The path of the element taken from `window` in `content`.
     fn element(&mut self, content: IrValueId, mut window: Path, taken: Taken) -> Result<Path, StateFailure> {
         let index = match taken {
-            Taken::First => self.zero(),
+            Taken::First => self.zero()?,
             Taken::At(index) => index,
             Taken::Last => {
                 let length = self.length(content, &window)?;
@@ -546,7 +546,7 @@ impl State<'_> {
         let (unread, named): (_, Named) = match taken {
             None => (Unread::Place(read), asked.named),
             Some(taken) => {
-                let first = Step::Index(self.zero());
+                let first = Step::Index(self.zero()?);
                 let named = self.types.step(asked.named, &first, |value| self.values.named(value))?;
                 (
                     Unread::Element {
@@ -846,14 +846,15 @@ impl State<'_> {
                 if let Some(Sought::Several(written)) = self.sought(&naming)?
                     && written.reference == asked.reference
                 {
-                    return Ok(match compare(&asked.path, &written.path) {
+                    let read = self.read_beside(&asked.path, &written.path)?;
+                    return Ok(match compare(&read, &written.path) {
                         Overlap::Disjoint => Passed::Apart,
                         Overlap::Meet { conditions, meet } if conditions.is_empty() => {
                             let value = self.class(*value)?;
                             match meet {
                                 Meet::Equal => Passed::Written(value),
                                 Meet::Below(position) => {
-                                    Passed::Written(self.sub(value, asked.path[position..].to_vec())?)
+                                    Passed::Written(self.sub(value, read[position..].to_vec())?)
                                 }
                                 Meet::Prefix | Meet::Stop => Passed::Ends,
                             }

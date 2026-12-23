@@ -204,10 +204,12 @@ hand, copies the two jobs into a `tmp-<name>.yml` that starts on `wf-try/**`.
 To judge a change not merged yet, merge its branch into a side commit and run
 there. #1754's conflicts with #1704 are in `derive/join.rs`, `sources/branches.rs` and
 `kernel_derive/probes.rs`; #1800's only in `ledger/t1.jsonl`, where both sides' lines
-stay. The minimal programs of the `08-*` group are to be run once #1664 is in.
+stay. #1664 is merged, so the follow-up can also run the minimal programs of the
+`08-*` group, which wait for it.
 
 ## Limits
 
 - The seconds DOWNSTREAM.md of `../derivation-shortcuts/` gives for derivation
   alone are an estimate, not a measurement; #480 should not cite them as one.
-- Counts change with #1664 and #1754; the comparison is made again after them.
+- The counts are from before #1664 was merged and change with it and with #1754;
+  the follow-up makes the comparison again.
