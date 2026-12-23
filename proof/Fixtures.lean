@@ -78,6 +78,7 @@ import Fixtures.DerivationOrderTesting
 import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.Modules
+import Fixtures.ModuleStatements
 import Fixtures.ModuleLocality
 import Fixtures.ClosureCounterexamples
 import Fixtures.Chapter6
@@ -118,6 +119,8 @@ import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipTargets
+import Fixtures.ExchangeRuns
+import Fixtures.ExchangeTargets
 import Fixtures.OwnershipPayloadWrites
 import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
@@ -166,5 +169,6 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.DeclaredPlacesTesting
+import Fixtures.HeaderChanges
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
