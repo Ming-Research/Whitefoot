@@ -138,11 +138,11 @@ theorem ThroughInv.start {st : State σ} (w : WF st) : ThroughInv st st := ⟨Ro
 
 /-- One write of the call, whatever writes of the same call came before. -/
 theorem writeThrough_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {targets : List RefTarget}
-    {place : SPath} {wk : WriteKind} {ver : String} {region : Option RowRegion}
+    {place : SPath} {wk : WriteKind} {ver : String} {region : Option (RowRegion × List (String × String))}
     (ht : ∀ t ∈ targets, TargetOk s t)
     (hn : ∀ i, VersionName st (State.writtenVersion ver i) ∧ VersionName st (ver ++ "?" ++ toString i))
     (href : st.has (st.canon ref) = true) (hw : WriteReads st place wk)
-    (hrow : ∀ row, region = some row → ∀ p ∈ row.positions, st.has p = true) :
+    (hrow : ∀ e, region = some e → RowReads st e) :
     ThroughInv st (s.writeThrough ref targets place wk ver region) := by
   rw [writeThrough_eq]
   exact (foldl_inv (fun u => ThroughInv st u ∧ ∀ t ∈ targets, TargetOk u t) targets.zipIdx
@@ -154,6 +154,7 @@ theorem writeThrough_inv {st s : State σ} (h : ThroughInv st s) {ref : String} 
 theorem callWritten_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}
     (hf : CallFormed info st) : ThroughInv st (callWritten σ st info) := by
   unfold callWritten
+  dsimp only
   refine foldl_inv (ThroughInv st) _ (fun s a ha h => ?_) st (ThroughInv.start w)
   obtain ⟨⟨r, row⟩, i⟩ := a
   have hm : (r, row) ∈ callWrites σ info st.canon := mem_of_mem_zipIdx ha
@@ -166,7 +167,7 @@ theorem callWritten_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
   have hname := writeName_prefixed info i
   dsimp only
   refine writeThrough_inv h (targetsOf_ok h.wf _ _) (fun j => ⟨?_, ?_⟩) ?_ ⟨fun p hp => ?_, fun x hx => by cases hx⟩
-    fun row2 hrow2 => ?_
+    fun e he => ?_
   · exact prefixed_version hl hf (prefixed_more (prefixed_more hname "#") (toString j))
   · exact prefixed_version hl hf (prefixed_more (prefixed_more hname "?") (toString j))
   · rw [w.canon href]
@@ -177,10 +178,8 @@ theorem callWritten_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
     rcases List.mem_append.1 hp with hp | hp
     · exact List.mem_append_left _ (List.mem_append_left _ hp)
     · exact List.mem_append_right _ hp
-  · split at hrow2
-    · cases hrow2
-    · rw [← Option.some.inj hrow2]
-      exact hposh
+  · rw [← Option.some.inj he]
+    exact ⟨hposh, fun rv hrv => has_of_isVer (w.rootsVer rv hrv)⟩
 
 /-! ## The result and the reads of the referents -/
 

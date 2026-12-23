@@ -106,11 +106,14 @@ def CallInfo.writeName {σ : StateSetting} (info : CallInfo σ) (i : Nat) : Stri
   s!"{info.site} write {i}"
 
 /-- The state after the call's writes: each entry of its row, substituted,
-written through the caller's reference it receives [STATE-3]. -/
+written through the caller's reference it receives [STATE-3]. Every entry
+selects its places in the versions before the call, whatever the entries
+before it wrote [EFF-5]. -/
 def callWritten (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
+  let roots := st.roots
   (callWrites σ info st.canon).zipIdx.foldl (fun (st : State σ) ((r, row), i) =>
     st.writeThrough r (st.targetsOf st.nodes.length r) (row.path ++ row.suffix) .effect
-      (info.writeName i) (if row.selection == .whole then none else some row)) st
+      (info.writeName i) (some (row, roots))) st
 
 /-- Collect the reads of the continuation after applying the row. The
 pre-call versions belong to this call, independently of the caller's
@@ -191,13 +194,14 @@ def RowRegion.typedAt (σ : StateSetting) (row : RowRegion) (ty : σ.Ty) : Bool 
 /-- The arguments and generated names of a call: each value and
 reference it passes stands for a value of the state, its result is new to
 the state, and no node of it has a name the continuation gives what it makes,
-each of which begins with the call's site. -/
+each of which begins with the call's site. The state still has the parameters
+its referents' observations read (`State.formalsRooted`), as at a write. -/
 def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
   let keys := info.values.map (·.1) ++ info.refs.map (·.1)
   let arg := fun (x : String) (ty : σ.Ty) =>
     let args := if (σ.referent ty).isSome then info.refs else info.values
     (args.lookup x).any fun v => st.readsVal v && (st.tyOf (st.canon v)).any (σ.sameTy ty)
-  info.ctx.params.map (·.1) == info.contract.params &&
+  st.formalsRooted && info.ctx.params.map (·.1) == info.contract.params &&
     decide info.contract.params.Nodup && decide keys.Nodup &&
     keys.length == info.contract.params.length && !keys.contains info.contract.result &&
     info.ctx.params.all (fun (x, ty) => arg x ty) &&
