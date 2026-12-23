@@ -1,4 +1,5 @@
 import Fixtures.States
+import Fixtures.SourcedReads
 
 /-!
 # What a problem of the derivation needs from a state (#1205)
@@ -13,10 +14,10 @@ control, the nearest obligation it derives.
 
 The second shows a frame that `ModelsUnder` admits, in which every read of the
 obligation reaches a value (`frameReads`), and in which an invariant the loop
-header's state holds as a fact is false: `DerivesSound` asks nothing of where a
-rebound reference points, so no derivation that derives a loop's own invariant
-at its header meets it. It is paired with the frame of an arrival, in which
-the invariant holds.
+header's state holds as a fact is false, since the reference the loop binds
+again refers to a place its summary does not name. `DerivesSound` takes
+`FrameSources`, which is false of that frame and true of the frame of an
+arrival, in which the invariant holds.
 -/
 
 namespace ObligationProblems
@@ -106,6 +107,16 @@ def elsewhere : RelFrame stSetting.toRelSetting :=
 #guard (modelsProblems hdr elsewhere moved).isEmpty
 #guard frameReads stSetting elsewhere (owes goal).rootReads
 #guard !true_ elsewhere goal
+-- The read's reference points where the header's summary records in the
+-- arrival's frame, and not in the other.
+def reads : List ReadUse := (owes goal).readUses
+#guard reads.any fun u => (SourcedReads.recorded hdr u).isSome
+#guard SourcedReads.formalsPlaced hdr v &&
+  (SourcedReads.unsourced stSetting hdr v (pointFrame stSetting hdr v a) reads).isEmpty
+#guard reads.all (SourcedReads.available stSetting elsewhere) &&
+  !(SourcedReads.unsourced stSetting hdr moved elsewhere reads).isEmpty
+example : FrameSources stSetting hdr v (pointFrame stSetting hdr v a) reads :=
+  SourcedReads.frameSources_of_unsourced (by decide +kernel) (by decide +kernel)
 
 end Rebound
 

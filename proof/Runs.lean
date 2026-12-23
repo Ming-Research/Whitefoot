@@ -2,6 +2,8 @@ import Lean.Data.Json
 import Fixtures.Provisional
 import Fixtures.FragmentRelations
 import Fixtures.SourceStates
+import Fixtures.SourcedReads
+import Whitefoot.ObligationProblem.Derives
 import SpecText
 import Overlay
 import Fixtures.Types
@@ -511,13 +513,14 @@ structure StateTarget (σ : StateSetting) where
   roots : List String
 
 /-- A group of reads made on one edge under the same witness: each state the
-relations are read in, with the names they read and the reads they owe. Its
+relations are read in, with the names they read, the reads they owe and the
+read at each occurrence. Its
 cache key is separate from the destination's: different inputs to a header
 can give the same header state. -/
 structure ReadBatch (σ : StateSetting) where
   index : Nat
   roots : List String
-  checks : List (State σ × List String × List Term)
+  checks : List (State σ × List String × List Term × List ReadUse)
 
 /-- The reads of a list of read sites, each in the state at the end of the
 edge that reaches it, numbered `i` for the witness's cache. -/
@@ -527,8 +530,9 @@ def prepareReads {σ : StateSetting} (states : Std.HashMap SPt (State σ)) (i : 
     let (p, acts) := site.input
     let some st := states[p]? | throw s!"{p.fn} at {p.pos}: no state before an invariant"
     let st := st.applyAll acts
-    return (st, (site.clauses.flatMap Stated.names).eraseDups, st.readsFor site.clauses)
-  return { index := i, roots := (checks.flatMap fun (st, _, _) => st.roots.map (·.1)).eraseDups, checks }
+    return (st, (site.clauses.flatMap Stated.names).eraseDups, st.readsFor site.clauses,
+      site.clauses.flatMap Stated.readUses)
+  return { index := i, roots := (checks.flatMap fun (st, _) => st.roots.map (·.1)).eraseDups, checks }
 
 /-- An edge's arrival as the monitor reads it, with its read batches: those
 before the header's own values change, and those after. -/
@@ -667,6 +671,9 @@ structure Cover where
   facts : List (FactSource × Nat) := []
   /-- How many forms the joins carry were decided (`checkCarried`). -/
   carried : Nat := 0
+  /-- How many reads through a reference were compared with what the state
+  records of it (`checkReads`). -/
+  sources : Nat := 0
   failures : Array String := #[]
   /-- How many times another source's step was decided to leave an
   activation's state untouched (`checkUntouched`), how many of those while
@@ -814,7 +821,11 @@ def Witness.atPoint {σ : StateSetting} (w : Witness) (c : Case σ) (act : ActId
 /-- Check both the store reads of `valuesFor` and the frame reads owed by
 the relations read on the way to a point, each in the state it is read in,
 under the witness of that input: the names it reads are no constant's, hold
-values at the arrival, and their reads reach what the point frame holds. -/
+values at the arrival, and their reads reach what the point frame holds; each
+read is available there, each reference read through holds what the state
+records of it (`FrameSources`), and the two stores hold the named constants as
+the setting folds them (`ConstantsInStore`). The reads whose reference was
+compared with the state's record are counted. -/
 def checkReads {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : SourcePt) (w : Witness)
     (store entry : Store) (batch : Except String (ReadBatch σ)) : Cover × Witness :=
   match batch with
@@ -826,13 +837,23 @@ def checkReads {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst
       if (w.seen[b.index]?).any (fun (k, g) => g == w.gen && sameRoots store place b.roots k) then (cv, w)
       else
         let (a, v) := w.atPoint c act dst store entry
-        let cv := b.checks.foldl (fun cv (st, xs, ts) =>
+        let cv := if SourcedReads.constantsFold σ.toRelSetting entry store then cv
+          else cv.fail s!"{dst.fn} at {dst.pos}: the stores do not hold the named constants as folded"
+        let cv := b.checks.foldl (fun cv (st, xs, ts, us) =>
           let cv := if st.bindingsApart xs then cv
             else cv.fail s!"{dst.fn} at {dst.pos}: binding shadows a constant among {xs}"
           let cv := if Kernel.heldAt σ st a xs then cv
             else cv.fail s!"{dst.fn} at {dst.pos}: heldAt failed on the way to the point for {xs}"
-          if frameReads σ (pointFrame σ st v a) ts then cv
-          else cv.fail s!"{dst.fn} at {dst.pos}: frameReads failed on the way to the point for {xs}") cv
+          let f := pointFrame σ st v a
+          let cv := if frameReads σ f ts then cv
+            else cv.fail s!"{dst.fn} at {dst.pos}: frameReads failed on the way to the point for {xs}"
+          let cv := if SourcedReads.formalsPlaced st v then cv
+            else cv.fail s!"{dst.fn} at {dst.pos}: a formal's referent has no place on the way to the point"
+          let cv := { cv with sources := cv.sources + (us.filter fun u => (SourcedReads.recorded st u).isSome).length }
+          let bad := SourcedReads.unsourced σ st v f us
+          if bad.isEmpty then cv
+          else cv.fail (s!"{dst.fn} at {dst.pos}: a read has no source on the way to the point: " ++
+            ", ".intercalate (bad.map (·.root)))) cv
         let key := b.roots.map fun r => heldAt store place r
         (cv, { w with seen := w.seen.insert b.index (key, w.gen) })
 
@@ -1662,6 +1683,69 @@ def callAtLoopEndProblems : List String :=
       matchProbeMain (["  let c = 1_u64;\n" ++ before ++ "  loop (", "    invariant small: c <= 9_u64", "  ) {",
         "    if c == 9_u64 {", "      break;", "    }"] ++ last ++ ["  }"])
 
+/-- A loop whose body binds the reference `r` again, to `to`. Its invariant
+reads what `r` refers to, which is 7 where that is `t`. -/
+def rebindingProbe (to : String) : String :=
+  matchProbeMain ["  let t = 7_u64;", "  let z = 3_u64;", "  let r = &t;", "  let k = 0_u64;", "  loop {",
+    "    invariant low: r^ >= 5_u64;", "    if k == 1_u64 {", "      break;", "    }", s!"    set r = &{to};",
+    "    set k = 1_u64;", "  }"]
+
+/-- The case of `rebindingProbe`, in the first case's setting under the one
+derivation. The loop's header records that `r` refers to `t`, whatever the
+body binds it to, which the symbolic code of a source does not give yet, and
+both the header and the invariant statement after it state that what `r`
+refers to is at least 5. -/
+def rebindingCase (to : String) : Except String (Case firstCaseStateSetting) := do
+  let .derived tree _ := judgeRecord .source ((rebindingProbe to).toUTF8.toList.map (·.toNat))
+    | throw "part L2's syntactic stages reject its source"
+  let src := readSource tree
+  let low : Rel := .cmp .ge (.deref (.name "r")) (.lit 64 false 5)
+  let sp := { stateParamsOf firstCaseParams src with
+    headerInvariants := fun f _ => if f.name == "main" then [.rel "low" low] else []
+    localInvariant := fun f _ =>
+      if f.name == "main" then some { name := "low", rel := low, certificate := none } else none }
+  let sym := srcCode firstCaseParams sp src
+  let derives := ObligationProblem.derives (σ := firstCaseStateSetting)
+  let t := binderName "t" [0]
+  let r := binderName "r" [2]
+  let some (H, p, acts, h) := sym.table.findSome? fun (q, i) =>
+      match i with
+      | .header p acts h => some (q, p, acts, h)
+      | _ => none
+    | throw "its code has no loop header"
+  let some entering := (stateAt sym derives p).map (·.applyAll acts) | throw "no state enters its loop"
+  let some ver := entering.rootVer t | throw "t has no version where the loop is entered"
+  let ts : List RefTarget := [{ cond := [], root := t, ver, path := [] }]
+  let h := { h with summaries := [(r, ts)] }
+  let owns := (h.summaryName r :: h.choiceNames entering r ts).map (·, r)
+  let sym := { sym with
+    table := sym.table.map fun (q, i) => if q == H then (q, .header p acts h) else (q, i)
+    arrivals := sym.arrivals.map fun (e, xs) =>
+      (e, xs.map fun x => if x.headerStart.isSome then { x with owns := x.owns ++ owns } else x) }
+  return Case.ofSym { source := src, params := firstCaseParams } sym derives referentBinding () [] [] 0
+
+/-- A read through a reference a loop binds again has the source its header
+records [STATE-5]: with the body binding `r` to `t` every premise and arrival
+holds, reads were compared with that record, and the run ends. With the body
+binding it to `z`, the valuation gives the header's version of `r` a reference
+to `z`, and the invariant's read after the header has no source. -/
+def rebindingProblems : List String :=
+  let run := fun (to : String) => (rebindingCase to).map fun c => (c.premises (), watchRun c)
+  (match run "t" with
+   | .error e => [s!"the rebinding probe: {e}"]
+   | .ok ((premises, _), outcome, w) =>
+     premises.map (s!"the rebinding probe: a premise does not hold: " ++ ·) ++
+       w.cover.failures.toList.map ("the rebinding probe: " ++ ·) ++
+       (if w.cover.sources ≥ 2 then [] else [s!"the rebinding probe: {w.cover.sources} reads were compared with their record"]) ++
+       (match outcome with
+        | .ended .. => []
+        | _ => ["the rebinding probe: the run does not end"])) ++
+  (match run "z" with
+   | .error e => [s!"the rebinding probe to another place: {e}"]
+   | .ok (_, _, w) =>
+     if w.cover.failures.toList.any fun f => (f.splitOn "a read has no source").length > 1 then []
+     else [s!"the rebinding probe to another place: no read without a source is reported: {w.cover.failures}"])
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
@@ -1877,7 +1961,7 @@ def main : IO UInt32 := do
   problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray ++
     matchCornerProbeProblems.toArray ++ declaredTypeProbeProblems.toArray ++ payloadValueProblems.toArray ++
     referenceMatchProblems.toArray ++ armScopeEndProbeProblems.toArray ++ joinProbeProblems.toArray ++
-    callAtLoopEndProblems.toArray
+    callAtLoopEndProblems.toArray ++ rebindingProblems.toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
@@ -1898,6 +1982,7 @@ def main : IO UInt32 := do
   let mut contents : List (String × Nat) := []
   let mut facts : List (FactSource × Nat) := []
   let mut carried := 0
+  let mut sources := 0
   -- The points at which the premises of `StepStaysCovered` were decided,
   -- and how long deciding them took.
   let mut premisePoints := 0
@@ -1942,6 +2027,7 @@ def main : IO UInt32 := do
       contents := addCounts contents w.cover.contents
       facts := addCounts facts w.cover.facts
       carried := carried + w.cover.carried
+      sources := sources + w.cover.sources
       for f in w.cover.failures do
         problems := problems.push s!"{id} ({kind}): STATE-1 does not hold at an arrival: {f}"
       for (_, os) in c.rels do
@@ -2019,7 +2105,8 @@ def main : IO UInt32 := do
     ", ".intercalate (Fixture.kinds.map fun k => s!"{k} {(contents.lookup k).getD 0}"))
   IO.println ("states: facts evaluated, by STATE-2's row: " ++
     ", ".intercalate (FactSource.all.map fun k => s!"{k.text} {(facts.lookup k).getD 0}") ++
-    s!"; forms the joins carry decided: {carried}")
+    s!"; forms the joins carry decided: {carried}; reads compared with what the state records of their " ++
+      s!"reference: {sources}")
   IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
     "transfer formed in the states before it, and each point's state well formed")

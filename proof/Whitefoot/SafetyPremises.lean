@@ -142,14 +142,21 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
 
 - `laws`: the operation table, the theory step and the type properties meet
   the laws the states read (parts L3, L5 and L9, #1838).
-- `sound`: the one derivation is sound (part L9, #1838).
+- `sound`: the one derivation is sound. `stateDerivationSound` gives it from
+  `laws` where the reading's derivation is `ObligationProblem.derives` (#1838).
+  Soundness takes two things of an arrival. The stores hold the named
+  constants as the setting folds them: `storesFold_of_run` gives it along a
+  run. Each reference an obligation reads through points where the state
+  records (`FrameSources`): it is part of `describes`.
 - `formed`: the symbolic code read from the source is formed (part L8,
   #1838).
 - `describes`: that symbolic code describes the construct table's code: each
   machine row is its symbolic step's acts (parts L2 and L5). Its proof needs
   that the reads of an entry's clauses are available in the entry's frame
-  (`ReadUse.available`) and where each return selects its value from
-  (`ReturnSelectionSource`), which no statement gives yet (#1838).
+  (`ReadUse.available`), that each reference a loop's invariants or a local
+  invariant read through points where the state records (`ReadSources`), and
+  where each return selects its value from (`ReturnSelectionSource`), which
+  no statement gives yet (#1838).
 - `stops`: where every ready strand is covered, each applied row's domain
   and each subscript's bound holds, since acceptance derived its obligation
   (parts L5 and L8, #1838). -/

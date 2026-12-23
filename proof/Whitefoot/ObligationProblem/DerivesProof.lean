@@ -461,3 +461,33 @@ theorem derives_sound (laws : StateLaws σ) : DerivesSound σ derives := by
           ((List.mem_append.1 (show u ∈ t.readUses bs ++ t.readUses bs from hu)).elim id id)
 
 end Kernel.ObligationProblem
+
+namespace Kernel
+
+/-- What the one derivation derives of an obligation in a state holds in every
+frame the state describes at which `DerivesSound` asks it, in every setting
+that meets `StateLaws`. -/
+def StateDerivationSound : Prop :=
+  ∀ σ : StateSetting, StateLaws σ → DerivesSound σ ObligationProblem.derives
+
+theorem stateDerivationSound : StateDerivationSound := fun _ laws => ObligationProblem.derives_sound laws
+
+/-- A clause the one derivation derives over a state's own values, from
+premises over them, holds under every valuation under which the state's facts
+and the premises hold. -/
+def ValueDerivationSound : Prop :=
+  ∀ (σ : StateSetting) (st : State σ) (typed : List String) (ps : List Stated) (goal : Stated) (v : SValuation)
+    (entry now : Store) (hist : σ.History),
+    StateLaws σ → ObligationProblem.derivesValues st typed ps goal = true → st.WellFormed = true →
+      v.choosesIn st → FactsHold σ st v entry now hist →
+      ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) →
+      (∀ x ∈ typed, ∀ n, st.node? x = some n → (∃ sv, n.kind = .val sv) →
+        ∃ w, contentValue (evalAll σ v st) x = some w ∧ σ.typed w n.ty = true) →
+      (∀ p ∈ ps, Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) p) →
+      Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) goal
+
+theorem valueDerivationSound : ValueDerivationSound :=
+  fun _ _ _ _ _ _ _ _ _ laws h hw hch hf hc ht hps =>
+    (ObligationProblem.derivesValues_sound laws h hw hch hf hc ht hps).holds
+
+end Kernel

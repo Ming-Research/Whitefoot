@@ -1517,8 +1517,8 @@ theorem Base.join_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
       · cases hl
       · rw [List.all_eq_true]
         intro is his
-        obtain ⟨e, he, rfl⟩ := List.mem_map.1 his
-        obtain ⟨he, hf⟩ := List.mem_filter.1 he
+        obtain ⟨e, hef, rfl⟩ := List.mem_map.1 his
+        obtain ⟨he, hf⟩ := List.mem_filter.1 hef
         rw [Bool.and_eq_true] at hf
         obtain ⟨c, j', is⟩ := e
         have hj : j' = j := beq_iff_eq.1 hf.2

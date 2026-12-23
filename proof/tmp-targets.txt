@@ -1,2 +1,2 @@
-clauses: Whitefoot.ObligationProblem.DerivesProof
-fixture: Fixtures.DerivedObligations
+clauses: Whitefoot.ObligationProblem.DerivesProof Whitefoot.StateProof.RunConstants
+fixture: Fixtures.DerivedObligations Fixtures.ObligationProblems
