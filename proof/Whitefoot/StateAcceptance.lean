@@ -21,31 +21,49 @@ variable {σ : StateSetting}
 
 /-- Points where the symbolic projection stops short [STATE-1, STATE-4].
 Start with every function entry and follow the destinations of the
-reachable edges recorded by `buildFn`. Each needs a state. A return
-ends the path, every other point must continue, and a test needs an edge for
-each outcome, both of a conditional and every arm of a `match`, even when
-two of them go to the same point. A conditional and a `match` test their
-value at `testPhase`. -/
+reachable edges recorded by `buildFn`. Each needs a state. A test needs an
+edge for each outcome, both of a conditional and every arm of a `match`, even
+when two of them go to the same point. A conditional and a `match` test their
+value at `testPhase`. A propagation, from the point that has its operand's
+value, needs the edge of a success, and that of a failure where the return
+the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
+it goes on too, or where its expression enters a function or makes an object
+first, as does the join of the calls its activation started (phase 9). The
+release that ends an activation (phase 4) has none, and every other point
+must continue. -/
 def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
     List SourcePt :=
   let entered := (src.fns.map entryOf ++ c.arrivals.map (·.1.2)).eraseDups
   entered.filter fun p =>
     if (states.lookup (SPt.of p)).isNone then true
     else
-      match (src.fn? p.fn).bind (fun f => (stmtAt f.body p.pos).map (scopeAt f p.pos, ·)) with
+      match (src.fn? p.fn).bind (fun f => (stmtAt f.body p.pos).map (f, ·)) with
       | none => true
-      | some (scope, s) =>
+      | some (f, s) =>
         let stmt := s.stmt
+        let scope := scopeAt f p.pos
         let edges := c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []
         let tests := p.phase == testPhase prm src scope stmt
+        -- The second row of a statement that moves a part is its phase-0 row.
+        let own := if p.phase == afterPartMove then 0 else p.phase
+        let ends := p.phase == 0 && (partMove? scope stmt).isSome
+        let goesOn := (leavesVia prm f { p with phase := own }).isSome
         let outcomes : Option (List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
+          | _, 4 => some []
+          | _, 9 => some (if goesOn then [0] else [])
           | "for_stmt", 2 => some [0, 1]
           | "if_stmt", _ => if tests then some [0, 1] else none
           | "match_stmt", _ => if tests then some (List.range (armsOf stmt).length) else none
+          | "let_stmt", _ => (propagated? stmt).bind fun e =>
+              if p.phase != valuePhase prm src scope stmt (some e) then none else some (if goesOn then [0, 1] else [0])
+          | "return_stmt", _ =>
+              let first := own == 0 && (stmt.kids.filter (·.prod == "expr")).any fun e =>
+                (callOf prm src e).isSome || (objectOf prm src e).isSome
+              if ends then none else some (if goesOn || first then [0] else [])
           | _, _ => none
         match outcomes with
         | some ks => !(ks.all fun k => edges.any (·.choice == some k))
-        | none => stmt.prod != "return_stmt" && edges.isEmpty
+        | none => edges.isEmpty
 
 /-- Calls missing from the order that `callRejections` visits [REL-3, REL-6].
 Read the sites from each statement's own syntax, independently of the

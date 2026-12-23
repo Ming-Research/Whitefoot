@@ -49,6 +49,9 @@ structure SourceStateParams (σ : StateSetting) where
   stateOf : σ.Ty → Option σ.Ty
   headerInvariants : SourceFn → SPos → List HeaderInvariant
   localInvariant : SourceFn → SPos → Option LocalInvariant
+  /-- The exchange's declaration at the type of the two places it exchanges
+  [OP-11], none where the setting gives none. -/
+  exchange : σ.Ty → Option (DeclaredFn σ) := fun _ => none
 
 /-! ## Rows by their names -/
 
@@ -257,7 +260,8 @@ construction over its atoms as written, each field then read at its own step
 of the type [GRAM-8]. A truth application's result is a truth value
 of type `truth`. A call of a function a declaration names is a call, whose
 result is a value of its own [CALL-6], and has no acts here, even where the
-rows carry it out as an operation (`declaredCall?`). -/
+rows carry it out where it stands (`declaredCall?`). An object a prelude
+function makes is no row's value either and has none. -/
 def exprActs {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
     (truth : σ.Ty) (fuel : Nat) (name : String) (e : Tree) : Option (List (Act σ) × String) :=
   let spelled := fun (n : Tree) => String.join (n.tokens.map (·.text))
@@ -321,9 +325,11 @@ structure DeclaredCall (σ : StateSetting) where
 
 /-- The declared function an expression calls without a marker, with its
 named arguments: a function of the source, or a function a declaration names
-that the rows carry out as an operation [CALL-6]. -/
-def declaredCall? {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (e : Tree) :
-    Option (DeclaredCall σ) :=
+that the rows carry out where the call stands [CALL-6], an operation or the
+exchange, whose type argument is the referent of its first operand's type,
+which `exprTy` gives [OP-11]. -/
+def declaredCall? {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source)
+    (exprTy : Tree → Option σ.Ty) (e : Tree) : Option (DeclaredCall σ) :=
   match callOf prm src e with
   | some (g, as) =>
     (sp.declared g.name).map fun d => ({ callee := g.name, decl := d, args := as, enters := true } : DeclaredCall σ)
@@ -332,12 +338,14 @@ def declaredCall? {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ)
     | [.node "call" ck] =>
       if hasLeaf ck "musttail" || hasLeaf ck "spawn" then none
       else
-        match resolveCall prm src (.node "call" ck) with
-        | .operation row =>
-          (sp.declared row).map fun d =>
-            ({ callee := row, decl := d, enters := false,
-               args := ((callArgs ck).zip d.params).map fun ((n, a), p) => (n.getD p, a) } : DeclaredCall σ)
-        | _ => none
+        let inPlace := fun (name : String) (d : DeclaredFn σ) =>
+          ({ callee := name, decl := d, enters := false,
+             args := ((callArgs ck).zip d.params).map fun ((n, a), p) => (n.getD p, a) } : DeclaredCall σ)
+        match resolveCall prm src (.node "call" ck), callArgs ck with
+        | .operation row, _ => (sp.declared row).map (inPlace row)
+        | .exchange, (_, a) :: _ =>
+          (((exprTy (.node "expr" [a])).bind σ.referent).bind sp.exchange).map (inPlace "swap")
+        | _, _ => none
     | _ => none
 
 /-- What a declared call is given, each argument evaluated by `value` under
@@ -500,5 +508,23 @@ def releasedRoots (prm : Params) (pt : SourcePt) (gone : List String) : List Str
     match p.root, p.path with
     | .binding _ r, [] => some r
     | _, _ => none
+
+/-- The expression whose outcome a `let` propagates, if it propagates one
+[ERR-3]. -/
+def propagated? (s : Tree) : Option Tree :=
+  (s.kids.find? (·.prod == "propagate_let_rhs")).bind fun rhs => rhs.kids.find? (·.prod == "expr")
+
+/-- The phase at which an activation goes on once the row at `pt`, a
+return's, a failed propagation's or the join of the calls the activation
+started (phase 9), has the value it returns: to that join where the function
+starts a call as a whole statement [WAIT-3], then to phase 4 where the return
+releases a value [STOR-3]. It is none where the row returns at once, and
+inside an atomic block, which the rows do not leave by a return
+(`leavingAtomic`). -/
+def leavesVia (prm : Params) (f : SourceFn) (pt : SourcePt) : Option Nat :=
+  if (atomicAround f.body pt.pos).isSome then none
+  else if startsWhole f.body && pt.phase != 9 then some 9
+  else if (releasedRoots prm pt (pointScopeBy posInfo f pt.pos pt.phase)).isEmpty then none
+  else some 4
 
 end Kernel

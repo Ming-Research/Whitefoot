@@ -168,3 +168,4 @@ import Fixtures.DeclaredPlaces
 import Fixtures.DeclaredPlacesTesting
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
+import Fixtures.StatementStepsTesting
