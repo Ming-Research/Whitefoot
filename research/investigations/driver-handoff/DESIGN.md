@@ -870,9 +870,8 @@ Read by those criteria:
    Firn never reads its stop requests, and `redis-bench.sh` ends it with a
    signal, so `compare-sched.txt` stayed empty.
 
-Acceptance 10 and 12 of item 159 are therefore not shown, and 11 lacks the
-Firn counts. All three need a run on an idle host and a way to read the
-counts from a Firn that is stopped.
+This run therefore shows neither the 4 ms bound nor Firn's throughput, and it
+lacks Firn's counts. "NUC results on 5be6557e4" below has all three.
 
 ### Second 14900K run: the rule for a loaded host (written before measuring)
 
