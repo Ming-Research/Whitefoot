@@ -293,7 +293,7 @@ def FreeEmptyReleasesNoElement : Prop :=
     winFreeEmpty.eval lay tys vs = some res → res.released = []
 
 -- spec OP-5 6613ebffcc03d600
-/-- Removing a test OP-5 finds redundant keeps the branch whose edge relation
+/-- Removing a test OP-5 finds decided keeps the branch whose edge relation
 the basis decides [OP-5]. -/
 def DecidedTestRemovalKeepsFacts : Prop :=
   ∀ (c : Condition) (st : Modules.Stage) (site : String) (p : Payload) (keeps : Bool),

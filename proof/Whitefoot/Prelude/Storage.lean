@@ -106,12 +106,24 @@ private def extendWindow (q : Place) (before after : Owned) (index : Option Nat)
       | none => .outside "unfilled destination slot") done
   | _, _, _, _ => .outside "missing window descriptor"
 
+/-- The source of a split keeps its element references below the split: take
+out just the slots that leave it, then write its length. -/
+private def shortenWindow (q : Place) (before after : Owned) (next : Row P) : Row P :=
+  match natAt? before [Layout.len], natAt? after [Layout.len], natAt? after [Layout.head],
+      natAt? after [Layout.cap] with
+  | some old, some len, some head, some cap =>
+    (List.range (old - len)).foldr (fun i rest =>
+      .consume (q.below (Layout.slotPath ((head + len + i) % (max cap 1)))) fun _ => rest)
+      (Row.write (q.below [Layout.len]) (.owned (u64V len)) next)
+  | _, _, _, _ => .outside "missing window descriptor"
+
 private def writeWindows (op : WinOp) (index : Option Nat) : Nat → List (Place × Owned) →
     List Owned → Row P → Row P
   | _, [], [], next => next
   | i, (q, old) :: qs, v :: vs, next =>
     let rest := writeWindows op index (i + 1) qs vs next
     if op.endsRefs i || op == .grow || op == .growPaged then .write q (.owned v) rest
+    else if op == .splitOff && i == 0 then shortenWindow q old v rest
     else extendWindow q old v index rest
   | _, _, _, _ => .outside "window result count"
 

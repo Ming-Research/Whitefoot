@@ -163,7 +163,9 @@ that a statement on a read-only handle writes, replaces whole, exchanges or
 consumes, through aliases, projections and call substitution [EFF-5];
 `waitingCalls` the calls in its guard and block that may wait;
 `guardWrites` the paths its guard writes; `guardReaches` the types of the
-paths its guard reaches. -/
+paths its guard reaches; `guardCellCalls` the calls in its guard whose
+declared boundary reaches a type whose shared-access cell is one-word cell,
+as [PAR-1] judges the calls of a member. -/
 structure AtomicStmt where
   location : String
   handles : Nat := 1
@@ -173,20 +175,22 @@ structure AtomicStmt where
   nested : Bool := false
   guardWrites : List String := []
   guardReaches : List Nat := []
+  guardCellCalls : List String := []
   namesBinding : Bool := true
 
 -- spec SHARE-2 5b0fd8b0eb1f6b0d
 -- spec SHARE-2 0949f363800acf0b
 -- spec SHARE-2 2b6245bdd58350e8
--- spec SHARE-2 fbd7ae6ad7287e61
+-- spec SHARE-2 7154f885d295a0a3
 -- spec SHARE-2 97b99b010a82d3e1
 -- spec SHARE-2 b61afc6c939bc439
 /-- The judgment of [SHARE-2]: the statement names one handle of a shared
 object; through a read-only handle every path formed through the binding is
 read-only; its guard and block contain no call that may wait and no atomic
 statement; its guard writes no path and reaches no path any owned part of
-whose type has a changes-by-itself cell that holds `yes`; and its guard and
-block together name the binding. A rejection's payload is the failed
+whose type has a changes-by-itself cell that holds `yes`; no call in its guard
+has a declared boundary that reaches a one-word cell; and its guard and block
+together name the binding. A rejection's payload is the failed
 condition and its repair. -/
 def atomicStatement (T : TypeTable) (a : AtomicStmt) : Option Rejection :=
   let reject := fun (payload : String) =>
@@ -204,6 +208,8 @@ def atomicStatement (T : TypeTable) (a : AtomicStmt) : Option Rejection :=
       reject s!"the guard writes {p}; a guard only reads"
     else if let some t := changing then
       reject s!"the guard reaches {(T.facts t).name}, which has a part that changes by itself; read it outside the guard"
+    else if let c :: _ := a.guardCellCalls then
+      reject s!"the guard calls {c}, whose declared boundary reaches a one-word cell; read the cell in the block or before the statement"
     else if let p :: _ := (if kind == .sharedRead then a.readOnlyWrites else []) then
       reject s!"{p} is formed through a read-only handle's binding and is written; take a Shared handle"
     else if !a.namesBinding then

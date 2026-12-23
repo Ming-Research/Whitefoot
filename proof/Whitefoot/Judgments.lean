@@ -67,10 +67,12 @@ inductive SubscriptFailure where
   deriving Repr
 
 /-- What a branch condition fails [OP-5]: its value mode and type, or its
-being redundant, with its decided truth. -/
+being decided by its basis, with its truth: redundant where the deletion alone
+does what the program did, and decided where it does not. -/
 inductive ConditionFailure where
   | modeAndType (exact : Bool) (ty : Ty)
   | redundant (truth : Bool)
+  | decided (truth : Bool)
   deriving Repr
 
 /-- The payload of a rejection [DIAG-1], as its rule's Rejection line names
@@ -118,8 +120,8 @@ inductive Repair where
   /-- The repair of an `==` whose operands' type is not an equality type: the
   part OP-16 names (`eqRepairPart`). -/
   | eqPart (part : Ty)
-  /-- OP-5's repair of a redundant condition: remove the test and its dead
-  branch, keeping the selected branch, the true one or the false one, with its
+  /-- OP-5's repair of a condition its basis decides: remove the test and its
+  dead branch, keeping the selected branch, the true one or the false one, with its
   execution and delivery [GIVE-1]. -/
   | removeTest (keeps : Bool)
   deriving Repr

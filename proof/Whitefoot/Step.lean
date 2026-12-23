@@ -36,7 +36,7 @@ structure Cell where
 [HOST-3]. -/
 abbrev HostFn := String
 
--- spec SHARE-2 fbd7ae6ad7287e61
+-- spec SHARE-2 7154f885d295a0a3
 /-- A guard's test at an atomic statement's point: reads of places, then a
 `Bool`. It has no write, claim or consumption, so a guard writes nothing
 [SHARE-2]. -/
@@ -48,9 +48,11 @@ inductive Test where
 -- spec SHARE-1 00eb04b496506146
 -- spec SHARE-3 8a040f393bd3b2a1
 /-- What an atomic statement's header gives the machine: whether its handle
-is read-only [SHARE-1], the one-word cells its guard reads, each read a step
-of its own before the statement's point [SHARE-3], and the test the point
-evaluates with the values those reads observed. A statement with no guard
+is read-only [SHARE-1], one-word cells to read before the statement's point,
+each read a step of its own, and the test the point evaluates with the values
+those reads observed. SHARE-2 admits no guard that reaches a one-word cell, so
+the header of a source's statement names none (`atomicHeaderBy_words`): the
+machine runs headers wider than the language's. A statement with no guard
 reads no word and tests `true`. -/
 structure Atomic where
   readOnly : Bool := false
@@ -270,7 +272,7 @@ def execRow {P : Type} (r : StrandReach) : Row P → Store → List RowEvent →
   | .outside why, _, _ => .stuck why
   | .finish c, s, acc => .ok s acc c
 
--- spec SHARE-3 479219d99562fc1d
+-- spec SHARE-3 277f656123a3f1c4
 /-- Evaluate a guard's test at an atomic statement's point, on the store as
 it is then, for a statement that holds `holding`: its reads, each defined as
 a row's read is, and the value it gives. A one-word cell's word is read only

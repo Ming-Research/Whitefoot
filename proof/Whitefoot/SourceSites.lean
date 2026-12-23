@@ -312,7 +312,7 @@ def siteCells : TypeCells String where
 /-- The overlap judgment of two resolved places [OWN-7], the derivation
 answering every question no. -/
 def siteSeparate (p q : SitePlace) : Derived :=
-  if overlapsR siteCells (fun _ => false) p q then .notProved else .proved
+  if overlapsR siteCells (fun _ => false) p q then .unproved else .proved
 
 /-- A certificate's steps judged to form and state nothing: no site this file
 derives carries a certificate. -/
@@ -328,7 +328,7 @@ the members accumulate read; and a boundary graph in which every type node
 counts as reaching a one-word cell. -/
 def siteJudges (unproved : List (Member SitePlace)) : Judges SitePlace where
   separate := siteSeparate
-  obligations := fun m => if unproved.contains m then .notProved else .proved
+  obligations := fun m => if unproved.contains m then .unproved else .proved
   separateWith := fun _ => siteSeparate
   steps := fun _ => noSteps
   basis := fun p q => !overlapsR siteCells (fun _ => false) p q

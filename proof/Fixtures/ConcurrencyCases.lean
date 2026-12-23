@@ -290,6 +290,12 @@ def guardReadsClock : Case :=
     views := [.atomic guardTypes { location := "atomic g = &state", handle := .shared,
                                    guardReaches := [0, 3] }] }
 
+/-- `when is_written(cell: &cell)`, reading a `DecisionCell`. -/
+def guardReadsCell : Case :=
+  { id := "decision-cell-neg-guard-read", kind := .reject, rule := "SHARE-2",
+    views := [.atomic guardTypes { location := "atomic byte = &target", handle := .shared,
+                                   guardCellCalls := ["is_written"] }] }
+
 /-- `set observed^.ready = True();` through a `SharedRead<State>`. -/
 def readOnlyFieldWrite : Case :=
   { id := "shared-read-neg-field-write", kind := .reject, rule := "SHARE-2",
@@ -360,7 +366,7 @@ def all : List Case :=
     symbolicOwnHandle, linearStateCloses, frozenRead,
     targetNotShared, decisionCellTarget, waitingCallInBlock, waitingHostCallInBlock, nestedStatement,
     guardWrites,
-    guardReadsClock, readOnlyFieldWrite, readOnlyConsume, twoTargets, guardBesideClock,
+    guardReadsClock, guardReadsCell, readOnlyFieldWrite, readOnlyConsume, twoTargets, guardBesideClock,
     guardedConsumer,
     factDoesNotSeparate, unplacedCall, unaccessedArgument ]
 

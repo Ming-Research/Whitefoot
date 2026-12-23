@@ -312,10 +312,10 @@ def keySet : TypeRow :=
     form := "`KeySet`", parts := .noStep,
     measures := [.lenBounded, .bytesBounded], release := .storage, layout := .pair 16 8 }
 
--- spec TYPE-12 23a3cf0e4fa3f5e5
+-- spec TYPE-12 755de6eb03ae03b1
 def entries : TypeRow :=
   { frozen with
-    form := "`Entries<V>`", parts := .entriesReached, subscript := [.entryOffset],
+    form := "`Entries<V>`", parts := .entriesReached, subscript := [.entryOffset, .injective],
     measures := [.lenExact], release := .no, layout := .pair 24 8 }
 
 -- spec TYPE-12 2759cb27f8e78c0e
@@ -479,7 +479,7 @@ def partsStepTys (inv : Inventory) (t : Ty) (ts : List Ty) (cs : List CArg) (fas
 -- spec TYPE-12 a40f904ce2adbba2
 -- spec TYPE-12 f2a728884bd98d68
 -- spec TYPE-12 20832209fbe48ab8
--- spec TYPE-12 60dfb23e674ed0bf
+-- spec TYPE-12 346326009d48864a
 -- spec TYPE-12 fdade15f4012111b
 -- spec TYPE-12 29c656946bda239e
 /-- The types of a type's owned parts one step below a place of it, as its
@@ -637,13 +637,15 @@ def StorageCell.ownAllocations : StorageCell → Option Nat
 
 -- spec TYPE-12 e889ff152913657a
 -- spec TYPE-12 f95f898a8c4805b4
--- spec TYPE-12 ef1a974d549aa7b7
--- spec TYPE-12 6d46eca21eb3bea9
+-- spec TYPE-12 bf6f9f924e5c7d7d
+-- spec TYPE-12 94d32252d4fa6652
 -- spec TYPE-12 565263f63c747a84
 /-- The slot a subscript at logical offset `i` selects: slot (`head` + i) mod
 `cap` of a window, `head` being zero where the row gives no `head` measure;
 slot `i` where the row gives no `cap`. A subscript owes that `i` is below the
-base's `len` (`offsetOwed`), and a key subscript owes nothing. -/
+base's `len` (`offsetOwed`), and a key subscript owes nothing. An entry
+offset selects the entry under the key at that offset of the key set whose
+place formed the reference, whose keys are distinct [PRE-1]. -/
 def slotOf (head cap : Option Nat) (i : Nat) : Nat :=
   match cap with
   | some c => (head.getD 0 + i) % c
@@ -673,9 +675,10 @@ def offsetOwed : SubscriptCell → Nat → Nat → Prop
 `i div b`. -/
 def pageOf (b i : Nat) : Nat × Nat := (i / b, i % b)
 
--- spec TYPE-12 63adbe1c37266ecf
-/-- The slot map is injective below `len`: distinct offsets select distinct
-slots. -/
+-- spec TYPE-12 6a1c5ac2d07591bf
+/-- The slot map is injective below `len`, which is at most the capacity in
+every state (`MeasureCell.Bounds`): distinct offsets select distinct slots, or,
+for entries, the entries under distinct keys. -/
 def SlotsInjective (slot : Nat → Nat) (len : Nat) : Prop :=
   ∀ i j, i < len → j < len → slot i = slot j → i = j
 
@@ -686,14 +689,14 @@ def SlotsContiguous (slot : Nat → Nat) (len : Nat) : Prop :=
 
 -- spec TYPE-12 6b143ea541fdb488
 -- spec TYPE-12 9851e52eeacb029e
--- spec TYPE-12 0bc25178901ca939
--- spec TYPE-12 9d920f1bab8988ce
+-- spec TYPE-12 e7511ce2f854eea3
+-- spec TYPE-12 8e1de2060ee78378
 -- spec TYPE-12 1f763cf381df95c6
 -- spec TYPE-12 518b2edf968ec58b
--- spec TYPE-12 70de44009590e3a7
--- spec TYPE-12 56eb3a4d164e545c
+-- spec TYPE-12 aa216c1232edca84
+-- spec TYPE-12 b132ff42c9bf8352
 -- spec TYPE-12 1008a7f2ffed77d9
--- spec TYPE-12 b141425461671952
+-- spec TYPE-12 4cc54c0059ce4278
 /-- The name a measure is read by, and whether a readonly field declares it:
 `len`, `cap`, `head` and `bytes` are readonly fields; a run's length and a
 page count (`pages.len`, `len` divided by the page length rounded up) are
@@ -730,6 +733,38 @@ def MeasureCell.publication : MeasureCell → Option Publication
 /-- The page count of `len` elements in pages of `b`: `len` divided by `b`,
 rounded up. -/
 def pageCount (b len : Nat) : Nat := (len + b - 1) / b
+
+-- spec TYPE-12 e7511ce2f854eea3
+-- spec TYPE-12 aa216c1232edca84
+-- spec TYPE-12 4cc54c0059ce4278
+/-- What a Measures cell states of the measure's value `v` in every state, by
+the length `len` of the same value and, where the type's row gives a `cap`
+measure, its capacity: an exact `len` and `head` are at most that capacity;
+a page count is zero where `len` is zero, above zero where `len` is above
+zero, and at most `len`. -/
+def MeasureCell.Bounds (cap : Option Nat) (len v : Nat) : MeasureCell → Prop
+  | .lenExact | .headBounded => ∀ c, cap = some c → v ≤ c
+  | .pageCount => (len = 0 → v = 0) ∧ (0 < len → 0 < v) ∧ v ≤ len
+  | _ => True
+
+/-- The page count of every length has the bounds its cell states, at every
+page length above zero. -/
+theorem pageCount_bounds (cap : Option Nat) (b len : Nat) (hb : 0 < b) :
+    MeasureCell.Bounds cap len (pageCount b len) .pageCount := by
+  simp only [MeasureCell.Bounds, pageCount]
+  refine ⟨?_, ?_, ?_⟩
+  · rintro rfl
+    exact Nat.div_eq_of_lt (by omega)
+  · intro h
+    exact Nat.div_pos (by omega) hb
+  · rcases Nat.eq_zero_or_pos len with rfl | h
+    · exact Nat.le_of_eq (Nat.div_eq_of_lt (by omega))
+    · refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul hb).2 ?_)
+      have : len + b ≤ len.succ * b := by
+        have h1 : len ≤ len * b := Nat.le_mul_of_pos_right len hb
+        rw [Nat.succ_mul]
+        omega
+      omega
 
 /-- The measures of a type, those its Measures cell names. -/
 def measuresOf (inv : Inventory) (t : Ty) : List MeasureCell :=

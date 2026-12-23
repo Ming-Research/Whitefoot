@@ -360,7 +360,7 @@ theorem separation : SeparationSound judges caseViews casePlaces := by
   intro o n k k' p q x y _ hp hq proved
   rw [den_b hp, den_b hq] at proved
   rcases proved with sep | ⟨l, _, _, cert, _, _⟩
-  · have e : judges.separate ["b"] ["b"] = .notProved := rfl
+  · have e : judges.separate ["b"] ["b"] = .unproved := rfl
     rw [e] at sep
     cases sep
   · change (if o.isEmpty then _ else _) = SiteView.certified l at cert
