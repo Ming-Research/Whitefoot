@@ -636,7 +636,7 @@ impl State<'_> {
         {
             return Ok(looked);
         }
-        let declared = self.declared(content, root, previous, point, call, path)?;
+        let declared = self.declared_row(content, root, previous, call, path)?;
         if self.storage_row(call)? == Some(StorageRow::SplitOff) {
             return self.split((content, root, previous), call, path, declared);
         }
@@ -689,12 +689,11 @@ impl State<'_> {
 
     /// What a call's declared row leaves at `path`: a new value at each path
     /// it writes, and the value before the call elsewhere.
-    fn declared(
+    fn declared_row(
         &mut self,
         content: IrValueId,
         root: IrRootId,
         previous: Option<IrValueId>,
-        point: Point,
         call: &IrAnalysisCall,
         path: &[Step],
     ) -> Result<Looked, StateFailure> {
