@@ -1311,7 +1311,8 @@ theorem produced {env : Env} (w : StrandAt a s x) (hs : a.strand? s = some x)
     have active : x.completed = false := by
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at may
       exact may.1
-    have c : Calm a (u.markHost a.trace.size) := (calm_emit _ _ _).trans (calm_writes hpairs)
+    have wrote : Calm a u := (calm_emit _ _ _).trans (calm_writes hpairs)
+    have c : Calm a (u.markHost a.trace.size) := ⟨wrote.1, wrote.2⟩
     have r := same (b := u.markHost a.trace.size) (st := { x with mode := _ }) w hs active c hid rfl w.homed rfl
       (less_kids rfl)
     exact ⟨_, r.here, r.live, r.nodup, r.homed, r.done, r.kids, r.sources, r.present,
