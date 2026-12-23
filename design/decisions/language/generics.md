@@ -37,13 +37,14 @@ A type argument is judged at every placement its parameter takes in the instanti
 - rejected: an agent proposed refusing a restricted type merely because it is written as a type argument; the owner rejected it, because a generic reference or shared handle keeps the storage's admitted home, while a by-value parameter, result or field stores it.
 
 ### decision const-argument-type-and-range
-A const argument's names must have exactly its parameter's integer type and its value must lie in that type's range, judged where it is written, or at each instance when it names a const generic.
+A const argument's names have exactly its parameter's integer type and its value lies in that type's range, judged where written, or per instance if it names a const generic and each term fits u64.
 - rejected: an agent proposed checking every const argument only at concrete instantiation; the owner rejected it, because a body accepted at its symbolic instance could then be refused at a caller's instance for a fault visible in the body.
 - rejected: an agent proposed requiring a literal const argument to have exactly the parameter's type; the owner rejected it, because a const literal has no suffix to state a type, so every literal for a parameter narrower than u64 would be refused.
 - rejected: an agent proposed restricting const parameters to u64; the owner rejected it, because a narrower written type is a range fact a body proves with, and the type check at the argument and the range check at each value already close the hole.
 - rejected: an agent proposed admitting a name whose type's range lies within the parameter type's range; the owner rejected it, because it widens a typed value implicitly, which no value position admits.
 - rejected: an agent proposed admitting an operation over names of any type for a u64 parameter; the owner rejected it, because `m + 0` would then widen a u8 parameter `m` that the exact-type rule refuses when written alone.
 - rejected: an agent proposed admitting an operation over names only when every name and the parameter are u64; the owner rejected it, because it refuses natural forms such as `m / 2` for a u8 parameter `m`, whose value can never leave the range.
+- replaced: judging such a term only at instances beside a const generic was on main in the draft; the overseer changed it for the owner, because the mistake would surface only at a caller, in a template that can never be used.
 
 ### decision further-generic-arguments-are-marked-at-the-callee
 A call to a function parameter or a bound interface member that writes further generic arguments is rejected at the whole callee, with the extra written arguments in the payload.

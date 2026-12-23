@@ -34,17 +34,54 @@ they are one mode and one type: nothing converts.
 `unread` is what a declared type that does not read in full gives, with
 whether the declaration writes a reference. The fault is reported where the
 type is written. Nothing is known here to disagree with, so it agrees with
-every pair and no use of it forms a report [DIAG-4]. -/
+every pair and no use of it forms a report [DIAG-4]. A type that holds a
+named const by its name is alike (`MT.reads`). -/
 inductive MT where
   | owned (t : Ty)
   | ref (k : RefKind)
   | unread (isRef : Bool)
 
-def MT.agrees : MT → MT → Bool
-  | .owned a, .owned b => a.agrees b
-  | .ref a, .ref b => a.agrees b
-  | .unread _, _ | _, .unread _ => true
-  | _, _ => false
+/-- Whether a const argument holds a named const by its name, as one does
+that CONST-2 gives no value or a value below zero. -/
+def CArg.holdsName : CArg → Bool
+  | .named _ => true
+  | .op _ a b => a.holdsName || b.holdsName
+  | _ => false
+
+mutual
+/-- Whether a type holds a named const by its name, at any depth of its
+type and function arguments. -/
+def Ty.holdsName : Ty → Bool
+  | .named _ ts cs fs => Ty.holdsNameList ts || cs.any CArg.holdsName || FnTy.holdsNameList fs
+  | .run _ e => e.holdsName
+  | _ => false
+
+def Ty.holdsNameList : List Ty → Bool
+  | [] => false
+  | t :: ts => t.holdsName || Ty.holdsNameList ts
+
+def FnTy.holdsName : FnTy → Bool
+  | .param _ => false
+  | .fn _ ts cs fs => Ty.holdsNameList ts || cs.any CArg.holdsName || FnTy.holdsNameList fs
+
+def FnTy.holdsNameList : List FnTy → Bool
+  | [] => false
+  | f :: fs => f.holdsName || FnTy.holdsNameList fs
+end
+
+/-- Whether a mode and type reads in full. CONST-2 or CONST-1 has refused a
+named const that a type holds by its name where it is written, and the name
+does not say which const it is. -/
+def MT.reads : MT → Bool
+  | .owned t | .ref (.one t) | .ref (.run _ t) => !t.holdsName
+  | .unread _ => false
+
+def MT.agrees (a b : MT) : Bool :=
+  !a.reads || !b.reads ||
+    match a, b with
+    | .owned a, .owned b => a.agrees b
+    | .ref a, .ref b => a.agrees b
+    | _, _ => false
 
 def MT.subst (σ : List Ty) (ρ : List CArg) (φ : List FnTy) : MT → MT
   | .owned t => .owned (t.subst σ ρ φ)

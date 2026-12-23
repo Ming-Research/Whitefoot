@@ -1135,16 +1135,16 @@ private def covered (p : Program) (ρ : List CArg) : Bool :=
 
 end EveryKind
 
-/-! ## A negative const in a const parameter's type
+/-! ## A negative const beside a const generic
 
 The interface record writes `const base: i32 = -1_i32;`, `struct Counter<const
 n: i32>` and `fn f<const n: i32, const q: Counter<n + least>>() -> result: u8
 pure`, and the definition the same `f` with `low`, where `least` and `low` are
-the two records' aliases of `base`. `elabCTerm` keeps the written name of a
-const below zero, which no literal argument holds, so the two headers expand
-to different types of `q` though MOD-15 finds one header. Nothing
-instantiates `f`: each instance is refused, since `least` lies outside `u64`
-[CONST-1]. So `BoundaryConstTypes` speaks of integer types alone, as at `n`. -/
+the two records' aliases of `base`. Nothing instantiates `f`, and each
+header is refused where it writes the const, which lies outside `u64`
+[CONST-1]. `elabCTerm` keeps the written name of such a const, so the two
+headers expand to different types of `q`, but only in a module CONST-1
+refuses (`written_noName`). -/
 
 namespace NegativeConst
 
@@ -1193,7 +1193,11 @@ private def counterOf (c : CArg) : Option Ty := some (.named (.program rootMod "
 #guard match boundUnit ((program (-1)).typed fixtureParams l3Fixture) with
   | .ok u => u.modules.length == 1
   | _ => false
-#guard reports (program (-1)) == []
+/-- CONST-1's condition 4 on a term of a const argument, as `reports` gives it. -/
+private def outside (spelling value : String) : String × List String :=
+  ("CONST-1", ["condition 4", spelling, value, "u64"])
+
+#guard reports (program (-1)) == [outside "n + least" "-1", outside "n + low" "-1"]
 #guard types (program (-1)) 0 == some (some (.int 32 true), some (.int 32 true))
 #guard types (program (-1)) 1 ==
   some (counterOf (.op "+" (.param 0) (.named "low")), counterOf (.op "+" (.param 0) (.named "least")))
@@ -1207,8 +1211,8 @@ interface record declares `take<const n: i32>(x: Counter<n + base>)`, and the
 main record, where `low` and `near` are aliases of two consts, defines it with
 `low` and calls it from `pass<const n: i32>(x: Counter<n + near>)`. The type
 is one type exactly when `near` names `base`, whatever alias either record
-writes. `clash` writes `least` for the other const, which is the interface
-record's alias of `base`. -/
+writes. A const below zero is refused at each argument that writes it, and
+the call forms no TYPE-5. -/
 
 private def konst2 (name : String) (value : Int) (a : Nat) : DeclView :=
   { kind := .constDecl, name, isPublic := true, constTy := tyP "i32", cvalue := [.num value "i32"],
@@ -1242,12 +1246,78 @@ private def rules (p : Program) : List String := (reports p).map (·.1)
 #guard rules (calling 1 2 "near" "base") == []
 #guard rules (calling 1 2 "least" "other") == ["TYPE-5"]
 
--- The correct results.
-#guard rules (calling (-1) (-2) "near" "base") == []
-#guard rules (calling (-1) (-2) "least" "other") == ["TYPE-5"]
--- What the model gives.
-#guard rules (calling (-1) (-2) "near" "base") == ["TYPE-5"]
-#guard rules (calling (-1) (-2) "least" "other") == []
+-- One const under two aliases, and one alias spelling of two consts.
+#guard reports (calling (-1) (-2) "near" "base") ==
+  [outside "n + least" "-1", outside "n + low" "-1", outside "n + near" "-1"]
+#guard reports (calling (-1) (-2) "least" "other") ==
+  [outside "n + least" "-1", outside "n + low" "-1", outside "n + least" "-2"]
+
+/-! The main record's `pass` writes neither const: it passes the result of
+`make`, a `Counter<n + least>` of a second record, to `take`, whose parameter
+is a `Counter<n + low>` of a third. Its record comes before both, so a TYPE-5
+at the call would be the first report. -/
+
+private def makeFile : FileId := ([], "make.wf")
+private def takeFile : FileId := ([], "take.wf")
+
+private def between (base other : Int) (target : String) : Program :=
+  let base' := calling base other "near" "base"
+  { base' with
+    host := { dirs := [[]], files := [graphFile, rootIface, rootMain, makeFile, takeFile] },
+    records := [
+      (rootIface, { items := [.decl (konst2 "base" base 40), .decl (konst2 "other" other 50), .decl counter] }),
+      (rootMain, { items := [
+        .decl { fnDef "pass" rootMain 50 90
+                  [letCall "c" (callW (here "make") (mainAt 55 60) [] [cTerm (.name "n")]) (mainAt 53 61),
+                   stmt (.ret [.call (callW (here "take") (mainAt 65 78) [("x", mv "c" (mainAt 70 72))]
+                    [cTerm (.name "n")])]) (mainAt 63 79)] { u8Sig with generics := [i32Generic "n"] } with
+                generic := true }] }),
+      (makeFile, { items := [pathAlias "least" false ["base"] makeFile 0 9,
+        .decl { fnDef "make" makeFile 20 40
+                  [stmt (.ret [.call (callW (here "make") ⟨makeFile, 30, 34⟩ [] [cTerm (.name "n")])]) ⟨makeFile, 23, 35⟩]
+                  { u8Sig with generics := [i32Generic "n"],
+                               results := [{ name := "r", ty := tyN "Counter" [cOp (.name "n") "+" (.name "least")] }] } with
+                generic := true }] }),
+      (takeFile, { items := [pathAlias "low" false [target] takeFile 0 9,
+        .decl { fnDef "take" takeFile 20 40
+                  [retAtom (lit "0" "u8" ⟨takeFile, 30, 34⟩) ⟨takeFile, 23, 35⟩] (taking "low") with
+                generic := true }] })] }
+
+#guard rules (between 1 2 "base") == []
+#guard rules (between 1 2 "other") == ["TYPE-5"]
+#guard reports (between (-1) (-2) "base") == [outside "n + least" "-1", outside "n + low" "-1"]
+#guard reports (between (-1) (-2) "other") == [outside "n + least" "-1", outside "n + low" "-2"]
+
+/-! `fn hold<const n: i32>(x: Counter<arg>) -> result: u8 pure`, which nothing
+instantiates, and the same with `interface I<m>` in place of `n`. A term
+outside `u64` is refused on either side of the operator and whether the other
+term is a const generic or an interface's const binder. A zero divisor, an
+operation's value and the range of `i32` are judged only at an instance. -/
+
+private def holding (value : Int) (left : CTerm) (op : String) (right : CTerm) (group := false) : Program :=
+  let given : Generic := if group then { name := "I", kind := "interface", group := some (here "I"), binders := ["m"] }
+    else i32Generic "n"
+  { TwoScopes.program "base" with
+    records := [
+      (rootIface, { items := [.decl (konst value), .decl counter,
+        .decl { ifaceView "I" [{ name := "run", site := at' 74 76,
+                                 sig := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] } }]
+                  (at' 70 79) [i32Generic "m"] with isPublic := true }] }),
+      (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9,
+        .decl { fnDef "hold" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)]
+                  { u8Sig with generics := [given], params := [{ name := "x", ty := tyN "Counter" [cOp left op right] }] } with
+                generic := true }] })] }
+
+#guard reports (holding (-1) (.name "n") "+" (.name "low")) == [outside "n + low" "-1"]
+#guard reports (holding (-1) (.name "low") "+" (.name "n")) == [outside "low + n" "-1"]
+#guard reports (holding (-1) (.name "m") "+" (.name "low") (group := true)) == [outside "m + low" "-1"]
+#guard reports (holding 1 (.name "n") "+" (.num (2 ^ 64))) == [outside "n + 18446744073709551616" "18446744073709551616"]
+-- The controls: every term lies in `u64`.
+#guard reports (holding 1 (.name "n") "+" (.name "low")) == []
+#guard reports (holding 1 (.name "m") "+" (.name "low") (group := true)) == []
+#guard reports (holding 1 (.name "n") "+" (.num (2 ^ 64 - 1))) == []
+#guard reports (holding 0 (.name "n") "/" (.name "low")) == []
+#guard reports (holding 1 (.name "low") "-" (.name "n")) == []
 
 end NegativeConst
 
