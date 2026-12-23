@@ -3,7 +3,7 @@
 //! key set held in a field or a box or named under a subscript, consumed or
 //! replaced whole, named by a reference rebound since, selected by an index changed since, or itself an
 //! entry another key set selects; and the entries used in a guarded call,
-//! written, or reached through a payload or a range.
+//! written, or reached through a payload, a range or an atomic target.
 //!
 //! The expected verdicts are the rules' own: PAR-1 says a statement that
 //! names a reference reads each key set it depends on, and SHARE-2 which sets
@@ -94,7 +94,7 @@ const fn row(
 const TOTAL_FILL: (&str, &str) = ("total(", "fill(");
 
 /// The rows both checkers judge alike.
-pub(in super::super) const ROWS: [Row; 28] = [
+pub(in super::super) const ROWS: [Row; 30] = [
     row("field_set", "total", ("total(", "fill_bag("), false, "fn field_set(m: &ConcurrentHashMap<u8>, bag: &Bag) -> result: u64 reads(m), writes(bag) {
   let entries = &m^[bag^.keys];
   let count = total(entries: entries);
@@ -369,6 +369,38 @@ pub(in super::super) const ROWS: [Row; 28] = [
     let count = total(entries: a);
     fill(keys: &other);
     set sum = there +wrap count;
+  }
+  return sum;
+}"),
+    row("target_through_a_loop", "total", TOTAL_FILL, false, "fn target_through_a_loop(store: Shared<ConcurrentHashMap<u8>>, second: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
+  let keys = key_set_new(capacity: 2_u64);
+  let other = key_set_new(capacity: 2_u64);
+  let third = key_set_new(capacity: 2_u64);
+  let sum = 0_u64;
+  atomic a = &store[keys], b = &second[other] {
+    let chosen = b;
+    for (i in 0_u64..2_u64) {
+      set chosen = a;
+    }
+    let count = total(entries: chosen);
+    fill(keys: &keys);
+    set sum = count;
+  }
+  return sum;
+}"),
+    row("target_through_a_loop_other", "total", TOTAL_FILL, true, "fn target_through_a_loop_other(store: Shared<ConcurrentHashMap<u8>>, second: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
+  let keys = key_set_new(capacity: 2_u64);
+  let other = key_set_new(capacity: 2_u64);
+  let third = key_set_new(capacity: 2_u64);
+  let sum = 0_u64;
+  atomic a = &store[keys], b = &second[other] {
+    let chosen = b;
+    for (i in 0_u64..2_u64) {
+      set chosen = a;
+    }
+    let count = total(entries: chosen);
+    fill(keys: &third);
+    set sum = count;
   }
   return sum;
 }"),

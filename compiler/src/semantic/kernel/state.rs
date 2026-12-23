@@ -62,7 +62,8 @@ use super::super::model::{
 };
 use crate::DeclarationId;
 use crate::ir::{
-    IrBlockId, IrCheckedType, IrConstant, IrFunction, IrIntegerOperation, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrCheckedType, IrConstant, IrFunction, IrInstruction, IrIntegerOperation, IrOperation,
+    IrRootId, IrRootKey, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::place_graph::{PlaceGraph, PlaceId};
@@ -107,6 +108,9 @@ pub(crate) struct State<'f> {
     /// The storage roots that name a run of elements: those of the
     /// function's range-reference parameters [REF-4].
     runs: HashSet<IrRootId>,
+    /// What selects the entry or entries an atomic statement holds, by the
+    /// storage they are held in [SHARE-2].
+    held_keys: HashMap<IrRootId, IrValueId>,
     graph: graph::Graph,
     values: values::Values,
     classes: HashMap<IrValueId, ValueId>,
@@ -213,6 +217,17 @@ impl<'f> State<'f> {
             callees,
             types,
             runs: HashSet::new(),
+            held_keys: form
+                .blocks
+                .iter()
+                .flat_map(|block| &block.instructions)
+                .filter_map(|instruction| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { key: Some(key), held, .. }) => {
+                        Some((held.root, *key))
+                    }
+                    _ => None,
+                })
+                .collect(),
             graph: graph::Graph::new(form)?,
             values: values::Values::default(),
             classes: HashMap::new(),
