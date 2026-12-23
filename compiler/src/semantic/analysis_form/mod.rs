@@ -485,7 +485,6 @@ impl<'a> Builder<'a> {
     /// definition are removed. Every path of a checked body ends in a
     /// return, a break or a give, so an open block is a builder defect.
     fn finish(mut self) -> Result<IrFunction, SemanticCompilerFailure> {
-        self.checked_type(CheckedType::Integer(crate::semantic::model::IntegerType::U64))?;
         if self.current.is_some() {
             return Err(self.failure);
         }
