@@ -231,16 +231,6 @@ theorem create_ok_store {P : Type} {m mc : Machine P} {s : StrandId} {holding : 
     assumption
   · cases h
 
-/-- A creation keeps whether the machine records its events. -/
-theorem create_ok_record {P : Type} {m mc : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId}
-    {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place}
-    (h : create m s holding o kind walk value dest = .ok mc) : mc.record = m.record := by
-  simp only [create, lifecycleWrite] at h
-  split at h
-  · cases h
-    simp only [Machine.emit_record]
-  · cases h
-
 /-! ## The machine after a step that goes on at a node, and after a creation -/
 
 section
