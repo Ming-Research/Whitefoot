@@ -3859,11 +3859,20 @@ carry out as an operation, such as `std::process::exit_status`, is a call
 [CALL-6]: its arguments' acts, then its continuation, its result a value of
 its own. `Act.row` is used only for the operation table's rows. A `match`
 with an arm that names a constant, a delivery that leaves an atomic block, a
-propagation, a result list, a `let` that forms a reference to a run of
-elements, a whole-statement starting call, a return that joins started contexts (phase 9) and an atomic statement
-whose guard calls a declared function have no edge. The rows themselves end
-outside the model where an edge leaves an atomic block before its end
-(`leavingAtomic`), so a run gives nothing to compare such an edge with.
+propagation, a result list, a whole-statement starting call, a return that
+joins started contexts (phase 9) and an atomic statement whose guard calls a
+declared function have no edge. Neither has a statement, a delivery among
+them, with one of these expressions:
+- a reference to a run of elements, such as `&v[1_u64..3_u64]`;
+- an object's creation or share, except as the right side of a `let`, such as
+  `give shared_share::<State>(shared: &g);`;
+- the exchange, `swap(first: &p, second: &q)`.
+
+The rows themselves end outside the model where an edge leaves an atomic block
+before its end (`leavingAtomic`), at a reference to a run of elements, and at
+an object's creation or share outside a `let`, so a run gives nothing to
+compare such an edge with. They do carry out the exchange: only the symbolic
+code lacks its acts (`exprActs`).
 
 A place reached through a reference is written, read or referred to again by
 the reference's value (`Act.through`, `Act.readThrough`, `Act.refPart`),

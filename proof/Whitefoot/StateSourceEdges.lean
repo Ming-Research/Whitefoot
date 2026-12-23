@@ -15,26 +15,31 @@ root that holds each, but for what the call writes. Production by production:
 * a `let` whose initializer is a conditional or a `match`, with that form's
   edges, and each delivery to it from inside, which binds the initializer's
   name and goes on after it [GIVE-1]. A delivery that leaves an atomic block
-  has none, as the rows end there outside the model (`leavingAtomic`);
+  (`leavingAtomic`), or whose expression creates or shares an object or forms
+  a reference to a run of elements, has none, as the rows end there outside
+  the model;
 * a `set` of a binding, of an element or through a reference, its value a
   call's result at phase 1 where the call enters a function of the source,
   or written as the call returns where it is an in-place update [OP-12];
 * an expression statement, except a whole-statement start. The symbolic
-  fragment has no edge for it or its activation-exit join. The executable
+  fragment has no edge for the start or its activation-exit join. The executable
   rows still run it. These edges describe the starter, not a product of
   every strand's states;
 * a `return`, with the consumption of each value it releases;
 * a conditional's two edges and a `match`'s one edge for each arm, only where
   every arm gives one, which establishes the payload binders of its arm;
-* a `let`, `set`, call, `return`, conditional or `match` that moves a part of
-  a binding: an edge that ends the binding, then its own edges [WIN-3];
+* a `let`, `set`, call, delivery, `return`, conditional or `match` that moves
+  a part of a binding: an edge that ends the binding, then its own edges
+  [WIN-3];
 * an ordinary loop's entry, `break`, `continue` and an invariant statement;
 * a counted loop's preheader, header and update;
 * an atomic statement's begin, its block's end and the edge after it.
 
 A call of a declared function is a call [CALL-6] whichever way the rows
 carry it out: its arguments' acts, then the call's continuation, its result
-a value of its own. Every other form has no edge. After an edge's other
+a value of its own. Every other form has no edge, and neither has any
+statement whose expression is the exchange [OP-11], which the rows carry out
+and `exprActs` gives no acts. After an edge's other
 acts, each root that leaves scope on it leaves the state [STATE-3].
 -/
 
