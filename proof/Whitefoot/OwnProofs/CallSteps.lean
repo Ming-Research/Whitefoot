@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ReturnPlaces
 import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
@@ -358,7 +359,7 @@ private theorem Realized.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body T
     change pendingPosition R.tc m'.store
       (stackRootTy R.prog R.nodeOf ({ f with point := resume } :: fs) m'.store) t dest = true
     rw [stackRootTy_point (prog := R.prog) point hk]
-    exact (view.pendingPosition_frames (R := R) older dest t).trans position
+    exact (view.pendingPosition_frames (R := R) (List.cons_ne_nil _ _) older dest t).trans position
 
 omit [Code C P] [DecidableEq Ty] in
 /-- An event that pushes a frame is an ordinary call or an update. -/
@@ -609,6 +610,8 @@ theorem returnAgrees_of_obligations [Code C P] [DecidableEq Ty] (R : Realized C 
     · exact h.bindingReturn hseq suspendedFramesAgree hp hm hs hr hd hpt hb hn hed he decl fit
     · obtain ⟨fn', j', cb, _, hfn', hcb, _⟩ := (h.beforeRow hp hm hs).1
       exact h.updateReturn hseq hp hm hs hr hd hfn' hcb hpt hed hb hn hrun hsp hact hres kept he
+        fun a x root outer => ReturnPlaces.return_quiet h.1 h.2.2.2.2.2 (h.running hp hm hs) hs hr
+          (by rw [hd]; exact List.mem_cons_self) (.inr ⟨a, x, root, outer⟩)
 
 /-- Block F, part 3, at a return to a caller waiting at an update. The call
 history supplies the call that saved the place, with the entry references the

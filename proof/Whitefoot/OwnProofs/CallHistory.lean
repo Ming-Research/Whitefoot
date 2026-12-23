@@ -426,8 +426,9 @@ theorem rootTy_eq {R : Realized C P Ty} {frames : List (Frame P)}
 
 /-- Below the view, walking to a slot's storage and reading its descriptor
 use only the unchanged root. A newer binding has no declared type in the
-waiting stack, so it fails the result check in both stores. -/
-theorem pendingPosition_frames [DecidableEq Ty] {R : Realized C P Ty} {frames : List (Frame P)}
+waiting stack, so it fails the result check in both stores. The view reaches
+the storage of the entry's caller. -/
+theorem pendingPosition_frames [DecidableEq Ty] {R : Realized C P Ty} {frames : List (Frame P)} (some_ : frames ≠ [])
     (hf : ∀ w ∈ frames, w.act.2 < n) (d : Place) (t : Ty) :
     pendingPosition R.tc v (R.rootTy frames v) t d =
       pendingPosition R.tc u (R.rootTy frames u) t d := by
@@ -456,7 +457,12 @@ theorem pendingPosition_frames [DecidableEq Ty] {R : Realized C P Ty} {frames : 
           apply List.find?_eq_none.mpr
           intro w hw he
           exact hd (show a.2 < n by rw [← beq_iff_eq.mp he]; exact hf w hw)
-        simp [Realized.rootTy, stackRootTy, hn]
+        have none_ : R.nodeOf.callerTy (.binding a x) = none := by
+          obtain ⟨w, hw⟩ := List.exists_mem_of_ne_nil frames some_
+          have newer : a ≠ ([], 0) := fun eq =>
+            hd (show a.2 < n by rw [eq]; exact Nat.zero_lt_of_lt (hf w hw))
+          exact if_neg newer
+        simp [Realized.rootTy, stackRootTy, hn, none_]
       simp only [pendingPosition, typedAt, hnone, Bool.false_and]
     | _ => exact absurd trivial hd
 

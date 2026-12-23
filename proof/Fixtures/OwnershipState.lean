@@ -297,7 +297,7 @@ private def waitingBegin (returned : Bool) : Option (Bool × Bool × List Findin
   let w ← wait.strand? child.id
   let .atomic target _ _ _ := w.mode | none
   guard (target == o && (stepBy L {} wait w.id).isNone)
-  guard (strandRealizedB L cells L.prog L.pr some Sym.own L.insOf wait w &&
+  guard (strandRealizedB L cells L.prog L.pr { node := some } Sym.own L.insOf wait w &&
     !(machineChecks cells L [] wait created).contains ("realizes", "function 1 node 0: guard state"))
   let q : Place := ⟨.state o, []⟩
   guard (wait.store.root? (.binding f.act "w") == some (.ref q))
@@ -337,7 +337,7 @@ private def handleAtCall (asWindow : Bool) : Lowered :=
 /-- Run the walk's test at one machine independently of the diagnostic
 checks in the fixture runner. -/
 private def realized (l : Lowered) (m : Machine Pt) : Bool :=
-  realizedAt l cells l.prog l.pr some Sym.own l.insOf m
+  realizedAt l cells l.prog l.pr { node := some } Sym.own l.insOf m
 
 /-- The entry frame, formation sources, the walk's test and the first
 reported failure at this begin, of a run that meets the premises or is a

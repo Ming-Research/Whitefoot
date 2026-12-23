@@ -330,7 +330,7 @@ theorem fromCaller_of_sequential
     (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true)
-    (given : ∀ i x, (Code.entryStart (P := P) R.code).objects[i]? = some x → ∀ o ∈ x.value.handles, o.2 < i)
+    (given : ∀ (i : Nat) (x : StartObject), (Code.entryStart (P := P) R.code).objects[i]? = some x → ∀ o ∈ x.value.handles, o.2 < i)
     (m : Machine P) (hm : R.premises m) (rows : RowsKeepHandles R) (exits : ExitsWalkTheirType R)
     (starts : StartsWalkTheirType R) (graph : programReleasesOwners R.tc R.pr R.prog = true)
     (done : m.ended.isSome = true) (status : ∀ v, m.ended = some (.owned v) → v.handles = [])
@@ -347,7 +347,7 @@ theorem allHandlesEnded_of_sequential
     (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true)
-    (given : ∀ i x, (Code.entryStart (P := P) R.code).objects[i]? = some x → ∀ o ∈ x.value.handles, o.2 < i)
+    (given : ∀ (i : Nat) (x : StartObject), (Code.entryStart (P := P) R.code).objects[i]? = some x → ∀ o ∈ x.value.handles, o.2 < i)
     (lent : (Code.entryStart (P := P) R.code).caller = []) (m : Machine P)
     (hm : R.premises m) (rows : RowsKeepHandles R) (exits : ExitsWalkTheirType R)
     (starts : StartsWalkTheirType R) (graph : programReleasesOwners R.tc R.pr R.prog = true) :

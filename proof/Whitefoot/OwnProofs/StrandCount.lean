@@ -388,11 +388,6 @@ def Returned (R : Realized C P Ty) (m : Machine P) : Prop :=
     ∃ m₀ s st evs r, R.Reached m₀ ∧ RunningFrame R.code R.env m₀ s st f ∧
       R.result m₀ st f = .ok m.store evs (.ret r)
 
-/-- The activation of the entry's caller, where the start has one. No frame
-runs it. -/
-def CallerAct (R : Realized C P Ty) (a : ActId) : Prop :=
-  a = ([], 0) ∧ (Code.entryStart (P := P) R.code).caller ≠ []
-
 /-- What a machine keeps of its handles, where a control still carries the
 handles `k`. -/
 structure Count (R : Realized C P Ty) (k : ObjId → Nat) (m : Machine P) : Prop where

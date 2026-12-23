@@ -354,13 +354,17 @@ theorem hole_quiet {R : Realized C P Ty} {frames : List (Frame P)} {x : String} 
     · exact hole_quiet rest _ g (List.mem_append_left _ hole) old.2.2.2 k mem root value
 
 omit [Code C P] [DecidableEq Ty] in
-/-- A stack gives a binding a type only where one of its frames declares it. -/
+/-- A stack gives a binding a type only where one of its frames declares it or
+the entry's caller has it. -/
 theorem declaring {R : Realized C P Ty} {frames : List (Frame P)} {s : Store} {act : ActId} {x : String} {u : Ty}
-    (typed : R.rootTy frames s (.binding act x) = some u) : ∃ k ∈ frames, k.act = act := by
+    (typed : R.rootTy frames s (.binding act x) = some u) :
+    (∃ k ∈ frames, k.act = act) ∨ R.nodeOf.callerTy (.binding act x) = some u := by
   simp only [Realized.rootTy, stackRootTy] at typed
   cases found : frames.find? (·.act == act) with
-  | none => simp [found] at typed
-  | some k => exact ⟨k, List.mem_of_find?_eq_some found, by simpa using List.find?_some found⟩
+  | none =>
+    simp only [found] at typed
+    exact .inr typed
+  | some k => exact .inl ⟨k, List.mem_of_find?_eq_some found, by simpa using List.find?_some found⟩
 
 /-- The machine `y` after the callee's activation has ended, and `m'` with the
 result `v` written to `q`. -/
@@ -416,7 +420,9 @@ theorem untyped (n : String) (s : Store) : d.R.rootTy callers s (.binding d.f.ac
   rw [k.stack] at order
   simp only [Realized.rootTy, stackRootTy]
   cases found : callers.find? (·.act == d.f.act) with
-  | none => rfl
+  | none =>
+    exact StackOrder.callerTy_none d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
+      (by rw [k.stack]; exact List.mem_cons_self) n
   | some g =>
     have act : g.act = d.f.act := by simpa using List.find?_some found
     have lt := ((List.pairwise_cons.mp order).1 g (List.mem_of_find?_eq_some found)).2
@@ -713,7 +719,9 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
     (hrun : RunningFrame R.code R.env prev sid caller site) (hsp : R.nodeOf site.point = some (fi, k))
     (hact : site.act = g.act) (hres : R.result prev caller site = .ok post events (.call entry args [q] g.point))
     (kept : CallScope.EntriesFrom prev.store m.store g.act)
-    (last : node.evs.getLast? = some (.update p fa as ws)) : R.AllAgree n := by
+    (last : node.evs.getLast? = some (.update p fa as ws))
+    (quiet : ∀ a x, q.root = .binding a x → CallerAct R a → ∀ w, store.get? q = some w → w.releaseWork = false) :
+    R.AllAgree n := by
   obtain ⟨installed, control⟩ := h.returnControl hp hm hs hr
   rcases control with ⟨discard, _⟩ | ⟨q', v', hq, hv, put, trace, _⟩
   · rw [hd] at discard
@@ -821,7 +829,17 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
     obtain ⟨i, x, root⟩ := binding
     obtain ⟨u, declared, _⟩ := typed_binding root typed
     rw [root] at declared
-    obtain ⟨k, mem, act⟩ := declaring declared
+    rcases declaring declared with ⟨k, mem, act⟩ | lent
+    rotate_left
+    · refine quiet i x root (StackOrder.callerAct_of_typed reach lent) w ?_
+      cases held : (store.dropActivation f.act).root? q'.root with
+      | none =>
+        rw [show y.store.get? q' = none from FrameStep.get?_of_root?_none held] at value
+        cases value
+      | some u =>
+        rw [← show y.store.get? q' = store.get? q' from
+          FrameStep.get?_of_root (held.trans (Store.root?_of_dropActivation held).symm)]
+        exact value
     rw [← act] at root
     rcases List.mem_cons.mp mem with eq | mem
     · rw [eq] at root

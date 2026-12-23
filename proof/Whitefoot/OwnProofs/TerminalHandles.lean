@@ -619,7 +619,7 @@ state holds handles only of objects with a smaller number, where the states
 its entry's call brings do. -/
 theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     (hseq : R.prog.sequential = true) (hr : RowsKeepHandles R)
-    (given : ∀ i x, (Code.entryStart (P := P) R.code).objects[i]? = some x → ∀ o ∈ x.value.handles, o.2 < i)
+    (given : ∀ (i : Nat) (x : StartObject), (Code.entryStart (P := P) R.code).objects[i]? = some x → ∀ o ∈ x.value.handles, o.2 < i)
     (reach : R.Reached m) : StatesOlder m.store := by
   refine (reaches_invariant Inv ?_ ?_ reach.2.2.1).1
   · have older : StatesOlder (Machine.start R.code : Machine P).store := by

@@ -1981,20 +1981,41 @@ theorem entryFirst {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st �
     ∀ g ∈ st.frames, g.act.1 = [] → (Code.entryStart (P := P) R.code).act.2 ≤ g.act.2 :=
   ((reached h).2 st mem).floor
 
+/-- The activation of the entry's caller, where the start has one. No frame
+runs it (`callerAct_apart`). -/
+def _root_.Kernel.CallerAct (R : Realized C P Ty) (a : ActId) : Prop :=
+  a = ([], 0) ∧ (Code.entryStart (P := P) R.code).caller ≠ []
+
+theorem callerAct_apart {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands)
+    {g : Frame P} (hg : g ∈ st.frames) : ¬ CallerAct R g.act := by
+  rintro ⟨eq, lent⟩
+  have low := entryFirst h mem g hg (by rw [eq])
+  have act : (Code.entryStart (P := P) R.code).act = ([], 1) := by
+    unfold EntryStart.act
+    cases some_ : (Code.entryStart (P := P) R.code).caller with
+    | nil => exact absurd some_ lent
+    | cons _ _ => rfl
+  rw [act, eq] at low
+  exact absurd low (by decide)
+
+/-- A root the entry's caller types is a binding of its activation. -/
+theorem callerAct_of_typed {m : Machine P} (h : R.Reached m) {a : ActId} {x : String} {t : Ty}
+    (typed : R.nodeOf.callerTy (.binding a x) = some t) : CallerAct R a := by
+  simp only [NodeMap.callerTy] at typed
+  split at typed
+  · rename_i eq
+    refine ⟨eq, fun none_ => ?_⟩
+    obtain ⟨v, mem⟩ := (StartState.realized h.1).typed x t typed
+    rw [none_] at mem
+    cases mem
+  · cases typed
+
 /-- A binding of a frame is none of the entry's caller's. -/
 theorem callerTy_none {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands)
     {g : Frame P} (hg : g ∈ st.frames) (x : String) : R.nodeOf.callerTy (.binding g.act x) = none := by
   cases typed : R.nodeOf.callerTy (.binding g.act x) with
   | none => rfl
-  | some t =>
-    simp only [NodeMap.callerTy] at typed
-    split at typed
-    · rename_i eq
-      obtain ⟨v, lent⟩ := (StartState.realized h.1).typed x t typed
-      have low := entryFirst h mem g hg (by rw [eq])
-      rw [EntryStart.act_of_caller (List.mem_map_of_mem lent), eq] at low
-      exact absurd low (by decide)
-    · cases typed
+  | some t => exact absurd (callerAct_of_typed h typed) (callerAct_apart h mem hg)
 
 /-- A frame's origin is its activation's. -/
 theorem frameOrigin {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
