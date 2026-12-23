@@ -21,6 +21,7 @@ variable {σ : StateSetting}
 theorem kind_clause {st : State σ} (hw : st.WellFormed = true) {n : SNode σ} (hn : n ∈ st.nodes) :
     (match n.kind with
       | .val (.row r args) => args.all st.isVal && st.truthOperands r args
+      | .val (.construct _ fields) => fields.all fun f => st.isVal f.2
       | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
       | .val (.read ver path) =>
         st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty

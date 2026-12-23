@@ -60,6 +60,20 @@ structure Scope (σ : RelSetting) where
   ctx : PlaceCtx σ
   requires : List Stated := []
   headers : List HeaderInvariant := []
+  /-- `none` where the certificate is judged as its body is written, in a
+  nongeneric function or at a generic one's symbolic instance; at a concrete
+  instance of a generic body, the steps whose comparison or named instance is
+  inactive there [REL-3] (L7's `Instance`, which part L3's instances fill). -/
+  concrete : Option (ProofUse → Bool) := none
+
+-- spec PRF-1 ff4e81a734c899b8
+/-- Whether a step states nothing at the scope's instance: its comparison or
+its named instance is inactive there. No step is where the body is judged as
+it is written. -/
+def Scope.inactive {σ : RelSetting} (sc : Scope σ) (u : ProofUse) : Bool :=
+  match sc.concrete with
+  | none => false
+  | some off => off u
 
 /-- Whether an obligation carries no certificate: the obligations a
 derivation is asked alone. -/

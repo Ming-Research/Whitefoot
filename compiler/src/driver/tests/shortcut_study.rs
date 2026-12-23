@@ -136,14 +136,15 @@ fn run(
         nominals: inputs.nominals,
         elements: inputs.elements,
         derived_consts: inputs.derived_consts,
+        constants: inputs.constants,
     };
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {
         function,
         contracts: inputs.contracts,
-        constants: inputs.constants,
         names,
         vacuity,
+        alone: None,
     };
     if phased {
         phases::start();
@@ -173,7 +174,7 @@ fn answers_of(slot: &Slot) -> Vec<&Answer> {
             })
             .collect(),
         Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-        Slot::Unanswered | Slot::Other => Vec::new(),
+        Slot::Unanswered | Slot::Other | Slot::Certified => Vec::new(),
     }
 }
 
