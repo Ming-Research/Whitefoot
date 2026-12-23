@@ -1,64 +1,102 @@
-# What forming a reference through a Box loads
+# What forming a reference loads
 
-Question: can an accepted program reach storage through a reference parameter
-that its effect row does not name, so that no caller compared it with a write
-through another reference parameter (#1841)?
+Question: can an accepted program reach storage while it forms a reference,
+though no effect row names that storage, so that no caller compared it with a
+write and no parallel permission saw it (#1844, found in #1841)?
 
-Measured on 2026-12-23 with the compiler of main 7c803c1f1:
-
-| Program | Verdict | What ran |
-| --- | --- | --- |
-| `form_after_write.wf` | accepted | Its LLVM text loads a pointer from the `Inner` that the assignment released. Built from that text at `-O0` with AddressSanitizer it stops with `heap-use-after-free` in `wf_stale`. At `-O2` the load, whose result nothing uses, is deleted, and the program ends with 0. |
-| `form_unnamed_box.wf` | accepted | The parallel ledger permits `pair(put, form)`, though `form` loads the pointer that `put` replaces. A later stage of the compiler kept the two in order in this program (`release/borrow conflict`). |
-| `narrow_read.wf` | accepted | It reads `r^.a` after a write through `p`, which the caller pointed at `w.b`, and ends with 0. |
-| `actual_require.wf` | accepted | The supplied function's requirement reads a place that the formal does not name. It ends with 0. |
-
-The spelling with `reads(r.b)` added to `form_after_write.wf` is rejected at
-[EFF-2]: the rules count no read for the formation, so the entry is extra.
-
-The workflow that ran them is `.github/workflows/tmp-1841.yml` at commit
-4dd7f705e (runs 51318186355, 51319068957 and 51319928784).
+Answer, measured on 2026-12-23 on main 9e58df49b: yes. The cause is the
+compiled code, which loads a pointer that nothing needs.
 
 ## Cause
 
-The active specification (the table of [EFF-2], "Forming a reference to a path
-or range") and the draft (the `borrow_expr` row of [GRAM-13]) say that naming
-the referent adds no read. Where the place's path goes through a `Box`, the
-compiled code loads the pointer that the `Box` holds when the reference is
-formed. That load is in no effect row, so neither the comparison of a call's
-arguments [EFF-5] nor the parallel permission [PAR-1] sees it. Forming a page
-reference already contributes a read [REF-4], which is the precedent.
+Both specifications say that naming a referent adds no read: the table of
+[EFF-2] in the active one, the `borrow_expr` row of [GRAM-13] in the draft. A
+compiled reference is an address. Where its path enters a `Box`, the compiler
+loads the pointer that the `Box` holds at the formation, whether or not
+anything is later read or written through the reference. An access at or below
+the reference puts a path below that `Box` in the row, and every write that
+replaces the `Box` overlaps that path [OWN-7]. A formation with no such access
+leaves the load unnamed. In the loop judgment [PAR-2] the formation adds
+nothing to an iteration's footprint in the same way.
 
-## Proposed change
+Three other loads have the same cause: the page directory of a `Paged`
+element, the head of a `Ring` element, and the length of a window when a range
+with written endpoints is formed. A page reference and a segment reference are
+no gap: the rules already count the length or bounds they read (a segment
+probe with its length used was rejected at [EFF-2] for the missing read).
 
-This is a proposal. Nothing of it is implemented or run.
+## Programs
 
-Forming a reference reads each `Box` whose referent its place's path enters.
-An entry at or above the Box's place covers that read. An entry at or below
-the Box's referent covers it too, since a call that compares such a path
-holds the Box apart as well: a write of the Box or of anything above it
-overlaps every path below it. A function that forms a reference and passes it
-to a callee that reads or writes below it therefore needs no new entry. A
-function whose row names nothing through the Box needs one, such as
-`reads(r.b)` in `form_after_write.wf`.
+All are accepted.
 
-In the compiler the formation is judged in
-`compiler/src/semantic/check/references.rs` (`check_place_borrow_through` and
-the segment borrow), which already adds a page's length read. The read has to
-reach both the row's effects and the statement's accesses, which the parallel
-permission reads. The suggested row should leave out a read that another entry
-covers.
+| Program | What ran |
+| --- | --- |
+| `form_after_write.wf` | Its text built at `-O0` with AddressSanitizer stops with `heap-use-after-free` in `wf_stale`. At the ordinary `-O2` LLVM deletes the load and no run fails. |
+| `handed_out_argument.wf` | The loaded address is an argument of a call offered to another worker, so LLVM keeps the load. With `--sanitize address`, `--par --sanitize address` and `--par --sanitize thread`, 5 of 5 runs stop with `heap-use-after-free` at `-O2`. Without a sanitizer 5 of 5 runs end with 0. |
+| `loop_iterations.wf` | The loop is permitted and split. Its chunk loads `cells[other].b` and the pointer below it while another iteration may replace `cells[other]`. No sanitizer run reported it. |
+| `form_unnamed_box.wf` | The ledger permits `pair(put, form)`. A later stage kept the two in order (`release/borrow conflict`). `form`, which is `pure`, loads the pointer. |
+| `paged_element.wf` | `form`, which is `pure`, loads the page directory. |
 
-Alternatives considered:
+The runs used seeds 30 and 31 in `handed_out_argument.wf`; the smaller seeds
+now in the file have not been run.
 
-- Count the read always, also where the row names a path through the Box. The
-  rule is one sentence shorter, but most functions that pass a Box's content
-  to a writer would need one more entry, for no gain in safety.
-- End every reference under a parameter that the row does not name, once
-  another reference parameter is written. It rejects `form_after_write.wf`
-  with no change of rows, but leaves the parallel permission as it is, rejects
-  safe programs that only pass the reference on, and contradicts the draft's
-  rule that places of different roots do not overlap [OWN-7].
+## Counts for a new read
 
-Not counted yet: how many programs of the standard library, the cases and the
-downstream projects would need a new entry.
+A temporary report in the checker compared each formation with the row, the
+statement pair and the loop it stands in (commit a4586fcea, run 51322373326).
+"None" counts formations through a `Box` with no access at or below the
+`Box`; "inside" counts those with an access below it only.
+
+| Set | Functions | None: functions / entries | Inside: functions / entries | Pairs none / inside | Loops permitted | Loop reports none / inside |
+| --- | --- | --- | --- | --- | --- | --- |
+| Cases and programs | 3440 | 1 / 1 | 50 / 53 | 14 / 0 | 265 | 0 / 9 |
+| Standard library | 183 | 0 / 0 | 24 / 24 | not judged | not judged | not judged |
+| `firn-test` | 3127 | 12 / 23 | 138 / 149 | 0 / 16 | 87 | 0 / 0 |
+| `halo-e2e` | 1468 | 0 / 0 | 56 / 63 | 0 / 16 | 114 | 0 / 0 |
+| `snowghost` | 3873 | 0 / 0 | 184 / 237 | 1 / 12 | 523 | 0 / 90 |
+
+The one function under "none" in the cases forms its reference below an atomic
+statement's binder, whose object the row already names. The 12 of `firn-test`
+printed the same unnamed kind of root; that they are the same case is a guess.
+Loop reports count formations, not loops.
+
+## Trial: no load where nothing uses the address
+
+At commit ec814c1f6 the compiler left out each address load whose address no
+load, store or other operation uses, following addresses through block
+parameters, calls and split loops, and following a range reference's length
+apart from its address.
+
+- On `handed_out_argument.wf`, tried at the earlier commit 59a6383b4 (run
+  51334541405), all seven ways of building it, five with a sanitizer, ran 5 of
+  5 times without a report.
+- The loop's chunk, `form` and the `Paged` `form` load nothing (runs
+  51337344035 and 51340767767).
+- No reference parameter whose address the code uses lacks an entry in the row:
+  0 of 3919 in the cases and programs, 5815 in `firn-test`, 2547 in
+  `halo-e2e` and 3804 in `snowghost` (run 51337344035). So each load that
+  stays is one that callers compared.
+- It left out 166 of 4739, 30 of 7492, 1 of 6248 and 2 of 8561 such loads.
+- Run 51337344035: 4366 compiler tests passed and one failed,
+  `a_narrow_range_read_can_share_an_owner_with_a_back_append`, which asserts
+  that a range formation loads the window's length "currently". 227 of 230
+  corpus tests passed; the other three stop a program on purpose and ran out of
+  time in a workflow that did not decline core dumps. They passed on the
+  project's fast check (run 51341728892).
+
+No generated program was timed.
+
+## Approaches compared
+
+- Leave the rules and load only for a use. No program changes its verdict.
+- Count a read of each `Box` on the path, needing no entry where the row names
+  something inside it. An entry inside suffices for exactly that `Box`: a write
+  that replaces it is a prefix of its path and so of the entry's. It does not
+  suffice for a deeper `Box`, or for `v[k].b` when the entry came from
+  `v[j].b.inner`, whose written row path stops at `v`. The `Paged`, `Ring` and
+  length loads need rules of their own.
+- The same with an entry always required: the "inside" column.
+- End references under a parameter that the row does not name once another
+  reference parameter is written. Not counted. It leaves the loop and the
+  statement pair as they are, and contradicts the rule that places of
+  different roots do not overlap [OWN-7].

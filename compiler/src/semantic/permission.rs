@@ -875,15 +875,10 @@ impl<'check> Program<'check> {
             if first_site.call.is_none() && second_site.call.is_none() {
                 continue;
             }
-            let verdict = self.judge(&reliance, index, first, second, proved);
-            if std::env::var_os("WF_FORMED").is_some() && verdict.is_eligible() {
-                eprintln!("WFF pair");
-                report_formed_pair(first, second);
-            }
             permissions.pairs.push(PermissionPair {
                 first: first_site.clone(),
                 second: second_site.clone(),
-                verdict,
+                verdict: self.judge(&reliance, index, first, second, proved),
             });
         }
         let starts = self.collect_runs(&reliance, &classified, proved, permissions);
@@ -2139,37 +2134,6 @@ impl SeparationOracle for PairSeparationOracle<'_> {
 /// one, and the later one's writes against every half of the earlier one.
 /// Read/read overlap is admitted. The relation is [OWN-7]'s, asked of the
 /// resolved paths through this exact statement pair's retained-proof oracle.
-/// TEMPORARY (#1844): what a pair would lose if a formation read the Box slots it loads.
-fn report_formed_pair(first: &Classified, second: &Classified) {
-    let (Some(first_site), Some(second_site)) = (&first.site, &second.site) else {
-        return;
-    };
-    let (Ok(first_print), Ok(second_print)) = (&first.footprint, &second.footprint) else {
-        return;
-    };
-    let narrowed = first_site
-        .storage_effects
-        .conflict(&UnprovedSeparations, &second_site.storage_effects)
-        .is_some();
-    for (own, site, other) in [(first_print, first_site, second_print), (second_print, second_site, first_print)] {
-        for slot in site.storage_effects.borrowed.iter().filter(|slot| slot.owner) {
-            let Some(place) = &slot.place else { continue };
-            let covered = own.writes.iter().chain(own.read_halves().map(|(_, access)| access)).any(|access| {
-                access.place.root == place.root && access.place.path.starts_with(&place.path)
-            });
-            for write in &other.writes {
-                if places_overlap(&UnprovedSeparations, &write.place, place) {
-                    eprintln!(
-                        "WFF pair-{} narrowed={narrowed} {} | {} slot={:?} write={:?}",
-                        if covered { "inside" } else { "none" },
-                        first_site.callee_name, second_site.callee_name, place, write.place
-                    );
-                }
-            }
-        }
-    }
-}
-
 fn footprint_conflict(
     oracle: &dyn SeparationOracle,
     earlier: &Footprint,

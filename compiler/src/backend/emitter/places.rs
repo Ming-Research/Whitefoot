@@ -790,13 +790,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         address: IrValueId,
         projection: &crate::IrPlaceStep,
     ) -> Result<(), BackendFailure> {
-        let pointer = if std::env::var_os("WF_KEEP_LOADS").is_none()
-            && self.function.unused_formations.contains(&result)
-        {
-            "inttoptr (i64 4096 to ptr)".to_owned()
-        } else {
-            self.projected_address_pointer(ty, address, projection)?
-        };
+        let pointer = self.projected_address_pointer(ty, address, projection)?;
         writeln!(
             self.output,
             "  {} = getelementptr i8, ptr {pointer}, i64 0",

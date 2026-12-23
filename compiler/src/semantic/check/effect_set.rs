@@ -83,8 +83,6 @@ pub(super) struct EffectSet {
     pub(super) variant_writes: BTreeSet<DeclarationId>,
     /// [`EffectRow::allocates`] of the part.
     pub(super) allocates: bool,
-    /// TEMPORARY (#1844): Box slots formations load; true where a step no row names ended the path.
-    pub(super) formed: BTreeSet<(DeclarationId, PlaceId, bool)>,
 }
 
 impl EffectSet {
@@ -93,14 +91,12 @@ impl EffectSet {
         writes: BTreeSet::new(),
         variant_writes: BTreeSet::new(),
         allocates: false,
-        formed: BTreeSet::new(),
     };
 
     pub(super) fn union(mut self, mut other: Self) -> Self {
         self.reads.append(&mut other.reads);
         self.writes.append(&mut other.writes);
         self.variant_writes.append(&mut other.variant_writes);
-        self.formed.append(&mut other.formed);
         self.allocates |= other.allocates;
         self
     }
@@ -424,35 +420,7 @@ impl EffectGraph {
             writes: nodes(&row.writes),
             variant_writes: row.writes.iter().map(|path| path.root).collect(),
             allocates: row.allocates,
-            formed: BTreeSet::new(),
         }
-    }
-
-    /// TEMPORARY (#1844).
-    pub(super) fn note_formed(&self, effects: &mut EffectSet, paths: &GrowingPaths) {
-        effects.formed.extend(paths.ended.map(|node| (paths.root, node, true)));
-        effects.formed.extend(paths.open.map(|node| (paths.root, node, false)));
-    }
-
-    /// TEMPORARY (#1844): the loaded Box slots no access covers, and those only an access below covers.
-    pub(super) fn uncovered(&self, effects: &EffectSet) -> (Vec<CheckedStatePath>, Vec<CheckedStatePath>) {
-        let mut accesses = self.list(&effects.reads, Listing::Rejection);
-        accesses.extend(self.list(&effects.writes, Listing::Rejection));
-        let (mut none, mut inside) = (Vec::new(), Vec::new());
-        for (root, node, ended) in &effects.formed {
-            for slot in self.list(&BTreeSet::from([(*root, *node)]), Listing::Rejection) {
-                let same = |one: &&CheckedStatePath| one.root == slot.root;
-                if accesses.iter().filter(same).any(|one| slot.steps.starts_with(&one.steps)) {
-                    continue;
-                }
-                if !ended && accesses.iter().filter(same).any(|one| one.steps.starts_with(&slot.steps)) {
-                    inside.push(slot);
-                } else {
-                    none.push(slot);
-                }
-            }
-        }
-        (none, inside)
     }
 
     /// Every path of `nodes`, each once and in order.

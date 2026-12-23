@@ -29,8 +29,8 @@ fn heavy(x: &u64, seed: u64) -> result: u64 pure {
 fn stale(p: &Holder, r: &Holder, fresh: Holder) -> result: u64 writes(p) {
   let inner = &r^.b.inner;
   set p^ = move fresh;
-  let one = heavy(x: &inner^.c.inner, seed: 30_u64);
-  let two = heavy(x: &inner^.c.inner, seed: 31_u64);
+  let one = heavy(x: &inner^.c.inner, seed: 10_u64);
+  let two = heavy(x: &inner^.c.inner, seed: 11_u64);
   return ixor(one, two);
 }
 

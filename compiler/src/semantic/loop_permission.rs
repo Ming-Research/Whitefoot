@@ -893,8 +893,6 @@ struct Survey<'check, 'run> {
     form: Option<&'static str>,
     /// A control edge that leaves the counted loop's iteration sequence.
     exit: Option<&'static str>,
-    /// TEMPORARY (#1844): Box slots the body's formations load.
-    formed: Vec<ResolvedPlace>,
 }
 
 impl<'check, 'run> Survey<'check, 'run> {
@@ -936,7 +934,6 @@ impl<'check, 'run> Survey<'check, 'run> {
             range_references: Vec::new(),
             form: None,
             exit: None,
-            formed: Vec::new(),
         }
     }
 
@@ -2236,23 +2233,6 @@ impl<'check, 'run> Survey<'check, 'run> {
     /// condition 2 and *widen* permission.
     fn record_reads(&mut self, expression: &CheckedExpression) {
         let (expression, projection) = binding_read_projection(expression);
-        if std::env::var_os("WF_FORMED").is_some()
-            && matches!(
-                expression,
-                CheckedExpression::BorrowAddressed { .. }
-                    | CheckedExpression::BorrowRangeIndex { .. }
-                    | CheckedExpression::BorrowSegment { .. }
-                    | CheckedExpression::RangeOf { .. }
-            )
-            && let Some(named) = super::places::named_place(expression)
-        {
-            let steps = named.steps.iter().chain(&named.suffix).copied().collect::<Vec<_>>();
-            for (at, step) in steps.iter().enumerate() {
-                if *step == PlaceStep::Deref {
-                    self.formed.extend(self.places.resolve(named.root, &steps[..at]));
-                }
-            }
-        }
         if let Some(call) = call_projection(expression)
             && self
                 .indexed_calls
@@ -2888,29 +2868,6 @@ impl<'check, 'run> Survey<'check, 'run> {
             Some(LoopActualization::IndependentMap)
         };
         let permitted = denial.is_none();
-        if permitted && std::env::var_os("WF_FORMED").is_some() {
-            eprintln!("WFF loop actualized={}", actualization.is_some());
-            for slot in &self.formed {
-                if self.is_iteration_own(slot) {
-                    continue;
-                }
-                let covered = self
-                    .reads
-                    .iter()
-                    .flat_map(|read| &read.places)
-                    .chain(&self.written_places)
-                    .any(|place| place.root == slot.root && place.path.starts_with(&slot.path));
-                for write in &self.written_places {
-                    if self.places.overlaps(&UnprovedSeparations, slot, write) {
-                        eprintln!(
-                            "WFF loop-{} actualized={} at={statement:?} slot={slot:?} write={write:?}",
-                            if covered { "inside" } else { "none" },
-                            actualization.is_some()
-                        );
-                    }
-                }
-            }
-        }
         let verdict = match denial {
             Some(denial) => LoopVerdict::Denied(denial),
             None => LoopVerdict::PermittedEligible,

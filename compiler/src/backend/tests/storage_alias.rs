@@ -984,3 +984,40 @@ fn storage_alias_definitions_survive_cached_fragment_roundtrips() {
         }
     }
 }
+
+/// Forming a reference is not a read [EFF-2], so `form`, whose row is pure,
+/// loads nothing: a caller compared no argument with the pointer in `r.b`.
+#[test]
+fn a_reference_nothing_reads_through_loads_no_box_pointer() {
+    let source = br#"struct Two {
+  a: u64;
+  b: Box<u64>;
+}
+
+fn touch(x: &u64) -> result: unit pure {
+  return unit;
+}
+
+fn put(p: &Box<u64>, fresh: Box<u64>) -> result: unit writes(p) {
+  set p^ = move fresh;
+  return unit;
+}
+
+fn form(r: &Two) -> result: unit pure {
+  touch(x: &r^.b.inner);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let first = box_new::<u64>(value: 1_u64);
+  let second = box_new::<u64>(value: 2_u64);
+  let two = Two(a: 3_u64, b: move first);
+  put(p: &two.b, fresh: move second);
+  form(r: &two);
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    let llvm = compile(source);
+    let form = emitted_function(&llvm, "form");
+    assert!(!form.contains("= load "), "{form}");
+}
