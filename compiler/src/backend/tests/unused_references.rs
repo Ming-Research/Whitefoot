@@ -544,3 +544,137 @@ fn main() -> status: std::process::ExitStatus pure waits {
     );
     assert_exits(&module, 0);
 }
+
+/// Under the draft's rules a map is an ordinary value, and a borrow that may
+/// write an entry makes it through the runtime's own-entry path. Each function
+/// but `bare` writes the map, so its borrows may write: `one`, `several` and
+/// `count` also form a reference nothing reads or writes through, `count`
+/// taking its length, and `fill` writes through one.
+const DRAFT_MAP: &str = r#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn touch_entry(e: &Option<u8>) -> result: unit pure {
+  return unit;
+}
+
+fn touch_entries(es: &Entries<u8>) -> result: unit pure {
+  return unit;
+}
+
+fn bare(m: &ConcurrentHashMap<u8>, key: &[u8], keys: &KeySet) -> result: unit reads(key), reads(keys) {
+  touch_entry(e: &m^[key]);
+  touch_entries(es: &m^[keys^]);
+  return unit;
+}
+
+fn one(m: &ConcurrentHashMap<u8>, key: &[u8], other: &[u8]) -> result: unit reads(key), reads(other), writes(m) {
+  touch_entry(e: &m^[other]);
+  set m^[key] = Some<u8>(value: 9_u8);
+  return unit;
+}
+
+fn several(m: &ConcurrentHashMap<u8>, key: &[u8], keys: &KeySet) -> result: unit reads(key), reads(keys), writes(m) {
+  touch_entries(es: &m^[keys^]);
+  set m^[key] = Some<u8>(value: 9_u8);
+  return unit;
+}
+
+fn count(m: &ConcurrentHashMap<u8>, key: &[u8], keys: &KeySet) -> result: u64 reads(key), reads(keys), writes(m) {
+  let es = &m^[keys^];
+  let length = es^.len;
+  set m^[key] = Some<u8>(value: 9_u8);
+  return length;
+}
+
+fn fill(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit reads(keys), writes(m) {
+  let es = &m^[keys^];
+  for (i in 0_u64..es^.len) {
+    set es^[i] = Some<u8>(value: 5_u8);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+  let m = map_new::<u8>(capacity: 4_u64);
+  let keys = key_set_new(capacity: 2_u64);
+  key_set_insert(keys: &keys, key: a);
+  key_set_insert(keys: &keys, key: b);
+  bare(m: &m, key: a, keys: &keys);
+  one(m: &m, key: a, other: b);
+  several(m: &m, key: a, keys: &keys);
+  let length = count(m: &m, key: a, keys: &keys);
+  if length != 2_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  match m[a] {
+    Some(value: seen) => {
+      if seen^ != 9_u8 {
+        return std::process::exit_status(code: 2_u8);
+      }
+    }
+    None() => {
+      return std::process::exit_status(code: 3_u8);
+    }
+  }
+  match m[b] {
+    Some(..) => {
+      return std::process::exit_status(code: 4_u8);
+    }
+    None() => {
+    }
+  }
+  fill(m: &m, keys: &keys);
+  match m[b] {
+    Some(value: seen) => {
+      if seen^ != 5_u8 {
+        return std::process::exit_status(code: 5_u8);
+      }
+    }
+    None() => {
+      return std::process::exit_status(code: 6_u8);
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+fn draft_map() -> String {
+    crate::compile_with_overlap_under(
+        &[crate::SourceInput::new("draft.wf", DRAFT_MAP.as_bytes())],
+        crate::CompilerLimits::default(),
+        crate::OverlapLowering::Off,
+        crate::RuleSet::Draft,
+    )
+    .unwrap_or_else(|failure| panic!("the draft's rules compile the program: {failure}"))
+    .into_string()
+}
+
+#[test]
+fn an_unused_entry_of_a_map_the_row_leaves_out_reads_no_table_under_the_draft() {
+    let module = draft_map();
+    let bare = emitted_function(&module, "bare");
+    assert!(!bare.contains("= load "), "{bare}");
+    assert!(!bare.contains("@wf__map_own_"), "{bare}");
+}
+
+/// The write of `key` is the one use of the map in each: it loads the table
+/// once and makes its own entry.
+#[test]
+fn an_unused_entry_of_a_written_map_is_not_made_under_the_draft() {
+    let module = draft_map();
+    for function in ["one", "several", "count"] {
+        let body = emitted_function(&module, function);
+        assert!(!body.contains("@wf__map_own_entries("), "{body}");
+        assert_eq!(body.matches("@wf__map_own_entry(").count(), 1, "{body}");
+        assert_eq!(body.matches("= load ptr, ").count(), 1, "{body}");
+    }
+}
+
+#[test]
+fn an_entry_written_through_a_reference_is_made_under_the_draft() {
+    let module = draft_map();
+    let fill = emitted_function(&module, "fill");
+    assert!(fill.contains("@wf__map_own_entries("), "{fill}");
+    assert_exits(&module, 0);
+}
