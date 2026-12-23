@@ -89,10 +89,12 @@ def capArgs : Cap → List CArg
       if z then CArg.lit 0 else CArg.param k
 
 /-- The generic instance of a declaration at a capacity form: its type
-parameters as arguments, and the const arguments the form writes. -/
+parameters and its function parameters as arguments, and the const arguments
+the form writes. -/
 def keyTy (inv : Inventory) (k : DeclId × Cap) : Ty :=
   let n := ((inv.find? k.1).map (·.tparams.length)).getD 0
-  .named k.1 ((List.range n).map Ty.param) (capArgs k.2)
+  let m := ((inv.find? k.1).map (·.fparams)).getD 0
+  .named k.1 ((List.range n).map Ty.param) (capArgs k.2) ((List.range m).map FnTy.param)
 
 /-- A property that follows reachable types: the steps it takes and whether a
 type has it itself. -/
@@ -112,7 +114,7 @@ mutual
 /-- A type's summary under a table. -/
 def sumTy (P : Follow) (inv : Inventory) (S : Table) : Ty → Summary
   | .param k => { needs := [k] }
-  | .named d ts cs => (S.get (d, capOf cs)).compose (sumList P inv S ts)
+  | .named d ts cs _ => (S.get (d, capOf cs)).compose (sumList P inv S ts)
   | .int b s => { hit := P.hitAt inv (.int b s) }
   | .float b => { hit := P.hitAt inv (.float b) }
   | .unit => { hit := P.hitAt inv .unit }

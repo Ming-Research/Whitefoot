@@ -15,14 +15,21 @@ use crate::semantic::entailment::ObligationFamily;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedMeasure};
-use crate::semantic::SemanticRule;
-use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
+use crate::semantic::{RelationPlace, SemanticRule};
+use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 
 /// What one record asks, as this block answers it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RecordKind {
     /// [OP-4] a subscript's offset lies below its base's length.
     Bounds,
+    /// [REL-3, REL-4] the bounds of a subscript a requirement of the function
+    /// reads, owed at the entry after its earlier requirements.
+    RequirementBounds,
+    /// [REL-3, REL-4] the bounds of a subscript a postcondition, a loop
+    /// header invariant, a local invariant or a certificate's step reads,
+    /// which the walk forms no goal of.
+    RelationBounds,
     /// [OP-17] an exact integer row's domain.
     IntegerDomain,
     /// [OP-17] an exact conversion's domain.
@@ -117,7 +124,11 @@ pub(crate) struct Formed {
 pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> RecordKind {
     match &record.subject {
         ObligationSubject::Source { family, conjunct } => match family {
-            ObligationFamily::Bounds => RecordKind::Bounds,
+            ObligationFamily::Bounds => match &record.owed_in {
+                OwedIn::Body => RecordKind::Bounds,
+                OwedIn::Relation { place: RelationPlace::Requirement, .. } => RecordKind::RequirementBounds,
+                OwedIn::Relation { .. } | OwedIn::CertificateStep => RecordKind::RelationBounds,
+            },
             ObligationFamily::IntegerDomain => RecordKind::IntegerDomain,
             ObligationFamily::ConversionDomain => RecordKind::ConversionDomain,
             ObligationFamily::RangeFormation => RecordKind::RangeFormation(*conjunct),
@@ -254,11 +265,13 @@ pub(crate) fn record_goal(
         RecordKind::IntegerDomain => domain_goal(walk, state, point, site, RecordKind::IntegerDomain),
         RecordKind::ConversionDomain => domain_goal(walk, state, point, site, RecordKind::ConversionDomain),
         RecordKind::Bounds => bounds_goal(walk, state, point, site),
+        RecordKind::RequirementBounds => super::contracts::requirement_bounds(walk, state, point, entry),
         RecordKind::RangeFormation(conjunct) => range_goal(walk, state, point, site, conjunct),
         RecordKind::CallRequirement => super::contracts::requirement_goal(walk, state, point, entry),
         RecordKind::CarriedRequirement => crate::semantic::kernel::invariant::boundary::requirement_goal(walk, state, point, entry),
         RecordKind::Construction => crate::semantic::kernel::invariant::boundary::construction_goal(walk, state, point, entry),
-        RecordKind::Postcondition
+        RecordKind::RelationBounds
+        | RecordKind::Postcondition
         | RecordKind::CarriedPostcondition
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant
@@ -455,9 +468,7 @@ fn bounds_goal(
         return Ok(Err(Unsupported::NoValue(described("the length of the subscripted place"))));
     };
     let offset = state.class(offset)?;
-    let Some(goal) = relation(&sum(&[(offset, 1)], 0), Written::Less, &sum(&[(length, 1)], 0)) else {
-        return Ok(Err(Unsupported::OverI128));
-    };
+    let goal = relation(&sum(&[(offset, 1)], 0), Written::Less, &sum(&[(length, 1)], 0));
     let site = match subscripted_read(walk, state, point, index, &site) {
         Some((read, base)) => {
             if measure == CheckedMeasure::Length {
@@ -542,9 +553,6 @@ fn range_goal(
             return Ok(Err(Unsupported::NoValue(described("the length of the place the range selects from"))));
         };
         relation(&sum(&[(end, 1)], 0), Written::LessEqual, &sum(&[(length, 1)], 0))
-    };
-    let Some(goal) = goal else {
-        return Ok(Err(Unsupported::OverI128));
     };
     Ok(Ok(Formed {
         kind: RecordKind::RangeFormation(conjunct),

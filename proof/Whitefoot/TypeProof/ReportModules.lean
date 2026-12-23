@@ -446,7 +446,9 @@ private theorem resolvedPath (pr : Modules.Params) (p : Modules.Program) (n : Mo
   simp only [Modules.resolvePath, resolve, prefixEq, lookup,
     show ∀ dst, p.untyped.mayName n dst = p.mayName n dst from fun _ => rfl]
   split
-  · rfl
+  · cases a.single? with
+    | none => rfl
+    | some name => exact resolve pr p n f dom name
   split
   next dst _ =>
     try dsimp only
@@ -454,6 +456,9 @@ private theorem resolvedPath (pr : Modules.Params) (p : Modules.Program) (n : Mo
     · cases Modules.lookupIn p n f dst (a.comps.getLast?.getD "") dom <;> rfl
     · rfl
   · rfl
+
+private theorem eraseText (t : Modules.Target) : (eraseTarget t).text = t.text := by
+  cases t <;> rfl
 
 private theorem identities (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId) :
     Modules.identity pr p.untyped n f = Modules.identity pr p n f := by
@@ -469,8 +474,12 @@ private theorem identities (pr : Modules.Params) (p : Modules.Program) (n : ModI
   unfold Modules.identity
   rw [first]
   cases [Domain.typeName, .callable, .value].findSome? (fun dom => Modules.resolvePath pr p n f dom a) with
-  | none => rfl
-  | some t => cases t <;> rfl
+  | none =>
+    cases a.memberQualifier? with
+    | none => rfl
+    | some g =>
+      simp only [Option.map_none, resolvedPath, Option.map_map, Function.comp_def, eraseText]
+  | some t => exact eraseText t
 
 theorem mod15 (pr : Modules.Params) (p : Modules.Program) (n : ModId) :
     Modules.mod15 pr p.untyped n = Modules.mod15 pr p n := by

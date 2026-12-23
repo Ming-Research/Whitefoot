@@ -448,8 +448,8 @@ private def constLayout (inner : TyW) : Program :=
 #guard
   let p := constLayout (cTerm (.name "n"))
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
-  let a := Ty.named (.program bundleModule "A") [] [.param 0]
-  let b := Ty.named (.program bundleModule "B") [a] [.param 0]
+  let a := Ty.named (.program bundleModule "A") [] [.param 0] []
+  let b := Ty.named (.program bundleModule "B") [a] [.param 0] []
   layoutCycles inv a 2 [] a == [[(b, some "b"), (a, some "a")]] &&
     L3.LayoutSearch.search inv .belowRoot a ==
       .blocked ⟨a, 0, ⟨b, .ty a, [.program bundleModule "B"]⟩⟩
@@ -1440,7 +1440,7 @@ private def unpackPacket : DeclView :=
 private def packetProgram : Program := withMain [packet, .decl unpackPacket]
 
 #guard accepted packetProgram
-#guard boundX packetProgram unpackPacket 0 == some (.named (.prelude "Array") [Kernel.Ty.u8] [.lit 2])
+#guard boundX packetProgram unpackPacket 0 == some (.named (.prelude "Array") [Kernel.Ty.u8] [.lit 2] [])
 
 -- OWN-13 line 1277 requires the same struct. TYPE-7 lines 931–932
 -- distinguish a missing referent step from a run used as a whole value.
@@ -1494,13 +1494,13 @@ private def parcelReader (localName : String) : Program :=
      (rootIface, rootInterface rootIface)]
 
 #guard accepted (parcelReader "Parcel")
-#guard boundX (parcelReader "Parcel") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [])
-#guard boundX (parcelReader "Other") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [])
+#guard boundX (parcelReader "Parcel") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [] [])
+#guard boundX (parcelReader "Other") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [] [])
 
 -- CONST-1 line 1083 compares the const term's declared type with the receiver.
 #guard
   let sc := Kernel.NameScope.of fixtureParams l3Fixture (parcelReader "Parcel") rootMod rootMain readItem
-  Kernel.ctermTy sc (some 0) ⟨rootMain, 82, 86⟩ (.name "item") == some (.named (.program dataMod "Parcel") [] [])
+  Kernel.ctermTy sc (some 0) ⟨rootMain, 82, 86⟩ (.name "item") == some (.named (.program dataMod "Parcel") [] [] [])
 
 -- FN-1 line 1657 and TYPE-6 line 1000. The prelude function's T is its
 -- own formal even when the calling module has a struct named T.
@@ -1512,9 +1512,9 @@ private def boxIn (name : String) : Program :=
   constructed [structOf name [("a", tyP "u8")] 10, .decl boxMain]
 
 #guard accepted (boxIn "S")
-#guard boundX (boxIn "S") boxMain 0 == some (.named (.prelude "Box") [Kernel.Ty.u8] [])
+#guard boundX (boxIn "S") boxMain 0 == some (.named (.prelude "Box") [Kernel.Ty.u8] [] [])
 #guard accepted (boxIn "T")
-#guard boundX (boxIn "T") boxMain 0 == some (.named (.prelude "Box") [Kernel.Ty.u8] [])
+#guard boundX (boxIn "T") boxMain 0 == some (.named (.prelude "Box") [Kernel.Ty.u8] [] [])
 
 -- [FN-4] checks a prelude actual against its own signature [PRE-1]:
 -- box_new<u8> refines `fn(value: u8) -> Box<u8>` as a raw function argument
@@ -1621,7 +1621,7 @@ private def unpackMixed : DeclView :=
 private def mixedProgram : Program := withMain [mixed, .decl unpackMixed]
 
 #guard accepted mixedProgram
-#guard boundName mixedProgram unpackMixed "x" 0 == some (.named (.prelude "Array") [.int 16 false] [.lit 3])
+#guard boundName mixedProgram unpackMixed "x" 0 == some (.named (.prelude "Array") [.int 16 false] [.lit 3] [])
 #guard boundName mixedProgram unpackMixed "y" 0 == some (.int 16 false)
 
 -- TYPE-5 line 939 for a field whose declared type is itself generic, and
@@ -1640,7 +1640,7 @@ private def unpackInner : DeclView :=
 
 #guard accepted (withMain [pairOfT, wrapOfT, .decl unpackWrap])
 #guard boundX (withMain [pairOfT, wrapOfT, .decl unpackWrap]) unpackWrap 0 ==
-  some (.named (.program rootMod "Pair") [Kernel.Ty.u8] [])
+  some (.named (.program rootMod "Pair") [Kernel.Ty.u8] [] [])
 #guard accepted (withMain [pairOfT, wrapOfT, .decl unpackInner])
 #guard boundX (withMain [pairOfT, wrapOfT, .decl unpackInner]) unpackInner 0 == some (.int 16 false)
 
@@ -1654,8 +1654,8 @@ private def slotsMain : DeclView :=
 private def slotsIn (names : List String) : Program :=
   constructed ((Modules.indexed names).map (fun (i, n) => structOf n [("a", tyP "u8")] (10 + 20 * i)) ++ [.decl slotsMain])
 
-#guard boundX (slotsIn []) slotsMain 0 == some (.named (.prelude "Slots") [Kernel.Ty.u8] [.lit 4])
-#guard boundX (slotsIn ["T", "N"]) slotsMain 0 == some (.named (.prelude "Slots") [Kernel.Ty.u8] [.lit 4])
+#guard boundX (slotsIn []) slotsMain 0 == some (.named (.prelude "Slots") [Kernel.Ty.u8] [.lit 4] [])
+#guard boundX (slotsIn ["T", "N"]) slotsMain 0 == some (.named (.prelude "Slots") [Kernel.Ty.u8] [.lit 4] [])
 #guard runProbe (slotsIn ["T", "N"]) == runProbe (slotsIn ["S", "M"])
 
 /-! ## Nested function actuals (#1281)
@@ -2561,22 +2561,22 @@ open Kernel.L3 in
 #guard
   let inv := Inventory.of [("Cap", { cparams := 1 })]
   let id := Kernel.DeclId.program bundleModule "Cap"
-  match instantiationFaults inv [] default (.named id [] []) with
+  match instantiationFaults inv [] default (.named id [] [] []) with
   | [r] => r.rule == "FN-2" && r.payload.head? == some "condition 1"
   | _ => false
 #guard
   let inv := Inventory.of [("Cap", { cparams := 1 })]
   let id := Kernel.DeclId.program bundleModule "Cap"
-  (instantiationFaults inv [] default (.named id [] [.lit 1])).isEmpty &&
-    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [])).isEmpty &&
-    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [.lit 1])).isEmpty
+  (instantiationFaults inv [] default (.named id [] [.lit 1] [])).isEmpty &&
+    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [] [])).isEmpty &&
+    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [.lit 1] [])).isEmpty
 
 -- TYPE-12 gives Slots and Ring the same two forms. Neither accepts
 -- a second capacity or an omitted element type [FN-2 condition 1].
 #guard ["Slots", "Ring"].all fun name =>
-  let check := fun ts cs => instantiationFaults (Inventory.of []) [] default (.named (.prelude name) ts cs)
-  (check [.unit] []).isEmpty && (check [.unit] [.lit 0]).isEmpty &&
-    [check [] [], check [.unit] [.lit 0, .lit 1]].all fun rs =>
+  let check := fun ts cs fs => instantiationFaults (Inventory.of []) [] default (.named (.prelude name) ts cs fs)
+  (check [.unit] [] []).isEmpty && (check [.unit] [.lit 0] []).isEmpty &&
+    [check [] [] [], check [.unit] [.lit 0, .lit 1] []].all fun rs =>
       match rs with
       | [r] => r.rule == "FN-2" && r.payload.head? == some "condition 1"
       | _ => false
@@ -2650,8 +2650,8 @@ private def arrayArgs (xs : List Kernel.L3.Argument) : List Kernel.L3.Argument :
     Kernel.L3.closedArgs xs && Kernel.L3.closedArgs ys
 #guard !Kernel.L3.sameKinds (arrayArgs [.unit, .constant (.lit 1)]) (arrayArgs [.constant (.lit 1), .unit])
 
--- Follow a callback through a second nominal, skipping any function
--- positions inside the nominal. Different declarations and the two
+-- Follow a callback through a second nominal. A function position inside
+-- the nominal is compared as the others are [FN-2]. Different declarations and the two
 -- capacity forms can already be distinguished by the type projection.
 open Kernel.L3 in
 #guard
@@ -2661,11 +2661,11 @@ open Kernel.L3 in
   !sameKinds [outer left] [outer right] &&
     sameKinds [left] (arrayArgs [.unit]) &&
     sameKinds [left] [.nominal (.program rootMod "S") [.constant (.lit 1), .unit]] &&
-    sameKinds [.nominal (.program rootMod "S") [.unit, .function (fnOf "f") []]]
+    !sameKinds [.nominal (.program rootMod "S") [.unit, .function (fnOf "f") []]]
       [.nominal (.program rootMod "S") [.function (fnOf "g") [.unit], .unit]]
 
--- The two written lengths differ. After nominal function erasure
--- the two retained positions still need FN-2's order comparison.
+-- A nominal's function argument is part of the key [FN-2], so lists of
+-- two lengths have two keys and need no comparison of their kinds.
 open Kernel.L3 in
 #guard
   let wrap := fun xs => [fnArgument "g" [.nominal (.program rootMod "S") xs]]
@@ -2673,7 +2673,7 @@ open Kernel.L3 in
   let ys := wrap [.constant (.lit 0), .unit]
   let zs := wrap [.unit, .constant (.lit 0)]
   let key := fun args => encoding.pack ⟨fnOf "f", args⟩
-  key xs == key ys && key xs == key zs && sameKinds xs zs && !sameKinds xs ys
+  key xs != key ys && key xs != key zs && sameKinds xs zs && sameKinds xs ys && !sameKinds ys zs
 
 -- The expansion law quantifies over arbitrary scopes, including one
 -- reading a different interface record from the module's inventory.
@@ -2718,7 +2718,7 @@ private def repeatedTypeItems := [tyN "Result" [tyN "B", tyN "C"]]
   | _ => false
 #guard
   match expandArgs repeatedTypeScope none default repeatedTypeItems with
-  | (some [.ty (.named (.prelude "Result") [.unit, .int 8 false] [])], []) => true
+  | (some [.ty (.named (.prelude "Result") [.unit, .int 8 false] [] [])], []) => true
   | _ => false
 
 -- FN-3 admits an empty binding but forbids publishing a group with
@@ -2734,7 +2734,7 @@ private def emptyBindingPair : NameScope × DeclView × DeclView :=
 -- A cached empty application cannot validate the other declaration.
 #guard
   let (sc, good, bad) := emptyBindingPair
-  let read := bindingItems 2 sc (.decl bundleModule "B")
+  let read := bindingShapes 2 sc (.decl bundleModule "B")
   match (read good).run [], (read bad).run [] with
   | .ok ([], memo), .error none =>
     match (read bad).run memo with
@@ -2783,7 +2783,7 @@ private def sharedFileScope (entries : Bool) : NameScope :=
 #guard
   let sc := sharedFileScope false
   match groupTarget sc none default (here "A") with
-  | some (.binding r b) => ((bindingItems 8 sc r b).run []).toOption.isSome
+  | some (.binding r b) => ((bindingShapes 8 sc r b).run []).toOption.isSome
   | _ => false
 -- A completed value is available even when the remaining depth
 -- would be insufficient to compute it from scratch.
@@ -2791,8 +2791,8 @@ private def sharedFileScope (entries : Bool) : NameScope :=
   let sc := sharedFileScope false
   match groupTarget sc none default (here "A") with
   | some (.binding r b) =>
-    let shallow := bindingItems 1 sc r b
-    match (bindingItems 8 sc r b).run [], shallow.run [] with
+    let shallow := bindingShapes 1 sc r b
+    match (bindingShapes 8 sc r b).run [], shallow.run [] with
     | .ok ([.ty .unit], memo), .error none =>
       match shallow.run memo with
       | .ok ([.ty .unit], _) => true

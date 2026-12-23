@@ -10,7 +10,7 @@
 //! exhaustive audit runs give them over the types' ranges alone
 //! (`TypeRanges`).
 
-use super::super::derive::number::Num;
+use super::super::number::Num;
 use super::super::derive::search::Work;
 use super::super::derive::problem::{AtomKey, constant_of};
 use super::super::derive::{self, Outcome, Shortcuts};
@@ -209,21 +209,19 @@ impl One {
     ) -> Result<Option<bool>, StateFailure> {
         let mut values = Vec::with_capacity(atom.operands.len());
         for operand in &atom.operands {
-            if let ([(value, 1)], 0) = (operand.terms.as_slice(), operand.constant)
+            if let [(value, Num::Small(1))] = operand.terms.as_slice()
+                && operand.constant.is_zero()
                 && let Some(constant) = state.constant_value(*value)
             {
                 values.push(constant);
                 continue;
             }
-            let mut total = operand.constant;
+            let mut total = operand.constant.clone();
             for (value, coefficient) in &operand.terms {
-                let Some(part) = one(self.interval(state, point, *value)?).and_then(|part| part.checked_mul(*coefficient)) else {
+                let Some(part) = one(self.interval(state, point, *value)?) else {
                     return Ok(None);
                 };
-                let Some(sum) = total.checked_add(part) else {
-                    return Ok(None);
-                };
-                total = sum;
+                total = total.plus(&coefficient.times(&Num::from(part)));
             }
             let Some(CheckedType::Integer(ty)) = atom.row.types.first() else {
                 return Ok(None);
@@ -232,9 +230,9 @@ impl One {
             let shift = matches!(atom.row.family, "ishl.defined" | "ishr.defined") && values.len() == 1;
             let ty = if shift { IntegerType::U32 } else { *ty };
             let (least, greatest) = super::super::state::integer_range(ty);
-            if !(least..=greatest).contains(&total) {
+            let Some(total) = total.small().filter(|total| (least..=greatest).contains(total)) else {
                 return Ok(None);
-            }
+            };
             values.push(integer_checked(ty, total));
         }
         Ok(constant_domain_value(atom, &values))
@@ -294,17 +292,16 @@ impl One {
 
 impl Derivation for One {
     /// The interval [OP-18] the one derivation gives the value, each side
-    /// within the range of its integer type.
+    /// within the range of what the value is read as.
     fn interval(
         &mut self,
         state: &mut State<'_>,
         point: Point,
         value: ValueId,
     ) -> Result<Option<(i128, i128)>, StateFailure> {
-        let Some(CheckedType::Integer(ty)) = state.type_of(value) else {
+        let Some((least, greatest)) = state.range_of(value) else {
             return Ok(None);
         };
-        let (least, greatest) = super::super::state::integer_range(ty);
         let Some((low, high)) = derive::interval(state, point, value)? else {
             return Ok(None);
         };

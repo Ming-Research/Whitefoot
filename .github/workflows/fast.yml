@@ -605,7 +605,7 @@ jobs:
   proof:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 24
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -695,7 +695,8 @@ jobs:
       - name: Name the time-budget record
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
-      # Every stage may take 15 minutes and the build 21, in a job of 24
+      # Every stage may take 15 minutes and the build the later of 21 minutes
+      # and 5 minutes past its budget, in a job of 90 that is above both
       # (research/investigations/test-economy/proof-build-cache.md, "The
       # build's time limit in the fast check").
       - name: proof
@@ -761,9 +762,19 @@ jobs:
           TIMING: ${{ steps.timing.outcome }}
           BUDGET: ${{ steps.budget.outcome }}
         run: |
-          python3 -B .github/junit.py job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
+          # The file is there where a stage was stopped for memory. The checked
+          # commit's junit.py may be older than the option, so the workflow's
+          # own, which `Write the stage seconds` took, reads it.
+          junit=.github/junit.py
+          note=()
+          if [ -s "$RUNNER_TEMP/proof-logs/memory" ]; then
+            junit=$PROOF_CHECK/junit.py
+            note=(--note "$RUNNER_TEMP/proof-logs/memory")
+          fi
+          python3 -B "$junit" job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
             --tests-step proof --step "$STAGE" proof \
-            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the proof stages to their budgets'
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the proof stages to their budgets' \
+            ${note[@]+"${note[@]}"}
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

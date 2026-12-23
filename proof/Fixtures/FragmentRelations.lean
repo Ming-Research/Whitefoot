@@ -13,9 +13,10 @@ and `fragmentSetting` gives the relation language what the fragment's types
 give it: integer types, `Bool` with its two variants, and `Array<T, N>` with
 its slots `0` to `N - 1` and its `len` measure, in the older model's types,
 which stand in for part L3's as the provisional parameters do. The fragment
-has no references, no named consts, no struct or enum types of its own and
-no operation rows in its relations, so those parts of the setting are empty,
-and every reference is valid. A `let` declares no type, so the type of each
+has no references, no named consts and no operation rows in its relations, so
+those parts of the setting are empty, and every reference is valid. Its cases
+declare no struct or enum; `fragmentSettingOf` also takes the ones a source
+declares (`typeDeclsOf`), for the state monitor's own programs. A `let` declares no type, so the type of each
 binding is the type of its initializer. `Runs.lean` uses these to judge the
 formation of every relation of the fragment's accept and run cases and to
 evaluate each owed instance during their runs.
@@ -55,8 +56,29 @@ def oldTy? (t : Ty) : Option Whitefoot.Ty :=
   | .unit => some .unit
   | _ => if t.beq Ty.bool then some .bool else none
 
-/-- What the fragment's types give the relation language. -/
-def fragmentSetting : RelSetting where
+/-- The struct and enum types a source declares, each field and payload
+field with its type, in declared order. -/
+structure TypeDecls where
+  structs : List (String × List (String × Whitefoot.Ty)) := []
+  enums : List (String × List (String × List (String × Whitefoot.Ty))) := []
+
+/-- A field's index among declared fields, with its type. -/
+def fieldAmong (fs : List (String × Whitefoot.Ty)) (f : String) : Option (Nat × Whitefoot.Ty) :=
+  fs.zipIdx.findSome? fun ((g, ty), i) => if g == f then some (i, ty) else none
+
+/-- The index and the type of a field of a declared struct. -/
+def TypeDecls.field (d : TypeDecls) : Whitefoot.Ty → String → Option (Nat × Whitefoot.Ty)
+  | .named [s], f => (d.structs.lookup s).bind fun fs => fieldAmong fs f
+  | _, _ => none
+
+/-- The index and the type of a payload field of a declared enum's variant. -/
+def TypeDecls.payloadField (d : TypeDecls) : Whitefoot.Ty → String → String → Option (Nat × Whitefoot.Ty)
+  | .named [e], v, f => ((d.enums.lookup e).bind fun vs => vs.lookup v).bind fun fs => fieldAmong fs f
+  | _, _, _ => none
+
+/-- What the fragment's types and a source's own struct and enum types give
+the relation language. -/
+def fragmentSettingOf (d : TypeDecls) : RelSetting where
   Ty := Whitefoot.Ty
   sameTy a b := a == b
   named x :=
@@ -74,9 +96,10 @@ def fragmentSetting : RelSetting where
     | _ => false
   variants
     | .bool => some ["False", "True"]
+    | .named [e] => (d.enums.lookup e).map fun vs => vs.map (·.1)
     | _ => none
-  field _ _ := none
-  payloadField _ _ _ := none
+  field := d.field
+  payloadField := d.payloadField
   accessible _ _ := true
   referent _ := none
   element
@@ -103,6 +126,9 @@ def fragmentSetting : RelSetting where
   Carried := Unit
   carries _ := []
 
+/-- The setting of the fragment's cases, which declare no struct or enum. -/
+abbrev fragmentSetting : RelSetting := fragmentSettingOf {}
+
 /-- The type a `type` node names: an integer type, `unit`, `Bool`,
 `Array<T, N>` of an integer element type, or another type by its path. -/
 def tyOfNode (n : Tree) : Whitefoot.Ty :=
@@ -125,6 +151,21 @@ def typeAmong (kids : List Tree) : Option Whitefoot.Ty :=
   (kids.find? fun k => k.prod == "type" || k.prod == "rtype").map fun k =>
     if k.prod == "rtype" then ((k.kids.find? (·.prod == "type")).map tyOfNode).getD (tyOfNode k) else tyOfNode k
 
+/-- The struct and enum types a tree's items declare. -/
+def typeDeclsOf (tree : Tree) : TypeDecls :=
+  let decls := tree.kids.filterMap fun item => (item.kids.filter (·.prod != "")).head?
+  let fields := fun (kids : List Tree) (prod : String) =>
+    (kids.filter (·.prod == prod)).filterMap fun n =>
+      match fieldName n, typeAmong n.kids with
+      | some f, some ty => some (f, ty)
+      | _, _ => none
+  { structs := (decls.filter (·.prod == "struct_decl")).map fun s => (typeName s.kids, fields s.kids "field"),
+    enums := (decls.filter (·.prod == "enum_decl")).map fun e =>
+      (typeName e.kids, (e.kids.filter (·.prod == "variant")).map fun v =>
+        (typeName v.kids, match v.kids.find? (·.prod == "vfield_list") with
+          | some fl => fields fl.kids "vfield"
+          | none => [])) }
+
 /-- The parameters a `fn_decl` node declares, with their types; a reference
 parameter, which the fragment has none of, by the name of no type. -/
 def paramTys (decl : Tree) : List (String × Whitefoot.Ty) :=
@@ -144,24 +185,32 @@ def resultTys (decl : Tree) : List (String × Whitefoot.Ty) :=
     | .leaf x :: rest => (typeAmong rest).map (x.text, ·)
     | _ => none
 
+/-- The type a place step selects from a type: an element, a field or a
+payload field. -/
+def stepTy (d : TypeDecls) (t : Whitefoot.Ty) (s : Tree) : Option Whitefoot.Ty :=
+  match t, s.kids with
+  | _, [.leaf o, .leaf f] => if o.text == "." then (d.field t f.text).map (·.2) else none
+  | _, [.leaf o, .leaf v, .leaf _, .leaf f] =>
+    if o.text == "." then (d.payloadField t v.text f.text).map (·.2) else none
+  | .array e _, .leaf o :: _ => if o.text == "[" then some (.int e) else none
+  | _, _ => none
+
 /-- The type of an atom, given the types of the bindings in scope by source
-name: a literal's suffix type, or a binding's type through its subscripts. -/
-def atomTy (env : List (String × Whitefoot.Ty)) (a : Tree) : Option Whitefoot.Ty :=
+name: a literal's suffix type, or a binding's type through its steps, read or
+moved. -/
+def atomTy (env : List (String × Whitefoot.Ty)) (a : Tree) (d : TypeDecls := {}) : Option Whitefoot.Ty :=
+  let placeTy := fun (p : Tree) =>
+    match p.kids with
+    | .node "pbase" [.leaf x] :: steps =>
+      steps.foldl (fun ty s => ty.bind fun t => stepTy d t s) (List.lookup x.text env)
+    | _ => none
   match a.kids with
   | [.leaf t] =>
     match literalValue t with
     | .ok (.int bits signed _) => (oldIntTy? bits signed).map Whitefoot.Ty.int
     | .ok .unit => some .unit
     | _ => none
-  | [p] =>
-    match p.kids with
-    | .node "pbase" [.leaf x] :: steps =>
-      steps.foldl (fun ty s =>
-        ty.bind fun t =>
-          match t, s.kids with
-          | .array e _, .leaf o :: _ => if o.text == "[" then some (.int e) else none
-          | _, _ => none) (List.lookup x.text env)
-    | _ => none
+  | [.leaf _, p] | [p] => placeTy p
   | _ => none
 
 /-- The type of an initializer's expression, as the provisional parameters
@@ -172,15 +221,15 @@ status, `array_filled::<T, N>` an array, and a row of the operation table the
 Result type part L5's row gives at its written type arguments and operand
 types. -/
 def exprTy (src : Source) (results : List (String × Whitefoot.Ty)) (env : List (String × Whitefoot.Ty))
-    (e : Tree) : Option Whitefoot.Ty :=
+    (e : Tree) (d : TypeDecls := {}) : Option Whitefoot.Ty :=
   match e.kids with
   | [a, t] =>
     match t.prod, t.kids with
     | "infix_tail", [op, _] =>
-      if op.prod == "compare_op" || (RelRead.text op).endsWith "defined" then some .bool else atomTy env a
+      if op.prod == "compare_op" || (RelRead.text op).endsWith "defined" then some .bool else atomTy env a d
     | _, _ => none
   | [k] =>
-    if k.prod == "atom" then atomTy env k
+    if k.prod == "atom" then atomTy env k d
     else if k.prod == "truth_apply" then some .bool
     else if k.prod == "call" then
       match k.kids.find? (·.prod == "callee") with
@@ -199,7 +248,7 @@ def exprTy (src : Source) (results : List (String × Whitefoot.Ty)) (env : List 
           | _ => none
         | .operation row =>
           match (callTargs k.kids).mapM numTyNamed?,
-              (callArgs k.kids).mapM (fun (_, a) => (atomTy env a).bind kernelTy?) with
+              (callArgs k.kids).mapM (fun (_, a) => (atomTy env a d).bind kernelTy?) with
           | some targs, some tys => (opRowType (Inventory.of []) [] row targs tys).bind oldTy?
           | _, _ => none
         | _ => none
@@ -223,16 +272,16 @@ def FnInfo.scopeTys (fi : FnInfo) (pos : SPos) : List (String × Whitefoot.Ty) :
   (scopeAt fi.fn pos).filterMap fun (x, b) => (List.lookup b fi.tys).map (x, ·)
 
 /-- Each function of a source, from the `fn_decl` nodes of its tree. -/
-def fnInfos (tree : Tree) (src : Source) : List FnInfo :=
+def fnInfos (tree : Tree) (src : Source) (d : TypeDecls := {}) : List FnInfo :=
   let decls := (tree.kids.filterMap fun item => (item.kids.filter (·.prod != "")).head?).filter
     (·.prod == "fn_decl")
-  let results : List (String × Whitefoot.Ty) := decls.filterMap fun d =>
-    match resultTys d with
-    | [(_, ty)] => some ((readFn d).name, ty)
+  let results : List (String × Whitefoot.Ty) := decls.filterMap fun decl =>
+    match resultTys decl with
+    | [(_, ty)] => some ((readFn decl).name, ty)
     | _ => none
-  decls.map fun d =>
-    let f := readFn d
-    let params := paramTys d
+  decls.map fun decl =>
+    let f := readFn decl
+    let params := paramTys decl
     let depth := (f.body.map (·.tokens.length)).sum + 1
     let tys := (positionsIn depth f.body []).foldl (init := params) fun acc pos =>
       match stmtAt f.body pos with
@@ -243,15 +292,25 @@ def fnInfos (tree : Tree) (src : Source) : List FnInfo :=
           | _ :: .leaf x :: _ =>
             let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
             let e? := (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun r => r.kids.find? (·.prod == "expr")
-            match e?.bind (exprTy src results env) with
+            match e?.bind (exprTy src results env · d) with
             | some ty => (binderName x.text pos, ty) :: acc
             | none => acc
           | _ => acc
+        else if s.prod == "match_stmt" then
+          -- An arm's binder has its payload field's type.
+          let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
+          match (s.kids.find? (·.prod == "expr")).bind (exprTy src results env · d) with
+          | some ty =>
+            ((armsOf s).zipIdx.flatMap fun (a, k) =>
+              (armBinders a).filterMap fun (fld, b) =>
+                ((firstLeaf? a.kids).bind fun v => d.payloadField ty v.text fld).map fun (_, t) =>
+                  (binderName b (pos ++ [k]), t)) ++ acc
+          | none => acc
         else if s.prod == "for_stmt" then
           (bindsIn s 0).map (fun x => (binderName x (pos ++ [0]), Whitefoot.Ty.int .u64)) ++ acc
         else acc
       | none => acc
-    { fn := f, decl := d, params, results := resultTys d, tys }
+    { fn := f, decl, params, results := resultTys decl, tys }
 
 /-- A relation of a case, where it is written: its function, the place, the
 position of its loop or its invariant statement (the body for a contract

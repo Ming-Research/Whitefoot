@@ -22,26 +22,26 @@ include A
 
 theorem placeStepTys_eq {t : Ty} (h : Known key t) : placeStepTys ia t = placeStepTys ib t := by
   cases t with
-  | named d ts cs => simp only [placeStepTys, declFieldTys, A.row _ h, A.declOf _ h]
+  | named d ts cs fs => simp only [placeStepTys, declFieldTys, A.row _ h, A.declOf _ h]
   | _ => rfl
 
 theorem placeStep_known {t u : Ty} {s : ValuePlace} (h : Known key t)
     (hu : (u, s) ∈ placeStepTys ib t) : Known key u := by
   cases t with
-  | named d ts cs =>
+  | named d ts cs fs =>
     have args := (known_named.mp h).2
     simp only [placeStepTys] at hu
-    generalize (rowOf ib (.named d ts cs)).parts = parts at hu
+    generalize (rowOf ib (.named d ts cs fs)).parts = parts at hu
     cases parts with
     | fieldsOwned =>
-      have hu' : (u, s) ∈ (declFieldTys ib (.named d ts cs) ts cs).map (·, ValuePlace.field) := hu
+      have hu' : (u, s) ∈ (declFieldTys ib (.named d ts cs fs) ts cs fs).map (·, ValuePlace.field) := hu
       obtain ⟨v, hv, e⟩ := List.mem_map.mp hu'
       have e1 : v = u := congrArg Prod.fst e
       subst e1
       exact declField_known A h hv
     | payloadFieldsOwned =>
       have hu' : (u, s) ∈
-          (declFieldTys ib (.named d ts cs) ts cs).map (·, ValuePlace.payloadField) := hu
+          (declFieldTys ib (.named d ts cs fs) ts cs fs).map (·, ValuePlace.payloadField) := hu
       obtain ⟨v, hv, e⟩ := List.mem_map.mp hu'
       have e1 : v = u := congrArg Prod.fst e
       subst e1
@@ -167,20 +167,20 @@ theorem bindingTemplates_eq (kind : Modules.StmtKind) {results : List Ty}
     rcases results with _ | ⟨r, _ | ⟨r2, rs⟩⟩
     · rfl
     · cases r with
-      | named d ts cs =>
-        have hk : Known key (.named d ts cs) := hr _ List.mem_cons_self
+      | named d ts cs fs =>
+        have hk : Known key (.named d ts cs fs) := hr _ List.mem_cons_self
         have hd := A.find d (known_named.mp hk).1
-        simp only [bindingTemplates, hd, fieldOf_eq A hk]
+        simp only [bindingTemplates, hd, fieldOf_eq A hk, fieldMode_eq A hk]
       | _ => rfl
     · cases r <;> rfl
   | letProp x e =>
     rcases results with _ | ⟨r, _ | ⟨r2, rs⟩⟩
     · rfl
     · cases r with
-      | named d ts cs => cases ts <;> rfl
+      | named d ts cs fs => cases ts <;> rfl
       | _ => rfl
     · cases r with
-      | named d ts cs => cases ts <;> rfl
+      | named d ts cs fs => cases ts <;> rfl
       | _ => rfl
   | _ => rfl
 
