@@ -217,7 +217,7 @@ def atomicStatement (T : TypeTable) (a : AtomicStmt) : Option PermissionRejectio
 /-- WAIT-1's judgment of an atomic statement, beside its judgment of a call
 (`wait1Check`): it is admitted only in the body of a waiting function. The
 payload is the atomic statement and the repair. -/
-def atomicInWaitingFunction (a : AtomicStmt) : Option Rejection :=
+def atomicInWaitingFunction (a : AtomicStmt) : Option PermissionRejection :=
   if a.functionWaits then none
   else some { rule := "WAIT-1", location := a.location,
               payload := "an atomic statement in a function that does not wait; declare the function waits" }
