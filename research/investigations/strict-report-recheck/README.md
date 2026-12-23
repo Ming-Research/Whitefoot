@@ -137,8 +137,10 @@ These verdicts are from runs 51158254795, 51160781930, 51162749251 and
    writes no storage. Where a variable names several places in the function,
    one covered place answers for the others, and the test counts these. It also
    counts the statements it does not compare: those with an access the active
-   checker does not resolve, and those with no reached instruction. The test
-   found the accesses of repair 1, of the item 16 section below, and two more:
+   checker does not resolve, and those with no reached instruction (run
+   51210912856).
+
+   The test found the accesses of repair 1, of the item 16 section below, and two more:
    the length a page reference's extent is taken from, and the key bytes that
    select a map's entry (runs 51167637250, 51167635320, 51169645741;
    run 51171417481 has none left). The active checker goes at the switch
@@ -173,8 +175,9 @@ of 200 runs under `--par` gave a wrong result and ThreadSanitizer reported a
 race in all 40 (run 51151225449, #1755). `permission.rs` now records both
 reads. The loop permission collects its reads apart, in `loop_permission.rs`,
 and missed the same two, so iterations could overlap although one wrote the key
-every iteration reads. It now takes them from the same function (`key_places`).
-A loop whose iterations each write and read their own key keeps its permission
+every iteration reads (`fixed_bytes`, `fixed_variable` and `fixed_set` in
+`tests/loop_permission/keys.rs`, run 51210910101; not run under `--par`). It now
+takes them from the same function, `key_places` (run 51210911978). A loop whose iterations each write and read their own key keeps its permission
 where the key is a borrow written in the subscript, and loses it in the active
 checker where a `let` names the key or the set first, as other reads through
 such a reference do. A use of the reference after its formation is #1755's.
