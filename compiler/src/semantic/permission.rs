@@ -3013,13 +3013,21 @@ pub(super) fn entered_maps(expression: &CheckedExpression) -> Vec<ResolvedPlace>
             write_places,
             ..
         } => (root.path.last(), write_places),
+        CheckedExpression::BorrowRangeIndex {
+            place,
+            writable: true,
+            write_places,
+            ..
+        } => (place.path.last(), write_places),
         _ => return Vec::new(),
     };
     // Of the bases a subscript has, only a map is a nominal type.
     if !matches!(last, Some(CheckedPlaceStep::Subscript(index)) if matches!(index.base_type, CheckedType::Nominal(_))) {
         return Vec::new();
     }
-    entries.above_last_index().list(Listing::HandOver)
+    entries
+        .above_last(|step| matches!(step, PlaceStep::Index(_) | PlaceStep::Entries(_)))
+        .list(Listing::HandOver)
 }
 
 /// The caller places one actual names [REF-1].

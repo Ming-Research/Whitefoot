@@ -773,6 +773,8 @@ struct CertifiedElementWrite {
 /// may be written through [`entered_maps`].
 struct EnteredMap {
     map: ResolvedPlace,
+    /// The mapped element [PAR-2] the map is or lies in, where it does.
+    element: Option<ProvenElementRead>,
     statement: NodePath,
 }
 
@@ -2234,16 +2236,25 @@ impl<'check, 'run> Survey<'check, 'run> {
         }
     }
 
-    /// Notes each map in which `expression` forms a writable reference to
-    /// entries, except a map only this iteration reaches.
-    fn record_entered_maps(&mut self, expression: &CheckedExpression) {
-        for map in entered_maps(expression) {
-            if !self.is_iteration_own(&map) {
-                self.entered_maps.push(EnteredMap {
-                    map,
-                    statement: self.cite.clone(),
-                });
+    /// The maps `maps` that a reference formed by the subscripts
+    /// `subscripts` selects entries of by the last one.
+    fn record_entered_maps(&mut self, mut subscripts: Vec<(&NodePath, bool)>, maps: Vec<ResolvedPlace>) {
+        subscripts.pop();
+        let mapped = self.outermost_map(subscripts);
+        for map in maps {
+            if self.is_iteration_own(&map) {
+                continue;
             }
+            let element = mapped.and_then(|(after, affine)| {
+                let (root, element) = element_prefix(&map, after)?;
+                let page = matches!(element.path.last(), Some(PlaceStep::Page(_)));
+                Some(ProvenElementRead { root, map: affine, page })
+            });
+            self.entered_maps.push(EnteredMap {
+                map,
+                element,
+                statement: self.cite.clone(),
+            });
         }
     }
 
@@ -2271,6 +2282,13 @@ impl<'check, 'run> Survey<'check, 'run> {
             }
             CheckedExpression::BorrowAddressed { root, .. } => {
                 if let Some(CheckedPlaceStep::Subscript(index)) = root.path.last()
+                    && index.selects_entries()
+                {
+                    self.formed.push(index.captured.capture);
+                }
+            }
+            CheckedExpression::BorrowRangeIndex { place, .. } => {
+                if let Some(CheckedPlaceStep::Subscript(index)) = place.path.last()
                     && index.selects_entries()
                 {
                     self.formed.push(index.captured.capture);
@@ -2343,7 +2361,7 @@ impl<'check, 'run> Survey<'check, 'run> {
                 }
             }
             CheckedExpression::BorrowAddressed { root, .. } => {
-                self.record_entered_maps(expression);
+                self.record_entered_maps(path_subscripts(&root.path), entered_maps(expression));
                 if let Some(binding) = root.binding() {
                     self.reads.push(ReadOccurrence {
                         binding,
@@ -2357,6 +2375,7 @@ impl<'check, 'run> Survey<'check, 'run> {
                 None
             }
             CheckedExpression::BorrowRangeIndex { place, .. } => {
+                self.record_entered_maps(range_element_subscripts(place), entered_maps(expression));
                 self.reads.push(ReadOccurrence {
                     binding: place.root.binding,
                     places: Vec::new(),
@@ -3231,18 +3250,33 @@ impl<'check, 'run> Survey<'check, 'run> {
         None
     }
 
-    /// Forming a reference to write entries may change the whole map, so no
-    /// two iterations do it at the same time. A loop that writes nothing of
-    /// the map only looks its entries up, since the lowering makes a borrow
-    /// of storage the loop does not write read-only.
+    /// Forming a reference to write entries may change the whole map, so two
+    /// iterations may do it only in maps of their own: in the elements, or
+    /// below the ranges, whose writes the families above separate. A loop
+    /// that writes nothing of the map only looks its entries up, since the
+    /// lowering makes a borrow of storage the loop does not write read-only.
     fn entered_map_coverage(&self) -> Option<LoopDenial> {
         let oracle = UnprovedSeparations;
         self.entered_maps
             .iter()
             .find(|entered| {
-                self.written_places
+                let own_element = entered.element.as_ref().is_some_and(|element| {
+                    self.element_writes.iter().any(|written| {
+                        same_element_root(&written.root, &element.root)
+                            && written.map == element.map
+                            && written.page == element.page
+                    })
+                });
+                let own_range = self
+                    .range_references
                     .iter()
-                    .any(|written| self.places.overlaps(&oracle, written, &entered.map))
+                    .any(|range| range.written && range.place.contains(&entered.map));
+                !own_element
+                    && !own_range
+                    && self
+                        .written_places
+                        .iter()
+                        .any(|written| self.places.overlaps(&oracle, written, &entered.map))
             })
             .map(|entered| LoopDenial::EntersMap {
                 statement: entered.statement.clone(),
