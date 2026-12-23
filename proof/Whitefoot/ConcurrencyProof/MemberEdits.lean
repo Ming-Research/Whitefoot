@@ -15,9 +15,8 @@ over such a step: what is protected and alive after the step was so before
 it. `admittedRelease` says that a release a control admits is owed by the
 program, so that both runs count it alike (`MemberControl`).
 
-The proof about rows (`MemberRows.lean`) uses these lemmas. They are stated
-for a place or a queue, for the proof about releases (`MemberPending.lean`)
-as well.
+The proof about releases (`MemberPending.lean`) uses these lemmas. They are
+stated for a place or a queue, so that they serve a member's rows as well.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's store and machine for part L12's comparison.

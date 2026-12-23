@@ -6,6 +6,7 @@ import Whitefoot.ConcurrencyProof.MemberLineage
 import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
 import Whitefoot.ConcurrencyProof.MemberOtherSteps
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.ConcurrencyProof.MemberPlaces
 import Whitefoot.ConcurrencyProof.ReplayCleanup
 import Whitefoot.ConcurrencyProof.ReplayRelease
 import Whitefoot.ConcurrencyProof.SoloHeld
@@ -131,32 +132,20 @@ theorem lifeRuns {m : Machine P} {st : Strand P} {o : ObjId} {ob : Obj} {walk : 
   simp only [pendingStep, life]
   exact ⟨_, _, rfl⟩
 
-/-- A release, as a strand's step: it clears its place, accesses nothing but
-that place, and queues only ends of life. -/
+/-- What a release changes of the store, the strands and the trace; it queues
+only ends of life. -/
 theorem releasedStep {w nn : Machine P} {st : Strand P} {p : Place} {walk : Owned → List ObjId}
     {e : List Effect} (h : pendingStep w st (.release p walk) = .next nn e) :
     ∃ held pend, w.store.get? p = some held ∧ w.store.put p none = some nn.store ∧
       nn.strands = Strands.setL w.strands { st with pending := pend ++ st.pending } ∧
       (∀ q ∈ pend, ∃ o, q = .endOfLife o none) ∧
       ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := p }) w nn := by
-  simp only [pendingStep] at h
-  cases rel : release walk w st.id p with
-  | error msg =>
-    rw [rel] at h
-    cases h
-  | ok res =>
-    obtain ⟨m', pend⟩ := res
-    rw [rel] at h
-    dsimp only at h
-    injection h with h1 _
-    subst h1
-    obtain ⟨held, store, mid, hg, hs, mstore, _, mstrands, _, addsMid, E, _, _, _⟩ := ReplayOwed.released rel
-    refine ⟨held, pend, hg, hs.trans (congrArg some (E.store.trans mstore).symm), ?_, ?_,
-      (addsMid.trans (E.trace.mono fun k nk a e => absurd e (nk a))).set _⟩
-    · (rw [Strands.setStrand_strands, E.strands, mstrands]) <;> rfl
-    · intro q hq
-      obtain ⟨o, _, eq⟩ := E.queued q hq
-      exact ⟨o, eq⟩
+  obtain ⟨held, mid, m', pend, get, clear, _, _, ends, _, strands, _, _, store, adds⟩ :=
+    ReplayCleanup.releaseStep h
+  refine ⟨held, pend, get, clear.trans (congrArg some (store.trans ends.store).symm), strands, ?_, adds⟩
+  intro q hq
+  obtain ⟨o, _, eq⟩ := ends.queued q hq
+  exact ⟨o, eq⟩
 
 /-- The step that clears a place has the event of its consumption. -/
 theorem consumed {C : Type} [Code C P] {c : C} {env : Env} {n n₁ : Machine P} {src : StepSource} {p : Place}
@@ -179,19 +168,6 @@ theorem consumed {C : Type} [Code C P] {c : C} {env : Env} {n n₁ : Machine P} 
 
 /-! ## The drop of an activation -/
 
-theorem findEntry : ∀ {L : List (Root × Held)} {r : Root} {h : Held}, (L.map Prod.fst).Nodup →
-    (r, h) ∈ L → L.find? (·.1 == r) = some (r, h)
-  | [], _, _, _, mem => by cases mem
-  | (k, v) :: L, r, h, nd, mem => by
-    rw [List.map_cons, List.nodup_cons] at nd
-    rcases List.mem_cons.mp mem with eq | rest
-    · cases eq
-      simp [List.find?]
-    · have ne : k ≠ r := fun e => nd.1 (List.mem_map.mpr ⟨(r, h), rest, e.symm⟩)
-      have b : (k == r) = false := beq_eq_false_iff_ne.mpr ne
-      simp only [List.find?, b]
-      exact findEntry nd.2 rest
-
 /-- The values an activation's bindings hold are those its bindings give. -/
 theorem activation_iff {s : Store} (unique : HandleCount.Unique s) {a : ActId} {h : Held} :
     h ∈ s.activation a ↔ ∃ name, s.root? (.binding a name) = some h := by
@@ -206,10 +182,7 @@ theorem activation_iff {s : Store} (unique : HandleCount.Unique s) {a : ActId} {
       · rename_i same
         obtain rfl := beq_iff_eq.mp same
         obtain rfl := Option.some.inj eq
-        refine ⟨name, ?_⟩
-        unfold Store.root?
-        rw [findEntry unique entry]
-        rfl
+        exact ⟨name, Store.root?_of_mem unique entry⟩
       · cases eq
     | state o => cases eq
     | constant x => cases eq
@@ -276,16 +249,12 @@ theorem owesTail {m : Machine P} {t : Strand P} {x : Pending} {ys : List Pending
   | endOfLife o r => exact g
   | drop a => trivial
 
-/-- An object a strand's statement holds counts a handle for it. -/
-theorem heldCounted {m : Machine P} (counted : HandlesCountedIn m) {r : Strand P} (mem : r ∈ m.strands)
+/-- A live object a strand's statement holds has a handle. -/
+theorem holderHandle {m : Machine P} (counted : HandlesCountedIn m) {r : Strand P} (mem : r ∈ m.strands)
     {i : ObjId} (holds : i ∈ r.holding) {a : Obj} (ha : m.obj? i = some a) (alive : a.live = true) :
     a.handles ≠ 0 := by
-  intro zero
+  have positive := ReplaySides.heldCounted mem holds
   have c := counted i a ha alive
-  have inFilter : r ∈ m.strands.filter (fun st => st.holding.contains i || st.mode.begun i) :=
-    List.mem_filter.mpr ⟨mem, by simp [holds]⟩
-  have positive := List.length_pos_of_mem inFilter
-  unfold handlesHeld at c
   omega
 
 /-- The objects a strand may write in a statement count a handle. -/
@@ -362,8 +331,8 @@ theorem soloHeld (facts : MemberFacts c env J V den T m) (live : m.ended = none)
   split at own
   · rw [(final.own t look).1] at own
     obtain ⟨_, r, lookR, _, holds⟩ := final.inherited i own
-    exact heldCounted counted (List.mem_of_find?_eq_some lookR) holds ha alive
-  · exact heldCounted counted (List.mem_of_find?_eq_some look) own ha alive
+    exact holderHandle counted (List.mem_of_find?_eq_some lookR) holds ha alive
+  · exact holderHandle counted (List.mem_of_find?_eq_some look) own ha alive
 
 /-- The queue of a member run alone gives no state to a close. -/
 theorem soloQuiet (facts : MemberFacts c env J V den T m) (live : m.ended = none)
@@ -570,7 +539,7 @@ theorem actualHeld (facts : MemberFacts c env J V den T m) (live : m.ended = non
   have point := (Ordinary.onPath facts (Ordinary.advances facts live)).point m ⟨facts.reached, .refl _⟩
   refine ⟨point.live st mem active, fun i hi a ha alive => ?_⟩
   obtain ⟨r, hr, own⟩ := point.holders st mem active i (ReplayPlaces.writesHeld hi)
-  exact heldCounted (facts.faithful.counted m ⟨facts.reached, .refl _⟩) hr own ha alive
+  exact holderHandle (facts.faithful.counted m ⟨facts.reached, .refl _⟩) hr own ha alive
 
 /-- A release the actual member owes is defined where its place holds a value
 and can be cleared. -/
@@ -618,19 +587,8 @@ theorem actualCleanup (facts : MemberFacts c env J V den T m) (mem : st ∈ m.st
 /-- The bindings of an activation below the member agree. -/
 theorem bindingAgrees (hist : MemberHistory c env start m y k st)
     (near : Near c env m y st start n t) {a : ActId} (own : y <+: a.1) (name : String) :
-    PlaceAgrees m.store n.store (Place.binding a name) := by
-  obtain ⟨before, s, reached, step, _⟩ := hist.birth
-  have toStart : Reaches c env (Machine.start c) start := reached.tail (s := .strand s) step
-  apply near.agree (Place.binding a name) (by trivial)
-  intro u v src pre move after outside
-  apply memberPlaceFrame C P c env u v src _ (ReplayControl.reachesAppend toStart pre) move
-  obtain ⟨same, apart⟩ := (hist.outside u v src pre move after outside).2 a own
-  rintro (⟨e, he, b, hb, _, overlap⟩ | ⟨act, label, root, changed⟩)
-  · rw [apart e he b hb name] at overlap
-    cases overlap
-  · change Root.binding a name = Root.binding act label at root
-    cases root
-    exact changed same
+    PlaceAgrees m.store n.store (Place.binding a name) :=
+  near.agree _ (by trivial) (hist.bindingOutside memberPlaceFrame own name)
 
 /-- What the step gives beside its definedness: the member's next record and
 a point of its run alone short of the next program place. -/

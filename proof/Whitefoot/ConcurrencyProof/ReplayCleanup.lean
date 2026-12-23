@@ -362,19 +362,20 @@ theorem lifeStep {w nn : Machine P} {st : Strand P} {o : ObjId} {e : List Effect
     refine ⟨ob, walk, hob, alive, hw, ?_, mstore, mwalks, others, objO, adds.set _⟩
     (rw [Strands.setStrand_strands, mstrands]) <;> rfl
 
-/-- The release of a whole root, as a strand's step. -/
-theorem releaseStep {w nn : Machine P} {st : Strand P} {r : Root} {walk : Owned → List ObjId}
-    {e : List Effect} (h : pendingStep w st (.release ⟨r, []⟩ walk) = .next nn e) :
+/-- A release, as a strand's step: it clears its place and accesses nothing
+but that place. -/
+theorem releaseStep {w nn : Machine P} {st : Strand P} {p : Place} {walk : Owned → List ObjId}
+    {e : List Effect} (h : pendingStep w st (.release p walk) = .next nn e) :
     ∃ (held : Held) (mid m' : Machine P) (pend : List Pending),
-      w.store.root? r = some held ∧ mid.store = w.store.setRoot r none ∧
+      w.store.get? p = some held ∧ w.store.put p none = some mid.store ∧
       mid.walks = w.walks ∧ mid.objects = w.objects ∧
       ReplayOwed.Ended mid m' (ReplayOwed.walked walk held) pend ∧
       (∀ x, m'.outstanding x + (ReplayOwed.walked walk held).count x = mid.outstanding x) ∧
       nn.strands = Strands.setL w.strands { st with pending := pend ++ st.pending } ∧
       (∀ x, nn.obj? x = m'.obj? x) ∧ nn.walks = m'.walks ∧ nn.store = m'.store ∧
-      ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := ⟨r, []⟩ }) w nn := by
+      ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := p }) w nn := by
   simp only [pendingStep] at h
-  cases rel : release walk w st.id ⟨r, []⟩ with
+  cases rel : release walk w st.id p with
   | error msg =>
     rw [rel] at h
     cases h
@@ -386,10 +387,8 @@ theorem releaseStep {w nn : Machine P} {st : Strand P} {r : Root} {walk : Owned 
     subst h1
     obtain ⟨held, store, mid, hg, hs, mstore, mwalks, mstrands, mobjects, addsMid, E, count, _, _⟩ :=
       ReplayOwed.released rel
-    rw [Store.get?_root] at hg
-    rw [Store.put_root] at hs
-    obtain rfl := Option.some.inj hs
-    refine ⟨held, mid, m', pend, hg, mstore, mwalks, mobjects, E, count, ?_, fun _ => rfl, rfl, rfl,
+    refine ⟨held, mid, m', pend, hg, hs.trans (congrArg some mstore.symm), mwalks, mobjects, E, count, ?_,
+      fun _ => rfl, rfl, rfl,
       (addsMid.trans (E.trace.mono fun k nk a e => absurd e (nk a))).set _⟩
     (rw [Strands.setStrand_strands, E.strands, mstrands]) <;> rfl
 
@@ -739,8 +738,11 @@ theorem cleanedStep {w nn : Machine P} {st s : Strand P} {x : Pending} {e : List
     | none => simp [Pending.programPlace, clean] at skip
     | some o =>
       obtain ⟨ob, hob, dead, zero, rfl⟩ := cleanup_some clean
-      obtain ⟨held, mid, m', pend, hg, mstore, mwalks, mobjects, E, count, strands₁, obj₁, walks₁, store₁,
+      obtain ⟨held, mid, m', pend, hg, clear, mwalks, mobjects, E, count, strands₁, obj₁, walks₁, store₁,
         _⟩ := releaseStep h
+      rw [Store.get?_root] at hg
+      rw [Store.put_root] at clear
+      have mstore := (Option.some.inj clear).symm
       exact ⟨pend, strands₁, .released hob dead zero hg mstore mwalks mobjects E count obj₁ walks₁ store₁⟩
 
 namespace Cleaned
@@ -1344,8 +1346,11 @@ theorem alone (held : SoloHeldObjectsLive)
       cases hk : ob.kind <;> simp [ObjKind.root]
     have actsN := ReplaySteps.pendingKeepsActs hstep fun _ h => by cases h
     have acts₁ : (commit nn e).store.acts = u.store.acts := actsN
-    obtain ⟨held', mid, m', pend, hg, mstore, mwalks, mobjects, E, count, strands₁, obj₁, walks₁, store₁, adds⟩ :=
+    obtain ⟨held', mid, m', pend, hg, clear, mwalks, mobjects, E, count, strands₁, obj₁, walks₁, store₁, adds⟩ :=
       releaseStep hstep
+    rw [Store.get?_root] at hg
+    rw [Store.put_root] at clear
+    have mstore := (Option.some.inj clear).symm
     have notBinding : ∀ a nm, (⟨ob.kind.root o, []⟩ : Place).root = .binding a nm → ¬ z <+: a.1 := by
       intro a nm h
       rcases rootKind with h' | h' | h' <;> rw [h'] at h <;> cases h

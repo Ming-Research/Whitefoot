@@ -23,8 +23,8 @@ entries (`putDefined`, `putPacks`). Two stores that agree at a place need not
 agree on whether the place is a map's entry, since a vacant slot and a
 consumed entry read the same; `Agrees` adds that, and then a write that
 succeeds in one store succeeds in the other (`Agrees.putDefined`). The join's
-reductions (`JoinReduce.lean`) and a member's own rows (`MemberRowRun.lean`)
-write by these.
+reductions (`JoinReduce.lean`) and a release a member owes
+(`MemberPending.lean`) write by these.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's store.
