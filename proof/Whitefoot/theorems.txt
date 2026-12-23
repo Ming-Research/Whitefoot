@@ -263,7 +263,7 @@ ModifierRemovesCapability L3 proved modifierRemovesCapability
 # and layoutReportsExact prove.
 # #1562 TypeProof/CycleFields.lean proves layoutFieldsRetained_of from
 # ExpandedArguments, WrittenEdges and Modules.AcceptedGraphAcyclic, all
-# proved. The composition applies them.
+# proved; no theorem without premises applies them yet.
 LayoutFieldsRetained L3 open
 LayoutSearchExact L3 proved layoutSearchExact
 LayoutReportsExact L3 proved layoutReportsExact
