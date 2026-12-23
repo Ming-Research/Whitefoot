@@ -45,6 +45,7 @@ A subscripted place is a fact-language term when its last step selects a readonl
 ### decision one-proved-separation
 Index and range separation is proved by the ordinary automatic families and written proof steps, an unproved pair stays overlapping, and a counted loop's `apart` certificate separates iterations.
 - rejected: an agent proposed a separate alias solver, or separation that depends on the checker; the owner rejected it, because access and parallel permission must use the same proved distinctness.
+- rejected: an agent proposed separating two places by several subscripts taken together; the overseer rejected it for the owner, because the pairs of paths to compare multiply with nested branches, 30,720 at 7 levels (data: `research/investigations/shared-reference-targets/README.md`).
 
 ### decision result-field-postconditions
 An ensures clause may name an integer field or measure reached from a result, or from a routed variant field, through struct fields and Box contents; the caller reads it at its destination.

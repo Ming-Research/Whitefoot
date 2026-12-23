@@ -11,7 +11,7 @@ The verdict ledger pairs a permission only where the active checker grants it an
 - rejected: an agent proposed pairing every difference in both directions, a permission only the new checker grants included; the owner rejected it, because the pairs could number in the hundreds and every later work on the permission would have to keep them.
 
 ### decision new-permission-judges-without-fact-sources
-The new permission judges every separation certificate in a state that has run the fact sources, takes a holding one as its loop's disjointness, and judges every other verdict in a state without them.
+The new permission judges certificates, and what a loop with a header invariant owes, in a state that has run the fact sources, and every other separation in a state without them.
 - rejected: an agent proposed waiting until the new checker's fact sources and certificate steps merge; the owner rejected it, because the permission would wait for two works that had not begun, while the count says what is left to judge.
 - rejected: an agent proposed judging the whole permission in a state with the fact sources; the architect rejected it for the owner, because every function's permission verdict could change before the switch, so the ledger and corpus comparison would need a full review outside this work.
 - replaced: judging a certificate without steps in a state without the fact sources was on main; the architect changed it for the owner, because the draft reads each access's branch conditions, and such a certificate over a guarded write then had no verdict.

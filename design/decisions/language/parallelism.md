@@ -13,6 +13,15 @@ The draft judges two accesses disjoint under the facts before the first member a
 - replaced: judging both accesses only in the state before the first member, in the draft, was on main; the overseer changed it for the owner, because loops that skip empty elements would have no accepted form and the language would be weaker than it is now.
 - rejected: an agent proposed using the branch conditions only for loops that carry `apart`; the overseer rejected it for the owner, because the same loop would be proved with `apart` and not run in parallel without it, two judgments of one thing.
 
+### decision nested-overlap-keeps-the-outer-permission
+Under the draft, nested members overlap together only where nothing they rest on is a fact of a member before one of them, and the new checker keeps the outer loop's permission where they do not.
+- rejected: an agent proposed keeping the inner loop's permission; the owner rejected it, because an outer loop written with `apart` would then not run in parallel, and each of its iterations would hand out the inner loop's work again, which usually costs more.
+- rejected: an agent proposed that an outer loop's permission and `apart` never use an inner loop's invariant; the owner rejected it, because an `apart` left unproved rejects the program, so programs that are safe with only the outer loop in parallel would not compile.
+
+### decision a-reference-variable-is-a-root-in-overlap
+In the draft's overlap judgment a reference variable is a root of its own: rebinding it writes it, and every use of its name reads it.
+- rejected: an agent proposed counting no access and adding a condition on two members that rebind and use one variable; the overseer rejected it for the owner, because it adds a second kind of conflict to judge, and a loop with `apart` would pass the check and not run in parallel.
+
 ### decision statements-read-their-references-key-sets
 A statement that forms or names a reference reads each key set the reference depends on, in the overlap judgment of statements and of loop iterations.
 - rejected: an agent proposed copying a set's keys when a reference is formed, so that its uses never read the set; the owner rejected it, because every such reference would allocate and copy all keys, in programs that run nothing in parallel too.

@@ -6,6 +6,11 @@ Which facts survive a loop head and a loop exit.
 A pre-loop fact survives a loop head unless a body kill can reach a later head without leaving the body, since return, error and break paths cannot reach that head.
 - replaced: killing head facts on every edge leaving the scope was on main; the owner changed it, because one return inside a loop body dropped every pre-loop fact, so a program was accepted with the return outside the loop and rejected with it inside.
 
+### decision a-counted-binder-is-any-value-in-the-body
+In the draft and the new checker a counted loop's binder is any value of its range in the body, whether or not the body can reach the next iteration.
+- rejected: an agent proposed keeping "equal to the lower endpoint" where the body never completes and permitting no such loop to overlap; the overseer rejected it for the owner, because both specifications would need one more condition for such loops, and the draft an exception for its binder.
+- rejected: an agent proposed keeping "equal to the lower endpoint" and judging permissions with the binder at any value; the overseer rejected it for the owner, because each such loop and all inside it would be judged twice, for parallel work with no visible result.
+
 ### decision header-conclusions-leave-loop
 A proved loop-header invariant conclusion leaves its loop on every exit edge and survives the continuation join, while the invariant's name leaves scope with the body.
 - replaced: removing header conclusions on every edge leaving their loop was on main; the owner changed it, because writers restated `pos <= length` after each `break`, 11 of the URL parser's 23 clamp blocks (data: `research/investigations/writer-lost-facts/DESIGN.md`).
