@@ -295,12 +295,13 @@ fn visit(
     });
     let counts = census::take();
     println!("CENSUS judging done {unit}: {} after {}s", function.name, began.elapsed().as_secs());
-    // A program given by file, or the function `_FUNCTION` names, also names what
+    // A program given by file, or a function `_FUNCTION` lists, also names what
     // stays unproved with joins kept.
     if let Ok(kept) = &judged
         && (std::env::var("WHITEFOOT_CENSUS_TARGET").is_ok_and(|target| target == "files")
-            || std::env::var("WHITEFOOT_CENSUS_FUNCTION").is_ok_and(|name| name == function.name))
+            || std::env::var("WHITEFOOT_CENSUS_FUNCTION").is_ok_and(|names| names.split(',').any(|name| name == function.name)))
     {
+        println!("CENSUS named: {unit}: {} obligations={}", function.name, function.obligations.len());
         for (record, answers) in function.obligations.iter().zip(&kept.answers) {
             let open = answers_of(answers).into_iter().filter(|answer| answer.outcome != Outcome::Proved).count();
             if open > 0 {
