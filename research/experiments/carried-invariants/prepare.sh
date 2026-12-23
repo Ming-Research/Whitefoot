@@ -1,12 +1,12 @@
-# Called only by the carried invariant experiment (#1106), from a temporary
-# workflow or the manual measurement's preparation. Cargo has no option to
+# Called only by the carried invariant experiment (#1106), by hand or from the
+# manual measurement's preparation. Cargo has no option to
 # add a child of a private test module, so the pilot, the probe and the
 # extraction are staged in a throwaway copy of the sources.
 #
 # MEASURE_CANDIDATE is the checkout, MEASURE_SCRATCH a fresh directory and
 # MEASURE_CORE the processor the pilot runs on. MEASURE_ARGUMENTS
 # `carry-pilot=negative` asks the pilot to pass its altered observations.
-# The temporary workflow invokes build, pilot, extract and calibrate in
+# A caller invokes build, pilot, extract and calibrate in
 # separate steps so that an interrupted run still identifies its stage.
 # With no argument the measurement runs the build and pilot together.
 # CARRY_INPUTS names an input list (inputs/list.tsv's form) to extract into
@@ -77,7 +77,7 @@ pilot|sample)
         --manifest-path compiler/Cargo.toml --profile gate --lib carry_observation_pilot -- --nocapture --test-threads=1
     test -s "$CARRY_REPORT"
     # The measurement workflow publishes this directory when a request sets
-    # publish_details=yes; a temporary workflow prints the same file.
+    # publish_details=yes; a run by hand leaves the same file.
     details="$MEASURE_SCRATCH/../details"
     mkdir -p "$details"
     {

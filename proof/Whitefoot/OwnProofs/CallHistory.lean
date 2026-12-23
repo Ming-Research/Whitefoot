@@ -164,12 +164,10 @@ rooted below it. -/
 def KeysBelow (n : Nat) (store : Store) : Prop :=
   ∀ r v, RootBelow n r → store.root? r = some v → ∀ q ∈ v.selectors, RootBelow n q.root
 
-/-- In a row's store no reference of an activation below `n` selects a newer
-one: a reference reaches only its own activation and earlier ones of the same
-strand (`StackOrder.refsAfterRow`). -/
-theorem earlierAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
-    {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
-    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) (n : Nat) :
+/-- No reference of an activation below `n` selects a newer one, where each
+reaches only its own activation and earlier ones of the same strand. -/
+theorem EarlierRefs.of_accessible {t : Store} (refs : ∀ r v ts, (r, v) ∈ t.roots → v.targets = some ts →
+      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a)) (n : Nat) :
     EarlierRefs n t := by
   rintro ⟨r, v⟩ hz below
   cases ht : v.targets with
@@ -179,7 +177,7 @@ theorem earlierAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : M
     | ref => cases ht
     | range => cases ht
   | some ts =>
-    obtain ⟨a, x, rfl, roots⟩ := StackOrder.refsAfterRow h run res hz ht
+    obtain ⟨a, x, rfl, roots⟩ := refs r v ts hz ht
     have near : ∀ {q : Root}, ExitFacts.accessible a q → RootBelow n q := by
       intro q acc
       cases q with
@@ -188,23 +186,38 @@ theorem earlierAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : M
     exact (selection_targets ht).mpr ⟨fun q hq => near (roots.1 q hq), fun b hb =>
       near (roots.2 b (by simp [Held.support, RefSupport.places, hb]))⟩
 
-/-- A row's store keeps each activation's key sets no newer than it
-(`StackOrder.refsAfterRow`). -/
-theorem keysAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+/-- In a row's store no reference of an activation below `n` selects a newer
+one (`StackOrder.refsAfterRow`). -/
+theorem earlierAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
     {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
     (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) (n : Nat) :
+    EarlierRefs n t :=
+  .of_accessible (fun _ _ _ hv ht => StackOrder.refsAfterRow h run res hv ht) n
+
+/-- Each activation's key sets are no newer than it, where its references
+reach no newer one. -/
+theorem KeysBelow.of_accessible {t : Store} (refs : ∀ r v ts, (r, v) ∈ t.roots → v.targets = some ts →
+      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a)) (n : Nat) :
     KeysBelow n t := by
   intro r v below hv q hq
   cases ht : v.targets with
   | none => cases v <;> simp [Held.targets, Held.selectors] at ht hq
   | some ts =>
-    obtain ⟨a, x, rfl, roots⟩ := StackOrder.refsAfterRow h run res (ov_root?_mem hv) ht
+    obtain ⟨a, x, rfl, roots⟩ := refs r v ts (ov_root?_mem hv) ht
     have near := roots.2 q (List.mem_append_right _ hq)
     cases hr : q.root with
     | binding b y =>
       rw [hr] at near
       exact Nat.lt_of_le_of_lt near.2 below
     | _ => trivial
+
+/-- A row's store keeps each activation's key sets no newer than it
+(`StackOrder.refsAfterRow`). -/
+theorem keysAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+    {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) (n : Nat) :
+    KeysBelow n t :=
+  .of_accessible (fun _ _ _ hv ht => StackOrder.refsAfterRow h run res hv ht) n
 
 /-- Ending the current activation cannot affect a reference still held
 below it. The recorded base matters even if no element was selected. -/
