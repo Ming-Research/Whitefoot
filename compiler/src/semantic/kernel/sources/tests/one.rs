@@ -685,7 +685,7 @@ fn a_named_constant_s_field_read_is_the_integer_it_holds() {
 /// atomic statement `statements` ends with.
 fn takes_back(statements: &str) -> String {
     format!(
-        "struct Queue {{\n  held: Box<Slots<u64>>;\n}}\n\nfn probe(queue: Shared<Queue>) -> result: u64 pure waits {{\n{statements}  return 0_u64;\n}}\n"
+        "struct Queue {{\n  chunks: Box<Slots<u64>>;\n}}\n\nfn probe(queue: Shared<Queue>) -> result: u64 pure waits {{\n{statements}  return 0_u64;\n}}\n"
     )
 }
 
@@ -696,14 +696,14 @@ fn takes_back(statements: &str) -> String {
 /// made it, the requirement is not proved.
 #[test]
 fn a_length_below_the_state_an_atomic_statement_holds_is_one_value() {
-    const TAKE: &str = "let last = take_back(window: &state^.held.inner);";
+    const TAKE: &str = "let last = take_back(window: &state^.chunks.inner);";
     for (statements, proved) in [
         (
-            format!("  atomic state = &queue {{\n    if state^.held.inner.len > 0_u64 {{\n      {TAKE}\n      return last;\n    }}\n  }}\n"),
+            format!("  atomic state = &queue {{\n    if state^.chunks.inner.len > 0_u64 {{\n      {TAKE}\n      return last;\n    }}\n  }}\n"),
             true,
         ),
         (
-            format!("  atomic state = &queue when state^.held.inner.len > 0_u64 {{\n    {TAKE}\n    return last;\n  }}\n"),
+            format!("  atomic state = &queue when state^.chunks.inner.len > 0_u64 {{\n    {TAKE}\n    return last;\n  }}\n"),
             true,
         ),
         (
@@ -711,7 +711,7 @@ fn a_length_below_the_state_an_atomic_statement_holds_is_one_value() {
             false,
         ),
         (
-            format!("  let seen = False();\n  atomic state = &queue {{\n    set seen = state^.held.inner.len > 0_u64;\n  }}\n  atomic state = &queue {{\n    if seen {{\n      {TAKE}\n      return last;\n    }}\n  }}\n"),
+            format!("  let seen = False();\n  atomic state = &queue {{\n    set seen = state^.chunks.inner.len > 0_u64;\n  }}\n  atomic state = &queue {{\n    if seen {{\n      {TAKE}\n      return last;\n    }}\n  }}\n"),
             false,
         ),
     ] {
