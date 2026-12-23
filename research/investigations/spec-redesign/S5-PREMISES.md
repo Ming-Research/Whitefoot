@@ -10,9 +10,9 @@ owes the proof, or a statement nobody has written yet and the item that
 writes it. The items of the second table cite it as the boundary between
 them. It is deleted when item 516, which composes the final theorem, merges.
 
-An item "owes" a premise when its result is a proof of it for the code
-`sourceCode` builds and the views the reader of item 762 gives. Until then
-the safety of an accepted program is not proved; no premise here is a
+An item "owes" a premise when its result is a proof of it for the code and
+the views that the reader of item 762 gives (`Reader`, `Safety.lean`). Until
+then the safety of an accepted program is not proved; no premise here is a
 condition of acceptance.
 
 ## The premises
@@ -36,7 +36,7 @@ condition of acceptance.
 | `realizes`, `apartGround` | the comparisons EFF-5 made at the caller | #1877 |
 | `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
 | `realizes`, `StatementObjectsLive` | `HeldObjectsLive` (L12, open), from the count of handles | #827; #1884 states it of machines already passed, so that it and the count are proved in one induction |
-| `realizes`, `LawfulCells` | L3's type property table | #762 |
+| `realizes`, `LawfulCells` | L3's type property table; `word_primitive` and `window_slots` have no theorem named for them yet | #1225 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1877 |
 | `constants` | L3's folded constants | #762 |
 | `stops` | no statement: `stepRealizes` is true of a row that is `.stuck`, so it does not follow from `realizes` | #1878 states it in three parts and the premise on stuck rows they need; #1893, #1894 and #1895 prove them |
@@ -65,7 +65,7 @@ condition of acceptance.
 | `laws`: `layout_stable`, `layout_apart`, `slots_apart`, `slot_outside`, `projection_slots` | L3's layouts | #1880 |
 | `sound` | `DerivesSound`: L9's composition | #1205 |
 | `formed` | `CodeFormed`: no statement says the symbolic code of an accepted source is formed | #1881 |
-| `describes` | `Describes`: no statement. It needs `ReadUse.available`, `ReturnSelectionSource`, `writesAlike`, `shownAlike` and `PlaceApart` at each step | #1881, for executions that take no overlap permission; #893 for the others |
+| `describes` | `Describes`: no statement. It needs `ReadUse.available`, `ReturnSelectionSource`, `writesAlike`, `shownAlike` and `PlaceApart` at each step | #1881, for executions that take no overlap permission; #893 for the others, once the owner has chosen what SAFE-2 says of them |
 | `stops` | the obligation of each applied row and subscript, derived in a covering state | #1881 |
 
 `DescribedRunsCovered` (L8, proved) then covers every ready strand, given
@@ -112,10 +112,10 @@ owners read their conclusions, and they take these.
 | `ConstArgsUnwritten` | CONST-2's judgment (`ConstProgram.writes`) | #1877 |
 | `EntryReferentsApart` | the trusted base (`EntryMeets`, `Safety.lean`) | #1824 |
 | `ParametersMissOpenedStates` | `ParameterStateApart` of L4, through the map | #1877 |
-| `RowsFollowRenaming` | the rows use identities only as names | #1225 |
+| `RowsFollowRenaming` | the rows use identities only as names | #762 |
 | `SafeRuns` | the composition itself (`NeverStuckAt`, `RaceFreeAt`) | #516 |
-| `LicensedCreatesNone`, `LicensedSharesNone`, `LicensedReadsNone`, `LicensedStartsNone` | conditions EFF-3 sets on a licensed call | #822 |
-| `ArgsUnchangedBetween`, `ResultsKeptBetween` | the state at the deduplicated call | #893 |
+| `LicensedCreatesNone`, `LicensedSharesNone`, `LicensedReadsNone`, `LicensedStartsNone` | conditions EFF-3 sets on a licensed call | none: hypotheses on the call, met where the statement is used |
+| `ArgsUnchangedBetween`, `ResultsKeptBetween` | the state between the two calls of a deduplication (parts L4 and L8) | none: hypotheses on the two calls, met where the statement is used |
 | `RunningCovered` | `CoveredRuns`, at each running frame's arrival | #1877 |
 | `LocalDerivationSound` | `DerivesSound`, at the frames of the run | #1205 |
 | `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1877 |
