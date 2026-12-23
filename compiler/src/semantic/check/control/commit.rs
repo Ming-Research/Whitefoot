@@ -548,8 +548,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         // [REF-1] rebinding replaces this reference value, not the selected
         // target retained by an earlier alias or match witness.
-        self.body
-            .record_reference_origins(binding, &reference.paths);
+        self.body.record_reference(binding, &reference);
         let local = bindings
             .get_mut(&declaration)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
