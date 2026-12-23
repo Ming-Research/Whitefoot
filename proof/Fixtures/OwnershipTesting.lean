@@ -2833,8 +2833,9 @@ def nestedUpdate (k : Nat) (t : String) (h : Body T) : Lowered :=
 
 /-- `set y^ = h(y^)` on the `u64` `z.0.1`, which `h` replaces by 7. -/
 def returnNested : Lowered :=
-  nestedUpdate 1 "u64" { params := [("old", "u64", .own)], result := some "u64",
-    nodes := [nd [.ret (some (.leaf (lit (u 7)))) none] []] }
+  nestedUpdate 1 "u64"
+    { params := [("old", "u64", .own)], result := some "u64",
+      nodes := [nd [.ret (some (.leaf (lit (u 7)))) none] []] }
 
 /-- `set y^ = h(move y^)` on the `Inner` `z.0.0`, which is empty while `h` runs. -/
 def returnNestedTaken : Lowered := nestedUpdate 0 "Inner" keepInner

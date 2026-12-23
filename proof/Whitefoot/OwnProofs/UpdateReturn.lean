@@ -698,12 +698,14 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
           ranges := ExitOthers.rangesWellFormed_of_frameAgrees agreeY
           nd := wf'.2.1
           recorded := fun x w ts held targets => (track.refs x w ts held targets).2
-          trace := ⟨st.id, ended.originOf st.id, resultTrace (m' := n) (s := st.id) (d := q') recOn trace⟩ } }
+          trace := ⟨st.id, ended.originOf st.id,
+            resultTrace (ended := ended) (m' := n) (s := st.id) (d := q') recOn trace⟩ } }
   have dead : ∀ x, x ∉ a'.live → q'.root ≠ .binding g.act x := fun _ out =>
     after.source_dead here src parts.2 out
   have same : SameMachine y.store n.store g.act := fun x special =>
     after.write.root_kept (dead x (here.machine_dead special))
-  refine h.resumeVal hs installed ⟨_, _, _, _, point, body, state', ?_⟩ ?_
+  refine h.resumeVal hs installed
+    ⟨_, _, _, _, here.waits.point, here.waits.body, here.waits.state, ?_⟩ ?_
   · exact after.frame here share dead
       (fun _ row _ root _ hz => after.source_entries here src parts.1 parts.2 row root hz)
       (fun z mem valid w root => by simpa using clear z mem valid w root) (fun _ mem => by cases mem) agreeY
