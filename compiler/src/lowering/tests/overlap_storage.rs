@@ -2182,13 +2182,14 @@ fn cells(count: u64, at: u64, out: &[u64]) -> result: u64 writes(out) contract {
     }}
   ) {{
     let base = k * 4_u64;
+    if base < out^.len {{
+      set out^[base] = k;
+    }}
     if at < {bound} {{
       let p = base + at;
       if p < out^.len {{
         let one = settled(value: at);
 {stated}        let two = peek(cell: &out^[p]);
-        let sum = one +wrap two;
-        set out^[base] = sum;
       }}
     }}
   }}

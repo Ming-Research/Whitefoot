@@ -173,3 +173,15 @@ permission although the certificate does not need its earlier members: the
 program is accepted and that layer runs in order. The compiler asks one
 certificate at most eight times, whatever the nesting, and past that the
 layers still in question keep their source order.
+
+### Permissions of real programs
+
+The three programs under [Programs that lose a
+permission](#programs-that-lose-a-permission), at the same commits, lose none. Main's compiler at `b52c01704` and
+the amended one write the same ledger, byte for byte (run 51335746174):
+
+| program | lines | SHA-256 of the ledger |
+|---|---|---|
+| Firn, `firn` | 17,949 | `d707a21d702c...` |
+| Halo, `test` of `tests/halo-e2e` | 7,555 | `d68dca13cdbc...` |
+| Snowghost, `layout_oracle` | 16,191 | `2228ac54b0b1...` |
