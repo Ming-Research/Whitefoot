@@ -48,30 +48,25 @@ pub(super) fn parse_float_literal(bytes: &[u8]) -> Result<CheckedValue, Option<S
 /// A finite value is its unique canonical literal, suffix included, which is
 /// the spelling [FORM-7] admits for it. No literal denotes a non-finite value
 /// [FORM-5], so those render as the operation producing them: `finf` and its
-/// `fneg`, `fnan` for the canonical quiet NaN, and the `reinterpret` of the
-/// bits for any other NaN payload [OP-8].
+/// `fneg`, and `fnan` for the one NaN, whatever its encoding [OP-8].
 pub(in crate::semantic) fn float_value_spelling(ty: FloatType, bits: u64) -> String {
-    let (suffix, carrier, finite, infinite, negative, canonical_nan) = match ty {
+    let (suffix, finite, infinite, negative) = match ty {
         FloatType::F32 => {
             let value = f32::from_bits(u32::try_from(bits).unwrap_or(u32::MAX));
             (
                 "f32",
-                "u32",
                 value.is_finite().then(|| canonical_f32(value)).flatten(),
                 value.is_infinite(),
                 value.is_sign_negative(),
-                bits == 0x7fc0_0000,
             )
         }
         FloatType::F64 => {
             let value = f64::from_bits(bits);
             (
                 "f64",
-                "u64",
                 value.is_finite().then(|| canonical_f64(value)).flatten(),
                 value.is_infinite(),
                 value.is_sign_negative(),
-                bits == 0x7ff8_0000_0000_0000,
             )
         }
     };
@@ -79,8 +74,7 @@ pub(in crate::semantic) fn float_value_spelling(ty: FloatType, bits: u64) -> Str
         Some(literal) => format!("{literal}_{suffix}"),
         None if infinite && negative => format!("fneg(finf::<{suffix}>())"),
         None if infinite => format!("finf::<{suffix}>()"),
-        None if canonical_nan => format!("fnan::<{suffix}>()"),
-        None => format!("reinterpret::<{carrier}, {suffix}>({bits}_{carrier})"),
+        None => format!("fnan::<{suffix}>()"),
     }
 }
 
@@ -334,11 +328,7 @@ mod tests {
                 "fneg(finf::<f32>())",
             ),
             (FloatType::F64, 0x7ff8_0000_0000_0000, "fnan::<f64>()"),
-            (
-                FloatType::F64,
-                0x7ff8_0000_0000_0001,
-                "reinterpret::<u64, f64>(9221120237041090561_u64)",
-            ),
+            (FloatType::F64, 0xfff8_0000_0000_0001, "fnan::<f64>()"),
         ] {
             assert_eq!(float_value_spelling(ty, bits), spelling);
             if spelling.ends_with("_f64") || spelling.ends_with("_f32") {

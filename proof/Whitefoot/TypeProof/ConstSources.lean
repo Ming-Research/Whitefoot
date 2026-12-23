@@ -467,7 +467,7 @@ private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
 
 private def key (a : ConstSlot) := (a.root, a.head, a.position)
 
-private theorem indices_unique {α : Type} (xs : List α) :
+theorem indices_unique {α : Type} (xs : List α) :
     ((indexed xs).map Prod.fst).Nodup := by
   have proj : ∀ (ns : List Nat) (ys : List α), ns.length = ys.length →
       (ns.zip ys).map Prod.fst = ns := by
@@ -735,7 +735,7 @@ private theorem application_mem (app : ConstApplication sc root head pt s dom q 
       · simp [slotsAt, take, paramsAt, noGroup, show (Modules.Domain.typeName == .typeName) = true from rfl]
 
 -- A slot's root and head fix the entire application, including its domain.
-private theorem application_unique {pt' : Point} {s' : Site} {dom' : Modules.Domain}
+theorem application_unique {pt' : Point} {s' : Site} {dom' : Modules.Domain}
     {q' : Modules.Path} {items' : List TyW}
     (app : ConstApplication sc root head pt s dom q items)
     (other : ConstApplication sc root head pt' s' dom' q' items') :
