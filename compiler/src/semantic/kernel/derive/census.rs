@@ -144,7 +144,6 @@ pub(crate) fn nesting_joins<T>(trials: Option<usize>, work: impl FnOnce() -> T) 
     (result, NESTED_OUT_OF_TRIALS.get())
 }
 
-
 /// Whether [`nesting_joins`] proves a problem the full search leaves open.
 pub(crate) fn proved_nesting_joins(problem: &Problem) -> bool {
     if !(NESTING_JOINS.get() && problem.has_join_choice()) {
@@ -321,7 +320,7 @@ pub(crate) fn header(key: (u32, usize), paths: HeaderPaths) {
 }
 
 /// What a round of the descriptions could not count of the reference of header
-/// content `content`; nothing clears what an earlier round said.
+/// content `content`; only the last round's list is kept.
 pub(crate) fn undescribed(content: u32, unknown: Vec<String>) {
     with(|counts| {
         if unknown.is_empty() {
