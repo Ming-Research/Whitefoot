@@ -6,19 +6,28 @@ that of arm Pairs.
 
 ## Answer
 
-Arm Early meets the whole criterion and accepts every probe the active checker
-accepts but one, `joined-count-two-joins`. It bounds the integers a joined
-value holds through struct fields and at most one enum's payload, the payload's
-under the condition that the value holds the variant: by constants, by values
-that no join made, and by other parts of the same joined value. All, Fields and
-Fixed accept fewer programs. Forms and Parts fail criterion 4, and Pairs, which
-has Early's bounds and more places, exceeds the 5% of criterion 5 on Firn in
-one run of two.
+Arm Paths accepts every probe the active checker accepts but one,
+`joined-count-two-joins`, passes every suite, and proves nine obligations of
+Firn that are open without it. It bounds the integers and lengths a joined value
+holds through struct fields, `Box` contents and at most one enum's payload, the
+payload's under the condition that the value holds the variant: by constants, by
+values that no join made, and by other parts of the same joined value. It is
+over criterion 5 on one program: Snowghost's derivation takes 7.1% longer, where
+5% is allowed.
+
+That cost is of lengths outside payloads, which STATE-4 already bounds and the
+checker does not. Arm Measured, Paths without payload lengths and `Box`
+integers, costs the same. Arm Early, which has no length below a joined value,
+meets the whole criterion and refuses eight programs the active checker accepts.
+All, Fields and Fixed accept fewer programs. Forms and Parts fail criterion 4,
+and Pairs, which has Early's bounds and more places, exceeds the 5% of
+criterion 5 on Firn in one run of two.
 
 The owner chose bounds of payload integers by constants (#1654), which is arm
 All. The overseer chose Fixed's wider range for the owner (#1754,
 `bounds-scope`); the owner has not agreed to it. The relations between two
-parts go beyond both choices.
+parts go beyond both choices. So do payload lengths and `Box` integers. The lengths outside
+payloads need no choice: STATE-4 states them.
 
 ## Runs
 
@@ -30,6 +39,10 @@ parts go beyond both choices.
 | [51178758373](https://github.com/Ming-Research/Whitefoot/actions/runs/51178758373) | `f30d2a8f2` | Fields, Parts, Fixed |
 | [51204213109](https://github.com/Ming-Research/Whitefoot/actions/runs/51204213109) | `22ade15b2` | Pairs, beside Fields and Fixed |
 | [51206308739](https://github.com/Ming-Research/Whitefoot/actions/runs/51206308739) | `58a5d50dc` | Early, beside Pairs and Fixed |
+| [51209902524](https://github.com/Ming-Research/Whitefoot/actions/runs/51209902524) | `7edfd6c35` | first Paths; failed the ledger walk and tests |
+| [51212070273](https://github.com/Ming-Research/Whitefoot/actions/runs/51212070273) | `3767e762f` | Paths corrected, and Flat; one ledger entry and two tests failed |
+| [51215793433](https://github.com/Ming-Research/Whitefoot/actions/runs/51215793433) | `a6dc754c9` | answers nothing: no arm formed a part |
+| [51217916591](https://github.com/Ming-Research/Whitefoot/actions/runs/51217916591) | `52e2b5d28` | Measured, Paths, Flat; every job passed |
 
 The prototypes are on no branch. The probe verdicts of the first two runs are
 not used: the prototype kept its arm per thread while the checker judges
@@ -171,7 +184,62 @@ branch condition changes in any arm.
 Early as run is not exactly the rule: it also drops a part that one input
 relates to another value and another input passes with no fact. The rule may
 record such a relation at the range's end less the other value's least one. The
-implementation has to keep those parts; what that costs was not run.
+implementation has to keep those parts, as arm Paths below does.
+
+## Lengths and `Box` contents
+
+The seventh to tenth runs. Every number here is of the tenth, on main at
+`e0ff08a2d`.
+
+| Probe | Active | Off, Early | Measured | Paths, Flat |
+| --- | --- | --- | --- | --- |
+| `measure-struct-field-two-joins`, `measure-box-two-joins`, `measure-index-below-length-two-joins`, `measure-not-shrunk-by-branches` | yes | REL-6 | yes | yes |
+| `measure-payload-two-joins`, `box-integer-two-joins` | yes | REL-6 | REL-6 | yes |
+| `box-integer-product-after-one-join` | yes | OP-17 | OP-17 | yes |
+| `pair-one-value-in-two-fields`, `pair-payload-beside-field-both-joined` | yes | Off refuses, Early yes | yes | yes |
+
+Every `neg-*` probe is refused in every arm. README.md expected Flat to refuse
+`measure-not-shrunk-by-branches`; it accepts it, so that probe does not show
+what Flat loses. Firn does.
+
+`pair-payload-beside-field-both-joined` is the program the fifth run lacked: a
+payload's integer below a field outside the payload, both joined twice.
+
+The suites pass with each of the three arms as the default: `semantic::`
+(2,468), `driver::draft_rules` (140), the ledger walk, and the three corpus
+groups (37). The three failures of the eighth run are gone, so taking a joined
+reference for a struct was their cause.
+
+The literals' greatest growth per doubling is 3.96, on `q-pair-wide`, in all
+three arms.
+
+| Over Off | Measured | Paths | Flat |
+| --- | --- | --- | --- |
+| Firn, literals | -22.3% | -22.3% | -9.4% |
+| Firn, seconds | -0.5% | -0.3% | +0.5% |
+| Halo, literals | -0.1% | -0.1% | -2.5% |
+| Halo, seconds | +4.7% | +4.8% | +3.2% |
+| Snowghost, literals | +3.3% | +3.3% | +1.4% |
+| Snowghost, seconds | **+7.1%** | **+7.1%** | +3.6% |
+| Firn, obligations proved (Off 10,703 of 10,719) | 10,712 | 10,712 | 10,708 |
+
+Bounds recorded: 42, 43 and 28 in each arm. No answer of Halo or Snowghost
+changes, and no answer of Firn goes from proved to open. The nine obligations of
+Firn are of `record_effects` (two), `expire_meta`, `set_meta`, `incr_log`,
+`getex_meta`, `zmpop_meta`, `stream_write_meta` and `stream_log_rewritten`; Flat
+leaves those of the first three open. `record_effects` appends to a log in two
+branches and promises that the log's length has not shrunk.
+
+Of Snowghost's 254,027 further literals under Paths, 193,845 are of one
+function, `stack_flow`.
+
+Flat is not taken: it needs STATE-4 to give fewer forms than it states now, and
+loses four of the nine.
+
+Paths finds its parts from what the inputs' facts name and what their
+constructions build. It also keeps a part that one input relates to another
+value while another input knows only its type, which Early dropped, and the
+parts of a named constant.
 
 ## What stays without a bound
 
@@ -181,3 +249,7 @@ implementation has to keep those parts; what that costs was not run.
 - Truth values in payloads and fields get no bound. Not run.
 - Integers bound by another value through two joins,
   `relative-integers-two-joined-inputs`, stay refused, as they are today.
+- A length or integer below a subscript of a joined value, such as the length
+  of one row of a joined table, gets no bound in the prototype. Not probed.
+- An integer inside a second enum's payload, below a first, gets no bound. Not
+  probed.

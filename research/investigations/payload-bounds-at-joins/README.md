@@ -155,8 +155,9 @@ that branches rebind. Such a reference reaches the join as a value passed along
 its edges with its referent's type, so the prototype took it for a struct. The
 ninth run forms parts only of passed values that are no references, on main at
 `eb6a50484`. Its first trial took every passed value for a reference, formed no
-part in any arm and answers nothing; the tenth repeats it with that corrected. The three failures are expected to go; if one stays, this is not
-their cause. One arm separates what STATE-4 already states from what would be
+part in any arm and answers nothing; the tenth repeats it with that corrected,
+on main at `e0ff08a2d`. The three failures are expected to go; if one stays,
+this is not their cause. One arm separates what STATE-4 already states from what would be
 new:
 
 | Arm | What it changes |
@@ -164,6 +165,6 @@ new:
 | Measured | Paths, without the measures in a payload and without the integers in a `Box`'s content |
 
 `measure-not-shrunk-by-branches` is the shape of Firn's `record_effects`,
-whose contract Paths proves and Flat does not: a length that no branch makes smaller. Measured and
-Paths are expected to accept it, and Flat and Off to refuse it. The criterion
+whose contract Paths proves and Flat does not: a length that no branch makes
+smaller. Measured and Paths are expected to accept it, and Flat and Off to refuse it. The criterion
 stands.
