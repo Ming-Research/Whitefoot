@@ -118,9 +118,9 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 ";
 
-/// The functions of a parallel lowering of `READS` that hand out a call and
-/// also select an entry by the runtime's write path.
-fn mixing(owned: &str, held: &str) -> Vec<String> {
+/// The functions of a parallel lowering of `READS` that hand out a call, each
+/// with whether it also selects an entry by the runtime's write path.
+fn handing_out(owned: &str, held: &str) -> Vec<(String, bool)> {
     let source = READS.replace("OWNED", owned).replace("HELD", held);
     let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
     let module = compile_with_overlap_under(
@@ -133,11 +133,11 @@ fn mixing(owned: &str, held: &str) -> Vec<String> {
     .into_string();
     module
         .split("\ndefine ")
-        .filter(|definition| {
-            definition.contains("call ptr @wf__par_acquire_lane(") && definition.contains("@wf__map_own_entry(")
+        .filter(|definition| definition.contains("call ptr @wf__par_acquire_lane("))
+        .filter_map(|definition| {
+            let name = definition.split_once('@')?.1.split_once('(')?.0;
+            Some((name.to_owned(), definition.contains("@wf__map_own_entry(")))
         })
-        .filter_map(|definition| definition.split_once('@')?.1.split_once('('))
-        .map(|(name, _)| name.to_owned())
         .collect()
 }
 
@@ -156,8 +156,9 @@ fn overlapped_reads_of_an_owned_map_write_nothing_of_it() {
         ("a count beside an entry", count_beside),
         ("named references", named),
     ] {
-        let found = mixing(calls, plain);
-        if !found.is_empty() {
+        let found = handing_out(calls, plain);
+        println!("{kind}: {found:?}");
+        if found.iter().any(|(_, writes)| *writes) {
             wrong.push((kind, found));
         }
     }
@@ -169,6 +170,10 @@ fn overlapped_reads_of_an_owned_map_write_nothing_of_it() {
 #[test]
 fn overlapped_reads_of_a_map_held_whole_write_nothing_of_it() {
     let block = "    let one = weigh(slot: &s^.left[a]);\n    let two = weigh(slot: &s^.left[b]);\n    set s^.total = one +wrap two;\n    map_clear::<u64>(map: &s^.left);\n";
-    let found = mixing("  set state^.total = 1_u64;\n", block);
-    assert!(found.is_empty(), "a held map's reads are formed by the write path beside a handed-out call: {found:?}");
+    let found = handing_out("  set state^.total = 1_u64;\n", block);
+    assert!(
+        found.iter().any(|(name, _)| name.starts_with("wf_held_whole")),
+        "the two reads may run at the same time: {found:?}"
+    );
+    assert!(found.iter().all(|(_, writes)| !writes), "a held map's reads are formed by the write path beside a handed-out call: {found:?}");
 }
