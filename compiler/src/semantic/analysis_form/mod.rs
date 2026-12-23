@@ -70,6 +70,9 @@ pub(crate) struct Taken {
     /// The names its results and routes give a value, which no definition of
     /// its contract may take [FN-9].
     pub(crate) result_names: Vec<String>,
+    /// The variables its contract's range clauses bind, which no definition
+    /// restated before them may take [TYPE-6].
+    pub(crate) clause_variables: Vec<String>,
 }
 
 /// The source text the new checker's obligation keys and payloads name a

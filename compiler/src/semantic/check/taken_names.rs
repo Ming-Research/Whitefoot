@@ -21,6 +21,8 @@ pub(super) struct TakenNames {
     /// by the node that declares it, so that a function item's are the ones
     /// below its path; the flag is set for the two kinds of invariant name.
     declared: BTreeMap<Vec<u32>, Vec<(bool, String)>>,
+    /// Each variable a range clause binds, by the node that declares it.
+    bound: BTreeMap<Vec<u32>, Vec<String>>,
     /// The binders of each declaration's routes [FN-9].
     routes: HashMap<NodePath, Vec<String>>,
     /// The top-level values of each module [TYPE-6]: a named constant, seen
@@ -40,6 +42,7 @@ impl TakenNames {
             .collect();
         let mut declared: BTreeMap<Vec<u32>, Vec<(bool, String)>> = BTreeMap::new();
         let mut modules: HashMap<ModuleId, Vec<_>> = HashMap::new();
+        let mut bound: BTreeMap<Vec<u32>, Vec<String>> = BTreeMap::new();
         for record in resolved.declarations() {
             let spelling = record.spelling();
             // An alias takes its target's classes, so this leaves out an
@@ -62,6 +65,12 @@ impl TakenNames {
                     .push((file, spelling.to_owned()));
             }
             let node = record.origin().node();
+            if record.role() == DeclarationRole::RangeBinder {
+                bound
+                    .entry(node.components().to_vec())
+                    .or_default()
+                    .push(spelling.to_owned());
+            }
             let invariant = match record.role() {
                 DeclarationRole::Invariant | DeclarationRole::RangeFact => true,
                 DeclarationRole::ConstGeneric => false,
@@ -91,6 +100,7 @@ impl TakenNames {
         Self {
             interfaces,
             declared,
+            bound,
             routes,
             modules,
         }
@@ -115,17 +125,23 @@ impl TakenNames {
         let mut taken = Taken::default();
         for origin in &records {
             let item = origin.node().components();
-            let below = self
-                .declared
-                .range::<[u32], _>((Bound::Included(item), Bound::Unbounded))
-                .take_while(|(path, _)| path.starts_with(item));
-            for (invariant, name) in below.flat_map(|(_, names)| names) {
+            for (invariant, name) in below(&self.declared, item) {
                 let names = if *invariant {
                     &mut taken.invariants
                 } else {
                     &mut taken.values
                 };
                 names.push(name.clone());
+            }
+            // A body's loop invariants bind variables where no definition is
+            // visible [REL-3]; the contract's clauses bind them beside one.
+            let contract = tree
+                .node_with_path(origin.node())
+                .and_then(|node| tree.first_child_with(node, Production::ContractBlock).ok()?)
+                .and_then(|block| tree.path(block).ok());
+            if let Some(contract) = contract {
+                let names = below(&self.bound, contract.components());
+                taken.clause_variables.extend(names.cloned());
             }
             let binders = self.routes.get(origin.node()).into_iter().flatten();
             taken.result_names.extend(binders.cloned());
@@ -155,4 +171,15 @@ impl TakenNames {
         );
         taken
     }
+}
+
+/// The names declared at nodes at or below `path`.
+fn below<'a, T>(
+    names: &'a BTreeMap<Vec<u32>, Vec<T>>,
+    path: &'a [u32],
+) -> impl Iterator<Item = &'a T> {
+    names
+        .range::<[u32], _>((Bound::Included(path), Bound::Unbounded))
+        .take_while(move |(node, _)| node.starts_with(path))
+        .flat_map(|(_, names)| names)
 }

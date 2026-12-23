@@ -614,8 +614,11 @@ fn restatement(
         return Ok(None);
     }
     // [FN-9] a result's name and a route's binder differ from every
-    // definition. A variable the restated clause binds may have either.
+    // definition, and [TYPE-6] a definition is live around the variables the
+    // contract's clauses bind. A variable the restated clause binds may have
+    // any of these.
     taken.extend(declared.result_names.iter().map(String::as_str));
+    taken.extend(declared.clause_variables.iter().map(String::as_str));
     // An argument states the same in this contract where it is a literal, or
     // names a parameter whose value at the call is the one held at entry.
     let mut restating = Vec::new();
