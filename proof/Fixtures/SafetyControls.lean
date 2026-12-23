@@ -3,7 +3,9 @@ import Whitefoot.SafetyMachine
 import Whitefoot.SecondCaseBodies
 import Whitefoot.FirstCaseSafety
 import Whitefoot.FirstCaseProof.FactsClosure
-import Whitefoot.FirstCaseProof.Division
+import Whitefoot.FirstCaseProof.Segments
+import Whitefoot.SyntaxProof.Compose
+import Whitefoot.SyntaxProof.LiteralRecord
 import Whitefoot.FirstCaseDivisionStuck
 
 /-!
@@ -16,9 +18,8 @@ answer is known.
   the kernel proves, the conclusions of the three theorems hold under every
   environment, exhaustion included.
 - `misreading_not_neverStuck`: a reader whose views leave the bodies out, so
-  that it accepts a division by an unguarded shared state, makes `NeverStuck`
-  false. `UnguardedDivisionRefused` proves that OP-17's judgment refuses that
-  division.
+  that it accepts a division by a binding that holds 0, makes `NeverStuck`
+  false.
 - `wrongOutcome_not_hostMeets`: a host that answers a call with a value of
   another type than its declaration's fails the trusted base's condition.
 -/
@@ -39,12 +40,49 @@ local instance : TypeSys String where
 
 local instance : ContractReads Unit := ⟨fun _ => []⟩
 
-/-- The program both readers are asked about: its records are the unguarded
+/-- The lines of a program that divides by a binding that holds 0. -/
+def zeroDivisionLines : List String := [
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let zero = 0_u64;",
+  "  let ratio = 2_u64 / zero;",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"
+]
+
+/-- Its bytes, as a literal. -/
+def zeroDivisionBytes : Bytes := nats% linesBytes zeroDivisionLines
+
+/-- The items of its derivation tree, as a literal. -/
+def zeroDivisionItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes zeroDivisionLines))
+
+/-- Its derivation tree. -/
+def zeroDivisionTree : Tree := .node "program" (CTree.toTreeList zeroDivisionItems)
+
+/-- Its code: the construct table's rows over its source. -/
+def zeroDivisionCode : SourceCodeK := { source := readSource zeroDivisionTree, params := firstCaseParams }
+
+/-- What the kernel checks of its bytes as a literal record: one chunk, whose
+one line that begins with `fn` is its first. -/
+theorem zeroDivisionFacts : LitFacts zeroDivisionBytes zeroDivisionItems fnWords [0, zeroDivisionBytes.length]
+    [(0, 1)] (fun _ => [0, 1]) where
+  nonempty := rfl
+  wordsOwn := fnWords_own
+  linesKnown := by decide +kernel
+  tokensGood := by decide +kernel
+  itemsDerive := by decide +kernel
+  rangesForm := by decide +kernel
+  cutsHold := by decide +kernel
+
+/-- Its bytes derive its tree [GRAM-1, GRAM-2]. -/
+theorem zeroDivisionParses : ∃ toks, judgeRecord .source zeroDivisionBytes = .derived zeroDivisionTree toks :=
+  ⟨_, literal_derives recognitionExact grammarUnambiguous zeroDivisionFacts⟩
+
+/-- The program both readers are asked about: its record is the zero
 division's source. -/
 def program : SourceProgram where
   stdRoot := ["std"]
   main := .graph []
-  records := [(([], "main.wf"), .source, unguardedDivisionBytes)]
+  records := [(([], "main.wf"), .source, zeroDivisionBytes)]
 
 /-- The reader that reads every program as the code `c`, over the first
 case's parameters and part L8's symbolic code of it. It gives chapters 5, 7
@@ -54,7 +92,7 @@ def reader (c : SourceCodeK) : Reader where
   source _ := c.source
   params _ := c.params
   sites _ := []
-  modules _ := { host := {}, stdRoot := ["std"], graphs := [], records := [], main := .graph [] }
+  modules _ := { host := {}, stdRoot := ["std"], graphs := [([], {})], records := [], main := .graph [] }
   moduleParams := { ownStorageOnHeap := fun _ => false, partStep := fun _ => [] }
   fuel _ := 1
   select := fun _ => none
@@ -255,44 +293,45 @@ def isAccept : Modules.Verdict → Bool
 theorem eq_accept {v : Modules.Verdict} (h : isAccept v = true) : v = .accept := by
   cases v <;> first | rfl | cases h
 
-theorem unguarded_modules : isAccept (Modules.check (reader unguardedDivisionCode).moduleParams 1
-    (fun _ => none) [] (reader unguardedDivisionCode).instances (fun _ => false)
-    ((reader unguardedDivisionCode).modules program)) = true := by
+theorem zeroDivision_modules : isAccept (Modules.check (reader zeroDivisionCode).moduleParams 1
+    (fun _ => none) [] (reader zeroDivisionCode).instances (fun _ => false)
+    ((reader zeroDivisionCode).modules program)) = true := by
   decide +kernel
 
-theorem unguarded_record : (canonical unguardedDivisionTree unguardedDivisionBytes &&
-    (giveFailures unguardedDivisionTree).isEmpty) = true := by
+theorem zeroDivision_record : (canonical zeroDivisionTree zeroDivisionBytes &&
+    (giveFailures zeroDivisionTree).isEmpty) = true := by
   decide +kernel
 
-/-- Chapter 8's own checks of the unguarded division's symbolic code, whose
-one missing requirement is the division's domain. -/
-theorem unguarded_states :
-    ((incompleteFlow firstCaseParams unguardedDivisionCode.source (codeSym unguardedDivisionCode)
-        (statesOf (codeSym unguardedDivisionCode) firstCaseDerives)).isEmpty &&
-      (missingCalls firstCaseParams (stateParamsOf firstCaseParams unguardedDivisionCode.source)
-        unguardedDivisionCode.source (codeSym unguardedDivisionCode)).isEmpty &&
-      (unformedCalls (codeSym unguardedDivisionCode)
-        (statesOf (codeSym unguardedDivisionCode) firstCaseDerives)).isEmpty &&
-      headersPass (codeSym unguardedDivisionCode) firstCaseDerives &&
-      (callRejections (codeSym unguardedDivisionCode) firstCaseDerives).isEmpty &&
-      (sourceRejections firstCaseParams unguardedDivisionCode.source firstCaseTyping).isEmpty) = true := by
+/-- Chapter 8's checks of the zero division's symbolic code pass: the
+division's domain is the one obligation that is not derived, and this reader
+leaves it out. -/
+theorem zeroDivision_states :
+    ((incompleteFlow firstCaseParams zeroDivisionCode.source (codeSym zeroDivisionCode)
+        (statesOf (codeSym zeroDivisionCode) firstCaseDerives)).isEmpty &&
+      (missingCalls firstCaseParams (stateParamsOf firstCaseParams zeroDivisionCode.source)
+        zeroDivisionCode.source (codeSym zeroDivisionCode)).isEmpty &&
+      (unformedCalls (codeSym zeroDivisionCode)
+        (statesOf (codeSym zeroDivisionCode) firstCaseDerives)).isEmpty &&
+      headersPass (codeSym zeroDivisionCode) firstCaseDerives &&
+      (callRejections (codeSym zeroDivisionCode) firstCaseDerives).isEmpty &&
+      (sourceRejections firstCaseParams zeroDivisionCode.source firstCaseTyping).isEmpty) = true := by
   decide +kernel
 
-theorem unguarded_accepted : (reader unguardedDivisionCode).Accepts program := by
-  have states := unguarded_states
+theorem zeroDivision_accepted : (reader zeroDivisionCode).Accepts program := by
+  have states := zeroDivision_states
   simp only [Bool.and_eq_true, List.isEmpty_iff] at states
   obtain ⟨⟨⟨⟨⟨flow, missing⟩, unformed⟩, headers⟩, requirements⟩, contexts⟩ := states
-  have record := unguarded_record
+  have record := zeroDivision_record
   simp only [Bool.and_eq_true, List.isEmpty_iff] at record
   exact {
     binds := rfl
     records := by
       intro r mem
-      have eq : r = (([], "main.wf"), RecordKind.source, unguardedDivisionBytes) := List.mem_singleton.mp mem
+      have eq : r = (([], "main.wf"), RecordKind.source, zeroDivisionBytes) := List.mem_singleton.mp mem
       subst eq
-      obtain ⟨toks, derived⟩ := unguardedDivisionParses
-      exact ⟨unguardedDivisionTree, toks, derived, record.1, record.2⟩
-    modules := eq_accept unguarded_modules
+      obtain ⟨toks, derived⟩ := zeroDivisionParses
+      exact ⟨zeroDivisionTree, toks, derived, record.1, record.2⟩
+    modules := eq_accept zeroDivision_modules
     ownership := rfl
     calls := by
       intro f mem
@@ -306,16 +345,31 @@ theorem unguarded_accepted : (reader unguardedDivisionCode).Accepts program := b
       intro l mem
       exact absurd mem List.not_mem_nil }
 
-theorem unguarded_takesNothing : entryTakesNothing unguardedDivisionCode = true := by
+theorem zeroDivision_takesNothing : entryTakesNothing zeroDivisionCode = true := by
   decide +kernel
 
-/-- `NeverStuck` is false of a reader that accepts the unguarded division:
-an execution of it divides by zero. -/
-theorem misreading_not_neverStuck : ¬ (reader unguardedDivisionCode).NeverStuck := by
+/-- Whether the root context's step after `n` of its steps is stuck at the
+division. -/
+def zeroDivisionStuckAfter (n : Nat) : Bool :=
+  match divisionAfter zeroDivisionCode (List.replicate n []) with
+  | some m => stuckFor zeroDivisionCode m [] divisionDomainFails
+  | none => false
+
+theorem zeroDivision_stuck : (List.range 8).any zeroDivisionStuckAfter = true := by
+  decide +kernel
+
+/-- `NeverStuck` is false of a reader that accepts the zero division: an
+execution of it stops at the division. -/
+theorem misreading_not_neverStuck : ¬ (reader zeroDivisionCode).NeverStuck := by
   intro safe
-  obtain ⟨m, _, _, reach, _, _, _, _, stuck⟩ := unguardedDivisionStuck
-  exact safe program unguarded_accepted (fun _ => True) firstCaseEnv {} (trusted unguarded_takesNothing) m
-    (reaches_of_base reach) [0] divisionDomainFails ((stepStrand_nil m [0]).trans stuck)
+  obtain ⟨n, _, stuck⟩ := List.any_eq_true.mp zeroDivision_stuck
+  unfold zeroDivisionStuckAfter at stuck
+  split at stuck
+  · rename_i m reached
+    exact safe program zeroDivision_accepted (fun _ => True) firstCaseEnv {} (trusted zeroDivision_takesNothing) m
+      (reaches_of_base (divisionAfter_reaches reached)) [] divisionDomainFails
+      ((stepStrand_nil m []).trans (stuckFor_stop stuck))
+  · cases stuck
 
 /-! ## A host that answers with a value of another type -/
 
