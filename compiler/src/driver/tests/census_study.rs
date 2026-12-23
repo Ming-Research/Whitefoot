@@ -90,7 +90,7 @@ impl Tally {
         self.quantity("cases", problem.cases, &place);
         self.quantity("splits", problem.splits, &place);
         self.quantity("inequalities", problem.inequalities, &place);
-        for (name, trials) in ["trials with joins kept", "trials with joins nested"].into_iter().zip(problem.trials) {
+        for (name, trials) in ["trials with joins kept", "trials with joins nested"].into_iter().zip(problem.trials.into_iter().flatten()) {
             match trials {
                 Some(trials) => *self.sums.entry(name).or_default() += trials,
                 None => *self.sums.entry(if name.ends_with("kept") { "out of trials, joins kept" } else { "out of trials, joins nested" }).or_default() += 1,
@@ -506,7 +506,8 @@ fn library_functions() -> BTreeSet<String> {
 /// `_SOURCE` a downstream checkout, `_SHARD` the share of functions judged as
 /// `INDEX/COUNT`, and `_SKIP` and `_ONLY` comma-separated parts of unit names
 /// to leave out or keep. `_TRIALS` lowers the case trials of a run too slow
-/// for the default.
+/// for the default. `_SUMS` set: each problem also sums its case trials
+/// without and with nested joins.
 #[test]
 #[ignore = "research study run on demand"]
 fn census_over_target() {
@@ -523,6 +524,9 @@ fn census_over_target() {
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
+    if std::env::var_os("WHITEFOOT_CENSUS_SUMS").is_some() {
+        census::sum_trials();
+    }
     if let Ok(trials) = std::env::var("WHITEFOOT_CENSUS_TRIALS") {
         census::limit_trials(trials.parse().expect("a number"));
     }

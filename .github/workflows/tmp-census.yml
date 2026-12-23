@@ -34,9 +34,8 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - { name: join-only, target: files, dir: research/investigations/checker-case-counts/join-only }
-          - { name: halo-2, target: halo, pin: halo-e2e, shard: 2/3, flips: yes, function: move_results }
-          - { name: halo-2-invariant, target: halo, pin: halo-e2e, shard: 2/3, flips: yes, function: move_results, patch: yes }
+          - { name: firn-2, target: firn, pin: firn-test, shard: 2/3 }
+          - { name: halo-2, target: halo, pin: halo-e2e, shard: 2/3 }
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the compiler dependencies
@@ -70,6 +69,7 @@ jobs:
           export WHITEFOOT_CENSUS_SKIP="${{ matrix.skip }}" WHITEFOOT_CENSUS_ONLY="${{ matrix.only }}"
           [ -z "${{ matrix.trials }}" ] || export WHITEFOOT_CENSUS_TRIALS="${{ matrix.trials }}"
           [ -n "$WHITEFOOT_CENSUS_SHARD" ] || unset WHITEFOOT_CENSUS_SHARD
+          [ -z "${{ matrix.sums }}" ] || export WHITEFOOT_CENSUS_SUMS=1
           [ -z "${{ matrix.flips }}" ] || export WHITEFOOT_CENSUS_FLIPS=1
           [ -z "${{ matrix.dir }}" ] || export WHITEFOOT_CENSUS_SOURCE="$GITHUB_WORKSPACE/${{ matrix.dir }}"
           status=0

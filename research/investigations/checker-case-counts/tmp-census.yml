@@ -37,27 +37,31 @@ jobs:
           # The smallest program of each group only nested joins prove, and the
           # same program with an invariant or an `if` added.
           - { name: join-only, target: files, dir: research/investigations/checker-case-counts/join-only }
-          - { name: cases, target: conformance next programs, skip: "rel6-pos-instances,rel6-neg-instances,wfgrep" }
+          - { name: cases, target: conformance next programs, skip: "rel6-pos-instances,rel6-neg-instances,wfgrep", sums: yes }
           # The slow ones, with few case trials for the ceiling cases.
-          - { name: next-ceiling, target: next, only: "rel6-pos-instances-at,rel6-neg-instances-past", trials: 50 }
+          - { name: next-ceiling, target: next, only: "rel6-pos-instances-at,rel6-neg-instances-past", trials: 50, sums: yes }
           - { name: next-two-rounds, target: next, only: instances-of-two-rounds, trials: 50 }
-          - { name: programs-slow, target: programs, only: wfgrep }
+          - { name: programs-slow, target: programs, only: wfgrep, sums: yes }
           # The small shapes are tried to deeper levels.
           - { name: shapes-small, target: shapes, only: "bxor,pigeonhole,write-read-3", trials: 2000000 }
           - { name: shapes-plain, target: shapes, only: plain-read }
           - { name: shapes-write-4, target: shapes, only: write-read-4, trials: 200 }
           - { name: shapes-write-5, target: shapes, only: write-read-5, trials: 200 }
           - { name: shapes-reslices, target: shapes, only: reslices }
-          - { name: shapes-joins, target: shapes, only: "join-chain,joins-apart" }
-          - { name: firn-0, target: firn, pin: firn-test, shard: 0/3 }
-          - { name: firn-1, target: firn, pin: firn-test, shard: 1/3 }
+          - { name: shapes-joins, target: shapes, only: "join-chain,joins-apart", sums: yes }
+          - { name: firn-0, target: firn, pin: firn-test, shard: 0/3, sums: yes }
+          - { name: firn-1, target: firn, pin: firn-test, shard: 1/3, sums: yes }
           - { name: firn-2, target: firn, pin: firn-test, shard: 2/3 }
-          - { name: halo-0, target: halo, pin: halo-e2e, shard: 0/3 }
-          - { name: halo-1, target: halo, pin: halo-e2e, shard: 1/3 }
+          - { name: halo-0, target: halo, pin: halo-e2e, shard: 0/3, sums: yes }
+          - { name: halo-1, target: halo, pin: halo-e2e, shard: 1/3, sums: yes }
           - { name: halo-2, target: halo, pin: halo-e2e, shard: 2/3 }
-          - { name: snowghost-0, target: snowghost, pin: snowghost, shard: 0/3 }
-          - { name: snowghost-1, target: snowghost, pin: snowghost, shard: 1/3 }
-          - { name: snowghost-2, target: snowghost, pin: snowghost, shard: 2/3 }
+          - { name: snowghost-0, target: snowghost, pin: snowghost, shard: 0/3, sums: yes }
+          - { name: snowghost-1, target: snowghost, pin: snowghost, shard: 1/3, sums: yes }
+          - { name: snowghost-2, target: snowghost, pin: snowghost, shard: 2/3, sums: yes }
+          # Nested joins add only move_results: named as the source stands, then
+          # with the one invariant added to it.
+          - { name: move-results, target: halo, pin: halo-e2e, shard: 2/3, flips: yes, function: move_results }
+          - { name: move-results-invariant, target: halo, pin: halo-e2e, shard: 2/3, flips: yes, function: move_results, patch: yes }
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the compiler dependencies
@@ -91,6 +95,7 @@ jobs:
           export WHITEFOOT_CENSUS_SKIP="${{ matrix.skip }}" WHITEFOOT_CENSUS_ONLY="${{ matrix.only }}"
           [ -z "${{ matrix.trials }}" ] || export WHITEFOOT_CENSUS_TRIALS="${{ matrix.trials }}"
           [ -n "$WHITEFOOT_CENSUS_SHARD" ] || unset WHITEFOOT_CENSUS_SHARD
+          [ -z "${{ matrix.sums }}" ] || export WHITEFOOT_CENSUS_SUMS=1
           [ -z "${{ matrix.flips }}" ] || export WHITEFOOT_CENSUS_FLIPS=1
           [ -z "${{ matrix.dir }}" ] || export WHITEFOOT_CENSUS_SOURCE="$GITHUB_WORKSPACE/${{ matrix.dir }}"
           status=0

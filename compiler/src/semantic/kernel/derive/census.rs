@@ -11,7 +11,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use super::search::Problem;
@@ -31,6 +31,16 @@ static TRIAL_LIMIT: AtomicUsize = AtomicUsize::new(TRIALS);
 /// line, so that a run that exceeds its time limit names what it was counting.
 const LARGE: usize = 256;
 const SLOW_SECONDS: u64 = 10;
+
+/// Set where each problem also sums its case trials without and with nested
+/// joins, which takes some functions of the downstream programs past a run's
+/// time.
+static SUM_TRIALS: AtomicBool = AtomicBool::new(false);
+
+/// Sums the case trials of every problem counted from now on.
+pub(crate) fn sum_trials() {
+    SUM_TRIALS.store(true, Ordering::Relaxed);
+}
 
 /// Lowers the case trials for a run whose problems are too slow to try
 /// [`TRIALS`] times; a level beyond them is unknown.
@@ -72,7 +82,7 @@ pub(crate) struct ProblemCount {
     pub(crate) violation: Option<String>,
     /// The case trials of a decision at [`PROBE_LEVEL`], without and with a
     /// join's choice nested; none where they ran out.
-    pub(crate) trials: [Option<usize>; 2],
+    pub(crate) trials: Option<[Option<usize>; 2]>,
 }
 
 /// The distinct paths of one holder and root at a loop's header.
@@ -239,10 +249,12 @@ fn count_with(kind: &str, problem: &Problem, bounded: &dyn Fn(u8, bool) -> Optio
         count.only_with_joins = bounded(PROBE_LEVEL, true) == Some(true);
     }
     let limit = TRIAL_LIMIT.load(Ordering::Relaxed);
-    count.trials = [false, true].map(|joins| {
-        let (answer, used) = problem.trials_within(PROBE_LEVEL, joins, limit);
-        answer.is_some().then_some(used)
-    });
+    if SUM_TRIALS.load(Ordering::Relaxed) {
+        count.trials = Some([false, true].map(|joins| {
+            let (answer, used) = problem.trials_within(PROBE_LEVEL, joins, limit);
+            answer.is_some().then_some(used)
+        }));
+    }
     count
 }
 
