@@ -15731,6 +15731,58 @@ none. The check before the merge runs `proof.yml` and judges each stage
 against its row; a stage over its row is put to the owner in the pull
 request, and this work leaves the table as it is.
 
+## The construct table's code against the realization (#502)
+
+`RealizesProgram` joins two readings of one program. One is the code:
+`Rows.lean` gives each statement position's row, with the values part L2
+takes from other parts in `Params`. The other is chapter 7's ownership body.
+The relation asks of each machine step of a running frame that its row makes
+its node's accesses, ends with its node's control and leaves what its node
+gives (`stepRealizes`), and of the program the premises the section on the
+interface to part L2 lists. It is a relation between the construct table and
+a body, and a premise of the proof of safety
+(`OwnershipPremises`, `proof/Whitefoot/SafetyPremises.lean`). No program is
+rejected for it, and it is no part of `Reader.Accepts`.
+
+**What is proved, and of which code.** The first concurrent case's instance
+theorem (the section above) is of code a lowering in the fixtures gives from
+a body transcribed by hand. The second whole program's ownership is of a
+lowered transcription too. Neither is of the code `Rows.lean` gives, and
+neither carries over to it: that code differs from its body in the ways below.
+
+**The comparison.** `proof/Fixtures/RowsAgainstRealization.lean` runs
+`firstCaseCode`, the construct table's code of
+`tests/programs/bound_context_block_end.wf`, along one execution. It judges
+each row at the node it stands for in a transcription (`tableMain`,
+`firstWait`), each check of `stepRealizes` by itself. The checks that fail are
+pinned, so a difference that appears or goes away fails the build:
+run 51281772529 (commit `7fea4fb03`) passes, and run 51281164445, whose list
+lacked the row `main [1, 0, 1] 6`, fails.
+
+| | The generated rows | The ownership body | Rule |
+|---|---|---|---|
+| 1 | a creation carries a walk that ends every handle the value holds (the case's stand-in, `Owned.handles`) | the derived walk of the state's type | STOR-3 |
+| 2 | a counted loop keeps its endpoints in the bindings `%lower` and `%upper` | the body names neither | GRAM-13 |
+| 3 | the row that reads the loop's test also ends the loop's scope | the exit is a node of its own | STOR-3 |
+| 4 | an assignment, the binder's update included, is one write and a jump | the displaced value is taken, the new one written, and the old one released on the edge | SET-1, WIN-4 |
+| 5 | a return writes `%ret`, releases, and returns at a later point | the releases, then the return | EXEC-6 |
+| 6 | a scope exit lists its bindings last declared first, and gives no release for a value whose release does no work, such as a `unit` | declaration order, and a release for each live binding | STOR-3 |
+
+Item 502's background named the endpoints, the releases, the assignment and
+the walk. The comparison added the third row and the order in the sixth. The
+other rows of the execution realize their nodes: the further handle, the
+start, the atomic statements' begins, ends and edges, and the join.
+
+**Limits.** This is one execution of one program against a hand
+transcription, so it shows differences and proves nothing of other
+executions. It says nothing of the rows this program does not use. It is a
+mismatch between two parts of the model: nothing here shows a defect of the
+draft or of the compiler.
+
+**Who repairs it.** #1225 decides on each row which side changes, and then
+empties the pinned list. The safety statement does not depend on its choice:
+the relation is named only in the premises.
+
 ## The frame proofs for several strands (#1514)
 
 The frame proofs of blocks D and F were first written for programs whose run
