@@ -319,3 +319,50 @@ pub(crate) fn rejection(at: &NodePath, overlapping: &Overlapping, spell: impl Fn
         repair: (overlapping.disposition == Disposition::Refuted).then(|| apart_overlap_repair(&first, &second)),
     }
 }
+
+/// Temporary (#1767): what of a loop's own obligations its iteration alone
+/// does not derive.
+pub(super) fn obligations_probe(program: &Program<'_>, body: &Body, tree: &Tree<'_>, at: Loop) {
+    if body.sourced.is_none() { println!("OBL none-sourced"); return; }
+    let read = body.sourced.as_ref().unwrap();
+    let function = &body.function;
+    let started = std::time::Instant::now();
+    let (mut withheld, mut walks) = (Vec::new(), 0);
+    let judged = loop {
+        walks += 1;
+        let Ok(mut state) = State::new(&body.form, function.id, program.callees, program.types) else { println!("OBL fail state"); return };
+        if at.freed && state.free_binder(at.region).is_err() { println!("OBL fail free"); return }
+        let Ok(header) = state.counted_header(at.region) else { println!("OBL fail header"); return };
+        let context = Context { function, contracts: &read.contracts, names: &read.names, vacuity: Vacuity::Unasked,
+            alone: header.map(|header| Alone { header, withheld: withheld.clone() }) };
+        match sources::judge_state(&mut state, &context, Shortcuts::On) {
+            Ok((judged, _)) => if judged.underived.is_empty() { break judged } else { withheld.extend(judged.underived) },
+            Err(why) => { println!("OBL fail walk {why:?}"); return }
+        }
+    };
+    let bodies = tree.body(at.region).iter().filter_map(|region| tree.node(*region)).collect::<Vec<_>>();
+    let inside = |site: &NodePath| bodies.iter().any(|node| site.components.starts_with(&node.components));
+    let mut left = Vec::new();
+    let mut other = 0;
+    for (record, slot) in function.obligations.iter().zip(&judged.answers) {
+        if !inside(&record.site) { continue }
+        let kind = sources::obligations::kind(function, record);
+        let proved = |outcome: &derive::Outcome| matches!(outcome, derive::Outcome::Proved);
+        match slot {
+            sources::Slot::One(answer) if proved(&answer.outcome) => {}
+            sources::Slot::Inputs(inputs) if inputs.iter().all(|(_, answer)| proved(&answer.outcome)) => {}
+            sources::Slot::Certified => {}
+            sources::Slot::Other => if !matches!(record.subject, crate::semantic::obligations::ObligationSubject::Condition) { other += 1 },
+            sources::Slot::Unanswered => left.push(format!("{kind:?} unanswered")),
+            sources::Slot::One(answer) => left.push(format!("{kind:?} {:?}", answer.outcome)),
+            _ => left.push(format!("{kind:?} other slot")),
+        }
+    }
+    let points = tree.iteration(at.region);
+    for drafted in judged.draft_only.iter().chain(&judged.unrecorded) {
+        if points.contains(&drafted.point) && !matches!(drafted.answer.outcome, derive::Outcome::Proved) {
+            left.push(format!("draft {:?} {:?}", drafted.kind, drafted.answer.outcome));
+        }
+    }
+    println!("OBL {} {:?} walks {walks} ms {} withheld {} unformed {} separations {other} left {left:?}", function.name, at.region, started.elapsed().as_millis(), withheld.len(), judged.unformed.len());
+}

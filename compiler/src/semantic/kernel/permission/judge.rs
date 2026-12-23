@@ -105,6 +105,9 @@ pub(crate) fn permissions(
             None if apart == Some(Apart::Holds) => Verdict::Granted,
             None => pairs(state, &tree, counted.entry, Members::Iterations(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
         };
+        if verdict == Verdict::Granted {
+            super::apart::obligations_probe(program, body, &tree, Loop { id, region, freed: was_freed });
+        }
         permissions.loops.push(LoopPermission {
             node,
             verdict,
