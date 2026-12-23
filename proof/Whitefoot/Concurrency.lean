@@ -119,15 +119,19 @@ whatever the judgment says. -/
 def PermittedChoice {Q : Type} (J : Judges Q) (V : Views Q) (env : Env) : Prop :=
   ∀ o n, env.overlap o n = true → (V o n).permits J = true
 
--- spec PAR-1 22bad289df1a8404
+-- spec PAR-1 740f48ce4e640be2
 /-- The one derivation is sound: an obligation it proves holds of the places
 its places stand for, at any two distinct members of a site. Those are the
 places each of the two reaches when run alone from the launch (`Denotes`), so
 the facts a member itself establishes on the way to its access, and the
-conditions of its branches, hold of them [PAR-1]. A site inside a member
-executed overlapped is one of these sites, launched where the members before
-the enclosing one may not have run, so what is proved there rests on no fact
-one of them establishes [PAR-1]. Proved with the
+conditions of its branches, hold of them [PAR-1]. Where one member executed
+overlapped lies inside another, both sites are taken: the inner one is
+launched where the members before the enclosing one may not have run, and the
+enclosing one's accesses include those its inner members make where the
+members before them may not have run. The places of both are reached so, so
+what is proved at either rests on no fact of a member before one the access
+lies in [PAR-1]; `ObligationsSound` covers an inner member's accesses by
+each enclosing view. Proved with the
 relations of a certificate's steps, it is taken only at the site of a loop
 that carries the certificate, and only for the relations that loop's own
 step judgment gives its steps [PRF-1]. A filling whose step judgment is part
@@ -823,6 +827,7 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     ∀ next, ctl ≠ .atomicEnd next
 
 -- spec PAR-1 7c89a09ef20c9fc2
+-- spec PAR-1 740f48ce4e640be2
 -- spec PAR-2 002efe7ba637d7e3
 /-- The one derivation is sound for a member's obligations, at each site the
 execution under `env` reaching `m` passed: where it derives each obligation
@@ -830,7 +835,8 @@ of a member with no fact a member before it establishes [PAR-1], or of an
 iteration with no fact another iteration establishes [PAR-2], that member,
 executed alone with all orders open and overlapping nothing from the machine the site's step
 started it in, takes no step that is not defined and makes only program
-accesses its view covers. The obligations are the domains of the member's partial
+accesses its view, and that of each taken site around it, covers, whichever
+members before one of those have run. The obligations are the domains of the member's partial
 operations and its calls' requirements, derived from the facts of the state
 before the first member, which is that machine's, and those the member itself
 establishes, so none rests on a step of another member. It is a fact of the
