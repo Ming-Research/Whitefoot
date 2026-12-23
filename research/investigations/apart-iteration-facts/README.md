@@ -71,6 +71,25 @@ than ordinary entailment on products of two variables. An `apart` loop that
 has a header invariant and needs such a body invariant is rejected although
 its writes may be apart; removing the header invariant or `apart` admits it.
 
+## The new checker
+
+It judges permissions in the compiler's tests only, so none of its answers
+lets a program overlap. The answers below are those of #1753's branch at
+`c2b8aaf39` on the programs of `apart_alone.rs` (run 51211608020).
+
+| program | its answer | agrees with the amended rules |
+|---|---|---|
+| `INNER_AFFINE`, `LOCAL`, `OPERATION_INTERVAL` | certificate rejected, loop not permitted | yes |
+| `KEPT_INNER`, `RANGE_KEPT`, `CONSTRUCTED_ALONE` | permitted | yes |
+| `NESTED_PAIR` | the pair is not permitted, the outer loop is | yes, while adjacent statements are judged without the function's facts |
+| `NESTED_CERTIFICATE` | outer and inner loop both permitted | no |
+| `RANGE_OBLIGATION`, `CONSTRUCTED` | loop permitted | no |
+| `CONSTRUCTED_AFTER` | the call and the construction permitted | no |
+
+It compares accesses and judges no obligation of a member, a certificate
+inside included. #480, which makes the new checker the deciding one, has to
+add that condition first. #1753's draft text states it.
+
 ## Programs that lose a permission
 
 None of those compared. The permission ledgers before and after are byte for
