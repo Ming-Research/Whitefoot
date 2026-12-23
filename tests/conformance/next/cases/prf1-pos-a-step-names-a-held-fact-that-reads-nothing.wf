@@ -1,0 +1,14 @@
+fn probe(v: u64, n: u64, m: u64) -> r: u64 pure contract {
+  requires v < n;
+  requires forall f(q in 0_u64..n): q <= m;
+} {
+  doc "The requirement reads no element at q, so no read of the target selects its instance at v.";
+  invariant small: v <= m {
+    use f(v);
+  }
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

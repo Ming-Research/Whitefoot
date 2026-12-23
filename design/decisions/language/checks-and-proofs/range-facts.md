@@ -20,6 +20,10 @@ A fact active at the end of only some arms of a join stays active after it where
 The derivation runs to completion, and only the problem's size is bounded: more than 4096 atoms, or 256 instances of one fact, rejects the site naming the ceiling.
 - rejected: an agent proposed ceilings on the branches a derivation opens and the inequalities one elimination holds; the owner rejected it, because both count work that depends on the split and elimination order, so two checkers could accept differently.
 
+### decision an-exclusion-counts-its-expression
+In the draft `spec/next/`, an exclusion of values counts one atom for its expression and one for each distinct value it excludes, as in the active language.
+- rejected: an agent proposed counting the excluded values alone, as the new checker did; the overseer rejected it for the owner, because the count would differ from the active language's, and the Lean model's count and its proofs would change.
+
 ### decision tighten-literals-then-rational
 The theory tightens each inequality a literal forms over the integers, and then asks only for a rational solution.
 - rejected: an agent proposed tightening at every elimination step; the owner rejected it, because elimination that also tightens what it derives refutes some sets in one order and not another, an order the specification does not state.
