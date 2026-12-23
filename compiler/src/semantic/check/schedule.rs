@@ -724,7 +724,7 @@ impl<'t> CheckerNames<'t> {
                 .source_bundle(),
             functions,
             supplied,
-            resolved: &types.declarations.resolved,
+            resolved: types.declarations.resolved,
             taken: &types.taken_names,
         }
     }
