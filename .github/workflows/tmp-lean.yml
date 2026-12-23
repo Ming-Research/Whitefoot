@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [clauses, fixture, states, second, division, theory, derives]
+        part: [clauses, fixture, states, second, division, theory, derives, both, base]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -16,7 +16,7 @@ jobs:
       - name: Install the pinned Lean toolchain
         working-directory: proof
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 6 --retry-all-errors --retry-delay 10 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - uses: actions/cache/restore@v4
@@ -26,8 +26,9 @@ jobs:
           restore-keys: |
             proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
       - name: Patch
-        if: hashFiles('proof/tmp-${{ matrix.part }}.patch') != ''
-        run: git apply 'proof/tmp-${{ matrix.part }}.patch'
+        run: |
+          for p in $(sed -n 's/^${{ matrix.part }}-patches://p' proof/tmp-targets.txt); do git apply "proof/tmp-$p.patch"; done
+          git diff --stat
       - name: Build
         working-directory: proof
         env:

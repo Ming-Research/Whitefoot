@@ -1,0 +1,37 @@
+diff --git a/proof/Whitefoot/FirstCaseState.lean b/proof/Whitefoot/FirstCaseState.lean
+index 0321f009f..6034c17cc 100644
+--- a/proof/Whitefoot/FirstCaseState.lean
++++ b/proof/Whitefoot/FirstCaseState.lean
+@@ -1,6 +1,7 @@
+ import Whitefoot.FirstCase
+ import Whitefoot.StateSourceCode
+ import Whitefoot.Typing
++import Whitefoot.ObligationProblem.Derives
+ 
+ /-!
+ # The first concurrent case's symbolic code
+@@ -132,8 +133,8 @@ def firstCaseStateSetting : StateSetting :=
+     rowWrites := fun _ => []
+     component := fun f => [f]
+     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
+-    theoryContra := fun _ => false
+-    theorySup := fun _ _ => none }
++    theoryContra := ObligationProblem.contra firstCaseRelSetting
++    theorySup := ObligationProblem.sup firstCaseRelSetting }
+ 
+ /-- The integer a term of a state is where it is a constant: a literal, a
+ value that is one, or a name the source reads, or a root, whose version
+@@ -161,12 +162,7 @@ step derives, an inequality set with no rational solution being
+ contradictory [DER-3]; without it a counted loop's header would hold no upper
+ bound (`Fixtures/FirstCaseStates.lean` shows the bound absent under a
+ derivation that derives nothing). -/
+-def firstCaseDerives (st : State firstCaseStateSetting) : Obligation → Bool
+-  | .holds _ _ (.rel (.cmp op a b)) _ =>
+-    match constantOf st a, constantOf st b with
+-    | some x, some y => op.eval x y
+-    | _, _ => false
+-  | _ => false
++def firstCaseDerives : State firstCaseStateSetting → Obligation → Bool := ObligationProblem.derives
+ 
+ /-! ## Typing -/
+ 

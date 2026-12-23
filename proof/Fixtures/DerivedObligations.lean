@@ -155,6 +155,42 @@ def owes (hi : Term) : Obligation :=
 
 end Range
 
+/-! ## An array a library function fills, read at one subscript (O6511)
+
+`let counts = array_filled::<u64, 4>(value: 2_u64); let c = counts[1_u64];`,
+then a call that takes `c`; and the same with `set counts[1_u64] = 3_u64;`
+before the read. What is asked of `c` is what the call's requirement could
+state: the value of the read, by the instance of the postcondition's range
+clause, or by the write. -/
+
+namespace Filled
+
+def call : CallInfo stSetting :=
+  { callee := "array_filled",
+    contract := { params := ["value"], result := "result", requires := [],
+                  ensures := [{ route := none, body := .rel (.cmp .eq (len (n "result")) (lit 4)) },
+                    { route := none, body := .range
+                      { name := "filled", binders := [{ var := "k", lo := lit 0, hi := len (n "result") }], guards := [],
+                        concl := [.cmp .eq (at_ "result" "k") (n "value")] } }] },
+    ctx := { params := [("value", u64)], results := [("result", .arr u64)] },
+    values := [("value", "two")], result := "filled", resultTy := .arr u64, site := "call array_filled" }
+
+def counts : St :=
+  (callContinuation stSetting ((stateAtEntry stSetting (sig [])).applyAll [.lit "two" (u 2) u64]) call).applyAll
+    [.declare "counts" "counts" "filled" "counts0", .lit "one" (u 1) u64]
+def readC : List (Act stSetting) := [.read "vc" "counts" [.index "one"], .declare "c" "c" "vc" "c0"]
+def st : St := counts.applyAll readC
+def set_ : St := counts.applyAll ([.lit "three" (u 3) u64, .write "counts" [.index "one"] (.value "three") "counts1"] ++ readC)
+
+#guard derived st (.cmp .eq (n "c") (lit 2))
+#guard !derived st (le (n "c") (lit 1))
+#guard derived set_ (.cmp .eq (n "c") (lit 3))
+#guard !derived set_ (.cmp .eq (n "c") (lit 2))
+#guard derived set_ (.cmp .eq (.index (n "counts") (lit 2)) (lit 2))
+#guard !derived set_ (.cmp .eq (.index (n "counts") (lit 1)) (lit 2))
+
+end Filled
+
 /-! ## An undefined read -/
 
 namespace Undefined

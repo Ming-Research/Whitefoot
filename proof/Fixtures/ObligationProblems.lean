@@ -6,11 +6,10 @@ import Fixtures.SourcedReads
 
 Two groups of `#guard`s over states part L8's rules make.
 
-The first shows obligations DER-1 derives that `IntervalTheory.derives`, the
-stand-in for the derivation, does not: a length a relation states and the
-length a step reads are two unrelated values to it, and so are a field of a
-value a construction made and the value given for that field. Each has a
-control, the nearest obligation it derives.
+The first shows obligations DER-1 derives by a definition of the state: a
+length a relation states is the length a step reads, and a field of a value a
+construction made is the value given for that field. Each has a control the
+derivation refuses, the nearest bound, which is false at the arrival.
 
 The second shows a frame that `ModelsUnder` admits, in which every read of the
 obligation reaches a value (`frameReads`), and in which an invariant the loop
@@ -40,10 +39,13 @@ def v : SValuation := witness a [("entry xs", arrV [1, 2])]
 
 #guard st.WellFormed && covered st a v
 #guard true_ (pointFrame stSetting st v a) (atMost (n "m") 8)
--- The control: the requirement itself is derived.
 #guard derives st (owes (atMost (len (n "xs")) 8))
--- The stand-in does not derive it of the length read.
-#guard !derives st (owes (atMost (n "m") 8))
+#guard derives st (owes (atMost (n "m") 8))
+-- The control: one less is not derived, and at a length of 8 it is false.
+def full : ArrivalAt stSetting := arrive [("xs", .owned (arrV [1, 2, 3, 4, 5, 6, 7, 8])), ("m", o 8)]
+def vfull : SValuation := witness full [("entry xs", arrV [1, 2, 3, 4, 5, 6, 7, 8])]
+#guard covered st full vfull && !true_ (pointFrame stSetting st vfull full) (atMost (n "m") 7)
+#guard !derives st (owes (atMost (n "m") 7))
 
 end Length
 
@@ -60,10 +62,11 @@ def v : SValuation := witness a []
 
 #guard st.WellFormed && covered st a v
 #guard true_ (pointFrame stSetting st v a) (atLeast (.field (n "w") "lo") 5)
--- The control: the value given for the field is derived to be at least 5.
 #guard derives st (owes (atLeast (n "x") 5))
--- The stand-in does not derive it of the field.
-#guard !derives st (owes (atLeast (.field (n "w") "lo") 5))
+#guard derives st (owes (atLeast (.field (n "w") "lo") 5))
+-- The control: at least 7 is false of the field, and not derived.
+#guard !true_ (pointFrame stSetting st v a) (atLeast (.field (n "w") "lo") 7)
+#guard !derives st (owes (atLeast (.field (n "w") "lo") 7))
 
 end Construction
 
@@ -80,9 +83,8 @@ def entering : St := (stateAtEntry stSetting (sig [])).applyAll
 def h : HeaderInfo :=
   { name := "L", writes := [], summaries := [("r", [{ cond := [], root := "t", ver := "t0", path := [] }])],
     invariants := [.rel "low" (.cmp .ge (deref "r") (lit 5))] }
-/-- Derives the base batch, which is true on entering: `t` holds 7. The
-stand-in derives no `defined` obligation of a referent, so not this batch. -/
-def given : St → Obligation → Bool := fun _ _ => true
+/-- The base batch is true on entering: `t` holds 7. -/
+def given : St → Obligation → Bool := derives
 def hdr : St := header stSetting given entering h
 
 def a : ArrivalAt stSetting :=

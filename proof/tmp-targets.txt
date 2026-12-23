@@ -5,3 +5,9 @@ second: Whitefoot.SecondCaseWalk Whitefoot.SecondCaseOwnership Fixtures.SecondCa
 division: Whitefoot.FirstCaseDivisionFacts Fixtures.FirstCaseStates
 theory: Whitefoot.FirstCaseProof.FactsClosure Whitefoot.FirstCaseProof.DivisionClosure
 derives: Whitefoot.FirstCaseProof.FactsClosure Whitefoot.FirstCaseProof.DivisionClosure
+both: Whitefoot.FirstCaseProof.FactsClosure Whitefoot.FirstCaseProof.DivisionClosure
+base: Whitefoot.FirstCaseProof.FactsClosure Whitefoot.FirstCaseProof.DivisionClosure
+theory-patches: theory
+derives-patches: derives
+both-patches: both
+base-patches: base
