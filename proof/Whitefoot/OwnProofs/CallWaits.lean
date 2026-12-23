@@ -1504,7 +1504,7 @@ theorem RowContext.updateWrite (d : RowContext C P Ty) {G : TargetMap} {p : RPla
 cover refuses a location that starts at one, and a place a reference
 parameter's `writes` entry selects is not one (`writesNotConstant`)
 [CONST-2, SET-1]. -/
-theorem RowContext.updateNotConstant (d : RowContext C P Ty) (seq : d.R.prog.sequential = true)
+theorem RowContext.updateNotConstant (d : RowContext C P Ty)
     (all : d.R.AllAgree d.m) {G : TargetMap} {p : RPlace Ty}
     {fa : Nat} {actuals : List (Arg Ty)} {ws : List (RPlace Ty)} {before : Store}
     {prior : List RowEvent} {dest : Place} {old : Owned}
@@ -1535,7 +1535,7 @@ theorem RowContext.updateNotConstant (d : RowContext C P Ty) (seq : d.R.prog.seq
   rw [heldRowPlaces_same e.path roots] at hr
   have write := entryWrite he hw hr
   obtain ⟨_, ended, found, _, _, callers, frames⟩ := d.running
-  obtain ⟨_, _, _, stack⟩ := d.reached.stack seq found
+  have stack := d.reached.stack ended found
   have agree := all.2 ended d.strand d.st found
   rw [frames] at agree stack
   obtain ⟨_, suspended⟩ := agree
@@ -1546,7 +1546,7 @@ theorem RowContext.updateNotConstant (d : RowContext C P Ty) (seq : d.R.prog.seq
 covers is in its storage's window at a boundary: the waiting frame that owns
 it keeps it there where the row starts (`entrySlot`), and the row keeps it
 there up to the boundary (`RowBoundarySelected`'s entry-window clause). -/
-private theorem RowContext.entryWindow (d : RowContext C P Ty) (seq : d.R.prog.sequential = true)
+private theorem RowContext.entryWindow (d : RowContext C P Ty)
     (all : d.R.AllAgree d.m) (selectedAt : RowBoundarySelected) {pre : List (Ev Ty)} {before : Store}
     {prior : List RowEvent} (cut : d.boundary pre before prior)
     {name : String} {t : Ty} {E z : Place} {act : ActId} {y : String}
@@ -1555,7 +1555,7 @@ private theorem RowContext.entryWindow (d : RowContext C P Ty) (seq : d.R.prog.s
     (root : E.root = .binding act y) (away : act ≠ d.f.act)
     (write : z ∈ writeEntryPlaces d.m.store d.b d.f.act) (cover : z.covers E = true) :
     slotFilled d.R.tc before (d.R.rootTy d.st.frames before) E = true := by
-  have start := d.entrySlot seq all root (d.entryValue param inRow target) write cover
+  have start := d.entrySlot all root (d.entryValue param inRow target) write cover
   have hole : E ∈ rowEntryTargets d.m.store d.b d.f.act d.j := by
     unfold rowEntryTargets rowHoles
     apply List.mem_append_left
@@ -1569,7 +1569,7 @@ private theorem RowContext.entryWindow (d : RowContext C P Ty) (seq : d.R.prog.s
 parameter's entry selects: the parameter's place covers it in the row's
 written places, so the waiting frame that owns it keeps it in its window
 where the row starts, and the row keeps it there up to the boundary. -/
-theorem RowContext.entryUpdateSlot (d : RowContext C P Ty) (seq : d.R.prog.sequential = true)
+theorem RowContext.entryUpdateSlot (d : RowContext C P Ty)
     (all : d.R.AllAgree d.m) (selectedAt : RowBoundarySelected) {G : TargetMap} {p : RPlace Ty} {fa : Nat} {actuals : List (Arg Ty)}
     {ws : List (RPlace Ty)} {before : Store} {prior : List RowEvent} {dest : Place} {old : Owned}
     (last : d.node.evs.getLast? = some (.update p fa actuals ws))
@@ -1607,14 +1607,14 @@ theorem RowContext.entryUpdateSlot (d : RowContext C P Ty) (seq : d.R.prog.seque
   have target : dest ∈ heldTargets d.m.store (.binding d.f.act (entryName e.path.param)) := by
     rw [heldTargets_of_rootSel roots.symm]
     exact mem
-  exact d.entryWindow seq all selectedAt cut decl inRow target droot away (entryWrite he hw hz) cover
+  exact d.entryWindow all selectedAt cut decl inRow target droot away (entryWrite he hw hz) cover
 
 /-- Slot membership of an update destination that a valid holder's
 selection reaches at the boundary before the event. Inside the activation,
 or strictly under a reached entry target, `RowBoundarySelected` gives it.
 Otherwise the destination is a reached entry target itself: the row's
 written places cover it, and the waiting frame that owns it keeps it. -/
-theorem RowContext.holderUpdateSlot (d : RowContext C P Ty) (seq : d.R.prog.sequential = true)
+theorem RowContext.holderUpdateSlot (d : RowContext C P Ty)
     (all : d.R.AllAgree d.m) (selectedAt : RowBoundarySelected) {G : TargetMap} {p : RPlace Ty} {fa : Nat}
     {actuals : List (Arg Ty)}
     {ws : List (RPlace Ty)} {before : Store} {prior : List RowEvent} {dest : Place} {old : Owned}
@@ -1680,7 +1680,7 @@ theorem RowContext.holderUpdateSlot (d : RowContext C P Ty) (seq : d.R.prog.sequ
       have under : E.covers dest = true := ov_covers_trans (ov_covers_below E _) cover
       by_cases eq : E = dest
       · subst eq
-        exact d.entryWindow seq all selectedAt cut decl inRow target droot away
+        exact d.entryWindow all selectedAt cut decl inRow target droot away
           (entryWrite he hw (by rw [hr]; exact hz)) cover
       · have hole : E ∈ rowEntryTargets d.m.store d.b d.f.act d.j := by
           unfold rowEntryTargets rowHoles
@@ -3576,7 +3576,7 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
 /-- The call saving this edge supplies the checks for each actual and
 both copies of every reference. The activation bound for a range base
 does not depend on finding an element of the range. -/
-theorem Realized.StepFrom.checkedEntry (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
+theorem Realized.StepFrom.checkedEntry (h : R.StepFrom m s st m')
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     {fn j fa : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
@@ -3612,11 +3612,10 @@ theorem Realized.StepFrom.checkedEntry (h : R.StepFrom m s st m') (hseq : R.prog
   have hmem := List.mem_of_getElem? hcb
   have hbind : EntryBindings cb store act args := by
     simp only [hcb, Option.map_some, Option.getD_some] at hnames
-    exact ⟨(h.callFresh hseq hp hm hs hr).2.2.1, boundNames_nodup hnamesOk hmem,
+    exact ⟨(h.callFresh hp hm hs hr).2.2.1, boundNames_nodup hnamesOk hmem,
       hnames, hcopy, bound_not_arg hnamesOk hmem⟩
-  have hpost := h.rowBound hseq hp hm hs hr
   refine ⟨cb, hcb, hrow, hbind, ?_, hchecked⟩
-  exact hchecked.basesOutside hbind hpost.1.refs (hpost.2 f (by rw [hs]; exact List.mem_cons_self))
+  exact basesOutside h.1 (h.running hp hm hs) hr cb
 
 end
 

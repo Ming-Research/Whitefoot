@@ -354,7 +354,7 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     refine List.all_eq_true.mpr fun d hd => ?_
     obtain ⟨y, t, rfl, rfl, decl, _⟩ := site d hd
     have bound := (h.callControl hseq hp hm hs hr).2.1
-    have lt : f.act.2 < act.2 := (h.rowBound hseq hp hm hs hr).2 f (by rw [hs]; exact List.mem_cons_self)
+    have lt : f.act.2 < act.2 := (h.rowBound hp hm hs hr).2 f (by rw [hs]; exact List.mem_cons_self)
     have clear := h.callResultClear hseq hp hm hs hr hb hn hed he hk hu ho decl point
       (fun _ => qualified) hag bound lt z hz valid x hx
     simp only [clear, Bool.not_false]
@@ -388,7 +388,7 @@ private theorem Realized.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body T
   have view : BelowView act.2 store m'.store := by
     rw [(h.callControl hseq hp hm hs hr).2.1]
     exact BelowView.bind store act args
-  have older := (h.rowBound hseq hp hm hs hr).2
+  have older := (h.rowBound hp hm hs hr).2
   rw [hs] at older position
   refine ⟨⟨fn, k, b, u, hk, hb, hu, ?_⟩, ?_⟩
   · intro z hz valid x hx
@@ -474,7 +474,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
   have nodeEq := Option.some.inj (hn'.symm.trans hn)
   subst node'
   obtain ⟨cb, hcb, sub, bind, outside, call⟩ :=
-    h.checkedEntry hseq hp hm hs hr hb hn ha he hc hnames hargs
+    h.checkedEntry hp hm hs hr hb hn ha he hc hnames hargs
   let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
   obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast boundaries he
   have pend : ctx.ctl.pendingDest = (name.map (Place.binding ctx.f.act)).toList := callDests (R := R) he ctrl
@@ -503,7 +503,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
   have head := h.calleeFrame hseq hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb hag values
     bind outside (CheckedCall.entryApart (d := ctx) call boundaries he hc hcb sub bind)
   obtain ⟨_, hst, _, pushed⟩ := h.callControl hseq hp hm hs hr
-  obtain ⟨_, hlt⟩ := h.rowBound hseq hp hm hs hr
+  obtain ⟨_, hlt⟩ := h.rowBound hp hm hs hr
   have params := (h.1.comparedRows hb hn ha he hcb sub).1
   have waits := h.waitsForCall hseq hp hm hs hr hfn hb hn ha hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
@@ -551,7 +551,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   subst node'
   obtain ⟨tags, dest, rfl, sel⟩ := callArgsMatch_update he hargs
   obtain ⟨cb, hcb, sub, bind, outside, call⟩ :=
-    h.checkedEntry hseq hp hm hs hr hb hn ha he hc hnames hargs
+    h.checkedEntry hp hm hs hr hb hn ha he hc hnames hargs
   let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
   obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast boundaries he
   have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) := by
@@ -571,14 +571,14 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have all : R.AllAgree m := h.2.1
   obtain ⟨initial, position, mid, snapshot, read, posT, slotB⟩ := CheckedCall.firstUpdate (d := ctx) call
     hseq row he cut good shared facts.held ok type layout tags pend sel matched fit
-    (ctx.entryUpdateSlot hseq all selected he cut good shared ok pend sel matched)
-    (ctx.holderUpdateSlot hseq all selected he cut good shared ok pend sel matched)
+    (ctx.entryUpdateSlot all selected he cut good shared ok pend sel matched)
+    (ctx.holderUpdateSlot all selected he cut good shared ok pend sel matched)
   obtain ⟨dact, dname, droot⟩ : ∃ act name, dest.root = .binding act name := by
     have typed := (Bool.and_eq_true_iff.mp position).1
     cases hroot : dest.root with
     | binding act name => exact ⟨act, name, rfl⟩
     | constant c =>
-      exact (ctx.updateNotConstant hseq all he cut good shared ok pend sel matched hroot).elim
+      exact (ctx.updateNotConstant all he cut good shared ok pend sel matched hroot).elim
     | state o => simp [typedAt, hroot, RowKept.state_untyped (R := ctx.R) hseq] at typed
     | frozen o => simp [typedAt, hroot, Realized.rootTy, stackRootTy] at typed
     | word o => simp [typedAt, hroot, Realized.rootTy, stackRootTy] at typed
@@ -620,7 +620,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have values := CheckedCall.valuesAtCall (d := ctx) call boundaries selected hseq he hc hcb cut good shared facts bind roots
   have head := h.calleeFrame hseq hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb hag values
     bind outside (CheckedCall.entryApart (d := ctx) call boundaries he hc hcb sub bind)
-  obtain ⟨_, hlt⟩ := h.rowBound hseq hp hm hs hr
+  obtain ⟨_, hlt⟩ := h.rowBound hp hm hs hr
   have params := (h.1.comparedRows hb hn ha he hcb sub).1
   have waits := h.waitsForCall hseq hp hm hs hr hfn hb hn ha hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen

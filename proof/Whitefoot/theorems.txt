@@ -790,18 +790,12 @@ RowOuterEntryOccupied L4 proved rowOuterEntryOccupied
 ValidRootsLive L4 proved validRootsLive
 ValidRootsLiveAfterPrefix L4 proved validRootsLiveAfterPrefix
 
-# Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
-# in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
-# OwnProofs/RowNext.lean holds. gotoStepAgrees_of_obligations gives
-# GotoStepAgrees from RowEventsAgreeShared, EdgeKeepsAgreement and
-# SuspendedFramesAgree for each sequential program; of a program that is not
-# sequential it is still to be proved (#1221).
-GotoStepAgrees L4 open
-# #1085 createStepAgrees_of_obligations gives this from RowEventsAgreeShared,
-# SuspendedFramesAgree, CreateKeepsSuspended and ReachableWellFormed for each
-# sequential program; of a program that is not sequential it is still to be
-# proved (#1221).
-CreateStepAgrees L4 open
+# Block D, part 3: OwnProofs/RowStepsAgree.lean, for every program (#1514), from
+# the frames below the running one and the next node's arrival
+# (OwnProofs/RowNext.lean), the lemmas of a creation (OwnProofs/RowCreate.lean)
+# and otherStrandsAgree for the other strands.
+GotoStepAgrees L4 proved gotoStepAgrees
+CreateStepAgrees L4 proved createStepAgrees
 
 # #926 OwnProofs/Joins.lean
 StartAgrees L4 proved startAgrees

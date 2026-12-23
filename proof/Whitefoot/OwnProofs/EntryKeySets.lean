@@ -460,7 +460,7 @@ theorem row_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m
     refine ⟨whole (fun g hg q key back => waiting_kept d stack hg key back) (running_live d live),
       .inr (running_entries d), fun dest hd => dest_quiet d hd, fun entry args dests resume eq => ?_,
       fun entry args dest n walk eq => ?_⟩
-    · exact passed_live d kept live eq
+    · exact passed_live d live eq
     · have passed := StackOrder.arguments d.toRowRun
       have eq : d.ctl = .start entry args dest n walk := eq
       rw [eq] at passed
