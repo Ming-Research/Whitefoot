@@ -3990,8 +3990,9 @@ holds of its whole root after the call (`CallInputs`), and the arrival finds
 those roots among the reference value's paths (`writtenRoots`) in the state
 just after the call (`Arrive.called`). The state of the point the edge
 reaches need not have the reference, as where a loop ends in the call and the
-edge passes the loop's header (`callAtLoopEndProblems` in `Runs.lean`). A call that writes a run of
-elements has no such record, and `unformedCalls` lists it.
+edge passes the loop's header (`callAtLoopEndProblems` in `Runs.lean`). A write through a reference to a
+run is recorded as any other. A call whose row writes a selection of its
+place has no such record, and `unformedCalls` lists it.
 `Arrive.owns` pairs each other value the edge makes, including each
 version with no cases, with its root. These include an object's handle, a
 starting call's result, an atomic statement's state, a header's versions
