@@ -492,20 +492,21 @@ fn full_helper_guard_callbacks_admit_relevant_writes_on_one_driver_and_on_two() 
 /// Count actual false re-parks, including the lowering and emitted guard.
 /// The helper has an early return and an Option match; its notice stays None,
 /// so it equals the inline comparison for every state this witness reaches.
-/// On one driver, the FIFO launch queue runs the waiter before the writer;
-/// neither child has enough immediate waits to reach the cooperative yield
-/// threshold first. The existing test clock makes the waiter older than the
-/// guard-turn threshold before the first write. With an absent filter, every
-/// unrelated write therefore reserves the object for the waiter: the writer's
-/// next acquisition must wait until the waiter has retried false and parked.
-/// Before helper-guard callbacks, the helper call had no derived filter and
-/// reported eight false re-parks and nine wakes; with the callback, the helper
-/// reports zero and one, as the inline filter does. No sleep, elapsed host time, callback-specific
-/// API or synthetic counter selects this result. Checking one wake also rejects
-/// a run that never registered the waiter before the final write made it ready.
-/// Argument count includes argv[0]. Distinct successful statuses (4 for inline,
-/// 0 for helper) verify mode selection independently of the counters; selecting
-/// inline in both runs must fail even when both counter reports would pass.
+/// On one driver, the FIFO launch queue runs the waiter before the writer; the
+/// handoff monitor's clock stands still, so neither child is asked to yield
+/// first, however long the host holds a run. The existing test clock makes the
+/// waiter older than the guard-turn threshold before the first write. With an
+/// absent filter, every unrelated write therefore reserves the object for the
+/// waiter: the writer's next acquisition must wait until the waiter has retried
+/// false and parked. Before helper-guard callbacks, the helper call had no
+/// derived filter and reported eight false re-parks and nine wakes; with the
+/// callback, the helper reports zero and one, as the inline filter does. No
+/// sleep, elapsed host time, callback-specific API or synthetic counter selects
+/// this result. Checking one wake also rejects a run that never registered the
+/// waiter before the final write made it ready. Argument count includes
+/// argv[0]. Distinct successful statuses (4 for inline, 0 for helper) verify
+/// mode selection independently of the counters; selecting inline in both runs
+/// must fail even when both counter reports would pass.
 #[test]
 fn helper_and_inline_guards_avoid_false_reparks_after_unrelated_writes() {
     let llvm = compile_program("helper_guard_false_wakes.wf");
@@ -517,6 +518,8 @@ uint64_t wf__guard_clock_ns(void) {
     static _Atomic uint64_t now = UINT64_C(1);
     return atomic_fetch_add_explicit(&now, UINT64_C(2000000), memory_order_relaxed);
 }
+
+uint64_t wf__monitor_clock_ns(void) { return 1; }
 "#;
     let program = build_program_with_guard_counters(&llvm, clock);
     let modes: [(&str, &[&[u8]], i32); 2] = [("inline", &[b"inline"], 4), ("helper", &[], 0)];
@@ -940,10 +943,14 @@ fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
 /// false guard wakes nobody, so the write wakes those two alone. A
 /// guarded read holds its entry alone, and its release once woke the map's
 /// guards as a write does (two wakes). One driver runs the woken context
-/// before the write, so an early wake is a wake of its own.
+/// before the write, so an early wake is a wake of its own. The handoff
+/// monitor's clock stands still, so the waiter is not asked to yield and
+/// registers before the reads: a waiter that registered after them would miss
+/// a wake they make, and the counts would be the same.
 #[test]
 fn reads_of_a_map_wake_no_guard() {
-    let clock = "#include <stdint.h>\nuint64_t wf__guard_clock_ns(void) { static uint64_t now = 1; return now += 2000000; }\n";
+    let clock = "#include <stdint.h>\nuint64_t wf__guard_clock_ns(void) { static uint64_t now = 1; return now += 2000000; }\n\
+                 uint64_t wf__monitor_clock_ns(void) { return 1; }\n";
     let program = build_program_with_guard_counters(&compile_program("map_read_wakes.wf"), clock);
     let mut woken = Vec::new();
     for form in 0..7 {

@@ -30,7 +30,7 @@ namespace Kernel
 namespace ReplayKeep
 
 open ReplayEdits ReplayRows
-open StorePut (agrees_symm agrees_trans)
+open StorePut (agrees_symm agrees_trans agreesPut apartAgrees)
 
 variable {P : Type} {b : MemberSite P} {z : StrandId}
 
