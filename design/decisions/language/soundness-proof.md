@@ -431,6 +431,16 @@ The check of the two trees' general statements on the first overlap case has thr
 - rejected: an agent proposed one item doing the three parts in order; the architect rejected it for the owner, because the table for the re-cut would wait for over a thousand lines of proof, one review would check all three, and a blocked part would hold the others.
 - rejected: an agent proposed only the deciders and the tables, with the premises left to native runs; the architect rejected it for the owner, because the forms only approximate their propositions, so the premises would not be shown satisfiable, and proving them would need another item.
 
+### decision lean-proofs-use-merged-results-as-they-are
+A proof in the draft model may use a merged lemma or theorem as it is; only a statement not yet proved has to be taken as a premise.
+- replaced: Reading another L12 statement only as a premise, a proved one included, was on main; the architect changed it for the owner, because a proved statement left as a premise has to be passed on by every user and by the final composition.
+- replaced: Reading every other L9 statement only as a premise, merged or not, was on main; the owner changed it, because a proof written after those it reads have merged proves its statements outright, with no new shared statement and the least code.
+- replaced: Reading another L3 statement only as a premise was on main; the architect changed it for the owner, because using merged lemmas avoids rewriting 500 to 600 lines of congruence proofs and proves a statement outright.
+
+### decision l3-table-source-facts-are-stated-apart
+L3's facts about the sources of module tables are a statement of their own, apart from the expansion statement.
+- rejected: an agent proposed stating the field parameter bound and elaboration provenance as new clauses of the expansion statement; the architect rejected it for the owner, because it adds those obligations to the expansion part's proof while that part is in progress.
+
 ### decision draft-lines-before-a-rule-form-a-lead-block
 The draft's coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.
 - rejected: an agent proposed cutting only appendix B's row of the type property table into a block of its own by its heading; the owner rejected it, because chapter 12's normative paragraph would stay in no block, and the next sentence written outside a rule would again go unseen.
