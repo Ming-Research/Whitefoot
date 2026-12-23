@@ -133,13 +133,13 @@ theorem begin_extends {s : StrandId} {o : ObjId} {m n : Machine P} (h : beginSta
 
 /-- A row that records no access changes nothing. -/
 theorem silent_row {r : StrandReach} {row : Row P} {u v : Store} {es : List RowEvent} {ctl : Control P}
-    (h : execRow r row u [] = .ok v es ctl) (none : RowEvent.accesses es = []) : v = u ∧ es = [] := by
+    (h : execRow r row u [] = .ok v es ctl) (quiet : RowEvent.accesses es = []) : v = u ∧ es = [] := by
   have loud : ∀ {next : Row P} {t : Store} {a : Access} {x : Option Held} {more : List RowEvent},
       execRow r next t (.access a x :: more) = .ok v es ctl → False := by
     intro next t a x more run
     obtain ⟨rest, eq⟩ := own_execRow_extends r next t _ v es ctl run
-    rw [eq] at none
-    simp [RowEvent.accesses] at none
+    rw [eq] at quiet
+    simp [RowEvent.accesses] at quiet
   cases row with
   | finish c =>
     simp only [execRow] at h
@@ -230,6 +230,7 @@ theorem control_edge : Strands.ControlEdge d.R.nodeOf d.fn d.node d.ctl := by
   intro g k last
   exact absurd rfl (List.any_eq_false.mp d.ordinary (.transfer g k) (Ev.mem_of_getLast? last))
 
+omit [DecidableEq Ty] in
 theorem edge_cases {node : Node Ty} {k : Nat} (h : (node.succ.contains k || node.back == some k) = true) :
     k ∈ node.succ ∨ node.back = some k := by
   simpa only [Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] using h
