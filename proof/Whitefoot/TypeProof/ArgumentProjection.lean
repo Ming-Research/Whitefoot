@@ -14,13 +14,15 @@ namespace Kernel.L3.ExpansionMemo
 open Modules (DeclRef DeclView Site TyW)
 open BindingProjection (NoFunctions)
 
-variable {O : EntryId → Argument → Prop} {H : NameScope → List TyW → Prop} {sc src dst : NameScope} {pt : Point} {s : Site} {d : Nat}
+variable {O : EntryId → Argument → Prop} {H : NameScope → List TyW → Prop}
+  {sc src dst : NameScope} {pt : Point} {s : Site} {d : Nat}
   {stack : List BindingKey} {m m' : BindingMemo} {k : BindingKey}
   {q target : Modules.Path} {r : DeclRef} {b : DeclView} {items : List TyW}
   {w : TyW} {xs es : List Argument} {as : List XArg}
 
 /-- A binding name's argument list as the checker reads it. -/
-private def Binds (O : EntryId → Argument → Prop) (d : Nat) (sc : NameScope) (pt : Point) (s : Site) (stack : List BindingKey)
+private def Binds (O : EntryId → Argument → Prop) (d : Nat) (sc : NameScope) (pt : Point) (s : Site)
+    (stack : List BindingKey)
     (ws : List TyW) (xs : List Argument) : Prop :=
   ∀ q r b, ws = [[.name q 0]] → groupTarget sc pt s q = some (.binding r b) →
     ∀ m, Good O sc stack m → ∃ as m', (bindingArgsAt d sc r b).run m = (some as, m') ∧
