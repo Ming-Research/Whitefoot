@@ -309,29 +309,29 @@ of the seconds.
 
 Arm Own is built in the new checker, in `derive/join.rs` and
 `derive/join/parts.rs`. The numbers here are of [run
-51317212391](https://github.com/Ming-Research/Whitefoot/actions/runs/51317212391),
-scratch commit `f0156e6f3` over `17b875f6b`, unless another run is named. The
+51350125602](https://github.com/Ming-Research/Whitefoot/actions/runs/51350125602),
+scratch commit `66dae9484` over `5f133bcb1`, unless another run is named. The
 scratch commits alone have the switches named here.
 
-One process ran each program with no new bound, with the lengths STATE-4 already
-bounds alone, and with every layer:
+One process ran each program with main's bounds, with the lengths STATE-4 already
+bounds, and with every layer. Main gained the lengths of parts that a fact names
+with the range clauses (#1664), so its bounds are more than in the runs above:
 
-| | Literals: none, lengths, all | Seconds: none, lengths, all | All over none | All over lengths, seconds |
+| | Literals: main, lengths, all | Seconds: main, lengths, all | All over main | All over lengths, seconds |
 | --- | --- | --- | --- | --- |
-| Firn | 2,033,070, 1,607,950, 1,640,228 | 8.54, 8.57, 8.75 | literals -19.3%, seconds +2.5% | +2.1% |
-| Halo | 939,562, 951,297, 971,467 | 6.89, 7.24, 7.46 | literals +3.4%, seconds +8.2% | +3.0% |
-| Snowghost | 7,724,992, 8,014,285, 8,274,588 | 11.10, 12.08, 12.48 | literals +7.1%, seconds **+12.4%** | +3.3% |
+| Firn | 1,565,479, 1,591,005, 1,623,281 | 11.95, 12.30, 12.44 | literals +3.7%, seconds +4.1% | +1.2% |
+| Halo | 926,253, 937,676, 958,070 | 8.39, 8.52, 8.61 | literals +3.4%, seconds +2.6% | +1.0% |
+| Snowghost | 2,985,744, 3,080,833, 3,143,340 | 6.28, 6.62, 6.74 | literals +5.3%, seconds +7.2% | +1.8% |
 
-Snowghost exceeds the 10% first set for all layers together. The limit for it is
-now 15%, and 10% for its functions other than `stack_flow`, because STATE-4
-prescribes the lengths that cost most of it. Three earlier runs, on other hosts
-and before the search looked at reads through references, give +12.4%, +12.6%
-and +12.9% (51283810676, 51279702664, 51287921690).
+In this run Snowghost's `stack_flow` has 0.19 of the 0.45 further seconds, and
+the other 3,842 functions together take 4.5% more.
 
-In this run Snowghost's `stack_flow` has 0.81 of the 1.38 further seconds, and
-the other 3,842 functions together take 5.8% more.
+Before #1664 every layer added 2.5%, 8.2% and 12.4% of the seconds over no bound
+of a part (run 51317212391). Snowghost then exceeded the 10% first set for all
+layers together. The limit for it is now 15%, and 10% for its functions other
+than `stack_flow`, because STATE-4 prescribes the lengths that cost most of it.
 
-An earlier run split Snowghost's seconds by phase and by function ([run
+A run before #1664 split Snowghost's seconds by phase and by function ([run
 51307883785](https://github.com/Ming-Research/Whitefoot/actions/runs/51307883785),
 scratch commit `60df756a4`): 14.90 s with no new bound, 16.73 s with every layer,
 +12.3%. One function, `stack_flow`, has 1.07 of the 1.83 further seconds. It goes
@@ -350,8 +350,10 @@ The joins' work, 0.71 s more over all functions, is in the second and the last
 row. The rest is what later obligations spend on the facts the joins record.
 That is inferred: no run removed those facts and kept the joins' work.
 
-No answer goes from proved to not proved, and as many conditions are decided as
-before. The lengths alone prove every obligation that all layers prove:
+No answer, certificate or branch condition differs between main and every layer.
+Main now proves 10,712 obligations of Firn and 16,331 of Snowghost. Before #1664
+it proved neither these nine of Firn nor 68 more of Snowghost, and the lengths
+alone proved every obligation that all layers prove:
 
 - the nine of Firn: the two of `record_effects`, and those of
   `stream_log_rewritten`, `incr_log`, `expire_meta`, `stream_write_meta`,
@@ -366,9 +368,11 @@ says more of it than its type. To test both steps, the scratch commit lists
 every integer and measure below each joined value from its type, takes a measure
 where STATE-4 does, where some input reads it, leaves nothing out, and compares
 the recorded and carried bounds. They are the same at all 10,534 joins of the
-three programs, at the 998 of the ledger walk, and at the 28,672 of
+three programs, at the 1,060 of the ledger walk, and at the 28,899 of
 `kernel_corpus`, the chains and the other suites below. No type reached the
-listing's limit of 600 parts. Running the search twice also gives the same bounds.
+listing's limit of 600 parts. Running the search twice also gives the same
+bounds. The three tests of nested structs are left out here, since the listing
+itself takes work exponential in their declarations.
 
 An earlier comparison (run 51269404211) switched off only the second step and
 found no difference. The full listing then showed four faults in the search, and
@@ -391,24 +395,43 @@ review of the merged code a fifth, all now corrected:
   51321804206). As many obligations of the three programs are proved as before
   the correction, and the listing above includes it.
 
-Defects put in the checker one at a time, over the 68 cases kept (run
-51321808513; the last row, two cases, run 51321808863):
+Tests of nested structs then showed a sixth: the search walked every integer of
+the type of a loop header's value and of one read back. A struct type of `n`
+declarations, each with two fields of the one before, has `2^n` of them. The
+parts resolved grew 31-fold from 5 declarations to 10 (run 51330910877). The
+search now walks down from the joined value and enters only what the inputs speak
+of, each joined value once, and stays within the five-fold limit.
+
+Rewriting it so first lost bounds, which the listing showed: at 7 joins where an
+earlier join's part lies below a value built or written there (run 51338084002),
+and at 4 where an earlier join has one value for the part (run 51342389178). Both
+are corrected. A bound that an earlier join recorded is now looked for below the
+value passed by asking, input by input, whether the earlier part can be a part of
+what that input passed.
+
+What STATE-4 prescribes can itself be exponential. Two inputs that pass structs
+of `n` declarations, one whose two fields always share one value related to
+another value, and one with no such sharing, give `2^n` different parts with a
+bound each. This is inferred from the rule and was not run.
+
+Defects put in the checker one at a time, over the 68 cases kept. The last row is
+of run 51321808863, before the search was rewritten:
 
 | Defect | Cases that catch it |
 | --- | --- |
 | the least of the inputs' suprema in place of the greatest | 14 reject cases |
 | a payload's bound recorded without its variant | 1 reject case, `state4-neg-a-payload-bound-says-nothing-without-its-variant` |
-| an input with no supremum skipped | 5 reject cases |
+| an input with no supremum skipped | 3 reject cases |
 | a relative form's other value taken from another comparison | 7 reject cases |
 | a container's own lengths without the relative forms | 10 accept cases |
 | the lengths of a delivered container not formed | 2 accept cases |
 | a value at the fork counted only where a fact there names it or a binding holds it | 3 accept cases |
-| the parts of a written value, a loop header's and one read back not searched | 5 accept cases |
+| the parts of a written value and a loop header's not searched | 3 accept cases |
 | each input's facts searched only for the value it passes | 1 accept case |
 | an input built as another variant not left out | 2 accept cases |
 
 Without a defect no case is caught. `kernel_corpus`, `redundancy_corpus`,
-`relation_formation`, `driver::draft_rules` and `semantic::` pass (2,838 tests),
+`relation_formation`, `driver::draft_rules` and `semantic::` pass (2,905 tests),
 and so does the ledger walk.
 
 The first build counted a value as one of the fork only where a fact there named
