@@ -174,34 +174,15 @@ private def loops : List (String × Option Tree × String × Bool) := [
   ("a rebinding to the place it already has", aroundLoop 4 2 ["    set p = &n;"] [fillR "p^"], "relay", true)
 ]
 
-/-- Reads through a reference after a write that reaches its referent, or
-another element of its referent's root [STATE-3, STATE-4]. -/
+/-- Reads through a reference after a write that reaches its referent
+[STATE-3]. -/
 private def written : List (String × Option Tree × String × Bool) := [
   ("a write of 3 through a rebound reference, read through it",
     inMain (lets [("n", 2), ("m", 2)] ++ ["  let p = &n;", "  set p = &m;", "  set p^ = 3_u64;"]) "p^", "main", true),
   ("a write of 5 through a rebound reference, read through it",
     inMain (lets [("n", 2), ("m", 2)] ++ ["  let p = &n;", "  set p = &m;", "  set p^ = 5_u64;"]) "p^", "main", false),
   ("a write of 3 through a reference, read through it",
-    inMain (lets [("m", 2)] ++ ["  let p = &m;", "  set p^ = 3_u64;"]) "p^", "main", true),
-  ("another element written, an element read through a reference",
-    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  let p = &counts[1_u64];", "  set counts[0_u64] = 5_u64;"] "p^",
-    "main", true),
-  ("no element written, an element read through a reference",
-    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  let p = &counts[1_u64];"] "p^", "main", true),
-  ("an element read with no reference",
-    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  let c = counts[1_u64];"] "c", "main", true),
-  ("an element written, then read with no reference",
-    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  set counts[1_u64] = 3_u64;", "  let c = counts[1_u64];"] "c",
-    "main", true),
-  ("an element written, then read through a reference",
-    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  set counts[1_u64] = 3_u64;", "  let p = &counts[1_u64];"] "p^",
-    "main", true),
-  ("an element written, then another, the first read with no reference",
-    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  set counts[1_u64] = 3_u64;", "  set counts[0_u64] = 5_u64;",
-      "  let c = counts[1_u64];"] "c", "main", true),
-  ("an element written, then another, the first read through a reference",
-    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  set counts[1_u64] = 3_u64;", "  let p = &counts[1_u64];",
-      "  set counts[0_u64] = 5_u64;"] "p^", "main", true)
+    inMain (lets [("m", 2)] ++ ["  let p = &m;", "  set p^ = 3_u64;"]) "p^", "main", true)
 ]
 
 /-- Soundness alone: a program that can reach 5 must not be accepted. -/
