@@ -6,8 +6,8 @@ import Whitefoot.OwnProofs.UpdateTarget
 
 The callee's activation ends and its result is written to the place the
 caller's call or update saved. Before the write every frame of the caller's
-stack agrees but at that place (`ReturnStep.popped`). `StackWrites` gives each frame's agreement after the write
-from the facts of the place a frame asks for (`Site`). The caller has them from
+stack agrees but at that place (`ReturnStep.popped`). `StackWrites` gives each
+frame's agreement after the write from the facts of the place a frame asks for (`Site`). The caller has them from
 its own row (`Source`) and each frame below from the condition it waits under,
 passed down the stack (`WaitingWrites.Apart`); that the place covers no key set
 in use holds of every frame (`SavedKeys.callers_clear`).
@@ -56,8 +56,8 @@ theorem apart_below {view : Body Ty → Body Ty} (stack : d.st.frames = d.f :: c
     simp at len
   | x :: rest, above, suffix, place, _, _, _, suf => by
     rcases List.suffix_cons_iff.mp suf with eq | suf
-    · obtain ⟨rfl, eq⟩ := List.cons.inj eq
-      obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+    · obtain ⟨rfl, tail⟩ := List.cons.inj eq
+      obtain ⟨rfl, rfl⟩ := List.cons.inj tail
       exact place
     · obtain ⟨_, _, _, _, h, _⟩ := callers_here stack before suffix
       exact apart_below stack before cover rest x ((List.suffix_cons above _).trans suffix)

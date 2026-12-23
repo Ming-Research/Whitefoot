@@ -1218,7 +1218,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
           rw [frames, hp] at done
           refine (congrArg (fun x => Inv (m₁.setStrand x)) (goto_frames (g := g) (rest := rest) ?_ next)).mpr ?_
           · exact frames
-          beta_reduce
+          change Inv _
           apply Safe.install
           · show Safe m₁ _ st.pending
             rw [hp]
