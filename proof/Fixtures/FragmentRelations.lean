@@ -331,20 +331,33 @@ def fnInfos (tree : Tree) (src : Source) (d : TypeDecls := {}) : List FnInfo :=
       match stmtAt f.body pos with
       | some s0 =>
         let s := s0.stmt
-        if s.prod == "let_stmt" then
+        let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
+        if (formOf s).any (·.2 == "destructure") then
+          -- A destructuring's binder has the type of the field it names.
+          match s.kids with
+          | _ :: .leaf t :: _ =>
+            ((s.kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids).filterMap (fun fb =>
+              match fb.kids with
+              | [.leaf fld, _, .leaf b] => (d.field (.named [t.text]) fld.text).map fun (_, ty) => (binderName b.text pos, ty)
+              | _ => none) ++ acc
+          | _ => acc
+        else if s.prod == "give_stmt" then
+          -- A delivery gives its value initializer's binding its type [GIVE-2].
+          match enclosingInit f.body pos, (s.kids.find? (·.prod == "expr")).bind (exprTy src results env · d) with
+          | some (q, x), some ty => if (List.lookup (binderName x q) acc).isSome then acc else (binderName x q, ty) :: acc
+          | _, _ => acc
+        else if s.prod == "let_stmt" && (valueForm? s).isNone then
           match s.kids with
           | _ :: .leaf x :: _ =>
-            let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
             let e? := (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun r => r.kids.find? (·.prod == "expr")
             match e?.bind (exprTy src results env · d) with
             | some ty => (binderName x.text pos, ty) :: acc
             | none => acc
           | _ => acc
-        else if s.prod == "match_stmt" then
+        else if ["match_stmt", "value_match"].contains ((valueForm? s).getD s).prod then
           -- An arm's binder has its payload field's type, or is a reference
           -- to it where the scrutinee is one or is read through one [OWN-13].
-          let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
-          let e? := s.kids.find? (·.prod == "expr")
+          let e? := ((valueForm? s).getD s).kids.find? (·.prod == "expr")
           let through := (e?.bind scrutineeThrough?).isSome
           match e?.bind fun e => exprTy src results env (dispatchedExpr e) d with
           | some ty =>
