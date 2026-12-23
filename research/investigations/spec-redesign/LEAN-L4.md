@@ -9274,7 +9274,9 @@ Lean checked `checked_call`, `CheckedCall.values` and
 `EntryBindings.agree` together on this revision. Applying them still
 requires proving the actual reference selections satisfy `ReferenceAt`
 and the callee's row entries satisfy `rowsApartHeld`. Both
-`CallEntryAgrees` and `ReturnAgrees` remain open.
+`CallEntryAgrees` and `ReturnAgrees` were open on that revision.
+[#1797](#a-return-in-every-program-1797) has since proved `ReturnAgrees`.
+`CallEntryAgrees` is still open for programs that are not sequential (#1796).
 
 #### Physical slots and the element type of an empty range
 
