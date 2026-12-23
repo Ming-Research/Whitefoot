@@ -145,16 +145,21 @@ impl Walker<'_> {
                 self.require(state, clause, &frame, call, "a call");
             }
         }
-        // [RANGE-5] what the call ensures is a fact of one execution of a
-        // certified loop's body only where that execution proves what the
-        // call requires. A requirement owed under a route is no clause this
-        // judgment can be asked.
+        // [RANGE-2] the four calls whose effect on a window the walk names.
+        let window = (formal.is_none() && self.prelude.contains(&callee.declaration))
+            .then_some(callee.name.as_str())
+            .filter(|name| matches!(*name, "place_back" | "take_back" | "grow" | "grow_paged"));
+        // [RANGE-5] what the call ensures, and the effect named for a window,
+        // is a fact of one execution of a certified loop's body only where
+        // that execution proves what the call requires. A requirement owed
+        // under a route is no clause this judgment can be asked.
         let established = match self.alone {
             Alone::No => true,
             Alone::Nothing => false,
             Alone::Proved => {
-                matches!(publication, Publication::Discard)
-                    || callee.range_facts.postconditions.is_empty()
+                (window.is_none()
+                    && (matches!(publication, Publication::Discard)
+                        || callee.range_facts.postconditions.is_empty()))
                     || self.requirements_hold(
                         state,
                         call,
@@ -182,14 +187,14 @@ impl Walker<'_> {
                 })
             })
             .collect();
-        let window_result = (formal.is_none()
-            && self.prelude.contains(&callee.declaration)
-            && matches!(callee.name.as_str(), "place_back" | "take_back"))
-        .then(|| self.place_window_call(state, call, &callee.name, &values, result))
-        .flatten();
-        let relocated_window = formal.is_none()
-            && self.prelude.contains(&callee.declaration)
-            && matches!(callee.name.as_str(), "grow" | "grow_paged")
+        if window.is_some() && self.alone == Alone::Proved && !established {
+            self.again.operations.insert(call.clone());
+        }
+        let window = window.filter(|_| established);
+        let window_result = window
+            .filter(|name| matches!(*name, "place_back" | "take_back"))
+            .and_then(|name| self.place_window_call(state, call, name, &values, result));
+        let relocated_window = window.is_some_and(|name| matches!(name, "grow" | "grow_paged"))
             && self.relocate_window_call(state, call, &values);
         // Resolve every row entry in the call-entry state: a descriptor
         // write must not change the index selected by another `.next` entry.

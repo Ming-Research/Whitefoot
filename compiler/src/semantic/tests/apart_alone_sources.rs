@@ -23,8 +23,9 @@ fn permissions(source: &str, name: &str) -> FunctionPermissions {
     })
 }
 
-/// The certificate of `source` is rejected for two accesses left overlapping.
-fn not_apart(source: &str) {
+/// The certificate of `source` is rejected for two accesses left overlapping;
+/// answers with what the rejection says it did not separate.
+fn not_apart(source: &str) -> String {
     let source = format!("{source}{MAIN}");
     with_semantics(source.as_bytes(), |outcome| {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
@@ -34,11 +35,11 @@ fn not_apart(source: &str) {
             );
         };
         assert_eq!(issue.rule(), SemanticRule::Range5, "{issue:?}\n{source}");
-        assert!(
-            matches!(issue.kind(), SemanticIssueKind::UndischargedApart { .. }),
-            "{issue:?}"
-        );
-    });
+        let SemanticIssueKind::UndischargedApart { pair, .. } = issue.kind() else {
+            panic!("expected an unproved certificate, got {issue:?}");
+        };
+        pair.clone()
+    })
 }
 
 fn permitted(permissions: &FunctionPermissions, position: usize) {
@@ -111,6 +112,84 @@ fn a_stored_result_defined_only_through_earlier_iterations_separates_nothing() {
     };
     not_apart(&scattered(&stored("k"), guarded));
     not_apart(&scattered(&stored("done - k"), guarded));
+}
+
+/// A window that `done` calls filled: as many elements as `counted` says the
+/// iterations before this one counted, and none where `done` starts at zero.
+const FILLED: &str = "    let own = slots_new::<u64, 4>();
+    for (
+      r in 0_u64..BOUND,
+      invariant grown: own.len == r
+    ) {
+      place_back(window: &own, value: r);
+    }
+";
+
+/// `scattered` with few iterations, so that every form below is defined in
+/// order.
+fn few(before: &str, write: &str) -> String {
+    let source = scattered(before, write);
+    let bounded = source.replace(
+        "  requires count <= order^.len;\n",
+        "  requires count <= order^.len;\n  requires count <= 4_u64;\n",
+    );
+    assert_ne!(bounded, source);
+    bounded
+}
+
+/// Each further form that yields a value or a length only where its own
+/// requirement holds, which here only `counted` proves. Taken as the form
+/// gives it in an execution that starts with `done` at zero, each would
+/// contradict its type and separate the writes.
+#[test]
+fn no_partial_form_defined_only_through_earlier_iterations_separates() {
+    let taken = FILLED.replace("BOUND", "done")
+        + "    if 0_u64 < k {\n      let popped = take_back(window: &own);\n    }\n";
+    let forms = [
+        (
+            "    if 0_u64 < k {\n      let rest = 5_u64 % done;\n    }\n",
+            "`5_u64 % done`",
+        ),
+        (
+            "    if 0_u64 < k {\n      let wide = 256_u64 - done;\n      let narrow = cvt::<u64, u8>(wide);\n      let high = imax(narrow, 5_u8);\n    }\n",
+            "`cvt::<u64, u8>(wide)`",
+        ),
+        (
+            "    let part = &order^[k..done];\n    let n = part^.len;\n    let low = imin(n, 5_u64);\n",
+            "`&order^[k..done]`",
+        ),
+        (taken.as_str(), "`take_back(window: &own)`"),
+    ];
+    let mut wrong = Vec::new();
+    for (before, step) in forms {
+        let source = format!("{}{MAIN}", few(before, WRITE));
+        with_semantics(source.as_bytes(), |outcome| match outcome {
+            SemanticOutcome::SourceIssue { issue, .. }
+                if matches!(issue.kind(), SemanticIssueKind::UndischargedApart { pair, .. }
+                    if pair.contains(&format!("what {step}"))) => {}
+            SemanticOutcome::Complete(_) => wrong.push(format!("{step} is accepted")),
+            other => wrong.push(format!("{step}: {other:?}")),
+        });
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The same forms where one iteration proves what they require: what they
+/// yield is the element each iteration writes, and it separates the writes.
+#[test]
+fn each_partial_form_one_iteration_defines_separates() {
+    let taken = FILLED.replace("BOUND", "k")
+        + "    place_back(window: &own, value: k);\n    let slot = take_back(window: &own);\n";
+    for before in [
+        "    let slot = k + 1_u64;\n",
+        "    let narrow = cvt::<u64, u8>(k);\n    let slot = cvt::<u8, u64>(narrow);\n",
+        "    let part = &order^[0_u64..k];\n    let slot = part^.len;\n",
+        taken.as_str(),
+    ] {
+        let source =
+            few(before, "      set out^[slot] = k;\n").replace("if at < out^", "if slot < out^");
+        permissions(&source, "trail");
+    }
 }
 
 /// A difference one iteration defines by itself leaves writes at the binder

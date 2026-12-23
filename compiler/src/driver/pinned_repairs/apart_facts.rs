@@ -1,6 +1,6 @@
 //! Certificates that lack a fact of the body [RANGE-5]: one iteration by
-//! itself does not prove an invariant the body states or what a call in it
-//! requires, or a proof there reaches a structural ceiling.
+//! itself does not prove an invariant the body states or what an operation or
+//! a call in it requires, or a proof there reaches a structural ceiling.
 
 use super::RepairPair;
 
@@ -143,7 +143,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "RANGE-5",
         sentences: &[
-            "\n  mechanical_fix: call each function whose requirements one iteration by itself does not prove with arguments for which it proves them, and state each invariant so that it proves it, from the iteration's own values, or remove `apart` to leave the loop sequential\n",
+            "\n  mechanical_fix: give each operation and call whose requirements one iteration by itself does not prove operands for which it proves them, and state each invariant so that it proves it, from the iteration's own values, or remove `apart` to leave the loop sequential\n",
             ", nor what `same(k: k, done: done)` (line 16) requires\n",
         ],
         repaired: &[
@@ -191,6 +191,87 @@ fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
   ) {
     let at = same(k: k, done: done);
     invariant here: at == k;
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // The writes are apart, and only `counted` keeps `done - k` in its domain.
+    RepairPair {
+        name: "apart-operation-domain-through-the-header.wf",
+        rejected: br#"fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) contract {
+  requires count <= 1000_u64;
+} {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k,
+    apart(i, j) {
+    }
+  ) {
+    let spare = done - k;
+    let at = spare + k;
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "RANGE-5",
+        sentences: &[
+            "\n  mechanical_fix: give each operation and call whose requirements one iteration by itself does not prove operands for which it proves them, and state each invariant so that it proves it, from the iteration's own values, or remove `apart` to leave the loop sequential\n",
+            "; one iteration by itself does not prove what `done - k` (line 11) requires",
+        ],
+        repaired: &[
+            br#"fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) contract {
+  requires count <= 1000_u64;
+} {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k,
+    apart(i, j) {
+    }
+  ) {
+    let spare = k - k;
+    let at = spare + k;
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) contract {
+  requires count <= 1000_u64;
+} {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k
+  ) {
+    let spare = done - k;
+    let at = spare + k;
     if at < out^.len {
       set out^[at] = k;
     }

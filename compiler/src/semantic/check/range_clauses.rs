@@ -673,7 +673,7 @@ impl Checker<'_, '_> {
                         other,
                         other_write,
                         unproved,
-                        calls,
+                        steps,
                     } => {
                         let mut pair = format!(
                             "the write {} and the {} {} of another iteration",
@@ -681,7 +681,7 @@ impl Checker<'_, '_> {
                             if *other_write { "write" } else { "read" },
                             spell(other)
                         );
-                        if unproved.is_empty() {
+                        if unproved.is_empty() && steps.is_empty() {
                             (
                                 pair,
                                 "add `use` steps whose instances separate the two accesses, or remove `apart` to leave the loop sequential",
@@ -691,14 +691,14 @@ impl Checker<'_, '_> {
                                 .iter()
                                 .map(spell)
                                 .chain(
-                                    calls
+                                    steps
                                         .iter()
-                                        .map(|call| format!("what {} requires", spell(call))),
+                                        .map(|step| format!("what {} requires", spell(step))),
                                 )
                                 .collect::<Vec<_>>();
                             pair.push_str("; one iteration by itself does not prove ");
                             pair.push_str(&named.join(", nor "));
-                            let repair = if calls.is_empty() {
+                            let repair = if steps.is_empty() {
                                 super::repairs::APART_UNPROVED_INVARIANT
                             } else {
                                 super::repairs::APART_UNPROVED_REQUIREMENT

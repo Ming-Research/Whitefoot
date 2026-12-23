@@ -38,7 +38,9 @@ reads past the array.
 judged and none executed: an operand interval, what a call ensures where its
 requirement rests on the header invariant, a certificate of a loop inside,
 the separation of two statements of the body, and a construction whose range
-type invariant the header's proves.
+type invariant the header's proves. `apart_alone_sources.rs` beside it holds
+the partial operations: exact `-` and `%`, an exact `cvt`, the length of
+`&s^[a..b]` and `take_back`, each defined only through the header invariant.
 
 ## Cause
 
@@ -47,7 +49,9 @@ type invariant the header's proves.
    its calls ensure and the recorded operand intervals as facts. They were proved in order, where
    the header invariant holds. With `done` still 0 and `y <= done`, the branch
    on `0 < y` is contradictory, and a contradictory state separates any two
-   writes.
+   writes. A partial operation did the same without any stated fact: the walk
+   held `done - k` as the number `0 - k`, whose type says it is not negative,
+   so `k` was 0 in both executions.
 2. The permission counted only affine header invariants as facts of other
    iterations, not range ones.
 3. It looked only at the body's obligations, not at the separations and
@@ -67,10 +71,11 @@ whose inner `y <= r` one iteration proves alone.
 
 ## Limits
 
-A body invariant is proved again by [RANGE-3]'s derivation, which is weaker
-than ordinary entailment on products of two variables. An `apart` loop that
-has a header invariant and needs such a body invariant is rejected although
-its writes may be apart; removing the header invariant or `apart` admits it.
+A body invariant, and what a call or a partial operation requires, is proved
+again by [RANGE-3]'s derivation, which is weaker than ordinary entailment on
+products of two variables. An `apart` loop that has a header invariant and
+needs such a fact is rejected although its writes may be apart; removing the
+header invariant or `apart` admits it.
 
 ## The new checker
 

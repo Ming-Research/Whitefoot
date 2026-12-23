@@ -2124,6 +2124,9 @@ impl<'program> Walker<'program> {
                         domain_value,
                         *result,
                     );
+                    if !self.in_domain(carrier, state, domain_value, *result) {
+                        return self.opaque_of(*result);
+                    }
                 }
                 match (mode, source, destination, converted) {
                     (
@@ -2523,6 +2526,7 @@ impl<'program> Walker<'program> {
                 }
             }
             CheckedExpression::RangeOf {
+                carrier,
                 source,
                 start,
                 end,
@@ -2558,11 +2562,23 @@ impl<'program> Walker<'program> {
                         container,
                         prefix,
                         offset,
+                        length: whole,
                         barrier,
                         projection,
-                        ..
                     } => match (offset.plus(&start), offset.plus(&end), end.minus(&start)) {
-                        (Some(next_offset), Some(next_end), Some(length)) => {
+                        (Some(next_offset), Some(mut next_end), Some(mut length)) => {
+                            // [REF-4] `start <= end` and `end <= whole`.
+                            let failures = vec![
+                                vec![literal(start.clone(), Relation::Greater, end.clone())],
+                                vec![literal(end.clone(), Relation::Greater, whole)],
+                            ];
+                            if !self.defined(carrier, state, Ok(failures)) {
+                                length = self.world.opaque(Some(IntegerType::U64));
+                                let Some(unknown) = next_offset.plus(&length) else {
+                                    return Value::Ref(View::Unknown);
+                                };
+                                next_end = unknown;
+                            }
                             let frame = RangeFrame {
                                 captured: *captured,
                                 prefix: prefix.clone(),
@@ -3274,7 +3290,7 @@ impl<'program> Walker<'program> {
                                 other: other.node.clone(),
                                 other_write: other.write,
                                 unproved: Vec::new(),
-                                calls: Vec::new(),
+                                steps: Vec::new(),
                             });
                             break 'pairs;
                         }
@@ -3311,10 +3327,16 @@ impl<'program> Walker<'program> {
         } else {
             let limit = match &mut failure {
                 Some(ApartFailure::Overlap {
-                    unproved, calls, ..
+                    unproved, steps, ..
                 }) => {
+                    let mut lacking = again.operations;
+                    // What a call ensures separates two accesses only through
+                    // an invariant of the body.
+                    if !again.unproved.is_empty() {
+                        lacking.extend(again.calls);
+                    }
                     *unproved = again.unproved.into_iter().collect();
-                    *calls = again.calls.into_iter().collect();
+                    *steps = lacking.into_iter().collect();
                     again.limit
                 }
                 Some(ApartFailure::Unplaced { .. }) => again.limit,

@@ -68,6 +68,7 @@ impl Walker<'_> {
                             conjunct: 0,
                         },
                     );
+                    self.defined(carrier, state, Err(ordinary::GoalFailure::Arithmetic));
                     return self.opaque_of(result);
                 }
                 self.ordinary_domain(
@@ -77,6 +78,9 @@ impl Walker<'_> {
                     &goal,
                     result,
                 );
+                if !self.in_domain(carrier, state, &goal, result) {
+                    return self.opaque_of(result);
+                }
                 if let Some(exact) = exact {
                     return Value::Int(exact);
                 }
@@ -96,9 +100,13 @@ impl Walker<'_> {
                         family: ObligationFamily::IntegerDomain,
                         conjunct: 0,
                     },
-                    goal,
+                    goal.clone(),
                     Some(&[]),
                 );
+                let failures = goal.ok_or(ordinary::GoalFailure::Unrepresentable);
+                if !self.defined(carrier, state, failures) {
+                    return self.opaque_of(result);
+                }
             }
             _ => {}
         }

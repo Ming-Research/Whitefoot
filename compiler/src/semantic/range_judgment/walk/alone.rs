@@ -5,8 +5,10 @@
 //! iterations before it completed. An invariant the body states may rest on
 //! one, and so may an operand interval ordinary entailment read. In a loop
 //! with a header invariant, each is therefore proved again in the execution's
-//! own state before the walk assumes it. What a call ensures rests on what it
-//! requires, so there each requirement is proved again first.
+//! own state before the walk assumes it. What a call ensures and what a partial
+//! operation yields rest on what they require, so there each requirement is
+//! proved again first. The walk then holds no value outside its type, which
+//! would contradict the state and separate every pair of accesses.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,6 +38,9 @@ pub(super) struct Again {
     pub(super) unproved: BTreeSet<NodePath>,
     /// Every call some execution does not prove the requirements of.
     pub(super) calls: BTreeSet<NodePath>,
+    /// Every operation some execution does not prove defined, so that it
+    /// yields an unknown there.
+    pub(super) operations: BTreeSet<NodePath>,
     /// The first fact whose proof reached a structural ceiling [RANGE-3].
     pub(super) ceiling: Option<(NodePath, &'static str)>,
     /// What this checker lacks to decide some fact it left unproved.
@@ -238,14 +243,27 @@ impl Walker<'_> {
         goals: &[Literal],
         written: &[(FactId, Vec<Linear>, Vec<Linear>)],
     ) -> bool {
-        for goal in goals {
+        let failures: Vec<_> = goals.iter().map(|goal| vec![negated(goal)]).collect();
+        self.excludes(node, state, &failures, written)
+    }
+
+    /// Whether [RANGE-3]'s derivation contradicts each of `failures`, the
+    /// ways the fact at `node` could fail, in this execution's state.
+    fn excludes(
+        &mut self,
+        node: &NodePath,
+        state: &State,
+        failures: &[Vec<Literal>],
+        written: &[(FactId, Vec<Linear>, Vec<Linear>)],
+    ) -> bool {
+        for failure in failures {
             let (units, choices) = state.premises(&self.world);
             let mut query = Query {
                 units,
                 choices,
                 ..Query::default()
             };
-            query.units.push(negated(goal));
+            query.units.extend(failure.iter().cloned());
             let verdict = facts::judge(
                 &mut self.world,
                 &self.facts,
@@ -264,6 +282,51 @@ impl Walker<'_> {
             }
         }
         true
+    }
+
+    /// Whether the walk may use what the operation at `node` yields beyond a
+    /// value of its type: in one execution of a certified loop's body, only
+    /// where that execution excludes each of `failures`, the ways the
+    /// operation is undefined.
+    pub(super) fn defined(
+        &mut self,
+        node: &NodePath,
+        state: &State,
+        failures: Result<Vec<Vec<Literal>>, GoalFailure>,
+    ) -> bool {
+        match self.alone {
+            Alone::No => return true,
+            Alone::Nothing => return false,
+            Alone::Proved => {}
+        }
+        let held = match failures {
+            Ok(failures) => self.excludes(node, state, &failures, &[]),
+            Err(failure) => {
+                if failure == GoalFailure::Arithmetic {
+                    self.reached(node, Capacity::Arithmetic);
+                }
+                false
+            }
+        };
+        if !held {
+            self.again.operations.insert(node.clone());
+        }
+        held
+    }
+
+    /// As [`Self::defined`], for an operation whose exact result `value` has
+    /// to lie in `ty`.
+    pub(super) fn in_domain(
+        &mut self,
+        node: &NodePath,
+        state: &State,
+        value: &Value,
+        ty: CheckedType,
+    ) -> bool {
+        let failures = ordinary::range_goals(value, ty)
+            .map(|goals| goals.iter().map(|goal| vec![negated(goal)]).collect())
+            .ok_or(GoalFailure::Unrepresentable);
+        self.defined(node, state, failures)
     }
 
     fn reached(&mut self, node: &NodePath, capacity: Capacity) {
