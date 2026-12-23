@@ -285,7 +285,9 @@ fn proved_by_the_new(slot: &Slot) -> Option<bool> {
 /// active checker did not discharge, or refuses, where the new checker was
 /// not asked whether the state is contradictory: a goal proved only in a
 /// contradictory state is no goal the new checker proves and the active one
-/// does not. A record both prove needs no such question.
+/// does not. A record both prove needs no such question. Of a subscript a
+/// postcondition reads, one proved exit is enough, since its exits are
+/// compared one by one.
 pub(super) fn contradiction_unasked(states: &[StateRecord]) -> HashSet<String> {
     let mut functions = HashSet::new();
     for record in states {
@@ -294,9 +296,15 @@ pub(super) fn contradiction_unasked(states: &[StateRecord]) -> HashSet<String> {
         };
         let refused = active.refused.as_ref().map(|(index, _)| *index);
         let unasked = judged.sources.answers.iter().enumerate().any(|(index, slot)| {
+            // [`OldNew::compare_exits`] counts each proved exit by itself.
+            let by_exit = judged.kinds.get(index) == Some(&POSTCONDITION_READ);
             (active.discharged.get(index) == Some(&Some(false)) || refused == Some(index))
-                && proved_by_the_new(slot) == Some(true)
-                && answers_to(slot).is_some_and(|answers| answers.iter().any(|answer| answer.contradictory.is_none()))
+                && (by_exit || proved_by_the_new(slot) == Some(true))
+                && answers_to(slot).is_some_and(|answers| {
+                    answers
+                        .iter()
+                        .any(|answer| answer.outcome == Outcome::Proved && answer.contradictory.is_none())
+                })
         });
         if unasked {
             functions.insert(record.function.clone());
