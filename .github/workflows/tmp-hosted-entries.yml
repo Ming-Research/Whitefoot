@@ -25,45 +25,13 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - name: par-default-smoke
-            minutes: 85
-            file: par-default-accept.yml
-            job: accept
-            inputs: '{}'
-            past: 'Require machine-code identity of ordinary and selected cheap computation'
-            show: 'cat "$RUNNER_TEMP"/s3/summary.txt'
           - name: par-suite
             minutes: 80
             file: compute-bench.yml
             job: par-suite
+            narrow: '--workers 1 2 4 8 16 default'
             inputs: '{"placement_rounds":"3"}'
             show: 'cat "$RUNNER_TEMP"/par-results/summary.txt; for log in "$RUNNER_TEMP"/par-pilot/logs/build-*.log "$RUNNER_TEMP"/par-results/logs/build-*.log; do grep -q -E "error|Error" "$log" 2>/dev/null && { echo "== $log"; tail -20 "$log"; }; done'
-          - name: firn-profile
-            minutes: 45
-            file: io-bench.yml
-            job: compare-firn
-            inputs: '{}'
-            show: 'ls -l "$RUNNER_TEMP"/compare; head -30 "$RUNNER_TEMP"/compare/profile-*.txt; cat "$RUNNER_TEMP"/compare/host.txt "$RUNNER_TEMP"/compare/bench.txt'
-          - name: redis-load
-            minutes: 15
-          - name: placement-1
-            minutes: 30
-            file: compute-bench.yml
-            job: placement
-            inputs: '{"placement_cpus":"0-3"}'
-            show: 'cat /proc/sys/kernel/perf_event_paranoid; cat "$RUNNER_TEMP"/placement/counters-log.txt | head -60'
-          - name: placement-2
-            minutes: 30
-            file: compute-bench.yml
-            job: placement
-            inputs: '{"placement_cpus":"0-3"}'
-            show: 'cat /proc/sys/kernel/perf_event_paranoid; cat "$RUNNER_TEMP"/placement/counters-log.txt | head -60'
-          - name: placement-3
-            minutes: 30
-            file: compute-bench.yml
-            job: placement
-            inputs: '{"placement_cpus":"0-3"}'
-            show: 'cat /proc/sys/kernel/perf_event_paranoid; cat "$RUNNER_TEMP"/placement/counters-log.txt | head -60'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -93,6 +61,7 @@ jobs:
           INPUTS: ${{ matrix.inputs }}
           PAST: ${{ matrix.past }}
           SHOW: ${{ matrix.show }}
+          NARROW: ${{ matrix.narrow }}
         run: |
           lscpu | grep -E 'Model name|^CPU\(s\)|per core'
           cat > "$RUNNER_TEMP/steps.py" <<'PY'
@@ -132,7 +101,11 @@ jobs:
               for f in (env_file, path_file):
                   open(f, "w").close()
               mine = dict(env, **{k: expand(v) for k, v in step.get("env", {}).items()})
-              status = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", expand(step["run"])], env=mine).returncode
+              script = expand(step["run"])
+              if os.environ.get("NARROW") and os.environ["NARROW"] in script:
+                  script = script.replace(os.environ["NARROW"], "--workers 1")
+                  print("=== this trial measures the grid at one worker count only", flush=True)
+              status = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], env=mine).returncode
               for line in open(env_file).read().splitlines():
                   k, _, v = line.partition("=")
                   env[k] = v
@@ -152,3 +125,18 @@ jobs:
           sys.exit(1 if failed else 0)
           PY
           python3 "$RUNNER_TEMP/steps.py"
+      - name: Compile every generated source in both modes
+        if: always() && matrix.name == 'par-suite'
+        run: |
+          python3 -B research/experiments/par-suite/generate.py "$RUNNER_TEMP/all"
+          failed=0 total=0
+          for source in "$RUNNER_TEMP"/all/*.wf; do
+            for mode in "" --par; do
+              total=$((total + 1))
+              compiler/target/gate/whitefootc $mode --emit-llvm "$source" -o "$RUNNER_TEMP/all.ll" >"$RUNNER_TEMP/all.log" 2>&1 || {
+                failed=$((failed + 1)); echo "== $source $mode"; head -8 "$RUNNER_TEMP/all.log"; }
+            done
+          done
+          echo "compiled $total, failed $failed"
+          test "$total" = 432
+          test "$failed" = 0
