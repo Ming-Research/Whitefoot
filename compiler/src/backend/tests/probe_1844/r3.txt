@@ -1,0 +1,7298 @@
+=== g0003
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.arr.inner[5_u64];
+  set w^.n = move fresh;
+  let z1 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z1;
+  let z2 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z2;
+  let v2 = v1;
+  let z3 = touch(x: v2, seed: 4_u64);
+  set total = total +wrap z3;
+  set v1 = v1;
+  if c == 2_u64 {
+    let z4 = read(x: v1);
+    set total = total +wrap z4;
+    let v3 = &r^.arr.inner[2_u64..2_u64];
+  } else {
+    let z5 = touch(x: v2, seed: 4_u64);
+    set total = total +wrap z5;
+    let z6 = read(x: v2);
+    set total = total +wrap z6;
+  }
+  set v2 = &r^.n.inner.c.inner;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 10_u64);
+  let got0 = f(r: &one, q: &two, w: &one, fresh: move fresh0, c: 0_u64);
+  if got0 != 1012_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 10_u64);
+  let got1 = f(r: &one, q: &two, w: &one, fresh: move fresh1, c: 1_u64);
+  if got1 != 1012_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 1009_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0011
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.arr.inner[1_u64..2_u64];
+  if c == 1_u64 {
+    let z1 = touch_run(x: v1);
+    set total = total +wrap z1;
+    let v2 = &r^.a;
+    let z2 = touch_run(x: v1);
+    set total = total +wrap z2;
+  } else {
+    for (i3 in 0_u64..4_u64) {
+      let z3 = touch_run(x: v1);
+      set total = total +wrap z3;
+      let v4 = &r^.a;
+    }
+    let z4 = count(x: v1);
+    set total = total +wrap z4;
+    let z5 = touch_run(x: v1);
+    set total = total +wrap z5;
+  }
+  let z6 = touch_run(x: v1);
+  set total = total +wrap z6;
+  let z7 = touch_run(x: v1);
+  set total = total +wrap z7;
+  let z8 = touch_run(x: v1);
+  set total = total +wrap z8;
+  set v1 = &q^.arr.inner[1_u64..3_u64];
+  let v5 = &q^.arr.inner[0_u64..2_u64];
+  set v1 = &r^.arr.inner[1_u64..2_u64];
+  for (i6 in 0_u64..1_u64) {
+    set v5 = &r^.arr.inner[2_u64..3_u64];
+    let v7 = &r^.arr.inner[5_u64];
+    let z9 = sum(x: v1);
+    set total = total +wrap z9;
+    let v8 = &r^.n.inner;
+  }
+  let v9 = &r^.arr.inner[1_u64..4_u64];
+  set w^.n = move fresh;
+  let z10 = touch_run(x: v9);
+  set total = total +wrap z10;
+  let z11 = count(x: v5);
+  set total = total +wrap z11;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 21_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 17_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 21_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0019
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[1_u64..4_u64];
+  set v1 = &q^.arr.inner[0_u64..2_u64];
+  set v1 = &q^.arr.inner[2_u64..2_u64];
+  set w^.n = move fresh;
+  let z1 = touch_run(x: v1);
+  set total = total +wrap z1;
+  if c == 0_u64 {
+    let z2 = touch_run(x: v1);
+    set total = total +wrap z2;
+  } else {
+    let v2 = &q^.a;
+    let v3 = &q^.n.inner;
+    let z3 = read(x: v2);
+    set total = total +wrap z3;
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 2_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 10_u64);
+  let got1 = f(r: &one, q: &two, w: &one, fresh: move fresh1, c: 1_u64);
+  if got1 != 1001_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 1001_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0027
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.a;
+  let v2 = &q^.arr.inner[2_u64..3_u64];
+  if c == 1_u64 {
+    let v3 = &r^.a;
+  } else {
+    if c == 1_u64 {
+      let v4 = &r^.arr.inner[3_u64..4_u64];
+      let v5 = &r^.b.inner;
+      let v6 = &r^.arr.inner[0_u64..1_u64];
+    } else {
+      let z1 = sum(x: v2);
+      set total = total +wrap z1;
+      let z2 = touch(x: v1, seed: 4_u64);
+      set total = total +wrap z2;
+    }
+    let v7 = &r^.n.inner;
+    let z3 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z3;
+  }
+  set v2 = v2;
+  if c == 1_u64 {
+    let v8 = &r^.arr.inner[5_u64];
+    set v8 = v1;
+  } else {
+    let v9 = &q^.n.inner;
+  }
+  let z4 = touch_run(x: v2);
+  set total = total +wrap z4;
+  set v1 = &r^.n.inner.c.inner;
+  let v10 = &r^.arr.inner[2_u64..3_u64];
+  let z5 = touch_run(x: v10);
+  set total = total +wrap z5;
+  let v11 = &r^.arr.inner[5_u64];
+  let z6 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z6;
+  set w^.n = move fresh;
+  let v12 = &r^.n.inner.c.inner;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 10_u64);
+  let got0 = f(r: &one, q: &two, w: &one, fresh: move fresh0, c: 0_u64);
+  if got0 != 1011_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 10_u64);
+  let got1 = f(r: &one, q: &two, w: &one, fresh: move fresh1, c: 1_u64);
+  if got1 != 5_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 1011_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0035
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.n.inner;
+  if c == 1_u64 {
+    for (i2 in 0_u64..1_u64) {
+      let z1 = touch_inner(x: v1);
+      set total = total +wrap z1;
+      set v1 = v1;
+      set v1 = &q^.n.inner;
+    }
+    let v3 = &v1^.v[2_u64];
+  } else {
+    let v4 = &v1^.c.inner;
+    let z2 = touch(x: v4, seed: 4_u64);
+    set total = total +wrap z2;
+    for (i5 in 0_u64..4_u64) {
+      set v4 = v4;
+      let z3 = touch_inner(x: v1);
+      set total = total +wrap z3;
+    }
+  }
+  if c == 2_u64 {
+    let z4 = touch_inner(x: v1);
+    set total = total +wrap z4;
+    let v6 = &r^.arr.inner[3_u64..4_u64];
+  } else {
+    for (i7 in 0_u64..2_u64) {
+    }
+    let v8 = v1;
+  }
+  for (i9 in 0_u64..2_u64) {
+    let v10 = &r^.arr.inner[3_u64..3_u64];
+  }
+  let z5 = touch_inner(x: v1);
+  set total = total +wrap z5;
+  let z6 = read_inner(x: v1);
+  set total = total +wrap z6;
+  let z7 = read_inner(x: v1);
+  set total = total +wrap z7;
+  set w^.n = move fresh;
+  let z8 = touch_inner(x: v1);
+  set total = total +wrap z8;
+  set v1 = v1;
+  set v1 = &q^.n.inner;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 4021_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 10_u64);
+  let got1 = f(r: &one, q: &two, w: &one, fresh: move fresh1, c: 1_u64);
+  if got1 != 4009_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 4024_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0043
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.n.inner.c.inner;
+  let z1 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z1;
+  let z2 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z2;
+  set w^.n = move fresh;
+  let z3 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z3;
+  let z4 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z4;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 10_u64);
+  let got0 = f(r: &one, q: &two, w: &one, fresh: move fresh0, c: 0_u64);
+  if got0 != 12_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 10_u64);
+  let got1 = f(r: &one, q: &two, w: &one, fresh: move fresh1, c: 1_u64);
+  if got1 != 12_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 10_u64);
+  let got2 = f(r: &one, q: &two, w: &one, fresh: move fresh2, c: 2_u64);
+  if got2 != 12_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0051
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[1_u64..2_u64];
+  if c == 1_u64 {
+    let z1 = touch_run(x: v1);
+    set total = total +wrap z1;
+    let z2 = sum(x: v1);
+    set total = total +wrap z2;
+  } else {
+    let z3 = touch_run(x: v1);
+    set total = total +wrap z3;
+    for (i2 in 0_u64..4_u64) {
+    }
+    let v3 = &r^.arr.inner[5_u64];
+  }
+  let z4 = touch_run(x: v1);
+  set total = total +wrap z4;
+  set w^.n = move fresh;
+  set v1 = &r^.arr.inner[0_u64..3_u64];
+  for (i4 in 0_u64..2_u64) {
+    let v5 = &r^.a;
+    let v6 = &q^.arr.inner[3_u64..3_u64];
+    for (i7 in 0_u64..3_u64) {
+      let z5 = touch_run(x: v6);
+      set total = total +wrap z5;
+    }
+    let z6 = count(x: v6);
+    set total = total +wrap z6;
+  }
+  for (i8 in 0_u64..4_u64) {
+    let z7 = touch_run(x: v1);
+    set total = total +wrap z7;
+  }
+  let z8 = touch_run(x: v1);
+  set total = total +wrap z8;
+  if c == 0_u64 {
+    for (i9 in 0_u64..1_u64) {
+    }
+    let v10 = &q^.arr.inner[2_u64..2_u64];
+  } else {
+    let z9 = touch_run(x: v1);
+    set total = total +wrap z9;
+    let v11 = v1;
+    let v12 = &q^.n.inner;
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 13_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 24_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 14_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0059
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.n.inner;
+  let v2 = &r^.a;
+  for (i3 in 0_u64..4_u64) {
+    let z1 = touch(x: v2, seed: 4_u64);
+    set total = total +wrap z1;
+    let z2 = read(x: v2);
+    set total = total +wrap z2;
+    for (i4 in 0_u64..2_u64) {
+      let v5 = v1;
+    }
+  }
+  let v6 = v2;
+  let z3 = touch_inner(x: v1);
+  set total = total +wrap z3;
+  let v7 = &r^.b.inner;
+  let z4 = touch_inner(x: v1);
+  set total = total +wrap z4;
+  set w^.n = move fresh;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 58_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 58_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 58_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0067
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.arr.inner[3_u64..4_u64];
+  for (i2 in 0_u64..4_u64) {
+    let z1 = touch_run(x: v1);
+    set total = total +wrap z1;
+    let z2 = touch_run(x: v1);
+    set total = total +wrap z2;
+    let v3 = &q^.b.inner;
+    let v4 = &r^.arr.inner[5_u64];
+  }
+  let z3 = sum(x: v1);
+  set total = total +wrap z3;
+  set v1 = &q^.arr.inner[0_u64..3_u64];
+  let z4 = count(x: v1);
+  set total = total +wrap z4;
+  let z5 = touch_run(x: v1);
+  set total = total +wrap z5;
+  set w^.n = move fresh;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 10_u64);
+  let got0 = f(r: &one, q: &two, w: &one, fresh: move fresh0, c: 0_u64);
+  if got0 != 1012_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 1012_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 10_u64);
+  let got2 = f(r: &one, q: &two, w: &one, fresh: move fresh2, c: 2_u64);
+  if got2 != 1012_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0075
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[3_u64..4_u64];
+  let v2 = &q^.n.inner;
+  for (i3 in 0_u64..3_u64) {
+    let z1 = touch_inner(x: v2);
+    set total = total +wrap z1;
+    let z2 = touch_inner(x: v2);
+    set total = total +wrap z2;
+    let v4 = &q^.arr.inner[5_u64];
+  }
+  for (i5 in 0_u64..2_u64) {
+    let v6 = &v2^.c.inner;
+    let v7 = &v2^.v[0_u64..2_u64];
+  }
+  let v8 = v1;
+  set v8 = v8;
+  let v9 = &r^.arr.inner[3_u64..3_u64];
+  for (i10 in 0_u64..3_u64) {
+    let v11 = v9;
+    let z3 = touch_run(x: v1);
+    set total = total +wrap z3;
+    for (i12 in 0_u64..3_u64) {
+      set v9 = &v2^.v[0_u64..3_u64];
+    }
+    set v8 = &q^.arr.inner[0_u64..4_u64];
+  }
+  let z4 = touch_run(x: v8);
+  set total = total +wrap z4;
+  let z5 = touch_run(x: v8);
+  set total = total +wrap z5;
+  set v1 = &r^.arr.inner[0_u64..3_u64];
+  for (i13 in 0_u64..3_u64) {
+    set v2 = v2;
+    for (i14 in 0_u64..4_u64) {
+      let z6 = count(x: v9);
+      set total = total +wrap z6;
+      let z7 = touch_inner(x: v2);
+      set total = total +wrap z7;
+      let z8 = touch_run(x: v8);
+      set total = total +wrap z8;
+    }
+  }
+  set w^.n = move fresh;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 107_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 107_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 107_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0083
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[1_u64..4_u64];
+  let v2 = &r^.n.inner;
+  let v3 = &r^.a;
+  set v2 = &r^.n.inner;
+  let z1 = touch(x: v3, seed: 4_u64);
+  set total = total +wrap z1;
+  set w^.n = move fresh;
+  let z2 = sum(x: v1);
+  set total = total +wrap z2;
+  if c == 0_u64 {
+    let z3 = count(x: v1);
+    set total = total +wrap z3;
+  } else {
+    set v3 = &v2^.v[2_u64];
+    let v4 = &r^.n.inner;
+  }
+  for (i5 in 0_u64..2_u64) {
+    set v1 = &r^.arr.inner[0_u64..3_u64];
+  }
+  for (i6 in 0_u64..2_u64) {
+    let v7 = v3;
+    let v8 = &r^.arr.inner[1_u64..3_u64];
+  }
+  let z4 = touch_inner(x: v2);
+  set total = total +wrap z4;
+  let z5 = touch_inner(x: v2);
+  set total = total +wrap z5;
+  let z6 = touch(x: v3, seed: 4_u64);
+  set total = total +wrap z6;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 1000_u64);
+  let got0 = f(r: &one, q: &two, w: &two, fresh: move fresh0, c: 0_u64);
+  if got0 != 45_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 42_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 42_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0091
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.n.inner;
+  set v1 = &q^.n.inner;
+  set w^.n = move fresh;
+  let z1 = touch_inner(x: v1);
+  set total = total +wrap z1;
+  let v2 = &q^.arr.inner[3_u64..3_u64];
+  let v3 = &r^.arr.inner[5_u64];
+  let z2 = read(x: v3);
+  set total = total +wrap z2;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 13_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 13_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 13_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0099
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[1_u64..2_u64];
+  let v2 = &q^.arr.inner[5_u64];
+  let z1 = touch_run(x: v1);
+  set total = total +wrap z1;
+  for (i3 in 0_u64..4_u64) {
+    let z2 = touch_run(x: v1);
+    set total = total +wrap z2;
+    let z3 = count(x: v1);
+    set total = total +wrap z3;
+  }
+  if c == 2_u64 {
+    let v4 = &r^.n.inner;
+  } else {
+    set v1 = &q^.arr.inner[0_u64..2_u64];
+    let z4 = touch(x: v2, seed: 4_u64);
+    set total = total +wrap z4;
+    let v5 = v1;
+  }
+  let z5 = touch_run(x: v1);
+  set total = total +wrap z5;
+  set v1 = &r^.arr.inner[3_u64..3_u64];
+  for (i6 in 0_u64..2_u64) {
+    let v7 = &q^.a;
+  }
+  for (i8 in 0_u64..1_u64) {
+    let v9 = &r^.arr.inner[5_u64];
+    let v10 = &q^.n.inner.c.inner;
+  }
+  set w^.n = move fresh;
+  let z6 = touch_run(x: v1);
+  set total = total +wrap z6;
+  set v2 = &r^.b.inner;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 14_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 14_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 11_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0107
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.n.inner;
+  let z1 = touch_inner(x: v1);
+  set total = total +wrap z1;
+  for (i2 in 0_u64..4_u64) {
+    let v3 = &v1^.v[2_u64..3_u64];
+  }
+  set w^.n = move fresh;
+  for (i4 in 0_u64..2_u64) {
+    set v1 = &r^.n.inner;
+    let z2 = touch_inner(x: v1);
+    set total = total +wrap z2;
+  }
+  let z3 = touch_inner(x: v1);
+  set total = total +wrap z3;
+  let v5 = &q^.arr.inner[1_u64..1_u64];
+  set v5 = &v1^.v[3_u64..4_u64];
+  let z4 = touch_run(x: v5);
+  set total = total +wrap z4;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 13_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 13_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 10_u64);
+  let got2 = f(r: &one, q: &two, w: &one, fresh: move fresh2, c: 2_u64);
+  if got2 != 13_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0115
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.n.inner.c.inner;
+  let z1 = read(x: v1);
+  set total = total +wrap z1;
+  let z2 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z2;
+  let z3 = read(x: v1);
+  set total = total +wrap z3;
+  set w^.n = move fresh;
+  let v2 = &r^.arr.inner[1_u64..1_u64];
+  let v3 = &r^.b.inner;
+  let v4 = &r^.arr.inner[5_u64];
+  let v5 = &r^.n.inner.c.inner;
+  let z4 = touch_run(x: v2);
+  set total = total +wrap z4;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 24_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 24_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 24_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0123
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  set w^.n = move fresh;
+  let v1 = &q^.arr.inner[0_u64..0_u64];
+  set v1 = &r^.arr.inner[1_u64..2_u64];
+  set v1 = &r^.arr.inner[0_u64..3_u64];
+  let z1 = count(x: v1);
+  set total = total +wrap z1;
+  let v2 = &q^.a;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 1000_u64);
+  let got0 = f(r: &one, q: &two, w: &two, fresh: move fresh0, c: 0_u64);
+  if got0 != 3_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 3_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 3_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0131
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[3_u64..4_u64];
+  let v2 = &q^.a;
+  let z1 = sum(x: v1);
+  set total = total +wrap z1;
+  let z2 = read(x: v2);
+  set total = total +wrap z2;
+  set w^.n = move fresh;
+  for (i3 in 0_u64..2_u64) {
+    let z3 = touch_run(x: v1);
+    set total = total +wrap z3;
+    for (i4 in 0_u64..2_u64) {
+      let z4 = sum(x: v1);
+      set total = total +wrap z4;
+      let z5 = read(x: v2);
+      set total = total +wrap z5;
+      let v5 = &r^.n.inner;
+    }
+  }
+  if c == 0_u64 {
+    let v6 = &q^.arr.inner[1_u64..2_u64];
+  } else {
+    for (i7 in 0_u64..4_u64) {
+      let v8 = &r^.n.inner;
+      let z6 = touch(x: v2, seed: 4_u64);
+      set total = total +wrap z6;
+      let v9 = v1;
+    }
+    let z7 = touch_run(x: v1);
+    set total = total +wrap z7;
+    if c == 2_u64 {
+    } else {
+      let v10 = &q^.arr.inner[5_u64];
+    }
+  }
+  let v11 = &q^.a;
+  let z8 = sum(x: v1);
+  set total = total +wrap z8;
+  let v12 = v11;
+  let z9 = count(x: v1);
+  set total = total +wrap z9;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 5063_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 5076_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 5076_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0139
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.arr.inner[0_u64..4_u64];
+  if c == 1_u64 {
+    set v1 = &q^.arr.inner[1_u64..3_u64];
+    let z1 = touch_run(x: v1);
+    set total = total +wrap z1;
+  } else {
+    let z2 = touch_run(x: v1);
+    set total = total +wrap z2;
+    for (i2 in 0_u64..3_u64) {
+      let v3 = &q^.a;
+      let v4 = v1;
+      let v5 = v1;
+    }
+  }
+  let z3 = touch_run(x: v1);
+  set total = total +wrap z3;
+  set v1 = &r^.arr.inner[2_u64..3_u64];
+  let z4 = touch_run(x: v1);
+  set total = total +wrap z4;
+  set w^.n = move fresh;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 10_u64);
+  let got0 = f(r: &one, q: &two, w: &one, fresh: move fresh0, c: 0_u64);
+  if got0 != 3_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 10_u64);
+  let got1 = f(r: &one, q: &two, w: &one, fresh: move fresh1, c: 1_u64);
+  if got1 != 3_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 3_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0147
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.arr.inner[3_u64..3_u64];
+  set w^.n = move fresh;
+  let z1 = touch_run(x: v1);
+  set total = total +wrap z1;
+  set v1 = &q^.arr.inner[2_u64..2_u64];
+  if c == 1_u64 {
+    set v1 = &r^.arr.inner[0_u64..3_u64];
+    for (i2 in 0_u64..1_u64) {
+      let z2 = sum(x: v1);
+      set total = total +wrap z2;
+      let z3 = sum(x: v1);
+      set total = total +wrap z3;
+      let v3 = &q^.arr.inner[5_u64];
+    }
+  } else {
+    let v4 = &r^.arr.inner[5_u64];
+    let z4 = sum(x: v1);
+    set total = total +wrap z4;
+    let v5 = &r^.arr.inner[5_u64];
+  }
+  if c == 2_u64 {
+    let z5 = touch_run(x: v1);
+    set total = total +wrap z5;
+    let v6 = &r^.n.inner.c.inner;
+  } else {
+    if c == 1_u64 {
+    } else {
+      let z6 = touch_run(x: v1);
+      set total = total +wrap z6;
+      let z7 = touch_run(x: v1);
+      set total = total +wrap z7;
+      set v1 = v1;
+    }
+    let v7 = &q^.arr.inner[1_u64..3_u64];
+  }
+  let z8 = sum(x: v1);
+  set total = total +wrap z8;
+  let z9 = sum(x: v1);
+  set total = total +wrap z9;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 3_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 121_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 2_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0155
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  set w^.n = move fresh;
+  let v1 = &q^.arr.inner[2_u64..2_u64];
+  let z1 = touch_run(x: v1);
+  set total = total +wrap z1;
+  let z2 = touch_run(x: v1);
+  set total = total +wrap z2;
+  let v2 = &r^.a;
+  let z3 = touch_run(x: v1);
+  set total = total +wrap z3;
+  set v2 = v2;
+  let v3 = &q^.arr.inner[0_u64..4_u64];
+  let v4 = &q^.n.inner;
+  let z4 = touch_run(x: v1);
+  set total = total +wrap z4;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 4_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 4_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 10_u64);
+  let got2 = f(r: &one, q: &two, w: &one, fresh: move fresh2, c: 2_u64);
+  if got2 != 4_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0163
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.n.inner.c.inner;
+  let v2 = &r^.b.inner;
+  let v3 = &q^.b.inner;
+  set w^.n = move fresh;
+  let v4 = &r^.n.inner;
+  let z1 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z1;
+  let z2 = touch(x: v3, seed: 4_u64);
+  set total = total +wrap z2;
+  let z3 = touch(x: v3, seed: 4_u64);
+  set total = total +wrap z3;
+  let z4 = touch(x: v2, seed: 4_u64);
+  set total = total +wrap z4;
+  let z5 = read(x: v3);
+  set total = total +wrap z5;
+  let z6 = touch_inner(x: v4);
+  set total = total +wrap z6;
+  let z7 = touch(x: v2, seed: 4_u64);
+  set total = total +wrap z7;
+  let v5 = &v4^.v[2_u64..4_u64];
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 10_u64);
+  let got0 = f(r: &one, q: &two, w: &one, fresh: move fresh0, c: 0_u64);
+  if got0 != 1018_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 10_u64);
+  let got1 = f(r: &one, q: &two, w: &one, fresh: move fresh1, c: 1_u64);
+  if got1 != 1018_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 10_u64);
+  let got2 = f(r: &one, q: &two, w: &one, fresh: move fresh2, c: 2_u64);
+  if got2 != 1018_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0171
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.b.inner;
+  set v1 = &r^.b.inner;
+  let v2 = &r^.b.inner;
+  set w^.n = move fresh;
+  if c == 0_u64 {
+    if c == 2_u64 {
+      let v3 = &q^.arr.inner[3_u64..3_u64];
+      let z1 = read(x: v2);
+      set total = total +wrap z1;
+      let v4 = &q^.a;
+    } else {
+      let z2 = read(x: v1);
+      set total = total +wrap z2;
+      let v5 = &q^.arr.inner[0_u64..4_u64];
+    }
+  } else {
+    let v6 = &q^.arr.inner[3_u64..4_u64];
+  }
+  for (i7 in 0_u64..4_u64) {
+    let z3 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z3;
+    let z4 = touch(x: v2, seed: 4_u64);
+    set total = total +wrap z4;
+  }
+  if c == 1_u64 {
+    if c == 2_u64 {
+      let z5 = read(x: v1);
+      set total = total +wrap z5;
+    } else {
+      let z6 = touch(x: v1, seed: 4_u64);
+      set total = total +wrap z6;
+      let z7 = touch(x: v1, seed: 4_u64);
+      set total = total +wrap z7;
+    }
+  } else {
+    let z8 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z8;
+    if c == 1_u64 {
+      let z9 = touch(x: v2, seed: 4_u64);
+      set total = total +wrap z9;
+      let v8 = &q^.arr.inner[0_u64..2_u64];
+      let z10 = touch(x: v2, seed: 4_u64);
+      set total = total +wrap z10;
+    } else {
+      set v1 = v1;
+      let z11 = read(x: v2);
+      set total = total +wrap z11;
+    }
+  }
+  set v1 = &r^.b.inner;
+  if c == 1_u64 {
+    let v9 = &r^.arr.inner[1_u64..2_u64];
+    let z12 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z12;
+  } else {
+    let v10 = &r^.a;
+    set v1 = &q^.arr.inner[5_u64];
+  }
+  if c == 2_u64 {
+  } else {
+    if c == 2_u64 {
+      let v11 = &r^.n.inner;
+    } else {
+      let z13 = read(x: v2);
+      set total = total +wrap z13;
+      let v12 = &r^.n.inner.c.inner;
+      let z14 = touch(x: v2, seed: 4_u64);
+      set total = total +wrap z14;
+    }
+  }
+  let v13 = &q^.a;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 60_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 46_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 37_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0179
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.n.inner.c.inner;
+  let z1 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z1;
+  let z2 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z2;
+  let v2 = &r^.arr.inner[2_u64..3_u64];
+  let z3 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z3;
+  set v1 = &q^.b.inner;
+  let v3 = &r^.arr.inner[5_u64];
+  let v4 = &r^.n.inner;
+  set w^.n = move fresh;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 9_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 9_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 9_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0187
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[0_u64..4_u64];
+  set w^.n = move fresh;
+  let z1 = touch_run(x: v1);
+  set total = total +wrap z1;
+  let z2 = sum(x: v1);
+  set total = total +wrap z2;
+  let z3 = sum(x: v1);
+  set total = total +wrap z3;
+  let z4 = touch_run(x: v1);
+  set total = total +wrap z4;
+  let v2 = &r^.n.inner.c.inner;
+  if c == 2_u64 {
+    let z5 = touch(x: v2, seed: 4_u64);
+    set total = total +wrap z5;
+    let z6 = touch_run(x: v1);
+    set total = total +wrap z6;
+    for (i3 in 0_u64..4_u64) {
+      let z7 = touch_run(x: v1);
+      set total = total +wrap z7;
+      let z8 = touch(x: v2, seed: 4_u64);
+      set total = total +wrap z8;
+      let z9 = touch_run(x: v1);
+      set total = total +wrap z9;
+    }
+  } else {
+    let z10 = count(x: v1);
+    set total = total +wrap z10;
+    let v4 = &q^.a;
+  }
+  set v2 = &q^.a;
+  if c == 0_u64 {
+    for (i5 in 0_u64..3_u64) {
+      let z11 = touch(x: v2, seed: 4_u64);
+      set total = total +wrap z11;
+      let z12 = read(x: v2);
+      set total = total +wrap z12;
+      let v6 = &q^.arr.inner[3_u64..3_u64];
+    }
+    if c == 2_u64 {
+      let v7 = &r^.n.inner.c.inner;
+      let z13 = touch_run(x: v1);
+      set total = total +wrap z13;
+      let z14 = touch_run(x: v1);
+      set total = total +wrap z14;
+    } else {
+      let v8 = &q^.arr.inner[3_u64..4_u64];
+      let v9 = v1;
+    }
+  } else {
+    let v10 = &r^.arr.inner[1_u64..1_u64];
+    let v11 = &r^.a;
+  }
+  let z15 = read(x: v2);
+  set total = total +wrap z15;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 4095_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 1086_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 1106_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0195
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[5_u64];
+  let v2 = &r^.n.inner.c.inner;
+  if c == 0_u64 {
+    let z1 = touch(x: v2, seed: 4_u64);
+    set total = total +wrap z1;
+  } else {
+    let v3 = v1;
+    let v4 = &r^.arr.inner[0_u64..1_u64];
+    let z2 = touch(x: v2, seed: 4_u64);
+    set total = total +wrap z2;
+  }
+  set w^.n = move fresh;
+  let v5 = &r^.arr.inner[3_u64..4_u64];
+  let z3 = touch(x: v2, seed: 4_u64);
+  set total = total +wrap z3;
+  let v6 = &q^.arr.inner[1_u64..4_u64];
+  if c == 0_u64 {
+    for (i7 in 0_u64..1_u64) {
+      let z4 = touch_run(x: v5);
+      set total = total +wrap z4;
+      let z5 = touch(x: v2, seed: 4_u64);
+      set total = total +wrap z5;
+    }
+    let v8 = &r^.arr.inner[0_u64..1_u64];
+  } else {
+    let v9 = &q^.n.inner.c.inner;
+    set v9 = &r^.a;
+    let z6 = touch(x: v2, seed: 4_u64);
+    set total = total +wrap z6;
+  }
+  let z7 = touch(x: v2, seed: 4_u64);
+  set total = total +wrap z7;
+  let v10 = &q^.n.inner.c.inner;
+  let v11 = &q^.b.inner;
+  let v12 = &q^.n.inner.c.inner;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 10_u64);
+  let got0 = f(r: &one, q: &two, w: &one, fresh: move fresh0, c: 0_u64);
+  if got0 != 13_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 12_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 10_u64);
+  let got2 = f(r: &one, q: &two, w: &one, fresh: move fresh2, c: 2_u64);
+  if got2 != 12_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0203
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  set w^.n = move fresh;
+  let v1 = &r^.arr.inner[0_u64..4_u64];
+  for (i2 in 0_u64..3_u64) {
+    let z1 = sum(x: v1);
+    set total = total +wrap z1;
+    set v1 = &r^.arr.inner[0_u64..0_u64];
+  }
+  let z2 = touch_run(x: v1);
+  set total = total +wrap z2;
+  let z3 = touch_run(x: v1);
+  set total = total +wrap z3;
+  let z4 = touch_run(x: v1);
+  set total = total +wrap z4;
+  let z5 = sum(x: v1);
+  set total = total +wrap z5;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 43_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 43_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 43_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0211
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.n.inner.c.inner;
+  let z1 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z1;
+  set v1 = &r^.n.inner.c.inner;
+  let v2 = &r^.n.inner;
+  for (i3 in 0_u64..3_u64) {
+    for (i4 in 0_u64..2_u64) {
+      let v5 = &v2^.v[3_u64..4_u64];
+    }
+    set v2 = v2;
+  }
+  let v6 = v1;
+  let v7 = &q^.a;
+  let v8 = &v2^.v[2_u64..3_u64];
+  let v9 = &r^.n.inner;
+  set w^.n = move fresh;
+  let z2 = touch_inner(x: v9);
+  set total = total +wrap z2;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 6_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 6_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 10_u64);
+  let got2 = f(r: &one, q: &two, w: &one, fresh: move fresh2, c: 2_u64);
+  if got2 != 6_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0219
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.n.inner.c.inner;
+  let z1 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z1;
+  for (i2 in 0_u64..1_u64) {
+    let v3 = &q^.arr.inner[1_u64..2_u64];
+    let v4 = &q^.a;
+  }
+  if c == 2_u64 {
+    let z2 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z2;
+  } else {
+    set v1 = v1;
+    let z3 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z3;
+  }
+  if c == 0_u64 {
+    set v1 = &r^.a;
+  } else {
+    set v1 = &q^.a;
+    set v1 = &r^.a;
+  }
+  if c == 2_u64 {
+    if c == 2_u64 {
+      let v5 = &q^.arr.inner[1_u64..2_u64];
+    } else {
+      let v6 = v1;
+    }
+    set v1 = &r^.b.inner;
+  } else {
+    let z4 = read(x: v1);
+    set total = total +wrap z4;
+    let v7 = &r^.n.inner;
+    set v1 = v1;
+  }
+  set w^.n = move fresh;
+  for (i8 in 0_u64..4_u64) {
+    if i8 == 2_u64 {
+      let z5 = touch(x: v1, seed: 4_u64);
+      set total = total +wrap z5;
+      let z6 = touch(x: v1, seed: 4_u64);
+      set total = total +wrap z6;
+    } else {
+      let v9 = &q^.n.inner;
+    }
+  }
+  let z7 = read(x: v1);
+  set total = total +wrap z7;
+  let z8 = read(x: v1);
+  set total = total +wrap z8;
+  set v1 = &q^.b.inner;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 42_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 42_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 32_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0227
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
+  let total = 0_u64;
+  set w^.n = move fresh;
+  let v1 = &q^.n.inner;
+  let v2 = &v1^.c.inner;
+  let v3 = v2;
+  let z1 = touch(x: v3, seed: 4_u64);
+  set total = total +wrap z1;
+  for (i4 in 0_u64..2_u64) {
+    set v2 = &q^.b.inner;
+    let v5 = &q^.arr.inner[1_u64..1_u64];
+    let v6 = v3;
+  }
+  if c == 1_u64 {
+    let v7 = v2;
+  } else {
+    if c == 1_u64 {
+      let v8 = &q^.arr.inner[3_u64..4_u64];
+      let z2 = touch(x: v2, seed: 4_u64);
+      set total = total +wrap z2;
+      let v9 = v3;
+    } else {
+      let v10 = &r^.arr.inner[2_u64..4_u64];
+      set v2 = v2;
+      let v11 = &v1^.v[3_u64..3_u64];
+    }
+    set v1 = &r^.n.inner;
+    let v12 = v1;
+  }
+  let v13 = &v1^.v[2_u64];
+  for (i14 in 0_u64..1_u64) {
+    let z3 = read(x: v13);
+    set total = total +wrap z3;
+    let v15 = &r^.arr.inner[2_u64..3_u64];
+    let z4 = count(x: v15);
+    set total = total +wrap z4;
+    let v16 = v2;
+  }
+  let v17 = v13;
+  let z5 = touch(x: v17, seed: 4_u64);
+  set total = total +wrap z5;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 17_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 1007_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 17_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0235
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.a;
+  let v2 = &r^.a;
+  let v3 = &r^.arr.inner[1_u64..3_u64];
+  let z1 = count(x: v3);
+  set total = total +wrap z1;
+  let z2 = touch_run(x: v3);
+  set total = total +wrap z2;
+  let v4 = &r^.n.inner;
+  let v5 = &q^.a;
+  let z3 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z3;
+  set v2 = &v4^.v[2_u64];
+  let v6 = &q^.arr.inner[5_u64];
+  set w^.n = move fresh;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 6_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 6_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 6_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0243
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.arr.inner[1_u64..3_u64];
+  let v2 = &q^.n.inner.c.inner;
+  let z1 = touch_run(x: v1);
+  set total = total +wrap z1;
+  set v1 = v1;
+  let z2 = touch_run(x: v1);
+  set total = total +wrap z2;
+  let v3 = &r^.n.inner;
+  let z3 = sum(x: v1);
+  set total = total +wrap z3;
+  let z4 = touch_inner(x: v3);
+  set total = total +wrap z4;
+  let v4 = v3;
+  set w^.n = move fresh;
+  let z5 = read(x: v2);
+  set total = total +wrap z5;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 10_u64);
+  let got0 = f(r: &one, q: &two, w: &one, fresh: move fresh0, c: 0_u64);
+  if got0 != 3005_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 10_u64);
+  let got1 = f(r: &one, q: &two, w: &one, fresh: move fresh1, c: 1_u64);
+  if got1 != 3005_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 10_u64);
+  let got2 = f(r: &one, q: &two, w: &one, fresh: move fresh2, c: 2_u64);
+  if got2 != 3005_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0251
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.n.inner;
+  let v2 = &q^.n.inner;
+  let v3 = &q^.arr.inner[1_u64..2_u64];
+  let z1 = touch_inner(x: v1);
+  set total = total +wrap z1;
+  let z2 = touch_inner(x: v1);
+  set total = total +wrap z2;
+  let z3 = touch_inner(x: v1);
+  set total = total +wrap z3;
+  set w^.n = move fresh;
+  let z4 = touch_run(x: v3);
+  set total = total +wrap z4;
+  let v4 = v3;
+  let v5 = &r^.arr.inner[5_u64];
+  let v6 = &r^.n.inner;
+  let z5 = touch(x: v5, seed: 4_u64);
+  set total = total +wrap z5;
+  let v7 = &r^.n.inner;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 1000_u64);
+  let got0 = f(r: &one, q: &two, w: &two, fresh: move fresh0, c: 0_u64);
+  if got0 != 13_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 13_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 10_u64);
+  let got2 = f(r: &one, q: &two, w: &one, fresh: move fresh2, c: 2_u64);
+  if got2 != 13_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0259
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.arr.inner[5_u64];
+  let z1 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z1;
+  set w^.n = move fresh;
+  if c == 0_u64 {
+    set v1 = &q^.b.inner;
+    let v2 = &r^.arr.inner[5_u64];
+    let v3 = &q^.a;
+  } else {
+    let v4 = &r^.arr.inner[0_u64..1_u64];
+    let v5 = &r^.arr.inner[3_u64..3_u64];
+  }
+  let z2 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z2;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 6_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 6_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 10_u64);
+  let got2 = f(r: &one, q: &two, w: &one, fresh: move fresh2, c: 2_u64);
+  if got2 != 6_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0267
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.a;
+  let z1 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z1;
+  set w^.n = move fresh;
+  if c == 0_u64 {
+    for (i2 in 0_u64..1_u64) {
+    }
+    let z2 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z2;
+    set v1 = v1;
+  } else {
+    if c == 1_u64 {
+      let v3 = &q^.arr.inner[3_u64..4_u64];
+      let v4 = v1;
+    } else {
+      let v5 = &q^.arr.inner[2_u64..4_u64];
+    }
+  }
+  set v1 = &r^.n.inner.c.inner;
+  let z3 = read(x: v1);
+  set total = total +wrap z3;
+  set v1 = &r^.b.inner;
+  let v6 = &r^.arr.inner[5_u64];
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 16_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 13_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 13_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0275
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.n.inner.c.inner;
+  let v2 = &r^.n.inner.c.inner;
+  set w^.n = move fresh;
+  set v2 = &q^.arr.inner[5_u64];
+  let z1 = read(x: v1);
+  set total = total +wrap z1;
+  let v3 = &r^.n.inner;
+  let z2 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z2;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 10_u64);
+  let got0 = f(r: &one, q: &two, w: &one, fresh: move fresh0, c: 0_u64);
+  if got0 != 1003_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 1003_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 1003_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0283
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.arr.inner[3_u64..4_u64];
+  set w^.n = move fresh;
+  let z1 = touch_run(x: v1);
+  set total = total +wrap z1;
+  for (i2 in 0_u64..2_u64) {
+    let z2 = touch_run(x: v1);
+    set total = total +wrap z2;
+  }
+  let z3 = touch_run(x: v1);
+  set total = total +wrap z3;
+  let z4 = touch_run(x: v1);
+  set total = total +wrap z4;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 1000_u64);
+  let got0 = f(r: &one, q: &two, w: &two, fresh: move fresh0, c: 0_u64);
+  if got0 != 5_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 5_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 5_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0291
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[3_u64..4_u64];
+  let v2 = v1;
+  let v3 = &q^.n.inner;
+  set v1 = v1;
+  let v4 = &r^.n.inner;
+  for (i5 in 0_u64..1_u64) {
+    let v6 = &r^.b.inner;
+    let v7 = &v3^.v[3_u64..3_u64];
+  }
+  if c == 0_u64 {
+    let v8 = &q^.n.inner;
+    let v9 = v2;
+  } else {
+    for (i10 in 0_u64..4_u64) {
+      let z1 = read_inner(x: v3);
+      set total = total +wrap z1;
+    }
+  }
+  let z2 = touch_run(x: v1);
+  set total = total +wrap z2;
+  let z3 = touch_inner(x: v3);
+  set total = total +wrap z3;
+  let z4 = read_inner(x: v4);
+  set total = total +wrap z4;
+  let z5 = touch_run(x: v1);
+  set total = total +wrap z5;
+  set w^.n = move fresh;
+  let z6 = touch_inner(x: v3);
+  set total = total +wrap z6;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 28_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 8028_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 8028_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0299
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[5_u64];
+  if c == 2_u64 {
+    let v2 = &r^.a;
+    for (i3 in 0_u64..4_u64) {
+      let z1 = touch(x: v2, seed: 4_u64);
+      set total = total +wrap z1;
+      let z2 = touch(x: v2, seed: 4_u64);
+      set total = total +wrap z2;
+    }
+    if c == 2_u64 {
+    }
+  } else {
+    set v1 = v1;
+  }
+  let z3 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z3;
+  let v4 = &q^.n.inner;
+  let z4 = read_inner(x: v4);
+  set total = total +wrap z4;
+  set w^.n = move fresh;
+  set v1 = &q^.a;
+  if c == 0_u64 {
+    if c == 0_u64 {
+      let z5 = touch(x: v1, seed: 4_u64);
+      set total = total +wrap z5;
+      let v5 = &r^.arr.inner[0_u64..2_u64];
+    } else {
+      let z6 = touch(x: v1, seed: 4_u64);
+      set total = total +wrap z6;
+      let z7 = touch_inner(x: v4);
+      set total = total +wrap z7;
+    }
+  } else {
+    for (i6 in 0_u64..1_u64) {
+      let v7 = v4;
+      let z8 = touch(x: v1, seed: 4_u64);
+      set total = total +wrap z8;
+      let z9 = read_inner(x: v7);
+      set total = total +wrap z9;
+    }
+  }
+  let v8 = &q^.arr.inner[2_u64..4_u64];
+  let z10 = read_inner(x: v4);
+  set total = total +wrap z10;
+  let v9 = &q^.n.inner;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 10_u64);
+  let got0 = f(r: &one, q: &two, w: &one, fresh: move fresh0, c: 0_u64);
+  if got0 != 4006_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 6006_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 6030_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0307
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.arr.inner[5_u64];
+  set w^.n = move fresh;
+  let v2 = &q^.n.inner;
+  for (i3 in 0_u64..2_u64) {
+    let v4 = &q^.n.inner;
+    if c == 2_u64 {
+      let v5 = &v2^.c.inner;
+    } else {
+      let z1 = touch(x: v1, seed: 4_u64);
+      set total = total +wrap z1;
+      let v6 = v1;
+    }
+  }
+  let z2 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z2;
+  let z3 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z3;
+  let v7 = &v2^.v[2_u64];
+  set v2 = &r^.n.inner;
+  let z4 = read_inner(x: v2);
+  set total = total +wrap z4;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 1000_u64);
+  let got0 = f(r: &one, q: &two, w: &two, fresh: move fresh0, c: 0_u64);
+  if got0 != 32_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 32_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 26_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0315
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.n.inner.c.inner;
+  let z1 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z1;
+  let v2 = &q^.n.inner;
+  let v3 = v1;
+  for (i4 in 0_u64..2_u64) {
+    let z2 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z2;
+    if i4 == 2_u64 {
+      let v5 = v3;
+      let v6 = &v2^.c.inner;
+    }
+  }
+  set w^.n = move fresh;
+  for (i7 in 0_u64..3_u64) {
+    let v8 = &r^.n.inner.c.inner;
+    for (i9 in 0_u64..4_u64) {
+      let z3 = read(x: v8);
+      set total = total +wrap z3;
+    }
+  }
+  let z4 = touch_inner(x: v2);
+  set total = total +wrap z4;
+  let z5 = touch(x: v3, seed: 4_u64);
+  set total = total +wrap z5;
+  let z6 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z6;
+  let v10 = v3;
+  if c == 0_u64 {
+    for (i11 in 0_u64..1_u64) {
+      set v3 = &v2^.v[2_u64];
+    }
+  } else {
+    let z7 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z7;
+    let v12 = &q^.a;
+    let z8 = touch_inner(x: v2);
+    set total = total +wrap z8;
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 1000_u64);
+  let got0 = f(r: &one, q: &two, w: &two, fresh: move fresh0, c: 0_u64);
+  if got0 != 138_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 144_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 144_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0323
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[5_u64];
+  set w^.n = move fresh;
+  for (i2 in 0_u64..3_u64) {
+    if i2 == 0_u64 {
+      let v3 = &q^.a;
+      let z1 = touch(x: v3, seed: 4_u64);
+      set total = total +wrap z1;
+    } else {
+      let v4 = v1;
+    }
+    let z2 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z2;
+    let v5 = &r^.n.inner;
+    let z3 = read(x: v1);
+    set total = total +wrap z3;
+  }
+  set v1 = &q^.n.inner.c.inner;
+  let v6 = &q^.arr.inner[1_u64..4_u64];
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 42_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 42_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 42_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0331
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  set w^.n = move fresh;
+  let v1 = &r^.arr.inner[5_u64];
+  let z1 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z1;
+  let z2 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z2;
+  if c == 1_u64 {
+    if c == 1_u64 {
+      let z3 = touch(x: v1, seed: 4_u64);
+      set total = total +wrap z3;
+    } else {
+      let z4 = read(x: v1);
+      set total = total +wrap z4;
+      let z5 = touch(x: v1, seed: 4_u64);
+      set total = total +wrap z5;
+    }
+    let z6 = read(x: v1);
+    set total = total +wrap z6;
+  } else {
+    let v2 = &q^.n.inner;
+    let z7 = read(x: v1);
+    set total = total +wrap z7;
+    let v3 = &r^.n.inner;
+  }
+  let z8 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z8;
+  if c == 1_u64 {
+    for (i4 in 0_u64..1_u64) {
+      let v5 = &r^.n.inner;
+      let v6 = &q^.n.inner;
+      set v1 = &r^.a;
+    }
+    let v7 = &r^.b.inner;
+    let v8 = v7;
+  } else {
+    let z9 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z9;
+  }
+  let v9 = &r^.arr.inner[0_u64..2_u64];
+  let z10 = touch_run(x: v9);
+  set total = total +wrap z10;
+  let v10 = &r^.n.inner;
+  let z11 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z11;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 26_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 26_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 26_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0339
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
+  let total = 0_u64;
+  set w^.n = move fresh;
+  let v1 = &r^.n.inner;
+  let z1 = touch_inner(x: v1);
+  set total = total +wrap z1;
+  if c == 1_u64 {
+    if c == 2_u64 {
+    } else {
+      set v1 = v1;
+      let v2 = &v1^.v[1_u64..2_u64];
+      let z2 = touch_inner(x: v1);
+      set total = total +wrap z2;
+    }
+    for (i3 in 0_u64..2_u64) {
+      let z3 = touch_inner(x: v1);
+      set total = total +wrap z3;
+      let z4 = read_inner(x: v1);
+      set total = total +wrap z4;
+    }
+  } else {
+    set v1 = v1;
+  }
+  if c == 0_u64 {
+    if c == 0_u64 {
+      set v1 = &q^.n.inner;
+    } else {
+      let v4 = &r^.n.inner;
+    }
+    if c == 0_u64 {
+      let v5 = &q^.arr.inner[5_u64];
+      let v6 = &v1^.c.inner;
+    } else {
+      let v7 = &r^.a;
+    }
+    let v8 = &q^.n.inner;
+  } else {
+    let z5 = touch_inner(x: v1);
+    set total = total +wrap z5;
+    set v1 = v1;
+  }
+  let z6 = read_inner(x: v1);
+  set total = total +wrap z6;
+  let z7 = read_inner(x: v1);
+  set total = total +wrap z7;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 4003_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 95_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 46_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0347
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.n.inner;
+  let z1 = touch_inner(x: v1);
+  set total = total +wrap z1;
+  if c == 1_u64 {
+    let z2 = touch_inner(x: v1);
+    set total = total +wrap z2;
+  } else {
+    let z3 = touch_inner(x: v1);
+    set total = total +wrap z3;
+  }
+  if c == 1_u64 {
+    let v2 = &r^.arr.inner[5_u64];
+    let z4 = read(x: v2);
+    set total = total +wrap z4;
+  } else {
+    for (i3 in 0_u64..3_u64) {
+      set v1 = &r^.n.inner;
+      let z5 = touch_inner(x: v1);
+      set total = total +wrap z5;
+      let v4 = v1;
+    }
+    for (i5 in 0_u64..4_u64) {
+      let v6 = &v1^.v[0_u64..1_u64];
+      let z6 = touch_run(x: v6);
+      set total = total +wrap z6;
+    }
+  }
+  let v7 = &q^.n.inner;
+  let v8 = &v1^.v[2_u64];
+  if c == 1_u64 {
+    let v9 = &r^.arr.inner[5_u64];
+    set v9 = &v1^.c.inner;
+  } else {
+    let z7 = touch_inner(x: v7);
+    set total = total +wrap z7;
+    for (i10 in 0_u64..1_u64) {
+      let z8 = touch_inner(x: v1);
+      set total = total +wrap z8;
+      let z9 = touch_inner(x: v7);
+      set total = total +wrap z9;
+      let v11 = &r^.n.inner.c.inner;
+    }
+  }
+  if c == 1_u64 {
+    let v12 = &r^.n.inner.c.inner;
+    set v7 = v7;
+  } else {
+    let z10 = touch_inner(x: v1);
+    set total = total +wrap z10;
+    let z11 = touch_inner(x: v7);
+    set total = total +wrap z11;
+  }
+  set w^.n = move fresh;
+  set v7 = &q^.n.inner;
+  if c == 2_u64 {
+    let v13 = v8;
+    let v14 = &v7^.v[2_u64];
+    for (i15 in 0_u64..3_u64) {
+      let v16 = v8;
+      let v17 = &v1^.v[1_u64..4_u64];
+    }
+  } else {
+    let z12 = touch(x: v8, seed: 4_u64);
+    set total = total +wrap z12;
+    set v1 = &q^.n.inner;
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 37_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 19_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 34_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0355
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.arr.inner[0_u64..1_u64];
+  let z1 = touch_run(x: v1);
+  set total = total +wrap z1;
+  let v2 = &q^.arr.inner[5_u64];
+  let z2 = touch(x: v2, seed: 4_u64);
+  set total = total +wrap z2;
+  let v3 = &q^.arr.inner[2_u64..3_u64];
+  set w^.n = move fresh;
+  let v4 = &q^.arr.inner[2_u64..3_u64];
+  for (i5 in 0_u64..1_u64) {
+    for (i6 in 0_u64..2_u64) {
+      let v7 = v4;
+      let v8 = &r^.arr.inner[2_u64..4_u64];
+    }
+    let z3 = touch_run(x: v4);
+    set total = total +wrap z3;
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 5_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 5_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 5_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0363
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[2_u64..2_u64];
+  let v2 = &q^.n.inner;
+  let v3 = v1;
+  set v1 = v1;
+  let v4 = v1;
+  set w^.n = move fresh;
+  let z1 = touch_run(x: v3);
+  set total = total +wrap z1;
+  let z2 = touch_inner(x: v2);
+  set total = total +wrap z2;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 4_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 10_u64);
+  let got1 = f(r: &one, q: &two, w: &one, fresh: move fresh1, c: 1_u64);
+  if got1 != 4_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 4_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0371
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[1_u64..3_u64];
+  let z1 = count(x: v1);
+  set total = total +wrap z1;
+  let v2 = v1;
+  let z2 = touch_run(x: v1);
+  set total = total +wrap z2;
+  let v3 = &q^.a;
+  let z3 = touch_run(x: v1);
+  set total = total +wrap z3;
+  let v4 = &r^.arr.inner[5_u64];
+  set w^.n = move fresh;
+  let z4 = count(x: v2);
+  set total = total +wrap z4;
+  let v5 = &q^.n.inner;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 1000_u64);
+  let got0 = f(r: &one, q: &two, w: &two, fresh: move fresh0, c: 0_u64);
+  if got0 != 6_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 6_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 6_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0379
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.arr.inner[2_u64..3_u64];
+  set w^.n = move fresh;
+  for (i2 in 0_u64..3_u64) {
+    let z1 = count(x: v1);
+    set total = total +wrap z1;
+    set v1 = &q^.arr.inner[2_u64..3_u64];
+    for (i3 in 0_u64..1_u64) {
+      set v1 = v1;
+      set v1 = v1;
+      set v1 = &r^.arr.inner[2_u64..3_u64];
+    }
+    let v4 = &q^.arr.inner[3_u64..4_u64];
+  }
+  let z2 = touch_run(x: v1);
+  set total = total +wrap z2;
+  let v5 = v1;
+  let z3 = touch_run(x: v1);
+  set total = total +wrap z3;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 5_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 5_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 5_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0387
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.b.inner;
+  set v1 = &r^.a;
+  let v2 = &q^.arr.inner[2_u64..2_u64];
+  if c == 2_u64 {
+    if c == 2_u64 {
+    } else {
+      let v3 = v1;
+      let v4 = &r^.a;
+      let v5 = &q^.n.inner.c.inner;
+    }
+    let z1 = sum(x: v2);
+    set total = total +wrap z1;
+    set v1 = &r^.n.inner.c.inner;
+  } else {
+    let v6 = &r^.n.inner;
+  }
+  let z2 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z2;
+  let v7 = &q^.n.inner.c.inner;
+  let z3 = sum(x: v2);
+  set total = total +wrap z3;
+  if c == 0_u64 {
+    for (i8 in 0_u64..4_u64) {
+      let v9 = v7;
+    }
+  } else {
+    let z4 = touch_run(x: v2);
+    set total = total +wrap z4;
+    for (i10 in 0_u64..3_u64) {
+      let z5 = read(x: v1);
+      set total = total +wrap z5;
+    }
+  }
+  let v11 = &r^.n.inner;
+  set w^.n = move fresh;
+  let v12 = &v11^.v[2_u64];
+  let z6 = touch_run(x: v2);
+  set total = total +wrap z6;
+  let z7 = count(x: v2);
+  set total = total +wrap z7;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 4_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 35_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 35_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0395
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.n.inner.c.inner;
+  let v2 = &q^.b.inner;
+  set w^.n = move fresh;
+  if c == 1_u64 {
+    if c == 1_u64 {
+      let v3 = &q^.b.inner;
+      let z1 = touch(x: v2, seed: 4_u64);
+      set total = total +wrap z1;
+    } else {
+      let z2 = read(x: v2);
+      set total = total +wrap z2;
+      let z3 = touch(x: v1, seed: 4_u64);
+      set total = total +wrap z3;
+    }
+    let z4 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z4;
+    let v4 = &q^.n.inner;
+  } else {
+    let v5 = &r^.arr.inner[2_u64..2_u64];
+  }
+  let v6 = &q^.b.inner;
+  let z5 = read(x: v6);
+  set total = total +wrap z5;
+  if c == 2_u64 {
+    let v7 = &q^.n.inner.c.inner;
+    if c == 2_u64 {
+    } else {
+      let v8 = &q^.arr.inner[0_u64..1_u64];
+      let z6 = touch(x: v6, seed: 4_u64);
+      set total = total +wrap z6;
+    }
+  } else {
+    let v9 = &r^.b.inner;
+  }
+  if c == 1_u64 {
+    let z7 = touch(x: v6, seed: 4_u64);
+    set total = total +wrap z7;
+  } else {
+    let v10 = &q^.arr.inner[2_u64..2_u64];
+    let v11 = v6;
+    let z8 = read(x: v11);
+    set total = total +wrap z8;
+  }
+  let z9 = touch(x: v2, seed: 4_u64);
+  set total = total +wrap z9;
+  set v6 = v1;
+  for (i12 in 0_u64..2_u64) {
+    for (i13 in 0_u64..4_u64) {
+    }
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 10_u64);
+  let got0 = f(r: &one, q: &two, w: &one, fresh: move fresh0, c: 0_u64);
+  if got0 != 2003_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 10_u64);
+  let got1 = f(r: &one, q: &two, w: &one, fresh: move fresh1, c: 1_u64);
+  if got1 != 1012_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 2003_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0403
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  set w^.n = move fresh;
+  let v1 = &r^.n.inner.c.inner;
+  for (i2 in 0_u64..4_u64) {
+    for (i3 in 0_u64..4_u64) {
+      set v1 = &r^.b.inner;
+      let v4 = v1;
+      let z1 = touch(x: v4, seed: 4_u64);
+      set total = total +wrap z1;
+    }
+    let z2 = read(x: v1);
+    set total = total +wrap z2;
+  }
+  let z3 = read(x: v1);
+  set total = total +wrap z3;
+  let z4 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z4;
+  let z5 = read(x: v1);
+  set total = total +wrap z5;
+  let v5 = &q^.arr.inner[0_u64..2_u64];
+  let z6 = touch_run(x: v5);
+  set total = total +wrap z6;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 112_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 112_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 112_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0411
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.b.inner;
+  for (i2 in 0_u64..4_u64) {
+    for (i3 in 0_u64..1_u64) {
+      let z1 = read(x: v1);
+      set total = total +wrap z1;
+    }
+    let v4 = &q^.n.inner.c.inner;
+    let z2 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z2;
+    let v5 = &q^.arr.inner[1_u64..2_u64];
+  }
+  set w^.n = move fresh;
+  let v6 = &r^.n.inner.c.inner;
+  let v7 = v6;
+  let z3 = touch(x: v6, seed: 4_u64);
+  set total = total +wrap z3;
+  let v8 = &q^.arr.inner[3_u64..4_u64];
+  let z4 = read(x: v1);
+  set total = total +wrap z4;
+  let z5 = read(x: v7);
+  set total = total +wrap z5;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 1000_u64);
+  let got0 = f(r: &one, q: &two, w: &two, fresh: move fresh0, c: 0_u64);
+  if got0 != 75_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 75_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 75_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0419
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.a;
+  let z1 = read(x: v1);
+  set total = total +wrap z1;
+  let v2 = &r^.n.inner.c.inner;
+  let v3 = &q^.arr.inner[5_u64];
+  let v4 = &q^.n.inner;
+  let v5 = &v4^.v[2_u64];
+  let v6 = &q^.arr.inner[3_u64..4_u64];
+  set w^.n = move fresh;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 1000_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 1000_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 10_u64);
+  let got2 = f(r: &one, q: &two, w: &one, fresh: move fresh2, c: 2_u64);
+  if got2 != 1000_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0427
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.arr.inner[0_u64..1_u64];
+  let v2 = &r^.n.inner;
+  let z1 = touch_inner(x: v2);
+  set total = total +wrap z1;
+  set w^.n = move fresh;
+  for (i3 in 0_u64..4_u64) {
+    let z2 = touch_inner(x: v2);
+    set total = total +wrap z2;
+    let z3 = touch_run(x: v1);
+    set total = total +wrap z3;
+    let v4 = v2;
+  }
+  let z4 = touch_run(x: v1);
+  set total = total +wrap z4;
+  let z5 = touch_run(x: v1);
+  set total = total +wrap z5;
+  let v5 = &v2^.v[0_u64..1_u64];
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 1000_u64);
+  let got0 = f(r: &one, q: &two, w: &two, fresh: move fresh0, c: 0_u64);
+  if got0 != 21_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 10_u64);
+  let got1 = f(r: &one, q: &two, w: &one, fresh: move fresh1, c: 1_u64);
+  if got1 != 21_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 21_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0435
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.arr.inner[5_u64];
+  set w^.n = move fresh;
+  set v1 = v1;
+  let v2 = &r^.arr.inner[3_u64..3_u64];
+  let z1 = touch_run(x: v2);
+  set total = total +wrap z1;
+  let z2 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z2;
+  let z3 = count(x: v2);
+  set total = total +wrap z3;
+  let v3 = v2;
+  let z4 = touch(x: v1, seed: 4_u64);
+  set total = total +wrap z4;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 7_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 7_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 7_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0443
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.n.inner;
+  set v1 = v1;
+  set v1 = &q^.n.inner;
+  for (i2 in 0_u64..2_u64) {
+    let z1 = touch_inner(x: v1);
+    set total = total +wrap z1;
+  }
+  let z2 = touch_inner(x: v1);
+  set total = total +wrap z2;
+  let z3 = touch_inner(x: v1);
+  set total = total +wrap z3;
+  set w^.n = move fresh;
+  if c == 2_u64 {
+    if c == 1_u64 {
+      let v3 = &r^.arr.inner[2_u64..2_u64];
+      let z4 = touch_inner(x: v1);
+      set total = total +wrap z4;
+    } else {
+      let z5 = touch_inner(x: v1);
+      set total = total +wrap z5;
+      let v4 = &r^.arr.inner[0_u64..4_u64];
+    }
+  } else {
+    let v5 = &v1^.c.inner;
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 1000_u64);
+  let got0 = f(r: &one, q: &two, w: &two, fresh: move fresh0, c: 0_u64);
+  if got0 != 12_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 12_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 15_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0451
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.arr.inner[0_u64..0_u64];
+  for (i2 in 0_u64..1_u64) {
+    let v3 = &q^.arr.inner[5_u64];
+    let v4 = v3;
+    let z1 = sum(x: v1);
+    set total = total +wrap z1;
+  }
+  set w^.n = move fresh;
+  let z2 = touch_run(x: v1);
+  set total = total +wrap z2;
+  set v1 = &q^.arr.inner[3_u64..3_u64];
+  let v5 = &q^.b.inner;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 10_u64);
+  let got0 = f(r: &one, q: &two, w: &one, fresh: move fresh0, c: 0_u64);
+  if got0 != 1_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 10_u64);
+  let got1 = f(r: &one, q: &two, w: &one, fresh: move fresh1, c: 1_u64);
+  if got1 != 1_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 5_u64);
+  let got2 = f(r: &one, q: &two, w: &three, fresh: move fresh2, c: 2_u64);
+  if got2 != 1_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0459
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  let v1 = &r^.n.inner;
+  set w^.n = move fresh;
+  let v2 = &v1^.v[2_u64..3_u64];
+  let z1 = count(x: v2);
+  set total = total +wrap z1;
+  let v3 = &r^.b.inner;
+  let z2 = read_inner(x: v1);
+  set total = total +wrap z2;
+  let v4 = v2;
+  for (i5 in 0_u64..2_u64) {
+    let z3 = touch_inner(x: v1);
+    set total = total +wrap z3;
+    let v6 = &q^.arr.inner[3_u64..3_u64];
+    let z4 = touch_inner(x: v1);
+    set total = total +wrap z4;
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 33_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 5_u64);
+  let got1 = f(r: &one, q: &two, w: &three, fresh: move fresh1, c: 1_u64);
+  if got1 != 33_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 33_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0467
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
+  let total = 0_u64;
+  set w^.n = move fresh;
+  let v1 = &r^.arr.inner[5_u64];
+  if c == 2_u64 {
+    if c == 1_u64 {
+    } else {
+      let v2 = v1;
+    }
+    let v3 = &r^.n.inner.c.inner;
+  } else {
+    let z1 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z1;
+    for (i4 in 0_u64..4_u64) {
+      let v5 = &r^.arr.inner[1_u64..4_u64];
+      let z2 = read(x: v1);
+      set total = total +wrap z2;
+      let v6 = &q^.n.inner;
+      let v7 = &q^.b.inner;
+    }
+  }
+  let v8 = &r^.arr.inner[5_u64];
+  for (i9 in 0_u64..2_u64) {
+    if c == 2_u64 {
+      let v10 = &r^.b.inner;
+      let z3 = touch(x: v10, seed: 4_u64);
+      set total = total +wrap z3;
+      set v8 = v1;
+    } else {
+      let v11 = &r^.arr.inner[2_u64..4_u64];
+      let v12 = &q^.arr.inner[0_u64..2_u64];
+    }
+    for (i13 in 0_u64..2_u64) {
+      let v14 = &q^.arr.inner[1_u64..2_u64];
+    }
+    let z4 = touch(x: v8, seed: 4_u64);
+    set total = total +wrap z4;
+  }
+  if c == 1_u64 {
+    let v15 = &r^.n.inner;
+    let v16 = &v15^.v[3_u64..4_u64];
+    for (i17 in 0_u64..1_u64) {
+      set v15 = &q^.n.inner;
+    }
+  } else {
+    let z5 = touch(x: v8, seed: 4_u64);
+    set total = total +wrap z5;
+    for (i18 in 0_u64..1_u64) {
+      let z6 = touch(x: v8, seed: 4_u64);
+      set total = total +wrap z6;
+    }
+    let z7 = touch(x: v8, seed: 4_u64);
+    set total = total +wrap z7;
+  }
+  let z8 = touch(x: v8, seed: 4_u64);
+  set total = total +wrap z8;
+  let v19 = &r^.arr.inner[0_u64..0_u64];
+  if c == 2_u64 {
+    let z9 = touch(x: v1, seed: 4_u64);
+    set total = total +wrap z9;
+  } else {
+    let z10 = touch(x: v8, seed: 4_u64);
+    set total = total +wrap z10;
+    let v20 = v19;
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 64_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 55_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 1000_u64);
+  let got2 = f(r: &one, q: &two, w: &two, fresh: move fresh2, c: 2_u64);
+  if got2 != 27_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+=== g0475
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Node {
+  a: u64;
+  b: Box<u64>;
+  arr: Box<Array<u64, 8>>;
+  n: Box<Inner>;
+}
+
+fn make_inner(value: u64) -> result: Box<Inner> pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return move boxed;
+}
+
+fn make(value: u64) -> result: Node pure {
+  let leaf = box_new::<u64>(value: value);
+  let cells = array_filled::<u64, 8>(value: value);
+  let run = box_new::<Array<u64, 8>>(value: cells);
+  let inner = make_inner(value: value);
+  return Node(a: value, b: move leaf, arr: move run, n: move inner);
+}
+
+fn touch(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = touch(x: x, seed: less);
+  let right = touch(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_inner(x: &Inner) -> result: u64 pure {
+  return touch(x: &x^.c.inner, seed: 4_u64);
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn sum(x: &[u64]) -> result: u64 reads(x) {
+  let total = 0_u64;
+  let count = x^.len;
+  for (i in 0_u64..count) {
+    set total = total +wrap x^[i];
+  }
+  return total;
+}
+
+fn read_inner(x: &Inner) -> result: u64 reads(x) {
+  return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
+  let total = 0_u64;
+  let v1 = &q^.n.inner;
+  let z1 = touch_inner(x: v1);
+  set total = total +wrap z1;
+  if c == 0_u64 {
+    set v1 = &q^.n.inner;
+  } else {
+    let v2 = &v1^.c.inner;
+    let z2 = touch(x: v2, seed: 4_u64);
+    set total = total +wrap z2;
+    if c == 2_u64 {
+      let z3 = touch(x: v2, seed: 4_u64);
+      set total = total +wrap z3;
+    } else {
+      let v3 = &v1^.c.inner;
+      let v4 = &r^.arr.inner[1_u64..4_u64];
+    }
+  }
+  set w^.n = move fresh;
+  let v5 = &r^.b.inner;
+  let v6 = &v1^.c.inner;
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 10_u64);
+  let two = make(value: 1000_u64);
+  let three = make(value: 77_u64);
+  let fresh0 = make_inner(value: 5_u64);
+  let got0 = f(r: &one, q: &two, w: &three, fresh: move fresh0, c: 0_u64);
+  if got0 != 3_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let fresh1 = make_inner(value: 1000_u64);
+  let got1 = f(r: &one, q: &two, w: &two, fresh: move fresh1, c: 1_u64);
+  if got1 != 6_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let fresh2 = make_inner(value: 10_u64);
+  let got2 = f(r: &one, q: &two, w: &one, fresh: move fresh2, c: 2_u64);
+  if got2 != 9_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
