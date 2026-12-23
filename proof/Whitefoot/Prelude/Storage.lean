@@ -16,7 +16,7 @@ variable {P : Type}
 private def emptyWindow (t : Ty) (capacity : Nat) : Option Owned :=
   (construct Layouts.machine t (.fullArray []) capacity []).map (·.result)
 
-private def lengths : List Place → (List Nat → Row P) → Row P
+def lengths : List Place → (List Nat → Row P) → Row P
   | [], k => k []
   | p :: ps, k => .read p fun h =>
     match h with
@@ -28,7 +28,7 @@ private def lengths : List Place → (List Nat → Row P) → Row P
 /-- `array_filled::<T, N>(value: v)`: an array of `N` copies of `v`. -/
 def arrayFilled (n : Nat) (v : Owned) : Owned := .fullArray (List.replicate n v)
 
-private def constructed (v : Option Owned) : Row P :=
+def constructed (v : Option Owned) : Row P :=
   match v with
   | some x => .finish (.ret [x])
   | none => .outside "invalid storage construction"
@@ -80,7 +80,7 @@ def construction (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : List C
 
 /-- All operands are fetched before either window of a two-window
 operation is written. Keep the window places in operand order. -/
-private def operands : List Held → (List Owned → List (Place × Owned) → Row P) → Row P
+def operands : List Held → (List Owned → List (Place × Owned) → Row P) → Row P
   | [], k => k [] []
   | .owned v :: xs, k => operands xs fun vs ws => k (v :: vs) ws
   | .ref p _ :: xs, k => .read p fun h =>
@@ -92,7 +92,7 @@ private def operands : List Held → (List Owned → List (Place × Owned) → R
 /-- A placement, insertion, or the receiving side of a transfer keeps
 existing element references. Write just its affected slots and length.
 Replacing the aggregate would end all those references under REF-2. -/
-private def extendWindow (q : Place) (before after : Owned) (index : Option Nat)
+def extendWindow (q : Place) (before after : Owned) (index : Option Nat)
     (next : Row P) : Row P :=
   match natAt? before [Layout.len], natAt? after [Layout.len], natAt? after [Layout.head],
       natAt? after [Layout.cap] with
@@ -117,7 +117,7 @@ private def shortenWindow (q : Place) (before after : Owned) (next : Row P) : Ro
       (Row.write (q.below [Layout.len]) (.owned (u64V len)) next)
   | _, _, _, _ => .outside "missing window descriptor"
 
-private def writeWindows (op : WinOp) (index : Option Nat) : Nat → List (Place × Owned) →
+def writeWindows (op : WinOp) (index : Option Nat) : Nat → List (Place × Owned) →
     List Owned → Row P → Row P
   | _, [], [], next => next
   | i, (q, old) :: qs, v :: vs, next =>
@@ -129,7 +129,7 @@ private def writeWindows (op : WinOp) (index : Option Nat) : Nat → List (Place
 
 /-- The clear row gives the elements with nonempty releases in logical
 order. Stage each as an owner and let pending releases run before return. -/
-private def clearExit (a : ActId) (walk : Owned → List ObjId) (vs : List Owned) (next : P) :
+def clearExit (a : ActId) (walk : Owned → List ObjId) (vs : List Owned) (next : P) :
     Row P :=
   let work := vs.zipIdx.map fun (v, i) => (Place.binding a s!"%cleared{i}", v)
   let ctl := Control.scopeExit (work.map (·.1.root)) (work.map fun x => (x.1, walk)) next

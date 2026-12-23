@@ -34,17 +34,54 @@ they are one mode and one type: nothing converts.
 `unread` is what a declared type that does not read in full gives, with
 whether the declaration writes a reference. The fault is reported where the
 type is written. Nothing is known here to disagree with, so it agrees with
-every pair and no use of it forms a report [DIAG-4]. -/
+every pair and no use of it forms a report [DIAG-4]. A type that holds a
+named const by its name is alike (`MT.reads`). -/
 inductive MT where
   | owned (t : Ty)
   | ref (k : RefKind)
   | unread (isRef : Bool)
 
-def MT.agrees : MT → MT → Bool
-  | .owned a, .owned b => a.agrees b
-  | .ref a, .ref b => a.agrees b
-  | .unread _, _ | _, .unread _ => true
-  | _, _ => false
+/-- Whether a const argument holds a named const by its name, as one does
+that CONST-2 gives no value or a value below zero. -/
+def CArg.holdsName : CArg → Bool
+  | .named _ => true
+  | .op _ a b => a.holdsName || b.holdsName
+  | _ => false
+
+mutual
+/-- Whether a type holds a named const by its name, at any depth of its
+type and function arguments. -/
+def Ty.holdsName : Ty → Bool
+  | .named _ ts cs fs => Ty.holdsNameList ts || cs.any CArg.holdsName || FnTy.holdsNameList fs
+  | .run _ e => e.holdsName
+  | _ => false
+
+def Ty.holdsNameList : List Ty → Bool
+  | [] => false
+  | t :: ts => t.holdsName || Ty.holdsNameList ts
+
+def FnTy.holdsName : FnTy → Bool
+  | .param _ => false
+  | .fn _ ts cs fs => Ty.holdsNameList ts || cs.any CArg.holdsName || FnTy.holdsNameList fs
+
+def FnTy.holdsNameList : List FnTy → Bool
+  | [] => false
+  | f :: fs => f.holdsName || FnTy.holdsNameList fs
+end
+
+/-- Whether a mode and type reads in full. CONST-2 or CONST-1 has refused a
+named const that a type holds by its name where it is written, and the name
+does not say which const it is. -/
+def MT.reads : MT → Bool
+  | .owned t | .ref (.one t) | .ref (.run _ t) => !t.holdsName
+  | .unread _ => false
+
+def MT.agrees (a b : MT) : Bool :=
+  !a.reads || !b.reads ||
+    match a, b with
+    | .owned a, .owned b => a.agrees b
+    | .ref a, .ref b => a.agrees b
+    | _, _ => false
 
 def MT.subst (σ : List Ty) (ρ : List CArg) (φ : List FnTy) : MT → MT
   | .owned t => .owned (t.subst σ ρ φ)
@@ -919,7 +956,8 @@ def actualType : MT → Ty
 
 /-- Selecting a window operation as a function supplies the ordinary
 generic list. It must give the same shape and element arguments the
-operation would infer from those parameter types at a direct call. -/
+operation would infer from those parameter types at a direct call. A list
+that holds a named const by its name is compared no further (`MT.reads`). -/
 def Function.windowFault (f : Function) (types : List Ty) (site : Site) :
     Option Rejection := do
   let row ← windowRows.find? (·.op.spelling == f.name)
@@ -927,12 +965,14 @@ def Function.windowFault (f : Function) (types : List Ty) (site : Site) :
   let w ← ts.head?
   let verdict := if row.consumes then judgeOp14 w else judgeOp10 row w
   if let some r := verdict.toRejection site then return r
-  if (row.admits ts).isNone || operandTypes f.name ts != some types then
+  if !Ty.holdsNameList types && ((row.admits ts).isNone || operandTypes f.name ts != some types) then
     return plainRej "OP-10" site (f.name :: types.map Ty.text)
   none
 
 /-- The generic arguments the operands of a direct call supply. A written
-list there still checks each operand's own lookups [TYPE-5, MOD-5]. -/
+list there still checks each operand's own lookups [TYPE-5, MOD-5]. Operand
+types that disagree form no report where one holds a named const by its
+name (`MT.reads`). -/
 def inferredArgs (cx : TCtx) (pt : Point) (c : CallW) (name : String) :
     TM (Option (List XArg)) := do
   if !c.targs.isEmpty then
@@ -959,6 +999,7 @@ def inferredArgs (cx : TCtx) (pt : Point) (c : CallW) (name : String) :
       emit .semantic r
       return none
     if (row.admits ts).isNone then
+      if Ty.holdsNameList ts then return none
       emit .semantic (plainRej "OP-10" c.site (name :: ts.map Ty.text))
       return none
   return (operandTypes name ts).map fun xs => xs.map XArg.ty
