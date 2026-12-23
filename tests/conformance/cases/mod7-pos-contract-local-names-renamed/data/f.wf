@@ -30,7 +30,7 @@ fn field(s: Pair) -> r: unit pure contract {
   return unit;
 }
 
-fn chosen<fn op(x: u64) -> picked: Option<u64> pure contract {
+fn chosen<fn pick(x: u64) -> picked: Option<u64> pure contract {
   ensures when Some(value: w): w <= x;
 }>(x: u64) -> r: unit pure {
   return unit;
