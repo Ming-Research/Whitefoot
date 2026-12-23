@@ -144,11 +144,12 @@ theorem names_back {u : Machine P} (fr : Frames R m u) {E : ActId → String →
   · exact absurd hroot (fresh fn k b hpt hb x hx _)
 
 /-- Each record of machine `u` is a record of machine `m`, or names the object of `t0` with
-its type, a type the object was created at and every record of `m` naming it has. -/
+its type, a type the object was created at, whose walk the machine keeps for the object, and
+every record of `m` naming it has. -/
 def Back (R : Realized C P Ty) (m u : Machine P) : Prop :=
   ∃ t0 : Option (ObjId × Ty), ∀ o d, BinderNames R u o d → BinderNames R m o d ∨
     ∃ t, t0 = some (o, t) ∧ d = some (t, .ref) ∧ CreatedAs R.code R.env R.prog R.nodeOf m o t ∧
-      ∀ d', BinderNames R m o d' → d' = d
+      m.walk? o = some (releaseWalk R.tc t) ∧ ∀ d', BinderNames R m o d' → d' = d
 
 omit [DecidableEq Ty] in
 theorem back_of {u : Machine P} (fr : Frames R m u)
@@ -369,6 +370,37 @@ theorem pending_back (reach : R.Reached m) {s : StrandId} {st : Strand P} {p : P
           rw [Machine.dropActivation_store, Machine.emit_store]
           exact StackOrder.Plain.drop StackOrder.Plain.refl _)
 
+/-- Where a begin checks an object at every type it was created at, the machine keeps the walk
+of that type for the object. -/
+theorem begin_walk (reach : R.Reached m) {frames : List (Frame P)} {f : Frame P} {u : Store} {o : ObjId} {t : Ty}
+    (walks : m.walks.any (·.1 == o) = true)
+    (typed : ∀ t, CreatedAs R.code R.env R.prog R.nodeOf m o t →
+      beginAtType R.tc R.prog R.nodeOf frames f u o t = true)
+    (created : CreatedAs R.code R.env R.prog R.nodeOf m o t) : m.walk? o = some (releaseWalk R.tc t) := by
+  cases found : m.walk? o with
+  | none =>
+    exfalso
+    have absent : m.walks.find? (·.1 == o) = none := Option.map_eq_none_iff.mp found
+    obtain ⟨x, mem, named⟩ := List.any_eq_true.mp walks
+    exact List.find?_eq_none.mp absent x mem named
+  | some w =>
+    obtain ⟨⟨o', w'⟩, mem, eq⟩ := Option.map_eq_some_iff.mp found
+    have key : o' = o := by simpa using List.find?_some mem
+    have eq : w' = w := eq
+    subst key eq
+    obtain ⟨t', created', walk⟩ := WalkOrder.objects reach.1 reach.2.2.1 _ _ (List.mem_of_find?_eq_some mem)
+    have one := typed t created
+    have two := typed t' created'
+    unfold beginAtType at one two
+    cases stmt : statementAt R.prog R.nodeOf f with
+    | none => simp [stmt] at one
+    | some at_ =>
+      obtain ⟨b, x, p⟩ := at_
+      simp only [stmt, Bool.and_eq_true, beq_iff_eq] at one two
+      have same := one.1.2.symm.trans two.1.2
+      obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj same)
+      rw [walk]
+
 /-- The control a row ends with keeps the records of statement bindings, but a begin, whose
 new records `SharedStates` types. -/
 theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {st : Strand P}
@@ -588,7 +620,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       rw [bs] at hy'
       simp only [bne_self_eq_false, Bool.false_or, beq_iff_eq] at hy'
       have hdt : d = some (t, .ref) := hd.symm.trans hy'
-      exact ⟨t, rfl, hdt, created, fun d' h' => (olds d' h').trans hdt.symm⟩
+      exact ⟨t, rfl, hdt, created, begin_walk reach walks typed created, fun d' h' => (olds d' h').trans hdt.symm⟩
   | _ => exact False.elim rf.edge
 
 /-- A step of any strand keeps or types the records of statement bindings. -/
@@ -666,8 +698,8 @@ theorem typed_of_back {m₂ u : Machine P} (inv : BindersTyped R m) (back : Back
     · obtain ⟨t, hd, hc⟩ := inv.created o d old
       exact ⟨t, hd, carry o t hc⟩
     · exact ⟨t, hd, carry o t hc⟩
-  · rcases hb o d (names_congr hs hst h) with old | ⟨t, ht, hd, _, all⟩ <;>
-      rcases hb o d' (names_congr hs hst h') with old' | ⟨t', ht', hd', _, all'⟩
+  · rcases hb o d (names_congr hs hst h) with old | ⟨t, ht, hd, _, _, all⟩ <;>
+      rcases hb o d' (names_congr hs hst h') with old' | ⟨t', ht', hd', _, _, all'⟩
     · exact inv.agree o d d' old old'
     · exact all' d old
     · exact (all d' old').symm
