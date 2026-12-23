@@ -30,7 +30,9 @@ def extraRows : List TRow := [
   { name := "Pair", fields := ["u64", "Slots<u64>", "Box<Pair>"] },
   { name := "Box<Pair>", fields := ["Pair"], releaseAction := true },
   { name := "Box<Paged<u64>>", fields := ["Paged<u64>"], releaseAction := true },
-  { name := "Range<Box<Paged<u64>>>", elem := some "Box<Paged<u64>>", rangeKind := some .contiguous }]
+  { name := "Range<Box<Paged<u64>>>", elem := some "Box<Paged<u64>>", rangeKind := some .contiguous },
+  { name := "Paged<Paged<u64>>", elem := some "Paged<u64>", window := true, rangeKind := some .run, pageSize := 4 },
+  { name := "Range<Paged<u64>>", elem := some "Paged<u64>", rangeKind := some .contiguous }]
 
 /-- The row of a type, from these probes' rows and the fixtures'. -/
 def prow (t : T) : TRow := ((extraRows ++ rows).find? (·.name == t)).getD { name := t }
