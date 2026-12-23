@@ -17,7 +17,9 @@
 //! passes the ceiling on a problem's atoms, the value is one that puts every
 //! problem that opens it over that ceiling, and the work stops there. The
 //! counts are sets, so a place or a value reached along several arms counts
-//! once and the order of the reads changes nothing.
+//! once and the order of the reads changes nothing. Where the trace back finds
+//! a write for each arm of a selection, what it finds is counted in the same
+//! way, one for each place the reads there ask for.
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -46,7 +48,9 @@ pub(super) enum Formed {
     Conditional(Vec<Condition>, ValueId, ValueId),
     /// What a place holds that no such write left.
     Place(PlaceId),
-    ReadBack(ValueId),
+    /// What a write left at the place a read of its reference asks for, in the
+    /// contents the write gave.
+    ReadBack(Reading),
 }
 
 /// The values one definition names, or that they are more than the ceiling.
@@ -110,13 +114,38 @@ pub(super) struct Held {
 }
 
 /// Where the newest definition that may meet a read is.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub(super) enum Traced {
     /// Nothing says more of what the read finds in these contents.
     At(Contents),
     /// `value` was written to the place the read reads, whichever it is, and
-    /// these contents hold it.
-    Written { contents: Contents, value: ValueId },
+    /// these contents hold it. Where the write differs between the arms of
+    /// selections, `tally` names what each left.
+    Written {
+        contents: Contents,
+        value: ValueId,
+        tally: Tally,
+    },
+    /// The same, but of more writes and places than a problem holds atoms.
+    Over(Contents),
+}
+
+impl Traced {
+    /// Whether both find one definition, or nothing, in the same contents.
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::At(one), Self::At(two)) | (Self::Over(one), Self::Over(two)) => one == two,
+            (
+                Self::Written { contents, value, .. },
+                Self::Written {
+                    contents: others,
+                    value: other,
+                    ..
+                },
+            ) => value == other && contents == others,
+            _ => false,
+        }
+    }
 }
 
 /// One step back from the contents a read reads.
@@ -488,7 +517,7 @@ impl State<'_> {
             // one version along one path are one value [STATE-3].
             if !self.lists() && !self.places.single(asked.node) {
                 match self.traced(asked, &contents)? {
-                    Traced::Written { contents, value } => {
+                    Traced::Written { contents, value, tally } => {
                         let value = self.values.intern(Node::ReadBack {
                             read: asked.reading(contents),
                             written: value,
@@ -496,9 +525,10 @@ impl State<'_> {
                         self.values.note_named(value, asked.named)?;
                         return Ok(Held {
                             value: Some(value),
-                            tally: Tally::of(Formed::ReadBack(value)),
+                            tally,
                         });
                     }
+                    Traced::Over(contents) => return self.over_ceiling(asked, contents, None),
                     Traced::At(older) if older != contents => return self.read(asked, older, None),
                     Traced::At(_) => {}
                 }
@@ -668,6 +698,7 @@ impl State<'_> {
                         return Ok(Back::Ends(Traced::Written {
                             contents: contents.clone(),
                             value,
+                            tally: Tally::of(Formed::ReadBack(asked.reading(contents.clone()))),
                         }));
                     }
                     Passed::Apart => {}
@@ -730,7 +761,10 @@ impl State<'_> {
     /// `contents`, say together: where each finds the same, that, and where
     /// each finds a value written through its reference, the value the arm
     /// taken gives. Where the join selects the read's own reference, each arm
-    /// asks for the place its own names.
+    /// asks for the place its own names, so the reads can double at each such
+    /// join: what they find is counted here, and past the ceiling no further
+    /// arm is asked. An arm past it puts the whole read past it, as it would
+    /// if the arms were read one by one, so the arms' order changes nothing.
     fn before_join(&mut self, asked: &Asked, contents: &Contents, block: usize) -> Result<Traced, StateFailure> {
         let ends = Traced::At(contents.clone());
         let selected = match self.values.node(asked.reference) {
@@ -756,6 +790,7 @@ impl State<'_> {
                     let entering = self.contents_of(&own, &entering);
                     match self.traced(&own, &entering)? {
                         Traced::At(_) => return Ok(ends),
+                        Traced::Over(_) => return Ok(Traced::Over(contents.clone())),
                         written => written,
                     }
                 }
@@ -764,23 +799,32 @@ impl State<'_> {
         }
         if selected.is_none()
             && let Some(first) = found.first()
-            && found.iter().all(|traced| traced == first)
+            && found.iter().all(|traced| traced.same(first))
         {
             return Ok(first.clone());
         }
-        let values = found
-            .iter()
-            .map(|traced| match traced {
-                Traced::Written { value, .. } => Some(*value),
-                Traced::At(_) => None,
-            })
-            .collect::<Option<Vec<_>>>();
-        let Some(values) = values.filter(|values| !values.is_empty()) else {
+        let most = self.most();
+        let (mut values, mut tally) = (Vec::with_capacity(found.len()), Tally::default());
+        for traced in &found {
+            match traced {
+                Traced::Written { value, tally: own, .. } => {
+                    values.push(*value);
+                    tally.add(own, most);
+                }
+                Traced::At(_) => {}
+                Traced::Over(_) => tally = Tally::Over,
+            }
+        }
+        if tally.is_over() {
+            return Ok(Traced::Over(contents.clone()));
+        }
+        if values.is_empty() || values.len() < found.len() {
             return Ok(ends);
-        };
+        }
         Ok(Traced::Written {
             contents: contents.clone(),
             value: self.chosen(Selector::Join(block), &values)?,
+            tally,
         })
     }
 

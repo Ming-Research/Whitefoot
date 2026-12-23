@@ -80,6 +80,65 @@ fn a_read_of_more_places_than_the_ceiling_stops_there() {
     }
 }
 
+/// A function that writes a structure of `levels` levels through a two-way
+/// reference and reads one field of it through a two-way choice at each level,
+/// each made in a branch that also writes a field of the root apart from all
+/// of them. The structure's fields hold 1 and 2.
+fn padded(levels: usize) -> String {
+    let mut types = "struct T1 {\n  a: u64;\n  b: u64;\n}\n\n".to_owned();
+    let mut body = "  let v1 = T1(a: 1_u64, b: 2_u64);\n".to_owned();
+    for level in 2..=levels {
+        let below = level - 1;
+        let _ = write!(types, "struct T{level} {{\n  a: T{below};\n  b: T{below};\n}}\n\n");
+        let _ = writeln!(body, "  let v{level} = T{level}(a: v{below}, b: v{below});");
+    }
+    let _ = write!(types, "struct Root {{\n  x: T{levels};\n  y: T{levels};\n  pad: u64;\n}}\n\n");
+    let _ = write!(
+        body,
+        "  let q{levels} = &root^.x;\n  if n > {levels}_u64 {{\n    set q{levels} = &root^.y;\n  }}\n  set q{levels}^ = v{levels};\n"
+    );
+    for below in (0..levels).rev() {
+        let level = below + 1;
+        let _ = write!(
+            body,
+            "  let q{below} = &q{level}^.a;\n  if n > {below}_u64 {{\n    set q{below} = &q{level}^.b;\n    set root^.pad = 1_u64;\n  }}\n"
+        );
+    }
+    format!("{types}fn probe(root: &Root, n: u64) -> result: unit writes(root) {{\n{body}  let x = q0^;\n  invariant same: x <= 2_u64;\n  return unit;\n}}\n")
+}
+
+/// [STATE-3, DER-2] where each arm of a choice reads back a place of its own,
+/// the places are counted as the arms are asked: the read is the written
+/// value's part up to the ceiling, and past it the work stops, though the
+/// parts hold two values in all.
+#[test]
+fn a_read_back_found_arm_by_arm_stops_at_the_ceiling() {
+    let small = Posed::of(&padded(2), "probe");
+    for (ceiling, over) in [(ATOMS, false), (4, false), (3, true)] {
+        let mut state = small.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+        let (_, goal) = small.goal(&mut state, "same");
+        let value = only_value(&goal);
+        assert_eq!((is_read_back(&state, value), is_over(&state, value)), (!over, over), "under a ceiling of {ceiling}");
+        assert_eq!(state.validate(), Ok(()));
+    }
+    let mut state = small.kept.state().expect("the state forms");
+    assert_eq!(judged(&small, &mut state, "same").1, Outcome::Proved);
+
+    let mut works = Vec::new();
+    let mut outcomes = Vec::new();
+    for levels in [4, 6, 8] {
+        let posed = Posed::of(&padded(levels), "probe");
+        let mut state = posed.kept.state().expect("the state forms").tried(32, Trial::default());
+        let (work, point, goal) = formed_with_work(&posed, &mut state, "same");
+        works.push(work);
+        outcomes.push(judge(&mut state, point, &goal).expect("judged").outcome);
+        assert_eq!(state.validate(), Ok(()));
+    }
+    eprintln!("4, 6 and 8 levels: {works:?}, {outcomes:?}");
+    assert!(2 * works[2] <= 5 * works[1], "{works:?}");
+    assert_eq!(outcomes, [Outcome::Proved, OVER, OVER]);
+}
+
 /// A function over `parameters` whose body is `body`.
 fn function(parameters: &str, rest: &str, body: &str) -> String {
     format!("struct Cell {{\n  f: u64;\n  g: u64;\n}}\n\nfn probe({parameters}) -> result: unit {rest}{{\n{body}  return unit;\n}}\n")
