@@ -94,7 +94,9 @@ theorem numericRun_lf : ∀ (w v : Bytes) (prev : Nat),
         subst hh
         simp only [List.cons_append, numericRun_dots]
     · have h' : ¬ (c = 0x2E ∧ (w ++ 10 :: v).head? = some 0x2E) := by
-        rcases w with _ | ⟨d, w⟩ <;> simpa using h
+        rcases w with _ | ⟨d, w⟩
+        · simp
+        · simpa using h
       rw [numericRun_cons prev c _ h', numericRun_cons prev c _ h, numericRun_lf w v c]
 
 theorem numericRun_le_lf : ∀ (w : Bytes) (prev : Nat), numericRun prev (w ++ [10]) ≤ w.length
