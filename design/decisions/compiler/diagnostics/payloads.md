@@ -41,3 +41,8 @@ A non-exhaustive match records its edit site and the same structural walk contin
 - replaced: Stopping at the first non-exhaustive match was on main; the owner changed it, because ERR-2 promises site-by-site edit lists, and one site per compile costs an agent adding a variant one round per match.
 - rejected: an agent proposed re-running a function with its rejected matches masked, or collecting with a second checker; the owner rejected it, because [DIAG-2] forbids those walks, while the existing structural walk collects the sites before proof analysis uses its inventory.
 - rejected: an agent proposed changing ERR-2 to promise only the first site; the owner rejected it, because that removes the stated toolchain promise and leaves an agent to find one edit per compile round.
+
+### decision long-definitions-are-named-in-payloads
+A range clause's text names a `define` whose expansion passes 1,000 bytes in words, and the repair restates the callee's definitions and requirement where the caller can write them.
+- replaced: writing out every `define` in full was on main; an agent changed it, because a chain of `define`s each using the one before twice made rejection text double with each.
+- rejected: an agent proposed listing each `define` with its arguments in the payload's relation fields; an agent rejected it, because each field holds one relation, and the repair already writes the declarations.
