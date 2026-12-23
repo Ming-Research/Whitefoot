@@ -352,10 +352,12 @@ def readOnlyStatesKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
 /-- Whether each call whose result no binding receives is of a function that
 declares none or one of a primitive type, whose values own nothing; and
 whether a function that declares no result returns none. An expression
-statement releases its call's results [STOR-3], so the construct table gives
-a result of another type a binding and its release; and a return gives what
-the signature declares [FN-1], from which a caller or a start knows what it
-receives. `callsTyped` compares a result only where a binding receives it. -/
+statement releases its call's results [STOR-3], so the construct table has to
+give a result of another type a binding and its release. The `expr_stmt` row
+of `Rows.lean` gives the call no destination whatever its result's type, so
+this is false of a program that drops such a result there. A return gives
+what the signature declares [FN-1], from which a caller or a start knows what
+it receives. `callsTyped` compares a result only where a binding receives it. -/
 def resultsReceived (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => node.evs.all fun
     | .call f _ _ none false => ((prog[f]?).bind Body.result).all tc.primitive
