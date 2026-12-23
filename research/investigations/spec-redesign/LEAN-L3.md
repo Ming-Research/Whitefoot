@@ -6705,7 +6705,8 @@ instance fails.
 the success implication for actual arguments, the statements below
 and the proof by composition. Parts 2 to 8 can proceed in parallel
 using the shared statements as premises. Part 9 supplies the report
-and success proofs and applies the composition to the proved parts.
+and success proofs and applies the composition to the proved parts
+([below](#reports-success-and-the-composition-1341)).
 
 **Correction.** Keep the point of failure at the source of
 the invalid argument. Check each symbolic slot for which the parameters
@@ -6821,8 +6822,7 @@ Their separate proofs supply the premises of that composition.
 #1342 states those facts and uses them in
 [`entryConstChecks_of`](../../../proof/Whitefoot/TypeProof/EntryConsts.lean).
 #1341 uses these results to discharge the local conditions before
-composing the instance checks. Any chapter premises still needed by
-those proofs belong to #1043.
+composing the instance checks. No chapter premise is left (#1307).
 
 * `constApplication_of_mem` in
   [ConstSources.lean](../../../proof/Whitefoot/TypeProof/ConstSources.lean)
@@ -7126,6 +7126,36 @@ fact through grouping by row and restoration of the program to the
 actual inspections. Grouping can change the order between rows.
 `Needed` bounds the number of steps. Only the
 eventual completion argument uses its finiteness.
+
+#### Reports, success and the composition (#1341)
+
+`TypeProof/EntryReports.lean` proves `EntryReportsExact`. By the tail
+equation of `BreadthFirst` only row 0 has no parent. At any other row the
+parent is an earlier row and `mem_succsOf` gives a call of the row's key.
+Hence the search in `requestingCall` succeeds, and the call it returns is
+one the parent makes. A parent may call the same key several times, so
+`ReportedAt` speaks of the call the search selected. Each inspection maps
+its faults in order, which gives `ReportsFor` with one report for each
+fault, at the root and below it.
+
+An empty report list clears every row and every visit. The closure's keys
+give each reachable instance a row. `CheckedNominals` gives each request a
+visit with its term, and `SameFaults` carries the empty fault list from
+that visit to the request. In the other direction each row is a reachable
+key and `RequestAt` makes each visit a request of a reachable instance.
+The proof uses neither the walks' completion flags nor `FunctionsChecked`,
+which the statement also offers.
+
+`entryChecksExact` in `TypeProof/EntryComposition.lean` joins the nine
+parts. The headers of constructions were its last premise, and
+`constructionHeaders` gives them (#1307).
+
+The guards on `entryReports` in `Fixtures/EntryChecks.lean` compare whole
+ordered lists written by hand. They cover nominals that fail at the root,
+a function and a nominal that fail below it, two failures on one path, a
+key with several callers and two entries that pass. After the module checks an
+entry function has no generic argument that could make its own check
+fail, so the root case uses the nominals it requests.
 
 ### Symbolic const arguments after module checking (#1379)
 
@@ -7573,10 +7603,9 @@ destructuring list.
 The split selected for #1379 leaves the executable corrections, regression
 cases, three statements and their conditional composition in the first
 part. The other three parts prove one statement each. They can start
-from the first merge independently. #1341 applies the composition to
-their results and supplies the result to #1342's `entryConstChecks_of`.
-#1043 discharges the remaining chapter premises of the individual
-proofs. The composition itself needs just the three statements.
+from the first merge independently. #1341 supplies the result of the
+composition to #1342's `entryConstChecks_of`. The composition itself needs
+just the three statements.
 
 The statements in [ConstApplications.lean](../../../proof/Whitefoot/TypeProof/ConstApplications.lean)
 share the quantifiers of #1342's
@@ -8008,11 +8037,9 @@ inputs for both origins under `ModulesPass` and the given expansion.
 The specialization `constApplicationPositions` uses only proved lemmas,
 including `constArgumentSources` and `moduleReportSources`. It leaves
 no chapter premise for #1043. In particular it does not use
-`BindingCycleChecks`. The composition for #1341 takes
+`BindingCycleChecks`. The composition of #1341 also uses
 `ConstApplicationExpansions` (#1383) and `ConstApplicationReceivers`
-(#1385), both proved. The other inputs to
-`entryConstChecks_of` remain `ModuleVerdictSources`,
-`InventoryConditionsGiveOnce` and `WrittenConstsEvaluate`.
+(#1385), both proved.
 
 #### Expansion at the selected const application (#1383)
 
