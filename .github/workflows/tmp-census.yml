@@ -21,9 +21,8 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          # The two-round ceiling cases get their own job with few trials.
-          - { name: next, target: next, skip: instances-of-two-rounds }
-          - { name: next-slow, target: next, only: instances-of-two-rounds, trials: 50 }
+          # A small shard first, to confirm the counts after a change to them.
+          - { name: shapes, target: shapes }
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the compiler dependencies
