@@ -194,8 +194,13 @@ among them. A walk of the waiting lines of every record whose case holds a `fora
 of T8, 2 of T1 and 1 of T7, and showed one target that the redesigned rules do not give:
 `range3-neg-unchanged-copied-window` assigns a copy of the whole array back, so each element keeps its content, and
 `P unchanged` is the equality of the two versions' reads [MSR-3, STATE-3]. It is accepted, and
-`msr3-pos-an-element-written-and-given-back-is-unchanged` is the same for one element. The lines that wait, with the
-cause that run printed:
+`msr3-pos-an-element-written-and-given-back-is-unchanged` is the same for one element. A field that is written and
+given back below the selected element is not derived, though the claim is true: the later version's read of the whole
+element is a value of its own there, and DER-1 opens no unchanged atom into parts. A rule that did so would have to hold
+for a type parameter and for parts with no `==`, and no target of this item needs it.
+`msr3-neg-an-element-whose-field-is-written-and-given-back` rejects at REL-6, and the claim written for each field is
+accepted (`msr3-pos-the-fields-of-an-element-are-unchanged-after-one-is-given-back`; run 51259629840). The lines that wait,
+with the cause that run 51233935207 printed:
 
 | Lines | Stopped by | Waits for |
 | --- | --- | --- |

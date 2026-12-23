@@ -90,7 +90,7 @@ An imported whole-selection frame equality is expanded only for the projection r
 - rejected: an agent proposed adding every projection of the element type at once; the owner rejected it, because it would charge for fields the caller never reads.
 
 ### decision copied-containers-get-fresh-versions
-A copied container gets a fresh version whose value projections come from its source, while its whole-selection identity stays unknown.
+In the active range walk a copied container gets a fresh version whose value projections come from its source, while its whole-selection identity stays unknown.
 - replaced: A copy sharing every projection of its source's version was on main; the owner changed it, because a copied Array assigned back writes the whole container and could then prove its elements unchanged even when they were rewritten and restored.
 
 ### decision integer-match-exclusion-as-one-literal

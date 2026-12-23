@@ -84,7 +84,7 @@ A range postcondition may conclude `P unchanged` for an element projection roote
 - rejected: an agent proposed expanding executable equality into projections, or a two-sided element relocation relation; the owner rejected it, because a generic append helper must keep facts about elements that own boxes and have no value equality.
 
 ### decision unchanged-by-whole-selection-read
-The active judgment proves `unchanged` by an abstract whole-selection read's equality, and any write reaching an owned descendant makes that read unknown; the draft's rules compare the contents.
+`unchanged` is equality of whole-selection reads: the active judgment proves none after a write in the selection, the draft one assigned its entry value whole, but none after a write to a part of it.
 - rejected: an agent proposed comparing every field value; the owner rejected it, because the version derivation can then certify that no overlapping write happened without a new theory.
 - rejected: an agent proposed treating restored equal contents as untouched storage; the owner rejected it, because an element written and then restored must stay unproved.
 
