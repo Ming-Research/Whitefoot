@@ -178,6 +178,21 @@ draft compiler reach the line.
 | --- | --- | --- |
 | `op5-pos-redundant-explicit-use-needed` | C8 (redundancy), on C3's derivation | accept to reject: now redundant |
 
+### A bare float comparison in a contract
+
+REL-2 admits a float comparison's result in a relation only as the operand of
+a variant atom or as a side of a value equality, and the draft's rules refuse
+a bare one at REL-5. `op6-pos-nearest-rounding` and
+`op6-neg-float-range-without-integrality` have that target in `t5.jsonl`. The
+lines below are the two cases with `is True` written; each keeps its case's
+point and former verdict. The active grammar has no `is` in these clauses, so
+the draft front end reaches them at the switch (C13, #480).
+
+```jsonl
+{"id": "op6-neg-float-range-without-integrality-is-true", "target": {"kind": "reject", "rule": "OP-17"}, "rules": ["OP-17", "REL-6", "REL-1", "REL-2"], "class": "new-case", "why": "op6-neg-float-range-without-integrality with its bare float comparisons written with `is True` [REL-1, REL-2]. A float's range from zero through four does not prove that it is an integer, so the conversion's domain is not derived."}
+{"id": "op6-pos-nearest-rounding-is-true", "target": {"kind": "run", "exit": 0}, "rules": ["OP-17", "OP-3", "FN-2", "REL-6", "REL-1", "REL-2", "REL-3"], "class": "new-case", "why": "op6-pos-nearest-rounding with its bare float comparison written with `is True` [REL-1, REL-2]. The branch on the saved comparison gives that it is True, and the requirement tests the result of the same row at the same operands [STATE-3]."}
+```
+
 The pairs `op17-pos-quotient-bound-from-a-later-guard` and
 `op17-pos-reinterpret-wraps-by-a-constant` are in the ledger with their controls
 (`op17-neg-quotient-bound-guard-too-weak` and `op17-neg-reinterpret-wrong-offset`),

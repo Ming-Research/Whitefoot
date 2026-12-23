@@ -198,6 +198,11 @@ comment of the definition that makes it.
   bounds "a relation"; REL-1 makes a range clause one `forall` outside
   relations, so each guard and each conclusion is held to it on its own, and
   a range, an affine expression, is no relation.
+- **A variant atom of an operation table row tests the row's result**
+  (`variantOperand`). A read's variant is the tag of what the read reads; of a
+  row such as `fge(v, 0.0_f64)`, it is the tag of the row's Result value at
+  the operands' values, with the variants of its result type. A domain query
+  row is no value (`termFailure`), so it is no such operand.
 - **A clause's reads are owed in the order they are formed, each after its
   prefixes and its subscripts' reads, left to right** (`Term.formedReads`).
   REL-6 orders clauses and their sites but not the reads of one clause; with

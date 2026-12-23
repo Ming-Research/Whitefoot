@@ -177,6 +177,9 @@ private theorem usesIn_normAt_root : ∀ (e : Bool) (t w : Term) (u : ReadUse),
   | _, .lit _ _ _, _, u, h => by
     have h' : u ∈ ([] : List ReadUse) := h
     simp at h'
+  | _, .flt _ _, _, u, h => by
+    have h' : u ∈ ([] : List ReadUse) := h
+    simp at h'
   | false, .name x, w, u, h => by
     have h' : u ∈ [(⟨[], x, w, none⟩ : ReadUse)] := h
     rw [List.mem_singleton] at h'

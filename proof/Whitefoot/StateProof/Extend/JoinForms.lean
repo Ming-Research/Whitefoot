@@ -70,6 +70,7 @@ theorem lin_stable {τ : RelSetting} : ∀ (t : Term) (l : Lin), Term.lin τ t =
     rcases Bounds.lin_mul h with ⟨c, x, _, hx, rfl⟩ | ⟨c, x, _, hx, rfl⟩
     · exact scale_stable (lin_stable b x hx hs.2)
     · exact scale_stable (lin_stable a x hx hs.1)
+  | .flt .., l, h, hs => atom_stable (by simpa only [Term.lin] using h) hs
   | .name _, l, h, hs => atom_stable (by simpa only [Term.lin] using h) hs
   | .entry _, l, h, hs => atom_stable (by simpa only [Term.lin] using h) hs
   | .field .., l, h, hs => atom_stable (by simpa only [Term.lin] using h) hs

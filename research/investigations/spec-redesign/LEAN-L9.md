@@ -86,6 +86,13 @@ it is for the item that owns chapter 11. This work changes no rule.
   Its outcome proved equals deriving each conclusion apart. For refuted, the
   clause is added as a range fact that step 1 instantiates.
 
+The model has no map from part L7's relations to the literals of a problem
+yet ([LEAN-L8.md](LEAN-L8.md)). That map gives the variant atom of a row's
+result and the branch's fact about the value that holds the result one atom:
+the row at operands that are one value has one result [STATE-3], and the two
+relations have one truth value (`branch_fact_is_row_goal` in
+`proof/Fixtures/ContractTruthValues.lean`).
+
 Two smaller points are read the same way and stated where the model makes
 them: DER-1 step 4 holds a read pair apart by "a strict comparison among the
 literals"; over the integers every bound `e <= 0` is the strict comparison

@@ -308,6 +308,7 @@ theorem cert_fold_keeps (hF : FoldSound C) (hM : D.models st f) {z : Int}
             rw [evalInt_mul (cert_fold_keeps hF hM hz a a' x ha hx) hy, Int.mul_assoc]
         · exact cert_foldOrFail hF hM hs hz (evalInt_mul hx hy)
   | .lit b s k, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
+  | .flt b p, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
   | .name x, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
   | .entry t, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
   | .field t fl, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
@@ -746,6 +747,7 @@ mutual
 read's base, a sum's left side and a row's operands. -/
 def CertTyOk (B : List String) : Term → Prop
   | .lit .. => True
+  | .flt .. => True
   | .name x => x ∉ B
   | .entry t => CertTyOk B t
   | .field t _ => CertTyOk B t
@@ -770,6 +772,7 @@ with a step whose root is a bound variable of `B`, and the same of a row's
 operands, whose types read no bound variable. -/
 def CertSubstOk (B : List String) : Term → Prop
   | .lit .. => True
+  | .flt .. => True
   | .name _ => True
   | .entry _ => False
   | .field t _ => CertSubstOk B t ∧ ¬ t.isBoundIn B
@@ -875,6 +878,7 @@ the written values in their place. -/
 theorem cert_subst_ty (hA : CertAgree σ f B pre m) :
     ∀ (t : Term), CertTyOk B t → typeOf σ (certFrame f pre).tyOf t = typeOf σ f.tyOf (t.substMany m)
   | .lit _ _ _, _ => rfl
+  | .flt _ _, _ => rfl
   | .name x, h => by
     have hx : x ∉ B := h
     rw [cert_name_subst hA x hx]
@@ -946,6 +950,9 @@ theorem cert_subst_term (hA : CertAgree σ f B pre m) :
   | .lit b s z, _ => ⟨rfl, fun _ a => by
       show readAt σ (certFrame f pre) a (.lit b s z) = readAt σ f a (.lit b s z)
       rw [rel_readAt_lit, rel_readAt_lit]⟩
+  | .flt b p, _ => ⟨rfl, fun _ a => by
+      show readAt σ (certFrame f pre) a (.flt b p) = readAt σ f a (.flt b p)
+      rw [rel_readAt_flt, rel_readAt_flt]⟩
   | .name x, _ => by
     refine ⟨?_, fun hb a => ?_⟩
     · by_cases hx : x ∈ B
@@ -1085,8 +1092,18 @@ theorem cert_subst_rel (hA : CertAgree σ f B pre m) :
     simp only [Rel.substMany, evalRel, evalQuery, evalVals, typesOf, ha, hb, ht, htb]
   | .isV t neg v, h => by
     have h' : CertSubstOk B t ∧ ¬ t.isBoundIn B := h
-    have ht := (cert_subst_term hA t h'.1).2 h'.2 false
-    simp only [Rel.substMany, evalRel, ht]
+    obtain ⟨hv, hread⟩ := cert_subst_term hA t h'.1
+    have hr := hread h'.2 false
+    simp only [Rel.substMany, evalRel]
+    cases t with
+    | row q tys args =>
+      have hty := cert_subst_ty hA (.row q tys args) h'.1.2
+      rw [variantOperand_congr rfl hty hv hr]
+    | name x =>
+      have hn := cert_name_subst hA x h'.2
+      rw [hn] at hr ⊢
+      rw [variantOperand_read hr rfl rfl]
+    | _ => rw [variantOperand_read hr rfl rfl]
   | .paired _ _, h => (h : False).elim
   | .unchanged _, h => (h : False).elim
   | .bare t, h => by
@@ -1131,6 +1148,7 @@ theorem cert_agree_norm (hA : CertAgree σ f B pre m) : CertAgree σ f B pre (ce
 mutual
 theorem cert_norm_self : ∀ (t : Term), CertSubstOk B t → t.normAt false = t
   | .lit _ _ _, _ => rfl
+  | .flt _ _, _ => rfl
   | .name _, _ => rfl
   | .entry _, h => (h : False).elim
   | .field t fl, h => by
@@ -1184,6 +1202,7 @@ written values in that form in their place. -/
 theorem cert_norm_subst (m : List (String × Term)) :
     ∀ (t : Term), CertSubstOk B t → (t.substMany m).normAt false = t.substMany (certNormMap m)
   | .lit _ _ _, _ => rfl
+  | .flt _ _, _ => rfl
   | .name x, _ => by
     have hl := cert_lookup_norm x m
     cases hx : List.lookup x m with
@@ -1263,6 +1282,7 @@ theorem cert_reads_subst (m' : List (String × Term)) :
     ∀ (t : Term), CertSubstOk B t → ∀ w ∈ t.formedReads,
       CertSubstOk B w ∧ (w.hasStep = true → w.substMany m' ∈ (t.substMany m').formedReads)
   | .lit _ _ _, _, w, hw => by simp [Term.formedReads] at hw
+  | .flt _ _, _, w, hw => by simp [Term.formedReads] at hw
   | .name x, _, w, hw => by
     have hw' : w = .name x := by simpa [Term.formedReads] using hw
     subst hw'
@@ -1397,6 +1417,7 @@ theorem cert_defined_step (hA : CertAgree σ f B pre m) {w : Term} (hok : CertSu
     w.definedIn σ (certFrame f pre) = true := by
   cases w with
   | lit _ _ _ => simp [Term.hasStep] at hst
+  | flt _ _ => simp [Term.hasStep] at hst
   | name _ => simp [Term.hasStep] at hst
   | entry _ => exact (hok : False).elim
   | row _ _ _ => simp [Term.hasStep] at hst
@@ -1526,6 +1547,7 @@ theorem cert_formed_ty (hk : k ≠ .postcondition) (hP : σ.IntsHaveNoParts) :
     ∀ (t : Term), termFailure σ ctx k B t = none →
       CertTyOk B t ∨ (t.boundAffine B = true ∧ typeOf σ (ctx.rootTy k B) t = some (σ.int 64 true))
   | .lit _ _ _, _ => Or.inl trivial
+  | .flt _ _, _ => Or.inl trivial
   | .name x, _ => by
     by_cases hx : x ∈ B
     · exact Or.inr ⟨cert_contains_iff.mpr hx, cert_bound_ty hx⟩
@@ -1598,7 +1620,7 @@ theorem cert_formed_ty (hk : k ≠ .postcondition) (hP : σ.IntsHaveNoParts) :
       rcases cert_formed_tys hk hP args hs with hty | ⟨a, ha, hab⟩
       · exact Or.inl hty
       · have hany : args.toList.any (Term.boundAffine B) = true := List.any_eq_true.2 ⟨a, ha, hab⟩
-        simp [hs, hany] at h
+        cases hq : σ.rowQuery r <;> simp [hs, hq, hany, rowFailure] at h
   | .add x y, h => by
     simp only [termFailure] at h
     cases hx : termFailure σ ctx k B x with
@@ -1653,6 +1675,7 @@ integer types have no parts, is one an instance substitutes into. -/
 theorem cert_formed_subst (hk : k ≠ .postcondition) (hP : σ.IntsHaveNoParts) :
     ∀ (t : Term), termFailure σ ctx k B t = none → CertSubstOk B t
   | .lit _ _ _, _ => trivial
+  | .flt _ _, _ => trivial
   | .name _, _ => trivial
   | .entry t, h => absurd h (cert_entry_fails hk t)
   | .field t fl, h => by
@@ -1743,7 +1766,7 @@ theorem cert_formed_subst (hk : k ≠ .postcondition) (hP : σ.IntsHaveNoParts) 
       rcases cert_formed_tys hk hP args hs with hty | ⟨a, ha, hab⟩
       · exact hty
       · have hany : args.toList.any (Term.boundAffine B) = true := List.any_eq_true.2 ⟨a, ha, hab⟩
-        simp [hs, hany] at h
+        cases hq : σ.rowQuery r <;> simp [hs, hq, hany, rowFailure] at h
   | .add x y, h => by
     simp only [termFailure] at h
     cases hx : termFailure σ ctx k B x with
@@ -1837,18 +1860,16 @@ theorem cert_formed_rel (hk : k ≠ .postcondition) (hP : σ.IntsHaveNoParts) :
   | .isV t neg v, h => by
     obtain ⟨-, -, hV, -, -, -⟩ := hP 64 true
     simp only [relFailure] at h
-    split at h
-    · cases h
-    · cases ht : termFailure σ ctx k B t with
-      | some e => simp [ht] at h
-      | none =>
-        refine And.intro (cert_formed_subst hk hP t ht) ?_
-        intro hb
-        cases t with
-        | name x =>
-          have hx : x ∈ B := hb
-          simp [ht, cert_bound_ty hx, hV] at h
-        | _ => exact hb
+    cases ht : termFailure σ ctx k B t with
+    | some e => simp [ht] at h
+    | none =>
+      refine And.intro (cert_formed_subst hk hP t ht) ?_
+      intro hb
+      cases t with
+      | name x =>
+        have hx : x ∈ B := hb
+        simp [ht, cert_bound_ty hx, hV] at h
+      | _ => exact hb
   | .paired _ _, h => by simp [relFailure] at h
   | .unchanged t, h => by
     have hne : (k != PlaceKind.postcondition) = true := by
@@ -1865,7 +1886,14 @@ theorem cert_formed_rel (hk : k ≠ .postcondition) (hP : σ.IntsHaveNoParts) :
     | row q tys args =>
       simp only [relFailure] at h
       split at h
-      · exact cert_formed_subst hk hP (.row q tys args) h
+      · cases hs : termsFailure σ ctx k B args with
+        | some e => simp [hs] at h
+        | none =>
+          refine ⟨cert_formed_substs hk hP args hs, ?_⟩
+          rcases cert_formed_tys hk hP args hs with hty | ⟨a, ha, hab⟩
+          · exact hty
+          · have hany : args.toList.any (Term.boundAffine B) = true := List.any_eq_true.2 ⟨a, ha, hab⟩
+            simp [hs, hany, rowFailure] at h
       · cases h
     | _ => simp [relFailure] at h
 

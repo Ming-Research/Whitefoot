@@ -144,6 +144,7 @@ import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
+import Fixtures.ContractTruthValues
 import Fixtures.OpCounterexamples
 import Fixtures.SegmentCounterexamples
 import Fixtures.OpFactTesting

@@ -103,6 +103,7 @@ theorem uses_free (hV : ∀ x, pre.any (·.var == x) = false → x ∉ V) :
     ∀ (n whole : Term), Good V n → ∀ u ∈ Term.usesIn pre whole n,
       u.scope = pre ∧ u.root ∈ Frames.occ n ∧ u.root ∉ V
   | .lit .., _, _, u, hu => by simp [Term.usesIn] at hu
+  | .flt .., _, _, u, hu => by simp [Term.usesIn] at hu
   | .name x, whole, _, u, hu => by
     cases hx : pre.any (·.var == x) with
     | true => simp [Term.usesIn, hx] at hu
@@ -258,6 +259,7 @@ theorem bare_none {τ : RelSetting} (f : RelFrame τ) :
     ∀ t : Term, (∀ q tys args, t ≠ .row q tys args) → evalRel τ f (.bare t) = none
   | .row q tys args, h => absurd rfl (h q tys args)
   | .lit .., _ => by first | rfl | simp [evalRel]
+  | .flt .., _ => by first | rfl | simp [evalRel]
   | .name _, _ => by first | rfl | simp [evalRel]
   | .entry _, _ => by first | rfl | simp [evalRel]
   | .field .., _ => by first | rfl | simp [evalRel]
@@ -293,12 +295,22 @@ theorem tv_row {φ : String → Term} (hφ : Rename V φ) :
     · rw [hv]
       exact fun _ _ _ h => by cases h
   | .lit .., _, _ => fun _ _ _ h => by cases h
+  | .flt .., _, _ => fun _ _ _ h => by cases h
   | .field .., _, _ => fun _ _ _ h => by cases h
   | .payload .., _, _ => fun _ _ _ h => by cases h
   | .index .., _, _ => fun _ _ _ h => by cases h
   | .add .., _, _ => fun _ _ _ h => by cases h
   | .sub .., _, _ => fun _ _ _ h => by cases h
   | .mul .., _, _ => fun _ _ _ h => by cases h
+
+/-- A term is a row where its rewrite is. -/
+theorem tv_isRow {φ : String → Term} (hφ : Rename V φ) {n : Term} (hg : Good V n) :
+    n.isRow = (tv m bd φ n).isRow := by
+  by_cases hr : ∃ q tys args, n = .row q tys args
+  · obtain ⟨q, tys, args, rfl⟩ := hr
+    rfl
+  · have hr' : ∀ q tys args, n ≠ .row q tys args := fun q tys args h => hr ⟨q, tys, args, h⟩
+    rw [Term.isRow_of_ne hr', Term.isRow_of_ne (tv_row hφ n hg hr')]
 
 /-- A term as a relation, a domain atom where it is a row, has one truth
 value in the two frames. -/
@@ -388,11 +400,15 @@ theorem means_rel (hL : StateLaws σ) (hW : Walk av U F pre V V' ren used fb gb)
     try rfl
   | .isV t neg v, hs, hst, hocc, hu => by
     have ht := means_term hL hW hbd false hs hst hocc hu
+    obtain ⟨hg, he⟩ := good_term hW false hs hst
+    have hk : (t.normAt false).isRow =
+        (Term.toValues m bd ((mapT (img ren) t).normAt false)).isRow := by
+      rw [he]
+      exact tv_isRow hW.rename hg
     refine ⟨?_, ht.defined⟩
     rw [← evalRel_nf (fr F fb) (.isV t neg v) hs]
     show evalRel _ _ (.isV (t.normAt false) neg v) = evalRel _ _ (.isV _ neg v)
-    rw [evalRel_isV, evalRel_isV]
-    exact ht.means.variant neg v
+    exact evalRel_isV_sim neg v hk ht.means.type ht.means.value (ht.means.variant neg v)
   | .unchanged t, hs, hst, hocc, hu => by
     have hst' : ((Term.toValues m bd ((mapT (img ren) t).normAt false)).stable &&
         (Term.toValues m bd ((mapT (img ren) t).normAt true)).stable) = true := hst

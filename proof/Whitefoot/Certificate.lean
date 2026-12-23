@@ -59,6 +59,7 @@ mutual
 and its parts, a name quoted. -/
 def Term.key : Term → String
   | .lit b s z => s!"(lit {b} {s} {z})"
+  | .flt b p => s!"(flt {b} {p})"
   | .name x => s!"(name {x.quote})"
   | .entry t => s!"(entry {Term.key t})"
   | .field t f => s!"(field {Term.key t} {f.quote})"

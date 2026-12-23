@@ -292,9 +292,25 @@ def pendingFailure {σ : RelSetting} (ctx : PlaceCtx σ) (k : PlaceKind) (bound 
   else (ctx.pending.lookup x).map fun site =>
     fail k 1 s!"{x} is unavailable until the join at {site}. A proof cannot place a join."
 
+/-- Condition 1 on a row at operands that are formed: none of them a bound
+variable or an affine expression over one, the row one of the operation table
+at their types, and its domain holding for every operand. -/
+def rowFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String) (r : String)
+    (tys : List String) (args : Terms) : Option Failure :=
+  if args.toList.any (Term.boundAffine bound) then
+    some (fail k 1 s!"an operand of {r} that is a bound variable or an affine expression over one")
+  else
+    match tys.mapM σ.named, typesOf σ (ctx.rootTy k bound) args with
+    | some ts, some ats =>
+      if (σ.rowType r ts ats).isNone then some (fail k 1 s!"{r} is no row at these operands")
+      else if !σ.rowTotal r ts then
+        some (fail k 1 s!"{r}'s domain does not hold for every operand; it enters only through its domain atom")
+      else none
+    | _, _ => some (fail k 1 s!"the operands of {r} have no type")
+
 -- spec REL-5 90961698ac93becf
 -- spec REL-3 46d6edef4d5d15a0
--- spec REL-2 fee7e61072dbcb5d
+-- spec REL-2 b931245dc786543e
 -- spec REL-2 989d26092b0dd913
 -- spec REL-2 b170446c0ce6d27a
 -- spec REL-1 696d6c627e770c37
@@ -302,13 +318,14 @@ def pendingFailure {σ : RelSetting} (ctx : PlaceCtx σ) (k : PlaceKind) (bound 
 mutual
 /-- Conditions 1 and 2 on a term, at its smallest failing node: each form is
 one REL-1 and REL-2 admit, each read begins at a root the place admits, each
-field selection is accessible, a row applied to values is one whose domain
-holds for every operand and none of whose operands is a bound variable or an
+field selection is accessible, a row applied to values is no domain query and
+one whose domain holds for every operand and none of whose operands is a bound variable or an
 affine expression over one, `*` has a constant expression as a factor, and
 the entry former names a reference parameter whose row writes it and appears
 only in a postcondition. -/
 def termFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String) : Term → Option Failure
   | .lit .. => none
+  | .flt .. => none
   | .name x =>
     if (ctx.rootTy k bound x).isSome then pendingFailure ctx k bound x
     else some (fail k 1 s!"{x} is no root of this place" (lookup := true))
@@ -369,16 +386,9 @@ def termFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : L
     match termsFailure σ ctx k bound args with
     | some e => some e
     | none =>
-      if args.toList.any (Term.boundAffine bound) then
-        some (fail k 1 s!"an operand of {r} that is a bound variable or an affine expression over one")
-      else
-        match tys.mapM σ.named, typesOf σ (ctx.rootTy k bound) args with
-        | some ts, some ats =>
-          if (σ.rowType r ts ats).isNone then some (fail k 1 s!"{r} is no row at these operands")
-          else if !σ.rowTotal r ts then
-            some (fail k 1 s!"{r}'s domain does not hold for every operand; it enters only through its domain atom")
-          else none
-        | _, _ => some (fail k 1 s!"the operands of {r} have no type")
+      if σ.rowQuery r then
+        some (fail k 1 s!"{r} is a domain query, which states its domain atom and is no value of a relation")
+      else rowFailure σ ctx k bound r tys args
   | .add a b =>
     affineFailure σ ctx k bound a b (termFailure σ ctx k bound a) (termFailure σ ctx k bound b)
   | .sub a b =>
@@ -401,9 +411,9 @@ def termsFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : 
 
 end
 
--- spec REL-5 716c0f9f7342771f
+-- spec REL-5 4471771a61086c4a
 -- spec REL-3 46d6edef4d5d15a0
--- spec REL-2 4b0e5a11f74f756c
+-- spec REL-2 c791df6ec088b166
 -- spec MSR-3 40c25f7548a22d8f
 /-- Conditions 1 and 2 on a relation: a truth row applied to as many
 relations as it takes; a comparison of two integers, or `==` and `!=` of two
@@ -411,11 +421,11 @@ values of one equality type that is not an integer; a domain atom of one
 row of the operation table at its operands' types, the infix spelling's type
 argument being its left operand's type, neither operand a bound variable or
 an affine expression over one; a variant atom whose
-operand is a read whose type has variants, V one of them; `unchanged` of a
+operand is a value whose type has variants, V one of them; `unchanged` of a
 read of a referent with two versions, in a postcondition, of any type; and a
-relation that is a value alone only as a domain query row applied to values,
-so that a read whose value is a truth value is a relation only as the
-operand of a variant atom. -/
+domain query row applied to values, the one relation written as a value
+alone, so that a value whose type is a truth value states a relation only as
+the operand of a variant atom or as a side of a value equality. -/
 def relFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String) : Rel → Option Failure
   | .truth1 r a =>
     if r != .bnot then some (fail k 1 "a truth row that takes two relations applied to one")
@@ -455,14 +465,12 @@ def relFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : Li
             else some (fail k 1 s!"{q} is no row of the operation table at these operands")
           | _, _ => some (fail k 1 s!"the operands of {q} have no type")
   | .isV t _ v =>
-    if !t.isRead then some (fail k 2 "a variant atom of a value that is no read")
-    else
-      match termFailure σ ctx k bound t with
-      | some e => some e
-      | none =>
-        match (typeOf σ (ctx.rootTy k bound) t).bind σ.variants with
-        | some vs => if vs.contains v then none else some (fail k 2 s!"{v} is no variant of the type")
-        | none => some (fail k 2 "a variant atom of a type with no variants")
+    match termFailure σ ctx k bound t with
+    | some e => some e
+    | none =>
+      match (typeOf σ (ctx.rootTy k bound) t).bind σ.variants with
+      | some vs => if vs.contains v then none else some (fail k 2 s!"{v} is no variant of the type")
+      | none => some (fail k 2 "a variant atom of a type with no variants")
   | .paired .. => some (fail k 2 "internal selection pair in a source relation")
   | .unchanged t =>
     if k != .postcondition then some (fail k 2 "unchanged outside a postcondition")
@@ -474,12 +482,15 @@ def relFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : Li
       | none => some (fail k 2 "unchanged of no read")
   | .bare t =>
     match t with
-    | .row q _ _ =>
-      if σ.rowQuery q then termFailure σ ctx k bound t
+    | .row q tys args =>
+      if σ.rowQuery q then
+        match termsFailure σ ctx k bound args with
+        | some e => some e
+        | none => rowFailure σ ctx k bound q tys args
       else some (fail k 1 "a value that is no relation")
     | _ => some (fail k 1 "a value that is no relation")
 
--- spec REL-5 c6aa95e9de471201
+-- spec REL-5 a7a1b20d6d9ec72c
 /-- Condition 5's second half: no conclusion requires two variants at one
 key or a variant its guards exclude. A conclusion requires the variant of
 each payload selection in its own reads and its guards' reads and of each
@@ -512,7 +523,7 @@ def rangesFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) :
     | none, none => rangesFailure σ ctx k (b.var :: inScope) bs
 
 -- spec REL-3 8f704866abb8bb24
--- spec REL-5 c6aa95e9de471201
+-- spec REL-5 a7a1b20d6d9ec72c
 /-- Condition 5 and conditions 1 and 2 on a range clause: one or two bound
 variables and at least one conclusion; each bound variable joins the roots,
 in scope in the ranges after its own, in the guards and in the conclusions;
@@ -556,6 +567,9 @@ definitions of its block, which are substituted before it is formed. -/
 def defineFailure (σ : RelSetting) (ctx : PlaceCtx σ) (earlier : List Define) (d : Define) :
     Option Failure :=
   match d.rhs.expand earlier with
+  | .bare (.row q tys args) =>
+    if σ.rowQuery q then relFailure σ ctx .requirement [] (.bare (.row q tys args))
+    else termFailure σ ctx .requirement [] (.row q tys args)
   | .bare t => termFailure σ ctx .requirement [] t
   | r => relFailure σ ctx .requirement [] r
 

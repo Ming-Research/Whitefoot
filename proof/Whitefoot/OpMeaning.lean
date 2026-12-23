@@ -25,6 +25,7 @@ def factSetting (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layout
   sameTy := Ty.beq
   named := primNamed
   int := Ty.int
+  float w := some (.float w)
   isInteger t :=
     match t with
     | .int .. => true
