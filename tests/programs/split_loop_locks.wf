@@ -1,0 +1,200 @@
+const names: Array<u8, 1> =[97_u8];
+
+struct Pair {
+  one: u64;
+  two: u64;
+}
+
+fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      return seen^;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn raise_pair(pair: Shared<Pair>) -> result: unit pure waits {
+  doc "Adds 1 to both numbers in one statement, again and again.";
+  for (round in 0_u64..400_u64) {
+    atomic s = &pair {
+      set s^.one = s^.one +wrap 1_u64;
+      set s^.two = s^.two +wrap 1_u64;
+    }
+  }
+  return unit;
+}
+
+fn raise_maps(left: Shared<ConcurrentHashMap<u64>>, right: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  doc "Adds 1 to one entry of each map, both in one statement, again and again.";
+  let a = &names[0_u64..1_u64];
+  for (round in 0_u64..400_u64) {
+    atomic l = &left, r = &right {
+      let old = worth(slot: &l^[a]);
+      let more = old +wrap 1_u64;
+      set l^[a] = Some<u64>(value: more);
+      set r^[a] = Some<u64>(value: more);
+    }
+  }
+  return unit;
+}
+
+fn one_object(pair: &Shared<Pair>) -> sum: u64 reads(pair) waits {
+  doc "The first number less the second, 32 times: 0 where the statement holds the object.";
+  let sum = 0_u64;
+  atomic s = &pair^ {
+    for (i in 0_u64..64_u64) {
+      let odd = i % 2_u64;
+      let v = 0_u64;
+      if odd == 0_u64 {
+        set v = s^.one;
+      } else {
+        let taken = s^.two;
+        set v = 0_u64 -wrap taken;
+      }
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+
+fn one_map(left: &Shared<ConcurrentHashMap<u64>>) -> sum: u64 reads(left) waits {
+  doc "An entry's value less itself, 32 times: 0 where the statement holds the map.";
+  let a = &names[0_u64..1_u64];
+  let sum = 0_u64;
+  atomic l = &left^ {
+    for (i in 0_u64..64_u64) {
+      let odd = i % 2_u64;
+      let v = 0_u64;
+      if odd == 0_u64 {
+        set v = worth(slot: &l^[a]);
+      } else {
+        let taken = worth(slot: &l^[a]);
+        set v = 0_u64 -wrap taken;
+      }
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+
+fn two_maps(left: &Shared<ConcurrentHashMap<u64>>, right: &Shared<ConcurrentHashMap<u64>>) -> sum: u64 reads(left), reads(right) waits {
+  doc "The left entry less the right one, 32 times: 0 where the statement holds both maps.";
+  let a = &names[0_u64..1_u64];
+  let sum = 0_u64;
+  atomic l = &left^, r = &right^ {
+    for (i in 0_u64..64_u64) {
+      let odd = i % 2_u64;
+      let v = 0_u64;
+      if odd == 0_u64 {
+        set v = worth(slot: &l^[a]);
+      } else {
+        let taken = worth(slot: &r^[a]);
+        set v = 0_u64 -wrap taken;
+      }
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+
+fn nested_loop(left: &Shared<ConcurrentHashMap<u64>>, right: &Shared<ConcurrentHashMap<u64>>) -> sum: u64 reads(left), reads(right) waits {
+  doc "The same twice, in a loop of a loop.";
+  let a = &names[0_u64..1_u64];
+  let sum = 0_u64;
+  atomic l = &left^, r = &right^ {
+    for (j in 0_u64..2_u64) {
+      for (i in 0_u64..64_u64) {
+        let odd = i % 2_u64;
+        let v = 0_u64;
+        if odd == 0_u64 {
+          set v = worth(slot: &l^[a]);
+        } else {
+          let taken = worth(slot: &r^[a]);
+          set v = 0_u64 -wrap taken;
+        }
+        set sum = sum +wrap v;
+      }
+    }
+  }
+  return sum;
+}
+
+fn in_branch(left: &Shared<ConcurrentHashMap<u64>>, right: &Shared<ConcurrentHashMap<u64>>, turn: u64) -> sum: u64 reads(left), reads(right) waits {
+  doc "The same in a branch of the statement.";
+  let a = &names[0_u64..1_u64];
+  let sum = 0_u64;
+  atomic l = &left^, r = &right^ {
+    if turn != 5000_u64 {
+      for (i in 0_u64..64_u64) {
+        let odd = i % 2_u64;
+        let v = 0_u64;
+        if odd == 0_u64 {
+          set v = worth(slot: &l^[a]);
+        } else {
+          let taken = worth(slot: &r^[a]);
+          set v = 0_u64 -wrap taken;
+        }
+        set sum = sum +wrap v;
+      }
+    }
+  }
+  return sum;
+}
+
+fn read_once(form: u64, pair: &Shared<Pair>, left: &Shared<ConcurrentHashMap<u64>>, right: &Shared<ConcurrentHashMap<u64>>, turn: u64) -> sum: u64 reads(pair), reads(left), reads(right) waits {
+  let sum = 0_u64;
+  if form == 0_u64 {
+    set sum = one_object(pair: pair);
+  } else if form == 1_u64 {
+    set sum = one_map(left: left);
+  } else if form == 2_u64 {
+    set sum = two_maps(left: left, right: right);
+  } else if form == 3_u64 {
+    set sum = nested_loop(left: left, right: right);
+  } else {
+    set sum = in_branch(left: left, right: right, turn: turn);
+  }
+  return sum;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  doc "A statement whose loop runs in parts and is the first to use what the statement names, while another context writes it: one object, one map, two maps, a loop in a loop, and a loop in a branch, by the number of arguments. The status is 1 where a statement saw another's write half done.";
+  let argument_count = std::text::args_count(args: &inputs.args);
+  let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let form = argument_count -wrap 1_u64;
+  let start = Pair(one: 0_u64, two: 0_u64);
+  let pair = shared_new::<Pair>(value: start);
+  let left = shared_map_new::<u64>(capacity: 1_u64);
+  let right = shared_map_new::<u64>(capacity: 1_u64);
+  let wrong = 0_u64;
+  if form == 0_u64 {
+    let pair_two = shared_share::<Pair>(shared: &pair);
+    spawn raise_pair(pair: move pair_two);
+    for (round in 0_u64..400_u64) {
+      let sum = read_once(form: form, pair: &pair, left: &left, right: &right, turn: round);
+      if sum != 0_u64 {
+        set wrong = 1_u64;
+      }
+    }
+  } else {
+    let left_two = shared_share::<ConcurrentHashMap<u64>>(shared: &left);
+    let right_two = shared_share::<ConcurrentHashMap<u64>>(shared: &right);
+    spawn raise_maps(left: move left_two, right: move right_two);
+    for (round in 0_u64..400_u64) {
+      let sum = read_once(form: form, pair: &pair, left: &left, right: &right, turn: round);
+      if sum != 0_u64 {
+        set wrong = 1_u64;
+      }
+    }
+  }
+  if wrong != 0_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

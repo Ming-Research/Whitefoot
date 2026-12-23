@@ -261,6 +261,7 @@ import Whitefoot.FirstCaseProof.Mutant
 import Whitefoot.FirstCaseProof.Division
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.Judgments
+import Whitefoot.ConcurrencyProof.FrameReads
 import Whitefoot.ConcurrencyProof.FrameRows
 import Whitefoot.ConcurrencyProof.FrameObjects
 import Whitefoot.ConcurrencyProof.FrameSites
