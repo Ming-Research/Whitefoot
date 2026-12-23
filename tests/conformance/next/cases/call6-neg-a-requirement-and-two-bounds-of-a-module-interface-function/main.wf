@@ -1,0 +1,7 @@
+fn bound(x: u64) -> r: u64 pure {
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

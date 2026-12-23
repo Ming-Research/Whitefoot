@@ -11,6 +11,7 @@ mod changed_places;
 mod computed_values;
 mod constants;
 mod contract_subscript_corners;
+mod contradictory_contracts;
 mod corners;
 mod joined_references;
 mod map_key_sets;

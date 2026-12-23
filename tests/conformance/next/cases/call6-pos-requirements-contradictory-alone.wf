@@ -1,0 +1,13 @@
+fn bound(x: u64) -> r: u64 pure contract {
+  requires 5_u64 <= x;
+  requires x <= 3_u64;
+  ensures r <= 3_u64;
+  ensures 5_u64 <= r;
+} {
+  doc "No call meets the requirements, so the body is not inhabited.";
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

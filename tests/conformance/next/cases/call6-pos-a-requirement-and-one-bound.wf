@@ -1,0 +1,11 @@
+fn bound(x: u64) -> r: u64 pure contract {
+  requires 5_u64 <= x;
+  ensures x <= r;
+} {
+  doc "The control: nothing bounds the result above.";
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
