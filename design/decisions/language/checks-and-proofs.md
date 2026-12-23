@@ -118,4 +118,4 @@ Under the draft's rules, in the Lean model and in the compiler, a type may carry
 
 ### decision map-entries-carry-no-invariant
 Under the draft's rules, in the Lean model and in the compiler, a map's entries carry no type invariant, a key being no integer offset, so a value read from a map is checked before it is relied on.
-- rejected: an agent proposed carrying each entry's invariant with a bound variable over keys; the overseer rejected it for the owner, because each edge leaving an atomic block would owe it for all entries, clearing a map would need a new postcondition, and checkers would reason on key equality.
+- rejected: an agent proposed carrying each entry's invariant with a bound variable over keys; the owner rejected it, because each edge leaving an atomic block would owe it for all entries, clearing a map would need a new postcondition, and checkers would reason on key equality.
