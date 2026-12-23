@@ -181,7 +181,7 @@ private theorem alone_header (filed : sc.f ∈ sc.p.recordsOf sc.m) (interfaces 
         cases h
         obtain ⟨n, rfl, loc⟩ := decl_located get
         obtain ⟨g, hg, hd⟩ := seen_file filed interfaces
-          (loc.imp id fun ⟨reg, _, _, mem⟩ => ⟨reg, mem⟩)
+          (loc.imp_right fun ⟨reg, _, _, mem⟩ => ⟨reg, mem⟩)
         exact declared_header hg hd (ctor_struct d.kind c cls ad)
       | variant r d w =>
         obtain rfl := List.mem_singleton.mp cls
@@ -190,7 +190,7 @@ private theorem alone_header (filed : sc.f ∈ sc.p.recordsOf sc.m) (interfaces 
         obtain ⟨_, _, seen, named, _⟩ := ModuleInput.lookup_located get (.inr ⟨w, rfl⟩)
         subst named
         obtain ⟨g, hg, hd⟩ := seen_file filed interfaces
-          (seen.imp id fun ⟨_, reg, mem⟩ => ⟨reg, mem⟩)
+          (seen.imp_right fun ⟨_, reg, mem⟩ => ⟨reg, mem⟩)
         exact declared_header hg hd (.inr kind)
       | prelude n dom =>
         simp only [List.mem_cons, List.not_mem_nil, or_false] at ad

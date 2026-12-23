@@ -197,7 +197,7 @@ theorem typeName_header {sc : NameScope} (filed : sc.f ∈ sc.p.recordsOf sc.m)
         (by exact res)
       subst hr
       obtain ⟨f, hf, hd⟩ := seen_file filed interfaces
-        (loc.imp id fun ⟨reg, _, _, mem⟩ => ⟨reg, mem⟩)
+        (loc.imp_right fun ⟨reg, _, _, mem⟩ => ⟨reg, mem⟩)
       rw [hid]
       exact declared_header hf hd kind
     | prelude name dom =>
