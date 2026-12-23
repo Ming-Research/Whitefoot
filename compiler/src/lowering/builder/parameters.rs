@@ -36,7 +36,8 @@ struct Dependencies {
 
 /// What `operation`, which defines `result`, needs where it only forms a
 /// reference: it reads no more than the pointers and lengths its result is
-/// made of, so it is needed exactly where its result is. `None` is an
+/// made of, and an entry it makes holds `None`, as an absent key reads
+/// [SHARE-1], so it is needed exactly where its result is. `None` is an
 /// operation that stays whatever its result is used for. `tables` are the
 /// values an entry lookup takes as its table, whose read gives a map's
 /// pointer.
@@ -54,6 +55,7 @@ fn formation(
         | IrOperation::SegmentSlice { .. }
         | IrOperation::SegmentsAll { .. }
         | IrOperation::TableHeldEntry { .. }
+        | IrOperation::MapOwnEntry { .. }
         | IrOperation::UnusedReference => {
             let operands = Need::all(operation.operands());
             (operands.clone(), operands)
@@ -75,7 +77,8 @@ fn formation(
             address.push(Need::Address(*slice));
             (address, extent)
         }
-        IrOperation::TableHeldEntries { table, set, .. } => {
+        IrOperation::TableHeldEntries { table, set, .. }
+        | IrOperation::MapOwnEntries { table, set, .. } => {
             (Need::all([*table, *set]), Need::all([*set]))
         }
         _ => return None,
@@ -118,7 +121,10 @@ pub(super) fn prune_block_parameters(
     for instruction in function.blocks.iter().flat_map(|block| &block.instructions) {
         if let IrInstruction::Define {
             operation:
-                IrOperation::TableHeldEntry { table, .. } | IrOperation::TableHeldEntries { table, .. },
+                IrOperation::TableHeldEntry { table, .. }
+                | IrOperation::TableHeldEntries { table, .. }
+                | IrOperation::MapOwnEntry { table, .. }
+                | IrOperation::MapOwnEntries { table, .. },
             ..
         } = instruction
         {
@@ -269,6 +275,21 @@ fn extent_alone(
     values: &mut Vec<IrType>,
     operation: &mut IrOperation,
 ) -> Result<Option<IrInstruction>, LoweringFailure> {
+    // The entries an exclusive write would make are not needed for their count.
+    if let IrOperation::MapOwnEntries {
+        table,
+        set,
+        element,
+        ..
+    } = *operation
+    {
+        *operation = IrOperation::TableHeldEntries {
+            table,
+            set,
+            write: false,
+            element,
+        };
+    }
     let base = match operation {
         IrOperation::SliceRange { slice, .. } => slice,
         IrOperation::TableHeldEntries { table, write, .. } => {
