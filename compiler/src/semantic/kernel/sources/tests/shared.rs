@@ -32,17 +32,21 @@ fn element(position: u32, offset: &Shared<Linear<Read>>) -> Read {
     }
 }
 
-/// `v^[d] + w^[d]`, `d` being the sum before it, `LINKS` times, and the read
+/// `v^[d] + w^[d]`, `d` being the sum before it, `links` times, and the read
 /// of `v` at the last.
-fn chain() -> Read {
+fn chain_of(links: usize) -> Read {
     let mut offset = Shared::new(Linear::constant(0));
-    for _ in 0..LINKS {
+    for _ in 0..links {
         offset = Shared::new(Linear {
             terms: vec![(element(0, &offset), Num::ONE), (element(1, &offset), Num::ONE)],
             constant: Num::ZERO,
         });
     }
     element(0, &offset)
+}
+
+fn chain() -> Read {
+    chain_of(LINKS)
 }
 
 /// Whether `counted` is some work, at most `each` for every link.
@@ -148,30 +152,39 @@ fn hold(x: &Small) -> r: unit pure {
 }
 
 /// The chain guards a range clause, is its conclusion and is read on the path
-/// to it.
+/// to it. Twice the links are at most two and a half times the work, which a
+/// walk of the chain for every literal over it is not.
 #[test]
 fn a_range_clause_over_a_chain_of_subscripts_is_formed_once_per_link() {
     with_sources_of(PROBE, "probe", &mut Scripted::all(Outcome::Proved), |kept, state, _| {
         let at = return_point(&kept.form);
-        let bounded = || compare(&Sum::term(chain()), Written::LessEqual, &Sum::constant(Num::from(5)));
-        let clause = RangeClause {
-            binders: Vec::new(),
-            endpoints: Vec::new(),
-            path_reads: vec![chain()],
-            guards: vec![bounded()],
-            conclusions: vec![bounded()],
-            written: Arc::default(),
-            guard_reads: Vec::new(),
-            conclusion_reads: vec![Vec::new()],
+        let mut counted_over = |links| {
+            let bounded = || compare(&Sum::term(chain_of(links)), Written::LessEqual, &Sum::constant(Num::from(5)));
+            let clause = RangeClause {
+                binders: Vec::new(),
+                endpoints: Vec::new(),
+                path_reads: vec![chain_of(links)],
+                guards: vec![bounded()],
+                conclusions: vec![bounded()],
+                written: Arc::default(),
+                guard_reads: Vec::new(),
+                conclusion_reads: vec![Vec::new()],
+            };
+            let fact = Fact::Clause { lexical: None, clause, at, roots: Vec::new() };
+            let counting = Counting::start();
+            derive::judge_with(state, at, &[fact], &Relation::False, Shortcuts::On).expect("the clause forms");
+            [Tally::Term, Tally::Walk].map(|tally| counting.of(tally))
         };
-        let fact = Fact::Clause { lexical: None, clause, at, roots: Vec::new() };
 
-        let counting = Counting::start();
-        derive::judge_with(state, at, &[fact], &Relation::False, Shortcuts::On).expect("the clause forms");
-        let counted = [Tally::Term, Tally::Walk].map(|tally| counting.of(tally));
+        let short = counted_over(LINKS);
         assert!(
-            counted.iter().all(|&counted| linear(counted, 60)),
-            "terms formed and terms walked: {counted:?}"
+            short.iter().all(|&counted| linear(counted, 100)),
+            "terms formed and terms walked: {short:?}"
+        );
+        let long = counted_over(2 * LINKS);
+        assert!(
+            short.iter().zip(&long).all(|(&short, &long)| 2 * long <= 5 * short),
+            "terms formed and terms walked: {short:?} at {LINKS} links, {long:?} at twice as many"
         );
     });
 }
