@@ -92,8 +92,8 @@ theorem written_const (d : DeclView) : Written d d.constTy := by
 
 theorem written_callee (h : (i, c) ∈ d.writtenCalls) : c.callee ∈ d.paths := by
   simp only [Modules.DeclView.paths, List.mem_append]
-  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr
-    (List.mem_map.mpr ⟨(i, c), h, rfl⟩)))))))
+  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl
+    (List.mem_map.mpr ⟨(i, c), h, rfl⟩))))))
 
 theorem written_call (h : (i, c) ∈ d.writtenCalls) :
     Written d c.bare.flatten ∧ Written d c.targs.flatten := by
