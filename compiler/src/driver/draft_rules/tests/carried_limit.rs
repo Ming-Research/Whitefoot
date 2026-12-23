@@ -100,7 +100,7 @@ fn a_const_items_construction_is_a_position() {
     let formed = written(5);
     for item in [
         format!("const table: Triple5 = {formed};\n"),
-        format!("const table: Array<Triple5, 1> = [{formed}];\n"),
+        format!("const table: Array<Triple5, 1> =[{formed}];\n"),
     ] {
         let source = format!("{types}{item}{MAIN}");
         let (failure, at) = rejected(&source, RuleSet::Draft);
