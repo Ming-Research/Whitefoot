@@ -1867,9 +1867,12 @@ range kind and a slot map that sends every offset to slot 0, so the accepted
 formation `&w[0..2]` selects slot 0 twice; and `entryCells` gives
 `Entries<u64>` no range kind and the same slot map, where the accepted
 formation `&e.all` selects slot 0 twice. The cells a run is realized under
-are now lawful (`LawfulCells`, a conjunct of `RealizesProgram`): a type whose
-row gives a range kind, is paged or is a run of segments has an injective
-slot map, which `keyCells` breaks; and a segment index or `all` is formed only
+are lawful (`LawfulCells`, a conjunct of `RealizesProgram`): distinct offsets
+below the capacity of a type with an element type select distinct slots, and a
+type whose row gives a range kind, is paged or is a run of segments declares
+its slot map injective. `keyCells` breaks both, and `entryCells` the first.
+The judgments do not rest on that law where a type declares no injective slot
+map: a segment index or `all` is formed only
 over a run of segments, and a page selection only over paged storage
 (`selectorRejection`), so the formation over `Entries<u64>` is REF-4's
 rejection. -/
@@ -1978,11 +1981,12 @@ a base whose subscript cell is injective (`indexPair`), but two range steps,
 an index beside a range, two pages and a window's parts separate by their
 offsets alone, and the elements an earlier step selected are distinct only
 where that step's type is injective. The instance is under `entryCells`,
-which meet every clause of the cells' lawfulness (`LawfulCells`, a `Prop` no
-guard can check): `Entries<u64>`, whose slot map sends every offset to slot
-0, has no range kind, no page size and no segments, `LawfulSubscripts` speaks
-only of injective cells, and every other type keeps the fixtures' injective
-cell. There `e[0..1]` and `e[1..2]` are proved apart and both select slot 0;
+where `Entries<u64>`, whose slot map sends every offset to slot 0, has no
+range kind, no page size and no segments and declares its cell not injective,
+and every other type keeps the fixtures' injective cell. Lawful cells
+(`LawfulCells`) give no type with an element type such a map; the judgment
+reads what the cell declares, so it says these pairs overlap under these
+cells too. There `e[0..1]` and `e[1..2]` are proved apart and both select slot 0;
 and below the one range `e[0..2]`, whose two elements are slot 0, the
 subscripts `0` and `1`, carrying the injective `Slots<u64>`, are proved
 distinct and select slot 0 both. Each pair meets `boundsHold` and
@@ -7525,8 +7529,8 @@ private theorem selectionCellsLawful (words : Bool) : LawfulCells (selectionCell
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
-  · intro t _ h c i hi
-    exact hi
+  · intro t _ h c
+    exact ⟨fun _ hi => hi, fun _ _ _ _ he => he⟩
   · intro t h
     cases h
 
@@ -7805,8 +7809,8 @@ example : LawfulCells pairStorageCells := by
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
-  · intro t _ h c i hi
-    exact hi
+  · intro t _ h c
+    exact ⟨fun _ hi => hi, fun _ _ _ _ he => he⟩
   · intro t h
     cases h
 
@@ -7841,8 +7845,8 @@ example : LawfulCells primitivePartCells := by
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
-  · intro t _ h c i hi
-    exact hi
+  · intro t _ h c
+    exact ⟨fun _ hi => hi, fun _ _ _ _ he => he⟩
   · intro t h
     cases h
 
@@ -7856,8 +7860,8 @@ example : LawfulCells handleElementCells := by
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, ?_, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
-  · intro t _ h c i hi
-    exact hi
+  · intro t _ h c
+    exact ⟨fun _ hi => hi, fun _ _ _ _ he => he⟩
   · intro t h
     cases h
   · intro t ht
@@ -7896,8 +7900,8 @@ example : LawfulCells primitivePayloadCells := by
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
-  · intro t _ h c i hi
-    exact hi
+  · intro t _ h c
+    exact ⟨fun _ hi => hi, fun _ _ _ _ he => he⟩
   · intro t h
     cases h
 

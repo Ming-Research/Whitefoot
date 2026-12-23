@@ -578,7 +578,9 @@ theorem Owned.setAt_of_at? : ∀ (rest : Path) (v : Owned) (i : Nat) (x : Owned)
           simp [Owned.setAt, Parts.set?_of_get? ps i c hg]
     case keyed s =>
       have e : s.get i = some x := by
-        cases hg : s.get i <;> simpa [Owned.at?, hg] using hx
+        cases hg : s.get i with
+        | none => simp [Owned.at?, hg] at hx
+        | some _ => simpa [Owned.at?, hg] using hx
       rw [Owned.setAt, ← e]
       exact s.set_get i
     all_goals simp [Owned.at?] at hx

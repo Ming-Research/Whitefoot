@@ -3905,7 +3905,7 @@ makes its steps:
   it and adds the guard's fact; a `set` through the binding writes through
   the reference; the block's end (phase 7) ends the state's scope;
 - a `match` whose every arm is a variant, an integer literal, a const of an
-  integer type whose value `Params.constant` gives, or `else`: one edge for
+  integer type whose value `RowParams.constant` gives, or `else`: one edge for
   each arm, with the arm's fact (`Act.arm`), a const's the same as its
   value's literal. An arm's payload
   binders read their payloads from the scrutinee's own place, so that a

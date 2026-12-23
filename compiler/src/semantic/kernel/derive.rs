@@ -19,6 +19,8 @@
 //! A problem's two structural ceilings [DER-2] are the only bounds; nothing
 //! counts the derivation's work to select an outcome.
 
+#[cfg(test)]
+pub(crate) mod census;
 pub(crate) mod instances;
 pub(crate) mod join;
 pub(crate) mod literal;
@@ -225,7 +227,11 @@ pub(crate) fn contradictory_with(state: &mut State<'_>, point: Point, extra: &[F
 fn contradictory_from(state: &mut State<'_>, point: Point, facts: &[Fact]) -> Result<(bool, Work), StateFailure> {
     match form(state, point, None, facts, None)? {
         None | Some(Formed::Over(_)) => Ok((false, Work::default())),
-        Some(Formed::Problems(problems)) => Ok(problems.negation.contradictory()),
+        Some(Formed::Problems(problems)) => {
+            #[cfg(test)]
+            census::problem("contradiction", &problems.negation);
+            Ok(problems.negation.contradictory())
+        }
     }
 }
 
@@ -300,6 +306,14 @@ enum Closing {
     Clause(Clause),
 }
 
+/// An obligation whose problem with the goal's negation is over `ceiling`.
+#[cfg_attr(not(test), expect(unused_variables, reason = "only the test counts read the problem"))]
+fn formed_over(negation: &Problem, ceiling: Ceiling) -> Formed {
+    #[cfg(test)]
+    census::over_ceiling(ceiling, negation.size());
+    Formed::Over(ceiling)
+}
+
 /// A formed problem's two problems: with the alternatives where its goal
 /// fails, and with those where it holds; with no goal, the problem alone.
 /// With no range clause the two share every atom, so the problem is opened
@@ -323,10 +337,10 @@ fn close(mut former: Former<'_, '_>, closing: Closing) -> Result<Option<Formed>,
     let mut negation = affirmed.clone();
     hold(&mut negation, negated.clone(), true);
     if former.over_atoms || over(&negation) {
-        return Ok(Some(Formed::Over(Ceiling::Atoms)));
+        return Ok(Some(formed_over(&negation, Ceiling::Atoms)));
     }
     if former.over_instances {
-        return Ok(Some(Formed::Over(Ceiling::Instances)));
+        return Ok(Some(formed_over(&negation, Ceiling::Instances)));
     }
     // One over the ceiling refutes nothing.
     let affirmed = held.and_then(|held| {
@@ -384,10 +398,10 @@ fn close_ranged(
     negation.hold(negated.clone(), true);
     let ceiling = negation.ceiling(clauses, most_atoms)?;
     if negation.over_atoms {
-        return Ok(Some(Formed::Over(Ceiling::Atoms)));
+        return Ok(Some(formed_over(&negation.problem, Ceiling::Atoms)));
     }
     if let Some(ceiling) = ceiling.or(negation.over_instances.then_some(Ceiling::Instances)) {
-        return Ok(Some(Formed::Over(ceiling)));
+        return Ok(Some(formed_over(&negation.problem, ceiling)));
     }
     negation.bypasses()?;
     let negation = negation.problem;
@@ -473,7 +487,11 @@ fn decide_with(
         let empty = decide_with(state, point, iterations, facts, Some(Posed::Clause(&empty, at, roots)), shortcuts)?;
         return Ok(empty.map(|(outcome, work)| match outcome {
             Outcome::Proved => (outcome, work),
-            _ => (Outcome::OverCeiling(Ceiling::Atoms), work),
+            _ => {
+                #[cfg(test)]
+                census::over_ceiling(Ceiling::Atoms, clause.conclusions.len());
+                (Outcome::OverCeiling(Ceiling::Atoms), work)
+            }
         }));
     }
     let Some(formed) = phases::time(phases::Phase::Formed, || form(state, point, iterations, facts, goal))? else {
@@ -503,6 +521,8 @@ fn decide_formed(
         Formed::Over(ceiling) => return Ok((Outcome::OverCeiling(ceiling), Work::default())),
         Formed::Problems(problems) => *problems,
     };
+    #[cfg(test)]
+    census::problem(kind_of(&goal()), &negation);
     let mut work = Work::default();
     if try_shortcut && let Some((proved, more)) = shortcut::decide(&negation, &negated) {
         work = add(work, more);
@@ -519,6 +539,8 @@ fn decide_formed(
     }
     let (proved, more) = phases::time(phases::Phase::Search, || negation.contradictory());
     work = add(work, more);
+    #[cfg(test)]
+    let proved = proved || census::proved_nesting_joins(&negation);
     if proved {
         return Ok((Outcome::Proved, work));
     }
@@ -678,6 +700,7 @@ pub(crate) fn add(left: Work, right: Work) -> Work {
         probes_below: left.probes_below + right.probes_below,
         decided_by_probes: left.decided_by_probes + right.decided_by_probes,
         splits: left.splits + right.splits,
+        cases: left.cases + right.cases,
         shortcut: left.shortcut + right.shortcut,
         theory: TheoryWork {
             calls: left.theory.calls + right.theory.calls,
@@ -774,6 +797,14 @@ pub(crate) fn basis_with(
         theory.contradiction(&set, &mut work).is_some()
     });
     Ok((decided, work))
+}
+
+/// What posed a goal, from its description: the variant of the relation or
+/// range judgment, or the meeting of two steps.
+#[cfg(test)]
+fn kind_of(goal: &str) -> &str {
+    let goal = goal.strip_prefix("Some(").unwrap_or(goal);
+    goal.split(['(', ' ']).next().map_or("goal", |kind| if kind == "the" { "meeting" } else { kind })
 }
 
 /// The literals a problem gives with no case.
