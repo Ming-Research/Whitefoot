@@ -134,12 +134,6 @@ struct Branch {
 /// replaces where it splits a literal.
 type Case = (Vec<Unit>, Option<usize>);
 
-/// An open item and its cases, with the choice it decides where it is one.
-struct Item {
-    choice: Option<usize>,
-    cases: Vec<Case>,
-}
-
 struct Run<'p> {
     problem: &'p Problem,
     theory: Theory<'p>,

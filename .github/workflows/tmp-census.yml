@@ -22,7 +22,8 @@ jobs:
       matrix:
         include:
           # A small shard first, to confirm the counts after a change to them.
-          - { name: shapes, target: shapes }
+          # The shapes are small problems, so their levels are tried further.
+          - { name: shapes, target: shapes, trials: 2000000 }
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the compiler dependencies

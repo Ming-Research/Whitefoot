@@ -10,8 +10,14 @@
 //! of an item is refuted, and an item left with one case adds it; until no
 //! item changes. With `join_items`, a near join's choice is such an item too.
 
-use super::{Branch, Item, Problem, ReadPair, Run, literal_cases, pair_cases, pair_literals};
+use super::{Branch, Case, Problem, ReadPair, Run, literal_cases, pair_cases, pair_literals};
 use super::super::theory::AtomKind;
+
+/// An open item and its cases, with the choice it decides where it is one.
+struct Item {
+    choice: Option<usize>,
+    cases: Vec<Case>,
+}
 
 impl Problem {
     /// Whether the problem is refuted within `level` nested trials; `None`
