@@ -267,9 +267,12 @@ def joinRepeats (c : Script) (m n : Option (Machine Pt)) : Option (Bool × Bool)
 
 /-- The strands a strand's record joins. -/
 def joinedOf (m : Machine P) (s : StrandId) : List StrandId :=
-  match (m.strand? s).map (·.mode) with
-  | some (.joining ids _ _) => ids
-  | _ => []
+  match m.strand? s with
+  | some st =>
+    match st.mode with
+    | .joining ids _ _ => ids
+    | _ => []
+  | none => []
 
 /-- What `ReadsAgree` leaves out: whether each activation the step begins or
 ends, and the first of each strand it joins, exists alike, holds alike and has
