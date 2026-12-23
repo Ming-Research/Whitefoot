@@ -641,6 +641,7 @@ import Whitefoot.OwnProofs.StepSharesOwed
 import Whitefoot.OwnProofs.SavedKeys
 import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.OwnProofs.StepSharesWaits
+import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.Numeric
