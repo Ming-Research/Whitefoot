@@ -391,16 +391,14 @@ private theorem cleanEmit {st r} : Clean (emit st r) False := by
   change s.staged ++ [(st, r)] = [] at h
   simp at h
 
-private theorem cleanExpect {site : Modules.Site} {m n : MT} :
-    Clean (expect site m n) ((m.subst [] [] []).agrees (n.subst [] [] []) = true) := by
+private theorem cleanExpect {e : Modules.ExprW} {m n : MT} :
+    Clean (expect e m n) ((m.subst [] [] []).agrees (n.subst [] [] []) = true) := by
   unfold expect
   dsimp only
   split
   · rename_i same
     exact ⟨fun _ _ => same⟩
-  · split
-    · split <;> exact ⟨fun s empty => (cleanEmit.run s empty).elim⟩
-    · exact ⟨fun s empty => (cleanEmit.run s empty).elim⟩
+  · exact ⟨fun s empty => (cleanEmit.run s empty).elim⟩
 
 private theorem cleanAfter {m : TM α} {f : α → TM β} {P : α → Prop} (h : ∀ a, Clean (f a) (P a)) (s : TState)
     (empty : ((m >>= f).run s).2.staged = []) : P (m.run s).1 :=
