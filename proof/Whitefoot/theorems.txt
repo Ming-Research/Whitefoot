@@ -1075,7 +1075,7 @@ NoLinearSelfHandle L12 proved noLinearSelfHandle
 FrameRepeatsRows L12 open
 
 # #1859 ConcurrencyProof/FrameObjects.lean
-FrameRepeatsObjects L12 open
+FrameRepeatsObjects L12 proved frameRepeatsObjects
 
 # #826 ConcurrencyProof/FrameSites.lean
 FrameRepeatsSites L12 open

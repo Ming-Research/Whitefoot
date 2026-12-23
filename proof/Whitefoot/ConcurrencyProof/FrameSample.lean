@@ -19,8 +19,8 @@ events each has made so far. A step's own kinds of events come from the same
 derivation with the machine beside itself (`Pair.self`), so that no step's
 events are computed twice.
 
-The last of the three class proofs to merge deletes this file where it does
-not use it.
+`FrameObjects.lean` builds each step of its class on `Pair` and takes its
+share from here.
 -/
 
 namespace Kernel
