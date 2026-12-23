@@ -1,9 +1,20 @@
-fn probe(i: u64, n: u64, q: u64, c: Bool) -> r: unit pure contract {
-  requires q < 8_u64;
-  requires n < 1000_u64;
+fn stop(x: u64) -> r: u64 pure contract {
+  ensures r > x;
+  ensures r <= 7_u64;
 } {
+  if x < 7_u64 {
+    return 7_u64;
+  }
+  loop {
+    continue;
+  }
+}
+
+fn probe(i: u64, n: u64, q: u64, c: Bool) -> r: unit pure {
   if i >= n {
-    if q < 9_u64 {
+    if q >= 7_u64 {
+      let never = stop(x: q);
+    } else {
       return unit;
     }
   }

@@ -1,6 +1,6 @@
 const winner_words: u64 = 97_u64;
 
-fn probe(winners: &[u32], count: u64) -> r: unit reads(winners) contract {
+fn probe(count: u64) -> r: unit pure contract {
   requires count <= 4294967296_u64;
 } {
   let total = winner_words * count;
