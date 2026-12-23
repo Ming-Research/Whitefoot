@@ -155,7 +155,8 @@ jobs:
       #
       # The cache is not optional: a miss pays the compiler build and the
       # oneTBB build together, and that is most of a cold leg.
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
+        id: compute-cache
         with:
           path: |
             ~/.cargo/registry
@@ -240,6 +241,16 @@ jobs:
             ${{ runner.temp }}/results/table.txt
             ${{ runner.temp }}/results/logs/
 
+      - uses: ./.github/actions/cache-save
+        if: steps.compute-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+            ${{ runner.temp }}/scratch/whitefoot-compute-deps
+          key: ${{ runner.os }}-${{ matrix.os }}-computebench-${{ hashFiles('compiler/Cargo.lock', 'research/experiments/compute-bench/rayon/Cargo.lock', 'research/experiments/compute-bench/deps.sh') }}
+
   par-suite:
     name: par-suite
     if: inputs.experiment == 'par-suite'
@@ -261,7 +272,8 @@ jobs:
             command -v "$tool"
           done
           lscpu
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
+        id: layout-cache
         with:
           path: |
             ~/.cargo/registry
@@ -308,6 +320,15 @@ jobs:
             ${{ runner.temp }}/par-build/images/
             ${{ runner.temp }}/par-build/kernels-seq/
             ${{ runner.temp }}/par-build/kernels-par/
+
+      - uses: ./.github/actions/cache-save
+        if: steps.layout-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: ${{ runner.os }}-${{ runner.arch }}-par-suite-${{ hashFiles('compiler/Cargo.lock') }}
 
   # The layout reading of the code-placement study: no seconds are recorded.
   placement:

@@ -286,14 +286,14 @@ jobs:
 
       - name: Keep the Lake build directory
         if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
-        uses: actions/cache/save@v6
+        uses: ./.github/actions/cache-save
         with:
           path: proof/.lake
           key: ${{ steps.keep.outputs.key }}
 
       - name: Keep the module timings
         if: ${{ !cancelled() && steps.keep.outputs.passed == 'true' && steps.times-cache.outputs.cache-hit != 'true' && hashFiles('proof/whitefoot-times') != '' }}
-        uses: actions/cache/save@v6
+        uses: ./.github/actions/cache-save
         with:
           path: proof/whitefoot-times
           key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}

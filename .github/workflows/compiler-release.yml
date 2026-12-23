@@ -402,7 +402,8 @@ jobs:
               stream.write(f'asset={platform["asset"]}\n')
           PY
 
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
+        id: llvm-cache
         if: needs.resolve.outputs.bundle == 'true'
         with:
           path: ${{ runner.temp }}/llvm-archives/${{ steps.llvm.outputs.asset }}
@@ -442,6 +443,12 @@ jobs:
           bash .bundle-recipe/.github/toolchain/trim-llvm.sh \
             "${roots[0]}" "$BUNDLE_DIR" "$ASSET" "$PUBLISHED_SHA256" "$BUNDLE_WORK/licenses"
           rm -rf "$BUNDLE_WORK/extracted"
+
+      - uses: ./.bundle-recipe/.github/actions/cache-save
+        if: needs.resolve.outputs.bundle == 'true' && steps.llvm-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/llvm-archives/${{ steps.llvm.outputs.asset }}
+          key: official-llvm-${{ steps.llvm.outputs.asset }}
 
       - name: Stage the bundled compiler and language files
         if: needs.resolve.outputs.bundle == 'true'
@@ -521,7 +528,8 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "asset=$(jq -r .windows.asset "$pins")" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
+        id: mingw-cache
         with:
           path: ${{ runner.temp }}/llvm-mingw-archives/${{ steps.mingw.outputs.asset }}
           key: llvm-mingw-${{ steps.mingw.outputs.asset }}
@@ -532,6 +540,12 @@ jobs:
           root=$(bash .bundle-recipe/.github/toolchain/fetch-llvm-mingw.sh \
             .bundle-recipe/.github/toolchain/llvm-assets.json "$ARCHIVE_DIR" "$BUNDLE_WORK/extracted" | tail -n 1)
           echo "LLVM_MINGW_ROOT=$root" >> "$GITHUB_ENV"
+
+      - uses: ./.bundle-recipe/.github/actions/cache-save
+        if: steps.mingw-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/llvm-mingw-archives/${{ steps.mingw.outputs.asset }}
+          key: llvm-mingw-${{ steps.mingw.outputs.asset }}
 
       # The programs whitefootc emits are MinGW programs whatever built it, so
       # the host compiler is the image's MSVC-hosted Rust. It carries its own C

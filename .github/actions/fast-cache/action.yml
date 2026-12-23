@@ -51,7 +51,7 @@ runs:
           *) echo "Unknown build: $ROLE" >&2; exit 1 ;;
         esac
 
-    - uses: actions/cache/save@v6
+    - uses: ./.github/actions/cache-save
       if: steps.warm.outcome == 'success'
       with:
         path: compiler/target

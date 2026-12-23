@@ -722,12 +722,31 @@ jobs:
           MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
         run: perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" fast "$KEPT" "$MATCHED"
 
+      # The steps of .github/actions/cache-save, written out: a local action is
+      # read from the checked commit, which may be older than the action.
       - name: Keep the Lake build directory
         if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
         uses: actions/cache/save@v6
         with:
           path: proof/.lake
           key: ${{ steps.keep.outputs.key }}
+
+      - name: Look for the kept build directory
+        id: kept
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.keep.outputs.key }}
+          lookup-only: true
+
+      - name: Say that the Lake build directory was not kept
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' && steps.kept.outputs.cache-hit != 'true' }}
+        env:
+          KEY: ${{ steps.keep.outputs.key }}
+        run: |
+          echo "::warning::The cache $KEY was not saved."
+          echo "**The cache \`$KEY\` was not saved:** a run that needs it builds its content again." >> "$GITHUB_STEP_SUMMARY"
 
       # The commit may be older than this workflow: `--when-supported` writes
       # nothing for one whose run-check.pl records no stages.

@@ -2352,6 +2352,20 @@ class Tests(unittest.TestCase):
             with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
                 self.assertIn("\npermissions:\n  actions: read\n", handle.read(), workflow)
 
+    def test_fast_reads_a_local_action_only_where_the_checked_commit_holds_it(self):
+        # fast.yml is main's file and checks out the commit asked for, so a
+        # `uses: ./` reads that commit's action, which an older one lacks.
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            steps = re.split(r"\n(?=      - )", handle.read())
+        local = [(action, step) for step in steps
+                 for action in re.findall(r"^ +(?:- )?uses: \./(\S+)$", step, re.M)]
+        self.assertTrue(local)
+        for action, step in local:
+            guard = "hashFiles('%s/action.yml') != ''" % action
+            self.assertTrue(any(line.strip().startswith("if:") and guard in line
+                                for line in step.split("\n")),
+                            "%s is read without the guard %s" % (action, guard))
+
     def fast_results_steps(self):
         with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
             workflow = handle.read()
