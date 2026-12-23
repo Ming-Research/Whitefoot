@@ -192,6 +192,34 @@ fn overlapped_reads_of_a_map_held_whole_write_nothing_of_it() {
     assert!(found.iter().all(|(_, writes)| !writes), "a held map's reads are formed by the write path beside a handed-out call: {found:?}");
 }
 
+/// [PAR-1, OP-4] a call given an entry or the entries of a key set of an
+/// ordinary map reads the key's bytes and the set, so it never runs beside a
+/// call that writes them.
+#[test]
+fn a_call_that_writes_a_key_never_runs_beside_the_entries_it_selects() {
+    let source = READS
+        .replace(
+            "fn owned(",
+            "fn grow(keys: &KeySet, key: &[u8]) -> result: unit reads(key), writes(keys) {\n  key_set_insert(keys: keys, key: key);\n  return unit;\n}\n\nfn stamp(name: &Array<u8, 2>) -> result: unit writes(name) {\n  set name^[0_u64] = 98_u8;\n  return unit;\n}\n\nfn owned(",
+        )
+        .replace("HELD", "    set s^.total = 1_u64;\n");
+    let given = "  let keys = key_set_new(capacity: 2_u64);\n  let other = key_set_new(capacity: 2_u64);\n  let name = array_filled::<u8, 2>(value: 97_u8);\n  let spare = array_filled::<u8, 2>(value: 97_u8);\n";
+    for (first, second, permitted) in [
+        ("grow(keys: &keys, key: a);", "tally(entries: &state^.left[keys]);", false),
+        ("grow(keys: &other, key: a);", "tally(entries: &state^.left[keys]);", true),
+        ("stamp(name: &name);", "weigh(slot: &state^.left[&name[0_u64..1_u64]]);", false),
+        ("stamp(name: &spare);", "weigh(slot: &state^.left[&name[0_u64..1_u64]]);", true),
+    ] {
+        let calls = format!("{given}  {first}\n  let seen = {second}\n  set state^.total = seen;\n");
+        let found = handing_out(&source.replace("OWNED", &calls));
+        assert_eq!(
+            found.iter().any(|(name, _)| name.starts_with("wf_owned")),
+            permitted,
+            "{first} beside {second}: {found:?}"
+        );
+    }
+}
+
 /// [SHARE-3] `map_clears_together.wf` is about clears at the same time only
 /// while the lowering hands one of them out.
 #[test]
