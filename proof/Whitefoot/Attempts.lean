@@ -146,7 +146,18 @@ def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P �
     (r : StrandReach) (frames : List (Frame P)) (val : Valuation) (entry : Store) (act : ActId)
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty)
     (row : Row P) (now : Store) (acc : List RowEvent) : Bool :=
-  true
+  let accs := RowEvent.accesses acc
+  let rt := stackRootTy prog nodeOf frames
+  recordsFollow c.tc val entry act (nodeCaptures c val act before st0 node.evs) acc &&
+    rowSourcesTo c prog val entry rt act before accs.length ⟨st0, 0, 0, []⟩ node.evs &&
+    match row.attempt r with
+    | .finish => true
+    | .outside why => stuckOwner why != some .ownership
+    | .access a value =>
+      !a.claim && ((nodeAccesses c st0 node.evs)[accs.length]?).any fun sa =>
+        accessMatches c.tc val entry now act [a.place] a sa && accessHeld c val entry now (rt now) act acc a sa &&
+          value.all fun v =>
+            (nodeWriteAt c before accs 0 0 st0 node.evs accs.length).any (·.leaves c.tc (some v))
 
 end
 
@@ -205,7 +216,14 @@ read is not said to be defined. -/
 def guardRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (frames : List (Frame P)) (val : Valuation) (now : Store) (act : ActId) (st0 : AState Ty)
     (node : Node Ty) (t : Test) (acc : List Access) : Bool :=
-  true
+  match t with
+  | .read p _ =>
+    let a : Access := { kind := .read, place := p }
+    ((guardReads c st0 node)[acc.length]?).any fun sa =>
+      accessMatches c.tc val now now act [p] a sa &&
+        accessHeld c val now now (stackRootTy prog nodeOf frames now) act [] a sa
+  | .outside why => stuckOwner why != some .ownership
+  | .result _ => true
 
 end
 
@@ -242,7 +260,11 @@ call, and no function begins at one: a transfer takes the arguments such a
 call captured [FN-10]. `tailCallsTransfer` says that each such call is
 followed by its transfer, not the converse. -/
 def transfersFollowTailCalls (prog : OwnProgram Ty) : Bool :=
-  true
+  prog.all fun b =>
+    ((b.nodes[0]?).all fun node => !node.evs.any Ev.isTransfer) &&
+      b.nodes.all fun node =>
+        (node.succ ++ node.back.toList).all fun k =>
+          ((b.nodes[k]?).all fun n => !n.evs.any Ev.isTransfer) || node.evs.any Ev.isTailCall
 
 /-- The places an event writes, takes or exchanges the value of in a way
 chapter 7 judges by the place's own root alone. -/
@@ -268,7 +290,14 @@ subscript's value is read from, and says nothing of a write of a constant,
 which SET-1 refuses. Part L2's construct table gives a program this form once
 #762 reads both views of it from one source. -/
 def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
-  true
+  programEvsAll tc pr prog fun _ b _ st e =>
+    (e.places.all fun p => match p.root with
+      | .binding _ | .constant _ => true
+      | _ => false) &&
+    (e.changed.all fun p => match p.root with
+      | .constant _ => false
+      | _ => true) &&
+    e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.live.contains s.2
 
 end
 
