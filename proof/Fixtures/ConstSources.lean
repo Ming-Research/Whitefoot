@@ -3001,7 +3001,7 @@ private def shapeId : Kernel.DeclId := .program vectorMod "Shape"
 
 #guard [true, false].all fun listed =>
   argumentsPass fixtureParams l3Fixture (prog listed) &&
-    SourceRecord.interfaceRecorded (prog listed) vectorMod == listed &&
+    Kernel.L3.SourceRecord.interfaceRecorded (prog listed) vectorMod == listed &&
     (Kernel.L3.nominalHeader (mainScope listed) shapeId).isSome == listed
 
 example : ¬ Kernel.L3.ConstructionKnown (mainScope false) := by

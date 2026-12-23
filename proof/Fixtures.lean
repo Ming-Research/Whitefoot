@@ -166,10 +166,7 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.DeclaredPlacesTesting
-<<<<<<< HEAD
 import Fixtures.DraftAgreement
-=======
 import Fixtures.HeaderChanges
->>>>>>> 9e58df49b710347372076ad84529860b13b7d0b7
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
