@@ -7,8 +7,8 @@ Item 497 (L9) models the one derivation of chapter 11 of
 and 4, the outcome, the ceilings and the basis) and
 `Whitefoot/DerivationStatements.lean` (seventeen statements in
 `Whitefoot/theorems.txt`: eleven of DER-1 to DER-3, and six joints between
-the pieces their proofs are split into). This note records the three
-readings the model takes where the rules leave something open, what the
+the pieces their proofs are split into). This note records what
+the model makes of three sentences of DER-1, what the
 model hands to the parts that will form its problems, which problems
 stand in for conformance cases until they can, and how the proofs of the
 statements are split and handed over. It is a design record; it is
@@ -49,21 +49,16 @@ literals only from that list, and a split removes its item, so the
 recursion is on the number of items not yet split. An item met again in a
 branch after its split counts as split, its case already being a literal.
 
-## Three readings
+## Three sentences of DER-1
 
-The rules leave three things open. The model takes one reading of each,
-stated in the doc comment of `Derivation.lean`; whether a rule should state
-it is for the item that owns chapter 11. This work changes no rule.
+DER-1 states each of these in one sentence. What the model makes of them, in
+the doc comment of `Derivation.lean`, is:
 
-- **(a) The order of steps 1 and 2.** Step 1 forms instances "after step 2
-  has added every definition", and step 2 opens every value "its instances"
-  name. The model opens definitions, forms the first round of instances,
+- **(a) The order of steps 1 and 2.** The model opens definitions, forms the first round of instances,
   opens again, forms the second round at the reads of the first round's
   instances, and opens again. DER-2's atoms are counted after the last
   opening, its instances over both rounds.
-- **(b) A fact's condition.** STATE-1 gives each fact "the condition, over
-  the branches taken, under which it holds" and leaves its form to the
-  state. The model writes a condition as selector equalities, one for each
+- **(b) A fact's condition.** The model writes a condition as selector equalities, one for each
   join it depends on and the case that join took (decision
   `joins-record-their-bypasses` names `selector == arm`), and a fact with a
   condition holds in a branch once the branch's literals entail its
@@ -73,13 +68,7 @@ it is for the item that owns chapter 11. This work changes no rule.
   (`Problem.WellFormed`) names it only in the conditions of facts and of
   other joins' cases, each time as an equality `selector == k` that selects
   one of its join's cases; the statements speak only of such problems.
-- **(c) The negation of an owed range clause.** REL-1 gives a range clause
-  the meaning of a bounded `forall`, REL-6 makes its instance an
-  obligation, and DER-1 says only "the obligation's negation". The active
-  specification says it (`spec/kernel-spec.md`, "An owed clause holds when,
-  for fresh bound variables within their ranges whose guards hold, each
-  conclusion follows wherever every read it depends on is defined"); the
-  draft does not. The model negates a clause as fresh atoms for its bound
+- **(c) The negation of an owed range clause.** The model negates a clause as fresh atoms for its bound
   variables, each within its half-open range, every guard holding, and the
   disjunction over the conclusions of that conclusion's own reads defined
   (REL-4, decision `conclusions-own-definedness`) and the conclusion false.

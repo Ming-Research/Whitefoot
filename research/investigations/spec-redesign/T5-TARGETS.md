@@ -193,6 +193,17 @@ the draft front end reaches them at the switch (C13, #480).
 {"id": "op6-pos-nearest-rounding-is-true", "target": {"kind": "run", "exit": 0}, "rules": ["OP-17", "OP-3", "FN-2", "REL-6", "REL-1", "REL-2", "REL-3"], "class": "new-case", "why": "op6-pos-nearest-rounding with its bare float comparison written with `is True` [REL-1, REL-2]. The branch on the saved comparison gives that it is True, and the requirement tests the result of the same row at the same operands [STATE-3]."}
 ```
 
+### A subscript inside the entry former
+
+MSR-3 reads a subscript inside `entry(...)` at the version its own spelling
+selects, so a result, which has no entry version, may be one. The active
+rules refuse the form, so the draft front end reaches it at the switch (C13,
+#480); the Lean model evaluates it in `Fixtures/RelationCorners.lean`.
+
+```jsonl
+{"id": "msr3-pos-result-subscripts-an-entry-read", "target": {"kind": "accept"}, "rules": ["MSR-3", "REL-4", "REL-6"], "class": "new-case", "why": "The former reads `values` at entry and its subscript is the result at the exit [MSR-3]. The first postcondition's fact and the array's length bound it, so the read is defined [REL-4] and its value lies in its type's range."}
+```
+
 The pairs `op17-pos-quotient-bound-from-a-later-guard` and
 `op17-pos-reinterpret-wraps-by-a-constant` are in the ledger with their controls
 (`op17-neg-quotient-bound-guard-too-weak` and `op17-neg-reinterpret-wrong-offset`),

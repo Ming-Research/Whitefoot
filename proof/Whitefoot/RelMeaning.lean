@@ -275,7 +275,7 @@ end
 -- spec REL-2 dcf96ead427a1ba8
 -- spec REL-2 0ec33feae4a8f0c7
 -- spec REL-2 b170446c0ce6d27a
--- spec MSR-3 3c4ed22c0a4ef3ad
+-- spec MSR-3 dec83c7aabca3485
 mutual
 /-- A read's cursor, type, and whether the entry former is on its spine.
 `atEntry` says the former encloses it. The steps inside the former apply

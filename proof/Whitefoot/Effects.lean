@@ -102,24 +102,22 @@ inductive Eff1Why where
   | rootNotReference
   /-- Its `step`-th step below the root, numbered from 0, is not one the type
   it is taken from supplies: each field named below an effect path's root is
-  a deferred use that EFF-1 judges by its owner's type (draft line 1038), and
-  a path continues only through the steps its type supplies (lines 1723 and
-  1724). EFF-1's rejection line names no payload for this condition; the
-  model takes the entry as the site. -/
+  a deferred use that EFF-1 judges by its owner's type, and a path continues
+  only through the steps its type supplies. -/
   | stepNotSupplied (step : Nat)
   | repeated
   /-- Covered by the entry of this place in written order, redundant
   [DIAG-1], repaired by deleting the covered entry [DIAG-5]. -/
   | covered (coverer : Nat)
-  /-- Not in the canonical order (`EffRow.canonical`), at the first entry in
-  written order that differs from the canonical row's entry at that place.
-  The rule states the order, and its rejection line names no site or payload
-  for this condition; the model takes that entry as the site. -/
+  /-- A read entry after a write entry, or an entry that differs from the
+  canonical row's entry at that place (`EffRow.canonical`). The rejection's
+  site is the complete row; the entry is the first out of order. -/
   | notCanonical
   deriving DecidableEq, Repr
 
--- spec EFF-1 3da8a57bf4251d13
-/-- An EFF-1 rejection, at the entry of this place in written order. -/
+-- spec EFF-1 3032e3771f59cd1b
+/-- An EFF-1 rejection, at the entry of this place in written order, and for
+one out of order at the complete row. -/
 structure Eff1Fail where
   entry : Nat
   why : Eff1Why
@@ -136,14 +134,14 @@ def firstUnsupplied {T : Type} [TypeSys T] : T → List RStep → Nat → Option
     | none => some k
 
 -- spec EFF-1 faadb09654cc7c89
+-- spec EFF-1 6601a5d101c502ea
 /-- EFF-1's judgment of a row over the callable's parameters `params`: each
-entry names a path rooted at a reference parameter of the same callable,
-continues only through steps its type supplies (`firstUnsupplied`), appears
-once in its category, and is covered by no other entry of the row; the first
-entry in written order that fails, with the first covering entry in written
-order. A row whose entries meet these four conditions is then judged by its
-order: it is the one spelling of its entries, their canonical order
-(`Eff1Why.notCanonical`). -/
+entry in written order stands after no write entry where it is a read entry,
+names a path rooted at a reference parameter of the same callable, continues
+only through steps its type supplies (`firstUnsupplied`) and appears once in
+its category; then no entry in written order is covered by another entry of
+the row, reported with the first covering entry in written order; then the
+row is the one spelling of its entries, their canonical order. -/
 def eff1Check {T : Type} [TypeSys T] (params : List (Param T)) (row : EffRow) : Option Eff1Fail :=
   let refParams := (params.filter fun p => p.mode != .owned).map (·.name)
   let idx := List.range row.length
@@ -151,18 +149,18 @@ def eff1Check {T : Type} [TypeSys T] (params : List (Param T)) (row : EffRow) : 
     match (row[i]? : Option Entry) with
     | none => none
     | some e =>
-      if !refParams.contains e.root then some ⟨i, .rootNotReference⟩
+      if e.cat == .reads && (row.take i).any (·.cat == .writes) then some ⟨i, .notCanonical⟩
+      else if !refParams.contains e.root then some ⟨i, .rootNotReference⟩
       else if let some k := (params.find? (·.name == e.root)).bind (fun p => firstUnsupplied p.type e.steps 0) then
         some ⟨i, .stepNotSupplied k⟩
       else if (idx.filter fun (j : Nat) => decide (j < i) && (row[j]? : Option Entry) == some e).length > 0 then
         some ⟨i, .repeated⟩
-      else
-        match idx.find? (fun (j : Nat) => j != i && (match (row[j]? : Option Entry) with
-            | some o => e.coveredBy o && o != e
-            | none => false)) with
-        | some j => some ⟨i, .covered j⟩
-        | none => none
-  match fails.head? with
+      else none
+  let covers : List Eff1Fail := idx.filterMap fun (i : Nat) =>
+    (idx.find? fun (j : Nat) => j != i && (match (row[i]? : Option Entry), (row[j]? : Option Entry) with
+      | some e, some o => e.coveredBy o && o != e
+      | _, _ => false)).map fun j => ⟨i, .covered j⟩
+  match (fails ++ covers).head? with
   | some x => some x
   | none =>
     let canon := EffRow.canonical refParams row

@@ -258,7 +258,7 @@ def borAll : List Lit → Lit
 inductive Cmp where
   | lt | le | gt | ge | eq | ne
 
--- spec DER-1 e3fdffabe5db6fec
+-- spec DER-1 507ca9ce0085d0d5
 /-- A comparison written over the integers as DER-1 writes it: a bound
 `e <= 0`, an equality `e == 0` or a disequality `e != 0`. -/
 def ofCmp : Cmp → Affine → Affine → Lit
@@ -333,7 +333,7 @@ structure Schema where
   reads : List Read := []
   family : Option Atom := none
 
--- spec DER-1 3c8c1869f3ba00ca
+-- spec DER-1 fc31ba694ef67f96
 /-- A truth value that is the result of a comparison row, a domain query row
 or a truth row [OP-17], by its tag, with the numbers of the variants `True`
 and `False` and the relation the value states [STATE-2]. -/

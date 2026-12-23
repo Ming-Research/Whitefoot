@@ -50,14 +50,13 @@ and then replaces the entry. Every other id is in exactly one set:
 
 | Set | Cases | Where |
 | --- | --- | --- |
-| entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 128 | the ledger |
+| entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 129 | the ledger |
 | ready line in section 5, a target the draft compiler does not reach | 77 | this record |
-| pending line in section 6, no target yet | 1 | this record |
 | not owed, unchanged | 24 | neither |
 
 `t2.jsonl` also holds 9 new cases whose verdict the draft compiler
 reaches, and section 5 holds 8 new cases whose verdict it does not:
-137 entries in the file and 85 ready lines in all. A
+138 entries in the file and 85 ready lines in all. A
 one-off script over the manifest, `t2.jsonl` and this record (not kept) checked
 the partition before groups F and G were added: an id was in at most one of the three
 places, and the 227 family ids were all in exactly one set.
@@ -189,8 +188,8 @@ cites SNAP or HOLD.
 
 ## 4. Verdicts that change
 
-8 cases change from reject to accept, one more case stays a rejection under another rule and for
-another reason, and one case is owed with no target (section 6). Each reads the
+8 cases change from reject to accept, and one more case stays a rejection under another rule and for
+another reason. Each reads the
 draft's text; none is run, since C2 to C5 do not exist.
 
 | Case | Today | Target | Class | Ground |
@@ -426,12 +425,9 @@ that states a range fact; this line then replaces it.
 
 ## 6. Pending lines (no target yet)
 
-This case is not in the ledger and is owed. A target is written when the named
-text exists; both candidates are given.
-
-| Case | Today | Candidate targets | Waits for |
-| --- | --- | --- | --- |
-| `range4-neg-own-loop-invariant` | reject RANGE-4 | reject PRF-2 as today (the name is found by neither lookup, because [PRF-2]'s lexical lookup finds the invariants of the loops that enclose the step, and the certified loop's own invariant is not one); or the lexical lookup finds the loop's own invariant, `done(i)` then reads the loop's own binder `k` before the loop and the relation is not derived (reject [PRF-1] or [REL-6]) | chapter 11 states whether 'each loop whose header encloses the step' includes the loop whose header holds the step; the sentence can be read both ways (observation of this item) |
+None. `range4-neg-own-loop-invariant` was the last: [PRF-2] now says that the
+lexical lookup finds the invariants of each loop whose body encloses the step,
+so its target is in the ledger.
 
 ## 7. The #211 red line
 
@@ -694,7 +690,7 @@ line waits for C6, which forms the instances of a range fact.
 | C2 state, C4 fact sources | the ledger lines of group C that depend on the facts a write no longer removes (`range2-neg-exposed-binding-atomic`); each case of section 7 still rejects, with the compiler's own diagnostic naming [OP-17] or [OP-4] |
 | C3 derivation | the lines of groups A and D that need a derivation to reach the same verdict; `range2-neg-ordinary-*`, and #213's exact arithmetic (`rel2-pos-term-product-beyond-i128`, `rel2-neg-term-product-beyond-i128`; today's compiler saturates the bound to 2^63-1 and accepts the second); the ceilings of [DER-2] at both bounds of each pair of section 4 |
 | C5 relation language | groups A, B, C and E: the cited rule, the shapes, the formation conditions of [REL-5], #148's guard read and #218's constant factor |
-| C6 certificates, C7 invariants | `range4-neg-own-loop-invariant` (section 6), [PRF-2]'s lookups over the cases of `range4-*` |
+| C6 certificates, C7 invariants | [PRF-2]'s lookups over the cases of `range4-*` |
 | C8 redundancy | a run over the 42 and 3 cases of section 3; any decided condition or certificate there is an accept to reject with class `now-redundant` and a pair that keeps the accept |
 | C12 diagnostics | the disposition 'over a ceiling' of group D |
 

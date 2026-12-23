@@ -314,7 +314,7 @@ def rowFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : Li
 -- spec REL-2 989d26092b0dd913
 -- spec REL-2 b170446c0ce6d27a
 -- spec REL-1 696d6c627e770c37
--- spec MSR-3 3c4ed22c0a4ef3ad
+-- spec MSR-3 dec83c7aabca3485
 mutual
 /-- Conditions 1 and 2 on a term, at its smallest failing node: each form is
 one REL-1 and REL-2 admit, each read begins at a root the place admits, each
@@ -781,7 +781,7 @@ def ScopedRead.obligation (place : PlaceKind) (i : Nat) (r : ScopedRead) : Oblig
   | [] => .defined place i r.term
   | bs => .scopedDefined place i bs r.term
 
--- spec REL-4 cdc646b3fdb4267b
+-- spec REL-4 4c64d03e05a3b335
 /-- The obligations a list of clauses owes at a point, clause by clause in
 written order: the definedness of each read the clause owes, outside a range
 clause and in a range clause's ranges, before the clause's own instance. -/
@@ -817,7 +817,7 @@ def owedAtCall (c : Contract) (args : List Term) : List Obligation :=
   (c.requires.map (·.substMany (c.params.zip args))).zipIdx.map fun (s, i) =>
     Obligation.holds .requirement i s none
 
--- spec REL-4 cdc646b3fdb4267b
+-- spec REL-4 4c64d03e05a3b335
 /-- What a function's body entry owes [REL-3, REL-4], each obligation with
 the requirements its state holds as facts beyond the entry state, which
 part L8 adds: the definedness of each read requirement i owes, in the

@@ -8,14 +8,14 @@ The derivation of an obligation: its problem, completed by steps 1 and 2
 `Theory.lean`, with DER-2's two ceilings on the problem's size and DER-3's
 basis, the theory step alone on the state's facts.
 
-Three readings, where the rules leave something open (recorded in
+What the model makes of three of DER-1's sentences (recorded in
 `research/investigations/spec-redesign/LEAN-L9.md`):
 
-- (a) DER-1 step 1 forms instances "after step 2 has added every definition",
-  while step 2 opens the values instances name. The model opens definitions,
+- (a) Definitions are opened before the first round of instances and again
+  after each round. The model opens definitions,
   forms the first round of instances, opens again, forms the second round,
   and opens again; DER-2's atoms are counted after the last opening.
-- (b) A fact's condition "over the branches taken" is a list of selector
+- (b) A fact's condition is a list of selector
   equalities, one for each join it depends on and the case it took
   (`Join`). A fact with a condition holds in a branch once the branch's
   literals entail its condition, as an instance's premises are entailed, so
@@ -149,7 +149,7 @@ input: a case probing later drops still counts toward its nearness. -/
 def openChoice (jn : Join) (a : Atom) (cases : List (List Lit)) : Choice :=
   ⟨jn.id, jn.sel, a, jn.names ++ (casesAtoms cases).filter (fun x => x != jn.sel && x != a), cases⟩
 
--- spec DER-1 3c8c1869f3ba00ca
+-- spec DER-1 fc31ba694ef67f96
 /-- Opens one read the problem reaches by its version's definition: a
 written version by STATE-3's cases over where the read's path meets the
 written place, and a joined version as a choice among the version each case
@@ -192,7 +192,7 @@ def openRead (p : Problem) (st : St) (r : Read) : St :=
         | none => (acc.1 ++ [conds], acc.2)) ([], st)
       { st with choices := st.choices ++ [openChoice jn r.atom cases] }
 
--- spec DER-1 3c8c1869f3ba00ca
+-- spec DER-1 fc31ba694ef67f96
 /-- The choice a joined value opens: one case for each case of its join,
 its selector equality, conditions and the value it passes. -/
 def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
@@ -202,7 +202,7 @@ def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
       | some x => [.eq (Affine.var a - x)]
       | none => [])))
 
--- spec DER-1 3c8c1869f3ba00ca
+-- spec DER-1 fc31ba694ef67f96
 /-- The definition a computed truth value opens: it holds `True` and the
 relation it states holds, or it holds `False` and that relation's negation
 does. -/
@@ -232,7 +232,7 @@ atoms, so while the problem holds at most 4096 atoms its progress is at most
 8192. -/
 def St.room (st : St) : Nat := 8193 - st.progress
 
--- spec DER-1 3c8c1869f3ba00ca
+-- spec DER-1 fc31ba694ef67f96
 -- spec DER-2 1764f4b4b716f848
 /-- Step 2: passes until one opens nothing, or until the problem holds more
 than 4096 atoms, which puts it over DER-2's atoms' ceiling; every pass that
@@ -362,7 +362,7 @@ inductive Use where
   | asserted
   | absent
 
--- spec DER-1 e3fdffabe5db6fec
+-- spec DER-1 507ca9ce0085d0d5
 /-- The literals the obligation adds, and the range facts: a relation's
 negation; a range clause's negation by reading (c); the obligation itself,
 a clause as a range fact. -/
@@ -405,7 +405,7 @@ def rangeBounds (rs : List (Atom × Int × Int)) : List Lit :=
   rs.foldl (fun acc r =>
     acc ++ [Lit.le (Affine.ofConst r.2.1 - Affine.var r.1), Lit.le (Affine.var r.1 - Affine.ofConst r.2.2)]) []
 
--- spec DER-1 e3fdffabe5db6fec
+-- spec DER-1 507ca9ce0085d0d5
 /-- The problem before steps 1 and 2: the facts with no condition, the
 facts with one, the join bounds and type ranges, and the obligation as `u`
 uses it. -/
@@ -451,7 +451,7 @@ def St.allLits (st : St) : List Lit :=
     implLits st.facts ++ implLits st.insts
 
 -- spec DER-1 8dcea450081a8a95
--- spec DER-1 3c8c1869f3ba00ca
+-- spec DER-1 fc31ba694ef67f96
 /-- Steps 1 and 2 by reading (a): definitions, the first round of instances,
 definitions, the second round at the reads of the first round's instances,
 and definitions. The second round forms the tuples every bound variable of

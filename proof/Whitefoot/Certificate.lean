@@ -34,7 +34,7 @@ def CmpForm.cmp : CmpForm → Cmp
   | .eq => .eq
   | .ne => .ne
 
--- spec DER-1 e3fdffabe5db6fec
+-- spec DER-1 507ca9ce0085d0d5
 /-- DER-1's writing of a comparison over the integers, on part L7's terms:
 `a < b` as `a - b + 1 <= 0`, `a <= b` as `a - b <= 0`, `a > b` as
 `b - a + 1 <= 0`, `a >= b` as `b - a <= 0`, `a == b` as `a - b == 0` and
