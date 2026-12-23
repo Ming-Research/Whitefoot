@@ -4,7 +4,7 @@
 //! another, the two are taken together only where neither rests on what an
 //! iteration before one of them establishes.
 
-use super::{MAIN, assert_holds, assert_overlaps, concrete, function, grants, judged, kind, report};
+use super::{Apart, MAIN, assert_holds, assert_overlaps, certified_loop, concrete, function, grants, judged, kind, report};
 
 /// Each counted loop of `name` in source order: whether it is granted, and
 /// the function's report with the active checker's outcome. Some programs
@@ -723,8 +723,8 @@ fn formed(items: &str, goal: &str, form: &str, own: bool) -> String {
 
 /// [PAR-1, PAR-2] what an operation's domain says of its operands is a fact of
 /// the iteration only where the iteration derives the domain itself. Each form
-/// follows from the header invariant alone and would separate the writes; by
-/// the requirement the same program's certificate holds.
+/// follows from the header invariant alone and would separate the writes, so
+/// its certificate rejects; by the requirement the same program's holds.
 #[test]
 fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
     let wide = "      let base = k * 4294967296_u64;\n      let at = base +wrap v;\n      if at < out^.len {\n        set out^[at] = k;\n      }\n";
@@ -744,8 +744,13 @@ fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
         ("a taken element", "", "== 1_u64", near(taken)),
     ] {
         for own in [true, false] {
-            let (granted, shown) = loops(&formed(items, goal, &form, own), "trail");
-            if granted.first() != Some(&!own) {
+            let (permission, apart, shown) = certified_loop(&formed(items, goal, &form, own), "trail");
+            let wrong = if own {
+                !matches!(apart, Apart::Rejects { .. })
+            } else {
+                apart != Apart::Holds || permission != "granted"
+            };
+            if wrong {
                 failures.push(format!("{what}, by the header invariant {own}: {shown}"));
             }
         }
