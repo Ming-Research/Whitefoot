@@ -1096,11 +1096,16 @@ pub fn rejection_kinds() -> Vec<&'static str> {
 
 /// The kinds of [`rejection_kinds`] that only the draft's rules print
 /// [`crate::RuleSet::Draft`]: their payloads carry what a rule of the draft
-/// alone asks for, a relation not formed [REL-5], a relation instance not
-/// derived [REL-6] and a goal of the new checker's not derived [OP-17, OP-4,
-/// REF-4].
+/// alone asks for, a type that contains itself [TYPE-2], a relation not formed
+/// [REL-5], a relation instance not derived [REL-6] and a goal of the new
+/// checker's not derived [OP-17, OP-4, REF-4].
 #[cfg(test)]
-pub(crate) const DRAFT_ONLY_KINDS: &[&str] = &["RelationNotFormed", "UndischargedRelation", "UnprovedObligation"];
+pub(crate) const DRAFT_ONLY_KINDS: &[&str] = &[
+    "NominalContainsItself",
+    "RelationNotFormed",
+    "UndischargedRelation",
+    "UnprovedObligation",
+];
 
 /// Every reason a relation is not formed [REL-5], as its payload prints it.
 #[cfg(test)]
@@ -1323,6 +1328,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     LivenessJoinDisagreement { binding, live_predecessor, dead_predecessor, mechanical_fix };
     LinearAssignmentTarget { target_type, mechanical_fix };
     InvalidRestrictedTypePlacement { spelling, mechanical_fix };
+    NominalContainsItself { cycle, mechanical_fix };
     SwapOverCopyPlace { place_type, mechanical_fix };
     HeapTypeUnderNoHeap { spelling, mechanical_fix };
     InvalidElementMove { mechanical_fix };
