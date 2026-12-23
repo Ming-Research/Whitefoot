@@ -355,9 +355,10 @@ private theorem reportStep (c : SourceCodeK) (env : Env) (m : Machine SourcePt) 
     exact reportRow c env m { st with steps := st.steps + 1 } f callers sp hf row
 
 private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : Params)
-    (info : PosLookup) (fn : SourceFn) (act : ActId) (pos : SPos) (ph : Nat) (target : Option Arrival)
+    (info : PosLookup) (fn : SourceFn) (act : ActId) (pos : SPos) (ph : Nat)
+    (established : List String) (target : Option Arrival)
     (R : StrandReach) (s : Store) (acc : List RowEvent) (sp : String) :
-    ¬ Reports sp (execRow R (edge mk prm info fn act pos ph target) s acc) := by
+    ¬ Reports sp (execRow R (edge mk prm info fn act pos ph established target) s acc) := by
   unfold edge
   split
   · rw [execRow, Reports]
@@ -392,7 +393,7 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : Params) (sr
     (kids : e.kids = [a, .node "infix_tail" [op, b]]) :
     sourceRowWith mk prm src info pt act =
       withExpr prm src act pi.scope pi.fuel e
-        (assign prm src act pi (edge mk prm info fn act pt.pos 0 pi.next)) := by
+        (assign prm src act pi (edge mk prm info fn act pt.pos 0 [] pi.next)) := by
   have call : callOf prm src e = none := by simp only [callOf, kids]
   simp only [sourceRowWith, ordinary, hf, hi, phase, kind, he, call, beq_self_eq_true, ↓reduceIte]
   rfl
@@ -437,7 +438,7 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   obtain ⟨name, refSite, pair⟩ := Option.map_eq_some_iff.mp site
   injection pair with spelling binding
   subst name
-  let jump := edge (fun q _ => q) c.params posInfo fn f.act f.point.pos 0 pi.next
+  let jump := edge (fun q _ => q) c.params posInfo fn f.act f.point.pos 0 [] pi.next
   let k := assign c.params c.source f.act pi jump
   unfold sourceRowOf at report
   have ordinary : f.point.caller = none := by
@@ -468,7 +469,7 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   · rw [eq] at report
     refine False.elim (assign_not_report c.params c.source f.act pi st.reach sp jump ?_
       (.owned v) u es report)
-    exact fun _ _ => edge_not_report _ _ _ _ _ _ _ _ _ _ _ _
+    exact fun _ _ => edge_not_report _ _ _ _ _ _ _ _ _ _ _ _ _
 
 theorem divisionStuckOnlyAtZero : DivisionStuckOnlyAtZero := by
   intro c n r env m s f st route ready hs direct site stop

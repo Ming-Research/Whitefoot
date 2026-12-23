@@ -712,7 +712,7 @@ with (root / "wf-agents.toml").open("rb") as declaration:
 if workflow != "weekly.yml":
     raise SystemExit(f"expected the periodic workflow to be weekly.yml, found {workflow}")
 text = (root / ".github" / "workflows" / workflow).read_text()
-calls = ["gate.yml", "io-hosts.yml", "sanitizers.yml"]
+calls = ["gate.yml", "io-hosts.yml", "sanitizers.yml", "runtime-model.yml"]
 
 def check(text):
     found = re.findall(r"^    uses: \./\.github/workflows/(\S+)$", text, re.M)

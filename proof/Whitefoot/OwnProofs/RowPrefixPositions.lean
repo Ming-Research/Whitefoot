@@ -247,20 +247,6 @@ theorem RowRun.preparation_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
   rename_i source prepared hs hp
   exact ⟨source, prepared, hs, (congrArg d.snapshot finish).trans hp, ok⟩
 
-theorem RowRun.take_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
-    (p : RPlace Ty) (dest : String) (post : List (Ev Ty))
-    (events : d.node.evs = pre ++ .pop p dest :: post) : d.takeAddresses pre p dest := by
-  have check := selections_at d pre (.pop p dest) post events rfl
-  dsimp only at check
-  rw [eventSelectionsMatch] at check
-  have ok := (Bool.and_eq_true_iff.mp check).1
-  let a := d.captures pre
-  let first := a.accesses + (resolveAccesses d.context a.input p).length
-  let accs := RowEvent.accesses d.events
-  change sameAccessPlace accs first (first + 4) = true at ok
-  simp only [RowRun.takeAddresses, evAccesses, List.drop_append_length]
-  exact ⟨rfl, rfl, same_access_places ok⟩
-
 /-- Each write uses the address read before either operand was written. -/
 theorem RowRun.swap_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
     (p q : RPlace Ty) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .swap p q :: post) :
@@ -279,6 +265,6 @@ theorem RowRun.swap_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
 theorem rowPrefixPositions : RowPrefixPositions := by
   intro C P Ty _ _ d
   exact ⟨d.boundary_exists, d.position_of_boundary, fun x => x.positions,
-    d.preparation_positions, d.take_positions⟩
+    d.preparation_positions⟩
 
 end Kernel

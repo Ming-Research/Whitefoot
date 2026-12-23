@@ -98,7 +98,11 @@ questions at the point (parts L8 and L9), and the resolved place each path
 chapter 9 compares there names, which place resolution gives (parts L2 and
 L4 [REF-1]): its field, variant and measure names read by their types'
 declarations, and each position's value the symbol the state captured for
-it. A path with no resolution is compared as overlapping every place. It is
+it. A path with no resolution is compared as overlapping every place.
+`opened` is the bindings of the atomic statements of the point's function,
+wherever in its body they stand (part L4's `Body.atomicBinders`): a root
+`.state x` is the state a statement of that function opens only for an `x` of
+these. The reading of a body (#762) gives them. It is
 the one judgment of overlap that every access, effect, validity, fact and
 permission judgment asks; chapter 9 asks it of a call's compared pairs
 [EFF-5] and has no overlap relation of its own. -/
@@ -106,6 +110,7 @@ structure OverlapAt (T : Type) where
   tc : TypeCells T
   pr : Query T → Bool
   resolve : CodePath → Option (RPlace T)
+  opened : List String
 
 /-- Whether OWN-7's judgment proves two paths disjoint at the point. -/
 def OverlapAt.disjoint {T : Type} [DecidableEq T] (o : OverlapAt T) (p q : CodePath) : Bool :=
@@ -169,13 +174,13 @@ def l3Step (inv : Inventory) : Ty → RStep → Option Ty
     | _ => none
   | t, .field n =>
     match t, inv.declOf t with
-    | .named _ ts cs, some d => (d.fields.find? (·.name == n)).map (·.ty.subst ts cs)
+    | .named _ ts cs fs, some d => (d.fields.find? (·.name == n)).map (·.ty.subst ts cs fs)
     | _, _ => none
   | t, .payload v n =>
     match t, inv.declOf t with
-    | .named _ ts cs, some d =>
+    | .named _ ts cs fs, some d =>
       ((d.variants.find? (·.name == v)).bind fun x => x.fields.find? (·.name == n)).map
-        (·.ty.subst ts cs)
+        (·.ty.subst ts cs fs)
     | _, _ => none
   | t, .measure n => if (measuresOf inv t).any (·.name == n) then some Ty.u64 else none
   | t, .index _ => if (rowOf inv t).subscript.any (· != .noSubscript) then elementType inv t else none

@@ -176,14 +176,14 @@ theorem Taken.binding {x : RowAccess r} {name : String} (h : Taken x (wholeOf na
   exact List.mem_singleton.mp mem
 
 theorem Taken.source {x : RowAccess r} {p : RPlace Ty} (h : Taken x p)
-    (seq : r.R.prog.sequential = true) (now : Store) :
+    {now : Store} (roots : r.R.rootTy r.st.frames x.before = r.R.rootTy r.st.frames now) :
     x.access.place.path = [] ∨ ∃ w t, x.before.get? x.access.place = some (.owned w) ∧
       RowEdit.addressTy r.R.tc x.before (r.R.rootTy r.st.frames now) x.access.place = some t := by
   by_cases empty : x.access.place.path = []
   · exact .inl empty
   obtain ⟨v, get, _⟩ := h.record
   obtain ⟨t, _, addr⟩ := h.typed
-  rw [Realized.rootTy_store seq r.st.frames x.before now] at addr
+  rw [roots] at addr
   suffices ∃ w, v = .owned w by
     obtain ⟨w, rfl⟩ := this
     exact .inr ⟨w, t, get, addr⟩

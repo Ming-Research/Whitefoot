@@ -149,12 +149,12 @@ private theorem shorter {b : Place} {es : List Place} {name : String} {write : B
 
 def Ground (c : Ctx Ty) (val : Valuation) (entry : Store) (act : ActId) : Prop :=
   ∀ p q, c.proves (.apart p q) = true →
-    apartGround c.tc c.proves c.body.row val entry act p q = true
+    apartGround c.tc c.proves c.body val entry act p q = true
 
 private theorem projectedPath {b : Place} {es : List Place}
     (f : Facts c.tc c.proves val entry now act)
     (roots : ∀ a, rootSel now act (.refParam a) = rootSel entry act (.refParam a))
-    (ground : Ground c val entry act)
+    (ground : Ground c val entry act) (opened : StatesOpened c.body entry now act)
     (hx : Cut c.tc val now act p x) (hy : Selected c.tc val now act G (.path q) (.elems b es))
     (hj : judge c.tc c.proves p (q.extend extra) = .disjoint)
     (w : Place) (hw : w ∈ x.places) (z : Place) (hz : z ∈ es) :
@@ -189,10 +189,12 @@ private theorem projectedPath {b : Place} {es : List Place}
     have short : judge c.tc c.proves p q = .disjoint := by
       simp [judge, eq, rootsApartFor, hr, RPlace.hasDeref, nd, hy.noDeref]
     exact (noProper (f.disjoint hx hy.cut short)).1 w hw z hz
-  obtain ⟨_, _, _, _, _, _, _, hu, hv, _, hab⟩ :=
-    groundedComparison (c := c) (q := q) (ground _ _ answer)
+  rcases (groundedComparison (c := c) (q := q) opened (ground _ _ answer)
       (fun _ _ _ _ h sel => shorter roots hy h sel)
-      (hx.comparedAt roots) (hy.cut.comparedAt roots)
+      (hx.comparedAt roots) (hy.cut.comparedAt roots)).2 with
+    ⟨_, _, _, _, _, _, hu, hv, _, hab⟩ | ⟨_, apart⟩
+  case inr =>
+    exact (noProper (rootsBeside_beside apart (hx.comparedAt roots) (hy.cut.comparedAt roots))).1 w hw z hz
   exact (noProper (beside_under (query_beside hab hu.2.1 hv.2.1)
     (covering_encloses hu) (covering_encloses hv))).1 w hw z hz
 
@@ -202,7 +204,7 @@ Only the coherent pair is used for the two walks. -/
 theorem projected {b : Place} {es : List Place}
     (f : Facts c.tc c.proves val entry now act)
     (roots : ∀ a, rootSel now act (.refParam a) = rootSel entry act (.refParam a))
-    (ground : Ground c val entry act)
+    (ground : Ground c val entry act) (opened : StatesOpened c.body entry now act)
     (hx : Selected c.tc val now act G l x) (hy : Selected c.tc val now act G r (.elems b es))
     (dx : l.suffixResolved) (dy : r.suffixResolved)
     (hj : judgeLoc c.tc c.proves l (r.extend extra) = .disjoint)
@@ -214,7 +216,7 @@ theorem projected {b : Place} {es : List Place}
   cases r with
   | path q =>
     cases l with
-    | path p => exact projectedPath (q := q) (extra := extra) f roots ground hx.cut hy hj w hw z hz
+    | path p => exact projectedPath (q := q) (extra := extra) f roots ground opened hx.cut hy hj w hw z hz
     | cover p i s =>
       have sep : separatedBefore c.tc c.proves p (q.extend extra) = true := by
         simp only [Loc.extend, judgeLoc] at hj
@@ -233,7 +235,7 @@ theorem projected {b : Place} {es : List Place}
       have eq : (q.extend extra).take n = q.extend tail :=
         congrArg (RPlace.mk q.root) ht
       rw [eq] at judged
-      exact projectedPath f roots ground (hx.shorten n) hy judged w hw z hz
+      exact projectedPath f roots ground opened (hx.shorten n) hy judged w hw z hz
   | cover q j t =>
     cases l with
     | path => exact doneIf hj
@@ -351,7 +353,7 @@ argument pairs by this one argument. -/
 theorem heldApart {e e' : RowPath} {v v' : Held}
     (f : Facts c.tc c.proves val entry now act)
     (roots : ∀ a, rootSel now act (.refParam a) = rootSel entry act (.refParam a))
-    (ground : Ground c val entry act)
+    (ground : Ground c val entry act) (opened : StatesOpened c.body entry now act)
     (hx : Selected c.tc val now act G l x) (hy : Selected c.tc val now act G r y)
     (dx : l.suffixResolved) (dy : r.suffixResolved)
     (sx : v.sel? = some x) (sy : v'.sel? = some y)
@@ -393,7 +395,7 @@ theorem heldApart {e e' : RowPath} {v v' : Held}
       have safe : es.all (fun z => !machineRel.properPrefix w z) = true := by
         apply List.all_eq_true.mpr
         intro z hz
-        have miss := projected f roots ground lx hy (extendSuffix dx _) dy hj w hw' z hz
+        have miss := projected f roots ground opened lx hy (extendSuffix dx _) dy hj w hw' z hz
         simp only [miss, Bool.not_false]
       unfold rowApartFrom
       cases heq : e'.steps with

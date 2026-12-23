@@ -4,7 +4,8 @@
 use super::{Atom, CheckedType, Claim, Derivation, Disposition, Goal, Judged, Outcome, Point, RecordKind};
 use super::{Relation, State, ValueId, Written, answer_of, forms_from_source, kept, sum};
 use crate::ir::{IrConstant, IrInstruction, IrOperation};
-use crate::semantic::kernel::derive::{self, Shortcuts, number::Num};
+use crate::semantic::kernel::derive::{self, Shortcuts};
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::sources::Answer;
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::StateFailure;
@@ -38,7 +39,7 @@ impl Derivation for Relations {
         {
             assert!(atom.positive && atom.row.family == "/defined");
             assert!(matches!(atom.row.types.as_slice(), [CheckedType::Integer(ty)] if !ty.signed()));
-            let cell = super::relation(&atom.operands[1].sum(), Written::NotEqual, &sum(&[], 0)).unwrap();
+            let cell = super::relation(&atom.operands[1].sum(), Written::NotEqual, &sum(&[], 0));
             judgment = derive::judge_with(state, point, &goal.assuming, &cell, Shortcuts::On)?;
             return Ok(Some(Judged::whole(judgment.outcome, goal)));
         }

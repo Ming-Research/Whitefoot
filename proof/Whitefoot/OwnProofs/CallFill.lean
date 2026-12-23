@@ -276,16 +276,21 @@ theorem walk_route : ∀ (l : Path) {a : Place} {ty e : Ty},
         exact walk_route rest h
       · contradiction
 
-/-- A typed position under a binding has its physical address, of the type
-the position test gives it: the walk and the route step from the same types
-through the same parents. -/
-theorem typed_address [DecidableEq Ty] {act : ActId} {name : String}
-    (root : q.root = .binding act name) (here : typedAt tc s rt t q = true) :
-    RowEdit.addressTy tc s rt q = some t := by
-  obtain ⟨a, decl, short⟩ := typed_binding root here
+/-- A typed position at a root that is no constant has its physical address,
+of the type the position test gives it: the walk and the route step from the
+same types through the same parents. -/
+theorem address_of_typed [DecidableEq Ty] (nc : ∀ c, q.root ≠ .constant c)
+    (here : typedAt tc s rt t q = true) : RowEdit.addressTy tc s rt q = some t := by
+  obtain ⟨a, decl, short⟩ := typed_walk here nc
   unfold RowEdit.addressTy
   rw [decl, Option.bind_some]
   exact walk_route q.path short
+
+/-- The same of a position under a binding. -/
+theorem typed_address [DecidableEq Ty] {act : ActId} {name : String}
+    (root : q.root = .binding act name) (here : typedAt tc s rt t q = true) :
+    RowEdit.addressTy tc s rt q = some t :=
+  address_of_typed (fun c eq => by rw [root] at eq; cases eq) here
 
 /-- A projection of a typed position has its relative type also when
 read from the declaration. Only the parent needs to be present. -/
@@ -531,7 +536,7 @@ private theorem keep (edit : Edit s u d) (root : d.root = .binding act name)
   · rw [← eq]; exact prior
   have hr : q.root = .binding act name := by rw [addr] at root; exact root
   have under : q.covers d = true := by rw [addr]; exact ov_covers_below ..
-  obtain ⟨path, hp, ty⟩ := relative hr here there under hv
+  obtain ⟨path, hp, ty⟩ := relative (fun c h => by rw [hr] at h; cases h) here there under hv
   have eq : path = l := by
     rw [addr] at hp
     exact List.append_cancel_left hp.symm
@@ -600,7 +605,7 @@ theorem fill {w : Owned} (edit : Edit s u d) (root : d.root = .binding act name)
     have old := (Bool.or_eq_true_iff.mp after).resolve_left no
     split at old
     · rename_i v get
-      obtain ⟨suffix, hs, ty⟩ := relative binding ht hd under get
+      obtain ⟨suffix, hs, ty⟩ := relative (fun c h => by rw [binding] at h; cases h) ht hd under get
       obtain rfl := List.append_cancel_left (path.trans hs)
       rw [dest, below get] at value
       obtain ⟨v', read, same⟩ := Option.map_eq_some_iff.mp value

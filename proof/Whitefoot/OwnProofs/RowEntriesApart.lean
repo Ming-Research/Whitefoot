@@ -230,7 +230,7 @@ private theorem temps_at_tail (tails : RowTailSelections) (boundaries : RowBound
     simp [overlapsLoc] at judged
     exact judged
   have apart := RowComparison.heldApart (c := d.context) (e := e.path) (e' := e'.path) facts roots
-    (fun p q answer => d.grounded p q answer) lx ry dx dy sx sy hjudge
+    (fun p q answer => d.grounded p q answer) (StatesApart.at_boundary d cut) lx ry dx dy sx sy hjudge
   unfold pairApart
   rw [hv, hv']
   exact apart

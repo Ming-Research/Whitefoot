@@ -121,7 +121,7 @@ def failuresOf (jmax : Nat) (row : ScalarRow) (rt : Ty) (o : Op) (targs tys : Li
     (choices : List Choices) : Tally :=
   (combos choices).foldl (init := {}) fun acc picks =>
     let c : FactCtx := { tys := tys, targs := targs, itvs := picks.map fun p => some p.1 }
-    let facts := row.facts o c
+    let facts := row.stepFacts o c
     let acc := { acc with selected := acc.selected + 1, published := acc.published + facts.length }
     (combos (picks.map (·.2))).foldl (init := acc) fun acc vs =>
       match row.eval .canonical o targs vs with

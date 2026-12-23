@@ -30,7 +30,7 @@ abbrev Cond := List Took
 
 /-- A step of a symbolic path: a field, a payload field of a variant, or a
 subscript by a value the state names. In a place a step may write
-[STATE-5], a subscript stands for any of its values. -/
+[STATE-5], a subscript, a constant one included, stands for any offset. -/
 inductive SStep where
   | field (f : String)
   | payload (v f : String)
@@ -139,6 +139,12 @@ structure RowRegion where
   selection : SRowSelection := .whole
   suffix : SPath := []
   deriving DecidableEq, Repr
+
+/-- Whether the row ends at a measure, not at contents. -/
+def RowRegion.measured (r : RowRegion) : Bool :=
+  match r.selection with
+  | .measure _ => true
+  | _ => false
 
 def RowRegion.positions (r : RowRegion) : List String :=
   r.path.subscripts ++ (match r.selection with
@@ -325,7 +331,7 @@ inductive Ver where
 own ordered list and do not query the layout of the backing object. -/
 inductive LayoutQuery where
   | slot (index : Int)
-  | offsets (sel : SRowSelection)
+  | rowSlots (sel : SRowSelection)
   | measure (name : String)
 
 /-- What chapter 11's state reads from other chapters beyond what the
@@ -368,9 +374,13 @@ structure StateSetting extends RelSetting where
   /-- The paths at or below a reference parameter's referent that its
   function's effect row names, by function and parameter [EFF-1] (L6). -/
   rowPaths : String → String → List RowRegion
-  /-- Logical offsets of layout-specific selectors (L3, L6). The inputs
-  are the positions frozen at the call. -/
-  rowOffsets : Ty → Owned → SRowSelection → (String → Option Int) → Option (List Nat) :=
+  /-- The storage slots a row's selector names, for each selector but an
+  interval, which takes logical offsets (L3, L6). A row may name a slot no
+  subscript selects, as a window's `next` is. A circular buffer's start is
+  applied here, and `layoutSupport` lists it. On a private projection a slot
+  is the position of the element. The inputs are the positions frozen at the
+  call. -/
+  rowSlots : Ty → Owned → SRowSelection → (String → Option Int) → Option (List Nat) :=
     fun _ _ _ _ => none
   /-- Physical support of a storage measure, relative to its base (L3).
   The length of a range capture has no such place. -/

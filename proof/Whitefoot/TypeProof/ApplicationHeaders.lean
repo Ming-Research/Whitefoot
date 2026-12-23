@@ -305,7 +305,7 @@ theorem callableHeaders (unit : Selection.InUnit u sc) : CallableHeaders sc := b
     obtain ⟨n, f, _, source, hdr⟩ := sourceHeader unit path lookupOk
     cases Option.some.inj (hdr.symm.trans expected)
     simp only [callableParams, functionParams, lookupOk, scopeOf, source, Option.map_some,
-      Option.getD_some] <;> rfl
+      Option.getD_some] <;> exact (header_eq _).symm
   next name dom cls lookupOk =>
     cases get
     change some (DeclRef.prel name) = some r at ref

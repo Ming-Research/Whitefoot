@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.BoundaryGroups
 import Whitefoot.TypeProof.BoundarySlots
+import Whitefoot.TypeProof.ElaboratedShapes
 import Whitefoot.TypeProof.RootValues
 
 /-! # The const checks and types of an interface declaration (#1658)
@@ -27,30 +28,32 @@ theorem SameInteger.refl (t : Ty) : SameInteger t t := fun _ _ => Iff.rfl
 /-- A written type elaborates to an integer type only as its keyword. -/
 theorem prim_of_int {sc : NameScope} {w : TyW} {b : Nat} {signed : Bool}
     (h : elabTy! sc none w = .int b signed) : ∃ kw, w = [.prim kw] ∧ primTy kw = some (.int b signed) := by
-  have read : elabTy sc none default w = .ok (.int b signed) := by
+  have full : elabTy sc none default w = .ok (.int b signed) := by
     unfold elabTy! at h
     split at h
     · rename_i e
       rw [e, h]
     · cases h
+  have read : shapeTy sc none default w = .ok (.int b signed) := by
+    simpa only [strip] using elab_strip full
   cases w with
   | nil =>
     have one := Scope.oneType read
-    simp [elabArgs, elabItems] at one
+    simp [shapeArgs, shapeItems] at one
     cases one
   | cons tok rest =>
     cases tok with
     | name q k =>
-      obtain ⟨found, args, _, eq⟩ := elabTy_name read
+      obtain ⟨found, args, _, eq⟩ := shapeTy_name read
       unfold namedTy at eq
       split at eq <;> cases eq
     | const c =>
       have one := Scope.oneType read
-      simp only [elabArgs, List.length_cons, elabItems] at one
+      simp only [shapeArgs, List.length_cons, shapeItems] at one
       split at one <;> cases one
     | fnArg q k a =>
       have one := Scope.oneType read
-      simp only [elabArgs, List.length_cons, elabItems] at one
+      simp only [shapeArgs, List.length_cons, shapeItems] at one
       split at one <;> cases one
     | run =>
       obtain ⟨_, eq, _⟩ := Scope.contiguous read
@@ -59,18 +62,22 @@ theorem prim_of_int {sc : NameScope} {w : TyW} {b : Nat} {signed : Bool}
       have one := Scope.oneType read
       cases hp : primTy kw with
       | none =>
-        simp [elabArgs, elabItems, hp] at one
+        simp [shapeArgs, shapeItems, hp] at one
         cases one
       | some t =>
-        have step : elabArgs sc none default false 1 (.prim kw :: rest) = .ok ([.ty t], rest) := by
-          simp only [elabArgs, List.length_cons, elabItems, hp] <;> rfl
+        have step : shapeArgs sc none default false 1 (.prim kw :: rest) = .ok ([.ty t], rest) := by
+          simp only [shapeArgs, List.length_cons, shapeItems, hp] <;> rfl
         have same := step.symm.trans one
         cases same
         exact ⟨kw, rfl, hp⟩
 
-theorem elab_prim {sc : NameScope} {kw : String} {t : Ty} (h : primTy kw = some t) :
-    elabTy! sc none [.prim kw] = t := by
-  simp only [elabTy!, elabTy, elabArgs, List.length_cons, List.length_nil, elabItems, h] <;> rfl
+theorem elab_prim {sc : NameScope} {kw : String} {b : Nat} {signed : Bool}
+    (h : primTy kw = some (.int b signed)) : elabTy! sc none [.prim kw] = .int b signed := by
+  have shape : shapeTy sc none default [.prim kw] = .ok (.int b signed) := by
+    simp only [shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, h] <;> rfl
+  have full : elabTy sc none default [.prim kw] = .ok (.int b signed) :=
+    (elab_atom (by intros; simp) (by intros; simp)).mpr shape
+  simp only [elabTy!, full]
 
 section Types
 
@@ -140,10 +147,21 @@ theorem receivers_same {ps qs : List XParam} (rel : Pointwise ParamRel ps qs) (j
   ⟨receiver_forward rel int,
     receiver_forward ((pointwise_flip rel).imp_mem fun _ _ _ _ r => r.symm) int⟩
 
-private theorem binders_rel {f g : Nat × String → XParam} {bs cs : List String}
+/-- One position of a generic list as `expandParams` reads it. -/
+private def readHead : ParamHead → XParam
+  | .ty n b => .ty n b
+  | .c n (some (src, w)) => .c n (elabTy! src none w)
+  | .c n none => .c n Ty.u64
+  | .fn n s => .fn n s
+
+private def HeadRel (x y : ParamHead) : Prop := ParamRel (readHead x) (readHead y)
+
+private theorem HeadRel.refl (x : ParamHead) : HeadRel x x := ParamRel.refl _
+
+private theorem binders_rel {f g : Nat × String → ParamHead} {bs cs : List String}
     (pattern : bs.map Modules.isTypeId = cs.map Modules.isTypeId)
-    (each : ∀ i b c, Modules.isTypeId b = Modules.isTypeId c → ParamRel (f (i, b)) (g (i, c))) :
-    Pointwise ParamRel ((Modules.indexed bs).map f) ((Modules.indexed cs).map g) := by
+    (each : ∀ i b c, Modules.isTypeId b = Modules.isTypeId c → HeadRel (f (i, b)) (g (i, c))) :
+    Pointwise HeadRel ((Modules.indexed bs).map f) ((Modules.indexed cs).map g) := by
   refine (indexed_rel (Pointwise.of_map pattern)).map fun x y h => ?_
   obtain ⟨i, b⟩ := x
   obtain ⟨j, c⟩ := y
@@ -159,6 +177,9 @@ theorem InterfacePair.params {pr : Params} {l3 : L3Params} {sel : Modules.Select
     Pointwise ParamRel (expandParams (NameScope.of pr l3 p m m.interfaceFile dI) dI.header.generics)
       (expandParams (NameScope.of pr l3 p m f d) d.header.generics) := by
   unfold expandParams
+  refine Pointwise.map (R := HeadRel) ?_ fun a b h => by
+    rcases a with _ | ⟨_, _ | _⟩ | _ <;> rcases b with _ | ⟨_, _ | _⟩ | _ <;> exact h
+  unfold paramHeads
   refine pair.agree.indexed.flatMap fun x y h => ?_
   obtain ⟨k, g₁⟩ := x
   obtain ⟨k', g₂⟩ := y
@@ -171,7 +192,7 @@ theorem InterfacePair.params {pr : Params} {l3 : L3Params} {sel : Modules.Select
   rcases generic_token form₁ with ⟨k₁, _⟩ | ⟨k₁, _⟩ | ⟨k₁, _⟩ | ⟨k₁, _⟩
   · have k₂ : g₂.kind = "" := kind.symm.trans k₁
     simp only [k₁, k₂, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
-    exact .cons .ty .nil
+    exact .cons ParamRel.ty .nil
   · have k₂ : g₂.kind = "const" := kind.symm.trans k₁
     simp only [k₁, k₂, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
     have normal : normalGeneric (Modules.identity pr p m m.interfaceFile) dI.header g₁ =
@@ -183,10 +204,10 @@ theorem InterfacePair.params {pr : Params} {l3 : L3Params} {sel : Modules.Select
     rw [const_bounds form₁ k₁, const_bounds form₂ k₂] at stream
     have rel := (rootRel_of_stream (typeTokens_tokens (const_param_parts form₁ k₁).2.2.2)
       (typeTokens_tokens (const_param_parts form₂ k₂).2.2.2) stream default default).related
-    exact .cons (.c (sameInteger_of_tokens rel)) .nil
+    exact .cons (ParamRel.c (sameInteger_of_tokens rel)) .nil
   · have k₂ : g₂.kind = "fn" := kind.symm.trans k₁
     simp only [k₁, k₂, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
-    exact .cons .fn .nil
+    exact .cons ParamRel.fn .nil
   · have k₂ : g₂.kind = "interface" := kind.symm.trans k₁
     obtain ⟨scope, pattern⟩ := group k₁
     simp only [k₁, k₂, String.reduceBEq, ↓reduceIte]
@@ -196,24 +217,24 @@ theorem InterfacePair.params {pr : Params} {l3 : L3Params} {sel : Modules.Select
       refine (Pointwise.of_map pattern).map fun b c same => ?_
       rw [same]
       split
-      · exact .ty
-      · exact .c (.refl _)
+      · exact ParamRel.ty
+      · exact ParamRel.c (.refl _)
     | some x =>
       obtain ⟨_, isc⟩ := x
-      refine Pointwise.append (binders_rel pattern fun j b c same => ?_) (pointwise_refl ParamRel.refl _)
+      refine Pointwise.append (binders_rel pattern fun j b c same => ?_) (pointwise_refl HeadRel.refl _)
       dsimp only
       rw [same]
       cases isc.d.header.generics[j]? with
       | none =>
         dsimp only
         split
-        · exact .ty
-        · exact .c (.refl _)
+        · exact ParamRel.ty
+        · exact ParamRel.c (.refl _)
       | some h =>
         dsimp only
         split
-        · exact .ty
-        · exact .c (.refl _)
+        · exact ParamRel.ty
+        · split <;> exact ParamRel.c (.refl _)
 
 end L3
 

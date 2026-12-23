@@ -85,7 +85,7 @@ theorem nodeAccessesUnderRow {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
     (nodeAccesses c st node.evs).all (fun a =>
       a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))) = true := by
   unfold rowsCover at hr
-  exact allowsAtNode hn hr (by
+  exact allowsAtNode hn (Bool.and_eq_true_iff.mp hr).2 (by
     intro s e h
     exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
 

@@ -1529,7 +1529,7 @@ private theorem node_full (c : Ctx Ty) (val : Valuation) (initial store : Store)
     (a : AState Ty) (k : Nat) (es : List (Ev Ty)) (as : List Access) (live : String → Prop)
     (nd : a.live.Nodup) (enter : ∀ x ∈ a.live, live x)
     (clean : Clean c a es) (ord : ∀ e ∈ es, Ordinary e)
-    (formed : releaseEventsFormed es = true)
+    (unbound : ∀ f args ws x, Ev.call f args ws (some x) true ∉ es)
     (hm : Matched c val initial bf act as (nodeAccessesFrom c k a es) [])
     (ht : Takes (es.flatMap Ev.edgeTakes) (consumes as))
     (hp : PartsPresent c val store act (es.flatMap Ev.edgeTakes))
@@ -1559,17 +1559,16 @@ private theorem node_full (c : Ctx Ty) (val : Valuation) (initial store : Store)
       rcases after x h with hb | ⟨old, safe⟩
       · refine hx.fills (bound_filled ho ?_ hb) live
         rintro _ _ _ _ rfl
-        simp [releaseEventsFormed] at formed
+        exact unbound _ _ _ _ (.head _)
       apply preserves (enter x old)
       intro z hz eq
       obtain ⟨_, p, hmove, hroot⟩ := killed ho hx htx movesOk hz eq
       exact safe p hmove hroot
     have tailClean : Clean c (evStep c a e).1 es :=
       fun pre z post he => clean (e :: pre) z post (congrArg (List.cons e) he)
-    have tailFormed : releaseEventsFormed es = true :=
-      (Bool.and_eq_true_iff.mp (show _ && releaseEventsFormed es = true from formed)).2
     obtain ⟨rest, keep⟩ := ih _ (k + 1) ys _ hn carries tailClean
-      (fun z hz => ord z (List.mem_cons_of_mem _ hz)) tailFormed hy hty
+      (fun z hz => ord z (List.mem_cons_of_mem _ hz))
+      (fun f args ws x h => unbound f args ws x (List.mem_cons_of_mem _ h)) hy hty
       (fun p h => hp p (List.mem_append_right _ h)) done
     have own := temp_full ho (fun p h => hp p (List.mem_append_left _ h))
       (fun x hn hw => keep x hn (hx.fills hw live))
@@ -1660,11 +1659,15 @@ theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedRelease
     exact Option.some.inj (Option.some.inj ha) ▸ (pass.goodAt lt).1.liveNodup
   obtain ⟨l, t, hl, hq, _⟩ := releaseAt_running runs run hb hn state i q w hi
   have listed := List.mem_of_getElem? hl
-  obtain ⟨_, formed, _, _, _, rows, _, _, names, _⟩ := real
+  obtain ⟨_, formed, _, typed, _, rows, _, _, names, _⟩ := real
   have ord := ordinary_of_release (nodeFormed_of_programFormed formed atNode) listed
   have moves := inputs.2 m st f fn j runs b node hb hn ord store evs _ run
   have bodyMem := List.mem_of_getElem? hb
-  have edge := List.all_eq_true.mp (List.all_eq_true.mp inputs.1 b bodyMem) node (List.mem_of_getElem? hn)
+  have unbound : ∀ f args ws x, Ev.call f args ws (some x) true ∉ node.evs := by
+    intro f args ws x mem
+    have check := (callsTyped_at typed hb (List.mem_of_getElem? hn) mem).1
+    simp only [evTyped] at check
+    split at check <;> simp at check
   let c := ctxAt R.tc (R.pr fn) b j
   have live := consumedNotReused_of_framesAgree frames C P Ty R m st f fn j runs a
   have matched : Matched c (R.val m f) m.store (rowStoreBefore R.code m st f) f.act (RowEvent.accesses evs)
@@ -1674,7 +1677,7 @@ theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedRelease
       nodeAccessesUnderRow atNode rows⟩
   have full := node_full c (R.val m f) m.store store f.act (own_names names bodyMem)
     a 0 node.evs (RowEvent.accesses evs) (present f.act m.store) nd (fun x hx => live x state hx)
-    (running_event_not_rejected runs hb hn state) ord edge matched
+    (running_event_not_rejected runs hb hn state) ord unbound matched
     (takes_of_fit (c := c) moves) (fun _ h => moved_parts run moves h) (run_present f.act run)
   exact full.1 l t listed q hq
 

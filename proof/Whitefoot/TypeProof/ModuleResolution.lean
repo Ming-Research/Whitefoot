@@ -607,7 +607,8 @@ theorem path_located {r : DeclRef} {dom : Domain}
     (h : Modules.resolvePath pr p m f dom q = some (.decl r d)) : Located p m f r d := by
   unfold Modules.resolvePath at h
   split at h
-  · exact name_located h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    exact name_located h
   · split at h <;> try contradiction
     rename_i dest destEq
     split at h <;> try contradiction
@@ -867,7 +868,7 @@ theorem initializers (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
   change c ∈ d.initializerCalls at hc
   let sc := NameScope.of pr l3 p m f d
   let cx := TCtx.of sc (Inventory.ofProgram pr l3 p)
-  obtain ⟨id, v, _, found, _, _, _⟩ := initializer_value (c := c) checks once mem fmt (call_token hc)
+  obtain ⟨id, v, _, _, found, _, _, _⟩ := initializer_value (c := c) checks once mem fmt (call_token hc)
   have spelling : isTypeSpelling (c.callee.comps.getLast?.getD "") = true :=
     (Bool.and_eq_true_iff.mp (call_shape fmt hc).1).2
   refine ⟨id, v, ?_⟩

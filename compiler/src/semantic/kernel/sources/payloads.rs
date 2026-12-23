@@ -27,6 +27,7 @@ use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConstant, IrInstruction, IrNodeId, IrOperation, IrPlaceId, IrStep, IrValueId,
 };
 use crate::semantic::entailment::integer_value;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Atom, CompareOp, DomainAtom, Linear, Read, Relation, Root, Version};
 use crate::semantic::kernel::state::facts::relation_keys;
 use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
@@ -115,6 +116,7 @@ pub(crate) fn payload(
     };
     let (rule, place) = match formed.kind {
         RecordKind::Bounds => ("OP-4", None),
+        RecordKind::RequirementBounds => ("REL-6", Some(Place::Requirement)),
         RecordKind::IntegerDomain | RecordKind::ConversionDomain => ("OP-17", None),
         RecordKind::RangeFormation(_) => ("REF-4", None),
         RecordKind::CallRequirement => ("REL-6", Some(Place::Requirement)),
@@ -124,13 +126,16 @@ pub(crate) fn payload(
         RecordKind::Construction => ("REL-6", Some(Place::TypeInvariant(TypeSite::Formation))),
         RecordKind::HeaderInvariant => ("REL-6", Some(Place::LoopHeaderInvariant)),
         RecordKind::LocalInvariant => ("REL-6", Some(Place::LocalInvariant)),
-        RecordKind::Other => ("REL-6", None),
+        RecordKind::RelationBounds | RecordKind::Other => ("REL-6", None),
     };
     let contract = rule == "REL-6";
     let construct = formed
         .site
         .as_ref()
-        .and_then(|site| node_text(walk, state, site))
+        .and_then(|site| match formed.kind {
+            RecordKind::RequirementBounds => super::contracts::requirement_place(walk, site),
+            _ => node_text(walk, state, site),
+        })
         .unwrap_or_else(|| described("the construct that owes the goal"));
     let obligation = match &formed.goal.claim {
         Claim::Relation(relation) => spell_relation(walk, state, point, relation)?,
@@ -166,10 +171,12 @@ pub(crate) fn payload(
 
 /// The instance a contract's or an invariant's goal is judged of [REL-6,
 /// DIAG-1]: the callee of the call a requirement guards, or the function
-/// whose exit owes a postcondition or whose body owes an invariant.
+/// whose exit owes a postcondition, whose body owes an invariant or whose
+/// own requirement reads a subscript.
 fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<String> {
     match formed.kind {
-        RecordKind::Postcondition
+        RecordKind::RequirementBounds
+        | RecordKind::Postcondition
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
         | RecordKind::HeaderInvariant
@@ -187,7 +194,10 @@ fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<Strin
     }
 }
 
-/// The routes an unproved goal's repair offers: a guard always; a
+/// The routes an unproved goal's repair offers. A requirement's read is
+/// owed before the body, which no guard reaches: an earlier requirement
+/// gives its bound (decision `out-of-order-requirement-is-moved`). For any
+/// other goal, a guard always; a
 /// requirement where every value it reads is a parameter's entry value,
 /// spelled as the entry names each, where it does [REL-3]; a loop invariant
 /// inside a loop; a callee's `ensures` for each call result it reads.
@@ -199,6 +209,14 @@ fn routes(
     construct: &str,
     obligation: &str,
 ) -> Result<Vec<String>, StateFailure> {
+    if let (RecordKind::RequirementBounds, Some(site), Claim::Relation(goal)) =
+        (formed.kind, &formed.site, &formed.goal.claim)
+    {
+        return Ok(vec![match super::contracts::later_requirement(walk, state, point, site, goal)? {
+            Some(clause) => words::move_requirement(&clause, construct, obligation),
+            None => words::add_earlier_requirement(construct, obligation),
+        }]);
+    }
     let mut routes = Vec::new();
     let values = match &formed.goal.claim {
         Claim::Relation(relation) => {
@@ -298,9 +316,13 @@ fn integer_type_of(state: &State<'_>, values: impl IntoIterator<Item = ValueId>)
 
 /// `value` as a literal of `ty`, where `ty` holds it, and otherwise
 /// described in words (decision `normalized-constants-are-source-literals`).
-fn literal(ty: Option<IntegerType>, value: i128) -> String {
+fn literal(ty: Option<IntegerType>, value: &Num) -> String {
     match ty.map(|ty| (ty, integer_range(ty))) {
-        Some((ty, (least, greatest))) if (least..=greatest).contains(&value) => format!("{value}_{}", suffix(ty)),
+        Some((ty, (least, greatest)))
+            if value.small().is_some_and(|value| (least..=greatest).contains(&value)) =>
+        {
+            format!("{value}_{}", suffix(ty))
+        }
         _ => described(&format!("the integer {value}")),
     }
 }
@@ -586,21 +608,24 @@ pub(crate) fn spell_relation(
             let mut left = Vec::new();
             let mut right = Vec::new();
             for (value, coefficient) in atom.terms() {
-                let side = if *coefficient > 0 { &mut left } else { &mut right };
-                side.push((*value, coefficient.unsigned_abs()));
+                let side = if coefficient.is_positive() { &mut left } else { &mut right };
+                side.push((*value, coefficient.abs()));
             }
             let constant = atom.constant();
             let (op, constant) = match atom.op() {
-                CompareOp::Le if constant == 1 => ("<", 0),
+                CompareOp::Le if *constant == Num::ONE => ("<", &Num::ZERO),
                 CompareOp::Le => ("<=", constant),
                 CompareOp::Eq => ("==", constant),
                 CompareOp::Ne => ("!=", constant),
             };
             let ty = integer_type_of(state, atom.terms().iter().map(|(value, _)| *value));
-            let left_constant = if constant > 0 { constant.unsigned_abs() } else { 0 };
-            let right_constant = if constant < 0 { constant.unsigned_abs() } else { 0 };
-            let left = spell_side(walk, state, point, &left, left_constant, ty)?;
-            let right = spell_side(walk, state, point, &right, right_constant, ty)?;
+            let (left_constant, right_constant) = if constant.is_negative() {
+                (Num::ZERO, constant.neg())
+            } else {
+                (constant.clone(), Num::ZERO)
+            };
+            let left = spell_side(walk, state, point, &left, &left_constant, ty)?;
+            let right = spell_side(walk, state, point, &right, &right_constant, ty)?;
             format!("{left} {op} {right}")
         }
         Relation::Atom(Atom::Domain(atom)) => spell_domain(walk, state, point, atom)?,
@@ -613,29 +638,23 @@ fn spell_side(
     walk: &Walk<'_>,
     state: &mut State<'_>,
     point: Point,
-    terms: &[(ValueId, u128)],
-    constant: u128,
+    terms: &[(ValueId, Num)],
+    constant: &Num,
     ty: Option<IntegerType>,
 ) -> Result<String, StateFailure> {
     let mut parts = Vec::new();
     for (value, coefficient) in terms {
         let spelled = spell(walk, state, point, *value)?;
-        parts.push(if *coefficient == 1 {
+        parts.push(if *coefficient == Num::ONE {
             spelled
         } else {
-            format!("{} * {}", wide_literal(ty, *coefficient), grouped(spelled))
+            format!("{} * {}", literal(ty, coefficient), grouped(spelled))
         });
     }
-    if constant != 0 || parts.is_empty() {
-        parts.push(wide_literal(ty, constant));
+    if !constant.is_zero() || parts.is_empty() {
+        parts.push(literal(ty, constant));
     }
     Ok(parts.join(" + "))
-}
-
-/// A nonnegative `value` as a literal of `ty`, where `ty` holds it, and
-/// otherwise described in words.
-fn wide_literal(ty: Option<IntegerType>, value: u128) -> String {
-    i128::try_from(value).map_or_else(|_| described(&format!("the integer {value}")), |value| literal(ty, value))
 }
 
 /// `text`, a value's spelling, as one factor of a larger expression: in
@@ -694,26 +713,28 @@ fn spell_linear(
     let mut text = String::new();
     for (value, coefficient) in &linear.terms {
         let spelled = spell(walk, state, point, *value)?;
-        let magnitude = coefficient.unsigned_abs();
-        let negative = *coefficient < 0;
-        let term = match (magnitude, negative) {
-            (1, false) => spelled,
-            (1, true) => grouped(spelled),
-            _ => format!("{} * {}", wide_literal(ty, magnitude), grouped(spelled)),
+        let negative = coefficient.is_negative();
+        let term = match (coefficient.is_one_or_minus_one(), negative) {
+            (true, false) => spelled,
+            (true, true) => grouped(spelled),
+            _ => format!("{} * {}", literal(ty, &coefficient.abs()), grouped(spelled)),
         };
         text = match (text.is_empty(), negative) {
             (true, false) => term,
-            (true, true) => format!("{} - {term}", literal(ty, 0)),
+            (true, true) => format!("{} - {term}", literal(ty, &Num::ZERO)),
             (false, false) => format!("{text} + {term}"),
             (false, true) => format!("{text} - {term}"),
         };
     }
-    let constant = linear.constant;
-    Ok(match (text.is_empty(), constant) {
-        (true, _) => literal(ty, constant),
-        (false, 0) => text,
-        (false, constant) if constant > 0 => format!("{text} + {}", literal(ty, constant)),
-        (false, constant) => format!("{text} - {}", literal(ty, constant.saturating_neg())),
+    let constant = &linear.constant;
+    Ok(if text.is_empty() {
+        literal(ty, constant)
+    } else if constant.is_zero() {
+        text
+    } else if constant.is_positive() {
+        format!("{text} + {}", literal(ty, constant))
+    } else {
+        format!("{text} - {}", literal(ty, &constant.neg()))
     })
 }
 

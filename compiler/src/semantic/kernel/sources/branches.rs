@@ -1,36 +1,26 @@
-//! Branch conditions [STATE-2]: on the edge a `Bool` test takes when it is
-//! true, the relation a comparison, domain-query or truth row states holds,
-//! and its negation on the edge it takes when it is false; on the edge a
-//! checked row's `Ok` takes, and at an exit that returns the result under a
-//! postcondition routed by it, the exact row's domain, the payload's equality
-//! with the exact row's value and that row's result facts hold, and for a
-//! checked conversion the payload's equality with the operand [OP-17]. A
-//! plain `Bool` and an integer match select their scrutinee's value, which
-//! the state already holds of the edge.
+//! Branch conditions [STATE-2]: on each edge of a `Bool` test, what the
+//! tested value states where it is that edge's truth (`truth::facts`); on
+//! the edge a checked row's `Ok` takes, and at an exit that returns the
+//! result under a postcondition routed by it, the exact row's domain, the
+//! payload's equality with the exact row's value and that row's result facts
+//! hold, and for a checked conversion the payload's equality with the operand
+//! [OP-17]; on the edge a routed postcondition's variant takes, and at such an
+//! exit, the postcondition holds, a joined value's inputs each giving theirs
+//! [CALL-6]. Any other match selects its scrutinee's value, which the state
+//! already holds of the edge.
 
 use std::collections::HashSet;
 
 use super::Walk;
-use super::operations::{self, Family, IntegerStep, Mode, domain_atom, relation, sum, with_mode};
-use crate::ir::{IrBooleanOperation, IrConversionMode, IrEnumType, IrOperation, IrTerminator};
+use super::operations::{self, IntegerStep, Mode, domain_atom, relation, sum, with_mode};
+use crate::ir::{IrConversionMode, IrEnumType, IrOperation, IrTerminator};
 use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{EdgeId, Point, State, StateFailure};
+use crate::semantic::kernel::truth;
 use crate::semantic::model::{CheckedType, CheckedValue};
-
-/// The comparison that holds where `written` does not.
-pub(crate) const fn negated(written: Written) -> Written {
-    match written {
-        Written::Equal => Written::NotEqual,
-        Written::NotEqual => Written::Equal,
-        Written::Less => Written::GreaterEqual,
-        Written::LessEqual => Written::Greater,
-        Written::Greater => Written::LessEqual,
-        Written::GreaterEqual => Written::Less,
-    }
-}
 
 /// The facts each edge of the terminator ending at `end` holds, added on
 /// the edges.
@@ -52,8 +42,8 @@ pub(crate) fn terminator(
     let mut edges = Vec::new();
     for (slot, target) in targets.iter().enumerate() {
         let facts = match enum_type {
-            IrEnumType::Bool => truth(state, value, target.tag == 1)?,
-            IrEnumType::Nominal(_) | IrEnumType::Source(_) => checked_ok(walk, state, value, target.tag)?,
+            IrEnumType::Bool => truth::facts(state, value, target.tag == 1)?,
+            IrEnumType::Nominal(_) | IrEnumType::Source(_) => where_variant(walk, state, end, value, target.tag)?,
         };
         if !facts.is_empty() {
             edges.push((slot, facts));
@@ -65,117 +55,42 @@ pub(crate) fn terminator(
     Ok(())
 }
 
-/// What holds where the `Bool` value `value` is `holds`.
-pub(crate) fn truth(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Vec<Fact>, StateFailure> {
-    let Some(row) = state.row(value).cloned() else {
-        return Ok(Vec::new());
-    };
-    let operands = state.operands(value).to_vec();
-    Ok(match (row, operands.as_slice()) {
-        (
-            IrOperation::Integer {
-                operation,
-                operand_type,
-                ..
-            },
-            operands,
-        ) => match (operations::integer_row(operation), operands) {
-            ((Family::Compare(written), _), [left, right]) => {
-                let written = if holds { written } else { negated(written) };
-                relation(&sum(&[(*left, 1)], 0), written, &sum(&[(*right, 1)], 0))
-                    .into_iter()
-                    .map(Fact::Relation)
-                    .collect()
-            }
-            ((_, Mode::Defined), operands) => match state.checked(operand_type) {
-                Some(ty) => vec![Fact::Relation(domain_atom(
-                    operations::spelling(operation),
-                    vec![ty],
-                    operands,
-                    holds,
-                ))],
-                None => Vec::new(),
-            },
-            _ => Vec::new(),
-        },
-        (
-            IrOperation::NumericConversion {
-                mode: IrConversionMode::Defined,
-                source_type,
-                destination_type,
-                ..
-            },
-            [operand],
-        ) => match (state.checked(source_type), state.checked(destination_type)) {
-            (Some(source), Some(destination)) => vec![Fact::Relation(domain_atom(
-                "cvt.defined",
-                vec![source, destination],
-                &[*operand],
-                holds,
-            ))],
-            _ => Vec::new(),
-        },
-        (
-            IrOperation::Boolean {
-                operation: IrBooleanOperation::Not,
-                ..
-            },
-            [inner],
-        ) => truth(state, *inner, !holds)?,
-        (
-            IrOperation::Boolean {
-                operation: IrBooleanOperation::And,
-                ..
-            },
-            [left, right],
-        ) if holds => {
-            let mut facts = truth(state, *left, true)?;
-            facts.extend(truth(state, *right, true)?);
-            facts
-        }
-        (
-            IrOperation::Boolean {
-                operation: IrBooleanOperation::Or,
-                ..
-            },
-            [left, right],
-        ) if !holds => {
-            let mut facts = truth(state, *left, false)?;
-            facts.extend(truth(state, *right, false)?);
-            facts
-        }
-        _ => Vec::new(),
-    })
-}
-
-/// [OP-17] what holds where `value` holds the variant `tag`, on a match's
-/// edge or at an exit a routed postcondition is owed at [REL-6]. A checked
-/// result that is an input of the joined value gives its facts under that
-/// input's condition, which a probe of the join reads [DER-1]: that input was
-/// taken, so a step that gives it ran, and the intervals read before its steps
-/// hold. One below a further join gives its facts once, so they grow with the
-/// distinct values reached and not with the paths. Their only condition is
-/// that the value holds the variant, which a later step of the same row at
-/// the same operands meets as well, so they are the facts that hold at every
-/// step of the row and read no interval of a step.
-pub(crate) fn checked_ok(
+/// What holds at `point` where `value` holds the variant `tag`, on a match's
+/// edge or at an exit a routed postcondition is owed at [REL-6]: each routed
+/// relation of `value` [CALL-6, STATE-1] and the facts of a checked row's `Ok`
+/// [OP-17]. An input of a joined value gives both under that input's
+/// condition, which a probe of the join reads [DER-1]: that input was taken,
+/// so its relations at the end of its arm hold, a step that gives it ran, and
+/// the intervals read before its steps hold. A checked result below a further
+/// join gives its facts once, so they grow with the distinct values reached
+/// and not with the paths. Their only condition is that the value holds the
+/// variant, which a later step of the same row at the same operands meets as
+/// well, so they are the facts that hold at every step of the row and read no
+/// interval of a step.
+pub(crate) fn where_variant(
     walk: &Walk<'_>,
     state: &mut State<'_>,
+    point: Point,
     value: ValueId,
     tag: u32,
 ) -> Result<Vec<Fact>, StateFailure> {
+    let mut facts = routed_at(state, point, value, tag)?;
     let Node::Select { join, arms } = state.node(value).clone() else {
-        return row_ok(Some(walk), state, value, tag);
+        facts.extend(row_ok(Some(walk), state, value, tag)?);
+        return Ok(facts);
     };
-    let mut facts = Vec::new();
+    let sources = state.arm_sources(join);
     let mut below = Vec::new();
-    for (arm, input) in arms.iter().enumerate() {
+    for (arm, (input, source)) in arms.iter().zip(sources).enumerate() {
+        let end = state.end(source);
+        let mut given = routed_at(state, end, *input, tag)?;
         if let Node::Select { arms, .. } = state.node(*input) {
             below.extend(arms.iter().copied());
-            continue;
+        } else {
+            given.extend(row_ok(Some(walk), state, *input, tag)?);
         }
         let excluded = (0..arms.len()).filter(|other| *other != arm).collect::<Vec<_>>();
-        facts.extend(row_ok(Some(walk), state, *input, tag)?.into_iter().map(|fact| Fact::Guarded {
+        facts.extend(given.into_iter().map(|fact| Fact::Guarded {
             join,
             excluded: excluded.clone(),
             fact: Box::new(fact),
@@ -204,6 +119,22 @@ pub(crate) fn checked_ok(
         }
     }
     Ok(facts)
+}
+
+/// The relations the facts at `point` hold of `value` where it is `tag`.
+fn routed_at(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> Result<Vec<Fact>, StateFailure> {
+    let selection = Fact::Selection {
+        value,
+        selected: Selected::Tag(tag),
+    };
+    Ok(state
+        .facts(point)?
+        .into_iter()
+        .filter_map(|fact| match fact {
+            Fact::When { guard, fact } if *guard == selection && matches!(*fact, Fact::Relation(_)) => Some(*fact),
+            _ => None,
+        })
+        .collect())
 }
 
 /// What holds where the result `value` of a checked row holds its `Ok`: with
@@ -290,11 +221,11 @@ fn row_ok(
         &operands,
         true,
     ))];
-    facts.extend(
-        relation(&sum(&[(payload, 1)], 0), Written::Equal, &sum(&[(exact_value, 1)], 0))
-            .into_iter()
-            .map(Fact::Relation),
-    );
+    facts.push(Fact::Relation(relation(
+        &sum(&[(payload, 1)], 0),
+        Written::Equal,
+        &sum(&[(exact_value, 1)], 0),
+    )));
     facts.extend(operations::integer_facts(
         state,
         &IntegerStep {

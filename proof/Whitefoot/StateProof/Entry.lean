@@ -5,8 +5,8 @@ import Whitefoot.StateProof.Call
 
 `entryCovered_of` proves `EntryCovered` from `TransfersExtend`,
 `ReadMapMeans` and `ValuesForCovered`, as the premises of an implication.
-It reads the lemmas of `StateProof/Basics.lean` and piece 9's merged lemmas
-for adding facts (`StateProof/Call.lean`) directly.
+It reads the lemmas of `StateProof/Basics.lean`, those on adding facts among
+them, directly.
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs", says what it proves and what it may take.
 
@@ -88,18 +88,6 @@ theorem any_ref_eq {σ' : StateSetting} (ps : List (String × σ'.Ty × Bool)) (
       rw [hne, Bool.false_and, Bool.false_or]
       exact ih hn.2 h
 
-/-- Elements a map keeps apart are one where it gives them one value. -/
-theorem eq_of_name {α β : Type} (f : α → β) : ∀ (l : List α), l.Pairwise (fun p q => f p ≠ f q) →
-    ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b
-  | [], _, a, ha, _, _, _ => by simp at ha
-  | c :: l, hp, a, ha, b, hb, he => by
-    rw [List.pairwise_cons] at hp
-    rcases List.mem_cons.1 ha with ha | ha <;> rcases List.mem_cons.1 hb with hb | hb
-    · rw [ha, hb]
-    · exact absurd (by rw [← ha]; exact he) (hp.1 b hb)
-    · exact absurd (by rw [← hb]; exact he.symm) (hp.1 a ha)
-    · exact eq_of_name f l hp.2 a ha b hb he
-
 /-- Where a map over a list succeeds, it does at each element. -/
 theorem some_of_mapM {α β : Type} {f : α → Option β} : ∀ (l : List α) {r : List β}, l.mapM f = some r →
     ∀ a ∈ l, ∃ b, f a = some b
@@ -179,28 +167,6 @@ theorem addClauses_covers {t : State σ} {a : ArrivalAt σ} {v : SValuation} {m 
   rw [frameOf_of_nodes v hn a.entry a.store a.history]
   exact ⟨fun _ => hs s (mem_of_mem_zipIdx hx) body hb, fun h => by cases h⟩
 
-/-- The inputs `valuesFor` allocates name no node of the state they are
-allocated in. -/
-theorem batch_fresh {st : State σ} {m : ReadMap} (f : RelFrame σ.toRelSetting)
-    (h : ∀ i ∈ m.inputs, st.has i.name = false) :
-    ∀ n ∈ st.nodes, (m.batch σ f).lookup n.name = none := by
-  intro n hn
-  cases hl : (m.batch σ f).lookup n.name with
-  | none => rfl
-  | some b =>
-    obtain ⟨i, hi, he⟩ := List.mem_map.1 (mem_of_lookup _ hl)
-    have hname : i.name = n.name := (Prod.mk.inj he).1
-    have hhas : st.has n.name = true := by
-      unfold State.has State.node?
-      cases hf : st.nodes.find? (·.name == n.name) with
-      | none =>
-        have hno := List.find?_eq_none.1 hf n hn
-        simp at hno
-      | some _ => rfl
-    have hi' := h i hi
-    rw [hname, hhas] at hi'
-    cases hi'
-
 /-! ## The clauses -/
 
 /-- A clause that holds in the entry frame holds in the point frame of a
@@ -241,13 +207,12 @@ theorem entryClauses_hold {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArri
       have h' := hD
       try simp only [decide_eq_true_eq] at h'
       exact (List.nodup_append.1 h').1
-    have hpw : sig.params.Pairwise (fun p q => p.1 ≠ q.1) := List.pairwise_map.1 hnd
     have hlk : (sig.params.map fun (x, ty, _) => (x, ty)).lookup x = some ty := by
       refine lookup_of_unique _ (List.mem_map.2 ⟨(x, ty, r), hy, rfl⟩) ?_
       intro e he hex
       obtain ⟨⟨z, tz, rz⟩, hz, rfl⟩ := List.mem_map.1 he
       exact congrArg (fun q : String × σ.Ty × Bool => q.2.1)
-        (eq_of_name (·.1) sig.params hpw (z, tz, rz) hz (x, ty, r) hy hex)
+        (eq_of_name (·.1) hnd (a := (z, tz, rz)) (b := (x, ty, r)) hz hy hex)
     dsimp only
     rw [any_ref_eq sig.params x ty r hnd hy]
     · refine ⟨⟨{ sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) }, Or.inr (Or.inr ?_)⟩,
@@ -301,11 +266,14 @@ theorem entryCovered_of_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : V
   obtain ⟨t, m⟩ := p
   dsimp only at hTv hVc ⊢
   obtain ⟨-, -, -, -, hin⟩ := hTv
-  have hfresh := batch_fresh (st := entryRoots σ sig) (pointFrame σ (entryRoots σ sig) v a) hin
+  have hfresh := fun n (hn : n ∈ (entryRoots σ sig).nodes) =>
+    batch_fresh (pointFrame σ (entryRoots σ sig) v a) hin (has_of_mem hn)
   obtain ⟨hc1, hown⟩ := prepare_inputs (st := entryRoots σ sig) m hc hfresh
   have hroots : ∀ u ∈ entryUses σ sig, u.root ∈ entryNames σ sig := fun u hu =>
     List.mem_eraseDups.2 (List.mem_append_right _ (List.mem_map.2 ⟨u, hu, rfl⟩))
-  obtain ⟨hct, -, -, hagree⟩ := hVc _ hl hwf hap hev hroots hc1 hh (hsrc _ hc1) hown
+  obtain ⟨hct, -, -, hagree⟩ := hVc _ hl hwf hap
+    (fun r ver h => ⟨(hev r ver h).1, (hev r ver h).2, fun cur hr => by
+      rw [Option.some.inj (h.symm.trans hr)]⟩) hroots hc1 hh (hsrc _ hc1) hown
   have hstep : ∀ s ∈ entryClauses σ sig, ∀ body, s.checkedValues σ m [] = some body →
       Holds σ.toRelSetting (frameOf σ t (evalAll σ (v.supply (m.batch σ
         (pointFrame σ (entryRoots σ sig) v a))) t) a.entry a.store a.history) body := by
@@ -1255,7 +1223,7 @@ theorem entryBase_val {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.formed = 
   intro ⟨y, ty', r⟩ hy
   by_cases hyx : y = x
   · subst hyx
-    have he := eq_of_name (·.1) sig.params h1 _ hy _ hp rfl
+    have he := eq_of_name (·.1) (List.pairwise_map.2 h1) hy hp rfl
     cases he
     right
     simp [hpl, hh]
@@ -1277,7 +1245,7 @@ theorem entryBase_ref {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.formed = 
   intro ⟨y, ty', r⟩ hy
   by_cases hyx : y = x
   · subst hyx
-    have he := eq_of_name (·.1) sig.params h1 _ hy _ hp rfl
+    have he := eq_of_name (·.1) (List.pairwise_map.2 h1) hy hp rfl
     cases he
     right
     simp [hpl, hh, hw]
@@ -1299,7 +1267,7 @@ theorem entryOwn_ref {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.formed = t
   intro ⟨y, ty', r⟩ hy
   by_cases hyx : y = x
   · subst hyx
-    have he := eq_of_name (·.1) sig.params h1 _ hy _ hp rfl
+    have he := eq_of_name (·.1) (List.pairwise_map.2 h1) hy hp rfl
     cases he
     right
     simp [hpl, hh]
@@ -1440,7 +1408,7 @@ theorem entryFrame_lookup {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.forme
     simp [hpl, hh]
   · intro b hb hbn
     obtain ⟨q, hq, hbq, p', hp', hh', hroot, hty⟩ := entryFrame_name hb
-    have hqe := eq_of_name (·.1) sig.params h1 q hq (x, ty, r) hp (hbq.symm.trans hbn)
+    have hqe := eq_of_name (·.1) (List.pairwise_map.2 h1) hq hp (hbq.symm.trans hbn)
     subst hqe
     rw [hpl] at hp'
     cases hp'
@@ -1522,7 +1490,7 @@ theorem entry_frozenIndex (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
     obtain ⟨b, hb, rfl⟩ := List.mem_map.1 he
     obtain ⟨q, hq, hbq, p', hp', hh', -, -⟩ := entryFrame_name hb
     have hby : b.name = y' := entryVerName_inj hek
-    have hqe := eq_of_name (·.1) sig.params (params_apart hf).1 q hq (y', ty, r) hp (hbq.symm.trans hby)
+    have hqe := eq_of_name (·.1) (List.pairwise_map.2 (params_apart hf).1) hq hp (hbq.symm.trans hby)
     subst hqe
     rw [hpl] at hp'
     cases hp'
@@ -1622,8 +1590,21 @@ theorem entry_formal_agreement (hl : StateLaws σ) {sig : EntrySig σ} {a : Arri
     | range b es =>
       show ((projectRange a.entry es).partCount == es.length) = true
       simp [projectRange, Owned.partCount, projectSlots_length]
-    | ref q' => rfl
-    | owned w' => rfl
+    | ref q' =>
+      have hct' := hct
+      simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct'
+      obtain ⟨⟨_, hqq⟩, hany⟩ := hct'
+      subst hqq
+      have hin : (captureContents a.entry (.ref q)).all (fun w => inTypeRange σ (.owned w) rty) = true := by
+        show (ownedAt a.entry q).all (fun w => inTypeRange σ (.owned w) rty) = true
+        cases hq0 : ownedAt a.entry q with
+        | none => rfl
+        | some w0 =>
+          rw [hq0] at hany
+          have hany' : typedHeld σ (.owned w0) rty = true := hany
+          exact (Bool.and_eq_true_iff.1 hany').1
+      exact plainClause_iff.2 fun _ => ⟨rfl, hin, hin⟩
+    | owned w' => simp [captureTyped] at hct
   · first | trivial | rfl
 
 theorem entryRoots_covered (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
@@ -1771,7 +1752,7 @@ theorem entryRoots_frame {sig : EntrySig σ} {a : ArrivalAt σ}
       obtain ⟨q, hq, hnq⟩ := List.mem_flatMap.1 hn
       have hq' := List.mem_reverse.1 hq
       rcases name_of_paramNodes hnq with h | ⟨hr, h | h⟩ <;> rw [h] at hnn
-      · have hqe := eq_of_name (·.1) sig.params h1 q hq' (x, ty, r) hp (entryVerName_inj hnn)
+      · have hqe := eq_of_name (·.1) (List.pairwise_map.2 h1) hq' hp (entryVerName_inj hnn)
         subst hqe
         cases r with
         | false =>
@@ -1966,6 +1947,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
   | range b es =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hct
     obtain ⟨⟨⟨hsome, hqq⟩, hnd⟩, hel⟩ := hct
+    replace hnd := placesApart_nodup hnd
     subst hqq
     obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 hsome
     have hmd : (formalReads σ sig x).mode = some m := hm
@@ -2001,7 +1983,9 @@ theorem entryRoots_sources (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalA
   have hfr := entryRoots_frame ha w hw
   unfold ReadSources
   intro f u hu
-  refine ⟨available_roots (f := entryFrame σ sig a) (pointFrame σ (entryRoots σ sig) w a).roots hfr (hav u hu), ?_⟩
+  refine ⟨?_, available_roots (f := entryFrame σ sig a) (pointFrame σ (entryRoots σ sig) w a).roots hfr (hav u hu), ?_⟩
+  · intro x _ _ _
+    rw [ha.2.1]
   intro b _ r ver hr hver hrt
   obtain ⟨hrx, ty, c, hp⟩ := entryRoots_names_mem hf hr
   subst hrx

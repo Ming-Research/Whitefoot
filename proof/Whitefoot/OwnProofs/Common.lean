@@ -231,16 +231,30 @@ theorem atomicSources_holder {c : Ctx Ty} {entry after : Store} {act : ActId}
   have impossible : false = true := Held.allStates_at checked target root
   contradiction
 
+/-- A reference parameter passed to a function names no state at a begin of
+that function, whether or not its row reaches the parameter. -/
+theorem atomicSources_param {c : Ctx Ty} {entry after : Store} {act : ActId}
+    {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place}
+    (sources : atomicSources c entry after act a node callers = true) (beginning : node.beginsAtomic = true)
+    (mem : (x, t, .ref) ∈ c.body.params) (saved : entry.root? (.binding act (entryName x)) = some v)
+    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (o : ObjId) : q.root ≠ .state o := by
+  intro root
+  unfold atomicSources at sources
+  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp sources).2 _ mem
+  simp only [saved, Option.all_some, bne_self_eq_false, Bool.false_or] at h
+  have checked := Held.allStates_at h target root
+  simp [Node.noLocalState, beginning] at checked
+
 private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {act : ActId}
-    {a : AState Ty} {node : Node Ty} {callers : Bool} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
-    (sources : atomicSources c entry after act a node callers = true) (mem : e ∈ c.body.row)
-    (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
+    {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
+    (saved : entry.root? (.binding act (entryName x)) = some v)
     (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
     node.noLocalState c a = true ∧
     c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true := by
   unfold atomicSources at sources
-  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp sources).2 e mem
-  simp only [saved, Option.all_some] at h
+  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp sources).2 _ mem
+  simp only [saved, Option.all_some, bne_self_eq_false, Bool.false_or] at h
   have checked := Held.allStates_at h target root
   simp only [Bool.and_eq_true] at checked
   exact ⟨checked.1.1, checked.1.2, checked.2⟩
@@ -248,28 +262,28 @@ private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {a
 /-- Both lookups are about the object of the saved input reference.
 The output may already have replaced the entry binding. -/
 theorem atomicSources_entry {c : Ctx Ty} {entry after : Store} {act : ActId}
-    {a : AState Ty} {node : Node Ty} {callers : Bool} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
-    (sources : atomicSources c entry after act a node callers = true) (mem : e ∈ c.body.row)
-    (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
+    {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
+    (saved : entry.root? (.binding act (entryName x)) = some v)
     (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
     c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true :=
   (atomicSources_entry_checks sources mem saved target root).2
 
-/-- A reached entry naming state excludes a begin and all accesses
+/-- A reference parameter naming state excludes a begin and all accesses
 through local statement bindings, including a different object's. -/
 theorem atomicSources_noLocalState {c : Ctx Ty} {entry after : Store} {act : ActId}
-    {a : AState Ty} {node : Node Ty} {callers : Bool} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
-    (sources : atomicSources c entry after act a node callers = true) (mem : e ∈ c.body.row)
-    (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
+    {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
+    (saved : entry.root? (.binding act (entryName x)) = some v)
     (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
     node.beginsAtomic = false ∧
-    ∀ sa ∈ nodeAccesses c a node.evs, ∀ l ∈ sa.locs, ∀ x, l.root ≠ .state x := by
+    ∀ sa ∈ nodeAccesses c a node.evs, ∀ l ∈ sa.locs, ∀ y, l.root ≠ .state y := by
   have checked := (atomicSources_entry_checks sources mem saved target root).1
   simp only [Node.noLocalState, Bool.and_eq_true, Bool.not_eq_true'] at checked
   refine ⟨checked.1, ?_⟩
-  intro sa hs l hl x hx
+  intro sa hs l hl y hy
   have ok := List.all_eq_true.mp (List.all_eq_true.mp checked.2 sa hs) l hl
-  simp [hx] at ok
+  simp [hy] at ok
 
 /-- A defined step that realizes its node ends with a control a realized step
 ends with, or a concurrent one (`Control.concurrent`). -/
@@ -700,6 +714,20 @@ theorem callArgsMatch_update {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val
     · contradiction
   · contradiction
 
+/-- The value an update passes its callee is the one its target held. -/
+theorem callArgsMatch_value {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation}
+    {store : Store} {act : ActId} {a : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent}
+    {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    {p : RPlace Ty} {fa : Nat} {as : List (Arg Ty)} {ws : List (RPlace Ty)}
+    (he : evs.getLast? = some (.update p fa as ws))
+    (h : callArgsMatch c prog val store act a evs rows (.call entry args dests resume) = true) :
+    ∃ v, updateMatches c val store act a (stateBeforeLast c a evs) evs rows p dests v = true := by
+  simp only [callArgsMatch, he, Bool.and_eq_true] at h
+  have front := h.1.1
+  split at front
+  · exact ⟨_, (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp front).1).2⟩
+  · contradiction
+
 /-- The facts about what a step leaves that the row proofs use. -/
 structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (st : Store)
     (act : ActId) (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)
@@ -715,6 +743,7 @@ structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : 
   transferLeaves : transferLeaves c st store act node.evs = true
   fitsAfter : fitsAfter c store act st0 node.evs ctl.pendingDest = true
   retFits : retFits c ctl = true
+  tailArgsHeld : tailArgsHeld c val store act st0 node.evs = true
   noPreparedRefs : (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true
   pendingFit : pendingFit c store st0 node.evs ctl.pendingDest = true
   writesMatchSources : writesMatchSources c before (RowEvent.accesses evs) st0 node.evs ctl = true
