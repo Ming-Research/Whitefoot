@@ -639,6 +639,7 @@ Rejection: [MOD-15] at the declaration, the definition that differs, payload its
 A module program's source check completes the frontend stages [DIAG-4], then judges the verdict of every module of its own package and of every package it binds [MOD-11], in the bound unit's module order, and then each named entry's composition; a standard library module's verdict is judged with the library [MOD-10].
 An interface function declaration without a definition is pending: callers use its written boundary as they use every callee's [FN-1, REL-6], and it blocks only composition, lowering and publication.
 A program composes when every selected module's verdict holds, every declared function has its definition, which is a body in its module's implementation records or the definition the build supplies for a host function [PRE-2, BUILD-1], every required concrete instance checks [FN-2, FN-6] and every target requirement of its entry holds [MOD-9]. After the frontend stages, composition judges the selected modules' verdicts in the bound unit's module order [MOD-2, MOD-10] before its own conditions and reports the first rejection. A rejection raised while checking a required concrete instance is reported at its template's source, in the module that declares the template, and names a call that requested the instance.
+A rejection of [FN-12] at a declaration of another module's interface record is a rejection of that module, and the check that finds it gives no verdict on the module it was asked about.
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [MOD-8] at the declaration, the declared function without a definition, payload its module.
 
@@ -1185,7 +1186,8 @@ The rejected conditions, each judged in the semantic stage [DIAG-4] at the calle
 Rejection: [FN-5] at the callee, payload for conditions 1 and 2 the condition, the written application and the in-scope applications of its interface. For condition 3 the payload is the condition, the callee and the additional written generic arguments.
 
 [FN-6] Recursion is permitted, and a program has finitely many instances of its functions and of its nominal types: instantiation is finite by a structural rule over the finite written dependency graph, never by executing compile-time code or by a work, depth or time budget.
-The graph's nodes are the source function and source nominal templates, and its edges are calls, instantiated nominal uses in signatures and fields, function arguments, and calls through function parameters once their written bindings are resolved; group abbreviations are expanded before the graph is judged [FN-3], and every edge keeps its complete type, const and function argument list.
+The graph's nodes are the source function and source nominal templates. A template's declaration writes an application of a template wherever it calls it, constructs it, names it as a type or supplies it as a function argument, at any depth of the declaration, its body and the arguments of another application included; and a declaration that introduces a group [FN-3] writes the applications in the signatures of the members it introduces.
+The graph's edges are these applications and, for each call through a function parameter, one edge to each function supplied for it once their written bindings are resolved; group abbreviations are expanded before the graph is judged [FN-3], and every edge keeps its complete type, const and function argument list.
 Within every recursive component, each argument that an edge supplies at position i is either the calling declaration's own parameter at position i, of the same kind and forwarded unchanged, or a closed term: a type, const or function argument in which no type, const or function parameter of the calling declaration occurs at any depth. For a caller with the type parameter T:
 
 ```
@@ -1203,6 +1205,34 @@ struct P<T> { item: T; rest: Option<Box<P<Option<T>>>>; }
 
 The rules that walk a type's owned parts [OWN-15] compare nominal types as instances, and they end because the instances are finite: the walk of the invariants a type carries stops before a part whose nominal type is already on its path [INV-2], and a layout cycle is a nominal type among its own proper owned parts [TYPE-2]. With ever more instances, every step of such a walk could reach a nominal type not yet on its path, and the walk would not end.
 Rejection: [FN-6] at the call or the type that supplies that argument, payload the cycle of functions and nominals and the changed argument, with a repair [DIAG-5].
+
+[FN-12] From each judged declaration to each declaration it leads to, the distinct argument lists that arrive number at most 16 times the distinct open applications on the way.
+The declarations are the nodes of [FN-6]'s graph, and the applications are the applications that [FN-6] says a declaration writes, each with its writer, its target and its complete argument list. Applications with equal writer, target and arguments are one application. An application is open when a parameter of its writer occurs in its arguments at any depth.
+From a judged declaration g, read at its own parameters, only open applications are followed, each with the arguments that arrived at its writer in place of the writer's parameters. An argument list arrives at d when one or more such steps reach d with it, and the applications on the way from g to d are those on the paths from g to d whose applications are all open.
+In the declarations below two argument lists arrive at third from first, over three open applications:
+
+```
+fn first<T: drop>() -> result: u8 pure {
+  let left = second::<Option<T>>();
+  let right = second::<Box<T>>();
+  return left;
+}
+
+fn second<T: drop>() -> result: u8 pure {
+  let next = third::<T>();
+  return next;
+}
+
+fn third<T: drop>() -> result: u8 pure {
+  return 0_u8;
+}
+```
+
+Where every level applies the next level twice, as first does, each level doubles the lists and adds two applications: after eight levels 256 lists arrive over 16 applications, whose allowance is 256, and after nine levels 512 lists arrive over 18 applications, whose allowance is 288, and this rule rejects the first declaration.
+Argument lists are equal when their arguments are equal in order: types and functions by their declaration and arguments, and const arguments by their operation and ordered terms, a named const by its identity and an operation over two decimal literals by its value where [CONST-1] admits that value.
+The check of a module [MOD-8] judges this rule after [FN-6] and before it forms any instance: first for the declarations of the other modules' interface records that it reads, then for those of the module's own interface record, both on interface records alone, and then for all the module's declarations, on the module's own records and those interface records. A program's composition does not judge it, so growth through the bodies of different modules has no bound here.
+This rule is judged in the semantic stage [DIAG-4].
+Rejection: [FN-12] at the declaration, g, payload d, the allowance, the applications on the way, each with a site that writes it, and one argument list more than the allowance, each as the sequence of applications that leads to it, with a repair [DIAG-5].
 
 ## 7. Places, ownership and references
 
@@ -2235,8 +2265,8 @@ Within stages 8 and 9 it is the rejection at the least event key, where an event
 Traversal order, allocation identity, map order, logical path and inferred type never take part in this selection, and a stage publishes no partial result, so there is no poison declaration and no partial resolution.
 A rejection cites a rule whose rejection premise has been established, and a premise of a child or of a referenced declaration that has not obtained its judgment is never replaced by a guessed rejection of its parent.
 Rejections established at once whose immediate offending premise is the same use of the same canonical node are one rejection, which cites the established rule that this specification defines first and is located as that rule states; a rule whose text says it forms no rejection in that situation is not established there.
-Within the semantic stage the order among rejections at distinct nodes is implementation-defined: one compiler executable judging the same bound unit with the same options and sufficient resources follows one stable traversal and reports the same first rejection, and no allocation identity, unordered iteration, worker scheduling or backend traversal selects it.
-Different conforming implementations may report different first rejections at distinct nodes; neither this freedom nor the precedence at one node changes which programs are accepted or the checked program.
+Within the semantic stage, rejections at distinct nodes are reported in the order that a rule states, and where no rule orders them their order is implementation-defined: one compiler executable judging the same bound unit with the same options and sufficient resources follows one stable traversal and reports the same first rejection, and no allocation identity, unordered iteration, worker scheduling or backend traversal selects it.
+Different conforming implementations may report different first rejections at distinct nodes that no rule orders; neither this freedom nor the precedence at one node changes which programs are accepted or the checked program.
 Success is atomic: private scratch judgments may be made in any deterministic order, and no checked program, lowering input, optimization fact, partially accepted declaration or other semantic authority is published unless every judgment of stages 1 to 12 succeeds.
 The target stage adds no source rejection, rule citation or semantic authority, and its failures, like backend, linker, runtime-environment and external-tool failures, are outside this order.
 Rejection: none.

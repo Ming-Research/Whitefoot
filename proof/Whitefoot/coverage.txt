@@ -194,6 +194,7 @@ outside PROG-3 53e87809fe712882 Rejection: none. states no behavior of the machi
 outside MOD-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside PROG-3 48c5d3950837d64d the call ABI, result transfer and an engine's internal waiting are BUILD-1's (part L14)
 outside PROG-3 f26b7ce99796df4d what lies outside the source outcome guarantee is SCOPE-3's (part L14)
+outside MOD-8 51d8ee6cdccbd011 attribution only: changes no verdict and no run, whose rejection a limit judged on an interface record is
 outside PROG-5 db3f4a4a35fc5d87 a rejection's repair is DIAG-5's (part L14)
 outside MOD-13 7ab9d78becf7dede a rejection's repair is DIAG-5's (part L14)
 outside MOD-1 aed80c78e7b11cc7 a graph record's derivation and canonical stages are GRAM-2's and FORM-2's (part L2)
@@ -226,6 +227,7 @@ rule FN-3
 rule FN-4
 rule FN-5
 rule FN-6
+rule FN-12
 
 # Lines of chapter 6 that state nothing of the machine's behavior, or whose
 # whole content another rule owns.
