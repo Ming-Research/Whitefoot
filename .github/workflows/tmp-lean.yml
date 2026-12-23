@@ -35,6 +35,6 @@ jobs:
           cd proof
           status=0
           perl ../.github/run-check.pl tmp-lean lake build -v $(cat ../.github/tmp-lean-targets) > "$RUNNER_TEMP/lean.log" 2>&1 || status=1
-          grep -E -A40 '^error: .*\.lean' "$RUNNER_TEMP/lean.log" | head -c 60000 || true
+          grep -E -A30 '^error: .*\.lean' "$RUNNER_TEMP/lean.log" | cut -c1-240 | head -c 60000 || true
           grep -E '^Build|^- |^== ' "$RUNNER_TEMP/lean.log" | tail -20 || true
           exit $status

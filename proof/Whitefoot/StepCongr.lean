@@ -150,22 +150,19 @@ theorem StoreCongr.row (c : StoreCongr T) (h : T s t) (r : StrandReach) (row : R
     simp only [execRow, (c.like h).defined, (c.like h).get]
     rcases (c.put h (p.redirectBy r.redirect) none).out with
       ⟨e, e'⟩ | ⟨_, _, hT, e, e'⟩ <;> simp only [e, e']
-    · exact .stuck _
-    · split
-      · rename_i hs
-        cases hs
-        exact ih _ hT _
-      · exact .stuck _
+    all_goals
+      generalize ({ kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark } :
+        Access).defined t r.writeHolding = d
+      generalize t.get? (p.redirectBy r.redirect) = g
+      cases d <;> cases g <;> first | exact .stuck _ | exact ih _ hT _
   | write p v next ih =>
     simp only [execRow, (c.like h).defined]
     rcases (c.put h (p.redirectBy r.redirect) (some v)).out with
       ⟨e, e'⟩ | ⟨_, _, hT, e, e'⟩ <;> simp only [e, e']
-    · exact .stuck _
-    · split
-      · rename_i hs
-        cases hs
-        exact ih hT _
-      · exact .stuck _
+    all_goals
+      generalize ({ kind := .write, place := p.redirectBy r.redirect } :
+        Access).defined t r.writeHolding = d
+      cases d <;> first | exact .stuck _ | exact ih hT _
   | claim p update k ih =>
     simp only [execRow, (c.like h).defined, (c.like h).get]
     split
@@ -348,12 +345,9 @@ theorem Congr.write (h : R a b) (x : StrandId) (hs : List ObjId) (d : Place) (v 
   simp only [lifecycleWrite, (c.like h).defined]
   rcases (c.stores.put (c.store h) d (some v)).out with
     ⟨e, e'⟩ | ⟨_, _, hT, e, e'⟩ <;> simp only [e, e']
-  · exact .error _
-  · split
-    · rename_i hs
-      cases hs
-      exact .ok (c.emit (c.withStore h hT) _ _)
-    · exact .error _
+  all_goals
+    generalize ({ kind := .write, place := d } : Access).defined b.store hs = q
+    cases q <;> first | exact .error _ | exact .ok (c.emit (c.withStore h hT) _ _)
 
 theorem Congr.writePairs (h : R a b) (x : StrandId) (hs : List ObjId)
     (ps : List (Place × Held)) : Write R (writePairs a x hs ps) (writePairs b x hs ps) := by
@@ -458,35 +452,34 @@ theorem Congr.release (h : R a b) (w : Owned → List ObjId) (x : StrandId) (p :
   simp only [Kernel.release, (c.like h).get]
   rcases (c.stores.put (c.store h) p none).out with
     ⟨e, e'⟩ | ⟨_, _, hT, e, e'⟩ <;> simp only [e, e']
-  · exact .error _
+  · cases b.store.get? p <;> exact .error _
   · have hs := c.emit (c.withStore h hT) x [.access { kind := .consume, place := p }]
-    split
-    · rename_i hq
-      cases hq
-      split
-      · exact .ok hs []
-      · exact .ok hs []
-      · apply c.endMany
+    cases b.store.get? p with
+    | none => exact .error _
+    | some v =>
+      cases v with
+      | ref => exact .ok hs []
+      | range => exact .ok hs []
+      | owned v =>
+        apply c.endMany
         split
         · exact hs
         · exact c.emit hs _ _
-    · exact .error _
 
 theorem Congr.close (h : R a b) (x : StrandId) (hs : List ObjId) (p d : Place) :
     Work R (Kernel.close a x hs p d) (Kernel.close b x hs p d) := by
   simp only [Kernel.close, (c.like h).defined, (c.like h).get]
   rcases (c.stores.put (c.store h) p none).out with
     ⟨e, e'⟩ | ⟨_, _, hT, e, e'⟩ <;> simp only [e, e']
-  · split
-    · rename_i hq; cases hq
-    · exact .error _
-    · exact .error _
-  · split
-    · rename_i hq
-      cases hq
-      exact c.endOne (c.emit (c.withStore h hT) _ _) _ _ _
-    · exact .error _
-    · exact .error _
+  all_goals
+    generalize ({ kind := .consume, place := p } : Access).defined b.store hs = q
+    generalize ({ kind := .write, place := d } : Access).admitted hs = u
+    generalize b.store.get? p = g
+    rcases g with _ | (v | _ | _)
+    case some.owned =>
+      cases q <;> cases u <;> cases v <;>
+        first | exact .error _ | exact c.endOne (c.emit (c.withStore h hT) _ _) _ _ _
+    all_goals cases q <;> cases u <;> exact .error _
 
 /-! ## Starting and joining members -/
 
@@ -888,7 +881,7 @@ theorem Congr.by [Code C P] (h : R a b) (code : C) (env : Env) (x : StrandId)
     · simp only [ht, ↓reduceIte]
       exact .inr ⟨_, _, c.commits hm es, rfl, rfl⟩
     · simp only [ht, Bool.false_eq_true, ↓reduceIte]
-      exact .inl ⟨rfl, rfl⟩
+      exact .inl (by simp)
   | stop | completed | absent => exact .inl ⟨rfl, rfl⟩
 
 end Kernel.StepCongr
