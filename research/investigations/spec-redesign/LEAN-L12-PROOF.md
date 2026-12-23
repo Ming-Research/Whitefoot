@@ -1216,9 +1216,10 @@ tests. Words were first kept by their confinement at the isolated machine;
 prospective selection. In the fixture `afterPosition` uses the same
 candidate. The separate `protectedLive` check rules out a difference
 at a protected live frozen value even without a current selection.
-The row and pending proofs will need to show that creation installs the
-same root, a dead record persists and cleanup of a dead root changes
-nothing still compared.
+`Cleaned.agrees` in `ReplayCleanup.lean` shows that cleanup of a dead root
+changes nothing still compared, and `OtherStep.Life` that a dead record
+persists. The row proof will need to show that creation installs the same
+root.
 
 In `ConcurrencyProof/MemberHandles.lean`, `selectedHandleOfReads` follows
 concrete reads by induction on `SelectsHandle`, from a binding or held
@@ -1232,27 +1233,33 @@ at a source gives an actual stored handle under the same root by
 frozen link. For `shareSource` the selection uses the whole row's reads.
 The place proofs of section 7 supply protection against outside writes.
 
-**Obligations for the pending proof after #1033.** A release can end
-several handles of one object. Count occurrences in the walk, using its
-permutation of the value's handles. The store contribution to the count suffices before
-the release. The `put_count` lemma in `OwnProofs/HandleCount.lean` relates
-that contribution to clearing a place. Its `release_account` takes a
-successful release, so it cannot prove success. Prove success by
-induction on `endHandles`, subtracting one occurrence at each step.
-For an end of life use the head's receiver, walk and root facts from
-`MemberResources`. Keep program releases in order even when only one
-execution queues object cleanup.
+**The pending proof (#1125).** `memberPendingTransfers` in
+`ConcurrencyProof/MemberPending.lean` proves `MemberPendingTransfers`. A
+release can end several handles of one object. `walkBound` counts the
+occurrences in the walk, using its permutation of the value's handles from
+`MemberResources`, and `put_count` in `OwnProofs/HandleCount.lean` bounds
+them by what the store holds before the release. `endHandlesOk` then ends
+them by induction, one occurrence at each step. The place can be cleared
+because it exists (`StorePut.putDefined`). For an end of life the
+receiver, walk and root come from `MemberResources`.
 
-On the solo side try induction on the lexicographic pair of the number
-of live object records and the number of pending releases. A successful
-end of life clears a live flag and may queue a release. A release adds
-only ends of life. Advance only until the next program release or an
-empty queue. On the actual side process a single pending step. Verify
-that neither side's cleanup can consume the state a member holds and
-that changing a live flag cannot reclassify a pending program release.
-The actual prefix count includes the holder. `StepsAlone` starts at a
-taken launch, so an invariant requiring reachability from entry under
-the solo choices needs a separate argument here.
+The actual side takes one step. If the head is object cleanup, the run
+alone stays. If the head is a program release or a drop, the run alone
+has the same head, and `needs` or the agreement at the member's own
+bindings makes its step the same change (`MemberEdits.Edited`). The run alone then takes the
+cleanup that step may have queued, up to its next program place or an
+empty queue (`settle`). That ends because a cleanup step lowers the weight
+of the live records plus the length of the queue: an end of life clears a
+live flag and may queue one release, and a release queues only ends of
+life. The cleanup step itself is `cleanupStep` in `ReplayCleanup.lean`,
+which `memberReplayCleanup_of` uses too.
+
+Neither side's cleanup reaches a place still compared, since it changes
+only the root of a dead object. Nor does it reclassify a pending program
+release: an object the member's statement writes counts its holder's
+handle, so it stays live (`filterTail`). `soloHeld` gives that count in
+the run alone: a holder there is the member itself or a strand it inherited
+the object from at its start (`SoloHeld.keptAlong`).
 
 ### A field inside a second cell (#1034)
 
@@ -2237,10 +2244,10 @@ one `MemberStepResult`. When its effects are in turn, `MemberAdvance`
 keeps the input launch through that very step, as required by the
 prefix proof below. The endpoint proof still uses unconditional definedness.
 
-| Open statement | Separate proof after #1033 | Case |
+| Statement | Separate proof after #1033 | Case |
 | --- | --- | --- |
 | `MemberRowTransfers` | `MemberRows.lean` | Empty list. Execute the row, including a call, return, nested launch or the scheduling of releases. |
-| `MemberPendingTransfers` | `MemberPending.lean` | Nonempty list. Execute the head release or end of life, accounting for cleanup owed on only one side. |
+| `MemberPendingTransfers`, proved | `MemberPending.lean` | Nonempty list. Execute the head release or end of life, accounting for cleanup owed on only one side. |
 
 In `Interpreter.lean`, `stepStrand` dispatches on that list before the
 mode. `MemberControl` already requires the running mode. Filtering the
@@ -2249,8 +2256,8 @@ even though the actual strand must release the frozen root. Splitting
 the unfiltered list suffices for `memberStepTransfers_of` in #1033.
 Neither branch needs a successful actual step or the prefix induction
 as an input. The two proofs can proceed independently after #1033.
-The conditional composition leaves all three rows open until their
-exact statements have proofs.
+#1125 proved the second. `MemberRowTransfers` stays open, and with it
+`MemberStepTransfers`, which the composition gives from both.
 
 **The six parts of #1126.** The architect chose this division for the
 owner. #1034 keeps the field witness of section 4, corrects the shared
