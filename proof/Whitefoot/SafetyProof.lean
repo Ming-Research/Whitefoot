@@ -113,7 +113,7 @@ theorem stuckExcluded (progress : CallStepsProgress) (covered : StepStaysCovered
         own m s why reach e (by rw [eq]; exact ownership_owns.2.2.2)
       have joined : ChildrenJoinedBeforeLeave (R.code src) env := fun m s reach =>
         ⟨fun e => ctx m s _ reach e contexts_own.1, fun e => ctx m s _ reach e contexts_own.2⟩
-      exact progress R.CallTy R.Clause SiteCode SourcePt (R.functions src) (R.code src) (w.realization src) env
+      exact progress R.BodyTy R.Clause SiteCode SourcePt (R.functions src) (R.code src) (w.realization src) env
         m s why accepts.calls (h.calls.realizes free) h.calls.structural
         (suppliedCodeConfined w supplied) (h.calls.values free) h.calls.exact
         noRelease dests joined reach stuck (l6Stuck_of_owner owner)

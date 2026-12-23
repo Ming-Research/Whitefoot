@@ -20,8 +20,10 @@ namespace Kernel
 is at; the point each function's activation starts at; what OWN-7's judgment
 reads at each node (`states`), the state's answers and each path's resolution
 into part L4's places [REF-1], in which a program is judged (`Accepted`);
-the values of a frame's captured symbols (`val`), part L4's form; the
-variant a value of a type is, and the tags of the success-or-failure enum's
+the values of a frame's captured symbols (`val`), part L4's form; what the
+target of each loop-header summary is in a frame (`targets`), by loop head and
+reference variable, the selection the variable held as the frame last arrived
+at the head [REF-1]; the variant a value of a type is, and the tags of the success-or-failure enum's
 two variants. `supplied` gives the function a point belongs to when the build
 supplies that function's definition and no host module declares it, a
 prelude function [PRE-1]: such a point is at no node, since the function has
@@ -33,6 +35,7 @@ structure Realization (T P : Type) where
   supplied : P → Option String := fun _ => none
   states : String → Nat → OverlapAt T
   val : Machine P → Frame P → Valuation
+  targets : Machine P → Frame P → Nat × String → Option Sel := fun _ _ _ => none
   variantOf : T → Owned → Option String
   okTag : Nat
   errTag : Nat
@@ -53,7 +56,7 @@ step, so a path whose positions or referent change between two steps of one
 activation names each step's places. -/
 def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
     (i : Nat) (a : CodePath) : List Place :=
-  (r.states fn i).places (r.val m fr) m.store fr.act a
+  (r.states fn i).places (r.val m fr) m.store fr.act (r.targets m fr) a
 
 /-- The reasons a step is not defined that chapter 9's judgments exclude,
 each defined once beside the machine's other reasons (`Interpreter.lean`) and

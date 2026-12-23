@@ -44,7 +44,13 @@ parameter of the callable in a signature, and the caller's value at a call
 written `.IDENT` step is a field, a measure or a window part is the reading
 of the root's type, part L3's; the written form is `EffStep` (`Effects.lean`).
 A bare root names the whole state its parameter supplies, and a path of
-fields only that substate. -/
+fields only that substate.
+
+`below head variable` is no written step: it is the unknown descendant of
+[REF-1]'s loop-header summary `R.**`. The steps before it are the summary's
+known prefix, and those after it the suffix a checked projection keeps below
+the current target of reference variable `variable`, the target it had as
+control last arrived at loop head `head`: part L4's `Loc.cover`. -/
 inductive RStep where
   | field (name : String)
   | payload (variant : String) (field : String)
@@ -53,9 +59,15 @@ inductive RStep where
   | page (pos : String)
   | index (pos : String)
   | range (lo hi : String)
+  | below (head : Nat) (variable : String)
   deriving DecidableEq, Repr
 
 namespace RStep
+
+/-- Whether the step is the unknown descendant of a loop-header summary. -/
+def isBelow : RStep → Bool
+  | .below _ _ => true
+  | _ => false
 
 /-- Whether the step is a position: an index, a range or a page. -/
 def isPosition : RStep → Bool
@@ -98,7 +110,9 @@ questions at the point (parts L8 and L9), and the resolved place each path
 chapter 9 compares there names, which place resolution gives (parts L2 and
 L4 [REF-1]): its field, variant and measure names read by their types'
 declarations, and each position's value the symbol the state captured for
-it. A path with no resolution is compared as overlapping every place.
+it; a path with an unknown descendant (`RStep.below`) names that loop-header
+summary's location. A path with no resolution is compared as overlapping
+every place.
 `opened` is the bindings of the atomic statements of the point's function,
 wherever in its body they stand (part L4's `Body.atomicBinders`): a root
 `.state x` is the state a statement of that function opens only for an `x` of
@@ -109,23 +123,32 @@ permission judgment asks; chapter 9 asks it of a call's compared pairs
 structure OverlapAt (T : Type) where
   tc : TypeCells T
   pr : Query T → Bool
-  resolve : CodePath → Option (RPlace T)
+  resolve : CodePath → Option (Loc T)
   opened : List String
 
 /-- Whether OWN-7's judgment proves two paths disjoint at the point. -/
 def OverlapAt.disjoint {T : Type} [DecidableEq T] (o : OverlapAt T) (p q : CodePath) : Bool :=
   match o.resolve p, o.resolve q with
-  | some p', some q' => judge o.tc o.pr p' q' == .disjoint
+  | some p', some q' => judgeLoc o.tc o.pr p' q' == .disjoint
   | _, _ => false
 
+/-- What a location selects in activation `act` of a store: a path what its
+steps select from its root, and a loop-header summary what its suffix selects
+from the current target of its reference variable, which `targets` gives: the
+selection the variable held as the activation last arrived at the loop head. -/
+def Loc.select {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) : Loc T → Option Sel
+  | .path p => concretize tc val st act p
+  | .cover _ t suffix => suffix.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) (targets t)
+
 /-- The machine places a path names at the point, in activation `act` of a
-store, under the valuation of its captured positions: part L4's places of its
-resolution (`selPlaces`), several for a range, a page or a window part, and
-none for a path with no resolution. No other definition of part L6 gives a
-path's machine places. -/
+store, under the valuation of its captured positions and the activation's
+current targets: the places its resolution selects (`Loc.select`), several
+for a range, a page or a window part, and none for a path with no resolution.
+No other definition of part L6 gives a path's machine places. -/
 def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
-    (a : CodePath) : List Place :=
-  ((o.resolve a).map (selPlaces o.tc val st act)).getD []
+    (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
+  (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.places).getD []
 
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
 type [TYPE-1]; the decoded range of an integer type; the variants of an enum
@@ -162,9 +185,11 @@ operand's concrete type [OP-10], so a reading that judges appendix A's
 declarations reads that parameter at the operand's type and not as a type
 parameter. A run, the referent of a parameter of either range-reference kind
 [TYPE-8], supplies its length measure, an index and a range, and no capacity,
-head, window part or page. -/
+head, window part or page. No type supplies the unknown descendant of a
+loop-header summary, so no row names one [EFF-1]. -/
 def l3Step (inv : Inventory) : Ty → RStep → Option Ty
   | .param _, _ => none
+  | _, .below _ _ => none
   -- spec EFF-1 f9aab5ae9061f59f
   | .run p e, s =>
     match s with

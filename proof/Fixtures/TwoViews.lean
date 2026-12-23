@@ -66,12 +66,62 @@ of `r` itself. -/
 
 A loop-carried reference may name `x.**`, and a projection of it
 `x.**.value`. The path `x.value` is apart from `x.next.value`; the cover is
-not [OWN-7]. `OverlapAt.resolve` gives a path only. -/
+not [OWN-7]. A path of chapter 9 names the cover by its unknown descendant
+(`RStep.below`), and EFF-5 refuses a call that passes it beside
+`x.next.value`, which it admits of the path `x.value`. -/
 
 /-- `x.next.value`, fields 1 and 0. -/
 def deeper : RPlace T := at_ "x" [.field 1, .field 0]
 
 #guard judge cells (fun _ => false) (at_ "x" [.field 0]) deeper == .disjoint
 #guard judgeLoc cells (fun _ => false) (.cover (B "x") (0, "p") [.field 0]) (.path deeper) == .overlap
+
+/-- `f(p, &x.next.value)`, where `f` writes through its first parameter and
+reads through its second; `p`'s steps below `x` are `steps`. -/
+def besideNext (steps : List RStep) : Option Eff5Fail :=
+  eff5Check (Probe.Calls.overlapAt [])
+    (Probe.Calls.bnd [Probe.Calls.refP "a", Probe.Calls.refP "b"]
+      [Probe.Calls.ent .reads "b" [], Probe.Calls.ent .writes "a" []])
+    { callee := "f", args := [.ref [Probe.Calls.loc "x" steps],
+        .ref [Probe.Calls.loc "x" [.field "count", .field "value"]]] }
+
+#guard (besideNext [.field "value"]).isNone
+#guard (besideNext [.below 0 "p", .field "value"]).isSome
+
+/-- `f(p.a, p.b)`, both projections of one loop-carried `p`, and of two whose
+targets are unrelated. -/
+def besideSuffix (target : String) (field : String) : Option Eff5Fail :=
+  eff5Check (Probe.Calls.overlapAt [])
+    (Probe.Calls.bnd [Probe.Calls.refP "a", Probe.Calls.refP "b"]
+      [Probe.Calls.ent .reads "b" [], Probe.Calls.ent .writes "a" []])
+    { callee := "f", args := [.ref [Probe.Calls.loc "x" [.below 0 "p", .field "value"]],
+        .ref [Probe.Calls.loc "x" [.below 0 target, .field field]]] }
+
+#guard (besideSuffix "p" "count").isNone
+#guard (besideSuffix "p" "value").isSome
+#guard (besideSuffix "q" "count").isSome
+
+/-! The machine's places of two projections of one target are the two fields
+of the target the frame holds, not fields of the known prefix. -/
+
+/-- The target of `p`: `x`'s `next`. -/
+def target : Nat × String → Option Sel :=
+  fun t => if t == (0, "p") then some (.one ⟨.binding ([], 0) "x", [1]⟩) else none
+
+def coverPlaces (field : String) : List Place :=
+  (Probe.Calls.overlapAt []).places (fun _ => 0) { roots := [], acts := [([], 0)] } ([], 0) target
+    (Probe.Calls.loc "x" [.below 0 "p", .field field])
+
+#guard coverPlaces "value" == [⟨.binding ([], 0) "x", [1, 0]⟩]
+#guard coverPlaces "count" == [⟨.binding ([], 0) "x", [1, 1]⟩]
+
+/-- No type supplies an unknown descendant, so no row names one [EFF-1]. -/
+def rowOfCover : Option Eff1Fail :=
+  eff1Check [Probe.Calls.refP "a"] [Probe.Calls.ent .writes "a" [.below 0 "p"]]
+#guard rowOfCover.isSome
+
+-- An access below a target contributes the known prefix [EFF-2].
+#guard project [] ⟨true, ⟨.refParam "a", [.field "value", .below 0 "p", .field "count"]⟩⟩ ==
+  some ⟨true, ⟨.refParam "a", [.field "value"]⟩⟩
 
 end TwoViews

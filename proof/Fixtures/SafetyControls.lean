@@ -110,14 +110,12 @@ def reader (c : SourceCodeK) : Reader where
   derives _ := firstCaseDerives
   history _ := fun _ => ()
   stateRejections _ _ := []
-  OwnTy := String
-  ownTyEq := inferInstance
+  BodyTy := String
+  bodyTyEq := inferInstance
   cells _ := secondCaseCells
   bodies _ := []
   answers _ _ _ _ := false
-  CallTy := String
-  callTyEq := inferInstance
-  callTypes := inferInstance
+  bodyTypes := inferInstance
   Clause := Unit
   clauseReads := inferInstance
   functions _ := []

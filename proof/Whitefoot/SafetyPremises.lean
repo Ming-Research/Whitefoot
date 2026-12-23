@@ -38,24 +38,27 @@ namespace Kernel
 /-- What a proof about one program under one environment chooses: where the
 points of the code stand in chapter 7's bodies, whose nodes are numbered
 apart from chapter 9's (`PointLayout`); the values of the symbols each of the
-two judgments captured, at each frame; how a value of a type shows its
-variant; and the places each view of an overlap site stands for. -/
+two judgments captured, at each frame; what the target of each
+loop-header summary is at each frame, in both views (`Loc.cover`); how a value
+of a type shows its variant; and the places each view of an overlap site stands for. -/
 structure Witness (R : Reader) where
   nodeOf : SourcePt → Option (Nat × Nat)
   ownVal : Machine SourcePt → Frame SourcePt → Valuation
   callVal : Machine SourcePt → Frame SourcePt → Valuation
-  variantOf : R.CallTy → Owned → Option String
+  targets : Machine SourcePt → Frame SourcePt → Nat × String → Option Sel
+  variantOf : R.BodyTy → Owned → Option String
   okTag : Nat
   errTag : Nat
   denotes : Denotes R.OverlapPlace
 
 /-- Chapter 9's realization of the reader's layout under a witness. -/
-def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Realization R.CallTy SourcePt where
+def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Realization R.BodyTy SourcePt where
   site := (R.layout src).site
   entry := (R.layout src).entry
   supplied := (R.layout src).supplied
   states := R.nodeStates src
   val := w.callVal
+  targets := w.targets
   variantOf := w.variantOf
   okTag := w.okTag
   errTag := w.errTag
