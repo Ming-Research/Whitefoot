@@ -472,7 +472,9 @@ jobs:
         id: stage
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
-        run: make check-group GROUP=static
+        run: |
+          set -o pipefail
+          make check-group GROUP=static 2>&1 | tee "$RUNNER_TEMP/stage.log"
 
       - name: Write the stage seconds
         id: timing
@@ -505,6 +507,7 @@ jobs:
           BUDGET: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job static --out "$RUNNER_TEMP/junit/static.xml" \
+            --log "$RUNNER_TEMP/stage.log" \
             --tests-step static --step "$STAGE" static \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the static stages to their budgets'
 
@@ -552,7 +555,9 @@ jobs:
         id: stage
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
-        run: make check-group GROUP=runtime
+        run: |
+          set -o pipefail
+          make check-group GROUP=runtime 2>&1 | tee "$RUNNER_TEMP/stage.log"
 
       - name: Write the stage seconds
         id: timing
@@ -585,6 +590,7 @@ jobs:
           BUDGET: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job runtime --out "$RUNNER_TEMP/junit/runtime.xml" \
+            --log "$RUNNER_TEMP/stage.log" \
             --tests-step runtime --step "$STAGE" runtime \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the runtime stages to their budgets'
 
@@ -763,8 +769,12 @@ jobs:
             junit=$PROOF_CHECK/junit.py
             note=(--note "$RUNNER_TEMP/proof-logs/memory")
           fi
+          logs=()
+          for log in "$RUNNER_TEMP"/proof-logs/proof-build*.log; do
+            if [ -f "$log" ]; then logs+=(--log "$log"); fi
+          done
           python3 -B "$junit" job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
-            --tests-step proof --step "$STAGE" proof \
+            ${logs[@]+"${logs[@]}"} --tests-step proof --step "$STAGE" proof \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the proof stages to their budgets' \
             ${note[@]+"${note[@]}"}
 

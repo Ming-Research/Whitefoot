@@ -26,7 +26,10 @@ JUnit; this script reads what libtest and cargo print and writes it.
     with an error naming the step, except the step `--tests-step` where failed
     tests explain its failure: then the engine may run those tests again by
     name. `--stamped` reads logs whose lines begin with a time and a space,
-    as gate.yml writes its stage log.
+    as gate.yml writes its stage log. Where every step that did not pass
+    ended `failure` and the logs show that a compiler or Lean rejected the
+    code (`junit.py recurs` below), that error carries `type="recurs"`: the
+    engine then fails the commit without running it again.
 
     The fast workflow also gives the names it was asked for, one a line
     (`--named`), the names it skipped with the reason, a name and the reason
@@ -89,6 +92,18 @@ JUnit; this script reads what libtest and cargo print and writes it.
     `cpu,architecture,vcpus,image,version` and one row for its runner. A
     failure to record the machine is reported without affecting the timings.
 
+  junit.py recurs [--stamped] --log FILE...
+
+    Prints `recurs=true` when the logs show that a compiler or Lean rejected
+    the code, which fails again on a second run: a rustc or Clippy error with
+    a source location and cargo's `could not compile`, a C compiler's
+    `file:line:col: error:`, or Lake's error at a line of a `.lean` file, or
+    under `--wfail` its warning there with `Some required targets logged
+    failures`. It prints nothing where the logs also show a stopped stage, a
+    killed process, a memory limit, a full disk, a failed link or a failed
+    download, since a second run may pass those. A full workflow's job gives
+    the line to the job that writes its results.
+
   junit.py --self-test
 
     The script's own tests.
@@ -141,6 +156,48 @@ CASE_STARTED = re.compile(r"(?:^|\s)case " + CASE_NAME + r" started$")
 CASE_SAID = re.compile(r"(?:^|\s)case " + CASE_NAME + r" said (.*)$")
 CASE_UNKNOWN = re.compile(
     r"(?:^|\s)case " + CASE_NAME + r": no (?:case of the manifest|entry of the ledger) has this id$")
+# What a compiler or Lean says when it rejects the code, and what a failure
+# that a second run may pass says beside it (`recurs`).
+RUST_LOCATION = re.compile(r"^\s*--> \S+\.rs:\d+:\d+")
+RUST_ERROR = re.compile(r"^error(\[E\d+\])?: ")
+RUST_GAVE_UP = re.compile(r"^error: could not compile `")
+C_ERROR = re.compile(r"^[^:\s][^:]*\.(?:c|h|cc|cpp):\d+:\d+: error: ")
+LEAN_ERROR = re.compile(r"^error: [^:\s]+\.lean:\d+:\d+")
+LEAN_WARNING = re.compile(r"^warning: [^:\s]+\.lean:\d+:\d+")
+LEAN_FAILED = re.compile(r"^Some required targets logged failures:")
+PASSING_FAILURE = re.compile(
+    r"^== STOP "
+    r"|^== END \S+: [\d.]+ s, exit (?:124|137) =="
+    r"|reached its memory limit"
+    r"|Lean exited with code 137"
+    r"|\(signal: \d+"
+    r"|No space left on device"
+    r"|^error: linking with "
+    r"|failed to (?:download|fetch) "
+    r"|[Cc]ould not resolve host")
+
+
+def recurs(lines):
+    """Whether the lines show code a compiler or Lean rejects, and no failure
+    that a second run may pass."""
+    rust_location = rust_gave_up = c_error = lean_error = lean_warning = lean_failed = False
+    after_error = 0
+    for line in lines:
+        if PASSING_FAILURE.search(line):
+            return False
+        if RUST_ERROR.match(line):
+            after_error = 8
+        elif after_error:
+            after_error -= 1
+            rust_location = rust_location or bool(RUST_LOCATION.match(line))
+        rust_gave_up = rust_gave_up or bool(RUST_GAVE_UP.match(line))
+        c_error = c_error or bool(C_ERROR.match(line))
+        lean_error = lean_error or bool(LEAN_ERROR.match(line))
+        lean_warning = lean_warning or bool(LEAN_WARNING.match(line))
+        lean_failed = lean_failed or bool(LEAN_FAILED.match(line))
+    return (rust_location and rust_gave_up) or c_error or lean_error or (lean_warning and lean_failed)
+
+
 STOPPED = "stopped: the fast check's time ran out"
 NOT_RUN = "not run: the fast check's time was used up"
 
@@ -271,8 +328,9 @@ def listed(paths):
     return held
 
 
-def suite(name, cases=(), error=None, times=None):
-    """A testsuite. `times` maps a case to the seconds libtest reported."""
+def suite(name, cases=(), error=None, times=None, error_type=None):
+    """A testsuite. `times` maps a case to the seconds libtest reported, and
+    `error_type` is the `type` of its own error."""
     times = times or {}
     out = [f"  <testsuite name={quoteattr(clean(name))} tests=\"{len(cases)}\""
            f" failures=\"{sum(1 for _, o, _ in cases if o == 'failed')}\""
@@ -297,7 +355,8 @@ def suite(name, cases=(), error=None, times=None):
                        + escape(clean(said)) + "</failure></testcase>")
     if error:
         first, _, rest = error.partition("\n")
-        out.append(f"    <error message={quoteattr(clean(first))}>"
+        kind = f" type={quoteattr(error_type)}" if error_type else ""
+        out.append(f"    <error{kind} message={quoteattr(clean(first))}>"
                    + escape(clean(error)) + "</error>")
     out.append("  </testsuite>")
     return "\n".join(out)
@@ -415,7 +474,9 @@ def job_results(job, logs, stamped, steps, tests_step,
         error += "\n" + "\n".join(reasons[1:]) if len(reasons) > 1 else ""
         if note and ("failure", tests_step) in (tuple(step) for step in steps):
             error = note + "\n" + error
-        suites.append(suite(job, error=error))
+        ran_to_failure = all(outcome in ("success", "failure", "skipped") for outcome, _ in steps)
+        kind = "recurs" if ran_to_failure and recurs(lines_of(logs, stamped)) else None
+        suites.append(suite(job, error=error, error_type=kind))
     elif not suites:
         suites.append(suite(job))
     return suites
@@ -564,6 +625,9 @@ def main(argv):
     stages.add_argument("--record", action="append", default=[], required=True)
     stages.add_argument("--require-records", action="store_true")
     stages.add_argument("--when-supported", action="store_true")
+    again = commands.add_parser("recurs")
+    again.add_argument("--log", action="append", default=[], required=True)
+    again.add_argument("--stamped", action="store_true")
     job = commands.add_parser("job")
     job.add_argument("--job", required=True)
     job.add_argument("--out", required=True)
@@ -598,6 +662,10 @@ def main(argv):
                 write_machine(directory)
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print(f"stage timing machine unavailable for {args.job}: {error}", file=sys.stderr)
+        return 0
+    if args.command == "recurs":
+        if recurs(lines_of(args.log, args.stamped)):
+            print("recurs=true")
         return 0
     named = [name for name in lines_of([args.named], False) if name] if args.named else []
     refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
@@ -861,6 +929,43 @@ class Tests(unittest.TestCase):
                              [("failure", "Build the tests"), ("skipped", "Run the named tests")],
                              "Run the named tests")
         self.assertIn("the step Build the tests failed: error[E0425]: cannot find value", suites[0])
+
+    def test_code_a_compiler_rejects_is_marked_to_recur(self):
+        rust = ("error[E0425]: cannot find value `x` in this scope\n"
+                "  --> src/lib.rs:3:5\n"
+                "error: could not compile `whitefoot` (lib test) due to 1 previous error\n")
+        for text in (
+                rust,
+                "src/backend/concurrent_map.c:12:3: error: use of undeclared identifier 'x'\n",
+                "error: Whitefoot/Value.lean:3:2: unknown identifier 'x'\nerror: build failed\n",
+                "warning: Whitefoot/Value.lean:3:2: unused\nSome required targets logged failures:\n",
+        ):
+            suites = job_results("job", [self.log(text)], False, [("failure", "Build")], None)
+            self.assertIn('<error type="recurs" ', suites[0], text)
+            self.assertTrue(recurs(lines_of([self.log(text)], False)), text)
+
+    def test_a_failure_a_second_run_may_pass_is_not_marked(self):
+        rust = ("error: could not compile `whitefoot` (lib)\n")
+        located = ("error: aborting\n  --> src/lib.rs:3:5\n" + rust)
+        lean = "error: Whitefoot/Value.lean:3:2: unknown identifier 'x'\n"
+        for text in (
+                "",
+                "error: linking with `cc` failed: exit status: 1\n" + rust,
+                "error: failed to download from `https://index.crates.io/x`\n",
+                rust + "  process didn't exit successfully: `rustc` (signal: 9, SIGKILL: kill)\n",
+                located + "No space left on device\n",
+                lean + "== STOP proof-build: deadline exceeded ==\n",
+                lean + "== END proof-build: 900.00 s, exit 137 ==\n",
+                lean + "proof-check: proof-build reached its memory limit of 13935 MiB: x\n",
+                lean + "error: Lean exited with code 137\n",
+                "warning: Whitefoot/Value.lean:3:2: unused\n",
+                "test a::b ... FAILED\n",
+        ):
+            suites = job_results("job", [self.log(text)], False, [("failure", "Build")], None)
+            self.assertNotIn("recurs", suites[0], text)
+        for outcome in ("cancelled", "timed_out"):
+            suites = job_results("job", [self.log(lean)], False, [(outcome, "Build")], None)
+            self.assertNotIn("recurs", suites[0], outcome)
 
     def test_stamped_lines_lose_their_time(self):
         log = self.log("1.000      Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
@@ -1275,6 +1380,17 @@ class Tests(unittest.TestCase):
             root = ET.fromstring(handle.read())
         self.assertEqual([error.get("message") for error in root.iter("error")],
                          ["lack of memory: <stopped>\n" + failed.format("proof", "failure")])
+        # A failed job whose compiler rejected the code says so; a cancelled
+        # one does not, and neither does a job with no such output.
+        rejected = {"proof": {"result": "failure", "outputs": {"recurs": "true"}},
+                    "stopped": {"result": "cancelled", "outputs": {"recurs": "true"}},
+                    "other": {"result": "failure", "outputs": {}}}
+        subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
+                       env={**os.environ, "NEEDS": json.dumps(rejected), "RUNNER_TEMP": temp, "LOT_CHECK": ""})
+        with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
+            root = ET.fromstring(handle.read())
+        self.assertEqual({suite.get("name"): suite.find("error").get("type") for suite in root.iter("testsuite")},
+                         {"proof": "recurs", "stopped": None, "other": None})
         receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "proof.yml", "run": 23}
         subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
                        env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp,

@@ -164,8 +164,11 @@ jobs:
     # minutes past its budget (.github/proof-check.sh); this is above both.
     timeout-minutes: 90
     # Set where a stage was stopped for memory; the job `Test results` says it.
+    # `recurs` is set where Lean rejected the code, which a second run would
+    # reject again (.github/junit.py recurs).
     outputs:
       note: ${{ steps.memory.outputs.note }}
+      recurs: ${{ steps.recurs.outputs.recurs }}
     # Listing the cache's entries needs the read scope.
     permissions:
       contents: read
@@ -262,6 +265,12 @@ jobs:
             echo "note=$(paste -sd' ' "$RUNNER_TEMP/proof-logs/memory")" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Say whether Lean rejected the code
+        id: recurs
+        if: ${{ !cancelled() && inputs.call && steps.models.outcome == 'failure' }}
+        run: |
+          python3 -B .github/junit.py recurs --log "$RUNNER_TEMP"/proof-logs/proof-build*.log >> "$GITHUB_OUTPUT"
+
       # A run on main's file keeps its build where the build stage passed and
       # none is kept of these sources. The engine's check of a commit to merge
       # is such a run, so main's next checks start from it as soon as it is
@@ -348,10 +357,12 @@ jobs:
               out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
               if failed:
                   text = f"the job {key} ended in {result}; the run's list of jobs says which step"
-                  note = ((value or {}).get("outputs") or {}).get("note")
+                  outputs = (value or {}).get("outputs") or {}
+                  note = outputs.get("note")
                   if note:
                       text = f"{note}\n{text}"
-                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+                  kind = ' type="recurs"' if result == "failure" and outputs.get("recurs") == "true" else ""
+                  out.append(f"    <error{kind} message={quoteattr(text)}>{escape(text)}</error>")
               out.append("  </testsuite>")
           out.append("</testsuites>")
           path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
