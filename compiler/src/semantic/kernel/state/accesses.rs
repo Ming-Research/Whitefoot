@@ -3,7 +3,8 @@
 //! callee's declared row with the actual paths substituted [EFF-5]. Reaching
 //! a place also reads what selects it: the reference variable it is reached
 //! through [REF-1], the length a page takes its extent from [REF-4] and what
-//! a shared map's key names [OP-4]. A loop's write set [STATE-5] and the
+//! a shared map's key names [OP-4], and naming a reference reads each key set
+//! it depends on [PAR-1, SHARE-2]. A loop's write set [STATE-5] and the
 //! overlap permission [PAR-1] read this one list.
 //! An access through a reference that may name several places is one access of
 //! all of them, a node of the state's graph of places.
@@ -153,8 +154,9 @@ impl State<'_> {
     /// The reads that select `place`, before anything is done to it: the
     /// reference variable it is reached through, which holds the path that
     /// names it and which a rebinding replaces [REF-1]; the length each page
-    /// step takes its extent from [REF-4]; and the bytes or the key set each
-    /// subscript of a shared map selects its entry by [OP-4].
+    /// step takes its extent from [REF-4]; the bytes or the key set each
+    /// subscript of a shared map selects its entry by [OP-4]; and the key sets
+    /// that reference variable depends on [SHARE-2].
     fn selecting_accesses(
         &mut self,
         place: IrPlaceId,
@@ -168,6 +170,7 @@ impl State<'_> {
             .places
             .get(place.index())
             .ok_or_else(|| StateFailure(format!("place {} is not in the function", place.index())))?;
+        self.dependency_accesses(place, point, subscripts, accesses)?;
         for (position, step) in ir_place.steps.iter().enumerate() {
             match *step {
                 IrStep::Referent => accesses.push(Access {
@@ -216,7 +219,7 @@ impl State<'_> {
     }
 
     /// The read of what the key or the key set `key` names.
-    fn key_accesses(
+    pub(super) fn key_accesses(
         &mut self,
         key: IrValueId,
         subscripts: Subscripts,

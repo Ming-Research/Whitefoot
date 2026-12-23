@@ -2502,6 +2502,15 @@ impl Exactness<'_> {
     }
 }
 
+/// Adds `places` to those `inventory` holds for `binding`.
+fn retain_places(inventory: &mut Vec<Places>, binding: BindingId, places: &Places) {
+    let index = binding.0 as usize;
+    if inventory.len() <= index {
+        inventory.resize_with(index + 1, Places::default);
+    }
+    inventory[index] = inventory[index].or(places);
+}
+
 impl BodyChecker {
     pub(super) const fn exactness(&self) -> Exactness<'_> {
         Exactness {
@@ -2563,14 +2572,14 @@ impl BodyChecker {
     /// interpreting their roots again. Recording at formation and rebinding
     /// sites also retains origins of invalidated and out-of-scope holders;
     /// validity and point-current targets remain the ordinary walk's facts.
-    pub(super) fn record_reference_origins(&mut self, binding: BindingId, paths: &Places) {
-        let origins = &mut self.reference_origins;
-        let index = binding.0 as usize;
-        if origins.len() <= index {
-            origins.resize_with(index + 1, Places::default);
-        }
-        origins[index] = origins[index].or(paths);
+    /// The key sets the holder depends on [SHARE-2] are retained beside them.
+    pub(super) fn record_reference(&mut self, binding: BindingId, reference: &ReferenceInfo) {
+        // An anchor lies one unknown index inside its set.
+        let key_sets = reference.anchors.above_last_index();
+        retain_places(&mut self.reference_origins, binding, &reference.paths);
+        retain_places(&mut self.reference_key_sets, binding, &key_sets);
     }
+
     /// [EFF-1] records a capture that reads a parameter while the parameter
     /// holds its call value on every path to the formation, which is exactly
     /// when the capture names the row's index parameter
@@ -3147,12 +3156,13 @@ mod tests {
                 // root is a reference parameter: exercise each in its mode.
                 bindings.get_mut(&id).unwrap().mode = CheckedMode::Reference;
                 assert_eq!(checker.captured_parameter(capture, &bindings), None);
-                let paths = checker
+                let effects = &checker.types.effect_graph;
+                let nodes = checker
                     .growing_effect_paths(&checker.types.places.one(&place), &bindings)
                     .iter()
-                    .flat_map(|paths| checker.types.effect_graph.named(paths, Listing::Rejection))
-                    .map(|(path, _)| path)
-                    .collect::<Vec<_>>();
+                    .filter_map(|paths| effects.node(paths))
+                    .collect();
+                let paths = effects.list(&nodes, Listing::Rejection);
                 let expected_paths = if expected.2 {
                     vec![CheckedStatePath {
                         root: id,

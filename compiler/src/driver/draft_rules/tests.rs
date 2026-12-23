@@ -10,8 +10,13 @@ mod carried_limit_corners;
 mod carried_positions;
 mod changed_places;
 mod constants;
+mod contract_subscript_corners;
 mod corners;
 mod joined_references;
+mod map_key_sets;
+mod nested_map_key_sets;
+mod nested_subscripts;
+mod postcondition_subscripts;
 mod range_clauses;
 mod refusals;
 mod relation_subscripts;
@@ -25,6 +30,19 @@ use crate::{
     CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet,
     SourceInput,
 };
+
+/// A loop whose separation certificate leaves a function that writes the
+/// range `out` to the active verdict [PAR-3].
+const APART: &str = "  for (
+    spot in 0_u64..2_u64,
+    apart(one, two) {
+    }
+  ) {
+    if spot < out^.len {
+      set out^[spot] = spot;
+    }
+  }
+";
 
 fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {
     check_under(

@@ -1066,6 +1066,33 @@ fn a_value_only_the_judged_relation_reads_is_spelled_by_its_name() {
     }
 }
 
+/// [DIAG-1, DIAG-5, REL-3] a value only a callee's requirement reads is
+/// spelled at the call by the callee's text over the arguments, in a relation
+/// the active rules form and in one with a nested subscript, and the guard
+/// the repair writes with it admits the call.
+#[test]
+fn a_value_only_a_callee_s_requirement_reads_is_spelled_over_the_arguments() {
+    let row = "&Array<Slots<u8, 8>, 9>";
+    for (requirement, instance) in [
+        ("a^[0_u64].len <= 3_u64", "b^[0_u64].len <= 3_u64"),
+        ("a^[a^[0_u64].len].len <= 3_u64", "b^[b^[0_u64].len].len <= 3_u64"),
+    ] {
+        let source = |effects: &str, body: &str| {
+            format!(
+                "fn narrow(a: {row}) -> r: u64 pure contract {{\n  requires {requirement};\n}} {{\n  return 0_u64;\n}}\n\nfn probe(b: {row}) -> r: u64 {effects} {{\n{body}  return 0_u64;\n}}\n{MAIN}"
+            )
+        };
+        let (failure, _) = rejected(&source("pure", "  let w = narrow(a: b);\n"), RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        let text = format!("{failure}\n");
+        assert!(text.contains(&format!("\n  clause: draft.wf:2:3 \"requires {requirement};\"\n")), "{text}");
+        assert!(text.contains(&format!("\n  instance: {instance}\n")), "{text}");
+        assert!(text.contains(&format!("if {instance} {{")), "{text}");
+        let guarded = format!("  if {instance} {{\n    let w = narrow(a: b);\n  }}\n");
+        assert_accepted(&source("reads(b)", &guarded), RuleSet::Draft);
+    }
+}
+
 /// [DIAG-5, REL-3] a requirement is spelled as the entry names its values: a
 /// subscript written with a local binding is required by the parameter the
 /// binding took its value from.

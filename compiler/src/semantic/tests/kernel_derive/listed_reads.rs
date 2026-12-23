@@ -36,6 +36,7 @@ pub(super) const LISTS: Trial = Trial {
     unmerged: false,
     leaves_out_open: false,
     crosses_open: false,
+    forms_all: false,
 };
 
 const UNMERGED: Trial = Trial { unmerged: true, ..LISTS };

@@ -134,7 +134,7 @@ theorem Stage.birth (stage : Stage m u a v) (origin : u.originOf a.id = o) (know
     simp only [Machine.counts, counts]
   obtain ⟨refs, acts⟩ := stage.refs.bind (childId v o, 0) args places
   refine ⟨extendIndex stage.index known d key strands members count objects child,
-    by rw [store]; exact refs, ?_, ?_, by rw [trace]; exact stage.log, ?_, ?_, ?_⟩
+    by rw [store]; exact refs, ?_, ?_, by rw [trace]; exact stage.log, ?_, ?_⟩
   · intro x hx
     rw [strands]
     exact List.mem_append_left _ (stage.keep x hx)
@@ -143,8 +143,6 @@ theorem Stage.birth (stage : Stage m u a v) (origin : u.originOf a.id = o) (know
     exact List.mem_append_left _ (stage.members x hx)
   · intro q z
     simpa only [Zero, Machine.obj?, objects] using stage.zero q z
-  · intro q l nz
-    simpa only [Live, Machine.obj?, objects] using stage.live q l nz
   · intro act changed
     rw [store, acts, List.mem_cons] at changed
     by_cases eq : act = (childId v o, 0)

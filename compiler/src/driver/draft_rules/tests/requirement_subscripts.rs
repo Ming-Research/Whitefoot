@@ -7,7 +7,7 @@
 //! derivation with the new one, is the second reference: it must accept and
 //! reject the same contracts, at the same bytes, citing OP-4.
 
-use super::{MAIN, cited_span, judge, rejected, span};
+use super::{APART, MAIN, cited_span, judge, rejected, span};
 use crate::{CompilationFailure, RuleSet};
 use crate::semantic::draft_decisions::{Decision, decisions};
 
@@ -16,12 +16,6 @@ const TYPES: &str = "const second: u64 = 2_u64;
 struct Table {
   left: Slots<Slots<u8, 8>, 4>;
   right: Slots<Slots<u8, 8>, 4>;
-}
-
-struct Span {
-  start: u64;
-  end: u64;
-  invariant ordered(span): span.start <= span.end;
 }
 
 ";
@@ -35,10 +29,15 @@ fn probe(head: &str, row: &str, contract: &str, body: &str) -> String {
 /// The draft's verdict on `source`, the new checker having decided every
 /// instance of `probe`.
 pub(super) fn decided(source: &str) -> Result<(), CompilationFailure> {
+    decided_of(source, "probe")
+}
+
+/// [`decided`] of the function `name` instead of `probe`.
+pub(super) fn decided_of(source: &str, name: &str) -> Result<(), CompilationFailure> {
     let (verdict, made) = decisions(|| judge(source, RuleSet::Draft));
     let made = made
         .iter()
-        .filter(|(function, _)| function.starts_with("probe"))
+        .filter(|(function, _)| function.starts_with(name))
         .map(|(_, decision)| decision)
         .collect::<Vec<_>>();
     let accepted = verdict.is_ok();
@@ -272,27 +271,29 @@ fn a_requirement_over_an_element_reaches_only_that_element_in_the_body_under_the
 }
 
 /// [REL-3, REL-4, REL-6] a definition's subscript is owed by the relation
-/// that reads it, a requirement before a postcondition, and a function a type
-/// invariant's requirement keeps at the active verdict cites the same rule.
+/// that reads it, a requirement before a postcondition, and a function a loop
+/// leaves to the active verdict cites the same rule.
 #[test]
 fn a_kept_function_s_unbounded_subscript_names_the_relation_that_reads_it_under_the_draft_rules() {
     let width = "  define width = rows^[at].len;\n";
-    for (head, contract, place, clause) in [
+    for (head, body, contract, place, clause) in [
         (
             ROWS,
+            "",
             format!("{width}  requires width >= 1_u64;\n  ensures result <= width;\n"),
             "Requirement",
             "requires width >= 1_u64;",
         ),
-        (ROWS, format!("{width}  ensures result <= width;\n"), "Postcondition", "ensures result <= width;"),
+        (ROWS, "", format!("{width}  ensures result <= width;\n"), "Postcondition", "ensures result <= width;"),
         (
-            "(rows: &[Slots<u8, 8>], at: u64, span: Span)",
+            "(rows: &[Slots<u8, 8>], at: u64, out: &[u64])",
+            APART,
             READ.to_owned(),
             "Requirement",
             "requires rows^[at].len >= 1_u64;",
         ),
     ] {
-        let source = probe(head, "pure", &contract, "");
+        let source = probe(head, if body.is_empty() { "pure" } else { "writes(out)" }, &contract, body);
         let (failure, cited) = rejected(&source, RuleSet::Draft);
         let text = failure.to_string();
         assert_eq!(failure.rule_id(), Some("REL-6"), "{text}");

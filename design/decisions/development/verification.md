@@ -95,7 +95,9 @@ The fast workflow builds only the programs that hold the named tests, with the c
 - replaced: Building each work at its own path, the cache off under CI=true, the crate's ThinLTO on and every test program for any name was on main; the owner changed it, because one request of a changed line cost 410 processor seconds (data: `research/investigations/test-economy/fast-check.md`).
 
 ### decision fast-checks-never-run-a-whole-walk
-The fast workflow refuses, before any build, a named whole-corpus or whole-ledger walk or test over 10 s, and runs a part named `conformance/<id>` or `ledger/<id>`; the full check runs them whole.
+Fast checks skip each name in `.github/fast-whole-walks.txt` (a walk, a test over 10 s or the draft test), unbuilt; a `conformance/<id>` or `ledger/<id>` that its commit's test cannot read fails.
+- replaced: Recording a refused whole walk or long test as a failed test was on main; the architect changed it for the owner, because the merge check re-runs each failed test commit by commit, so a refusal failed on every commit and blamed the first one.
+- rejected: an agent proposed leaving the draft test off the list; the architect rejected it for the owner, because an occasional timeout makes the merge check blame the wrong work, which costs more than one more full check (data: `research/investigations/test-economy/fast-check.md`).
 - rejected: an agent proposed only writing in the tests' naming text that the whole walks are not named; the owner rejected it, because they were still named 132 times in 1,712 requests though it said the corpus walk takes some minutes (data: `research/investigations/test-economy/fast-check.md`).
 - rejected: an agent proposed no list, only reported test times, the engine's one-test limit and the naming text; the owner rejected it, because a long test could still be named and seen only afterwards, as the whole walks were (data: `research/investigations/test-economy/fast-check.md`).
 
@@ -136,6 +138,8 @@ The correctness gate and the paired performance checks depend on no research pro
 - replaced: Experimental models, repeated measurements and shared research inputs wired into ordinary verification was on main; the owner changed it, because they had no permanent-test grounds of their own (data: `research/investigations/test-economy/redesign.md`).
 - rejected: an agent proposed relying only on manual review, or withholding research inputs from CI, to keep the boundary; the owner rejected it, because light reference checks catch accidental dependencies with normal complete checkouts.
 - rejected: an agent proposed exempting temporary measurement workflows from the research-input check, so a push-started run could read the research instruments it times; the owner rejected it, because the check stays strict for every workflow and such runs are started by hand.
+- rejected: an agent proposed merging the hosted entries unrun and starting each by hand afterwards; the owner rejected it, because a broken entry would reach main first; a push-started trial was run once as an exception.
+- rejected: an agent proposed neither trying the hosted entries before the merge nor running them until someone needs one; the owner rejected it, because a broken entry would go unnoticed and block the work that needs it.
 
 ### decision research-tool-self-tests-run-in-their-manual-workflow
 A research tool's self-tests run as a step of the manual workflow that uses the tool, after the step that extracts what they read, and no gate group runs them.

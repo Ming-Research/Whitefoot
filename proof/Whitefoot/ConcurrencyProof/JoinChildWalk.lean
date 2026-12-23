@@ -60,10 +60,10 @@ def Src (z : StrandId) (r : StrandReach) (b0 : Machine P) (k : EvKind) : Prop :=
   ∀ a, k = .access a → Good r a ∨
     ∃ (kind : ObjKind) (o : ObjId), a.place = ⟨kind.root o, []⟩ ∧ z <+: o.1 ∧ b0.obj? o = none
 
-theorem src_silent {k : EvKind} (h : ChildWrites.Silent k) : Src z r b0 k :=
+theorem src_silent {k : EvKind} (h : ChildEvents.NonAcc k) : Src z r b0 k :=
   fun a eq => absurd eq (h a)
 
-theorem src_all {ks : List EvKind} (h : ∀ k ∈ ks, ChildWrites.Silent k) :
+theorem src_all {ks : List EvKind} (h : ∀ k ∈ ks, ChildEvents.NonAcc k) :
     ∀ k ∈ ks, Src z r b0 k :=
   fun k hk => src_silent (h k hk)
 
@@ -88,7 +88,7 @@ theorem growGood {acc ys : List RowEvent} {a : Access}
     (old : ∀ b ∈ RowEvent.accesses acc, Good r b) (new : Good r a)
     (single : RowEvent.accesses ys = [a]) : ∀ b ∈ RowEvent.accesses (acc ++ ys), Good r b := by
   intro b hb
-  rw [ChildWrites.accesses_append, single] at hb
+  rw [ChildEvents.accesses_append, single] at hb
   rcases List.mem_append.mp hb with hb | hb
   · exact old b hb
   · rw [List.mem_singleton] at hb
@@ -353,7 +353,7 @@ structure Walk (z : StrandId) (r : StrandReach) (b0 : Machine P) (base : Nat) (x
     Prop where
   events : ∀ i e, base ≤ i → x.trace[i]? = some e → Src z r b0 e.kind ∨ Released z x i e
   record : ∀ t, x.strand? z = some t → Record x z r t
-  live : ∀ o ∈ r.holding, Ordinary.Live x o
+  live : ∀ o ∈ r.holding, HeldLive.Alive x o
 
 theorem extend {x y : Machine P} {es : List Event} {base : Nat}
     (old : ∀ i e, base ≤ i → x.trace[i]? = some e → Src z r b0 e.kind ∨ Released z x i e)
@@ -377,40 +377,26 @@ theorem srcEvents {x y : Machine P} {es : List Event} (tr : y.trace.toList = x.t
 
 /-- Each object an unfinished strand's reach holds is alive: some strand's
 statement holds it. -/
-theorem liveAt {R x : Machine P} {t : Strand P} (state : Ordinary.State R x) (mem : t ∈ x.strands)
-    (active : t.completed = false) : ∀ o ∈ t.reach.holding, Ordinary.Live x o := by
+theorem liveAt {R x : Machine P} {t : Strand P} (state : Ordinary.State R x)
+    (held : HeldLive.All x) (mem : t ∈ x.strands)
+    (active : t.completed = false) : ∀ o ∈ t.reach.holding, HeldLive.Alive x o := by
   intro o ho
   obtain ⟨_, holders⟩ := state.support t mem active
-  obtain ⟨h, hmem, _, held⟩ := holders o ho
-  exact state.live h hmem o (.inl held)
+  obtain ⟨h, hmem, _, own⟩ := holders o ho
+  exact held h hmem o (.inl own)
 
 /-- Such an object is still alive after a step: the statement's handle is
 counted, so the object has a handle, and a live object with a handle stays
 alive. -/
-theorem liveStep {R x x' : Machine P} {t : Strand P} (state : Ordinary.State R x)
-    (counted : HandlesCountedIn x) (mem : t ∈ x.strands) (active : t.completed = false)
-    (life : OtherStep.Life x x') : ∀ o ∈ t.reach.holding, Ordinary.Live x' o := by
+theorem liveStep [Code C P] {c : C} {env : Env} {src : StepSource} {R x x' : Machine P} {t : Strand P}
+    (state : Ordinary.State R x) (held : HeldLive.All x) (counted : HandlesCountedIn x)
+    (inv : OtherStep.Inv x) (step : stepAt c env x src = some x') (mem : t ∈ x.strands)
+    (active : t.completed = false) : ∀ o ∈ t.reach.holding, HeldLive.Alive x' o := by
   intro o ho
   obtain ⟨_, holders⟩ := state.support t mem active
-  obtain ⟨h, hmem, _, held⟩ := holders o ho
-  obtain ⟨ob, found, alive⟩ := state.live h hmem o (.inl held)
-  have notZero := state.positive counted hmem (.inl held)
-  have g := life o
-  rw [found] at g
-  cases hb : x'.obj? o with
-  | none =>
-    rw [hb] at g
-    exact False.elim g
-  | some y =>
-    rw [hb] at g
-    refine ⟨y, hb, ?_⟩
-    cases hy : y.live with
-    | true => rfl
-    | false =>
-      rcases g.2.2.2 hy with dead | zero
-      · rw [alive] at dead
-        cases dead
-      · exact (notZero ⟨ob, found, zero⟩).elim
+  obtain ⟨h, hmem, _, own⟩ := holders o ho
+  exact HeldLive.keepCounted inv step
+    (HeldLive.heldCounted counted (held h hmem o (.inl own)) hmem (.inl own))
 
 variable [Code C P] {c : C}
 
@@ -462,7 +448,7 @@ theorem bornInside {env : Env} {a u : Machine P} {o : ObjId}
 theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P}
     (move : stepBy c env' x z = some x')
     (rows : SoloRow c env x z) (inv : OtherStep.Inv x) (frame : FrameStep.Inv x)
-    (state : Ordinary.State R x) (counted : HandlesCountedIn x)
+    (state : Ordinary.State R x) (held : HeldLive.All x) (counted : HandlesCountedIn x)
     (mode : ∀ t, x.strand? z = some t → t.mode = .run) (origin : z <+: x.originOf z)
     (fresh : ∀ s, b0.obj? (s, (x.counts s).creations) = none)
     (walk : Walk z r b0 base x) : Walk z r b0 base x' := by
@@ -473,9 +459,9 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
   subst tid
   have record := walk.record t found
   have inside : t ∈ x.strands := List.mem_of_find?_eq_some found
-  have alive : ∀ o ∈ r.holding, Ordinary.Live (commit u eff) o := by
+  have alive : ∀ o ∈ r.holding, HeldLive.Alive (commit u eff) o := by
     rw [← record.reach]
-    exact liveStep state counted inside active life
+    exact liveStep (src := .strand t.id) state held counted inv move inside active
   rcases branch with ⟨q, rest, hp, raw⟩ | ⟨hp, raw⟩
   · have queue := record.queue
     have tail : ∀ q' ∈ rest, Owe r q' := by
@@ -489,7 +475,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
       split at raw <;> try contradiction
       rename_i w' pend run
       injection raw with hu _
-      obtain ⟨⟨es, tr, each⟩, _⟩ := ChildWrites.releaseFacts run recording
+      obtain ⟨es, tr, each⟩ := ChildEvents.release_shape recording run
       have owes : ∀ q ∈ pend, Owe r q := releaseOwes run
       have tr' : (commit u eff).trace.toList = x.trace.toList ++
           ({ strand := t.id, kind := .access { kind := .consume, place := p },
@@ -510,7 +496,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
         · exact .inl (src_silent (each _ inEs))
       · intro t' found'
         rw [ChildWrites.commit_strand?, ← hu] at found'
-        rw [ChildWrites.set_found rfl found']
+        rw [ChildEvents.strand?_setStrand rfl found']
         refine ⟨record.reach, record.member, Queue.ofOwes fun q hq => ?_⟩
         rcases List.mem_append.mp hq with h | h
         · exact owes q h
@@ -525,7 +511,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
       split at raw <;> try contradiction
       rename_i w' pend run
       injection raw with hu _
-      obtain ⟨tr, strands, _⟩ := ChildWrites.lifeFacts run recording
+      obtain ⟨_, _, _, tr, strands⟩ := ChildEvents.endOfLife_shape recording run
       obtain ⟨ob, hob, after, walkFn, rfl⟩ := lifeObj run
       have zero : ob.handles = 0 := by
         have owed := inv.owes t inside (.endOfLife o none) (by rw [hp]; exact List.mem_cons_self)
@@ -543,8 +529,8 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
         · exact ⟨t, by rw [ChildWrites.strand?_of strands]; exact found⟩
       have last : ChildWrites.LastEnd (commit u eff) t.id o := by
         unfold ChildWrites.LastEnd
-        rw [tr', org]
-        simp
+        rw [org]
+        exact ChildEvents.lastOf_endOfLife tr'
       have clean : OtherStep.Clean (commit u eff) ⟨ob.kind.root o, []⟩ := by
         refine ⟨o, { ob with live := false }, ?_, rfl, zero, rfl⟩
         rw [← hu]
@@ -557,7 +543,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
         cases h
       · intro t' found'
         rw [ChildWrites.commit_strand?, ← hu] at found'
-        rw [ChildWrites.set_found rfl found']
+        rw [ChildEvents.strand?_setStrand rfl found']
         refine ⟨record.reach, record.member, fun q hq => tail q (by simpa using hq), fun q hq => ?_⟩
         simp at hq
         subst hq
@@ -569,13 +555,13 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
       · injection raw with hu _
         have adds : Adds (Src t.id r b0) x u := by
           rw [← hu]
-          exact (((Adds.refl x).emit (src_all (ChildWrites.silent_end _ _))).dropOne _).set _
+          exact (((Adds.refl x).emit (src_all (ChildEvents.activationEnd_nonAcc _ _))).dropOne _).set _
         obtain ⟨es, tr, each⟩ := adds
         have tr' : (commit u eff).trace.toList = x.trace.toList ++ es := tr
         refine ⟨extend walk.events tr' life (srcEvents tr' each), ?_, alive⟩
         intro t' found'
         rw [ChildWrites.commit_strand?, ← hu] at found'
-        rw [ChildWrites.set_found rfl found']
+        rw [ChildEvents.strand?_setStrand rfl found']
         exact ⟨record.reach, record.member, Queue.ofOwes tail⟩
   · obtain ⟨f, fs, store, evs, ctl, frames, row, stepped⟩ := ChildEvents.rowSplit raw
     obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found (mode t found) hp frames row
@@ -620,12 +606,13 @@ variable {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
 
 /-- The child's run alone from the actual launch keeps `Walk` from its
 launch on, given the actual execution's invariants along it, the child's
-record at the launch and the life of what its reach holds there. -/
+record at the launch and the life of what statements and its reach hold
+there. -/
 theorem runWalk {R : Machine P} (facts : MemberFacts c env J V den T m) (occ : b.Occurs c env m)
     (starts : b.Starts z key) (live : m.ended = none)
     (states : ∀ x, StepsAlone c env.solo z (fun _ => True) b.start x → Ordinary.State R x)
     (record0 : ∀ t, b.start.strand? z = some t → t.reach = r ∧ t.member = true ∧ t.pending = [])
-    (live0 : ∀ o ∈ r.holding, Ordinary.Live b.start o)
+    (held0 : HeldLive.All b.start) (live0 : ∀ o ∈ r.holding, HeldLive.Alive b.start o)
     {x : Machine P} (path : StepsAlone c env.solo z (fun _ => True) b.start x) :
     Walk z r b.start b.start.trace.size x := by
   have birth := startOf occ starts
@@ -650,7 +637,9 @@ theorem runWalk {R : Machine P} (facts : MemberFacts c env J V den T m) (occ : b
     intro past known
     refine ih (past.trans (.step _ _ _ trivial move (.refl _))) ?_
     have here := soloFacts facts birth live past
-    exact walkStep move here.rows here.inv here.frame (states _ past) here.counted
+    exact walkStep move here.rows here.inv here.frame (states _ past)
+      (HeldLive.All.alone past (soloFacts facts birth live (.refl _)).inv
+        (fun _ p => (soloFacts facts birth live p).counted) held0) here.counted
       (PlaceSource.soloRunning occ starts rows past)
       (ObjectPlaces.originAlong toStart past.reaches z)
       (fun s => absentAt toStart past.reaches s) known

@@ -19,11 +19,11 @@ theorem notActive (ready : waitingAtJoin u ids = none) (child : s ∈ ids) : ¬ 
   have no := List.find?_eq_none.mp ready s child
   simp [found, active] at no
 
-theorem currentOfStep (state : State m u) (counted : HandlesCountedIn u)
+theorem currentOfStep (state : State m u)
     (step : stepStrand c env u a.id = .next v eff) (found : u.strand? a.id = some a)
     (active : a.completed = false) : Current m u a := by
   obtain ⟨running, _, fuel⟩ := stepStrand_next_shape step
-  refine ⟨state, counted, List.mem_of_find?_eq_some found, active, ?_⟩
+  refine ⟨state, List.mem_of_find?_eq_some found, active, ?_⟩
   intro d hd unfinished par
   obtain ⟨ids, cs, k, mode, mem⟩ := par.waiting
   cases wait : waitingAtJoin u ids with
@@ -60,21 +60,17 @@ theorem copyTransfer (ok : Copies m a.id a.reach) (id : b.id = a.id)
   rw [id]
   exact ok e he
 
-theorem Current.noChange (cur : Current m u a) (stage : Stage m u a v)
+theorem Current.noChange (cur : Current m u a)
     (frame : ∀ f ∈ b.frames, Known v f.origin) (ok : StrandOK m b)
     (owed : ∀ p ∈ b.pending, Owed m v b p)
     (id : b.id = a.id) (member : b.member = a.member) (within : b.within = a.within)
-    (holding : b.holding = a.holding)
-    (begun : ∀ o, b.mode.begun o = true → a.mode.begun o = true) :
+    (holding : b.holding = a.holding) :
     Resume m u a v b := by
-  refine ⟨id, member, within, frame, ok, owed, ?_, ?_⟩
-  · intro o held
-    rw [holding] at held
-    exact cur.holder stage cur.mem (held.imp_right (begun o))
-  · intro d hd o own held
-    rw [holding] at own
-    rw [id]
-    exact cur.state.exclusive _ cur.mem _ hd o own held
+  refine ⟨id, member, within, frame, ok, owed, ?_⟩
+  intro d hd o own held
+  rw [holding] at own
+  rw [id]
+  exact cur.state.exclusive _ cur.mem _ hd o own held
 
 theorem scopeNoWrite (W : Place → Prop) (m : Machine P) (act : ActId) :
     ∀ k ∈ activationEnd m act, Checks W k := by
@@ -94,16 +90,13 @@ theorem Stage.same (stage : Stage m u a v) (w : Machine P) (strands : w.strands 
   refine ⟨stage.index.data strands members (fun y => Nat.le_of_eq (by rw [counts])) ?_,
     by rw [store]; exact stage.refs, fun d hd => by rw [strands]; exact stage.keep d hd,
     fun p hp => by rw [members]; exact stage.members p hp, by rw [trace]; exact stage.log,
-    ?_, ?_, ?_⟩
+    ?_, ?_⟩
   · intro o present
     rw [counts]
     exact stage.index.objects o (by rw [← obj]; exact present)
   · intro o z
     obtain ⟨ob, look, empty⟩ := stage.zero o z
     exact ⟨ob, by rw [obj]; exact look, empty⟩
-  · intro o l nz
-    obtain ⟨ob, look, alive⟩ := stage.live o l nz
-    exact ⟨ob, by rw [obj]; exact look, alive⟩
   · intro act ne
     rw [store] at ne
     exact stage.acts act ne
@@ -236,8 +229,7 @@ theorem Current.drop (cur : Current m u a) {act : ActId} {rest : List Pending}
       intro x hx
       cases List.mem_singleton.mp hx
       exact .inl (by rw [cur.origin]; exact origin))
-  refine cur.finish stage (cur.noChange stage (cur.known stage) ?_ ?_ rfl rfl rfl rfl
-    (fun _ h => h)) (.none first.strands)
+  refine cur.finish stage (cur.noChange (cur.known stage) ?_ ?_ rfl rfl rfl rfl) (.none first.strands)
   · exact ⟨cur.ok.frames, cur.ok.copies, cur.ok.host, cur.ok.joining, cur.ok.resultTo, cur.ok.result⟩
   · intro x hx
     have old := cur.state.pending a cur.mem x (by rw [pending]; exact List.mem_cons_of_mem _ hx)
@@ -248,8 +240,7 @@ private theorem Current.pendingResult (cur : Current m u a) {p : Pending}
     (data : Built m u a v) (owed : ∀ x ∈ ps, Owed m v a x) :
     Move m u (v.setStrand { a with steps := a.steps + 1, pending := ps ++ rest }) a.id := by
   have stage := data.stage cur.state.index
-  refine cur.finish stage (cur.noChange stage (cur.known stage) ?_ ?_ rfl rfl rfl rfl
-    (fun _ h => h)) (.none data.strands)
+  refine cur.finish stage (cur.noChange (cur.known stage) ?_ ?_ rfl rfl rfl rfl) (.none data.strands)
   · exact ⟨cur.ok.frames, cur.ok.copies, cur.ok.host, cur.ok.joining, cur.ok.resultTo, cur.ok.result⟩
   · intro x hx
     rcases List.mem_append.mp hx with fresh | tail
@@ -317,10 +308,9 @@ theorem Current.running (cur : Current m u a)
     (redirect : b.redirect = a.redirect) (resultTo : b.resultTo = a.resultTo)
     (result : ∀ val, b.result = some val → val.targets = none)
     (owed : ∀ p ∈ b.pending, Owed m v b p)
-    (live : ∀ o ∈ b.holding, Live v o)
     (exclusive : ∀ d ∈ u.strands, ∀ o, o ∈ b.holding → o ∈ d.holding → b.id = d.id) :
     Resume m u a v b := by
-  refine ⟨id, member, within, fun f hf => (stack f hf).1, ?_, owed, ?_, exclusive⟩
+  refine ⟨id, member, within, fun f hf => (stack f hf).1, ?_, owed, exclusive⟩
   · refine ⟨?_, copyTransfer cur.ok.copies id redirect, ?_, ?_, ?_, result⟩
     · rw [id]
       exact fun f hf => (stack f hf).2
@@ -328,16 +318,13 @@ theorem Current.running (cur : Current m u a)
     · simp [mode]
     · rw [id, resultTo]
       exact cur.ok.resultTo
-  · intro o held
-    exact live o (by simpa [mode, Mode.begun] using held)
 
-theorem Current.resumeRun (cur : Current m u a) (stage : Stage m u a v)
+theorem Current.resumeRun (cur : Current m u a)
     {fs : List (Frame P)} {ps : List Pending} (stack : Stack m v a.id fs)
     (owed : ∀ p ∈ ps,
       Owed m v { a with frames := fs, mode := .run, pending := ps, steps := a.steps + 1 } p) :
     Resume m u a v { a with frames := fs, mode := .run, pending := ps, steps := a.steps + 1 } :=
   cur.running stack rfl rfl rfl rfl rfl rfl cur.ok.result owed
-    (fun _ ho => cur.holder stage cur.mem (.inl ho))
     (fun d hd o ha hb => cur.state.exclusive _ cur.mem d hd o ha hb)
 
 theorem Current.goto (cur : Current m u a) (stage : Stage m u a v)
@@ -348,11 +335,11 @@ theorem Current.goto (cur : Current m u a) (stage : Stage m u a v)
   | nil =>
     simp only [Strand.goto]
     rw [frames] at stack
-    exact cur.resumeRun stage stack (by simp [pending])
+    exact cur.resumeRun stack (by simp [pending])
   | cons f fs =>
     rw [frames] at stack
     simp only [Strand.goto]
-    exact cur.resumeRun stage (stack.here next) (by simp [pending])
+    exact cur.resumeRun (stack.here next) (by simp [pending])
 
 /-- The host resumes the strand with the value it produced, at the
 destination the row selected. -/
@@ -399,20 +386,16 @@ theorem Current.join (cur : Current m u a) {cells : List Cell}
   exact cur.finish stage (cur.goto stage pending next) (.none endLog.strands)
 
 private theorem Current.atomicWait (cur : Current m u a) {o : ObjId} {header : Atomic}
-    {seen prior : List (Held × Nat)} (mode : a.mode = .atomic o header prior next)
+    {seen : List (Held × Nat)}
     (pending : a.pending = []) (data : Built m u a v) :
     Move m u (v.setStrand { a with steps := a.steps + 1, mode := .atomic o header seen next }) a.id := by
   have stage := data.stage cur.state.index
-  refine cur.finish stage (cur.noChange stage (cur.known stage) ?_ ?_ rfl rfl rfl rfl ?_)
+  refine cur.finish stage (cur.noChange (cur.known stage) ?_ ?_ rfl rfl rfl rfl)
     (.none data.strands)
   · exact ⟨cur.ok.frames, cur.ok.copies, by simp, by simp, cur.ok.resultTo, cur.ok.result⟩
   · simp [pending]
-  · intro q begun
-    rw [mode]
-    exact begun
 
 private theorem Current.atomicEffect (cur : Current m u a) {o : ObjId} {header : Atomic}
-    {seen : List (Held × Nat)} (mode : a.mode = .atomic o header seen next)
     (pending : a.pending = []) (data : Built m u a v)
     (free : u.strands.any (fun x => x.id != a.id && x.holding.contains o) = false) :
     Move m u (v.setStrand (Strand.goto { a with
@@ -421,7 +404,6 @@ private theorem Current.atomicEffect (cur : Current m u a) {o : ObjId} {header :
       holding := [o]
       readOnly := header.readOnly } next)) a.id := by
   have stage := data.stage cur.state.index
-  have live : Live v o := cur.holder stage cur.mem (.inr (by simp [mode, Mode.begun]))
   have exclusive : ∀ d ∈ u.strands, ∀ q ∈ [o], q ∈ d.holding → a.id = d.id := by
     intro d hd q hq held
     cases List.mem_singleton.mp hq
@@ -438,9 +420,8 @@ private theorem Current.atomicEffect (cur : Current m u a) {o : ObjId} {header :
         mode := .run
         holding := [o]
         readOnly := header.readOnly } := by
-    refine cur.running stack rfl rfl rfl rfl rfl rfl cur.ok.result ?_ ?_ exclusive
-    · simp [pending]
-    · simpa using live
+    refine cur.running stack rfl rfl rfl rfl rfl rfl cur.ok.result ?_ exclusive
+    simp [pending]
   have stack := cur.stack stage
   refine cur.finish stage ?_ (.none data.strands)
   cases frames : a.frames with
@@ -454,8 +435,7 @@ private theorem Current.atomicEffect (cur : Current m u a) {o : ObjId} {header :
     exact resume _ (stack.here next)
 
 theorem Current.atomicStep (cur : Current m u a) {o : ObjId} {header : Atomic}
-    {seen : List (Held × Nat)} (mode : a.mode = .atomic o header seen next)
-    (pending : a.pending = [])
+    {seen : List (Held × Nat)} (pending : a.pending = [])
     (step : Kernel.atomicStep u { a with steps := a.steps + 1 } o header seen next = .next v eff) :
     Move m u v a.id := by
   simp only [Kernel.atomicStep] at step
@@ -463,7 +443,7 @@ theorem Current.atomicStep (cur : Current m u a) {o : ObjId} {header : Atomic}
   · rename_i p hp
     split at step
     · cases step
-      exact cur.atomicWait mode pending (cur.base.emit
+      exact cur.atomicWait pending (cur.base.emit
         [.access { kind := .read, place := p }] (by simp [Checks, Access.writes]))
     · cases step
   · split at step
@@ -475,7 +455,7 @@ theorem Current.atomicStep (cur : Current m u a) {o : ObjId} {header : Atomic}
     · cases step
     · rename_i reads run
       cases step
-      apply cur.atomicEffect mode pending _ alone
+      apply cur.atomicEffect pending _ alone
       apply cur.base.emit
       intro k hk
       rcases List.mem_cons.mp hk with rfl | read
@@ -483,7 +463,7 @@ theorem Current.atomicStep (cur : Current m u a) {o : ObjId} {header : Atomic}
       · exact testReads run _ _ read
     · split at step
       · cases step
-        exact cur.atomicWait mode pending cur.base
+        exact cur.atomicWait pending cur.base
       · cases step
 
 end Kernel.Ordinary

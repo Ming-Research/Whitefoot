@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use super::kernel_corpus::{OldNew, compare_old_new};
 use crate::ir::IrFunction;
-use crate::semantic::AnalysisInputs;
+use crate::semantic::{AnalysisInputs, RelationPlace};
 use crate::semantic::kernel::derive::phases::{self, Seconds};
 use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
@@ -78,7 +78,7 @@ struct Plan {
 
 /// The shard a function name belongs to among `count`, by the FNV-1a hash
 /// of its bytes, which no run or machine changes.
-fn shard_of(name: &str, count: u64) -> u64 {
+pub(super) fn shard_of(name: &str, count: u64) -> u64 {
     let hash = name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
     hash % count
 }
@@ -163,7 +163,7 @@ fn run(
 }
 
 /// The answers of one record's slot.
-fn answers_of(slot: &Slot) -> Vec<&Answer> {
+pub(super) fn answers_of(slot: &Slot) -> Vec<&Answer> {
     match slot {
         Slot::One(answer) => vec![answer.as_ref()],
         Slot::Exits(exits) => exits
@@ -178,7 +178,7 @@ fn answers_of(slot: &Slot) -> Vec<&Answer> {
     }
 }
 
-fn outcome_name(outcome: &Outcome) -> &'static str {
+pub(super) fn outcome_name(outcome: &Outcome) -> &'static str {
     match outcome {
         Outcome::Proved => "proved",
         Outcome::Refuted => "refuted",
@@ -359,7 +359,7 @@ fn studied(plan: Plan, check: impl FnOnce() -> Result<(), String>) -> Result<Stu
 }
 
 /// The program `graph` names checked as every module's own verdict does.
-fn check_program(graph_path: &Path) -> Result<(), String> {
+pub(super) fn check_program(graph_path: &Path) -> Result<(), String> {
     let limits = CompilerLimits::default();
     let graph = crate::form_module_program_graph(graph_path, limits).map_err(|error| format!("{error:?}"))?;
     let directory = graph_path.parent().ok_or_else(|| "the module graph has no directory".to_owned())?;
@@ -539,6 +539,7 @@ fn shortcut_study_over_downstream() {
 fn old_new_rows(compared: &OldNew) -> Vec<(String, String)> {
     let mut rows = vec![
         ("records both checkers answered".to_owned(), compared.compared.to_string()),
+        ("exits compared for the subscripts postconditions read".to_owned(), compared.postcondition_reads.to_string()),
         ("functions the new checker gave no judgment".to_owned(), compared.unsupported_functions.to_string()),
         ("records the new checker left unanswered".to_owned(), compared.unanswered_records.to_string()),
         ("refuted by the active checker and proved by the new".to_owned(), compared.refuted_proved.len().to_string()),
@@ -736,6 +737,66 @@ fn the_old_new_comparison_classifies_each_record_of_a_run() {
     open.active = Some(ActiveAnswers { discharged: vec![Some(true); records], refused: None });
     let only_active = compare_old_new("run", &[open]);
     assert!(only_active.only_active.values().map(Vec::len).sum::<usize>() >= 1 && only_active.only_new.is_empty());
+}
+
+/// A subscript a postcondition reads has one record for each exit, and each
+/// is compared: one the new checker leaves open or unanswered is one
+/// difference where the active checker discharged it, and one it proves is
+/// one where the active checker did not.
+#[test]
+fn the_old_new_comparison_pairs_a_postcondition_s_subscript_exit_by_exit() {
+    #[derive(Clone, Copy)]
+    enum Second {
+        Proved,
+        Open,
+        Unanswered,
+    }
+    let source = format!(
+        "fn probe(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 pure contract {{\n  requires i < 4_u64;\n  ensures r <= rows^[i].len;\n}} {{\n  if i > 0_u64 {{\n    return 0_u64;\n  }}\n  return 0_u64;\n}}\n\n{BUMP}"
+    );
+    let records = recorded(|| check_source(&source)).expect("the program is accepted");
+    let record = records.into_iter().find(|record| record.function == "probe").expect("probe is judged");
+    // How many exits are compared, and the differences each way, where the
+    // second exit's answer is `second`.
+    let compared = |discharged: bool, second: Second| {
+        let mut record = record.clone();
+        let Some(Ok(judged)) = &mut record.judged else {
+            panic!("probe's sources are judged");
+        };
+        let reads = (0..judged.kinds.len())
+            .filter(|index| judged.kinds[*index] == obligations::RecordKind::RelationBounds(RelationPlace::Postcondition))
+            .collect::<Vec<_>>();
+        assert_eq!(reads.len(), 2, "a record for each return");
+        let Slot::Exits(exits) = &mut judged.sources.answers[reads[1]] else {
+            panic!("the read is answered at its exit");
+        };
+        match second {
+            Second::Proved => {}
+            Second::Open => {
+                let [ExitAnswer::Judged { answer, .. }] = exits.as_mut_slice() else {
+                    panic!("the exit owes the read");
+                };
+                answer.outcome = Outcome::Open { undecided: Vec::new() };
+            }
+            Second::Unanswered => {
+                exits.clear();
+                let record = u32::try_from(reads[1]).expect("few records");
+                judged.sources.unanswered.push((record, sources::Unsupported::Unreached));
+            }
+        }
+        let active = record.active.as_mut().expect("the active checker answered probe");
+        for read in reads {
+            active.discharged[read] = Some(discharged);
+        }
+        let compared = compare_old_new("run", &[record]);
+        let of = |lines: &std::collections::BTreeMap<String, Vec<String>>| lines.get("RelationBounds(Postcondition)").map_or(0, Vec::len);
+        (compared.postcondition_reads, of(&compared.only_active), of(&compared.only_new))
+    };
+    assert_eq!(compared(true, Second::Proved), (2, 0, 0));
+    assert_eq!(compared(true, Second::Open), (2, 1, 0));
+    assert_eq!(compared(true, Second::Unanswered), (1, 1, 0));
+    assert_eq!(compared(false, Second::Proved), (2, 0, 2));
+    assert_eq!(compared(false, Second::Open), (2, 0, 1));
 }
 
 /// The comparison runs over a real check: the records the active checker

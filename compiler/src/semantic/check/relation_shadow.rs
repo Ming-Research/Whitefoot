@@ -44,7 +44,7 @@ use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticR
 use super::super::model::{
     CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedNumericType, CheckedType, CheckedValue,
-    ConstOperation, FloatType, IntegerType, MeasureCell, NominalId, WindowShape,
+    ConstOperation, FloatType, IntegerType, MeasureCell, MovedClause, NominalId, WindowShape,
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
 use super::generics::{GenericParameter, GenericSubstitution};
@@ -274,6 +274,44 @@ impl Checker<'_, '_> {
         self.types.declarations.rule_set() == crate::RuleSet::Draft || recording::active()
     }
 
+    /// The active formation's `outcome` of one clause of `function`, whose
+    /// contract is kept under `node`. Under the draft's rules a clause it
+    /// stops at as unimplemented, and which the new formation formed, joins
+    /// `moved` and gives `None`; a rejection by an active rule never does.
+    /// Without `moved` every stop stands.
+    pub(super) fn unless_moved<T>(
+        &self,
+        moved: Option<&mut Vec<MovedClause>>,
+        function: crate::semantic::model::FunctionId,
+        place: RelationPlace,
+        node: &crate::NodePath,
+        outcome: Result<T, CheckStop>,
+    ) -> Result<Option<T>, CheckStop> {
+        let (stop, moved) = match (outcome, moved) {
+            (Err(CheckStop::Unsupported(stop)), Some(moved))
+                if self.types.declarations.rule_set() == crate::RuleSet::Draft =>
+            {
+                (stop, moved)
+            }
+            (outcome, _) => return outcome.map(Some),
+        };
+        let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(contract) = contracts.move_clause(function, place, node) else {
+            return Err(CheckStop::Unsupported(stop));
+        };
+        let Ok(Formed::Plain(relation)) = &contract.formed else {
+            return Err(CheckStop::Unsupported(stop));
+        };
+        moved.push(MovedClause {
+            place,
+            node: node.clone(),
+            relation: relation.clone(),
+            subscripts: contract.subscripts.clone(),
+            stop,
+        });
+        Ok(None)
+    }
+
     /// Keeps the certificate written after a local invariant of `function`
     /// in the unit's contract table [PRF-1].
     pub(super) fn keep_certificate(&self, function: crate::semantic::model::FunctionId, certificate: WrittenCertificate) {
@@ -351,6 +389,7 @@ impl Checker<'_, '_> {
             spelling: relation_spelling(tree, node),
             range: self.is_range(node),
             inactive: inactive && site.site == Site::TypeInvariant,
+            moved: false,
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
             type_bound: text.type_bound.clone(),
             reads: text.reads.clone(),
