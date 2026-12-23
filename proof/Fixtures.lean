@@ -177,6 +177,7 @@ import Fixtures.DeclaredPlaces
 import Fixtures.DeclaredPlacesTesting
 import Fixtures.HeaderChanges
 import Fixtures.CallValues
+import Fixtures.CallPremises
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
 import Fixtures.StuckOwners

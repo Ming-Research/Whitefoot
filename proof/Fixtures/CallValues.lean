@@ -18,7 +18,7 @@ open Kernel RelProbe StateProbe
 
 namespace CallValues
 
-open HeaderChanges (window cell cells slotsTy pagedTy boxed)
+open HeaderChanges (window cell cells slotsTy pagedTy ringTy boxed)
 
 /-- The rows' records by their names, each with its row and its parameters in
 order, a reference marked. -/
@@ -30,7 +30,10 @@ def records : List (String × WindowRow × List (String × Bool)) :=
    ("append", winAppend, [("dst", true), ("src", true)]),
    ("split_off", winSplitOff, [("src", true), ("i", false), ("dst", true)]),
    ("grow", winGrow, [("w", true), ("c", false)]),
-   ("grow_paged", winGrowPaged, [("w", true), ("c", false)])]
+   ("grow_paged", winGrowPaged, [("w", true), ("c", false)]),
+   ("place_front", winPlaceFront, [("w", true), ("v", false)]),
+   ("take_front", winTakeFront, [("w", true)]),
+   ("clear", winClear, [("w", true)])]
 
 /-- `rewrites` is a function of the source with the row of `grow`. -/
 def paramsOf (f : String) : List (String × Bool) :=
@@ -40,7 +43,7 @@ def paramsOf (f : String) : List (String × Bool) :=
 window, as in `HeaderChanges`. -/
 def tableTy (op : String) : T → Option Ty
   | .pair => some (boxed (if op == "grow_paged" then pagedTy else slotsTy))
-  | .arr _ => some slotsTy
+  | .arr _ => some (if op == "place_front" || op == "take_front" then ringTy else slotsTy)
   | .int 64 false => some Ty.u64
   | _ => none
 
@@ -51,10 +54,17 @@ def rowGives (op : String) (operands : List (T × Owned)) : Option (List Owned �
   let r ← row.eval Layouts.machine (← operands.mapM fun o => tableTy op o.1) (operands.map (·.2))
   some (r.windows, r.result)
 
+/-- The type of a call's result where it is unit, a type of no number. -/
+def unitTy : T := .int 0 false
+
 /-- The setting: each record writes every window it is passed whole and
-gives what its row does. -/
+gives what its row does. A window may have slots with no element. -/
 def tables : StateSetting :=
   { cells with
+    typed := fun w t => match w, t with
+      | .unit, .int 0 _ => true
+      | w, .arr _ => ((WindowLayout.machine false).view w).isSome || ((WindowLayout.machine true).view w).isSome
+      | w, t => cells.typed w t
     rowOp := fun f => (records.lookup f).map fun _ => f
     rowWrites := fun f => (paramsOf f).filterMap fun (x, isRef) => if isRef then some (x, { path := [] }) else none
     rowStored := rowGives }
@@ -69,23 +79,31 @@ def caller (ty : T) (ws : List Owned) (vals : List Int) : State tables :=
       [.lit s!"a{k}" w ty, .declare s!"x{k}" s!"x{k}" s!"a{k}" s!"x{k} start", .form s!"r{k}" s!"x{k}" [] (T.ref ty) none]) ++
     vals.zipIdx.map fun (z, k) => .lit s!"v{k}" (u z) u64
 
+/-- The type of what a call returns. -/
+def resultOf (callee : String) : T := if ["take_back", "remove_at", "take_front"].contains callee then u64 else unitTy
+
 /-- The call of `callee` at `site`, its references and then its values taken in
 order. -/
 def calling (callee : String) (ty : T) (site : String := "call") (vals : List String := ["v0", "v1"]) : CallInfo tables :=
   let ps := paramsOf callee
-  { callee, site, result := site ++ "ed", resultTy := u64
+  { callee, site, result := site ++ "ed", resultTy := resultOf callee
     refs := ((ps.filter (·.2)).map (·.1)).zipIdx.map fun (x, k) => (x, s!"r{k}")
     values := ((ps.filter (!·.2)).map (·.1)).zip vals
     ctx := { params := ps.map fun (x, isRef) => (x, if isRef then T.ref ty else u64) }
     contract := { params := ps.map (·.1), result := "result", requires := [], ensures := [] } }
 
-/-- A valuation that gives every version and result of its own `own`. -/
-def owning (own : Owned) : SValuation :=
-  { base := fun _ => none, own := fun _ => some (.owned own), took := fun _ => none, place := fun r => some (pl r) }
+/-- A result a call of `callee` may return of its own. -/
+def ownResult (callee : String) : Owned := if resultOf callee == u64 then u 99 else .unit
 
-/-- What the state `st` gives the windows and the value `out`. -/
-def gives (st : State tables) (n : Nat) (out own : Owned) (result : String) : List (Option Owned) × Bool :=
-  let memo := evalAll tables (owning own) st
+/-- A valuation that gives every version of its own `own`, and each result
+of its own `out`. -/
+def owning (own out : Owned) : SValuation :=
+  { base := fun _ => none, own := fun x => some (.owned (if x.endsWith "ed" then out else own)), took := fun _ => none, place := fun r => some (pl r) }
+
+/-- What the state `st` gives the windows, and whether it gives the result the
+value `out`, where what is unknown of a window is `own` and a result's `other`. -/
+def gives (st : State tables) (n : Nat) (out own other : Owned) (result : String) : List (Option Owned) × Bool :=
+  let memo := evalAll tables (owning own other) st
   ((List.range n).map fun k => (st.rootVer s!"x{k}").bind (contentValue memo), contentValue memo (st.canon result) == some out)
 
 def after (callee : String) (ty : T) (ws : List Owned) (vals : List Int) : State tables :=
@@ -100,41 +118,10 @@ value of its own. -/
 def given (callee : String) (ty : T) (ws : List Owned) (vals : List Int) (want : List Owned) (out : Owned) : Bool :=
   let st := caller ty ws vals
   st.WellFormed && (calling callee ty).formedIn st &&
-    (owns ty).all fun own => gives (after callee ty ws vals) ws.length out own "called" == (want.map some, true)
+    (owns ty).all fun own => gives (after callee ty ws vals) ws.length out own (ownResult callee) "called" == (want.map some, true)
 
 def slots (es : List Int) (cap : Nat) : Owned := window (es.map u) cap
 def list : T := T.arr u64
-
-mutual
-partial def showO : Owned → String
-  | .int _ _ z => toString z
-  | .unit => "unit"
-  | .agg h t ps => s!"{if h then "box" else "agg"}{t}[{showP ps}]"
-  | _ => "?"
-partial def showP : Parts → String
-  | .nil => ""
-  | .vacant r => "_ " ++ showP r
-  | .full v r => showO v ++ " " ++ showP r
-end
-def showH : Option Held → String
-  | some (.owned w) => showO w
-  | some (.ref p _) => s!"ref {p.path}"
-  | some _ => "range"
-  | none => "none"
-def probe (callee : String) (ty : T) (ws : List Owned) (vals : List Int) : String :=
-  let st := caller ty ws vals
-  let after := after callee ty ws vals
-  let own := ((owns ty).head?).getD .unit
-  let memo := evalAll tables (owning own) after
-  s!"{callee}: wf {st.WellFormed} formed {(calling callee ty).formedIn st} roots {after.roots} " ++
-    "; ".intercalate (after.nodes.map fun n => s!"{n.name} = {showH (contentIn memo n.name)}") ++
-    s!" typed {ws.map (fun w => tables.typed w ty)}"
-#eval probe "grow" T.pair [cell [7, 8] 2] [5]
-#eval probe "rewrites" T.pair [cell [7, 8] 2] [5]
-#eval probe "insert_at" list [slots [7, 8, 9] 5] [1, 4]
-#eval probe "append" list [slots [7] 5, slots [8, 9] 3] []
-#eval probe "place_back" list [slots [7] 3] [8]
-#eval (records.map fun (f, _, ps) => (f, (tableTy f (T.arr u64)).isSome, ((rowGives f ((ps.map fun (_, r) => if r then (if f == "grow" || f == "grow_paged" then (T.pair, cell [7, 8] 3) else (T.arr u64, slots [7, 8] 9)) else (u64, u 1)))).map fun (w, r) => (w.map showO, showO r))))
 
 -- Growth keeps the length and the elements and gives the new capacity [OP-10].
 #guard given "grow" T.pair [cell [7, 8] 2] [5] [cell [7, 8] 5] .unit
@@ -145,16 +132,20 @@ def probe (callee : String) (ty : T) (ws : List Owned) (vals : List Int) : Strin
 #guard given "split_off" list [slots [7, 8, 9] 5, slots [4] 6] [1] [slots [7] 5, slots [4, 8, 9] 6] .unit
 -- The destination takes the source's elements past its own, and the source is empty.
 #guard given "append" list [slots [7] 5, slots [8, 9] 3] [] [slots [7, 8, 9] 5, slots [] 3] .unit
+-- A front row gives and takes the first element, and clearing keeps none.
+#guard given "place_front" list [window [u 7] 3] [8] [window [u 8, u 7] 3 2] .unit
+#guard given "take_front" list [window [u 7, u 8] 3 2] [] [window [u 8] 3] (u 7)
+#guard given "clear" list [slots [7, 8] 3] [] [slots [] 3] .unit
 -- The slot at the old length holds the argument, and taking it back gives it.
 #guard given "place_back" list [slots [7] 3] [8] [slots [7, 8] 3] .unit
 #guard given "take_back" list [slots [7, 8] 3] [] [slots [7] 3] (u 8)
 #guard
   let st := callContinuation tables (after "place_back" list [slots [7] 3] [8]) (calling "take_back" list "again" [])
-  (owns list).all fun own => gives st 1 (u 8) own "agained" == ([some (slots [7] 3)], true)
+  (owns list).all fun own => gives st 1 (u 8) own (u 99) "agained" == ([some (slots [7] 3)], true)
 
 /-- A window after a call, for the first value of its own. -/
 def windowAfter (callee : String) (ty : T) (ws : List Owned) (vals : List Int) (k : Nat := 0) : Option Owned :=
-  (owns ty).head?.bind fun own => ((gives (after callee ty ws vals) ws.length .unit own "called").1[k]?).join
+  (owns ty).head?.bind fun own => ((gives (after callee ty ws vals) ws.length .unit own .unit "called").1[k]?).join
 
 -- What a row changes is not said to stay: the capacity after growth, and the
 -- element at the index after an insertion.
@@ -162,7 +153,7 @@ def windowAfter (callee : String) (ty : T) (ws : List Owned) (vals : List Int) (
 #guard (windowAfter "insert_at" list [slots [7, 8, 9] 5] [1, 4]).any fun w => w.at? [Layout.slots, 1] != some (u 8)
 -- A function of the source with the same effect row leaves its window a value of its own.
 #guard (owns T.pair).all fun own =>
-  gives (after "rewrites" T.pair [cell [7, 8] 2] [5]) 1 own own "called" == ([some own], true)
+  gives (after "rewrites" T.pair [cell [7, 8] 2] [5]) 1 .unit own .unit "called" == ([some own], true)
 
 end CallValues
 

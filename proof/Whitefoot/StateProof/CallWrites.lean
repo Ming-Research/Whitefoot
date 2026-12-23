@@ -513,7 +513,7 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
                 (fun y hy => C0.content y (reads y (table_target_reads (windows_targets hx) y hy))) rfl rfl
             show (match (contentValue (evalAll σ u S') old).bind
                 ((tableCall st info op).puts σ u (evalAll σ u S') S'.tyOf k t) with
-              | some w => some (.owned w)
+              | some w => some (Held.owned w)
               | none => contentIn (evalAll σ u S') old) = _
             rw [hputs, C.value hold, C.content _ hold]
           cases hp : (contentValue (evalAll σ u S) old).bind

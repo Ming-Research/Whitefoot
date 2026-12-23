@@ -850,7 +850,7 @@ def TableCall.puts (σ : StateSetting) (v : SValuation) (memo : List (String × 
   | _, _ => none
 
 -- spec STATE-3 18d539ec46601c5f
--- spec STATE-3 35d9dbcb7a00e680
+-- spec STATE-3 a5220dd7285f88a0
 -- spec STATE-3 079f469e2396537b
 -- spec STATE-4 73dcbbad95f56c9a
 -- spec STATE-5 3d121cdac1098a25
@@ -1465,7 +1465,7 @@ def writeVersion (st : State σ) (root old : String) (path : SPath) (wk : WriteK
   | some r => .slots old (st.rangeSource root r) path wk
   | none => .write old path wk
 
--- spec STATE-3 35d9dbcb7a00e680
+-- spec STATE-3 a5220dd7285f88a0
 -- spec STATE-3 1575058549a22603
 /-- A step that writes a place of a root gives the root a new version, named
 `ver`, whose read along a path `evalNode` gives by STATE-3's cases; a step
@@ -1540,7 +1540,7 @@ def targetsVia (st : State σ) (holds : Cond → Bool) : Nat → String → List
 def targetsOf (st : State σ) : Nat → String → List RefTarget :=
   st.targetsVia (fun _ => true)
 
--- spec STATE-3 9527736e58931a98
+-- spec STATE-3 74b4aaf5481d107f
 /-- STATE-3's first bullet: two values are one without a proof exactly when
 they are one name, the results of one row at operands that are one, the
 reads of one version along one path whose subscripts are one, or the value
