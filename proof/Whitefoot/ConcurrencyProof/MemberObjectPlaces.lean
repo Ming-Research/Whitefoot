@@ -2580,7 +2580,7 @@ private theorem byHandle (law : StepLaw c) (facts : MemberFacts c env J V den T 
   · obtain ⟨ob, found, alive, _⟩ := handle
     exact protect law facts hist (p := ⟨p.root, []⟩) target
       ((solo law (launchValid law hist target) pos.alone).2 (present live))
-      (by simp [life, found, alive]) (wordOrigin pos need)
+      (by simp [life, found, alive]) (fun h => wordOrigin pos need h)
   · intro i root
     have eq := target.ofObject root
     subst i
