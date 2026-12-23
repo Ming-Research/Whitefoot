@@ -8144,10 +8144,9 @@ def stateWholeSaved : Lowered :=
       | ctl => ctl)] }
 
 /-- The machine at the callee's return, where the started context waits for the
-object, and the machine after the return and the end of its activation: the
-path of the saved destination, which lies in the state the caller's statement
-holds, what the checks of each machine find, and whether the state is then
-`after`. -/
+object, and the machine after the return: the path of the saved destination,
+which lies in the state the caller's statement holds, what the checks of each
+machine find, and whether the state is then `after`. -/
 private def stateFieldReturn (L : Lowered) (after : Owned) :
     Option (List Path × List Finding × List Finding × Bool) := do
   let (waiting, _, _) ← stepAt L (2, 0)
@@ -8157,8 +8156,7 @@ private def stateFieldReturn (L : Lowered) (after : Owned) :
   let [callee, caller] := st.frames | none
   guard (st.holding == [o] && caller.point == (0, 5) && callee.point == (2, 0) &&
     callee.dests.all (·.root == .state o))
-  let returned ← stepBy L {} waiting []
-  let resumed ← stepBy L {} returned []
+  let resumed ← stepBy L {} waiting []
   guard (((← resumed.strand? []).frames.map (·.point)) == [(0, 5)])
   return (callee.dests.map (·.path), machineChecks cells L [] waiting [], machineChecks cells L [] resumed [],
     resumed.store.get? ⟨.state o, []⟩ == some (.owned after))
