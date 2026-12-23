@@ -1886,6 +1886,30 @@ fn a_write_of_one_held_entry_renews_another() {
     });
 }
 
+/// [SHARE-2, STATE-5, OP-17] a loop that calls a front row on a held window:
+/// the row gives the capacity unchanged, so the one state a statement holds
+/// keeps it past the loop. Where another target may be the same object, the
+/// length read through that target is a new value.
+#[test]
+fn a_storage_row_in_a_loop_on_a_held_window_renews_both_targets() {
+    for (targets, read) in [("t = &left", "t"), ("t = &left, u = &right", "u"), ("u = &right, t = &left", "u")] {
+        let items = format!(
+            "fn probe(left: Shared<Box<Ring<u8>>>, right: Shared<Box<Ring<u8>>>) -> result: u64 pure waits {{\n  let a = 0_u64;\n  let b = 0_u64;\n  let c = 0_u64;\n  let d = 0_u64;\n  atomic {targets} {{\n    set a = {read}^.inner.cap;\n    set b = {read}^.inner.len;\n    for (i in 0_u64..3_u64) {{\n      if t^.inner.len < t^.inner.cap {{\n        place_front(window: &t^.inner, value: 1_u8);\n      }}\n    }}\n    set c = {read}^.inner.cap;\n    set d = {read}^.inner.len;\n  }}\n  let entry_cap = a;\n  let entry_len = b;\n  let cap = c;\n  let len = d;\n  return cap;\n}}\n"
+        );
+        with_state_of(&items, "probe", |kept, state| {
+            let entry_cap = bound(kept, state, 5);
+            let entry_len = bound(kept, state, 6);
+            let cap = bound(kept, state, 7);
+            let len = bound(kept, state, 8);
+            if read == "t" {
+                assert_eq!(cap, entry_cap, "cap of {targets}: {:?}", state.node(cap));
+            }
+            assert_ne!(len, entry_len, "len through {read} of {targets}: {:?}", state.node(len));
+            assert_eq!(state.validate(), Ok(()));
+        });
+    }
+}
+
 // Adversarial tests: each checks a value of the table against what the
 // operation or rule it cites makes the program hold, by evaluating the
 // table's conditional values under concrete subscripts.
