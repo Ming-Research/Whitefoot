@@ -31,6 +31,8 @@ jobs:
             --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty')
           [ -n "$id" ] || exit 0
           gh run download "$id" -R "$GITHUB_REPOSITORY" -n tmp-1877-lake -D "$RUNNER_TEMP/own" || exit 0
+          [ "$SECONDS" -gt 30 ] || exit "$status"
+          echo 'keep=yes' >> "$GITHUB_OUTPUT"
           tar --zstd -xf "$RUNNER_TEMP/own/lake.tar.zst" && echo "found=yes" >> "$GITHUB_OUTPUT"
           rm -rf "$RUNNER_TEMP/own"
       - uses: actions/cache/restore@v4
@@ -40,19 +42,21 @@ jobs:
           key: none-${{ github.sha }}
           restore-keys: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
       - name: Build
+        id: build
         run: |
           status=0
           (cd proof && perl ../.github/run-check.pl tmp-1877-lean \
             lake build $(grep -v '^#' ../.github/tmp-1877-targets.txt)) > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
           awk '/^(error|warning): .*Views/ {show=1; if (index($0,"unused in theorem")) show=0} /^(info|✔|⚠|ℹ|✖|==|trace)/ {show=0} show' "$RUNNER_TEMP/build.log" | head -c 45000
           grep -E '^(error|info: .*Views)' "$RUNNER_TEMP/build.log" | head -60
-          grep '^- ' "$RUNNER_TEMP/build.log" | tail -20
           tail -5 "$RUNNER_TEMP/build.log"
+          [ "$SECONDS" -gt 30 ] || exit "$status"
+          echo 'keep=yes' >> "$GITHUB_OUTPUT"
           tar --zstd -cf "$RUNNER_TEMP/lake.tar.zst" -C "$GITHUB_WORKSPACE" proof/.lake
           ls -lh "$RUNNER_TEMP/lake.tar.zst"
           exit "$status"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.build.outputs.keep == 'yes'
         with:
           name: tmp-1877-lake
           path: ${{ runner.temp }}/lake.tar.zst

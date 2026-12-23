@@ -69,7 +69,7 @@ structure CallAt (tc : TypeCells T) (bodies : OwnProgram T) (prog : Prog T K) (s
   makes : (v.node n).callSite? = some site
   calls : boundaryOf prog site.callee = some callee
   count : args.length = site.args.length
-  same : ∀ i a, args[i]? = some a → ∃ x, site.args[i]? = some x ∧ o.sameArg st a x = true
+  same : ∀ (i : Nat) (a : Arg T), args[i]? = some a → ∃ x, site.args[i]? = some x ∧ o.sameArg st a x = true
   selectors : o.sameSelectors st args site = true
   paths : ∀ a ∈ callPaths callee site, o.stepwise a = true ∧ (o.resolve a).any (Loc.plain tc) = true
   effects : ∀ sub ws, e.calledRow bodies = some (sub, ws) →
@@ -314,7 +314,7 @@ theorem rooted_args {self : Boundary T K} {site : CallSite} {facts : TailFacts} 
       dsimp only at no
       rw [Bool.not_eq_true, Bool.or_eq_false_iff] at no
       obtain ⟨all, sel⟩ := no
-      have all : (paths.all _) = true := by simpa only [Bool.not_eq_false'] using all
+      rw [Bool.not_eq_false'] at all
       refine ⟨fun a ha => root (List.all_eq_true.mp all a ha), fun s hs eq => ?_⟩
       have one := List.any_eq_false.mp sel s hs
       try dsimp only at one
