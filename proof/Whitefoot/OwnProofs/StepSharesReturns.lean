@@ -40,10 +40,6 @@ theorem dropped_other (s : Store) {act : ActId} {r : Root} (h : ∀ x, r ≠ .bi
     simpa using ne
   | _ => subst e; rfl
 
-theorem dropped_ranges {s : Store} {act : ActId} (wf : rangesWellFormed s = true) :
-    rangesWellFormed (s.dropActivation act) = true :=
-  List.all_eq_true.mpr fun z hz => List.all_eq_true.mp wf z (List.mem_filter.mp hz).1
-
 /-- Putting an owned value keeps the range references well formed. -/
 theorem put_ranges {s t : Store} {p : Place} {v : Owned} (wf : rangesWellFormed s = true)
     (put : s.put p (some (.owned v)) = some t) : rangesWellFormed t = true := by

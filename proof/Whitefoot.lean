@@ -551,9 +551,11 @@ import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.OwnProofs.Suspended
 import Whitefoot.OwnProofs.SharesKept
 import Whitefoot.OwnProofs.SharesBound
+import Whitefoot.OwnProofs.SharesReached
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
 import Whitefoot.OwnProofs.StepSharesCalls
+import Whitefoot.OwnProofs.StepSharesOwed
 import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.OwnProofs.StepSharesWaits
 import Whitefoot.Numeric

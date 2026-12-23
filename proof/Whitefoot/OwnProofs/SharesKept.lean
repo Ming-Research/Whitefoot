@@ -436,6 +436,11 @@ theorem named_at (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s
     · exact (states.2 i y t param).2
   exact ⟨of_selects (StackOrder.targetsAt reach root targets) sel, of_selects (inside held ts root targets) sel⟩
 
+/-- Dropping an activation keeps the range references well formed. -/
+theorem dropped_ranges {s : Store} {act : ActId} (wf : rangesWellFormed s = true) :
+    rangesWellFormed (s.dropActivation act) = true :=
+  List.all_eq_true.mpr fun z hz => List.all_eq_true.mp wf z (List.mem_filter.mp hz).1
+
 omit [Code C P] in
 /-- The store of a reached machine whose strand has a frame holds only range
 references with distinct slots of their base. -/
