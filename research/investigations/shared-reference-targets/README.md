@@ -177,7 +177,9 @@ for each pair of paths.
 Where paths are still listed:
 
 - The structural checker lists them for a loop header's description of a
-  rebound reference and for a rejection's text.
+  rebound reference and for the text of a rejection that shows a whole effect
+  row, whose entries can themselves double per level. A rejection that names
+  one place finds it by a walk of the graph.
 - `check/separations.rs` lists the open pairs of paths, one question each, for
   the active flow, and goes with it.
 - The active flow takes the paths each function writes and the places of each
@@ -186,7 +188,9 @@ Where paths are still listed:
 The tests in `compiler/src/semantic/tests/shared_references.rs` hold the rest
 to the levels: pairs of nodes compared, at 4, 6 and 8 levels, are 161, 265 and
 401 for *fields*, 581, 1,077 and 1,733 for *write*, 1,327, 2,407 and 3,807 for
-*call*, and 853, 1,513 and 2,365 for *keep*.
+*call*, and 861, 1,525 and 2,381 for *keep*. A refused write through a joined
+reference takes 185, 345 and 553 steps of a walk to find its place, where the
+checker listed 32 paths at 4 levels (runs 51232761109 and 51232759015).
 
 ## Limits
 

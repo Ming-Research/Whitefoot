@@ -199,6 +199,10 @@ fn finds_the_refused_place(name: &str, rule: SemanticRule, shape: impl Fn(usize)
                 text.contains("`set lo = 0_u64;`"),
                 "the repair names the write of the index: {text}"
             );
+            assert!(
+                !text.contains("root^[hi]"),
+                "the row writes the places below `hi`: {text}"
+            );
         });
         let work = counted::take();
         eprintln!("{name}, {levels} levels: {work:?}");
@@ -309,7 +313,7 @@ fn a_match_on_a_joined_reference_grows_with_its_levels() {
 #[test]
 fn a_payload_selected_through_a_joined_reference_grows_with_its_levels() {
     // The arm selects the payload again, through the reference and an alias.
-    let body = "  let alias = q0;\n  match q0^ {\n    None() => {\n    }\n    Some(..) => {\n      let one = &q0^.Some.value;\n      let other = &alias^.Some.value;\n      set one^ = 5_u64;\n      set other^ = 6_u64;\n    }\n  }\n";
+    let body = "  let kept = q0;\n  match q0^ {\n    None() => {\n    }\n    Some(..) => {\n      let one = &q0^.Some.value;\n      let other = &kept^.Some.value;\n      set one^ = 5_u64;\n      set other^ = 6_u64;\n    }\n  }\n";
     let shape = |levels| fields(levels, "Option<u64>", body);
     grows_with_the_levels("payload", shape);
     asks_nothing("payload", shape);
