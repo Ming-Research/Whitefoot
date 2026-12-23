@@ -1,0 +1,12 @@
+fn probe(ids: &[u64], rows: &[Array<u64, 4>], k: u64) -> r: u64 reads(ids), reads(rows) contract {
+  requires k < ids^.len;
+  requires forall inside(j in 0_u64..ids^.len): ids^[j] < rows^.len;
+} {
+  let at = ids^[k];
+  let part = &rows^[at][1_u64..3_u64];
+  return part^[0_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
