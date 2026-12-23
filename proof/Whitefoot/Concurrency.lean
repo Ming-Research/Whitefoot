@@ -1453,12 +1453,15 @@ def GuardHoldsAtEffect : Prop :=
 /-- [SHARE-3]: a strand that waits at a false guard, every word its guard
 read having the claims it had when read, keeps waiting across a step of
 another source, another strand or the host, that writes no place its guard's
-test reads and claims no one-word cell its guard read: its guard changes only
-by such a write or claim, and a source's, which reads no such cell [SHARE-2],
-only by such a write. A false test with a word claimed since it was read reads the words
-again (`guardClaimed`), and a test that reads a binding of another strand's
-activation is not defined once that activation returns, with no write
-(`guardForeign`), which `RowsStayLocalIn` leaves out. -/
+test reads and writes no part of a one-word cell its guard read: its guard
+changes only by such a write. A false test with a word claimed since it was
+read reads the words again (`guardClaimed`). A word's claims are counted for
+the whole cell, so a claim of a part the guard did not read has it read again
+too (`guardPart`), and the premise on the words names the cell and not the
+place. A test that reads a binding of another strand's activation is not
+defined once that activation returns, with no write (`guardForeign`), which
+`RowsStayLocalIn` leaves out. A source's guard reads no one-word cell
+[SHARE-2], so the premise on the words asks nothing of it. -/
 def GuardChangesOnlyByWrites : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (t : StepSource)
     (o : ObjId) (st : Strand P) (h : Atomic) (seen : List (Held × Nat)) (next : P) (reads : List Access),
@@ -1470,7 +1473,7 @@ def GuardChangesOnlyByWrites : Prop :=
     stepStrand c env m s = .stop (.waits (.atomic o)) →
     stepAt c env m t = some m' → m'.ended = none →
     (∀ e ∈ stepEvents m m', ∀ a, e.kind = .access a → a.writes = true →
-      (∀ r ∈ reads, a.place.overlaps r.place = false) ∧ ∀ p ∈ h.words, a.place.overlaps p = false) →
+      (∀ r ∈ reads, a.place.overlaps r.place = false) ∧ ∀ p ∈ h.words, a.place.root ≠ p.root) →
     stepStrand c env m' s = .stop (.waits (.atomic o))
 
 -- spec SHARE-1 00eb04b496506146
