@@ -1160,8 +1160,8 @@ MemberObjectPlaces L12 proved memberObjectPlaces
 MemberPlacesStable L12 proved memberPlacesStable
 # ConcurrencyProof/MemberRows.lean
 MemberRowTransfers L12 open
-# ConcurrencyProof/MemberPending.lean
-MemberPendingTransfers L12 open
+# #1125 ConcurrencyProof/MemberPending.lean
+MemberPendingTransfers L12 proved memberPendingTransfers
 # #1033 ConcurrencyProof/MemberTransfer.lean composes these two statements.
 MemberStepTransfers L12 open
 # #1127 ConcurrencyProof/JoinStart.lean
@@ -1344,7 +1344,7 @@ FirstCaseProgress L14 proved firstCaseProgress
 # in the first case and in the relay case (RelayCase.lean)
 FirstCaseWaitingChildKept L14 proved firstCaseWaitingChildKept
 FirstCaseWaitingChildMet L14 proved firstCaseWaitingChildMet
-RelayWaitingChildKept L14 open
+RelayWaitingChildKept L14 proved relayWaitingChildKept
 RelayWaitingChildMet L14 proved relayWaitingChildMet
 
 # #1257 ReferentOperand.lean, SyntaxProof/ReferentOperand.lean, OpProof/DomainFailure.lean
