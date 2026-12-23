@@ -325,11 +325,11 @@ def boxedPage : Lowered :=
     (fun _ s => via "p" ([.field 0] ++ s)) [.page "Paged<u64>" 3] "Range<u64>" [.index "Range<u64>" 4]
 /-- The rules the model rejects by, where the derivation proves every bound up
 to the call, and after it only those of the window at index `own`. No two
-values are distinct or ordered. -/
-def rulesWhereAfter (own : Sym) (L : Lowered) : List String :=
+values are distinct, and only the pairs `les` are ordered. -/
+def rulesWhereAfter (own : Sym) (L : Lowered) (les : List (Sym × Sym) := []) : List String :=
   (checkOwnership pcells (fun _ j q => match q with
     | .ne .. | .lt .. | .apart .. => false
-    | .le a b => a == b
+    | .le a b => a == b || les.contains (a, b)
     | .pageFilled _ _ _ b | .ltLen _ b | .leLen _ b =>
       decide (j < 2) || b.steps.all fun | .index _ i => i == own | _ => true
     | _ => true) L.prog).map (·.rule)

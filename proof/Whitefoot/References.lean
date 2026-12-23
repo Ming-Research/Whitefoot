@@ -613,15 +613,16 @@ def intoWindow (c : Ctx Ty) (w : Ty) (x t : Loc Ty) : Bool :=
 
 -- spec OP-10 a7dbd24cf201b6ba
 /-- The bounds a reference into the window at `x` was formed under. Its
-location starts with steps of the kinds `x` has, which select the window it was
-formed into: the window at `x`, or one the call does not reach [OWN-7]. An
-element, a range or a page step follows: `i < len`, `hi <= len` [REF-4], or
-that the part of the page it selects is filled, each asked of the reference's
-own window. A page reference selects the extent its formation captured, the
-one each valid variable at the location holds in state `st`. An element or a
-range below a page is formed under its own offsets in the page. Any other
-reference has no bound here: steps of other kinds, as `x[lo..hi][i]` beside
-`x[j]`, do not show which of its steps is the window.
+location cut at the depth of `x` in storage (`takeLevels`) is the window it was
+formed into: the window at `x`, or a place the call does not reach, since two
+places of one root at one depth are one place or disjoint [OWN-7]. So
+`x[lo..hi][i]` beside `x[j]` is cut below its index. An element, a range or a
+page step follows: `i < len`, `hi <= len` [REF-4], or that the part of the page
+it selects is filled, each asked of the reference's own window. A page
+reference selects the extent its formation captured, the one each valid
+variable at the location holds in state `st`. An element or a range below a
+page is formed under its own offsets in the page. Any other reference has no
+bound here.
 
 A location stands here for one formation, whose extent every variable at that
 location holds: each formation captures its own symbols, and a loop head gives
@@ -631,10 +632,9 @@ the larger extent would end both references, which is more than [OP-10] ends. -/
 def windowBounds (st : AState Ty) (x t : Loc Ty) : List (Query Ty) :=
   match x, t with
   | .path q, .path p =>
-    let n := q.steps.length
-    let own := p.take n
-    if p.root == q.root && own.steps.map StepR.tag == q.steps.map StepR.tag then
-      match p.steps.drop n with
+    if p.root == q.root then
+      let own : RPlace Ty := { p with steps := takeLevels p.steps (levelsOf q.steps) }
+      match p.steps.drop own.steps.length with
       | .index _ i :: _ => [.ltLen i own]
       | .range _ _ hi :: _ => [.leLen hi own]
       | [.page u k] => (st.holders.filter fun h => h.invalid.isNone && h.targets.contains t).map fun h =>

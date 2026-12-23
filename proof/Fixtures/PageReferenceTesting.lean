@@ -255,4 +255,32 @@ def besideRange := nested rows [.range rows 1 3] (row 2) "Paged<u64>" rows [.ind
 #eval expect "a page proved filled only in the window the call names" besidePage
   (rules besidePage fun b _ _ => !notOfCalled b) ["REF-2"]
 
+/-! ## Two windows reached by steps of different kinds
+
+`x^[5..6][1]` and `x^[2]` are elements of one storage at one depth, as are
+`x^.pages[4][1]` and `x^[2]`, so each path shows which of its places is the
+window, and the bound is again the reference's own [OP-10, OWN-7]. -/
+
+/-- `L` is accepted where after the call the bounds of the window `held` was
+formed into, at index 1, are proved, and `held` ends where only those of the
+window the call names, at index 2, are. -/
+def expectOwn (name : String) (L : Lowered) : IO Unit := do
+  expect s!"{name}, its own window's bound proved" L (rulesWhereAfter 1 L [(5, 6)]) []
+  expect s!"{name}, the called window's bound proved" L (rulesWhereAfter 2 L [(5, 6)]) ["REF-2"]
+
+def throughRange (i : Sym) : List (StepR T) := .range rows 5 6 :: row i
+def third : StepR T := .index "Paged<u64>" 3
+#eval expectOwn "a page through a range, the call written directly"
+  (nested rows (throughRange 1 ++ [page 3]) (row 2) "Paged<u64>" "Range<u64>" [elem 9])
+#eval expectOwn "an element through a range, the call written directly"
+  (nested rows (throughRange 1 ++ [third]) (row 2) "Paged<u64>" "u64" [])
+#eval expectOwn "a page written directly, the call through a range"
+  (nested rows (row 1 ++ [page 3]) (throughRange 2) "Paged<u64>" "Range<u64>" [elem 9])
+#eval expectOwn "an element written directly, the call through a range"
+  (nested rows (row 1 ++ [third]) (throughRange 2) "Paged<u64>" "u64" [])
+#eval expectOwn "a page of a window in a page, the call at its flat index"
+  (nested outer (inner 4 1 ++ [page 3]) [.index outer 2] "Paged<u64>" "Range<u64>" [elem 9])
+#eval expectOwn "a page of a window at a flat index, the call at a window in a page"
+  (nested outer [.index outer 1, page 3] (inner 4 2) "Paged<u64>" "Range<u64>" [elem 9])
+
 end PageReferenceTest
