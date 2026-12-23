@@ -186,8 +186,8 @@ fn literals_added_in_parts_are_decided_as_together() {
 }
 
 /// [DER-1] step 4: a level refutes what a lower one does, a refutation
-/// stays with a literal added, and following one branch down first changes
-/// no outcome.
+/// stays with a literal added, and neither following one branch down first
+/// nor leaving out the items a case of which holds changes an outcome.
 #[test]
 fn a_refutation_stays_at_higher_levels_and_with_literals_added() {
     let mut stream = Stream(0x1749_0b0e);
@@ -198,11 +198,13 @@ fn a_refutation_stays_at_higher_levels_and_with_literals_added() {
         let levels = [0, 1, 2].map(|level| problem.contradictory_within(level).0);
         for (level, answer) in levels.iter().enumerate() {
             refuted[level] += usize::from(*answer);
-            assert_eq!(
-                problem.contradictory_trying_all(level as u8),
-                *answer,
-                "level {level} without following a branch: {problem:#?}"
-            );
+            for closed in [false, true] {
+                assert_eq!(
+                    problem.contradictory_trying_all(level as u8, closed),
+                    *answer,
+                    "level {level} without following a branch, closed items tried: {closed}: {problem:#?}"
+                );
+            }
         }
         assert!(levels[0] <= levels[1] && levels[1] <= levels[2], "{levels:?}: {problem:#?}");
         let added = literals(&mut stream, problem.atoms.len(), true, 2);

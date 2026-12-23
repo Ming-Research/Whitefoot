@@ -5,13 +5,12 @@
 //! the theory step finds it contradictory; an instance's premise the theory
 //! step finds entailed is added, and the negation of one it finds
 //! contradictory; an instance whose premises are all among the literals
-//! adds its conclusions; a case one of whose literals the solutions fix
-//! false, or whose negation is among the literals, is dropped, and an item
-//! left with one case adds it; and a near join's choice is probed, each of
-//! its cases against the literals by the theory step alone. A set is
-//! refuted at level 0 where settling refutes it. At level n + 1 each open
-//! item's cases are tried as well, a case refuted at level n together with
-//! the literals being dropped as a fixed one is.
+//! adds its conclusions; and a case of a definition or of a near join's
+//! choice is dropped where the theory step finds it contradictory with the
+//! literals or one of its literals' negation is among them, the last case
+//! left being added. A set is refuted at level 0 where settling refutes it.
+//! At level n + 1 each item's cases are tried as well, a case refuted at
+//! level n together with the literals being dropped.
 //!
 //! The items are a choice that is no join's (a definition by cases, a
 //! combination's ways to hold), an instance's conclusion (its premises all
@@ -23,12 +22,14 @@
 //! stays true as literals are added, so neither the order of the steps nor
 //! a further literal takes a refutation away.
 //!
-//! Two things answer sooner and change no answer. Before the trials of a
-//! level, one branch is followed down, the first case that settles taken at
-//! each item: a set with no open item that is not refuted at level 0 is
-//! refuted at no level, and nor is any set it extends. And a contradiction
-//! names the trials it rests on, so a case refuted without its own literals
-//! refutes the set it was tried against.
+//! Three things answer sooner and change no answer. An item is closed, and
+//! not tried, once one of its cases holds: that case is refuted only where
+//! the set is, and adds nothing. Before the trials of a level, one branch is
+//! followed down, the first case that settles taken at each item: a set with
+//! no open item that is not refuted at level 0 is refuted at no level, and
+//! nor is any set it extends. And a contradiction names the trials it rests
+//! on, so a case refuted without its own literals refutes the set it was
+//! tried against.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -108,8 +109,8 @@ pub(crate) enum Verdict {
 /// The work one decision did.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Work {
-    /// Cases of joins' choices, and of other choices before any join is
-    /// read, asked of the theory step alone.
+    /// Cases of definitions and of joins' choices asked of the theory step
+    /// alone.
     pub(crate) probes: usize,
     pub(crate) decided_by_probes: usize,
     /// Cases of open items tried.
@@ -266,6 +267,8 @@ struct Run<'p> {
     joins: Vec<usize>,
     /// Whether one branch is followed down before the trials of a level.
     follow: bool,
+    /// Every two reads that are an item, where closed items are tried too.
+    closed: Option<Vec<(AtomId, AtomId)>>,
 }
 
 impl Problem {
@@ -298,11 +301,12 @@ impl Problem {
     }
 
     /// [`Self::contradictory_within`] with no branch followed down before the
-    /// trials.
+    /// trials and, where `closed`, the closed items tried too.
     #[cfg(test)]
-    pub(crate) fn contradictory_trying_all(&self, level: u8) -> bool {
+    pub(crate) fn contradictory_trying_all(&self, level: u8, closed: bool) -> bool {
         let mut run = self.run();
         run.follow = false;
+        run.closed = closed.then(Vec::new);
         match run.root() {
             Err(_) => true,
             Ok(mut root) => run.refuted(&mut root, level, 0).is_err(),
@@ -348,6 +352,7 @@ impl Problem {
             paired,
             joins: joins.into_iter().map(|(_, index)| index).collect(),
             follow: true,
+            closed: None,
         }
     }
 }
@@ -405,11 +410,15 @@ impl<'p> Run<'p> {
     /// Reaches the reads and subscripts of each two reads that the given
     /// literals leave an open item. No literal added opens another, so what
     /// is near does not rest on when it is asked.
-    fn reach_pairs(&self, root: &mut Branch<'p>) {
+    fn reach_pairs(&mut self, root: &mut Branch<'p>) {
         if !self.paired {
             return;
         }
-        let open = self.open_pairs(root, false).into_iter().flat_map(|(left, right)| [left, right]).collect::<BTreeSet<_>>();
+        let pairs = self.open_pairs(root, false);
+        if let Some(closed) = &mut self.closed {
+            closed.clone_from(&pairs);
+        }
+        let open = pairs.into_iter().flat_map(|(left, right)| [left, right]).collect::<BTreeSet<_>>();
         let subscripts_of = |read: AtomId| match self.problem.atoms.get(read as usize) {
             Some(AtomKind::Read { base, subscripts }) => Some((*base, subscripts)),
             _ => None,
@@ -460,95 +469,67 @@ impl<'p> Run<'p> {
     }
 
     /// Settles the branch; `Err` with the trials a contradiction rests on.
+    /// The joins are probed last: a goal is often refuted with none read.
     fn settle(&mut self, branch: &mut Branch<'p>) -> Result<(), Tags> {
-        while self.settle_choices(branch)? || self.settle_rules(branch)? || self.probe_joins(branch)? {}
+        while self.settle_choices(branch, false)?
+            || self.settle_rules(branch)?
+            || self.settle_choices(branch, true)?
+            || self.probe_joins(branch)?
+        {}
         Ok(())
     }
 
-    /// Settles the branch where cases are to be tried after: a case of a
-    /// choice that is no join's that the theory step alone refutes is then
-    /// refuted at every level, so it is dropped before any join is probed. A
-    /// goal is often refuted here, with no join read.
-    fn settle_trying(&mut self, branch: &mut Branch<'p>) -> Result<(), Tags> {
-        while self.settle_choices(branch)? || self.settle_rules(branch)? || self.refute_cases(branch)? {}
-        self.settle(branch)
-    }
-
-    /// Drops each case of a choice that is no join's that the theory step
-    /// finds contradictory with the literals, and adds the one case left of a
-    /// choice; whether it added one.
-    fn refute_cases(&mut self, branch: &mut Branch<'p>) -> Result<bool, Tags> {
-        let problem = self.problem;
-        let none = Tags::default();
-        let mut changed = false;
-        for (index, choice) in problem.choices.iter().enumerate() {
-            if branch.decided[index] || choice.join.is_some() {
-                continue;
-            }
-            let mut dropped = Tags::default();
-            let mut left = None;
-            let mut several = false;
-            for case in &choice.alternatives {
-                self.work.probes += 1;
-                let refuted = branch
-                    .drops(case)
-                    .or_else(|| branch.held.refutes(case, &none, &mut self.work.theory));
-                match refuted {
-                    Some(tags) => dropped.union(&tags),
-                    None if left.is_some() => {
-                        several = true;
-                        break;
-                    }
-                    None => left = Some(case),
-                }
-            }
-            if several {
-                continue;
-            }
-            let Some(case) = left else {
-                return Err(dropped);
-            };
-            branch.decided[index] = true;
-            branch.add(case, &dropped, &mut self.work)?;
-            changed = true;
-        }
-        Ok(changed)
-    }
-
-    /// Adds the one case left of each choice that is no join's; whether it
-    /// added one.
-    fn settle_choices(&mut self, branch: &mut Branch<'p>) -> Result<bool, Tags> {
+    /// Adds the one case left of each choice that is no join's, `asking` the
+    /// theory step of the cases the literals and the solutions do not drop;
+    /// whether it added one.
+    fn settle_choices(&mut self, branch: &mut Branch<'p>, asking: bool) -> Result<bool, Tags> {
         let problem = self.problem;
         let mut changed = false;
         for (index, choice) in problem.choices.iter().enumerate() {
             if branch.decided[index] || choice.join.is_some() {
                 continue;
             }
-            let mut dropped = Tags::default();
-            let mut left = None;
-            let mut several = false;
-            for case in &choice.alternatives {
-                match branch.drops(case) {
-                    Some(tags) => dropped.union(&tags),
-                    None if left.is_some() => {
-                        several = true;
-                        break;
-                    }
-                    None => left = Some(case),
-                }
-            }
-            if several {
+            if self.settle_choice(branch, index, choice, asking)? {
+                changed = true;
+            } else if !asking {
                 branch.decided[index] = choice.alternatives.iter().any(|case| branch.holds(case));
-                continue;
             }
-            let Some(case) = left else {
-                return Err(dropped);
-            };
-            branch.decided[index] = true;
-            branch.add(case, &dropped, &mut self.work)?;
-            changed = true;
         }
         Ok(changed)
+    }
+
+    /// Adds the case of `choice` left alone once each case contradictory
+    /// with the literals is dropped; whether there was one.
+    fn settle_choice(
+        &mut self,
+        branch: &mut Branch<'p>,
+        index: usize,
+        choice: &'p Choice,
+        asking: bool,
+    ) -> Result<bool, Tags> {
+        let none = Tags::default();
+        let mut dropped = Tags::default();
+        let mut left = None;
+        for case in &choice.alternatives {
+            let refuted = branch.drops(case).or_else(|| {
+                if !asking {
+                    return None;
+                }
+                self.work.probes += 1;
+                branch.held.refutes(case, &none, &mut self.work.theory)
+            });
+            match refuted {
+                Some(tags) => dropped.union(&tags),
+                None if left.is_some() => return Ok(false),
+                None => left = Some(case),
+            }
+        }
+        let Some(case) = left else {
+            return Err(dropped);
+        };
+        branch.decided[index] = true;
+        branch.add(case, &dropped, &mut self.work)?;
+        Ok(true)
     }
 
     /// Adds each guard of an instance that follows from the literals and the
@@ -619,40 +600,16 @@ impl<'p> Run<'p> {
     /// with one case; whether there was one.
     fn probe_joins(&mut self, branch: &mut Branch<'p>) -> Result<bool, Tags> {
         let problem = self.problem;
-        let none = Tags::default();
         for position in 0..self.joins.len() {
             let index = self.joins[position];
             let choice = &problem.choices[index];
-            let Some(join) = &choice.join else {
-                continue;
-            };
-            if branch.decided[index] {
-                continue;
-            }
-            if !join.names.iter().any(|name| branch.reached.contains(name)) {
-                continue;
-            }
-            let mut dropped = Tags::default();
-            let mut left = Vec::new();
-            for case in &choice.alternatives {
-                self.work.probes += 1;
-                let refuted = branch
-                    .drops(case)
-                    .or_else(|| branch.held.refutes(case, &none, &mut self.work.theory));
-                match refuted {
-                    Some(tags) => dropped.union(&tags),
-                    None => left.push(case),
-                }
-            }
-            match left.as_slice() {
-                [] => return Err(dropped),
-                [case] => {
-                    branch.decided[index] = true;
-                    self.work.decided_by_probes += 1;
-                    branch.add(case, &dropped, &mut self.work)?;
-                    return Ok(true);
-                }
-                _ => {}
+            let near = choice
+                .join
+                .as_ref()
+                .is_some_and(|join| join.names.iter().any(|name| branch.reached.contains(name)));
+            if near && !branch.decided[index] && self.settle_choice(branch, index, choice, true)? {
+                self.work.decided_by_probes += 1;
+                return Ok(true);
             }
         }
         Ok(false)
@@ -661,10 +618,7 @@ impl<'p> Run<'p> {
     /// Whether the branch, `depth` trials deep, is refuted at `level`: `Err`
     /// with the trials the contradiction rests on.
     fn refuted(&mut self, branch: &mut Branch<'p>, level: u8, depth: usize) -> Result<(), Tags> {
-        if level == 0 {
-            return self.settle(branch);
-        }
-        self.settle_trying(branch)?;
+        self.settle(branch)?;
         let mut trying = 1;
         while trying <= level {
             if self.follow && self.has_open_end(branch) {
@@ -681,7 +635,7 @@ impl<'p> Run<'p> {
         let trial = Tags::single(depth);
         let mut changed = false;
         for item in self.items(branch, false) {
-            if changed && !Self::open(branch, &item) {
+            if changed && !self.open(branch, &item) {
                 continue;
             }
             let mut dropped = item.tags.clone();
@@ -716,6 +670,9 @@ impl<'p> Run<'p> {
             let Some(case) = left else {
                 return Err(dropped);
             };
+            if self.closed.is_some() && branch.holds(case) {
+                continue;
+            }
             if let Source::Choice(index) = item.source {
                 branch.decided[index] = true;
             }
@@ -751,8 +708,9 @@ impl<'p> Run<'p> {
         }
     }
 
-    fn open(branch: &Branch<'p>, item: &Item) -> bool {
-        match item.source {
+    /// Whether no case of the item holds, or closed items are tried too.
+    fn open(&self, branch: &Branch<'p>, item: &Item) -> bool {
+        self.closed.is_some() || match item.source {
             Source::Choice(index) => !branch.decided[index],
             Source::Rule(index) => !branch.closed[index],
             Source::Literals => !item.cases.iter().any(|case| branch.holds(case)),
@@ -764,7 +722,7 @@ impl<'p> Run<'p> {
         let problem = self.problem;
         let mut items = Vec::new();
         for (index, choice) in problem.choices.iter().enumerate() {
-            if choice.join.is_none() && !branch.decided[index] {
+            if choice.join.is_none() && (!branch.decided[index] || self.closed.is_some()) {
                 items.push(Item {
                     source: Source::Choice(index),
                     cases: choice.alternatives.clone(),
@@ -791,7 +749,7 @@ impl<'p> Run<'p> {
                 },
                 tags: exclusion.tags.clone(),
             };
-            if Self::open(branch, &item) {
+            if self.open(branch, &item) {
                 items.push(item);
                 if first {
                     return items;
@@ -812,7 +770,7 @@ impl<'p> Run<'p> {
                     .collect(),
                 tags: tags.clone(),
             };
-            if Self::open(branch, &item) {
+            if self.open(branch, &item) {
                 items.push(item);
                 if first {
                     return items;
@@ -821,7 +779,7 @@ impl<'p> Run<'p> {
         }
         for (index, rule) in problem.rules.iter().enumerate() {
             if let Some(tags) = &branch.live[index]
-                && !branch.closed[index]
+                && (!branch.closed[index] || self.closed.is_some())
                 && !rule.guards.is_empty()
             {
                 let mut cases = vec![rule.guards.iter().chain(&rule.conclusions).cloned().collect::<Vec<_>>()];
@@ -837,7 +795,11 @@ impl<'p> Run<'p> {
             }
         }
         if self.paired {
-            for (left, right) in self.open_pairs(branch, first) {
+            let pairs = match &self.closed {
+                Some(pairs) => pairs.clone(),
+                None => self.open_pairs(branch, first),
+            };
+            for (left, right) in pairs {
                 items.extend(self.pair(branch, left, right));
             }
         }
