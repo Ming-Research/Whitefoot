@@ -40,16 +40,17 @@ fn a_literal_subscript_names_the_slot_a_storage_row_does() {
 }
 
 /// [REL-1, OP-17] a relation applies a row at an integer type the body does
-/// not name, and what a requirement says of the application holds of the same
-/// one in the body.
+/// not name: what the requirement says of the application holds of the one the
+/// callee requires.
 #[test]
 fn a_relation_may_apply_a_row_at_a_type_its_body_does_not_name() {
-    let source = |last: &str| {
-        let contract = "  requires cvt::<u8, u32>(small) <= 9_u32;\n";
-        probe("small: u8", "pure", contract, "", last)
+    let source = |most: u8| {
+        let callee = format!("fn bounded(small: u8) -> result: unit pure contract {{\n  requires cvt::<u8, u32>(small) <= {most}_u32;\n}} {{\n  return unit;\n}}\n\n");
+        let caller = probe("small: u8", "pure", "  requires cvt::<u8, u32>(small) <= 9_u32;\n", "  bounded(small: small);\n", "small <= 255_u8");
+        format!("{callee}{caller}")
     };
-    decided(&source("cvt::<u8, u32>(small) <= 9_u32")).expect("the requirement says so");
-    decided(&source("cvt::<u8, u32>(small) <= 8_u32")).expect_err("the requirement admits 9");
+    decided(&source(9)).expect("the requirement says so");
+    decided(&source(8)).expect_err("the requirement admits 9");
 }
 
 /// [OP-13, OP-17] a grown cell has the capacity its call names and the length

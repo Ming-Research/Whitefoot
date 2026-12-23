@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRootKey, IrTerminator};
+use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRootId, IrRootKey, IrTerminator};
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::derive::instances::ATOMS;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, basis_with};
@@ -19,14 +19,18 @@ use crate::semantic::model::CheckedMeasure;
 use super::invariants::walk;
 use super::{block_id, checked};
 
-/// The value the place `path` below the referent of the parameter `name`
-/// holds at `point`.
-fn held(kept: &KeptForm, state: &mut State<'_>, point: Point, name: &str, path: &[Step]) -> ValueId {
+/// The referent of the parameter `name`.
+fn referent(kept: &KeptForm, name: &str) -> IrRootId {
     let parameter = kept.function.parameters.iter().find(|parameter| parameter.name == name).expect("the parameter");
     let key = IrRootKey::Storage(CheckedPlaceRoot::Binding(parameter.binding));
     let root = kept.form.analysis.roots.iter().position(|root| root.key == key).expect("its root");
-    let root = crate::ir::IrRootId(u32::try_from(root).expect("a root id"));
-    state.value_at(point, root, path).expect("a value").expect("the root holds a value")
+    IrRootId(u32::try_from(root).expect("a root id"))
+}
+
+/// The value the place `path` below the referent of the parameter `name`
+/// holds at `point`.
+fn held(kept: &KeptForm, state: &mut State<'_>, point: Point, name: &str, path: &[Step]) -> ValueId {
+    state.value_at(point, referent(kept, name), path).expect("a value").expect("the root holds a value")
 }
 
 /// [STATE-2, DER-3] after a row that changes a length, the facts the call
@@ -102,19 +106,17 @@ fn the_bounds_of_a_length_one_branch_leaves_do_not_reach_past_its_join() {
     assert!(said.is_empty(), "{said:?}");
 }
 
-/// A call that moves the elements of `from` from slot `index` on to `to`
-/// where there is room, and otherwise leaves the function.
-fn cut(from: &str, to: &str, index: &str, at: &str) -> String {
-    format!("  if {index} > {from}^.len {{\n    return k;\n  }}\n  let rest{at} = {from}^.len - {index};\n  let room{at} = {to}^.cap - {to}^.len;\n  if rest{at} > room{at} {{\n    return k;\n  }}\n  split_off(source: {from}, index: {index}, destination: {to});\n")
+/// A call that moves the elements of `from` from slot `index` on to `to`.
+fn cut(from: &str, to: &str, index: &str) -> String {
+    format!("  split_off(source: {from}, index: {index}, destination: {to});\n")
 }
 
-/// The same of every element of `from`.
-fn join(from: &str, to: &str, at: &str) -> String {
-    format!("  let free{at} = {to}^.cap - {to}^.len;\n  if {from}^.len > free{at} {{\n    return k;\n  }}\n  append(destination: {to}, source: {from});\n")
-}
+/// The call that moves every element of `b` to `a`.
+const JOIN: &str = "  append(destination: a, source: b);\n";
 
 /// A function over the windows `a` and `b` of `element` whose body is
-/// `rounds` rounds of `round`.
+/// `rounds` rounds of `round`, whose calls' requirements nothing proves: the
+/// values the calls leave do not depend on them.
 fn rounds(element: &str, rounds: usize, round: impl Fn(usize) -> String) -> KeptForm {
     let mut more = String::new();
     let mut body = String::new();
@@ -155,7 +157,7 @@ fn subscript(kept: &KeptForm, state: &mut State<'_>, name: &str) -> Step {
 /// one element for all of them.
 #[test]
 fn rounds_that_split_and_append_are_read_with_work_that_grows_with_them() {
-    let round = |at: usize| format!("{}{}", cut("a", "b", "p", &at.to_string()), join("b", "a", &at.to_string()));
+    let round = |_: usize| format!("{}{JOIN}", cut("a", "b", "p"));
     let works = [6, 12, 24].map(|count| {
         let kept = rounds("u64", count, round);
         let mut state = kept.state().expect("the state forms");
@@ -184,7 +186,7 @@ fn a_fact_of_an_element_holds_after_rounds_that_split_and_append() {
 /// Rounds that split each window off to the other, each at an index of its
 /// own.
 fn across(at: usize) -> String {
-    format!("{}{}", cut("a", "b", &format!("p{at}"), &format!("{at}x")), cut("b", "a", &format!("q{at}"), &format!("{at}y")))
+    format!("{}{}", cut("a", "b", &format!("p{at}")), cut("b", "a", &format!("q{at}")))
 }
 
 /// [DER-2] an element that two windows pass to and fro at indexes that differ
@@ -234,8 +236,8 @@ fn what_no_moving_call_writes_is_read_after_more_of_them_than_the_ceiling() {
         ("kept", vec![Step::Measure(CheckedMeasure::Length)]),
         ("a", vec![Step::Measure(CheckedMeasure::Capacity)]),
     ] {
-        let start = Point { block: block_id(0), index: 0 };
-        let [before, after] = [start, end(&kept)].map(|point| held(&kept, &mut state, point, name, &path));
+        let before = state.entry_value(referent(&kept, name), &path).expect("a value").expect("the root holds a value");
+        let after = held(&kept, &mut state, end(&kept), name, &path);
         assert_eq!(before, after, "{name} at {path:?}: {:?}", state.node(after));
     }
 }
@@ -245,7 +247,7 @@ fn what_no_moving_call_writes_is_read_after_more_of_them_than_the_ceiling() {
 /// no case.
 #[test]
 fn a_level_of_nesting_adds_no_case_to_a_moved_element() {
-    let round = |at: usize| format!("{}{}", cut("a", "b", &format!("p{at}"), &at.to_string()), join("b", "a", &at.to_string()));
+    let round = |at: usize| format!("{}{JOIN}", cut("a", "b", &format!("p{at}")));
     let works = [("u64", 0), ("Array<u64, 4>", 1), ("Array<Array<u64, 4>, 4>", 2)].map(|(element, below)| {
         let kept = rounds(element, 4, round);
         let mut state = kept.state().expect("the state forms");
