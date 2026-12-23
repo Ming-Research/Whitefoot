@@ -518,7 +518,7 @@ def joinBeforeUseParams : RowParams :=
 
 /-- A program whose atomic statement's block leaves by `kind`: a `break` of
 the loop around it, a delivery to the value initializer around it, or a
-return. -/
+return. Each ends with 0 (`Fixtures/LeavingAtomic.lean`). -/
 def leavingProgram (kind : String) : String :=
   let head := "fn main() -> status: std::process::ExitStatus pure waits {\n" ++
     "  let cell = shared_new::<u64>(value: 0_u64);\n"
@@ -529,20 +529,6 @@ def leavingProgram (kind : String) : String :=
       "  } else {\n    give 1_u8;\n  }\n  return std::process::exit_status(code: code);\n}\n"
   | _ => head ++ "  " ++ block "return std::process::exit_status(code: 0_u8);" ++
       "  return std::process::exit_status(code: 1_u8);\n}\n"
-
--- An edge that leaves an atomic block other than at its end ends outside
--- the model, for a break, a delivery and a return alike: the statement
--- completes on that edge [SHARE-3], which the rows do not yet make. The
--- execution stops there, the root context stuck with that reason, and does
--- not go on holding the object.
-#guard ["break", "give", "return"].all fun kind =>
-  match sourceOf (leavingProgram kind) with
-  | some src =>
-    match Kernel.run ({ source := src, params := firstCaseParams } : SourceCodeK) {} 2000 with
-    | .stopped stops _ => stops.any fun (s, x) =>
-      s == [] && x == .stuck "an edge leaving an atomic block waits for the statement's completion on that edge"
-    | _ => false
-  | none => false
 
 /-! ## The host's termination
 
