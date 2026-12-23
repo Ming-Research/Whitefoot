@@ -169,15 +169,18 @@ def OverlapSound : Prop :=
       ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.overlaps b = false
 
 /-- OWN-7, lines 4 and 11: where the judgment says one place, the two select
-the same machine places; where it says equal or disjoint, every pair of them
-is equal or does not overlap, which the exchange reads [OP-11], in a store
-whose references the frame agrees with (`heldWellFormed`). -/
+the same machine places; where every position is transparent, and where the
+two are equal or disjoint as the exchange reads it (`equalOrDisjoint`)
+[OP-11], every pair of them is equal or does not overlap, in a store whose
+references the frame agrees with (`heldWellFormed`). -/
 def SameOrDisjointSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.act = true →
     ∀ p q : RPlace Ty,
       (judge R.tc (R.pr fn j) p q = .same → R.places m f p = R.places m f q) ∧
       (judge R.tc (R.pr fn j) p q = .sameOrDisjoint →
+        ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.overlaps b = false) ∧
+      (equalOrDisjoint p q = true →
         ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.overlaps b = false)
 
 /-- OWN-7, line 12: a cover `R.**` overlaps R, every ancestor of R and every
