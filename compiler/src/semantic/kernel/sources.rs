@@ -256,7 +256,6 @@ pub(crate) struct Sources {
     pub(crate) certificates: Vec<Certified>,
     /// What each of the function's judgments of places came to, by its
     /// number.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the corpus comparison reads each judgment beside the active checker's questions"))]
     pub(crate) separations: separations::Judged,
     /// Each invariant of a loop inside an iteration judged alone that the
     /// walk added as a fact and did not derive at a next-header input
