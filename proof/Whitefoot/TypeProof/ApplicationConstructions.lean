@@ -155,6 +155,19 @@ theorem outer (encoding : ArgumentEncoding) (unit : Selection.InUnit u sc) :
       exact afterStep fun _ => reportChecked
   · exact (initializer_refusal sc encoding c init).2 id xs ks ⟨⟨v, found⟩, read⟩ expected wrong
 
+private theorem variantFault_rule {inv : Inventory} {r : Modules.Rejection}
+    (fault : variantFault inv c id = some r) : r.rule = "TYPE-5" := by
+  have key : ∀ (b : Bool) (x : Modules.Rejection),
+      (if b = true then none else some x) = some r → x.rule = "TYPE-5" → r.rule = "TYPE-5" := by
+    intro b x h hx
+    cases b with
+    | true => simp at h
+    | false =>
+      simp at h
+      exact h ▸ hx
+  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp fault
+  exact key _ _ eq rfl
+
 /-- Without a report, each construction that writes a variant writes one
 that a source enum declares [TYPE-5 condition 8]. -/
 theorem variant_declared (clean : argumentFaults sc = []) {pt : Point} {v : Option String}
@@ -177,15 +190,7 @@ theorem variant_declared (clean : argumentFaults sc = []) {pt : Point} {v : Opti
         simp only [constructionTy, cx, fault]
         exact afterStep fun _ => afterStep fun _ => reportOnly
       · refine initializer_variant init found fault ?_
-        unfold variantFault at fault
-        obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp fault
-        have rule : r.rule = "TYPE-5" := by
-          dsimp only at eq
-          repeat' split at eq
-          all_goals first
-            | contradiction
-            | (cases eq; rfl)
-        rw [rule]
+        rw [variantFault_rule fault]
         decide
     rw [clean] at mem
     cases mem

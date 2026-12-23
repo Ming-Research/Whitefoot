@@ -219,7 +219,8 @@ private theorem row_header {d : Decl}
   obtain ⟨x, hx, _⟩ := Option.map_eq_some_iff.mp row
   have eq : x.1 = id := by simpa using List.find?_some hx
   subst eq
-  have mem : x ∈ (Prelude.decls ++ Host.decls) ++ _ := List.mem_of_find?_eq_some hx
+  have mem := List.mem_of_find?_eq_some hx
+  unfold Inventory.ofProgram Inventory.ofNominals at mem
   rcases List.mem_append.mp mem with fixed | own
   · obtain ⟨i, dd⟩ := x
     cases i with
@@ -256,9 +257,6 @@ private theorem member_header {c : CallW} {v : String} (member : c.member = some
 
 /-! ## Constructions -/
 
-private theorem pureResult (x : Option CalleeIs) :
-    (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl
-
 /-- A callee is a construction only through its type name. -/
 private theorem construct_typed {cx : TCtx} {pt : Point} {c : CallW} {v : Option String}
     (h : (Id.run ((resolveCallee cx pt c).run {})).1 = some (.construct id v)) :
@@ -270,16 +268,14 @@ private theorem construct_typed {cx : TCtx} {pt : Point} {c : CallW} {v : Option
       simp only [get] at h
       split at h <;> change none = some (CalleeIs.construct id v) at h <;> cases h
     | ok x =>
-      simp only [get, pureResult] at h
+      simp only [get] at h
+      change x = some (CalleeIs.construct id v) at h
       rw [h]
-  · split at h
-    · split at h <;> simp only [pureResult] at h <;> cases h
-    · split at h <;> simp only [pureResult] at h <;> cases h
-    · simp only [pureResult] at h; cases h
-    · simp only [pureResult] at h; cases h
-    · split at h
-      · simp only [pureResult] at h; cases h
-      · split at h <;> change none = some (CalleeIs.construct id v) at h <;> cases h
+  · exfalso
+    repeat' split at h
+    all_goals first
+      | (change none = some (CalleeIs.construct id v) at h; cases h)
+      | (change some _ = some (CalleeIs.construct id v) at h; cases h)
 
 theorem constructionKnown_of (v : InRecord sc) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
     (interfaces : InterfacesRecorded sc.p) : ConstructionKnown sc := by
