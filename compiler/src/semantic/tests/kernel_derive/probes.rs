@@ -805,7 +805,7 @@ fn sums(k: usize) -> (String, usize) {
 
 /// [STATE-4] a join reads each value of an input's sum once, however many
 /// later sums share it: four times the sums computes at most five times the
-/// values, where reading every use again took 42 at 6 sums and 242,786 at 24.
+/// values, where reading every use again took 168 at 6 sums and 242,786 at 24.
 #[test]
 fn a_join_computes_the_terms_of_each_shared_sum_once() {
     let computed = [6, 24].map(|k| {

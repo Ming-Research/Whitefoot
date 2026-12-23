@@ -151,14 +151,13 @@ brought to today's syntax, which is Snowghost's work.
 
 ## Work without a memo
 
-Three walks repeated shared work, counted before (run 51309941515) and after
-(run 51312275702) #1704:
+Three walks repeated shared work before #1704:
 
 - `affine` in `semantic/kernel/derive/join.rs`: 42, 754, 13,530 and 242,786 calls
-  for sums of 6, 12, 18 and 24 terms (`05-sum-*`); each sum's terms are now computed
-  once.
+  for sums of 6, 12, 18 and 24 terms (`05-sum-*`, run 51292611463); each sum's terms
+  are now computed once.
 - `entry_held` in `semantic/kernel/sources/payloads.rs`: 131,071 reads for a value
-  of 16 shared levels, now 17.
+  of 16 shared levels (run 51309941515), now 17 (run 51312275702).
 - The facts of a checked operation were published again at every branch that could
   see it. They are now published once, where the operation stands, under the
   condition that its result holds `Ok`.
