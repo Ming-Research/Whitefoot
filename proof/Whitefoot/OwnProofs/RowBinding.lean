@@ -1145,7 +1145,7 @@ theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
 the body. -/
 def StateRoot (b : Body Ty) (r : SRoot) : Prop := ∀ name, r = .state name → name ∈ b.atomicBinders
 
-private theorem event_state_root {e : Ev Ty} {node : Node Ty}
+private theorem event_state_root {d : RowRun C P Ty} {e : Ev Ty} {node : Node Ty}
     (hn : node ∈ d.b.nodes) (he : e ∈ node.evs) : Joins.FormationRoot (StateRoot d.b) e := by
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body hn he).1
   cases e <;> try exact True.intro
@@ -1168,7 +1168,7 @@ private theorem event_state_root {e : Ev Ty} {node : Node Ty}
 
 /-- The state before an event of the node names a statement's state only
 through that statement's binding. -/
-theorem state_good {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
+theorem state_good {d : RowRun C P Ty} {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
     Joins.Good (StateRoot d.b) (d.captures pre).input := by
   have roots : ∀ n ∈ d.b.nodes, ∀ ev ∈ n.evs, Joins.FormationRoot (StateRoot d.b) ev :=
     fun _ hn _ he => event_state_root hn he

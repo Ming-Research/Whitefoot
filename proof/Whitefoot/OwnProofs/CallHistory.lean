@@ -163,13 +163,6 @@ theorem trackedStore {m : Machine P} (safe : Creation.Safe m) :
     exact Nat.lt_irrefl k (hk k (List.mem_map.mpr ⟨_, hmem, rfl⟩))
   exact ⟨_, safe.tracked _ ho⟩
 
-theorem recordedHolder {m : Machine P} (safe : Creation.Safe m)
-    {r : Root} {w : Held} {ts : List Place}
-    (hr : m.store.root? r = some w) (ht : w.targets = some ts) :
-    ∃ i, lastBind m.trace r = some (i, ts, w.support) := by
-  obtain ⟨_, tracked⟩ := trackedStore safe
-  exact (tracked.refs r w ts hr ht).2
-
 private theorem earlier_not_ended {act : ActId} {u : Store} {r : Root}
     (hr : RootBelow act.2 r) : r ∉ u.activationRoots act := by
   intro hm
@@ -232,10 +225,12 @@ theorem keysAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Mach
 /-- Ending the current activation cannot affect a reference still held
 below it. The recorded base matters even if no element was selected. -/
 theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
-    (h : EarlierRefs act.2 m.store) (keys : KeysBelow act.2 m.store) (safe : Creation.Safe m) (s : StrandId) :
+    (h : EarlierRefs act.2 m.store) (keys : KeysBelow act.2 m.store) (record : m.record = true)
+    (logged : ∀ r w ts, m.store.root? r = some w → w.targets = some ts →
+      ∃ i, lastBind m.trace r = some (i, ts, w.support)) (s : StrandId) :
     KeepsHeldValid act.2 m.store m.trace (m.emit s (activationEnd m act)).trace := by
   intro r hr w ts hw ht hv
-  obtain ⟨i, last⟩ := recordedHolder safe hw ht
+  obtain ⟨i, last⟩ := logged r w ts hw ht
   have below := (selection_targets ht).mp (h _ (ov_root?_mem hw) hr)
   have sub : ∀ x ∈ (m.store.activationRoots act).filter (fun r => !m.endedBindings.contains r),
       x ∈ m.store.activationRoots act := fun x hx => (List.mem_filter.mp hx).1
@@ -253,7 +248,7 @@ theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
     cases he : ends.contains r with
     | false => rfl
     | true => exact False.elim (earlier_not_ended hr (sub _ (List.contains_iff_mem.mp he)))
-  simp only [Machine.emit, safe.record, ↓reduceIte]
+  simp only [Machine.emit, record, ↓reduceIte]
   cases ends with
   | nil => simpa using hv
   | cons a roots =>
@@ -392,7 +387,7 @@ private theorem typedAt_eq [DecidableEq Ty] {rt rt' : Root → Option Ty}
 
 /-- The declared types of the roots of a stack whose frames lie below the
 view read the same bindings in both stores. -/
-private theorem rootTy_eq {R : Realized C P Ty} {frames : List (Frame P)}
+theorem rootTy_eq {R : Realized C P Ty} {frames : List (Frame P)}
     (hf : ∀ w ∈ frames, w.act.2 < n) (r : Root) :
     R.rootTy frames v r = R.rootTy frames u r := by
   cases r with

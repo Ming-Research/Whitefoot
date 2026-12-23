@@ -4046,48 +4046,6 @@ theorem Realized.StepFrom.control {rest : List (Frame P)} {ctl : Control P}
     · exact (Option.some.inj hstep).symm
     · cases hstep
 
-/-- A return from the last frame either ends execution or leaves the
-one strand with an empty stack. Neither case has a caller to restore. -/
-theorem returnAgrees_last {r : List Owned} (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
-    (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = [f])
-    (hr : R.result m st f = .ok store evs (.ret r)) : R.AllAgree m' := by
-  obtain ⟨x, hxs, _, _⟩ := reached_shape hseq h.1.1 h.1.2.2.1
-  have hsingle : m.strands = [st] := by rw [RunShape.strand_eq hxs h.2.2.1, hxs]
-  have hstr : (m.afterRow st.id store evs).strands = [st] := by
-    simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands, hsingle]
-  have hrec := afterRow_record h.2.1.1 st.id store evs
-  obtain ⟨n, e, hc, rfl⟩ := h.control hp hm hs hr
-  have empty {n : Machine P} (hn : n.record = true) (hns : n.strands = [st]) (w : Strand P)
-      (hid : w.id = st.id) (hw0 : w.frames = []) : R.AllAgree (commit (n.setStrand w) e) := by
-    refine ⟨hn, fun _ x u hu => ?_⟩
-    unfold Machine.strand? at hu
-    have hu' := List.mem_of_find?_eq_some hu
-    simp [commit, Machine.setStrand, hns, hid] at hu'
-    subst u
-    rw [hw0]
-    exact True.intro
-  have hlast : ((m.afterRow st.id store evs).lastReturn st.id f.act).record = true := by
-    rcases Machine.lastReturn_cases (m.afterRow st.id store evs) st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;>
-      rw [eq]
-    · exact hrec
-    · show (Machine.emit _ _ _).record = true
-      rw [Machine.emit_record]
-      exact hrec
-  simp only [applyControl] at hc
-  repeat' split at hc
-  all_goals cases hc
-  · simp [Realized.AllAgree, commit, Machine.emit, hrec]
-  all_goals first
-    | exact empty hlast ((Machine.lastReturn_strands _ _ _).trans hstr) _ rfl rfl
-    | rename_i n hw
-      have hnr : n.record = true := by
-        simp only [lifecycleWrite] at hw
-        split at hw
-        · cases hw
-          simpa [Machine.emit_record] using hrec
-        · cases hw
-      exact empty hnr ((lifecycleWrite_strands hw).trans hstr) _ rfl rfl
-
 end
 
 end Kernel
