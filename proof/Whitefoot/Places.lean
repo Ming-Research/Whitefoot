@@ -418,7 +418,7 @@ def rootsApartFor (p q : RPlace Ty) : Bool := rootsApart p.root q.root && !p.has
 overlap; and `grid[k]` against `grid[i][j]` is decided at `k` against `i`. Two
 places of one length whose every position is transparent are one place or
 separate storages, which the judgment does not tell apart (`sameOrDisjoint`).
-The exchange reads `equalOrDisjoint` instead. Two places with different roots
+The exchange reads `equalOrDisjoint` besides (`exchangeVerdict`). Two places with different roots
 that `rootsApart` does not separate, such as the
 referents of two reference parameters, are disjoint where the state answers
 that they are apart (`Query.apart`): the referent of each reference parameter
@@ -489,6 +489,22 @@ def judgeLoc (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty �
     else if separatedBefore tc pr a b then .disjoint else .overlap
   | .cover a _ _, .path q => if separatedBefore tc pr a q then .disjoint else .overlap
   | .path q, .cover a _ _ => if separatedBefore tc pr a q then .disjoint else .overlap
+
+/-- `equalOrDisjoint` for two locations. Two covers of one captured current
+target compare their finite relative suffixes, as in `judgeLoc`; of any other
+pair with a cover, nothing shows the two equal or disjoint. -/
+def equalOrDisjointLoc : Loc Ty → Loc Ty → Bool
+  | .path p, .path q => equalOrDisjoint p q
+  | .cover _ t s, .cover _ u s' => t == u && sameOrIndexSteps s s'
+  | _, _ => false
+
+/-- OWN-7's verdict on a possible pair of an exchange's targets [OP-11]: the
+judgment's own, and equal or disjoint where only the steps show it, as for two
+entries of one map, which no offsets separate. -/
+def exchangeVerdict (tc : TypeCells Ty) (pr : Query Ty → Bool) (l m : Loc Ty) : PathVerdict :=
+  match judgeLoc tc pr l m with
+  | .overlap => if equalOrDisjointLoc l m then .sameOrDisjoint else .overlap
+  | v => v
 
 -- spec OWN-7 244898c52d92d4fd
 /-- Whether two locations overlap: a pair the judgment does not separate

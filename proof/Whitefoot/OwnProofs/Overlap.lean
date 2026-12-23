@@ -2870,42 +2870,45 @@ theorem ov_sameOrIndex {a b : StepR Ty} (h : a.sameOrIndex b = true) :
     | _ => cases b <;> exact absurd (show false = true from h) (by decide)
 
 /-- Two step lists of one length whose positions are identical or both index
-steps: each pair of machine places the two folds select is one place or does
-not overlap. -/
-theorem ov_walk_equal (hwf : rangesWellFormed st = true) (r : SRoot) :
-    ∀ (as bs pa pb : List (StepR Ty)), sameOrIndexSteps as bs = true →
-      Inv2 (concretize tc val st act ⟨r, pa⟩) (concretize tc val st act ⟨r, pb⟩) →
-      EqOrApart (concretize tc val st act ⟨r, pa ++ as⟩) (concretize tc val st act ⟨r, pb ++ bs⟩) := by
+steps, from two starts `Inv2` relates: each pair of machine places the two
+folds select is one place or does not overlap. -/
+theorem ov_walk_equalFrom (hwf : rangesWellFormed st = true) :
+    ∀ (as bs : List (StepR Ty)) (o₁ o₂ : Option Sel), sameOrIndexSteps as bs = true → Inv2 o₁ o₂ →
+      EqOrApart (as.foldl (ovStep tc val st) o₁) (bs.foldl (ovStep tc val st) o₂) := by
   intro as
   induction as with
   | nil =>
-    intro bs pa pb hs hinv
+    intro bs o₁ o₂ hs hinv
     cases bs with
-    | nil =>
-      simp only [List.append_nil]
-      exact ov_inv2_final hinv
+    | nil => exact ov_inv2_final hinv
     | cons b bs => simp [sameOrIndexSteps] at hs
   | cons a as ih =>
-    intro bs pa pb hs hinv
+    intro bs o₁ o₂ hs hinv
     cases bs with
     | nil => simp [sameOrIndexSteps] at hs
     | cons b bs =>
-      have ea : pa ++ a :: as = pa ++ [a] ++ as := by simp
-      have eb : pb ++ b :: bs = pb ++ [b] ++ bs := by simp
-      rw [ea, eb]
+      rw [List.foldl_cons, List.foldl_cons]
       simp only [sameOrIndexSteps, Bool.and_eq_true] at hs
-      refine ih bs (pa ++ [a]) (pb ++ [b]) hs.2 ?_
-      rw [ov_conc_snoc, ov_conc_snoc]
+      refine ih bs _ _ hs.2 ?_
       rcases ov_sameOrIndex hs.1 with hab | ⟨t, i, j, hshape⟩ | ⟨i, j, hshape⟩
       · rw [← hab]
         exact ov_inv2_identical hwf hinv a
       · exact ov_inv2_transparent hinv hshape
       · exact ov_inv2_keyed hinv hshape
 
-/-- Where every position is transparent, each holds one step or two index
-steps. -/
+/-- `ov_walk_equalFrom` for two paths of one root. -/
+theorem ov_walk_equal (hwf : rangesWellFormed st = true) (r : SRoot)
+    (as bs pa pb : List (StepR Ty)) (hs : sameOrIndexSteps as bs = true)
+    (hinv : Inv2 (concretize tc val st act ⟨r, pa⟩) (concretize tc val st act ⟨r, pb⟩)) :
+    EqOrApart (concretize tc val st act ⟨r, pa ++ as⟩) (concretize tc val st act ⟨r, pb ++ bs⟩) := by
+  rw [ov_conc_append, ov_conc_append]
+  exact ov_walk_equalFrom hwf as bs _ _ hs hinv
+
+/-- Where the judgment's walk says one place, or equal or disjoint, each
+position holds one step or two index steps. -/
 theorem ov_transparent_steps : ∀ (as bs : List (StepR Ty)) (base : RPlace Ty) (same : Bool),
-    judgeSteps tc pr base as bs same = .sameOrDisjoint → sameOrIndexSteps as bs = true := by
+    (judgeSteps tc pr base as bs same = .same ∨ judgeSteps tc pr base as bs same = .sameOrDisjoint) →
+      sameOrIndexSteps as bs = true := by
   intro as
   induction as with
   | nil =>
@@ -3125,7 +3128,7 @@ theorem sameOrDisjointSound : SameOrDisjointSound := by
     unfold judge at hj
     split at hj
     · rename_i hroot
-      exact key (beq_iff_eq.mp hroot) (ov_transparent_steps _ _ _ _ hj)
+      exact key (beq_iff_eq.mp hroot) (ov_transparent_steps _ _ _ _ (.inr hj))
     · split at hj
       · cases hj
       · split at hj <;> cases hj
