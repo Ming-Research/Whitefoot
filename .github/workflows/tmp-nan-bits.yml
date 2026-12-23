@@ -1,0 +1,74 @@
+# Temporary (#1780): the NaN bits an accepted program reads on x86-64 and
+# AArch64, and the instructions each way of fixing them takes. Removed before
+# the work merges.
+# research-boundary: manual-only
+name: tmp-nan-bits
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  D: research/investigations/float-nan-results
+defaults:
+  run:
+    shell: bash
+jobs:
+  probe:
+    name: probe (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          uname -m
+          clang --version
+      - name: Build the compiler
+        run: perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --locked --profile gate --bin whitefootc
+      - name: NaN bits
+        run: |
+          wfc=compiler/target/gate/whitefootc
+          $wfc -o "$RUNNER_TEMP/nan_bits" $D/nan_bits.wf
+          code=0; "$RUNNER_TEMP/nan_bits" || code=$?
+          echo "nan_bits $(uname -m) exit=$code"
+          for bit in "1 run inf-inf negative" "2 constant inf-inf negative" "4 run 0*inf negative" "8 run sqrt(-1) negative" "16 NaN payload kept by a sum" "32 frem(1,0) negative" "64 frem(inf,1) negative"; do
+            set -- $bit; echo "  $(( (code & $1) != 0 )) $*"
+          done
+      - name: Instructions
+        if: runner.os == 'Linux'
+        run: |
+          wfc=compiler/target/gate/whitefootc
+          count() { grep -cE '^[[:space:]]+[a-z]' "$1" || true; }
+          for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            clang -Wno-override-module --target=$t -O2 -S -x ir $D/options.ll -o "$RUNNER_TEMP/o.s"
+            echo "=== $t"; grep -vE '^[[:space:]]+\.(cfi|p2align|size|type|globl|text|section|file)' "$RUNNER_TEMP/o.s"
+          done
+          python3 $D/fix_nan.py results $D/options.ll "$RUNNER_TEMP/r.ll"
+          for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            clang -Wno-override-module --target=$t -O2 -S -x ir "$RUNNER_TEMP/r.ll" -o "$RUNNER_TEMP/o.s"
+            echo "=== axpy, results fixed, $t"; sed -n '/^axpy_plain:/,/^.Lfunc_end/p' "$RUNNER_TEMP/o.s" | grep -vE '^[[:space:]]+\.'
+          done
+          for p in mandelbrot_grid adaptive_quadrature fir_filter geometry_vectors feedback_controller par_layout compute/mandelbrot compute/quadrature compute/stencil compute/fir; do
+            b="$RUNNER_TEMP/$(basename $p)"
+            if ! $wfc --emit-llvm -o "$b.plain.ll" tests/programs/$p.wf 2>"$b.err"; then echo "$p: no LLVM: $(head -1 "$b.err")"; continue; fi
+            nr=$(python3 $D/fix_nan.py results "$b.plain.ll" "$b.results.ll")
+            nb=$(python3 $D/fix_nan.py readers "$b.plain.ll" "$b.readers.ll")
+            for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+              line="$p ${t%%-*} ops=$nr readers=$nb"
+              for v in plain results readers; do
+                grep -vE '^target triple' "$b.$v.ll" > "$b.in.ll"
+                if clang -Wno-override-module --target=$t -O2 -S -x ir "$b.in.ll" -o "$b.s" 2>"$b.err"; then
+                  line="$line $v=$(grep -cE '^[[:space:]]+[a-z]' "$b.s")"
+                else line="$line $v=failed($(head -1 "$b.err"))"; fi
+              done
+              echo "$line"
+            done
+          done
