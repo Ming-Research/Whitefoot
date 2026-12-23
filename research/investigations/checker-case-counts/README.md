@@ -77,10 +77,20 @@ branch), and remove it before merging. Each target's rows are printed in a
 step of their own. The shapes of two-way references are slow to count (minutes
 for one problem at depth 10), so they have jobs of their own.
 
-The counts so far were taken at commit ead9659bd (run 51307955991) and, for
-what that run cut short or did not finish, at 20d124af7 (run 51318035342).
-They are preliminary: the final k and K are to be counted on #1749's branch,
-whose rules try more items.
+The variables of `census_over_target` that change what it does:
+
+- `WHITEFOOT_CENSUS_SUMS` also sums each problem's case trials without and
+  with nested joins. Some functions of Firn and Halo then take more than a
+  run's time.
+- `WHITEFOOT_CENSUS_FLIPS` counts nothing and only names the records that
+  nested joins add, which all downstream programs finish in minutes.
+- `WHITEFOOT_CENSUS_TARGET=files` judges the programs below
+  `WHITEFOOT_CENSUS_SOURCE`, as those in [join-only](join-only/).
+- `WHITEFOOT_CENSUS_FUNCTION` also names what stays unproved in that function.
+
+[RESULTS.md](RESULTS.md) says at which commit and run each number was taken.
+The template's `sums` jobs are the ones whose sums finished; the counts in the
+tables were taken before the sums were added.
 
 ## Limits
 

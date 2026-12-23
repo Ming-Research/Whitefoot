@@ -1,17 +1,24 @@
 # Results (preliminary)
 
 Counted on 2026-12-23; see [README.md](README.md) for what each number means.
-"Corpus" is `conformance`, `next` and `programs`; "downstream" is Firn, Halo
-and Snowghost.
+The counts in the tables were taken at commit ead9659bd (run 51307955991) and,
+for what that run cut short or did not finish, at 20d124af7 (run
+51318035342), both on main before #1664 merged. They are preliminary: two
+cases did not finish, and the final k is to be counted on #1749's branch and
+the final K by #1750. "Corpus" is `conformance`, `next` and `programs`;
+"downstream" is Firn, Halo and Snowghost.
 
 ## Recommendation
 
 - **k = 2.** Every problem of an existing program that the full search proves
   is proved at level 2 or below; none is above 2 and none is unknown.
-- **K = 4**, the least power of two at least twice the greatest number of
-  static shapes a reference enters a loop with in an existing program, which
-  is 2. The downstream programs carry no reference through a loop's header
-  that they rebind, so they set no lower limit of their own.
+- **Paths at a loop's header**, as numbers only, no K recommended. Under a
+  root that the references enter the loop with, the most static shapes is 1.
+  One place has 2: in the conformance case
+  `ref1-pos-wildcard-three-holder-join`, function `inspect`, the loop rebinds
+  `a` and `b` (`set a = b; set b = c;`), and under the root they reach only
+  through the back edge they enter with 0 paths and the back edge brings 2.
+  The downstream programs rebind no reference in a loop.
 - **4096 atoms:** no problem of a finished unit is over it, so no program
   needs a rewrite. The largest is 282 (downstream). The two unfinished cases
   are not known.
@@ -32,13 +39,8 @@ Halo 129, Snowghost 840. `data.tsv` lists them by function (`entry` rows named
 `open`). Many of the corpus's are obligations of cases that are meant to be
 rejected.
 
-**Only nested join choices prove these** (setting B, level 2): 25 entries in
-Snowghost, 9 in Firn, 1 in Halo, and one case
-(`range2-pos-helper-append-affine-frame`) in both `conformance` and `next`.
-The full search and setting A leave them open. The downstream ones are
-obligations (`Relation`) such as `push_item` and `append_byte`; with join
-values never nested, as answered for #1749, the new checker does not prove
-them by this route.
+Obligations that only nested join values prove are
+[listed below](#obligations-only-nested-join-values-prove).
 
 ## Greatest values
 
@@ -52,7 +54,7 @@ them by this route.
 | literals in them | 32 | 32 | 4 | 5 | 5 | 5 |
 | inequalities in one elimination | 127 | 113 | 312 | 660 | 660 | 372 |
 | atoms (size) | 68 | 64 | 149 | 282 | 282 | 187 |
-| static shapes entering a loop | 2 | 1 | 1 | none | none | none |
+| static shapes at a loop header, one root | 2 | 1 | 1 | none | none | none |
 | places at an ordinary join | 2 | 2 | 2 | none | none | none |
 
 The 1,038 cases are one problem, `level_index` in Snowghost's renderer.
@@ -74,7 +76,7 @@ the path rows); a range holds every value in it.
 | inequalities | downstream | 0:17407 2:844 4:173 5:784 6:882 7:179 8:270 9:1636 10:340 11:490 12:905 13:444 14:447 15:477 16:401 17-32:5119 33-64:3423 65-128:1214 129-256:466 257-512:62 513-1024:18 |
 | size | corpus | 0:2101 1:3065 2:3197 3:2638 4:2140 5:1867 6:1359 7:5033 8:813 9:631 10:550 11:509 12:397 13:306 14:355 15:232 16:175 17-32:1106 33-64:582 65-128:70 129-256:2 |
 | size | downstream | 0:644 1:3283 2:1673 3:2250 4:2077 5:1806 6:1866 7:1648 8:1480 9:1474 10:1508 11:1297 12:1161 13:994 14:1097 15:1235 16:758 17-32:5764 33-64:2774 65-128:1037 129-256:133 257-512:22 |
-| shapes entering a loop | corpus | 1:103 2:2 |
+| shapes at a loop header | corpus | 1:103 2:2 |
 | places at a join | corpus | 1:84 2:22 |
 
 ## Over a ceiling, and not finished
@@ -152,3 +154,123 @@ At n = 7, `entailment::flow::run_analyzer` held 98.7%, of it
 `insert_pending_edges` 64%. `semantic/entailment` is the engine #480 deletes.
 The new checker's derivation does no case work on this shape; only the listed
 places double.
+
+## Obligations only nested join values prove
+
+The new checker does not try the choice of a join inside another's (the answer
+for #1749). These obligations are proved where it does (setting B, level 2)
+and not otherwise. They were found by judging each function a second time with
+joins nested and naming the records whose answer turns into a proof.
+
+**On main with #1664** (main at c19383902, commit 98136d274, run 51350299196;
+all downstream shards and the corpus finished) one function remains, twice in
+one source: `move_results` of `lib/halo/vm/calls.wf`, which Firn builds too.
+The goals are the sum `dest + i` (line 55) and the subscript `stack^.inner[d]`
+(line 58). Nothing in the corpus or in Snowghost needs nesting.
+
+**Before #1664** (runs 51323714990 and 51334800461; two shards of Firn and
+Halo each half unfinished) there were four groups. The first count's 35
+"entries" (25 Snowghost, 9 Firn, 1 Halo) counted problems; the list below
+counts obligations by place.
+
+| group | goal | where |
+| --- | --- | --- |
+| 1. append after a conditional growth | `place_back` or `insert_at` has room (FN-8) | Snowghost, 25 places, 120 judged instances (below); `push_item` of five range cases (conformance 8 records, next 6) |
+| 2. loop invariant over arms that call | the log is no shorter than at entry (INV-1) | Firn `stream_log_rewritten`, `streams.wf:1997` |
+| 3. postcondition after conditional appends | `log^.inner.len >= entry(log)^.inner.len` (FN-9) | Firn `incr_log`, `record_effects`, `zmpop_meta`, `set_meta`, `stream_write_meta`, `getex_meta`, `expire_meta` |
+| 4. index below a bound two clamps reach | `dest + i` and `stack^.inner[d]` | Halo and Firn `move_results` |
+
+The Snowghost places of group 1:
+
+| place | function | instances |
+| --- | --- | --- |
+| `afe.wf:363` | `insert_afe_at` | 1 |
+| `atom.wf:333` | `push` | 3 |
+| `buffers.wf:25` | `push_item` | 1 |
+| `buffers.wf:37` | `push_within` | 4 |
+| `build.wf:95` | `push_item` | 8 |
+| `build.wf:159` | `push_item` | 39 |
+| `bytes.wf:33` | `push_within_bytes` | 1 |
+| `bytes.wf:61` | `push_within_codepoints` | 1 |
+| `declarations.wf:135` | `put` | 21 |
+| `dom.wf:691` | `push_attribute` | 1 |
+| `dom.wf:622` | `push_node` | 1 |
+| `inherited.wf:734` | `add_own` | 1 |
+| `inherited.wf:1718` | `push_index` | 1 |
+| `intern.wf:52` | `append_group` | 26 |
+| `longhands.wf:600` | `append_byte` | 1 |
+| `path.wf:113` | `push_within_pathspan` | 1 |
+| `reach.wf:218` | `push_range` | 1 |
+| `reach.wf:184` | `push_reach` | 1 |
+| `serialize.wf:36` | `emit` | 1 |
+| `serialize.wf:305` | `push_closer` | 1 |
+| `stack.wf:203` | `insert_open_at` | 1 |
+| `types.wf:99` | `push_alt` | 1 |
+| `types.wf:68` | `push_compound` | 1 |
+| `types.wf:37` | `push_instr` | 1 |
+| `types.wf:156` | `push_order` | 1 |
+
+### The smallest program of each group
+
+The programs are in [join-only](join-only/). "Before" is the checker before
+#1664 (run 51354147963), "after" the one with it
+(run 51352858638).
+
+| group | program | before | after | what proves it without nesting |
+| --- | --- | --- | --- | --- |
+| 1 | `g1-grow-nested` | needs nesting | proved | an invariant after each of the two joins (2 lines, `-invariant-join-only`); one in each arm alone does not (`-invariant`) |
+| 2 | `g2-loop-arms` | needs nesting | proved | not found: one in each arm does not (`-invariant`) |
+| 3 | `g3-postcondition` | needs nesting | proved | the entry length in a `let` and an invariant after each join (4 lines, `-invariant`) |
+| 4 | `g4-clamps` | needs nesting | needs nesting | `invariant fits: filled <= room;` after the first clamp (1 line, `-invariant`) |
+
+An `if` does not serve. In group 1 the current checker rejects a test of the
+room before the append as redundant (OP-5, `g1-grow-nested-if`). In group 4,
+tests of `s` and `d` inside the loops leave `dest + i` unproved
+(`g4-clamps-if`), and `if i < room` around each body is rejected as redundant
+(`g4-clamps-if-room`).
+
+On the pinned Halo source, the one line added to `move_results` leaves it no
+unproved obligation (run 51352858638, job `halo-2-invariant`).
+
+### Against the downstream-gaps record (#1704)
+
+Its README on branch `work-1704-26e0fade` (at 51b9f41b6):
+
+- It gives "a bound left after `x != 0` or a growth" (`push`, `push_node`,
+  `push_attribute`, `push_item` and others) to #1664. That is group 1, and
+  with #1664 on main none of it needs nesting.
+- It gives Firn's log-length postconditions and header invariant (groups 2 and
+  3) to #1754, inferred. They already need no nesting on main at c19383902,
+  where #1754 is not merged; that #1664 is the change that did it is a guess
+  from its being the merged change to the derivation.
+- It names `move_results` as the program's to change, by the same invariant or
+  by `imin`, and had not run either over Halo or Firn. The invariant is run
+  over Halo here.
+
+None of the obligations is left without a way to prove it.
+
+### What nesting would cost
+
+Case trials summed over all problems, join values kept then also nested, on
+main before #1664 (runs 51323714990 and 51334800461):
+
+| programs | kept | nested |
+| --- | --- | --- |
+| conformance | 4,578 | 5,135 |
+| next | 4,723 | 5,532 |
+| programs | 2,531 | 2,978 |
+| Snowghost | 16,651 | 32,414 |
+| Firn, shards 0 and 1 of 3 and 5 of 6 | 7,650 | 11,049 |
+| Halo, the same shards | 3,200 | 5,077 |
+
+The sums of the sixth that remains of Firn and Halo (shard 2 of 6) were not
+taken: with the sums on, that shard did not finish in 3000 s, and without them
+the third that holds it finishes in 300 s (run 51355362174). On long chains of
+joins:
+
+| joins in a row | 4 | 8 | 16 | 32 |
+| --- | --- | --- | --- | --- |
+| chain on one variable, kept | 10 | 18 | 34 | 66 |
+| chain on one variable, nested | 42 | 99 | 187 | 363 |
+| joins of separate values then added, kept | 8 | 16 | 32 | unfinished |
+| joins of separate values then added, nested | 183 | 915 | 3,627 | unfinished |
