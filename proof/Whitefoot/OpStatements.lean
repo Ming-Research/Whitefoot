@@ -1,4 +1,5 @@
 import Whitefoot.OpJudgments
+import Whitefoot.Sparse
 
 /-!
 # The statements of part L5
@@ -604,6 +605,11 @@ theorem Owned.setAt_of_at? : ∀ (rest : Path) (v : Owned) (i : Nat) (x : Owned)
           simp [Owned.at?, hg] at hx
           rw [← hx]
           simp [Owned.setAt, Parts.set?_of_get? ps i c hg]
+    case keyed s =>
+      have e : s.get i = some x := by
+        cases hg : s.get i <;> simpa [Owned.at?, hg] using hx
+      rw [Owned.setAt, ← e]
+      exact s.set_get i
     all_goals simp [Owned.at?] at hx
   | cons j rest ih =>
     intro v i x hx
@@ -617,6 +623,14 @@ theorem Owned.setAt_of_at? : ∀ (rest : Path) (v : Owned) (i : Nat) (x : Owned)
         | some c =>
           simp only [Owned.at?, hg] at hx
           simp [Owned.setAt, hg, ih c j x hx, Parts.set?_of_get? ps i c hg]
+    case keyed s =>
+      cases hg : s.get i with
+      | none => simp [Owned.at?, hg] at hx
+      | some c =>
+        simp only [Owned.at?, hg] at hx
+        have he := s.set_get i
+        rw [hg] at he
+        simp [Owned.setAt, hg, ih c j x hx, he]
     all_goals simp [Owned.at?] at hx
 
 /-- Filtering by a predicate every sought element meets leaves the first

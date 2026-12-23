@@ -195,7 +195,7 @@ def markRelease : Script := ⟨[
     fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .read (v a "m") fun r =>
       match r with
-      | .ref p => .write p (.owned heapMark) (.finish (.goto (1, 1)))
+      | .ref p _ => .write p (.owned heapMark) (.finish (.goto (1, 1)))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ],
   [ fun _ => .finish (.ret []) ]
@@ -231,7 +231,7 @@ by `op`. -/
 def accumulateMoved (op : Owned → Owned → Owned) (a : ActId) (next : Pt) : Row Pt :=
   .consume (v a "x") fun x => .read (v a "c") fun c =>
     match x, c with
-    | .owned d, .ref p => .read p (writeCombined op p d (.goto next))
+    | .owned d, .ref p _ => .read p (writeCombined op p d (.goto next))
     | _, _ => .outside "not a reference"
 
 /-- Two members accumulate allocations of 3 and 4 into `C`; the identity, an
@@ -301,7 +301,7 @@ def hostBetween : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.host "write" [] false p [] (1, 1))
+      | .ref p _ => .finish (.host "write" [] false p [] (1, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ],
   [ fun a => .finish (.host "write" [] false (v a "y") [] (2, 1)),
@@ -365,7 +365,7 @@ def laterMemberState : Script := ⟨[
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.host "write" [] false p [] (2, 1))
+      | .ref p _ => .finish (.host "write" [] false p [] (2, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -557,7 +557,7 @@ def twoStuckSites : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.host "write" [] false p [] (1, 1))
+      | .ref p _ => .finish (.host "write" [] false p [] (1, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
@@ -788,7 +788,7 @@ def outsiderBetween : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "x") fun x =>
       match x with
-      | .ref p => .read p fun y => writeThrough a y (1, 1)
+      | .ref p _ => .read p fun y => writeThrough a y (1, 1)
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ],
   [ fun _ => .write (v ([], 0) "X") (.owned (u8 5)) (.finish (.goto (2, 1))),
