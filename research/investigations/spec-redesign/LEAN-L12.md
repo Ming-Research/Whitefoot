@@ -315,8 +315,7 @@ every step other than the member's own strand step, including host
 production. `ConcurrencyProof/MemberPrefixInduction.lean` proves the
 [induction](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof);
 `MemberPrefixPositions`, `MemberPrefixesMatch` and `TakenMemberStepsDefined`
-stay open only because they still need the open `MemberStepTransfers` and
-`MemberJoinTransfers`.
+stay open only because they still need the open `MemberJoinTransfers`.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that
