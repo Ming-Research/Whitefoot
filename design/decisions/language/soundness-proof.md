@@ -931,8 +931,9 @@ Part L4's `RowAccess.Keeps` says an access writes neither the holder's binding, 
 - rejected: an agent proposed that part 6 prove that clause from the checker's judgment, part 5's conclusion left as it was; the architect rejected it for the owner, because the merged skeleton would first follow every reference valid so far, and parts 4 and 5 would be restated with it.
 
 ### decision l4-target-identities-are-a-second-invariant
-Part L4's map of what each frame's target identities stand for, taken anew at loop heads, is a second invariant beside the frame invariant, kept in its induction by obligations of its own.
+Part L4's second invariant, with step obligations of its own, maps each frame's target identities, anew at loop heads, and checks what argument temporaries hold, a range's base and key sets included.
 - rejected: an agent proposed adding the fact and its map to the frame invariant's meaning; the owner rejected it, because the conclusions of the merged start, goto and creation blocks and of the scope exit, call and waiting frame blocks in progress would change, the calls' 6,000 lines included.
+- rejected: an agent proposed a separate fact for the temporaries' types, by its own induction; the architect rejected it for the owner, because every kind of step is split again, a change of the machine's steps then changes both, and the last such induction took about 1,000 lines.
 
 ### decision l4-shared-targets-use-declared-storage-types
 L4 keeps the machine's values and checks the same witness from declared roots at the selected place or range base and the storage bases along both the known path and the mapped suffix.

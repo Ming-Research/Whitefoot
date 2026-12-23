@@ -270,19 +270,6 @@ theorem bound_depends {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
     exact .inr (StateLanding.keys_deps clean member named ht
       (.inl (selecting_key events boundary atBoundary set)))
 
-/-- A location selects the same key set in a store that differs only at
-bindings with no root type. -/
-theorem selects_moved {s u : Store} {rt : Root → Option Ty} {v : Valuation} {q : Place} {l : Loc Ty}
-    (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
-    (root : rootSel u d.f.act l.known.root = rootSel s d.f.act l.known.root)
-    (reads : Reads d.R.tc v s rt d.f.act G q l) : Reads d.R.tc v u rt d.f.act G q l := by
-  obtain ⟨known, holds⟩ := RowBinding.known_eq same root (RowKeyEdits.deref_free reads.known) reads.typed
-    reads.selects
-  refine ⟨reads.known, reads.suffix, holds, known,
-    typedBelow_store same (RowKeyEdits.suffix_resolved reads) reads.below, ?_⟩
-  rw [RowBinding.address_eq same]
-  exact reads.key
-
 /-! ## The event boundaries -/
 
 /-- An event other than a begin keeps the relation. -/
@@ -341,7 +328,7 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
       | constant _ => rfl
     refine ⟨k, hk, state, v, vals, reads_iff.mpr ?_⟩
     rw [types]
-    exact selects_moved same start (reads_iff.mp reads)
+    exact RowKeyEdits.reads_store same start (reads_iff.mp reads)
   · have free : h.name ∉ refWrites e := by
       intro hit
       rcases StateLanding.refWrites_mem hit with m | ⟨p, g, eq⟩
