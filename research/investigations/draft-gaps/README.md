@@ -63,6 +63,12 @@ Item 12, permission of the loop (every program is accepted):
 | `append` | no | no |
 | `filled-by-index` | yes | yes |
 
+The active checker refuses `helper-reads-length` for a reason other than the
+length read, since it refuses `helper-requires-bound` too; which reason was not
+looked for. It does grant a length-reading helper in the conformance case
+`par2-pos-indexed-helper-call`, over a `Box<Array<u8>>` updated by `ior`, which
+the draft refuses. That case, not the probe, shows what the draft loses.
+
 Loop permissions over the downstream programs, counted per instance:
 
 | Program | both yes | active only | draft only | neither |
