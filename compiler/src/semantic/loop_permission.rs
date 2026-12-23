@@ -141,9 +141,10 @@ use super::model::{
     CheckedValue, FunctionId, WindowShape, expression_children,
 };
 use super::permission::{
-    CallProjection, Footprint, Program, argument_places, binding_read_projection, call_projection,
-    collect_consumed_places, collect_operand_reads, container_steps, field_steps, key_places,
-    match_referents, place_offsets, set_target_place, target_offsets, visit_read_bindings,
+    CallProjection, Footprint, PermissionRun, Program, argument_places, binding_read_projection,
+    call_projection, collect_consumed_places, collect_operand_reads, container_steps, field_steps,
+    key_places, match_referents, place_offsets, set_target_place, target_offsets,
+    visit_read_bindings,
 };
 use super::places::{PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, UnprovedSeparations};
 use super::range_facts::CheckedCertifiedLoop;
@@ -347,14 +348,28 @@ pub(crate) enum LoopDenial {
     Exit { edge: &'static str },
     /// Condition 5: the body contains a waiting call [WAIT-1].
     WaitingCall { call: NodePath },
-    /// Condition 6: a body obligation's proof uses a fact only another
-    /// iteration establishes, such as the loop's written invariant.
+    /// Condition 6: a proof the body's execution needs uses a fact only
+    /// another iteration establishes, such as the loop's written invariant.
     RestsOnAnotherIteration {
-        /// The obligation's node.
+        proof: IterationProof,
+        /// The obligation's node, the certificate's, or the pair's second
+        /// statement's.
         obligation: NodePath,
         /// The node stating the fact, where the flow names one.
         fact: Option<NodePath>,
     },
+}
+
+/// A proof one iteration of a counted loop needs [PAR-2].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum IterationProof {
+    /// A body obligation's.
+    Obligation,
+    /// The certificate of a loop inside, by which its iterations overlap
+    /// [RANGE-5].
+    Certificate,
+    /// The separation by which two statements of the body overlap [PAR-1].
+    Separation,
 }
 
 impl LoopDenial {
@@ -496,24 +511,79 @@ impl<'check> IndexedSummaries<'check> {
 /// judgment already found eligible in this function. A loop containing one of
 /// them already has parallelism a writer can see, so it is never additionally
 /// told to become a recursion. The *verdict* does not read them: [PAR-2]
-/// judges the loop, not what a writer could put inside it.
+/// judges the loop, not what a writer could put inside it. It reads `runs`
+/// only for the proofs that let the body's own statements overlap, which an
+/// iteration needs as it needs its obligations'.
 pub(crate) fn judge_loops<'check>(
     program: &Program<'check>,
     places: &PlaceMap,
     function: &'check CheckedFunction,
     eligible_pairs: &[NodePath],
+    runs: &[PermissionRun],
 ) -> Vec<LoopPermission> {
+    let evidence = &function.entailment.permission_evidence;
+    let certificates = function
+        .range_facts
+        .loops
+        .values()
+        .filter_map(|ranges| ranges.apart.as_ref())
+        .map(|apart| &apart.node)
+        .collect::<Vec<_>>();
     let mut judged = Vec::new();
     collect(
         program,
         places,
-        &function.entailment.permission_evidence,
+        evidence,
         &function.waiting.calls,
         &function.range_facts.certified,
         function.body.as_deref().unwrap_or_default(),
         &mut judged,
     );
+    let overlapped = function
+        .permission_separation_queries
+        .iter()
+        .zip(&evidence.separation_iterations)
+        .filter(|(query, _)| {
+            runs.iter().any(|run| {
+                [&query.first, &query.second]
+                    .into_iter()
+                    .all(|member| run.sites.iter().any(|site| site.statement == *member))
+            })
+        })
+        .map(|(_, loops)| loops)
+        .collect::<Vec<_>>();
     for loop_permission in &mut judged {
+        // [PAR-2] an iteration's obligations, the certificates inside it and
+        // the separations by which its statements overlap are proved with no
+        // fact another iteration establishes; a loop the rest of this
+        // judgment permits is refused when one is.
+        if loop_permission.verdict.is_permitted() {
+            let own = evidence.iterations.get(&loop_permission.statement);
+            let rests = own.map(|rests| {
+                let proof = if certificates.contains(&&rests.obligation) {
+                    IterationProof::Certificate
+                } else {
+                    IterationProof::Obligation
+                };
+                (proof, rests)
+            });
+            let rests = rests.or_else(|| {
+                overlapped
+                    .iter()
+                    .find_map(|loops| loops.get(&loop_permission.statement))
+                    .map(|rests| (IterationProof::Separation, rests))
+            });
+            if let Some((proof, rests)) = rests {
+                loop_permission.verdict =
+                    LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration {
+                        proof,
+                        obligation: rests.obligation.clone(),
+                        fact: rests.fact.clone(),
+                    });
+                loop_permission.split_advice = SplitAdvice::None;
+                loop_permission.actualization = None;
+            }
+        }
         if eligible_pairs
             .iter()
             .any(|pair| encloses(&loop_permission.statement, pair))
@@ -559,20 +629,6 @@ fn collect<'check>(
             if let Some(call) = waiting.iter().find(|call| encloses(node_path, call)) {
                 loop_permission.verdict =
                     LoopVerdict::Denied(LoopDenial::WaitingCall { call: call.clone() });
-                loop_permission.split_advice = SplitAdvice::None;
-                loop_permission.actualization = None;
-            }
-            // [PAR-2] an iteration's obligations are proved with no fact
-            // another iteration establishes; a loop the rest of this
-            // judgment permits is refused when one is.
-            if loop_permission.verdict.is_permitted()
-                && let Some(rests) = evidence.iterations.get(node_path)
-            {
-                loop_permission.verdict =
-                    LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration {
-                        obligation: rests.obligation.clone(),
-                        fact: rests.fact.clone(),
-                    });
                 loop_permission.split_advice = SplitAdvice::None;
                 loop_permission.actualization = None;
             }

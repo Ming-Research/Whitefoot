@@ -820,15 +820,22 @@ impl<'check> Program<'check> {
         });
         // The loop judgment runs last and reads the finished verdicts, so a
         // loop that already holds an eligible adjacency is never additionally
-        // told to become one. Its own verdict does not read them: [PAR-2] is
-        // a judgment of the loop, not of what a writer could put inside it.
+        // told to become one. Its own verdict reads only which statements of
+        // its body overlap: [PAR-2] is a judgment of the loop, not of what a
+        // writer could put inside it.
         let eligible = permissions
             .pairs
             .iter()
             .filter(|pair| pair.verdict.is_eligible())
             .map(|pair| pair.first.statement.clone())
             .collect::<Vec<_>>();
-        permissions.loops = super::loop_permission::judge_loops(self, &places, function, &eligible);
+        permissions.loops = super::loop_permission::judge_loops(
+            self,
+            &places,
+            function,
+            &eligible,
+            &permissions.runs,
+        );
         permissions
     }
 
