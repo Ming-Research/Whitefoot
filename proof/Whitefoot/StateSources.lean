@@ -42,7 +42,7 @@ def addValue (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) : State σ 
   else (st.addNode name (.val v) ty).addTypeFacts name name ty
 
 -- spec STATE-3 18d539ec46601c5f
--- spec STATE-3 9527736e58931a98
+-- spec STATE-3 74b4aaf5481d107f
 /-- The read of a version along a path, named `name`. The read of a whole
 version that holds a written value is that value, and the read of one
 version along one path is one value, so `name` then names the older value
@@ -79,7 +79,7 @@ def readInto (st : State σ) (name root : String) (path : SPath) : State σ :=
   | none => st
 
 -- spec STATE-2 b9a36ec5455ea8a4
--- spec STATE-3 9527736e58931a98
+-- spec STATE-3 74b4aaf5481d107f
 /-- An application of an operation table row, its result named `name`, at
 the step that applies it: the row's result facts at its operands. The
 result of one row at operands that are one is one value, so `name` then
@@ -1322,6 +1322,8 @@ def placementFresh (st : State σ) (root : String) : Bool :=
       | .val (.refRead reads _) => reads.all fun r => r.source.all (·.root != root)
       | .val (.slot _ src _) | .val (.projection _ src)
       | .ver (.slots _ src _ _) | .ver (.region _ _ src _) => src.root != root
+      | .val (.handed call) => call.targets.all (·.src.root != root)
+      | .ver (.stored _ call _ t) => t.src.root != root && call.targets.all (·.src.root != root)
       | _ => true
 
 def referencePath (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) : Bool :=
