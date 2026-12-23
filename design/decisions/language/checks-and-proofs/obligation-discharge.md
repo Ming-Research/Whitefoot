@@ -13,7 +13,7 @@ Every step of a local certificate reads the same entering context and publishes 
 
 ### decision a-held-facts-step-is-not-derived
 In the draft `spec/next/`, a step that names a range fact the state holds without a condition gives that fact's instance at the written values with no derivation of its own.
-- replaced: on main the draft derived each named step's instance as it does a comparison; the owner changed it, because programs the active language proves would be rejected, often with no good rewrite, and a value the writer names would have no effect.
+- replaced: the draft's derivation of each named step's instance, as of a comparison, was on main; the owner changed it, because programs the active language proves would be rejected, often with no good rewrite, and a value the writer names would have no effect.
 
 ### decision named-const-affine-atom
 An integer-typed named const is an affine atom folded at formation to the one value it declares.
