@@ -823,7 +823,7 @@ is not an input, and nothing records where a strand executes or whether two
 execute at once. -/
 def stepBy [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : Option (Machine P) :=
   match stepStrand c env m s with
-  | .next m' e => if stepInTurn env m s e then some (commit m' e) else none
+  | .next m' e => if stepInTurn env m s e then some (commit (m'.took (.strand s)) e) else none
   | _ => none
 
 /-- Whether the host may take a step: the execution has not ended and has
@@ -848,7 +848,7 @@ def produceStep (env : Env) (m : Machine P) (s : StrandId) : Option (Machine P) 
         let o := st.origin
         let v := env.inputs.hostOutcome o k
         match produce m s st.writes k v ((writes.map st.reached).zip (env.inputs.hostWrites o k)) with
-        | .ok m' => some (commit (m'.setStrand { st with mode := .host k dest writes next (some v) }) [.host])
+        | .ok m' => some (commit ((m'.setStrand { st with mode := .host k dest writes next (some v) }).took (.host s)) [.host])
         | .error _ => none
       else none
     | _ => none
@@ -866,6 +866,7 @@ def terminateStep (env : Env) (m : Machine P) : Option (Machine P) :=
       some (commit { m with
         ended := some status
         endedByHost := true
+        sources := .terminate :: m.sources
         trace := if m.record then m.trace.push e else m.trace } [.host, .ending])
     else none
   | none => none

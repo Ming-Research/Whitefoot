@@ -57,6 +57,9 @@ structure Machine (P : Type) where
   /-- Bindings whose current lifetime has ended in an activation still in
   the store. A whole-root write begins a new lifetime at a reused root. -/
   endedBindings : List Root := []
+  /-- The sources of the steps taken so far, the latest first. No step reads
+  them; they fix the execution that reached this machine. -/
+  sources : List StepSource := []
 
 namespace Machine
 
@@ -95,6 +98,10 @@ def originOf (m : Machine P) (s : StrandId) : StrandId :=
   match m.strand? s with
   | some st => st.origin
   | none => s
+
+/-- The machine with a step's source recorded. -/
+def took (m : Machine P) (src : StepSource) : Machine P :=
+  { m with sources := src :: m.sources }
 
 /-- Update binding lifetimes from the events a step makes. -/
 def noteBindingEvent (ended : List Root) : EvKind → List Root
