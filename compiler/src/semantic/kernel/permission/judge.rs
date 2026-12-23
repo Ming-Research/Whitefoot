@@ -94,6 +94,7 @@ pub(crate) fn permissions(
             None => pairs(&mut state, &tree, counted.entry, Members::Iterations(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
         };
         let candidate = Loop { id, region, certified: apart == Some(Apart::Holds) };
+        alone::compare(program, body, &tree, candidate);
         let verdict = match verdict {
             Verdict::Granted => alone::resting(program, body, &tree, &granted, candidate).map_or(Verdict::Granted, Verdict::Rests),
             refused => refused,

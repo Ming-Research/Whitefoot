@@ -412,3 +412,54 @@ const fn draft_name(kind: DraftKind) -> &'static str {
         DraftKind::RangePostcondition => record_name(RecordKind::Postcondition),
     }
 }
+
+pub(crate) static COMPARED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub(crate) static OWED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Temporary (#1767): where no loop around has a header invariant, the state
+/// of its iterations alone and the ordinary one answer alike.
+pub(super) fn compare(program: &Program<'_>, body: &Body, tree: &Tree<'_>, candidate: Loop) {
+    let mut members = Vec::new();
+    for (region, id) in tree.counted_loops() {
+        if region == candidate.region || tree.within(candidate.region, region) {
+            members.push(Loop { id, region, certified: false });
+        }
+    }
+    let nest = Nest { program, body, tree, granted: &[], candidate };
+    if members.iter().any(|member| !nest.invariants(*member).is_empty()) {
+        return;
+    }
+    let read = body.sourced.as_ref().expect("kept");
+    let regions = members.iter().map(|member| member.region).collect::<Vec<_>>();
+    let (alone, ordinary) = match (iteration(program, body, read, &regions, &[]), iteration(program, body, read, &[], &[])) {
+        (Ok(alone), Ok(ordinary)) => (alone, ordinary),
+        (alone, ordinary) => {
+            eprintln!("T1767 state {} {:?} {:?}", body.function.name, alone.err(), ordinary.err());
+            return;
+        }
+    };
+    COMPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let told = |slot: &Slot| match slot {
+        Slot::One(answer) => vec![answer.outcome == Outcome::Proved],
+        Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer.outcome == Outcome::Proved).collect(),
+        Slot::Certified => vec![true],
+        _ => Vec::new(),
+    };
+    for (number, record) in body.function.obligations.iter().enumerate() {
+        if !nest.inside(candidate.region, &record.site) {
+            continue;
+        }
+        OWED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let (one, other) = (&alone.sources.answers[number], &ordinary.sources.answers[number]);
+        if told(one) != told(other) || std::mem::discriminant(one) != std::mem::discriminant(other) {
+            eprintln!("T1767 differ {} {:?} alone {:?} ordinary {:?}", body.function.name, record.site, told(one), told(other));
+        }
+    }
+    if !alone.withheld.is_empty() {
+        eprintln!("T1767 withheld {} {:?}", body.function.name, alone.withheld);
+    }
+    let drafted = |iteration: &Iteration<'_>| iteration.sources.draft_only.iter().chain(&iteration.sources.unrecorded).map(|drafted| drafted.answer.outcome == Outcome::Proved).collect::<Vec<_>>();
+    if drafted(&alone) != drafted(&ordinary) {
+        eprintln!("T1767 drafted differ {}", body.function.name);
+    }
+}

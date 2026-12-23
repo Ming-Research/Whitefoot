@@ -941,6 +941,7 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
         }
     }
     failures.sort();
+    eprintln!("T1767 compared {} loops with {} obligations", crate::semantic::kernel::permission::alone::COMPARED.load(std::sync::atomic::Ordering::Relaxed), crate::semantic::kernel::permission::alone::OWED.load(std::sync::atomic::Ordering::Relaxed));
     eprintln!(
         "permission over the corpus: {functions} functions, adjacent pairs {pairs:?}, counted loops {loops:?} with {cells} accumulated cells, separation certificates {certificates:?}\ncertificates not held or rejected at their target:\n{}",
         stepped.join("\n")
@@ -1053,6 +1054,9 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
                     *counts
                         .entry(format!("{} old {} new {new}", key.role, if *granted { "granted" } else { "refused" }))
                         .or_default() += 1;
+                    if let Verdict::Rests(resting) = verdict {
+                        eprintln!("T1767 rests old {granted} {}\t{}\t{}\t{resting:?}\t{}", case_name(case), function.function, key.node, crate::semantic::kernel::permission::report::lines(permissions, |node| function.spell(node)).into_iter().filter(|line| line.contains("what the members before establish")).map(|line| line[line.find("): not granted").unwrap_or(0)..].to_owned()).collect::<Vec<_>>().join(" || "));
+                    }
                     if *granted && matches!(new, "refuted" | "excluded") && !ledger.contains(&key) {
                         refused.push(format!("{}\t{key:?}\t{verdict:?}", case_name(case)));
                     }
