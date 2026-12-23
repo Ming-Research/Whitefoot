@@ -5,14 +5,13 @@
 //! statement. A formed value has no name yet, so its instance is spelled from
 //! the values that form it.
 
-use super::super::relation::{Formed as FormedRelation, Read, Root, Step, Version};
+use super::super::relation::{DomainSide, Read, Root, Step, Version};
 use super::super::sources::contracts::Binder;
 use super::super::sources::range_text;
 use super::super::state::{Point, State, StateFailure, Types};
 use super::boundary::Owed;
 use super::limit::Owner;
 use super::{OwnedStep, owned_parts};
-use crate::semantic::kernel::relation::DomainSide;
 use crate::semantic::model::{CheckedFunction, CheckedMode, CheckedNominalKind, CheckedType};
 
 /// The path that names the argument `parameter` of the call `written`, or
@@ -31,6 +30,13 @@ pub(super) fn argument(written: &str, parameter: u32, referent: bool) -> Option<
 pub(super) fn returned(leaves: &str) -> Option<String> {
     let value = leaves.strip_prefix("return ")?.trim_end().trim_end_matches(';').trim();
     path(value.strip_prefix("move ").unwrap_or(value)).filter(|path| path != "unit")
+}
+
+/// The state the atomic statement `written` holds, by its one binding
+/// [SHARE-2]; `None` for a later target, which only the active rules admit.
+pub(super) fn held(written: &str, target: u32) -> Option<String> {
+    let (name, _) = written.strip_prefix("atomic ")?.split_once(" = ")?;
+    (target == 0).then(|| format!("{name}^"))
 }
 
 fn path(text: &str) -> Option<String> {
@@ -147,7 +153,7 @@ fn member(kind: &CheckedNominalKind, step: OwnedStep) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{argument, returned};
+    use super::{argument, held, returned};
 
     #[test]
     fn a_site_names_the_value_it_hands_on() {
@@ -161,5 +167,7 @@ mod tests {
         assert_eq!(returned("return unit;"), None);
         assert_eq!(returned("return Index(value: 1_u64);"), None);
         assert_eq!(returned("break;"), None);
+        assert_eq!(held("atomic s = &rows[i] {\n  set s^ = x;\n}", 0).as_deref(), Some("s^"));
+        assert_eq!(held("atomic s = &rows[i], t = &x {\n}", 1), None);
     }
 }

@@ -692,10 +692,7 @@ fn an_invariant_or_a_range_clause_does_not_keep_an_unselected_postcondition() {
         let source = format!("{}{MAIN}", items("  return seven(n: 7_u64);\n"));
         let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));
         let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
-        let expected = match probe.as_slice() {
-            [(_, Decision::Decided { accepted: true })] => true,
-            _ => false,
-        };
+        let expected = matches!(probe.as_slice(), [(_, Decision::Decided { accepted: true })]);
         if verdict.is_err() || !expected {
             wrong.push(format!("{name}, with an exit that selects it: {verdict:?}; probe: {probe:?}"));
         }

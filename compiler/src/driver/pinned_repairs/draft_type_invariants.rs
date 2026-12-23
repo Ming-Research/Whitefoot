@@ -35,7 +35,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  place: TypeInvariant\n",
             "\n  instance: idx.value < 16_u64\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: TODO\n",
+            "\n  mechanical_fix: add `requires at <= 15_u64;` to the function, so that each caller establishes it; or guard `look(index: &idx)` with `if at <= 15_u64 { ... }`, so that it is reached only where `idx.value < 16_u64` holds\n",
         ],
         repaired: &[
             br#"struct Index {
@@ -105,7 +105,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "]: UndischargedRelation\n",
             "\n  place: TypeInvariant\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: TODO\n",
+            "\n  mechanical_fix: add `requires at <= 15_u64;` to the function, so that each caller establishes it; or guard `Index(value: at)` with `if at <= 15_u64 { ... }`, so that it is reached only where `at <= 15_u64` holds\n",
         ],
         repaired: &[
             br#"struct Index {
@@ -166,7 +166,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  place: TypeInvariant\n",
             "\n  instance: index^.value < 16_u64\n",
             "\n  disposition: Refuted\n",
-            "\n  mechanical_fix: TODO\n",
+            "\n  mechanical_fix: change what reaches `return unit;`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `index^.value < 16_u64` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[
             br#"struct Index {
@@ -209,7 +209,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "]: UndischargedRelation\n",
             "\n  place: TypeInvariant\n",
             "\n  instance: forall each(k in 0_u64..items^.len): items^[k].value < 16_u64\n",
-            "\n  mechanical_fix: TODO\n",
+            "\n  mechanical_fix: change what reaches `return unit;`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `forall each(k in 0_u64..items^.len): items^[k].value < 16_u64` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[
             br#"struct Index {

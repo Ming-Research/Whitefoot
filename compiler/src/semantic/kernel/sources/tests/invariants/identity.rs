@@ -294,8 +294,13 @@ fn each_leaving_edge_of_an_atomic_statement_has_its_own_answer() {
         .into_iter()
         .map(|record| Some(form.function.obligations[record as usize].site.clone()))
         .collect::<Vec<_>>();
-    let exits = |sources: &Sources| drafts(sources).into_iter().map(|carried| carried.exit.clone()).collect::<Vec<_>>();
-    assert_eq!(exits(&sources), sites, "two invariants at each of two edges");
+    // The walk judges the edges in the order it reaches their blocks.
+    let sorted = |mut edges: Vec<Option<NodePath>>| {
+        edges.sort_by(|left, right| left.as_ref().map(NodePath::components).cmp(&right.as_ref().map(NodePath::components)));
+        edges
+    };
+    let exits = drafts(&sources).into_iter().map(|carried| carried.exit.clone()).collect();
+    assert_eq!(sorted(exits), sorted(sites.clone()), "two invariants at each of two edges");
     assert_ne!(sites[0], sites[2], "two edges");
     let mut defects = |sources: &Sources| audit(&mut state, &form.function, sources).expect("the audit runs").defects;
     assert_eq!(defects(&sources), Vec::<String>::new());
@@ -393,9 +398,9 @@ fn the_audit_reports_a_key_two_obligations_share() {
 #[allow(clippy::print_stderr)]
 fn wf1103_probe_kernel_key() {
     let source = include_str!("../../../../../../../tests/conformance/cases/range2-pos-helper-append-boundary.wf");
-    let items = source.split("fn main(").next().expect("items");
+    let items = source.split("fn main(").next().expect("items").trim_end().to_owned() + "\n\n";
     let mut one = One::new(Shortcuts::On);
-    with_sources_of(items, "append_target", &mut one, |_, _, sources| {
+    with_sources_of(&items, "append_target", &mut one, |_, _, sources| {
         for carried in open(sources) {
             eprintln!("PROBE key {carried:?}");
         }

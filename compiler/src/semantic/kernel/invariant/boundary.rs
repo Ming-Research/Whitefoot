@@ -403,11 +403,12 @@ fn stated(walk: &Walk<'_>, state: &mut State<'_>, site: &Site, owed: &Owed) -> R
         }
         Position::Parameter(parameter) => naming::referent(state, walk.context.function, parameter, site.point)?,
         Position::Target(target) => {
-            let hold = walk.holds.iter().find(|hold| Some(hold.atomic) == site.atomic && hold.target == target);
-            if let Some(hold) = hold {
-                rebound = state.content_at(hold.binding, site.point) != Some(hold.reference);
-            }
-            hold.and_then(|hold| hold.name.as_ref()).map(|name| format!("{name}^"))
+            rebound = walk
+                .holds
+                .iter()
+                .find(|hold| Some(hold.atomic) == site.atomic && hold.target == target)
+                .is_some_and(|hold| state.content_at(hold.binding, site.point) != Some(hold.reference));
+            text(site.of.as_ref()).and_then(|statement| naming::held(&statement, target))
         }
         Position::Result(_) | Position::Formed => None,
     };
@@ -778,11 +779,9 @@ pub(crate) struct Hold {
     /// invariants of.
     root: IrRootId,
     ty: CheckedType,
-    /// The statement's binding: its root, the reference the hold gives it,
-    /// and its name.
+    /// The statement's binding: its root and the reference the hold gives it.
     binding: IrRootId,
     reference: IrValueId,
-    name: Option<String>,
 }
 
 /// The invariants the state of `hold` carries, read of a content of its
@@ -822,14 +821,13 @@ pub(crate) fn hold(
     (binding, held): (IrNewContent, IrNewContent),
     target: u32,
 ) -> Result<(), StateFailure> {
-    let origin = state
+    let atomic = state
         .form()
         .blocks
         .get(point.block.index())
         .and_then(|block| block.origins.get(point.index))
+        .map(|origin| origin.statement)
         .ok_or_else(|| StateFailure("a hold has no statement".to_owned()))?;
-    let atomic = origin.statement;
-    let written = walk.context.names.nodes.get(origin.node.index()).and_then(Option::as_deref);
     let hold = Hold {
         atomic,
         target,
@@ -837,7 +835,6 @@ pub(crate) fn hold(
         ty: type_at(state, held.content)?,
         binding: binding.root,
         reference: binding.content,
-        name: written.and_then(|target| Some(target.split_once(" = ")?.0.to_owned())),
     };
     let after = Point { index: point.index + 1, ..point };
     let binder = content_of(state, &hold, after)?;

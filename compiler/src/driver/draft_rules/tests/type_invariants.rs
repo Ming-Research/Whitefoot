@@ -17,10 +17,27 @@ const PAIR: &str = "public struct Pair {
 const INTERFACE: &str =
     "public fn main() -> status: std::process::ExitStatus pure doc \"Runs the case.\";\n";
 
-/// A formation nothing orders, and the same one where a requirement does.
-fn body(ordered: bool) -> String {
-    let contract = if ordered { " contract {\n  requires at <= 4_u64;\n}" } else { "" };
-    format!("fn make(at: u64) -> made: Pair pure{contract} {{\n  let made = Pair(first: at, second: 4_u64);\n  return made;\n}}\n{MAIN}")
+/// An element a slice reaches handed on whole, whose order nothing gives
+/// [TYPE-12], and the same one where a test gives it.
+fn body(tested: bool) -> String {
+    let (open, close) = if tested {
+        ("  if pairs^[0_u64].first <= pairs^[0_u64].second {\n    set got = ", "\n  }\n  return got;")
+    } else {
+        ("  set got = ", "\n  return got;")
+    };
+    format!(
+        "fn look(pair: &Pair) -> first: u64 reads(pair.first) {{
+  return pair^.first;
+}}
+
+fn hand(pairs: &[Pair]) -> got: u64 reads(pairs) contract {{
+  requires pairs^.len > 0_u64;
+}} {{
+  let got = 0_u64;
+{open}look(pair: &pairs^[0_u64]);{close}
+}}
+{MAIN}"
+    )
 }
 
 /// The lines of the rejection that say what is owed and how to repair it.
@@ -40,7 +57,7 @@ fn said(failure: &CompilationFailure) -> Vec<String> {
 }
 
 /// [REL-3, REL-6] a type's invariant is owed alike where the type is declared
-/// in the module that forms the value and where another module declares it.
+/// in the module that hands the value on and where another module declares it.
 /// [MOD-8] The draft's check of either program says the same before and after
 /// the active checks of it, cold and warm, have filled a cache.
 #[test]
@@ -84,12 +101,12 @@ fn the_declaring_module_and_a_cache_change_no_rejection() {
         first
     };
     let broken = [judged(own(&body(false))), judged(other(&body(false)))].map(|verdict| {
-        let failure = verdict.expect_err("nothing orders the pair");
+        let failure = verdict.expect_err("nothing gives the pair's order");
         assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         said(&failure)
     });
     assert_eq!(broken[0], broken[1], "the module that declares the type changes nothing");
     for program in [own(&body(true)), other(&body(true))] {
-        assert!(judged(program).is_ok(), "the requirement orders the pair");
+        assert!(judged(program).is_ok(), "the test gives the pair's order");
     }
 }

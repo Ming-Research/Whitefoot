@@ -657,8 +657,8 @@ const fn derived(payload: &Payload) -> DerivedDisposition {
 /// loop header invariant's inputs, a local invariant's certificate and the
 /// invariants a call, a formation or an edge that leaves an atomic block owes
 /// included, and else the first written postcondition in source order and its
-/// first exit, and else the first carried one the walk judged, as the active
-/// checker reports a body's obligation before its postconditions;
+/// first exit, and else the first carried one at the first exit in source order,
+/// as the active checker reports a body's obligation before its postconditions;
 /// `Some(None)` where every goal is proved, and `None` where a record of
 /// these kinds has no answer.
 fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Option<Option<Failure<'s>>> {
@@ -721,7 +721,7 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
         };
         match kind {
             RecordKind::Postcondition => exits.push((clause, failure)),
-            RecordKind::CarriedPostcondition => carried_exits.push(failure),
+            RecordKind::CarriedPostcondition => carried_exits.push((site, failure)),
             _ => body.push(failure),
         }
     }
@@ -731,12 +731,16 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
             .cmp(right.components())
             .then(first.answer.order.cmp(&second.answer.order))
     });
-    carried_exits.sort_by_key(|failure| failure.answer.order);
+    carried_exits.sort_by(|(left, first), (right, second)| {
+        left.components()
+            .cmp(right.components())
+            .then(first.answer.order.cmp(&second.answer.order))
+    });
     Some(
         body.into_iter()
             .next()
             .or_else(|| exits.into_iter().map(|(_, failure)| failure).next())
-            .or_else(|| carried_exits.into_iter().next()),
+            .or_else(|| carried_exits.into_iter().map(|(_, failure)| failure).next()),
     )
 }
 

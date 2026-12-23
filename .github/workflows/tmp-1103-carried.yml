@@ -29,7 +29,7 @@ jobs:
           echo "test exit: $?"
           grep -E "^(error|warning)" -A9 "$RUNNER_TEMP/part.log" | head -400
           grep -vE "^test .* ok$|^ *Compiling|\[check\]" "$RUNNER_TEMP/part.log" | sed -n '/^failures:/,$p' | cut -c1-1500 | head -400
-          grep -A25 'panicked at' "$RUNNER_TEMP/part.log" | cut -c1-1800 | head -500
+          grep -A100 'panicked at' "$RUNNER_TEMP/part.log" | grep -v '^test .* ok$' | cut -c1-1800 | head -900
           grep -A24 '^PROBE' "$RUNNER_TEMP/part.log" | grep -v accepted | cut -c1-420 | head -1200
           grep -c accepted "$RUNNER_TEMP/part.log"
       - name: Judge the ledger
