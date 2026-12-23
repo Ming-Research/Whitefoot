@@ -269,14 +269,47 @@ theorem readTargets_ok {st : State σ} (w : WF st) {ref : String} {sel : RefSele
 structure RefReadOk (st : State σ) (ty : σ.Ty) (r : RefRead) : Prop where
   ver : st.isVer r.version = true
   path : ∀ i ∈ r.path.subscripts, st.has i = true
-  typed : ((st.tyOf r.version).bind fun base => pathTy σ base r.path).any (σ.sameTy ty) = true
+  typed : (r.source.isSome || ((st.tyOf r.version).bind fun base => pathTy σ base r.path).any (σ.sameTy ty)) = true
   choice : ∀ y ∈ choiceReads r.target.choice, st.has y = true
+  source : ∀ y ∈ r.source.toList.flatMap RangeSource.operands, st.has y = true
+
+theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty} {ref origin : String} {suffix : SPath}
+    {target : RefTarget} {r : RefRead} (hok : TargetOk st target) (href : st.has (st.canon ref) = true)
+    (he : st.refReadAt ty ref suffix origin target = some r) : RefReadOk st ty r := by
+  unfold State.refReadAt at he
+  obtain ⟨_, _, e1⟩ := Option.bind_eq_some_iff.1 he
+  obtain ⟨version, _, e2⟩ := Option.bind_eq_some_iff.1 e1
+  split at e2
+  · obtain ⟨_, g1, e3⟩ := Option.bind_eq_some_iff.1 e2
+    obtain ⟨selected, hs, e4⟩ := Option.bind_eq_some_iff.1 e3
+    obtain ⟨_, g2, e5⟩ := Option.bind_eq_some_iff.1 e4
+    have e6 := Option.some.inj e5
+    subst e6
+    have g1' := of_guard_some g1
+    simp only [Bool.and_eq_true, List.all_eq_true] at g1'
+    have hsame := hl.same_ty _ _ (of_guard_some g2)
+    refine ⟨g1'.1.1, fun i hi => has_of_isVal (g1'.1.2 i hi), ?_, choice_has hok, fun y hy => by cases hy⟩
+    refine Bool.or_eq_true_iff.2 (Or.inr (any_mono (o := some selected) (fun a ha => ?_) ?_))
+    · rw [← ha]
+      exact hs
+    · show σ.sameTy ty selected = true
+      rw [hsame]
+      exact hl.same_ty_refl ty
+  · obtain ⟨_, g1, e3⟩ := Option.bind_eq_some_iff.1 e2
+    have e4 := Option.some.inj e3
+    subst e4
+    have g1' := of_guard_some g1
+    simp only [Bool.and_eq_true] at g1'
+    refine ⟨g1'.1.1.2, fun i hi => has_of_isVal (List.all_eq_true.1 g1'.1.2 i hi), rfl, choice_has hok, fun y hy => ?_⟩
+    exact rangeSource_has w target.root href y (by simpa [RangeSource.operands] using hy)
 
 theorem refReads_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ref : String} {path : SPath} {ty : σ.Ty}
     {sel : RefSelection} {reads : List RefRead} (h : st.refReads ref path = some (ty, sel, reads)) :
     ∀ r ∈ reads, RefReadOk st ty r := by
   unfold State.refReads at h
-  obtain ⟨ty', _, h1⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨ty', hty, h1⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, ht, _⟩ := Option.bind_eq_some_iff.1 hty
+  obtain ⟨_, ht, _⟩ := Option.bind_eq_some_iff.1 ht
   obtain ⟨⟨sel', ts⟩, hts, h2⟩ := Option.bind_eq_some_iff.1 h1
   obtain ⟨_, _, h3⟩ := Option.bind_eq_some_iff.1 h2
   obtain ⟨rs, hrs, h4⟩ := Option.bind_eq_some_iff.1 h3
@@ -284,24 +317,7 @@ theorem refReads_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ref : Strin
   cases h5
   intro r hr
   obtain ⟨⟨origin, target⟩, hm, he⟩ := mapM_mem ts hrs r hr
-  have hok := readTargets_ok w hts _ hm
-  obtain ⟨_, _, e1⟩ := Option.bind_eq_some_iff.1 he
-  obtain ⟨version, _, e2⟩ := Option.bind_eq_some_iff.1 e1
-  obtain ⟨_, g1, e3⟩ := Option.bind_eq_some_iff.1 e2
-  obtain ⟨selected, hs, e4⟩ := Option.bind_eq_some_iff.1 e3
-  obtain ⟨_, g2, e5⟩ := Option.bind_eq_some_iff.1 e4
-  have e6 := Option.some.inj e5
-  subst e6
-  have g1' := of_guard_some g1
-  simp only [Bool.and_eq_true, List.all_eq_true] at g1'
-  have hsame := hl.same_ty _ _ (of_guard_some g2)
-  refine ⟨g1'.1.1, fun i hi => has_of_isVal (g1'.1.2 i hi), ?_, choice_has hok⟩
-  refine any_mono (o := some selected) (fun a ha => ?_) ?_
-  · rw [← ha]
-    exact hs
-  · show σ.sameTy ty selected = true
-    rw [hsame]
-    exact hl.same_ty_refl ty
+  exact refReadAt_ok hl w (readTargets_ok w hts _ hm) (has_of_tyOf ht) he
 
 /-- A name given to an older value. -/
 theorem olderValue_wf {st : State σ} (w : WF st) (name : String) {p : SNode σ → Bool} {older : SNode σ} {ty : σ.Ty}
@@ -328,15 +344,18 @@ theorem readThrough_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name ref
       · have hy' : y ∈ reads.flatMap RefRead.operands := hy
         obtain ⟨r, hm, hy'⟩ := List.mem_flatMap.1 hy'
         have ho := hr r hm
-        have hy2 : y ∈ r.version :: (r.path.subscripts ++ choiceReads r.target.choice) := hy'
+        have hy2 : y ∈ r.version :: (r.path.subscripts ++ choiceReads r.target.choice ++
+          r.source.toList.flatMap RangeSource.operands) := hy'
         rcases List.mem_cons.1 hy2 with hy2 | hy2
         · rw [hy2]
           exact has_of_isVer ho.ver
         rcases List.mem_append.1 hy2 with hy2 | hy2
-        · exact ho.path y hy2
-        · exact ho.choice y hy2
-      · show (reads.all fun r => st.isVer r.version &&
-          ((st.tyOf r.version).bind fun t => pathTy σ t r.path).any (σ.sameTy ty)) = true
+        · rcases List.mem_append.1 hy2 with hy2 | hy2
+          · exact ho.path y hy2
+          · exact ho.choice y hy2
+        · exact ho.source y hy2
+      · show (reads.all fun r => st.isVer r.version && (r.source.isSome ||
+          ((st.tyOf r.version).bind fun t => pathTy σ t r.path).any (σ.sameTy ty))) = true
         rw [List.all_eq_true]
         intro r hm
         rw [Bool.and_eq_true]

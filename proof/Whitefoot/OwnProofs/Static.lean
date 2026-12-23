@@ -645,17 +645,36 @@ theorem DepsWithin.contribute {ds : List (SelectionDep Ty)} (h : DepsWithin b m 
   rw [List.mem_singleton.mp hx]
   exact ⟨hd.1.summary _ _, hd.2.summary _ _⟩
 
-theorem Fits.covers (hx : Fits b m xs) (j : Nat) (rb : List String) :
-    Fits b m (xs.map (Holder.joinCovers j rb)) := by
+theorem Fits.entering (hx : Fits b m xs) (j : Nat) (rb : List String) :
+    Fits b m (xs.map (Holder.joinEntering j rb)) := by
   apply hx.map
-  · exact fun x _ => Holder.joinCovers_name j rb x
+  · exact fun x _ => Holder.joinEntering_name j rb x
   · intro x h
     have hl := hx.limits x h
-    exact Joins.joinCovers_inv (I := Within b m) j rb x hl (fun l hm => hl l (List.mem_filter.mp hm).1)
+    exact Joins.joinEntering_inv (I := Within b m) j rb x hl (by simp [Within])
       (fun _ ha l hm => ha.contribute _ (hl l hm))
   · intro x h
-    rw [Holder.joinCovers_dependencies]
+    rw [Holder.joinEntering_dependencies]
     exact hx.deps x h
+
+theorem Fits.keys (hx : Fits b m xs) (j : Nat) (rb : List String) :
+    Fits b m (xs.map (Holder.joinKeySets j rb)) := by
+  apply hx.map
+  · exact fun x _ => Holder.joinKeySets_name j rb x
+  · intro x h
+    rw [Holder.joinKeySets_targets]
+    exact hx.limits x h
+  · intro x h
+    unfold Holder.joinKeySets
+    split
+    · intro d hd
+      obtain ⟨hs, u, hu, ht, _⟩ := Joins.joinSelectors_mem hd
+      refine ⟨by rw [ht]; exact (hx.deps x h u hu).1, ?_⟩
+      apply Joins.fold_inv (Within b m) (by simp [Within]) ?_ _ hs
+      intro _ ha l hl
+      obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hl
+      exact ha.contribute _ (hx.deps x h w hw).2
+    · exact hx.deps x h
 
 theorem Fits.enter (hx : Fits b m xs) (hy : Fits b m ys) (j : Nat) (live : List String) :
     Fits b m (enterHolders j live xs ys) := by
@@ -705,9 +724,9 @@ theorem input (c : Ctx Ty) {ps : List (AState Ty)}
       exact ha.join (hp u (List.mem_cons_of_mem _ hu))
   unfold passInput
   split
-  · exact (((entry _ _).header _ _).covers _ _).enter hs _ _
+  · exact ((((entry _ _).header _ _).entering _ _).enter hs _ _).keys _ _
   split
-  · exact ((hj.header _ _).covers _ _).enter hs _ _
+  · exact (((hj.header _ _).entering _ _).enter hs _ _).keys _ _
   · exact hj
 
 /-! ### Growth within a node -/

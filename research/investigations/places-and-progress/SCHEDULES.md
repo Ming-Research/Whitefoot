@@ -202,19 +202,21 @@ nor the draft.
 
   Finding 1 is settled since by #1180. `Fair` stays as weak fairness, and
   the model states the rest of WAIT-2's promise for a begun statement as
-  `StarvationFree`, conditional on WAIT-2's premise (`ReachesWaits`), both
-  in `Interpreter.lean`. On the contention script whose rounds are atomic
-  statements alone, [`Fixtures/Starvation.lean`](../../../proof/Fixtures/Starvation.lean)
-  proves for every turn, by Lean's kernel and induction on the rounds, that
-  the execution in which B begins and the root then takes every turn is
-  `Fair`, that every strand in it keeps reaching a legal wait, and that it
-  is not `StarvationFree` (`contention_fair_not_starvationFree`); and that
-  the execution in which B takes its turns until it completes is all three
-  (`contention_served_fair_starvationFree`; commit `362ef8710`, `proof`
-  check of fast workflow run 49538933791, and again after main's merge,
-  commit `9f2fe6703`, run 49540426739). That proof replaces the
-  periodicity probe of that variant; the probe of the variant with a
-  waiting host call stays.
+  `StarvationFree`, conditional on WAIT-2's premises
+  (`BoundedComputing` at a driver count, and `BlocksEnd`), all in
+  `Interpreter.lean`. On the contention script whose rounds are atomic
+  statements alone,
+  [`Fixtures/Starvation.lean`](../../../proof/Fixtures/Starvation.lean)
+  proves for every turn, by Lean's kernel and induction on the rounds,
+  that the execution in which B begins and the root then takes every
+  turn is `Fair`, that it meets those premises at one driver, and that
+  it is not `StarvationFree` (`contention_fair_not_starvationFree`);
+  and that the execution in which B takes its turns until it completes
+  is all three (`contention_served_fair_starvationFree`; commit
+  `362ef8710`, `proof` check of fast workflow run 49538933791, and
+  again after main's merge, commit `9f2fe6703`, run 49540426739). That
+  proof replaces the periodicity probe of that variant; the probe of
+  the variant with a waiting host call stays.
 
 ## Which starts can complete under the implicit joins
 

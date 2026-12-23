@@ -261,6 +261,10 @@ the work-branch and merge boundary.
   derivation's time goes per obligation over the corpus and `tests/programs`
   with stand-in facts, and what cheaper procedures prove of the same
   problems.
+- [What the new checker does not prove downstream](investigations/downstream-gaps/README.md):
+  each obligation and loop permission of Firn, Halo and Snowghost that only
+  the active checker grants, with its cause, a minimal program and the form to
+  write instead where the draft drops the old one.
 - [Facts one iteration of a loop does not have](investigations/apart-iteration-facts/README.md):
   the programs whose permitted loops raced or read out of bounds because a
   proof used what earlier iterations establish, the cause, and the downstream

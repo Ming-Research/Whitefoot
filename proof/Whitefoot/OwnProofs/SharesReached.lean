@@ -14,10 +14,10 @@ import Whitefoot.OwnProofs.TargetIdentities
 /-!
 # Both invariants at the reached machines
 
-Every obligation of the second invariant, `Realized.AllShare`, is proved, and
-every one of the frame invariant but a return's (`ReturnAgrees`). So the
-induction on a run (`allAgree_of_reached`) asks for that one, which these
-theorems take as a premise.
+Every obligation of both invariants is proved. The induction on a run
+(`allAgree_of_reached`) is given all of them here but a return's
+(`ReturnAgrees`), which these theorems take as a premise and
+`returnAgrees` (`ReturnStep.lean`) proves.
 -/
 
 namespace Kernel

@@ -2,7 +2,7 @@
 //! join rule's revision (#787), each written again here at its size, with
 //! every call's requirement over its arguments stated as a local invariant
 //! just before the call, judged with the facts the test-only stand-in gives;
-//! and five chains of growing length, whose work in the derivation and the
+//! and six chains of growing length, whose work in the derivation and the
 //! joins grows at most five-fold when the length doubles. The probes are
 //! judged with the shortcut on, so the whole problem's search judges each
 //! answer it gives again; the chains are judged with it off, so that their
@@ -11,10 +11,13 @@
 use std::fmt::Write as _;
 use std::time::Instant;
 
+use crate::semantic::kernel::derive::join::AFFINE_COMPUTED;
 use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
+use crate::semantic::kernel::relation::recording::Site;
+use crate::semantic::kernel::sources::payloads::{ENTRY_READS, entry_held};
 
-use super::checked;
+use super::{checked, formed, invariant_point, over_values, values_of};
 use super::invariants::{Walked, walk};
 
 const CALLEES: &str = "fn at_most(value: u64, limit: u64) -> result: unit pure contract {\n  requires value <= limit;\n} {\n  return unit;\n}\n\nfn at_least(value: u64, limit: u64) -> result: unit pure contract {\n  requires value >= limit;\n} {\n  return unit;\n}\n\nfn below(value: u64, limit: u64) -> result: unit pure contract {\n  requires value < limit;\n} {\n  return unit;\n}\n\nfn coin(seed: u64) -> result: Bool pure {\n  return True();\n}\n\n";
@@ -737,6 +740,114 @@ fn a_guarded_chain_with_a_goal_at_each_join_grows_at_most_five_fold_when_it_doub
 #[test]
 fn a_chain_with_an_invariant_at_each_step_grows_at_most_five_fold_when_it_doubles() {
     grows_at_most_five_fold("q-steps", steps);
+}
+
+const NEVER: &str = "fn stop(x: u64) -> r: u64 pure contract {\n  ensures r > x;\n  ensures r <= 7_u64;\n} {\n  if x < 7_u64 {\n    return 7_u64;\n  }\n  loop {\n    continue;\n  }\n}\n\nfn between(a: u64, b: u64) -> r: u64 pure contract {\n  ensures r > a;\n  ensures r <= b;\n} {\n  if a < b {\n    return b;\n  }\n  loop {\n    continue;\n  }\n}\n\n";
+
+/// `k` joins that each leave an input out [STATE-4], each input found
+/// contradictory only once the join before it kept `x`'s version: `between`
+/// contradicts its arguments only where the two products before it are one
+/// value.
+fn left_out(k: usize) -> (String, usize) {
+    let parameters = std::iter::once("x: u64".to_owned())
+        .chain((1..=k).map(|i| format!("w{i}: u64")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut probe = Probe::new(&parameters, &[]);
+    for i in 1..=k {
+        probe.line(1, &format!("let before{i} = x *wrap w{i};"));
+        probe.line(1, &format!("let y{i} = x;"));
+        if i == 1 {
+            probe.line(1, "if x >= 7_u64 {");
+            probe.line(2, "set y1 = stop(x: x);");
+        } else {
+            let last = i - 1;
+            probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
+            probe.line(2, &format!("set y{i} = between(a: before{last}, b: after{last});"));
+        }
+        probe.line(1, "}");
+        probe.line(1, &format!("let after{i} = y{i} *wrap w{i};"));
+        probe.goal(1, &format!("before{i} == after{i}"));
+    }
+    let (source, goals) = probe.finish();
+    (format!("{NEVER}{source}"), goals)
+}
+
+/// [STATE-4, DER-3] a chain of joins that each leave an input out is judged
+/// in one walk: a join finds its contradictory inputs before any value after
+/// it is asked for, so none is left out late, and the work grows with the
+/// chain as every other chain's does.
+#[test]
+fn a_chain_of_joins_that_leave_an_input_out_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("left-out", left_out);
+    let (source, _) = left_out(8);
+    let (kept, _) = checked(&source, "probe");
+    let mut state = kept.state().expect("the state forms");
+    walk(&kept, &mut state, Shortcuts::Off);
+    assert_eq!(state.left_out_late, 0, "{source}");
+}
+
+/// `k` sums inside an arm, each of the two before it.
+fn sums(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("a: u64, b: u64, c: Bool", &["a <= 8_u64".to_owned(), "b <= 8_u64".to_owned()]);
+    probe.line(1, "let y = a;");
+    probe.line(1, "if c {");
+    probe.line(2, "let x0 = y;");
+    probe.line(2, "let x1 = y + b;");
+    for i in 2..=k {
+        probe.line(2, &format!("let x{i} = x{} + x{};", i - 1, i - 2));
+    }
+    probe.line(2, &format!("set y = x{k};"));
+    probe.line(1, "}");
+    probe.goal(1, "y <= 10000000_u64");
+    probe.finish()
+}
+
+/// [STATE-4] a join reads each value of an input's sum once, however many
+/// later sums share it: four times the sums computes at most five times the
+/// values, where reading every use again took 242,786 at 24.
+#[test]
+fn a_join_computes_the_terms_of_each_shared_sum_once() {
+    let computed = [6, 24].map(|k| {
+        let (source, _) = sums(k);
+        let (kept, _) = checked(&source, "probe");
+        let mut state = kept.state().expect("the state forms");
+        // Checking the program walks it too, on this thread or a worker's.
+        AFFINE_COMPUTED.with(|computed| computed.set(0));
+        let walked = walk(&kept, &mut state, Shortcuts::Off);
+        assert!(
+            walked.invariants.iter().all(|(_, outcome)| *outcome == Outcome::Proved) && !walked.invariants.is_empty(),
+            "at {k}: {:?}",
+            walked.invariants
+        );
+        AFFINE_COMPUTED.with(std::cell::Cell::get)
+    });
+    assert!(computed[0] > 0 && computed[1] <= 5 * computed[0], "terms computed at 6 and 24 sums: {computed:?}");
+}
+
+/// Whether a value computed from entry values is spelled depends on its
+/// depth alone: sixteen operations are and seventeen are not, and each reads
+/// an operand its operation uses twice once.
+#[test]
+fn a_value_of_shared_operands_is_read_once_at_each_depth() {
+    for (depth, held) in [(16, true), (17, false)] {
+        let mut probe = Probe::new("x0: u64", &[]);
+        for i in 1..=depth {
+            probe.line(1, &format!("let x{i} = x{} +wrap x{};", i - 1, i - 1));
+        }
+        probe.goal(1, &format!("x{depth} >= 1_u64"));
+        let (source, _) = probe.finish();
+        let (kept, records) = checked(&source, "probe");
+        let mut state = kept.state().expect("the state forms");
+        let (point, node) = invariant_point(&kept, "goal1");
+        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        let [value] = values_of(&goal)[..] else {
+            panic!("the goal names one value: {goal:?}");
+        };
+        ENTRY_READS.with(|reads| reads.set(0));
+        assert_eq!(entry_held(&state, value), held, "{depth} operations");
+        assert_eq!(ENTRY_READS.with(std::cell::Cell::get), 17, "{depth} operations");
+    }
 }
 
 /// `k` branches that each exchange two references, a write through one of

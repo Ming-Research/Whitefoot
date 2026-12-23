@@ -594,8 +594,8 @@ omit [Code C P] in
 every older frame in agreement, and discharges the place `d` it is written to
 where the step left that pending (`extra`). None of them can refer into
 `above`, even through a range base or a key set, so an exemption at `d` covers
-nothing they read. A return to a local binding, the handle a creation writes
-and a joined strand's result all end this way. -/
+nothing they read. The handle a creation writes and a joined strand's result
+both end this way. -/
 theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Frame P}
     {name : String} {v : Owned} {d : Place} {a : StrandId} {extra : List Place} (under : ∀ q ∈ extra, q = d)
     (root : d.root = .binding above.act name) (user : machineName name = false)
