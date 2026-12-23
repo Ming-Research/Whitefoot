@@ -20,7 +20,7 @@ use crate::lowering::builder::{
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
     BindingId, CheckedExpression, CheckedFunction, CheckedMode, CheckedPlaceRoot,
-    CheckedResolvedPlace, CheckedResolvedStep, CheckedStateParts, CheckedStatement, CheckedTarget,
+    CheckedPlaceListing, CheckedPlaces, CheckedResolvedStep, CheckedStateParts, CheckedStatement, CheckedTarget,
     CheckedTargetKind, CheckedType, CheckedValue, FunctionId,
 };
 use crate::{
@@ -85,7 +85,7 @@ pub(super) fn atomics(
 /// it.
 fn key_set_borrows(
     function: &IrFunction,
-    keep: impl Fn(IrValueId, &IrOrigin, &[CheckedResolvedPlace], Option<bool>) -> Option<bool>,
+    keep: impl Fn(IrValueId, &IrOrigin, &CheckedPlaces, Option<bool>) -> Option<bool>,
 ) -> Result<Vec<(IrValueId, HeldEntries)>, RewriteFailure> {
     let types = &function.analysis.types;
     let key_set = |value: IrValueId| {
@@ -1151,7 +1151,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                     maps.extend(units.taken.iter().filter_map(|unit| unit.map));
                     other = true;
                 } else {
-                    for place in write_places {
+                    for place in write_places.list(CheckedPlaceListing::HandOver) {
                         let fields = place
                             .path
                             .iter()
@@ -1227,7 +1227,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             };
             Some(
                 writable == Some(true)
-                    && write_places.iter().all(|place| match place.root {
+                    && write_places.roots().into_iter().all(|root| match root {
                         CheckedPlaceRoot::Binding(root) => !read_only(root),
                         CheckedPlaceRoot::Constant(_) => true,
                     }),
@@ -1757,7 +1757,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                 in_place: false,
                 mode: CheckedMode::Reference,
                 writable: Some(false),
-                write_places: Vec::new(),
+                write_places: CheckedPlaces::default(),
             }),
             origin,
         );

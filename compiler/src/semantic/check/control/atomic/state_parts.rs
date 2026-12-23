@@ -3,11 +3,11 @@
 //! write, the keys that name one entry throughout it, and whether its
 //! checking uses a fact about a part its code need not reach.
 use super::super::super::super::model::{
-    BindingId, CheckedEffectStep, CheckedLoopId, CheckedMode, CheckedNominalKind, CheckedShared,
+    BindingId, CheckedLoopId, CheckedMode, CheckedNominalKind, CheckedShared,
     CheckedStateParts, CheckedStateWrite, CheckedStatement, CheckedTarget, CheckedType, IntegerType,
     first_rebinding,
 };
-use super::super::super::super::places::{PlaceRoot, PlaceStep, ResolvedPlace};
+use super::super::super::super::places::{PlaceRoot, PlaceStep, Places};
 use super::super::super::super::range_facts::CheckedRangeLoop;
 use super::super::super::references::{HandleWatch, ReferenceValidity};
 use super::super::super::{CheckStop, Checker, EffectSet, LocalBinding};
@@ -42,8 +42,7 @@ pub(super) fn watch_keys(bindings: &mut HashMap<DeclarationId, LocalBinding>) ->
         {
             continue;
         }
-        let places = reference.paths.iter().chain(&reference.anchors).cloned().collect();
-        let watch = Rc::new(HandleWatch::new(places));
+        let watch = Rc::new(HandleWatch::new(reference.paths.or(&reference.anchors)));
         local.handle_watch = Some(watch.clone());
         keys.push(WatchedKey {
             declaration: *declaration,
@@ -83,7 +82,7 @@ impl Checker<'_, '_> {
         target: &CheckedTarget,
         declaration: DeclarationId,
         statements: &[CheckedStatement],
-        writes: &[(NodeId, ResolvedPlace)],
+        writes: &[(NodeId, Places)],
         effects: impl Iterator<Item = &'e EffectSet>,
         keys: Vec<BindingId>,
     ) -> Result<CheckedStateParts, CheckStop> {
@@ -93,50 +92,25 @@ impl Checker<'_, '_> {
                 found.push(write);
             }
         };
-        for (_, place) in writes {
-            if place.root != PlaceRoot::Binding(target.binding) {
-                continue;
+        for (_, places) in writes {
+            for write in written_below(places, target.binding) {
+                add(write);
             }
-            let fields = place
-                .path
-                .iter()
-                .map_while(|step| match step {
-                    PlaceStep::Field(field) => Some(*field),
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            add(CheckedStateWrite {
-                whole: fields.len() == place.path.len(),
-                fields,
-                // A descendant's cover does not say where a payload lies.
-                inside_payload: place
-                    .path
-                    .iter()
-                    .take_while(|step| !matches!(step, PlaceStep::Descendant(_)))
-                    .any(|step| matches!(step, PlaceStep::Payload { .. })),
-            });
         }
         let recorded = found.clone();
-        for path in effects.flat_map(|effects| &effects.writes) {
-            if path.root != declaration {
-                continue;
+        let effects = effects
+            .flat_map(|effects| &effects.writes)
+            .filter(|(root, _)| *root == declaration)
+            .copied()
+            .collect();
+        for (fields, whole) in self.types.effect_graph.leading_fields(&effects) {
+            if !recorded.iter().any(|write| write.fields == fields) {
+                found.push(CheckedStateWrite {
+                    whole,
+                    fields,
+                    inside_payload: false,
+                });
             }
-            let fields = path
-                .steps
-                .iter()
-                .map_while(|step| match step {
-                    CheckedEffectStep::Field(field) => Some(*field),
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            if recorded.iter().any(|write| write.fields == fields) {
-                continue;
-            }
-            found.push(CheckedStateWrite {
-                whole: fields.len() == path.steps.len(),
-                fields,
-                inside_payload: false,
-            });
         }
         let ranged = match target.state {
             CheckedType::Nominal(nominal) => self
@@ -182,6 +156,54 @@ impl Checker<'_, '_> {
         }
         Ok(())
     }
+}
+
+/// The writes of `places` below the root `target`, each once.
+fn written_below(places: &Places, target: BindingId) -> Vec<CheckedStateWrite> {
+    /// A write as read so far, and whether a descendant's cover, which does
+    /// not say where a payload lies, came before any payload.
+    type Read = (CheckedStateWrite, bool);
+    let once = |writes: Vec<Read>| {
+        let mut kept: Vec<Read> = Vec::new();
+        for write in writes {
+            if !kept.contains(&write) {
+                kept.push(write);
+            }
+        }
+        kept
+    };
+    places
+        .rebuilt(
+            &mut |root| {
+                let write = CheckedStateWrite {
+                    fields: Vec::new(),
+                    whole: true,
+                    inside_payload: false,
+                };
+                (root == PlaceRoot::Binding(target)).then_some((write, false)).into_iter().collect()
+            },
+            &mut |above: Vec<Read>, step| {
+                once(
+                    above
+                        .into_iter()
+                        .map(|(mut write, mut covered)| {
+                            match step {
+                                PlaceStep::Field(field) if write.whole => write.fields.push(field),
+                                _ => write.whole = false,
+                            }
+                            write.inside_payload |= !covered && matches!(step, PlaceStep::Payload { .. });
+                            covered |= matches!(step, PlaceStep::Descendant(_));
+                            (write, covered)
+                        })
+                        .collect(),
+                )
+            },
+            &mut |arms| once(arms.into_iter().flatten().collect()),
+        )
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(write, _)| write)
+        .collect()
 }
 
 /// Whether a statement among `statements`, nested blocks included, states an

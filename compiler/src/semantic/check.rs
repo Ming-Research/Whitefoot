@@ -35,6 +35,7 @@ mod references;
 pub(in crate::semantic) mod repairs;
 mod requires;
 mod schedule;
+mod separations;
 mod spawn;
 mod summary_repairs;
 mod support;
@@ -83,12 +84,12 @@ use super::model::{
 };
 use super::permission::{PermissionSignature, analyze_permission, plan_permission_separations};
 use super::permission_ledger::{LedgerSource, prepare_storage_ledger, render_ledger};
-use super::places::ResolvedPlace;
+use super::places::{Listing, PlaceSets, Places, ResolvedPlace};
 use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
 use super::{CheckStop, CheckedProgram};
 use control::{ControlCounters, ControlScope};
-use effect_set::{EffectPath, EffectSet};
+use effect_set::{EffectGraph, EffectRow, EffectSet, effect_path_covers};
 use generics::{GenericParameter, GenericSubstitution};
 use inventory::InventoryView;
 use references::{ReferenceInfo, ReferenceSelection};
@@ -170,7 +171,7 @@ struct FunctionSignature {
     /// the written result itself.
     result_list: Option<NominalId>,
     effects_node: NodeId,
-    declared_effects: EffectSet,
+    declared_effects: EffectRow,
     /// Proof-only reads compared with other arguments at calls [EFF-5].
     /// Kept outside the row, reference invalidation and fact-kill inputs.
     contract_reads: Option<Vec<contract_reads::ContractReadPath>>,
@@ -326,10 +327,11 @@ struct RefinementWitness {
     origin: NodePath,
     /// The selected target, distinct from the possible storage supports.
     selection: ReferenceSelection,
-    place: ResolvedPlace,
+    /// Every place the refined scrutinee may be.
+    places: Places,
     variant: u32,
     valid: bool,
-    /// Whether every binding or place an index of `place` reads still holds
+    /// Whether every binding or place an index of `places` reads still holds
     /// the value that index read, so an index that reads the same source now
     /// selects the same element [REF-1].
     offsets_current: bool,
@@ -345,8 +347,45 @@ impl RefinementWitness {
     fn same_occurrence(&self, other: &Self) -> bool {
         self.origin == other.origin
             && self.selection == other.selection
-            && self.place == other.place
+            && self.places == other.places
             && self.variant == other.variant
+    }
+}
+
+impl TypeContext<'_> {
+    fn parameter_local(
+        &self,
+        parameter: &ParameterSignature,
+        binding: BindingId,
+    ) -> Result<LocalBinding, CheckStop> {
+        Ok(LocalBinding {
+            binding,
+            declaration: parameter.declaration,
+            mode: parameter.mode,
+            ty: parameter.ty,
+            live: true,
+            loop_depth: 0,
+            compiler_updated: false,
+            read_only_state: false,
+            // [REF-1] a reference parameter arrives naming the caller's path
+            // by substitution [EFF-5]; inside this body the parameter name is
+            // that path, so its set anchors at itself and every resolution
+            // through it terminates there.
+            reference: parameter.mode.is_reference().then(|| {
+                ReferenceInfo::formed(
+                    if parameter.mode.is_range() {
+                        references::ReferenceKind::Range
+                    } else {
+                        references::ReferenceKind::Single
+                    },
+                    self.places.one(&ResolvedPlace::binding(binding)),
+                    None,
+                )
+            }),
+            refinement_witnesses: Vec::new(),
+            handle_watch: None,
+            call_value: true,
+        })
     }
 }
 
@@ -447,7 +486,7 @@ struct TypedExpression {
 
 #[derive(Clone)]
 struct PlaceAccess {
-    place: ResolvedPlace,
+    place: Places,
     /// This place is the storage selected by the enclosing place expression,
     /// rather than storage read while evaluating one of its offsets or other
     /// operands. Effects retain both; borrowed-match path recovery needs only
@@ -477,7 +516,7 @@ impl TypedExpression {
     fn owned_with_access(
         expression: CheckedExpression,
         effects: EffectSet,
-        place: ResolvedPlace,
+        place: Places,
     ) -> Self {
         Self {
             expression,
@@ -585,6 +624,9 @@ struct TypeContext<'unit> {
     /// evaluates entries away, so no id reaches lowering.
     derived_consts: Vec<DerivedConst>,
     captured_places: super::places::CapturedPlaceTable,
+    /// [REF-1] the graph of every set of places a reference, an access or a
+    /// write names.
+    places: std::sync::Arc<PlaceSets>,
     behavior: behavior::BehaviorInventory,
     /// [TYPE-11] each struct's formed type invariants, in declaration order.
     type_invariants: HashMap<NominalId, Vec<type_invariants::TypeInvariantTemplate>>,
@@ -594,9 +636,11 @@ struct TypeContext<'unit> {
     /// narrow a row reads them to know what the narrowed row still covers
     /// [DIAG-1]. A body-less row has none and is not offered narrowing.
     exhibited_writes: HashMap<FunctionId, Vec<super::model::CheckedStatePath>>,
-    /// [EFF-2] the row each checked body exhibits, rendered as a writer
-    /// declares it, which such a repair offers word for word.
-    exhibited_rows: HashMap<FunctionId, String>,
+    /// [EFF-2] what each checked body exhibits, which such a repair offers as
+    /// the row a writer declares, and the function whose parameters root it.
+    exhibited_rows: HashMap<FunctionId, (EffectSet, FunctionId)>,
+    /// [EFF-2] the graph of the paths every body's effects name.
+    effect_graph: EffectGraph,
     /// Diagnostic replay is entered only after an ordinary EFF-2 rejection.
     effect_repairs: effect_repairs::RepairMode,
     /// The relations the new formation formed for each function's contract,
@@ -618,7 +662,7 @@ struct TypeContext<'unit> {
 #[derive(Default)]
 struct BodyChecker {
     /// Explanation only: an uncovered call write uses a rewritten row index.
-    rewritten_index_repair: Option<String>,
+    rewritten_index_calls: Vec<index_write_repairs::RewrittenIndexCall>,
     /// Allocated and populated only by an EFF-2 rejection replay.
     repair_calls: Option<Vec<effect_repairs::EffectCall>>,
     /// [LIV-2] the target places of the `set` commit whose right-hand side is
@@ -626,10 +670,10 @@ struct BodyChecker {
     /// Empty everywhere else: `check_commit` installs it around exactly that
     /// one expression and removes it before any rejection leaves.
     commit_read_outs: Vec<control::CommitReadOut>,
-    /// [EFF-5] the pairwise comparisons of the function being checked that
-    /// syntax could not settle, handed to the entailment fragment with the
-    /// finished body.
-    call_separations: Vec<super::model::CheckedCallSeparation>,
+    /// [EFF-5, REF-2, HOLD-1, SHARE-2] the comparisons of the function being
+    /// checked that syntax could not settle, handed to the entailment
+    /// fragment with the finished body.
+    open_pairs: Vec<separations::OpenPairs>,
     /// [WAIT-1, WAIT-3] the waiting calls and spawns of the function being
     /// checked, published with its finished body.
     waiting: super::model::CheckedWaiting,
@@ -664,7 +708,7 @@ struct BodyChecker {
     call_value_captures: HashSet<super::places::CaptureId>,
     /// Resolved origins established by this structural function attempt.
     /// Every retry starts fresh; only its complete final walk is published.
-    reference_origins: Vec<Vec<ResolvedPlace>>,
+    reference_origins: Vec<Places>,
     /// [`CheckedFunction::entry_reference_statements`], from every visit of
     /// each statement in this attempt.
     entry_reference_statements: std::collections::BTreeSet<NodePath>,
@@ -674,8 +718,9 @@ struct BodyChecker {
     atomic_depth: u32,
     /// Current atomic target origins and protection obligations before framing.
     held_atomic_roots: Vec<BindingId>,
-    held_calls: Vec<(NodeId, Vec<ResolvedPlace>)>,
-    held_writes: Vec<(NodeId, ResolvedPlace)>,
+    /// Each observation with the places of each held argument.
+    held_calls: Vec<(NodeId, Vec<Places>)>,
+    held_writes: Vec<(NodeId, Places)>,
     checked_held_calls: Vec<super::model::CheckedHeldCall>,
     held_atomic_node: Option<crate::NodePath>,
     held_guard: bool,
@@ -1949,7 +1994,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             next_binding = next_binding
                 .checked_add(1)
                 .ok_or(SemanticCompilerFailure::CounterOverflow)?;
-            let local = Checker::parameter_local(parameter, binding)?;
+            let local = self.types.parameter_local(parameter, binding)?;
             if let Some(reference) = &local.reference {
                 self.body
                     .record_reference_origins(binding, &reference.paths);
@@ -2111,7 +2156,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             || self.types.declarations.tree.is_body_less(signature.node)?;
         if declaration_only {
             checked.can_continue = false;
-            checked.effects = signature.declared_effects.clone();
+            checked.effects = self.types.effect_graph.of_row(&signature.declared_effects);
         }
         // [PRE-1] the build supplies release's ordinary `return unit`
         // definition. Derive its leaving-edge releases here, exactly as for
@@ -2156,25 +2201,24 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         if !declaration_only {
             self.types
                 .exhibited_writes
-                .insert(signature.id, exhibited.writes.clone());
+                .insert(
+                    signature.id,
+                    self.types
+                        .effect_graph
+                        .list(&exhibited.writes, Listing::WrittenPaths),
+                );
             if let effect_repairs::RepairMode::Capture(bodies) = &mut self.types.effect_repairs {
                 bodies.insert(
                     signature.id,
                     effect_repairs::RepairBody {
-                        direct: exhibited.clone(),
+                        direct: self.types.effect_graph.row(&exhibited, Listing::Rejection),
                         calls: self.body.repair_calls.take().unwrap_or_default(),
                     },
                 );
             }
-            // This optional diagnostic cache supplies KillingCall companions.
-            // Rendering cannot turn an accepted body into a compiler failure;
-            // EFF-2 mismatch reporting below renders its required payload strictly.
-            if let Ok(row) = self
-                .types
-                .render_effect_row(&Checker::suggested_effect_row(&exhibited), signature)
-            {
-                self.types.exhibited_rows.insert(signature.id, row);
-            }
+            self.types
+                .exhibited_rows
+                .insert(signature.id, (exhibited.clone(), signature.id));
         } else if let Some(source) = summary_source {
             // The renamed body writes what the canonical body writes: both
             // root their paths at the declaration's own parameters.
@@ -2201,8 +2245,12 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // Each category is judged by [EFF-2]'s own two-way covering relation
         // rather than by set equality.
         if self.types.effect_repairs.checks_row(signature.declaration)
-            && !Checker::effect_row_matches(&signature.declared_effects, &exhibited)
+            && !self
+                .types
+                .effect_graph
+                .matches(&signature.declared_effects, &exhibited)
         {
+            let exhibited = self.types.effect_graph.row(&exhibited, Listing::Rejection);
             let suggested = Checker::suggested_effect_row(&exhibited);
             let (missing, extra) = self.types.effect_row_difference(
                 &exhibited,
@@ -2218,9 +2266,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     .requires_recursive_row_repair(signature)
                     .unwrap_or(true);
             let (expected_row, mechanical_fix) = if let Some(repair) =
-                &self.body.rewritten_index_repair
-            {
-                (None, Some(repair.clone()))
+                self.rewritten_call_repair(FunctionContext {
+                    check_context,
+                    function: signature,
+                }) {
+                (None, Some(repair))
             } else if recursive {
                 (None, None)
             } else {
@@ -2392,7 +2442,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .collect(),
             body_disposition: super::model::CheckedBodyDisposition::Inhabited,
             call_separations: {
-                let mut separations = std::mem::take(&mut self.body.call_separations);
+                let open = std::mem::take(&mut self.body.open_pairs);
+                let mut separations = self.separations(&open)?;
                 separations.sort_by_key(|separation| separation.site.components().to_vec());
                 separations
             },
@@ -2435,40 +2486,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             | CheckedStatement::Give { .. }
             | CheckedStatement::Break { .. }
             | CheckedStatement::Continue { .. } => false,
-        })
-    }
-
-    fn parameter_local(
-        parameter: &ParameterSignature,
-        binding: BindingId,
-    ) -> Result<LocalBinding, CheckStop> {
-        Ok(LocalBinding {
-            binding,
-            declaration: parameter.declaration,
-            mode: parameter.mode,
-            ty: parameter.ty,
-            live: true,
-            loop_depth: 0,
-            compiler_updated: false,
-            read_only_state: false,
-            // [REF-1] a reference parameter arrives naming the caller's path
-            // by substitution [EFF-5]; inside this body the parameter name is
-            // that path, so its set anchors at itself and every resolution
-            // through it terminates there.
-            reference: parameter.mode.is_reference().then(|| {
-                ReferenceInfo::formed(
-                    if parameter.mode.is_range() {
-                        references::ReferenceKind::Range
-                    } else {
-                        references::ReferenceKind::Single
-                    },
-                    ResolvedPlace::binding(binding),
-                    None,
-                )
-            }),
-            refinement_witnesses: Vec::new(),
-            handle_watch: None,
-            call_value: true,
         })
     }
 
@@ -3181,7 +3198,7 @@ impl<'unit> TypeContext<'unit> {
     /// carry as written.
     fn render_effect_row(
         &self,
-        effects: &EffectSet,
+        effects: &EffectRow,
         signature: &FunctionSignature,
     ) -> Result<String, CheckStop> {
         let mut entries = Vec::with_capacity(effects.reads.len() + effects.writes.len());
@@ -3202,6 +3219,16 @@ impl<'unit> TypeContext<'unit> {
             entries.join(", ")
         })
     }
+    /// [EFF-2] the row the body of `function` exhibits, as a writer declares
+    /// it: the companion of a [DIAG-1] repair, so a row that cannot be
+    /// rendered is none and never a compiler failure.
+    pub(super) fn exhibited_row(&self, function: FunctionId) -> Option<String> {
+        let (exhibited, rooted) = self.exhibited_rows.get(&function)?;
+        let signature = self.signatures.get(rooted.0 as usize)?;
+        let row = self.effect_graph.row(exhibited, Listing::Rejection);
+        self.render_effect_row(&Checker::suggested_effect_row(&row), signature)
+            .ok()
+    }
     /// The declared row's two [EFF-2] failures, each named by the entry the
     /// writer adds or deletes.
     ///
@@ -3211,9 +3238,9 @@ impl<'unit> TypeContext<'unit> {
     /// `extra` names each declared entry the body never accesses at or below.
     fn effect_row_difference(
         &self,
-        exhibited: &EffectSet,
-        suggested: &EffectSet,
-        declared: &EffectSet,
+        exhibited: &EffectRow,
+        suggested: &EffectRow,
+        declared: &EffectRow,
         signature: &FunctionSignature,
     ) -> Result<(Vec<String>, Vec<String>), CheckStop> {
         let mut missing = Vec::new();
@@ -3223,13 +3250,13 @@ impl<'unit> TypeContext<'unit> {
                 .reads
                 .iter()
                 .chain(&declared.writes)
-                .any(|entry| Checker::effect_path_covers(entry, path))
+                .any(|entry| effect_path_covers(entry, path))
         });
         let uncovered_writes = exhibited.writes.iter().filter(|path| {
             !declared
                 .writes
                 .iter()
-                .any(|entry| Checker::effect_path_covers(entry, path))
+                .any(|entry| effect_path_covers(entry, path))
         });
         for (write, path) in uncovered_reads
             .map(|path| (false, path))
@@ -3238,7 +3265,7 @@ impl<'unit> TypeContext<'unit> {
             let covering = suggested
                 .writes
                 .iter()
-                .find(|entry| Checker::effect_path_covers(entry, path))
+                .find(|entry| effect_path_covers(entry, path))
                 .map(|entry| ("writes", entry))
                 .or_else(|| {
                     (!write)
@@ -3246,7 +3273,7 @@ impl<'unit> TypeContext<'unit> {
                             suggested
                                 .reads
                                 .iter()
-                                .find(|entry| Checker::effect_path_covers(entry, path))
+                                .find(|entry| effect_path_covers(entry, path))
                                 .map(|entry| ("reads", entry))
                         })
                         .flatten()
@@ -3266,7 +3293,7 @@ impl<'unit> TypeContext<'unit> {
                 .reads
                 .iter()
                 .chain(&exhibited.writes)
-                .any(|path| Checker::effect_path_covers(entry, path))
+                .any(|path| effect_path_covers(entry, path))
             {
                 extra.push(format!(
                     "reads({})",
@@ -3278,7 +3305,7 @@ impl<'unit> TypeContext<'unit> {
             if !exhibited
                 .writes
                 .iter()
-                .any(|path| Checker::effect_path_covers(entry, path))
+                .any(|path| effect_path_covers(entry, path))
             {
                 extra.push(format!(
                     "writes({})",
@@ -3647,11 +3674,13 @@ impl<'unit> TypeContext<'unit> {
             checked_constants: Default::default(),
             derived_consts: Default::default(),
             captured_places: Default::default(),
+            places: Default::default(),
             behavior: Default::default(),
             type_invariants: Default::default(),
             range_type_invariants: Default::default(),
             exhibited_writes: Default::default(),
             exhibited_rows: Default::default(),
+            effect_graph: Default::default(),
             effect_repairs: effect_repairs::RepairMode::Ordinary,
             contracts: Default::default(),
             draft_runs: Default::default(),

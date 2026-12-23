@@ -98,6 +98,75 @@ fn receipt_batch_retries_in_order_when_a_case_needs_to_publish() {
     assert_eq!(counts(&cache), counts(&control));
 }
 
+/// A call through a reference borrowed again from one that takes one of two
+/// fields at each of `levels` levels, `other` the last one's second.
+fn joined_borrow(levels: usize, other: &str) -> String {
+    let types = (1..=levels)
+        .map(|level| {
+            let below = if level == 1 {
+                "u64".to_owned()
+            } else {
+                format!("T{}", level - 1)
+            };
+            format!("struct T{level} {{\n  a: {below};\n  b: {below};\n  c: {below};\n}}\n\n")
+        })
+        .collect::<String>();
+    let steps = (0..levels)
+        .rev()
+        .map(|level| {
+            let above = level + 1;
+            let field = if level == 0 { other } else { "b" };
+            format!("  let q{level} = &q{above}^.a;\n  if n > {level}_u64 {{\n    set q{level} = &q{above}^.{field};\n  }}\n")
+        })
+        .collect::<String>();
+    format!(
+        "{types}fn put(value: &u64) -> result: unit writes(value) {{\n  set value^ = 1_u64;\n  return unit;\n}}\n\nfn descents(root: &T{levels}, n: u64) -> result: unit writes(root) {{\n  let q{levels} = root;\n{steps}  put(value: &q0^);\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+    )
+}
+
+/// [MOD-8, REF-1] the places a borrow through a joined reference names are
+/// part of its function's key by what they are, not by the order the graph
+/// took them in: every analysis builds a key, a warm check runs none afresh,
+/// and another place on one arm is another key. The key grows with the graph
+/// and not with the paths.
+#[test]
+fn a_borrow_of_joined_places_is_keyed_by_the_places() {
+    use crate::semantic::counted;
+
+    let limits = CompilerLimits::default();
+    let mut before = None;
+    for levels in [4, 6, 8] {
+        let directory = CacheDirectory::new(&format!("joined-borrow-receipts-{levels}"));
+        let cache = directory.open();
+        let check = |source: &str| {
+            let input = SourceInput::from_host_path("main.wf", "main.wf", source.as_bytes());
+            driver::check_with_cache(&[input], limits, &cache)
+                .unwrap_or_else(|failure| panic!("the borrow is accepted: {failure}"));
+            cache.receipt_misses()
+        };
+        counted::take();
+        let source = joined_borrow(levels, "b");
+        let (missed, keyless) = check(&source);
+        let key = counted::take().key;
+        assert!(missed > 0, "the first check analyzes afresh");
+        assert_eq!(keyless, 0, "every analysis builds a key");
+        assert_eq!(check(&source), (missed, 0), "the second analyzes nothing");
+        assert_eq!(
+            check(&joined_borrow(levels, "c")),
+            (missed + 1, 0),
+            "another field on one arm is another key"
+        );
+        assert!(key > 0);
+        if let Some(before) = before {
+            assert!(
+                2 * key <= 5 * before,
+                "{levels} levels: {key} after {before}"
+            );
+        }
+        before = Some(key);
+    }
+}
+
 /// [MOD-8, ENT-2] a function whose proof reads a projected integer offset
 /// keys its receipt by the place the offset stands for, not by the order the
 /// compilation interned places in: every analysis builds a key, a warm check

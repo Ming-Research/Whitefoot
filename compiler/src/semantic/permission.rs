@@ -112,7 +112,7 @@ use super::model::{
     expression_children,
 };
 use super::places::{
-    CaptureId, CapturedRange, CapturedValue, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
+    CaptureId, CapturedRange, CapturedValue, Listing, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
     ResolvedPlace, SeparationOracle, UnprovedSeparations, named_place, places_overlap,
     range_separation_candidate,
 };
@@ -2799,15 +2799,13 @@ fn entered_maps(expression: &CheckedExpression, source: &NodePath) -> Vec<Storag
         return Vec::new();
     }
     entries
-        .iter()
-        .cloned()
-        .map(|mut map| {
-            map.path.pop();
-            StoragePlace {
-                place: Some(map),
-                source: source.clone(),
-                owner: false,
-            }
+        .above_last_index()
+        .list(Listing::HandOver)
+        .into_iter()
+        .map(|map| StoragePlace {
+            place: Some(map),
+            source: source.clone(),
+            owner: false,
         })
         .collect()
 }

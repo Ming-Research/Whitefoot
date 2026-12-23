@@ -2550,7 +2550,7 @@ pub(crate) enum CheckedExpression {
         place: Box<CheckedRangeElementPlace>,
         /// As [`Self::BorrowAddressed`] has them.
         writable: bool,
-        write_places: Vec<super::places::ResolvedPlace>,
+        write_places: super::places::Places,
     },
     /// One [MSR-1] measure of a storage shape [TYPE-9], read as its [OP-1]
     /// reader row. One quantity, one name, term and reader alike.
@@ -2602,7 +2602,7 @@ pub(crate) enum CheckedExpression {
         /// Resolved places at formation, including every alternative
         /// of a reference. Split lowering refines captured places from the
         /// body's completed write footprint without resolving aliases again.
-        write_places: Vec<super::places::ResolvedPlace>,
+        write_places: super::places::Places,
     },
     /// The referent value read through such a holder [TYPE-7]. The holder
     /// itself stays a distinct expression, so lowering never has to guess
@@ -3156,7 +3156,6 @@ pub(crate) struct CheckedHeldCall {
     pub(crate) requirement: NodePath,
     /// None denotes the enclosing callable's symbolic caller statement.
     pub(crate) atomic: Option<NodePath>,
-    pub(crate) protected: Vec<super::places::ResolvedPlace>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3226,7 +3225,7 @@ pub(crate) struct CheckedFunction {
     /// owned bindings, constants or immutable incoming-reference anchors,
     /// never mutable reference-holder links to expand again. This inventory is
     /// not authority for the holder's target at any particular program point.
-    pub(crate) reference_origins: Vec<Vec<super::places::ResolvedPlace>>,
+    pub(crate) reference_origins: Vec<super::places::Places>,
     /// Under the draft's rules, the statements that may begin while an
     /// earlier named reference to an entry of a map, or below one, is still
     /// valid [REF-2]: an entry a statement on this list left `None` is kept,
