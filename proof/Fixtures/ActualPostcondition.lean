@@ -8,7 +8,10 @@ namespace ActualPostcondition
 open Kernel RelProbe StateProbe
 
 def env : StateSetting :=
-  { stSetting with rowWrites := fun _ => [("p", { path := [.field "lo"] }), ("q", { path := [] })] }
+  { stSetting with
+    -- `Pair` carries `lo <= hi`, whose read of `hi` the call would compare [REL-3, EFF-5].
+    toRelSetting := { stSetting.toRelSetting with carries := fun _ => [] }
+    rowWrites := fun _ => [("p", { path := [.field "lo"] }), ("q", { path := [] })] }
 
 def kept : Stated :=
   .rel (.cmp .eq (.field (deref "p") "hi") (.field (.deref (.entry (n "p"))) "hi"))
@@ -48,8 +51,6 @@ def v (same : Bool) : SValuation :=
 def problems (st : State env) (a : ArrivalAt env) (v : SValuation) : List String :=
   (checkCovers env st a v (fun _ => "")).problems
 
-def owed : Obligation := .holds .postcondition 0 kept none
-
 def returned (same : Bool) : RelFrame env.toRelSetting :=
   returnFrame env [entryOf "p" (T.ref T.pair) (.ref (pl "obj")), entryOf "q" (T.ref u64) (.ref (target same))]
     (entryOf "result" u64 (o 5)) (finish same).entry (finish same).store (finish same).history
@@ -63,19 +64,21 @@ def overValues (same : Bool) : Option Bool :=
   let g := frameOf env t (evalAll env w t) a.entry a.store a.history
   (kept.checkedValues env m []).map (decideStated env.toRelSetting g)
 
-#eval ("clause over the state's values, separate and same", [false, true].map overValues)
-#eval ("formed", [false, true].map fun s => ((signature s).formed, (initial s).actsFormed acts, (after s).WellFormed))
-#eval ("statement failure", (statedFailure env.toRelSetting (signature true).ctx .postcondition kept).isNone)
-#eval ("derived at the exit",
-  IntervalTheory.derives env (exitState (signature true) (after true) "ret" owed) owed)
-#eval ("entry problems, same place", problems (initial true) (start true) (v true))
-#eval ("exit problems, states, separate", problems (after true) (finish false) (v false))
-#eval ("exit problems, states, same place", problems (after true) (finish true) (v true))
-#eval ("exit problems, silent, same place", problems (after false) (finish true) (v true))
-#eval ("postcondition true, separate and same",
-  [false, true].map fun s => decideStated env.toRelSetting (returned s) kept)
-
--- Fails on purpose, so that the check prints this file's output.
-#guard false
+#guard [false, true].all fun s => (signature s).formed && (initial s).actsFormed acts && (after s).WellFormed
+#guard (statedFailure env.toRelSetting (signature true).ctx .postcondition kept).isNone
+#guard (formalReads env (signature false) "p").requirements.isEmpty
+#guard (formalReads env (signature true) "p").requirements.isEmpty
+#guard [false, true].all fun same => [false, true].all fun s =>
+  (problems (initial s) (start same) (v same)).isEmpty
+-- With two places the state after the writes covers the arrival and the clause holds.
+#guard (problems (after true) (finish false) (v false)).isEmpty
+#guard decideStated env.toRelSetting (returned false) kept
+-- With one place the state still holds the clause, and it is false of the arrival, which the state does not cover.
+#guard overValues false == some true && overValues true == some true
+#guard !decideStated env.toRelSetting (returned true) kept
+#guard problems (after true) (finish true) (v true) ==
+  ["the root p^ disagrees with its observations or entry snapshot"]
+-- With no such postcondition the state says nothing of the field and covers the same arrival.
+#guard (problems (after false) (finish true) (v true)).isEmpty
 
 end ActualPostcondition
