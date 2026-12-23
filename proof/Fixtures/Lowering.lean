@@ -107,6 +107,8 @@ def rows : List TRow := [
     state := some "Slots<Box<u64>>" },
   { name := "Shared<Shelves>", handle := true, releaseAction := true, state := some "Shelves" },
   { name := "Shared<Ring<Shared>>", handle := true, releaseAction := true, state := some "Ring<Shared>" },
+  { name := "Shared<Link>", handle := true, releaseAction := true, state := some "Link" },
+  { name := "Link", variants := [[], ["Shared<Link>"]] },
   { name := "Box<u64>", fields := ["u64"], releaseAction := true },
   { name := "Slots<u8>", elem := some "u8", window := true, rangeKind := some .contiguous },
   { name := "Box<Slots<u8>>", fields := ["Slots<u8>"], releaseAction := true },
