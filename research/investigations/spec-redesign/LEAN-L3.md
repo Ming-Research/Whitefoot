@@ -2700,8 +2700,12 @@ verdict. The following comparisons failed in the Lean build.
   revision rules out every `Needed` witness, including field descent and
   other reachable instances, and refutes the version of `ViewSources`
   requiring only `ModulesPass`. The proof uses only the three standard
-  axioms. The fixture keeps the stronger result that no encoder gives
-  this input a view. The shared input condition belongs to #1272.
+  axioms. The shared input condition belongs to #1272.
+  Since #1559 the typing reads withhold a result that names a program
+  nominal absent from the operands and type arguments, so this supplier no
+  longer puts `Hidden` in the record and the refutation is removed.
+  `Fixtures/Views.lean` keeps the two guards on it. The record has no
+  `Hidden`, and `ExternalResults` still refuses the supplier.
   When `main` supplies `Hidden` to `slots_new::<Hidden, 4>()`, there is a
   request at that site for the nominal inside the result.
 - The written calls `g::<6>()` in `main` and `g::<n + 1>()` in `f::<5>`
