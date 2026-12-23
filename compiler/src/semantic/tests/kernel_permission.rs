@@ -2393,3 +2393,139 @@ fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_noth
     assert_eq!(apart, Apart::Holds, "{shown}");
     assert_overlaps(&source("twice"), "stall");
 }
+
+/// `helpers`, then a function `loops` whose one counted loop runs `body` over
+/// `cells`, a reference of type `ty`: its verdict and what each cell of it
+/// accumulates by, with the report.
+fn helper_loop(helpers: &str, ty: &str, body: &str) -> (String, Vec<Accumulation>, String) {
+    let functions = concrete(&format!(
+        "{helpers}\nfn loops(cells: &{ty}, n: u64) -> result: unit writes(cells) {{\n  for (i in 0_u64..n) {{\n{body}  }}\n  return unit;\n}}\n"
+    ));
+    let counted = only_loop(&functions, "loops");
+    (
+        kind(&counted.verdict),
+        counted.cells.iter().map(|cell| cell.accumulation.clone()).collect(),
+        report(&functions, "loops"),
+    )
+}
+
+/// [PAR-4] a helper that reads the length of what it accumulates into, before
+/// each accumulation, accumulates for its caller: no iteration's write
+/// changes the length.
+#[test]
+fn a_helper_that_reads_a_length_accumulates_for_its_caller() {
+    let added = "fn add(cells: &[u64], at: u64, value: u64) -> result: unit writes(cells) {\n  if at < cells^.len {\n    set cells^[at] = cells^[at] +wrap value;\n  }\n  return unit;\n}\n";
+    let (verdict, cells, report) = helper_loop(added, "[u64]", "    add(cells: cells, at: 0_u64, value: i);\n");
+    assert_eq!((verdict.as_str(), &cells[..]), ("granted", &[Accumulation::Row("+wrap")][..]), "{report}");
+    let marked = "fn mark(cells: &[u64], at: u64) -> result: unit writes(cells) {\n  if at < cells^.len {\n    set cells^[at] = 7_u64;\n  }\n  return unit;\n}\n";
+    let (verdict, cells, report) = helper_loop(marked, "[u64]", "    mark(cells: cells, at: 0_u64);\n");
+    assert_eq!(verdict, "granted", "{report}");
+    assert!(matches!(&cells[..], [Accumulation::Mark(_)]), "{cells:?}\n{report}");
+}
+
+/// [PAR-4] what the length read does not admit: a helper that also changes
+/// the length, and one that also reads another element.
+#[test]
+fn a_helper_that_changes_the_length_or_reads_another_element_accumulates_nothing() {
+    let grown = "fn add(cells: &Slots<u64, 8>, value: u64) -> result: unit writes(cells) {\n  if 0_u64 < cells^.len {\n    set cells^[0_u64] = cells^[0_u64] +wrap value;\n  }\n  if cells^.len < cells^.cap {\n    place_back(window: cells, value: 0_u64);\n  }\n  return unit;\n}\n";
+    let (verdict, cells, report) = helper_loop(grown, "Slots<u64, 8>", "    add(cells: cells, value: i);\n");
+    assert_ne!(verdict, "granted", "{report}");
+    assert_eq!(cells, [], "{report}");
+    let read = "fn add(cells: &[u64], value: u64) -> result: unit writes(cells) {\n  if 1_u64 < cells^.len {\n    if cells^[1_u64] == 0_u64 {\n      set cells^[0_u64] = cells^[0_u64] +wrap value;\n    }\n  }\n  return unit;\n}\n";
+    let (verdict, cells, report) = helper_loop(read, "[u64]", "    add(cells: cells, value: i);\n");
+    assert_ne!(verdict, "granted", "{report}");
+    assert_eq!(cells, [], "{report}");
+}
+
+/// [PAR-4, TYPE-12] a helper whose mark writes a value that has a measure
+/// accumulates for its caller only where it reads no measure: a mark of a
+/// whole window gives the window the length the mark's value has, which a read
+/// in another iteration would see.
+#[test]
+fn a_helper_that_marks_a_value_with_a_measure_and_reads_one_accumulates_nothing() {
+    let windows = "fn empty(cells: &Array<Slots<u64, 8>, 2>) -> result: unit writes(cells) {\n  let none = slots_new::<u64, 8>();\n  if 0_u64 < cells^[0_u64].len {\n    set cells^[0_u64] = none;\n  }\n  return unit;\n}\n";
+    let (verdict, cells, report) = helper_loop(windows, "Array<Slots<u64, 8>, 2>", "    empty(cells: cells);\n");
+    assert_ne!(verdict, "granted", "{report}");
+    assert_eq!(cells, [], "{report}");
+    let rows = |test: &str| {
+        format!(
+            "const zeros: Array<u64, 2> = array(0_u64, 0_u64);\n\nfn clear(cells: &[Array<u64, 2>], at: u64) -> result: unit writes(cells) contract {{\n  requires at < cells^.len;\n}} {{\n{test}  set cells^[at] = zeros;\n  return unit;\n}}\n"
+        )
+    };
+    let body = "    if 0_u64 < cells^.len {\n      clear(cells: cells, at: 0_u64);\n    }\n";
+    let (verdict, cells, report) = helper_loop(&rows(""), "[Array<u64, 2>]", body);
+    assert_eq!(verdict, "granted", "{report}");
+    assert!(matches!(&cells[..], [Accumulation::Mark(_)]), "{cells:?}\n{report}");
+    let (verdict, cells, report) = helper_loop(&rows("  let length = cells^.len;\n"), "[Array<u64, 2>]", body);
+    assert_ne!(verdict, "granted", "{report}");
+    assert_eq!(cells, [], "{report}");
+}
+
+/// [PAR-4] marks made through calls pair only where they write one value:
+/// two helpers that write one constant accumulate together, a helper beside a
+/// mark of the loop's own body does, and two of different constants do not.
+#[test]
+fn marks_through_two_helpers_accumulate_only_with_one_value() {
+    let marks = |second: &str| {
+        format!(
+            "fn first(cells: &[u64]) -> result: unit writes(cells) {{\n  if 0_u64 < cells^.len {{\n    set cells^[0_u64] = 7_u64;\n  }}\n  return unit;\n}}\n\nfn second(cells: &[u64]) -> result: unit writes(cells) {{\n  if 0_u64 < cells^.len {{\n    set cells^[0_u64] = {second};\n  }}\n  return unit;\n}}\n"
+        )
+    };
+    let both = "    first(cells: cells);\n    second(cells: cells);\n";
+    let (verdict, _, report) = helper_loop(&marks("7_u64"), "[u64]", both);
+    assert_eq!(verdict, "granted", "{report}");
+    let (verdict, _, report) = helper_loop(&marks("8_u64"), "[u64]", both);
+    assert_ne!(verdict, "granted", "{report}");
+    let beside = |value: &str| {
+        format!("    first(cells: cells);\n    if 0_u64 < cells^.len {{\n      set cells^[0_u64] = {value};\n    }}\n")
+    };
+    let first = marks("7_u64");
+    let (verdict, _, report) = helper_loop(&first, "[u64]", &beside("7_u64"));
+    assert_eq!(verdict, "granted", "{report}");
+    let (verdict, _, report) = helper_loop(&first, "[u64]", &beside("8_u64"));
+    assert_ne!(verdict, "granted", "{report}");
+}
+
+/// [PAR-4] the loop of `call_marks` marks three arrays through helpers that
+/// each test their array's length and write one constant.
+#[test]
+fn a_loop_that_marks_through_length_reading_helpers_is_granted() {
+    let (outcome, groups) = judged(include_str!("../../../../tests/programs/parallel/indexed_calls.wf"));
+    assert_eq!(outcome, "accepted");
+    let functions = concrete_of(groups);
+    let (_, permissions) = function(&functions, "call_marks");
+    let marking = &permissions.loops[0];
+    assert_eq!(kind(&marking.verdict), "granted", "{}", report(&functions, "call_marks"));
+    assert_eq!(marking.cells.len(), 3, "{}", report(&functions, "call_marks"));
+    assert!(marking.cells.iter().all(|cell| matches!(cell.accumulation, Accumulation::Mark(_))));
+}
+
+/// [PAR-4, EFF-1] a call accesses what its row states, not what its body
+/// does: a row that names a whole struct overlaps the accumulation of the
+/// field the helper leaves alone, and a row as narrow as the body does not.
+#[test]
+fn a_call_overlaps_by_its_row_and_not_by_its_body() {
+    let helper = |row: &str| {
+        format!(
+            "struct Cell {{\n  sum: u64;\n  product: u64;\n}}\n\nfn add(cell: &Cell) -> result: unit writes({row}) {{\n  set cell^.sum = cell^.sum +wrap 1_u64;\n  return unit;\n}}\n"
+        )
+    };
+    let body = "    add(cell: cells);\n    set cells^.product = cells^.product *wrap 2_u64;\n";
+    let (verdict, _, report) = helper_loop(&helper("cell"), "Cell", body);
+    assert_ne!(verdict, "granted", "{report}");
+    let (verdict, cells, report) = helper_loop(&helper("cell.sum"), "Cell", body);
+    assert_eq!(verdict, "granted", "{report}");
+    assert_eq!(cells.len(), 2, "{report}");
+}
+
+/// [PAR-2] a loop that appends is no loop of independent iterations, each
+/// append writing the window's length and the slot the length names; the loop
+/// that writes each element at its own index is.
+#[test]
+fn an_append_overlaps_across_iterations_and_a_write_at_the_index_does_not() {
+    let functions = concrete(
+        "fn append(out: &Slots<u64, 8>) -> result: unit writes(out) contract {\n  requires out^.len == 0_u64;\n} {\n  for (\n    k in 0_u64..8_u64,\n    invariant filled: out^.len == k\n  ) {\n    place_back(window: out, value: k);\n  }\n  return unit;\n}\n\nfn fill(out: &Slots<u64, 8>) -> result: unit writes(out) contract {\n  requires out^.len == 8_u64;\n} {\n  for (k in 0_u64..8_u64) {\n    set out^[k] = k;\n  }\n  return unit;\n}\n",
+    );
+    assert_ne!(kind(&only_loop(&functions, "append").verdict), "granted", "{}", report(&functions, "append"));
+    assert_eq!(kind(&only_loop(&functions, "fill").verdict), "granted", "{}", report(&functions, "fill"));
+}
