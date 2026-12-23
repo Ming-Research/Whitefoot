@@ -214,7 +214,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a result list bound from no function",
      -- An object made as a whole statement or in a result list, by a reader
      -- that takes its function for an operation and not for one with no source
-     -- body (#1848).
+     -- body (#1872).
      .exact "an object's creation or share whose handle no binding, assignment, delivery or return takes"])]
 
 /-- The part whose judgments exclude a stuck reason, or none for a reason of

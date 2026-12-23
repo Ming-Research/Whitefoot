@@ -578,6 +578,14 @@ impl CompiledProgram {
         &self.executable
     }
 
+    /// The program's own build directory, where a case started with a
+    /// command of its own keeps a file it hands the program, such as the
+    /// busy-ring witness's placement trace.
+    #[cfg(target_os = "linux")]
+    pub(super) fn working_directory(&self) -> &Path {
+        &self.directory
+    }
+
     /// Runs the program in `working_directory` with `arguments` as argv[1..].
     ///
     /// Arguments are raw bytes, because the program reads them through the
@@ -824,6 +832,20 @@ impl CompiledProgram {
         native_ring: bool,
         settings: &[(&str, &str)],
     ) -> Output {
+        self.run_with_input_after_output(bytes, 1, delay, native_ring, settings)
+    }
+
+    /// Runs the program with `bytes` written to its standard input `delay`
+    /// after the program has written `written` bytes to its standard output,
+    /// each a point of its progress it reports.
+    pub fn run_with_input_after_output(
+        &self,
+        bytes: &[u8],
+        written: usize,
+        delay: std::time::Duration,
+        native_ring: bool,
+        settings: &[(&str, &str)],
+    ) -> Output {
         let (reader, mut writer) = std::io::pipe().expect("create the input pipe");
         let mut command = Command::new(&self.executable);
         command
@@ -835,7 +857,7 @@ impl CompiledProgram {
         for (name, value) in settings {
             command.env(name, value);
         }
-        let (child, started) = ProgramChild::spawn_signalling_first_output(&mut command)
+        let (child, started) = ProgramChild::spawn_signalling_output(&mut command, written)
             .expect("spawn compiled program");
         let bytes = bytes.to_vec();
         let writer = std::thread::spawn(move || {
