@@ -32,7 +32,7 @@ All are accepted.
 | Program | What ran |
 | --- | --- |
 | `form_after_write.wf` | Its text built at `-O0` with AddressSanitizer stops with `heap-use-after-free` in `wf_stale`. At the ordinary `-O2` LLVM deletes the load and no run fails. |
-| `handed_out_argument.wf` | The loaded address is an argument of a call offered to another worker, so LLVM keeps the load. With `--sanitize address`, `--par --sanitize address` and `--par --sanitize thread`, 5 of 5 runs stop with `heap-use-after-free` at `-O2`. Without a sanitizer 5 of 5 runs end with 0. |
+| `handed_out_argument.wf` | The loaded address is an argument of a recursive call, and the load survives `-O2`. With `--sanitize address`, `--par --sanitize address` and `--par --sanitize thread`, 5 of 5 runs stop with `heap-use-after-free` at `-O2`. Without a sanitizer 5 of 5 runs end with 0. |
 | `loop_iterations.wf` | The loop is permitted and split. Its chunk loads `cells[other].b` and the pointer below it while another iteration may replace `cells[other]`. No sanitizer run reported it. |
 | `form_unnamed_box.wf` | The ledger permits `pair(put, form)`. A later stage kept the two in order (`release/borrow conflict`). `form`, which is `pure`, loads the pointer. |
 | `paged_element.wf` | `form`, which is `pure`, loads the page directory. |
