@@ -25,8 +25,13 @@ jobs:
           printf 'import P.A\ndef b : Nat := a 0\n' > P/B.lean
           printf 'import P.B\n' > P.lean
           printf 'import P\ndef main : IO Unit := IO.println "ran"\n' > Main.lean
+          set +e
           for step in "lake build --wfail" "lake build --wfail" "lake --no-build exe e" "lake build"; do
             echo "== $step"
             $step 2>&1; echo "exit $?"
           done
           find .lake/build/lib -name '*.olean' | sort
+          echo "== warning removed, info kept"
+          printf 'def a (_unused : Nat) : Nat := 1\n#print axioms a\n' > P/A.lean
+          lake build --wfail 2>&1; echo "exit $?"
+          exit 0
