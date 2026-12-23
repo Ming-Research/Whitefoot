@@ -152,7 +152,7 @@ def unpinned (o : Op) (ts : List IntTy) (choices : List (List Int)) (targs : Lis
   | some (row, rt) =>
     let results := (OpFactTesting.combos choices).filterMap fun zs => do
       let vs := (ts.zip zs).map fun (t, z) => t.val z
-      let v ← row.eval .canonical o targs vs
+      let v ← row.eval o targs vs
       let below ← moved (-1) v
       let above ← moved 1 v
       let facts := published row o { tys, targs, itvs := zs.map fun z => some (Itv.single z) }

@@ -124,8 +124,8 @@ def InfixReadsReferent : Prop :=
 /-- A Domain stop identifies both operands at the assignment. The first
 is the result of its source atom, the second the initial referent root. -/
 def StepStuckAtDomain : Prop :=
-  ∀ (c : SourceCodeK) (n : NanRule) sp r (env : Env) (m : Machine SourcePt) s f st,
-    (∀ vs, c.params.operation sp [] vs = tableOperation n sp [] vs) →
+  ∀ (c : SourceCodeK) sp r (env : Env) (m : Machine SourcePt) s f st,
+    (∀ vs, c.params.operation sp [] vs = tableOperation sp [] vs) →
     Ready m s f → m.strand? s = some st → st.redirect = [] →
     referentOperandSite? c.params c.source posInfo f.point = some (sp, r) →
     stepStrand c env m s = .stop (.stuck (domainFailureText sp)) →
@@ -133,13 +133,13 @@ def StepStuckAtDomain : Prop :=
       firstOperandAt c f st.reach m.store = some (.ok m.store es (.goto (.owned va))) ∧
       rootHeld m.store f.act (referentName r) = some (.owned vb) ∧
       OpFamily.ofSpelling? sp = some (.op o) ∧ [].mapM numTyNamed? = some ts ∧
-      o.apply n ts [va, vb] = none ∧ o.domainAt ts [va, vb] = some false
+      o.apply ts [va, vb] = none ∧ o.domainAt ts [va, vb] = some false
 
 /-- For unsigned division only zero can give this stop. Signed division
 also excludes the least value divided by -1 [OP-17]. -/
 def DivisionStuckOnlyAtZero : Prop :=
-  ∀ (c : SourceCodeK) (n : NanRule) r (env : Env) (m : Machine SourcePt) s f st,
-    (∀ vs, c.params.operation "/" [] vs = tableOperation n "/" [] vs) →
+  ∀ (c : SourceCodeK) r (env : Env) (m : Machine SourcePt) s f st,
+    (∀ vs, c.params.operation "/" [] vs = tableOperation "/" [] vs) →
     Ready m s f → m.strand? s = some st → st.redirect = [] →
     referentOperandSite? c.params c.source posInfo f.point = some ("/", r) →
     stepStrand c env m s = .stop (.stuck (domainFailureText "/")) →
