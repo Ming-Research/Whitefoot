@@ -428,17 +428,14 @@ static table *detach_retired_locked(wf_cmap *map) {
  * The current table read can change under the scan; a spare kept or freed
  * on a stale size costs one allocation or one idle array, never a wrong
  * table. */
-static void reclaim(wf_cmap *map) {
-    if (atomic_load_explicit(&map->lock, memory_order_relaxed) ||
-        atomic_exchange_explicit(&map->lock, 1, memory_order_acquire))
-        return;
+static void free_detached_locked(wf_cmap *map, table *detached) {
     uint64_t size = atomic_load_explicit(&map->current, memory_order_acquire)->capacity;
     if (map->spare != NULL && map->spare_capacity != size) {
         free_cells(map->spare, map->spare_capacity);
         map->spare = NULL;
     }
     int spared = 0;
-    for (table *r = detach_retired_locked(map), *older; r != NULL; r = older) {
+    for (table *r = detached, *older; r != NULL; r = older) {
         older = r->older;
         if (spared || r->capacity != size) {
             free_table(r);
@@ -455,6 +452,13 @@ static void reclaim(wf_cmap *map) {
             spared = 1;
         }
     }
+}
+
+static void reclaim(wf_cmap *map) {
+    if (atomic_load_explicit(&map->lock, memory_order_relaxed) ||
+        atomic_exchange_explicit(&map->lock, 1, memory_order_acquire))
+        return;
+    free_detached_locked(map, detach_retired_locked(map));
     unlock_map(map);
 }
 
@@ -2306,7 +2310,7 @@ static int slot_present(const void *slot, uint64_t tag_offset, uint32_t tag_widt
  * They run as the map's first user, whose counts and free nodes no other
  * statement touches meanwhile. A release of the map's reserve
  * (wf_cmap_release_reserve) may run beside them only while the map is held
- * whole, whose closed gate keeps every retired table. */
+ * whole, whose closed gate keeps it from every retired table. */
 enum { UNLISTED, PASSING, KEPT };
 
 static void list_node(node_list *list, node *n) {
@@ -2402,12 +2406,20 @@ static int find_own(table *t, uint64_t tag, const unsigned char *key, uint64_t l
     return spared != NULL ? REUSED : FULL;
 }
 
-/* Moves the map to a table with room for `extra` more keys. */
+/* Moves the map to a table with room for `extra` more keys, and frees the
+ * one it leaves: no other user is inside the map, though a closed gate would
+ * keep the table until the hold ends, and a statement may move the map any
+ * number of times. */
 static void move_own(wf_cmap_user *u, uint64_t extra) {
     table *t = use_current(u);
     start_move_for(u->map, t, extra);
     finish_move(u->map, t);
     (void)use_current(u);
+    lock_map(u->map);
+    table *left = atomic_load_explicit(&u->map->retired, memory_order_relaxed);
+    atomic_store_explicit(&u->map->retired, NULL, memory_order_relaxed);
+    free_detached_locked(u->map, left);
+    unlock_map(u->map);
 }
 
 static void begin_own(wf_cmap *map, uint32_t access) {
