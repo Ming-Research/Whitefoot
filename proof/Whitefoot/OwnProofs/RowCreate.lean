@@ -892,6 +892,26 @@ theorem formation_roots (hseq : prog.sequential = true) (ht : callsTyped tc prog
     simp only [evTyped] at h
     split at h <;> first | contradiction | exact typed_root (b := b) (tc := tc) (by assumption)
 
+/-- No reference of a body is formed at the state of an atomic statement named
+by an own-mode binding: a statement's binding is reference-mode [SHARE-2]. -/
+theorem formation_roots_own (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) {name : String} {ty : Ty}
+    (own : b.decl? name = some (ty, .own)) :
+    ∀ nd ∈ b.nodes, ∀ e ∈ nd.evs, FormationRoot (· ≠ .state name) e := by
+  intro nd hn e he
+  have h := typed_event ht hb nd hn e he
+  cases e <;> try exact True.intro
+  case atomicBegin x g gs =>
+    intro same
+    cases same
+    simp [evTyped, own] at h
+  case selectRef =>
+    simp only [evTyped, Bool.and_eq_true] at h
+    obtain ⟨_, h⟩ := h
+    split at h <;> first | contradiction | exact typed_root (b := b) (tc := tc) (by assumption) name
+  all_goals
+    simp only [evTyped] at h
+    split at h <;> first | contradiction | exact typed_root (b := b) (tc := tc) (by assumption) name
+
 theorem typed_input (hseq : prog.sequential = true) (hc : accepted tc pr prog = true)
     (hf : programFormed tc pr prog = true) (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
     (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some input)) (hj : j < b.nodes.length) :
@@ -1655,10 +1675,22 @@ theorem passed {n : String} {x : Held} (hn : (isEntryName n || isArgName n) = tr
     have hh := hp.2 q (by simp [Held.support, RefSupport.places, hq])
     simp [outsideAct, e] at hh
 
-theorem start {r : SRoot} (hs : OffState r) (hn : r ≠ .binding name) :
+/-- The root of an atomic statement's state is read from the statement's
+binding, which is not the one written, and names an object some reference
+selects. -/
+theorem start {r : SRoot} (hs : r ≠ .state name) (hn : r ≠ .binding name) :
     rootSel v act r = rootSel u act r ∧ RootsAt (Untouched o act name) (rootSel u act r) := by
   cases r with
-  | state x => exact (hs x rfl).elim
+  | state x =>
+    have hx : x ≠ name := by
+      intro e
+      exact hs (by rw [e])
+    simp only [rootSel, h.binding hx, true_and]
+    split
+    · rename_i q ks hq
+      have away := (h.tracked.refs _ _ [⟨.state q, []⟩] hq rfl).1.1 _ List.mem_cons_self
+      exact RootsAt.one ⟨away, by intro e; cases e⟩
+    · exact RootsAt.none
   | constant => exact ⟨rfl, RootsAt.one ⟨by simp, by simp⟩⟩
   | binding x =>
     have hx : x ≠ name := by simpa using hn
@@ -1703,7 +1735,7 @@ theorem select_steps (steps : List (StepR Ty)) (hd : ∀ s ∈ steps, s ≠ .der
     rw [List.foldl_cons, List.foldl_cons, h.select_step hs]
     exact ih (fun y hy => hd y (List.mem_cons_of_mem _ hy)) (hs.step (hd x List.mem_cons_self))
 
-theorem select {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding name)
+theorem select {p : RPlace Ty} (hs : p.root ≠ .state name) (hn : p.root ≠ .binding name)
     (hd : ∀ s ∈ p.steps, s ≠ .deref) :
     concretize tc val v act p = concretize tc val u act p ∧
     RootsAt (Untouched o act name) (concretize tc val u act p) := by
@@ -1712,7 +1744,7 @@ theorem select {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding 
   rw [eq]
   exact h.select_steps (tc := tc) (val := val) p.steps hd initial
 
-theorem bounded {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding name)
+theorem bounded {p : RPlace Ty} (hs : p.root ≠ .state name) (hn : p.root ≠ .binding name)
     (hd : ∀ s ∈ p.steps, s ≠ .deref) :
     boundedIn (fun q => q.holds tc val v act) p = boundedIn (fun q => q.holds tc val u act) p := by
   unfold boundedIn
@@ -1747,7 +1779,7 @@ theorem bounded {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding
           have hq := roots q (.inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩)
           simp only [Option.any_some, Sel.pageBound, h.word hq]
 
-theorem shaped {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding name)
+theorem shaped {p : RPlace Ty} (hs : p.root ≠ .state name) (hn : p.root ≠ .binding name)
     (hd : ∀ s ∈ p.steps, s ≠ .deref) :
     shapedAlong tc val v act p = shapedAlong tc val u act p := by
   unfold shapedAlong
@@ -1772,7 +1804,7 @@ theorem shaped {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding 
         have hd : descriptor v q = descriptor u q := by simp only [descriptor, h.word hq]
         cases step <;> simp only [Sel.stepShaped, Sel.lenShaped, hd, h.get hq]
 
-theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : OffState l.known.root)
+theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : l.known.root ≠ .state name)
     (he : l.known.root = .binding name → ts = [Place.binding act name] ∧ base = none)
     (hl : locHolds tc val u act l ts base = true) :
     locHolds tc val v act l ts base = true ∧ Protected o act name ts base := by
@@ -1980,7 +2012,7 @@ target in this binding is the binding itself. A range also has a base,
 even if it selected no elements. -/
 def WholeTargets (tc : TypeCells Ty) (val : Valuation) (u : Store) (act : ActId)
     (out : AState Ty) (name : String) : Prop :=
-  ∀ z ∈ out.holders, z.invalid = none → ∀ l ∈ z.targets, Joins.Resolved l ∧ OffState l.known.root ∧
+  ∀ z ∈ out.holders, z.invalid = none → ∀ l ∈ z.targets, Joins.Resolved l ∧ l.known.root ≠ .state name ∧
     (l.known.root = .binding name → ∀ x ts, u.root? (.binding act z.name) = some x →
       x.targets = some ts → locHolds tc val u act l ts x.base = true →
       ts = [Place.binding act name] ∧ x.base = none)
@@ -1992,14 +2024,24 @@ theorem selected_whole (sel : locHolds tc val u act (.path (wholeOf name)) ts ba
     Loc.known, boundedIn, shapedAlong] using sel
 
 omit [DecidableEq Ty] in
-theorem Destination.whole (dest : Destination tc rootTy b out act name ty) :
+/-- Where the one location of a valid holder rooted at the binding is the
+binding itself, a selection of it is the whole binding. -/
+theorem whole_of_paths (paths : ∀ h ∈ out.holders, h.invalid = none → ∀ l ∈ h.targets,
+    Joins.Resolved l ∧ l.known.root ≠ .state name ∧ (l.known.root = .binding name → l = .path (wholeOf name))) :
     WholeTargets tc val u act out name := by
   intro z hz hv l hl
-  obtain ⟨hr, hs, he⟩ := dest.paths z hz hv l hl
+  obtain ⟨hr, hs, he⟩ := paths z hz hv l hl
   refine ⟨hr, hs, ?_⟩
   intro hn x ts _ _ sel
   rw [he hn] at sel
   exact selected_whole sel
+
+omit [DecidableEq Ty] in
+theorem Destination.whole (dest : Destination tc rootTy b out act name ty) :
+    WholeTargets tc val u act out name :=
+  whole_of_paths fun h hm hv l hl =>
+    have path := dest.paths h hm hv l hl
+    ⟨path.1, path.2.1 name, path.2.2⟩
 
 namespace Installed
 
