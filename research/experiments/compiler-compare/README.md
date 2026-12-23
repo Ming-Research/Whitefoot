@@ -6,8 +6,8 @@ does it make programs slower or faster, and by how much? The measurement `compil
 here gives it each run's launch and checks) answers it with the seconds of the
 cells, the base and a twin of it, paired round by round and judged by the
 engine. The stages of `run.sh` below, which the retired workflow ran with its
-own rounds, floors and `perf stat` counts, remain callable from a temporary
-workflow on a work branch; it is never a gate. The measurement `hash-map-bench`
+own rounds, floors and `perf stat` counts, remain callable by hand; they are
+never a gate. The measurement `hash-map-bench`
 compares two library revisions under one compiler; this compares two whole
 compilers (each with the standard library and runtime of its own commit) on the
 same programs. Keep these files while a compiler change still needs this
@@ -185,9 +185,11 @@ workflow pinned (`df3eb9ec`) is no longer in a clone of the repository. Halo-wf
 follows the language, so a request names another with `halo=` when a side's
 compiler refuses the pin, and the measurement then fails and says so.
 
-The other stages run from a temporary workflow on a work branch, which calls
-`run.sh STAGE` with `OUT` and `CANDIDATE` set; `run.sh`'s header names the
-stages and their other variables. `GROUP_LIST` selects `hash_map`,
+The other stages are started by hand, as `run.sh STAGE` with `OUT` and
+`CANDIDATE` set, on a Linux host; `run.sh`'s header names the stages and their
+other variables. No workflow runs them: a push-started workflow may not read a
+research script (`.github/check-research-inputs.py`), and GitHub starts a
+dispatched one only once its file is on the default branch. `GROUP_LIST` selects `hash_map`,
 `interpreters`, `perf` and `wallclock` (a comma-separated list; `perf` runs
 inside the `interpreters` stage, so it needs `interpreters`, and `PERF=1` turns
 it on; `wallclock` builds nothing). The `groups` stage refuses a list that names

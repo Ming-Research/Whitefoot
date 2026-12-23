@@ -559,6 +559,32 @@ def self_test():
         expect(evaluate("hist256", 2, groups["hist256", 2], None)["status"] == "inconclusive",
                "a nonpositive differenced time is inconclusive")
 
+    # The summary and its table over a whole synthetic run, every cell of the
+    # matrix: a slower candidate and an undefined ratio must show in their rows.
+    with tempfile.TemporaryDirectory() as directory:
+        build = Path(directory)
+        (build / "identity.json").write_text(json.dumps(
+            dict(rounds=ROUNDS, candidate_revision="c", base_revision="b")) + "\n")
+        rows = []
+        for name, width in all_cells():
+            for arm in cell_arms(name, width):
+                slow = 1.2 if (name, width) == ("fir", 2) and arm in ("demand", "twin") else 1.0
+                for round_id in range(ROUNDS):
+                    for sample in samples(name):
+                        wall = round(1_000_000 * slow)
+                        if sample == "kR":
+                            wall = 500_000 if (name, width) == ("hist256", 2) else 3_000_000
+                        rows.append([name, arm, width, round_id, 1, sample, wall, wall, 1])
+        (build / "measurements.tsv").write_text("".join("\t".join(map(str, row)) + "\n" for row in rows))
+        lines = table(summarize(build)).splitlines()
+    expect(len(lines) == 2 + len(all_cells()), "the table has one row for each cell")
+    expect(all(len(line.split("\t")) == 7 for line in lines[1:]), "every row has the header's columns")
+    rows_by_cell = {tuple(line.split("\t")[:2]): line.split("\t")[2:] for line in lines[2:]}
+    expect(rows_by_cell["fir", "2"][0] == "exceeds" and rows_by_cell["fir", "2"][1].startswith("1.2000 "),
+           "a 20% slower candidate shows in its row")
+    expect(rows_by_cell["hist256", "2"] == ["inconclusive", "-", "-", "-", "-"],
+           "a nonpositive differenced time prints no ratio")
+
     # Kernel selection keeps exactly the chosen arm, and refuses a chain it
     # does not recognize instead of staging a program with the wrong kernel.
     vm = (HERE.parents[2] / PROGRAMS["vm-loop"]["source"]).read_text()

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # The stages of the compiler-compare workflow the measurement `compiler-compare`
 # of wf-agents.toml replaced (README.md beside this file), in one place so that
-# a temporary workflow on a work branch can run the same commands.
+# a person can run the same commands by hand.
 #
 #   run.sh STAGE
 #
 # Stages: groups, tools, selftest, arms, wallclock, hashmap, interp, summary;
-# the workflow decides which groups run. The inputs are
+# the caller decides which groups run. The inputs are
 # environment variables; OUT and CANDIDATE are required, the others default as
 # the workflow's inputs did:
 #   GROUP_LIST      the groups stage checks the workflow's groups input: names
