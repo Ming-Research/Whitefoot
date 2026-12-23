@@ -17,6 +17,7 @@ jobs:
       - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - run: cargo build --manifest-path compiler/Cargo.toml --release --locked --offline
       - run: sh .github/host-toolchain.sh wait sanitizers
+      - run: which gdb || (sudo apt-get update -qq && sudo apt-get install -y -qq gdb) > /dev/null 2>&1
       - name: Run each probe in order, overlapped and under ThreadSanitizer
         shell: bash
         run: |
@@ -28,7 +29,7 @@ jobs:
             case "$source" in *item*|*inner-invariant*) continue ;; esac
             name=$(basename "$source" .wf)
             echo "=== $name"
-            "$compiler" --par --par-ledger "$source" -o "$RUNNER_TEMP/$name.ledger" 2>&1 | sed "s#$(dirname "$source")/##" | grep -E '^PAR (loop|split|run|chain|offer|group|call|permitted|denied)|error|marker|pair:|source:' | grep -v "denied\|box_array_filled\|frontier" | cut -c1-330 | head -24
+            "$compiler" --par --par-ledger "$source" -o "$RUNNER_TEMP/$name.ledger" 2>&1 | sed "s#$(dirname "$source")/##" | grep -v 'box_array_filled\|PAR denied' | cut -c1-330 | head -40
             for mode in par; do
               flag=
               [ "$mode" = par ] && flag=--par
@@ -38,6 +39,11 @@ jobs:
               WF_WORKERS=4 timeout 5 "$plain"
               echo "$mode: exit $? (124 is stopped after 5 s)"
               "$compiler" $flag --sanitize thread -o "$plain.tsan" "$source" 2>&1 | head -20
+              WF_WORKERS=4 "$plain" & pid=$!
+              sleep 8
+              top -H -b -n1 -p "$pid" | tail -n +7 | head -8
+              sudo gdb -p "$pid" -batch -ex 'thread apply all bt 6' 2>/dev/null | grep -E '^#|^Thread' | cut -c1-140
+              kill "$pid"
               for try in 1 2; do
                 WF_WORKERS=4 timeout 40 "$plain.tsan" > "$plain.log" 2>&1
                 echo "$mode ThreadSanitizer run $try: exit $?, reports $(grep -c 'WARNING: ThreadSanitizer' "$plain.log")"
@@ -46,24 +52,3 @@ jobs:
             done
           done
           true
-  snowghost:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - run: sh .github/host-toolchain.sh start
-      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - run: cargo build --manifest-path compiler/Cargo.toml --release --locked --offline
-      - run: sh .github/host-toolchain.sh wait
-      - name: Show what is permitted inside Snowghost's certified loops
-        env:
-          MEASURE_CANDIDATE: ${{ github.workspace }}
-          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
-        run: |
-          compiler=$PWD/compiler/target/release/whitefootc
-          root=$(python3 -B .github/measure-firn.py source snowghost)
-          cd "$root"
-          "$compiler" --par --par-ledger --graph renderer/modules.wfg --entry layout_oracle -o "$RUNNER_TEMP/out" > "$RUNNER_TEMP/ledger" 2>&1 || true
-          grep -c '^PAR' "$RUNNER_TEMP/ledger"
-          grep -E '^PAR' "$RUNNER_TEMP/ledger" | grep -E 'style/levels\.wf:' | grep -E 'permitted|chain|loop' | cut -c1-260 | head -60
-          sed -n '181,275p' renderer/style/levels.wf | grep -nE 'for|loop|[a-z]\(' | cut -c1-170

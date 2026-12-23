@@ -1,4 +1,5 @@
-fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64], note: &[u64]) -> result: u64 reads(seen), writes(out), writes(note) contract {
+  requires steps <= note^.len;
   requires count <= 1000000_u64;
   requires steps <= seen^.len;
 } {
@@ -20,7 +21,6 @@ fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 read
     }
     if k < 1_u64 {
       let total = 0_u64;
-      let kept = box_array_filled::<u64>(count: steps, value: 0_u64);
       for (i in 0_u64..steps) {
         for (
           j in 0_u64..steps,
@@ -35,7 +35,7 @@ fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 read
                 if p < out^.len {
                   let v = out^[p];
                   set total = total +wrap v;
-                  set kept.inner[j] = v;
+                  set note^[j] = v;
                 }
               }
             }
@@ -64,6 +64,7 @@ fn main() -> status: std::process::ExitStatus pure {
   let seen = box_array_filled::<u64>(count: n, value: 3999996_u64);
   let out = box_array_filled::<u64>(count: 4000000_u64, value: 0_u64);
   set seen.inner[0_u64] = 1_u64;
-  let done = spread(count: n, steps: n, seen: &seen.inner[0_u64..n], out: &out.inner[0_u64..4000000_u64]);
+  let note = box_array_filled::<u64>(count: n, value: 0_u64);
+  let done = spread(count: n, steps: n, seen: &seen.inner[0_u64..n], out: &out.inner[0_u64..4000000_u64], note: &note.inner[0_u64..n]);
   return std::process::exit_status(code: 0_u8);
 }
