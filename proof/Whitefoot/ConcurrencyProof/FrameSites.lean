@@ -29,14 +29,14 @@ the start (`repeats_start`)
 namespace Kernel
 namespace FrameSites
 
-open FrameStep FrameReads FrameSample
+open FrameStep FrameReads FrameSample StorePut
 
 variable {C P : Type} {m n m' n' a b : Machine P} {s y o : StrandId}
   {Z : Place → Prop} {A : ActId → Prop} {T : StrandId → Prop}
 
 /-! ## Places the events name -/
 
-theorem Named.mono {q : Place} (pre : a.trace.toList <+: m.trace.toList)
+theorem named_mono {q : Place} (pre : a.trace.toList <+: m.trace.toList)
     (grow : m.trace.toList <+: m'.trace.toList) (h : Named a m q) : Named a m' q := by
   obtain ⟨l, e⟩ := grow
   obtain ⟨ev, hv, rest⟩ := h
@@ -223,7 +223,7 @@ theorem cellsAlike {r : StrandReach} {acts : List ActId} : ∀ (cells : List Cel
     obtain ⟨_, _, more⟩ := cellsAlike cells (Quiet.self one.pair.agree.recordL) (y := y) trivial
       (fun _ _ => trivial) ok fun _ _ => trivial
     obtain ⟨n₁, right, h₁⟩ := h.cell hy ha first fun q hq =>
-      hz q (Named.mono (h.pair.preL.trans one.pair.preL) more.pair.preL hq)
+      hz q (named_mono (h.pair.preL.trans one.pair.preL) more.pair.preL hq)
     obtain ⟨n', rest, h'⟩ := cellsAlike cells h₁ hy ha ok hz
     exact ⟨n', by rw [reduceCells, right]; exact rest, h'⟩
 
@@ -261,7 +261,7 @@ theorem resultsAlike {r : StrandReach} : ∀ (ids : List StrandId) {Z : Place �
           have one := write_grows h.pair.agree.recordL first
           obtain ⟨_, _, more⟩ := resultsAlike ids (Quiet.self one.1) (y := y) trivial (fun _ _ => trivial) ok
             fun _ _ => trivial
-          obtain ⟨n₁, right, h₁⟩ := h.write hy (hz _ (Named.mono (h.pair.preL.trans one.2) more.pair.preL
+          obtain ⟨n₁, right, h₁⟩ := h.write hy (hz _ (named_mono (h.pair.preL.trans one.2) more.pair.preL
             (written_named h.pair.agree.recordL h.pair.preL first))) first
           obtain ⟨n', last, h'⟩ := resultsAlike ids h₁ hy rest ok hz
           exact ⟨n', by simp only [joinResults, ← same, hx, hd, hv, right]; exact last, h'⟩
@@ -345,7 +345,7 @@ theorem Quiet.ends (h : Quiet Z A T o a b m n) (hy : T y) {acts : List ActId} (h
 /-! ## The whole conclusion of a step -/
 
 /-- Fewer strands compared, or as many whose records are the same. -/
-theorem Pair.strands {T' : StrandId → Prop} {ks : List EvKind} (h : Pair Z A T o a b ks m n)
+theorem pair_strands {T' : StrandId → Prop} {ks : List EvKind} (h : Pair Z A T o a b ks m n)
     (same : ∀ t, T' t → m.strand? t = n.strand? t) : Pair Z A T' o a b ks m n :=
   ⟨{ h.agree with strands := same }, h.preL, h.preR, h.events, h.kinds⟩
 
@@ -459,7 +459,7 @@ theorem repeats_joining
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
     exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
   have start : Quiet _ _ (fun t => t = st.id ∨ t ∈ ids) _ m n m n :=
-    .of ((Pair.start im inn ag).strands fun t ht => ht.elim (fun e => by rw [e]; exact ag.strand.symm) (joined t))
+    .of (pair_strands (Pair.start im inn ag) fun t ht => ht.elim (fun e => by rw [e]; exact ag.strand.symm) (joined t))
       (fun _ h => by cases h) rfl rfl
   have own : (fun t => t = st.id ∨ t ∈ ids) st.id := .inl rfl
   have firsts : ∀ act ∈ ids.map (fun i => ((i, 0) : ActId)), act ∈ m.stepActs _ st.id := fun act mem => by
@@ -476,9 +476,9 @@ theorem repeats_joining
   have last := emit_grows two.pair.agree.recordL st.id
     ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd m₃))
   obtain ⟨n₂, redn, q⟩ := cellsAlike cells (start.emit own _ joinPlain) own firsts red fun q hq =>
-    Named.mono one.pair.preL (two.pair.preL.trans last) hq
+    named_mono one.pair.preL (two.pair.preL.trans last) hq
   obtain ⟨n₃, resn, q⟩ := resultsAlike ids q own (fun _ ht => .inr ht) res fun q hq =>
-    Named.mono (one.pair.preL.trans two.pair.preL) last hq
+    named_mono (one.pair.preL.trans two.pair.preL) last hq
   have q := q.ends own firsts
     (clean_results ids (clean_cells cells (by rw [emit_store]; exact roots_nodup rm) red) res)
     (clean_results ids (clean_cells cells (by rw [emit_store]; exact roots_nodup rn) redn) resn)
@@ -548,7 +548,7 @@ theorem repeats_control
   have p := Pair.start im inn ag
   rw [ho] at p
   obtain ⟨u, run', p⟩ := p.row (y := st.id) rfl row fun x hx =>
-    Named.mono left.preL (grow _ _ hn) (named_of left.kinds (access_kind hx))
+    named_mono left.preL (grow m₁ e hn) (named_of left.kinds (access_kind hx))
   obtain ⟨n₁, ks, T, added, right, q, own, quiet, ml, mr, made, begun⟩ := go u m₁ e hn p
     fun act no yes => born no yes
   exact repeats_of q own ho
@@ -613,7 +613,6 @@ theorem childOf_alike {dest : Place}
   refine find_alike fun i hi => ?_
   have e := same i hi
   cases hm : m.strand? i <;> cases hn : n.strand? i <;> rw [hm, hn] at e
-  · rfl
   · cases e
   · cases e
   · dsimp only
@@ -725,6 +724,13 @@ theorem starts_first {site k : Nat} {cells : List Cell} {r : StrandReach} {entry
   rw [(bindArgs_roots _ _ _).1]
   exact List.mem_cons_self
 
+/-- The strands of a site's members, the first and the rest. -/
+theorem starts_ids {site k : Nat} {cells : List Cell} {r : StrandReach} {entry : P}
+    {args : List (String × Held)} {rest : List (P × List (String × Held))} :
+    (startMembers m y o site cells r k ((entry, args) :: rest)).2 =
+      (o ++ [(m.counts o).started]) ::
+        (startMembers (startNext m y o site cells r k entry args) y o site cells r (k + 1) rest).2 := rfl
+
 /-- The members of a site whose permission is taken start alike. -/
 theorem startsAlike {site low : Nat} {cells : List Cell} {r : StrandReach} :
     ∀ (entries : List (P × List (String × Held))) {m n : Machine P} {ks : List EvKind} {k : Nat},
@@ -748,9 +754,12 @@ theorem startsAlike {site low : Nat} {cells : List Cell} {r : StrandReach} :
       unfold startNext startBase
       dsimp only
       rw [← same]
-      have g := (members_agree (bind_agree h.agree (ha _ mine starts_first) _) _ _ _).setCounts
-        { m.counts o with started := (m.counts o).started + 1 }
-      exact (h.silent g rfl rfl).emit hy _
+      have g := bind_agree h.agree (ha _ mine starts_first)
+        (args ++ ((List.range cells.length).zip cells).filterMap fun (i, cl) =>
+          cl.family.initialCopy.map fun x => (copyName i, x))
+      refine Pair.emit (h.silent ?_ rfl rfl) hy _
+      refine Agree.setCounts ?_ _
+      exact members_agree g _ _ _
     have count : low ≤ ((startNext m y o site cells r k entry args).counts o).started := by
       unfold startNext startBase
       rw [StepWalk.counts_emit, StepWalk.counts_setCounts]
@@ -770,9 +779,7 @@ theorem startsAlike {site low : Nat} {cells : List Cell} {r : StrandReach} :
       (o ++ [(m.counts o).started], { origin := o, site, index := k, taken := true }) :: added, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [← List.append_assoc]
       exact p
-    · show (o ++ [(m.counts o).started]) :: _ = (o ++ [(n.counts o).started]) :: _
-      rw [← same]
-      exact congrArg _ ids
+    · rw [starts_ids, starts_ids, ids, same]
     · refine ml.trans ?_
       rw [nl, List.append_assoc]
       rfl
@@ -849,8 +856,9 @@ theorem inOrderAlike {site low : Nat} :
     refine ⟨(o ++ [(m.counts o).started], { origin := o, site, index := k, taken := false }) :: added, ?_, ?_, ?_, ?_⟩
     · rw [inOrderMembers_cons, inOrderMembers_cons]
       exact p
-    · rw [inOrderMembers_cons, inOrderMembers_cons, ← same]
-      exact congrArg _ frames
+    · rw [inOrderMembers_cons, inOrderMembers_cons]
+      dsimp only
+      rw [frames, same]
     · rw [inOrderMembers_cons]
       refine ml.trans ?_
       show (m.members ++ [_]) ++ added = _
@@ -944,7 +952,7 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
     refine ⟨same, ?_⟩
     have p : Pair Z A (fun z => z = st.id ∨ Fresh f.origin (m.counts f.origin).started z) f.origin m n
         (evs.map RowEvent.toEvKind) (afterRow m st.id t evs) (afterRow n st.id u evs) :=
-      h.strands fun z hz => hz.elim (h.agree.strands z) fun hz => by
+      pair_strands h fun z hz => hz.elim (h.agree.strands z) fun hz => by
         rw [afterRow_strand, afterRow_strand, (fresh_absent im hz).1, (fresh_absent inn (same ▸ hz)).1]
     unfold atSite
     rw [← p.agree.counts]
