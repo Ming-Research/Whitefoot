@@ -344,10 +344,14 @@ impl State<'_> {
             Node::OverCeiling(Unread::Leaf { content, path }) => {
                 defined(*content) || self.path_varies_within(inside, path, seen)
             }
-            Node::Offset { value, .. } => self.varies_within(inside, *value, seen),
+            Node::Sum { terms, .. } => terms.iter().any(|(value, _)| self.varies_within(inside, *value, seen)),
             // The binder of one iteration is another value in the other.
             Node::Iteration(_) => true,
-            Node::Constant(_)
+            // One iteration's value is one value in both, and so is an
+            // arbitrary integer.
+            Node::InIteration { .. }
+            | Node::Binder(_)
+            | Node::Constant(_)
             | Node::ConstGeneric(_)
             | Node::DerivedConst(_)
             | Node::NamedConst(_)

@@ -260,29 +260,48 @@ fn stopping_at_the_ceiling_changes_no_outcome() {
     assert!(kinds.iter().all(|count| *count > 0), "{kinds:?}");
 }
 
-/// The one difference stopping makes: a field of a structure copied whole and
-/// the same field copied alone, each chosen between two parts of a joined
-/// structure, ask their inputs in two ways. Within the ceiling, and where
-/// every input is formed, they are one value; past it they are two, each over
-/// the ceiling.
-#[test]
-fn a_part_copied_alone_and_in_a_whole_are_two_values_past_the_ceiling() {
-    let posed = Posed::of(
-        &function(
-            "  let s = w.a;\n  let t = w.a.b.f;\n  if n > 1_u64 {\n    set s = w.b;\n    set t = w.b.b.f;\n  }\n  let x = s.b.f;\n  invariant same: x == t;\n",
-        ),
-        "probe",
+/// Two programs whose goal holds because what two reads of a join give is one
+/// value, though the reads ask its inputs in two ways: a field of a structure
+/// copied whole and the same field copied alone, each chosen between two
+/// parts of a joined structure, and an element read through a slice and in
+/// the slice's base [REF-4].
+fn asked_in_two_ways() -> [(&'static str, String); 2] {
+    let copied = "  let s = w.a;\n  let t = w.a.b.f;\n  if n > 1_u64 {\n    set s = w.b;\n    set t = w.b.b.f;\n  }\n  let x = s.b.f;\n  invariant same: x == t;\n";
+    let mut types = String::new();
+    let mut below = "Array<u64, 4>".to_owned();
+    for level in 1..=3 {
+        let _ = write!(types, "struct R{level} {{\n  a: {below};\n  b: {below};\n}}\n\n");
+        below = format!("R{level}");
+    }
+    let mut steps = "  let v3 = whole;\n".to_owned();
+    for level in (0..3).rev() {
+        let above = level + 1;
+        let _ = write!(steps, "  let v{level} = v{above}.a;\n  if n > {level}_u64 {{\n    set v{level} = v{above}.b;\n  }}\n");
+    }
+    let sliced = format!(
+        "{types}fn probe(whole: R3, n: u64, k: u64) -> result: unit pure {{\n{steps}  if k < 4_u64 {{\n    let r = &v0[k..4_u64];\n    let x = r^[0_u64];\n    let y = v0[k];\n    invariant same: x == y;\n  }}\n  return unit;\n}}\n"
     );
-    for (ceiling, forms_all, expected) in [
-        (ATOMS, false, Outcome::Proved),
-        (ATOMS, true, Outcome::Proved),
-        (10, true, Outcome::Proved),
-        (10, false, OVER),
-    ] {
-        let trial = Trial { forms_all, ..Trial::default() };
-        let mut state = posed.kept.state().expect("the state forms").tried(ceiling, trial);
-        let (point, goal) = posed.goal(&mut state, "same");
-        let outcome = judge(&mut state, point, &goal).expect("judged").outcome;
-        assert_eq!(outcome, expected, "under a ceiling of {ceiling}, every input formed: {forms_all}");
+    [("a part copied alone and in a whole", function(copied)), ("an element read through a slice", sliced)]
+}
+
+/// The one difference stopping makes: reads that ask a join's inputs in two
+/// ways are one value within the ceiling, and where every input is formed;
+/// past the ceiling they are two, each over it.
+#[test]
+fn reads_that_ask_in_two_ways_are_two_values_past_the_ceiling() {
+    for (what, items) in asked_in_two_ways() {
+        let posed = Posed::of(&items, "probe");
+        for (ceiling, forms_all, expected) in [
+            (ATOMS, false, Outcome::Proved),
+            (ATOMS, true, Outcome::Proved),
+            (10, true, Outcome::Proved),
+            (10, false, OVER),
+        ] {
+            let trial = Trial { forms_all, ..Trial::default() };
+            let mut state = posed.kept.state().expect("the state forms").tried(ceiling, trial);
+            let (point, goal) = posed.goal(&mut state, "same");
+            let outcome = judge(&mut state, point, &goal).expect("judged").outcome;
+            assert_eq!(outcome, expected, "{what} under a ceiling of {ceiling}, every input formed: {forms_all}");
+        }
     }
 }

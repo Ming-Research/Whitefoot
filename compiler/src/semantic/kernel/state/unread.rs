@@ -261,13 +261,15 @@ impl State<'_> {
                     _ => None,
                 };
                 if let Some((place, value)) = written {
-                    match self.met(content, (point, place), path)? {
+                    let met = self.met(content, (point, place), path)?;
+                    let (met, read) = met.map_or((None, Vec::new()), |(met, read)| (Some(met), read));
+                    match met {
                         Some(Overlap::Meet {
                             conditions,
                             meet: meet @ (Meet::Equal | Meet::Below(_)),
                         }) if conditions.is_empty() => {
                             let rest = match meet {
-                                Meet::Below(position) => path[position..].to_vec(),
+                                Meet::Below(position) => read[position..].to_vec(),
                                 _ => Vec::new(),
                             };
                             let value = self.class(value)?;
@@ -310,14 +312,15 @@ impl State<'_> {
         Ok(Asked::Value(self.values.intern(part)))
     }
 
-    /// How `path` stands to the one place the write of `content` writes; none
-    /// where it may be one of several, or is not known.
+    /// How `path` stands to the one place the write of `content` writes, with
+    /// the path as it is named beside that place; none where the place may be
+    /// one of several, or is not known.
     fn met(
         &mut self,
         content: IrValueId,
         (point, place): (Point, IrPlaceId),
         path: &[Step],
-    ) -> Result<Option<Overlap>, StateFailure> {
+    ) -> Result<Option<(Overlap, Path)>, StateFailure> {
         let (Some(root), Some(naming)) = (
             self.graph.content_roots.get(&content).copied(),
             self.place_naming(place, point, usize::MAX)?,
@@ -335,9 +338,11 @@ impl State<'_> {
         }
         let start = self.root_named(root)?;
         let previous = self.graph.previous.get(&content).copied();
-        Ok(self
-            .convert(start, raw, previous)?
-            .map(|written| compare(path, &written)))
+        let Some(written) = self.convert(start, raw, previous)? else {
+            return Ok(None);
+        };
+        let read = self.read_beside(path, &written)?.into_owned();
+        Ok(Some((compare(&read, &written), read)))
     }
 
     /// The part of `value` at `path`, formed only where no join or condition

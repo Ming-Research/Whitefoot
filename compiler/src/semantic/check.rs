@@ -1448,7 +1448,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             function.body_disposition = function.entailment.body_disposition;
         }
         let baseline_functions = functions.iter().collect::<Vec<_>>();
-        let ranges = super::range_judgment::judge_program(
+        let mut ranges = super::range_judgment::judge_program(
             &baseline_functions,
             &self.types.nominals,
             &self.types.elements,
@@ -1459,6 +1459,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         );
         #[cfg(test)]
         self.record_apart_verdicts(&functions, &ranges);
+        self.types.drop_decided_range_issues(&baseline_functions, &mut ranges);
         if self.reject_entailment {
             let mut rejections = Vec::new();
             let mut rejected = vec![false; baseline_functions.len()];
@@ -1475,8 +1476,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     .types
                     .entailment_rejection_after_range(
                         function,
-                        &ranges[index].discharged,
-                        &ranges[index].inconclusive,
+                        &baseline_functions,
+                        &ranges[index],
                     )
                     .map_err(|stop| {
                         self.explain_summary_stop(
