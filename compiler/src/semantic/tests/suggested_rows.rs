@@ -439,9 +439,9 @@ fn a_common_beginning_above_a_payload_a_box_or_a_parameter_is_accepted() {
     );
     assert_eq!(applied(&payload, "pure"), "writes(slot)");
     let boxed = format!(
-        "{types}{PUT}struct Held {{\n  one: T7;\n  two: T7;\n  pad: u64;\n}}\n\nfn probe(held: &Box<Held>, n: u64) -> result: unit ROW {{\n  let q7 = &held^.inner.one;\n  if n > 50_u64 {{\n    set q7 = &held^.inner.two;\n  }}\n{steps}  put(value: q0);\n  let seen = held^.inner.pad;\n  return unit;\n}}\n{MAIN}"
+        "{types}{PUT}struct Held {{\n  one: T7;\n  two: T7;\n  pad: u64;\n}}\n\nfn probe(whole: &Box<Held>, n: u64) -> result: unit ROW {{\n  let q7 = &whole^.inner.one;\n  if n > 50_u64 {{\n    set q7 = &whole^.inner.two;\n  }}\n{steps}  put(value: q0);\n  let seen = whole^.inner.pad;\n  return unit;\n}}\n{MAIN}"
     );
-    assert_eq!(applied(&boxed, "pure"), "writes(held.inner)");
+    assert_eq!(applied(&boxed, "pure"), "writes(whole.inner)");
     let apart = format!(
         "{types}{PUT}fn probe(one: &T7, two: &T7, n: u64) -> result: unit ROW {{\n  let q7 = one;\n  if n > 50_u64 {{\n    set q7 = two;\n  }}\n{steps}  let seen = q0^;\n  return unit;\n}}\n{MAIN}"
     );

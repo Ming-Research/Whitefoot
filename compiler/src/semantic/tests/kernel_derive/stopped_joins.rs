@@ -61,7 +61,7 @@ fn shapes(levels: usize) -> Vec<(&'static str, String)> {
         }, END)),
         ("in loop", chain(levels, two, "u64", |level| {
             let to = level - 1;
-            format!("  let v{to} = v{level}.a;\n  for (i{to} in 0_u64..3_u64) {{\n    set v{to} = v{level}.b;\n  }}\n")
+            format!("  let v{to} = v{level}.a;\n  for (at{to} in 0_u64..3_u64) {{\n    set v{to} = v{level}.b;\n  }}\n")
         }, END)),
         ("subscripts", {
             let mut types = String::new();
@@ -113,6 +113,7 @@ fn explore_clamp() {
             eprintln!("CLAMP {ceiling} all={} {name}: {outcome:?} interval {:?}", trial.forms_all, interval(&mut state, point, only_value(&goal)).expect("interval"));
         }
     }
+    panic!("print");
 }
 
 struct Stream(u64);
@@ -264,10 +265,10 @@ fn explore_random() {
         }
     }
     eprintln!("RANDOM {formed_programs} programs, {stopped} stopped goals, {widened} equalities lost, {wrong} wrong");
-    assert_eq!(wrong, 0);
+    panic!("print");
 }
 
-const SEEDS: (u64, u64) = (0, 60);
+const SEEDS: (u64, u64) = (0, 300);
 
 fn only_value_or(goal: &crate::semantic::kernel::relation::Relation<crate::semantic::kernel::state::values::ValueId>) -> crate::semantic::kernel::state::values::ValueId {
     use crate::semantic::kernel::relation::{Atom, Relation};
