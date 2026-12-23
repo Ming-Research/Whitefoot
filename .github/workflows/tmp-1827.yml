@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 env:
-  BASE: 3d1a4f5c89ef41b55da690e9095ff230747d5b88
+  BASE: b52c0170424847e3190dca8b905c40969a3b166b
 jobs:
   ledgers:
     runs-on: ubuntu-24.04
