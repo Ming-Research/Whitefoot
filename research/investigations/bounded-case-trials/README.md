@@ -83,6 +83,30 @@ its own; the calls grow with the items, about 12 for each. Bounded trials do
 not change that. DER-2's ceiling on atoms bounds it. The plain read no
 longer grows faster than its problem, after #1764.
 
+## An exclusive or's parity equality
+
+A computed exclusive or `c = bxor(a, b)` also satisfies one equality over the
+integers: the tags of a, b and c sum to 2m + 1 for an integer m, `True` being
+variant 0. The prototype of commit 1cc6277ff, changed only in its test by
+d949076fd, adds that equality, with m a fresh atom, where the full search opens
+the definition. The program computes one exclusive or of n `Bool`s in two
+associations and owes a false bound where the first is true and the second is
+not, so accepting it means refuting that state. One run, 51305202309, prints
+the splits and probes of the refuted problem:
+
+| n | without the equality: splits, probes | with it: splits, probes |
+| --- | --- | --- |
+| 3 | 3, 72 | 0, 0 |
+| 4 | 7, 256 | 0, 0 |
+| 6 | 31, 1744 | not run |
+| 8 | 127, 8128 | 0, 0 |
+| 16, 32 | not run | 0, 0 |
+
+With the equality, the same program whose second association leaves one `Bool`
+out is still rejected at n = 3, 4 and 6. The equality was tried only on
+computed `Bool`s, not on the combinations a contract writes, and neither the
+corpus nor the ledger was judged with it.
+
 ## Where the slow cases spend their time
 
 Profiles of the `gate` build with ThinLTO off, run 51293001857:
