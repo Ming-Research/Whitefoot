@@ -51,8 +51,6 @@ pub(crate) struct Contract {
     pub(crate) range: bool,
     /// The relation, or why it was not formed.
     pub(crate) formed: Result<FormedRelation<Read>, String>,
-    /// Why it was not formed, as a named step's lexical lookup reads it.
-    pub(crate) unformed: Option<NoFact>,
     pub(crate) type_bound: Option<Box<Bound<Read>>>,
     /// Each place the relation reads in the present state, with its text as
     /// written.
@@ -86,6 +84,9 @@ pub(crate) struct ContractTable {
     ensures: HashMap<FunctionId, Vec<Contract>>,
     headers: HashMap<FunctionId, Vec<Contract>>,
     locals: HashMap<FunctionId, Vec<Contract>>,
+    /// The node of each range clause inactive at the function's concrete
+    /// instance [REL-3], which none of the lists above holds.
+    inactive: HashMap<FunctionId, Vec<NodePath>>,
     /// Each type's declared invariants, formed over their binder
     /// `Parameter(0)` [REL-3].
     invariants: HashMap<NominalId, Vec<Contract>>,
@@ -107,6 +108,12 @@ impl ContractTable {
             ClauseKind::LocalInvariant => self.locals.entry(function).or_default(),
         };
         keep(contracts, contract);
+    }
+
+    /// Notes that the range clause of `function` at `node` is inactive at
+    /// this instance [REL-3].
+    pub(crate) fn add_inactive(&mut self, function: FunctionId, node: NodePath) {
+        self.inactive.entry(function).or_default().push(node);
     }
 
     /// Adds an invariant the type `nominal` declares, formed over its binder
@@ -227,17 +234,16 @@ struct TableLookups<'t> {
 
 impl Lookups for TableLookups<'_> {
     fn range_fact(&self, node: &NodePath) -> Result<FormedRelation<Read>, NoFact> {
+        if self.table.inactive.get(&self.function).is_some_and(|nodes| nodes.contains(node)) {
+            return Err(NoFact::Refused);
+        }
         self.table
             .requirements(self.function)
             .iter()
             .chain(self.table.headers.get(&self.function).into_iter().flatten())
             .find(|contract| contract.node == *node)
-            .map_or(Err(NoFact::Unformed), |contract| {
-                contract
-                    .formed
-                    .clone()
-                    .map_err(|_| contract.unformed.unwrap_or(NoFact::Unformed))
-            })
+            .and_then(|contract| contract.formed.clone().ok())
+            .ok_or(NoFact::Unformed)
     }
 
     fn type_invariant(
