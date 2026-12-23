@@ -84,6 +84,54 @@ fn through_a_borrow(map: Shared<ConcurrentHashMap<u64>>, first: u64) -> result: 
   return unit;
 }
 
+fn empty(map: &ConcurrentHashMap<u64>) -> result: Bool reads(map) {
+  return map_count::<u64>(map: map) == 0_u64;
+}
+
+fn await_value(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  atomic t = &map when holds(map: t, key: a, value: 7_u64) {
+    set t^[a] = Some<u64>(value: 200_u64);
+  }
+  return unit;
+}
+
+fn await_empty(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  atomic t = &map when empty(map: t) {
+    set t^[a] = Some<u64>(value: 200_u64);
+  }
+  return unit;
+}
+
+fn swap_whole(map: Shared<ConcurrentHashMap<u64>>, other: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  atomic t = &map, u = &other {
+    swap(first: t, second: u);
+  }
+  return unit;
+}
+
+fn clear_whole(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  atomic t = &map {
+    map_clear::<u64>(map: t);
+  }
+  return unit;
+}
+
+fn replace_all(form: u64, map: &Shared<ConcurrentHashMap<u64>>, other: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(map), reads(other) waits {
+  let waiting = shared_share::<ConcurrentHashMap<u64>>(shared: map);
+  let writing = shared_share::<ConcurrentHashMap<u64>>(shared: map);
+  if form == 4_u64 {
+    let second = shared_share::<ConcurrentHashMap<u64>>(shared: other);
+    spawn await_value(map: move waiting);
+    spawn swap_whole(map: move writing, other: move second);
+  } else {
+    spawn await_empty(map: move waiting);
+    spawn clear_whole(map: move writing);
+  }
+  return unit;
+}
+
 fn take_turns(form: u64, map: &Shared<ConcurrentHashMap<u64>>, other: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(map), reads(other) waits {
   for @start (first in 0_u64..2_u64) {
     let mine = shared_share::<ConcurrentHashMap<u64>>(shared: map);
@@ -102,7 +150,7 @@ fn take_turns(form: u64, map: &Shared<ConcurrentHashMap<u64>>, other: &Shared<Co
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  doc "Two contexts take turns by a value in a map: each waits until it is even or odd, then adds one below the entry's payload while it holds the map whole, so every turn needs the wake of the turn before. The number of arguments picks how the value is written. A turn that wakes no guard leaves both contexts waiting.";
+  doc "Two contexts take turns by a value in a map: each waits until it is even or odd, then adds one below the entry's payload while it holds the map whole, so every turn needs the wake of the turn before. The number of arguments picks how the value is written. The last two forms swap the map with another that holds the awaited value, and clear it for a context that waits for an empty map. A write that wakes no guard leaves every context waiting.";
   let argument_count = std::text::args_count(args: &inputs.args);
   let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
   let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
@@ -115,7 +163,14 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   atomic slot = &map[a] {
     set slot^ = Some<u64>(value: 0_u64);
   }
-  take_turns(form: form, map: &map, other: &other);
+  if form < 4_u64 {
+    take_turns(form: form, map: &map, other: &other);
+  } else {
+    atomic slot = &other[a] {
+      set slot^ = Some<u64>(value: 7_u64);
+    }
+    replace_all(form: form, map: &map, other: &other);
+  }
   let yes = True();
   let done = False();
   atomic t = &map {

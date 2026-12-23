@@ -1468,11 +1468,13 @@ pub enum IrOperation {
     },
     /// [SHARE-3] ends the lock in `record`: the entry is kept when it holds
     /// `Some` and removed when it holds `None`, or left as it was after a
-    /// read. Defines `Unit`.
+    /// read. It wakes the guards on the map only when `wrote`: the statement
+    /// may have written the entry. Defines `Unit`.
     TableUnlockEntry {
         nominal: IrNominalId,
         record: IrRecord,
         read: bool,
+        wrote: bool,
     },
     /// Select an entry under a whole hold, materializing only for a write.
     TableHeldEntry {
@@ -1549,10 +1551,13 @@ pub enum IrOperation {
         position: IrValueId,
     },
     /// [SHARE-3] gives up a hold, each entry kept when it holds `Some` and
-    /// removed when it holds `None`. Defines `Unit`.
+    /// removed when it holds `None`. It wakes the guards on the map exactly
+    /// when `wrote`: the statement may have written the map, below an entry
+    /// included, of which the runtime learns nothing. Defines `Unit`.
     TableHoldRelease {
         nominal: IrNominalId,
         record: IrRecord,
+        wrote: bool,
     },
     /// [SHARE-1] an empty key set with room for `capacity` keys. Defines the
     /// set.

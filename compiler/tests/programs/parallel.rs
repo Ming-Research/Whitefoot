@@ -878,13 +878,14 @@ fn map_payload_updates_preserve_absence_on_one_driver_and_on_four() {
 /// entry's payload wakes the guards on the map: two contexts take turns by a
 /// value they add to, each waiting for the other's write. The match stands in
 /// the block, in a callee, in a callee beside a second map, or borrows the
-/// entry; a form whose release wakes no guard stops with the runtime's report
-/// that every context waits.
+/// entry. Two more forms swap the map with another and clear it. A form whose
+/// release wakes no guard stops with the runtime's report that every context
+/// waits.
 #[test]
 fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
     let program = build_program(&compile_program("map_whole_wakes.wf"));
     let mut failed = Vec::new();
-    for form in 0..4 {
+    for form in 0..6 {
         let arguments = vec![b"form".as_slice(); form];
         for drivers in ["1", "4"] {
             let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", drivers)], &arguments);
@@ -894,4 +895,29 @@ fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
         }
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// [SHARE-3] a statement that only reads a map wakes no guard on it: beside
+/// eight reads of the whole map or of one entry, each with a guard or
+/// without, a context waiting for a value is woken once, by the one write. A
+/// guarded read holds its entry alone, and its release once woke the map's
+/// guards as a write does (two wakes). One driver runs the woken context
+/// before the write, so an early wake is a wake of its own.
+#[test]
+fn reads_of_a_map_wake_no_guard() {
+    let clock = "#include <stdint.h>\nuint64_t wf__guard_clock_ns(void) { static uint64_t now = 1; return now += 2000000; }\n";
+    let program = build_program_with_guard_counters(&compile_program("map_read_wakes.wf"), clock);
+    let mut woken = Vec::new();
+    for form in 0..4 {
+        let arguments = vec![b"form".as_slice(); form];
+        let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", "1")], &arguments);
+        assert_eq!(output.status.code(), Some(0), "form {form}: {output:?}");
+        let stderr = String::from_utf8(output.stderr).expect("guard counters are UTF-8");
+        let counters = stderr
+            .lines()
+            .find_map(|line| line.strip_prefix("guard_counters,"))
+            .expect("the bridge reports its guard counters");
+        woken.push(counters.split(',').next().expect("the count of woken guards").to_owned());
+    }
+    assert_eq!(woken, ["1"; 4], "whole, entry, guarded whole, guarded entry");
 }

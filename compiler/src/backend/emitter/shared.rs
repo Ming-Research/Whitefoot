@@ -741,16 +741,22 @@ impl FunctionEmitter<'_, '_> {
         result: IrValueId,
         nominal: IrNominalId,
         record: IrRecord,
+        wrote: bool,
     ) -> Result<(), BackendFailure> {
         let tag_ty = format!("i{}", self.entry_tag_width(nominal)?);
         if record.kind() != IrRecordKind::TableEntry {
             return Err(BackendFailure::InvalidIr);
         }
         let bare = self.bare(result);
-        self.names(&["wf__table_unlock_entry"]);
+        let entry = if wrote {
+            "wf__table_unlock_entry"
+        } else {
+            "wf__table_unlock_entry_unwritten"
+        };
+        self.names(&[entry]);
         writeln!(
             self.output,
-            "  %{bare}.slot = load ptr, ptr {word}\n  %{bare}.tag = load {tag_ty}, ptr %{bare}.slot\n  %{bare}.some = icmp ne {tag_ty} %{bare}.tag, 0\n  %{bare}.present = zext i1 %{bare}.some to i32\n  call void @wf__table_unlock_entry(ptr {record}, i32 %{bare}.present)",
+            "  %{bare}.slot = load ptr, ptr {word}\n  %{bare}.tag = load {tag_ty}, ptr %{bare}.slot\n  %{bare}.some = icmp ne {tag_ty} %{bare}.tag, 0\n  %{bare}.present = zext i1 %{bare}.some to i32\n  call void @{entry}(ptr {record}, i32 %{bare}.present)",
             word = record_slot_name(record),
             record = record_name(record),
         )
@@ -859,20 +865,26 @@ impl FunctionEmitter<'_, '_> {
         .map_err(|_| BackendFailure::TextEmission)
     }
 
-    /// Gives up a hold: the runtime reads each entry's count-sized tag at
+    /// Gives up a hold, waking the map's guards when `wrote`: the runtime reads each entry's count-sized tag at
     /// offset 0 whose `None` is 0, to keep or remove it.
     pub(super) fn emit_table_hold_release(
         &mut self,
         result: IrValueId,
         nominal: IrNominalId,
         record: IrRecord,
+        wrote: bool,
     ) -> Result<(), BackendFailure> {
         let tag_bytes = self.entry_tag_width(nominal)?.div_ceil(8);
         if record.kind() != IrRecordKind::TableHold {
             return Err(BackendFailure::InvalidIr);
         }
         let arguments = format!("ptr {}, i64 0, i32 {tag_bytes}, i64 0", record_name(record));
-        self.emit_unit_call(result, "wf__table_hold_release", &arguments)
+        let entry = if wrote {
+            "wf__table_hold_release_written"
+        } else {
+            "wf__table_hold_release"
+        };
+        self.emit_unit_call(result, entry, &arguments)
     }
 
     /// [SHARE-1] an empty key set: the runtime writes it to the scratch

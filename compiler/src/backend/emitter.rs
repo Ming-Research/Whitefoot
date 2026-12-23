@@ -3028,8 +3028,11 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.emit_table_entry_slot(result, *nominal, *record)
             }
             IrOperation::TableUnlockEntry {
-                nominal, record, ..
-            } => self.emit_table_unlock_entry(result, *nominal, *record),
+                nominal,
+                record,
+                wrote,
+                ..
+            } => self.emit_table_unlock_entry(result, *nominal, *record, *wrote),
             IrOperation::TableHeldEntry {
                 nominal,
                 table,
@@ -3076,8 +3079,8 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 record,
                 position,
             } => self.emit_table_hold_slot(result, *nominal, *record, *position),
-            IrOperation::TableHoldRelease { nominal, record } => {
-                self.emit_table_hold_release(result, *nominal, *record)
+            IrOperation::TableHoldRelease { nominal, record, wrote } => {
+                self.emit_table_hold_release(result, *nominal, *record, *wrote)
             }
             IrOperation::KeySetNew { capacity } => self.emit_key_set_new(result, ty, *capacity),
             IrOperation::KeySetInsert { set, key } => self.emit_key_set_insert(result, *set, *key),
