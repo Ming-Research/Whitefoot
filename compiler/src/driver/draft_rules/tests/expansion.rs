@@ -2,6 +2,8 @@
 //! declarations it rejects and with what counts, which records each module's
 //! verdict reads, and the work it does.
 
+mod corners;
+
 use super::{assert_accepted, judge, rejected};
 use crate::semantic::take_expansion_work;
 use crate::{CompilationFailure, CompilerLimits, DiagnosticFormat, RuleSet, SourceInput};
