@@ -316,6 +316,26 @@ fn described(places: &BTreeSet<Place>) -> BTreeSet<Place> {
         .collect()
 }
 
+/// What the active REF-1 makes of `given` at a header that `entering` enters:
+/// a root keeps every shape that enters while no other joins them.
+fn described_apart(entering: &BTreeSet<Place>, given: &BTreeSet<Place>) -> BTreeSet<Place> {
+    let shapes = |places: &BTreeSet<Place>, root: usize| {
+        let of_root = places.iter().filter(|(at, _)| *at == root);
+        let shapes = of_root.map(|(at, steps)| (*at, steps.iter().map(|step| step.kind()).collect::<Vec<_>>()));
+        shapes.collect::<BTreeSet<_>>()
+    };
+    let mut made = BTreeSet::new();
+    for place in described(given) {
+        let kept = shapes(entering, place.0);
+        if kept == shapes(given, place.0) && kept.iter().all(|(_, steps)| !steps.contains(&Step::Tail)) {
+            made.extend(kept);
+        } else {
+            made.insert(place);
+        }
+    }
+    made
+}
+
 fn rebound(statements: &[Stmt], found: &mut BTreeSet<usize>) {
     for statement in statements {
         match statement {
@@ -335,6 +355,8 @@ fn rebound(statements: &[Stmt], found: &mut BTreeSet<usize>) {
 /// What REF-1 says each write may reach.
 #[derive(Default)]
 struct Rule {
+    /// Read the active rule and not the draft's.
+    active: bool,
     writes: BTreeMap<usize, BTreeSet<Place>>,
     /// Headers with a root that several shapes enter.
     parted: BTreeSet<usize>,
@@ -368,10 +390,18 @@ impl Rule {
                     let mut carried = BTreeSet::new();
                     rebound(body, &mut carried);
                     let entering = names.clone();
+                    let active = self.active;
+                    let at_header = |given: &Names, holder: usize| {
+                        if active {
+                            described_apart(&entering[holder], &given[holder])
+                        } else {
+                            described(&given[holder])
+                        }
+                    };
                     let mut given = entering.clone();
                     loop {
                         for holder in &carried {
-                            names[*holder] = described(&given[*holder]);
+                            names[*holder] = at_header(&given, *holder);
                         }
                         let mut after = names.clone();
                         self.read(body, &mut after, false);
@@ -379,7 +409,7 @@ impl Rule {
                         for holder in &carried {
                             grown[*holder].extend(after[*holder].iter().cloned());
                         }
-                        if carried.iter().all(|holder| described(&grown[*holder]) == names[*holder]) {
+                        if carried.iter().all(|holder| at_header(&grown, *holder) == names[*holder]) {
                             break;
                         }
                         given = grown;
@@ -400,8 +430,11 @@ impl Rule {
         }
     }
 
-    fn of(program: &Program) -> Self {
-        let mut rule = Self::default();
+    fn of(program: &Program, active: bool) -> Self {
+        let mut rule = Self {
+            active,
+            ..Self::default()
+        };
         let mut names = program.start.iter().map(|place| BTreeSet::from([place.clone()])).collect();
         rule.read(&program.body, &mut names, true);
         rule
@@ -512,7 +545,7 @@ fn each_write_of_random_loops_names_the_places_the_drafts_rule_gives() {
             let form = forms.iter().find(|form| form.function.name == names[at]).expect("the function is kept");
             let found = checked_writes(form);
             assert_eq!(found.len(), program.writes, "{}", text());
-            let rule = Rule::of(program);
+            let rule = Rule::of(program, false);
             parted += rule.parted.len();
             let kinds = |places: &BTreeSet<Place>| {
                 let kinds = places.iter().map(|(root, steps)| (*root, steps.iter().map(|step| step.kind()).collect::<Vec<_>>()));
@@ -556,19 +589,36 @@ fn without_writes(statements: &[Stmt], start: &[Place]) -> Vec<Stmt> {
 /// by the rule, replace the box it names a part of, and accepts no program
 /// some run of which replaces that box. In half the programs the one write
 /// stands last. In the others a write in a loop may also end one of the
-/// rebound references, which is then what is refused. As many programs are
-/// checked of each kind: a run replaces the box, only the rule says a write
-/// may, and none may.
+/// rebound references, which is then what is refused.
+///
+/// As many programs are checked of each kind: a run replaces the box, only
+/// the rule says a write may, none may, and only the draft's rule and not the
+/// active one says so. The last kind is accepted under the active rules.
 #[test]
 fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
+    const EACH: usize = 12;
+    let judged = |source: &str, rule_set| {
+        with_semantics_under(source.as_bytes(), rule_set, |outcome| match &outcome {
+            SemanticOutcome::Complete(_) => None,
+            SemanticOutcome::SourceIssue { issue, .. } => {
+                assert_eq!(issue.rule(), SemanticRule::Ref2, "{source}\n{outcome:?}");
+                let SemanticIssueKind::InvalidReferenceUse { binder, .. } = issue.kind() else {
+                    panic!("{source}\n{outcome:?}");
+                };
+                Some(binder.clone())
+            }
+            _ => panic!("{source}\n{outcome:?}"),
+        })
+    };
     let (mut refused, mut accepted, mut others) = (0, 0, 0);
-    let mut kinds = [0; 3];
-    for seed in 0..2000_u64 {
-        if kinds == [18; 3] {
+    let mut kinds = [0; 4];
+    for seed in 0..20_000_u64 {
+        if kinds == [EACH; 4] {
             break;
         }
         let mut program = program(10_000 + seed);
-        if seed % 2 == 0 {
+        let written_last = seed % 2 == 0;
+        if written_last {
             let last = program.body.pop().expect("a write");
             program.body = without_writes(&program.body, &program.start);
             program.body.push(last);
@@ -580,39 +630,44 @@ fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
         };
         maker.random.below(2);
         let kept = maker.place(false);
-        let ends = Rule::of(&program).writes.values().flatten().any(|named| may_be(named, &kept));
-        let source = format!("{}{}{MAIN}", types("Box<u64>"), function("f", &program, Form::Direct, Some(&kept)));
-        let replaced = reached(&program, seed).iter().any(|(_, place)| *place == kept);
-        assert!(ends || !replaced, "the rule misses a run's write:\n{source}");
-        let kind = &mut kinds[if replaced { 0 } else if ends { 1 } else { 2 }];
-        if *kind == 18 {
+        let ends = |active| Rule::of(&program, active).writes.values().flatten().any(|named| may_be(named, &kept));
+        let draft = ends(false);
+        let kind = if draft && written_last && !ends(true) {
+            3
+        } else if reached(&program, seed).iter().any(|(_, place)| *place == kept) {
+            assert!(draft, "the rule misses a run's write: {program:?}, {kept:?}");
+            0
+        } else if draft {
+            1
+        } else {
+            2
+        };
+        if kinds[kind] == EACH {
             continue;
         }
-        *kind += 1;
-        with_semantics_under(source.as_bytes(), RuleSet::Draft, |outcome| match &outcome {
-            SemanticOutcome::Complete(_) => {
-                assert!(!ends, "accepted, though a write may end `kept`:\n{source}");
+        kinds[kind] += 1;
+        let source = format!("{}{}{MAIN}", types("Box<u64>"), function("f", &program, Form::Direct, Some(&kept)));
+        match judged(&source, RuleSet::Draft).as_deref() {
+            None => {
+                assert!(!draft, "accepted, though a write may end `kept`:\n{source}");
                 accepted += 1;
             }
-            SemanticOutcome::SourceIssue { issue, .. } => {
-                assert_eq!(issue.rule(), SemanticRule::Ref2, "{source}\n{outcome:?}");
-                let SemanticIssueKind::InvalidReferenceUse { binder, .. } = issue.kind() else {
-                    panic!("{source}\n{outcome:?}");
-                };
-                if binder == "kept" {
-                    assert!(ends, "refused, though no write may end `kept`:\n{source}\n{outcome:?}");
-                    refused += 1;
-                } else {
-                    assert_ne!(seed % 2, 0, "nothing ends {binder}:\n{source}\n{outcome:?}");
-                    others += 1;
-                }
+            Some("kept") => {
+                assert!(draft, "refused, though no write may end `kept`:\n{source}");
+                refused += 1;
             }
-            _ => panic!("{source}\n{outcome:?}"),
-        });
+            Some(other) => {
+                assert!(!written_last, "nothing ends {other}:\n{source}");
+                others += 1;
+            }
+        }
+        if kind == 3 {
+            assert_eq!(judged(&source, RuleSet::Active), None, "the active rules keep each entering shape:\n{source}");
+        }
     }
     eprintln!("{refused} refused, {accepted} accepted, {others} where another reference ends");
-    assert_eq!(kinds, [18; 3]);
-    assert!(refused >= 12 && accepted >= 9, "{refused}, {accepted}");
+    assert_eq!(kinds, [EACH; 4]);
+    assert!(refused >= EACH && accepted >= EACH / 2, "{refused}, {accepted}");
 }
 
 /// [REF-1, PRE-1, REF-2] the key sets a rebound reference follows have a
