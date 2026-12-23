@@ -166,42 +166,43 @@ impl Unit {
         }
     }
 
-    /// Checks the unit; a rejection is no failure of the study, whose
-    /// functions are those the check built.
-    fn check(&self) {
+    /// Checks the unit and gives its first rejection. A rejection is no
+    /// failure of the study, whose functions are those the check built.
+    fn check(&self) -> Option<String> {
         let limits = CompilerLimits::default();
+        let one = |name: &str, bytes: &[u8], rules| {
+            crate::check_under(&[SourceInput::new(name, bytes)], limits, rules).err().map(|failure| failure.to_string())
+        };
         match self {
-            Self::Graph(path) => {
-                drop(check_program(path));
-            }
-            Self::Text(name, source) => {
-                drop(crate::check_under(&[SourceInput::new(name, source.as_bytes())], limits, RuleSet::Active));
-            }
+            Self::Graph(path) => check_program(path).err(),
+            Self::Text(name, source) => one(name, source.as_bytes(), RuleSet::Active),
             Self::Case(path, rules) if path.is_dir() => {
-                if let Ok(graph) = crate::form_module_program_graph(&path.join("modules.wfg"), limits)
-                    && let Ok(sources) = crate::discover_module_sources(path, &graph)
-                {
-                    let inputs = sources
-                        .iter()
-                        .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
-                        .collect::<Vec<_>>();
-                    drop(crate::check_module_program_under(&graph, &inputs, limits, *rules));
-                    for entry in graph.entries() {
-                        drop(crate::check_module_entry_under(
-                            &graph,
-                            &inputs,
-                            crate::ModuleEntry::Named(entry.name()),
-                            limits,
-                            *rules,
-                        ));
+                let graph = crate::form_module_program_graph(&path.join("modules.wfg"), limits).ok()?;
+                let sources = crate::discover_module_sources(path, &graph).ok()?;
+                let inputs = sources
+                    .iter()
+                    .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
+                    .collect::<Vec<_>>();
+                let mut refusal = crate::check_module_program_under(&graph, &inputs, limits, *rules)
+                    .err()
+                    .map(|failure| failure.to_string());
+                for entry in graph.entries() {
+                    let checked = crate::check_module_entry_under(
+                        &graph,
+                        &inputs,
+                        crate::ModuleEntry::Named(entry.name()),
+                        limits,
+                        *rules,
+                    );
+                    if let Err(failure) = checked {
+                        refusal.get_or_insert(failure.to_string());
                     }
                 }
+                refusal
             }
             Self::Case(path, rules) => {
-                if let Ok(bytes) = std::fs::read(path) {
-                    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("case.wf");
-                    drop(crate::check_under(&[SourceInput::new(name, &bytes)], limits, *rules));
-                }
+                let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("case.wf");
+                one(name, &std::fs::read(path).ok()?, *rules)
             }
         }
     }
@@ -249,7 +250,8 @@ fn visit(
 
 /// Counts one unit into `tally`: the fact sources of each function, and the
 /// overlap permission of the unit's functions.
-fn count_unit(tally: &Arc<Mutex<Tally>>, unit: &Unit, shard: Option<(u64, u64)>) {
+/// Gives the unit's first rejection.
+fn count_unit(tally: &Arc<Mutex<Tally>>, unit: &Unit, shard: Option<(u64, u64)>) -> Option<String> {
     let name = unit.name();
     let visited = Arc::clone(tally);
     let in_visit = name.clone();
@@ -258,7 +260,7 @@ fn count_unit(tally: &Arc<Mutex<Tally>>, unit: &Unit, shard: Option<(u64, u64)>)
     // The active rules fill the unit's contract table only where a recording
     // asks them to.
     let relations = Relations::contracts_only();
-    unit.check();
+    let refusal = unit.check();
     drop(states);
     drop(relations.finish());
     census::start();
@@ -276,6 +278,7 @@ fn count_unit(tally: &Arc<Mutex<Tally>>, unit: &Unit, shard: Option<(u64, u64)>)
         };
         tally.function(&name, "the permission", &permission_problems);
     }
+    refusal
 }
 
 fn variable(name: &str) -> String {
@@ -396,7 +399,11 @@ fn census_over_target() {
     over_cases(&indexes, |index| {
         let unit = &units[index.to_str().and_then(|i| i.parse::<usize>().ok()).expect("an index")];
         println!("CENSUS {target} start {}", unit.name());
-        count_unit(&tally, unit, shard);
+        let refusal = count_unit(&tally, unit, shard);
+        // The downstream programs must check; a case may be a rejected one.
+        if let (Unit::Graph(_), Some(why)) = (unit, &refusal) {
+            println!("CENSUS {target} rejected: {why}");
+        }
         println!("CENSUS {target} done {}", unit.name());
     });
     let tally = tally.lock().unwrap_or_else(PoisonError::into_inner);

@@ -6,9 +6,9 @@ use super::*;
 /// The counts of one program's functions, which must be judged.
 fn counted(source: String) -> Tally {
     let tally = Arc::new(Mutex::new(Tally::default()));
-    count_unit(&tally, &Unit::Text("counted.wf".to_owned(), source), None);
+    let refusal = count_unit(&tally, &Unit::Text("counted.wf".to_owned(), source), None);
     let tally = std::mem::take(&mut *tally.lock().unwrap_or_else(PoisonError::into_inner));
-    assert!(tally.names.contains("probe"), "probe is judged: {:?} {:?}", tally.names, tally.unsupported);
+    assert!(tally.names.contains("probe"), "probe is judged: {:?} {:?} rejected: {refusal:?}", tally.names, tally.unsupported);
     assert!(tally.unsupported.is_empty(), "{:?}", tally.unsupported);
     assert!(!tally.listed.contains_key("violation"), "{:?}", tally.listed.get("violation"));
     tally
@@ -46,11 +46,11 @@ fn a_two_way_descent_names_two_to_the_n_places_at_its_join() {
     assert_eq!(greatest(&tally, "join places"), 8, "{:?}", tally.rows("test"));
 }
 
-/// The loop rebinds to a longer path, so its description is one cover; the
+/// The loop rebinds to another array, so its description is one cover; the
 /// entering set still counts eight shapes.
 #[test]
 fn a_loop_header_counts_the_entering_shapes_before_the_cover() {
-    let tally = counted(shapes::loop_reslice(3));
+    let tally = counted(shapes::loop_rebind(3));
     assert_eq!(greatest(&tally, "header shapes"), 8, "{:?}", tally.rows("test"));
     assert_eq!(greatest(&tally, "header described places"), 1, "{:?}", tally.rows("test"));
 }

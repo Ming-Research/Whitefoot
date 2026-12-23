@@ -75,13 +75,14 @@ pub(super) fn plain_read(depth: usize) -> String {
     )
 }
 
-/// A reference that names one of `2^depth` arrays, resliced in a loop to a
-/// longer path, so that its description at the header becomes one cover.
-pub(super) fn loop_reslice(depth: usize) -> String {
+/// A reference that names one of `2^depth` arrays, rebound in a loop to an
+/// array outside them, so that its description at the header becomes one
+/// cover.
+pub(super) fn loop_rebind(depth: usize) -> String {
     let below = depth - 1;
     let from = if below == 0 { "s".to_owned() } else { format!("p{below}") };
     format!(
-        "{}fn probe(s: &S{below}, n: u64) -> result: u64 reads(s) {{\n{}  let r = &{from}^.a[0_u64..4_u64];\n  if n > {depth}_u64 {{\n    set r = &{from}^.b[0_u64..4_u64];\n  }}\n  for (i in 0_u64..n) {{\n    set r = &r^[0_u64..r^.len];\n  }}\n  return r^.len;\n}}\n{MAIN}",
+        "{}struct W {{\n  tree: S{below};\n  other: Array<u64, 4>;\n}}\n\nfn probe(w: &W, n: u64) -> result: u64 reads(w) {{\n  let s = &w^.tree;\n{}  let r = &{from}^.a[0_u64..4_u64];\n  if n > {depth}_u64 {{\n    set r = &{from}^.b[0_u64..4_u64];\n  }}\n  for (i in 0_u64..n) {{\n    set r = &w^.other[0_u64..4_u64];\n  }}\n  return r^.len;\n}}\n{MAIN}",
         structs(below, "Array<u64, 4>"),
         descent("p", below, 0),
     )

@@ -51,14 +51,15 @@ fn two_choices_that_refute_together_need_two_levels() {
     assert_eq!(count.violation, None);
 }
 
-/// The first choice's atom takes no part: its other case is skipped by the
-/// backjump, so the cases are one of it, both of `x` and both of `y` under
-/// each of `x`: 1 + 2 + 2 * 2.
+/// The first choice's atom takes no part, so its second case is skipped by
+/// the backjump. Under its first case the search splits `x`, and each case of
+/// `x` is refuted by the probing of `y`: three cases, where a search without
+/// the backjump would examine six.
 #[test]
 fn a_case_a_backjump_skips_is_not_counted() {
     let count = count("Relation", &two_choices(true));
     assert!(count.proved);
-    assert_eq!(count.cases, 7);
+    assert_eq!(count.cases, 3);
 }
 
 /// A bound that drops a case it has not refuted proves an open problem, and
