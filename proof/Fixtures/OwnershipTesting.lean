@@ -2185,6 +2185,32 @@ def popCaptures (L : Lowered) (split : Bool := false) : Option (List (List Place
   ([pageAfterPop false true, pageAfterPop true true, stalePageAfterPop true].map (bindingChecks 2))
   [some (true, true), some (true, true), some (false, true)]
 
+/-- A ring of capacity three that holds two elements from head two, so the
+element at offset zero is in the last slot and the one at offset one in the
+first. One row forms `r = &w[0]` and `r2 = &r^`, writes the element through
+`r2` and then takes the last element. -/
+def wrappedRing : Lowered :=
+  { prog := [{
+      locals := [("w", "Ring<u64>", .own), ("y", "u64", .own), ("r", "u64", .ref), ("r2", "u64", .ref)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 2 3 2 [some (u 1), none, some (u 3)])))] [1],
+        nd [.formRef "r" (at_ "w" [.index "Ring<u64>" 0]), .formRef "r2" (via "r"),
+          .assign (via "r2") (.leaf (lit (u 9))), .pop (B "w") "y"] [2],
+        nd [.scopeExit [["w", "y", "r", "r2"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/- At each event boundary of these runs each valid reference selects filled
+slots (`RowBoundarySelected`): a subscript of a ring and a reference that
+inherits its slot, before an end take in the same row; a range sliced again
+through a loop's cover; and a page and its slice after an end take.
+`SegmentCall.findings` checks a run of segments, and `slotBeforeTake` a
+subscript below a cover across an end take. -/
+#eval expectEq "selected slots at event boundaries: ring, sliced range, page"
+  ([wrappedRing, OwnCounter.resliced, pageAfterPop true true].map fun L =>
+    let r := checkRun L
+    (OwnCounter.premisesHold L, r.exit, r.rowStatements))
+  (List.replicate 3 (true, some 0, []))
+
 /- The same captures in the take's own row are refused at the capture: the
 bound the entry facts give describes y before the take. -/
 #eval expectEq "a page captured in the row of the take that shortens its base"
