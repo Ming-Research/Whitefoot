@@ -18,4 +18,4 @@ jobs:
           cargo fetch --locked --manifest-path compiler/Cargo.toml
           perl .github/run-check.pl probe-1767-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run
       - name: Programs
-        run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib probe_1767 -- --nocapture --test-threads=1 2>&1 | grep -E 'PROBE|OBL|panicked|test result|error'
+        run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib probe_1767 -- --nocapture --test-threads=1 2>&1 | grep -E 'PROBE (====|--|   (obl|fails|new PAR-[23]|old trail PAR))|panicked|test result|error'
