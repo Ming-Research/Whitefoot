@@ -15,7 +15,9 @@ program, what `Creation.Installed.agrees` asks of the binding that receives a
 handle, whichever event ends the node: the binding is an own-mode one of a
 handle type, which is no primitive, so the write leaves valid no reference
 into it but one to the whole binding, and no atomic statement is named by it.
-The proof of `CreateStepAgrees` takes the same two lemmas.
+Of the two, the proof of `CreateStepAgrees` uses `Creation.Installed.agrees`
+alone: it takes the conditions on the binding from `Creation.destination`,
+which asks for a sequential program.
 -/
 
 namespace Kernel

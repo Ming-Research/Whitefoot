@@ -15378,8 +15378,11 @@ loop's head (`Fixtures/OwnershipStrands.lean`). By the `proof` check, run
 **What #1514 is to share.** Two lemmas here do what #1514 needs for a goto and
 a creation: `RowControl.allAgree_of_others`, the assembly of `AllAgree` after a
 step, and `RowControl.handle_receiver` with `Creation.Installed.agrees`, a
-handle written to the running frame's own binding. The later of the two works
-to merge uses the other's and deletes its own.
+handle written to the running frame's own binding. A creation uses only the
+latter so far: it takes the conditions on the binding from
+`Creation.destination`, which asks for a sequential program and repeats what
+`handle_receiver` gives. The later of the two works to merge uses the other's
+and deletes its own.
 
 **For #1811.** Read or inferred, not proved:
 
