@@ -22,58 +22,6 @@ section Named
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {st : Strand P}
   {v : Valuation} {u : Store} {frames : List (Frame P)} {g : Frame P}
 
-/-- A root a typed selection's reference selects has a declared type. -/
-theorem selects_typed {tc : TypeCells Ty} {rt : Root → Option Ty} {t : Ty} {h : Held} {ts : List Place} {z : Sel}
-    {r : Root} (targets : h.targets = some ts) (sel : h.sel? = some z)
-    (typed : RowEdit.selectionTyped tc u rt t z = true) (at' : ExitHistory.Selects ts h.base r) :
-    ∃ T, rt r = some T := by
-  cases h with
-  | owned _ => cases targets
-  | ref q =>
-    cases targets
-    cases sel
-    rcases at' with ⟨p, mem, rfl⟩ | ⟨p, eq, _⟩
-    · rw [List.mem_singleton.mp mem]
-      have address : RowEdit.addressTy tc u rt q = some t := beq_iff_eq.mp typed
-      obtain ⟨T, eq, _⟩ := Option.bind_eq_some_iff.mp address
-      exact ⟨T, eq⟩
-    · cases eq
-  | range b es =>
-    cases targets
-    cases sel
-    obtain ⟨_, _, base, _, _, _, elems⟩ := RowEdit.range_types typed
-    rcases at' with ⟨p, mem, rfl⟩ | ⟨p, eq, rfl⟩
-    · obtain ⟨T, eq, _⟩ := Option.bind_eq_some_iff.mp (elems p mem)
-      exact ⟨T, eq⟩
-    · have eq : b = p := Option.some.inj eq
-      subst p
-      obtain ⟨_, address, _⟩ := Option.bind_eq_some_iff.mp base
-      obtain ⟨T, eq, _⟩ := Option.bind_eq_some_iff.mp address
-      exact ⟨T, eq⟩
-
-omit [Code C P] in
-/-- A root one of a frame's references names has a declared type. -/
-theorem named_typed (keeps : Keeps R v u frames g) {r : Root} (named : Named R u g r) :
-    ∃ T, R.rootTy frames u r = some T := by
-  obtain ⟨⟨fn, j, b, a, G, point, body, state, held⟩, prepared⟩ := keeps
-  obtain ⟨x, h, ts, root, targets, sel, fn', j', b', a', point', body', state', reads⟩ := named
-  rw [point] at point'
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
-  rw [body] at body'
-  obtain rfl := Option.some.inj body'
-  rw [state] at state'
-  obtain rfl := Option.some.inj state'
-  obtain ⟨z, hz⟩ := targets_sel targets
-  rcases reads with ⟨y, hy, valid, rfl⟩ | ⟨i, y, t, param, rfl⟩
-  · obtain ⟨w, hw⟩ := witness_of_shared held hy valid
-    have eq : w.held = h := Option.some.inj (hw.1.1.symm.trans root)
-    obtain ⟨t, z', _, sel', typed⟩ := RowLastBinding.qualified_parts hw.1.2.2.2.2.1
-    rw [eq, hz] at sel'
-    have same : z = z' := Option.some.inj sel'
-    subst z'
-    exact selects_typed targets hz typed sel
-  · exact selects_typed targets hz (prepared fn j b point body i y t param h z root hz) sel
-
 /-- A root a lower part of a reached stack types has that type in the whole
 stack. -/
 theorem taller_types (reach : R.Reached m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames) {r : Root}
@@ -87,8 +35,7 @@ theorem taller_types (reach : R.Reached m) (mem : st ∈ m.strands) (suf : frame
 theorem taller (reach : R.Reached m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames)
     (wf : rangesWellFormed m.store = true) (keeps : Keeps R v m.store frames g) :
     Keeps R v m.store st.frames g :=
-  keeps.kept reach wf (.of_same fun _ => rfl) (fun _ _ => rfl)
-    fun _ named => taller_types reach mem suf (named_typed keeps named)
+  keeps.kept reach wf (.of_same fun _ => rfl) (fun _ _ => rfl) fun _ _ typed => taller_types reach mem suf typed
 
 end Named
 
@@ -139,6 +86,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   have refs : ∀ x t, (x, t, BindMode.ref) ∈ cb.params → ∃ v z, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧
       v.sel? = some z ∧ RowEdit.selectionTyped R.tc store (R.rootTy st.frames store) t z = true := refs
   have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
+    (at'.unbegun fun _ _ _ eq => by cases eq)
   have top := StateRuns.top_frame reach run
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) f
@@ -165,7 +113,8 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
     · exact whole _ hx _
   have callerPoint : R.nodeOf caller.point = some (fn, k) := by rw [callerEq]; exact next
   have callerAct : caller.act = f.act := by rw [callerEq]
-  obtain ⟨G, tops, prepared, keeps, _⟩ := across_row (k := k) hfrom hp hm hfr hres at' ordinary quiet own holding
+  obtain ⟨G, tops, apart, prepared, keeps, _⟩ := across_row (k := k) hfrom hp hm hfr hres at'
+    (fun _ _ _ eq => by cases eq) ordinary quiet own holding
     (by rw [stack]; exact List.mem_cons_of_mem _ List.mem_cons_self) callerAct callerPoint ended
     (u := (commit m1 e).store) (fun r acc _ => unread r (above r acc)) (by
       intro y held ts root _
@@ -217,45 +166,50 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
             simp [outsideAct, eq] at out
           have selects := sel_selects targets sel
           have free : ∀ x, selRoot z ≠ .binding A x := by
-            refine of_selects (Z := fun r => ∀ x, r ≠ .binding A x) ⟨fun q hq => ?_, fun q hq => ?_⟩ selects
-            · exact away q (List.all_eq_true.mp far.1 q hq)
-            · have base : v.base.all (outsideAct A) = true := far.2
-              rw [hq] at base
-              exact away q base
+            exact of_points (Z := fun r => ∀ x, r ≠ .binding A x)
+              ⟨fun q hq => away q (List.all_eq_true.mp far.1 q hq),
+                fun q hq => away q (List.all_eq_true.mp far.2 q hq)⟩ (.inl selects)
           have now : RowEdit.selectionTyped R.tc (commit m1 e).store (R.rootTy st.frames (commit m1 e).store) t z =
               true := by
             rw [types]
             exact (RowTail.typed_congr (by cases z <;> exact unread _ free)).trans typed
-          exact (selectionTyped_rt (tall _ (selects_typed targets sel now selects)) t).trans now)
+          exact (selectionTyped_rt (tall _ (selects_typed targets sel now selects)) t).trans now) (by
+        rw [stored, calleeAct]
+        have free : ∀ x v, (Root.binding A x, v) ∉ store.roots := by
+          intro x v old
+          have none : store.root? (.binding A x) = none := StatementBindings.fresh_root reach hres (fun inside => by
+            rw [actEq] at inside
+            exact Nat.lt_irrefl _ ((PlaceFrame.reached reach.2.2.1).2.2.number _ inside)) x
+          unfold Store.root? at none
+          have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
+          simp at no
+        exact row.calleeKeysApart rfl enter body free outside)
     refine ⟨⟨fa, 0, cb, a', G', calleePoint, body, state, shared⟩, ?_⟩
-    intro fn' j' b' point' body' i x t param v z root sel
-    obtain ⟨ts, targets⟩ := sel_targets sel
     have ne : A ≠ f.act := fun eq => above (.binding A "") (by rw [eq]; exact ⟨rfl, Nat.le_refl _⟩) "" rfl
-    have unnamed : tempName "arg" i ∉ args.map Prod.fst := by
-      intro mem
+    have unnamed : ∀ i, tempName "arg" i ∉ args.map Prod.fst := by
+      intro i mem
       obtain ⟨y, hy, name⟩ := List.mem_map.mp mem
       have no := plain y hy
       rw [name] at no
       have yes : (tempName "arg" i).startsWith "$arg" = true := Creation.argument_name i
       rw [yes] at no
       cases no
+    refine Idle.prepared fun i held root => ?_
     rw [stored, calleeAct] at root
-    exact (StateRuns.unbound reach run hres ne (by rw [actEq]; exact StateRuns.fresh_call reach f.origin) unnamed
-      ⟨v, ts, root, targets, sel_selects targets sel⟩).elim
+    cases targets : held.targets with
+    | none => rfl
+    | some ts =>
+      obtain ⟨z, sel⟩ := targets_sel targets
+      exact (StateRuns.unbound reach run hres ne (by rw [actEq]; exact StateRuns.fresh_call reach f.origin)
+        (unnamed i) ⟨held, ts, root, targets, .inl (sel_selects targets sel)⟩).elim
   rcases List.mem_cons.mp mem with eq | hg
   · -- the caller, at the node it resumes at
     rw [eq]
     refine ⟨edge_lands (G := G) reach hfrom.2.2.2.1 hs own hfr
       (.inr ⟨callee, _, stack, List.mem_cons_self⟩) callerAct at'.body at'.atNode at'.left callerPoint edge wf
-      fun a' state y hy valid kept => ?_, ?_⟩
-    · refine shared_of_witnesses fun y' mem' _ => ?_
-      rw [List.mem_singleton.mp mem']
-      obtain ⟨w, hw⟩ := tops y hy valid ⟨a', state, kept⟩
-      have path := output_paths row at'.output y hy w.loc hw.1.2.2.1
-      obtain ⟨t, z, _, sel, typed⟩ := RowLastBinding.qualified_parts hw.1.2.2.2.2.1
-      refine ⟨w, witness_kept hw path.1 path.2 wf (.of_same fun _ => rfl) (fun _ _ => rfl) fun q hq => ?_⟩
-      exact tall _ (selects_typed hw.1.2.1 sel typed
-        (hq.elim (fun mem => .inl ⟨q, mem, rfl⟩) fun eq => .inr ⟨q, eq, rfl⟩))
+      (fun a' state y hy valid kept => ?_) apart, ?_⟩
+    · exact (tops y hy valid ⟨a', state, kept⟩).kept (output_paths row at'.output y hy) wf (.of_same fun _ => rfl)
+        (fun _ _ => rfl) fun r _ typed => tall r typed
     · have idle : Idle (commit m1 e).store f.act :=
         (Idle.of_empty (row.noPreparedRefs_of_noTail quiet)).kept
           (.of_same fun n => unread _ (above _ ⟨rfl, Nat.le_refl _⟩))

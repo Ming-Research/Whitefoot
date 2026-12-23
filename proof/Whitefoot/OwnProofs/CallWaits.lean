@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.CallHistory
+import Whitefoot.OwnProofs.KeySetCalls
 
 /-!
 # Part L4, block F, part 3 (#930): the caller waits on its call
@@ -2766,6 +2767,97 @@ private theorem RowContext.callKeysApart (d : RowContext C P Ty) {e : Ev Ty} {fa
     have miss := clear.1 q hx y (List.mem_singleton_self _)
     rw [hit] at miss
     cases miss
+
+/-- What a call passes to its callee: a key set an argument depends on lies
+outside the activation the call begins, and no place a `writes` entry of the
+callee's row selects through the arguments covers it. The call compared the
+two (`argSetsApart`) [EFF-5, PRE-1]. -/
+theorem RowContext.calleeKeysApart (d : RowContext C P Ty) {entry resume : P} {bindings : List (String × Held)}
+    {dests : List Place} (ctl : d.ctl = .call entry bindings dests resume) {fa : Nat} {cb : Body Ty}
+    (enter : d.R.nodeOf entry = some (fa, 0)) (body : d.R.prog[fa]? = some cb) {act : ActId}
+    (fresh : ∀ x v, (Root.binding act x, v) ∉ d.store.roots) (outside : StackOrder.ArgumentsOutside act bindings) :
+    entryKeysApart (bindArgs d.store act bindings) cb act := by
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have ctrl := acts.2
+  rw [ctl] at ctrl
+  obtain ⟨_, fa', e, ws, _, _, enter', last, callee, _⟩ :=
+    callEdge (R := d.R) (m := d.m) (f := d.f) d.atNode ctrl
+  have target : fa' = fa := (Prod.mk.inj (Option.some.inj (enter'.symm.trans enter))).1
+  subst target
+  obtain ⟨⟨_, bound⟩, call⟩ := d.checkedCall ctl last callee body
+  have bind : EntryBindings cb d.store act bindings :=
+    ⟨fresh, bound.distinct, bound.names, bound.copies, bound.noArgs⟩
+  have sub : e.calledRow d.R.prog = some (substRow cb (callActuals e) (callOffset e), ws) := by
+    cases e with
+    | call _ _ _ _ tail =>
+      cases tail with
+      | true => simp [Ev.callee] at callee
+      | false =>
+        simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at callee
+        obtain ⟨rfl, rfl⟩ := callee
+        simp [Ev.calledRow, body, callActuals, callOffset]
+    | update =>
+      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at callee
+      obtain ⟨rfl, rfl⟩ := callee
+      simp [Ev.calledRow, body, callActuals, callOffset]
+    | _ => simp [Ev.callee] at callee
+  obtain ⟨_, formed, _⟩ := d.reached.1
+  have rows : rowsOnRefParams d.R.prog = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).2).1
+  obtain ⟨_, u, prior, _, cut, good, _⟩ := d.sharedBeforeLast last
+  obtain ⟨G, shared⟩ := d.shared
+  have targets := d.sharedAtCut shared.1 cut
+  have stEq : (d.captures d.node.evs.dropLast).input = stateBeforeLast d.context d.input d.node.evs :=
+    (d.toRowRun.capturePositions _).2.2.1
+  rintro q ⟨x, _, held, root, hq⟩
+  have mem : (entryName x.1, held) ∈ bindings := by
+    rcases bindArgs_roots d.store act bindings _ (ov_root?_mem root) with old | ⟨_, _, hz, eq⟩
+    · exact (fresh _ _ old).elim
+    · cases eq
+      exact hz
+  constructor
+  · obtain ⟨ts, places⟩ := StateLanding.targets_of_selector hq
+    exact List.all_eq_true.mp (outside _ mem ts places).2 q
+      (by simp [RefSupport.places, Held.support, hq])
+  intro r hr writes p hp
+  obtain ⟨i, a, v, row, copy, _⟩ := call.rowActual (e := r) bind (rowParameter rows (List.mem_of_getElem? body) hr)
+  rw [copy] at hp
+  obtain ⟨l, hl, y, hy, left⟩ := row.operand call good targets
+    (call.rowBefore (d := d) last callee body cut r i a v row) hp
+  have written := row.substituted hr
+  rw [writes] at written
+  have within : l.extend (r.path.steps.map RowStep.toStepR) ∈
+      resolve (d.captures d.node.evs.dropLast).input (r.path.subst a) := by
+    rw [stEq, RowComparison.resolve_row_subst]
+    exact List.mem_map_of_mem hl
+  have named : entryName x.1 ∈ cb.boundNames := by
+    rw [← bind.names]
+    exact List.mem_map_of_mem mem
+  rcases bound_name_cases named with ⟨t, own⟩ | ⟨z, t, param, which⟩
+  · exfalso
+    obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp own
+    obtain ⟨w, hm, o, eq, _⟩ := call.atParam bind hk
+    have same : held = w := Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup hm))
+    rw [same, eq] at hq
+    simp [Held.selectors] at hq
+  · obtain ⟨w, one, two, _⟩ := entry_pair bind.names bind.copies param
+    have here : (entryName x.1, w) ∈ bindings := which.elim (fun e => e.symm ▸ one) (fun e => e.symm ▸ two)
+    have same : held = w := Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup here))
+    obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp param
+    obtain ⟨w', hm, j, b, _, actual, typed, arg, _⟩ := call.atParam bind hk
+    have same' : w = w' := Option.some.inj ((bind.lookup one).symm.trans (bind.lookup hm))
+    rw [same, same', arg.keys] at hq
+    obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
+    have passed : b ∈ e.refArgs := by
+      have member := List.mem_of_getElem? actual
+      cases e with
+      | call => exact List.mem_filterMap.mpr ⟨_, member, rfl⟩
+      | update => exact List.mem_filterMap.mpr ⟨_, member, rfl⟩
+      | _ => simp [Ev.callee] at callee
+    exact KeySetCalls.argument_missed shared (RowContext.callNoBegin (d := d) last callee) (split_last last) cut
+      passed (KeySetCalls.typed_direct typed.referent) nd (by rw [stEq]; exact valid) (final := d.store)
+      (fun _ _ _ get ref => RowContext.referenceBefore (d := d) last callee cut get ref) sub written within left hy hq
 
 /-- Part 5c4e: the node induction's witnesses, the running frame's map, the
 tests at two covers of one identity and the call projection. -/

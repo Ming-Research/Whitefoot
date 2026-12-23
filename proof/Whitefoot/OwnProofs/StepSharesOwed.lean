@@ -55,7 +55,7 @@ theorem released_refs {d : Root} {a b : Store} (h : ConsumeKeeps.Released d a b)
     rw [eq] at root
     rw [plain v root] at targets
     cases targets
-  prepared i v ts root targets := by
+  back n v ts _ root targets := by
     refine (h.root _ fun eq => ?_).symm.trans root
     rw [eq] at root
     rw [h.noRef v root] at targets
@@ -83,15 +83,13 @@ theorem released_keep (hfrom : R.StepFrom m s st m') {d : Root}
       · exact holders z hz valid held root
       · exact temps i y t param held root
     obtain ⟨one, base⟩ := ConsumeKeeps.heldAvoids_roots avoids targets
-    rcases sel with ⟨q, hq, eq⟩ | ⟨q, hq, eq⟩
-    · exact one q hq (eq.trans same)
-    · exact base q hq (eq.trans same)
+    exact of_points (Z := fun r => r ≠ d) ⟨one, base⟩ sel same
   have types : R.rootTy o'.frames m'.store = R.rootTy o.frames m.store := by
     rw [stack]
     exact ConsumeKeeps.stackRootTy_release h plain _ _ _
   have keeps : Keeps R (R.val m g) m'.store o'.frames g :=
     Keeps.kept reach wf (released_refs h plain g.act) (fun r named => h.root r (away r named))
-      (fun r _ => congrFun types r) (hfrom.2.2.2.2.1 live t o ho g mem)
+      (fun r _ _ => congrFun types r) (hfrom.2.2.2.2.1 live t o ho g mem)
   cases before : o.frames with
   | nil => rw [before] at mem; cases mem
   | cons f0 rest =>

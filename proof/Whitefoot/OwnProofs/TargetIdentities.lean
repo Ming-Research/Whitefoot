@@ -748,7 +748,7 @@ theorem shares_stay {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val val' :
           obtain ⟨z, hz, valid⟩ := List.any_eq_true.mp located
           have own := hi x hx z hz
           exact ⟨z, hz, Bool.and_eq_true_iff.mpr ⟨valid, reads_renewed he hts hwf own (own.rebound hm)⟩⟩
-        · have hval := (hc x hx hv).2 hm l hl
+        · have hval := ((hc x hx hv).2 hm).1 l hl
           have syms : ∀ i ∈ l.known.steps.flatMap StepR.syms, val' i = val i :=
             fun i h => hval i (Loc.mem_syms_of_known h)
           refine ⟨l, hl, Bool.and_eq_true_iff.mpr
@@ -815,13 +815,16 @@ theorem startShares : StartShares := by
   · rintro q ⟨x, member, _⟩
     rw [hem] at member
     cases member
-  · intro fn j b' point body i x t param
+  · intro fn j b' point body
     have point : R.nodeOf (Code.entry R.code) = some (fn, j) := point
     rw [he] at point
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
     rw [hb] at body
     obtain rfl := Option.some.inj body
-    rw [hem] at param
-    cases param
+    refine ⟨fun i x t param => ?_, fun _ _ _ _ _ i u param => ?_⟩
+    · rw [hem] at param
+      cases param
+    · rw [hem] at param
+      cases param
 
 end Kernel

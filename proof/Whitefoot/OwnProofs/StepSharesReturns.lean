@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.SavedKeys
 import Whitefoot.OwnProofs.StepSharesBinds
 import Whitefoot.OwnProofs.Suspended
 import Whitefoot.OwnProofs.OpenBelow
@@ -13,7 +14,8 @@ places saved for results ready (`Realized.PendingHeld`), and
 `suspendedFramesAgree` carries that over the callee's last row. The stack is
 one frame shorter, and a root the frames below name has the same type without
 that frame: a binding of it is no root they name, and where it holds the state
-of a statement it opened they name no state at all (`callers_stateless`).
+of a statement it opened they name no state at all (`callers_stateless`). The
+place covers no key set their references depend on (`SavedKeys.callers_clear`).
 
 The last return of a strand leaves it no frame. It drops the activation or
 writes the discarded result in it, which no other strand reads.
@@ -255,7 +257,7 @@ theorem shorter_types (reach : R.Reached m) (run : RunningFrame R.code R.env m s
         none := by
       refine List.find?_eq_none.mpr fun y hy is => ?_
       exact callers_stateless reach run stack point body hy
-        ⟨_, _, beq_iff_eq.mp is, rfl, .inl ⟨_, List.mem_singleton_self _, rfl⟩⟩ hg named
+        ⟨_, _, beq_iff_eq.mp is, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩ hg named
     simp only [Realized.rootTy, stackRootTy, List.findSome?_cons, point, Option.bind_some, body, no,
       Option.bind_none]
   | _ => rfl
@@ -343,6 +345,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
   obtain ⟨⟨z0, q0, last⟩, short⟩ := ret_last (c := ctxAt R.tc (R.pr fn) b j) at'.control
   have ordinary := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
   have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
+    (at'.unbegun fun _ _ _ eq => by cases eq)
   have noBegin : ∀ y p q, Ev.atomicBegin y p q ∉ node.evs := by
     intro y p q begins
     have only : node.evs = [Ev.atomicBegin y p q] :=
@@ -401,7 +404,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
     have keeps : ∀ h ∈ g :: rest, Keeps R (R.val m h) u (g :: rest) h := by
       intro h hh
       have back : ∀ q, Named R store h q → Named R m.store h q := fun _ => named_back live shares hs hfr after hh
-      refine Keeps.kept reach after.ranges (.of_same (bindings h hh)) (fun q named => ?_) (fun q named => ?_)
+      refine Keeps.kept reach after.ranges (.of_same (bindings h hh)) (fun q named => ?_) (fun q named _ => ?_)
         (after.keeps h hh)
       · exact other q (below h hh q (named_at reach live hs (sub h hh) (back q named)).1)
       · rw [typesDrop, typesLow, typesTop]
@@ -446,7 +449,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
         exact law
       obtain ⟨⟨i, k, c, x, _, point, body, state, _⟩, _⟩ := keeps h hh
-      refine (keeps h hh).put reach law wf put (fun y eq => by cases eq; rfl) fixed typed types ?_ ?_ (idle h hh)
+      refine (keeps h hh).put reach law wf put (fun y eq => by cases eq; rfl) fixed typed types ?_ ?_ ?_ (idle h hh)
       · intro n held ts root targets eq
         rw [eq] at declared
         have own := own_declared order hh declared point body
@@ -485,6 +488,20 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
           | owned _ => rfl
           | ref _ => cases plain
           | range _ _ => cases plain
+      · intro y held reads root key hk _
+        obtain ⟨i', k', c', x', point', body', state', reads⟩ := reads
+        obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector hk
+        rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨n, _, _, _, rfl⟩
+        · have ne : h.act ≠ f.act := fun same => by
+            have lt := (first h hh).2
+            rw [same] at lt
+            exact Nat.lt_irrefl _ lt
+          rw [bindings h hh] at root
+          exact SavedKeys.callers_clear reach hfrom.2.2.2.2.2 live hs hfr h hh key
+            ⟨i', k', c', x', z, held, point', body', state', hz, valid,
+              SavedKeys.RefsFrom.row reach run hres ne _ held ts root targets, hk⟩ d saved
+        · rw [idle h hh n held root] at targets
+          cases targets
     have own := own_strand hfrom strands id
     refine allShare_step hfrom strands id final (fun t o ne ho _ q reads => ?_) fun h hh => ?_
     · have before := (row_unread reach hfrom.2.1 run hfr hres ne ho).root q reads

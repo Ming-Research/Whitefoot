@@ -7995,8 +7995,8 @@ machine from the frame invariant's step obligations alone.
   root the frame's references name sees keeps it (`Keeps.kept`): another
   strand's step, a release, a dropped activation, fresh bindings and a fresh
   state root. A put of an owned value at a typed place keeps it where no
-  reference the frame reads selects something strictly inside the place
-  (`Keeps.put`). `Held.selectsInside` counts a range by its base, so a put at
+  reference the frame reads selects something strictly inside the place or
+  depends on a key set the place covers (`Keeps.put`). `Held.selectsInside` counts a range by its base, so a put at
   the base of an empty range is refused like any other.
 - An edge. `Joins.Transfer.shares` no longer takes the frame's agreement. It
   used the agreement for a held value, which the shared targets give, and for
@@ -8013,6 +8013,14 @@ machine from the frame invariant's step obligations alone.
   whether or not the callee's row reaches it or its holder survives the call.
   `entry_shares` then takes each parameter's entry target as its witness, also
   at a first node that is a loop head.
+- Key sets (#766). A reference also keeps what its key sets are known by
+  (`SharesKept.HolderKeys`). A call passes them apart from what the callee
+  may write (`RowContext.calleeKeysApart`), and a begin of an atomic
+  statement finds none in state (`StepShares.begin_keys`). A return writes the
+  place its call saved, which covers no key set of a waiting frame's valid
+  reference. No step's own check says so at the return, so `SavedKeys.lean`
+  proves it by an induction over the agreed run: the key set is live when the
+  call saves the place, and the place holds no release work then.
 
 `Realized.AllShare` has one more conjunct than #1140 stated, `PreparedAt`: a
 reference an argument temporary holds has the type of the parameter it is
@@ -8023,8 +8031,10 @@ The frame invariant does check the temporaries (`entriesTyped`, through
 `bindingTyped`), but of a range it types only the elements and ignores the
 base, so it says nothing of an empty range. The new target's witness needs
 the base typed too (`RowEdit.selectionTyped`).
-`rowTailSelections` proves the conjunct where the temporaries are filled, and
-at every other machine they hold no reference.
+The key sets the temporaries bring are also apart from what the entries may
+write through them (`argumentKeysApart`). `rowTailSelections` and
+`KeySetCalls.tail_keys_apart` prove the conjunct where the temporaries are
+filled, and at every other machine they hold no reference.
 
 The frame invariant's own step obligations stay open but for the start, the
 owed steps and the host's. #1514 owns them of programs that are not
