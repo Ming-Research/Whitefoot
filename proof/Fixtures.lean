@@ -49,7 +49,6 @@ import Fixtures.States
 import Fixtures.SourceStates
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
-import Fixtures.StartedCallsProbe
 import Fixtures.RelationCorners
 import Fixtures.Certificates
 import Fixtures.CertificatesTesting
