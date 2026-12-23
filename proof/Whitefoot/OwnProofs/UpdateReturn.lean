@@ -690,7 +690,7 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
       store := rfl
       nd := (clean.drop f.act).1
       write :=
-        { law := lawful d.toRowRun
+        { law := RowEdits.lawful d.toRowRun
           put
           root := binding
           position
@@ -699,7 +699,8 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
           nd := wf'.2.1
           recorded := fun x w ts held targets => (track.refs x w ts held targets).2
           trace := ⟨st.id, ended.originOf st.id, resultTrace (m' := n) (s := st.id) (d := q') recOn trace⟩ } }
-  have dead : ∀ x, x ∉ a'.live → q'.root ≠ .binding g.act x := fun _ out => after.source_dead here src parts.2 out
+  have dead : ∀ x, x ∉ a'.live → q'.root ≠ .binding g.act x := fun _ out =>
+    after.source_dead here src parts.2 out
   have same : SameMachine y.store n.store g.act := fun x special =>
     after.write.root_kept (dead x (here.machine_dead special))
   refine h.resumeVal hs installed ⟨_, _, _, _, point, body, state', ?_⟩ ?_
