@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.ExitSeparate
 import Whitefoot.OwnProofs.OpenStateRootTyped
 import Whitefoot.OwnProofs.RowShape
 import Whitefoot.OwnProofs.Suspended
+import Whitefoot.OwnProofs.WaitingCreate
 
 /-!
 # The state of an open statement on entry to a row
@@ -648,6 +649,7 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
     (ret : ∀ r, ctl = .ret r → ∀ d ∈ f.dests, d.root ≠ .state o) :
     RootKept.Same (.state o) u m₂.store := by
   have away : ∀ (a : ActId) (x : String), Root.state o ≠ .binding a x := fun _ _ h => nomatch h
+  have plain : ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).redirect = [] := S.hred
   have off : ∀ q ∈ ctl.pendingDest, (∀ entry args dests n, ctl ≠ .call entry args dests n) →
       q.root ≠ .state o := by
     intro q hq other root
@@ -671,7 +673,7 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
       cases hss
       simp only [setStrand_store]
       refine share_apart hc ?_
-      rw [Strand.reached_nil S.hred]
+      rw [Strand.reached_nil plain]
       exact off dest List.mem_cons_self (fun _ _ _ _ h => nomatch h)
     · cases hss
   | create kind w v dest n =>
@@ -689,7 +691,7 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
           have eq : o = (f.origin, (M1.counts f.origin).creations) := Root.state.inj same
           rw [S.hM1c] at eq
           exact fresh (eq ▸ ho)
-        · rw [Strand.reached_nil S.hred]
+        · rw [Strand.reached_nil plain]
           exact off dest List.mem_cons_self (fun _ _ _ _ h => nomatch h)
       · cases hss
     | _ => exact False.elim S.rf.edge
@@ -957,7 +959,7 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
       rw [setStrand_strands, writePairs_strands wrote, Machine.dropActivation_strands, Machine.emit_strands,
         S.hM1s] at h2
       exact set_fit_one (st := st) old h2 rfl others
-        (return_fit reach run from_ running stack res S hss base)
+        (return_fit (st := st) reach run from_ running stack res S hss base)
   | _ => exact False.elim S.rf.edge
 
 end Controls
