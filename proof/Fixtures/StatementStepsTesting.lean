@@ -176,7 +176,11 @@ private def starts : List Trial := [
 
 #eval report "whole-statement starts" starts
 
-/-! ## The exchange [OP-11] -/
+/-! ## The exchange [OP-11]
+
+Most trials exchange numbers, each read after it. OP-11 rejects an exchange of
+copy places, which neither the rows nor the code judges, and their steps are
+those of owned places, which the first trial exchanges. -/
 
 private def swapped (place other : String) := s!"  swap(first: &{place}, second: &{other});"
 private def scalars := ["  let a = 1_u64;", "  let b = 2_u64;"]
@@ -202,6 +206,8 @@ private def elements := program "" (array ++ [swapped "v[0_u64]" "v[2_u64]"] ++ 
   ["  let m = v[1_u64];", "  let e = m;"])
 
 private def exchanges : List Trial := [
+  crossed "two owned bindings" (program tokenDecl (["  let a = Token(number: 1_u64, mark: 3_u64);",
+    "  let b = Token(number: 2_u64, mark: 4_u64);", swapped "a" "b"] ++ reads "a.number" "b.number")) 3,
   crossed "two bindings" (program "" (scalars ++ [swapped "a" "b"] ++ reads "a" "b")) 3,
   crossed "two bindings, the exchange bound" (program "" (scalars ++ ["  let u = swap(first: &a, second: &b);"] ++ reads "a" "b")) 3,
   crossed "two bindings, the exchange delivered" (program "" (scalars ++ ["  let u = if a == 1_u64 {",
