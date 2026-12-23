@@ -1,0 +1,75 @@
+# The counts of the new checker over the test corpus, the program shapes and
+# the pinned downstream programs (README.md beside this file). Copy it to
+# .github/workflows/tmp-census.yml on the branch to count, and remove the copy
+# before merging.
+name: tmp-census
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  WHITEFOOT_CHECK_TIMEOUT: 3000
+  # The rows of the log of the target numbered N, and its unfinished units:
+  # a step of its own for each, since a step's long output is cut.
+  REPORT: |
+    target=$(echo "$TARGETS" | awk -v n="$N" '{print $n}')
+    log="$RUNNER_TEMP/census-$target.log"
+    [ -n "$target" ] && [ -f "$log" ] || exit 0
+    grep '^CENSUS ' "$log" | grep -vE '^CENSUS ([a-z]+ (start|done)|counting|counted) ' || true
+    awk '/^CENSUS [a-z]+ start /{sub(/^CENSUS [a-z]+ start /,""); open[$0]=1}
+         /^CENSUS [a-z]+ done /{sub(/^CENSUS [a-z]+ done /,""); sub(/ after [0-9]+s$/,""); delete open[$0]}
+         END{for (unit in open) print "unfinished: " unit}' "$log"
+    grep -A8 'panicked at' "$log" || true
+jobs:
+  census:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          # A small shard first, to confirm the counts after a change to them.
+          - { name: join-chain, target: shapes, only: join-chain }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Prepare the pinned source
+        if: matrix.pin != ''
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/census-sources
+        run: |
+          source_dir=$(python3 -B .github/measure-firn.py source "${{ matrix.pin }}")
+          echo "WHITEFOOT_CENSUS_SOURCE=$source_dir" >> "$GITHUB_ENV"
+      - name: Count (release profile)
+        env:
+          WHITEFOOT_CENSUS_SHARD: ${{ matrix.shard }}
+        run: |
+          export WHITEFOOT_CENSUS_SKIP="${{ matrix.skip }}" WHITEFOOT_CENSUS_ONLY="${{ matrix.only }}"
+          [ -z "${{ matrix.trials }}" ] || export WHITEFOOT_CENSUS_TRIALS="${{ matrix.trials }}"
+          [ -n "$WHITEFOOT_CENSUS_SHARD" ] || unset WHITEFOOT_CENSUS_SHARD
+          status=0
+          for target in ${{ matrix.target }}; do
+            WHITEFOOT_CENSUS_TARGET=$target perl .github/run-check.pl "census-$target" cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::census_study::census_over_target -- --exact --ignored --nocapture > "$RUNNER_TEMP/census-$target.log" 2>&1 || status=1
+            tail -n 8 "$RUNNER_TEMP/census-$target.log"
+          done
+          exit $status
+      - name: Report the first target
+        if: always()
+        env: { TARGETS: "${{ matrix.target }}", N: 1 }
+        run: eval "$REPORT"
+      - name: Report the second target
+        if: always()
+        env: { TARGETS: "${{ matrix.target }}", N: 2 }
+        run: eval "$REPORT"
+      - name: Report the third target
+        if: always()
+        env: { TARGETS: "${{ matrix.target }}", N: 3 }
+        run: eval "$REPORT"
