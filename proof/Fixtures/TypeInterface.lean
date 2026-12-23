@@ -9,6 +9,7 @@ import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.Layout
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Placement
+import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.SourceFormat
 import Fixtures.Chapter6Testing
@@ -148,10 +149,10 @@ example {u : BoundUnit} (v : L3.Selection.InUnit u (scope (consumer "U"))) :
 end MemberScope
 
 -- The fixture's operation rows keep the caller's domain. The prelude
--- half is PRE-1's own statement, whatever the parameters.
-theorem fixture_rows (prelude : PreludeSignatureTypes) : RowsInDomain l3Fixture := by
+-- half is PRE-1's own theorem, whatever the parameters.
+theorem fixture_rows : RowsInDomain l3Fixture := by
   intro inv program
-  refine ⟨?_, prelude inv program⟩
+  refine ⟨?_, preludeSignatureTypes inv program⟩
   intro ctx nc op ts us t result args
   simp only [l3Fixture] at result
   split at result
@@ -428,7 +429,9 @@ private def cells := actualCells (Inventory.of []) (fun _ => none)
 #guard ownedPartTypes cells (Ty.prelude "Array" [Ty.u8] [.lit 0]) == [Ty.u8]
 #guard ownedPartTypes cells (Ty.prelude "Box" [Ty.u8]) == [Ty.u8]
 #guard ownedPartTypes cells (Ty.prelude "Entries" [Ty.u8]) == []
-#guard !(cells.subscript (Ty.prelude "Entries" [Ty.u8])).injective
+-- Offsets below one set's entries name distinct keys; two keys of a map may be one.
+#guard (cells.subscript (Ty.prelude "Entries" [Ty.u8])).injective
+#guard !(cells.subscript (Ty.prelude "ConcurrentHashMap" [Ty.u8])).injective
 
 namespace ReleaseProjection
 
@@ -789,7 +792,7 @@ private def importedItem : Program :=
 -- Grandchild, and neither field's site replaces the original use.
 #guard
   let parent : DeclView := {
-    kind := .struct, name := "Parent", generic := true, site := cat 2 10,
+    kind := .struct, name := "Parent", site := cat 2 10,
     header := { generics := [{ name := "T" }] },
     fields := [{ name := "child", ty := tyN "Child" [tyN "T"], site := cat 12 22 }] }
   let child := { parent with
@@ -932,7 +935,7 @@ private def entryProbe (program : Nat → Program) (n : Nat) : Option (Site × L
 private def fieldProbe (boxed : Bool) :
     Option (List Ty × List Rejection × List Rejection × List (Stage × Rejection)) :=
   let d : DeclView := {
-    kind := .struct, name := "Holder", generic := true, site := cat 2 12,
+    kind := .struct, name := "Holder", site := cat 2 12,
     header := { generics := [{ name := "T" }] },
     fields := [{ name := "value", ty := tyN "T", site := cat 20 21 }] }
   let pages := tyN "Paged" [tyP "u64"]

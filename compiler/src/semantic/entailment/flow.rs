@@ -85,7 +85,7 @@ use super::super::model::{
     CheckedMatchSelection, CheckedMatchType, CheckedMeasure, CheckedMode, CheckedNominalKind,
     CheckedNumericType, CheckedPlaceStep, CheckedProofMultiplicity, CheckedProofUseSource,
     CheckedRangeSource, CheckedSetTarget, CheckedStatement, CheckedType, CheckedValue, FloatType,
-    IntegerType, MeasureCell, MeasuredKind, SubscriptedTerm,
+    IntegerType, MeasureCell, MeasuredKind,
 };
 use super::super::permission::{PermissionSeparationProof, PermissionSeparationQuery};
 use super::super::places::{
@@ -1619,6 +1619,10 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
             }
         },
     );
+    // [TYPE-11] so are the type invariants a construction owes, in the same
+    // judgment. An edge leaving an atomic statement owes them too, but no
+    // loop or run holding an atomic statement overlaps.
+    let range_constructions = function.range_facts.constructions.keys().cloned().collect();
     AnalysisRun {
         diagnostic_contradiction: analyzer
             .input
@@ -1642,6 +1646,7 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
             invariant_events: analyzer.vocabulary.invariant_events,
             source_proof_derivations: analyzer.output.source_proof_derivations,
             range_calls,
+            range_constructions,
         },
         derivations: analyzer.vocabulary.derivations,
         inventory,
@@ -2816,6 +2821,7 @@ mod range_argument_kill_tests {
     ) -> R {
         let constant_ids = HashMap::new();
         let const_parameter_types = HashMap::new();
+        let sets = std::sync::Arc::<crate::semantic::places::PlaceSets>::default();
         let captured_places = crate::semantic::places::CapturedPlaceTable::default();
         let context = EntailmentContext {
             source_spellings: &HashMap::new(),
@@ -2863,7 +2869,10 @@ mod range_argument_kill_tests {
             postconditions: Vec::new(),
             range_facts: Default::default(),
             body: None,
-            reference_origins,
+            reference_origins: reference_origins
+                .iter()
+                .map(|places| sets.all(places))
+                .collect(),
             body_disposition: Default::default(),
             allocates: false,
             call_separations: Vec::new(),
