@@ -882,7 +882,11 @@ private theorem bodyTyEq : bodyTy (inContext es cx) = post (inContext es) (bodyT
     refine sameBind fun m => ?_
     split
     · rename_i path x xpt xsc _
-      cases (c.locals.lookup (x, xpt, .block xsc)).isNone <;> cases m <;> rfl
+      by_cases absent : (c.locals.lookup (x, xpt, .block xsc)).isNone = true
+      · simp only [absent, ↓reduceIte]
+        cases m <;> rfl
+      · simp only [absent, ↓reduceIte, Bool.false_eq_true]
+        rfl
     · rfl
   all_goals
     simp only [exprEq, cxScope, lookupEq, localEq, cxLocals, binderEq, destrEq,
