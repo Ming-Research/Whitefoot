@@ -132,11 +132,26 @@ pub(crate) fn compile_under(
     limits: CompilerLimits,
     rule_set: RuleSet,
 ) -> Result<crate::LlvmModule, CompilationFailure> {
+    compile_with_overlap_under(inputs, limits, crate::OverlapLowering::Off, rule_set)
+}
+
+/// [`super::compile_with_overlap`] under `rule_set`, with no cache.
+///
+/// # Errors
+///
+/// Returns the compilation's failure under `rule_set`.
+#[doc(hidden)]
+pub fn compile_with_overlap_under(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    overlap: crate::OverlapLowering,
+    rule_set: RuleSet,
+) -> Result<crate::LlvmModule, CompilationFailure> {
     super::compile_selected(
         inputs,
         None,
         limits,
-        crate::OverlapLowering::Off,
+        overlap,
         &super::Selection {
             module: crate::ModuleId::BUNDLE_ROOT,
             name: "main",

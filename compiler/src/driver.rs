@@ -32,7 +32,9 @@ pub use cache::{
     running_compiler_identity,
 };
 use draft_rules::FrontEnd;
-pub use draft_rules::{check_module_entry_under, check_module_program_under, check_under};
+pub use draft_rules::{
+    check_module_entry_under, check_module_program_under, check_under, compile_with_overlap_under,
+};
 pub(crate) use diagnostic::Place;
 use diagnostic::{Anchor, Head, Record};
 pub use diagnostic::{

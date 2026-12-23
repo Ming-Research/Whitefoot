@@ -95,17 +95,7 @@ const PLAIN: Statement<'static> = Statement {
 /// The locks of `statement`: each ledger line's target, what it says of it
 /// and when it is taken, without the places in the source.
 fn locks(statement: &Statement<'_>) -> Vec<String> {
-    let source = SOURCE
-        .replace("INVARIANT", statement.invariant)
-        .replace("BEFORE", statement.before)
-        .replace("GUARD", statement.guard)
-        .replace("BODY", statement.body);
-    let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
-    let module = match compile_under(&inputs, CompilerLimits::default(), RuleSet::Draft) {
-        Ok(module) => module.into_string(),
-        Err(failure) => panic!("the draft's rules compile the program: {failure}"),
-    };
-    module
+    module(statement)
         .lines()
         .filter_map(|line| line.strip_prefix(crate::LOCK_LEDGER_PREFIX))
         .filter(|line| line.starts_with("LOCK lock_run  "))
@@ -115,6 +105,27 @@ fn locks(statement: &Statement<'_>) -> Vec<String> {
             format!("{}{taken}", lock.split("; ").next().unwrap_or(lock))
         })
         .collect()
+}
+
+/// The LLVM text of the program whose `lock_run` holds `statement`.
+fn module(statement: &Statement<'_>) -> String {
+    let source = SOURCE
+        .replace("INVARIANT", statement.invariant)
+        .replace("BEFORE", statement.before)
+        .replace("GUARD", statement.guard)
+        .replace("BODY", statement.body);
+    let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
+    match compile_under(&inputs, CompilerLimits::default(), RuleSet::Draft) {
+        Ok(module) => module.into_string(),
+        Err(failure) => panic!("the draft's rules compile the program: {failure}"),
+    }
+}
+
+/// The calls of the runtime entry `symbol` in `text`.
+fn calls(text: &str, symbol: &str) -> usize {
+    text.lines()
+        .filter(|line| line.contains("call ") && line.contains(&format!("@{symbol}(")))
+        .count()
 }
 
 fn body(body: &str) -> Vec<String> {
@@ -335,11 +346,41 @@ fn a_statement_that_uses_an_invariant_holds_every_part_whole() {
         every("before the guard"),
         "an invariant of the state's type"
     );
-    assert_eq!(
-        body("    let one = 1_u64;\n    invariant little: one <= 1_u64;\n    set s^.left[a] = None<u64>();\n"),
-        every("before the guard"),
-        "a local invariant"
-    );
+    let write = "    set s^.left[a] = None<u64>();\n";
+    for (kind, stated) in [
+        ("a local invariant", "    invariant bounded: 0_u64 <= s^.count;\n"),
+        (
+            "a local invariant in an arm",
+            "    if flag {\n      invariant bounded: 0_u64 <= s^.count;\n    }\n",
+        ),
+        (
+            "a local invariant in a loop's body",
+            "    for (at in 0_u64..1_u64) {\n      invariant bounded: 0_u64 <= s^.count;\n    }\n",
+        ),
+        (
+            "a loop's affine invariant",
+            "    for (
+      at in 0_u64..1_u64,
+      invariant bounded: 0_u64 <= s^.count
+    ) {
+      set seen = 1_u64;
+    }
+",
+        ),
+        (
+            "a loop's range invariant",
+            "    let cells = array_filled::<u64, 1>(value: 0_u64);
+    for (
+      at in 0_u64..1_u64,
+      invariant forall zero(k in 0_u64..at): cells[k] == 0_u64
+    ) {
+      set cells[at] = 0_u64;
+    }
+",
+        ),
+    ] {
+        assert_eq!(body(&format!("{stated}{write}")), every("before the guard"), "{kind}");
+    }
 }
 
 /// A whole value that holds maps reaches each of them and the rest.
@@ -358,4 +399,27 @@ fn a_reference_to_the_whole_state_holds_every_part_whole() {
             format!("{line}, early")
         })
     );
+}
+
+/// The first lock may suspend the statement, which holds nothing yet; each
+/// later one is taken without parking. The object's own lock is released as
+/// written only where the statement writes the state apart from its maps, so
+/// that a write of an entry wakes no guard of the rest.
+#[test]
+fn the_objects_lock_is_taken_and_released_by_its_place_and_its_writes() {
+    let text = module(&Statement {
+        body: "    set seen = map_count::<u64>(map: &s^.left);\n    set s^.count = 1_u64;\n",
+        ..PLAIN
+    });
+    assert_eq!(calls(&text, "wf__shared_take"), 1, "{text}");
+    assert_eq!(calls(&text, "wf__shared_acquire"), 0, "{text}");
+    assert_eq!(calls(&text, "wf__shared_unlock"), 1, "{text}");
+    let text = module(&Statement {
+        body: "    set seen = s^.count;\n    set s^.right[b] = None<u64>();\n",
+        ..PLAIN
+    });
+    assert_eq!(calls(&text, "wf__shared_acquire"), 1, "{text}");
+    assert_eq!(calls(&text, "wf__shared_take"), 0, "{text}");
+    assert_eq!(calls(&text, "wf__shared_unlock_unwritten"), 1, "{text}");
+    assert_eq!(calls(&text, "wf__shared_unlock"), 0, "{text}");
 }

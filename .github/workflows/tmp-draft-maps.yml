@@ -14,9 +14,15 @@ jobs:
           sudo apt-get install -y lld clang >/dev/null 2>&1 || true
       - name: Build
         run: |
-          perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib --no-run 2>&1 | grep -v "^ *Compiling" | tail -400
+          perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib --test corpus --no-run 2>&1 | grep -v "^ *Compiling" | tail -400
         shell: bash -o pipefail {0}
       - name: Library tests
+        if: success() || failure()
         run: |
           perl .github/run-check.pl tmp-lib cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib -- draft_rules lowering:: ir:: backend::emitter shared_maps atomic_groups references receipts prelude library:: generic_host 2>&1 | grep -v "\.\.\. ok$" | tail -500
+        shell: bash -o pipefail {0}
+      - name: Draft programs and ledger
+        if: success() || failure()
+        run: |
+          perl .github/run-check.pl tmp-corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --test corpus -- draft_maps snapshot_export adapter::ledger canonical_corpus meta_commit 2>&1 | grep -v "^entry .* ok$" | tail -300
         shell: bash -o pipefail {0}

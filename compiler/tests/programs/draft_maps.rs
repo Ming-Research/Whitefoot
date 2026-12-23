@@ -1,0 +1,145 @@
+//! Programs of the redesigned language that hold concurrent hash maps as
+//! ordinary values, `tests/programs/next/`, compiled under the draft's rules.
+//! Each returns 0, or the number of the first check that failed, which its
+//! `main` describes. Every program runs with the sequential lowering and with
+//! every permitted overlap handed out, since a map must gain no permission by
+//! being a value.
+
+use whitefoot::OverlapLowering;
+
+use super::support::{build_program, compile_draft_program};
+
+const LOWERINGS: [OverlapLowering; 2] = [OverlapLowering::Off, OverlapLowering::On];
+
+/// Runs `next/<name>` `rounds` times on each of `drivers`, in both lowerings,
+/// and requires status 0 and nothing on standard error.
+fn runs(name: &str, drivers: &[&str], rounds: usize) {
+    for lowering in LOWERINGS {
+        let program = build_program(&compile_draft_program(name, lowering));
+        for &drivers in drivers {
+            for round in 0..rounds {
+                let output = program.run_with_settings(None, &[("WF_DRIVERS", drivers)]);
+                assert_eq!(
+                    output.status.code(),
+                    Some(0),
+                    "{name}: {lowering:?}, drivers {drivers}, round {round}: {output:?}"
+                );
+                assert!(output.stderr.is_empty(), "{name}: {output:?}");
+            }
+        }
+    }
+}
+
+/// [TYPE-12, SHARE-1] a map in every position the draft allows.
+#[test]
+fn a_map_in_every_position_runs() {
+    runs("map_values.wf", &["1"], 1);
+}
+
+/// [OP-12, SET-1] maps and states updated in place and assigned to a local
+/// that was moved from, beside entry statements of another context.
+#[test]
+fn maps_are_updated_in_place_beside_entry_statements() {
+    runs("map_updated_in_place.wf", &["1", "4"], 1);
+}
+
+/// [REF-1, REF-2] references to entries of a map no other context reaches
+/// name them while other entries are made and removed.
+#[test]
+fn references_to_entries_stay_on_them_through_other_writes() {
+    runs("map_references_held.wf", &["1"], 1);
+}
+
+/// [SHARE-3] a key whose storage one path of the statement releases, and one
+/// the block rebinds: each statement holds the map whole.
+#[test]
+fn keys_the_statement_ends_or_changes_select_no_entry_early() {
+    runs("key_released_on_one_path.wf", &["1"], 1);
+    runs("map_key_rebound.wf", &["1"], 1);
+}
+
+/// [SHARE-3] statements on two maps of one object are inside their blocks at
+/// once: the first ends well only when the second answers it from inside its
+/// own block. Only a host with a native ring runs two drivers.
+#[cfg(target_os = "linux")]
+#[test]
+fn statements_on_two_maps_of_one_object_are_inside_together() {
+    runs("two_maps_held_at_once.wf", &["2"], 3);
+}
+
+/// [SHARE-3] statements that meet the parts of one state in opposite orders,
+/// and one that reaches a part only on one path, end and keep every count.
+#[test]
+fn parts_met_in_any_order_are_taken_in_field_order() {
+    runs("map_lock_order.wf", &["1", "4"], 2);
+}
+
+/// [SHARE-1, SHARE-2, SHARE-3] entry statements, statements over a key set and
+/// whole-map counts of one state agree on every sum.
+#[test]
+fn maps_of_a_state_keep_every_update() {
+    runs("shared_maps.wf", &["1", "4"], 2);
+    runs("lock_on_use.wf", &["1", "4"], 2);
+    runs("map_payload_updates.wf", &["1", "4"], 2);
+    runs("unit_set.wf", &["1", "4"], 2);
+}
+
+/// A read-only hold of a whole map opens at its release.
+#[test]
+fn whole_map_value_reads_release_before_the_next_statement() {
+    runs("map_value_reads.wf", &["1"], 1);
+}
+
+/// [SHARE-3] a guard that missed a write to the map or the flag it reads would
+/// wait for ever.
+#[test]
+fn guards_on_map_entries_wake_on_every_write() {
+    runs("map_watch.wf", &["1", "4"], 2);
+}
+
+/// [SHARE-1, SHARE-3] a map swapped or exchanged whole while other statements
+/// lock its entries keeps the entries' sum equal to the state's total.
+#[test]
+fn a_map_swapped_whole_keeps_its_identity() {
+    runs("map_resets.wf", &["1", "4"], 2);
+}
+
+/// [SHARE-1, PRE-2] a map's nodes, cells and drained storage are in the heap
+/// reading, and a release of its reserve lowers the reading by what it gives.
+#[test]
+fn the_heap_reading_tracks_maps_and_their_reserve() {
+    runs("memory_statistics.wf", &["1"], 1);
+    runs("map_release_reserve.wf", &["1"], 1);
+}
+
+/// Values of the largest alignment, of three bytes beside a one-byte tag, and
+/// enums whose representation a handler word may widen, in a map's entries.
+#[test]
+fn entries_keep_values_of_every_layout() {
+    runs("map_meter_values.wf", &["1"], 1);
+    runs("map_narrow_values.wf", &["1"], 1);
+    runs("map_handler_values.wf", &["1"], 1);
+    runs("map_scan_handlers.wf", &["1"], 1);
+}
+
+/// [PAR-2] a loop that only reads entries of a map its statement holds is
+/// split, and its fold is the sequential one on every worker count.
+#[test]
+fn a_split_read_fold_over_a_map_keeps_its_sum() {
+    let program = build_program(&compile_draft_program("map_read_fold.wf", OverlapLowering::On));
+    for workers in ["1", "4"] {
+        let output = program.run_with_workers(Some(workers));
+        assert_eq!(output.status.code(), Some(0), "workers {workers}: {output:?}");
+    }
+}
+
+/// [SHARE-3] `meta_commit_overlap.wf` where the table and the metadata are the
+/// parts of one state, by the criterion of the active program's test.
+#[test]
+fn statements_on_different_keys_compute_together_until_the_metadata_part() {
+    let build = |name| build_program(&compile_draft_program(name, OverlapLowering::Off));
+    super::parallel::assert_overlap_until_the_meta_commit(
+        &build("meta_commit_overlap.wf"),
+        &build("meta_commit_held.wf"),
+    );
+}
