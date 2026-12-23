@@ -746,10 +746,13 @@ fn emit_module(
     {
         text.declare_global("wf__empty_window".to_owned(), "[64 x i8]", 64);
     }
+    // Every definition this module emits carries group #0, so each gets
+    // LLVM's inline-hint level while the C runtime keeps its defaults
+    // (decision every-emitted-definition-carries-the-inline-hint).
     text.attribute_group(
         0,
         format!(
-            "{} uwtable",
+            "{} inlinehint uwtable",
             target.stack_probe_attributes(crate::toolchain::facts().darwin_stack_probe_helper)
         ),
     );
@@ -3028,8 +3031,11 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.emit_table_entry_slot(result, *nominal, *record)
             }
             IrOperation::TableUnlockEntry {
-                nominal, record, ..
-            } => self.emit_table_unlock_entry(result, *nominal, *record),
+                nominal,
+                record,
+                wrote,
+                ..
+            } => self.emit_table_unlock_entry(result, *nominal, *record, *wrote),
             IrOperation::TableHeldEntry {
                 nominal,
                 table,
@@ -3076,8 +3082,8 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 record,
                 position,
             } => self.emit_table_hold_slot(result, *nominal, *record, *position),
-            IrOperation::TableHoldRelease { nominal, record } => {
-                self.emit_table_hold_release(result, *nominal, *record)
+            IrOperation::TableHoldRelease { nominal, record, wrote } => {
+                self.emit_table_hold_release(result, *nominal, *record, *wrote)
             }
             IrOperation::KeySetNew { capacity } => self.emit_key_set_new(result, ty, *capacity),
             IrOperation::KeySetInsert { set, key } => self.emit_key_set_insert(result, *set, *key),

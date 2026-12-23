@@ -1,6 +1,6 @@
 //! Tripwire on the LLVM function attributes the backend is allowed to emit.
 //!
-//! The backend emits no function attributes today, so the assertion below is
+//! The backend emits no effect attributes today, so the assertion below is
 //! currently satisfied without the emitter doing anything. That is the point:
 //! it is a canary for the effect-attribute channel that a future change will
 //! open when it starts translating Whitefoot effect rows (`pure`, `reads`,
