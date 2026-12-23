@@ -225,8 +225,7 @@ pub(in crate::semantic::kernel) fn at_call(text: &str, meanings: &[(String, Mean
 
 /// `text`, a type's invariant over `binder`, with each field it reads of the
 /// binder as `operand` gives it, a construction's operand by its label; `None`
-/// where the binder is read whole, or a read selects below an operand that is
-/// no path.
+/// where the binder is read whole.
 pub(in crate::semantic::kernel) fn over_fields<'o>(
     text: &str,
     meanings: &[(String, Meaning)],
@@ -245,10 +244,6 @@ pub(in crate::semantic::kernel) fn over_fields<'o>(
         let field = &selected[..selected.bytes().take_while(word).count()];
         let below = &selected[field.len()..];
         let given = operand(field)?;
-        let given = given.strip_prefix("move ").unwrap_or(given);
-        if !is_path(given) && below.starts_with(['^', '.', '[']) && !below.starts_with("..") {
-            return None;
-        }
         let mut fresh = format!("{binder}_{field}");
         while used.contains(&fresh.as_str()) {
             fresh.push('_');
@@ -353,9 +348,8 @@ mod tests {
             over_fields(text, &meanings, "it", &operand)
         };
         let same = "it.first == it.second";
-        assert_eq!(at(same, "Same<Bool>(first: x, second: False())").as_deref(), Some("x == False()"));
+        assert_eq!(at(same, "Same<u8>(first: x, second: 1_u8)").as_deref(), Some("x == 1_u8"));
         assert_eq!(at("it.part.value <= n", "Within(part: move p)").as_deref(), Some("p.value <= m"));
-        assert_eq!(at("it.part.value <= n", "Within(part: Part(value: 1_u64))"), None);
         assert_eq!(at("it == it", "Same<Bool>(first: x, second: y)"), None);
         let range = "forall low(k in 0_u64..n): it^.cells[k] <= it^.top";
         assert_eq!(

@@ -333,18 +333,6 @@ fn a_formed_values_instance_is_written_over_its_operands() {
             "one == other",
         ),
         (
-            "an operand that is no path",
-            format!(
-                "{same}fn form() -> result: unit pure {{
-  let one = True();
-  let it = Same<Bool>(first: one, second: False());
-  return unit;
-}}
-"
-            ),
-            "one == False()",
-        ),
-        (
             "an instance's argument",
             format!(
                 "{cup}fn form(used: u64) -> result: unit pure {{

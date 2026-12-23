@@ -74,8 +74,8 @@ pub(super) fn referent(
 
 /// `owed`'s invariant over the value of type `ty` that `construct` writes the
 /// construction of: a part's over the operand that gives it, and the type's own
-/// with each field it reads as the operand written for it. `None` where a
-/// read selects below an operand that is no path.
+/// with each field it reads as the operand written for it. `None` where the
+/// node writes no construction, as a `propagate` that forms its result.
 pub(super) fn formed(types: Types<'_>, owed: &Owed, ty: CheckedType, construct: &str) -> Option<String> {
     let CheckedType::Nominal(nominal) = ty else {
         return None;
