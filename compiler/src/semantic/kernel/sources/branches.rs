@@ -63,13 +63,14 @@ pub(crate) fn terminator(
 /// so its relations at the end of its arm hold, a step that gives it ran, and
 /// the intervals read before its steps hold. A checked result below a further
 /// join gives its facts once, so they grow with the distinct values reached
-/// and not with the paths. A value read back is defined as the written one, so
-/// what holds of that one holds there too, under the condition that it holds
-/// the variant: a judgment that opens no definition takes nothing from it.
-/// Their only condition is that the value holds the
+/// and not with the paths. Their only condition is that the value holds the
 /// variant, which a later step of the same row at the same operands meets as
 /// well, so they are the facts that hold at every step of the row and read no
 /// interval of a step.
+///
+/// A value read back is defined as the written one, so it gives what that one
+/// gives, under the condition that the written value holds the variant: a
+/// judgment that opens no definition so takes nothing from it.
 pub(crate) fn where_variant(
     walk: &Walk<'_>,
     state: &mut State<'_>,
