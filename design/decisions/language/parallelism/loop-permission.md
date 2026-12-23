@@ -29,7 +29,7 @@ An iteration passes its part of the storage as an ordinary range-reference argum
 A counted loop may reduce into indexed integer or Bool cells with one fixed operation per family, also through a copied cell or a helper call, and keep its scalar accumulator apart.
 - replaced: Refusing every loop in which two iterations may write one cell was on main; the owner changed it, because associativity, commutativity and identity give the sequential result per cell, with no need for distinct target cells.
 - replaced: Refusing copied-cell operands and updates inside helper calls was on main; the owner changed it, because both keep the per-cell argument and recover six natural spellings that kept Snowghost below its criterion (data: `research/investigations/indexed-reductions/DESIGN.md`).
-- rejected: an agent proposed denying permission through a helper that reads the array's length, so that its writer moves the test into a `requires`; the owner rejected it, because an accumulation writes elements and no length, so every iteration reads one length.
+- replaced: denying permission through a helper that reads the array's length, in the draft, was on main; the owner changed it, because an accumulation writes elements and no length, so every iteration reads one length.
 
 ### decision unsigned-saturating-add-reduces
 The operations for scalar and indexed reductions include unsigned saturating addition, with identity zero, and exclude signed saturating addition.
