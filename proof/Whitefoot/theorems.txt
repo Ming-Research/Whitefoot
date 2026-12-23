@@ -809,21 +809,22 @@ StateRootsHeld L4 proved stateRootsHeld
 # frameStateOrigins from the two.
 FrameStateOrigins L4 proved frameStateOrigins
 StateOriginsLanding L4 proved stateOriginsLanding
-# #1586 otherExitStacksAgree_of_holding (OwnProofs/ExitOthers.lean) gives this
-# from AtomicStackHolds, StateRootsHeld and RowEventsAgreeShared, for every
-# program: exitStackOrigins, writesUnderRow, reachableWellFormed and the
-# other lemmas it reads are proved, and so are the first two premises. The
-# row stays open until RowEventsAgreeShared is proved (#814). Its general
-# part, that a strand's stack keeps the frame invariant across a step that
-# changes no root the strand reads, is OwnProofs/StrandLocal.lean and
-# OwnProofs/StackLocal.lean.
-OtherExitStacksAgree L4 open
+# #1514 A step of a strand, of whatever kind, leaves every other strand's stack
+# in agreement (OwnProofs/OtherStrands.lean), in every program. The store at the
+# roots that stack reads and the strand's record come from frameWrites and
+# frameRecords; that the step's events and the activations it begins and ends
+# are apart from those roots is proved over the machine's operations, and
+# owedStepAgrees gives the steps a strand owes. The general part, that a stack
+# keeps the frame invariant across a step that changes no root it reads, is
+# OwnProofs/StrandLocal.lean and OwnProofs/StackLocal.lean.
+OtherStrandsAgree L4 proved otherStrandsAgree
+# #1586 The case of a scope exit.
+OtherExitStacksAgree L4 proved otherExitStacksAgree
 # #1587 scopeExitStepAgrees_of_obligations (OwnProofs/Exits.lean) gives this
-# from RowEventsAgreeShared, SuspendedFramesAgree and OtherExitStacksAgree, for
-# every program: edgeKeepsAgreement, exitStackOrigins and scopeExitRecords are
-# used as proved, and suspendedFramesAgree is proved. It stays open until #814
-# proves RowEventsAgreeShared, which also gives OtherExitStacksAgree.
-ScopeExitStepAgrees L4 open
+# from RowEventsAgreeShared, SuspendedFramesAgree and OtherExitStacksAgree,
+# with edgeKeepsAgreement, exitStackOrigins and scopeExitRecords; #1514
+# OwnProofs/RowStepsAgree.lean closes it.
+ScopeExitStepAgrees L4 proved scopeExitStepAgrees
 
 # #1072, #1630 owedStepAgrees_of_stateRootsHeld (OwnProofs/Owed.lean) gives this
 # from StateRootsHeld alone, for every program. PendingHeadOrigin splits the head

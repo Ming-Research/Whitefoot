@@ -182,7 +182,7 @@ private theorem paired_refs (ps : List (String × Ty × BindMode)) (front back :
 
 /-- The second part of the argument list contains the very same
 references as the first, in reference-parameter order. -/
-private theorem entry_pair {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
+theorem entry_pair {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
     (hn : args.map Prod.fst = b.boundNames) (hm : entryArgsMatch b args = true)
     (hp : (x, t, BindMode.ref) ∈ b.params) :
     ∃ v : Held, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.targets.isSome = true := by
@@ -308,7 +308,7 @@ theorem entry_holder {b : Body Ty} {h : Holder Ty}
     · exact ha _ (List.mem_filter.mp hm).1
     · exact ⟨x, t, hp, List.mem_singleton.mp hm⟩
 
-private theorem bound_name_cases {b : Body Ty} {x : String} (hx : x ∈ b.boundNames) :
+theorem bound_name_cases {b : Body Ty} {x : String} (hx : x ∈ b.boundNames) :
     (∃ t, (x, t, BindMode.own) ∈ b.params) ∨
       ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) := by
   rcases List.mem_append.mp hx with hp | hs
@@ -2453,7 +2453,7 @@ structure CheckedCall (c : Ctx Ty) (val : Valuation) (st store : Store) (act : A
   rest : argsMatch c val store act sa ((b.params.map (·.2.1)).drop off) written
     (((args.take b.params.length).map Prod.snd).drop off) = true
 
-private theorem CheckedCall.formation (h : CheckedCall c val st store act sa b args written off)
+theorem CheckedCall.formation (h : CheckedCall c val st store act sa b args written off)
     {i : Nat} {p : RPlace Ty} (hi : written[i]? = some (.ref p)) :
     let s := ((written.take i).foldl (checkActual c) (sa, [])).1
     namesPart p = false ∧ accessRejection c s p = none ∧

@@ -2143,6 +2143,52 @@ private theorem RowContext.checkedCall (d : RowContext C P Ty) {entry resume : P
   obtain ⟨fresh, free⟩ := unused_act d.store
   exact ⟨⟨fresh, free, boundNames_nodup namesOk mem, names, copies, bound_not_arg namesOk mem⟩, checked⟩
 
+/-- Each range reference a call passes holds distinct slots of its base: its
+argument is formed from the store the row leaves, whose own ranges do. -/
+theorem RowContext.argumentRanges (d : RowContext C P Ty) {entry resume : P}
+    {args : List (String × Held)} {dests : List Place} (ctl : d.ctl = .call entry args dests resume)
+    (ranges : rangesWellFormed d.store = true) : ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true := by
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have ctrl := acts.2
+  rw [ctl] at ctrl
+  obtain ⟨_, fa, e, ws, _, _, _, last, callee, names⟩ :=
+    callEdge (R := d.R) (m := d.m) (f := d.f) d.atNode ctrl
+  cases body : d.R.prog[fa]? with
+  | none =>
+    simp only [body, Option.map_none, Option.getD_none, List.map_eq_nil_iff] at names
+    rw [names]
+    intro z hz
+    cases hz
+  | some cb =>
+    obtain ⟨⟨fresh, bind⟩, call⟩ := d.checkedCall ctl last callee body
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := d.reached.1
+    rintro ⟨x, v⟩ mem r
+    have bound : x ∈ cb.boundNames := by
+      rw [← bind.names]
+      exact List.mem_map_of_mem mem
+    rcases bound_name_cases bound with ⟨t, param⟩ | ⟨y, t, param, copy⟩
+    · obtain ⟨k, atParam⟩ := List.mem_iff_getElem?.mp param
+      obtain ⟨w, passed, u, rfl, _⟩ := call.atParam bind atParam
+      have eq := Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup passed))
+      subst v
+      rfl
+    · obtain ⟨w, passed, copied, _⟩ := entry_pair bind.names bind.copies param
+      have here : (x, w) ∈ args := copy.elim (fun h => h.symm ▸ passed) (fun h => h.symm ▸ copied)
+      have eq := Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup here))
+      subst v
+      obtain ⟨k, atParam⟩ := List.mem_iff_getElem?.mp param
+      obtain ⟨w', passed', i, p, _, arg, _, selected, _⟩ := call.atParam bind atParam
+      have eq' := Option.some.inj ((bind.lookup passed').symm.trans (bind.lookup passed))
+      subst w'
+      obtain ⟨ts, _, targets, _⟩ := selected.location
+      obtain ⟨sel, _, held⟩ := RowPrefixReferencesProof.record_eq targets
+      obtain ⟨parts, _, ranged, selectors⟩ := call.formation arg
+      obtain ⟨siblings, distinct⟩ := RowPrefixReferencesProof.formation_shape (c := d.context) cells ranges
+        (by simp [List.lookup]) (RowPrefixReferencesProof.selector_injective cells parts ranged selectors)
+        (selected.formed.trans held)
+      exact RowPrefixReferencesProof.shape_of_held held siblings distinct
+
 /-- A structural write a callee may make through its row is a proper prefix
 of no selection of a holder that survives the call. The call checks REF-2's
 question between their locations, and both locations select what the row left
