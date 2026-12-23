@@ -3,22 +3,25 @@
 //! A definition repeats its interface declaration's complete signature and
 //! contract. The two headers are compared as normalized token streams: every
 //! resolved name becomes its target identity, so a type written through an
-//! alias, through a qualified path or directly is one token; generic binders
-//! become their ordinal of declaration, which renames them consistently; a
+//! alias, through a qualified path or directly is one token; generic and
+//! contract-local binders, a range clause's variables and an FN-9 route's
+//! binder among them, become their ordinal of declaration, which renames them
+//! consistently, also where a generic names the suffix of `0_T` or `1_T`; a
 //! use of a contract `define` of one atom becomes that atom, so the erased
 //! sharing such a `define` writes is not compared; parameter and result
-//! labels keep their spellings, because callers write them; and `doc`
+//! labels and a range clause's own name keep their spellings; and `doc`
 //! entries are not part of a header.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::syntax::terminal::TerminalPredicate;
+use crate::syntax::terminal::{TerminalPredicate, is_generic_numeric_literal};
 use crate::syntax::{FinalizedExtent, FinalizedTopology, NodeId};
 use crate::{DeclarationId, Production};
 
 use super::super::{
-    DeclarationRecord, DeclarationRole, LexicalUseRecord, ResolutionCompilerFailure,
-    ResolutionIssue, ResolutionIssueKind, ResolutionRule, ResolvedTarget,
+    DeclarationRecord, DeclarationRole, LexicalUseRecord, PostconditionResolutionRecord,
+    ResolutionCompilerFailure, ResolutionIssue, ResolutionIssueKind, ResolutionRule,
+    ResolvedTarget,
 };
 
 /// One normalized header token.
@@ -41,12 +44,29 @@ enum Token {
 /// The byte range and source of one terminal, the key records are read by.
 type Coordinate = (u32, u64);
 
-/// Per-header state: generic binder ordinals and the expansion of every
-/// contract `define` seen so far.
+/// What one binder ordinal belongs to. An FN-9 route binder is no
+/// declaration, so the coordinate of its `fieldbind` candidate names it.
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+enum BinderKey {
+    Declaration(DeclarationId),
+    Route(Coordinate),
+}
+
+/// Per-header state: binder ordinals and the expansion of every contract
+/// `define` seen so far.
 #[derive(Default)]
 struct Scope {
-    binders: HashMap<DeclarationId, usize>,
+    binders: HashMap<BinderKey, usize>,
     expansions: HashMap<DeclarationId, Vec<Token>>,
+}
+
+impl Scope {
+    /// Gives `key` the next ordinal of this header.
+    fn bind(&mut self, key: BinderKey) -> usize {
+        let ordinal = self.binders.len();
+        self.binders.insert(key, ordinal);
+        ordinal
+    }
 }
 
 struct Tables<'a> {
@@ -55,6 +75,10 @@ struct Tables<'a> {
     direct: Vec<Vec<usize>>,
     uses: HashMap<Coordinate, &'a LexicalUseRecord>,
     declarations: HashMap<Coordinate, &'a DeclarationRecord>,
+    /// The `fieldbind` candidates of the FN-9 routes.
+    route_binders: HashSet<Coordinate>,
+    /// Each use of such a candidate, by the candidate's coordinate.
+    route_uses: HashMap<Coordinate, Coordinate>,
 }
 
 /// Checks every interface declaration against its definition [MOD-7] and
@@ -64,6 +88,7 @@ pub(super) fn check_correspondence<'a>(
     classified: &'a crate::ClassifiedBundle,
     declarations: &'a [DeclarationRecord],
     uses: impl Iterator<Item = &'a LexicalUseRecord>,
+    postconditions: &[PostconditionResolutionRecord],
     pairs: &[(usize, usize)],
     function_nodes: &HashMap<DeclarationId, NodeId>,
 ) -> Result<Option<ResolutionIssue>, ResolutionCompilerFailure> {
@@ -83,6 +108,21 @@ pub(super) fn check_correspondence<'a>(
     let key = |coordinate: crate::SyntaxCoordinate| {
         (coordinate.source().ordinal(), coordinate.start().value())
     };
+    let mut route_binders = HashSet::new();
+    let mut route_uses = HashMap::new();
+    for record in postconditions {
+        for field in &record.fields {
+            let binder = key(field.candidate.origin.coordinate());
+            route_binders.insert(binder);
+            route_uses.extend(
+                record
+                    .selector_uses
+                    .iter()
+                    .filter(|usage| usage.spelling == field.candidate.spelling)
+                    .map(|usage| (key(usage.origin.coordinate()), binder)),
+            );
+        }
+    }
     let tables = Tables {
         topology,
         classified,
@@ -94,6 +134,8 @@ pub(super) fn check_correspondence<'a>(
             .iter()
             .map(|declaration| (key(declaration.origin().coordinate()), declaration))
             .collect(),
+        route_binders,
+        route_uses,
     };
     let mut issues = Vec::new();
     for (interface, definition) in pairs {
@@ -134,8 +176,8 @@ impl Tables<'_> {
     }
 
     /// Records one contract `define` [FN-8]. A `define` whose expression is
-    /// one atom is erased sharing: every use, which is itself a bare atom,
-    /// compares as that atom, so writing the atom in place instead
+    /// one atom is erased sharing: a use compares as that atom, or as that
+    /// place under the use's suffixes, so writing it in place instead
     /// corresponds. A `define` of a compound expression can only be named,
     /// so it compares as a binder with its expression.
     fn define(
@@ -171,8 +213,7 @@ impl Tables<'_> {
             scope.expansions.insert(binder.id(), expansion);
             return Ok(());
         }
-        let ordinal = scope.binders.len();
-        scope.binders.insert(binder.id(), ordinal);
+        let ordinal = scope.bind(BinderKey::Declaration(binder.id()));
         tokens.push(Token::Open(Production::ContractDefine));
         tokens.push(Token::Binder(ordinal));
         self.walk(expression, false, tokens, scope)?;
@@ -199,12 +240,16 @@ impl Tables<'_> {
         let [place] = children else {
             return None;
         };
-        let place_children = self.topology.node_children(*place)?;
-        let [base] = place_children else {
+        let [base] = self.topology.node_children(*place)? else {
             return None;
         };
-        if self.topology.node(*base)?.production != Production::Pbase
-            || !self.topology.node_children(*base)?.is_empty()
+        self.named_define(*base, scope)
+    }
+
+    /// The erased `define` a `pbase` names, when it is one IDENT naming one.
+    fn named_define<'s>(&self, base: NodeId, scope: &'s Scope) -> Option<&'s Vec<Token>> {
+        if self.topology.node(base)?.production != Production::Pbase
+            || !self.topology.node_children(base)?.is_empty()
         {
             return None;
         }
@@ -259,6 +304,22 @@ impl Tables<'_> {
             && let Some(expansion) = self.erased_define(node, scope)
         {
             tokens.extend(expansion.iter().cloned());
+            return Ok(());
+        }
+        // A projection of a `define` of a place, `t.a`, `t[i]` or `t^`, is
+        // the same projection of that place written in its stead: `place` is
+        // one `pbase` followed by its suffixes.
+        if let Some(
+            [
+                Token::Open(Production::Atom),
+                Token::Open(Production::Place),
+                place @ ..,
+                Token::Close,
+                Token::Close,
+            ],
+        ) = self.named_define(node, scope).map(Vec::as_slice)
+        {
+            tokens.extend_from_slice(place);
             return Ok(());
         }
         tokens.push(Token::Open(record.production));
@@ -335,33 +396,72 @@ impl Tables<'_> {
             .classified
             .token_bytes(token)
             .ok_or(ResolutionCompilerFailure::InvalidCanonicalTree)?;
+        // [FORM-5] the TYPEID of `0_T` and `1_T` is a use of its own, two
+        // bytes into the literal.
+        if is_generic_numeric_literal(spelling)
+            && let Some(usage) = self.uses.get(&(key.0, key.1 + 2))
+        {
+            tokens.push(Token::Text(spelling[..2].to_vec()));
+            push_use(usage, tokens, scope);
+            return Ok(());
+        }
         if let Some(usage) = self.uses.get(&key) {
-            if let ResolvedTarget::Source { declaration, .. } = usage.target()
-                && let Some(ordinal) = scope.binders.get(&declaration)
-            {
-                tokens.push(Token::BinderUse(*ordinal));
-                return Ok(());
-            }
-            tokens.push(Token::Use(usage.target()));
+            push_use(usage, tokens, scope);
+            return Ok(());
+        }
+        if self.route_binders.contains(&key) {
+            let ordinal = scope.bind(BinderKey::Route(key));
+            tokens.push(Token::Binder(ordinal));
+            return Ok(());
+        }
+        if let Some(ordinal) = self
+            .route_uses
+            .get(&key)
+            .and_then(|binder| scope.binders.get(&BinderKey::Route(*binder)))
+        {
+            tokens.push(Token::BinderUse(*ordinal));
             return Ok(());
         }
         if let Some(declaration) = self.declarations.get(&key) {
+            // Every role is listed, so that a new one does not compile until
+            // it says how a header compares it.
             match declaration.role() {
                 DeclarationRole::GenericType
                 | DeclarationRole::ConstGeneric
-                | DeclarationRole::FunctionParameter => {
-                    let ordinal = scope.binders.len();
-                    scope.binders.insert(declaration.id(), ordinal);
+                | DeclarationRole::FunctionParameter
+                | DeclarationRole::RangeBinder => {
+                    let ordinal = scope.bind(BinderKey::Declaration(declaration.id()));
                     tokens.push(Token::Binder(ordinal));
                 }
                 // A parameter keeps its label, which callers write, and its
                 // uses compare by position like a generic binder's.
                 DeclarationRole::Parameter => {
-                    let ordinal = scope.binders.len();
-                    scope.binders.insert(declaration.id(), ordinal);
+                    scope.bind(BinderKey::Declaration(declaration.id()));
                     tokens.push(Token::Name(declaration.spelling().to_owned()));
                 }
-                _ => tokens.push(Token::Name(declaration.spelling().to_owned())),
+                // The header's own name, by which the two headers are paired,
+                // and a range clause's name, which is not renamed.
+                DeclarationRole::Function | DeclarationRole::RangeFact => {
+                    tokens.push(Token::Name(declaration.spelling().to_owned()));
+                }
+                DeclarationRole::Struct
+                | DeclarationRole::Enum
+                | DeclarationRole::Variant
+                | DeclarationRole::Interface
+                | DeclarationRole::Binding
+                | DeclarationRole::NamedConst
+                | DeclarationRole::Let
+                | DeclarationRole::LoopLabel
+                | DeclarationRole::MatchBinder
+                | DeclarationRole::CountedBinder
+                | DeclarationRole::AtomicBinder
+                | DeclarationRole::Invariant
+                | DeclarationRole::TypeInvariantName
+                | DeclarationRole::InvariantBinder
+                | DeclarationRole::ApartBinder
+                | DeclarationRole::Alias => {
+                    return Err(ResolutionCompilerFailure::InvalidRoleShape);
+                }
             }
             return Ok(());
         }
@@ -374,14 +474,50 @@ impl Tables<'_> {
         .iter()
         .any(|predicate| classified.terminals().contains(*predicate));
         tokens.push(if is_name {
-            Token::Name(
-                std::str::from_utf8(spelling)
-                    .map_err(|_| ResolutionCompilerFailure::InvalidNameEncoding)?
-                    .to_owned(),
-            )
+            Token::Name(name(spelling)?)
         } else {
             Token::Text(spelling.to_vec())
         });
         Ok(())
     }
+}
+
+fn name(spelling: &[u8]) -> Result<String, ResolutionCompilerFailure> {
+    std::str::from_utf8(spelling)
+        .map(str::to_owned)
+        .map_err(|_| ResolutionCompilerFailure::InvalidNameEncoding)
+}
+
+/// Appends what one resolved use compares as.
+fn push_use(usage: &LexicalUseRecord, tokens: &mut Vec<Token>, scope: &Scope) {
+    if let ResolvedTarget::Source { declaration, .. } = usage.target() {
+        if let Some(ordinal) = scope.binders.get(&BinderKey::Declaration(declaration)) {
+            tokens.push(Token::BinderUse(*ordinal));
+            return;
+        }
+        // An erased `define` used where `walk` does not expand it, as under
+        // `entry`, still compares as what it defines. A `define` of one name
+        // is that name; any other is bracketed as a `define`. Whether the
+        // form is admitted is its own rule's question.
+        if let Some(expansion) = scope.expansions.get(&declaration) {
+            if let [
+                Token::Open(Production::Atom),
+                Token::Open(Production::Place),
+                Token::Open(Production::Pbase),
+                name,
+                Token::Close,
+                Token::Close,
+                Token::Close,
+            ] = expansion.as_slice()
+            {
+                tokens.push(name.clone());
+            } else {
+                tokens.push(Token::Open(Production::ContractDefine));
+                tokens.extend_from_slice(expansion);
+                tokens.push(Token::Close);
+            }
+            return;
+        }
+    }
+    tokens.push(Token::Use(usage.target()));
 }
