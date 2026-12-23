@@ -1,0 +1,27 @@
+# Temporary: print the passing test names of the historical Windows I/O job.
+# Removed before the merge.
+name: tmp-io-baseline-names
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  names:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Print the names that job 147390880012 passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -sSfL -H "Authorization: Bearer $GH_TOKEN" -o job.log \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/147390880012/logs"
+          tr -d '\r' < job.log \
+            | sed -n 's/^.*Z test \([^ ]*\) \.\.\. ok$/BASELINE \1/p' | LC_ALL=C sort -u | tee names.txt
+          echo "COUNT $(wc -l < names.txt)"
