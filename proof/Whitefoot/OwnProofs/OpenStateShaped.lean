@@ -282,7 +282,7 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
         out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shares := Realized.shares_of_running run.share running rf.point rf.body state
+        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
         history := run }
     cases younger with
     | nil =>
@@ -300,7 +300,7 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
       have ofit : openStateFit (ctxAt R.tc (R.pr fn) b j) m.store store f.act node ctl = true := by
         have h := d.stepChecks.2
         simp only [stepLeaves, Bool.and_eq_true] at h
-        exact h.1.1.1.1.1.1.1.1.1.1.1.1
+        exact h.1.1.1.1.1.1.1.1.1.1.1.1.1
       have binder : b.openBinder j = some x := by
         show ((b.opensOnEntry[j]?).bind id).join = some x
         rw [label]
@@ -372,11 +372,11 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
       rw [EntriesTyped.typedAt_root (root.trans (congrFun types q.root).symm)]
       exact typedEnd
 
-/-- A row writes no state another strand holds. -/
+/-- A row writes no root another strand's frames can read. -/
 theorem row_other (reach : R.Reached m) (run : R.AgreedRun m)
     (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {y : Strand P} (hy : y ∈ m.strands) (ne : y.id ≠ st.id)
-    {o : ObjId} (ho : o ∈ y.holding) : RootKept.Same (.state o) m.store store := by
+    {r : Root} (read : StrandLocal.Readable y.id y.holding r) : RootKept.Same r m.store store := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
   have id : st.id = s := ExitOthers.strand_id running.2.2.1
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
@@ -390,9 +390,9 @@ theorem row_other (reach : R.Reached m) (run : R.AgreedRun m)
       (strand?_of_nodup nd hy))
   have exec := res
   unfold Realized.result at exec
-  refine RootKept.execRow_same _ _ exec (.state o) fun a ha write root => apart a ha write ?_
+  refine RootKept.execRow_same _ _ exec r fun a ha write root => apart a ha write ?_
   rw [root]
-  exact ho
+  exact read
 
 /-- Every control but a call writes, of the places it writes after its row,
 only bindings of the running activation. -/
@@ -627,7 +627,7 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
   have others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding,
       RootKept.Same (.state o) m.store m₂.store := by
     intro y hy ne o ho
-    refine (row_other reach run running stack res hy ne ho).trans (control_apart reach S hss own hy ho ?_)
+    refine (row_other (r := .state o) reach run running stack res hy ne ho).trans (control_apart reach S hss own hy ho ?_)
     intro r _ d hd root
     have held := (stateRootsHeld C P Ty R m s st reach running.2.1 running.2.2.1 f top).1 d hd
     rw [root] at held
@@ -1042,7 +1042,7 @@ theorem openStateShapedOnEntry : OpenStateShapedOnEntry := by
   obtain ⟨o', objects, saved', _⟩ :=
     holding_split [] holds ⟨d.fn, d.j, d.b, d.point, d.body, atomic, label⟩
   rw [saved] at saved'
-  obtain rfl : o = o' := Root.state.inj (congrArg Place.root (Held.ref.inj (Option.some.inj saved')))
+  obtain rfl : o = o' := Root.state.inj (congrArg Place.root (Held.ref.inj (Option.some.inj saved')).1)
   exact openFit d.reached d.history d.st mem [] d.f callers stack t
     ⟨d.fn, d.j, d.b, x, d.point, d.body, atomic, label, decl⟩ o (by rw [objects]; exact List.mem_singleton_self _)
 

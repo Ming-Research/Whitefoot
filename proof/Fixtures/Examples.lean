@@ -264,7 +264,7 @@ def racing : Script := ⟨[
     fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .read (v a "r") fun h =>
       match h with
-      | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 1)))
+      | .ref p _ => .write p (.owned (u8 2)) (.finish (.goto (1, 1)))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -297,7 +297,7 @@ def reduction : Script := ⟨[
       | _, _ => .outside "not a cell" ],
   [ fun a => .read (v a "c") fun r => .read (v a "m") fun k =>
       match r, k with
-      | .ref c, .ref m => .read c fun x =>
+      | .ref c _, .ref m _ => .read c fun x =>
         match x with
         | .owned w => .write c (.owned (tens w (u8 3))) (.write m (.owned (Owned.bool true))
             (.finish (.goto (1, 1))))
@@ -306,7 +306,7 @@ def reduction : Script := ⟨[
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "c") fun r =>
       match r with
-      | .ref c => .read c fun x =>
+      | .ref c _ => .read c fun x =>
         match x with
         | .owned w => .write c (.owned (tens w (u8 4))) (.finish (.goto (2, 1)))
         | _ => .outside "not a cell"

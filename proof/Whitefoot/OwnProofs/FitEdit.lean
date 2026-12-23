@@ -95,6 +95,29 @@ theorem fit_of_same {q : Place} {T : Ty} {L : List Place} (same : u.get? q = s.g
   rw [same]
   exact h
 
+omit [DecidableEq Ty] in
+/-- A fitting aggregate's type is no entries view's. -/
+theorem no_view {m : Nat} {t : Ty} {hp : Bool} {tag : Nat} {ps : Parts}
+    (fit : fitsF tc m t (.agg hp tag ps) [] = true) : (tc.entryView t).isNone = true := by
+  cases m with
+  | zero => simp [fitsF] at fit
+  | succ m =>
+    simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
+      Bool.and_eq_true] at fit
+    exact fit.1.2
+
+omit [DecidableEq Ty] in
+/-- A fitting storage value whose first part is an integer is no map's. -/
+theorem no_map {m : Nat} {S e : Ty} {hp : Bool} {tag b : Nat} {sg : Bool} {n : Int} {ps : Parts}
+    (he : tc.elem S = some e) (fit : fitsF tc m S (.agg hp tag (.full (.int b sg n) ps)) [] = true) :
+    tc.keyed S = false := by
+  cases hk : tc.keyed S with
+  | false => rfl
+  | true =>
+    cases m with
+    | zero => simp [fitsF] at fit
+    | succ m => simp [fitsF, show ([] : List Path).contains [] = false from rfl, he, hk] at fit
+
 /-! ## Slots that hold a value -/
 
 /-- A place strictly under a fitting one that holds a value counts as filled
@@ -297,11 +320,12 @@ theorem window_take (law : LawfulCells tc) {S e : Ty} (he : tc.elem S = some e) 
     fitsF tc m S (.agg hp tag (.full (.int b1 s1 (len - 1)) (.full (.int b2 s2 cap) (.full (.int b3 s3 head)
       (.full (.agg sh st ys) rest))))) [] = true := by
   obtain ⟨inj, seg⟩ := law.window_slots S hw
+  have hk := no_map he fit
   cases m with
   | zero => simp [fitsF] at fit
   | succ m =>
     simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-      Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at fit ⊢
+      Bool.and_eq_true, he, hk, pathsUnder, List.filterMap_nil] at fit ⊢
     obtain ⟨np, shape, slots⟩ := fit
     obtain ⟨⟨size, bound, after⟩, each⟩ := window_iff.mp shape
     have filledLen : ∀ n c, filledEnd tc S n c = n := fun n c => by simp [filledEnd, seg]
@@ -416,11 +440,21 @@ theorem take_fit (law : LawfulCells tc) {s1 s2 : Store} {A q : Place} {T S : Ty}
       | zero => simp [fitsF] at hf
       | succ m =>
         have form : ∃ hp tag ps, v = .agg hp tag ps := by
-          obtain ⟨_, _, _, _, _, rfl, _⟩ := RowKept.edit_part e1
+          obtain ⟨_, _, _, _, _, rfl, _⟩ := RowKept.edit_part e1 fun s h => by
+            rw [h] at hf
+            simp [fitsF, show ([] : List Path).contains [] = false from rfl] at hf
           exact ⟨_, _, _, rfl⟩
         obtain ⟨hp, tag, ps, rfl⟩ := form
+        have hk : tc.keyed S = false := by
+          have first := word
+          rw [ov_get_below hv] at first
+          cases ps with
+          | full a r =>
+            obtain rfl : a = .int b sg x := by simpa [Owned.at?, Parts.get?, Layout.len] using first
+            exact no_map he hf
+          | _ => simp [Owned.at?, Parts.get?, Layout.len] at first
         simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-          Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at hf
+          Bool.and_eq_true, he, hk, pathsUnder, List.filterMap_nil] at hf
         exact hf.2.1
     obtain ⟨hp, tag, b1, s1', len, b2, s2', cap, b3, s3, head, sh, st, xs, rest, rfl⟩ := window_form shape
     have hword : x = len ∧ b = b1 ∧ sg = s1' := by
@@ -591,7 +625,8 @@ theorem storage_fit {b : Body Ty} {t e : Ty} {parts : List (Leaf Ty)} {os : List
     (lits : ∀ (i : Nat) v o, parts[i]? = some (.lit v) → os[i]? = some o → o = v)
     (uses : ∀ (i : Nat) l o u, parts[i]? = some l → os[i]? = some o → leafTyped tc b u l = true →
       ∃ m, fitsF tc m u o [] = true)
-    (np : tc.primitive t = false) (nh : tc.handle t = false) :
+    (np : tc.primitive t = false) (nh : tc.handle t = false) (nv : (tc.entryView t).isNone = true)
+    (nk : tc.keyed t = false) :
     ∃ m, fitsF tc m t (.agg hp tag (Parts.ofList (os.map some))) [] = true := by
   unfold storagePartsTyped at typed
   split at typed
@@ -616,7 +651,7 @@ theorem storage_fit {b : Body Ty} {t e : Ty} {parts : List (Leaf Ty)} {os : List
         | agg h4 t4 xs =>
           simp only [fitsF, he, windowShapedExcept, List.map_cons, Parts.ofList] at slots ⊢
           exact slots
-        | _ => simp [fitsF, he, windowShapedExcept, Parts.ofList] at slots
+        | _ => simp [fitsF, he, nk, windowShapedExcept, Parts.ofList] at slots
       | use p m =>
         simp only at slots
         cases hu : b.placeTy tc p with
@@ -624,18 +659,19 @@ theorem storage_fit {b : Body Ty} {t e : Ty} {parts : List (Leaf Ty)} {os : List
         | some u =>
           simp only [hu, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, Option.isNone_iff_eq_none,
             Bool.not_eq_true', List.all_eq_true, List.mem_range] at slots
-          obtain ⟨⟨⟨⟨⟨vu, eu⟩, pu⟩, hu'⟩, fu⟩, full⟩ := slots
+          obtain ⟨⟨⟨⟨⟨⟨vu, eu⟩, pu⟩, hu'⟩, su⟩, fu⟩, full⟩ := slots
           obtain ⟨k, fit⟩ := uses 3 (.use p m) o4 u rfl rfl (by simp [leafTyped, hu])
           obtain ⟨sh, st, xs, rfl⟩ := agg_of_fit pu hu' fit
+          have eu' := no_view fit
           cases k with
           | zero => simp [fitsF] at fit
           | succ k =>
             simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-              pu, hu', eu, vu, fu, Bool.not_false, Bool.true_and] at fit
+              pu, hu', eu', eu, vu, su, fu, Bool.not_false, Bool.true_and, Bool.false_and] at fit
             obtain ⟨size, each, there⟩ := parts_to_slots _ _ _ fit
             refine ⟨k + 1, ?_⟩
             simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-              np, nh, he, Bool.not_false, Bool.true_and, List.map_cons, Parts.ofList, pathsUnder,
+              np, nh, nv, nk, he, Bool.not_false, Bool.true_and, List.map_cons, Parts.ofList, pathsUnder,
               List.filterMap_nil, Bool.and_eq_true]
             refine ⟨window_iff.mpr ⟨⟨size, bound, after⟩, ?_⟩, each⟩
             intro j hj
@@ -689,14 +725,14 @@ theorem source_fit {b : Body Ty} {t : Ty} {src : Src Ty} {vs : List (Option Held
         cases eq
         exact ⟨m, fit⟩
       simp only [srcTyped, Bool.and_eq_true, Bool.not_eq_true'] at typed
-      obtain ⟨⟨pt, ht⟩, typed⟩ := typed
+      obtain ⟨⟨⟨⟨⟨pt, ht⟩, nv⟩, nk⟩, ns⟩, typed⟩ := typed
       cases he : tc.elem t with
       | some e =>
         simp only [he] at typed
         obtain ⟨m, fit⟩ := storage_fit (hp := heap) (tag := tag) he typed olen
           (fun i v o hl ho => by
             have := lits i v _ hl (each i o ho)
-            simpa using this) uses' pt ht
+            simpa using this) uses' pt ht nv nk
         exact ⟨m, gives, fit⟩
       | none =>
         simp only [he] at typed
@@ -717,10 +753,10 @@ theorem source_fit {b : Body Ty} {t : Ty} {src : Src Ty} {vs : List (Option Held
           simp [ho]
         refine ⟨(Parts.ofList (os.map some)).size + 1, gives, ?_⟩
         simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-          pt, ht, he, Bool.not_false, Bool.true_and]
+          pt, ht, nv, he, Bool.not_false, Bool.true_and]
         cases hv : tc.variants t with
         | nil =>
-          simp only [hv] at typed ⊢
+          simp only [hv, ns, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at typed ⊢
           exact build _ typed
         | cons a l =>
           simp only [hv] at typed ⊢

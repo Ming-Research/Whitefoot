@@ -48,15 +48,15 @@ inductive DropStatus where
 
 /-- The cells of a type's row that chapter 7 reads, over a description of
 types `Ty`. `fields` are a struct's field types in declaration order and
-`variants` an enum's payload field types for each variant; `elem` is a
-storage shape's element type or a map's owned entry type. `canHoldElements`
-says whether a value can hold a part of the type given by `elem`. `window`
-says whether the row gives both `len` and `cap` [WIN-1]; `handle` says whether
-a value of the type names an object whose state is a root of its own [OWN-15];
-`primitive` says whether a place of the type has no place under it [TYPE-1];
-`releaseAction` says whether the
-type's own release action does work, apart from its owned parts: ending a
-handle or freeing an allocation [STOR-3]. `word` is the type of a descriptor
+`variants` an enum's payload field types for each variant. `elem` is a
+storage shape's element type or the entry type reached through a map
+or its entries view. For owned elements, `canHoldElements` says whether
+the type's capacity permits any to be present. `window` says whether the
+row gives both `len` and `cap` [WIN-1]. `handle` says whether a value of
+the type names an object whose state is a root of its own [OWN-15].
+`primitive` says whether a place of the type has no place under it [TYPE-1].
+`releaseAction` says whether the type's own release ends a handle or frees
+an allocation [STOR-3]. `word` is the type of a descriptor
 word. `segmentExtent` gives, from a run of segments' value, the logical offsets
 from boundary `i` to boundary `i + 1` [OP-4], and `segmented` says whether the
 type is such a run, whose Subscript value is `segment offset`, so that a segment
@@ -83,6 +83,11 @@ structure TypeCells (Ty : Type) where
   word : Ty
   state : Ty → Option Ty := fun _ => none
   canHoldElements : Ty → Bool := fun _ => true
+  /-- A map owns its keyed slots. An Entries reference reaches the slots of
+  the map it was formed from without owning them. -/
+  keyed : Ty → Bool := fun _ => false
+  keySet : Ty → Bool := fun _ => false
+  entryView : Ty → Option Ty := fun _ => none
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.dropStatus t == .allowed
@@ -140,10 +145,10 @@ variable {Ty : Type}
 struct's fields, every variant's payload fields, a storage shape's element
 type or a map's entry type. A handle's type selects none: the step to the object's state reaches a
 root of its own [EXEC-2], so no handle owns the value its object holds. A
-reference variable holds no storage, so no type here is a reference's. The
-owned parts of a type are it and, at any depth, these. -/
+captured Entries view owns none of the map slots its offsets reach.
+The owned parts of a type are it and, at any depth, these. -/
 def ownedPartTypes (tc : TypeCells Ty) (t : Ty) : List Ty :=
-  if tc.handle t then []
+  if tc.handle t || (tc.entryView t).isSome then []
   else tc.fields t ++ (tc.variants t).flatten ++ (tc.elem t).toList
 
 -- spec OWN-15 f4e549bd2ffe55c5

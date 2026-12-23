@@ -787,20 +787,65 @@ theorem operation {name : String} (program : ProgramInventory e.inv)
   exact RootRows.operation builders program input
     (fun v hv => (args xs read).1 v (Scope.opTypes written v hv)) values
 
+/-- The window and exchange functions whose operands can supply a run as
+a generic argument return only unit [PRE-1]. -/
+private theorem unitResults : (["swap", "free_empty", "append", "split_off"].all fun n =>
+    (Prelude.signature n).all fun sig => sig.results.all fun p => decide (p.ty = ([.prim "unit"] : TyW))) =
+      true := by
+  decide +kernel
+
+private theorem unitResult {name : String} {l3 : L3Params} {sig : Modules.Sig} {p : Param}
+    (four : (name == "swap" || name == "free_empty" || name == "append" || name == "split_off") = true)
+    (given : l3.prelSig name = some sig) (hp : p ∈ sig.results) : p.ty = ([.prim "unit"] : TyW) := by
+  have listed : name ∈ ["swap", "free_empty", "append", "split_off"] := by
+    simp only [Bool.or_eq_true, beq_iff_eq] at four
+    rcases four with ((rfl | rfl) | rfl) | rfl <;> simp
+  have ground := List.all_eq_true.mp unitResults name listed
+  change Prelude.signature name = some sig at given
+  rw [given] at ground
+  have all : sig.results.all (fun p => decide (p.ty = ([.prim "unit"] : TyW))) = true := ground
+  exact of_decide_eq_true (List.all_eq_true.mp all p hp)
+
+private theorem types_ty : ∀ us : List Ty, XArg.types (us.map XArg.ty) = us
+  | [] => rfl
+  | u :: us => by
+    have step : XArg.types ((u :: us).map XArg.ty) = u :: XArg.types (us.map XArg.ty) := rfl
+    rw [step, types_ty us]
+
+private theorem consts_ty : ∀ us : List Ty, XArg.consts (us.map XArg.ty) = []
+  | [] => rfl
+  | u :: us => by
+    have step : XArg.consts ((u :: us).map XArg.ty) = XArg.consts (us.map XArg.ty) := rfl
+    rw [step, consts_ty us]
+
 theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv)
     (input : externalAt last j (.call c) = true) (args : Actuals e sc i j c)
     (target : Scope.resolved sc e.inv (some j) c = some (.prelude name)) :
     Scope.CallFacts (Ready e sc i) sc e.inv last (some j) c (some (.prelude name)) := by
-  intro sig given xs read agree φ _ mt mem
+  intro sig given xs φ supplied agree mt mem
   simp only [externalAt, Id.run, resolvedAt context target, context.1, given] at input
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
-  let dst := preludeScope sc.pr sc.l3 name sig
+  let dst := preludeScope name sig
   change preludeResults last name sig = true at input
   unfold preludeResults at input
-  rw [context.1, context.2] at input
+  rw [context.2] at input
   have test := List.all_eq_true.mp input x hx
   obtain ⟨own, template⟩ := Bool.and_eq_true_iff.mp test
   have ne : (x.kind == "&") = false := by simpa using own
+  -- The written list is ready at the instance. Operands supply ready
+  -- arguments, except to the four functions that return only unit.
+  have ready : ((∀ u ∈ XArg.types xs, Ready e sc i u) ∧ ∀ a ∈ XArg.consts xs, Constant sc i a) ∨
+      x.ty = ([.prim "unit"] : TyW) := by
+    rcases supplied with ⟨read, _⟩ | ⟨⟨ms, us, has, ops, rfl⟩, _⟩
+    · exact Or.inl (args xs read)
+    rcases Scope.inferredTypes (fun ready => ready.arg List.mem_cons_self) has ops with four | tys
+    · exact Or.inr (unitResult four given hx)
+    · refine Or.inl ⟨?_, ?_⟩
+      · rw [types_ty]
+        exact tys
+      · rw [consts_ty]
+        intro a ha
+        cases ha
   cases ok : elabTy dst none default x.ty with
   | error r =>
     change ((elabTy dst none default x.ty).toOption.any _) = true at template
@@ -814,10 +859,18 @@ theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv
     have le := Nat.le_trans (Scope.typeBinderBound dst) (Nat.le_of_eq sizes.1)
     change Scope.Has (Ready e sc i) ((paramMT dst x).subst (XArg.types xs) (XArg.consts xs) φ)
     simp only [paramMT, declaredTy, ok, ne, Bool.false_eq_true, ↓reduceIte, MT.subst, Scope.Has]
-    have valid : resultTemplate e.inv (typeBinders dst.d.header.generics).length (Scope.ncOf dst) u =
-        true := template
-    rw [sizes.2] at valid
-    exact RootRows.template builders (args xs read).1 (args xs read).2 le valid
+    rcases ready with ⟨tys, consts⟩ | unit
+    · have valid : resultTemplate e.inv (typeBinders dst.d.header.generics).length (Scope.ncOf dst) u =
+          true := template
+      rw [sizes.2] at valid
+      exact RootRows.template builders tys consts le valid
+    · have read : elabTy dst none default ([.prim "unit"] : TyW) = .ok .unit := by
+        simp only [elabTy, shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems,
+          show primTy "unit" = some .unit by rfl]
+        all_goals rfl
+      rw [unit, read] at ok
+      cases ok
+      simpa [Ty.subst] using builders.unit
 
 theorem Reading.callFacts (reading : Reading e sc) (facts : Facts e)
     (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc)

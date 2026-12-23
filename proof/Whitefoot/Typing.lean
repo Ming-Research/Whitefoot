@@ -1,5 +1,5 @@
 import Whitefoot.Declarations
-import Whitefoot.Judgments
+import Whitefoot.OpJudgments
 import Whitefoot.Ops
 
 /-!
@@ -196,6 +196,7 @@ def TCtx.form (cx : TCtx) (pt : Point) (site : Site) (t : TyW) : TM (Option Ty) 
 -- spec FN-2 6830569b03d6a008
 -- spec FN-2 5a5edd6e82be8691
 -- spec FN-2 f8dc190fe9540f52
+-- spec PRE-1 12ac40598d6944af
 /-- Whether a bound admits an argument, the enclosing declaration's type
 parameters having the bounds `ctx`: no bound admits every argument; `drop`
 one with drop; `copy` one with copy; `int` and `float` the integer or the
@@ -928,6 +929,113 @@ agreement with the family's written arity. -/
 def operationTypes (name : String) (xs : List XArg) : Option (List Ty) :=
   if operationKinds name (xs.map XArg.kindOf) then some (XArg.types xs) else none
 
+namespace Prelude
+
+/-- Read PRE-1 in its own generic scope, independent of the caller's
+aliases and type parameters. -/
+def Function.scope (f : Function) : NameScope := preludeScope f.name f.header
+
+def implicitHeader (name : String) : Bool :=
+  name == "swap" || WinOp.all.any (·.spelling == name)
+
+/-- The compiler-owned arguments of a direct call, in signature order.
+The two windows of a split are separated by the source index. -/
+def operandTypes (name : String) (ts : List Ty) : Option (List Ty) := do
+  let w ← ts.head?
+  if name == "swap" || name == "free_empty" then return [w]
+  if name == "append" || name == "split_off" then return [w, ← ts.getLast?]
+  if name == "grow" || name == "grow_paged" then return [← winElem (← boxContent w)]
+  return [w, ← winElem w]
+
+/-- The type an operand supplies to an inferred argument. An operand whose
+type does not read supplies none, so `inferredArgs` stops before it asks. -/
+def actualType : MT → Ty
+  | .owned t | .ref (.one t) => t
+  | .ref (.run p t) => .run p t
+  | .unread _ => .unit
+
+/-- Selecting a window operation as a function supplies the ordinary
+generic list. It must give the same shape and element arguments the
+operation would infer from those parameter types at a direct call. -/
+def Function.windowFault (f : Function) (types : List Ty) (site : Site) :
+    Option Rejection := do
+  let row ← windowRows.find? (·.op.spelling == f.name)
+  let ts := f.header.params.map fun p => actualType ((paramMT f.scope p).subst types [] [])
+  let w ← ts.head?
+  let verdict := if row.consumes then judgeOp14 w else judgeOp10 row w
+  if let some r := verdict.toRejection site then return r
+  if (row.admits ts).isNone || operandTypes f.name ts != some types then
+    return plainRej "OP-10" site (f.name :: types.map Ty.text)
+  none
+
+/-- The generic arguments the operands of a direct call supply. A written
+list there still checks each operand's own lookups [TYPE-5, MOD-5]. -/
+def inferredArgs (cx : TCtx) (pt : Point) (c : CallW) (name : String) :
+    TM (Option (List XArg)) := do
+  if !c.targs.isEmpty then
+    emit .semantic {
+      rule := "OP-10", site := c.site,
+      payload := name :: (c.targs.map argumentSpelling ++ ["no written arguments"]),
+      repair := some "remove the written generic arguments" }
+    checkOperands cx pt c.args
+    return none
+  let mut ts := []
+  let mut typed := true
+  for (_, a) in c.args do
+    match ← atomTy cx pt a with
+    | some (.unread _) | none => typed := false
+    | some m => ts := ts ++ [actualType m]
+  if !typed then return none
+  let some w := ts.head? | return none
+  -- functionQuestions in Chapter6 orders the exchange's placement with
+  -- the declaration's other TYPE-9 questions.
+  if name != "swap" then
+    let some row := windowRows.find? (·.op.spelling == name) | return none
+    let verdict := if row.consumes then judgeOp14 w else judgeOp10 row w
+    if let some r := verdict.toRejection c.site then
+      emit .semantic r
+      return none
+    if (row.admits ts).isNone then
+      emit .semantic (plainRej "OP-10" c.site (name :: ts.map Ty.text))
+      return none
+  return (operandTypes name ts).map fun xs => xs.map XArg.ty
+
+/-- The written generic arguments of a call whose operands supply none. A
+list that does not read still checks each operand's own lookups
+[TYPE-5, MOD-5]. -/
+def writtenArgs (cx : TCtx) (pt : Point) (c : CallW) (name : String) (ps : List XParam) :
+    TM (Option (List XArg × List FnTy)) := do
+  if let some actual := kindMismatch cx.sc pt c.site c.targs (ps.map L3.kindOf) then
+    emit .semantic (condRej "FN-2" 1 c.site [name, s!"{ps.map XParam.kind}", s!"{actual.map L3.Kind.text}"])
+    checkOperands cx pt c.args
+    return none
+  for r in writtenBoundFaults cx pt c.site ps c.targs do emit .semantic r
+  let some xs := (expandArgs cx.sc pt c.site c.targs).1 | do
+    checkOperands cx pt c.args
+    return none
+  let some φ := writtenFns cx.sc pt c.site c.targs | do
+    checkOperands cx pt c.args
+    return none
+  return some (xs, φ)
+
+/-- The generic arguments of a prelude call at the header `ps`, supplied by
+its operands or written, with the function arguments among them. -/
+def callArgs (cx : TCtx) (pt : Point) (c : CallW) (name : String) (ps : List XParam) :
+    TM (Option (List XArg × List FnTy)) := do
+  if implicitHeader name then
+    let some xs ← inferredArgs cx pt c name | return none
+    if !kindsAgree ps xs then
+      emit .semantic (condRej "FN-2" 1 c.site
+        [name, s!"{ps.map XParam.kind}", s!"{(xs.map XArg.kindOf).map L3.Kind.text}"])
+      checkOperands cx pt c.args
+      return none
+    for r in boundFaults cx c.site ps xs do emit .semantic r
+    return some (xs, [])
+  else
+    writtenArgs cx pt c name ps
+
+end Prelude
+
 /-- An operation call's operand types, in written order. OP-7 selects the
 row all written operands meet, each an owned value of its operand cell;
 no row reached through an operation's own spelling has a reference
@@ -1017,45 +1125,23 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
     checkArgs cx pt s.params s.row c.args
     pure (some s.results, false)
   | some (.prelude n) =>
-    if cx.sc.l3.exchange n && !c.targs.isEmpty then
-      emit .semantic {
-        rule := "OP-10", site := c.site,
-        payload := n :: (c.targs.map argumentSpelling ++ ["no written arguments"]),
-        repair := some "remove the written generic arguments" }
-      checkOperands cx pt c.args
-      return (none, false)
-    match cx.sc.l3.prelSig n with
-    | some sig =>
+    match Prelude.function? n with
+    | some f =>
+      let sig := f.header
       if let some r := extraCallArgs cx.sc.d pt c sig.generics then
         emit .semantic r
         return (none, false)
-      let psc := preludeScope cx.sc.pr cx.sc.l3 n sig
+      let psc := preludeScope n sig
       let ps := expandParams psc sig.generics
-      if let some actual := kindMismatch cx.sc pt c.site c.targs (ps.map L3.kindOf) then
-        emit .semantic (condRej "FN-2" 1 c.site [n, s!"{ps.map XParam.kind}", s!"{actual.map L3.Kind.text}"])
-        checkOperands cx pt c.args
-        return (none, false)
-      for r in writtenBoundFaults cx pt c.site ps c.targs do emit .semantic r
-      let some xs := (expandArgs cx.sc pt c.site c.targs).1 | do
-        checkOperands cx pt c.args
-        return (none, false)
-      let some φ := writtenFns cx.sc pt c.site c.targs | do
-        checkOperands cx pt c.args
-        return (none, false)
+      let some (xs, φ) ← Prelude.callArgs cx pt c n ps | return (none, false)
       let (σ, ρ) := (XArg.types xs, XArg.consts xs)
       let s : CallSig := { params := sig.params.map fun x => (x.name, (paramMT psc x).subst σ ρ φ),
                            results := sig.results.map fun x => (paramMT psc x).subst σ ρ φ, row := sig.row }
       checkArgs cx pt s.params s.row c.args
       pure (some s.results, false)
     | none =>
-      if cx.sc.l3.exchange n then
-        -- Keep operand diagnostics here. functionQuestions in Chapter6 orders
-        -- the exchange's placement with the other TYPE-9 questions.
-        for (_, a) in c.args do discard <| atomTy cx pt a
-        pure (some [.owned .unit], false)
-      else
-        checkOperands cx pt c.args
-        pure (none, false)
+      checkOperands cx pt c.args
+      pure (none, false)
   | some (.source m f d) =>
     if let some r := extraCallArgs cx.sc.d pt c d.header.generics then
       emit .semantic r
