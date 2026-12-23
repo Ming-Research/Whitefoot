@@ -958,7 +958,7 @@ structure ArgumentPoint (c : Ctx Ty) (val : Valuation) (store : Store)
 omit [DecidableEq Ty] in
 /-- This needs only the type and selection. An update can have taken
 the selected value out of the store already. -/
-private theorem ArgumentPoint.atPrefix {p : RPlace Ty} {t : Ty} {target : Sel}
+theorem ArgumentPoint.atPrefix {p : RPlace Ty} {t : Ty} {target : Sel}
     (h : ArgumentPoint c val store act p t target) (n : Nat) :
     ∃ u sel, ArgumentPoint c val store act (p.take n) u sel := by
   obtain ⟨hty, hs⟩ := h
