@@ -107,7 +107,7 @@ theorem Facts.supply (facts : Facts e) (applications : UnitApplications e.pr e.l
   builders := fun _ _ => builders
   arg := Closed.arg
   run := fun {b t} h => (h.concrete.2.2.1 b t List.mem_cons_self).elim
-  constArg := Ready.constArg
+  constArg := fun h mem => Ready.constArg h mem
   needed := fun h => h.requests _ _ _ _ _ List.mem_cons_self
 
 end Kernel.L3.RootValues
