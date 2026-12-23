@@ -201,6 +201,12 @@ a step (item 823).
 `LEAN-L12-PROOF.md`, section 7, names the block that proves each of the
 rest, and `theorems.txt` groups the rows by block.
 
+`MembersNeverWait` says that no overlapped member comes to a step that waits
+(`Control.waits`), where the choice overlaps only what is permitted, the
+sites passed are faithful and each step named only its frame's places
+(`ConcurrencyProof/MembersNeverWait.lean`). Part L14 takes it to exclude the
+stop `whyMemberHost`.
+
 The five place statements are premises of `memberPlacesStable_of` in
 `ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in
 `ConcurrencyProof/MemberPlaceFrame.lean` shows that a step from a reachable

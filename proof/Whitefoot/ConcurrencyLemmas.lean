@@ -527,6 +527,19 @@ def SoloHeldObjectsLive : Prop :=
     ∀ st, n.strand? y = some st → st.completed = false →
     ∀ o ∈ st.reach.holding, ∃ ob, n.obj? o = some ob ∧ ob.live = true
 
+-- spec WAIT-2 37c1d559b090ed8b
+/-- No member of an overlapped run takes a waiting step: where the choice
+overlaps only what the judgment permits, and the execution is faithful to the
+sites' views, a member whose next step waits has a view that may wait
+(`SitesFaithfulIn`), which has no permission (`Member.barred`) [PAR-1, PAR-2].
+Of the faithful execution it takes the sites, and that the steps stayed
+within their frames' places, by which each member traces to the site that
+started it. -/
+def MembersNeverWait : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (m : Machine P), PermittedChoice J V env → Reaches c env (Machine.start c) m →
+    SitesFaithfulIn c J V den env m → RowsStayLocalIn c env m → ∀ s, ¬ MemberWaits c m s
+
 /-! ## The exchange of two steps -/
 
 /-- Two machines hold the same state apart from how their lists are ordered
