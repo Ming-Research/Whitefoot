@@ -89,7 +89,7 @@ For a bare reference, resolve the holder in the scope of the read. -/
 private def targetOfActs {σ : StateSetting} (referent : String → Option (String × SPath)) (acts : List (Act σ))
     (ref : String) : Option (String × SPath) :=
   acts.findSome? fun
-    | .form name root path _ _ => if name == ref then some (root, path) else none
+    | .form name root path _ _ | .formRange name _ root path _ _ _ => if name == ref then some (root, path) else none
     | .read name holder [] => if name == ref then referent holder else none
     | _ => none
 
@@ -547,6 +547,7 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
       let inner : ActReads σ :=
         { rd with
           names := (x, binder) :: rd.names, referent := fun r => if r == binder then some state else rd.referent r,
+          place := fun r => if r == binder then some { root := state } else rd.place r,
           exprTy := sp.exprTy f (pt.pos ++ [0, 0]) }
       let guard : Option (List (Act σ)) := match atomicGuard? s with
         | some g => (exprActs prm sp src inner σ.truth fuel (nm "guard") g).map fun (gs, c) =>
@@ -579,7 +580,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
     let scope := scopeAt f pt.pos
     let fuel := s.tokens.length * 4 + 8
     let rd : ActReads σ :=
-      { names := scope, referent := referentAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos }
+      { names := scope, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos }
     match partMove? scope s with
     | none => stmtEdges prm sp src f pt s rd fuel
     | some m =>

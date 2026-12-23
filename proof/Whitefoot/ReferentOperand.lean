@@ -23,7 +23,10 @@ def atomKeepsStore : Nat → Tree → Bool
     match a.kids with
     | [.leaf _] => true
     | [.leaf _, _] => false
-    | [.node "borrow_expr" [_, p]] => placeKeepsStore fuel p
+    | [.node "borrow_expr" [_, p]] =>
+      match runBorrow? p with
+      | some run => placeKeepsStore fuel (run.holder.getD run.base) && (atomKeepsStore fuel run.lo && atomKeepsStore fuel run.hi)
+      | none => placeKeepsStore fuel p
     | [p] => placeKeepsStore fuel p
     | _ => true
 

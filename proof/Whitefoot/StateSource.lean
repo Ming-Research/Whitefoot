@@ -99,22 +99,68 @@ def exactRowFacts : String → List Term → Term → List Rel
 
 /-! ## Acts -/
 
+/-- The place a reference refers to: a root and the static path below it, a
+subscript standing for any offset. A reference formed through a range is a
+`run` of the place's elements, whose own offsets start at the run's first
+element, so the place is more than it refers to [REF-4]. -/
+structure ReferentPlace where
+  root : String
+  path : SPath := []
+  run : Bool := false
+
 /-- Where a point's acts read: each name in scope with its root; each
-reference binding whose referent root the code knows, with that root; the
+reference binding whose referent root the code knows, with that root, and
+the place each refers to where the code knows it; the
 type of a literal's value; and the type of an expression there. -/
 structure ActReads (σ : StateSetting) where
   names : List (String × String)
   referent : String → Option String := fun _ => none
+  place : String → Option ReferentPlace := fun _ => none
   litTy : Owned → Option σ.Ty
   exprTy : Tree → Option σ.Ty
 
 /-- A place as acts reach it: its root, the path below the root, and the
 name of the reference value it is reached through, where its first step
-selects a reference binding's referent. -/
+selects a reference binding's referent, with the place that binding refers
+to where the code knows it. -/
 structure PlaceAt where
   root : Option String
   path : SPath
   through : Option String := none
+  referent : Option ReferentPlace := none
+
+/-- What a run of elements is formed from [REF-4]: the root and the path of
+the storage it lies in, the kind of reference its formation gives, and, for
+a part of another run, that run's reference value. -/
+structure RunSource where
+  root : String
+  path : SPath
+  mode : RangeMode
+  parent : Option String := none
+
+/-- What the run a borrow of type `ty` names is formed from, its base being
+at `q`. The root and the path of a run taken of another, or below a
+reference whose referent is no whole root, are those of the place the
+reference binding refers to. They must be known and name no wildcard, which
+is no value of the state. -/
+def runSource {σ : StateSetting} (rd : ActReads σ) (run : RunBorrow) (q : PlaceAt) (ty : σ.Ty) :
+    Option RunSource := do
+  let baseTy ← rd.exprTy (.node "expr" [.node "atom" [run.base]])
+  let mode ← (← σ.rangeCells).rangeKind baseTy
+  let known ← match q.referent with
+    | some r => if r.path.contains (.index "*") then none else some (some r)
+    | none => some none
+  if (σ.referent ty).any (σ.sameTy baseTy) then
+    guard q.path.isEmpty
+    let r ← known
+    return { root := r.root, path := r.path, mode, parent := some (← q.through) }
+  else
+    match q.root with
+    | some root => return { root, path := q.path, mode }
+    | none =>
+      let r ← known
+      guard !r.run
+      return { root := r.root, path := r.path ++ q.path, mode }
 
 /-- A place step as a step of a symbolic path, a subscript or a range
 standing for any value [STATE-5]: a field step `. IDENT`, an enum payload
@@ -136,7 +182,8 @@ def wildPath (steps : List Tree) : Option SPath := steps.mapM wildStep
 mutual
 /-- The acts that put an atom's value in the state, named `name`, with the
 value's name: a literal; a borrow, the formation of a reference to its place,
-below another reference where that is how it is reached;
+below another reference where that is how it is reached, or of a reference to
+a run of its elements, after both endpoints' values [REF-4];
 a `move`'s read, which then leaves its binding without a value; a place's
 read. A `move` out of a proper part of a binding has none here: a read and a
 consumption of the part leave the root, at the next arrival, a value with a
@@ -153,7 +200,16 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
       | .ok v => (rd.litTy v).map fun ty => ([.lit name v ty], name)
       | .error _ => none
     | [.node "borrow_expr" [_, p]] =>
-      do
+      match runBorrow? p with
+      | some run => do
+        let (as, q) ← placeActs rd name fuel run.base
+        let (ls, lo) ← atomActs rd (name ++ " lower") fuel run.lo
+        let (us, hi) ← atomActs rd (name ++ " upper") fuel run.hi
+        let ty ← rd.exprTy (.node "expr" [a])
+        let src ← runSource rd run q ty
+        return (as ++ ls ++ us ++ [.formRange name (name ++ " length") src.root src.path ty
+          (.interval src.mode lo hi src.parent) (.sub (.name hi) (.name lo))], name)
+      | none => do
         let (as, q) ← placeActs rd name fuel p
         let ty ← rd.exprTy (.node "expr" [a])
         let form ← match q.root with
@@ -190,7 +246,8 @@ def placeActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → T
           if isReferentStep s then
             let refName := name ++ " reference"
             (stepsActs rd name fuel 0 rest).map fun (as, path) =>
-              (Act.read refName r [] :: as, ({ root := rd.referent r, path, through := some refName } : PlaceAt))
+              (Act.read refName r [] :: as,
+                ({ root := rd.referent r, path, through := some refName, referent := rd.place r } : PlaceAt))
           else (stepsActs rd name fuel 0 steps).map fun (as, path) => (as, ({ root := some r, path } : PlaceAt))
         | [] => some ([], ({ root := some r, path := [] } : PlaceAt))
     | _ => none
@@ -442,15 +499,6 @@ def staticRefs (f : SourceFn) (pos : SPos) : List (String × String) :=
             (b, referentName b)
         else []
       | none => []
-
-/-- The place a reference refers to: a root and the static path below it, a
-subscript standing for any offset. A reference formed through a range is a
-`run` of the place's elements, whose own offsets start at the run's first
-element, so the place is more than it refers to [REF-4]. -/
-structure ReferentPlace where
-  root : String
-  path : SPath := []
-  run : Bool := false
 
 /-- The place the reference binding `r` refers to at a position. Each
 reference is formed from a strictly earlier one, so there are at most as many

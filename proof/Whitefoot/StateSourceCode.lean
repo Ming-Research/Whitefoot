@@ -15,7 +15,8 @@ computed by the library's rules (`stateAtEntry`, `State.perform`, `join`,
 `header`, `callContinuation`, `State.localInvariant`).
 
 Each edge also says how an arrival over it sets its activation's valuation
-(`Arrive`). It gives the join input, the call's result and each value of
+(`Arrive`). It gives the join input, the call's result, each run of elements
+it forms and each other value of
 its own with the root whose place then holds it, marking where a header's
 values begin.
 -/
@@ -84,11 +85,25 @@ def HeaderInfo.owns (h : HeaderInfo) : List (String × String) :=
   (h.writes.map (·.1)).eraseDups.map (fun r => (h.name ++ " " ++ r, r)) ++
     (h.counted.toList.map fun b => (b.value, b.root))
 
+/-- A reference to a run that an edge forms [REF-4], by its name, the name of
+its length, and the edge's source with the acts that form it. -/
+structure RunFormed (σ : StateSetting) where
+  name : String
+  length : String
+  input : SPt × List (Act σ)
+
+/-- The runs a list of acts from a point forms, in order. -/
+def runsFormed {σ : StateSetting} (p : SPt) (acts : List (Act σ)) : List (RunFormed σ) :=
+  acts.filterMap fun
+    | .formRange name length _ _ _ _ _ => some { name, length, input := (p, acts) }
+    | _ => none
+
 /-- An arrival records its source, the edge it takes among its source's
 (`choice`: which way a conditional went, which arm a `match` took), the join
 input and the result the callee returns. `owns` pairs each other value the
 edge makes with the root that holds it, but for what its call wrote
-(`writes`). These include object handles, starting calls' results at their
+(`writes`) and the runs it forms (`formed`), whose contents the state's own
+operands give. These include object handles, starting calls' results at their
 joins, atomic statements' states, header versions and counted binders. `reads`
 covers local invariants up to the header and the header's own batch. `afterHeader` covers
 the local invariants that follow it. -/
@@ -105,6 +120,8 @@ structure Arrive (σ : StateSetting) where
   the reference value the callee writes through, whose paths give the roots
   written. -/
   writes : List (String × String) := []
+  /-- The references to runs the edge forms [REF-4]. -/
+  formed : List (RunFormed σ) := []
   /-- The point after the edge's call, before anything else the edge passes.
   Its state has each reference value `writes` names. -/
   called : Option SPt := none
@@ -384,7 +401,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
           -- A joining step receives its result in the binding's root
           -- (in `owns`), without returning from a call on this strand.
           result := if e.src.phase == 5 then none else e.call.map fun (c : SymCall σ) => c.info.result,
-          owns := e.owns,
+          owns := e.owns, formed := runsFormed (SPt.of e.src) e.acts,
           writes := e.call.toList.flatMap fun c =>
             (callWrites σ c.info).zipIdx.filterMap fun ((ref, row), i) =>
               if row.selection == .whole then some (c.info.writeName i, ref) else none,

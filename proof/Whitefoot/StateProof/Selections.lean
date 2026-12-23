@@ -2559,7 +2559,8 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
       unfold State.rangeSource
       rw [h0.canon_self hw hhb, hprojt, hbase]
     rw [hsrc]
-    simp only [nodeContent, hV, hs.place, Option.bind_eq_bind, Option.bind_some, hpar, haddr, hat, Option.map_some]
+    simp only [nodeContent, RangeSource.read, hV, hs.place, Option.bind_eq_bind, Option.bind_some, hpar, haddr, hat,
+      Option.map_some]
   next hbase =>
   have hbase' : s.projectionOf tg.root = none := by
     cases hb : s.projectionOf tg.root with

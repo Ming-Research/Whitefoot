@@ -1,7 +1,7 @@
 import Whitefoot.Constructs
 import Whitefoot.Forward
 import Whitefoot.Interpreter
-import Whitefoot.TypeCells
+import Whitefoot.Places
 import Whitefoot.Interface.Deref
 import Whitefoot.Float
 import Std.Data.HashMap
@@ -1044,7 +1044,8 @@ def holdAtom (scope : List (String × String)) (ended : List String) (held : Lis
     (moveOf x, held ++ [(x, a)])
 
 /-- An operand as the second row reads it, onto the held atoms: a borrow names
-its place still, with each offset an atom of the second row. -/
+its place still, with each offset and each endpoint of a run an atom of the
+second row. -/
 def holdOperand (scope : List (String × String)) (ended : List String) (held : List (String × Tree)) (a : Tree) :
     Tree × List (String × Tree) :=
   match a.kids with
@@ -1053,7 +1054,11 @@ def holdOperand (scope : List (String × String)) (ended : List String) (held : 
       match step.kids with
       | bracket :: .node "atom" ks :: rest =>
         let (offset, held) := holdAtom scope ended held (.node "atom" ks)
-        (done ++ [.node step.prod (bracket :: offset :: rest)], held)
+        match rest with
+        | .node "range_tail" [dots, hi] :: close =>
+          let (upper, held) := holdAtom scope ended held hi
+          (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
+        | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
       | _ => (done ++ [step], held)
     (.node "atom" [.node "borrow_expr" [amp, .node "place" (base :: steps)]], held)
   | _ => holdAtom scope ended held a
@@ -1132,6 +1137,58 @@ def withSlot {Q : Type} (sub : Subscript) (p : Place) (i : Nat) (k : Place → R
       | _ => .outside "a head that is no u64"
   else select 0 0
 
+/-- A borrow of a run of elements [REF-4]: the place its range step applies
+to; where that place ends in a referent step, the place that holds the
+reference; the range step; and its endpoints. -/
+structure RunBorrow where
+  base : Tree
+  holder : Option Tree
+  step : Tree
+  lo : Tree
+  hi : Tree
+
+/-- The run a borrowed place ends in, if its last step is a range. -/
+def runBorrow? (p : Tree) : Option RunBorrow := do
+  let last ← p.kids.getLast?
+  let .leaf _ :: lo :: rest := last.kids | none
+  let .node "range_tail" [_, hi] ← rest.find? (·.prod == "range_tail") | none
+  let above := p.kids.dropLast
+  let holder := if above.getLast?.any isReferentStep then some (Tree.node p.prod above.dropLast) else none
+  return { base := .node p.prod above, holder, step := last, lo, hi }
+
+/-- Go on from what a run is taken of: the reference a place holds, or the
+place itself. -/
+def withRunBase {Q : Type} (held : Bool) (p : Place) (k : Held → Row Q) : Row Q :=
+  if held then .read p k else k (.ref p)
+
+/-- Go on from the elements `lo` up to `hi`, `hi` excluded: of the storage a
+place holds, whose slots its subscript cell gives; or of another run, whose
+base and keys the new run keeps [REF-4]. -/
+def withRun {Q : Type} (sub? : Option Subscript) (base lo hi : Held) (k : Held → Row Q) : Row Q :=
+  match lo, hi with
+  | .owned (.int 64 false lo), .owned (.int 64 false hi) =>
+    if hi.toNat < lo.toNat then .outside "a run whose lower endpoint is past its upper one"
+    else
+      match base with
+      | .range b es keys =>
+        if es.length < hi.toNat then .outside "a run past the elements of the run it is taken of"
+        else k (.range b ((es.drop lo.toNat).take (hi.toNat - lo.toNat)) keys)
+      | .ref q _ =>
+        match sub? with
+        | some sub =>
+          let select := fun h c => k (.range q (slotPlaces sub q h c (offsets lo.toNat hi.toNat)))
+          if sub.reads then
+            .read { q with path := q.path ++ [Layout.head] } fun
+              | .owned (.int 64 false h) =>
+                .read { q with path := q.path ++ [Layout.cap] } fun
+                  | .owned (.int 64 false c) => select h.toNat c.toNat
+                  | _ => .outside "a capacity that is no u64"
+              | _ => .outside "a head that is no u64"
+          else select 0 0
+        | none => .outside "a run of a base with no subscript"
+      | .owned _ => .outside "a referent step of a value that is no reference"
+  | _, _ => .outside "a run endpoint that is no u64"
+
 mutual
 -- spec TABLE.construct c51b75732f0b7220
 -- spec TABLE.construct 18c4208b99c1e6df
@@ -1139,7 +1196,9 @@ mutual
 -- spec TABLE.construct bfb3058d6c0464c5
 /-- Go on from the value of an atom: a literal's value; a `move`, which
 consumes its place; a place, which reads it; a borrow, a reference naming
-its place, which reads or writes nothing of the referent [GRAM-13]. -/
+its place, which reads or writes nothing of the referent [GRAM-13], or, of a
+run of elements, naming those its endpoints select, evaluated once each after
+the base, the lower one first [REF-4]. -/
 def withAtom {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Tree → (Held → Row Q) → Row Q
   | 0, _, _ => .outside "an atom nested deeper than its tokens"
   | fuel + 1, n, k =>
@@ -1149,7 +1208,13 @@ def withAtom {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Lis
       | .ok v => k (.owned v)
       | .error why => .outside why
     | [.leaf _, p] => withPlace prm src act scope fuel p fun q => .consume q k
-    | [.node "borrow_expr" [_, p]] => withPlace prm src act scope fuel p fun q => k (.ref q)
+    | [.node "borrow_expr" [_, p]] =>
+      match runBorrow? p with
+      | some run =>
+        withPlace prm src act scope fuel (run.holder.getD run.base) fun q => withRunBase run.holder.isSome q fun base =>
+          withAtom prm src act scope fuel run.lo fun lo => withAtom prm src act scope fuel run.hi fun hi =>
+            withRun (prm.subscript src run.step) base lo hi k
+      | none => withPlace prm src act scope fuel p fun q => k (.ref q)
     | [p] => withPlace prm src act scope fuel p fun q => .read q k
     | _ => .outside "an atom of no form"
 
@@ -1174,9 +1239,10 @@ def withPlace {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Li
 -- spec GRAM-5 a5dc33705054823f
 /-- Go on from a place extended by its steps: a field or payload field,
 whose path step part L4 gives; a subscript, whose offset atom is evaluated
-after its base; a run of elements, which part L4 gives; and a referent step,
+after its base; and a referent step,
 which reads the reference its place holds, through a range reference only
-as the base of a subscript [GRAM-13, REF-4]. -/
+as the base of a subscript [GRAM-13, REF-4]. A range step selects no one
+place: only a borrow may end in one (`withRun`). -/
 def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Place → List Tree → (Place → Row Q) → Row Q
   | 0, _, _, _ => .outside "a place nested deeper than its tokens"
   | _ + 1, p, [], k => k p
@@ -1203,7 +1269,7 @@ def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Li
           match s'.kids with
           | .leaf _ :: a :: tail =>
             if a.prod != "atom" then .outside "a range reference's referent read by a step other than a subscript"
-            else if hasNode tail "range_tail" then .outside "a run of elements waits for part L4"
+            else if hasNode tail "range_tail" then .outside "a run of elements outside a borrow"
             else
               withAtom prm src act scope fuel a fun i =>
                 match i with
@@ -1216,7 +1282,7 @@ def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Li
         | .range _ _ _, [] => .outside "a range reference's referent read whole"
         | .owned _, _ => .outside "a referent step of a value that is no reference"
     | .leaf _ :: a :: more =>
-      if hasNode more "range_tail" then .outside "a run of elements waits for part L4"
+      if hasNode more "range_tail" then .outside "a run of elements outside a borrow"
       else
         withAtom prm src act scope fuel a fun h =>
           match h with

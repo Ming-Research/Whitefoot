@@ -57,6 +57,21 @@ namespace OperandRelation
 
 variable {R : Row P → Row P → Prop}
 
+theorem runBase (rel : OperandRelation R) (held : Bool) (p : Place) (k l : Held → Row P)
+    (hk : ∀ h, R (k h) (l h)) : R (withRunBase held p k) (withRunBase held p l) := by
+  cases held with
+  | true => exact rel.read p hk
+  | false => exact hk _
+
+theorem run (rel : OperandRelation R) (sub? : Option Subscript) (base lo hi : Held) (k l : Held → Row P)
+    (hk : ∀ h, R (k h) (l h)) : R (withRun sub? base lo hi k) (withRun sub? base lo hi l) := by
+  simp only [withRun]
+  repeat' first
+    | exact rel.outside _
+    | exact hk _
+    | (apply rel.read; intro)
+    | split
+
 /-- An atom may use a place, and a step of the place may use an atom.
 All three calls decrease the same fuel. -/
 theorem operands (rel : OperandRelation R) (prm : Params) (src : Source) (act : ActId)
@@ -78,7 +93,12 @@ theorem operands (rel : OperandRelation R) (prm : Params) (src : Source) (act : 
       split
       · split <;> first | exact hk _ | exact rel.outside _
       · exact place _ _ _ fun q => rel.consume q false hk
-      · exact place _ _ _ fun q => hk (.ref q)
+      · rename_i p _
+        cases runBorrow? p with
+        | none => exact place _ _ _ fun q => hk (.ref q)
+        | some r =>
+          exact place _ _ _ fun q => rel.runBase _ _ _ _ fun base =>
+            atom _ _ _ fun lo => atom _ _ _ fun hi => rel.run _ _ _ _ _ _ hk
       · exact place _ _ _ fun q => rel.read q hk
       · exact rel.outside _
     · intro n k l hk
