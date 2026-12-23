@@ -2400,15 +2400,17 @@ fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_noth
 #[test]
 fn a_statement_reads_the_key_sets_and_key_bytes_its_references_need() {
     let functions = concrete(super::permission::KEY_SET_STATEMENTS);
-    for (name, first, second, _, _, granted) in super::permission::KEY_SET_PAIRS {
+    let verdicts = super::permission::KEY_SET_PAIRS.map(|(name, first, second, ..)| {
         let (record, permissions) = function(&functions, name);
         let pair = permissions
             .pairs
             .iter()
             .find(|pair| record.spell(&pair.first).contains(first) && record.spell(&pair.second).contains(second))
             .unwrap_or_else(|| panic!("{name}: the two calls are a pair: {}", report(&functions, name)));
-        assert_eq!(kind(&pair.verdict) == "granted", granted, "{}", report(&functions, name));
-    }
+        (name, kind(&pair.verdict) == "granted")
+    });
+    let expected = super::permission::KEY_SET_PAIRS.map(|(name, .., granted)| (name, granted));
+    assert_eq!(verdicts, expected);
 }
 
 /// [PAR-2, SHARE-2] the key set of a reference formed before the loop is

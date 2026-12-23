@@ -3936,12 +3936,14 @@ pub(super) const KEY_SET_PAIRS: [(&str, &str, &str, &str, &str, bool); 13] = [
 #[test]
 fn a_statement_reads_the_key_sets_and_key_bytes_its_references_need() {
     let table = permission_of(KEY_SET_STATEMENTS.as_bytes());
-    for (function, _, _, first, second, eligible) in KEY_SET_PAIRS {
-        let pair = pair_of(&table, function, first, second);
-        if eligible {
-            assert_eq!(pair.verdict, PermissionVerdict::PermittedEligible, "{function}");
-        } else {
-            assert!(matches!(denial(pair, 1), Denial::Footprint { .. }), "{function}");
-        }
-    }
+    let verdicts = KEY_SET_PAIRS.map(|(function, _, _, first, second, _)| {
+        let verdict = match &pair_of(&table, function, first, second).verdict {
+            PermissionVerdict::PermittedEligible => "granted",
+            PermissionVerdict::Denied(Denial::Footprint { .. }) => "overlaps",
+            _ => "denied otherwise",
+        };
+        (function, verdict)
+    });
+    let expected = KEY_SET_PAIRS.map(|(function, .., granted)| (function, if granted { "granted" } else { "overlaps" }));
+    assert_eq!(verdicts, expected);
 }
