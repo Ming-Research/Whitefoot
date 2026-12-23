@@ -9,7 +9,8 @@
 //! was defined (`table`), every rule that asks whether two paths overlap
 //! reading one comparison of steps (`compare`), the places several
 //! references name being nodes of one graph, what a read through a reference
-//! that may name several places gives (`reading`), and each instruction's
+//! that may name several places gives (`reading`), what a join gives whose
+//! inputs name more values than a problem holds (`unread`), and each instruction's
 //! accesses (`accesses`), which a loop header's write set and the overlap permission
 //! both read. Facts name values, never places, so
 //! a write changes the table and no fact. A value the rules cannot relate to
@@ -22,6 +23,7 @@
 pub(crate) mod accesses;
 pub(crate) mod compare;
 pub(crate) mod constants;
+mod dependencies;
 pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
@@ -34,6 +36,7 @@ pub(crate) mod rows;
 mod sums;
 mod table;
 mod targets;
+mod unread;
 pub(crate) mod types;
 #[cfg(test)]
 mod validate;
@@ -110,6 +113,19 @@ pub(crate) struct State<'f> {
     leaves: HashMap<(IrValueId, Path), ValueId>,
     /// The value at a path below each joined or conditional value asked for.
     below_joins: HashMap<(ValueId, Path), ValueId>,
+    /// What each value names through joins and conditions, and a count that
+    /// is at least as great, where a join's inputs were counted (`unread`).
+    names: HashMap<ValueId, unread::Names>,
+    most_names: HashMap<ValueId, usize>,
+    /// The names a join that stopped at the ceiling is built of: what each
+    /// content's own definition says of a path, what the content holds there,
+    /// the joins a further step takes apart, and each such step; and the value
+    /// a name is of.
+    said: HashMap<(IrValueId, Path), unread::Said>,
+    asked: HashMap<(IrValueId, Path), ValueId>,
+    open_joins: HashSet<ValueId>,
+    stepped_joins: HashMap<(ValueId, Path), ValueId>,
+    formed_joins: HashMap<ValueId, ValueId>,
     /// How many times a path below a joined value was formed from the
     /// join's inputs, which a test holds to the number of joins.
     #[cfg(test)]
@@ -202,6 +218,13 @@ impl<'f> State<'f> {
             classes: HashMap::new(),
             leaves: HashMap::new(),
             below_joins: HashMap::new(),
+            names: HashMap::new(),
+            most_names: HashMap::new(),
+            said: HashMap::new(),
+            asked: HashMap::new(),
+            open_joins: HashSet::new(),
+            stepped_joins: HashMap::new(),
+            formed_joins: HashMap::new(),
             #[cfg(test)]
             joined_paths_formed: 0,
             places: PlaceGraph::default(),
