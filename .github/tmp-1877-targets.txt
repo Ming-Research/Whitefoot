@@ -3,5 +3,6 @@ Whitefoot.ViewsProof.Overlap
 Whitefoot.ViewsProof.Consumed
 Whitefoot.ViewsProof.Constants
 Whitefoot.ViewsProof.Covered
+Whitefoot.ViewsProof.Typed
 Fixtures.TwoViews
 Fixtures.ViewsAgree

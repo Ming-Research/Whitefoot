@@ -311,14 +311,21 @@ def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
     | _ => false
   | _ => true
 
-/-- Each event stands at the node it is one of (`sameNode`). -/
+/-- The function an event passes control or arguments to. -/
+def Ev.callee? : Ev T → Option Nat
+  | .call f .. | .update _ f .. | .start f .. | .transfer f _ => some f
+  | _ => none
+
+/-- Each event stands at the node it is one of (`sameNode`), and its callee is
+a function of the program. -/
 def nodesAgree : Bool :=
   functionsAll bodies prog vm fun k b f =>
     match f.body with
     | none => true
     | some v => (List.range b.nodes.length).all fun j =>
       match b.nodes[j]? with
-      | some node => node.evs.all (sameNode vm k (v.node (vm.node k j)))
+      | some node => node.evs.all fun e =>
+          sameNode vm k (v.node (vm.node k j)) e && e.callee?.all (· < bodies.length)
       | none => true
 
 /-- Whether an access chapter 7 reads at a location is one chapter 9's node

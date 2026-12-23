@@ -359,7 +359,7 @@ theorem same_node (h : nodesAgree bodies prog vm = true) {fn j : Nat} {b : Body 
   have two := List.all_eq_true.mp one j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
   try dsimp only at two
   rw [hn] at two
-  exact List.all_eq_true.mp two e he
+  exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp two e he)).1
 
 variable [TypeSys T]
 
