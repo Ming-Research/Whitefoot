@@ -323,7 +323,7 @@ fn no_certificate_rests_on_a_first_value_in_its_own_header() {
             probe(
                 requires,
                 &format!(
-                    "{header} let v = data^[0_u64];\n let square = k *wrap k;\n let r = k -wrap square;\n if r < out^.len {{\n set out^[r] = v;\n }}\n SPIN }}\n"
+                    "{header} let v = data^[0_u64];\n let square = k *wrap k;\n let r = k -wrap square;\n set out^[r] = v;\n SPIN }}\n"
                 ),
             ),
             SemanticRule::Range5,
@@ -331,4 +331,33 @@ fn no_certificate_rests_on_a_first_value_in_its_own_header() {
     ];
     let wrong = not_rejected(&cases);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [PAR-2] a subscript bounded only by the range its operation gives it, a
+/// range that rests on the header's first value, refuses the overlap like a
+/// subscript that is the binder: at another value of the range it is past
+/// the one element known.
+#[test]
+fn an_operation_on_a_first_value_in_a_header_gives_no_overlap() {
+    let operations = ["k *wrap k", "k +wrap k", "k * 3_u64", "k + k", "k / 1_u64"];
+    let permitted = operations
+        .iter()
+        .filter_map(|operation| {
+            let source = probe(
+                &["1_u64 <= data^.len"],
+                &format!(
+                    "for (\n k in 0_u64..count,\n invariant first: k <= 0_u64\n ) {{\n let at = {operation};\n let v = data^[at];\n SPIN }}\n"
+                ),
+            );
+            let judged = verdicts(&source);
+            (!matches!(
+                judged.as_slice(),
+                [LoopVerdict::Denied(
+                    LoopDenial::RestsOnAnotherIteration { .. }
+                )]
+            ))
+            .then(|| format!("{operation}: {judged:?}"))
+        })
+        .collect::<Vec<_>>();
+    assert!(permitted.is_empty(), "{}", permitted.join("\n"));
 }
