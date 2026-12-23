@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::relation::recording::{FormationRecord, Site};
-use super::super::relation::{Arguments, FormationFailure, Formed, Read, WrittenComparison};
+use super::super::relation::{Arguments, FormationFailure, Formed, Read, Subscript, WrittenComparison};
 use super::{Multiplicity, Named, Premise, Step, TypeInvariant};
 use crate::semantic::model::NominalId;
 use crate::{DeclarationId, NodePath};
@@ -56,6 +56,8 @@ pub(crate) enum WrittenPremise {
         /// The operator as written and, for integer sides, the comparison
         /// as DER-1 writes it.
         shape: Result<WrittenComparison<Read>, FormationFailure>,
+        /// Each subscript the comparison reads [REL-4].
+        subscripts: Vec<Subscript>,
     },
     Named {
         name: String,
@@ -141,7 +143,7 @@ impl WrittenCertificate {
                     WrittenPremise::Retired(retired) => return Err(NotPosed::Retired(*retired)),
                     WrittenPremise::Unread(why) => Premise::Unread(why.clone()),
                     premise if self.concrete && inactive(premise, lookups) => Premise::Inactive,
-                    WrittenPremise::Comparison { formed, shape } => Premise::Comparison {
+                    WrittenPremise::Comparison { formed, shape, subscripts } => Premise::Comparison {
                         relation: match formed {
                             Ok(Formed::Plain(relation)) => Ok(relation.clone()),
                             Ok(Formed::Forall(_)) => Err(FormationFailure::Malformed {
@@ -151,6 +153,7 @@ impl WrittenCertificate {
                         },
                         shape: shape.as_ref().ok().cloned(),
                         multiplicity: step.multiplicity.clone(),
+                        subscripts: subscripts.clone(),
                     },
                     WrittenPremise::Named {
                         name,

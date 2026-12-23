@@ -35,9 +35,10 @@ use super::derive::Outcome as Derived;
 use super::number::Num;
 use super::derive::problem::{Former, integer_constant};
 use super::relation::{
-    Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Root, Sum,
-    Written, WrittenComparison, compare,
+    Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Root, Subscript,
+    Sum, Written, WrittenComparison, compare,
 };
+use super::sources::contracts::{Binder, length_text, subscript_bound};
 use super::sources::derivation::{Derivation as Deriving, Judged};
 use super::sources::operations::integer_domain;
 use super::sources::{Claim, Goal};
@@ -159,6 +160,9 @@ pub(crate) enum Premise {
         /// as DER-1 writes it; none where the sides do not form.
         shape: Option<WrittenComparison<Read>>,
         multiplicity: Option<Multiplicity>,
+        /// Each subscript the comparison reads, whose bound the step owes
+        /// [REL-4].
+        subscripts: Vec<Subscript>,
     },
     /// A name applied to values [PRF-2].
     Named(Named),
@@ -241,6 +245,7 @@ enum Shape<'s> {
         /// integers.
         bound: Option<&'s Bound<Read>>,
         multiplicity: Option<&'s Multiplicity>,
+        subscripts: &'s [Subscript],
     },
     /// A named step whose name one lookup found, at as many values as its
     /// instance takes: what the lookup found, the site for a lexical
@@ -342,6 +347,7 @@ fn shape(step: &Step) -> Result<Shape<'_>, Fault> {
             relation,
             shape,
             multiplicity,
+            subscripts,
         } => {
             // The multiplicity is written before its comparison, so its
             // failure comes first in source order [PRF-1].
@@ -356,6 +362,7 @@ fn shape(step: &Step) -> Result<Shape<'_>, Fault> {
                 relation,
                 bound: shape.as_ref().and_then(|shape| shape.bound.as_ref()),
                 multiplicity: multiplicity.as_ref(),
+                subscripts,
             })
         }
         Premise::Named(named) => lookup(step, named),
@@ -435,6 +442,7 @@ pub(crate) fn judge_owed(
                 relation,
                 bound,
                 multiplicity,
+                ..
             } => on_values(state, point, relation, *bound, *multiplicity),
             Shape::Named { found, lexical, bound, arguments } => named(state, point, found, *lexical, *bound, &arguments.values),
         };
@@ -478,13 +486,36 @@ pub(crate) fn judge_owed(
     // in source order.
     let mut added = Vec::with_capacity(formed.len());
     for (step, (written, shape)) in formed.iter().zip(shapes) {
-        // The arguments are read here, outside the clause. Its ranges
-        // and guards cannot discharge their obligations [REL-4, PRF-2].
-        let checks = match shape {
-            Shape::Named { arguments, .. } => arguments.checks.as_slice(),
-            Shape::Comparison { .. } => &[],
-        };
-        for claim in checks.iter().cloned().map(Claim::Defined).chain([step.claim.clone()]) {
+        // A named step's arguments and a comparison's reads are read here,
+        // outside the clause and before the step's own claim. A clause's
+        // ranges and guards cannot discharge their obligations [REL-4,
+        // PRF-1, PRF-2].
+        let mut checks = Vec::new();
+        match shape {
+            Shape::Named { arguments, .. } => {
+                checks.extend(arguments.checks.iter().map(|check| (Claim::Defined(check.clone()), check.spelling.clone())));
+            }
+            Shape::Comparison { subscripts, .. } => {
+                let binder = Binder::Body { at: point, results: None };
+                for subscript in subscripts {
+                    match subscript_bound(&binder, state, subscript)? {
+                        Ok(Some(bound)) => checks.push((
+                            Claim::Relation(bound),
+                            format!("{} < {}", subscript.offset_text, length_text(subscript)),
+                        )),
+                        Ok(None) => {}
+                        Err(why) => {
+                            return Ok(Outcome::Unsupported(format!(
+                                "a read of the step {} has no bound: {why:?}",
+                                written.spelling
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+        checks.push((step.claim.clone(), written.spelling.clone()));
+        for (claim, goal) in checks {
             let posed = Goal { claim, assuming: Vec::new() };
             let Some(judged) = derivation.judge(state, point, &posed)? else {
                 return Ok(Outcome::Unsupported(format!(
@@ -493,11 +524,7 @@ pub(crate) fn judge_owed(
                 )));
             };
             if judged.outcome != Derived::Proved {
-                let goal = match &posed.claim {
-                    Claim::Defined(check) => &check.spelling,
-                    _ => &written.spelling,
-                };
-                return Ok(rejected(step_not_derived(state, written, goal, &judged)));
+                return Ok(rejected(step_not_derived(state, written, &goal, &judged)));
             }
         }
         let fact = match &step.multiplied {
@@ -650,11 +677,8 @@ fn named(
     for operand in values {
         let value = match operand {
             Operand::Place(read, _, _) => state.value_of(point, read)?,
-            Operand::Integer(linear, CheckedType::Integer(ty)) if linear.terms.is_empty() => match linear.constant.small() {
-                Some(constant) => state.constant(*ty, constant)?,
-                None => None,
-            },
-            Operand::Integer(linear, _) => state.linear_value(point, linear)?,
+            Operand::Integer(linear, CheckedType::Integer(ty)) => state.linear_value(point, linear, Some(*ty))?,
+            Operand::Integer(linear, _) => state.linear_value(point, linear, None)?,
         };
         written.push(value.ok_or_else(|| Fault::Unsupported("the state names no value for a named step's value".to_owned()))?);
     }

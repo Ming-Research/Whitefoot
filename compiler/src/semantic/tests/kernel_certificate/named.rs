@@ -636,6 +636,7 @@ fn with_refused_comparison(fixture: &Fixture, concrete: bool) -> Outcome {
     written.steps[0].premise = WrittenPremise::Comparison {
         formed: Err(refused.clone()),
         shape: Err(refused),
+        subscripts: Vec::new(),
     };
     let steps = fixture.kept.contracts.steps(function, &written).expect("the steps are posed");
     fixture.judge_at("enough", concrete, |own| *own = steps).0
