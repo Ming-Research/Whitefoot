@@ -6,7 +6,7 @@ interface Reader<A: drop> {
 }
 
 struct Holder<interface Reader<H>> {
-  held: H;
+  own: H;
 }
 
 struct Node<N: drop> {
