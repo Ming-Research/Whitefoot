@@ -1,0 +1,56 @@
+# Temporary (#1749): the kernel's tests and the walks of the corpus and the
+# ledger, their failures printed; removed before merge.
+name: tmp-kernel
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 1
+  WHITEFOOT_CHECK_TIMEOUT: 1800
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/fast-cache
+        with:
+          role: tests
+      - name: Fetch
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Build
+        run: |
+          if ! perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --no-run --locked --offline > "$RUNNER_TEMP/build.log" 2>&1; then
+            grep -E -A14 '^(error|warning: unused)' "$RUNNER_TEMP/build.log" | head -c 15000
+            exit 1
+          fi
+      - name: Kernel tests
+        if: "!cancelled()"
+        run: |
+          status=0
+          perl .github/run-check.pl tmp-kernel cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --locked --offline -- kernel relation_formation --skip kernel_corpus > "$RUNNER_TEMP/kernel.log" 2>&1 || status=1
+          grep -E '^test result|^test .*FAILED' "$RUNNER_TEMP/kernel.log" || true
+          grep -E -A6 'panicked at' "$RUNNER_TEMP/kernel.log" | cut -c1-900 | head -c 14000 || true
+          exit $status
+      - name: Corpus walks
+        if: "!cancelled()"
+        run: |
+          status=0
+          perl .github/run-check.pl tmp-corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --locked --offline -- kernel_corpus redundancy_corpus > "$RUNNER_TEMP/corpus.log" 2>&1 || status=1
+          grep -E '^test result|^test .*(FAILED|ok)' "$RUNNER_TEMP/corpus.log" || true
+          grep -E -A25 'panicked at' "$RUNNER_TEMP/corpus.log" | cut -c1-900 | head -c 14000 || true
+          exit $status
+      - name: Ledger
+        if: "!cancelled()"
+        run: |
+          status=0
+          perl .github/run-check.pl tmp-ledger cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --test corpus --locked --offline -- conformance::adapter::ledger --nocapture > "$RUNNER_TEMP/ledger.log" 2>&1 || status=1
+          grep -E '^test result|^test .*(FAILED|ok)' "$RUNNER_TEMP/ledger.log" || true
+          grep -E -A60 'panicked at' "$RUNNER_TEMP/ledger.log" | cut -c1-600 | head -c 14000 || true
+          exit $status
