@@ -329,3 +329,32 @@ fn an_observation_held_through_a_joined_reference_grows_with_its_levels() {
     grows_with_the_levels("held", held);
     asks_nothing("held", held);
 }
+
+#[test]
+fn two_atomic_targets_through_joined_references_grow_with_their_levels() {
+    // [SHARE-2] the statement compares the two handle places, which may agree
+    // down to the leaf, whose two handles differ.
+    let pair = "struct Pair {\n  x: Shared<u64>;\n  y: Shared<u64>;\n}\n\n";
+    let shape = |levels| {
+        let types = field_types(levels, "Pair");
+        let (first, second) = (field_steps(levels, "p"), field_steps(levels, "q"));
+        format!(
+            "{pair}{types}fn pour(root: &T{levels}, n: u64) -> result: unit reads(root) waits {{\n  let p{levels} = root;\n{first}  let q{levels} = root;\n{second}  atomic source = &p0^.x, target = &q0^.y {{\n    set target^ = target^ +wrap source^;\n  }}\n  return unit;\n}}\n"
+        )
+    };
+    grows_with_the_levels("atomic", shape);
+    asks_nothing("atomic", shape);
+}
+
+#[test]
+fn an_update_through_a_joined_reference_grows_with_its_levels() {
+    // [OP-12, OWN-1] a later argument is compared with the places the update
+    // took its value from.
+    let bumped = "fn bumped(current: Box<u64>, by: u64) -> result: Box<u64> pure {\n  set current.inner = current.inner +wrap by;\n  return move current;\n}\n\nstruct Pair {\n  x: Box<u64>;\n  y: Box<u64>;\n}\n\n";
+    let shape = |levels| {
+        let update = "  set q0^.x = bumped(current: move q0^.x, by: q0^.y.inner);\n";
+        format!("{bumped}{}", fields(levels, "Pair", update))
+    };
+    grows_with_the_levels("update", shape);
+    asks_nothing("update", shape);
+}
