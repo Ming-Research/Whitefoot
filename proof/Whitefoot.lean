@@ -554,6 +554,7 @@ import Whitefoot.OwnProofs.WaitingWrites
 import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.OwnProofs.Suspended
 import Whitefoot.OwnProofs.UpdateTarget
+import Whitefoot.OwnProofs.UpdateReturn
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops
