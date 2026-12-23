@@ -235,20 +235,18 @@ theorem args_prefix : ∀ (as : List (Arg Ty)) (n : Nat),
     rw [List.flatMap_cons, List.length_append] at h
     simp only [argAccesses] at h
     simp only [argWrites]
-    rw [leaf_prefix l n (by omega), args_prefix as _ (by simp only [argAccesses]; omega)]
+    rw [leaf_prefix l n (by omega), args_prefix as _ (by omega)]
   | .ref p :: as, n, h => by
     rw [List.flatMap_cons, List.length_append] at h
     simp only [argAccesses] at h
     simp only [argWrites]
-    rw [args_prefix as _ (by simp only [argAccesses]; omega)]
+    rw [args_prefix as _ (by omega)]
 
 theorem args_flat (c : Ctx Ty) (st : AState Ty) (as : List (Arg Ty)) :
     (as.flatMap fun
       | Arg.own l => leafAccesses c st l
       | Arg.ref p => resolveAccesses c st p) = as.flatMap (argAccesses c st) := by
   congr 1
-  funext a
-  cases a <;> rfl
 
 open RowOwners (NoWrites)
 
@@ -268,6 +266,7 @@ theorem quiet_append {xs ys : List (SAccess Ty)} (hx : NoWrites xs) (hy : NoWrit
 
 variable [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 theorem quiet_args (as : List (Arg Ty)) : NoWrites (as.flatMap (argAccesses c st)) := by
   rw [← args_flat]
   exact RowOwners.noWrites_args c st as
@@ -295,7 +294,7 @@ theorem evWrites_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty} (plain : e.i
         (post := [⟨.write, [bindingLoc (tempName "old" k)], false, none⟩,
           ⟨.write, Kernel.resolve (useLeaves c st s.leaves).1 p, false, some p⟩])
         (quiet_append (quiet_append (RowWrites.noWrites_leaves c st s.leaves) (resolve _ p))
-          (by intro x hx; rw [List.mem_singleton.mp hx]; decide))
+          (by intro x hx; rw [List.mem_singleton.mp hx]; intro h; cases h))
         (by simpa only [List.append_assoc, List.cons_append, List.nil_append] using hi) hk
       simp only [List.length_append, List.length_cons, List.length_nil] at b ⊢
       rw [leaves_prefix s.leaves n (by omega), found_prefix]
@@ -313,7 +312,10 @@ theorem evWrites_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty} (plain : e.i
         [⟨.read, Kernel.resolve st p, false, some p⟩, ⟨.read, Kernel.resolve st q, false, some q⟩])
       (post := [⟨.write, Kernel.resolve st p, false, some p⟩, ⟨.write, Kernel.resolve st q, false, some q⟩])
       (quiet_append (quiet_append (resolve _ p) (resolve _ q))
-        (by intro x hx; rcases List.mem_pair.mp hx with rfl | rfl <;> decide))
+        (by
+          intro x hx
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+          rcases hx with rfl | rfl <;> (intro h; cases h)))
       (by simpa only [evAccesses, List.append_assoc, List.cons_append, List.nil_append] using hi) hk
     simp only [List.length_append, List.length_cons, List.length_nil] at b
     simp only [evWrites, evAccesses, List.length_append, List.length_cons, List.length_nil]
@@ -332,7 +334,10 @@ theorem evWrites_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty} (plain : e.i
         intro y hy
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
         rcases hy with rfl | rfl | rfl | rfl <;> simp [wordRead]))
-      (by simpa only [evAccesses, List.append_assoc, List.cons_append, List.nil_append] using hi) hk
+      (by
+        simp only [evAccesses] at hi
+        rw [List.append_assoc]
+        exact hi) hk
     simp only [List.length_append, List.length_cons, List.length_nil] at b
     simp only [evWrites, evAccesses, List.length_append, List.length_cons, List.length_nil]
     rw [found_prefix, found_prefix] <;> omega
@@ -350,7 +355,7 @@ theorem evWrites_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty} (plain : e.i
     cases tail with
     | false => rfl
     | true =>
-      simp only [evAccesses, args_flat] at hi
+      simp only [evAccesses] at hi
       have b := after_quiet (quiet_args as) hi hk
       simp only [evWrites, ↓reduceIte]
       exact args_prefix as n (by omega)

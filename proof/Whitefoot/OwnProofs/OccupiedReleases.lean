@@ -1529,7 +1529,6 @@ theorem present_at_call {C : Type} [Code C P] (d : RowContext C P Ty)
   | false => rfl
   | true => exact Bool.noConfusion (tail.symm.trans (List.any_eq_true.mpr ⟨e, mem, eq⟩))
 
-omit [DecidableEq Ty] in
 private theorem exits_take_nothing (c : Ctx Ty) (es : List (Ev Ty)) (exits : ∀ e ∈ es, e.isScopeExit = true) :
     ∀ k a, staticTakes (nodeAccessesFrom c k a es) = [] := by
   induction es with
@@ -1541,7 +1540,6 @@ private theorem exits_take_nothing (c : Ctx Ty) (es : List (Ev Ty)) (exits : ∀
     cases e <;> simp only [Ev.isScopeExit, Bool.false_eq_true] at here
     simpa only [nodeAccessesFrom, evAccesses, List.nil_append] using rest
 
-omit [DecidableEq Ty] in
 private theorem tail_filled (c : Ctx Ty) {fn : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     {dest : Option String} {post : List (Ev Ty)} (exits : ∀ e ∈ post, e.isScopeExit = true) {i : Nat}
     (lt : i < args.length) (pre : List (Ev Ty)) :

@@ -267,7 +267,8 @@ theorem stepWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       (m := { m with store := bindArgs m.store (o, (m.counts o).acts) args }) (h.keep rfl rfl) y _) rfl rfl
   start := by
     intro a m y o entry args dest walk h _ _ _
-    exact Keyed.emit (h.keep rfl rfl) _ _
+    refine Keyed.emit ?_ _ _
+    exact h.keep rfl rfl
   launch := fun h _ _ => Keyed.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => Keyed.inOrder _ _ _ _ _ h
   create := fun h _ ok _ => (h.create ok).keep rfl rfl
@@ -285,7 +286,8 @@ theorem host (s : StrandId) : HostWalk s (fun _ m : Machine P => Keyed m) where
   hostEnded := fun h => h.keep rfl rfl
 
 theorem reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) : Keyed m := by
-  refine reaches_invariant Keyed rfl ?_ path
+  have entry : Keyed (Machine.start c : Machine P) := rfl
+  refine reaches_invariant Keyed entry ?_ path
   intro u v src _ h step
   exact (stepWalk c env src.concerns).source (host src.concerns) h step
 
