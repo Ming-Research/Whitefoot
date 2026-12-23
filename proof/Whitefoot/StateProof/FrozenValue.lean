@@ -964,16 +964,16 @@ theorem typeOf_frz (T : String → Option σ.Ty) : ∀ t : Term,
     cases h1 : tys.mapM σ.named with
     | none =>
       have h1' : tys.mapM (frz σ).named = none := h1
-      simp only [typeOf, h1, h1'] <;> rfl
+      simp only [typeOf, h1] <;> rfl
     | some ts =>
       have h1' : tys.mapM (frz σ).named = some ts := h1
       cases h2 : typesOf σ.toRelSetting T args with
       | none =>
         have h2' : typesOf (frz σ) T args = none := h.trans h2
-        simp only [typeOf, h1, h1', h2, h2'] <;> rfl
+        simp only [typeOf, h1, h2, h2'] <;> rfl
       | some ats =>
         have h2' : typesOf (frz σ) T args = some ats := h.trans h2
-        simp only [typeOf, h1, h1', h2, h2'] <;> rfl
+        simp only [typeOf, h1, h2, h2'] <;> rfl
   | .add a _ => typeOf_frz T a
   | .sub a _ => typeOf_frz T a
   | .mul a _ => typeOf_frz T a
@@ -1049,7 +1049,7 @@ theorem sides_kept {bs : List Binder} {n : Nat} (H : Kept E F bs n) {a b : Term}
       rw [h3, h4]
       exact h
 
-theorem Good.sides {bs : List Binder} {w a b : Term} {l : List ReadUse}
+theorem Good.sides {bs : List Binder} {a b : Term} {l : List ReadUse}
     (hl : l = Term.usesIn bs a a ++ Term.usesIn bs b b) (hn : EntryNormal a ∧ EntryNormal b)
     (hx : ∀ x ∈ Frames.occ a ++ Frames.occ b, NameGood E F x)
     (hu : ∀ u ∈ l, u.selection = some false → RefGood E F u) : Good E F bs a a ∧ Good E F bs b b := by
