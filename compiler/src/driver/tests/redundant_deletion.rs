@@ -31,6 +31,7 @@ use crate::syntax::views::SyntaxView;
 use crate::{CanonicalSyntaxUnit, NodePath, RuleSet, SourceBundle, SourceInput};
 
 mod delays;
+mod joins;
 
 type Check<'c> = &'c dyn Fn(&[SourceInput<'_>]) -> Result<(), CompilationFailure>;
 
