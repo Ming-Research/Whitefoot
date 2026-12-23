@@ -17,7 +17,7 @@ jobs:
         run: |
           sh .github/host-toolchain.sh start
           cargo fetch --locked --manifest-path compiler/Cargo.toml
-          git worktree add "$RUNNER_TEMP/base" 78ba7e04d
+          git worktree add "$RUNNER_TEMP/base" 4db4efc4e
       - name: Build both compilers
         run: |
           perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
