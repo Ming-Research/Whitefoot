@@ -170,7 +170,7 @@ def stateAt (src : SourceProgram) (pt : SPt) : Option (State (R.setting src)) :=
 -- spec SCOPE-2 fcc2572857fa96ce
 -- spec SCOPE-2 97f41e8214be68fc
 -- spec SCOPE-2 89a1e275b3b8bbe6
--- spec ERR-4 6876e52ffc68913a
+-- spec ERR-4 2dfbfc6bfeaeb4d0
 -- spec DIAG-4 6702c8d93c2ac6aa
 /-- The judgments of chapters 3 to 12 accept a program [SCOPE-2]: each
 record derives by the canonical grammar, is its own canonical rendering and
@@ -181,10 +181,10 @@ derivation does not derive is among the rejections, so nothing is accepted
 unproved. A projection that leaves out a reachable point or a call gives no
 verdict, so it accepts nothing (`complete`): part L8's projection records no
 started call, so until it does (#1837) no program that starts one is
-accepted. An obligation of an operation, a bound, a reference or a separation is one of these judgments' [ERR-4]; an
-expected failure is a value of its operation and enters none. A program is
-accepted only when every one succeeds, so nothing holds of a program part of
-which is judged [DIAG-4].
+accepted. An obligation of a function, an operation, a bound, a reference or
+a separation is one of these judgments' [ERR-4]; an expected failure is a
+value of its operation and enters none. A program is accepted only when every
+one succeeds, so nothing holds of a program part of which is judged [DIAG-4].
 
 The rules' stages and the choice of the rejection reported among several
 [DIAG-4] do not enter: a program is accepted exactly when no judgment

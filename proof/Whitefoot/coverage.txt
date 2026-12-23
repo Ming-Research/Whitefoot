@@ -155,6 +155,7 @@ outside SAFE-1 53e87809fe712882 Rejection: none. states no behavior of the machi
 outside SAFE-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside SAFE-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside CAP-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside ERR-4 3d423160aadf37b5 compiler: an obligation of the target stage gives no verdict; what it owes is STOR-6's (part L14)
 outside ERR-4 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside EFF-4 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside META-2 45039e1aa3a59c10 a statement about the document, true of the rules taken together: it names no program, verdict or step
