@@ -1551,7 +1551,7 @@ theorem stepWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress
   ended := fun h => h.keep rfl rfl rfl rfl
   drop := fun h _ => h.drop _
   write := fun h ok _ => h.lifecycle ok
-  counts := fun h _ ha hs _ => h.count ha hs
+  counts := fun h _ ha hs _ => h.count (Nat.le_of_eq ha.symm) (Nat.le_of_eq hs.symm)
   call := by
     intro a m y o args h _ _
     refine h.callAct ?_ ?_ ?_ ?_

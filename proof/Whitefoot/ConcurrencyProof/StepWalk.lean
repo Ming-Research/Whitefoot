@@ -293,9 +293,10 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   /-- A lifecycle write under the strand's write holdings. -/
   write : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held},
     R a m → lifecycleWrite m y hs p v = .ok n → (∃ x, a.strand? s = some x ∧ hs = x.writes) → R a n
-  /-- New counts of the step's origin, no fewer activations, starts or creations. -/
+  /-- New counts of the step's origin: as many activations and starts, and no
+  fewer creations. -/
   counts : ∀ {a m : Machine P} {o : StrandId} {k : Counts}, R a m → a.originOf s = o →
-    (m.counts o).acts ≤ k.acts → (m.counts o).started ≤ k.started →
+    k.acts = (m.counts o).acts → k.started = (m.counts o).started →
     (m.counts o).creations ≤ k.creations → R a (m.setCounts o k)
   /-- The activation a call begins, its events and its counts. -/
   call : ∀ {a m : Machine P} {y o : StrandId} {args : List (String × Held)}, R a m → a.originOf s = o →
@@ -777,7 +778,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     · cases ok
   case overlap entries cells next =>
     have g := w.counts (k := { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) h ho
-      (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _)
+      rfl rfl (Nat.le_refl _)
     split at ok
     · cases ok
       exact w.set (w.launch g ho ⟨x, hs⟩) hs hid owesNone
@@ -860,7 +861,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     · cases ok
   case host fn args waits dest writes next =>
     have g := w.counts (k := { m.counts f.origin with hostCalls := (m.counts f.origin).hostCalls + 1 }) h ho
-      (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _)
+      rfl rfl (Nat.le_refl _)
     split at ok
     · split at ok
       · cases ok
@@ -889,7 +890,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     · cases ok
     · cases ok
       exact w.counts (w.emit (w.ended h) (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])) ho
-        (by rw [counts_emit]; exact Nat.le_refl _) (by rw [counts_emit]; exact Nat.le_refl _)
+        (by rw [counts_emit] <;> rfl) (by rw [counts_emit] <;> rfl)
         (by rw [counts_emit]; exact Nat.le_refl _)
 
 theorem rows (w : StepWalk c env s R) (h : R a a) (ok : rowStep c env a st = .next n es)
