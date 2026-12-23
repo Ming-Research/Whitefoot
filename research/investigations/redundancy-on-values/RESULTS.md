@@ -307,7 +307,7 @@ OP-5 gives a condition its basis decides one of two dispositions. It is
 `redundant` where deleting the test and the dead branch leaves an admitted form
 that does what the program did, and `decided` otherwise. The deletion request
 [DIAG-3] carries out the first and lists the second, which a person rewrites
-by the rejection's repair. It never writes source. Four kinds are listed;
+by the rejection's repair. It never writes source. Five kinds are listed;
 in each, `requires x < 8_u64` lets the basis decide `x < 9_u64` true. The
 tests are in `compiler/src/driver/tests/redundant_deletion.rs`, and
 `the_decided_condition_repairs_are_pinned` checks the repair's words against
@@ -319,21 +319,34 @@ the rewritten program.
 | delivers two levels down, in a loop or in an atomic block, before its last `give`, so no form the `let` can take is left | `a_kept_branch_with_no_value_form_is_listed_and_left`, `a_kept_branch_that_delivers_in_a_loop_before_its_give_is_listed_and_left` | the same |
 | declares a binding whose release at the branch's end does work, such as a box or a shared handle | `a_kept_branch_whose_block_releases_a_cell_is_listed_and_left` | move the statements out and call `release` where the branch ended |
 | starts a call with a binding that no later statement of the branch names, so that the branch's end, or the delivery of a value `if`, joins it | `a_kept_branch_whose_block_joins_a_started_strand_is_listed_and_left`, `a_strand_joined_only_because_the_kept_branch_delivers_is_listed_and_left` | move the statements out and name the binding where the branch ended |
+| (any kept branch) the statement that holds the test joins a call started before it, and with the test deleted no longer does, or does after the kept branch's first statement: only the test or a dead branch names the call's binding or returns, or the kept branch does so in a later statement | `a_test_whose_branches_join_an_earlier_strand_is_listed_and_left`, `a_kept_branch_that_joins_an_earlier_strand_later_is_listed_and_left`, `a_test_inside_the_joining_statement_is_judged_by_what_stays_in_it` | name the binding in front of that statement |
 
-The last two kinds change what a program does, not only when memory is freed.
+The last three kinds change what a program does, not only when memory is freed.
 In the conformance case `stor3-run-a-handle-is-released-where-its-block-ends`,
 `shared_close` receives the object's value when the other handle was held by an
 inner block that has ended, and `None` when the enclosing block still holds it.
 The strand of `wait3-run-a-bound-spawn-is-joined-where-its-block-ends` holds
 such a handle until its join, and `shared_close` in a statement of its own
 follows the block. With the block's statements moved out, the join would come
-after that statement, at the `match` whose arms return.
+after that statement, at the `match` whose arms return. In
+`wait3-run-an-if-that-may-return-joins-an-earlier-strand` the strand starts
+before the `if`, whose `return` joins it there, and the same `match` would join
+it with the `if` deleted. A join also publishes the callee's postconditions, so
+moving it later could take a fact away from the statements between.
 
-A kept branch stays deletable where it joins no started call at its end or only
-because it delivers, and its bindings are released with no work, or are moved
+A test stays deletable where every started call is joined before the same
+statements without it (`a_test_that_moves_no_join_is_deleted`,
+`a_join_no_statement_comes_before_is_not_moved`), and the kept branch delivers
+nothing before its last statement, and its bindings are released with no work, or are moved
 away or released in the branch. It also stays deletable where the branch
 returns, and where it is a later link of a chain, whose branch remains a block
-(`a_kept_branch_that_delays_no_working_release_loses_its_test`).
+(`a_kept_branch_that_delays_no_working_release_loses_its_test`), unless the
+chain joins an earlier call only through what the deletion takes away.
+
+Two tests may each join a call while the other stands. Each alone is then
+redundant, and deleting one makes the other decided, so a round of the request
+deletes one test of the unit's functions that start a call under a binding
+(`of_two_tests_that_each_keep_a_join_one_is_deleted`).
 
 ## Rerun
 

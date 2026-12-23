@@ -29,6 +29,10 @@ pub(crate) enum RedundantWords<'a> {
     /// releases a binding whose release does work or joins a strand it
     /// started; `value` for a value `if`.
     DelayedBlockEnd { condition: &'a str, keep: bool, value: bool },
+    /// The test of a decided link without which the joining statement of a
+    /// call started before the statement that holds the test would come
+    /// later; `value` for a value chain's first link.
+    EarlierJoin { condition: &'a str, keep: bool, value: bool },
     /// An effect-row entry, covered by `covering` or exhibited by no access.
     RowEntry { entry: &'a str, covering: Option<&'a str> },
 }
@@ -92,6 +96,18 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
                 if keep { "always holds" } else { "never holds" }
             )
         }
+        RedundantWords::EarlierJoin { condition, keep, value } => {
+            let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
+            let rest = if value {
+                format!(", moving the {kept} branch's other statements in front of the `let` and binding the `let` to what the branch delivers")
+            } else {
+                String::new()
+            };
+            format!(
+                "`{condition}` {} here, and deleting the test alone would delay the join of a call started before it: in front of the statement that joins the call, name the call's binding, as `let done = seen;` names `seen`; then delete the test and its {dead} branch{rest}",
+                if keep { "always holds" } else { "never holds" }
+            )
+        }
         RedundantWords::RowEntry {
             entry,
             covering: Some(covering),
@@ -107,9 +123,10 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
         RedundantWords::Test { .. } | RedundantWords::ValueIf { .. } => format!(
             "{deletion}; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`"
         ),
-        RedundantWords::SeveralDeliveries { .. } | RedundantWords::DelayedBlockEnd { .. } | RedundantWords::RowEntry { .. } => {
-            deletion
-        }
+        RedundantWords::SeveralDeliveries { .. }
+        | RedundantWords::DelayedBlockEnd { .. }
+        | RedundantWords::EarlierJoin { .. }
+        | RedundantWords::RowEntry { .. } => deletion,
     };
     if unreachable.is_empty() {
         deletion

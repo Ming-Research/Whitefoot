@@ -287,7 +287,7 @@ def FreeEmptyReleasesNoElement : Prop :=
   ∀ (lay : Layouts) (tys : List Ty) (vs : List Owned) (res : WinResult),
     winFreeEmpty.eval lay tys vs = some res → res.released = []
 
--- spec OP-5 6613ebffcc03d600
+-- spec OP-5 0ac13e560b507a82
 /-- Removing a test OP-5 finds decided keeps the branch whose edge relation
 the basis decides [OP-5]. -/
 def DecidedTestRemovalKeepsFacts : Prop :=

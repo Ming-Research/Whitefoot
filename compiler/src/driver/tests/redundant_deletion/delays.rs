@@ -285,3 +285,112 @@ fn a_test_that_moves_no_join_is_deleted() {
         &closes_after(inner),
     );
 }
+
+/// [OP-5, WAIT-3] the kept branch may join the earlier strand itself, but only
+/// in a later statement than its first: the join then comes after the first.
+/// The first statement's own use of the binding, or a `return` in it, keeps it.
+#[test]
+fn a_kept_branch_that_joins_an_earlier_strand_later_is_listed_and_left() {
+    let started = "  let seen = spawn hold(handle: move second);\n  let y = x;\n";
+    let kept = |rest: &str| closes_after(&format!("{started}  if x < 9_u64 {{\n{rest}  }}\n"));
+    listed("names-later.wf", &kept("    set y = 3_u64;\n    set y = seen;\n"), "if x < 9_u64");
+    listed(
+        "names-in-the-condition.wf",
+        &closes_after(&format!("{started}  if x < 9_u64 {{\n    set y = 3_u64;\n  }} else if seen < 2_u64 {{\n    set y = 4_u64;\n  }}\n")),
+        "if x < 9_u64",
+    );
+    deleted(
+        "names-first.wf",
+        &kept("    set y = seen;\n    set y = 3_u64;\n"),
+        &closes_after(&format!("{started}  set y = seen;\n  set y = 3_u64;\n")),
+    );
+    deleted(
+        "returns-first.wf",
+        &kept("    if y < 2_u64 {\n      return False();\n    }\n    set y = 3_u64;\n"),
+        &closes_after(&format!("{started}  if y < 2_u64 {{\n    return False();\n  }}\n  set y = 3_u64;\n")),
+    );
+}
+
+/// [OP-5, WAIT-3] the statement that joins the strand may hold the test at any
+/// depth: it stays, and joins the strand only while something else in it names
+/// the binding or leaves the strand's block.
+#[test]
+fn a_test_inside_the_joining_statement_is_judged_by_what_stays_in_it() {
+    let started = "  let seen = spawn hold(handle: move second);\n";
+    let within = |first: &str, dead: &str| closes_after(&format!("{started}  if x < 2_u64 {{\n{first}{dead}  }}\n"));
+    let dead = "    if x >= 9_u64 {\n      return False();\n    }\n";
+    listed("nested.wf", &within("    let y = x;\n", dead), "if x >= 9_u64");
+    deleted(
+        "nested-beside-a-name.wf",
+        &within("    let y = seen;\n", dead),
+        &within("    let y = seen;\n", ""),
+    );
+}
+
+/// [OP-5, WAIT-3] where no executable statement stands between the old join
+/// and the new one, the deletion moves no join: the statement after the `if`
+/// joins the strand too, or a block ends there.
+#[test]
+fn a_join_no_statement_comes_before_is_not_moved() {
+    let started = "  let seen = spawn hold(handle: move second);\n";
+    let dead = "  if x >= 9_u64 {\n    return False();\n  }\n";
+    let done = "  let done = seen;\n";
+    deleted(
+        "next-names.wf",
+        &closes_after(&format!("{started}{dead}{done}")),
+        &closes_after(&format!("{started}{done}")),
+    );
+    let block = |rest: &str| {
+        closes_after(&format!(
+            "  if x < 2_u64 {{\n    let seen = spawn hold(handle: move second);\n{rest}  }} else {{\n    release::<Shared<u64>>(value: move second);\n  }}\n"
+        ))
+    };
+    deleted("block-ends.wf", &block("    if x >= 9_u64 {\n      return False();\n    }\n"), &block(""));
+    let kept = |open: &str, close: &str| {
+        closes_after(&format!(
+            "  if x < 2_u64 {{\n{open}    let seen = spawn hold(handle: move second);\n{close}  }} else {{\n    release::<Shared<u64>>(value: move second);\n  }}\n"
+        ))
+    };
+    deleted(
+        "both-blocks-end.wf",
+        &kept("    if x < 9_u64 {\n", "    } else {\n      release::<Shared<u64>>(value: move second);\n    }\n"),
+        &kept("", ""),
+    );
+}
+
+/// [OP-5, DIAG-5] the repair of a test an earlier strand's join rests on, as a
+/// statement and as a value.
+#[test]
+fn the_repairs_of_a_test_an_earlier_join_rests_on_are_pinned() {
+    let words = |value: bool| move |condition: &str| redundant_fix(RedundantWords::EarlierJoin { condition, keep: true, value }, &[]);
+    let started = "  let seen = spawn hold(handle: move second);\n  let y = x;\n";
+    pin_decided(
+        "earlier.wf",
+        &closes_after(&format!("{started}  if x < 9_u64 {{\n    set y = 3_u64;\n  }} else {{\n    return False();\n  }}\n")),
+        words(false),
+        "`x < 9_u64` always holds here, and deleting the test alone would delay the join of a call started before it: in front of the statement that joins the call, name the call's binding, as `let done = seen;` names `seen`; then delete the test and its else branch",
+        &closes_after(&format!("{started}  let done = seen;\n  set y = 3_u64;\n")),
+    );
+    pin_decided(
+        "earlier-value.wf",
+        &closes_after(&format!("{started}  let chosen = if x < 9_u64 {{\n    set y = 3_u64;\n    give 1_u64;\n  }} else {{\n    give seen;\n  }}\n")),
+        words(true),
+        "`x < 9_u64` always holds here, and deleting the test alone would delay the join of a call started before it: in front of the statement that joins the call, name the call's binding, as `let done = seen;` names `seen`; then delete the test and its else branch, moving the then branch's other statements in front of the `let` and binding the `let` to what the branch delivers",
+        &closes_after(&format!("{started}  let done = seen;\n  set y = 3_u64;\n  let chosen = 1_u64;\n")),
+    );
+}
+
+/// [DIAG-3, OP-5, WAIT-3] two tests that each join the strand while the other
+/// stands: each alone is redundant, and once one is deleted the other is
+/// decided, so a round deletes one of them.
+#[test]
+fn of_two_tests_that_each_keep_a_join_one_is_deleted() {
+    let started = "  let seen = spawn hold(handle: move second);\n";
+    let first = "  if x >= 9_u64 {\n    return False();\n  }\n";
+    let second = "  if x >= 10_u64 {\n    return False();\n  }\n";
+    let source = canonical(&with_main(&closes_after(&format!("{started}{first}{second}"))));
+    let outcome = request_all("two.wf", &source);
+    assert_eq!(text(&outcome.sources[0]), canonical(&with_main(&closes_after(&format!("{started}{second}")))));
+    assert_eq!(outcome.rounds, 1);
+    assert_eq!(outcome.undeleted, vec!["two.wf: if x >= 10_u64".to_owned()]);
+}

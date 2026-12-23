@@ -225,7 +225,8 @@ impl Edit {
 
 /// Carries out `repairs` over `inputs`, each changed source rendered in its
 /// canonical form, with each statement a deletion leaves unreachable as
-/// `path: statement`. Of two deletions that overlap, the earlier is made and
+/// `path: statement`. Of the repairs of which a round carries out one, the
+/// first that deletes is made. Of two deletions that overlap, the earlier is made and
 /// the later waits for the next round's judgment. An `else` the deletions
 /// leave empty is deleted, and one they leave holding only an `if`
 /// statement is written as the chain's next link [GRAM-6].
@@ -256,8 +257,12 @@ pub(crate) fn apply(
         .map(|unit| SyntaxView::new(unit).map_err(|_| defect("a source's syntax has no view")))
         .collect::<Result<Vec<_>, _>>()?;
     let sources = Sources { inputs, views: &views };
+    let mut carried_one = false;
     for repair in repairs {
-        let deletion = if repair.delays_block_end {
+        if repair.one_a_round && carried_one {
+            continue;
+        }
+        let deletion = if repair.delay.is_some() {
             None
         } else {
             sources.deletion(&repair.deletion)?
@@ -275,6 +280,7 @@ pub(crate) fn apply(
             }
             continue;
         };
+        carried_one |= repair.one_a_round;
         for (source, edit) in deletion {
             edits[source].push(edit);
         }

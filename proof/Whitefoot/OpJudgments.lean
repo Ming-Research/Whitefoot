@@ -448,24 +448,26 @@ is bound to what the chain delivers; `delivers` that the selected branch
 delivers; `lastAlone` that only its last statement does, and that this
 statement is a delivery or a form the binding can take [GIVE-1, GRAM-7];
 `workingRelease` that some binding of the branch's block is released at the
-block's end by a release that does work [TYPE-12, STOR-3]; and `endJoin` that
-a strand the block started is joined at the block's end, or before its last
-statement only because that statement delivers to the binding [WAIT-3]. -/
+block's end by a release that does work [TYPE-12, STOR-3]; and `delaysJoin`
+that some started strand joined before an executable statement the deletion
+leaves is not joined before it any more [WAIT-3], whichever block started the
+strand. -/
 structure KeptBranch where
   inEnclosing : Bool := false
   binds : Bool := false
   delivers : Bool := false
   lastAlone : Bool := false
   workingRelease : Bool := false
-  endJoin : Bool := false
+  delaysJoin : Bool := false
 
--- spec OP-5 24b949c4312e42d3
+-- spec OP-5 102a813c692f4130
 /-- Whether the deletion alone, with nothing written in its place, leaves an
-admitted form that does what the program did: it leaves a block or a link of
-the chain, or it leaves statements that deliver what the binding needs and
-delays neither a release that does work nor a join. -/
+admitted form that does what the program did: it delays no join, and it leaves
+a block or a link of the chain, or statements that deliver what the binding
+needs without delaying a release that does work. -/
 def KeptBranch.deletes (k : KeptBranch) : Bool :=
-  !k.inEnclosing || ((!k.binds || !k.delivers || k.lastAlone) && !k.workingRelease && !k.endJoin)
+  !k.delaysJoin &&
+    (!k.inEnclosing || ((!k.binds || !k.delivers || k.lastAlone) && !k.workingRelease))
 
 /-- A branch condition: its type and whether its value mode is exact, whether
 it is the use of a reference binding where its referent's value is required,
@@ -492,7 +494,7 @@ structure Condition where
 -- spec OP-5 79062ba81c73004a
 -- spec OP-5 c886478740935348
 -- spec OP-5 21ab60044be41602
--- spec OP-5 fe6ab2c83ee79ab2
+-- spec OP-5 2174239e677f9253
 /-- OP-5 at the condition of a branch statement or branch value, each further
 conditional link included, in the semantic stage. The condition has exact
 own value mode and `Bool`, the comparison rows' Result type, with no

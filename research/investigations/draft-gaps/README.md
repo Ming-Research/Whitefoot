@@ -120,6 +120,8 @@ Snowghost's loop permissions, listed again at the same pinned commit on
 
 The three loops of `build_filters` and `collect_stage` are granted by both. The
 two "active only" loops left, in `match_all` and `store_transparency`, are
-refused because their places are not proved disjoint. One further loop that was
-"active only" is now granted by both, and which change to the compiler between
-the two listings did that was not traced.
+refused because their places are not proved disjoint. The sixth loop,
+`for (i in 0_u64..count)` of `match_elements` in `shapes.wf`, is now granted by
+both. Nothing in it accumulates: in each iteration `match_indexed` writes
+`bits^[words * i..words * i + words]`, and these ranges are now proved
+separated between iterations.

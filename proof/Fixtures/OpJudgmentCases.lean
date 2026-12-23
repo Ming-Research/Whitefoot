@@ -250,8 +250,10 @@ def decidedAt (kept : KeptBranch) : Bool :=
 -- run later.
 #guard decidedAt { inEnclosing := true, binds := true, delivers := true }
 #guard decidedAt { inEnclosing := true, workingRelease := true }
-#guard decidedAt { inEnclosing := true, endJoin := true }
-#guard redundantAt { endJoin := true }
+#guard decidedAt { inEnclosing := true, delaysJoin := true }
+-- A join moves whatever the deletion leaves the branch, as where a dead later
+-- link of a chain is all that joins a strand started before the chain.
+#guard decidedAt { delaysJoin := true }
 #guard decidedAt { inEnclosing := true, binds := true, delivers := true, lastAlone := true, workingRelease := true }
 
 end OpJudgmentCases

@@ -126,7 +126,8 @@ fn test_repair(inputs: &[SourceInput<'_>], check: Check<'_>, site: Span, keep: b
                     .iter()
                     .map(|path| span_of(&view, path))
                     .collect(),
-                delays_block_end: redundancy::delays_block_end(&mut state, &form.form, &form.function, &condition, keep)
+                one_a_round: !form.function.waiting.context_awaits.is_empty(),
+                delay: redundancy::delay(&mut state, &form.form, &form.function, &condition, keep)
                     .expect("the released types are declared"),
             };
         }
@@ -224,7 +225,8 @@ fn entry_like(deletion: Deletion<Span>) -> Repair<Span> {
     Repair {
         deletion,
         then_unreachable: Vec::new(),
-        delays_block_end: false,
+        delay: None,
+        one_a_round: false,
     }
 }
 

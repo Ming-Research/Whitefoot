@@ -140,11 +140,24 @@ pub(crate) struct Repair<S> {
     /// order: the repair's words direct deleting them, and the request lists
     /// them and deletes none.
     pub(crate) then_unreachable: Vec<S>,
-    /// Whether the deletion delays, to the end of the enclosing block, a
-    /// release that does work or a join of a started strand, which the kept
-    /// branch's block makes at its end or on delivery. The condition is then decided and not redundant [OP-5]: the
-    /// request carries nothing out and lists the test.
-    pub(crate) delays_block_end: bool,
+    /// What the deletion would delay. The condition is then decided and not
+    /// redundant [OP-5]: the request carries nothing out and lists the test.
+    pub(crate) delay: Option<Delay>,
+    /// Whether the condition stands in a function that starts a call under a
+    /// binding, where deleting one test can make another decided: two tests
+    /// may each keep a strand's join in place only while the other stands. A
+    /// round carries out one such deletion [DIAG-3].
+    pub(crate) one_a_round: bool,
+}
+
+/// What deleting a decided test alone would delay [OP-5].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Delay {
+    /// A release that does work, or a join of a strand the kept branch's
+    /// block started, which that block makes at its end or on delivery.
+    BlockEnd,
+    /// The join of a strand started before the statement that holds the test.
+    EarlierJoin,
 }
 
 /// The one deletion a redundant rejection's repair makes.
@@ -182,7 +195,8 @@ impl<S> Repair<S> {
                 Deletion::RemoveRowEntry { entry } => Deletion::RemoveRowEntry { entry: site(entry) },
             },
             then_unreachable: self.then_unreachable.into_iter().map(site).collect(),
-            delays_block_end: self.delays_block_end,
+            delay: self.delay,
+            one_a_round: self.one_a_round,
         }
     }
 }
@@ -284,7 +298,8 @@ pub(crate) fn condition(
                 repair: Repair {
                     deletion,
                     then_unreachable: then_unreachable(form, at, keep),
-                    delays_block_end: delays_block_end(state, form, function, at, keep)?,
+                    delay: delay(state, form, function, at, keep)?,
+                    one_a_round: !function.waiting.context_awaits.is_empty(),
                 },
             })));
         }
@@ -321,7 +336,8 @@ pub(crate) fn certificate(
                     invariant: invariant.clone(),
                 },
                 then_unreachable: Vec::new(),
-                delays_block_end: false,
+                delay: None,
+                one_a_round: false,
             },
         })),
         Certificate::Rejected(Rejection::Prf1(Prf1 {
@@ -348,7 +364,8 @@ pub(crate) fn entry_deletion<S: Clone>(entry: S, covering: Option<String>) -> Re
         repair: Repair {
             deletion: Deletion::RemoveRowEntry { entry },
             then_unreachable: Vec::new(),
-            delays_block_end: false,
+            delay: None,
+            one_a_round: false,
         },
     }
 }
@@ -437,94 +454,40 @@ fn earlier_link(form: &IrFunction, link: usize) -> Option<(usize, IrBlockId)> {
         .then_some((outer, fork))
 }
 
-/// [WAIT-3] whether deleting the test of `at` and keeping the arm `kept` delays
-/// the join of a strand that a statement of the arm's own block started. A
-/// join at the block's end is delayed. So is one before a statement that joins
-/// only because it delivers to the binding of a value `if`: with the test
-/// deleted that statement is the binding's own value and leaves no block. A
-/// join before a statement that names the started call's binding, or that
-/// leaves by another edge, stays where it is.
-fn delays_join(form: &IrFunction, function: &CheckedFunction, at: &Condition, kept: usize) -> bool {
-    let regions = &form.analysis.regions;
-    form.blocks
-        .iter()
-        .flat_map(|block| block.instructions.iter().zip(&block.origins))
-        .filter(|(instruction, _)| {
-            matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { .. }))
-        })
-        .map(|(_, origin)| origin.statement.index())
-        .filter(|start| regions[*start].parent.map(|parent| parent.index()) == Some(kept))
-        .any(|start| {
-            let plan = regions[start].node.and_then(|node| {
-                let statement = &form.analysis.nodes[node.index()];
-                function.waiting.context_awaits.iter().find(|plan| plan.statement == *statement)
-            });
-            // A join with no plan is taken to be delayed: the test is then
-            // listed and nothing is deleted.
-            plan.is_none_or(|plan| {
-                plan.before.is_none() || (at.value && !plan.named && delivers_alone(form, at.region, start))
-            })
-        })
-}
-
-/// Whether the first statement after `start` in its block that has an edge
-/// out of the block has edges to the join of the link `link` and no other.
-fn delivers_alone(form: &IrFunction, link: usize, start: usize) -> bool {
-    let regions = &form.analysis.regions;
-    let siblings = (start + 1..regions.len())
-        .filter(|index| regions[*index].parent == regions[start].parent)
-        .collect::<Vec<_>>();
-    let joins = joins(form, link);
-    for (position, statement) in siblings.iter().enumerate() {
-        let mut within = region_blocks(&regions[*statement]);
-        // The block the next statement starts in ends by an edge of that one.
-        if let Some(next) = siblings.get(position + 1) {
-            within.remove(&regions[*next].entry.0);
-        }
-        let mut leaves = false;
-        for block in &within {
-            match &form.blocks[*block as usize].terminator {
-                IrTerminator::Return { .. } => return false,
-                IrTerminator::Jump { target, .. } if joins.contains(&target.0) => leaves = true,
-                IrTerminator::Jump { target, .. }
-                    if !within.contains(&target.0)
-                        && siblings.get(position + 1).is_none_or(|next| regions[*next].entry != *target) =>
-                {
-                    return false;
-                }
-                _ => {}
-            }
-        }
-        if leaves {
-            return true;
-        }
-    }
-    false
-}
-
-/// [OP-5, STOR-3, TYPE-12, WAIT-3] whether deleting the test of the condition
-/// and keeping its `keep` branch delays a release that does work or a join:
-/// the deletion leaves the branch's statements in the enclosing block, and an
-/// edge from the branch to what follows the whole statement releases a
-/// binding the branch's own block declares, or a strand that block started is
-/// joined there or on delivery ([`delays_join`]). A later link keeps its branch as a
-/// block of its chain, and a branch that returns, or leaves for a loop,
-/// releases and joins where it does today.
-pub(crate) fn delays_block_end(
+/// [OP-5, STOR-3, TYPE-12, WAIT-3] what deleting the test of the condition
+/// and keeping its `keep` branch delays, if anything: a join the checker's
+/// join plan says it moves ([`crate::semantic::model::CheckedMovedJoin`]), or
+/// a release that does work, where the deletion leaves the branch's
+/// statements in the enclosing block and an edge from the branch to what
+/// follows the whole statement releases a binding the branch's own block
+/// declares. A later link keeps its branch as a block of its chain, and a
+/// branch that returns, or leaves for a loop, releases where it does today.
+pub(crate) fn delay(
     state: &mut State<'_>,
     form: &IrFunction,
     function: &CheckedFunction,
     at: &Condition,
     keep: bool,
-) -> Result<bool, StateFailure> {
+) -> Result<Option<Delay>, StateFailure> {
+    let moved = |earlier: bool| {
+        function
+            .waiting
+            .moved_joins
+            .iter()
+            .any(|moved| moved.link == at.link && moved.keep == keep && moved.earlier == earlier)
+    };
+    if moved(false) || delays_release(state, form, at, keep)? {
+        return Ok(Some(Delay::BlockEnd));
+    }
+    Ok(moved(true).then_some(Delay::EarlierJoin))
+}
+
+fn delays_release(state: &mut State<'_>, form: &IrFunction, at: &Condition, keep: bool) -> Result<bool, StateFailure> {
     let Some(kept) = arm_of(form, at.block, u32::from(keep)) else {
         return Ok(false);
     };
     if earlier_link(form, at.region).is_some() {
         return Ok(false);
-    }
-    if delays_join(form, function, at, kept) {
-        return Ok(true);
     }
     // The bindings a statement of the kept block itself declares.
     let mut declared = Vec::new();

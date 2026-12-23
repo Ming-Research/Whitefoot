@@ -7,7 +7,7 @@ The request to delete redundant source is a library function only the compiler's
 - rejected: an agent proposed adding it to today's compiler over the active checker's rejections, with one sentence added to the active specification; the owner rejected it, because the active specification stays unchanged, though downstream programs can try the request only at the switch.
 
 ### decision deletion-adds-no-source
-The request only deletes; it lists for a person each decided test whose repair needs an added token, or whose kept block ends with a working release or the join of a started call.
+The request only deletes; it lists for a person each decided test whose repair needs an added token, or whose deletion would delay a working release or the join of a started call.
 - replaced: writing the missing `else` around the statements after a kept `if` was on main; the owner changed it, because a request that only deletes leaves every program's behavior unchanged and needs no exception in what counts as redundant.
 - rejected: an agent proposed that the request also write a `release` where the kept block ended; the owner rejected it, because the specification would have to say what it may add and why it still ends, and the place and order of each `release` would be new work.
 - rejected: an agent proposed deleting the test and letting the release come later; the owner rejected it, because a later release of a shared handle changes what a close after it receives, and only the program's writer would find out.
