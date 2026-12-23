@@ -142,6 +142,7 @@ import Fixtures.JoinHandlePositions
 import Fixtures.JoinOrderParts
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
+import Fixtures.JoinPartBounds
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.OpCounterexamples

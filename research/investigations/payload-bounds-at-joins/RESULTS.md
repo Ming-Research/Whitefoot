@@ -25,11 +25,11 @@ Pairs, which has Early's bounds and more places, exceeds the 5% of criterion 5
 on Firn in one run of two.
 
 The owner chose bounds of payload integers by constants (#1654), which is arm
-All. The overseer chose Fixed's wider range for the owner (#1754,
-`bounds-scope`); the owner has not agreed to it. That option speaks of integers
-alone. So the relations between two parts, payload lengths, `Box` integers, and
-the bounds of a length by another value or part go beyond both choices. The
-other bounds of lengths outside payloads need no choice: STATE-4 states them.
+All, and then Fixed's wider range (#1754, `bounds-scope`). That option speaks of
+integers alone. So the relations between two parts, payload lengths, `Box`
+integers, and the bounds of a length by another value or part go beyond both
+choices; the overseer took them for the owner (#1754, `field-relations` and
+`lengths-and-boxes`). The other bounds of lengths outside payloads need no choice: STATE-4 states them.
 
 ## Runs
 
@@ -302,6 +302,50 @@ The nine obligations Narrow proves are the nine listed above, by name. So the
 scope chosen in #1654 with the lengths STATE-4 already bounds is enough for
 Firn. All that Own has beyond Narrow costs at most 2.0% of the literals and 0.9%
 of the seconds.
+
+## The implementation
+
+Arm Own is built in the new checker, in `derive/join.rs` and
+`derive/join/parts.rs`. [Run
+51234182270](https://github.com/Ming-Research/Whitefoot/actions/runs/51234182270)
+is of a scratch commit, `f78f6a8ec`, over `482f1f978`, whose compiler and cases
+are the merged ones. The scratch commit alone has the switches named here.
+
+One process ran each program with no new bound, with the lengths STATE-4 already
+bounds alone, and with every layer:
+
+| | Literals: none, lengths, all | Seconds: none, lengths, all | All over none | All over lengths, seconds |
+| --- | --- | --- | --- | --- |
+| Firn | 2,044,678, 1,568,128, 1,591,495 | 13.18, 12.93, 13.15 | literals -22.2%, seconds -0.2% | +1.7% |
+| Halo | 943,602, 928,052, 944,477 | 13.40, 13.76, 14.07 | literals +0.1%, seconds +5.0% | +2.2% |
+| Snowghost | 7,743,108, 7,950,871, 8,010,528 | 15.94, 16.90, 17.08 | literals +3.5%, seconds +7.1% | +1.0% |
+
+No answer goes from proved to not proved, and as many conditions are decided as
+before. With the lengths alone each of Firn's nine obligations is proved already:
+the two of `record_effects`, and those of `stream_log_rewritten`, `incr_log`,
+`expire_meta`, `stream_write_meta`, `getex_meta`, `zmpop_meta` and `set_meta`.
+
+A part is formed only where an input's facts, its constructions, its checked rows
+or a named constant's declaration say something of it. The run records the bounds
+with and without that skip at every join of the three programs (10,534 joins), of
+the ledger walk, of `kernel_corpus` and of the chains: no bound differs. In the
+first build one did, a length's bound in terms of its value at the fork; the skip
+now keeps a part that such a form can bound.
+
+Six defects put in the checker one at a time, over the 48 new cases:
+
+| Defect | Cases that catch it |
+| --- | --- |
+| the least of the inputs' suprema in place of the greatest | 9 reject cases |
+| a payload's bound recorded without its variant | 1 reject case, `state4-neg-a-payload-bound-says-nothing-without-its-variant` |
+| an input with no supremum skipped | 4 reject cases |
+| a relative form's other value taken from another comparison | 2 reject cases |
+| a container's own lengths without the relative forms | 7 accept cases |
+| the lengths of a delivered container not formed | 2 accept cases |
+
+Without a defect no case is caught. The whole ledger walk, `kernel_corpus`,
+`redundancy_corpus`, `relation_formation`, `driver::draft_rules` and
+`semantic::` pass in the same run.
 
 ## What stays without a bound
 

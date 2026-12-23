@@ -15,7 +15,7 @@ and 9b share, each piece has a
 file for its proofs, and `proof/Whitefoot/CoverCheck.lean` proves that a
 cover check reporting no problem gives cover. Its fixtures are
 `proof/Fixtures/States.lean`, `SourceStates.lean`, `FirstCaseStates.lean`,
-`SecondCase.lean` and `StateCounterexamples.lean`. The fixtures share
+`SecondCase.lean`, `StateCounterexamples.lean` and `JoinPartBounds.lean`. The fixtures share
 `proof/Whitefoot/IntervalTheory.lean` with the second whole program.
 `proof/Runs.lean` decides STATE-1 and the premises the statements take during the runs of
 the fragment's cases on part L2's construct-table rows and of the first
@@ -325,6 +325,19 @@ read premise of `DerivesSound`.
     arrival that took an input which did not read the measure: the part may
     not exist there (a subscript out of range, another variant), and a
     measure's type facts enter with no condition.
+- **The parts of a joined value** (item 1754). `join` first makes the joined
+  versions and values with their bounds (`joinWhole`), and then bounds the
+  parts of each joined version (`verParts`). A part is a term, a path of
+  fields, one payload field and a measure over a value a node names, and a
+  payload's bound is a fact of the join's source with the holder and its
+  variant as its route. A node for a payload would get type facts with no
+  condition, which need a content the value lacks when it holds another
+  variant. The model records no more than STATE-4 does, and less in three
+  places. A selection has no range of its type among an input's relations,
+  since a value of its own need not be typed in its parts under every
+  valuation. A construction's field is a read of its own, as everywhere in the
+  model, so a fact of the value it was built of names no part. And a value a
+  join made may hold every variant (`State.mayHold`).
 - **A value read again.** STATE-2's type row enters a value's range wherever
   the value is read, and its row for an operation table row at each step
   that applies the row. The model names an older value again where a read or
@@ -2361,6 +2374,13 @@ back to the value of its place in the input taken (`Bounds/Fold.lean`,
 input's frame, where the supremum `theorySup` gives is a bound
 (`Bounds/Forms.lean`).
 
+Since item 1754 that proof is of `joinWhole`, `wholeBoundsHold_of`, and
+`StateProof/JoinParts.lean` proves the last stage and both statements of the
+whole join, `joinBoundsHold_of` and `joinKeepsCovered_of`. A bound under a
+variant is true only where the value holds the variant, so `JoinBoundsHold`
+takes that the fact's route is selected, as `JoinBoundsAtArrivals` does, and
+`State.WellFormed` admits a route on a fact of the join's source.
+
 `JoinBoundsAtArrivals` says what this gives of whole executions: at each
 ready strand of each execution, every bound of a join whose condition holds
 is true and every carried form is true. It is proved from
@@ -3273,8 +3293,8 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 4a | 1688 | `ReadMap.lean`, `ReadMap/` | `ReadMapMeans`, proved | none |
 | 4b | 1689 | `ValuesFor.lean`, over `PointReads.lean`, `FrozenValue.lean`, `Frozen.lean` and `ReadKey.lean` | `ValuesForCovered`, over item 1681's lemmas on the shared read map in `Selections.lean` | none |
 | 5 | 898 | `Entry.lean` | `EntryCovered` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` (the freshness of the inputs `valuesFor` allocates, which `prepare_inputs` needs) |
-| 6 | 899 | `Join.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
-| 7 | 900 | `Bounds.lean`, over `Bounds/` | `JoinBoundsHold` (`joinBoundsHold_of`); `JoinBoundsAtArrivals`, proved outright in `Described.lean` | `TransfersExtend` |
+| 6 | 899 | `Join.lean`, and `JoinParts.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
+| 7 | 900 | `Bounds.lean`, over `Bounds/`, and `JoinParts.lean` | `JoinBoundsHold` (`joinBoundsHold_of`); `JoinBoundsAtArrivals`, proved outright in `Described.lean` | `TransfersExtend` |
 | 8 | 901 | `Header.lean` | `HeaderCoversEveryIteration`, composed in `Header.lean` from the parts "Piece 8 split (item 901)" gives | `HeaderExtends`, `ReadMapMeans`, `ValuesForCovered`; each part names its own |
 | 9 | 902 | `Call.lean` | `CallContinuationCovered` (`callContinuationCovered_of`) | `ReadMapMeans`, `CallWritesCovered`, `CallReadMapAgrees` |
 | 9a | 1680 | `CallWrites.lean`, over `CallWrites/` | `CallWritesCovered`, proved outright (`callWritesCovered`): the state after a call's writes (`callWritten`) covers the returned arrival, over piece 2b's `writeThrough_contents` | none |
@@ -3746,6 +3766,12 @@ F3 checks `heldAt` and `frameReads` at both the base and next batch.
 The exchange checks the same two decisions on bindings. `Bump` checks
 the reference's selection and both stores at the call. `ExitView` and
 `OnRoute` check the return reads, the latter with its payload binders.
+
+`proof/Fixtures/JoinPartBounds.lean` holds the probes of the bounds of parts:
+a payload's bound under its variant, over the inputs that may hold it, and the
+state that records it with no variant, which does not cover an arrival at
+another variant; the order of two fields; a delivered container's length below
+a parameter; and which part stands for a value two fields pass.
 
 In `Interfaces`, the checked rewrite of the exchange's length comparison
 succeeds once. That same body holds for the mapped array of length 3 and
