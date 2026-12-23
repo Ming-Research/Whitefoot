@@ -1,0 +1,8 @@
+fn kept(n: &[u8]) -> r: unit writes(n) contract {
+  ensures entry(n)^.len == n^.len;
+} {
+  if 0_u64 < n^.len {
+    set n^[0_u64] = 0_u8;
+  }
+  return unit;
+}
