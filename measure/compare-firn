@@ -107,8 +107,6 @@ unmeasurable() {
   PLACE_CLIENT_CPU0=1 place "$1" 4 > /dev/null || status=$?
   if [ "$status" -ne 0 ] || [ "$CLIENT_THREADS" != 4 ]; then
     echo "the machine has too few physical cores for $1 server CPUs and four client CPUs"
-  elif [ "$1" = 2 ] && [ "$2" = 1 ]; then
-    echo "at depth 1 on $1 server CPUs the client, which needs CPU 0's core here, bounds the rate"
   fi
 }
 
@@ -116,33 +114,13 @@ case "$MEASURE_PHASE" in
   pieces)
     # shellcheck disable=SC1091
     . "$MEASURE_CANDIDATE/research/experiments/io-completion-bench/placement.sh"
-    : > "$MEASURE_ROWS"
-    refused=
-    for n in ${cpus//,/ }; do
-      for depth in ${depths//,/ }; do
-        why=$(unmeasurable "$n" "$depth")
-        if [ -n "$why" ]; then
-          echo "compare-firn: no piece at depth $depth on $n server CPUs: $why" >&2
-          refused=1
-          continue
-        fi
-        for test in ${tests//,/ }; do
-          echo "$test-d$depth-c$n" >> "$MEASURE_ROWS"
-        done
-      done
-    done
-    if [ ! -s "$MEASURE_ROWS" ] || { [ -n "$named" ] && [ -n "$refused" ]; }; then
-      possible=
-      for n in 1 2; do
-        fit=
-        for depth in 16 1; do
-          if [ -z "$(unmeasurable "$n" "$depth")" ]; then fit=$fit${fit:+,}$depth; fi
-        done
-        if [ -n "$fit" ]; then possible="$possible cpus=$n depths=$fit;"; fi
-      done
-      echo "compare-firn: refused; this machine measures:${possible:- nothing}" >&2
-      exit 1
-    fi
+    # PROBE of item 1831 (research/experiments/compare-firn-nuc): -nNS spins NS
+    # on each received message in the candidate only; -kN has the candidate's
+    # load come from N client processes only.
+    printf '%s\n' ${PROBE_PIECES:-get-d1-c2-n0 set-d1-c2-n0 mset-d1-c2-n0 \
+      get-d1-c2-n300 set-d1-c2-n300 mset-d1-c2-n300 \
+      get-d1-c2-n1000 set-d1-c2-n1000 mset-d1-c2-n1000 \
+      get-d1-c1-n1000 get-d1-c2-k3} > "$MEASURE_ROWS"
     ;;
 
   prepare)
@@ -155,7 +133,7 @@ case "$MEASURE_PHASE" in
         exit 1
       }
     done
-    tree=$(measure_tree "$(git rev-parse HEAD)")
+    tree=$(measure_tree "$(git -C "$MEASURE_CANDIDATE" rev-parse HEAD)") # PROBE: one image
     measure_log_compiler "$MEASURE_SIDE" "$tree"
     mkdir -p "$MEASURE_SCRATCH/images"
     src=$(python3 "$MEASURE_CANDIDATE/.github/measure-firn.py" source firn-test)
@@ -173,6 +151,10 @@ case "$MEASURE_PHASE" in
     rest=${piece#*-d}
     depth=${rest%%-c*}
     n=${rest#*-c}
+    probe=${n#*-} n=${n%%-*} probe_ns=0 probe_clients=4
+    if [ "$MEASURE_SIDE" = candidate ]; then
+      case "$probe" in n*) probe_ns=${probe#n} ;; k*) probe_clients=${probe#k} ;; esac
+    fi
     if [ "$depth" = 1 ]; then launches=1 requests=400000; else launches=5 requests=600000; fi
     # What the client sends, and what fills the key first: a pop test takes one
     # element per request, of a set or a sorted set whose members are drawn from
@@ -206,7 +188,8 @@ case "$MEASURE_PHASE" in
     fi
 
     server_cpu_count=$(echo "$SERVER_CPUS" | tr ',' '\n' | wc -l)
-    client_threads=$CLIENT_THREADS
+    client_threads=$probe_clients
+    CLIENT_CPUS=$(echo "$CLIENT_CPUS" | cut -d, -f"1-$probe_clients")
     server=
     trap 'kill "$server" 2> /dev/null || true; wait "$server" 2> /dev/null || true' EXIT
     # One redis-benchmark process per client CPU, three connections each, as the
@@ -237,7 +220,7 @@ case "$MEASURE_PHASE" in
     : > "$MEASURE_SCRATCH/client-times"
     for launch in $(seq "$launches"); do
       port=$((20000 + $$ % 3000 + launch))
-      WF_DRIVERS=$server_cpu_count taskset -c "$SERVER_CPUS" "$image" --port "$port" > "$MEASURE_SCRATCH/server.log" 2>&1 &
+      WF_PROBE_NS=$probe_ns WF_DRIVERS=$server_cpu_count taskset -c "$SERVER_CPUS" "$image" --port "$port" > "$MEASURE_SCRATCH/server.log" 2>&1 &
       server=$!
       tries=0
       until redis-cli -p "$port" PING 2> /dev/null | grep -q PONG; do

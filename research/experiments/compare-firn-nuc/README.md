@@ -116,3 +116,28 @@ near their limit (96 and 97 %), so a faster server may read small there too.
 
 A request for `cpus=2 depths=16,1` (run 51208655863) and one for `cpus=2
 depths=1` (run 51208573691) were refused before any build.
+
+## Depth 1 on two server CPUs: is the server's CPU time per request usable? (#1831)
+
+Question: with the clients busy 98 to 100 %, does `us_per_request` still tell a
+change of the server's cost? The doubt is that the server sleeps for part of
+the time, so a cheaper server sleeps and wakes more often and could give back
+part of its gain in that cost.
+
+Written 2026-12-23, before any reading. One image serves all three sides; the
+candidate alone spins a given time by the clock on each received message, which
+at depth 1 is one a request. Pieces `TEST-d1-c2-nNS` for get, set and mset with
+NS 0, 300 and 1000; `get-d1-c1-n1000`, where the server is busy all the time;
+and `get-d1-c2-k3`, whose candidate gets three client processes, not four, so
+that only the arrival rate changes.
+
+`us_per_request` is accepted as the reading for these pieces if all hold:
+
+1. NS 0: the 95 % interval of candidate over base is at most 2 % to each side
+   of its middle and reaches to within 1 % of 1, for each test.
+2. NS 1000: the added cost read (candidate minus base) is 0.8 to 1.2 us, for
+   each test.
+3. NS 300: the candidate is told higher, for each test.
+
+If 2 or 3 fails, the metric is refused and a cheaper client is tried. The c1
+and k3 pieces explain the result and decide nothing.
