@@ -675,23 +675,21 @@ fn a_restatement_beside_a_doc_that_names_a_definition_is_offered() {
     ));
 }
 
-/// The callee whose clause reads `bound`, and a caller that assigns a field
-/// the clause does not read, passing `argument`: the requirement offered
-/// names the unchanged field and is accepted [REL-6].
+/// A caller of a sum bound that assigns, by `write`, a part of its by-value
+/// parameter `s` that `argument` does not read: the requirement offered names
+/// the unchanged part and is accepted [REL-6].
 #[track_caller]
-fn required_beside_an_assigned_field(parameter: &str, bound: &str, argument: &str) {
-    let callee = format!(
-        "struct Limits {{\n  limit: u64;\n  other: u64;\n}}\n\nfn need(v: &[u64], {parameter}) -> out: unit pure contract {{\n  requires forall small(k in 0_u64..v^.len): v^[k] < {bound};\n}} {{\n  return unit;\n}}\n\n"
-    );
-    let body = format!("  set s.other = 1_u64;\n  need(v: v, {argument});\n");
-    let signature = "s: Limits, v: &[u64]) -> result: unit pure";
-    let rejection = said(&format!("{callee}{}{MAIN}", relay(signature, &[], &body)));
-    let written = "requires forall small(k in 0_u64..v^.len): v^[k] < s.limit;";
+fn required_beside_a_written_part(parameter: &str, write: &str, argument: &str) {
+    let callee = "struct Limits {\n  run: Slots<u8, 8>;\n  other: u64;\n}\n\nfn need(v: &[u64], n: u64) -> out: unit pure contract {\n  requires forall small(k in 0_u64..v^.len): v^[k] < n;\n} {\n  return unit;\n}\n\n";
+    let body = format!("  {write}\n  need(v: v, n: {argument});\n");
+    let signature = format!("{parameter}, v: &[u64]) -> result: unit pure");
+    let rejection = said(&format!("{callee}{}{MAIN}", relay(&signature, &[], &body)));
+    let written = format!("requires forall small(k in 0_u64..v^.len): v^[k] < {argument};");
     assert!(
         rejection.contains(&format!("add `{written}` to the function")),
         "{rejection}"
     );
-    let applied = relay(signature, &[written.to_owned()], &body);
+    let applied = relay(&signature, &[written], &body);
     assert_eq!(
         said(&format!("{callee}{applied}{MAIN}")),
         "accepted",
@@ -700,11 +698,11 @@ fn required_beside_an_assigned_field(parameter: &str, bound: &str, argument: &st
 }
 
 #[test]
-fn a_requirement_over_a_field_passed_beside_an_assigned_field_is_offered() {
-    required_beside_an_assigned_field("n: u64", "n", "n: s.limit");
+fn a_requirement_over_a_measure_beside_an_assigned_field_is_offered() {
+    required_beside_a_written_part("s: Limits", "set s.other = 1_u64;", "s.run.len");
 }
 
 #[test]
-fn a_requirement_over_a_field_of_a_passed_struct_beside_an_assigned_field_is_offered() {
-    required_beside_an_assigned_field("t: Limits", "t.limit", "t: s");
+fn a_requirement_over_an_element_beside_an_assigned_element_is_offered() {
+    required_beside_a_written_part("a: Array<u64, 4>", "set a[1_u64] = 7_u64;", "a[0_u64]");
 }
