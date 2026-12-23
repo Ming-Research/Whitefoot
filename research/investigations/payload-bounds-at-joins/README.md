@@ -112,3 +112,21 @@ The probes `pair-*`, `neg-pair-*` and `joined-count-two-joins` belong to these
 runs. Pairs is expected to accept each `pair-*` probe. Early is expected to
 give every answer Pairs gives and to form fewer places, and it is kept if the
 derivation's seconds on Firn come under the criterion's 5% with it.
+
+## The seventh run: lengths and `Box` contents
+
+Written before the run. No arm so far bounds a length below a joined value's
+field, payload or `Box`, nor an integer in a `Box`'s content. The active
+checker carries facts about them [CALL-6], and STATE-4 already bounds each
+measure some input reads of a joined value, along any path, where the checker
+bounds only a binding's own.
+
+| Arm | What it changes |
+| --- | --- |
+| Paths | Pairs, whose parts are the integers and measures that some remaining input's facts name below the value it passes, or that its constructions build, along struct fields, `Box` contents and at most one payload; none is formed where an input passes a value only its type bounds and no input relates the part to another value; a measure outside a payload keeps STATE-4's state and transition forms |
+
+The probes `measure-*`, `box-*`, `neg-measure-*`, `neg-box-*`,
+`pair-one-value-in-two-fields` and `*pair-payload-beside-field-*` belong to
+this run. The criterion is the one above. Paths is expected to give every
+answer Early gives and to accept each of these probes that the active checker
+accepts.
