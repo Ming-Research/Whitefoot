@@ -13,7 +13,7 @@ probe() {
     dir=$work/$1
     mkdir -p "$dir/data"
     printf 'pkg::data: [];\n' >"$dir/modules.wfg"
-    printf '%s\npublic %s doc "Probes.";\n' "${6:-}" "$3" >"$dir/data/module.wfm"
+    printf '%spublic %s doc "Probes.";\n' "${6:-}" "$3" >"$dir/data/module.wfm"
     printf '%s {\n%s\n}\n' "$4" "$5" >"$dir/data/f.wf"
     out=$("$cc" --graph "$dir/modules.wfg" --check-modules 2>&1)
     code=$?
