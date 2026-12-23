@@ -131,6 +131,11 @@ import Whitefoot.StateProof.ReadMap.Norm
 import Whitefoot.StateProof.ReadMap.Read
 import Whitefoot.StateProof.ReadMap.Clause
 import Whitefoot.StateProof.ReadMap
+import Whitefoot.StateProof.Frozen
+import Whitefoot.StateProof.FrozenValue
+import Whitefoot.StateProof.ReadKey
+import Whitefoot.StateProof.PointReads
+import Whitefoot.StateProof.ValuesFor
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.JoinStages
 import Whitefoot.StateProof.Join
