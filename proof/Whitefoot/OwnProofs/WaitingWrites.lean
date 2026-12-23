@@ -200,6 +200,7 @@ theorem label_of_binder {b : Body Ty} {j : Nat} (h : (b.openBinder j).isSome = t
     | none => simp [hl] at hx
     | some y => cases y <;> simp_all
 
+omit [Code C P] in
 /-- The waiting condition passes the separation down one frame, of all the
 entries and of the structural ones alike. -/
 theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} {view : Body Ty → Body Ty}

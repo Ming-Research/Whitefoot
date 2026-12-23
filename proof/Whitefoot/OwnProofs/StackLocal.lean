@@ -238,7 +238,8 @@ theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : L
         CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g) m'.store g.act)
     (ha : R.FrameAgreesAt m frames g holes releasing) : R.FrameAgreesAt m' frames g holes releasing :=
   frameAgreesAt_roots h nd nd' hf (hframes g hg)
-    (stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h frames fun g' hg' => .of_all (hframes g' hg')) hz hrange origins hstates hnew hval ha
+    (stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h frames fun g' hg' => .of_all (hframes g' hg'))
+    hz hrange origins hstates hnew hval ha
 
 omit [Code C P] in
 theorem waitsHeldAt_local {R : Realized C P Ty} {m m' : Machine P} {g above : Frame P}

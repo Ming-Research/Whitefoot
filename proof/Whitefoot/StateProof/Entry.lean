@@ -271,7 +271,9 @@ theorem entryCovered_of_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : V
   obtain ⟨hc1, hown⟩ := prepare_inputs (st := entryRoots σ sig) m hc hfresh
   have hroots : ∀ u ∈ entryUses σ sig, u.root ∈ entryNames σ sig := fun u hu =>
     List.mem_eraseDups.2 (List.mem_append_right _ (List.mem_map.2 ⟨u, hu, rfl⟩))
-  obtain ⟨hct, -, -, hagree⟩ := hVc _ hl hwf hap hev hroots hc1 hh (hsrc _ hc1) hown
+  obtain ⟨hct, -, -, hagree⟩ := hVc _ hl hwf hap
+    (fun r ver h => ⟨(hev r ver h).1, (hev r ver h).2, fun cur hr => by
+      rw [Option.some.inj (h.symm.trans hr)]⟩) hroots hc1 hh (hsrc _ hc1) hown
   have hstep : ∀ s ∈ entryClauses σ sig, ∀ body, s.checkedValues σ m [] = some body →
       Holds σ.toRelSetting (frameOf σ t (evalAll σ (v.supply (m.batch σ
         (pointFrame σ (entryRoots σ sig) v a))) t) a.entry a.store a.history) body := by
@@ -1588,8 +1590,21 @@ theorem entry_formal_agreement (hl : StateLaws σ) {sig : EntrySig σ} {a : Arri
     | range b es =>
       show ((projectRange a.entry es).partCount == es.length) = true
       simp [projectRange, Owned.partCount, projectSlots_length]
-    | ref q' => rfl
-    | owned w' => rfl
+    | ref q' =>
+      have hct' := hct
+      simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct'
+      obtain ⟨⟨_, hqq⟩, hany⟩ := hct'
+      subst hqq
+      have hin : (captureContents a.entry (.ref q)).all (fun w => inTypeRange σ (.owned w) rty) = true := by
+        show (ownedAt a.entry q).all (fun w => inTypeRange σ (.owned w) rty) = true
+        cases hq0 : ownedAt a.entry q with
+        | none => rfl
+        | some w0 =>
+          rw [hq0] at hany
+          have hany' : typedHeld σ (.owned w0) rty = true := hany
+          exact (Bool.and_eq_true_iff.1 hany').1
+      exact plainClause_iff.2 fun _ => ⟨rfl, hin, hin⟩
+    | owned w' => simp [captureTyped] at hct
   · first | trivial | rfl
 
 theorem entryRoots_covered (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
@@ -1968,7 +1983,9 @@ theorem entryRoots_sources (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalA
   have hfr := entryRoots_frame ha w hw
   unfold ReadSources
   intro f u hu
-  refine ⟨available_roots (f := entryFrame σ sig a) (pointFrame σ (entryRoots σ sig) w a).roots hfr (hav u hu), ?_⟩
+  refine ⟨?_, available_roots (f := entryFrame σ sig a) (pointFrame σ (entryRoots σ sig) w a).roots hfr (hav u hu), ?_⟩
+  · intro x _ _ _
+    rw [ha.2.1]
   intro b _ r ver hr hver hrt
   obtain ⟨hrx, ty, c, hp⟩ := entryRoots_names_mem hf hr
   subst hrx
