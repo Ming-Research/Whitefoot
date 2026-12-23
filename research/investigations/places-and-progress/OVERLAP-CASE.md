@@ -631,9 +631,9 @@ terminated the prefix, as the returning case's statements of its ends do
 takes the site and a host that terminates after no host effect with status
 7, some prefix the host ended has that status and a taken member not
 completed. `NonCompletingIteration` in
-`proof/Whitefoot/Concurrency.lean` requires a final machine with an
-incomplete member. The looping variant has a final machine only where the
-host terminated it.
+`proof/Whitefoot/Concurrency.lean` requires a final machine that the host
+did not terminate and that is not settled (`Machine.Settled`). The looping
+variant has a final machine only where the host terminated it.
 
 ## The general statements on the case (#1230): research
 
@@ -734,7 +734,7 @@ also reach finals with incomplete members.
 | #918 | `LateStepsLeave` | vacuously: no step is late, since every final has every member completed (`OverlapCaseMembersReturn`) | `piecesHold` (empty late part) |
 | #918 | `PermissionKeepsInOrder` | yes | `piecesHold`, `inOrderMatched` |
 | #918 | `HostEffectsFollowSharedState` | yes, thinly: one host event, the end (finding 2) | `piecesHold` |
-| #918 | `NonCompletingIteration` | No final has an incomplete member. [The looping variant](#the-statements-of-1229) has no final. | none |
+| #918 | `NonCompletingIteration` | No: every final that the host did not terminate is settled (`overlapCaseSettled`). [The looping variant](#the-statements-of-1229) has a final only where the host terminated it. | none |
 | #1031 | `MemberPlaceFrame` | yes | `placeFrameAt` |
 | #1031 | `MemberLineage`, `MemberObjectPlaces`, `MemberFactsRestrict` | proved for every code | none needed |
 | #1031 | `MemberPlaceSources`, `MemberOrdinaryPlaces` (first conjunct), `MemberPlacesStable` (first conjunct) | yes: a member needs its frame's bindings and its next step's places, all bindings | `membersMatched` decides the agreement they compose to, at the places `needsOf` samples, not each part |
