@@ -14,10 +14,9 @@ Keep moves, references and calls. Prove their current rules where this
 fragment uses them. Keep explicit starts and use the draft's one-object
 atomic statements. Defer the alternative service model. This is a proposal
 for the order of work. The [coverage list](../../../proof/Whitefoot/coverage.txt)
-still puts SAFE-1 through SAFE-3 in L14 as pending. The
-proof ledger lists isolation of
-started strands, atomic exclusion, race freedom and preservation of order
-under overlap as open.
+still puts SAFE-1 through SAFE-3 in L14 as pending. When
+this was written, isolation of started strands, atomic exclusion, race freedom
+and preservation of order under overlap were open.
 
 ### Where the parts meet
 
@@ -308,8 +307,8 @@ joins with values on both sides of `x < y`.
 
 ## What is proved and what is open
 
-At the inspected revision the theorem table
-lists `JoinKeepsCovered` and `JoinBoundsHold` as **open**. Their
+At the inspected revision
+`JoinKeepsCovered` and `JoinBoundsHold` were **open**. Their
 [statements](../../../proof/Whitefoot/StateStatements.lean) are definitions
 of propositions. In particular carried forms have their own truth condition.
 The [coverage list](../../../proof/Whitefoot/coverage.txt) identifying
