@@ -209,21 +209,17 @@ fn fill(slot: &Option<u64>) -> result: unit writes(slot) {
 }
 
 fn formed_each_round(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: unit reads(keys), writes(map) {
-  for (i in 0_u64..1000_u64) {
+  for (i in 0_u64..keys^.len) {
     let entries = &map^[keys^];
-    if i < entries^.len {
-      set entries^[i] = Some<u64>(value: i);
-    }
+    set entries^[i] = Some<u64>(value: i);
   }
   return unit;
 }
 
 fn formed_before(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: unit reads(keys), writes(map) {
   let entries = &map^[keys^];
-  for (i in 0_u64..1000_u64) {
-    if i < entries^.len {
-      set entries^[i] = Some<u64>(value: i);
-    }
+  for (i in 0_u64..keys^.len) {
+    set entries^[i] = Some<u64>(value: i);
   }
   return unit;
 }
@@ -265,11 +261,9 @@ STORE  held_whole(store: &store, keys: &keys);
 const HELD: &str = "
 fn held_whole(store: &Shared<ConcurrentHashMap<u64>>, keys: &KeySet) -> result: unit reads(store), reads(keys) waits {
   atomic t = &store^ {
-    for (i in 0_u64..1000_u64) {
+    for (i in 0_u64..keys^.len) {
       let entries = &t^[keys^];
-      if i < entries^.len {
-        set entries^[i] = Some<u64>(value: i);
-      }
+      set entries^[i] = Some<u64>(value: i);
     }
   }
   return unit;
@@ -282,11 +276,9 @@ fn held_whole(store: &Shared<ConcurrentHashMap<u64>>, keys: &KeySet) -> result: 
 const OWNED: &str = "
 fn local(keys: &KeySet) -> count: u64 reads(keys) {
   let map = map_new::<u64>(capacity: 1_u64);
-  for (i in 0_u64..1000_u64) {
+  for (i in 0_u64..keys^.len) {
     let entries = &map[keys^];
-    if i < entries^.len {
-      set entries^[i] = Some<u64>(value: i);
-    }
+    set entries^[i] = Some<u64>(value: i);
   }
   return map_count::<u64>(map: &map);
 }
@@ -301,11 +293,9 @@ fn own_maps(maps: &[ConcurrentHashMap<u64>], key: &[u8]) -> result: unit reads(k
 fn one_of_the_maps(maps: &[ConcurrentHashMap<u64>], keys: &KeySet) -> result: unit reads(keys), writes(maps) contract {
   requires 0_u64 < maps^.len;
 } {
-  for (i in 0_u64..1000_u64) {
+  for (i in 0_u64..keys^.len) {
     let entries = &maps^[0_u64][keys^];
-    if i < entries^.len {
-      set entries^[i] = Some<u64>(value: i);
-    }
+    set entries^[i] = Some<u64>(value: i);
   }
   return unit;
 }
