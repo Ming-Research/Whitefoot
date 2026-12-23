@@ -260,6 +260,33 @@ theorem boundaryConstTypes : BoundaryConstTypes := by
       ⟨pass, hm, memD, memB, kind, body, kindB, named, graph, bodyless, headers⟩
     exact (L3.receivers_same both.params j int).symm
 
+/-- The kinds of related parameters agree position by position. -/
+private theorem L3.kinds_same {ps qs : List XParam} (rel : L3.Pointwise L3.ParamRel ps qs) :
+    ps.map L3.kindOf = qs.map L3.kindOf := by
+  induction rel with
+  | nil => rfl
+  | cons head _ ih =>
+    rw [List.map_cons, List.map_cons, ih]
+    cases head <;> rfl
+
+/-- Under MOD-15 a defined function's interface declaration has the header of
+its definition. -/
+theorem L3.boundaryHeaders {pr : Modules.Params} {l3 : L3Params} {sel : Modules.Select}
+    {p : Modules.Program} {u : Modules.BoundUnit} (pass : L3.ModulesPass pr l3 sel p u)
+    (clean : ∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) {r : Modules.DeclRef} {sc sb : NameScope}
+    (scope : L3.ScopeOf pr l3 p r sc) (defined : L3.Defined pr l3 p r sc)
+    (hb : L3.boundaryScope pr l3 p r = some sb) : L3.header sb = L3.header sc := by
+  obtain ⟨m, hm, f, d, fi, dI, rfl, rfl, memD, memB, kind, body, kindB, named, pair⟩ :=
+    L3.boundaryPair pass clean scope defined hb
+  rcases pair with same | ⟨rfl, graph, bodyless, headers⟩
+  · simp only [Prod.mk.injEq] at same
+    obtain ⟨rfl, rfl⟩ := same
+    rfl
+  · have both : L3.InterfacePair pr l3 sel p u m f d dI :=
+      ⟨pass, hm, memD, memB, kind, body, kindB, named, graph, bodyless, headers⟩
+    rw [L3.header_eq, L3.header_eq]
+    exact L3.kinds_same both.params
+
 /-- `RootArgumentsLiteral` from the premises still open: the application
 sources (#1379) and the module verdicts. -/
 example (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources) : RootArgumentsLiteral :=

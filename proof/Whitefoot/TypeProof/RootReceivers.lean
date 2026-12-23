@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.ApplicationHeaders
 import Whitefoot.TypeProof.ApplicationItems
 import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.RootArguments
@@ -391,7 +392,7 @@ private theorem expansion (passed : ModulesPass pr l3 sel p u) (given : External
       apply List.mem_append_right
       apply List.mem_append_right
       exact List.mem_map.mpr ⟨entry, mem, rfl⟩
-  | group => exact fun _ _ _ => forwarded _ _ _ _
+  | group => exact fun _ _ _ => forwarded _ _ _ _ _ _
 
 /-! ## From the caller to a reachable instance -/
 

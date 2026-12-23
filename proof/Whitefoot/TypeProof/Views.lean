@@ -860,7 +860,7 @@ theorem formal_key {k : Nat} {j : Instance} (closed : closedArgs i.args = true)
   obtain ⟨rfl, rfl⟩ := Argument.function.inj eq
   exact get
 
-private theorem skip_head (nt : Nat) (a : Argument) (h : a.kind ≠ .fn) (xs : List Argument) :
+theorem skip_head (nt : Nat) (a : Argument) (h : a.kind ≠ .fn) (xs : List Argument) :
     functionRefs nt (a :: xs) = functionRefs nt xs ∧ encodeFns (a :: xs) = encodeFns xs := by
   cases a with
   | fnParam | function => exact (h rfl).elim
@@ -1561,6 +1561,26 @@ private theorem traced_run {paged : Bool} (h : Traced pr l3 p r t) :
     Traced pr l3 p r (.run paged t) := by
   simpa only [Traced, rootNominals, Ty.withArgs, List.filter_cons, Bool.false_eq_true,
     ↓reduceIte] using h
+
+/-- The converses: a part of a type has no head the type lacks, and a
+program head is itself requested. -/
+theorem traced_arg (h : Traced pr l3 p r (.named id ts cs fs)) (mem : t ∈ ts) : Traced pr l3 p r t := by
+  intro x hx
+  obtain ⟨inside, shape⟩ := root_iff.mp hx
+  refine h x (root_iff.mpr ⟨?_, shape⟩)
+  rw [Ty.withArgs, withArgsList_eq]
+  exact List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨t, mem, inside⟩)
+
+theorem traced_element {paged : Bool} (h : Traced pr l3 p r (.run paged t)) : Traced pr l3 p r t := by
+  simpa only [Traced, rootNominals, Ty.withArgs, List.filter_cons, Bool.false_eq_true,
+    ↓reduceIte] using h
+
+theorem traced_head {m : Modules.ModId} {n : String}
+    (h : Traced pr l3 p r (.named (.program m n) ts cs fs)) :
+    ∃ key, Needed pr l3 p r key ∧ typePart key = some (.named (.program m n) ts cs fs) := by
+  refine h _ (root_iff.mpr ⟨?_, m, n, ts, cs, fs, rfl⟩)
+  rw [Ty.withArgs]
+  exact List.mem_cons_self
 
 /-- A template with no program head can acquire one only from an actual.
 In particular substitution may insert an entire nested application. -/
