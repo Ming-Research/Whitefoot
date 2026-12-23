@@ -1,0 +1,25 @@
+# Temporary (#1800): the new checker's tests over the whole corpus, which a
+# fast request does not run. Removed after use.
+name: tmp-draft-gaps
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up
+        run: |
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+      - name: Build
+        run: perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run 2>&1 | tail -40
+      - name: Corpus and new checker tests
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl tmp-tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- driver::tests:: semantic::tests::kernel semantic::kernel driver::diagnostic_repairs loop_permission lowering::rewrite 2>&1 | grep -v ' \.\.\. ok$' | cut -c1-1500 | tail -250
