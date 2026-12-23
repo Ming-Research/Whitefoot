@@ -85,9 +85,9 @@ structure Reader where
   source : SourceProgram → Source
   /-- What the rows read of the operation table, name resolution, release,
   places and typing. -/
-  params : SourceProgram → Params
+  params : SourceProgram → RowParams
   /-- The overlap sites of the source [PAR-1, PAR-2]. -/
-  sites : SourceProgram → List Site
+  sites : SourceProgram → List SourceSite
   /-- Chapter 5: the views of the records. -/
   modules : SourceProgram → Modules.Program
   moduleParams : Modules.Params
@@ -116,7 +116,8 @@ structure Reader where
   stateParams : (p : SourceProgram) → SourceStateParams (setting p)
   derives : (p : SourceProgram) → State (setting p) → Obligation → Bool
   history : (p : SourceProgram) → Array Event → (setting p).History
-  stateRejections : (p : SourceProgram) → (SPt → Option (State (setting p))) → List Rejection
+  stateRejections : (p : SourceProgram) → (SPt → Option (State (setting p))) →
+    List PermissionRejection
   /-- The types the views of chapters 7 and 9 give a body's places, values
   and declarations. -/
   BodyTy : Type

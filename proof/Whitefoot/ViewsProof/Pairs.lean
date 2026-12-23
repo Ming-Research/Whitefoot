@@ -22,7 +22,7 @@ theorem own_pair {effects feet sets : List CallEffect} {i j : Nat} {a b : CallEf
   refine List.mem_flatMap.mpr ⟨i, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1, ?_⟩
   refine List.mem_filterMap.mpr ⟨j, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1, ?_⟩
   have differ : (a.arg != b.arg) = true := by simpa using ne
-  simp only [hi, hj, lt, differ, if_true]
+  simp only [hi, hj, lt, differ, ↓reduceIte]
 
 theorem set_pair {effects feet sets : List CallEffect} {f a : CallEffect} (hf : f ∈ sets) (ha : a ∈ effects) :
     (f, a) ∈ comparedPairs effects feet sets := by
@@ -177,7 +177,7 @@ omit [DecidableEq T] [ContractReads K] in
 /-- A reference argument at a reference parameter is read whole by
 `Boundary.wholeRefs`. -/
 theorem whole_accesses {callee : Boundary T K} {args : List CallArg} {i : Nat} {paths : List CodePath} {a : CodePath}
-    {p : Param T} (names : (callee.params.map (·.name)).Nodup) (hp : callee.params[i]? = some p)
+    {p : BoundaryParam T} (names : (callee.params.map (·.name)).Nodup) (hp : callee.params[i]? = some p)
     (mode : p.mode ≠ .owned) (h : args[i]? = some (.ref paths)) (ha : a ∈ paths) :
     ∃ x ∈ callAccesses callee.wholeRefs args, x.arg = i ∧ x.access.path = a := by
   obtain ⟨hi, hpi⟩ := List.getElem?_eq_some_iff.mp hp

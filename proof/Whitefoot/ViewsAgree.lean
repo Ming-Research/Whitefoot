@@ -198,10 +198,10 @@ names one set of locations, a moved one consumes one place, and each location
 a copied one reads is among those chapter 9's reads. -/
 def OverlapAt.sameArg (o : OverlapAt T) (st : AState T) : Arg T → CallArg → Bool
   | .ref p, .ref paths =>
-    (resolve st p).all (o.names paths) && paths.all fun a => (resolve st p).any fun l => o.resolve a == some l
+    (Kernel.resolve st p).all (o.names paths) && paths.all fun a => (Kernel.resolve st p).any fun l => o.resolve a == some l
   | .own (.use p sp), .byValue move place offsets _ =>
-    move == (sp == .move) && (resolve st p).all (o.names (place.toList ++ if move then [] else offsets)) &&
-      place.all fun a => (resolve st p).any fun l => o.resolve a == some l
+    move == (sp == .move) && (Kernel.resolve st p).all (o.names (place.toList ++ if move then [] else offsets)) &&
+      place.all fun a => (Kernel.resolve st p).any fun l => o.resolve a == some l
   | .own (.lit _), .byValue move place _ _ => !move && place.isNone
   | _, _ => false
 
@@ -229,11 +229,11 @@ def OverlapAt.sameSelectors (o : OverlapAt T) (st : AState T) (args : List (Arg 
 both views, chapter 9's cut (`Boundary.cut`). -/
 def OverlapAt.sameEffects (o : OverlapAt T) (st : AState T) (off : Nat) (effects : List CallEffect)
     (sub : List (Nat × RowCat × RPlace T)) : Bool :=
-  sub.all (fun (i, k, p) => (resolve st p).all fun l => effects.any fun e =>
+  sub.all (fun (i, k, p) => (Kernel.resolve st p).all fun l => effects.any fun e =>
     e.arg == i + off && e.access.write == (k == .writes) && o.resolve e.access.path == some l) &&
     effects.all fun e => sub.any fun (i, k, p) =>
       e.arg == i + off && e.access.write == (k == .writes) &&
-        (resolve st p).any fun l => o.resolve e.access.path == some l
+        (Kernel.resolve st p).any fun l => o.resolve e.access.path == some l
 
 /-! ## The relation's clauses about the program -/
 
@@ -349,10 +349,10 @@ def accessesAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
         | .refParam _ => o.stepwise a.path
         | _ => true) &&
       match e with
-      | .update p .. => (resolve st p).all fun l =>
+      | .update p .. => (Kernel.resolve st p).all fun l =>
           !l.known.hasDeref &&
-            match (v.node n).callSite?.bind (·.args[0]?) with
-            | some (.byValue _ place offsets _) =>
+            match (((v.node n).callSite?.bind fun s => s.args[0]?) : Option CallArg) with
+            | some (CallArg.byValue _ place offsets _) =>
               ((place.toList ++ offsets).filter (v.written n).contains).any fun a => o.resolve a == some l
             | _ => false
       | _ => true

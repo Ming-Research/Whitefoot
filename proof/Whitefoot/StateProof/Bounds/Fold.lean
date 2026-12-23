@@ -65,7 +65,7 @@ theorem lookup_mem_nodup {r ver : String} : ∀ (l : List (String × String)), (
     rw [List.map_cons, List.nodup_cons] at hn
     rcases List.mem_cons.1 h with e | h
     · cases e
-      simp [List.lookup_cons]
+      simp
     · have hne : (r == a) = false := by
         have : r ≠ a := fun e => hn.1 (e ▸ List.mem_map.2 ⟨(r, ver), h, rfl⟩)
         simpa using this
@@ -385,10 +385,10 @@ theorem bindingPlace_recorded {j : String} {fork : State σ} {rem : List (Nat ×
   dsimp only at hle ⊢
   split
   · rename_i hty
-    rw [if_pos hty] at hle
+    rw [ite_eq_left hty] at hle
     split
     · rename_i hlen
-      rw [if_pos hlen] at hle
+      rw [ite_eq_left hlen] at hle
       dsimp only at hle ⊢
       have hends := ends_of h.unique (fun s => (s.rootVer r).bind s.valueOf) (beq_iff_eq.1 hlen)
       obtain ⟨t, ins, _, hrv, hjn, _⟩ := h.made (r, ver) hr
@@ -417,7 +417,7 @@ theorem measurePlace_recorded {j : String} {fork : State σ} {rem : List (Nat ×
   dsimp only at hle ⊢
   split
   · rename_i hlen
-    rw [if_pos hlen] at hle
+    rw [ite_eq_left hlen] at hle
     dsimp only at hle ⊢
     have hends := ends_of h.unique (fun s => (s.rootVer r).bind fun e => s.measureAt? e p m) (beq_iff_eq.1 hlen)
     obtain ⟨t, ins, _, hrv, hjn, htys⟩ := h.made (r, ver) hr

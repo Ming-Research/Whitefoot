@@ -50,10 +50,10 @@ theorem stepJudge_comm {base base' : RPlace T} {a b : StepR T} (ha : a.isPart = 
   have e₁ : ¬ (a == b) = true := fun x => e (beq_iff_eq.mp x)
   have e₂ : ¬ (b == a) = true := fun x => e (beq_iff_eq.mp x).symm
   unfold stepJudge
-  rw [if_neg e₁, if_neg e₂, typesDiffer_comm b a, h, h']
+  rw [ite_eq_right e₁, ite_eq_right e₂, typesDiffer_comm b a, h, h']
   by_cases differ : typesDiffer a b = true
-  · rw [if_pos differ, if_pos differ]
-  rw [if_neg differ, if_neg differ]
+  · rw [ite_eq_left differ, ite_eq_left differ]
+  rw [ite_eq_right differ, ite_eq_right differ]
   have one : ∀ t u, a.baseTy? = some t → b.baseTy? = some u → t = u := by
     intro t u ht hu
     by_cases eq : t = u

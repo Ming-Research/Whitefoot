@@ -129,10 +129,10 @@ def Both.failures (x : Both) : List String :=
 
 /-! ## Writing chapter 9's view -/
 
-def refP (n : String) (t : T) : Param T := { name := n, mode := .ref, type := t }
-def valP (n : String) (t : T) : Param T := { name := n, mode := .owned, type := t }
+def refP (n : String) (t : T) : BoundaryParam T := { name := n, mode := .ref, type := t }
+def valP (n : String) (t : T) : BoundaryParam T := { name := n, mode := .owned, type := t }
 
-def bnd (params : List (Param T)) (row : EffRow) (results : List T := []) (requires : List Clause := []) :
+def bnd (params : List (BoundaryParam T)) (row : EffRow) (results : List T := []) (requires : List Clause := []) :
     Boundary T Clause :=
   { params, results, row, waits := false, requires, ensures := [], supplied := false }
 
