@@ -26,6 +26,5 @@ jobs:
           tail -5 corpus.txt | cut -c1-600
           grep -E '^OBL' corpus.txt > obl.txt || true
           echo "lines $(wc -l < obl.txt), nothing left $(grep -c 'left \[\]' obl.txt), failed $(grep -c 'fail' obl.txt)"
-          awk '{for(i=1;i<=NF;i++) if($i=="ms") s+=$(i+1)} END {print "ms total", s}' obl.txt
-          echo "with separations: $(grep -v 'separations 0' obl.txt | grep -c separations)"
-          grep -v 'left \[\]' obl.txt | sort | uniq -c | sort -rn | cut -c1-420 | head -120
+          grep -v 'separations 0' obl.txt | head -5
+          grep -v 'left \[\]' obl.txt | sort | cut -c1-520

@@ -322,29 +322,39 @@ pub(crate) fn rejection(at: &NodePath, overlapping: &Overlapping, spell: impl Fn
 
 /// Temporary (#1767): what of a loop's own obligations its iteration alone
 /// does not derive.
-pub(super) fn obligations_probe(program: &Program<'_>, body: &Body, tree: &Tree<'_>, at: Loop) {
-    if body.sourced.is_none() { println!("OBL none-sourced"); return; }
+pub(super) fn obligations_probe(program: &Program<'_>, body: &Body, tree: &Tree<'_>, at: Loop) -> String {
+    if body.sourced.is_none() { return "none-sourced".to_owned(); }
     let read = body.sourced.as_ref().unwrap();
     let function = &body.function;
     let started = std::time::Instant::now();
     let (mut withheld, mut walks) = (Vec::new(), 0);
     let judged = loop {
         walks += 1;
-        let Ok(mut state) = State::new(&body.form, function.id, program.callees, program.types) else { println!("OBL fail state"); return };
-        if at.freed && state.free_binder(at.region).is_err() { println!("OBL fail free"); return }
-        let Ok(header) = state.counted_header(at.region) else { println!("OBL fail header"); return };
+        let Ok(mut state) = State::new(&body.form, function.id, program.callees, program.types) else { return "fail state".to_owned() };
+        if at.freed && state.free_binder(at.region).is_err() { return "fail free".to_owned() }
+        let Ok(header) = state.counted_header(at.region) else { return "fail header".to_owned() };
         let context = Context { function, contracts: &read.contracts, names: &read.names, vacuity: Vacuity::Unasked,
             alone: header.map(|header| Alone { header, withheld: withheld.clone() }) };
         match sources::judge_state(&mut state, &context, Shortcuts::On) {
             Ok((judged, _)) => if judged.underived.is_empty() { break judged } else { withheld.extend(judged.underived) },
-            Err(why) => { println!("OBL fail walk {why:?}"); return }
+            Err(why) => { return format!("fail walk {why:?}") }
         }
     };
     let bodies = tree.body(at.region).iter().filter_map(|region| tree.node(*region)).collect::<Vec<_>>();
     let inside = |site: &NodePath| bodies.iter().any(|node| site.components.starts_with(&node.components));
+    let full = State::new(&body.form, function.id, program.callees, program.types).and_then(|mut state| {
+        let context = Context { function, contracts: &read.contracts, names: &read.names, vacuity: Vacuity::Unasked, alone: None };
+        sources::judge_state(&mut state, &context, Shortcuts::On)
+    }).ok().map(|(sources, _)| sources);
+    let ordinary = |position: usize| match full.as_ref().and_then(|full| full.answers.get(position)) {
+        Some(sources::Slot::One(answer)) => format!("{:?}", answer.outcome),
+        Some(sources::Slot::Unanswered) => "unanswered".to_owned(),
+        _ => "none".to_owned(),
+    };
+    let spelled = |site: &NodePath| site.components.iter().map(u32::to_string).collect::<Vec<_>>().join(".");
     let mut left = Vec::new();
     let mut other = 0;
-    for (record, slot) in function.obligations.iter().zip(&judged.answers) {
+    for (position, (record, slot)) in function.obligations.iter().zip(&judged.answers).enumerate() {
         if !inside(&record.site) { continue }
         let kind = sources::obligations::kind(function, record);
         let proved = |outcome: &derive::Outcome| matches!(outcome, derive::Outcome::Proved);
@@ -353,8 +363,8 @@ pub(super) fn obligations_probe(program: &Program<'_>, body: &Body, tree: &Tree<
             sources::Slot::Inputs(inputs) if inputs.iter().all(|(_, answer)| proved(&answer.outcome)) => {}
             sources::Slot::Certified => {}
             sources::Slot::Other => if !matches!(record.subject, crate::semantic::obligations::ObligationSubject::Condition) { other += 1 },
-            sources::Slot::Unanswered => left.push(format!("{kind:?} unanswered")),
-            sources::Slot::One(answer) => left.push(format!("{kind:?} {:?}", answer.outcome)),
+            sources::Slot::Unanswered => left.push(format!("{kind:?} unanswered {} ordinary {}", spelled(&record.site), ordinary(position))),
+            sources::Slot::One(answer) => left.push(format!("{kind:?} {:?} {} ordinary {}", answer.outcome, spelled(&record.site), ordinary(position))),
             _ => left.push(format!("{kind:?} other slot")),
         }
     }
@@ -364,5 +374,6 @@ pub(super) fn obligations_probe(program: &Program<'_>, body: &Body, tree: &Tree<
             left.push(format!("draft {:?} {:?}", drafted.kind, drafted.answer.outcome));
         }
     }
-    println!("OBL {} {:?} walks {walks} ms {} withheld {} unformed {} separations {other} left {left:?}", function.name, at.region, started.elapsed().as_millis(), withheld.len(), judged.unformed.len());
+    let _ = started;
+    format!("walks {walks} withheld {} unformed {} separations {other} left {left:?}", withheld.len(), judged.unformed.len())
 }
