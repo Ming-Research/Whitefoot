@@ -1239,24 +1239,3 @@ fn a_rejected_certificate_is_ordered_among_the_other_failures() {
         assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
     }
 }
-
-#[test]
-#[allow(clippy::print_stderr)]
-fn wf1103_probe() {
-    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/conformance/next/cases");
-    let mut names = std::fs::read_dir(directory)
-        .expect("cases")
-        .filter_map(|entry| entry.expect("entry").path().to_str().map(str::to_owned))
-        .filter(|name| ["/inv2-", "/type11-", "/inv1-"].iter().any(|part| name.contains(part)) && name.ends_with(".wf"))
-        .collect::<Vec<_>>();
-    names.push(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/conformance/cases/range2-pos-helper-append-boundary.wf").to_owned());
-    names.sort();
-    for name in names {
-        let source = std::fs::read_to_string(&name).expect("source");
-        let source = if source.contains("fn main(") { source } else { format!("{source}{MAIN}") };
-        match judge(&source, RuleSet::Draft) {
-            Ok(()) => eprintln!("PROBE {name} accepted"),
-            Err(failure) => eprintln!("PROBE {name} {failure}"),
-        }
-    }
-}

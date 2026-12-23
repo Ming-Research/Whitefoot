@@ -161,8 +161,8 @@ more green entries. On item 1103's code each reaches its target:
 
 32 of `T3-READY-LINES.jsonl`, 5 of `T4-READY-LINES.jsonl`, `ent5-neg-grow-then-element-write-invariant` (T1),
 `share1-neg-frozen-range-type-invariant` (T7) and `range3-neg-helper-length-only` (T8). The 9 lines the trial reached
-are among them. The whole ledger reaches its targets with them (2897 entries, run 51350170270), but for
-`type11-neg-shared-close-function-actual`, which that run stopped as unsupported and which went back to the ready lines.
+are among them. The whole ledger reaches its targets with them (2928 entries, run 51362586708), but for
+`type11-neg-shared-close-function-actual`, which stopped as unsupported (run 51350170270) and went back to the ready lines.
 
 ### Targets corrected
 
