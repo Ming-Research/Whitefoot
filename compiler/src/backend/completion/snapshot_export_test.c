@@ -440,8 +440,8 @@ static void expected_count(expected_body *body, unsigned tag, uint64_t n) {
 
 /* An independently constructed logical body covers every storage shape,
  * large binary segmentation, deleted buckets, structural recursive order,
- * parent frees, infinities, signed zero and a signed NaN payload. Collection
- * order for a hash remains unconstrained; both orders of its two pairs pass. */
+ * parent frees, infinities, signed zero and NaNs with other bits, which
+ * are written as the one NaN of their type. Collection order for a hash remains unconstrained; both orders of its two pairs pass. */
 static void complete_owned_closure(void) {
     byte_slots *bytes = malloc(16 + 5000);
     CHECK(bytes != NULL);
@@ -470,7 +470,7 @@ static void complete_owned_closure(void) {
     closure value = {
         bytes, {3, 3, {'b', 'c', 'x', 'a'}}, {&buckets, 99, 99},
         {{1, {root}}, 99}, segments, &paged, {0, 255}, UINT64_C(0xfff8000000000042),
-        255, 0xad, UINT16_C(0xfffe), UINT32_C(0x7fc01234)
+        255, 0xad, UINT16_C(0xfffe), UINT32_C(0xff801234)
     };
     expected_body expected = {{0}, 0};
     expected_word(&expected, 'k', 1);
@@ -503,12 +503,12 @@ static void complete_owned_closure(void) {
     expected_scalar(&expected, 5, 'q', 1);
     expected_count(&expected, 0x20, 2);
     expected_scalar(&expected, 5, 0, 1); expected_scalar(&expected, 5, 255, 1);
-    expected_scalar(&expected, 10, UINT64_C(0xfff8000000000042), 8);
+    expected_scalar(&expected, 10, UINT64_C(0x7ff8000000000000), 8);
     expected_count(&expected, 0x11, 1);
     expected_word(&expected, 0, 8);
     expected_word(&expected, 0, 1);
     expected_scalar(&expected, 2, UINT16_C(0xfffe), 2);
-    expected_scalar(&expected, 9, UINT32_C(0x7fc01234), 4);
+    expected_scalar(&expected, 9, UINT32_C(0x7fc00000), 4);
 
     wf_cmap *map = wf_cmap_create_entries(sizeof(closure_slot), _Alignof(closure_slot), 16);
     wf_cmap_user *user = wf_cmap_user_at(map, 0);

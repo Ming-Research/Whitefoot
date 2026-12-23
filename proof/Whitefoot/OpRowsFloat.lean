@@ -129,7 +129,7 @@ def reinterpretFloatPair : NumTy → NumTy → Bool
   | .float f, .int t => t.bits == f.width
   | _, _ => false
 
--- spec TABLE.operation b703231eb07192b0
+-- spec TABLE.operation ac126bb81bfc0d87
 /-- `reinterpret` between an integer type and the float type of its width:
 the value of Dst with a's bits, every NaN payload and sign bit kept. -/
 def rowReinterpretFloat : ScalarRow where
@@ -242,7 +242,7 @@ def rowFArith : ScalarRow :=
 def rowFsqrt : ScalarRow :=
   float1Row [.fsqrt] <| .nanRule fun n _ d => d.1.val ((fsqrt d.1 d.2).toBits n d.1 [d.2])
 
--- spec TABLE.operation 6a8ae92ca11ba41f
+-- spec TABLE.operation 2e117d97662071a6
 /-- `ffma.strict`: a * b + c, rounded once. -/
 def rowFfma : ScalarRow where
   ops := [.ffma]
@@ -259,15 +259,15 @@ def rowFfma : ScalarRow where
   pred := noPred
   identity := noIdentity
 
--- spec TABLE.operation 6e4fac4a7d3bc378
+-- spec TABLE.operation 067a23a11e4714ba
 /-- `fneg`: a with its sign bit flipped. -/
 def rowFneg : ScalarRow := float1Row [.fneg] <| .fixed fun _ d => d.1.val (fnegBits d.1 d.2)
 
--- spec TABLE.operation 4698429166a0e9be
+-- spec TABLE.operation dd597e058b58d284
 /-- `fabs`: a with its sign bit cleared. -/
 def rowFabs : ScalarRow := float1Row [.fabs] <| .fixed fun _ d => d.1.val (fabsBits d.1 d.2)
 
--- spec TABLE.operation 427d03622cf69b9e
+-- spec TABLE.operation 92eb38dd1c11ea91
 /-- `fcopysign`: a's magnitude with b's sign bit. -/
 def rowFcopysign : ScalarRow :=
   float2Row [.fcopysign] id <| .fixed fun _ d => d.1.val (fcopysignBits d.1 d.2.1 d.2.2)
@@ -286,7 +286,7 @@ def Op.toward : Op → Toward
   | .ftrunc => .trunc
   | _ => .even
 
--- spec TABLE.operation de2ab8b96481ede5
+-- spec TABLE.operation 449eb07b0032fce0
 /-- `ffloor`, `fceil`, `ftrunc`, `froundeven`: a rounded to an integral value
 of F toward -infinity, toward +infinity, toward zero, or to nearest with ties
 to even; at a NaN, an infinity and a zero result as `froundTo` reads them. -/
@@ -294,7 +294,7 @@ def rowFround : ScalarRow :=
   float1Row [.ffloor, .fceil, .ftrunc, .froundeven] <| .nanRule fun n o d =>
     d.1.val ((froundTo o.toward d.1 d.2).toBits n d.1 [d.2])
 
--- spec TABLE.operation 00ce0e70006dd868
+-- spec TABLE.operation 51ed9f6a80f4d26a
 /-- `frem`: a - b * t, exactly, t being a / b truncated toward zero, the
 remainder with a's sign; where the table gives no value, as `frem` reads it. -/
 def rowFrem : ScalarRow :=
@@ -321,7 +321,7 @@ def rowFne : ScalarRow :=
   float2Row [.fne] (fun _ => Ty.bool) <| .fixed fun _ d =>
     Owned.bool (!fcmp Op.feq.order d.1 d.2.1 d.2.2)
 
--- spec TABLE.operation 68dda9665a7c9c60
+-- spec TABLE.operation c59bc60d2f5445fd
 /-- `finf`, `fnan`, written <F>: positive infinity, and the canonical quiet
 NaN (`canonicalNaN`), other NaN payloads being reached through
 `reinterpret`. -/
@@ -542,7 +542,7 @@ def cvtRow (k : ConvClass) (facts : FactCtx → List ResultFact) (route : FactCt
 /-- r == a, for an integer Dst. -/
 def factEqOperand : List ResultFact := [.plain (rEq tR (tOpd 0))]
 
--- spec TABLE.operation 9efdc5013b0c8423
+-- spec TABLE.operation 13df4b490dfa447c
 /-- `cvt` of one numeric type twice: a's complete representation, a float's
 NaN payload, sign and zero sign included. -/
 def rowCvtSame : ScalarRow :=
@@ -581,12 +581,12 @@ def rowCvtIntFloat : ScalarRow :=
 integral and min(Dst) <= a <= max(Dst); a's integer, either zero giving zero. -/
 def rowCvtFloatInt : ScalarRow := cvtRow .floatInt (fun _ => []) fun _ => .atomOnly
 
--- spec TABLE.operation 10af7ee78c29e336
+-- spec TABLE.operation b33850fe381a5c9c
 /-- `cvt` from `f32` to `f64`: a's value with its zero sign; an infinity with
 its sign; the canonical quiet NaN for a NaN. -/
 def rowCvtF32F64 : ScalarRow := cvtRow .f32f64 (fun _ => []) fun _ => .always
 
--- spec TABLE.operation 694edf4f304eec07
+-- spec TABLE.operation 17e8202d4e94f8b1
 /-- `cvt` from `f64` to `f32`: defined when a is an infinity or a NaN, or its
 value is exactly representable in `f32`. -/
 def rowCvtF64F32 : ScalarRow := cvtRow .f64f32 (fun _ => []) fun _ => .atomOnly

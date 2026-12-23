@@ -358,8 +358,8 @@ def err3Check [DecidableEq T] [TypeSys T] (self : Boundary T K) (mode : PassMode
     | _, _, _ => false
   if ok then none else some ⟨operand, self.results⟩
 
--- spec EFF-3 38210c689a08019b
--- spec EFF-3 602dc1a382a60d3d
+-- spec EFF-3 8d0361049ee0f58c
+-- spec EFF-3 b53577b071aaa168
 -- spec EFF-3 5cba61994223e8c2
 /-- Whether a call licenses deduplication with, and reordering past, an
 equal call with equal arguments: its row is empty, its boundary reaches no

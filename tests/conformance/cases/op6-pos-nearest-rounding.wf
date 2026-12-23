@@ -153,7 +153,7 @@ fn main() -> status: ExitStatus pure {
   let signaling = reinterpret::<u32, f32>(2139095041_u32);
   let copied = to_single::<f32>(value: signaling);
   let copied_bits = reinterpret::<f32, u32>(copied);
-  if copied_bits != 2139095041_u32 {
+  if copied_bits != 2143289344_u32 {
     return exit_status(code: 26_u8);
   }
   let red = bounded_channel(ratio: ratio);

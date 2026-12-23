@@ -289,9 +289,7 @@ pub(super) fn extend_program(original: &str) -> String {
                     .into_iter()
                     .map(|bits| {
                         let value = decode(bits, source.width);
-                        let expected = if source.spelling == destination.spelling {
-                            Some(i128::from(bits))
-                        } else if destination.kind == NumericKind::Float {
+                        let expected = if destination.kind == NumericKind::Float {
                             float_bits(value, destination.width).map(i128::from)
                         } else {
                             integer_value(value, destination)

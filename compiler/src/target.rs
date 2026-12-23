@@ -877,9 +877,8 @@ const RETURN_INTEGER_WORDS: u64 = 3;
 
 /// The floating leaves one returned value can occupy on every admitted
 /// target: XMM0 and XMM1 on x86-64, and D0 to D7 on AArch64. A third
-/// floating leaf on x86-64 returns in the x87 register ST0 through a stack
-/// store and `fld`, which quiets a signaling NaN, so this bound also keeps
-/// returned floats bit-exact.
+/// floating leaf on x86-64 returns in the x87 register ST0, through a stack
+/// store and load on each side of the call.
 const RETURN_FLOATING_LEAVES: u64 = 2;
 
 /// Whether every scalar leaf of `ty`'s LLVM representation gets its own
