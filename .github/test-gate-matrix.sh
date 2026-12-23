@@ -508,7 +508,7 @@ expect_missing_ubuntu_apt_phase install "$ubuntu_apt update" 'sudo apt install c
 check_ubuntu_apt "$here/workflows/io-hosts.yml" '' io-hosts 1
 apt_failed=0
 check_ubuntu_apt "$here/workflows/io-bench.yml" compare-firn io-bench/compare-firn 2 || apt_failed=1
-for job in scale-echo bench-linux bench-linux-read; do
+for job in bench-linux bench-linux-read; do
     check_ubuntu_apt "$here/workflows/io-bench.yml" "$job" "io-bench/$job" 1 || apt_failed=1
 done
 check_ubuntu_apt "$here/workflows/compiler-release.yml" build compiler-release/build 1 || apt_failed=1

@@ -17,7 +17,7 @@
 # put it; where the real bwrap can make a box on this machine, the test runs
 # one real box as well. A stand-in for cp records how it was called and fails a
 # clone as CLONE_SAYS tells it, since the directory the test runs in may not
-# be on a file system that clones. The script runs on the 14900K, a Linux machine, with
+# be on a file system that clones. The script runs on hosted Linux runners, with
 # util-linux's flock; elsewhere, as on macOS, there is nothing to check.
 # The test never sleeps for a set time: it waits on the locks themselves,
 # with `flock -n` for a lock given back and /proc/locks for a run blocked on
@@ -380,11 +380,12 @@ printf '' > "$work/select/ledger"
 test "$(cd "$work/select" && bash "$script" select names cases ledger 2> /dev/null | tr '\n' ' ')" = ""
 
 # `names` sorts what was named into tests, conformance cases and ledger
-# entries, refuses a listed whole walk with the part to name instead, and
-# refuses an entry for a commit whose ledger test does not read the entries
-# named. The list is given as a file of its own, as main's copy is, so a tree
-# that has no list is held to it too.
+# entries, skips a listed whole walk with the part to name instead, and refuses
+# a case or an entry for a commit whose corpus or ledger test does not read the
+# names named. The list is given as a file of its own, as main's copy is, so a
+# tree that has no list is held to it too.
 mkdir -p "$work/names/compiler/tests/conformance/adapter" "$work/names/out"
+printf 'const CASES: &str = "WHITEFOOT_CONFORMANCE_CASES";\n' > "$work/names/compiler/tests/conformance/adapter.rs"
 printf 'const ENTRIES: &str = "WHITEFOOT_LEDGER_ENTRIES";\n' > "$work/names/compiler/tests/conformance/adapter/ledger.rs"
 printf '%s\n' \
     "# a comment names no test: backend::tests::commented	conformance/<id>	walks nothing" \
@@ -402,6 +403,7 @@ printf '%s\n' \
     "driver::tests::all_of_them" \
     "backend::tests::commented" \
     "not a name!" \
+    "driver::no_such_test!" \
     "conformance/Not-Lowercase" \
     > "$work/names/given"
 (cd "$work/names" && bash "$script" names given walks out > said)
@@ -413,33 +415,40 @@ test "$(cat "$work/names/out/named")" = "backend::tests::one
 conformance/case-one
 ledger/entry-one
 backend::tests::commented"
-test "$(cut -f1 "$work/names/out/refused")" = "conformance::adapter::walk_everything
+test "$(cut -f1 "$work/names/out/skipped")" = "conformance::adapter::walk_everything
 conformance::adapter::ledger::walk_the_ledger
 driver::tests::all_of_them"
+test ! -s "$work/names/out/refused"
 grep -qF "walks every conformance case; name conformance/<id> for the part you changed; the full check runs the whole walk" \
-    "$work/names/out/refused"
-grep -qF "walks every entry of the verdict ledger; name ledger/<id> for the part you changed" "$work/names/out/refused"
+    "$work/names/out/skipped"
+grep -qF "walks every entry of the verdict ledger; name ledger/<id> for the part you changed" "$work/names/out/skipped"
 grep -qF "checks every conformance case with the new checker's recordings and has no part to name; the full check runs it" \
-    "$work/names/out/refused"
+    "$work/names/out/skipped"
+grep -qF "Skipped, not run: conformance::adapter::walk_everything: " "$work/names/said"
 grep -q "No test is named not a name!" "$work/names/said"
+grep -q "No test is named driver::no_such_test!" "$work/names/said"
 grep -q "No test is named conformance/Not-Lowercase" "$work/names/said"
 test ! -e "$work/names/.github"
 
-# A commit older than the entries' naming has a ledger test that would walk the
-# whole ledger: its entry is refused, a case and a test are not.
+# A commit older than the names' naming has a corpus test and a ledger test that
+# would walk the whole corpus and the whole ledger: a case and an entry are
+# refused, a test is not.
 mkdir -p "$work/old/compiler/tests/conformance/adapter" "$work/old/out"
+printf 'fn the_corpus_test() {}\n' > "$work/old/compiler/tests/conformance/adapter.rs"
 printf 'fn the_ledger_test() {}\n' > "$work/old/compiler/tests/conformance/adapter/ledger.rs"
 printf '%s\n' "ledger/entry-one" "conformance/case-one" "backend::tests::one" > "$work/old/given"
 (cd "$work/old" && bash "$script" names given "$work/names/walks" out > said)
 test ! -s "$work/old/out/ledger"
 grep -q "^ledger/entry-one	this commit predates ledger/<id> naming" "$work/old/out/refused"
-test "$(cat "$work/old/out/cases")" = "case-one"
+test ! -s "$work/old/out/cases"
+grep -q "^conformance/case-one" "$work/old/out/refused"
+grep -qF "predates conformance/<id> naming" "$work/old/out/refused"
 test "$(cat "$work/old/out/names")" = "backend::tests::one"
 # A tree with no ledger test file at all is as old.
 rm "$work/old/compiler/tests/conformance/adapter/ledger.rs"
 (cd "$work/old" && bash "$script" names given "$work/names/walks" out > said)
 test ! -s "$work/old/out/ledger"
-test "$(wc -l < "$work/old/out/refused" | tr -d ' ')" = 1
+test "$(wc -l < "$work/old/out/refused" | tr -d ' ')" = 2
 
 # Every name on the list of whole walks is a test of this repository's own
 # sources, at the module its name says, and the list opens by naming its

@@ -730,6 +730,7 @@ def keepsPathTests (strand origin : StrandId) (a : Access) (w : RowSelection Ty)
   | some inv => !(w.targets.any (invalidates machineRel inv)) && !(w.held.base.any (rangePathEnds inv))
   | none => true
 
+omit [DecidableEq Ty] in
 theorem keepsPathTests_of_keepsTests {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
     (h : keepsTests strand origin a w = true) : keepsPathTests strand origin a w = true := by
   unfold keepsTests at h
@@ -1958,12 +1959,7 @@ def CompareAt (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId) :
       (∀ w ∈ x.places, ∀ z ∈ y.places, machineRel.properPrefix w z = false) ∧ x.missesBase y) ∧
     (mayPrefixOrSelf c.tc c.proves l r = false →
       (∀ w ∈ x.places, ∀ z ∈ y.places, w.covers z = false) ∧ x.missesBase y) ∧
-    (overlapsLoc c.tc c.proves l r = false → x.beside y)) ∧
-  (∀ (G : TargetMap) (l r : Loc Ty) (q : Place) (y : Sel) (t : Ty) (filled : Sel),
-    Loc.selectsUnder c.tc val now act G l (.one q) → Loc.selectsUnder c.tc val now act G r y →
-    formationStep c.tc val now (.one q) (.part t .filled) = some filled →
-    (atOrAbove r l = true ∨ overlapsLoc c.tc c.proves r (l.extend [.part t .filled]) = false) →
-    (∀ w ∈ filled.places, ∀ z ∈ y.places, w.covers z = false) ∧ filled.missesBase y)
+    (overlapsLoc c.tc c.proves l r = false → x.beside y))
 
 end
 
@@ -2411,9 +2407,8 @@ def RowBindingShares : Prop :=
 in the very next event. A marked take uses the write test.
 This statement covers the end take's reads and destination write, and the
 path and handle reads of an atomic begin. `RowPopShares` handles the end
-take's last-slot consumption and length write. The third conclusion here
-applies to every access of the take. The row induction handles the write
-that installs an atomic binder.
+take's last-slot consumption and length write. The row induction handles the
+write that installs an atomic binder.
 
 Neither the tests nor the equality of descriptors are inputs. The access
 kept (`RowAccess.Keeps`) also writes no descriptor word of a storage a cover
@@ -2462,13 +2457,14 @@ def RowEditShares : Prop :=
     h ∈ a.holders → h ∈ (evStep d.context a e).1.holders → h.invalid = none → h.name ∉ e.boundRefs →
     w.Witness d.R.tc val d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h →
     x.KeepsPath h w ∧ w.observations d.R.tc val d.f.act G x.before x.after x.access ∧
-    (∀ p dest, e = .pop p dest → ∀ l ∈ resolve a p, ∀ t, d.b.placeTy d.R.tc p = some t →
-      atOrAbove w.loc l = true ∨ overlapsLoc d.R.tc d.context.proves w.loc (l.extend [.part t .filled]) = false) ∧
     w.Witness d.R.tc val d.f.act G x.after (d.R.rootTy d.st.frames x.after) d.b h
 
 /-- The two accesses of an end take that write a place of the window: its
-consumption of the last slot and its length write. `CompareAt` separates the
-consumed slot from the surviving holder's selections. The length write needs
+consumption of the last slot and its length write. The window is no proper
+ancestor of the surviving holder's selections and covers no range base
+(`RowPop.window_noProper`), so the consumed slot, which lies below the
+window, covers none of them and no range base. It may lie inside a selected
+place, as when the holder names the window itself. The length write needs
 to exclude storage steps of the holder's location at the window, including
 a step selecting an empty range. A step ending in `next` or `free` is apart from the filled slots
 but [TYPE-10] rejects its formation. A positive `apart` answer used for an

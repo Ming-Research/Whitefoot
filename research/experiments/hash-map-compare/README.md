@@ -11,8 +11,9 @@ removal tail's 99th percentile and maximum are the measurement
 engine on the NUC, which takes `compare.py`'s launch and row checks and its
 tail sizes); the memory and hold cells, the time of each removal that changed
 the capacity and the paired rounds of `compare.py` itself, which the retired
-`hash-map-bench.yml` ran, run from a temporary workflow on a work branch; it
-is never a gate. Keep these files while a hash-map change still
+`hash-map-bench.yml` ran, are started by hand on a Linux host, with no
+workflow: a push-started one may not read a research script
+(`.github/check-research-inputs.py`). It is never a gate. Keep these files while a hash-map change still
 needs this comparison; remove them with the measurement when none does.
 
 ## What is compared
@@ -77,8 +78,8 @@ slot; 2^21, 2^23 and 2^26 slots, the least power of two whose three quarters
 holds the pairs) the three uniform tables take about 50 MB, 201 MB and
 1.61 GB, computed, not measured. The 4,000,000- and 32,000,000-pair tables are far larger than the
 14900K's 36 MB third-level cache, so the comparison between them is meant to
-be of per-call work, not of cache hits against misses, and the 14900K run
-tests that premise; the 1,000,000-pair table is only about 40% over the
+be of per-call work, not of cache hits against misses, and the run on that
+host tests that premise; the 1,000,000-pair table is only about 40% over the
 cache, so partly cached there, and is read for H2 and H3 only.
 
 `tail.wf` is built by both compilers, its twin a byte copy of the base
@@ -185,11 +186,9 @@ python3 -B compare.py reduce --out OUT [--floor "lookup-hit:1000=0.0123,..."]
 
 `OUT/manifest.txt` records the revisions, compiler and image digests, CPU,
 sizes and rounds; `raw.tsv`, `memory.tsv`, `hold.tsv`, `tail.tsv` and
-`shrink.tsv` hold every row; `summary.txt` is the reduction. The workflow
-that runs it uploads them with the images.
-On the 14900K the default CPU is 2, one hyperthread of a P core other than
-CPU 0. A hosted runner shares its host, so its runs show the instrument
-working and decide nothing.
+`shrink.tsv` hold every row; `summary.txt` is the reduction.
+`--cpu` names the CPU the host's timed processes are pinned to. A hosted runner
+shares its host, so its runs show the instrument working and decide nothing.
 
 ## Limits
 
