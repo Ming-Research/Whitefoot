@@ -104,10 +104,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   calls, their places name bindings the state holds, and their edges leave no
   owner to a return or a scope's end. Each is decided on the bodies and is of
   the form the construct table gives them (part L2, #762).
-- `handles`, `walks` and `edges`: a row neither makes nor drops a handle, a
-  scope exit carries the derived walks, and a node's moves out of a part leave
-  what its releases need (`RowsKeepHandles`, `ExitsWalkTheirType`,
-  `EdgeInputs`; part L2, #1225).
+- `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
+  handle, a scope exit and a start carry the derived walks, and a node's moves
+  out of a part leave what its releases need (`RowsKeepHandles`,
+  `ExitsWalkTheirType`, `StartsWalkTheirType`, `EdgeInputs`; part L2, #1225).
 
 `OwnershipStepsProgress` gives from these that no row is stuck for a reason
 of chapter 7's. -/
