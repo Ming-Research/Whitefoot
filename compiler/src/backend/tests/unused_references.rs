@@ -455,14 +455,21 @@ fn an_unused_reference_passed_to_a_guarded_call_loads_no_pointer() {
     }
 }
 
-/// A split loop with more captures than a frame holds keeps only those it
-/// uses: boxes of a scalar, an array and a window and ranges, some read, some
-/// only measured and some passed to a callee that ignores them.
+/// Two loops whose captures are too wide for a frame: boxes of a scalar, an
+/// array and a window and ranges, some read, some only measured and some
+/// passed to a callee that ignores them. `narrowed` is split with only those
+/// it uses; those of `declined` are still too wide, and its body goes back
+/// into the function.
 #[test]
-fn a_wide_split_loop_reads_and_measures_the_captures_it_uses() {
+fn a_wide_loop_reads_and_measures_the_captures_it_uses_split_or_not() {
     let source = include_bytes!("../../../../tests/programs/wide_split_captures.wf");
+    let ledger = super::compile_permission_ledger(source);
+    assert!(
+        ledger.iter().any(|line| line.contains(" declined ") && line.contains("declined: ")),
+        "{ledger:#?}"
+    );
     let module = emit_with_overlap(source);
-    chunk(&module, "f");
+    chunk(&module, "narrowed");
     assert_exits(&module, 0);
 }
 
