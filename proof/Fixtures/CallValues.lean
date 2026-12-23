@@ -105,6 +105,37 @@ def given (callee : String) (ty : T) (ws : List Owned) (vals : List Int) (want :
 def slots (es : List Int) (cap : Nat) : Owned := window (es.map u) cap
 def list : T := T.arr u64
 
+mutual
+partial def showO : Owned → String
+  | .int _ _ z => toString z
+  | .unit => "unit"
+  | .agg h t ps => s!"{if h then "box" else "agg"}{t}[{showP ps}]"
+  | _ => "?"
+partial def showP : Parts → String
+  | .nil => ""
+  | .vacant r => "_ " ++ showP r
+  | .full v r => showO v ++ " " ++ showP r
+end
+def showH : Option Held → String
+  | some (.owned w) => showO w
+  | some (.ref p _) => s!"ref {p.path}"
+  | some _ => "range"
+  | none => "none"
+def probe (callee : String) (ty : T) (ws : List Owned) (vals : List Int) : String :=
+  let st := caller ty ws vals
+  let after := after callee ty ws vals
+  let own := ((owns ty).head?).getD .unit
+  let memo := evalAll tables (owning own) after
+  s!"{callee}: wf {st.WellFormed} formed {(calling callee ty).formedIn st} roots {after.roots} " ++
+    "; ".intercalate (after.nodes.map fun n => s!"{n.name} = {showH (contentIn memo n.name)}") ++
+    s!" typed {ws.map (fun w => tables.typed w ty)}"
+#eval probe "grow" T.pair [cell [7, 8] 2] [5]
+#eval probe "rewrites" T.pair [cell [7, 8] 2] [5]
+#eval probe "insert_at" list [slots [7, 8, 9] 5] [1, 4]
+#eval probe "append" list [slots [7] 5, slots [8, 9] 3] []
+#eval probe "place_back" list [slots [7] 3] [8]
+#eval (records.map fun (f, _, ps) => (f, (tableTy f (T.arr u64)).isSome, ((rowGives f ((ps.map fun (_, r) => if r then (if f == "grow" || f == "grow_paged" then (T.pair, cell [7, 8] 3) else (T.arr u64, slots [7, 8] 9)) else (u64, u 1)))).map fun (w, r) => (w.map showO, showO r))))
+
 -- Growth keeps the length and the elements and gives the new capacity [OP-10].
 #guard given "grow" T.pair [cell [7, 8] 2] [5] [cell [7, 8] 5] .unit
 #guard given "grow_paged" T.pair [cell [7, 8] 2] [5] [cell [7, 8] 5] .unit
