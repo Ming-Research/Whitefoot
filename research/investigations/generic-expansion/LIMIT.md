@@ -181,7 +181,10 @@ source and prelude instances.
   No complete type is printed, since its text can grow exponentially.
 - **Representation.** The compiler hashes the terms and the lists that the
   model scans. Its count of visited argument nodes stays small where the
-  terms, written out, hold 2^96 parameters.
+  terms, written out, hold 2^96 parameters. Written arguments enter the table
+  shared as well: each written application becomes rows once for each writing
+  of a declaration, so a chain of bindings that each name the one before twice
+  is not expanded again at every use.
 
 ## What the bound leaves out
 

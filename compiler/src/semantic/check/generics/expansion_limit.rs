@@ -5,7 +5,8 @@
 //! The search stops at the first list past an allowance, so the allowances
 //! bound its work whether it accepts or refuses. Its lists hold rows of one
 //! table of shared terms, so a term is compared by its row, however large
-//! it is written out.
+//! it is written out. Each written application becomes rows once for each
+//! writing of a declaration, so a binding named twice is not expanded twice.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
@@ -100,6 +101,10 @@ struct Table {
     /// Whether a parameter occurs in each row's term at any depth.
     open: Vec<bool>,
     ids: HashMap<Term, Row>,
+    /// The arguments of each written application already turned into rows,
+    /// under the names they were read with. The written uses keep every
+    /// [`Names`] alive while the table is used, so its address names it.
+    applications: HashMap<(*const Names, NodeId), Rc<[Row]>>,
 }
 
 impl Table {
@@ -622,6 +627,8 @@ impl<'unit> TypeContext<'unit> {
         }
     }
 
+    /// The rows of the arguments `application` writes, each application's
+    /// formed once under one set of names.
     fn application_terms(
         &self,
         check_context: &CheckContext<'_>,
@@ -629,10 +636,17 @@ impl<'unit> TypeContext<'unit> {
         names: &Names,
         application: NodeId,
     ) -> Result<Vec<Row>, CheckStop> {
-        self.finite_arguments(check_context, application, &mut Vec::new())?
+        let key = (std::ptr::from_ref(names), application);
+        if let Some(rows) = table.applications.get(&key) {
+            return Ok(rows.to_vec());
+        }
+        let rows = self
+            .finite_arguments(check_context, application, &mut Vec::new())?
             .iter()
             .map(|argument| self.argument_term(check_context, table, names, argument))
-            .collect()
+            .collect::<Result<Vec<_>, _>>()?;
+        table.applications.insert(key, rows.as_slice().into());
+        Ok(rows)
     }
 
     fn type_term(
