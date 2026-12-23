@@ -32,7 +32,7 @@ impl State<'_> {
     pub(crate) fn validate(&mut self) -> Result<(), StateFailure> {
         for node in self.values.nodes() {
             match node {
-                Node::Select { join, arms } => {
+                Node::Select { join, arms } | Node::OverCeiling(Unread::Joined { join, arms }) => {
                     let edges = self.graph.arms(join.index()).len();
                     if arms.len() != edges {
                         return Err(StateFailure(format!(
@@ -189,7 +189,11 @@ impl State<'_> {
                 anchors.push(Anchor::Value(*content));
                 path_anchors(path, anchors);
             }
-            Node::Select { join, .. } => anchors.push(Anchor::Join(join.index())),
+            Node::OverCeiling(Unread::Below { value, path }) => {
+                self.anchors(*value, anchors);
+                path_anchors(path, anchors);
+            }
+            Node::OverCeiling(Unread::Joined { join, .. }) | Node::Select { join, .. } => anchors.push(Anchor::Join(join.index())),
             Node::Sum { terms, .. } => {
                 for (value, _) in terms {
                     self.anchors(*value, anchors);

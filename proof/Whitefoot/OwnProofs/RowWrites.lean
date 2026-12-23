@@ -58,6 +58,7 @@ private theorem args_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Opti
   | .own _ :: as, _ => congrArg Nat.succ (args_length c st before accs as _)
   | .ref _ :: as, _ => congrArg Nat.succ (args_length c st before accs as _)
 
+omit [DecidableEq Ty] in
 private theorem transfer_length (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
     ∀ (is : List Nat) (n : Nat), (transferWrites c before accs n is).length =
       ((is.flatMap fun i =>
@@ -72,14 +73,14 @@ private theorem transfer_length (c : Ctx Ty) (before : Nat → Option Store) (ac
     rw [List.flatMap_cons, List.filter_append, List.length_append, transferWrites]
     rcases hp : c.body.params[i]? with _ | ⟨x, t, m⟩
     · simp only [List.length_cons, transfer_length c before accs is]
-      simp [List.filter_cons, Nat.add_comm]
+      simp [Nat.add_comm]
     · cases m with
       | own =>
         simp only [List.length_cons, transfer_length c before accs is]
-        simp [List.filter_cons, Nat.add_comm]
+        simp [Nat.add_comm]
       | ref =>
         simp only [List.length_cons, transfer_length c before accs is]
-        simp [List.filter_cons]
+        simp
         omega
 
 /-- `evWrites` has one entry for each access of the event that writes. -/
@@ -111,9 +112,9 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
   | assign p s =>
     simp only [evWrites, evAccesses]
     cases targetJudgment c (useLeaves c st s.leaves).1 p <;>
-      simp [leaves, resolve, List.filter_cons]
-  | swap p q => simp [evWrites, evAccesses, resolve, List.filter_cons]
-  | pop b x => simp [evWrites, evAccesses, resolve, wordRead, List.filter_cons]
+      simp [leaves, resolve]
+  | swap p q => simp [evWrites, evAccesses, resolve]
+  | pop b x => simp [evWrites, evAccesses, resolve, wordRead]
   | select l v bs cov =>
     simp only [evWrites, evAccesses, List.filter_append, leaf, List.nil_append, List.length_append,
       List.length_map, binds _ Prod.fst bs]
@@ -145,14 +146,14 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
       exact (congrArg List.length none).symm
   | transfer f m => exact transfer_length c before accs (List.range m) n
   | formRef r p => simp [evWrites, evAccesses, resolve]
-  | formEntries r m ks i => simp [evWrites, evAccesses, resolve, List.filter_cons]
+  | formEntries r m ks i => simp [evWrites, evAccesses, resolve]
   | formRange r b lo hi =>
     simp only [evWrites, evAccesses]
     cases c.body.placeTy c.tc b <;> simp [resolve]
   | selectRef p v bs =>
     simp only [evWrites, evAccesses, List.filter_append, resolve, List.nil_append, List.length_map,
       binds _ Prod.fst bs]
-  | atomicBegin x h g => simp [evWrites, evAccesses, resolve, List.filter_cons]
+  | atomicBegin x h g => simp [evWrites, evAccesses, resolve]
   | update p f as ws =>
     show 0 = ((resolveAccesses c st p ++
       [(⟨if targetConsumed c p then .consume else .read, Kernel.resolve st p, targetConsumed c p, some p⟩ :

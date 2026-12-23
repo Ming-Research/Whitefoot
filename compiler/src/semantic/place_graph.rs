@@ -189,6 +189,105 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
         found
     }
 
+    /// The steps down from the root of `node`'s paths, which start at one:
+    /// at each point where none of them ends, the one that `follow` takes of
+    /// the steps they take there, until one ends or `follow` takes none.
+    pub(crate) fn descend(
+        &self,
+        node: PlaceId,
+        follow: &dyn Fn(&[S]) -> Option<S>,
+    ) -> Vec<S> {
+        let mut below: HashMap<PlaceId, Vec<(S, PlaceId)>> = HashMap::new();
+        let mut reached = Vec::new();
+        for one in self.along(node) {
+            match &self.nodes[one.index()] {
+                Node::Root(_) => reached.push(one),
+                Node::Step { parent, step } => {
+                    for above in self.arms(*parent) {
+                        below.entry(above).or_default().push((*step, one));
+                    }
+                }
+                Node::Join(_) => {}
+            }
+        }
+        let ends = self.arms(node).into_iter().collect::<HashSet<_>>();
+        let mut path = Vec::new();
+        while !reached.iter().any(|one| ends.contains(one)) {
+            let next = reached
+                .iter()
+                .flat_map(|one| below.get(one).into_iter().flatten())
+                .copied()
+                .collect::<Vec<_>>();
+            let mut kept = HashSet::new();
+            let steps = next
+                .iter()
+                .map(|(step, _)| *step)
+                .filter(|step| kept.insert(*step))
+                .collect::<Vec<_>>();
+            let Some(step) = follow(&steps) else {
+                break;
+            };
+            path.push(step);
+            let mut kept = HashSet::new();
+            reached = next
+                .into_iter()
+                .filter(|(one, below)| *one == step && kept.insert(*below))
+                .map(|(_, below)| below)
+                .collect();
+        }
+        path
+    }
+
+    /// The distinct paths of the node; `None` where they are more than
+    /// `most`, found without listing them.
+    pub(crate) fn distinct(&self, node: PlaceId, most: usize) -> Option<HashSet<(R, Vec<S>)>> {
+        type Paths<R, S> = Option<Rc<HashSet<(R, Vec<S>)>>>;
+        type Known<R, S> = HashMap<PlaceId, Paths<R, S>>;
+        // A step keeps its parent's paths apart, so a node above that has
+        // more than `most` has them below too.
+        fn found<R: Copy + Eq + Hash, S: Copy + Eq + Hash>(
+            graph: &PlaceGraph<R, S>,
+            node: PlaceId,
+            most: usize,
+            known: &mut Known<R, S>,
+        ) -> Paths<R, S> {
+            if let Some(done) = known.get(&node) {
+                return done.clone();
+            }
+            let paths = match &graph.nodes[node.index()] {
+                Node::Root(root) => Some(HashSet::from([(*root, Vec::new())])),
+                Node::Step { parent, step } => found(graph, *parent, most, known).map(|above| {
+                    above
+                        .iter()
+                        .map(|(root, path)| {
+                            let mut path = path.clone();
+                            path.push(*step);
+                            (*root, path)
+                        })
+                        .collect()
+                }),
+                Node::Join(arms) => {
+                    let mut all = Some(HashSet::new());
+                    for arm in arms {
+                        let more = found(graph, *arm, most, known);
+                        all = all.zip(more).and_then(|(mut all, more)| {
+                            all.extend(more.iter().cloned());
+                            (all.len() <= most).then_some(all)
+                        });
+                        if all.is_none() {
+                            break;
+                        }
+                    }
+                    all
+                }
+            };
+            let paths = paths.filter(|paths| paths.len() <= most).map(Rc::new);
+            known.insert(node, paths.clone());
+            paths
+        }
+        found(self, node, most, &mut HashMap::new()).map(|paths| (*paths).clone())
+    }
+
     /// The roots of the node's paths, each once.
     pub(crate) fn roots(&self, node: PlaceId) -> Vec<R> {
         self.along(node)
