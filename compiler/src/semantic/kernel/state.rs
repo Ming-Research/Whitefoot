@@ -118,7 +118,7 @@ pub(crate) struct State<'f> {
     most_names: HashMap<ValueId, usize>,
     /// What each content is asked at a path by a join that stopped at the
     /// ceiling, and what such a join gives.
-    asked: HashMap<(IrValueId, Path), ValueId>,
+    asked: HashMap<(IrValueId, Path, unread::Copied), ValueId>,
     formed_joins: HashMap<ValueId, ValueId>,
     /// How many times a path below a joined value was formed from the
     /// join's inputs, which a test holds to the number of joins.

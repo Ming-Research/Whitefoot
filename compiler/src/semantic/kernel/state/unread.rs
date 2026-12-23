@@ -16,9 +16,12 @@
 //! value itself: the written value's part where a write surely gives the
 //! path, what the content before gives where a definition surely leaves the
 //! path alone, a join's own inputs, and otherwise the content's part
-//! ([`Unread::Leaf`]). A part below such a value asks each input for that part
-//! again, one join at a time, so the values formed grow with the joins and
-//! never with the paths through them.
+//! ([`Unread::Leaf`]). A part of a value copied from another content is
+//! followed through that content and no further: what it copied in turn is
+//! named by its content and path, since the paths grow longer with each copy
+//! and are as many as the ways through the branches. A part below such a value
+//! asks each input for that part again, one join at a time, so the values
+//! formed grow with the joins and never with the paths through them.
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -43,6 +46,15 @@ pub(super) struct Inputs {
     /// Those values, once they may be more than the ceiling.
     names: Option<HashSet<ValueId>>,
     over: bool,
+}
+
+/// How far a value copied from another content is followed.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) enum Copied {
+    /// Through the content it was copied from.
+    Followed,
+    /// Not at all: it is named by that content and the path.
+    Named,
 }
 
 /// What a content's definition says of a path without forming it.
@@ -195,7 +207,7 @@ impl State<'_> {
     ) -> Result<ValueId, StateFailure> {
         let mut arms = Vec::with_capacity(contents.len());
         for content in contents {
-            arms.push(self.asked(*content, path)?);
+            arms.push(self.asked(*content, path, Copied::Followed)?);
         }
         match (arms.first().copied(), formed.values.first().copied()) {
             (Some(asked), Some(first)) if arms.iter().all(|arm| *arm == asked) => Ok(first),
@@ -215,17 +227,18 @@ impl State<'_> {
         Ok(self.values.intern(Node::OverCeiling(Unread::Joined { join, arms })))
     }
 
-    /// What `content` is asked at `path`, as a value.
-    fn asked(&mut self, content: IrValueId, path: &[Step]) -> Result<ValueId, StateFailure> {
+    /// What `content` is asked at `path`, as a value, a value it was copied
+    /// from followed as `copied` says.
+    fn asked(&mut self, content: IrValueId, path: &[Step], copied: Copied) -> Result<ValueId, StateFailure> {
         let mut passed = Vec::new();
         let mut current = content;
         let value = loop {
-            let key = (current, path.to_vec());
+            let key = (current, path.to_vec(), copied);
             if let Some(value) = self.asked.get(&key) {
                 break *value;
             }
             passed.push(key);
-            match self.ask(current, path)? {
+            match self.ask(current, path, copied)? {
                 Asked::Before(previous) => current = previous,
                 Asked::Value(value) => break value,
             }
@@ -236,7 +249,7 @@ impl State<'_> {
         Ok(value)
     }
 
-    fn ask(&mut self, content: IrValueId, path: &[Step]) -> Result<Asked, StateFailure> {
+    fn ask(&mut self, content: IrValueId, path: &[Step], copied: Copied) -> Result<Asked, StateFailure> {
         let form = self.form;
         let part = Node::OverCeiling(Unread::Leaf {
             content,
@@ -253,7 +266,7 @@ impl State<'_> {
                 if !self.graph.is_header(block) {
                     let mut arms = Vec::with_capacity(contents.len());
                     for content in contents {
-                        arms.push(self.asked(content, path)?);
+                        arms.push(self.asked(content, path, copied)?);
                     }
                     return self.joined(block, arms).map(Asked::Value);
                 }
@@ -270,7 +283,7 @@ impl State<'_> {
                     _ if self.freed_binder == Some(content) => None,
                     IrInstruction::Analysis(IrAnalysisInstruction::Rebind { value, .. }) => {
                         let value = self.class(*value)?;
-                        return self.part_of(value, path.to_vec()).map(Asked::Value);
+                        return self.part_of(value, path.to_vec(), copied).map(Asked::Value);
                     }
                     IrInstruction::Analysis(IrAnalysisInstruction::Write { place, value, .. }) => {
                         Some((*place, *value))
@@ -290,7 +303,7 @@ impl State<'_> {
                                 _ => Vec::new(),
                             };
                             let value = self.class(value)?;
-                            return self.part_of(value, rest).map(Asked::Value);
+                            return self.part_of(value, rest, copied).map(Asked::Value);
                         }
                         // A write that never meets the path leaves it alone.
                         Some(Overlap::Meet { conditions, .. })
@@ -363,8 +376,9 @@ impl State<'_> {
     }
 
     /// The part of `value` at `path`, formed only where no join or condition
-    /// has to be read for it.
-    fn part_of(&mut self, mut value: ValueId, mut path: Path) -> Result<ValueId, StateFailure> {
+    /// has to be read for it, what it was copied from followed as `copied`
+    /// says.
+    fn part_of(&mut self, mut value: ValueId, mut path: Path, copied: Copied) -> Result<ValueId, StateFailure> {
         loop {
             if path.is_empty() {
                 return Ok(value);
@@ -380,7 +394,11 @@ impl State<'_> {
                 Node::Leaf { content, path: base }
                 | Node::Header { content, path: base }
                 | Node::OverCeiling(Unread::Leaf { content, path: base }) => {
-                    return self.asked(content, &joined_path(base, &path));
+                    let path = joined_path(base, &path);
+                    return match copied {
+                        Copied::Followed => self.asked(content, &path, Copied::Named),
+                        Copied::Named => Ok(self.values.intern(Node::OverCeiling(Unread::Leaf { content, path }))),
+                    };
                 }
                 Node::OverCeiling(Unread::Below { value: whole, path: base }) => {
                     value = whole;
@@ -407,10 +425,27 @@ impl State<'_> {
     ) -> Result<ValueId, StateFailure> {
         let mut below = Vec::with_capacity(arms.len());
         for arm in arms {
-            below.push(self.part_of(arm, path.to_vec())?);
+            below.push(self.part_of(arm, path.to_vec(), Copied::Followed)?);
         }
         let asked = self.joined(join.index(), below)?;
         self.formed(asked)
+    }
+
+    /// The join that gives `value` and each of its inputs' values: also where
+    /// it stopped at the ceiling, since what a join records of its inputs
+    /// opens none of them [STATE-4]. `None` where no join gives it.
+    pub(crate) fn joined_inputs(&mut self, value: ValueId) -> Result<Option<(IrBlockId, Vec<ValueId>)>, StateFailure> {
+        match self.node(value).clone() {
+            Node::Select { join, arms } => Ok(Some((join, arms))),
+            Node::OverCeiling(Unread::Joined { join, arms }) => {
+                let mut inputs = Vec::with_capacity(arms.len());
+                for arm in arms {
+                    inputs.push(self.formed(arm)?);
+                }
+                Ok(Some((join, inputs)))
+            }
+            _ => Ok(None),
+        }
     }
 
     /// The value of what was `asked`.

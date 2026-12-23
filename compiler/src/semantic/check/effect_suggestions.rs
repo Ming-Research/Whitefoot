@@ -152,7 +152,7 @@ impl EffectGraph {
     }
 
     /// The paths of `several` that no entry of `alone` covers; `None` where
-    /// they are more than `most`.
+    /// they are more than `most`, a path both read and written being one.
     fn uncovered(&self, alone: &EffectRow, several: &EffectSet, most: usize) -> Option<EffectRow> {
         let mut found = [BTreeSet::new(), BTreeSet::new()];
         for (write, nodes) in [(false, &several.reads), (true, &several.writes)] {
@@ -169,7 +169,7 @@ impl EffectGraph {
                         .into_iter()
                         .map(|(root, steps)| CheckedStatePath { root, steps }),
                 );
-                if found[0].len() + found[1].len() > most {
+                if found[0].union(&found[1]).count() > most {
                     return None;
                 }
             }
