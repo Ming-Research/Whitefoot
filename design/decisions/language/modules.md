@@ -9,7 +9,8 @@ A program is a closed graph of modules, each checked on its own against the inte
 
 ### decision a-module-verdict-reads-only-interfaces
 A module's source verdict depends only on its own records, the graph, the prelude and the interfaces its row reaches, directly or through other rows, never on another module's bodies [MOD-8].
-- replaced: Reading only the interfaces of the modules a module may name was on main; the overseer changed it for the owner, because a value of a type two rows away is used by that type's fields and modifiers, which only its own module's interface states.
+- replaced: Reading only the interfaces of the modules a module may name was on main; the architect changed it for the owner, because a value of a type two rows away is used by that type's fields and modifiers, which only its own module's interface states.
+- rejected: an agent proposed requiring a module's row to list the module of every type whose values it uses; the architect rejected it for the owner, because graphs would need more dependencies written and programs accepted before could be refused.
 - rejected: an agent proposed checking each module only together with its dependencies' complete bodies; the owner rejected it, because an implementer could not verify a module while a dependency's body is missing or failing, and one module's edit could change another's verdict.
 
 ### decision one-graph-file-declares-module-dependencies
