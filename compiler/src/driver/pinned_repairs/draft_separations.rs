@@ -299,16 +299,17 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn probe(values: &Array<u64, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(values) contract {
-  requires chosen^[0_u64] < 4_u64;
   requires i < 4_u64;
   requires j < 4_u64;
 } {
-  if chosen^[0_u64] != j {
-    let first = &values^[chosen^[0_u64]];
-    if c {
-      set first = &values^[i];
+  if chosen^[0_u64] < 4_u64 {
+    if chosen^[0_u64] != j {
+      let first = &values^[chosen^[0_u64]];
+      if c {
+        set first = &values^[i];
+      }
+      bump(first: first, second: &values^[j]);
     }
-    bump(first: first, second: &values^[j]);
   }
   return unit;
 }
@@ -330,17 +331,18 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn probe(values: &Array<u64, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(values) contract {
-  requires chosen^[0_u64] < 4_u64;
   requires i < 4_u64;
   requires j < 4_u64;
 } {
-  if chosen^[0_u64] != j {
-    if i != j {
-      let first = &values^[chosen^[0_u64]];
-      if c {
-        set first = &values^[i];
+  if chosen^[0_u64] < 4_u64 {
+    if chosen^[0_u64] != j {
+      if i != j {
+        let first = &values^[chosen^[0_u64]];
+        if c {
+          set first = &values^[i];
+        }
+        bump(first: first, second: &values^[j]);
       }
-      bump(first: first, second: &values^[j]);
     }
   }
   return unit;
@@ -360,16 +362,17 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn probe(values: &Array<u64, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(values) contract {
-  requires chosen^[0_u64] < 4_u64;
   requires i < 4_u64;
   requires j < 4_u64;
 } {
-  if chosen^[0_u64] != j {
-    let first = &values^[i];
-    if c {
-      set first = &values^[chosen^[0_u64]];
+  if chosen^[0_u64] < 4_u64 {
+    if chosen^[0_u64] != j {
+      let first = &values^[i];
+      if c {
+        set first = &values^[chosen^[0_u64]];
+      }
+      bump(first: first, second: &values^[j]);
     }
-    bump(first: first, second: &values^[j]);
   }
   return unit;
 }
@@ -391,17 +394,18 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn probe(values: &Array<u64, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(values) contract {
-  requires chosen^[0_u64] < 4_u64;
   requires i < 4_u64;
   requires j < 4_u64;
 } {
-  if chosen^[0_u64] != j {
-    if i != j {
-      let first = &values^[i];
-      if c {
-        set first = &values^[chosen^[0_u64]];
+  if chosen^[0_u64] < 4_u64 {
+    if chosen^[0_u64] != j {
+      if i != j {
+        let first = &values^[i];
+        if c {
+          set first = &values^[chosen^[0_u64]];
+        }
+        bump(first: first, second: &values^[j]);
       }
-      bump(first: first, second: &values^[j]);
     }
   }
   return unit;
@@ -420,21 +424,22 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn exchange(rows: &Array<Node, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(rows) contract {
-  requires chosen^[0_u64] < 4_u64;
   requires j < 4_u64;
 } {
   if i <= j {
-    if chosen^[0_u64] != j {
-      let parent = &rows^[j];
-      match parent^.next {
-        Some(value: child) => {
-          let first = &rows^[chosen^[0_u64]];
-          if c {
-            set first = &rows^[i];
+    if chosen^[0_u64] < 4_u64 {
+      if chosen^[0_u64] != j {
+        let parent = &rows^[j];
+        match parent^.next {
+          Some(value: child) => {
+            let first = &rows^[chosen^[0_u64]];
+            if c {
+              set first = &rows^[i];
+            }
+            swap(first: first, second: &child^.inner);
           }
-          swap(first: first, second: &child^.inner);
-        }
-        None() => {
+          None() => {
+          }
         }
       }
     }
@@ -458,21 +463,22 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn exchange(rows: &Array<Node, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(rows) contract {
-  requires chosen^[0_u64] < 4_u64;
   requires j < 4_u64;
 } {
   if i < j {
-    if chosen^[0_u64] != j {
-      let parent = &rows^[j];
-      match parent^.next {
-        Some(value: child) => {
-          let first = &rows^[chosen^[0_u64]];
-          if c {
-            set first = &rows^[i];
+    if chosen^[0_u64] < 4_u64 {
+      if chosen^[0_u64] != j {
+        let parent = &rows^[j];
+        match parent^.next {
+          Some(value: child) => {
+            let first = &rows^[chosen^[0_u64]];
+            if c {
+              set first = &rows^[i];
+            }
+            swap(first: first, second: &child^.inner);
           }
-          swap(first: first, second: &child^.inner);
-        }
-        None() => {
+          None() => {
+          }
         }
       }
     }
@@ -493,21 +499,22 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn exchange(rows: &Array<Node, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(rows) contract {
-  requires chosen^[0_u64] < 4_u64;
   requires j < 4_u64;
 } {
   if i <= j {
-    if chosen^[0_u64] != j {
-      let parent = &rows^[j];
-      match parent^.next {
-        Some(value: child) => {
-          let first = &rows^[i];
-          if c {
-            set first = &rows^[chosen^[0_u64]];
+    if chosen^[0_u64] < 4_u64 {
+      if chosen^[0_u64] != j {
+        let parent = &rows^[j];
+        match parent^.next {
+          Some(value: child) => {
+            let first = &rows^[i];
+            if c {
+              set first = &rows^[chosen^[0_u64]];
+            }
+            swap(first: first, second: &child^.inner);
           }
-          swap(first: first, second: &child^.inner);
-        }
-        None() => {
+          None() => {
+          }
         }
       }
     }
@@ -531,21 +538,22 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn exchange(rows: &Array<Node, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(rows) contract {
-  requires chosen^[0_u64] < 4_u64;
   requires j < 4_u64;
 } {
   if i < j {
-    if chosen^[0_u64] != j {
-      let parent = &rows^[j];
-      match parent^.next {
-        Some(value: child) => {
-          let first = &rows^[i];
-          if c {
-            set first = &rows^[chosen^[0_u64]];
+    if chosen^[0_u64] < 4_u64 {
+      if chosen^[0_u64] != j {
+        let parent = &rows^[j];
+        match parent^.next {
+          Some(value: child) => {
+            let first = &rows^[i];
+            if c {
+              set first = &rows^[chosen^[0_u64]];
+            }
+            swap(first: first, second: &child^.inner);
           }
-          swap(first: first, second: &child^.inner);
-        }
-        None() => {
+          None() => {
+          }
         }
       }
     }
@@ -565,17 +573,18 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
-  requires chosen^[0_u64] < 4_u64;
   requires i < 4_u64;
   requires j < 4_u64;
 } {
-  if chosen^[0_u64] != j {
-    let kept = &cells^[chosen^[0_u64]].value;
-    if c {
-      set kept = &cells^[i].value;
+  if chosen^[0_u64] < 4_u64 {
+    if chosen^[0_u64] != j {
+      let kept = &cells^[chosen^[0_u64]].value;
+      if c {
+        set kept = &cells^[i].value;
+      }
+      set cells^[j] = Cell(value: 0_u64);
+      return kept^;
     }
-    set cells^[j] = Cell(value: 0_u64);
-    return kept^;
   }
   return 0_u64;
 }
@@ -596,17 +605,18 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
-  requires chosen^[0_u64] < 4_u64;
   requires i < 4_u64;
   requires j < 4_u64;
 } {
-  if chosen^[0_u64] != j {
-    set cells^[j] = Cell(value: 0_u64);
-    let kept = &cells^[chosen^[0_u64]].value;
-    if c {
-      set kept = &cells^[i].value;
+  if chosen^[0_u64] < 4_u64 {
+    if chosen^[0_u64] != j {
+      set cells^[j] = Cell(value: 0_u64);
+      let kept = &cells^[chosen^[0_u64]].value;
+      if c {
+        set kept = &cells^[i].value;
+      }
+      return kept^;
     }
-    return kept^;
   }
   return 0_u64;
 }
@@ -623,17 +633,18 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
-  requires chosen^[0_u64] < 4_u64;
   requires i < 4_u64;
   requires j < 4_u64;
 } {
-  if chosen^[0_u64] != j {
-    let kept = &cells^[i].value;
-    if c {
-      set kept = &cells^[chosen^[0_u64]].value;
+  if chosen^[0_u64] < 4_u64 {
+    if chosen^[0_u64] != j {
+      let kept = &cells^[i].value;
+      if c {
+        set kept = &cells^[chosen^[0_u64]].value;
+      }
+      set cells^[j] = Cell(value: 0_u64);
+      return kept^;
     }
-    set cells^[j] = Cell(value: 0_u64);
-    return kept^;
   }
   return 0_u64;
 }
@@ -654,17 +665,18 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
-  requires chosen^[0_u64] < 4_u64;
   requires i < 4_u64;
   requires j < 4_u64;
 } {
-  if chosen^[0_u64] != j {
-    set cells^[j] = Cell(value: 0_u64);
-    let kept = &cells^[i].value;
-    if c {
-      set kept = &cells^[chosen^[0_u64]].value;
+  if chosen^[0_u64] < 4_u64 {
+    if chosen^[0_u64] != j {
+      set cells^[j] = Cell(value: 0_u64);
+      let kept = &cells^[i].value;
+      if c {
+        set kept = &cells^[chosen^[0_u64]].value;
+      }
+      return kept^;
     }
-    return kept^;
   }
   return 0_u64;
 }

@@ -39,7 +39,7 @@ use super::super::goal::{
 };
 use super::super::model::{
     BindingId, CheckedConversionMode, CheckedExpression, CheckedFunction,
-    CheckedStatement, FunctionId, expression_children,
+    CheckedIntegerOperation, CheckedStatement, FunctionId, expression_children,
 };
 use super::super::permission::visit_read_bindings;
 use super::super::places::{CapturedTerm, CapturedValue};
