@@ -125,7 +125,7 @@ impl State<'_> {
         for step in path {
             match *step {
                 Raw::Index(offset) => self.note_offset(offset, found)?,
-                Raw::Tail(_) => {}
+                Raw::Tail(_) => found.unknown = true,
                 _ => {}
             }
         }
