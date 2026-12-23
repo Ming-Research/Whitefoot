@@ -27,20 +27,10 @@ def relayNode (m : Machine SourcePt) : Bool :=
 /-- The number of levels of the relay case. -/
 def relayLevelCount : Nat := 46
 
-set_option Elab.async false
-
-def relayStamp (tag : String) : IO Unit := do
-  let status ← IO.FS.readFile "/proc/self/status"
-  IO.println s!"relay levels {tag} at {← IO.monoMsNow} ms; {(status.splitOn "\n").filter (·.startsWith "VmHWM")}"
-
-#eval relayStamp "before"
-
 theorem relay_levels :
     levels relayCode ({} : Env).unordered relayNode
       (Machine.fixUp (atomicHeaderAt relayParams relaySource) Owned.handles) Machine.sameKeyB
       relayLevelCount (startLevel relayCode) = true := by
   decide +kernel
-
-#eval relayStamp "after"
 
 end Kernel

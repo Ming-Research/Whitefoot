@@ -1,3 +1,4 @@
+import Whitefoot.Concurrency
 import Whitefoot.Levels
 import Whitefoot.ForgetProof
 import Whitefoot.WalkSafe
@@ -42,10 +43,10 @@ theorem addDistinct_keeps {fix : Machine P → Machine P} {same : Machine P → 
         by_cases hany : S.any (fun y => y.meets a && same y.m a.m) = true
         · obtain ⟨y, hy, hk⟩ := List.any_eq_true.mp hany
           obtain ⟨z, hz, he⟩ := addDistinct_keeps hsame xs (addDistinct same S a) y
-            (.inl (by unfold addDistinct; rw [if_pos hany]; exact hy))
+            (.inl (by unfold addDistinct; rw [ite_eq_left hany]; exact hy))
           exact ⟨z, hz, he.trans (hsame _ _ (Bool.and_eq_true_iff.mp hk).2)⟩
         · exact addDistinct_keeps hsame xs _ a
-            (.inl (by unfold addDistinct; rw [if_neg hany]; exact List.mem_cons_self))
+            (.inl (by unfold addDistinct; rw [ite_eq_right hany]; exact List.mem_cons_self))
       · exact addDistinct_keeps hsame xs _ x (.inr h)
 
 section

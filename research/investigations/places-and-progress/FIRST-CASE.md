@@ -611,12 +611,10 @@ writes `cell`'s state from inside `run`.
   machines, 40 times the first case's 2595, and its longest execution takes
   45 steps. The native count and walk took 1161 ms together, and the walk is
   true. The count is past 20 000, so the probe did not run the kernel.
-- **Decision.** By the criterion, the relay's evidence for
-  `RelayWaitingChildKept` is the native walk, class run: `#guard relayWalkB`
-  in [Fixtures/WaitingChild.lean](../../../proof/Fixtures/WaitingChild.lean).
-  `relayWaitingChildKept_of_walk` proves the statement from a true walk, so
-  the native evaluation is the one step the kernel does not check, and the
-  statement stays open in `theorems.txt`.
+- **Decision.** By the criterion, #1197 kept the native walk as the relay's
+  evidence for `RelayWaitingChildKept` and left the statement open. Item
+  #1209 replaced both: the kernel checks the distinct machines, and the
+  statement is proved ("The relay program: distinct states", below).
 - **Proved on the relay.** `RelayWaitingChildMet` (`relayWaitingChildMet`,
   kernel): six steps of the root context, three of the started context and
   two of the root context reach the root context's write of `cell`'s state,
@@ -735,6 +733,25 @@ comparisons are of different states, so a number that also reads the order of
 `endedBindings` is the next saving if a change of the machine uses the
 margin up. The probes were removed after the run; the commits named hold
 them.
+
+**The proof.** `relay_levels`
+([RelayLevels.lean](../../../proof/Whitefoot/RelayLevels.lean)) is the fifth
+run's check by the library's definitions
+([Levels.lean](../../../proof/Whitefoot/Levels.lean)). It took 22.0 s and
+its process peaked at 4 107 356 KiB (3.92 GiB) from 1 692 944 KiB after its
+imports (commit `5c9fd42b7`, whose readings were then removed, fast workflow
+run 51392909409, EPYC 9V45), within both limits. `levels_reaches`
+([LevelsProof.lean](../../../proof/Whitefoot/LevelsProof.lean)) carries a
+true check of any code to every machine an execution reaches. It rests on
+`stepBy_forget_events`
+([ForgetProof.lean](../../../proof/Whitefoot/ForgetProof.lean)): a step from
+the reduced machine records the events of the step itself, which the first
+run saw only on this program. So `relayWaitingChildKept`
+([WaitingChildKept.lean](../../../proof/Whitefoot/WaitingChildKept.lean))
+proves `RelayWaitingChildKept` with no premise.
+[Fixtures/WaitingChild.lean](../../../proof/Fixtures/WaitingChild.lean) runs
+the same check natively on the relay program that writes 0 for 7 and with one
+level too few, which it refuses, and counts the 828 machines and 46 levels.
 
 ## What other items use of this work
 
