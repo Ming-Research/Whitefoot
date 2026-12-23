@@ -956,7 +956,8 @@ def actualType : MT → Ty
 
 /-- Selecting a window operation as a function supplies the ordinary
 generic list. It must give the same shape and element arguments the
-operation would infer from those parameter types at a direct call. -/
+operation would infer from those parameter types at a direct call. A list
+that holds a named const by its name is compared no further (`MT.reads`). -/
 def Function.windowFault (f : Function) (types : List Ty) (site : Site) :
     Option Rejection := do
   let row ← windowRows.find? (·.op.spelling == f.name)
@@ -964,12 +965,14 @@ def Function.windowFault (f : Function) (types : List Ty) (site : Site) :
   let w ← ts.head?
   let verdict := if row.consumes then judgeOp14 w else judgeOp10 row w
   if let some r := verdict.toRejection site then return r
-  if (row.admits ts).isNone || operandTypes f.name ts != some types then
+  if !Ty.holdsNameList types && ((row.admits ts).isNone || operandTypes f.name ts != some types) then
     return plainRej "OP-10" site (f.name :: types.map Ty.text)
   none
 
 /-- The generic arguments the operands of a direct call supply. A written
-list there still checks each operand's own lookups [TYPE-5, MOD-5]. -/
+list there still checks each operand's own lookups [TYPE-5, MOD-5]. Operand
+types that disagree form no report where one holds a named const by its
+name (`MT.reads`). -/
 def inferredArgs (cx : TCtx) (pt : Point) (c : CallW) (name : String) :
     TM (Option (List XArg)) := do
   if !c.targs.isEmpty then
@@ -996,6 +999,7 @@ def inferredArgs (cx : TCtx) (pt : Point) (c : CallW) (name : String) :
       emit .semantic r
       return none
     if (row.admits ts).isNone then
+      if Ty.holdsNameList ts then return none
       emit .semantic (plainRej "OP-10" c.site (name :: ts.map Ty.text))
       return none
   return (operandTypes name ts).map fun xs => xs.map XArg.ty
