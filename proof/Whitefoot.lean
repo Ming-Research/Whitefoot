@@ -312,6 +312,7 @@ import Whitefoot.ConcurrencyProof.JoinChildSources
 import Whitefoot.ConcurrencyProof.JoinChildLocal
 import Whitefoot.ConcurrencyProof.JoinLaunchInputs
 import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+import Whitefoot.ConcurrencyProof.SoloAccessesApart
 import Whitefoot.ConcurrencyProof.JoinInputs
 import Whitefoot.ConcurrencyProof.JoinObjects
 import Whitefoot.ConcurrencyProof.ObjectRoots
@@ -523,6 +524,7 @@ import Whitefoot.OwnProofs.FitEdit
 import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.RowKeeps
 import Whitefoot.OwnProofs.RowShape
+import Whitefoot.OwnProofs.RowBoundary
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.WaitingCreate
 import Whitefoot.OwnProofs.Aliasing
