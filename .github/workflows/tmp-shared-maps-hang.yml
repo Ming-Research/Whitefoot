@@ -45,11 +45,12 @@ jobs:
                           line.to_owned()
                       }
                   }).collect::<Vec<_>>().join("\n");
-                  for (kind, module) in [("good", &llvm), ("damaged", &damaged)] {
+                  let no_core = "#include <sys/prctl.h>\n__attribute__((constructor)) static void wf_tmp_no_core(void) { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0); }\n";
+                  for (kind, module, host) in [("good", &llvm, None), ("damaged", &damaged, None), ("nodump", &damaged, Some(no_core))] {
                       let directory = out.join(format!("{name}.{kind}"));
                       std::fs::create_dir_all(&directory).unwrap();
                       std::fs::write(directory.join("module.ll"), module).unwrap();
-                      let executable = build_executable(module, &directory);
+                      let executable = super::build_linked_executable(module, host, &[], &directory);
                       std::fs::copy(executable, directory.join("run")).unwrap();
                   }
               }
@@ -100,9 +101,12 @@ jobs:
                           print(f"--- {label}: first exit {p.returncode} after {age:.2f} s: {err.read()[-1500:]!r}", flush=True)
                       err.close(); live.remove(item)
               print(f"=== {label}: {total} runs, {width} at once, exits {dict(codes)}, over 8 s {hangs}, longest {longest:.2f} s", flush=True)
-          for d in sorted(glob.glob(f"{root}/*.*/")):
+          sh("cat /proc/sys/kernel/core_pattern; ulimit -c")
+          for d in sorted(glob.glob(f"{root}/*.nodump/")) + sorted(glob.glob(f"{root}/*.good/")):
               name = os.path.basename(d.rstrip("/"))
-              campaign(name, [d + "run"], 2000 if name.startswith("whole-target-guard") else 200)
+              campaign(name, [d + "run"], 2000 if name.startswith("whole-target-guard") else 104)
+          campaign("guard-with-core-dump", [f"{root}/whole-target-guard.damaged/run"], 16)
+          campaign("callee-with-core-dump", [f"{root}/whole-target-passed-to-callee.damaged/run"], 8)
           binary = [b for b in glob.glob("compiler/target/gate/deps/whitefoot-*") if os.access(b, os.X_OK) and not b.endswith(".d")]
           binary = max(binary, key=os.path.getmtime)
           campaign("the-test", [binary, "--exact", "backend::tests::shared_maps::whole_target_guard_detects_read_selection_in_write_position"], 104)
