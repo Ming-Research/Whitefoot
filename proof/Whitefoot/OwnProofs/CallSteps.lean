@@ -1,16 +1,14 @@
-import Whitefoot.OwnProofs.ReturnPlaces
 import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
-# Part L4, block F, part 3 (#930): a call and a return keep the frame invariant
+# Part L4, block F, part 3 (#930): a call keeps the frame invariant
 
 A call saves the caller at its resume edge, where the result is still
-pending. A return uses the destination saved by that call. The proof
-tracks the call site through the intervening steps, including transfers.
-The caller's resume edge and a loop head at the callee's entry both use
-the settled pass of block E. `CallEntry.lean`, `CallHistory.lean`,
-`CallWaits.lean`, `CallReturn.lean` and, for a return to an update (#1674),
-`UpdateReturn.lean` prove the parts; this file joins them.
+pending. The proof tracks the call site through the intervening steps,
+including transfers. The caller's resume edge and a loop head at the callee's
+entry both use the settled pass of block E. `CallEntry.lean`,
+`CallHistory.lean`, `CallWaits.lean` and `CallReturn.lean` prove the parts;
+this file joins them for every program. A return is `ReturnStep.lean`'s.
 -/
 
 namespace Kernel
@@ -585,41 +583,6 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   exact h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits pending
 
 end
-
-/-- Block F, part 3, at a return of a sequential program: the last frame
-ends the strand, a caller without a destination resumes, and a caller
-with one resumes with the result written to its binding or to the place
-its update saved. -/
-theorem returnAgrees_of_obligations [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
-    (hseq : R.prog.sequential = true) :
-    ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store)
-      (evs : List RowEvent) (r : List Owned),
-      R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
-      R.result m st f = .ok store evs (.ret r) → R.AllAgree m' := by
-  intro m m' s st f callers store evs r h hp hm hs hr
-  cases callers with
-  | nil => exact returnAgrees_last h hseq hp hm hs hr
-  | cons g fs =>
-    obtain ⟨_, control⟩ := h.returnControl hp hm hs hr
-    rcases control with ⟨hd, _, _⟩ | ⟨d, v, hd, hv, _, _, fn, j, t, hfn, fit, site⟩
-    · exact returnAgrees_discard suspendedFramesAgree h hseq hp hm hs hr hd
-    subst hv
-    obtain ⟨fi, k, next, b, node, prev, sid, caller, site, post, events, entry, args, hpt, hed, hb, hn,
-      hrun, hsp, hact, hres, kept, kind⟩ := site
-    rcases kind with ⟨as, ws, name, he, decl, rfl⟩ | ⟨p, as, ws, he, _⟩
-    · exact h.bindingReturn hseq suspendedFramesAgree hp hm hs hr hd hpt hb hn hed he decl fit
-    · obtain ⟨fn', j', cb, _, hfn', hcb, _⟩ := (h.beforeRow hp hm hs).1
-      exact h.updateReturn hseq hp hm hs hr hd hfn' hcb hpt hed hb hn hrun hsp hact hres kept he
-        fun a x root outer => ReturnPlaces.return_quiet h.1 h.2.2.2.2.2 (h.running hp hm hs) hs hr
-          (by rw [hd]; exact List.mem_cons_self) (.inr ⟨a, x, root, outer⟩)
-
-/-- Block F, part 3, at a return to a caller waiting at an update. The call
-history supplies the call that saved the place, with the entry references the
-caller's activation still holds. -/
-theorem updateReturnAgrees : UpdateReturnAgrees := by
-  intro C P Ty _ _ R m m' s st f g fs store evs v _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hseq h hp hm hs hr
-  intros
-  exact returnAgrees_of_obligations R hseq m m' s st f (g :: fs) store evs [v] h hp hm hs hr
 
 /-- Block F, part 3, at a call: the node's last
 event is an ordinary call (`Realized.StepFrom.ordinaryCall`) or an atomic

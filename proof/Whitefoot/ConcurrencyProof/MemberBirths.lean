@@ -709,6 +709,31 @@ theorem Birth.bornFree {C P : Type} [Code C P] {c : C} {env : Env} {m next : Mac
   exact ⟨st, lookup, running, pending, mode, holding⟩
 
 open Birth in
+/-- Each taken member of a machine the execution reaches names a strand. -/
+theorem Birth.listed {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
+    (reached : Reaches c env (Machine.start c) m) :
+    ∀ y k, (y, k) ∈ m.members → k.taken = true → ∃ st, m.strand? y = some st := by
+  refine reaches_invariant
+    (fun x => ∀ y k, (y, k) ∈ x.members → k.taken = true → ∃ st, x.strand? y = some st) ?_ ?_ reached
+  · intro y k mem
+    simp [Machine.start, Machine.startAt] at mem
+  · intro a b src before ih step y k mem taken
+    have bound : Bounded a := by
+      intro w hw
+      obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
+      exact (reachableWellFormed C P c env a before).2.2.2.1 st inside
+    have result := source bound step
+    by_cases old : (y, k) ∈ a.members
+    · obtain ⟨st, look⟩ := ih y k old taken
+      have here := result.grow y (present look)
+      cases found : b.strand? y with
+      | some x => exact ⟨x, rfl⟩
+      | none =>
+        obtain ⟨x, inside, id⟩ := List.mem_map.mp here
+        exact (List.find?_eq_none.mp found x inside (beq_iff_eq.mpr id)).elim
+    · obtain ⟨_, st, look, _⟩ := result.added y k mem old taken
+      exact ⟨st, look⟩
+
 /-- A taken member that a step of a reachable machine adds begins in one
 frame, the first activation of its own origin, owing no step. -/
 theorem Birth.bornFrame {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}

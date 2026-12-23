@@ -1923,6 +1923,30 @@ private theorem takenLaunch (ok : Valid m)
   rw [commitStrand]
   exact childLookup (t := parent) ok (ok.strands _ present).1 strands ha
 
+/-- Each strand the starter waits for at a taken launch is a new one that has
+not completed, listed as a taken member. -/
+theorem takenChildren (ok : Valid m)
+    (run : Running c env m t f fs store evs (.overlap es cells next))
+    (choice : env.overlap f.origin (m.counts f.origin).sites = true)
+    (step : stepBy c env m t.id = some n)
+    (same : n.strand? t.id = some st) (waiting : st.mode = .joining ids cells next)
+    {z : StrandId} (mem : z ∈ ids) :
+    m.strand? z = none ∧ ∃ child key, n.strand? z = some child ∧ child.completed = false ∧
+      key.taken = true ∧ (z, key) ∈ n.members := by
+  obtain ⟨inst, order, kids⟩ := takenLaunch ok run choice step same waiting
+  rw [order] at mem
+  obtain ⟨j, e, he, eq⟩ := columnMem mem
+  have name : z = f.origin ++ [(m.counts f.origin).started + j] := eq
+  subst name
+  refine ⟨?_, _, ⟨f.origin, (m.counts f.origin).sites, j, true⟩, kids j e he, rfl, rfl,
+    (inst.entry j e he).1⟩
+  apply List.find?_eq_none.mpr
+  intro x hx found
+  have id : x.id = f.origin ++ [(m.counts f.origin).started + j] := beq_iff_eq.mp found
+  have used := (ok.strands x hx).1
+  rw [id] at used
+  exact Used.fresh (Nat.le_add_right _ j) used
+
 private theorem orderedLaunch (ok : Valid m)
     (run : Running c env.solo m t f fs store evs (.overlap es cells next))
     (step : stepBy c env.solo m t.id = some n) :
