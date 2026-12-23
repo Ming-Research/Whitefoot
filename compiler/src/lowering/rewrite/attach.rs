@@ -11,6 +11,7 @@ use crate::{IrFunction, IrInstruction, IrPhase};
 pub(crate) fn attach(function: &mut IrFunction) -> Result<(), RewriteFailure> {
     expect_phase(function, IrPhase::Analysis)?;
     function.analysis.loops.clear();
+    function.analysis.returns.clear();
     for block in &mut function.blocks {
         let mut origins = std::mem::take(&mut block.origins).into_iter();
         let instructions = std::mem::take(&mut block.instructions);

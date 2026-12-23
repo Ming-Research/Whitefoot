@@ -1424,7 +1424,7 @@ impl<'unit> Checker<'_, 'unit> {
             .iter()
             .map(|checked| &checked.function)
             .collect::<Vec<_>>();
-        let ranges = super::super::range_judgment::judge_program(
+        let mut ranges = super::super::range_judgment::judge_program(
             &range_functions,
             &self.types.nominals,
             &self.types.elements,
@@ -1433,6 +1433,7 @@ impl<'unit> Checker<'_, 'unit> {
             super::super::range_judgment::JudgmentScope::Symbolic,
             self.types.declarations.resolved,
         );
+        self.types.drop_decided_range_issues(&range_functions, &mut ranges);
         for (index, declaration) in canonical {
             let checked = functions
                 .get(*index)
@@ -1441,8 +1442,8 @@ impl<'unit> Checker<'_, 'unit> {
             self.types
                 .entailment_rejection_after_range(
                     &checked.function,
-                    &ranges[*index].discharged,
-                    &ranges[*index].inconclusive,
+                    &range_functions,
+                    &ranges[*index],
                 )
                 .map_err(|stop| {
                     self.types.explain_unavailable_summary(

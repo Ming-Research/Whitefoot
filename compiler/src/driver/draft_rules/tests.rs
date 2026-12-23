@@ -13,6 +13,7 @@ mod corners;
 mod joined_references;
 mod lock_units;
 mod map_overlap;
+mod range_clauses;
 mod refusals;
 mod relation_subscripts;
 mod requirement_subscripts;

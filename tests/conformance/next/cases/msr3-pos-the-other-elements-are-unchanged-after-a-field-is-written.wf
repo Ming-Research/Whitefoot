@@ -1,0 +1,16 @@
+struct Cell {
+  left: u64;
+  right: u64;
+}
+
+fn mark(cells: &[Cell], i: u64) -> result: unit writes(cells) contract {
+  requires i < cells^.len;
+  ensures forall kept(k in 0_u64..cells^.len) when k != i: cells^[k] unchanged;
+} {
+  set cells^[i].right = 9_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

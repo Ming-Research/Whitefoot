@@ -171,7 +171,7 @@ theorem unitModules_of_not_ok {p : Modules.Program} (h : ∀ u, Modules.boundUni
 theorem typed_records_of_unit_empty (pr : Params) (l3 : L3Params) (p : Modules.Program) (h : p.unitModules = []) :
     (p.typed pr l3).records = p.records := by
   unfold Modules.Program.typed
-  simp only [h, List.find?_nil]
+  simp only [typedRecord, Modules.Program.readers, h, List.filter_nil, List.isEmpty_nil, ↓reduceIte]
   generalize p.records = rs
   induction rs with
   | nil => rfl
