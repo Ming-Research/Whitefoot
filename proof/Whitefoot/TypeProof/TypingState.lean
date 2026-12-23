@@ -693,13 +693,18 @@ private theorem nodupOfFresh {f : α → Option β} {xs : List α}
 private def keys (xs : List LocalName) : List Key :=
   xs.filterMap (fun l => valueKey l.decl)
 
-private theorem uniqueNames {sc inv} (checked : L3.CheckedScope sc inv) :
-    (keys sc.d.localDecls).Nodup := by
+/-- TYPE-6 rules out repeated keys whenever equal keys would trigger
+the same-scope redeclaration check. -/
+theorem uniqueLocalKeys {sc inv} (checked : L3.CheckedScope sc inv)
+    (key : LocalDecl → Option β)
+    (collide : ∀ a b k, key a = some k → key b = some k →
+      (a.name == b.name && a.scope == b.scope && competes a.cls b.cls false) = true) :
+    (sc.d.localDecls.filterMap fun l => key l.decl).Nodup := by
   have ok := checked.2.2.2.1
   unfold recordLocalFaults at ok
   have all := List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ok).2
-  suffices h : ((localsOf sc.d).filterMap valueKey).Nodup by
-    simpa only [localsOf, List.filterMap_map, Function.comp_def, keys] using h
+  suffices h : ((localsOf sc.d).filterMap key).Nodup by
+    simpa only [localsOf, List.filterMap_map, Function.comp_def] using h
   apply nodupOfFresh
   intro pre l post eq k hl mem
   obtain ⟨a, ha, ka⟩ := List.mem_filterMap.mp mem
@@ -708,6 +713,13 @@ private theorem uniqueNames {sc inv} (checked : L3.CheckedScope sc inv) :
   have absent := noRedeclaration (all _ atIndex)
   rw [List.take_left, redeclaredLocal] at absent
   have miss := List.find?_eq_none.mp absent a ha
+  rw [collide a l k ka hl] at miss
+  simp at miss
+
+private theorem uniqueNames {sc inv} (checked : L3.CheckedScope sc inv) :
+    (keys sc.d.localDecls).Nodup := by
+  apply uniqueLocalKeys checked valueKey
+  intro a l k ka hl
   unfold valueKey at hl ka
   split at hl <;> try contradiction
   split at ka <;> try contradiction
@@ -715,7 +727,7 @@ private theorem uniqueNames {sc inv} (checked : L3.CheckedScope sc inv) :
   have same := Option.some.inj (ka.trans hl.symm)
   simp only [Prod.mk.injEq] at same
   obtain ⟨name, _, scope⟩ := same
-  simp [name, scope, ca, cl, show competes .value .value false = true by rfl] at miss
+  simp [name, scope, ca, cl, show competes .value .value false = true by rfl]
 
 private theorem keysAppend (l r : List LocalName) :
     keys (l ++ r) = keys l ++ keys r := by simp only [keys, List.filterMap_append]
@@ -1211,6 +1223,10 @@ private theorem retain {m : TM α} (g : Grows m) {s : TState} (h : bad ∈ s.sta
 theorem operands_retain {cx pt args} {s : TState} (h : bad ∈ s.staged) :
     bad ∈ ((checkOperands cx pt args).run s).2.staged :=
   retain growsOperands h
+
+theorem args_retain {cx pt ps row args} {s : TState} (h : bad ∈ s.staged) :
+    bad ∈ ((checkArgs cx pt ps row args).run s).2.staged :=
+  retain growsArgs h
 
 private theorem reportsLeft {m : TM α} {f : α → TM β}
     (h : Reports m bad) (g : ∀ a, Grows (f a)) : Reports (m >>= f) bad :=
