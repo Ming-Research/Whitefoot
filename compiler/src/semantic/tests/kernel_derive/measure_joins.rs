@@ -36,7 +36,7 @@ fn programs() -> Vec<(&'static str, String)> {
             turn(
                 rows,
                 same,
-                "  let before = rows^[r].len;\n  let held = rows^[i].len;\n  if 1_u64 <= held {\n    let gone = take_back(window: &rows^[i]);\n  }\n  let now = rows^[r].len;\n",
+                "  let before = rows^[r].len;\n  let count = rows^[i].len;\n  if 1_u64 <= count {\n    let gone = take_back(window: &rows^[i]);\n  }\n  let now = rows^[r].len;\n",
                 "now <= 8_u64",
                 "before + now >= 1_u64",
             ),
@@ -56,7 +56,7 @@ fn programs() -> Vec<(&'static str, String)> {
             turn(
                 "(rows: &Array<Slots<u64, 8>, 4>, source: &Slots<u64, 8>, i: u64, r: u64, index: u64) -> result: unit writes(rows), writes(source)",
                 same,
-                "  let before = rows^[r].len;\n  let more = source^.len;\n  let held = rows^[i].len;\n  if index <= more {\n    let moved = more - index;\n    let room = 8_u64 - held;\n    if moved <= room {\n      split_off(source: source, index: index, destination: &rows^[i]);\n    }\n  }\n  let now = rows^[r].len;\n",
+                "  let before = rows^[r].len;\n  let more = source^.len;\n  let count = rows^[i].len;\n  if index <= more {\n    let moved = more - index;\n    let room = 8_u64 - count;\n    if moved <= room {\n      split_off(source: source, index: index, destination: &rows^[i]);\n    }\n  }\n  let now = rows^[r].len;\n",
                 "now <= 8_u64",
                 "index <= before + more + now",
             ),
@@ -66,7 +66,7 @@ fn programs() -> Vec<(&'static str, String)> {
             turn(
                 "(rows: &Array<Ring<u64, 8>, 4>, i: u64, r: u64) -> result: unit writes(rows)",
                 same,
-                "  let before = rows^[r].len;\n  let held = rows^[i].len;\n  if 1_u64 <= held {\n    let gone = take_front(window: &rows^[i]);\n  }\n  let now = rows^[r].len;\n",
+                "  let before = rows^[r].len;\n  let count = rows^[i].len;\n  if 1_u64 <= count {\n    let gone = take_front(window: &rows^[i]);\n  }\n  let now = rows^[r].len;\n",
                 "now <= 8_u64",
                 "before + now >= 1_u64",
             ),
@@ -94,15 +94,15 @@ fn a_length_with_cases_of_its_own_gives_no_bound_past_the_join() {
 #[test]
 fn a_head_one_branch_turns_says_nothing_of_the_capacity_past_the_join() {
     for (condition, call) in [
-        ("held < room", "place_front(window: &cell^.inner, value: 5_u64)"),
-        ("0_u64 < held", "let gone = take_front(window: &cell^.inner)"),
+        ("count < room", "place_front(window: &cell^.inner, value: 5_u64)"),
+        ("0_u64 < count", "let gone = take_front(window: &cell^.inner)"),
     ] {
         let items = turn(
             "(cell: &Box<Ring<u64>>) -> result: unit writes(cell)",
             "  requires cell^.inner.head <= cell^.inner.cap;\n",
-            &format!("  let held = cell^.inner.len;\n  let room = cell^.inner.cap;\n  if {condition} {{\n    {call};\n  }}\n  let head = cell^.inner.head;\n"),
-            "head <= room",
-            "head + room >= 1_u64",
+            &format!("  let count = cell^.inner.len;\n  let room = cell^.inner.cap;\n  if {condition} {{\n    {call};\n  }}\n  let turned = cell^.inner.head;\n"),
+            "turned <= room",
+            "turned + room >= 1_u64",
         );
         assert_eq!(outcome(&items, "kept"), Outcome::Proved, "{items}");
         assert_ne!(outcome(&items, "leak"), Outcome::Proved, "a ring of capacity 0 refutes it:\n{items}");

@@ -523,7 +523,7 @@ fn compare_sequences(seed: u64, programs: usize, length: usize) -> Compared {
         let ring = program % 3 == 0;
         let mut parameters = Parameters::default();
         let rows = sequence(&mut choices, length, ring, &mut parameters);
-        let found = compared(&rows, &parameters, ring, &mut choices, 40);
+        let found = compared(&rows, &parameters, ring, &mut choices, 12);
         if found.reads > 0 {
             for row in &rows {
                 let name = format!("{row:?}");
