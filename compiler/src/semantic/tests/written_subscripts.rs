@@ -12,7 +12,7 @@ enum Want {
     Rejected(SemanticRule),
 }
 
-use SemanticRule::{Eff2, Eff5, Fn4, Op4, Range3, Ref1};
+use SemanticRule::{Eff2, Eff5, Fn4, Op4, Range3, Ref1, Ref2};
 use Want::{Accepted, Rejected};
 
 const MAIN: &str = "
@@ -431,7 +431,7 @@ fn a_row_selected_by_a_read_value_may_be_any_row() {
         ),
         (
             "element: an element reference into a cleared row",
-            Rejected(Ref1),
+            Rejected(Ref2),
             source(
                 "[u64]",
                 r#"  requires k < ids^.len;
@@ -448,7 +448,7 @@ fn a_row_selected_by_a_read_value_may_be_any_row() {
         ),
         (
             "element: the row itself removed",
-            Rejected(Ref1),
+            Rejected(Ref2),
             source(
                 "[u64]",
                 r#"  requires k < ids^.len;
@@ -512,7 +512,7 @@ fn a_row_selected_by_a_read_value_may_be_any_row() {
         ),
         (
             "length: an element reference into a cleared row",
-            Rejected(Ref1),
+            Rejected(Ref2),
             source(
                 "Slots<u64, 8>",
                 r#"  requires ids^.len < rows^.len;
@@ -528,7 +528,7 @@ fn a_row_selected_by_a_read_value_may_be_any_row() {
         ),
         (
             "length: the row itself removed",
-            Rejected(Ref1),
+            Rejected(Ref2),
             source(
                 "Slots<u64, 8>",
                 r#"  requires ids^.len < rows^.len;

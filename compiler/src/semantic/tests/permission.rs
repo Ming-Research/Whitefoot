@@ -2681,7 +2681,8 @@ fn bump(x: &u64) -> result: unit writes(x) {
   return unit;
 }
 
-fn moved_key(m: &ConcurrentHashMap<u8>, a: &Array<u8, 2>, b: &Array<u8, 2>) -> result: unit writes(m), reads(a), writes(b) {
+fn moved_key(m: &ConcurrentHashMap<u8>, a: &Array<u8, 2>, b: &Array<u8, 2>) -> result: unit reads(a), writes(m), writes(b) {
+  let first = a^[0_u64];
   let key = &a^[0_u64..1_u64];
   set key = &b^[0_u64..1_u64];
   spell(out: b);
@@ -2689,7 +2690,7 @@ fn moved_key(m: &ConcurrentHashMap<u8>, a: &Array<u8, 2>, b: &Array<u8, 2>) -> r
   return unit;
 }
 
-fn beside_key(m: &ConcurrentHashMap<u8>, a: &Array<u8, 2>, b: &Array<u8, 2>) -> result: unit writes(m), reads(a), writes(b) {
+fn beside_key(m: &ConcurrentHashMap<u8>, a: &Array<u8, 2>, b: &Array<u8, 2>) -> result: unit reads(a), writes(m), writes(b) {
   let key = &a^[0_u64..1_u64];
   spell(out: b);
   set m^[key] = None<u8>();
