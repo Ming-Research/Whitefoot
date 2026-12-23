@@ -2118,7 +2118,7 @@ theorem prelude_callee {cx : TCtx} {n : String}
       · split at h <;> change none = some (CalleeIs.prelude n) at h <;> cases h
 
 /-- The lookup of a construction's type name selects a callee. -/
-theorem Listed.callee_some (S : Listed pr l3 p m f d) {member : Option String} {found : Found}
+theorem callee_some {member : Option String} {found : Found}
     (get : lookup ⟪sc⟫ (typeCalleeUse q pt member s) = .ok found) :
     ∃ x, typeCallee ⟪sc⟫ pt q member s = .ok (some x) := by
   have notLocal : ∀ l ∈ localsOf d,
@@ -2202,7 +2202,7 @@ theorem Listed.callee_some (S : Listed pr l3 p m f d) {member : Option String} {
         · refine ⟨.construct (.prelude n) none, ?_⟩
           cases cl <;> first | rfl | exact absurd rfl e
 
-theorem Listed.fn_local (S : Listed pr l3 p m f d) {l : LocalDecl}
+theorem fn_local {l : LocalDecl}
     (look : lookup ⟪sc⟫ (fnArgUse q pt s) = .ok (.local l)) : ∃ g ∈ d.header.generics, g.name = l.name := by
   obtain ⟨mem, adm⟩ := lookup_local (use := fnArgUse q pt s) rfl look
   have adm : l.cls ∈ [DeclClass.function, .fnParam] := adm
@@ -2265,7 +2265,7 @@ theorem Known.callee_found (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writte
         refine K.no_report hc (bad := (.resolution, r)) fun b ls => lost_callee ?_
         simp only [resolveCallee, typed, ↓reduceIte, tget, rej]
     | ok found =>
-      obtain ⟨x, tget⟩ := K.base.callee_some get
+      obtain ⟨x, tget⟩ := callee_some get
       simp only [tget, pureResult] at call
       cases call
   · rename_i plain
@@ -2280,7 +2280,7 @@ theorem Known.callee_found (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writte
       simp only [same] at call
       cases found with
       | «local» l =>
-        obtain ⟨g, hg, name⟩ := K.base.fn_local get
+        obtain ⟨g, hg, name⟩ := fn_local get
         dsimp only at call
         split at call
         · cases call

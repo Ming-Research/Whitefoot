@@ -1452,7 +1452,7 @@ gives CONST-1 alone. A shape that is no window is refused beside it. -/
 private def slotsOf (e : TyW) : TyW := tyN "Slots" [e, cTerm (.num 4)]
 
 private def windowing (put : List DeclView) (base other : Int) (target : String) : Program :=
-  let templates : List ItemView := put.map fun d => .decl { d with generic := !d.header.generics.isEmpty }
+  let templates : List ItemView := put.map .decl
   { TwoScopes.program "base" with
     records := [
       (rootIface, { items := [.decl (konst2 "base" base 40), .decl (konst2 "other" other 50), .decl counter] }),
