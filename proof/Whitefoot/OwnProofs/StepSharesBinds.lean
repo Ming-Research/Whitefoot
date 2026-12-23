@@ -262,7 +262,7 @@ theorem _root_.Kernel.createStepShares : CreateStepShares := by
   · intro t o ho r reads
     refine Store.root?_setRoot_other _ _ fun eq => ?_
     subst eq
-    exact WaitingCreate.unheld hfrom.1 ho f.origin reads
+    exact Hold.unheld hfrom.1 ho f.origin reads
   · intro z hz
     rcases List.mem_cons.mp hz with rfl | hz
     · exact .inr ⟨_, _, rfl⟩

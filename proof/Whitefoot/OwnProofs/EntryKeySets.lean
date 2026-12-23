@@ -559,7 +559,7 @@ theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
       intro same
       have read := key_readable reach run live hy hg key
       rw [same, S.hM1c] at read
-      exact WaitingCreate.unheld reach (strand_of reach hy) f.origin read
+      exact Hold.unheld reach (strand_of reach hy) f.origin read
     | _ => exact False.elim S.rf.edge
   | _ => exact False.elim S.rf.edge
 

@@ -322,7 +322,7 @@ L3's function argument kinds and all argument scope conclusions take the program
 - rejected: an agent proposed relating expanded function nodes to written tokens without the record shape; the architect rejected it for the owner, because it adds several hundred to over a thousand lines with no known counterexample and may fail on some malformed record.
 
 ### decision l3-argument-kinds-take-construction-headers-as-a-statement
-L3's kinds and scope proof takes as an open statement that every construction a passing declaration makes names an identity with a header, which the draft does not yet give.
+L3's proofs of argument kinds, scope and const receivers take as an open statement that every construction in a passing declaration names an identity with a header, which the draft does not yet give.
 - rejected: an agent proposed rejecting such a callee in the model's argument checks with a rule and condition of its own; the architect rejected it for the owner, because the model would decide language behavior without the specification, and the construction report proof would grow.
 - rejected: an agent proposed a local premise that the constructed type has a header, supplied by four merged consumers; the architect rejected it for the owner, because four merged proofs would change and the scope type proof could not supply it before the draft gives the rule.
 
@@ -888,7 +888,9 @@ L4's call typing checks measure arguments against the storage layout independent
 - rejected: an agent proposed adding each type's declared measure fields to the shared type cells; the architect rejected it for the owner, because the layout suffices for the call proof and a larger interface would change the parallel proofs and their fixtures.
 
 ### decision l4-exchange-keeps-its-second-operand-by-a-premise
-L4's argument premise requires that an exchange's first write leave valid the reference its second operand goes through, which OP-11's exclusion of possible ancestry implies.
+L4's argument premise requires every possible pair of an exchange's targets equal or disjoint, as OP-11 does, and the proof derives that the first write keeps the second operand's reference.
+- replaced: requiring only that the first write leave valid the reference the second operand goes through was on main; the architect changed it for the owner, because it refused lawful exchanges of separate places and admitted one whose first target lies inside the second.
+- rejected: an agent proposed keeping that premise beside the check of every pair; the architect rejected it for the owner, because lawful exchanges of two parameters' separate places would stay refused and outside the safety proof, though almost no proof was left to write.
 - rejected: an agent proposed proving the exchange in an item of its own, its selection an open statement until then; the architect rejected it for the owner, because the case is a few hundred lines and the validity proof would get only an implication.
 - rejected: an agent proposed refusing such an exchange in the checker's own exchange step; the architect rejected it for the owner, because the checker would judge a rule of another part and every proof by cases on its exchange step would change.
 
@@ -985,3 +987,9 @@ L4's `RowLastBinding` is proved from `RowSharingInduction` and `RowFormedPlacesP
 L4 proves a binding leaves its selected slots filled if valid references' and reached parameters' qualifying slots are filled at its event's start, and `RowBindingOccupied` if so at every boundary.
 - rejected: an agent proposed proving the same step but writing every valid reference's event-start occupancy into `RowBindingOccupied` itself; the architect rejected it for the owner, because the statement would be weaker than its name says and its other users would read it changed.
 - rejected: an agent proposed carrying occupancy from the row's entry through every access here; the architect rejected it for the owner, because it must wait for the boundary statement's survival conditions to be relaxed, repeats most of its induction, and needs a premise on the open atomic state.
+
+### decision safety-statement-takes-the-source-reading-as-a-parameter
+The Lean model states SAFE-1 to SAFE-3 over a `Reader` that holds only what acceptance and execution read of a source; what their proofs choose is a separate `Witness` that no statement names.
+- rejected: an agent proposed one parameter for the reading and the proofs' data; the architect rejected it for the owner, because whoever checks the guarantees would check that data too, and changing it would change the three statements and the items that depend on them.
+- rejected: an agent proposed taking the reading's faithfulness as a hypothesis; the architect rejected it for the owner, because a loose one makes the statements false of a bad reading, and a tight one hides what the construct table still owes, so it would look guaranteed.
+- rejected: an agent proposed waiting for the concrete reading of any source; the architect rejected it for the owner, because about 20 dependent items would wait with it, and whether the chapters' premises fit together would show only then.

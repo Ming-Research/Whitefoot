@@ -5306,7 +5306,10 @@ names the cover of `pair` and no reference variable is live there. Node
 formation refuses exactly its two backedge nodes, (0, 5) and (0, 6). Its
 other program premises hold. With the referent step on both backedges
 the program is still accepted, realizes every step and keeps ownership
-at (0, 4).
+at (0, 4). #1471 made the exchange's other operand a third handle `z`,
+since a cover of `slots` may be `slots.1` or hold it and [OP-11] refuses
+that pair. The exchange is now node 5, the backedges are nodes 6 and 7,
+and each check gives the result it gave.
 
 Proving the binding clause found one more gap. An exchange writes into
 existing storage, yet no premise typed its places. An exchange at a field
@@ -7462,6 +7465,54 @@ of `RealizesProgram`. For the corrected negative fixture require
 `premisesMissed` alone omits the judgment, program form and argument
 apartness that `missesOnly` also checks.
 
+#### The targets of an exchange (#1471)
+
+[OP-11] refuses an exchange for three reasons. Each was put to the model on
+`f31d387e8` and to a prototype
+([run 51280778111](https://github.com/Ming-Research/Whitefoot/actions/runs/51280778111)):
+
+| Refused exchange | On `f31d387e8` | Now |
+|---|---|---|
+| operands of two types, places apart | chapter 6 reports TYPE-5 condition 4; `callsTyped` fails | the same |
+| a copy type, as two `u64` | no layer: `judgeOp11` had the rule and no program supplied its input | `exchangeCopy` judges the written type at its bound; `programOp11` refuses |
+| a possible proper ancestor | the argument premise refused it only where the first write ends a reference the second operand goes through | the argument premise and `programOp11` refuse it in either order |
+
+The old premise asked whether the first write's static effect ends the second
+operand's reference. That admits `swap(x.w[0], x)`, whose first target lies
+below the second, and `swap(x, x.w[0])` written directly, which goes through no
+reference. It also refuses `swap(a, &b^.1)` for two reference parameters whose
+row writes `a` and `b.1`: the depths below two parameters are unknown, so `a`
+might be above `b` itself, though the caller has shown it apart from `b.1`.
+[OP-11] admits that exchange, so the premise did not follow from it.
+
+The premise is now `exchangeTargetsApart`: each location the first operand may
+name against each the second may name, none with the verdict `.overlap`
+(`exchangeVerdict`): `judgeLoc`'s own, or equal or disjoint where only the
+steps show it (`equalOrDisjointLoc`), as for two entries of one map.
+`judgeOp11` reads the same pairs (`exchangeOf`), and `judgeOp11_accepts` shows
+that it admits an exchange exactly where the type is no copy type and the
+premise holds. In `RowShares.lean` the first write is then equal to or apart
+from every place the second operand selects, so it is a proper prefix of none
+of them and the second operand's witness passes it.
+
+[Run 51290906650](https://github.com/Ming-Research/Whitefoot/actions/runs/51290906650)
+put `ExchangeRuns.lean` and `OwnershipProbes.lean` on the model of
+`f771919ba`. The premise held for seven of the nine ancestry exchanges and for
+`swap(cursor, root.inner)` through a loop's cursor, and refused only
+`besideParam`, the exchange with `b^.1`, among the legal ones. Each of these is
+a failed check there.
+
+**For #762.** `programOp11` (`ExchangeOf.lean`) gives [OP-11]'s verdict at
+every exchange a program's analysis reaches, with its function, node and event.
+It takes the copy answer at each point, which `exchangeCopy` gives from the
+source declaration, so an instance of a generic at `u64` is not asked again.
+The descriptions in `Fixtures/ExchangeTargets.lean` each make a source program
+and a chapter 7 body over one inventory, and are the first cases to compare a
+translation of bodies with. They hold straight-line exchanges of parameters.
+Branches, loops and formed references are still written by hand
+(`ExchangeRuns.lean`), and the exchange of a map entry is judged and not run,
+since the machine fixtures lower no map.
+
 #### The second address of an exchange (#1403)
 
 The [proof job on `8aceaec41`](https://github.com/Ming-Research/Whitefoot/actions/runs/49827987221/job/153528042313)
@@ -7884,7 +7935,8 @@ an access's written steps hold no referent step. The other findings are these:
 - The exchange. It checks both holders before either write (`evStep`,
   `References.lean:554`). [OP-11] is judged only by L5's `judgeOp11`
   (`OpJudgments.lean:631`), and no L4 premise reads it. So nothing in L4 keeps
-  the second write's holder through the first write.
+  the second write's holder through the first write. #1471 made [OP-11]'s
+  relation the premise ([above](#the-targets-of-an-exchange-1471)).
 
 **The atomic begin.** `evStep` binds the statement's binding by `bindRef`
 (`References.lean:595`), and `Ev.boundRefs` does not list it
@@ -7932,10 +7984,10 @@ event that the event writes no reference to (`Passes`):
   event, and `rowEditShares` follows from it. The written place's holder,
   valid after the operands' uses, is carried across them to the write
   (`held_passes`).
-- The exchange. Under the answer to item 1334's question `exchange-order`
-  (option 1), `argumentsApart` requires that the first write's static effect
-  leave valid the reference the second operand goes through (`exchangeKept`),
-  the part of [OP-11]'s exclusion of possible ancestry a run needs. The
+- The exchange. `argumentsApart` requires every possible pair of the two
+  targets to be equal or disjoint (`exchangeKept`), as [OP-11] does. The proof
+  derives that the first write keeps the second operand's reference
+  ([below](#the-targets-of-an-exchange-1471)). The
   accepted case `op11-pos-swap-same-place-admission`, transcribed as
   `swapSamePlace`, meets it, and `probeAncestorExchange`, the shape of
   `op11-neg-wildcard-ancestor-exchange`, is accepted by chapter 7 and fails
@@ -8044,12 +8096,11 @@ write through them (`argumentKeysApart`). `rowTailSelections` and
 `KeySetCalls.tail_keys_apart` prove the conjunct where the temporaries are
 filled, and at every other machine they hold no reference.
 
-Of the frame invariant's own step obligations, a call's entry (#1796), a
-function's return (#1797) and the steps of
+Of the frame invariant's own step obligations, a function's return (#1797)
+and the steps of
 [#1799](#the-steps-of-several-strands-1799) with that of a waiting strand
-(#1811) stay open. #814 joins them all with `rowEventsAgreeShared`.
-`callEntryAgrees_of_obligations` and `updateEntryApart_of_sequential` no
-longer take `RowBoundaryWitnesses` as a premise, since it is proved.
+(#1811) stay open. #814 joins them all with `rowEventsAgreeShared`. A call's
+entry is [proved](#a-calls-entry-of-every-program-1796).
 
 A proof that a frame's step keeps a waiting frame (#1144) splits the frame's
 own writes by the declared type of the written place. A primitive place has
@@ -10113,9 +10164,9 @@ take or assuming that every holder survives the call. The boundary
 statement does not by itself supply fit or window membership.
 
 Run 50588280605 above checked `CheckedCall.entryApart`,
-`CheckedCall.valuesAtCall` given the origins and
-`updateEntryApart_of_sequential`. Only the last of these concludes a
-step obligation for every sequential update push. It uses the
+`CheckedCall.valuesAtCall` given the origins and the separation of an
+update's destination, then stated of sequential programs. Only the last of
+these concludes a step obligation for every sequential update push. It uses the
 proved `RowBoundaryWitnesses` and the proved single-push comparison.
 
 #### Recovering an argument's origin before a marked take (#930)
@@ -10486,10 +10537,9 @@ gave `[true, true, true]` before and after.
 
 **A reached entry target inside the destination.** The plan expected to
 carry the fit of a reached entry target strictly inside an update's
-destination along the old value's walk. Two cases cover it. After a take, a
-place strictly inside the destination has no typed position
-(`taken_untyped`). For a copy update, `rowsApartHeld` and the distinct slots
-of one range leave a written place covering no other reached entry target
+destination along the old value's walk. It is not needed: `rowsApartHeld` and
+the distinct slots of one range leave a written place covering no other
+reached entry target
 (`RowContext.writeCoversEntry`). So such a target is the destination itself.
 `copyNested` and `copyInside` (`OwnershipTesting.lean`) are the instances. In
 `copyNested`, `f(&r, &r.s, &r.s.n)` makes `set y^ = h(y^, &p^)`, passing a
@@ -12146,14 +12196,17 @@ and `refsAt`, `reachableWellFormed` (the store's roots have distinct keys),
    (`exit_other`), so `t`'s stack agrees at the machine before the step
    (`AllAgree`) and the stack lemma moves it to the machine after.
 
-**The writeback condition of #930.** `CallEntryAgrees` and `ReturnAgrees`
-are still open on main, and this proof does not use them. It reads of a
+**The writeback condition of #930.** This proof uses neither
+`CallEntryAgrees` nor `ReturnAgrees`. It reads of a
 waiting caller only what `waitsHeld` reads, the entry copies and prepared
 arguments of the caller's activation and of the activation above it, both
 activations of `t` (`waitsHeld_congr`), and the saved destinations in the
-frame records of `t`, which the step leaves as they were. So the check that
-#930's writeback condition adds no dependence on another strand is not yet
-made against a merged statement; it has to be made when #930 merges.
+frame records of `t`, which the step leaves as they were. At a call's entry
+the writeback condition adds no dependence on another strand:
+`callEntryAgrees` holds of every program and takes the other strands' frames
+from `otherStrandsAgree`. That theorem covers the other strands at a return's
+step too, but `ReturnAgrees` is open: its proof is of sequential programs
+only, and #1797 has the resumed caller's frame in the others.
 
 **Not done.** No fixture was added that makes two strands hold one object
 and shows `t` then disagreeing; the plan made it optional. The exclusion
@@ -13271,7 +13324,7 @@ discharges the hypotheses.
 | --- | --- | --- | --- |
 | 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
-| 3, calls and returns (item 930) | `CallEntry.lean`, `CallHistory.lean`, `CallWaits.lean`, `CallReturn.lean`, `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean`, and for item 1674 `UpdateTarget.lean`, `UpdateReturn.lean` in `OwnProofs/` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (of other programs item 1796 proves the entry and the separation of an update, item 1797 the return); the calls that began the frames of each strand, of every program (`CallHistory.lean`, item 1514), and `UpdateReturnAgrees`, which is stated of sequential programs | Entry takes `RowEventsAgreeShared` and `RowBoundarySelected`, both proved, and uses `RowBoundaryWitnesses` as proved, as update separation does. Return takes none. |
+| 3, calls and returns (item 930) | `CallEntry.lean`, `CallHistory.lean`, `CallWaits.lean`, `CallReturn.lean`, `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean`, and for item 1674 `UpdateTarget.lean`, `UpdateReturn.lean` in `OwnProofs/` | `CallEntryAgrees` and `UpdateEntryApart` of every program (item 1796) and the sequential case of `ReturnAgrees` (item 1797 has the other programs); the calls that began the frames of each strand, of every program (`CallHistory.lean`, item 1514), and `UpdateReturnAgrees`, which is stated of sequential programs | Entry takes `RowEventsAgreeShared` and `RowBoundarySelected`, both proved, and uses `RowBoundaryWitnesses` as proved, as update separation does. Return takes none. |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
 | 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Waiting.lean`, ownership fixtures | Call and update checks, the waiting relation, preservation under narrower writes and the implication for `UpdateEntryApart` | Selection of the callee's writes and soundness of the comparison at the call |
 | 4, older callers (item 1146) | `OwnProofs/` | `WaitingStackOrder` excludes references and saved destinations into newer activations | Realized reachable executions, with the machine's well-formedness if needed |
@@ -13865,8 +13918,8 @@ from a machine that no longer exercises the fault.
   `OwnProofs/RowNext.lean` directly. `CreateStepAgrees` uses both waiting
   obligations and the lemmas of `OwnProofs/RowCreate.lean`.
   Its `created_frame` judges the running frame at the two writes. The new
-  object is none the strand holds (`WaitingCreate.unheld`, from the count
-  before the row), so no root the frame reads changes at the first write.
+  object is none the strand holds (`Hold.unheld` in `ExitHolding.lean`, from the
+  count before the row), so no root the frame reads changes at the first write.
   `RowControl.handle_receiver` gives the conditions on the handle's binding,
   and `passedRefsOutside` comes from the frame's agreement after the row.
   That older frames cannot select the handle's binding is the separate
@@ -14031,7 +14084,9 @@ argument. `UpdatePush.writeSelections` asks the call proof for the
 selections and soundness of that comparison. For a consumption it
 also asks for the argument's concrete target covering the write.
 `ov_apart_of_covers` then gives separation from the write.
-`UpdateEntryApart` remains open until that input is supplied.
+`UpdatePush.matchWrites` (`CallReturn.lean`) supplies that input for every
+program, and `updateEntryApart` proves `UpdateEntryApart` from it
+("A call's entry of every program (#1796)", below).
 `WaitingDestApart` carries the conclusion between the same two
 activations across a step.
 
@@ -14099,8 +14154,8 @@ program, concurrent ones included, and take no open statement.
   opened it. A frame that has a statement
   open needs no cover for the frames below it, because a strand begins a
   statement only where it holds no object (`OwnProofs/OpenBelow.lean`). A
-  sequential program's calls meet the condition because it has no state root.
-  What a concurrent program's call must show is item 1796's.
+  call meets the condition because the caller then has a statement open where
+  it resumes, or its own row covers the write (`RowContext.callWrites`).
 - `structuralWritesCovered` also reads the window of an end take. The take
   ends the references to the window's last slot, while its own accesses, the
   slot and the length, can both have primitive types. Without the clause such
@@ -15676,6 +15731,58 @@ none. The check before the merge runs `proof.yml` and judges each stage
 against its row; a stage over its row is put to the owner in the pull
 request, and this work leaves the table as it is.
 
+## The construct table's code against the realization (#502)
+
+`RealizesProgram` joins two readings of one program. One is the code:
+`Rows.lean` gives each statement position's row, with the values part L2
+takes from other parts in `Params`. The other is chapter 7's ownership body.
+The relation asks of each machine step of a running frame that its row makes
+its node's accesses, ends with its node's control and leaves what its node
+gives (`stepRealizes`), and of the program the premises the section on the
+interface to part L2 lists. It is a relation between the construct table and
+a body, and a premise of the proof of safety
+(`OwnershipPremises`, `proof/Whitefoot/SafetyPremises.lean`). No program is
+rejected for it, and it is no part of `Reader.Accepts`.
+
+**What is proved, and of which code.** The first concurrent case's instance
+theorem (the section above) is of code a lowering in the fixtures gives from
+a body transcribed by hand. The second whole program's ownership is of a
+lowered transcription too. Neither is of the code `Rows.lean` gives, and
+neither carries over to it: that code differs from its body in the ways below.
+
+**The comparison.** `proof/Fixtures/RowsAgainstRealization.lean` runs
+`firstCaseCode`, the construct table's code of
+`tests/programs/bound_context_block_end.wf`, along one execution. It judges
+each row at the node it stands for in a transcription (`tableMain`,
+`firstWait`), each check of `stepRealizes` by itself. The checks that fail are
+pinned, so a difference that appears or goes away fails the build:
+run 51281772529 (commit `7fea4fb03`) passes, and run 51281164445, whose list
+lacked the row `main [1, 0, 1] 6`, fails.
+
+| | The generated rows | The ownership body | Rule |
+|---|---|---|---|
+| 1 | a creation carries a walk that ends every handle the value holds (the case's stand-in, `Owned.handles`) | the derived walk of the state's type | STOR-3 |
+| 2 | a counted loop keeps its endpoints in the bindings `%lower` and `%upper` | the body names neither | GRAM-13 |
+| 3 | the row that reads the loop's test also ends the loop's scope | the exit is a node of its own | STOR-3 |
+| 4 | an assignment, the binder's update included, is one write and a jump | the displaced value is taken, the new one written, and the old one released on the edge | SET-1, WIN-4 |
+| 5 | a return writes `%ret`, releases, and returns at a later point | the releases, then the return | EXEC-6 |
+| 6 | a scope exit lists its bindings last declared first, and gives no release for a value whose release does no work, such as a `unit` | declaration order, and a release for each live binding | STOR-3 |
+
+Item 502's background named the endpoints, the releases, the assignment and
+the walk. The comparison added the third row and the order in the sixth. The
+other rows of the execution realize their nodes: the further handle, the
+start, the atomic statements' begins, ends and edges, and the join.
+
+**Limits.** This is one execution of one program against a hand
+transcription, so it shows differences and proves nothing of other
+executions. It says nothing of the rows this program does not use. It is a
+mismatch between two parts of the model: nothing here shows a defect of the
+draft or of the compiler.
+
+**Who repairs it.** #1225 decides on each row which side changes, and then
+empties the pinned list. The safety statement does not depend on its choice:
+the relation is named only in the premises.
+
 ## The frame proofs for several strands (#1514)
 
 The frame proofs of blocks D and F were first written for programs whose run
@@ -15714,8 +15821,49 @@ proof asks for its frames.
 **What still takes the premise that the program is sequential.** In the shared
 files, six lemmas: `RowKept.state_untyped`, and in `RowCreate.lean`
 `safe_reached`, `origins_at`, `checked_at`, which `origins_at` reads,
-`formation_roots` and `typed_input`. The proofs of a call and a return use
-them (`CallWaits.lean`, `CallReturn.lean`, `CallSteps.lean`,
-`UpdateReturn.lean`), and #1796 and #1797 remove them with their last use.
+`formation_roots` and `typed_input`. The proof of a return uses them
+(`CallReturn.lean`, `CallSteps.lean`, `UpdateReturn.lean`), and #1797 removes
+them with their last use.
 `Handles.lean`, `HandleCount.lean`, `ReleaseOwners.lean` and
 `TerminalHandles.lean` are #1798's.
+
+## A call's entry of every program (#1796)
+
+`callEntryAgrees` (`RowStepsAgree.lean`) and `updateEntryApart`
+(`CallReturn.lean`) hold of every program, with no premise. The sequential
+proofs relied on one fact at every turn: no place a frame reaches is in the
+state of an object. Two facts about states replace it.
+
+**The state a call can reach.** A call passes a reference into a state, or
+saves its destination there, only of the object that the statement open at the
+call holds, or of one the frame names (`StateHeld.Names`): an entry binding
+selects it or depends on a key set in it (`RowContext.callState`). No binding
+of a frame's statements selects a state the frame names
+(`OpenBelow.binder_unnamed`), so the two cases are apart.
+
+**What the caller owes its callee's writes.** `RowContext.callWrites` traces
+each of them to one of three origins: an entry of the caller's own row, a
+binding of the caller, or a statement binding. In the last case the statement
+is still open where the caller resumes, because a node that calls neither
+begins nor ends one. Those are the cases of `coverHeld`. The structural writes
+take the same lemma with the structural part of the row.
+
+**Values in the open state.** The state of the open statement joins the
+reached entry targets as a place that fits before the call's event
+(`rowEntryTargets`). Its fit is `openStateFit` and its type
+`OpenStateRootTyped`. An update that takes a part of it fills that part back
+with the value it read, as at an entry target.
+
+**A slot in a state.** The window of a slot in a state is kept by the frame
+with the statement open that holds the object, or covered down the waiting
+frames until one has (`stateSlot` in `CallHistory.lean`).
+
+**What a root's type depends on.** `rootTy` reads the statement bindings, so
+it can change with the store. A node that calls begins no statement, so the
+types before its event are those at the call (`RowContext.callTypesKept`), and
+binding the arguments writes only the fresh activation.
+
+`openedUpdate` in `proof/Fixtures/OwnershipPayloadWrites.lean` updates one part
+of an opened state in place while its callee writes the part beside it. The
+check of the waiting frame accepts the store the run reaches and refuses the
+callee's entry moved to the part the update took.

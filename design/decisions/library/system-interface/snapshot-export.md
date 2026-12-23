@@ -25,9 +25,10 @@ A type is exportable when every owned field, payload, storage element and Box co
 The fixed format encodes typed logical values with the value type as its schema, and the standard HashMap and OrderedMap as logical pairs.
 - rejected: an agent proposed copying native layouts or the collections' backing representation; the owner rejected it, because buckets, deleted slots, tree nodes, addresses and padding are not a consumer's dataset.
 
-### decision snapshot-floats-keep-every-bit
-Floating-point export keeps every stored IEEE bit, signed zero, infinities and NaN payloads included.
-- rejected: an agent proposed decimal formatting or canonical NaNs; the owner rejected it, because an export observes the stored value, which is not an arithmetic conversion.
+### decision snapshot-floats-keep-every-value
+Floating-point export writes the IEEE encoding of the stored value, signed zero and infinities included, and a NaN as the one encoding `reinterpret` gives it.
+- replaced: Keeping every stored bit, a NaN's payload included, was on main; the overseer changed it for the owner, because a float type has one NaN, so the stored value is that NaN and its other bits are no part of it.
+- rejected: an agent proposed decimal formatting; the owner rejected it, because an export observes the stored value, which is not an arithmetic conversion.
 
 ### decision snapshot-records-stream-with-markers
 Records stream through bounded segments with separate record and stream completion markers, and a successful export also needs a confirmed successful child outcome.
