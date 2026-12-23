@@ -185,3 +185,13 @@ fn a_definition_is_written_out_up_to_a_thousand_bytes() {
     let (rejection, written, named) = instance(499, 499);
     assert!(!rejection.contains(&written) && named, "{rejection}");
 }
+
+/// The restated clause beside a loop of the caller whose invariant has the
+/// clause's name.
+#[test]
+fn a_restatement_beside_a_loop_invariant_of_the_clauses_name_is_accepted() {
+    let body = format!(
+        "  for (\n    i in 0_u64..v^.len,\n    invariant forall small(k in 0_u64..i): v^[k] <= v^[k]\n  ) {{\n    let got = v^[i];\n  }}\n{CALL}"
+    );
+    never_wrong(restate(&sum_callee(), "v: &[u64], n: u64) -> result: unit reads(v)", &[], &body));
+}
