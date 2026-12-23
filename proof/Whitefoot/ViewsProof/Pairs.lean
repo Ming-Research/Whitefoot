@@ -188,11 +188,10 @@ theorem whole_accesses {callee : Boundary T K} {args : List CallArg} {i : Nat} {
     have eq : callee.params[k].name = p.name := beq_iff_eq.mp same
     have len : k < (callee.params.map (·.name)).length := by
       rw [List.length_map]; exact Nat.lt_trans hk hi
-    have len' : i < (callee.params.map (·.name)).length := by
-      rw [List.length_map]; exact hi
-    have both : (callee.params.map (·.name))[k] = (callee.params.map (·.name))[i] := by
-      rw [List.getElem_map, List.getElem_map, hpi]; exact eq
-    have := (List.Nodup.getElem_inj_iff names).mp both
+    have both : (callee.params.map (·.name))[k]? = (callee.params.map (·.name))[i]? := by
+      rw [List.getElem?_map, List.getElem?_map, hp, List.getElem?_eq_getElem (Nat.lt_trans hk hi)]
+      exact congrArg some eq
+    have := (List.Nodup.getElem?_inj len names).mp both
     omega
   refine ⟨_, List.mem_append_left _ (mem_substRow.mpr
     ⟨{ cat := .reads, root := p.name, steps := [] }, ?_, i, index, paths, h, a, ha, rfl⟩), rfl, ?_⟩
