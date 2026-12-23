@@ -292,9 +292,9 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
               dsimp only
               split
               · rename_i ranged
-                exact range _ _ _ _ _ fun h => by simpa only [ranged, if_true] using next h
+                exact range _ _ _ _ _ fun h => (ite_eq_left ranged).symm.trans (next h)
               · rename_i ranged
-                exact element _ _ _ _ fun h => by simpa only [ranged, if_false] using next h
+                exact element _ _ _ _ fun h => (ite_eq_right ranged).symm.trans (next h)
         · have next (h : keep = true) := by
             have ok := safe h
             rw [stepsKeepStore.eq_def] at ok
@@ -388,8 +388,11 @@ private theorem referent (prm : RowParams) (src : Source) (act : ActId) (scope :
       cases n <;> simp only [withAtom, kids, whole, withPlace, step, execRow] <;>
         left <;> apply other <;> decide
     have unmeasured : measured? prm src (.node name [.node "pbase" [.leaf x], suffix]) = none := by
-      unfold measured? namedLast?
-      simp [Tree.kids, step]
+      cases suffix with
+      | leaf => cases step
+      | node p ks =>
+        cases (show ks = [.leaf tok] from step)
+        rfl
     have plain : withAtom prm src act scope (n + 1) b k =
         withPlace prm src act scope n (.node name [.node "pbase" [.leaf x], suffix])
           (fun p => .read p k) := by
