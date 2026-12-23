@@ -17,7 +17,6 @@ jobs:
           gh api repos/$GITHUB_REPOSITORY/actions/jobs/157931347767/logs --allow-escape-sequences > win.log
           sed 's/\x1b\[[0-9;]*m//g' win.log > win.txt
           wc -l win.txt
-          grep -n -B25 -A5 'exit code 127\|command not found\|windows-bridge-init\|No such file' win.txt | tail -90
-          job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51333893297/jobs" --jq '.jobs[] | select(.name=="proof") | .id')
-          gh api repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs --allow-escape-sequences > proof.log
-          grep -n 'proof-check:\|== START\|== END\|TIMEOUT\|timed out\|Cache not found\|Cache restored from\|Cache hit\|BUDGET' proof.log | head -40
+          grep -n 'START windows-\|END windows-\|OVER BUDGET\|fail\|Error\|error\|bridge\|not found\|exit [1-9]' win.txt | grep -v '\.\.\. ok\|test result: ok\|Werror\|Z warning' | head -90
+          a=$(grep -n 'START windows-ordinary-values' win.txt | head -1 | cut -d: -f1)
+          sed -n "$a,$((a+60))p" win.txt
