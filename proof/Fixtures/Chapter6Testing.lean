@@ -222,8 +222,9 @@ def giveReturning (x : String) (body : List StmtW) (clauses : List Clause := [])
 -- a declaration of the module it competes with, condition 5 [TYPE-6 line 1035].
 def giveResult (name param const : String) : Program :=
   constructed [.decl (constItem const (tyP "u64") [.num 1 "u64"] (cat 50 60)),
-    .decl (fnView "give" { params := [{ name := param, ty := tyP "u64" }],
-        results := [{ name, ty := tyP "u64" }], row := [.lit "pure"] }
+    .decl (fnView "give"
+      { params := [{ name := param, ty := tyP "u64" }], results := [{ name := name, ty := tyP "u64" }],
+        row := [.lit "pure"] }
       [stmt (.ret [.atom (rd param (cat 130 131))]) (cat 125 132)] (cat 100 101)),
     mainWith []]
 #guard accepted (giveResult "r" "p" "c")

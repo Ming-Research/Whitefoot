@@ -304,6 +304,17 @@ pub(crate) struct CheckedSourceProof {
     pub(crate) uses: Vec<CheckedProofUse>,
 }
 
+impl CheckedSourceProof {
+    /// Whether its target or a relation one of its steps writes reads a
+    /// measure the flow has no value for.
+    pub(crate) fn reads_a_computed_place(&self) -> bool {
+        self.target.reads_a_computed_place()
+            || self.uses.iter().any(|step| {
+                matches!(&step.source, CheckedProofUseSource::Relation(relation) if relation.reads_a_computed_place())
+            })
+    }
+}
+
 /// The checked source production that owns a value initializer. These forms
 /// share GIVE-1 typing and lowering and ENT-5 relation delivery.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

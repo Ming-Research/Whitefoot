@@ -219,6 +219,9 @@ fn substituted(text: &str, meanings: &[(String, Meaning)], arguments: &[(&str, &
     for name in names(text) {
         let rest = &text[name.end..];
         let mut end = name.end;
+        // A value that is a whole subscript needs no parentheses there.
+        let alone = text[..name.start].ends_with('[') && rest.starts_with(']');
+        let factor = |value: String| if alone { value } else { super::payloads::grouped(value) };
         let value = if let Some((_, argument)) = arguments.iter().find(|(label, _)| *label == name.text) {
             match argument.strip_prefix('&') {
                 Some(place) => {
@@ -232,7 +235,7 @@ fn substituted(text: &str, meanings: &[(String, Meaning)], arguments: &[(&str, &
                 None => {
                     let argument = argument.strip_prefix("move ").unwrap_or(argument);
                     if is_path(argument) || !rest.starts_with(['^', '.', '[']) || rest.starts_with("..") {
-                        super::payloads::grouped(argument.to_owned())
+                        factor(argument.to_owned())
                     } else {
                         described(&format!("the argument {argument}"))
                     }
@@ -241,7 +244,7 @@ fn substituted(text: &str, meanings: &[(String, Meaning)], arguments: &[(&str, &
         } else if let Some((_, meaning)) = meanings.iter().find(|(noted, _)| noted == name.text) {
             match meaning {
                 Meaning::Define(definition) if depth > 0 => {
-                    super::payloads::grouped(substituted(definition, meanings, arguments, depth - 1))
+                    factor(substituted(definition, meanings, arguments, depth - 1))
                 }
                 Meaning::Define(_) => described("a value the contract defines"),
                 Meaning::Constant(Some(literal)) => literal.clone(),

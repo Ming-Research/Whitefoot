@@ -13,7 +13,7 @@ const HEAD: &str = "a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64";
 const BOUNDS: &str = "  requires i < b^.len;\n  requires b^[i].len < a^.len;\n";
 /// The measure of the element the invariants read.
 const READ: &str = "a^[b^[i].len].len";
-const SPAN: &str = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n";
+const SPAN: &str = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n\n";
 
 /// `probe` over [`HEAD`] with `contract` and `body`, returning 0.
 fn probe(contract: &str, body: &str) -> String {

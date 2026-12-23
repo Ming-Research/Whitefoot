@@ -267,6 +267,7 @@ impl<'unit> Checker<'_, 'unit> {
         let node_path = self.types.declarations.tree.path(node)?.clone();
         if let Some(stop) = stopped {
             self.move_local_invariant(context.function.id, &node_path, stop)?;
+            self.body.computed_invariants.insert(declaration.id());
         }
         Ok(Checker::continuing_statement(
             CheckedStatement::Proof(CheckedSourceProof {

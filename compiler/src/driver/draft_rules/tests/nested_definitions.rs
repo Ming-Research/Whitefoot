@@ -14,7 +14,7 @@ const INNER: &str = "  requires i < b^.len;\n";
 const OUTER: &str = "  requires b^[i].len < a^.len;\n";
 const WIDTH: &str = "  define width = a^[b^[i].len].len;\n";
 const ENDS: &str = "  requires forall small(k in 0_u64..width) when k < v^.len: v^[k] <= 3_u8;\n";
-const SPAN: &str = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n";
+const SPAN: &str = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n\n";
 
 /// `name` over [`HEAD`] with `contract`, returning 0.
 fn declared(name: &str, contract: &str) -> String {
@@ -63,7 +63,7 @@ fn a_clause_reads_a_nested_subscript_through_its_definition() {
 fn a_call_owes_a_requirement_that_names_a_nested_definition() {
     let source = |most: &str| {
         format!(
-            "{}fn probe(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], v: &[u8]) -> r: u64 reads(a), reads(b) {{\n  if 0_u64 < b^.len {{\n    let at = b^[0_u64].len;\n    if at < a^.len {{\n      if a^[at].len <= {most} {{\n        return narrow(a: a, b: b, i: 0_u64, v: v);\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n",
+            "{}\nfn probe(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], v: &[u8]) -> r: u64 reads(a), reads(b) {{\n  if 0_u64 < b^.len {{\n    let at = b^[0_u64].len;\n    if at < a^.len {{\n      if a^[at].len <= {most} {{\n        return narrow(a: a, b: b, i: 0_u64, v: v);\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n",
             declared("narrow", &format!("{WIDTH}{INNER}{OUTER}  requires width <= 3_u64;\n"))
         )
     };

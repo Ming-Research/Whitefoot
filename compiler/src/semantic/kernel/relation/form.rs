@@ -275,9 +275,9 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, F
     })
 }
 
-/// Whether the expression at `node` has a value a relation can name.
+/// Whether the `define` expression at `node` has a value a relation can name.
 pub(crate) fn forms_value(node: NodeId, env: &dyn Env) -> bool {
-    Former::new(env).expression(node).is_ok()
+    Former::new(env).define(node, &[]).is_ok()
 }
 
 /// The comparison a step writes at `node`, `affine_expr compare_op
