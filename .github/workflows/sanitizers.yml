@@ -36,7 +36,9 @@ name: sanitizers
 run-name: ${{ inputs.call && format('sanitizers {0} on {1}', inputs.call, inputs.runner) || '' }}
 
 on:
+  # The engine's trial branches run only the workflows written for a trial.
   push:
+    branches-ignore: ['wf-try/**']
   pull_request:
     types: [opened, reopened, ready_for_review]
   # weekly.yml calls this workflow on main's head, once a week.
