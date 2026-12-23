@@ -206,7 +206,7 @@ private theorem natArg_ends (v : Held) (k : Nat → Row P) (h : ∀ n, Fine ctl 
   row_ends
   exact h _
 
-private theorem takeArgs_ends (a : ActId) (ps : List (Param Ty)) (k : List Held → Row P)
+private theorem takeArgs_ends (a : ActId) (ps : List (BoundaryParam Ty)) (k : List Held → Row P)
     (h : ∀ hs, Fine ctl (k hs)) : Fine ctl (takeArgs a ps k) := by
   induction ps generalizing k with
   | nil => exact h []
@@ -413,7 +413,7 @@ private structure Stays (d : Definition P) (fn : Fn Ty RelClause) (entry next : 
   first : ∀ a, Fine (Ends next (d.after.isSome = true)) (d.first a)
   after : ∀ row, d.after = some row → ∀ a, Fine (Ends next True) (row a)
 
-private theorem object_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1) (p : Param Ty)
+private theorem object_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1) (p : BoundaryParam Ty)
     (op : ObjectOp) (entry next : P) : Stays (objectDefinition fn p op entry next) fn entry next := by
   refine ⟨rfl, rfl, one, fun a => ?_, fun row h a => ?_⟩
   · unfold objectDefinition
@@ -443,7 +443,7 @@ private theorem two_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.leng
 
 private theorem leave_ends {next : P} (_ : ActId) : Fine (Ends next True) (ret .unit) := ret_ends _
 
-private theorem object_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {p : Param Ty} {entry next : P}
+private theorem object_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {p : BoundaryParam Ty} {entry next : P}
     {d : Definition P} (one : fn.boundary.results.length = 1)
     (h : supplyObject tc fn p entry next = some d) : Stays d fn entry next := by
   unfold supplyObject at h

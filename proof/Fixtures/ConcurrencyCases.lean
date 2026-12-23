@@ -43,7 +43,7 @@ structure Case where
   program : Option (Script × Env) := none
 
 /-- A view's rejection, if the judgment gives one. -/
-def View.judge : View → Option Rejection
+def View.judge : View → Option PermissionRejection
   | .start c => startingCall c
   | .share T c => shareTypes T c
   | .atomic T a => atomicStatement T a
@@ -52,7 +52,7 @@ def View.judge : View → Option Rejection
 /-- What the model gives for a record: the first rejection of its views, or
 else, with a script, how its run ends, or else acceptance. -/
 inductive Verdict where
-  | reject (r : Rejection)
+  | reject (r : PermissionRejection)
   | exit (code : Option Int)
   | accept
 
