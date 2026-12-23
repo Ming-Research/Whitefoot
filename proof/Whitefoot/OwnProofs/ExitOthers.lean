@@ -165,7 +165,7 @@ theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
-  obtain ⟨c, input, node, hat, acts, _⟩ := stepRealizes_ok hz
+  obtain ⟨c, input, node, hat, acts, leaves⟩ := stepRealizes_ok hz
   have formed := nodeFormed_of_programFormed reach.1.2.1 hat
   obtain ⟨b', hb', hi, hnd, rfl⟩ := nodeAt?_some hat
   obtain rfl := Option.some.inj (hb'.symm.trans hb)
@@ -177,7 +177,7 @@ theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
       simp only [stepActs, Bool.and_eq_true] at acts
       have control := acts.2
       unfold controlMatches at control
-      generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) input node.evs = pair at control
+      generalize nodeReleases (ctxAt R.tc (R.pr fn') b' j') input node.evs = pair at control
       obtain ⟨_, _⟩ := pair
       cases ctl <;> try simp [single] at control
       case create kind walk value dest n => cases kind <;> simp at control
