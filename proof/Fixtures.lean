@@ -92,6 +92,7 @@ import Fixtures.Views
 import Fixtures.ViewArguments
 import Fixtures.ViewMetadata
 import Fixtures.ViewShared
+import Fixtures.ViewSources
 import Fixtures.VerdictInputs
 import Fixtures.BindingMemberCycle
 import Fixtures.WrittenArguments

@@ -12,3 +12,4 @@ Whitefoot.TypeProof.InputArgumentRefine
 Whitefoot.TypeProof.ViewSources
 Whitefoot.TypeProof.ExpansionRuns
 Whitefoot.TypeProof.InputExpand
+Fixtures.ViewSources
