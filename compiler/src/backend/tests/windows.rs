@@ -581,8 +581,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert!(
         choice
             .lines()
-            .any(|line| line.contains("@llvm.memset.p0.i64(")
-                && line.contains("i8 0, i64 240,")),
+            .any(|line| line.contains("@llvm.memset.p0.i64(") && line.contains("i8 0, i64 240,")),
         "{choice}"
     );
     for offset in [0, 280] {

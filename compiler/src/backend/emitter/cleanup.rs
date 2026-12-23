@@ -558,7 +558,7 @@ fn emit_run_drop_helper(
     } else {
         let loaded = first_class_type_name(cleanup.target, program, &mut output, element_ty)?;
         writeln!(output, "  %element = load {loaded}, ptr %element.pointer")
-        .map_err(|_| BackendFailure::TextEmission)?;
+            .map_err(|_| BackendFailure::TextEmission)?;
         CleanupOperand::Value("%element".to_owned())
     };
     emit_cleanup(

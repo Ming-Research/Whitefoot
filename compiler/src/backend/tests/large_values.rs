@@ -6,9 +6,7 @@
 //! clang, not in the emitted text, so these cases count the instructions of
 //! the optimized assembly at two lengths.
 
-use super::{
-    BoundedOutput, clang, compile_and_run_with, emit, emit_with_overlap, test_directory,
-};
+use super::{BoundedOutput, clang, compile_and_run_with, emit, emit_with_overlap, test_directory};
 use crate::HOST_OPTIMIZATION_ARGUMENTS;
 
 /// Both lengths are past every small-size expansion clang applies to a copy, a

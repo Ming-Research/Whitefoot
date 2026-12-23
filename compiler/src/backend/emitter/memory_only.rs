@@ -22,7 +22,8 @@ pub(super) fn is_memory_only(
     let holds_union = crate::target::is_memory_only(program.nominals(), program.elements(), ty)
         .map_err(|_| BackendFailure::InvalidIr)?;
     Ok(holds_union
-        || (is_stored_aggregate(program, ty)? && static_size(target, program, ty)? > TRANSFER_MAX_BYTES))
+        || (is_stored_aggregate(program, ty)?
+            && static_size(target, program, ty)? > TRANSFER_MAX_BYTES))
 }
 
 fn static_size(
