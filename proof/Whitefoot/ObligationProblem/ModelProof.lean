@@ -738,8 +738,8 @@ theorem fieldsMem_at {L : Labels} {g : String → Mem} {a : PathVal} {r : List P
     simp only [fieldsMem]
     rcases List.mem_cons.1 h with h | h
     · cases h
-      rw [if_pos hs]
-    · rw [if_neg, fieldsMem_at hs hn.2 h]
+      rw [ite_eq_left hs]
+    · rw [ite_eq_right, fieldsMem_at hs hn.2 h]
       intro h1
       rw [labelStep_inj h1 hs] at hn
       exact hn.1 (List.mem_map.2 ⟨_, h, rfl⟩)
@@ -801,7 +801,7 @@ theorem Base.construct_at (B : Base E v entry now hist) {x : String} {tag : Nat}
     have h2 : fallback E v (evalAll σ v E.st) (E.mem v (evalAll σ v E.st)) ⟨x, .val (.construct tag fields), ty⟩
         (.sel n :: r) = if (labelAt E.labels .tag).any fun k => decide ((PathVal.sel n :: r) = [.sel k]) then
           (tag : Int) else fieldsMem E.labels (E.mem v (evalAll σ v E.st)) fields (.sel n :: r) := rfl
-    rw [h2, if_neg]
+    rw [h2, ite_eq_right]
     · exact fieldsMem_at hs (builds_nodup hb) (List.mem_of_getElem? hi)
     · intro h3
       cases ht : labelAt E.labels .tag with
@@ -1146,7 +1146,7 @@ theorem arity_joined {name j : String} {ins : List String} {ty : σ.Ty}
         · exact Nat.le_refl _
       · exact Nat.le_refl _
     · dsimp only
-      rw [if_pos (beq_self_eq_true j)]
+      rw [ite_eq_left (beq_self_eq_true j)]
       exact Nat.le_max_right _ _
   · split
     · exact arity_inputs n _
@@ -1160,7 +1160,7 @@ theorem arity_recorded {c : Cond} {j : String} {is : List Nat} {i : Nat} (h : (c
     · exact arity_inputs n _
     · exact Nat.le_refl _
   · dsimp only
-    rw [if_pos (beq_self_eq_true j)]
+    rw [ite_eq_left (beq_self_eq_true j)]
     exact fold_mem (fun k i => Nat.le_max_left k (i + 1)) (fun k => Nat.le_max_right k (i + 1)) is n hi
 
 /-- A join's selector is an input's number exactly where that input was
@@ -1473,7 +1473,7 @@ theorem select_case {M : List (String × Option Held)} {x : String} (h : E.selec
                   List.mem_filterMap.2 ⟨E.joinVal v t.join, List.mem_range.2 ?_, ?_⟩⟩), ?_⟩
                 · have := joinVal_le (E := E) (v := v) t.join
                   omega
-                · rw [if_neg h1]
+                · rw [ite_eq_right h1]
                 · simp only [Env.caseHolds, List.all_cons, List.all_nil, beq_self_eq_true, Bool.and_true]
             obtain ⟨d, hd, hd'⟩ := hex
             have hlt := List.findIdx_lt_length_of_exists ⟨d, hd, hd'⟩
@@ -1513,7 +1513,7 @@ theorem Base.join_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
     · intro l hl
       rw [getD_of (by rw [List.getElem?_map, List.getElem?_range (by omega)]; rfl)] at hl
       dsimp only at hl
-      rw [if_pos] at hl
+      rw [ite_eq_left] at hl
       · cases hl
       · rw [List.all_eq_true]
         intro is his

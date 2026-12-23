@@ -14,8 +14,9 @@ use std::ops::Bound as Endpoint;
 use std::sync::Arc;
 
 use super::obligations::{DraftKind, Formed, RecordKind};
+use super::range_text::at_entry;
 use super::{Claim, Goal, Unsupported, Walk};
-use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrProof};
+use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof};
 use crate::ir::IrValueId;
 use crate::semantic::kernel::invariant::limit::{CarriedSet, CarriedSets};
 use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
@@ -54,6 +55,9 @@ pub(crate) struct Contract {
     pub(crate) spelling: String,
     /// Whether the clause is a range clause, formed or not [REL-3].
     pub(crate) range: bool,
+    /// Whether the active formation stops at the clause as a form it does not
+    /// implement [`crate::semantic::model::MovedClause`].
+    pub(crate) moved: bool,
     /// The relation, or why it was not formed.
     pub(crate) formed: Result<FormedRelation<Read>, String>,
     pub(crate) type_bound: Option<Box<Bound<Read>>>,
@@ -65,6 +69,14 @@ pub(crate) struct Contract {
     pub(crate) names: Vec<(String, Meaning)>,
     /// Each subscript the relation's reads form.
     pub(crate) subscripts: Vec<Subscript>,
+}
+
+impl Contract {
+    /// Whether the active checker forms records of what the clause owes: it
+    /// judges a range clause with none, and never a moved one.
+    pub(crate) const fn recorded(&self) -> bool {
+        !self.range && !self.moved
+    }
 }
 
 /// Which clause of a contract, or which invariant of a body, a relation
@@ -119,6 +131,25 @@ impl ContractTable {
             ClauseKind::LocalInvariant => self.locals.entry(function).or_default(),
         };
         keep(contracts, contract);
+    }
+
+    /// Notes that the active formation stops at the requirement or
+    /// postcondition of `function` kept under `node`, and gives its contract;
+    /// `None`, nothing noted, where the clause has no plain relation here. A
+    /// range clause is not moved: the walk of ranges reads the active form of
+    /// every one a function has.
+    pub(crate) fn move_clause(&mut self, function: FunctionId, place: RelationPlace, node: &NodePath) -> Option<&Contract> {
+        let contracts = match place {
+            RelationPlace::Requirement => self.requires.get_mut(&function)?,
+            RelationPlace::Postcondition => self.ensures.get_mut(&function)?,
+            _ => return None,
+        };
+        let contract = contracts.iter_mut().find(|contract| contract.node == *node)?;
+        if !matches!(contract.formed, Ok(FormedRelation::Plain(_))) {
+            return None;
+        }
+        contract.moved = true;
+        Some(contract)
     }
 
     /// Notes that the range clause of `function` at `node` is inactive at
@@ -571,90 +602,116 @@ pub(crate) fn entry_requirement(
                 Err(unsupported) => walk.sources.unformed.push(unsupported),
             }
         }
-        // A range clause holds from the entry, which [`range_requirements`]
-        // gives every range requirement.
+        // A range clause has no record, and [`unrecorded_requirement`] adds
+        // it.
         Ok(FormedRelation::Forall(_)) => {}
     }
     Ok(())
 }
 
-/// [REL-3] the function's range requirements hold from `at`, the point after
-/// its written requirements, in source order: each a range clause read at
-/// `at`, its reads of the parameters at their entry versions. A range
-/// requirement has no requirement record of its own, so the walk adds them
-/// where it adds the requirements each parameter's type carries.
-///
-/// Before that, each read in a clause's ranges is owed defined in the state
-/// after the requirements written before the clause [REL-3, REL-4].
-pub(crate) fn range_requirements(
-    walk: &mut Walk<'_>,
-    state: &mut State<'_>,
-    derivation: &mut dyn Derivation,
-    at: Point,
-) -> Result<(), StateFailure> {
-    let contracts = walk.context.contracts;
-    let mut earlier = Vec::new();
-    for contract in contracts.requirements(walk.context.function.id) {
-        let clause = match &contract.formed {
-            Ok(FormedRelation::Forall(clause)) => clause,
-            // [`entry_requirement`] reports a written requirement.
-            Err(why) if contract.range => {
-                walk.sources.unformed.push(Unsupported::Unformed(why.clone()));
-                continue;
-            }
-            Ok(FormedRelation::Plain(_)) | Err(_) => continue,
-        };
-        if clause.endpoints.iter().any(|endpoint| !endpoint.checks.is_empty()) {
-            let point = before_requirement(walk, state, contract, at);
-            let formed = Formed {
-                kind: RecordKind::RangeEndpoints,
-                goal: Goal {
-                    claim: Claim::Clause {
-                        clause: clause.ranges_alone(),
-                        at: point,
-                        roots: Vec::new(),
-                    },
-                    assuming: earlier.clone(),
-                },
-                guarded: None,
-                site: Some(contract.node.clone()),
-                clause: Some(contract.spelling.clone()),
-                relation: Some(contract.node.clone()),
-                drafts: Vec::new(),
-            };
-            walk.draft(state, derivation, point, DraftKind::RangeEndpoints, formed)?;
-        }
-        earlier.push(Fact::Clause {
-            lexical: Some(contract.node.clone()),
-            clause: clause.clone(),
-            at,
-            roots: Vec::new(),
-        });
-    }
-    for fact in earlier {
-        state.add(at, fact);
-    }
-    Ok(())
-}
-
-/// The point of the entry block, at most `at`, that the function's other
-/// requirements written before `contract` hold at and no later one does.
-fn before_requirement(walk: &Walk<'_>, state: &State<'_>, contract: &Contract, at: Point) -> Point {
+/// Each requirement of the function with no record, with the index in the
+/// entry block `block` from which it holds [REL-3]: after the last recorded
+/// requirement written before it, and no earlier than the parameters'
+/// contents. In source order, so no index is below an earlier one.
+pub(crate) fn unrecorded_requirements<'c>(walk: &Walk<'c>, state: &State<'_>, block: &IrBlock) -> Vec<(usize, &'c Contract)> {
     let function = walk.context.function;
-    let later = |instruction: &IrInstruction| match instruction {
+    let entered = super::payloads::entry_point(state).map_or(0, |entry| entry.index);
+    let earlier = |instruction: &IrInstruction, contract: &Contract| match instruction {
         IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Requirement { ordinal })) => {
-            function.requirements.get(*ordinal as usize).is_none_or(|requirement| {
-                requirement.subject.is_some() || requirement.clause.components() > contract.node.components()
+            function.requirements.get(*ordinal as usize).is_some_and(|requirement| {
+                requirement.subject.is_none() && requirement.clause.components() < contract.node.components()
             })
         }
         _ => false,
     };
-    let block = state.form().blocks.get(at.block.index());
-    let index = block.and_then(|block| block.instructions.iter().take(at.index).position(later));
-    Point {
-        index: index.unwrap_or(at.index),
-        ..at
-    }
+    walk.context
+        .contracts
+        .requirements(function.id)
+        .iter()
+        .filter(|contract| !contract.recorded())
+        .map(|contract| {
+            let after = block
+                .instructions
+                .iter()
+                .rposition(|instruction| earlier(instruction, contract))
+                .map_or(0, |last| last + 1);
+            (after.max(entered), contract)
+        })
+        .collect()
+}
+
+/// [REL-3] the function's requirement `contract`, which has no record, holds
+/// from `at`, the point [`unrecorded_requirements`] gives it.
+///
+/// Before that, each read in a range clause's ranges, and each subscript a
+/// moved requirement reads, is owed defined there, where the requirements
+/// written before it hold [REL-3, REL-4].
+pub(crate) fn unrecorded_requirement(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    at: Point,
+    contract: &Contract,
+) -> Result<(), StateFailure> {
+    let fact = match &contract.formed {
+        Err(why) => {
+            walk.sources.unformed.push(Unsupported::Unformed(why.clone()));
+            return Ok(());
+        }
+        Ok(FormedRelation::Forall(clause)) => {
+            if clause.endpoints.iter().any(|endpoint| !endpoint.checks.is_empty()) {
+                let formed = Formed {
+                    kind: RecordKind::RangeEndpoints,
+                    goal: Goal {
+                        claim: Claim::Clause {
+                            clause: clause.ranges_alone(),
+                            at,
+                            roots: Vec::new(),
+                        },
+                        assuming: Vec::new(),
+                    },
+                    guarded: None,
+                    site: Some(contract.node.clone()),
+                    clause: Some(contract.spelling.clone()),
+                    relation: Some(contract.node.clone()),
+                    drafts: Vec::new(),
+                };
+                walk.draft(state, derivation, at, DraftKind::RangeEndpoints, formed)?;
+            }
+            Fact::Clause {
+                lexical: Some(contract.node.clone()),
+                clause: clause.clone(),
+                at,
+                roots: Vec::new(),
+            }
+        }
+        Ok(FormedRelation::Plain(relation)) => {
+            let binder = Binder::Body { at, results: None };
+            for subscript in &contract.subscripts {
+                match relation_bounds(walk, state, &binder, RelationPlace::Requirement, contract, subscript, &[])? {
+                    Ok(formed) => {
+                        let formed = Formed {
+                            relation: Some(contract.node.clone()),
+                            ..formed
+                        };
+                        walk.draft(state, derivation, at, DraftKind::MovedRequirementReads, formed)?;
+                    }
+                    // A map's key selects an entry and owes no bound [SHARE-1].
+                    Err(Unsupported::NoInstruction) => {}
+                    Err(unsupported) => walk.sources.unformed.push(unsupported),
+                }
+            }
+            match binder.instance(state, relation)? {
+                Ok(relation) => Fact::Relation(relation),
+                Err(unsupported) => {
+                    walk.sources.unformed.push(unsupported);
+                    return Ok(());
+                }
+            }
+        }
+    };
+    state.add(at, fact);
+    Ok(())
 }
 
 /// The first call after `point` whose arguments are all defined before it.
@@ -874,13 +931,30 @@ pub(crate) fn relation_bounds(
         {
             walk.spelled
                 .entry((length, entry))
-                .or_insert_with(|| length_text(subscript));
+                .or_insert_with(|| at_entry(&length_text(subscript)));
         }
         walk.spelled
             .entry((length, point))
             .or_insert_with(|| length_text(subscript));
     }
     super::payloads::name_reads(walk, state, point, &contract.reads)?;
+    // The clause's own text names a parameter's entry value the body has
+    // replaced, which no name of the body does at an exit.
+    if let ([(read, coefficient)], true) = (subscript.offset.terms.as_slice(), subscript.offset.constant == Num::ZERO)
+        && *coefficient == Num::ONE
+        && read.version == Version::Entry
+        && let Some(offset) = binder.resolve(state, read)?
+    {
+        let present = Read {
+            version: Version::AtPoint,
+            ..read.clone()
+        };
+        if binder.resolve(state, &present)? != Some(offset) {
+            walk.spelled
+                .entry((offset, point))
+                .or_insert_with(|| subscript.offset_text.clone());
+        }
+    }
     Ok(Ok(Formed {
         kind: RecordKind::RelationBounds(place),
         goal: Goal {
@@ -987,15 +1061,7 @@ fn subscript_of<'c>(walk: &Walk<'c>, site: &NodePath) -> Option<(&'c Contract, &
 /// The subscripted place at `site` of a relation of the function in `place`,
 /// as written.
 pub(crate) fn read_place(walk: &Walk<'_>, place: RelationPlace, site: &NodePath) -> Option<String> {
-    let (contracts, function) = (walk.context.contracts, walk.context.function.id);
-    let written = match place {
-        RelationPlace::Requirement => contracts.requirements(function),
-        RelationPlace::Postcondition => contracts.postconditions(function),
-        RelationPlace::LoopHeaderInvariant => contracts.headers.get(&function).map_or(&[][..], Vec::as_slice),
-        RelationPlace::LocalInvariant => contracts.locals.get(&function).map_or(&[][..], Vec::as_slice),
-        RelationPlace::TypeInvariant => &[],
-    };
-    let subscript = written.iter().flat_map(|contract| &contract.subscripts).find(|subscript| subscript.node == *site)?;
+    let subscript = subscript_at(walk, place, site)?;
     Some(format!("{}[{}]", subscript.base_text, subscript.offset_text))
 }
 
@@ -1080,14 +1146,14 @@ pub(crate) fn launch(
         after,
         results,
     };
-    // A range requirement has no record; a written one has where the call
-    // has any. Whether one with no formed relation has a record is not
+    // A range or moved requirement has no record; another written one has
+    // where the call has any. Whether one with no formed relation has a record is not
     // known, so it is listed as unformed.
     let recorded = !walk.guarded(point, RecordKind::CallRequirement).is_empty();
     let listed = walk.sources.unformed.len();
     for contract in contracts.requirements(call.callee) {
         let range = matches!(contract.formed, Ok(FormedRelation::Forall(_)));
-        if recorded && matches!(contract.formed, Ok(FormedRelation::Plain(_))) {
+        if recorded && !contract.moved && matches!(contract.formed, Ok(FormedRelation::Plain(_))) {
             continue;
         }
         let site = state.site(point);
@@ -1096,10 +1162,17 @@ pub(crate) fn launch(
                 formed.guarded = Some((point.block.index(), point.index));
                 let kind = if range {
                     DraftKind::RangeRequirement
+                } else if contract.moved {
+                    formed.relation = Some(contract.node.clone());
+                    DraftKind::MovedRequirement
                 } else {
                     DraftKind::CallRequirement
                 };
+                let reads = if contract.moved { std::mem::take(&mut formed.drafts) } else { Vec::new() };
                 walk.draft(state, derivation, point, kind, formed)?;
+                for (kind, read) in reads {
+                    walk.draft(state, derivation, point, kind, read)?;
+                }
             }
             Err(unsupported) => walk.sources.unformed.push(unsupported),
         }
@@ -1409,60 +1482,56 @@ fn selects_another(state: &mut State<'_>, point: Point, value: ValueId, tag: u32
     }))
 }
 
-/// [REL-6] the goal of a postcondition record at the exit `point`, which
-/// returns `value`: `None` where the exit returns a variant other than the
-/// clause's route.
-pub(crate) fn exit_goal(
+/// What a postcondition owes at one exit that selects it.
+pub(crate) struct OwedAtExit {
+    /// The bounds of each subscript the clause reads, by the subscript's
+    /// node, each after those of the subscripts its base and offset read
+    /// [REL-4].
+    pub(crate) reads: Vec<(NodePath, Result<Formed, Unsupported>)>,
+    /// The clause's instance [REL-6].
+    pub(crate) instance: Result<Formed, Unsupported>,
+}
+
+/// [REL-3, REL-4, REL-6] what the postcondition of `record` owes at the exit
+/// `point`, which returns `value`: `None` where the exit returns a variant
+/// other than the clause's route.
+pub(crate) fn clause_at_exit(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     point: Point,
     record: u32,
     value: IrValueId,
-) -> Result<Result<Option<Formed>, Unsupported>, StateFailure> {
+) -> Result<Result<Option<OwedAtExit>, Unsupported>, StateFailure> {
     let function = walk.context.function;
-    let Some(ObligationSubject::Postcondition { relation_ordinal }) =
-        function.obligations.get(record as usize).map(|record| &record.subject)
-    else {
-        return Ok(Err(Unsupported::NoInstruction));
-    };
-    let Some(postcondition) = function.postconditions.get(*relation_ordinal as usize) else {
-        return Err(StateFailure(format!("postcondition {relation_ordinal} is not the function's")));
+    let Some(postcondition) = super::obligations::postcondition(function, record) else {
+        return Err(StateFailure(format!("record {record} owes no postcondition of the function")));
     };
     let selector = &postcondition.selector;
     if selector.generated {
-        return crate::semantic::kernel::invariant::boundary::exit_goal(walk, state, point, record, value);
+        let goal = crate::semantic::kernel::invariant::boundary::exit_goal(walk, state, point, record, value)?;
+        return Ok(goal.map(|goal| {
+            goal.map(|goal| OwedAtExit {
+                reads: Vec::new(),
+                instance: Ok(goal),
+            })
+        }));
     }
     let Some(contract) = walk.context.contracts.postcondition(function.id, &selector.block) else {
         return Ok(Err(Unsupported::NoContract));
     };
-    let goal = match exit_instance(walk, state, point, contract, value)? {
-        Ok(Some(goal)) => goal,
-        Ok(None) => return Ok(Ok(None)),
-        Err(unsupported) => return Ok(Err(unsupported)),
-    };
-    // The construct that owes the instance is the exit [REL-3], which the
-    // repair names; the rejection stays at the record's site.
-    Ok(Ok(Some(Formed {
-        kind: RecordKind::Postcondition,
-        goal,
-        guarded: None,
-        site: Some(state.site(point).unwrap_or_else(|| selector.selector.clone())),
-        clause: Some(contract.spelling.clone()),
-        relation: None,
-        drafts: Vec::new(),
-    })))
+    contract_at_exit(walk, state, point, contract, value)
 }
 
-/// [REL-6] the instance of the postcondition `contract` at the exit `point`,
-/// which returns `value`: `None` where the exit returns a variant other than
-/// the clause's route.
-fn exit_instance(
+/// [REL-3, REL-4, REL-6] what the written postcondition `contract` owes at
+/// the exit `point`, which returns `value`: `None` where the exit returns a
+/// variant other than the clause's route.
+fn contract_at_exit(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     point: Point,
     contract: &Contract,
     value: IrValueId,
-) -> Result<Result<Option<Goal>, Unsupported>, StateFailure> {
+) -> Result<Result<Option<OwedAtExit>, Unsupported>, StateFailure> {
     let returned = state.class(value)?;
     let results = Results::of(contract, returned);
     let Some(result) = results.result(state, contract.ordinal)? else {
@@ -1477,7 +1546,7 @@ fn exit_instance(
                 value: result,
                 selected: Selected::Tag(route.tag),
             }];
-            assuming.extend(super::branches::where_variant(walk, state, point, result, route.tag)?);
+            assuming.extend(super::branches::where_variant(state, point, result, route.tag)?);
             assuming
         }
         None => Vec::new(),
@@ -1486,9 +1555,17 @@ fn exit_instance(
         at: point,
         results: Some(results),
     };
+    let mut reads = Vec::new();
     let claim = match &contract.formed {
         Err(why) => return Ok(Err(Unsupported::Unformed(why.clone()))),
         Ok(FormedRelation::Plain(relation)) => {
+            for subscript in &contract.subscripts {
+                match relation_bounds(walk, state, &binder, RelationPlace::Postcondition, contract, subscript, &assuming)? {
+                    // A map's key selects an entry and owes no bound [SHARE-1].
+                    Err(Unsupported::NoInstruction) => {}
+                    formed => reads.push((subscript.node.clone(), formed)),
+                }
+            }
             super::payloads::name_reads(walk, state, point, &contract.reads)?;
             binder.instance(state, relation)?.map(Claim::Relation)
         }
@@ -1498,47 +1575,97 @@ fn exit_instance(
             roots,
         }),
     };
-    Ok(claim.map(|claim| Some(Goal { claim, assuming })))
+    // The construct that owes the instance is the exit [REL-3], which the
+    // repair names; the rejection stays at the record's site.
+    let site = super::obligations::exit_statement(state, point).unwrap_or(&contract.node).clone();
+    Ok(Ok(Some(OwedAtExit {
+        reads,
+        instance: claim.map(|claim| Formed {
+            kind: RecordKind::Postcondition,
+            goal: Goal { claim, assuming },
+            guarded: None,
+            site: Some(site),
+            clause: Some(contract.spelling.clone()),
+            relation: None,
+            drafts: Vec::new(),
+        }),
+    })))
 }
 
-/// [REL-3, REL-6] each range postcondition of the function whose route the
-/// exit `end`, which returns `value`, selects is a goal there; the active
-/// checker's range judgment judges them with no record. One that is not
-/// formed is reported where an exit selects it.
-pub(crate) fn range_exits(
+/// [REL-3, REL-4, REL-6] each postcondition of the function with no record
+/// whose route the exit `end`, which returns `value`, selects is a goal
+/// there, after those of the subscripts it reads: the active checker's range
+/// judgment judges a range clause with no record, and nothing of it judges a
+/// moved one. One that is not formed is reported where an exit selects it.
+pub(crate) fn unrecorded_exits(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     derivation: &mut dyn Derivation,
     end: Point,
     value: IrValueId,
 ) -> Result<(), StateFailure> {
-    let contracts = walk.context.contracts;
-    let tables = &state.form().analysis;
-    let exit = tables.returns.get(&end.block.0).and_then(|node| tables.nodes.get(node.index()));
-    for contract in contracts.postconditions(walk.context.function.id) {
-        if !contract.range {
+    for contract in walk.context.contracts.postconditions(walk.context.function.id) {
+        if contract.recorded() {
             continue;
         }
-        let goal = match exit_instance(walk, state, end, contract, value)? {
-            Ok(Some(goal)) => goal,
+        let (reads, instance) = match contract_at_exit(walk, state, end, contract, value)? {
             Ok(None) => continue,
-            Err(unsupported) => {
-                walk.selected_ranges.insert(contract.node.clone());
-                walk.sources.unformed.push(unsupported);
-                continue;
+            Ok(Some(owed)) => (owed.reads, owed.instance),
+            Err(unsupported) => (Vec::new(), Err(unsupported)),
+        };
+        walk.selected_clauses.insert(contract.node.clone());
+        let instance_kind = if contract.moved { DraftKind::MovedPostcondition } else { DraftKind::RangePostcondition };
+        let reads = reads.into_iter().map(|(_, read)| (DraftKind::MovedPostconditionReads, read));
+        for (kind, formed) in reads.chain([(instance_kind, instance)]) {
+            match formed {
+                Ok(formed) => {
+                    let formed = Formed {
+                        relation: Some(contract.node.clone()),
+                        ..formed
+                    };
+                    walk.draft(state, derivation, end, kind, formed)?;
+                }
+                Err(unsupported) => walk.sources.unformed.push(unsupported),
             }
-        };
-        walk.selected_ranges.insert(contract.node.clone());
-        let formed = Formed {
-            kind: RecordKind::Postcondition,
-            goal,
-            guarded: None,
-            site: Some(exit.cloned().unwrap_or_else(|| contract.node.clone())),
-            clause: Some(contract.spelling.clone()),
-            relation: Some(contract.node.clone()),
-            drafts: Vec::new(),
-        };
-        walk.draft(state, derivation, end, DraftKind::RangePostcondition, formed)?;
+        }
     }
     Ok(())
+}
+
+/// Whether `subscript` of a postcondition reads at `point` a value its names
+/// no longer hold there: a parameter's value at entry [MSR-3] that the body
+/// has replaced.
+pub(crate) fn reads_replaced_entry(
+    state: &mut State<'_>,
+    point: Point,
+    subscript: &Subscript,
+) -> Result<bool, StateFailure> {
+    let binder = Binder::Body { at: point, results: None };
+    let length = length_read(subscript);
+    for read in std::iter::once(&length).chain(subscript.offset.terms.iter().map(|(read, _)| read)) {
+        if read.version != Version::Entry {
+            continue;
+        }
+        let present = Read {
+            version: Version::AtPoint,
+            ..read.clone()
+        };
+        if binder.resolve(state, read)? != binder.resolve(state, &present)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The subscript at `site` of a relation of the function in `place`.
+pub(crate) fn subscript_at<'c>(walk: &Walk<'c>, place: RelationPlace, site: &NodePath) -> Option<&'c Subscript> {
+    let (contracts, function) = (walk.context.contracts, walk.context.function.id);
+    let written = match place {
+        RelationPlace::Requirement => contracts.requirements(function),
+        RelationPlace::Postcondition => contracts.postconditions(function),
+        RelationPlace::LoopHeaderInvariant => contracts.headers.get(&function).map_or(&[][..], Vec::as_slice),
+        RelationPlace::LocalInvariant => contracts.locals.get(&function).map_or(&[][..], Vec::as_slice),
+        RelationPlace::TypeInvariant => &[],
+    };
+    written.iter().flat_map(|contract| &contract.subscripts).find(|subscript| subscript.node == *site)
 }

@@ -345,10 +345,10 @@ program execution.
   `measure/<name>`, and a compiler it builds is kept by
   `.github/measure-build-cache.sh`), and
   `io-bench.yml`,
-  `compute-bench.yml` and `par-default-accept.yml` on request, which are
-  experiments and never a gate. The runs of the last three on the 14900K
-  (`par-suite`, `par-default-accept`, the competitor and echo sweeps) take the
-  whole machine and start only with the owner's nod.
+  `compute-bench.yml` and `par-default-accept.yml` on request, on hosted
+  machines, which are experiments and never a gate; their seconds carry the
+  runner's noise. A comparison of a change against its base is a measurement
+  the engine runs on the NUC. Nothing is timed on the 14900K.
 - The wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
   the Rust tests and conformance cases an agent names, and the `static` and
   `runtime` groups and the Lean check `proof` (the stages of `proof.yml`, run
@@ -356,10 +356,12 @@ program execution.
   line and column) when named; a request names the commit to check, so an
   earlier commit of a branch is checked by a request of its own. GitHub restores
   separate test and lint builds that `fast-state.yml` saves on each push to `main`.
-  Fast Lean checks keep successful cold or broad builds per work, Lean
-  configuration and source tree. They prefer an exact main build, then an
-  exact work build, then the newest compatible work build and finally a
-  compatible main build. Formal checks use only main's cache.
+  A Lean check, fast or formal, starts from the kept build with the least left
+  to rebuild among those of the checked commit's history, or else of main's.
+  Fast checks keep their cold or broad builds, a failed one with the modules it
+  finished, and `proof.yml` keeps a passed build of a run on main's ref, the
+  check of a commit to merge included. Formal checks start only from builds
+  `proof.yml` kept.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports

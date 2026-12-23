@@ -116,7 +116,7 @@ theorem of_guard_some {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option
   by_cases hp : p
   · exact hp
   · unfold guard at h
-    rw [if_neg hp] at h
+    rw [ite_eq_right hp] at h
     have h' : (none : Option Unit) = some u := h
     cases h'
 
@@ -342,6 +342,46 @@ theorem readContent_congr {memo memo' : List (String × Option Held)}
   unfold readContent
   split <;> simp only [h, hv, ht, hw]
 
+theorem rangeRead_congr (v : SValuation) {memo memo' : List (String × Option Held)}
+    {tyOf tyOf' : String → Option σ.Ty} (src : RangeSource) (ver : String) (path : SPath)
+    (hver : contentIn memo ver = contentIn memo' ver)
+    (hsrc : ∀ x ∈ src.operands, contentIn memo x = contentIn memo' x)
+    (hsub : ∀ x ∈ path.subscripts, contentIn memo x = contentIn memo' x) (ht : tyOf src.ref = tyOf' src.ref) :
+    src.read σ v memo tyOf ver path = src.read σ v memo' tyOf' ver path := by
+  have h1 : contentValue memo ver = contentValue memo' ver := by unfold contentValue; rw [hver]
+  have h2 := hsrc src.ref List.mem_cons_self
+  have hp := parent_congr (memo := memo) (memo' := memo') src.projection
+    (fun x hx => hsrc x (List.mem_cons_of_mem _ hx))
+  have ha := fun b parent cap ty w => address_congr (σ := σ) src b parent cap ty w path
+    (idx := contentIndex memo) (idx' := contentIndex memo')
+    (fun x hx => by unfold contentIndex contentValue; rw [hsub x hx])
+  simp only [RangeSource.read, h1, h2, ht, hp, ha]
+
+/-- What a read through a reference gives depends on the places of a
+valuation only at the roots of its range sources. -/
+theorem refRead_place {v v' : SValuation} (htook : v'.took = v.took) (nm : String) (ty : σ.Ty) (reads : List RefRead)
+    (selection : RefSelection) (memo : List (String × Option Held)) (tyOf : String → Option σ.Ty)
+    (hp : ∀ r ∈ reads, ∀ src, r.source = some src → v'.place src.root = v.place src.root) :
+    nodeContent σ v' memo tyOf ⟨nm, .val (.refRead reads selection), ty⟩ =
+      nodeContent σ v memo tyOf ⟨nm, .val (.refRead reads selection), ty⟩ := by
+  have hs : ∀ origin, RefRead.selected origin v' memo = RefRead.selected origin v memo := by
+    intro origin
+    funext r
+    simp only [RefRead.selected, RefTarget.selected, SValuation.holds, htook]
+  cases hf : reads.filter (RefRead.selected (selection.origin v.took) v memo) with
+  | nil => simp only [nodeContent, htook, hs, hf]
+  | cons r tail =>
+    cases tail with
+    | cons _ _ => simp only [nodeContent, htook, hs, hf]
+    | nil =>
+      have hm : r ∈ reads.filter (RefRead.selected (selection.origin v.took) v memo) := by simp [hf]
+      have hc : r.content σ v' memo tyOf = r.content σ v memo tyOf := by
+        unfold RefRead.content
+        cases hsrc : r.source with
+        | none => rfl
+        | some src => simp only [RangeSource.read, hp r (List.mem_filter.1 hm).1 src hsrc]
+      simp only [nodeContent, htook, hs, hf, hc]
+
 /-- What a node's definition gives it reads only the contents and the types
 of the nodes it reads. -/
 theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option Held)}
@@ -407,22 +447,29 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
           have hm' : r ∈ reads.filter (RefRead.selected (selection.origin v.took) v memo) := by simp [hf]
           have hr : r ∈ reads := (List.mem_filter.1 hm').1
           simp only [nodeContent, ← hs, hf]
-          apply readContent_congr
-          · intro x hx
-            exact hm x (List.mem_flatMap.2 ⟨r, hr, by
-              rcases List.mem_cons.1 hx with h | h <;> simp [RefRead.operands, h]⟩)
-          · exact ht r.version (List.mem_flatMap.2 ⟨r, hr, by simp [RefRead.operands]⟩)
+          have hc : ∀ x ∈ r.operands, contentIn memo x = contentIn memo' x := fun x hx =>
+            hm x (List.mem_flatMap.2 ⟨r, hr, hx⟩)
+          have hty : ∀ x ∈ r.operands, tyOf x = tyOf' x := fun x hx => ht x (List.mem_flatMap.2 ⟨r, hr, hx⟩)
+          unfold RefRead.content
+          cases hsrc : r.source with
+          | none =>
+            apply readContent_congr
+            · intro x hx
+              exact hc x (by rcases List.mem_cons.1 hx with h | h <;> simp [RefRead.operands, h])
+            · exact hty r.version (by simp [RefRead.operands])
+          | some src =>
+            exact rangeRead_congr v src r.version r.path (hc _ (by simp [RefRead.operands]))
+              (fun x hx => hc x (by simp [RefRead.operands, hsrc, hx]))
+              (fun x hx => hc x (by simp [RefRead.operands, hx]))
+              (hty _ (by simp [RefRead.operands, hsrc, RangeSource.operands]))
     | slot ver src path =>
-      simp only [SNode.reads, List.mem_cons, List.mem_append] at hm ht hv hi
-      have h1 := hv ver (Or.inl rfl)
-      have h2 := hm src.ref (Or.inr (Or.inl rfl))
-      have h3 := ht src.ref (Or.inr (Or.inl rfl))
-      have hp := parent_congr (memo := memo) (memo' := memo') src.projection
-        (fun x hx => hm x (Or.inr (Or.inr (Or.inl hx))))
-      have ha := fun b parent cap ty w => address_congr (σ := σ) src b parent cap ty w path
-        (idx := contentIndex memo) (idx' := contentIndex memo')
-        (fun x hx => hi x (Or.inr (Or.inr (Or.inr hx))))
-      simp only [nodeContent, h1, h2, h3, hp, ha]
+      simp only [SNode.reads, List.mem_cons, List.mem_append] at hm ht
+      exact rangeRead_congr v src ver path (hm ver (Or.inl rfl))
+        (fun x hx => hm x (by
+          rcases List.mem_cons.1 hx with h | h
+          · exact Or.inr (Or.inl h)
+          · exact Or.inr (Or.inr (Or.inl h))))
+        (fun x hx => hm x (Or.inr (Or.inr (Or.inr hx)))) (ht src.ref (Or.inr (Or.inl rfl)))
     | extent ref =>
       have hr := hm ref List.mem_cons_self
       simp only [nodeContent, hr]
@@ -2812,7 +2859,8 @@ theorem nodeContent_retook (v : SValuation) (j : String) (k : Option Nat) (memo 
         have hc : condNamesJoin r.target.cond j = false := by
           simpa using List.any_eq_false.1 hreads r hr
         simp only [RefRead.selected, RefTarget.selected, hsource, holds_retook v j k r.target.cond hc]
-      simp only [nodeContent, hs]
+      have hc : ∀ r : RefRead, r.content σ (retookV v j k) memo tyOf = r.content σ v memo tyOf := fun _ => rfl
+      simp only [nodeContent, hs, hc]
     | ref ts =>
       have hf : ts.find? (RefTarget.selected (retookV v j k) memo) = ts.find? (RefTarget.selected v memo) := by
         apply listFind?_congr ts

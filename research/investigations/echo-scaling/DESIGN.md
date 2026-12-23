@@ -118,16 +118,18 @@ threshold is not changed to fit a measured curve.
 
 `linux-net-bench.sh scale` (`make net-scale` in the experiment's directory)
 builds the tools and the server, runs the correctness pass of the TCP echo
-protocol, runs the sweep and prints the summary. The `scale_echo` input of the
-`io-bench` workflow runs it on the runner `compare_runner` names; the
-owner's i9-14900K is the machine of record (a Hyper-V virtual machine with 32
-virtual CPUs). The host's kernel, CPU model, performance- and efficiency-core
+protocol, runs the sweep and prints the summary. No workflow runs it. The
+sweep from 1 to 8 cores needs a machine we do not have: the NUC has four
+physical cores, which it shares with the client, and nothing is timed on the
+i9-14900K, which this record first named. The NUC can serve the doubling from
+1 to 2 cores through a measurement declared for it, when the work on the
+runtime's scaling takes this up. The host's kernel, CPU model, performance- and efficiency-core
 lists, per-CPU frequency, and the CPU lists each core count used are written
 to `scale-host.txt` beside the samples, and go into the result below.
 
 ## Result
 
-Not measured yet: the criteria above are committed before the sweep. The
-measured table, its date, the machine, the run id, the revision and the ranges
-go here, and the raw samples go to
-`research/experiments/io-completion-bench/echo-scale-14900k-samples.tsv`.
+Not measured: the criteria above were committed before any sweep. A measured
+table, its date, the machine, the run id, the revision and the ranges go here,
+and the raw samples go beside the sweep's scripts in
+`research/experiments/io-completion-bench/`.

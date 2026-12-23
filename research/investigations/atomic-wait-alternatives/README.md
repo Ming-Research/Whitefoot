@@ -226,12 +226,15 @@ Relevant implementation and rationale read for this study:
   selects the eager group prefix from map targets and guard reads, and
   distinguishes first-group acquisition from later-group taking.
 - [Completion bridge](../../../compiler/src/backend/completion/bridge.c),
-  `wf_context_pass`, `WF_CONTEXT_YIELD_PASSES`, `wf_driver_reassign`,
-  `WF_HANDOFF_TAU_NS` and the monitor. Immediately answered legal waits yield
-  after 64 passes when another context is ready. This is not a poll in a
-  computing atomic body. Reassignment currently requires an overdue timer;
-  its threshold is 1,000,000 ns. It does not detect an otherwise ready child
-  that has never run far enough to register its timer.
+  `wf_context_pass`, `wf_monitor_watch`, `wf_driver_reassign`,
+  `WF_HANDOFF_TAU_NS` and the monitor. When this record was written,
+  immediately answered legal waits yielded after 64 passes when another
+  context was ready, and reassignment required an overdue timer, so it did
+  not detect an otherwise ready child that had never run far enough to
+  register its timer. Since item 159 a legal wait yields when the monitor
+  has asked a run of 1,000,000 ns beside another context to yield, and the
+  run loses its driver one monitor period later; neither is a poll in a
+  computing atomic body.
 - [Cancellation decisions](../../../design/language/system-interface/context-cancellation.md)
   and [shared-object decisions](../../../design/language/waiting/shared-objects.md).
   Both record a previous rejection of cancellation that completes an atomic
@@ -1162,7 +1165,7 @@ gate must never depend on this research document or its examples.
 
 A hosted timing trial, if authorized after semantic review, uses one driver
 on one CPU and four drivers, with the same instrumented source, base,
-candidate and interleaved twin control on the 14900K CI runner. Use a
+candidate and interleaved twin control on the NUC. Use a
 100 ms threshold and force acquisition queueing longer than that threshold;
 start time is instrumented separately. Proposed trial criterion: no busy
 publication before recorded start + 100 ms; cancellation and publication
