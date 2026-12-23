@@ -27,6 +27,8 @@ A recursive EFF-2 `expected_row` widens a growing parameter cycle by the whole a
 An acyclic EFF-2 repair keeps uncovered entries separate; where joined references add over 64 paths, each such access gets one entry, the longest common beginning of its paths.
 - rejected: an agent proposed merging one parameter's entries into one `writes` of their common path to avoid EFF-5 separation; the owner rejected it, because the merged write can cover storage the body never writes, which widens every caller's kills beyond what the body does.
 - rejected: an agent proposed listing the exhibited set as the suggested row; the owner rejected it, because it can pair an entry with a write at or above its path, as `reads(stats.count), writes(stats.count)` did, which EFF-1 refuses at the declaration.
+- replaced: listing every uncovered path, however many, was on main, in recursive components too; the overseer changed it for the owner, because the text doubles with each level of branches and cannot be used (data: `research/investigations/shared-reference-targets/README.md`).
+- rejected: an agent proposed, for recursive functions too, no whole row past 64 paths and only the first 64 missing ones named; the overseer rejected it for the owner, because the rejection then shows no form that is accepted, and the writer has to find the shorter prefix alone.
 
 ### decision normalized-constants-are-source-literals
 A normalized proof relation keeps its mathematical form and writes each constant in its source type when that admits it, otherwise as a legal literal or an exact expression of literals.
