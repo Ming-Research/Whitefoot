@@ -55,7 +55,7 @@ the work-branch and merge boundary.
   how per-origin and pooled limits compare on repeated calls, recursive
   resets, containers and pinned downstream programs, and [a limit that grows with
   the written code](investigations/generic-expansion/LIMIT.md), the one
-  chosen and proved in Lean.
+  chosen for each module's own check and proved in Lean.
 - [Containers over x1](investigations/containers-and-resources/X1-LIBRARY.md):
   complete container operations and representation costs over merged PR #70,
   the restored source-library home, and the next implementation trials.
