@@ -643,13 +643,13 @@ private theorem placeValue {t : Ty} (h : Target P t)
   cases t <;> first | exact h | exact (no _ _ rfl).elim
 
 private theorem readValue {pl : PlaceTy} (h : PlaceMode P pl.mt)
-    (no : ∀ b u r w, pl = ⟨.owned (.run b u), r, w⟩ → False) : Has P pl.mt := by
-  obtain ⟨mt, r, w⟩ := pl
+    (no : ∀ b u r, pl = ⟨.owned (.run b u), r⟩ → False) : Has P pl.mt := by
+  obtain ⟨mt, r⟩ := pl
   cases mt with
   | ref => exact h
   | unread => trivial
   | owned t =>
-    exact placeValue h fun b u eq => by subst t; exact no b u r w rfl
+    exact placeValue h fun b u eq => by subst t; exact no b u r rfl
 
 set_option maxHeartbeats 1200000 in
 theorem atom {a : AtomW} (rules : Rules cx.inv P) (locals : Valid P cx.locals)

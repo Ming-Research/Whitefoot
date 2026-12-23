@@ -489,9 +489,9 @@ theorem atomEq {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals ke
   | read p => simp only [atomTy, placeEq R L]
   | move p => simp only [atomTy, placeEq R L]
   | borrow p =>
-    have known : ∀ (q : PlaceW) t r w,
-        (Id.run ((placeTy cx pt q false).run {})).1 = some ⟨.owned t, r, w⟩ → Known key t := by
-      intro q t r w h
+    have known : ∀ (q : PlaceW) t r,
+        (Id.run ((placeTy cx pt q false).run {})).1 = some ⟨.owned t, r⟩ → Known key t := by
+      intro q t r h
       have k := (placeKnown (pt := pt) (p := q) (writing := false) R L).run {}
       change ((placeTy cx pt q false).run {}).1 = _ at h
       rw [h] at k
@@ -499,7 +499,7 @@ theorem atomEq {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals ke
     simp only [atomTy, placeEq R L, lift_inv]
     repeat' first
       | with_reducible rfl
-      | rw [judgeMsr1Borrow_eq A (known _ _ _ _ ‹_›)]
+      | rw [judgeMsr1Borrow_eq A (known _ _ _ ‹_›)]
       | split
 
 /-! ## Congruences of runs -/
