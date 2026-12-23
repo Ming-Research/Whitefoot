@@ -871,6 +871,7 @@ section Waits
 
 variable {s : StrandId} {st : Strand P} {m₂ : Machine P} {e : List Effect}
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step that installs no reference and writes no root in which an argument's
 key set lies, and moves the stepping strand's head at most within its function,
 keeps the key sets. -/
