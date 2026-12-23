@@ -359,7 +359,7 @@ def err3Check [DecidableEq T] [TypeSys T] (self : Boundary T K) (mode : PassMode
   if ok then none else some ⟨operand, self.results⟩
 
 -- spec EFF-3 8d0361049ee0f58c
--- spec EFF-3 b53577b071aaa168
+-- spec EFF-3 0d2315e704f4e297
 -- spec EFF-3 5cba61994223e8c2
 /-- Whether a call licenses deduplication with, and reordering past, an
 equal call with equal arguments: its row is empty, its boundary reaches no
@@ -370,7 +370,10 @@ duplicated take is a different program [STOR-8]; two creations give two
 objects with storage of their own [SHARE-1]; and a waiting call's changes
 to shared objects, like a one-word cell's reads and claims, take effect in
 the execution's order and appear in no row [SHARE-3]. The empty row excludes
-state reads and writes and promises no termination. -/
+state reads and writes and promises no termination. EFF-3's two conditions on
+executing the call, that it reads no input of the execution and executes no
+starting call, are of the code the callee runs: `LicensedReadsNone` and
+`LicensedStartsNone` (`Realize.lean`) say them. -/
 def licensed (callee : Boundary T K) (reachesWord creates : Bool) : Bool :=
   callee.row.isEmpty && !reachesWord && !callee.waits && !creates
 

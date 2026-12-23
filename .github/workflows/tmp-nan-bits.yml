@@ -1,6 +1,5 @@
-# Temporary (#1780): the new and changed NaN cases on AArch64, and the places
-# in the downstream programs that read a float's bits. Removed before the work
-# merges.
+# Temporary (#1780): the new and changed NaN cases on AArch64. Removed before
+# the work merges.
 # research-boundary: manual-only
 name: tmp-nan-bits
 on:
@@ -29,7 +28,9 @@ jobs:
           sh .github/host-toolchain.sh start
           sh .github/host-toolchain.sh wait
       - name: Build the compiler
-        run: perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --locked --profile gate --bin whitefootc
+        run: |
+          build() { perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --locked --profile gate --bin whitefootc; }
+          build || { echo "the first try failed; once more"; build; }
       - name: Cases
         run: |
           bad=0
@@ -39,15 +40,3 @@ jobs:
             echo "$(uname -m) $c exit=$code"; [ $code = 0 ] || bad=1
           done
           exit $bad
-  downstream:
-    name: downstream readers
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Search
-        run: |
-          for r in Halo-wf Firn-wf Snowghost-wf; do
-            git clone -q --depth 1 https://github.com/Ming-Research/$r.git "$RUNNER_TEMP/$r" || { echo "$r: not cloned"; continue; }
-            echo "=== $r $(git -C "$RUNNER_TEMP/$r" rev-parse HEAD)"
-            git -C "$RUNNER_TEMP/$r" grep -nE 'fcopysign|reinterpret::<f(32|64)|reinterpret::<[A-Z]|snapshot' -- '*.wf' || true
-          done

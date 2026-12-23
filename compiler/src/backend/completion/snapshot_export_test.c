@@ -440,8 +440,9 @@ static void expected_count(expected_body *body, unsigned tag, uint64_t n) {
 
 /* An independently constructed logical body covers every storage shape,
  * large binary segmentation, deleted buckets, structural recursive order,
- * parent frees, infinities, signed zero and NaNs with other bits, which
- * are written as the one NaN of their type. Collection order for a hash remains unconstrained; both orders of its two pairs pass. */
+ * parent frees, infinities, signed zero and NaNs with other bits, which are
+ * written as the one NaN of their type. Collection order for a hash remains
+ * unconstrained; both orders of its two pairs pass. */
 static void complete_owned_closure(void) {
     byte_slots *bytes = malloc(16 + 5000);
     CHECK(bytes != NULL);

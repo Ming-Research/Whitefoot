@@ -484,9 +484,6 @@ pub(super) fn nearest_program() -> String {
                     .into_iter()
                     .map(|bits| {
                         let value = decode(bits, source.width);
-                        if source.spelling == destination.spelling {
-                            return (i128::from(bits), bits);
-                        }
                         let expected = rounded_bits(value, destination.width);
                         if let Some(exact) = float_bits(value, destination.width) {
                             assert_eq!(expected, exact, "R agrees with C on D: {bits:#x}");

@@ -1969,19 +1969,19 @@ theorem rowIshr_sound (hc : CornerHullExact) : RowFactsSound rowIshr := by
 
 /-- The domain queries publish no fact. -/
 theorem rowDefined2_sound : RowFactsSound rowDefined2 := by
-  intro _ o _ _ _ _ _ c _ _ _ _ _ _ _ _ f hf
+  intro _ o _ _ _ _ _ c _ _ _ _ _ _ _ f hf
   have h : rowDefined2.facts o c = [] := rfl
   rw [h] at hf
   simp at hf
 
 theorem rowDefined1_sound : RowFactsSound rowDefined1 := by
-  intro _ o _ _ _ _ _ c _ _ _ _ _ _ _ _ f hf
+  intro _ o _ _ _ _ _ c _ _ _ _ _ _ _ f hf
   have h : rowDefined1.facts o c = [] := rfl
   rw [h] at hf
   simp at hf
 
 theorem rowDefinedShift_sound : RowFactsSound rowDefinedShift := by
-  intro _ o _ _ _ _ _ c _ _ _ _ _ _ _ _ f hf
+  intro _ o _ _ _ _ _ c _ _ _ _ _ _ _ f hf
   have h : rowDefinedShift.facts o c = [] := rfl
   rw [h] at hf
   simp at hf
