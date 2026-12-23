@@ -9,7 +9,11 @@
 //! With `Big` holding one array beside two words, the lengths 4 and 14 keep
 //! the struct within 128 bytes, 15 puts only the struct over it, 17 puts the
 //! array over it too, and 64 is well past both.
+//!
+//! The same programs also compile to the same number of instructions at two
+//! long lengths, so no path they reach costs an instruction per element.
 
+use super::large_values::instruction_count;
 use super::{compile_and_run_with, emit, emit_with_overlap};
 
 const LENGTHS: [u64; 5] = [4, 14, 15, 17, 64];
@@ -46,6 +50,29 @@ fn laid_out(source: &str) -> String {
     text
 }
 
+/// `source` with arrays of `length` elements.
+fn at_length(source: &str, length: u64) -> Vec<u8> {
+    let table = (0..length)
+        .map(|index| format!("{index}_u64"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    laid_out(
+        &source
+            .replace("@TABLE@", &table)
+            .replace("@N@", &length.to_string()),
+    )
+    .into_bytes()
+}
+
+/// Two lengths past every expansion clang applies to a small copy, fill or
+/// stack probe. The programs are compiled, not run: their frames would not
+/// fit the stack.
+fn assert_no_instruction_per_element(source: &str, emit_source: fn(&[u8]) -> String) {
+    let [short, long] =
+        [8_192, 16_384].map(|length| instruction_count(&emit_source(&at_length(source, length))));
+    assert_eq!(short, long, "instructions grow with the array length");
+}
+
 /// Runs `source` at every length and reports each length that does not exit 0,
 /// so one wrong length does not hide the others. The exit status of a program
 /// names its first failed check.
@@ -53,16 +80,7 @@ fn assert_every_length(source: &str, emit_source: fn(&[u8]) -> String) {
     let failures: Vec<String> = LENGTHS
         .iter()
         .filter_map(|length| {
-            let table = (0..*length)
-                .map(|index| format!("{index}_u64"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let program = laid_out(
-                &source
-                    .replace("@TABLE@", &table)
-                    .replace("@N@", &length.to_string()),
-            );
-            let output = compile_and_run_with(&emit_source(program.as_bytes()), &[]);
+            let output = compile_and_run_with(&emit_source(&at_length(source, *length)), &[]);
             (output.status.code() != Some(0))
                 .then(|| format!("length {length}: {:?}", output.status))
         })
@@ -739,4 +757,126 @@ fn overlapped_calls_return_large_values_on_both_sides_of_the_bound() {
     // Leaves are seeds 1024 to 2047: their sum is 1572352, and each of the
     // 1024 adds its index once to every slot and 7 to its tail.
     assert_every_length(&format!("{BIG}{OVERLAPPED}"), emit_with_overlap);
+}
+
+const FLOW: &str = r#"
+enum Side {
+  Low();
+  High();
+}
+
+fn fallible(seed: u64) -> result: Result<Big, Big> pure {
+  let value = make(seed: seed);
+  if seed == 0_u64 {
+    return Err<Big, Big>(error: value);
+  }
+  return Ok<Big, Big>(value: value);
+}
+
+fn chain(seed: u64) -> result: Result<Big, Big> pure {
+  let got = propagate fallible(seed: seed);
+  return Ok<Big, Big>(value: got);
+}
+
+fn chosen(flag: u64, a: Big, b: Big) -> result: Big pure {
+  let picked = if flag == 0_u64 {
+    give a;
+  } else {
+    give b;
+  }
+  return picked;
+}
+
+fn sided(side: Side, a: Big, b: Big) -> result: Big pure {
+  let picked = match side {
+    Low() => {
+      give a;
+    }
+    High() => {
+      give b;
+    }
+  }
+  return picked;
+}
+"#;
+
+fn flow() -> String {
+    let mut main = String::from(
+        "
+fn main() -> status: std::process::ExitStatus pure {
+  let a = make(seed: 1_u64);
+  let b = make(seed: 2_u64);
+  let first = chosen(flag: 0_u64, a: a, b: b);
+  let second = chosen(flag: 1_u64, a: a, b: b);
+  let low_side = Side::Low();
+  let high_side = Side::High();
+  let low = sided(side: low_side, a: a, b: b);
+  let high = sided(side: high_side, a: a, b: b);
+",
+    );
+    main += &expect(1, "first", 1);
+    main += &expect(2, "second", 2);
+    main += &expect(3, "low", 1);
+    main += &expect(4, "high", 2);
+    main += "  match chain(seed: 4_u64) {
+    Ok(value: good) => {
+";
+    main += &expect(5, "good", 4);
+    main += "    }
+    Err(error: unwanted) => {
+      return std::process::exit_status(code: 6_u8);
+    }
+  }
+  match chain(seed: 0_u64) {
+    Ok(value: unexpected) => {
+      return std::process::exit_status(code: 7_u8);
+    }
+    Err(error: bad) => {
+";
+    main += &expect(8, "bad", 0);
+    main += "    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    format!("{BIG}\n{FLOW}{main}")
+}
+
+#[test]
+fn large_values_through_branches_and_propagation_on_both_sides_of_the_bound() {
+    assert_every_length(&flow(), emit);
+}
+
+#[test]
+fn copies_of_large_values_cost_no_instruction_per_element() {
+    assert_no_instruction_per_element(&copies(), emit);
+}
+
+#[test]
+fn large_elements_and_windows_cost_no_instruction_per_element() {
+    assert_no_instruction_per_element(&windows(), emit);
+}
+
+#[test]
+fn large_owners_cost_no_instruction_per_element() {
+    assert_no_instruction_per_element(OWNERS, emit);
+}
+
+#[test]
+fn large_values_across_contexts_cost_no_instruction_per_element() {
+    assert_no_instruction_per_element(&shared(), emit);
+}
+
+#[test]
+fn large_values_through_branches_cost_no_instruction_per_element() {
+    assert_no_instruction_per_element(&flow(), emit);
+}
+
+#[test]
+fn overlapped_large_results_cost_no_instruction_per_element() {
+    let source = format!("{BIG}{OVERLAPPED}");
+    // The case is about the handed-out call's result, so one must be handed out.
+    let module = emit_with_overlap(&at_length(&source, LENGTHS[0]));
+    assert!(module.contains("call void @wf__par_publish("), "{module}");
+    assert_no_instruction_per_element(&source, emit_with_overlap);
 }

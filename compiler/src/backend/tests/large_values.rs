@@ -221,7 +221,7 @@ fn at_length(source: &str, length: u32) -> Vec<u8> {
 
 /// The instruction lines of the optimized assembly of `llvm`. A clang that
 /// does not finish within the program deadline fails the case.
-fn instruction_count(llvm: &str) -> usize {
+pub(super) fn instruction_count(llvm: &str) -> usize {
     let directory = test_directory();
     let path = directory.join("module.ll");
     std::fs::write(&path, llvm).expect("write the module");
