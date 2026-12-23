@@ -588,10 +588,9 @@ an Intel Core i7-6770HQ (Skylake). Intervals are 95%, in percent of the base.
   1 and 16 (the twentieth line of the default suite repeats LPUSH), 38 pieces.
   No `rps` interval lies wholly below the base;
   nine lie wholly above it. Thirteen pieces ran out of time before the 2%
-  resolution, and `lrange_500` at depth 1 ended without a conclusion because
+  resolution (a longer request, below, then resolved two of them), and `lrange_500` at depth 1 ended without a conclusion because
   its twin was off. The losses their intervals still allow, where 2% or more:
-  at depth 16 `lrange_100` 11.8%, `incr` 8.8%, `get` 5.3%, `spop` 5.3%, `sadd`
-  4.1%, `set` 3.3% and `zadd` 2.1%; at depth 1 `rpop` 4.5%, `lrange_600` 3.0%,
+  at depth 16 `lrange_100` 11.8%, `incr` 8.8%, `sadd` 4.1%, `set` 3.3% and `zadd` 2.1%; at depth 1 `rpop` 4.5%, `lrange_600` 3.0%,
   `mset` 2.5% and `lrange_500` 2.0%. The server's CPU time per request, which
   decides nothing, is wholly higher in one piece, `zadd` at depth 1 (+0.6 to
   +1.7), whose rate is within 2%. Runs
@@ -599,6 +598,16 @@ an Intel Core i7-6770HQ (Skylake). Intervals are 95%, in percent of the base.
   [51156892622](https://github.com/Ming-Research/Whitefoot/actions/runs/51156892622) and
   [51152360623](https://github.com/Ming-Research/Whitefoot/actions/runs/51152360623)
   with their later slices.
+- **Firn's GET and SPOP at depth 16, measured longer** (`compare-firn` as this
+  change leaves it, one server CPU, commit `2cf108049` against `87badabee`):
+  both within the 2% resolution, `get` -0.91 to +1.85 after 12 rounds and
+  `spop` -0.75 to +1.95 after 48, each twin's interval holding zero. The
+  first request had left each a possible loss of 5.3%. `incr` and
+  `lrange_100` at depth 16 were estimated at about 246 and 180 rounds, beyond
+  one request's hour, and stay unresolved. Firn was not measured on the
+  i9-14900K
+  ([run 51213009795](https://github.com/Ming-Research/Whitefoot/actions/runs/51213009795)
+  and its later slices).
 - **Compute kernels** (`compute-regression`,
   [run 51193861813](https://github.com/Ming-Research/Whitefoot/actions/runs/51193861813)):
   none of the 15 pieces is slower.
