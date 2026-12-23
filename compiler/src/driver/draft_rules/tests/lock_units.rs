@@ -174,61 +174,102 @@ fn a_map_reached_by_two_keys_is_held_whole() {
     ]);
 }
 
-/// Each key here names other bytes, or none, at some point of the statement
-/// at which its entry could be locked.
-#[test]
-fn a_key_the_statement_changes_does_not_select_an_entry_alone() {
-    let key = "  let key = &names[0_u64..1_u64];\n";
-    assert_eq!(
-        locks(&Statement {
-            before: key,
-            body: "    set s^.left[key] = None<u64>();\n    set key = &names[1_u64..2_u64];\n",
-            ..PLAIN
-        }),
-        [WHOLE_LEFT],
-        "a key rebound"
-    );
-    let bytes = "  let bytes = array_filled::<u8, 1>(value: 97_u8);\n  let key = &bytes[0_u64..1_u64];\n";
-    assert_eq!(
-        locks(&Statement {
-            before: bytes,
-            body: "    set s^.left[key] = None<u64>();\n    set bytes[0_u64] = 98_u8;\n",
-            ..PLAIN
-        }),
-        [WHOLE_LEFT],
-        "a key whose bytes are written"
-    );
-    let owner = "  let bytes = array_filled::<u8, 1>(value: 97_u8);
+/// Whether `text` locks one entry of a map by its key. Only `lock_run` of the
+/// module has a statement.
+fn locks_by_key(text: &str) -> bool {
+    text.lines().any(|line| line.contains("call ptr @wf__table_lock_entry("))
+}
+
+const REFERENCE: &str = "  let key = &names[0_u64..1_u64];\n";
+const BYTES: &str = "  let bytes = array_filled::<u8, 1>(value: 97_u8);\n  let key = &bytes[0_u64..1_u64];\n";
+const OWNER: &str = "  let bytes = array_filled::<u8, 1>(value: 97_u8);
   let owner = box_new::<Array<u8, 1>>(value: bytes);
   let key = &owner.inner[0_u64..1_u64];
 ";
-    for ending in [
-        "      release::<Box<Array<u8, 1>>>(value: move owner);\n",
-        "      let other = move owner;\n",
-    ] {
-        let body = format!(
-            "    if flag {{
-{ending}      set s^.right[b] = None<u64>();
-      return seen;
-    }}
-    set s^.left[key] = None<u64>();
-"
-        );
+const USE: &str = "    set s^.left[key] = None<u64>();\n";
+
+/// Each key here names other bytes, or none, at some point of the statement
+/// at which its entry could be locked, on every path or on one. The map is
+/// held whole, and no lock reads the key.
+#[test]
+fn a_key_the_statement_changes_does_not_select_an_entry_alone() {
+    let rebind = "set key = &names[1_u64..2_u64];";
+    let write = "set bytes[0_u64] = 98_u8;";
+    let release = "release::<Box<Array<u8, 1>>>(value: move owner);";
+    let hand_over = "let other = move owner;";
+    let mut cases = Vec::new();
+    for (before, change) in [(REFERENCE, rebind), (BYTES, write)] {
+        cases.push((before, format!("{USE}    {change}\n")));
+        cases.push((before, format!("{USE}    if flag {{\n      {change}\n    }}\n")));
+        cases.push((before, format!("    if flag {{\n      {change}\n    }}\n{USE}")));
+    }
+    for change in [release, hand_over] {
+        cases.push((OWNER, format!("{USE}    {change}\n")));
+        cases.push((
+            OWNER,
+            format!("{USE}    if flag {{\n      {change}\n      return seen;\n    }}\n"),
+        ));
+    }
+    for (before, body) in &cases {
+        let statement = Statement { before, body, ..PLAIN };
+        assert_eq!(locks(&statement), [WHOLE_LEFT], "{body}");
+        assert!(!locks_by_key(&module(&statement)), "{body}");
+    }
+    // The path that ends the key then takes a later part, and so locks the
+    // map after the key has ended.
+    for change in [release, hand_over] {
+        let body = leaving(change);
+        let statement = Statement {
+            before: OWNER,
+            body: &body,
+            ..PLAIN
+        };
         assert_eq!(
-            locks(&Statement {
-                before: owner,
-                body: &body,
-                ..PLAIN
-            }),
+            locks(&statement),
             [
                 "s^.left): whole map, written  on every path, early",
-                "s^.right): one entry, written  on some paths"
+                "s^): State but its maps, written  on some paths"
             ],
-            "a key moved or released on one path: {ending}"
+            "{body}"
         );
+        assert!(!locks_by_key(&module(&statement)), "{body}");
     }
-    let inside = "    let key = &names[0_u64..1_u64];\n    set s^.left[key] = None<u64>();\n";
-    assert_eq!(body(inside), [WHOLE_LEFT], "a key declared inside");
+    let inside = format!("  {REFERENCE}{USE}");
+    assert_eq!(body(&inside), [WHOLE_LEFT], "a key declared inside");
+}
+
+/// A body one path of which does `change`, writes the state apart from its
+/// maps and leaves, and the other writes the entry of `key`.
+fn leaving(change: &str) -> String {
+    format!("    if flag {{\n      {change}\n      set s^.count = 1_u64;\n      return seen;\n    }}\n{USE}")
+}
+
+/// The keys of the test above, which these statements leave as they are.
+#[test]
+fn a_key_the_statement_leaves_unchanged_selects_its_entry_alone() {
+    for before in [REFERENCE, BYTES, OWNER] {
+        let statement = Statement {
+            before,
+            body: USE,
+            ..PLAIN
+        };
+        assert_eq!(locks(&statement), [LEFT_ENTRY], "{before}");
+        assert!(locks_by_key(&module(&statement)), "{before}");
+    }
+    let body = leaving("set seen = 1_u64;");
+    let statement = Statement {
+        before: OWNER,
+        body: &body,
+        ..PLAIN
+    };
+    assert_eq!(
+        locks(&statement),
+        [
+            "s^.left): one entry, written  on every path, early",
+            "s^): State but its maps, written  on some paths"
+        ]
+    );
+    assert!(locks_by_key(&module(&statement)));
 }
 
 #[test]

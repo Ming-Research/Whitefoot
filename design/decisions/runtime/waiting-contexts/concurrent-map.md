@@ -92,6 +92,7 @@ A release of a map's reserve only tries the map's short lock, zero when busy, an
 - replaced: Releasing only the spare cells, relying on the caller asking again, was on main; the owner changed it, because a finished statement's publication could pin a retired table for ever, and asking again only retried the short lock, so firn kept getting zero over its memory limit.
 - rejected: an agent proposed waiting for the short lock; the owner rejected it, because firn asks again on its next command, so a wait would add a move's or a reclaim's duration to a command's latency.
 - rejected: an agent proposed a release only inside a statement holding the whole map; the owner rejected it, because each release would then wait for every entry statement under way, while the release needs no such exclusion.
+- rejected: an agent proposed that the draft's release lock the whole map by the general rule, with no host function named; the owner rejected it, because each release would wait for the entry statements under way and new ones would wait for it.
 
 ### decision a-bounded-scan-admits-positions-before-allocating
 A bounded scan checks whole positions against its byte limit without allocating, and allocates its exact sort workspace only after admitting a prefix.

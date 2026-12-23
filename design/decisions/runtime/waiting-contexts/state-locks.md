@@ -10,7 +10,9 @@ Each shared object is one lock unit, a map object held by entries or whole; unde
 ### decision atomic-locks-follow-type-then-identity-order
 A statement locks by type, identity and key order, each group at first use or before the guard; the draft's units go by field order, an entry's alone only if no path changes or ends its key.
 - rejected: an agent proposed ordering by identity alone, with every target taken when the statement begins; the owner rejected it, because that holds the log through every logged write's whole block.
-- rejected: an agent proposed taking a table with header entries at its first use in the block; the owner rejected it, because a block that wrote or released a key's bytes before that use had the take read what it wrote or released, which an adversarial program met as a fault.
+- rejected: an agent proposed taking the active rules' table with header entries at its first use; the owner rejected it, because a block that wrote or released a key's bytes before that use had the take read what it wrote or released.
+- replaced: That rejection holding for the draft too was on main; the owner changed it, because an entry is taken alone only when its key never changes, so that fault cannot return, and a branch not taken locks nothing.
+- rejected: an agent proposed taking the draft's entries when the statement begins, as the active rules do; the owner rejected it, because a branch not taken would still hold its entry, through any long computation before it, and the parts before it in field order would be taken early too.
 - replaced: Grant-based acquisition, through header grants, was on main; the owner changed it, because several objects in one statement need one global order of types and identities.
 - replaced: Running a twin of the block before the hold, to collect the keys it reaches, was on main; the owner changed it, because a statement now names its entries in its header, so its keys are values when it begins.
 

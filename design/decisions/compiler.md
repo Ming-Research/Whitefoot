@@ -47,6 +47,7 @@ WF and linked bodies with one signature share a callable ABI and permission path
 - replaced: A hand-checked native qualification version that gated source acceptance was on main; the owner changed it, because ordinary declarations and link-selected implementations have no separate system domain to qualify.
 - replaced: A source staged-loop permission chosen by a native operation or suspension classification was on main; the owner changed it, because ordinary call and loan boundaries must apply equally to source and linked bodies.
 - rejected: an agent proposed special emission for system calls; the owner rejected it, because choosing a native implementation cannot change source acceptance, effect overlap or reference validity [REF-2].
+- replaced: Refusing every lowering that names a host function was on main; the owner changed it for the draft's `release_map_reserve` alone, because its direct call then waits for no statement, and acceptance, overlap and reference validity stay as they are.
 - rejected: an agent proposed ending source references early at a native call; the owner rejected it, because choosing a native implementation cannot change source acceptance, effect overlap or reference validity [REF-2].
 
 ### decision runtime-hashing-uses-maintained-sha256
