@@ -25,7 +25,7 @@ member steps, so the holder's record stays and goes on holding the object
 namespace Kernel
 namespace SoloHeld
 
-open HeldLive (Holds Alive)
+open HeldLive (Alive)
 
 variable {C P : Type}
 
@@ -36,7 +36,7 @@ at its launch: each object it holds or has begun on lives, its inherited
 objects stay the same, and each of them lives, held by another strand whose
 record stays the same. -/
 structure Kept (y : StrandId) (w : List ObjId) (x : Machine P) : Prop where
-  own : ∀ t, x.strand? y = some t → t.within = w ∧ ∀ o, Holds t o → Alive x o
+  own : ∀ t, x.strand? y = some t → t.within = w ∧ ∀ o, HeldLive.Holds t o → Alive x o
   inherited : ∀ o ∈ w, Alive x o ∧ ∃ z : Strand P, x.strand? z.id = some z ∧ z.id ≠ y ∧ o ∈ z.holding
 
 theorem Kept.step [Code C P] {c : C} {env : Env} {y : StrandId} {w : List ObjId} {a a' : Machine P}

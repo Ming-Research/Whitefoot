@@ -1473,8 +1473,8 @@ private theorem path (ok : Valid m) (steps : Reaches c env m n) :
     exact ⟨valid, fun p h => keep p (first.2 p h)⟩
 
 /-- Every machine an execution reaches is valid. -/
-theorem reachedValid [Code C P] {c : C} {env : Env} {m : Machine P}
-    (reached : Reaches c env (Machine.start c) m) : Valid m := (path (initial c) reached).1
+theorem reachedValid (reached : Reaches c env (Machine.start c) m) : Valid m :=
+  (path (initial c) reached).1
 
 private theorem snoc (prior : StepsAlone c env y (fun _ => True) start u)
     (step : stepBy c env u y = some n) : StepsAlone c env y (fun _ => True) start n := by
