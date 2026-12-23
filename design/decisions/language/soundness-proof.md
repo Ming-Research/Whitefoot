@@ -934,7 +934,7 @@ Part L4's `.apart` answer means that the places two paths select do not overlap 
 - rejected: an agent proposed keeping the meaning, asking the answer only of parameter pairs the row lists, and an invariant conjunct that no place a parameter may write covers another's range base; the architect rejected it for the owner, because every merged block would prove the conjunct kept.
 
 ### decision lean-arrivals-are-read-in-one-pass-from-the-start
-Part L8's statements read an execution's arrivals from its start, keep entry stores and join edges in one pass by strand and activation, and place a referent root where its reference points.
+Part L8 reads arrivals in one pass from an execution's start, placing a parameter's referent where its reference pointed at the activation's entry, an atomic binding's state where it points.
 - rejected: an agent proposed keeping `arrivalsOf` and placing referent roots by a second reading proved equal to it; the architect rejected it for the owner, because `arrivalsOf` would keep the shared state's wrong place, and the second reading and a walk's equality lemma cost hundreds of lines.
 
 ### decision lean-model-forms-pages-and-segments-only-over-their-storage
