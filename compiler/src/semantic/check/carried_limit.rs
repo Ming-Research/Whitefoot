@@ -1,16 +1,47 @@
-//! [INV-2] the rejection of a function at one of whose positions a type
-//! carries a declared invariant on more paths than the limit allows, with the
-//! item it names and its repair [DIAG-1, DIAG-5].
+//! [INV-2] the rejection of a type that carries a declared invariant on more
+//! paths than the limit allows, at a function's position or at a construction
+//! a `const` item writes, with the item it names and its repair [DIAG-1,
+//! DIAG-5].
+
+use std::sync::PoisonError;
 
 use super::{CheckStop, TypeContext};
-use crate::Production;
-use crate::semantic::kernel::invariant::limit::Excess;
+use crate::semantic::kernel::invariant::limit::{CarriedSet, Excess};
 use crate::semantic::kernel::invariant::positions::{LimitSite, OverLimit};
 use crate::semantic::kernel::relation::Step;
+use crate::semantic::kernel::state::Types;
 use crate::semantic::model::{CheckedNominalKind, CheckedType};
 use crate::semantic::{SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticRule};
+use crate::syntax::NodeId;
+use crate::{Production, RuleSet};
 
 impl TypeContext<'_> {
+    /// [INV-2, REL-3] a construction a `const` initializer writes at `node`
+    /// forms a value of `carrying` with no function around it, so the limit is
+    /// judged here under the draft's rules. A function's positions are
+    /// `over_limit`'s.
+    pub(super) fn judge_constant_limit(&self, node: NodeId, carrying: CheckedType) -> Result<(), CheckStop> {
+        if self.declarations.rule_set() != RuleSet::Draft {
+            return Ok(());
+        }
+        let types = Types {
+            nominals: &self.nominals,
+            elements: &self.elements,
+            derived_consts: &self.derived_consts,
+            constants: &self.checked_constants,
+        };
+        let set = self
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .carried(carrying, types);
+        if matches!(*set, CarriedSet::Within(_)) {
+            return Ok(());
+        }
+        let site = LimitSite::Construct(self.declarations.tree.path(node)?.clone());
+        Err(CheckStop::source_issue(self.over_limit_issue(&OverLimit { site, carrying, set })?))
+    }
+
     pub(super) fn over_limit_issue(&self, over: &OverLimit) -> Result<SemanticIssue, CheckStop> {
         let excess = over.excess().ok_or(SemanticCompilerFailure::ObligationContract)?;
         let site = match &over.site {

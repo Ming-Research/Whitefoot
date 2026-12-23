@@ -7,7 +7,8 @@
 //!
 //! The parameters and the results are asked first, then the body's
 //! constructs in the order the analysis phase reaches them, and the first
-//! type over the limit is the function's refusal.
+//! type over the limit is the function's refusal. A construction a `const`
+//! item writes is in no function; `judge_constant_limit` judges it.
 
 use std::sync::Arc;
 
