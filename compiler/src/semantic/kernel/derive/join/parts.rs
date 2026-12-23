@@ -1,7 +1,7 @@
 //! The parts of a joined value a join bounds [STATE-4].
 //!
-//! A part is an integer in the payload of an enum a joined value is or holds,
-//! or a measure outside a payload. A payload's
+//! A part is an integer reached from a joined value through struct fields and
+//! at most one enum's payload, or a measure outside a payload. A payload's
 //! part has a holder, the enum value and the variant that has it: its bounds
 //! are over the inputs whose holder may be of that variant, and hold where the
 //! joined holder is.
@@ -89,13 +89,13 @@ fn may_be(state: &State<'_>, value: ValueId, variant: u32) -> bool {
     false
 }
 
-/// Whether the path leads to a part [STATE-4]: an integer in one enum's
-/// payload, or a measure outside a payload.
+/// Whether the path leads to a part [STATE-4]: an integer below struct fields
+/// and at most one enum's payload, or a measure outside a payload.
 fn is_part(path: &[Step]) -> bool {
     let payloads = path.iter().filter(|step| matches!(step, Step::Payload { .. })).count();
     match path.last() {
         Some(Step::Measure(_)) => payloads == 0,
-        _ => payloads == 1 && !path.contains(&Step::Deref),
+        _ => payloads <= 1 && !path.contains(&Step::Deref),
     }
 }
 
