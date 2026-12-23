@@ -1,3 +1,4 @@
+import Whitefoot.Reachability
 import Whitefoot.OwnProofs.ExitHoldEnd
 import Whitefoot.OwnProofs.ExitHoldCall
 import Whitefoot.OwnProofs.ExitHoldWait
