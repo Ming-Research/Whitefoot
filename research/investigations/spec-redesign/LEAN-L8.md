@@ -3828,9 +3828,8 @@ makes its steps:
   creates or `shared_share` shares (a value of its own), and of a starting
   call, whose arguments the start evaluates and whose result its join point
   (phase 5) binds as a value of its own;
-- `set` of a binding, of an element and through a reference whose referent
-  root the code knows: a reference parameter's `x^`, or an atomic
-  statement's state;
+- `set` of a binding, of a part of one, and of a place reached through any
+  reference, whether or not the code knows the root it refers to;
 - an expression statement, a conditional, an ordinary loop, `break`,
   `continue` and an invariant statement;
 - a return of any expression whose activation goes on to phase 4, with the
@@ -3859,21 +3858,45 @@ A call of a declared function, a function of the source or one the rows
 carry out as an operation, such as `std::process::exit_status`, is a call
 [CALL-6]: its arguments' acts, then its continuation, its result a value of
 its own. `Act.row` is used only for the operation table's rows. A `match`
-with an arm that names a constant or that binds a payload through a
-reference, a value initializer, a delivery, a propagation, a result list, a
-destructuring, a construction with fields, a `move` out of a proper part of
-a binding, a whole-statement starting call, a
-return that joins started contexts (phase 9) and an atomic
-statement whose guard calls a declared function have no edge.
+with an arm that names a constant, a delivery that leaves an atomic block, a
+propagation, a result list, a whole-statement starting call, a return that
+joins started contexts (phase 9) and an atomic statement whose guard calls a
+declared function have no edge. Neither has a statement, a delivery among
+them, with one of these expressions:
+- a reference to a run of elements, such as `&v[1_u64..3_u64]`;
+- an object's creation or share, except as the right side of a `let`, such as
+  `give shared_share::<State>(shared: &g);`;
+- the exchange, `swap(first: &p, second: &q)`.
 
-A `move` out of a field, a payload field or an element, an in-place update's
-among them, has no edge because reading and consuming the part alone leave
-the root a value with a part missing at the next arrival, and `StoreTyped`
-asks for a value of its version's type. The two cases need different acts. In
+The rows themselves end outside the model where an edge leaves an atomic block
+before its end (`leavingAtomic`), at a reference to a run of elements, and at
+an object's creation or share outside a `let`, so a run gives nothing to
+compare such an edge with. They do carry out the exchange: only the symbolic
+code lacks its acts (`exprActs`).
+
+A place reached through a reference is written, read or referred to again by
+the reference's value (`Act.through`, `Act.readThrough`, `Act.refPart`),
+whether or not the code knows the root it refers to. A value `if` or `match`
+has the edges of its statement form, and a delivery binds the initializer's
+name on its edge to the point after the initializer [GIVE-1]. A destructuring
+reads each field it names and binds it.
+
+A loop that assigns another reference to a reference variable declared before
+it has its edges, but the state at its header gives that variable no path:
+`headerOf` leaves `HeaderInfo.summaries` empty. A write, read or call through
+the variable after the header is then not formed, whether it refers to a whole
+binding or to a part, so `StepStaysCovered` says nothing of such a program.
+REF-1 gives the variable a description at the header: the entering paths, or a
+known prefix with an unknown tail where the loop adds a path of the same root.
+`HeaderInfo.formedIn` admits such a tail only below a range.
+
+A `move` out of a field, a payload field or an element cannot read and
+consume the part alone: the root would hold a value with a part missing at
+the next arrival, and `StoreTyped` asks for a value of its version's type. In
 an in-place update, `set s.f = g(old: move s.f);`, the owner stays, nothing is
 released, and the call's result fills the part [OP-12]. Elsewhere a move out
 of a field ends the whole owner, whose other parts are released [WIN-3,
-OWN-17].
+OWN-17], on an edge to the statement's second row.
 
 After an edge's other acts, each root that leaves scope on it leaves the
 state (`Act.leave`), by STATE-3's line "A root that leaves scope [REF-2] has
@@ -3886,6 +3909,14 @@ with the content the statement wrote, which another strand may since have
 written (`Fixtures/FirstCaseStates.lean`, the first control).
 
 Each arrival (`Arrive`) records the join input and the returned result.
+`Arrive.writes` records each write of the edge's call by the reference value
+the callee writes through. Each version the write makes takes what the store
+holds of its whole root after the call (`CallInputs`), and the arrival finds
+those roots among the reference value's paths (`writtenRoots`) in the state
+just after the call (`Arrive.called`). The state of the point the edge
+reaches need not have the reference, as where a loop ends in the call and the
+edge passes the loop's header (`callAtLoopEndProblems` in `Runs.lean`). A call that writes a run of
+elements has no such record, and `unformedCalls` lists it.
 `Arrive.owns` pairs each other value the edge makes, including each
 version with no cases, with its root. These include an object's handle, a
 starting call's result, an atomic statement's state, a header's versions

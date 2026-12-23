@@ -71,7 +71,8 @@ def witAt (F : FactsSpec σ) (m : Machine SourcePt) (wits : List (ActId × Wit))
   | some st, some w =>
     match F.sym.arrive w.last a.frame.point with
     | [x] =>
-      ({ witnessOver st w x (placesAt m.store a.frame.act F.referent) m.store with last := a.frame.point }, [])
+      ({ witnessOver (stateAt F.sym F.derives) st w x (placesAt m.store a.frame.act F.referent) m.store with
+          last := a.frame.point }, [])
     | [] =>
       ({ w with last := a.frame.point },
         [s!"no edge of the symbolic code from {w.last.pos}, phase {w.last.phase}"])
