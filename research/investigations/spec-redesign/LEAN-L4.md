@@ -1212,10 +1212,12 @@ names, still overlap for the judgment, since no caller compared them.
   range and its elements are at one level and a parameter may start at captured
   elements.
 - *A loop entered with two covers of one root* (O5677). A header's description
-  gives each root one cover with the longest common prefix [REF-1].
-  `Holder.joinCovers` contributes each entering cover to the paths by
-  `contribute`, after `Holder.atHeader` and before the summary joins, in both
-  branches of `passInput`.
+  gives each root one static path shape, or one cover with the longest common
+  prefix [REF-1]. `Holder.joinEntering` contributes each entering location, a
+  path or a cover, to an empty list by `contribute`, after `Holder.atHeader` and
+  before the summary joins, in both branches of `passInput`. Since #1750 this
+  joins two path shapes too, and `Holder.joinKeySets` gives the key sets a
+  holder depends on one description for each root, after the summary joins.
 - *A row at operands of one value* (O5683). `ScalarRow.singleFacts` publishes the
   row's integer result where each operand's interval is one value [OP-17], read
   from `row.eval` for every row alike (part L5's `Singles.lean`).
