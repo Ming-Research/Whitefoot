@@ -69,6 +69,16 @@ Only the active checker permits:
   With that read left out of the summary, no loop is only the active checker's
   (run 51303138099).
 
+The owner decided that such a read keeps the permission; #1800 changes PAR-4, the
+new checker and the cases. Its programs to check are
+[`07-marks-through-slice.wf`](probes/07-marks-through-slice.wf) and
+[`07-marks-through-call.wf`](probes/07-marks-through-call.wf) (`&Box<Array<T>>`),
+`probe`'s loop in each. The active checker permits it in the second only. The
+new one permits neither before the change (run 51292611463) and both with the read
+left out (run 51303138099). A read of any other part of the argument does not follow: a call is
+judged by its row alone, so two calls with one row, each accumulating the field
+the other reads, would be permitted wrongly (by reading, not run).
+
 Filling rows of a fixed width (`07-rows`) is permitted by the active checker
 only. The draft's way, a multiplied step in `apart`, is refused by RANGE-4 in
 the front end under both rule sets (`07-rows-apart`). No downstream loop needs it
