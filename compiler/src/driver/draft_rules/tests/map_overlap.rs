@@ -599,3 +599,14 @@ fn the_lock_report_names_a_split_loop_as_the_first_use() {
     );
     assert_eq!(reported(&maps, RuleSet::Active), ["l, r on every path, the loop"]);
 }
+
+/// [PAR-2] `map_split_writes_held.wf` is about loops in parts only while the
+/// lowering splits those that write and the one that reads.
+#[test]
+fn the_loops_in_a_branch_of_a_statement_are_split() {
+    let source = include_str!("../../../../../tests/programs/next/map_split_writes_held.wf");
+    let found = splitting(source, RuleSet::Draft);
+    for name in ["uneven", "write_entries", "write_numbers"] {
+        assert!(found.iter().any(|split| split == name), "{name} of {found:?}");
+    }
+}

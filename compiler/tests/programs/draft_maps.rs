@@ -289,3 +289,18 @@ fn split_reads_in_a_statement_see_no_write_half_done() {
         }
     }
 }
+
+/// [SHARE-3, PAR-2, WAIT-2] a split loop in one branch of a statement writes
+/// under the statement's lock, which each way out of the statement gives up,
+/// and what it wrote wakes a context that waits for it.
+#[test]
+fn split_writes_in_a_branch_of_a_statement_wake_what_waits_for_them() {
+    for lowering in LOWERINGS {
+        let program = build_program(&compile_draft_program("map_split_writes_held.wf", lowering));
+        for drivers in ["1", "2"] {
+            let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
+            let output = program.run_with_settings(Some("4"), &settings);
+            assert_eq!(output.status.code(), Some(0), "{lowering:?}, drivers {drivers}: {output:?}");
+        }
+    }
+}
